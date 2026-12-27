@@ -20,7 +20,7 @@ use bijection_effects::{Monotonic, Pause, Tick};
 use rtdb_value::ending::{Stop, first_limit};
 use tonic::{Status, body::Body};
 
-use deadline_step::Stated;
+use deadline_step::{FrameAction, Stated};
 
 pub const GRPC_TIMEOUT_HEADER: &str = "grpc-timeout";
 
@@ -128,13 +128,18 @@ impl http_body::Body for BoundedBody {
         // An answer that always has its next part ready would never let the timer run, nor would one that uses up the
         // share of its task at each turn.
         let over = deadline_step::has_come(this.clock.now().cmp(&this.deadline));
-        match Pin::new(body).poll_frame(cx) {
-            Poll::Ready(Some(Ok(frame))) if !deadline_step::frame_passes(over, frame.is_data()) => {}
-            Poll::Ready(frame) => return Poll::Ready(frame),
-            Poll::Pending if over => {}
-            Poll::Pending if this.timer.as_mut().poll(cx).is_pending() => return Poll::Pending,
-            Poll::Pending => {}
+        let polled = Pin::new(body).poll_frame(cx);
+        let data = match &polled {
+            Poll::Ready(Some(Ok(frame))) => Some(frame.is_data()),
+            Poll::Ready(_) => Some(false),
+            Poll::Pending => None,
+        };
+        match deadline_step::frame_action(over, data) {
+            FrameAction::Forward => return polled,
+            FrameAction::WatchTimer => std::task::ready!(this.timer.as_mut().poll(cx)),
+            FrameAction::Expire => {}
         }
+        drop(polled);
         let Some((body, expired)) = this.open.take() else { return Poll::Ready(None) };
         drop(body);
         let mut trailers = http::HeaderMap::new();

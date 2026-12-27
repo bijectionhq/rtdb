@@ -19836,11 +19836,14 @@ rust/crates/grpc/src/caller.rs	of_capability	shell	copies the rights of a capabi
 rust/crates/grpc/src/caller.rs	rights	shell	numbers each right
 rust/crates/grpc/src/client.rs	channel	shell	Gives the one authenticated stream to the first connect and answers every later one with NotConnected, so the channel never redials.
 rust/crates/grpc/src/deadline.rs	arrived	shell	marks the request with the present time
+rust/crates/grpc/src/deadline.rs	before	shell	Polls work first and consults has_come before polling the timer for pending work.
 rust/crates/grpc/src/deadline.rs	bounded	shell	puts the body behind a timer for the same deadline
 rust/crates/grpc/src/deadline.rs	has_come	shell	Compares the monotonic clock with the call end and passes the ordering to deadline_step::has_come.
 rust/crates/grpc/src/deadline.rs	is_end_stream	shell	Passes the optional inner body hint to deadline_step::stream_ended.
+rust/crates/grpc/src/deadline.rs	of_request	shell	Applies first_limit to the bounded durations and adds the selected delay to the marked arrival or the current tick.
 rust/crates/grpc/src/deadline.rs	parsed	shell	Splits off the unit and builds a duration from deadline_step::amount and deadline_step::span.
 rust/crates/grpc/src/deadline.rs	pause	shell	Boxes a monotonic sleep at the saturating sum of the current tick and the requested duration.
+rust/crates/grpc/src/deadline.rs	poll_frame	shell	Projects body readiness and frame kind into frame_action, polls the timer on WatchTimer and replaces expired data with status trailers.
 rust/crates/grpc/src/deadline.rs	size_hint	shell	names no size, since the deadline may cut the stream
 rust/crates/grpc/src/deadline.rs	timeout	shell	Reads up to two timeout headers and maps deadline_step::stated and parsed to a duration or metadata error.
 rust/crates/grpc/src/deadline.rs	within	shell	before decides whether the answer or the deadline comes first; then the bounded answer or the status

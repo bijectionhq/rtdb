@@ -25,6 +25,7 @@
     "proof::deadline_step::span": "rust/crates/grpc/src/deadline_step.rs",
     "proof::deadline_step::limit_nanos": "rust/crates/grpc/src/deadline_step.rs",
     "proof::deadline_step::has_come": "rust/crates/grpc/src/deadline_step.rs",
+    "proof::deadline_step::frame_action": "rust/crates/grpc/src/deadline_step.rs",
     "proof::deadline_step::frame_passes": "rust/crates/grpc/src/deadline_step.rs",
     "proof::deadline_step::stream_ended": "rust/crates/grpc/src/deadline_step.rs",
     "proof::router_step::service_end": "rust/crates/grpc/src/router_step.rs",
@@ -210,6 +211,23 @@
         {
           "file": "rust/crates/grpc/src/deadline_step.rs",
           "function": "has_come",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c07_deadline_waits_after_expiry": {
+      "defect": "Waits on the timer for a pending body even after the clock reaches the deadline.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/deadline_step.rs",
+          "find": "None if over => FrameAction::Expire,",
+          "replace": "None if over => FrameAction::WatchTimer,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/deadline_step.rs",
+          "function": "frame_action",
           "category": "postcondition not satisfied"
         }
       ]

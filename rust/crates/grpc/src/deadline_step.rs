@@ -206,6 +206,31 @@ pub(crate) fn frame_passes(over: bool, data: bool) -> bool {
     !over || !data
 }
 
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum FrameAction {
+    Forward,
+    WatchTimer,
+    Expire,
+}
+
+/// A pending body has no data flag.
+/// A ready error, end or trailer keeps its own outcome even at the deadline.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Forward <==> (data == Some(false) || (!over && data == Some(true))),
+    out is WatchTimer <==> (!over && data is None),
+    out is Expire <==> (over && data != Some(false)),
+))]
+pub(super) fn frame_action(over: bool, data: Option<bool>) -> FrameAction {
+    match data {
+        Some(is_data) if frame_passes(over, is_data) => FrameAction::Forward,
+        Some(_) => FrameAction::Expire,
+        None if over => FrameAction::Expire,
+        None => FrameAction::WatchTimer,
+    }
+}
+
 /// Whether a stream has nothing left, by whether the body that it still holds has ended.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> held != Some(false)))]
 pub(crate) fn stream_ended(held: Option<bool>) -> bool {
@@ -213,4 +238,17 @@ pub(crate) fn stream_ended(held: Option<bool>) -> bool {
         Some(ended) => ended,
         None => true,
     }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn only_a_pending_body_before_the_deadline_needs_the_timer() {
+    use FrameAction::{Expire, Forward, WatchTimer};
+
+    assert_eq!(frame_action(false, None), WatchTimer);
+    assert_eq!(frame_action(true, None), Expire);
+    assert_eq!(frame_action(false, Some(true)), Forward);
+    assert_eq!(frame_action(true, Some(true)), Expire);
+    assert_eq!(frame_action(false, Some(false)), Forward);
+    assert_eq!(frame_action(true, Some(false)), Forward);
 }

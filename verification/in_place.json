@@ -54325,6 +54325,7 @@
         "rtdb_grpc::caller::caller_w42_step::told": "rust/crates/grpc/src/caller/caller_w42_step.rs",
         "rtdb_grpc::deadline::deadline_step::a_prefix_is_no_larger": "rust/crates/grpc/src/deadline_step.rs",
         "rtdb_grpc::deadline::deadline_step::amount": "rust/crates/grpc/src/deadline_step.rs",
+        "rtdb_grpc::deadline::deadline_step::frame_action": "rust/crates/grpc/src/deadline_step.rs",
         "rtdb_grpc::deadline::deadline_step::frame_passes": "rust/crates/grpc/src/deadline_step.rs",
         "rtdb_grpc::deadline::deadline_step::has_come": "rust/crates/grpc/src/deadline_step.rs",
         "rtdb_grpc::deadline::deadline_step::is_digit": "rust/crates/grpc/src/deadline_step.rs",
@@ -54667,6 +54668,12 @@
           "file": "rust/crates/grpc/src/deadline_step.rs",
           "find": "        None => true,\n",
           "replace": "        None => false,\n"
+        },
+        "w22_c07_deadline_waits_after_expiry": {
+          "function": "rtdb_grpc::deadline::deadline_step::frame_action",
+          "file": "rust/crates/grpc/src/deadline_step.rs",
+          "find": "None if over => FrameAction::Expire,",
+          "replace": "None if over => FrameAction::WatchTimer,"
         },
         "w22_c07_router_is_statement": {
           "function": "rtdb_grpc::router::router_step::is_statement",

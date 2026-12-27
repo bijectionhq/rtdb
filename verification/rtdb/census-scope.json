@@ -938,7 +938,7 @@
     },
     "rust/crates/grpc/src/deadline.rs::of_request": {
       "model": "NetAndGrpcConcurrency",
-      "test": "rust/crates/grpc/src/deadline.rs::a_timeout_is_read_in_every_unit_and_a_malformed_one_is_refused"
+      "test": "rust/crates/grpc/src/deadline.rs::a_timeout_counts_from_the_arrival_of_the_request"
     },
     "rust/crates/grpc/src/deadline.rs::poll_frame": {
       "model": "NetAndGrpcConcurrency",
