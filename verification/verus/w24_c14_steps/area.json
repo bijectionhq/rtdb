@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/text/src/score/mod.rs",
     "rust/crates/value/src/record_reader.rs",
-    "rust/crates/domain/src/claim.rs",
+    "rust/crates/query/src/claim.rs",
     "rust/crates/fold-persisted/src/persisted/point_routes.rs",
     "rust/crates/tx/src/transact/adapter_resolve/staged.rs",
     "rust/crates/value/src/position.rs"
