@@ -6,7 +6,7 @@ use std::{collections::{BTreeMap, BTreeSet}, convert::Infallible, sync::Arc};
 use parking_lot::Mutex;
 use rtdb_effects::plan::drive;
 
-use crate::arm_step::{brings_forward, fires_again_now};
+use crate::arm_step::{brings_forward, fires_again_now, signals_owed_work};
 use crate::attempt_step::{Failing, Tried, Tries, failing_for, tries_after};
 use crate::listing_step::{AfterRefusal, KeyNames, key_names};
 use crate::meet_step::{Meeting, answers, meeting};
@@ -763,7 +763,7 @@ fn armed_occurrence(index: &MarkerIndex, marker: &DueMarker, item: &str, body: &
             let named = matches!(marker.kind, DueKind::ForkStaging | DueKind::ForkEdge | DueKind::LateBirth | DueKind::AfterErase | DueKind::ScopeJob | DueKind::Maintenance | DueKind::IndexExpiry | DueKind::RowExpiry);
             armed.kind == marker.kind && answers(
                 named && armed.id == marker.id, untokened, entry.body.deadline == body.deadline,
-                due_step::signals_owed_work(marker.at, body.waits.is_some(), marker.kind.pays_all_owed()), armed.id != armed.subject(),
+                signals_owed_work(marker.at, body.waits.is_some(), marker.kind.pays_all_owed()), armed.id != armed.subject(),
             )
         })
         .map(|(key, entry, armed)| (key.clone(), armed, entry.clone()))
@@ -925,7 +925,7 @@ impl DueRegisters<'_> {
     }
 
     /// Arms `marker` in one CAS of its subject's index, unless the index already holds the item
-    /// ([`Self::armed_occurrence`]): the item is then re-enqueued as it stands, and an arm that meets its claim marks the
+    /// ([`armed_occurrence`]): the item is then re-enqueued as it stands, and an arm that meets its claim marks the
     /// claim re-armed in that CAS. An arm of a row deadline writes the register even where the item stands, so that a
     /// clear judged before it finds another write ([`Self::clear_listed`]). An ordinary report never changes the scheduled
     /// instant. A scope advance can replace an unclaimed invitation with an earlier one in the same index CAS, and so can an
@@ -942,59 +942,81 @@ impl DueRegisters<'_> {
                 guard.check().await?;
             }
             if let Some(index) = &observed
-                && let Some((armed_item, armed, mut entry)) = armed_occurrence(&index.value, marker, &item, &body)
+                && let Some(found) = armed_occurrence(&index.value, marker, &item, &body)
             {
-                // A claimed, waiting or failing item is indexed later than its deadline, and its own turn comes soon.
-                // A delayed arm (`DatabaseDue::after`, carrying `body.waits`) also signals new owed work and must
-                // bring forward a pass that a prior succeeded act postponed (e.g. for a distant receipt horizon).
-                let owes_now = due_step::signals_owed_work(marker.at, body.waits.is_some(), marker.kind.pays_all_owed());
-                let as_asked = entry.body.deadline == armed.at;
-                let forward = brings_forward(schedule == ArmSchedule::Advance, owes_now, as_asked, entry.body.claim.is_some(), marker.at < armed.at);
-                let unbound = marker.kind == DueKind::Unbound;
-                // An attempt relies on the timer that it meets, so the timer keeps the later expiry, also under a claim.
-                let kept = if unbound { later_expiry(entry.body.name.clone(), body.name.as_deref()) } else { entry.body.name.clone() };
-                let extends = kept != entry.body.name;
-                let marks = due_queue_w34_step::marks_claim(entry.body.claim.as_ref().map(|claim| claim.rearmed));
-                let met = meeting(forward, unbound, entry.body.claim.is_some(), marks, extends, marker.kind == DueKind::RowDeadline);
-                entry.body.name = kept;
-                match met {
-                    Meeting::Forward | Meeting::Renewed => {
-                        let work = entry.work(armed);
-                        let held = due_queue_w41_step::Slot { at: work.marker.at, deadline: entry.body.deadline, waits: entry.body.waits };
-                        let slot = due_queue_w41_step::rescheduled(met == Meeting::Forward, held, marker.at, body.waits);
-                        let at = slot.at;
-                        entry.body.deadline = slot.deadline;
-                        entry.body.waits = slot.waits;
-                        if let Some(work) = self.replace_occurrence(index.clone(), &work, at, entry.body).await? {
-                            return Ok(ArmedTimer { marker: work.marker, generation: work.generation });
-                        }
-                        continue;
-                    }
-                    Meeting::Written => {
-                        if let Some(claim) = entry.body.claim.as_mut() { claim.rearmed = true; }
-                        let mut value = index.value.clone();
-                        value.insert(armed_item, entry.clone());
-                        if cas_env(self.store, Expected::held(&index.tag), &value, DUE_FORMAT).await?.applied().is_none() {
-                            continue;
-                        }
-                    }
-                    Meeting::Kept => {}
-                }
-                let generation = entry.generation;
-                self.enqueue(&armed, entry).await?;
-                return Ok(ArmedTimer { marker: armed, generation });
+                if let Some(armed) = self.arm_existing(index, found, marker, &body, schedule).await? { return Ok(armed); }
+                continue;
             }
-            let topology = self.bucket_map(&marker.pool).await?;
-            let shard = topology.as_ref().map_or_else(|| marker.prefix(), |map| map.value.route(marker));
-            let entry = IndexedMarker { generation: self.next_generation()?, shard, body: body.clone() };
-            let (mut index, tag) = observed.map_or_else(|| (MarkerIndex::new(), None), |index| (index.value, Some(index.tag)));
-            index.insert(item.clone(), entry.clone());
-            if let CasOutcome::Applied(_) = cas_env(self.store, Expected::at(&key, tag.as_ref())?, &index, DUE_FORMAT).await? {
-                let generation = entry.generation;
-                self.enqueue(marker, entry).await?;
-                return Ok(ArmedTimer { marker: marker.clone(), generation });
-            }
+            let armed = self.insert_arm(&key, observed, item.clone(), marker, &body).await?;
+            if let Some(armed) = armed { return Ok(armed); }
         }
+    }
+
+    async fn insert_arm(
+        &self, key: &str, observed: Option<Tagged<MarkerIndex>>, item: String, marker: &DueMarker, body: &MarkerBody,
+    ) -> Result<Option<ArmedTimer>> {
+        let topology = self.bucket_map(&marker.pool).await?;
+        let shard = topology.as_ref().map_or_else(|| marker.prefix(), |map| map.value.route(marker));
+        let entry = IndexedMarker { generation: self.next_generation()?, shard, body: body.clone() };
+        let (mut index, tag) = observed.map_or_else(|| (MarkerIndex::new(), None), |index| (index.value, Some(index.tag)));
+        index.insert(item, entry.clone());
+        if let CasOutcome::Applied(_) = cas_env(self.store, Expected::at(key, tag.as_ref())?, &index, DUE_FORMAT).await? {
+            let generation = entry.generation;
+            self.enqueue(marker, entry).await?;
+            return Ok(Some(ArmedTimer { marker: marker.clone(), generation }));
+        }
+        Ok(None)
+    }
+
+    fn meet_arm(armed: &DueMarker, entry: &mut IndexedMarker, marker: &DueMarker, body: &MarkerBody, schedule: ArmSchedule) -> Meeting {
+        // A claimed, waiting or failing item is indexed later than its deadline, and its own turn comes soon.
+        // A delayed arm (`DatabaseDue::after`, carrying `body.waits`) also signals new owed work and must
+        // bring forward a pass that a prior succeeded act postponed (e.g. for a distant receipt horizon).
+        let owes_now = signals_owed_work(marker.at, body.waits.is_some(), marker.kind.pays_all_owed());
+        let as_asked = entry.body.deadline == armed.at;
+        let forward = brings_forward(schedule == ArmSchedule::Advance, owes_now, as_asked, entry.body.claim.is_some(), marker.at < armed.at);
+        let unbound = marker.kind == DueKind::Unbound;
+        // An attempt relies on the timer that it meets, so the timer keeps the later expiry, also under a claim.
+        let kept = if unbound { later_expiry(entry.body.name.clone(), body.name.as_deref()) } else { entry.body.name.clone() };
+        let extends = kept != entry.body.name;
+        let marks = due_queue_w34_step::marks_claim(entry.body.claim.as_ref().map(|claim| claim.rearmed));
+        let met = meeting(forward, unbound, entry.body.claim.is_some(), marks, extends, marker.kind == DueKind::RowDeadline);
+        entry.body.name = kept;
+        met
+    }
+
+    async fn arm_existing(
+        &self, index: &Tagged<MarkerIndex>, found: (String, DueMarker, IndexedMarker),
+        marker: &DueMarker, body: &MarkerBody, schedule: ArmSchedule,
+    ) -> Result<Option<ArmedTimer>> {
+        let (armed_item, armed, mut entry) = found;
+        let met = Self::meet_arm(&armed, &mut entry, marker, body, schedule);
+        match met {
+            Meeting::Forward | Meeting::Renewed => {
+                let work = entry.work(armed);
+                let held = due_queue_w41_step::Slot { at: work.marker.at, deadline: entry.body.deadline, waits: entry.body.waits };
+                let slot = due_queue_w41_step::rescheduled(met == Meeting::Forward, held, marker.at, body.waits);
+                let at = slot.at;
+                entry.body.deadline = slot.deadline;
+                entry.body.waits = slot.waits;
+                if let Some(work) = self.replace_occurrence(index.clone(), &work, at, entry.body).await? {
+                    return Ok(Some(ArmedTimer { marker: work.marker, generation: work.generation }));
+                }
+                return Ok(None);
+            }
+            Meeting::Written => {
+                if let Some(claim) = entry.body.claim.as_mut() { claim.rearmed = true; }
+                let mut value = index.value.clone();
+                value.insert(armed_item, entry.clone());
+                if cas_env(self.store, Expected::held(&index.tag), &value, DUE_FORMAT).await?.applied().is_none() {
+                    return Ok(None);
+                }
+            }
+            Meeting::Kept => {}
+        }
+        let generation = entry.generation;
+        self.enqueue(&armed, entry).await?;
+        Ok(Some(ArmedTimer { marker: armed, generation }))
     }
 
     async fn enqueue(&self, marker: &DueMarker, mut entry: IndexedMarker) -> Result<Option<DueBucket>> {
@@ -1680,43 +1702,53 @@ impl DueRegisters<'_> {
     async fn retime_occurrence(&self, work: &DueWork, now: Millis, at: Millis, attempt: Attempt<'_>, ends: bool) -> Result<Option<Retimed>> {
         let key = subject_key(&work.marker.pool, work.marker.subject())?;
         let item = work.marker.index_key();
-        let every_end = matches!(work.marker.kind, DueKind::ScopeJob | DueKind::Maintenance);
         loop {
             let Some(index) = read_env::<MarkerIndex>(self.store, &key, DUE_FORMAT).await? else { return Ok(None) };
             let Some(entry) = index.value.get(&item).filter(|entry| entry.generation == work.generation) else {
                 return Ok(None);
             };
-            let rearmed = entry.body.claim.as_ref().is_some_and(|claim| claim.rearmed);
-            let again = fires_again_now(every_end, attempt == Attempt::Succeeded, work.marker.kind.pays_all_owed(), rearmed);
-            let at = due_step::retime_target_instant(ends, again, now, at);
-            let prior = entry.body.tries();
-            let tries = tries_after(prior, attempt.tried());
-            let Tries { failures, first: failing_since, last: failed_at } = tries;
-            let claim = attempt.claim(&work.shard, entry.body.claim.clone());
-            let mut body = MarkerBody { failures, failing_since, failed_at, claim, waits: Some(meant_wait(now, at)), ..entry.body.clone() };
-            if due_step::retime_updates_deadline(attempt == Attempt::Succeeded, work.marker.kind.pays_all_owed()) {
-                body.deadline = due_step::due_time_non_negative(at);
-            }
-            // The winning CAS advances the visit before any slow work. Renewals,
-            // re-arms, moves and backoff carry that same turn with the occurrence.
-            if due_step::advances_archive_turn(
-                matches!(attempt, Attempt::Claim { .. }), work.marker.kind == DueKind::AfterErase, work.marker.id.ends_with("-a"),
-            ) {
-                let invalid = || invalid_key(&work.key());
-                let mut after: rtdb_attachment::due::AfterErase = serde_json::from_str(body.name.as_deref().ok_or_else(invalid)?)
-                    .map_err(|_| invalid())?;
-                if !work.marker.names_after_erase(work.marker.db().ok_or_else(invalid)?, &after) {
-                    return Err(invalid());
-                }
-                let rtdb_attachment::due::AfterErasePurpose::ReviewArchive { turn } = &mut after.purpose else { return Err(invalid()) };
-                *turn = turn.wrapping_add(1);
-                body.name = Some(serde_json::to_string(&after).map_err(|_| invalid())?);
-            }
-            let (deadline, payload) = (body.deadline, body.name.clone());
+            let (at, mut body, failing) = Self::retimed_body(work, entry, attempt, ends, now, at);
+            Self::advance_archive(work, attempt, &mut body)?;
+            let (failures, failing_since, deadline, payload) = (body.failures, body.failing_since, body.deadline, body.name.clone());
             if let Some(successor) = self.replace_occurrence(index, work, at, body).await? {
-                return Ok(Some(Retimed { work: successor, failures, failing_since, failing: failing_for(prior, tries), deadline, payload }));
+                return Ok(Some(Retimed { work: successor, failures, failing_since, failing, deadline, payload }));
             }
         }
+    }
+
+    fn retimed_body(
+        work: &DueWork, entry: &IndexedMarker, attempt: Attempt<'_>, ends: bool, now: Millis, at: Millis,
+    ) -> (Millis, MarkerBody, Failing) {
+        let every_end = matches!(work.marker.kind, DueKind::ScopeJob | DueKind::Maintenance);
+        let rearmed = entry.body.claim.as_ref().is_some_and(|claim| claim.rearmed);
+        let again = fires_again_now(every_end, attempt == Attempt::Succeeded, work.marker.kind.pays_all_owed(), rearmed);
+        let at = due_step::retime_target_instant(ends, again, now, at);
+        let prior = entry.body.tries();
+        let tries = tries_after(prior, attempt.tried());
+        let Tries { failures, first: failing_since, last: failed_at } = tries;
+        let claim = attempt.claim(&work.shard, entry.body.claim.clone());
+        let mut body = MarkerBody { failures, failing_since, failed_at, claim, waits: Some(meant_wait(now, at)), ..entry.body.clone() };
+        if due_step::retime_updates_deadline(attempt == Attempt::Succeeded, work.marker.kind.pays_all_owed()) {
+            body.deadline = due_step::due_time_non_negative(at);
+        }
+        (at, body, failing_for(prior, tries))
+    }
+
+    fn advance_archive(work: &DueWork, attempt: Attempt<'_>, body: &mut MarkerBody) -> Result<()> {
+        // The winning CAS advances the visit before any slow work. Renewals,
+        // re-arms, moves and backoff carry that same turn with the occurrence.
+        if due_step::advances_archive_turn(matches!(attempt, Attempt::Claim { .. }), work.marker.kind == DueKind::AfterErase, work.marker.id.ends_with("-a")) {
+            let invalid = || invalid_key(&work.key());
+            let mut after: crate::due::AfterErase = serde_json::from_str(body.name.as_deref().ok_or_else(invalid)?)
+                .map_err(|_| invalid())?;
+            if !work.marker.names_after_erase(work.marker.db().ok_or_else(invalid)?, &after) {
+                return Err(invalid());
+            }
+            let crate::due::AfterErasePurpose::ReviewArchive { turn } = &mut after.purpose else { return Err(invalid()) };
+            *turn = turn.wrapping_add(1);
+            body.name = Some(serde_json::to_string(&after).map_err(|_| invalid())?);
+        }
+        Ok(())
     }
 
     async fn replace_occurrence(&self, mut index: Tagged<MarkerIndex>, work: &DueWork, at: Millis, body: MarkerBody) -> Result<Option<DueWork>> {

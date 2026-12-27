@@ -7,7 +7,7 @@ set_option linter.unusedVariables false
 One item of a kind whose act does all that its database owes: a collection or a maintenance pass.
 
 Production correspondence (`shells/due-report.json`):
-- `rust/crates/cell-due/src/arm_step.rs`: `forward` and `again` (link area `due_arming`).
+- `rust/crates/cell-due/src/arm_step.rs`: `request`, `forward` and `again` (link area `due_arming`).
 - `rust/crates/cell-due/src/due_queue.rs`: `DueRegisters::arm_indexed` (`arm`), `retime_occurrence` under
   `Attempt::Claim` (`claim`), `retime_fire` and `settle` (`finish`).
 - `rust/crates/cell-due/src/due_runner/firing.rs`: `DueRunner::fire_work` (`ending`).
@@ -21,9 +21,17 @@ The model holds one item. It has no arm for a later time, and no `clear`, whose 
 
 namespace RTDB.Due.Arming
 
+/-- A delayed pass signals new work just as an immediate pass does. -/
+def request (immediate delayed paysAll : Bool) : Bool :=
+  paysAll && (immediate || delayed)
+
 /-- An arm moves the item that its subject already holds to the arm's own time. -/
 def forward (advance owesNow asAsked claimed sooner : Bool) : Bool :=
   (advance || (owesNow && asAsked)) && !claimed && sooner
+
+theorem delayed_pass_advances (immediate : Bool) :
+    forward false (request immediate true true) true false true = true := by
+  cases immediate <;> rfl
 
 /-- An item whose fire ended without settling it fires again now. -/
 def again (everyEnd succeeded paysAll rearmed : Bool) : Bool :=

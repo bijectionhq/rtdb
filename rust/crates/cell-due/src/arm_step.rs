@@ -4,7 +4,7 @@
 //! earlier act asked brings it forward. An arm that meets a claim marks it, and the end of the fire reads that mark,
 //! because the act may have read before the arm.
 //!
-//! `verification/verus/due_arming` mounts this file, and link area `due_arming` proves `forward` and `again` equal to Lean
+//! `verification/verus/due_arming` mounts this file, and link area `due_arming` proves `request`, `forward` and `again` equal to Lean
 //! `RTDB.Due.Arming`.
 
 #![allow(unexpected_cfgs)]
@@ -14,6 +14,12 @@ use vstd::prelude::*;
 
 #[cfg(verus_keep_ghost)]
 verus! {
+
+/// An immediate or explicitly delayed request brings new debt to a pass that pays all owed work.
+// lean-link: due_arming = RTDB.Due.Arming.request
+pub open spec fn request(immediate: bool, delayed: bool, pays_all: bool) -> bool {
+    (immediate || delayed) && pays_all
+}
 
 /// `advance`: the arm may move any item. `owes_now`: it is for now, and one act does all that is owed. `as_asked`: the
 /// item stands at the time it was armed for. `sooner`: the arm is for an earlier time than that.
@@ -30,6 +36,11 @@ pub open spec fn again(every_end: bool, succeeded: bool, pays_all: bool, rearmed
 }
 
 } // verus!
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == request(at == 0, delayed, pays_all)))]
+pub(crate) fn signals_owed_work(at: i64, delayed: bool, pays_all: bool) -> bool {
+    (at == 0 || delayed) && pays_all
+}
 
 /// Whether an arm moves the item that its subject already holds to the arm's own time.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == forward(advance, owes_now, as_asked, claimed, sooner)))]

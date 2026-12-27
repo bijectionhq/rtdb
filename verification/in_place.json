@@ -20657,6 +20657,7 @@
       "required": {
         "rtdb_cell_due::arm_step::brings_forward": "rust/crates/cell-due/src/arm_step.rs",
         "rtdb_cell_due::arm_step::fires_again_now": "rust/crates/cell-due/src/arm_step.rs",
+        "rtdb_cell_due::arm_step::signals_owed_work": "rust/crates/cell-due/src/arm_step.rs",
         "rtdb_cell_due::asked_dues::asked_dues_step::asked_at": "rust/crates/cell-due/src/asked_dues_step.rs",
         "rtdb_cell_due::asked_dues::asked_dues_step::destroy": "rust/crates/cell-due/src/asked_dues_step.rs",
         "rtdb_cell_due::asked_dues::asked_dues_step::immediate": "rust/crates/cell-due/src/asked_dues_step.rs",
@@ -20714,7 +20715,6 @@
         "rtdb_cell_due::due_queue::due_step::merge_child_blocked": "rust/crates/cell-due/src/due_queue/due_step.rs",
         "rtdb_cell_due::due_queue::due_step::retime_target_instant": "rust/crates/cell-due/src/due_queue/due_step.rs",
         "rtdb_cell_due::due_queue::due_step::retime_updates_deadline": "rust/crates/cell-due/src/due_queue/due_step.rs",
-        "rtdb_cell_due::due_queue::due_step::signals_owed_work": "rust/crates/cell-due/src/due_queue/due_step.rs",
         "rtdb_cell_due::due_queue::due_step::split_precheck": "rust/crates/cell-due/src/due_queue/due_step.rs",
         "rtdb_cell_due::due_queue::due_step::summary_is_empty": "rust/crates/cell-due/src/due_queue/due_step.rs",
         "rtdb_cell_due::due_queue::due_step::summary_refresh_stops": "rust/crates/cell-due/src/due_queue/due_step.rs",
@@ -20999,8 +20999,8 @@
           "defect": "Omits the initial interval before reporting pressure."
         },
         "cell_due_signals_owed_work": {
-          "function": "rtdb_cell_due::due_queue::due_step::signals_owed_work",
-          "file": "rust/crates/cell-due/src/due_queue/due_step.rs",
+          "function": "rtdb_cell_due::arm_step::signals_owed_work",
+          "file": "rust/crates/cell-due/src/arm_step.rs",
           "find": "    (at == 0 || delayed) && pays_all\n",
           "replace": "    at == 0 && pays_all\n",
           "defect": "Misses work signalled by a delayed arm."

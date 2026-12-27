@@ -252,11 +252,6 @@ pub fn unindex_store_action(index_empty: bool) -> UnindexStoreAction {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> pays_all && (delayed || at == 0)))]
-pub(super) fn signals_owed_work(at: i64, delayed: bool, pays_all: bool) -> bool {
-    (at == 0 || delayed) && pays_all
-}
-
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> !same_revision || publishing > 0))]
 pub(super) fn may_publish_minimum(same_revision: bool, publishing: usize) -> bool {
     same_revision && publishing == 0

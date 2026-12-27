@@ -1,5 +1,12 @@
 [
   {
+    "name": "delayed_arm_is_ignored",
+    "file": "rust/crates/cell-due/src/arm_step.rs",
+    "find": "    (immediate || delayed) && pays_all",
+    "replace": "    immediate && pays_all",
+    "theorem": "link_request"
+  },
+  {
     "name": "a_request_joins_the_item_that_waits",
     "file": "rust/crates/cell-due/src/arm_step.rs",
     "find": "pub open spec fn forward(advance: bool, owes_now: bool, as_asked: bool, claimed: bool, sooner: bool) -> bool {\n    (advance || (owes_now && as_asked)) && !claimed && sooner",
