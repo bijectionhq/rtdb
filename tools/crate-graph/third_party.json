@@ -4,7 +4,6 @@
   "argon2": ["auth"],
   "aws-lc-rs": ["crypto"],
   "bcrypt": ["auth"],
-  "rand_core": ["auth"],
   "sha2": "*",
   "subtle": ["auth", "crypto", "keys", "seal"]
  },
@@ -24,7 +23,7 @@
   "tonic-prost": ["adapter-server", "cell", "flight-sql"]
  },
  "L-codec": {
-  "base64": ["auth", "cell", "format", "grpc", "pg-codec", "pgwire", "session", "trust", "value"],
+  "base64": ["auth", "cell", "format", "grpc", "pg-codec", "pgwire", "session", "trust", "value", "wire"],
   "bincode": ["derivation", "fold-persisted", "index-witness", "tx", "tx-contract", "typed"],
   "ciborium": ["erase-ledger", "erasure", "fold-persisted", "query-scan", "session", "value", "writer"],
   "flatbuffers": ["arrow-ipc", "format", "ipc"],

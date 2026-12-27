@@ -61,17 +61,19 @@ VOCABULARY = {
         'the dial that a member handshake makes'),
     'rtdb-plan': (('rtdb-eval', 'rtdb-query', 'rtdb-sql', 'rtdb-xtql'),
         'the names, statements and parameters of a plan'),
-    'rtdb-principal': (('rtdb-auth',),
-        'the names of users'),
+    'rtdb-schema-vocab': (('rtdb-format',),
+        'the event data validity rules that the storage codecs report'),
     'rtdb-store': (('rtdb-lineage', 'rtdb-log'),
         'the keys and races of a register'),
+    'rtdb-trust': (('rtdb-auth',),
+        'the names of principals that authentication admits'),
     'rtdb-tx': (('rtdb-writer',),
         'the refusals of the decision that the writer runs'),
-    'rtdb-value': (('rtdb-columnar', 'rtdb-domain', 'rtdb-index', 'rtdb-ipc', 'rtdb-typed'),
+    'rtdb-value': (('rtdb-columnar', 'rtdb-domain', 'rtdb-index', 'rtdb-ipc', 'rtdb-seal', 'rtdb-typed'),
         'the values, names and encodings that every crate above holds'),
 }
 
-READ = re.compile(r'(?<![A-Za-z0-9_:])(?:::\s*)?(rtdb_[a-z0-9_]+)\s*::\s*(errors\b|\{)')
+READ = re.compile(r'(?<![A-Za-z0-9_:])(?:::\s*)?(rtdb_[a-z0-9_]+)\s*::\s*(?:[a-z][a-z0-9_]*\s*::\s*)*(errors\b|\{)')
 
 
 def reads(name, source):
@@ -132,6 +134,7 @@ def selftest():
         ('a lower band', 'rtdb-query', 'fn f() { g(rtdb_columnar::errors::X) }\n', 0),
         ('a declared base', 'rtdb-sql', 'use rtdb_plan::{errors::SQL_ERROR, Expr};\n', 0),
         ('a sibling', 'rtdb-fold-persisted', 'fn f() { g(rtdb_erase_ledger::errors::X) }\n', 1),
+        ('a nested error module', 'rtdb-catalog', 'use rtdb_writer::task::errors::X;', 1),
         ('a sibling in a use tree', 'rtdb-fold-persisted', 'use rtdb_erase_ledger::{\n    Ledger,\n    errors::{X, Y},\n};\n', 1),
         ('an undeclared reader of a base', 'rtdb-query', 'use rtdb_plan::errors;\n', 1),
         ('a higher band', 'rtdb-catalog', 'fn f() { g(::rtdb_writer::errors::X) }\n', 1),
