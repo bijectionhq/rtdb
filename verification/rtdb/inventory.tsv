@@ -8355,6 +8355,8 @@ rust/crates/scalar/src/word_bits.rs	stamp_page	verus	keep	r-w1-core	The rows of 
 rust/crates/scalar/src/word_bits.rs	truth_rows	verus	keep	r-w4-query	RTDB.Query.Relational conj/disj/neg/membership/decided (link three_valued): a filter over words keeps the rows that the row path keeps	design	active
 rust/crates/scalar/src/word_bits.rs	w23_c07_steps	verus	keep	r-w1-core	W23-C07: Pure decisions for the claims of a draining node and for the halves, places and stated size of an IID filter. (w23_c07_steps)	design	active
 rust/crates/scalar/src/word_bits.rs	xor_window	verus	keep	r-w1-core	Window of the XOR float codec: one form for each value, written and read (xor_window)	design	active
+rust/crates/schema-vocab/src/event.rs	w8_ffc_steps	verus	keep	r-w1-core	Pure state-machine steps carved from columnar/builders, schema-vocab/event, format/{event,batch_ipc}, and fold-persisted/{head,timeseries_store,snapshot} (w8_ffc_steps)	design	active
+rust/crates/schema-vocab/src/event/event_step.rs	w8_ffc_steps	verus	keep	r-w1-core	Pure state-machine steps carved from columnar/builders, schema-vocab/event, format/{event,batch_ipc}, and fold-persisted/{head,timeseries_store,snapshot} (w8_ffc_steps)	design	active
 rust/crates/schema-vocab/src/index_declaration.rs	w16_c10_steps	verus	keep	r-w1-core	W16-C10: Pure decisions for timeline segments, derived indexes, key slots, change columns, applied plans and operator openings. (w16_c10_steps)	inferred	active
 rust/crates/schema-vocab/src/index_declaration/index_declaration_step.rs	w16_c10_steps	verus	keep	r-w1-core	W16-C10: Pure decisions for timeline segments, derived indexes, key slots, change columns, applied plans and operator openings. (w16_c10_steps)	design	active
 rust/crates/schema-vocab/src/index_declaration/names.rs	w16_c10_steps	verus	keep	r-w1-core	Derived kind names occupy one storage component and fit the index alphabet	design	active
@@ -11462,6 +11464,8 @@ rust/crates/value/src/hashing.rs	reply_inputs	verus	keep	r-w10-system	Bijection 
 rust/crates/value/src/held.rs	operator_row	verus	keep	r-w4-query	RTDB.Query.Arithmetic: a row's operator gives the exact result in the kind that the table of operators gives (operator_row)	design	active
 rust/crates/value/src/held.rs	value_identity	verus	keep	r-w1-core	VALUE-IDENTITY: equal trees have equal bytes and different trees have different bytes	design	active
 rust/crates/value/src/held.rs	w23_c05_steps	verus	keep	r-w1-core	W23-C05: Spatial requests, UTM and UPS grids, heads of flattened values, doubt about storage writes, built-in side indexes and kept mutation plans. (w23_c05_steps)	design	active
+rust/crates/value/src/hll.rs	w18_c05_steps	verus	keep	r-w1-core	W18-C05: Pure decisions for lease spaces, upload claims, Apply rows and charges, join comparisons, analytical readers and HyperLogLog sketches. (w18_c05_steps)	design	active
+rust/crates/value/src/hll/hll_step.rs	w18_c05_steps	verus	keep	r-w1-core	W18-C05: Pure decisions for lease spaces, upload claims, Apply rows and charges, join comparisons, analytical readers and HyperLogLog sketches. (w18_c05_steps)	design	active
 rust/crates/value/src/id.rs	entity_handle	verus	keep	r-w1-core	The bytes of a typed identity	inferred	active
 rust/crates/value/src/id.rs	ordered_selection	verus	keep	r-w4-query	RTDB.Repr.Heap for the ordered page: comparator-decided ties, canonical order and conserved heads	inferred	active
 rust/crates/value/src/id.rs	placement_intervals	verus	keep	r-w1-core	Entry points for stated row addresses (placement_intervals)	design	active

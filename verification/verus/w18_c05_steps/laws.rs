@@ -70,7 +70,7 @@ proof fn a_range_in_a_batch_fits_a_larger_one(start: int, end: int, rows: int, m
 
 /// Sketches of one length have one number of registers, so their union pairs every register.
 proof fn one_length_is_one_register_count(one: int, other: int)
-    requires hll_step::bytes_of(one) == hll_step::bytes_of(other),
+    requires crate::value_hll_step::bytes_of(one) == crate::value_hll_step::bytes_of(other),
     ensures one == other,
 {
 }

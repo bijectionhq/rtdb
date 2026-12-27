@@ -1,5 +1,5 @@
 {
-  "summary": "Pure state-machine, validation, framing, and accounting steps carved from columnar/builders, format/{event,batch_ipc}, and fold-persisted/{head,persisted/timeseries_store,snapshot}.",
+  "summary": "Pure state-machine, validation, framing, and accounting steps carved from columnar/builders, schema-vocab/event, format/{event,batch_ipc}, and fold-persisted/{head,persisted/timeseries_store,snapshot}.",
   "caller_sources": [
     "rust/crates/columnar/src/builders.rs",
     "rust/crates/format/src/event.rs",
@@ -7,7 +7,8 @@
     "rust/crates/fold-persisted/src/head.rs",
     "rust/crates/fold-persisted/src/persisted/timeseries_store.rs",
     "rust/crates/fold-persisted/src/persisted/timeseries_store/root_bytes.rs",
-    "rust/crates/fold-persisted/src/snapshot/snapshot.rs"
+    "rust/crates/fold-persisted/src/snapshot/snapshot.rs",
+    "rust/crates/schema-vocab/src/event.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -31,7 +32,7 @@
     "proof::event_step::digest_copy_len": "rust/crates/format/src/event/event_step.rs",
     "proof::event_step::document_allocation_step": "rust/crates/format/src/event/event_step.rs",
     "proof::event_step::document_bytes_step": "rust/crates/format/src/event/event_step.rs",
-    "proof::event_step::event_admission_nonempty": "rust/crates/format/src/event/event_step.rs",
+    "proof::schema_event_step::event_admission_nonempty": "rust/crates/schema-vocab/src/event/event_step.rs",
     "proof::event_step::event_has_put_document": "rust/crates/format/src/event/event_step.rs",
     "proof::event_step::is_exact_image_phase": "rust/crates/format/src/event/event_step.rs",
     "proof::event_step::is_writer_phase": "rust/crates/format/src/event/event_step.rs",
@@ -340,14 +341,14 @@
       "defect": "Accepts zero-length admission payloads.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/event/event_step.rs",
+          "file": "rust/crates/schema-vocab/src/event/event_step.rs",
           "find": "    len > 0\n}",
           "replace": "    len >= 0\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/event/event_step.rs",
+          "file": "rust/crates/schema-vocab/src/event/event_step.rs",
           "function": "event_admission_nonempty",
           "category": "postcondition not satisfied"
         }

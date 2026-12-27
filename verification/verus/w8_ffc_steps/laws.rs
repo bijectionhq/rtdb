@@ -85,7 +85,7 @@ fn event_layout_and_evidence_invariants_hold(doc: usize, hdr: usize, beside: usi
     assert(dc9 == 23usize);
     let dc40 = event_step::digest_copy_len(40);
     assert(dc40 == 0usize);
-    let adm0 = event_step::event_admission_nonempty(0);
+    let adm0 = crate::schema_event_step::event_admission_nonempty(0);
     assert(!adm0);
     let bind64 = event_step::decision_binding_len_valid(64);
     assert(bind64);
