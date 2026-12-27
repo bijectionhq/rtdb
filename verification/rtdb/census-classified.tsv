@@ -39310,6 +39310,7 @@ rust/crates/typed-model/src/query.rs	admit_group	shell	thin query shell delegati
 rust/crates/typed-model/src/query.rs	admits_expired	shell	thin query shell delegating pure projection/shape/group/count decisions to verified query_step
 rust/crates/typed-model/src/query.rs	admits_section	shell	thin query shell delegating pure projection/shape/group/count decisions to verified query_step
 rust/crates/typed-model/src/query.rs	apply	shell	thin query shell delegating pure projection/shape/group/count decisions to verified query_step
+rust/crates/typed-model/src/query.rs	asked	shell	Assembles reader premises from the table, shape, cursor and predicate projections, using expiry_access for filter visibility and order.
 rust/crates/typed-model/src/query.rs	beyond_ceiling	shell	thin query shell delegating pure projection/shape/group/count decisions to verified query_step
 rust/crates/typed-model/src/query.rs	check	shell	thin query shell delegating pure projection/shape/group/count decisions to verified query_step
 rust/crates/typed-model/src/query.rs	check_aggregate_shape	shell	thin query shell delegating pure projection/shape/group/count decisions to verified query_step
@@ -39333,6 +39334,8 @@ rust/crates/typed-model/src/query.rs	current	shell	tells the state of a running 
 rust/crates/typed-model/src/query.rs	cursor_fits_position	shell	thin query shell delegating pure projection/shape/group/count decisions to verified query_step
 rust/crates/typed-model/src/query.rs	decimal_sum	shell	thin query shell delegating pure projection/shape/group/count decisions to verified query_step
 rust/crates/typed-model/src/query.rs	exact_sum	shell	thin query shell delegating pure projection/shape/group/count decisions to verified query_step
+rust/crates/typed-model/src/query.rs	expiry_access	shell	Projects id equality and row order into premise::filter_scope and premise::expiry_order.
+rust/crates/typed-model/src/query.rs	expiry_range	shell	Lazily calls the filter walker and range extractor for premise::ordered_expiry_range.
 rust/crates/typed-model/src/query.rs	finish	shell	thin query shell delegating pure projection/shape/group/count decisions to verified query_step
 rust/crates/typed-model/src/query.rs	finish_fragment	shell	thin query shell delegating pure projection/shape/group/count decisions to verified query_step
 rust/crates/typed-model/src/query.rs	finish_releasing	shell	thin query shell delegating pure projection/shape/group/count decisions to verified query_step
@@ -39374,6 +39377,7 @@ rust/crates/typed-model/src/query.rs	take_extremum	shell	thin query shell delega
 rust/crates/typed-model/src/query.rs	total_group_given	shell	thin query shell delegating pure projection/shape/group/count decisions to verified query_step
 rust/crates/typed-model/src/query.rs	unit_page_key	shell	thin query shell delegating pure projection/shape/group/count decisions to verified query_step
 rust/crates/typed-model/src/query.rs	update_occupied_group	shell	thin query shell delegating pure projection/shape/group/count decisions to verified query_step
+rust/crates/typed-model/src/query.rs	valid_times	shell	Erases the timestamp payload of each valid-time selector for the reader premise.
 rust/crates/typed-model/src/query/carry.rs	carry	shell	Rebuilds each answer variant with its supplied cursor and derived witness conversions.
 rust/crates/typed-model/src/query/carry.rs	carry_derived	shell	maps the derived witnesses; every other field stays
 rust/crates/typed-model/src/query/carry.rs	carry_footprints	shell	Maps the caller's witness conversion over component footprints in order.

@@ -73,7 +73,7 @@ pub use spatial_join::{JOIN_LEFT_ROWS, JoinCursor, JoinRight, NEAREST_PER};
 pub use staged::{MAX_STAGED_BYTES, MAX_STAGED_EDITS, Staged};
 
 use names::{Given, Held, Misgrouped, Use};
-use premise::{Asked, Author, Carried, Filtered, Inside, Kind, Refusal, Times};
+use premise::{Asked, Author, Carried, Inside, Kind, Refusal, Times};
 
 /// What a function that serves one shape says of a query of another. Its caller matched the shape before.
 const OTHER_SHAPE: &str = "The query does not have the shape that this read serves";
@@ -450,35 +450,51 @@ impl Query {
         }
     }
 
-    /// The facts of the request that its reader takes for granted.
-    pub fn asked(&self, def: &TableDef) -> Asked {
+    fn expiry_range(&self) -> bool {
+        use crate::filter::Column;
+        let ordered = self.orders_by_expiry();
+        let Some(filter) = &self.predicate.filter else { return false };
+        let only_expiry = ordered && filter.references_only(&|column| *column == Column::Expires);
+        let bounded = only_expiry && crate::seek::expiry_range(filter).is_some();
+        premise::ordered_expiry_range(ordered, only_expiry, bounded)
+    }
+
+    fn valid_times(&self) -> Times {
+        match self.predicate.valid {
+            ValidSelect::All => Times::All,
+            ValidSelect::At(_) => Times::At,
+            ValidSelect::Present(_) => Times::Present,
+            ValidSelect::Overlaps(_) => Times::Window,
+        }
+    }
+
+    fn expiry_access(&self) -> (premise::Filtered, bool) {
         use crate::filter::{Column, Compare, Filter};
         let predicate = &self.predicate;
-        let expiry_range = self.orders_by_expiry() && predicate.filter.as_ref().is_some_and(|filter| {
-            filter.references_only(&|column| *column == Column::Expires) && crate::seek::expiry_range(filter).is_some()
-        });
+        let expiry_range = self.expiry_range();
+        let one_id = matches!(&predicate.filter,
+            Some(Filter::Compare { column: Column::Id, op: Compare::Eq, value: Value::Id(_) }));
+        let filtered = premise::filter_scope(predicate.filter.is_some(), one_id, expiry_range);
+        let primary = !expiry_range
+            && matches!(&self.shape, Shape::Rows { order, .. } if crate::read::primary_order(predicate, order));
+        (filtered, premise::expiry_order(expiry_range, primary))
+    }
+
+    /// The facts of the request that its reader takes for granted.
+    pub fn asked(&self, def: &TableDef) -> Asked {
+        let predicate = &self.predicate;
+        let (filtered, allowed_expiry_order) = self.expiry_access();
         Asked {
             kind: self.kind(),
             inside: self.inside(),
             staged: !self.staged.is_empty(),
             members: predicate.has_membership(),
             every_place: predicate.every_place(),
-            filtered: match &predicate.filter {
-                None => Filtered::No,
-                Some(Filter::Compare { column: Column::Id, op: Compare::Eq, value: Value::Id(_) }) => Filtered::BySystemColumn,
-                Some(_) if expiry_range => Filtered::BySystemColumn,
-                Some(_) => Filtered::Otherwise,
-            },
+            filtered,
             names_unit: matches!(self.shape, Shape::UnitRows { .. }) && crate::read::query_posting(self).is_some(),
-            times: match predicate.valid {
-                ValidSelect::All => Times::All,
-                ValidSelect::At(_) => Times::At,
-                ValidSelect::Present(_) => Times::Present,
-                ValidSelect::Overlaps(_) => Times::Window,
-            },
+            times: self.valid_times(),
             expired: self.reads_expiry(),
-            allowed_expiry_order: expiry_range
-                || matches!(&self.shape, Shape::Rows { order, .. } if crate::read::primary_order(predicate, order)),
+            allowed_expiry_order,
             moving: matches!(self.shape, Shape::Total { frame: Some(frame), .. } if frame.moving_valid_time),
             expires: def.expires,
             series: def.instant_series(),

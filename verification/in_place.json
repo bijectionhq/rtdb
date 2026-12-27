@@ -127093,7 +127093,10 @@
         "rtdb_typed_model::query::page_admission::page_admission_step::radius_admitted": "rust/crates/typed-model/src/query/page_admission/page_admission_step.rs",
         "rtdb_typed_model::query::page_admission::page_admission_step::rank_admitted": "rust/crates/typed-model/src/query/page_admission/page_admission_step.rs",
         "rtdb_typed_model::query::premise::a_page_inside_a_section_reads_committed_rows": "rust/crates/typed-model/src/query/premise.rs",
+        "rtdb_typed_model::query::premise::expiry_order": "rust/crates/typed-model/src/query/premise.rs",
+        "rtdb_typed_model::query::premise::filter_scope": "rust/crates/typed-model/src/query/premise.rs",
         "rtdb_typed_model::query::premise::may_go_on": "rust/crates/typed-model/src/query/premise.rs",
+        "rtdb_typed_model::query::premise::ordered_expiry_range": "rust/crates/typed-model/src/query/premise.rs",
         "rtdb_typed_model::query::premise::position_fits": "rust/crates/typed-model/src/query/premise.rs",
         "rtdb_typed_model::query::premise::refused": "rust/crates/typed-model/src/query/premise.rs",
         "rtdb_typed_model::query::query_step::admit_group_release_bytes": "rust/crates/typed-model/src/query/query_step.rs",
@@ -128444,6 +128447,27 @@
           "file": "rust/crates/typed-model/src/query/series_admission_step.rs",
           "find": "SeriesOrder::Single => false,\n        SeriesOrder::Around(now) => crosses_present",
           "replace": "SeriesOrder::Single => true,\n        SeriesOrder::Around(now) => crosses_present"
+        },
+        "premise_expiry_order": {
+          "function": "rtdb_typed_model::query::premise::expiry_order",
+          "file": "rust/crates/typed-model/src/query/premise.rs",
+          "find": "    ordered_range || primary",
+          "replace": "    ordered_range",
+          "defect": "A primary walk is denied its expiry order."
+        },
+        "premise_filter_scope": {
+          "function": "rtdb_typed_model::query::premise::filter_scope",
+          "file": "rust/crates/typed-model/src/query/premise.rs",
+          "find": "else if one_id || ordered_range { Filtered::BySystemColumn }",
+          "replace": "else if one_id { Filtered::BySystemColumn }",
+          "defect": "An ordered expiry range is mistaken for a filter on user data."
+        },
+        "premise_ordered_expiry_range": {
+          "function": "rtdb_typed_model::query::premise::ordered_expiry_range",
+          "file": "rust/crates/typed-model/src/query/premise.rs",
+          "find": "    ordered && only_expiry && bounded",
+          "replace": "    ordered && bounded",
+          "defect": "A range that also reads a user column qualifies for expiry access."
         },
         "primary_loses_start_precision": {
           "function": "rtdb_typed_model::query::row_admission_step::primary_bounds",

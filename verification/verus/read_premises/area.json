@@ -7,12 +7,66 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::premise::expiry_order": "rust/crates/typed-model/src/query/premise.rs",
+    "proof::premise::ordered_expiry_range": "rust/crates/typed-model/src/query/premise.rs",
+    "proof::premise::filter_scope": "rust/crates/typed-model/src/query/premise.rs",
     "proof::premise::may_go_on": "rust/crates/typed-model/src/query/premise.rs",
     "proof::premise::refused": "rust/crates/typed-model/src/query/premise.rs",
     "proof::premise::position_fits": "rust/crates/typed-model/src/query/premise.rs",
     "proof::premise::a_page_inside_a_section_reads_committed_rows": "rust/crates/typed-model/src/query/premise.rs"
   },
   "controls": {
+    "read_premises_expiry_order": {
+      "defect": "A primary walk is denied its expiry order.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-model/src/query/premise.rs",
+          "find": "    ordered_range || primary",
+          "replace": "    ordered_range"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-model/src/query/premise.rs",
+          "function": "expiry_order",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "read_premises_ordered_expiry_range": {
+      "defect": "A range that also reads a user column qualifies for expiry access.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-model/src/query/premise.rs",
+          "find": "    ordered && only_expiry && bounded",
+          "replace": "    ordered && bounded"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-model/src/query/premise.rs",
+          "function": "ordered_expiry_range",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "read_premises_filter_scope": {
+      "defect": "An ordered expiry range is mistaken for a filter on user data.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-model/src/query/premise.rs",
+          "find": "else if one_id || ordered_range { Filtered::BySystemColumn }",
+          "replace": "else if one_id { Filtered::BySystemColumn }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-model/src/query/premise.rs",
+          "function": "filter_scope",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "staged_rows_reach_the_primary_walk": {
       "defect": "The primary walk gets staged rows, and its page leaves them out without a word.",
       "mutate": [

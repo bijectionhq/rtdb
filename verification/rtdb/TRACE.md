@@ -1534,7 +1534,7 @@ The table says what is registered. A run record says what passed.
 | [`read_conflict`](../verus/read_conflict/area.json) | 10 | 12 | `rust/crates/fold-persisted/src/persisted/read_set/footprint/reach.rs` |
 | [`read_pieces`](../verus/read_pieces/area.json) | 17 | 17 | `rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs` |
 | [`read_pin`](../verus/read_pin/area.json) | 6 | 3 | `rust/crates/writer/src/pipeline/read_pins/pin_step.rs` |
-| [`read_premises`](../verus/read_premises/area.json) | 4 | 7 | `rust/crates/typed-model/src/query/premise.rs` |
+| [`read_premises`](../verus/read_premises/area.json) | 7 | 10 | `rust/crates/typed-model/src/query/premise.rs` |
 | [`read_restarts`](../verus/read_restarts/area.json) | 9 | 13 | `rust/crates/session/src/restart/step.rs` |
 | [`read_rules`](../verus/read_rules/area.json) | 6 | 5 | `rust/crates/columnar/src/read_rules.rs` |
 | [`read_selection`](../verus/read_selection/area.json) | 26 | 21 | `rust/crates/adapter-feeds/src/ordered_reads/erase_line.rs`, `rust/crates/database/src/attached/open_limit.rs`, `rust/crates/database/src/head_source.rs`, `rust/crates/database/src/replica/quorum_proof.rs`, `rust/crates/history/src/attachment/placement.rs`, `rust/crates/history/src/attachment/read_bound.rs`, `rust/crates/history/src/attachment/read_selector.rs` |

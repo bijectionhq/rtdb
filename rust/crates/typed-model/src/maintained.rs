@@ -111,3 +111,15 @@ fn an_empty_decimal_group_and_an_overflow_differ_only_in_live_answers() -> Resul
     assert_eq!(group.answer_value(), Value::Decimal { scale: 0, unscaled: 1 });
     Ok(())
 }
+
+#[test]
+fn a_contributing_zero_is_a_decimal_until_retracted() -> Result<(), Refusal> {
+    let mut group = DecimalGroup::new(2);
+    assert_eq!(group.answer::<()>()?, Cell::Null);
+    group.change(2, 0, 1)?;
+    assert_eq!(group.answer::<()>()?, Cell::Decimal { scale: 2, unscaled: 0 });
+    assert_ne!(group.answer_value(), Value::Null);
+    group.change(2, 0, -1)?;
+    assert_eq!(group.answer_value(), Value::Null);
+    Ok(())
+}

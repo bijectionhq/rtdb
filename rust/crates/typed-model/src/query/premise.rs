@@ -175,6 +175,44 @@ pub(super) proof fn a_page_inside_a_section_reads_committed_rows(asked: Asked)
 }
 }
 
+/// A system-column filter reveals only a single id or the ordered expiry range.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is No) == !present,
+    (out is BySystemColumn) == (present && (one_id || ordered_range)),
+    (out is Otherwise) == (present && !one_id && !ordered_range),
+))]
+pub(super) fn filter_scope(present: bool, one_id: bool, ordered_range: bool) -> Filtered {
+    if !present { Filtered::No }
+    else if one_id || ordered_range { Filtered::BySystemColumn }
+    else { Filtered::Otherwise }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (ordered && only_expiry && bounded)))]
+pub(super) fn ordered_expiry_range(ordered: bool, only_expiry: bool, bounded: bool) -> bool {
+    ordered && only_expiry && bounded
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (ordered_range || primary)))]
+pub(super) fn expiry_order(ordered_range: bool, primary: bool) -> bool {
+    ordered_range || primary
+}
+
+#[cfg(test)]
+#[test]
+fn expiry_filters_require_both_a_range_and_its_order() {
+    assert!(matches!(filter_scope(false, false, false), Filtered::No));
+    assert!(matches!(filter_scope(true, true, false), Filtered::BySystemColumn));
+    for (ordered, only, bounded) in [(false, true, true), (true, false, true), (true, true, false)] {
+        let range = ordered_expiry_range(ordered, only, bounded);
+        assert!(matches!(filter_scope(true, false, range), Filtered::Otherwise));
+        assert!(!expiry_order(range, false));
+        assert!(expiry_order(range, true));
+    }
+    let range = ordered_expiry_range(true, true, true);
+    assert!(matches!(filter_scope(true, false, range), Filtered::BySystemColumn));
+    assert!(expiry_order(range, false));
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == goes_on_inside(kind, inside)))]
 pub(super) fn may_go_on(kind: Kind, inside: Inside) -> bool {
     match inside {
