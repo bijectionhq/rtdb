@@ -630,7 +630,7 @@ class ControlPlaneShellTests(ShellCase):
              "self.require_reach_or_own_order(capability, creator, database, &key, OwnOrder::Drop(database)).await.map_err(before)?;",
              ""),
             ("a hosted fork checks its parent before the desk, and a replay shows only a child of that parent",
-             "self.desk.replay_fork(caller, &key, now, &cell_req)",
+             "self.desk.replay_fork(caller, &replay.key, now, &cell_req)",
              'self.desk.replay_fork(caller, &req.retry_key.receipt_key("other"), now, &cell_req)'),
             ("a hosted fork checks its parent before the desk, and a replay shows only a child of that parent",
              "let key = req.retry_key.receipt_key(caller.principal());",
@@ -654,10 +654,10 @@ class ControlPlaneShellTests(ShellCase):
              "self.recorded_source(capability, child, parent, cut, &req.feed_key).await.map_err(before)?;",
              ""),
             ("a grant over one database attaches only a fork of it",
-             "if prepared.is_some_and(|source| source.parent == parent) {",
+             "if hosted_step::prepared_by(prepared.map(|source| source.parent.0.as_u128()), parent.0.as_u128()) {",
              "if prepared.is_some() {"),
             ("a grant over one database attaches only a fork of it",
-             "self.require_own_order(&reservation, fork).await.map_err(before)?;",
+             "self.require_own_order(reservation, fork).await.map_err(before)?;",
              ""),
             ("a grant over one database binds only names that begin with its id",
              "Self::require_own_name(capability, req.name.as_ref()).map_err(before)?;",
@@ -729,7 +729,7 @@ class ControlPlaneShellTests(ShellCase):
         self.check_forbidden_replacements("lifecycle-receipts", "a read view that hands out what it wraps, or an order",
             "    pub fn cell(&self) -> &Cell { self.0.cell() }", ("    pub fn desk(&self) -> &LifecycleDesk { &self.0 }",))
         # A new request that asks nothing, one that asks too late, and one that hides under a wildcard.
-        first = "            Request::Suspend(req) => {\n"
+        first = "            Request::Suspend(req) => self.dispatch_suspend(caller, creator, capability, acts, req).await,\n"
         self.check_forbidden_replacements("lifecycle-receipts", unasked, first, (
             "            Request::Merge(req) => self.merge(caller, req).await,\n" + first,
         ))

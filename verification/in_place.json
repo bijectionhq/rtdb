@@ -4110,6 +4110,7 @@
         "rtdb_adapter_server::cell::lifecycle::hosted_step::discard_another_is_forbidden": "rust/crates/adapter-server/src/cell/lifecycle/hosted_step.rs",
         "rtdb_adapter_server::cell::lifecycle::hosted_step::fork_replay_terms_conflict": "rust/crates/adapter-server/src/cell/lifecycle/hosted_step.rs",
         "rtdb_adapter_server::cell::lifecycle::hosted_step::placement_refusal_masked": "rust/crates/adapter-server/src/cell/lifecycle/hosted_step.rs",
+        "rtdb_adapter_server::cell::lifecycle::hosted_step::prepared_by": "rust/crates/adapter-server/src/cell/lifecycle/hosted_step.rs",
         "rtdb_adapter_server::cell::lifecycle::hosted_step::recorded_source_admitted": "rust/crates/adapter-server/src/cell/lifecycle/hosted_step.rs",
         "rtdb_adapter_server::cell::lifecycle::hosted_step::refused_birth_needs_reach": "rust/crates/adapter-server/src/cell/lifecycle/hosted_step.rs",
         "rtdb_adapter_server::cell::lifecycle::hosted_step::replay_end": "rust/crates/adapter-server/src/cell/lifecycle/hosted_step.rs",
@@ -4121,6 +4122,7 @@
         "rtdb_adapter_server::cell::lifecycle::hosted_step::split_source_unrestricted": "rust/crates/adapter-server/src/cell/lifecycle/hosted_step.rs",
         "rtdb_adapter_server::cell::lifecycle::hosted_step::standing_quarantine_refused": "rust/crates/adapter-server/src/cell/lifecycle/hosted_step.rs",
         "rtdb_adapter_server::cell::lifecycle::hosted_step::suspension_anchor_is_genesis": "rust/crates/adapter-server/src/cell/lifecycle/hosted_step.rs",
+        "rtdb_adapter_server::cell::lifecycle::hosted_step::term_mismatch": "rust/crates/adapter-server/src/cell/lifecycle/hosted_step.rs",
         "rtdb_adapter_server::cell::lifecycle::hosted_step::terminal_cause_is_split": "rust/crates/adapter-server/src/cell/lifecycle/hosted_step.rs",
         "rtdb_adapter_server::cell::lifecycle::in_place::in_place_w40_step::followed": "rust/crates/adapter-server/src/cell/lifecycle/in_place/in_place_w40_step.rs",
         "rtdb_adapter_server::cell::lifecycle::in_place::in_place_w40_step::is_judged": "rust/crates/adapter-server/src/cell/lifecycle/in_place/in_place_w40_step.rs",
@@ -4816,6 +4818,12 @@
           "find": "    every && !filtered\n}",
           "replace": "    every\n}"
         },
+        "a_missing_signed_term_matches": {
+          "function": "rtdb_adapter_server::cell::lifecycle::hosted_step::term_mismatch",
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/hosted_step.rs",
+          "find": "Some(None) => true,\n        Some(Some(equal))",
+          "replace": "Some(None) => false,\n        Some(Some(equal))"
+        },
         "a_page_ends_past_the_feed": {
           "function": "rtdb_adapter_server::verbs::change_step::page_fits",
           "file": "rust/crates/adapter-server/src/verbs/change_step.rs",
@@ -4935,6 +4943,12 @@
           "file": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
           "find": "recorded && digest == 32",
           "replace": "recorded && digest <= 32"
+        },
+        "attach_accepts_another_parent": {
+          "function": "rtdb_adapter_server::cell::lifecycle::hosted_step::prepared_by",
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/hosted_step.rs",
+          "find": "Some(source) => source == parent, None => false",
+          "replace": "Some(_) => true, None => false"
         },
         "capture_forgets_snapshot": {
           "function": "rtdb_adapter_server::data::adapter::authority_step::read_scope",

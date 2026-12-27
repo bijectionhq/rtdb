@@ -257,3 +257,44 @@ pub fn suspension_anchor_is_genesis(head_position: u64) -> bool {
 pub fn standing_quarantine_refused(is_no_writer: bool, quarantined: bool) -> bool {
     is_no_writer && quarantined
 }
+
+/// A prepared source permits a reach check only for the granted parent.
+/// Otherwise only the caller's own reservation can authorize attachment.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (prepared == Some(parent)),
+))]
+pub(super) fn prepared_by(prepared: Option<u128>, parent: u128) -> bool {
+    match prepared { Some(source) => source == parent, None => false }
+}
+
+/// An omitted request term imposes no comparison. A requested term must have a matching signed value.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (comparison != None && comparison != Some(Some(true))),
+))]
+pub(super) fn term_mismatch(comparison: Option<Option<bool>>) -> bool {
+    match comparison {
+        None => false,
+        Some(None) => true,
+        Some(Some(equal)) => !equal,
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+mod replay_tests {
+    use super::{prepared_by, term_mismatch};
+
+    #[test]
+    fn only_a_matching_source_allows_reach_instead_of_ownership() {
+        assert!(prepared_by(Some(3), 3));
+        assert!(!prepared_by(Some(2), 3));
+        assert!(!prepared_by(None, 3));
+    }
+
+    #[test]
+    fn an_absent_signature_conflicts_only_with_an_explicit_term() {
+        assert!(!term_mismatch(None));
+        assert!(term_mismatch(Some(None)));
+        assert!(term_mismatch(Some(Some(false))));
+        assert!(!term_mismatch(Some(Some(true))));
+    }
+}

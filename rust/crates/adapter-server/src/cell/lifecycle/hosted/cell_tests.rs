@@ -1224,7 +1224,7 @@ async fn an_account_orders_no_birth_and_no_attach() {
         child: db, fork_retry_key: rtdb_cell_records::records::ForkRetryKey::from_wire(&[0; 32]).unwrap(), name: None,
         audience: AttachAudience::Inherited(None), ceilings: Default::default(),
     };
-    for order in [Request::Create(create), Request::Attach(attach)] {
+    for order in [Request::Publish(Publication::Create(create)), Request::Publish(Publication::Attach(attach))] {
         let refused = reason_of(api.dispatch(&caller, Some(&account), None, order).await);
         assert!(matches!(refused, Err(Reason::LifecycleCapabilityRequired(_))));
     }

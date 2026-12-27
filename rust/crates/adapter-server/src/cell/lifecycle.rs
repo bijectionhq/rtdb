@@ -40,15 +40,21 @@ type Ordered<T> = std::result::Result<T, Refused>;
 /// A lifecycle order, which [`LifecycleApi`] maps onto a `LifecycleRequest`.
 #[derive(Clone, Debug, PartialEq)]
 enum Request {
-    Create(DecodedCreate),
+    Publish(Publication),
     Drop(DecodedDrop),
     Fork(DecodedFork),
     DiscardFork(DecodedFork),
-    Attach(DecodedAttach),
     Restore(DecodedRestore),
     SealTerminal(DecodedSealTerminal),
     Suspend(DecodedSuspend),
     Resume(DecodedResume),
+}
+
+/// Only publication asks Control to establish an audience from the authenticated creator.
+#[derive(Clone, Debug, PartialEq)]
+enum Publication {
+    Create(DecodedCreate),
+    Attach(DecodedAttach),
 }
 
 /// Rendered wire lifecycle reply.
@@ -86,10 +92,10 @@ pub struct ForkedChild {
 impl Request {
     fn verb(&self) -> Verb {
         match self {
-            Self::Create(_) => Verb::Create,
+            Self::Publish(Publication::Create(_)) => Verb::Create,
             Self::Drop(_) => Verb::Drop,
             Self::Fork(_) | Self::DiscardFork(_) => self.fork_verb(),
-            Self::Attach(request) => verb_step::attachment(matches!(&request.audience, crate::protocol::decode::cell::AttachAudience::Fresh { .. })),
+            Self::Publish(Publication::Attach(request)) => verb_step::attachment(matches!(&request.audience, crate::protocol::decode::cell::AttachAudience::Fresh { .. })),
             Self::Restore(_) => Verb::Restore,
             Self::SealTerminal(request) => verb_step::terminal(request.evidence.split_children.len()),
             Self::Suspend(_) | Self::Resume(_) => self.standing_verb(),
@@ -171,7 +177,7 @@ impl BoundLifecycle {
 /// The control plane's lifecycle actions. Each is idempotent under the request's retry key.
 impl BoundLifecycle {
     pub async fn create(&self, request: DecodedCreate) -> Ordered<proto::Created> {
-        match self.run(Request::Create(request)).await? {
+        match self.run(Request::Publish(Publication::Create(request))).await? {
             Done::Created(created) => Ok(created),
             _ => Err(Refused::open(unavailable())),
         }
@@ -225,7 +231,7 @@ impl BoundLifecycle {
     }
 
     pub async fn attach(&self, request: DecodedAttach) -> Ordered<proto::Created> {
-        match self.run(Request::Attach(request)).await? {
+        match self.run(Request::Publish(Publication::Attach(request))).await? {
             Done::Created(created) => Ok(created),
             _ => Err(Refused::open(unavailable())),
         }
