@@ -233,7 +233,7 @@ fn divided(n: &Wide, by: &Wide) -> (u64, Rest) {
 
 /// `numerator * 2^up / denominator` units rounded once to binary64 with ties to even.
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
-    requires 0 < number(*numerator) < pow2(2240), number(*denominator) > 0, up <= 1074,
+    requires 0 < number(*numerator) < pow2(2240), 0 < number(*denominator) < pow2(2240), up <= 1074,
     ensures out <= super::nearest::INFINITE, rounds((number(*numerator) * pow2(up as nat)) as int, number(*denominator) as int, out),
 ))]
 pub(super) fn rounded_ratio(numerator: &Wide, denominator: &Wide, up: u32) -> u64 {

@@ -122,6 +122,8 @@ impl ExactSum {
         #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             lemma2_to64(); lemma2_to64_rest();
+            vstd::arithmetic::power2::lemma_pow2_adds(64, 64);
+            vstd::arithmetic::power2::lemma_pow2_strictly_increases(128, 2240);
             low_is_below_its_place(size@, LIMBS as nat);
             place_is_a_power(LIMBS as nat);
             assert forall|tally: Tally| #[trigger] self.stands(tally) && tally.fits() && spans(tally.sum)

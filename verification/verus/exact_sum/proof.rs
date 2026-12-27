@@ -27,6 +27,9 @@ pub mod magnitude;
 #[path = "../../../rust/crates/value/src/exact_sum/digits.rs"]
 pub mod digits;
 
+#[path = "../../../rust/crates/value/src/exact_sum/wide_step.rs"]
+pub mod wide_step;
+
 pub mod wide;
 
 #[path = "../../../rust/crates/value/src/exact_sum/ratio.rs"]

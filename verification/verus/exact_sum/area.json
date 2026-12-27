@@ -28,9 +28,21 @@
     "--verify-module",
     "laws",
     "--verify-module",
-    "limbs"
+    "limbs",
+    "--verify-module",
+    "wide_step",
+    "--verify-module",
+    "wide"
   ],
   "required_functions": {
+    "proof::wide_step::lowest_half": "rust/crates/value/src/exact_sum/wide_step.rs",
+    "proof::wide_step::halves": "rust/crates/value/src/exact_sum/wide_step.rs",
+    "proof::wide::below_next_digit": "verification/verus/exact_sum/wide.rs",
+    "proof::wide::bits": "verification/verus/exact_sum/wide.rs",
+    "proof::wide::digit": "verification/verus/exact_sum/wide.rs",
+    "proof::wide::at_least": "verification/verus/exact_sum/wide.rs",
+    "proof::wide::of_halves": "verification/verus/exact_sum/wide.rs",
+    "proof::wide::of": "verification/verus/exact_sum/wide.rs",
     "proof::ratio::divided": "rust/crates/value/src/exact_sum/ratio.rs",
     "proof::ratio::of_limbs": "rust/crates/value/src/exact_sum/ratio.rs",
     "proof::ratio::one_more_limb_in_halves": "rust/crates/value/src/exact_sum/ratio.rs",
@@ -103,6 +115,46 @@
     "proof::laws::changes_stand_for_the_rows": "verification/verus/exact_sum/laws.rs"
   },
   "controls": {
+    "input_lowest_half": {
+      "defect": "Drops the upper half of what is left of a number.",
+      "mutate": [{"file": "rust/crates/value/src/exact_sum/wide_step.rs", "find": "((n % 0x1_0000_0000) as u32, n / 0x1_0000_0000)", "replace": "((n % 0x1_0000_0000) as u32, n / 0x1_0000_0000_0000_0000)"}],
+      "expect": [{"file": "rust/crates/value/src/exact_sum/wide_step.rs", "function": "lowest_half", "category": "postcondition not satisfied"}]
+    },
+    "input_halves": {
+      "defect": "Writes the two lowest digits in the wrong order.",
+      "mutate": [{"file": "rust/crates/value/src/exact_sum/wide_step.rs", "find": "[first, second, third, rest as u32]", "replace": "[second, first, third, rest as u32]"}],
+      "expect": [{"file": "rust/crates/value/src/exact_sum/wide_step.rs", "function": "halves", "category": "postcondition not satisfied"}]
+    },
+    "wrong_below_next_digit": {
+      "defect": "Advances only 31 places per digit.",
+      "mutate": [{"file": "verification/verus/exact_sum/wide.rs", "find": "assert(32 * i + 32 == 32 * count);", "replace": "assert(32 * i + 31 == 32 * count);"}],
+      "expect": [{"file": "verification/verus/exact_sum/wide.rs", "function": "below_next_digit", "category": "assertion failed"}]
+    },
+    "wrong_bits": {
+      "defect": "Reports the zero-based top bit instead of the bit length.",
+      "mutate": [{"file": "verification/verus/exact_sum/wide.rs", "find": "return at as u64 * 32 + width;", "replace": "return at as u64 * 32 + width - 1;"}],
+      "expect": [{"file": "verification/verus/exact_sum/wide.rs", "function": "bits", "category": "postcondition not satisfied"}]
+    },
+    "wrong_digit": {
+      "defect": "Extends a short number with ones.",
+      "mutate": [{"file": "verification/verus/exact_sum/wide.rs", "find": "        0\n    }\n}", "replace": "        1\n    }\n}"}],
+      "expect": [{"file": "verification/verus/exact_sum/wide.rs", "function": "digit", "category": "postcondition not satisfied"}]
+    },
+    "wrong_at_least": {
+      "defect": "Reverses the comparison of the two numbers.",
+      "mutate": [{"file": "verification/verus/exact_sum/wide.rs", "find": "    ge\n}", "replace": "    !ge\n}"}],
+      "expect": [{"file": "verification/verus/exact_sum/wide.rs", "function": "at_least", "category": "postcondition not satisfied"}]
+    },
+    "wrong_of_halves": {
+      "defect": "Discards every input digit.",
+      "mutate": [{"file": "verification/verus/exact_sum/wide.rs", "find": "    Wide { held }", "replace": "    Wide { held: Vec::new() }"}],
+      "expect": [{"file": "verification/verus/exact_sum/wide.rs", "function": "of_halves", "category": "postcondition not satisfied"}]
+    },
+    "wrong_of": {
+      "defect": "Converts every 128-bit input to zero.",
+      "mutate": [{"file": "verification/verus/exact_sum/wide.rs", "find": "    of_halves(&digits)", "replace": "    of_halves(&[0u32; 4])"}],
+      "expect": [{"file": "verification/verus/exact_sum/wide.rs", "function": "of", "category": "postcondition not satisfied"}]
+    },
     "a_rest_above_half_is_a_half": {
       "defect": "A rest above half of the divisor counts as half.",
       "mutate": [
