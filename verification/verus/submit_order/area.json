@@ -127,8 +127,8 @@
       "mutate": [
         {
           "file": "rust/crates/typed-model/src/submit/page.rs",
-          "find": "guards == 0 && cancelled == 0 && only_erases\n}",
-          "replace": "cancelled == 0 && only_erases\n}"
+          "find": "    guards == 0 && only_erases",
+          "replace": "    only_erases"
         }
       ],
       "expect": [

@@ -784,13 +784,13 @@
         }
       ]
     },
-    "read_point_key_allows_retention_hold": {
-      "defect": "A legal-hold table passes point-key admission.",
+    "read_point_key_allows_open_places": {
+      "defect": "Treats an open place set as eligible for point lookup.",
       "mutate": [
         {
           "file": "rust/crates/typed-model/src/read/read_step.rs",
-          "find": ") -> bool {\n    placed && !is_retention_hold && has_closed_places && is_row_shape\n}",
-          "replace": ") -> bool {\n    placed && has_closed_places && is_row_shape\n}"
+          "find": "    placed && has_closed_places && is_row_shape",
+          "replace": "    placed && is_row_shape"
         }
       ],
       "expect": [

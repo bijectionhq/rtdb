@@ -40,9 +40,9 @@ theorem link_visible (current selected beyond : Bool) :
 #print axioms link_visible
 #print axioms PageLaws.expiry_hit_requires_live_posting
 
-theorem link_admits_point_key_query (placed retentionHold closed rows : Bool) :
-    admits_point_key_query placed retentionHold closed rows ↔ PageLaws.pointEligible placed retentionHold closed rows := by
-  cases retentionHold <;> simp [admits_point_key_query, PageLaws.pointEligible, and_assoc]
+theorem link_admits_point_key_query (placed closed rows : Bool) :
+    admits_point_key_query placed closed rows ↔ PageLaws.pointEligible placed closed rows := by
+  simp [admits_point_key_query, PageLaws.pointEligible, and_assoc]
 
 theorem link_restricts_primary (points : Bool) (narrowed : Option Bool) :
     restricts_primary points narrowed ↔ PageLaws.restrictedPrimary points narrowed := by

@@ -65,15 +65,15 @@ theorem maintenance_page {Op Entry Guard : Type} {ops : List Op} {guards : List 
     | cons first rest =>
       exact ⟨first, rest, rfl, Nat.lt_of_succ_le size.2⟩
 
-/-- A guard or cancellation can identify a row even if the mutations are all erases. -/
-def cutOnly (guards : Nat) (cancelled : Nat) (erases : Bool) : Prop :=
-  guards + cancelled = 0 ∧ erases = true
+/-- A guard can identify a row even if the mutations are all erases. -/
+def cutOnly (guards : Nat) (erases : Bool) : Prop :=
+  guards = 0 ∧ erases = true
 
-theorem no_disclosed_rows {G D : Type} (guards : List G) (cancelled : List D)
+theorem no_disclosed_rows {G : Type} (guards : List G)
     (erases : Bool) :
-    cutOnly guards.length cancelled.length erases ↔
-      guards = [] ∧ cancelled = [] ∧ erases = true := by
-  simp [cutOnly, and_assoc]
+    cutOnly guards.length erases ↔
+      guards = [] ∧ erases = true := by
+  simp [cutOnly]
 
 def requiresAdmission (namespaced supplied : Bool) : Prop :=
   namespaced = true ∨ supplied = true

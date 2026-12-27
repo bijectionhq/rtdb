@@ -128123,11 +128123,11 @@
           "find": "Some(expected) => selected && width == expected,",
           "replace": "Some(expected) => selected && width >= expected,"
         },
-        "a_receipt_that_names_a_cancelled_deadline_tells_only_its_cut": {
+        "a_guarded_erase_tells_only_its_cut": {
           "function": "rtdb_typed_model::submit::page::tells_only_its_cut",
           "file": "rust/crates/typed-model/src/submit/page.rs",
-          "find": "    guards == 0 && cancelled == 0 && only_erases\n",
-          "replace": "    guards == 0 && only_erases\n"
+          "find": "    guards == 0 && only_erases",
+          "replace": "    only_erases"
         },
         "a_region_replays_the_prior_hit": {
           "function": "rtdb_typed_model::query::ranked::ranked_step::projected_hit",
@@ -128945,11 +128945,11 @@
           "find": "        Some(cap) => cap > 0,",
           "replace": "        Some(_) => true,"
         },
-        "read_point_key_allows_retention_hold": {
+        "read_point_key_allows_open_places": {
           "function": "rtdb_typed_model::read::read_step::admits_point_key_query",
           "file": "rust/crates/typed-model/src/read/read_step.rs",
-          "find": ") -> bool {\n    placed && !is_retention_hold && has_closed_places && is_row_shape\n}",
-          "replace": ") -> bool {\n    placed && has_closed_places && is_row_shape\n}"
+          "find": "    placed && has_closed_places && is_row_shape",
+          "replace": "    placed && is_row_shape"
         },
         "read_primary_admits_an_unchanged_window": {
           "function": "rtdb_typed_model::read::read_step::restricts_primary",

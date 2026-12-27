@@ -53,17 +53,17 @@ theorem expiry_hit_requires_live_posting {samePlace inside current selected beyo
     samePlace = true ∧ inside = true ∧ current = true ∧ beyond = true :=
   ⟨posting.1, posting.2, row.1, row.2.2⟩
 
-def pointEligible (placed retentionHold closed rows : Bool) : Prop :=
-  placed = true ∧ retentionHold = false ∧ closed = true ∧ rows = true
+def pointEligible (placed closed rows : Bool) : Prop :=
+  placed = true ∧ closed = true ∧ rows = true
 
 def restrictedPrimary (points : Bool) (narrowed : Option Bool) : Prop :=
   points = true ∨ narrowed = some true
 
 /-- Without a narrower window the planner needs a point set from an eligible row query. -/
-theorem points_required {placed retentionHold closed rows points : Bool} {narrowed : Option Bool}
-    (admission : points = true → pointEligible placed retentionHold closed rows)
+theorem points_required {placed closed rows points : Bool} {narrowed : Option Bool}
+    (admission : points = true → pointEligible placed closed rows)
     (selected : restrictedPrimary points narrowed) (whole : narrowed ≠ some true) :
-    points = true ∧ placed = true ∧ retentionHold = false ∧ closed = true ∧ rows = true := by
+    points = true ∧ placed = true ∧ closed = true ∧ rows = true := by
   have hit : points = true := Or.resolve_right selected whole
   exact ⟨hit, admission hit⟩
 

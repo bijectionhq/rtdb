@@ -42,9 +42,9 @@ theorem link_is_filled (entries limit : Nat) :
     is_filled entries limit ↔ Submission.filled entries limit := by
   simp [is_filled, Submission.filled]
 
-theorem link_tells_only_its_cut (guards : Nat) (cancelled : Nat) (erases : Bool) :
-    tells_only_its_cut guards cancelled erases ↔
-      Submission.cutOnly guards cancelled erases := by
+theorem link_tells_only_its_cut (guards : Nat) (erases : Bool) :
+    tells_only_its_cut guards erases ↔
+      Submission.cutOnly guards erases := by
   cases erases <;> simp [tells_only_its_cut, Submission.cutOnly]
 
 #print axioms link_lease_fits
