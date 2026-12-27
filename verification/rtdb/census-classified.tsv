@@ -30281,11 +30281,14 @@ rust/crates/reclaim-ledger/src/collection/keeper_release.rs	take_over_segment	sh
 rust/crates/reclaim-ledger/src/collection/keeper_release.rs	work_index	shell	reads the pool and reconstructs the canonical database index
 rust/crates/reclaim-ledger/src/collection/keeper_release.rs	work_key	shell	projects the database index into the pool directory
 rust/crates/reclaim-ledger/src/collection/keeper_release/parked_prefix.rs	accept	shell	keeps a bounded sorted window of segment and successor identities
-rust/crates/reclaim-ledger/src/collection/keeper_release/parked_prefix.rs	advance	shell	advances one bounded chain or listing step and refuses an unsettled or competing copy
-rust/crates/reclaim-ledger/src/collection/keeper_release/parked_prefix.rs	finish	shell	requires exact barrier coverage and another complete listing for any remaining name window
+rust/crates/reclaim-ledger/src/collection/keeper_release/parked_prefix.rs	advance	shell	Drives bounded ancestry steps and hands the checked link count to the listing.
+rust/crates/reclaim-ledger/src/collection/keeper_release/parked_prefix.rs	finish	shell	Applies window_step and resets the listing and bounded window together on restart.
+rust/crates/reclaim-ledger/src/collection/keeper_release/parked_prefix.rs	follow_tails	shell	Follows bounded predecessor probes and refuses any tail reaching the log start.
+rust/crates/reclaim-ledger/src/collection/keeper_release/parked_prefix.rs	inspect	shell	Drains pending tails before reading another page and forwards the window decision.
 rust/crates/reclaim-ledger/src/collection/keeper_release/parked_prefix.rs	new	shell	begins at the named checkpoint or one possible overflow tail
-rust/crates/reclaim-ledger/src/collection/keeper_release/parked_prefix.rs	observe	shell	frontier::holds_barrier guards every copy and the window checks distinct identities
-rust/crates/reclaim-ledger/src/collection/keeper_release/parked_prefix.rs	step	shell	reads a predecessor row and advances the exact extent and cycle guard
+rust/crates/reclaim-ledger/src/collection/keeper_release/parked_prefix.rs	observe	shell	Applies copy_step to the observed span before recording names and tails.
+rust/crates/reclaim-ledger/src/collection/keeper_release/parked_prefix.rs	read_page	shell	Lists one page and forwards every decoded row to observe.
+rust/crates/reclaim-ledger/src/collection/keeper_release/parked_prefix.rs	step	shell	Reads the predecessor and applies path_step before updating the cycle guard.
 rust/crates/reclaim-ledger/src/collection/late_writes.rs	destroy_late_key	shell	settles before and after the puncture under before_cut and is_gone, forwarding a failed cut to unless_family_gone
 rust/crates/reclaim-ledger/src/collection/late_writes.rs	destroy_late_ring	shell	reads the ring inventory and probes names outside the upload set, maps name_step to evidence or refusal, and delegates retirement to condemn and settlement to is_gone
 rust/crates/reclaim-ledger/src/collection/late_writes.rs	destroy_late_writes	shell	Lists staged payloads and groups writer claims by the ring returned by late_claim::step. The shared-reach shell pins staged and grouped cuts, failure recording and the final told answer.

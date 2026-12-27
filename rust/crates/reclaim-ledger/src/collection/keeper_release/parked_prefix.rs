@@ -55,12 +55,9 @@ impl Path {
         let Some((bytes, _)) = ledger.store.get_tagged(&key).await? else { return Ok(Step::Gap) };
         let row = SegmentRetirement::decode(&bytes)?;
         let span = row.extent;
-        if span.end != self.end { return Ok(Step::Gap); }
-        if let Some(tip) = barrier {
-            if row.state.deadline().is_none() || span.end == u64::MAX || (self.count == 0 && span.base != tip.base) {
-                return Ok(Step::Gap);
-            }
-        }
+        if !frontier::path_step(
+            self.end, span.base, span.end, barrier.map(|tip| tip.base), row.state.deadline().is_some(), self.count == 0,
+        ) { return Ok(Step::Gap); }
         self.count = self.count.checked_add(1).ok_or_else(malformed_retirement)?;
         if span.begins_log { return Ok(Step::Start); }
         let Some(parent) = span.predecessor else { return Ok(Step::Gap) };
@@ -111,13 +108,10 @@ impl Names {
         let link = frontier::Link {
             id, base: span.base, end: span.end, begins_log: span.begins_log, predecessor: span.predecessor,
         };
-        if frontier::holds_barrier(link, row.state.deadline().is_some(), barrier.id, barrier.base, barrier.end) {
-            return false;
-        }
-        if id == barrier.id {
-            if self.exact || span.base != barrier.base || span.end != barrier.end { return false; }
-            self.exact = true;
-        }
+        let Some(exact) = frontier::copy_step(
+            link, row.state.deadline().is_some(), barrier.id, barrier.base, barrier.end, self.exact,
+        ) else { return false };
+        self.exact = exact;
         if !self.accept(Name::Segment(id)) { return false; }
         if span.begins_log || span.predecessor.is_some() {
             if !self.accept(Name::Successor(span.predecessor)) { return false; }
@@ -130,16 +124,56 @@ impl Names {
         true
     }
 
-    fn finish(&mut self, links: usize) -> DepartureProgress {
-        if !self.exact || self.rows < links { return DepartureProgress::Waiting; }
-        // Every settled link read before this listing is present throughout
-        // it (X-24). The journal can only refine unknown ancestry and retains
-        // settled rows until disposal. Equality leaves no room for a duplicate,
-        // disconnected copy or rival successor, even for equal empty spans.
-        if self.rows == links || !self.overflow { return DepartureProgress::Complete; }
-        let after = self.keys.last().copied();
-        *self = Self { after, ..Self::default() };
-        DepartureProgress::More
+    async fn read_page(
+        &mut self, ledger: &CollectionRecords<'_>, database: Uuid, barrier: Barrier, walk: &mut ListingWalk,
+    ) -> Result<bool> {
+        let directory = CollectionKind::SegmentRetirement.of(database)?.into_key();
+        let page = ledger.store.list_page(&directory, walk.asks().flatten(), KEEPER_RELEASES_PER_PASS).await?;
+        walk.advance(page.next, Some(&directory))?;
+        for row in ledger.segment_rows(database, &page.entries).await {
+            let (id, row) = row?;
+            if !self.observe(barrier, id.as_u128(), row) { return Ok(false); }
+        }
+        Ok(true)
+    }
+
+    async fn follow_tails(&mut self, ledger: &CollectionRecords<'_>, database: Uuid) -> Result<bool> {
+        for _ in 0..KEEPER_RELEASES_PER_PASS {
+            let Some(path) = self.tails.last_mut() else { break };
+            match path.step(ledger, database, None).await? {
+                Step::Start => return Ok(false),
+                Step::Parent => {}
+                Step::Gap => { self.tails.pop(); }
+            }
+        }
+        Ok(true)
+    }
+
+    fn finish(&mut self, links: usize, walk: &mut ListingWalk) -> DepartureProgress {
+        use frontier::WindowStep;
+        match frontier::window_step(walk.asks().is_some(), !self.tails.is_empty(), self.exact, self.rows, links, self.overflow) {
+            WindowStep::Read => DepartureProgress::More,
+            WindowStep::Wait => DepartureProgress::Waiting,
+            WindowStep::Complete => DepartureProgress::Complete,
+            WindowStep::Restart => {
+                let after = self.keys.last().copied();
+                *self = Self { after, ..Self::default() };
+                *walk = ListingWalk::begin();
+                DepartureProgress::More
+            }
+        }
+    }
+
+    async fn inspect(
+        &mut self, ledger: &CollectionRecords<'_>, database: Uuid, barrier: Barrier, links: usize, walk: &mut ListingWalk,
+    ) -> Result<DepartureProgress> {
+        let accepted = if self.tails.is_empty() {
+            self.read_page(ledger, database, barrier, walk).await?
+        } else {
+            self.follow_tails(ledger, database).await?
+        };
+        if !accepted { return Ok(DepartureProgress::Waiting); }
+        Ok(self.finish(links, walk))
     }
 }
 
@@ -170,32 +204,7 @@ impl ParkedPrefix {
                 }
                 Ok(DepartureProgress::More)
             }
-            Phase::Copies { links, walk, window } => {
-                if window.tails.is_empty() {
-                    let directory = CollectionKind::SegmentRetirement.of(database)?.into_key();
-                    let page = ledger.store.list_page(&directory, walk.asks().flatten(), KEEPER_RELEASES_PER_PASS).await?;
-                    walk.advance(page.next, Some(&directory))?;
-                    for row in ledger.segment_rows(database, &page.entries).await {
-                        let (id, row) = row?;
-                        if !window.observe(self.barrier, id.as_u128(), row) {
-                            return Ok(DepartureProgress::Waiting);
-                        }
-                    }
-                } else {
-                    for _ in 0..KEEPER_RELEASES_PER_PASS {
-                        let Some(path) = window.tails.last_mut() else { break };
-                        match path.step(ledger, database, None).await? {
-                            Step::Start => return Ok(DepartureProgress::Waiting),
-                            Step::Parent => {}
-                            Step::Gap => { window.tails.pop(); }
-                        }
-                    }
-                }
-                if walk.asks().is_some() || !window.tails.is_empty() { return Ok(DepartureProgress::More); }
-                let progress = window.finish(*links);
-                if progress == DepartureProgress::More { *walk = ListingWalk::begin(); }
-                Ok(progress)
-            }
+            Phase::Copies { links, walk, window } => window.inspect(ledger, database, self.barrier, *links, walk).await,
         }
     }
 }

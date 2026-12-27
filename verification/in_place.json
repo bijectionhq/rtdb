@@ -91776,6 +91776,9 @@
         "rtdb_reclaim_ledger::collection::frontier::first_base": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
         "rtdb_reclaim_ledger::collection::frontier::from_journal": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
         "rtdb_reclaim_ledger::collection::frontier::gap": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+        "rtdb_reclaim_ledger::collection::frontier::path_step": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+        "rtdb_reclaim_ledger::collection::frontier::copy_step": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+        "rtdb_reclaim_ledger::collection::frontier::window_step": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
         "rtdb_reclaim_ledger::collection::frontier::holds_barrier": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
         "rtdb_reclaim_ledger::collection::frontier::key_order": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
         "rtdb_reclaim_ledger::collection::frontier::link_reader": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
@@ -92388,6 +92391,48 @@
           "find": "if register.is_some() { return register; }",
           "replace": "if register.is_some() { return disposal; }",
           "defect": "Loses a database register when the disposal projection is absent."
+        },
+        "parked_unsettled_link": {
+          "function": "rtdb_reclaim_ledger::collection::frontier::path_step",
+          "file": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+          "find": "Some(tip) => settled && end != u64::MAX",
+          "replace": "Some(tip) => end != u64::MAX",
+          "defect": "Follows an unsettled link in the barrier chain."
+        },
+        "parked_wrong_tip": {
+          "function": "rtdb_reclaim_ledger::collection::frontier::path_step",
+          "file": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+          "find": "end != u64::MAX && (!first || base == tip)",
+          "replace": "end != u64::MAX",
+          "defect": "Accepts a first link on the wrong base."
+        },
+        "parked_unsettled_copy": {
+          "function": "rtdb_reclaim_ledger::collection::frontier::copy_step",
+          "file": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+          "find": "if holds_barrier(row, settled, id, base, end) { return None; }",
+          "replace": "if holds_barrier(row, true, id, base, end) { return None; }",
+          "defect": "Disregards unsettled overlapping copies."
+        },
+        "parked_duplicate_barrier": {
+          "function": "rtdb_reclaim_ledger::collection::frontier::copy_step",
+          "file": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+          "find": "if seen || !exact_barrier(row, id, base, end)",
+          "replace": "if !exact_barrier(row, id, base, end)",
+          "defect": "Admits a second copy of the exact barrier."
+        },
+        "parked_abandon_tails": {
+          "function": "rtdb_reclaim_ledger::collection::frontier::window_step",
+          "file": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+          "find": "if more || tails { return WindowStep::Read; }",
+          "replace": "if more { return WindowStep::Read; }",
+          "defect": "Finishes before outstanding tails are checked."
+        },
+        "parked_skip_window": {
+          "function": "rtdb_reclaim_ledger::collection::frontier::window_step",
+          "file": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+          "find": "if rows == links || !overflow { return WindowStep::Complete; }",
+          "replace": "if rows >= links || !overflow { return WindowStep::Complete; }",
+          "defect": "Accepts unexamined competing names in a later window."
         },
         "key_sweep_listed_returns_false": {
           "function": "rtdb_reclaim_ledger::collection::key_sweep::listed",

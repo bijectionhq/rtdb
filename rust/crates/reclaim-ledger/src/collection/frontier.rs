@@ -630,6 +630,54 @@ pub(super) fn holds_barrier(row: Link, settled: bool, id: u128, base: u64, end: 
     !settled && (row.id == id || row.base <= end || (row.base == base && row.end == end))
 }
 
+/// A tail probe checks continuity alone. The barrier walk must also be settled,
+/// start on the named base and leave room for a successor at each link.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (end == expected && match barrier {
+        None => true,
+        Some(tip) => settled && end < u64::MAX && (!first || base == tip),
+    }),
+))]
+pub(super) fn path_step(expected: u64, base: u64, end: u64, barrier: Option<u64>, settled: bool, first: bool) -> bool {
+    if end != expected { return false; }
+    match barrier {
+        None => true,
+        Some(tip) => settled && end != u64::MAX && (!first || base == tip),
+    }
+}
+
+/// A listing can supply the barrier exactly once and only with the checked span.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> (settled || (row.id != id && row.base > end && (row.base != base || row.end != end)))
+        && (row.id != id || (!seen && exact(row, id, base, end))),
+    out matches Some(next) ==> next == (seen || row.id == id),
+))]
+pub(super) fn copy_step(row: Link, settled: bool, id: u128, base: u64, end: u64, seen: bool) -> Option<bool> {
+    if holds_barrier(row, settled, id, base, end) { return None; }
+    if row.id != id { return Some(seen); }
+    if seen || !exact_barrier(row, id, base, end) { return None; }
+    Some(true)
+}
+
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum WindowStep { Read, Wait, Complete, Restart }
+
+/// Settled links remain present throughout the listing (X-24).
+/// Equality leaves no room for a duplicate or rival successor, even for equal empty spans.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Read <==> more || tails,
+    out is Wait <==> !more && !tails && (!exact || rows < links),
+    out is Complete <==> !more && !tails && exact && rows >= links && (rows == links || !overflow),
+    out is Restart <==> !more && !tails && exact && rows > links && overflow,
+))]
+pub(super) fn window_step(more: bool, tails: bool, exact: bool, rows: usize, links: usize, overflow: bool) -> WindowStep {
+    if more || tails { return WindowStep::Read; }
+    if !exact || rows < links { return WindowStep::Wait; }
+    if rows == links || !overflow { return WindowStep::Complete; }
+    WindowStep::Restart
+}
+
 /// Find the precise journal ordinal during the all-copy scan. A missing
 /// or unsettled barrier can refuse before allocating the successor index.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -899,4 +947,38 @@ pub(super) fn terminal<I: Copy, D: Copy, K: Fn(I) -> u128 + Copy, M: Fn(D) -> i6
         #[cfg(verus_keep_ghost)] verus_exec_expr! { Ghost(row_links(rows@, identity@)) },
         #[cfg(verus_keep_ghost)] verus_exec_expr! { Ghost(row_deadlines(rows@, view@)) },
     )
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+mod parked_tests {
+    use super::{Link, WindowStep, copy_step, path_step, window_step};
+
+    #[test]
+    fn only_a_tail_probe_may_visit_an_unsettled_or_overflowing_link() {
+        assert!(path_step(u64::MAX, 1, u64::MAX, None, false, true));
+        assert!(!path_step(u64::MAX, 1, u64::MAX, Some(1), true, true));
+        assert!(!path_step(3, 1, 3, Some(1), false, true));
+        assert!(!path_step(3, 1, 3, Some(2), true, true));
+        assert!(path_step(3, 1, 3, Some(2), true, false));
+        assert!(!path_step(2, 1, 3, None, true, false));
+    }
+
+    #[test]
+    fn an_exact_empty_barrier_must_be_unique_and_settled() {
+        let row = Link { id: 8, predecessor: Some(7), begins_log: false, base: 6, end: 5 };
+        assert_eq!(copy_step(row, true, 8, 6, 5, false), Some(true));
+        assert_eq!(copy_step(row, true, 8, 6, 5, true), None);
+        assert_eq!(copy_step(row, true, 8, 4, 5, false), None);
+        assert_eq!(copy_step(row, false, 9, 6, 5, false), None);
+    }
+
+    #[test]
+    fn a_window_finishes_only_after_all_pages_and_tails() {
+        assert_eq!(window_step(false, true, true, 3, 3, true), WindowStep::Read);
+        assert_eq!(window_step(true, false, false, 0, 3, false), WindowStep::Read);
+        assert_eq!(window_step(false, false, false, 3, 3, false), WindowStep::Wait);
+        assert_eq!(window_step(false, false, true, 2, 3, false), WindowStep::Wait);
+        assert_eq!(window_step(false, false, true, 3, 3, true), WindowStep::Complete);
+        assert_eq!(window_step(false, false, true, 4, 3, true), WindowStep::Restart);
+    }
 }
