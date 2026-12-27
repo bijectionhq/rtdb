@@ -15,7 +15,7 @@ use super::phase_step::Phase;
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Asked {
-    /// A claim, or either reservation of a birth.
+    /// A claim or a birth reservation.
     Birth,
     PublishBirth,
     /// The name goes to another database, or the database to another pool.

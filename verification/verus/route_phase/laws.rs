@@ -22,7 +22,7 @@ fn first_surviving_position_starts_the_page(after: u64, floor: u64, tip: u64, li
 
 /// ROUTE-PHASE-1: only a vacant route takes a database in, so no second pool claims one that is placed.
 proof fn only_a_vacancy_is_claimed(phase: Phase, act: Act)
-    requires after(phase, act) is Some, act is Claim || act is ReserveBirth || act is KeepBirth,
+    requires after(phase, act) is Some, act is Claim || act is ReserveBirth,
     ensures phase is Vacant,
 {
 }
@@ -42,12 +42,12 @@ proof fn a_moving_database_is_never_vacant(phase: Phase, act: Act)
 }
 
 /// ROUTE-PHASE-4: a closed pool lets each database leave, and lets each move end.
-fn a_closed_pool_lets_out(retired: bool) {
-    let vacates = pool_takes(Act::Vacate, true, retired);
-    let asks = pool_takes(Act::Reserve, true, retired);
-    let finishes = pool_takes(Act::Finish { settled: false }, true, retired);
-    let cancels = pool_takes(Act::Cancel, true, retired);
-    let aborts = pool_takes(Act::AbortAdmitted, true, retired);
+fn a_closed_pool_lets_out(settled: bool) {
+    let vacates = pool_takes(Act::Vacate, true);
+    let asks = pool_takes(Act::Reserve, true);
+    let finishes = pool_takes(Act::Finish { settled }, true);
+    let cancels = pool_takes(Act::Cancel, true);
+    let aborts = pool_takes(Act::AbortAdmitted, true);
     assert(vacates && asks && finishes && cancels && aborts);
 }
 

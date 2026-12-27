@@ -39,8 +39,7 @@ proof fn an_unlisted_edit_stops_the_listing_of_each_place(schema: bool, erased: 
 proof fn a_proposed_step_applies(asked: Asked, phase: Phase)
     requires transition_w33_step::applies(asked, phase),
     ensures match asked {
-        Asked::Birth => phase_step::after(phase, Act::Claim) is Some && phase_step::after(phase, Act::ReserveBirth) is Some
-            && phase_step::after(phase, Act::KeepBirth) is Some,
+        Asked::Birth => phase_step::after(phase, Act::Claim) is Some && phase_step::after(phase, Act::ReserveBirth) is Some,
         Asked::PublishBirth => phase_step::after(phase, Act::PublishBirth) is Some,
         Asked::Leave => phase_step::after(phase, Act::Replace) is Some && phase_step::after(phase, Act::Reserve) is Some,
         Asked::Admit => phase_step::after(phase, Act::Admit) is Some && phase_step::after(phase, Act::Cancel) is Some,
