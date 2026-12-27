@@ -2064,13 +2064,13 @@ Processes of an earlier release refuse a document with this field, so add it wit
 
 A Cell or Admin call that names an unknown feature in `x-rtdb-require` is now refused with `FAILED_PRECONDITION` and that name.
 Earlier releases ignored the name.
-A malformed `admission.served-revision` set on a Cell call is refused with `INVALID_ARGUMENT`, as on a Data call, instead of `FAILED_PRECONDITION`.
 
-=== Served revision requirement
+=== A requirement names a feature and never a build
 
-A Data call can name the RTDB commits it accepts: `x-rtdb-require: admission.served-revision=<commit>|<commit>`.
-The process that serves the call compares them with its own commit and refuses with `FAILED_PRECONDITION` when it is not listed.
-Require it only from a Store that advertises `admission.served-revision`, and not on Cell calls.
+The feature `admission.served-revision` is gone, and with it the set `admission.served-revision=<commit>|<commit>` in `x-rtdb-require`.
+A call that still carries either is refused with `FAILED_PRECONDITION`, as for every name that the release does not have.
+Require the features that the client uses. Each process that relays or serves the call judges them, as before.
+`Capabilities.revision` still tells the commit of the process, for a person to read.
 
 A refused requirement on Submit, Publish or PublishPages now carries `MAY_HAVE_APPLIED` instead of `NOT_APPLIED`.
 The check runs before the receipt lookup, so a retry that meets an older process does not show that the first attempt failed.

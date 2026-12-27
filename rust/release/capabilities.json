@@ -2,7 +2,6 @@
   "api": "rtdb.adapter.v1",
   "features": [
     "admission.current-revision",
-    "admission.served-revision",
     "cell.database-end",
     "cell.fork-attachable",
     "cell.genesis-databases",

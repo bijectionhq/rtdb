@@ -2320,10 +2320,10 @@ rust/crates/adapter-server/src/protocol/renewed.rs	capability	shell	borrows the 
 rust/crates/adapter-server/src/protocol/renewed.rs	once	shell	awaits principal revalidation at the wall clock sample before constructing the one-release witness
 rust/crates/adapter-server/src/protocol/renewed.rs	within	shell	polls the live capability and account, samples the two clocks and enacts the retry_micros and after_asking decision
 rust/crates/adapter-server/src/protocol/requirement.rs	has_feature	shell	Passes the compiled release manifest and complete name to known_feature
-rust/crates/adapter-server/src/protocol/requirement.rs	judge_requirements	shell	Reads each requirement header in order, parses every nonempty comma-delimited name and propagates the first failed parse or judgment
-rust/crates/adapter-server/src/protocol/requirement.rs	require	shell	Projects a parsed name or revision into Asked and renders the verdict from judge as the corresponding RPC status
-rust/crates/adapter-server/src/protocol/requirement.rs	require_data_features	shell	Uses the Data callee, compiled revision and the listener offer for each required name
-rust/crates/adapter-server/src/protocol/requirement.rs	require_known_features	shell	Uses the non-Data callee, compiled revision and no listener offer for each required name
+rust/crates/adapter-server/src/protocol/requirement.rs	judge_requirements	shell	Reads each requirement header in order and hands every nonempty comma-delimited name to the judge up to the first refusal
+rust/crates/adapter-server/src/protocol/requirement.rs	require	shell	Hands a name, whether the release has it and the offer to judge, and renders a refusal as the corresponding RPC status
+rust/crates/adapter-server/src/protocol/requirement.rs	require_data_features	shell	Uses the Data callee and the listener offer for each required name
+rust/crates/adapter-server/src/protocol/requirement.rs	require_known_features	shell	Uses the non-Data callee and no listener offer for each required name
 rust/crates/adapter-server/src/protocol/seal_evidence.rs	birth_evidence	shell	Wire seal-evidence proto decoding and cryptographic verification shell delegating continuity, birth, and floor decisions to seal_evidence_step and chain_page
 rust/crates/adapter-server/src/protocol/seal_evidence.rs	birth_evidence_bytes	shell	Wire seal-evidence proto decoding and cryptographic verification shell delegating continuity, birth, and floor decisions to seal_evidence_step and chain_page
 rust/crates/adapter-server/src/protocol/seal_evidence.rs	created_birth	shell	Wire seal-evidence proto decoding and cryptographic verification shell delegating continuity, birth, and floor decisions to seal_evidence_step and chain_page
@@ -2506,7 +2506,6 @@ rust/crates/adapter-server/src/verbs.rs	sealed_changes	shell	thin verb dispatch 
 rust/crates/adapter-server/src/verbs.rs	sealed_changes_reply	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-server/src/verbs.rs	sealed_read	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-server/src/verbs.rs	seals_after	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
-rust/crates/adapter-server/src/verbs.rs	served_revision	shell	Borrows the compiled RTDB revision or the empty string for an unstated build
 rust/crates/adapter-server/src/verbs.rs	serving_scope	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-server/src/verbs.rs	set_authority	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-server/src/verbs.rs	start_read_stream	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
@@ -41080,10 +41079,6 @@ rust/crates/wire/src/grpc/pool.rs	target_database	shell	encodes the id and the t
 rust/crates/wire/src/grpc/pool.rs	target_family_member	shell	passes the member destination and root home to set_target
 rust/crates/wire/src/grpc/pool.rs	target_owner_feed	shell	passes the serving owner and authorized home to set_target
 rust/crates/wire/src/lib.rs	from	shell	copies the encoded cut into the message
-rust/crates/wire/src/requirement.rs	accepts	shell	asks RevisionSet whether the served commit is a member
-rust/crates/wire/src/requirement.rs	fmt	shell	writes the feature prefix and joins ordered RevisionSet entries with a pipe
-rust/crates/wire/src/requirement.rs	new	shell	constructs a RevisionSet through its domain validator
-rust/crates/wire/src/requirement.rs	parse	shell	routes with revision_offset, splits the payload for RevisionSet and checks canonical::is_encoding against Display
 rust/crates/wire/src/status/plain.rs	anomaly	shell	code_of decides; encodes an anomaly and keeps it beside its status
 rust/crates/wire/src/status/plain.rs	anomaly_with_details	shell	puts the given details in place of those of anomaly
 rust/crates/wire/src/status/plain.rs	cancelled	shell	names the code Cancelled and hands the text to new

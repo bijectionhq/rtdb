@@ -1,7 +1,7 @@
 use crate::{lex, reply_step::{Envelope, Evidence, Selection, advances, envelope, page_evidence, select_cut}};
 use crate::{erase_observation::{Sent, observed}, refusal_step::read_dependency};
 use crate::reply_step::{Cursor, progress};
-use crate::request_step::{CursorTerm, Scalar, required_features, write_term};
+use crate::request_step::{CursorTerm, Scalar, write_term};
 use crate::refusal_step::{Cause, ReadError, diagnose, status, PAGE_BYTES, MESSAGE_SIZE};
 use crate::error::{BusyKind, IncorrectKind, Kind, LimitKind};
 use vstd::prelude::*;
@@ -55,16 +55,6 @@ fn retry_keeps_the_ordinary_bound(cause: Cause, erased: &[u8]) {
     if let ReadError::LimitExceeded { kind, limit } = error {
         assert(cause == Cause::OrdinaryLimit(kind, limit));
         assert(shrink <==> kind == PAGE_BYTES || kind == MESSAGE_SIZE);
-    }
-}
-
-/// No change of projection can change the selected revision or supply a missing one.
-fn projection_preserves_selection(revision: Option<u64>) {
-    let base = required_features(revision, false);
-    let system = required_features(revision, true);
-    assert(base is Some <==> system is Some);
-    if let (Some(a), Some(b)) = (base, system) {
-        assert(a.0 == b.0);
     }
 }
 

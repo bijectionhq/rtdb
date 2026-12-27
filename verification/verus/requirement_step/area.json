@@ -1,5 +1,5 @@
 {
-  "summary": "What a call requires of the process that answers it. A feature is met only when the release has it and the listener offers it, and a set of builds only on a Data call of a process whose build is in the set.",
+  "summary": "What a call requires of the process that answers it. A feature is met only when the release has it and the listener offers it.",
   "caller_sources": [
     "rust/crates/adapter-server/src/protocol/requirement.rs",
     "rust/crates/adapter-server/src/data/service.rs"
@@ -10,7 +10,6 @@
   "required_functions": {
     "proof::requirement_step::judge": "rust/crates/adapter-server/src/protocol/requirement_step.rs",
     "proof::laws::an_absent_feature_is_never_met": "verification/verus/requirement_step/laws.rs",
-    "proof::laws::only_a_named_build_answers_a_data_call": "verification/verus/requirement_step/laws.rs",
     "proof::laws::a_data_listener_has_to_say_what_it_offers": "verification/verus/requirement_step/laws.rs",
     "proof::requirement_step::known_feature": "rust/crates/adapter-server/src/protocol/requirement_step.rs",
     "proof::laws::listener_grants_exact_manifest_members": "verification/verus/requirement_step/laws.rs"
@@ -21,25 +20,8 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-server/src/protocol/requirement_step.rs",
-          "find": "Some(offered) => offered,\n            //",
-          "replace": "Some(_) => true,\n            //"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/protocol/requirement_step.rs",
-          "function": "judge",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_routed_call_is_held_to_a_build": {
-      "defect": "A call that another node can apply passes for the build that admits it.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/protocol/requirement_step.rs",
-          "find": "Callee::Other => return Verdict::NotHeld,",
-          "replace": "Callee::Other => accepted,"
+          "find": "Some(offered) => offered,\n        //",
+          "replace": "Some(_) => true,\n        //"
         }
       ],
       "expect": [

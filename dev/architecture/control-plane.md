@@ -2100,7 +2100,7 @@ A cell without a record is at generation 0, which admits every build.
 `SetStoreAdmission` records exactly the next generation by compare-and-set, answers a repeat of the recorded edit with its record, and refuses an edit that names an older generation.
 A rollback is a later generation that lists the earlier commit again.
 A build that states no commit is never listed.
-This record is the only authority over which build writes: the `admission.served-revision` set of a Data call says what its caller can talk to and never reaches it.
+This record is the only authority over which build writes: what a call requires says only what its caller can talk to, and never reaches it.
 
 `rtdb_cell::store_admission::StoreAdmission` is every writing node's `CellWriteFence`, and holds the region-loss enrollment beside its own judgement where a cell has one.
 One loop observes the record once a second for all databases of the node, and one observation serves checks for at most 15 seconds.

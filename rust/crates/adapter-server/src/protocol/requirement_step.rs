@@ -1,7 +1,7 @@
 //! Whether a process meets what a call requires of the process that answers it.
 //!
-//! A caller names a feature or a set of accepted builds because a process without them would answer another question. A
-//! requirement that the process does not meet is therefore refused, never ignored.
+//! A caller names a feature because a process without it would answer another question. A requirement that the process does
+//! not meet is therefore refused, never ignored.
 //!
 //! `verification/verus/requirement_step` mounts this file.
 
@@ -37,53 +37,22 @@ pub(super) fn known_feature(manifest: &[String], name: &str) -> bool {
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(crate) enum Callee {
-    /// The Data service, whose calls the process that admits them applies.
+pub(super) enum Callee {
+    /// The Data service, of which a listener can serve less than its release has.
     Data,
-    /// Another service. Control or another node can apply its call, so the build that admits it says nothing.
+    /// Another service, whose listeners have no features of their own.
     Other,
 }
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) enum Asked {
-    /// `known`: this release has the feature. `offered`: whether this listener is set up to serve it, where a listener of the
-    /// service can differ from the release.
-    Feature { known: bool, offered: Option<bool> },
-    /// `accepted`: the build of this process is in the set.
-    Revision { accepted: bool },
-}
-
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) enum Verdict {
-    Met,
-    Unmet,
-    /// A set of builds on a call that no build can be held to.
-    NotHeld,
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out is Met == match asked {
-            Asked::Feature { known, offered } => known && match offered { Some(offered) => offered, None => callee is Other },
-            Asked::Revision { accepted } => callee is Data && accepted,
-        },
-        out is NotHeld == (asked is Revision && callee is Other),
+/// `known`: this release has the feature. `offered`: whether this listener is set up to serve it, where a listener of the
+/// service can differ from the release.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (known && match offered { Some(offered) => offered, None => callee is Other }),
 ))]
-pub(super) fn judge(callee: Callee, asked: Asked) -> Verdict {
-    let met = match asked {
-        Asked::Feature { known, offered } => known && match offered {
-            Some(offered) => offered,
-            // Only a Data listener serves less than its release has, so it always says what it offers.
-            None => matches!(callee, Callee::Other),
-        },
-        Asked::Revision { accepted } => match callee {
-            Callee::Data => accepted,
-            Callee::Other => return Verdict::NotHeld,
-        },
-    };
-    if met { Verdict::Met } else { Verdict::Unmet }
+pub(super) fn judge(callee: Callee, known: bool, offered: Option<bool>) -> bool {
+    known && match offered {
+        Some(offered) => offered,
+        // Only a Data listener serves less than its release has, so it always says what it offers.
+        None => matches!(callee, Callee::Other),
+    }
 }

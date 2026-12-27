@@ -796,20 +796,16 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn every_cell_call_that_requires_a_served_revision_or_an_unknown_feature_is_refused_before_it_is_read() {
-        use rtdb_adapter_api::requirement::{REQUIRE_HEADER, SERVED_REVISION_FEATURE, ServedRevisions};
+    async fn every_cell_call_that_requires_an_unknown_feature_is_refused_before_it_is_read() {
+        use rtdb_adapter_api::requirement::REQUIRE_HEADER;
 
         let service = CellService::new(
             CellRoutes::default(), None, rtdb_effects::system::monotonic(), rtdb_effects::system::wall(),
         );
-        let accepted = ServedRevisions::new(["a".repeat(40)]).unwrap().to_string();
         let paths = [cell_paths::WATCH_SESSION, cell_paths::GRANT_ROOTS, cell_paths::ROTATE_GRANT_ROOT];
-        let required = [(accepted.as_str(), SERVED_REVISION_FEATURE), ("typed.future", "typed.future")];
-        for (path, (name, refused)) in DIRECTORY.into_iter().chain(LIFECYCLE).chain(paths)
-            .flat_map(|path| required.map(|required| (path, required)))
-        {
+        for path in DIRECTORY.into_iter().chain(LIFECYCLE).chain(paths) {
             let request = http::Request::post(path)
-                .header(REQUIRE_HEADER, format!("typed.describe, {name}"))
+                .header(REQUIRE_HEADER, "typed.describe, typed.future")
                 .body(Body::empty()).unwrap();
             let response = service.dispatch(request).await.unwrap();
             let status = Status::from_header_map(response.headers()).expect("a refused call has its status in the headers");
@@ -817,7 +813,7 @@ mod tests {
             let refusal = crate::protocol::status::decode_status_refusal(&status).unwrap();
             assert!(matches!(
                 &refusal.reason,
-                Some(proto::refusal::Reason::Unsupported(feature)) if feature.feature == refused
+                Some(proto::refusal::Reason::Unsupported(feature)) if feature.feature == "typed.future"
             ));
             assert_eq!(refusal.effect(), proto::refusal::Effect::NotApplied);
         }

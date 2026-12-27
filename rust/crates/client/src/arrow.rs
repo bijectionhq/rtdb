@@ -167,7 +167,7 @@ impl ArrowPages for HostedDatabase {
             selector: typed::ReadAt::Exact(scan.at.0).to_wire(), queries: vec![query], database: self.config.name.clone(),
             max_page_bytes: scan.max_page_bytes, ..Default::default()
         };
-        let Some(((), features)) = request_step::required_features(Some(()), scan.include_system_from) else { return Err(malformed()) };
+        let features = request_step::required_features(scan.include_system_from);
         let asked = Asked { database: self.id(), at: scan.at, after };
         let effects = &self.connections.effects;
         let reply = self.session.read(&*effects.entropy, |pause| Some(effects.clock.sleep(pause)), || async {

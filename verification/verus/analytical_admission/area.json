@@ -18,7 +18,6 @@
     "proof::request_step::write_term": "rust/crates/client/src/arrow/request_step.rs",
     "proof::laws::resume_round_trip": "verification/verus/analytical_admission/laws.rs",
     "proof::laws::resume_reencodes": "verification/verus/analytical_admission/laws.rs",
-    "proof::laws::projection_preserves_selection": "verification/verus/analytical_admission/laws.rs",
     "proof::reply_step::answer": "rust/crates/client/src/arrow/admission/reply_step.rs",
     "proof::reply_step::envelope": "rust/crates/client/src/arrow/admission/reply_step.rs",
     "proof::refusal_step::status": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
@@ -197,8 +196,8 @@
       "mutate": [
         {
           "file": "rust/crates/client/src/arrow/request_step.rs",
-          "find": "let names = if system_from",
-          "replace": "let names = if false"
+          "find": "if system_from {",
+          "replace": "if false {"
         }
       ],
       "expect": [

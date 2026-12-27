@@ -2673,8 +2673,7 @@ impl DataService {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::protocol::{requirement::{Callee, require}, status::unmet_requirement_status};
-    use rtdb_adapter_api::requirement::{Requirement, SERVED_REVISION_FEATURE, ServedRevisions};
+    use crate::protocol::status::unmet_requirement_status;
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_grpc::deadline::GRPC_TIMEOUT_HEADER;
 
@@ -2953,77 +2952,41 @@ mod tests {
         assert_eq!(refusal.effect(), proto::refusal::Effect::NotApplied);
     }
 
-    fn require_served_revision(accepted: &ServedRevisions, served: &str) -> Result<(), Status> {
-        require(Callee::Data, &Requirement::ServedRevision(accepted.clone()), served, |_| None)
-    }
-
-    fn commits(digits: &[char]) -> ServedRevisions {
-        ServedRevisions::new(digits.iter().map(|digit| digit.to_string().repeat(40))).unwrap()
-    }
-
     #[test]
-    fn a_served_revision_requirement_admits_each_listed_build_and_names_the_one_it_refuses() {
-        let (a, b, c) = ("a".repeat(40), "b".repeat(40), "c".repeat(40));
-        let upgrade = commits(&['a', 'b']);
-        require_served_revision(&upgrade, &a).unwrap();
-        require_served_revision(&upgrade, &b).unwrap();
-        assert!(require_served_revision(&commits(&['b']), &a).is_err());
-        for served in [c.as_str(), ""] {
-            let error = require_served_revision(&upgrade, served).unwrap_err();
-            assert_eq!(error.code(), tonic::Code::FailedPrecondition);
-            assert!(error.message().contains(if served.is_empty() { "no stated revision" } else { served }));
-            assert!(error.message().contains(&upgrade.to_string()));
-            let refusal = crate::protocol::status::decode_status_refusal(&error).unwrap();
-            assert!(matches!(&refusal.reason, Some(Reason::Unsupported(feature)) if feature.feature == SERVED_REVISION_FEATURE));
-            assert_eq!(refusal.effect(), proto::refusal::Effect::NotApplied);
-        }
-    }
-
-    #[test]
-    fn a_relayed_call_carries_every_served_revision_set_and_the_receiver_judges_each() {
-        assert!(advertised_capabilities(false, false, false).features.iter().any(|name| name == SERVED_REVISION_FEATURE));
+    fn a_relayed_call_carries_every_requirement_and_the_receiver_judges_each() {
         let mut metadata = MetadataMap::new();
-        metadata.append(REQUIRE_HEADER, format!("typed.describe, {SERVED_REVISION_FEATURE}").parse().unwrap());
+        metadata.append(REQUIRE_HEADER, "typed.describe".parse().unwrap());
         require_features(relayed(&metadata, ()).metadata(), false, false, false).unwrap();
 
-        // No build is both, so one of the two sets refuses in every process that runs this.
-        metadata.append(REQUIRE_HEADER, commits(&['a']).to_string().parse().unwrap());
-        metadata.append(REQUIRE_HEADER, commits(&['b']).to_string().parse().unwrap());
+        // A build is no feature, so a caller cannot be held to one.
+        metadata.append(REQUIRE_HEADER, format!("admission.served-revision={}", "a".repeat(40)).parse().unwrap());
+        metadata.append(REQUIRE_HEADER, "typed.future".parse().unwrap());
         let forwarded = relayed(&metadata, ());
         assert_eq!(forwarded.metadata().get_all(REQUIRE_HEADER).iter().count(), 3);
         let error = require_features(forwarded.metadata(), false, false, false).unwrap_err();
         assert_eq!(error.code(), tonic::Code::FailedPrecondition);
-
-        let mut malformed = MetadataMap::new();
-        malformed.append(REQUIRE_HEADER, format!("{SERVED_REVISION_FEATURE}=abc").parse().unwrap());
-        let error = require_features(&malformed, false, false, false).unwrap_err();
-        assert_eq!(error.code(), tonic::Code::InvalidArgument);
     }
 
     #[test]
     fn an_unmet_requirement_leaves_an_earlier_keyed_write_unsettled() {
-        for error in [
-            require_served_revision(&commits(&['a']), &"b".repeat(40)).unwrap_err(),
-            unmet_requirement_status("typed.future", "A required Data feature is unavailable".into()),
-        ] {
-            let expected = crate::protocol::status::decode_status_refusal(&error).unwrap().reason;
-            let code = error.code();
-            let feature = |error: &Status| {
-                let wire = error.metadata().get_bin("rtdb-error-bin").unwrap().to_bytes().unwrap();
-                rtdb_wire::error::v1::Error::decode(wire).unwrap().feature
-            };
-            let named = feature(&error);
-            let unsettled = crate::protocol::status::unsettled_write_status(error);
-            let refusal = crate::protocol::status::decode_status_refusal(&unsettled).unwrap();
-            assert_eq!(unsettled.code(), code);
-            assert_eq!(refusal.reason, expected);
-            assert_eq!(refusal.effect(), proto::refusal::Effect::MayHaveApplied);
-            assert_eq!(feature(&unsettled), named);
-            assert_eq!(
-                rtdb_wire::grpc::decode_status_anomaly(&unsettled).unwrap().effect(),
-                rtdb_value::error::OutcomeEffect::MayHaveApplied,
-            );
-        }
+        let error = unmet_requirement_status("typed.future", "A required Data feature is unavailable".into());
+        let expected = crate::protocol::status::decode_status_refusal(&error).unwrap().reason;
+        let code = error.code();
+        let feature = |error: &Status| {
+            let wire = error.metadata().get_bin("rtdb-error-bin").unwrap().to_bytes().unwrap();
+            rtdb_wire::error::v1::Error::decode(wire).unwrap().feature
+        };
+        let named = feature(&error);
+        let unsettled = crate::protocol::status::unsettled_write_status(error);
+        let refusal = crate::protocol::status::decode_status_refusal(&unsettled).unwrap();
+        assert_eq!(unsettled.code(), code);
+        assert_eq!(refusal.reason, expected);
+        assert_eq!(refusal.effect(), proto::refusal::Effect::MayHaveApplied);
+        assert_eq!(feature(&unsettled), named);
+        assert_eq!(
+            rtdb_wire::grpc::decode_status_anomaly(&unsettled).unwrap().effect(),
+            rtdb_value::error::OutcomeEffect::MayHaveApplied,
+        );
     }
 
     #[test]

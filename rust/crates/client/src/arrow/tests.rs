@@ -430,8 +430,8 @@ fn flight_status_distinguishes_a_missing_selection_from_a_missing_object() {
 
 #[test]
 fn only_system_time_changes_what_a_page_requires() {
-    assert_eq!(request_step::required_features(Some(()), false), Some(((), "typed.primary-rows")));
-    assert_eq!(request_step::required_features(Some(()), true), Some(((), "typed.primary-rows,typed.primary-rows-system-from")));
+    assert_eq!(request_step::required_features(false), "typed.primary-rows");
+    assert_eq!(request_step::required_features(true), "typed.primary-rows,typed.primary-rows-system-from");
 }
 
 /// Answers from a script, and keeps what it was asked for.

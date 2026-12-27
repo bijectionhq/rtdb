@@ -1,7 +1,7 @@
 //! Control-owned admission of the RTDB builds that may write in one cell.
 //!
 //! Every process of the cell reads the record and stops writing once its own build is not listed
-//! (`rtdb_cell::store_admission`). A caller's `ServedRevisions` never reaches it.
+//! (`rtdb_cell::store_admission`). What a caller requires of a process never reaches it.
 
 use rtdb_domain::revision::RevisionSet;
 use rtdb_store::register::{Attempts, NumberedEdit};

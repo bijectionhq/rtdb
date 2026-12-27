@@ -10917,3 +10917,9 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   Owes `cargo test --locked -p rtdb-scalar`: the order of the keys over scalars listed in ascending order, reading back, the one NaN, the one key of a decimal, and the refused keys.
   Owes the rows of `scalar_key.rs` in `verification/rtdb/census.tsv` and `inventory.tsv`, which no script has regenerated.
   Open: the module has no Verus contract. That the order of two decimal keys is `decimal_order`, and that no key begins another, rest on the unit tests and on reading.
+- **refactor(wire,adapter-server,client)!: a requirement names a feature and never a build (2026-12-27, by reading).** `admission.served-revision`, `ServedRevisions` and `Requirement` are gone. `x-rtdb-require` carries feature names alone, and `required_features` of the Arrow scan takes no selected build.
+  Owes `cargo test --locked` of `rtdb-wire`, `rtdb-adapter-server` (filters `requirement`, `required_feature`, `an_unmet_requirement`, `every_cell_call`), `rtdb-client` (filter `arrow`) and `rtdb-cell-records`, and `rust/release/test_build.py`.
+  Owes the Verus areas `requirement_step`, `wire_rules` and `analytical_admission` with their controls, and Cargo Verus of `rtdb-adapter-server`, `rtdb-wire` and `rtdb-client`. The controls in `area.json` and `in_place.json` were edited by hand.
+  Owes the shell `cell-ingress` with its mutants. The five new patterns were matched against the new source once, and the mutants were not run.
+  Owes the counts of `census.tsv` and of `TRACE.md` for `requirement.rs` and `requirement_step.rs`, which are those of the earlier files.
+  Open: Bijection still sends `admission.served-revision` and an `=<commit>` set. A cell of this build refuses such a call as an unknown feature, so Bijection must name features before it meets one.

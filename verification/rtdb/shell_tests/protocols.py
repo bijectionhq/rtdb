@@ -3509,15 +3509,14 @@ class ProtocolsShellTests(ShellCase):
              ("if false {",)),
             ("feature matching uses the complete release manifest",
              "known_feature(crate::verbs::data_features(), name)", ("true",)),
-            ("every requirement is parsed and judged in header order up to the first error",
+            ("every requirement is judged in header order up to the first refusal",
              "headers.get_all(REQUIRE_HEADER)", ("headers.get(REQUIRE_HEADER)",)),
-            ("only a met feature or served revision admits a call",
-             "accepted: accepted.accepts(served)", ("accepted: true",)),
+            ("only a met feature admits a call",
+             "if judge(callee, has_feature(name), offered) { return Ok(()); }", ("return Ok(());",)),
             ("Data requires the listener offer and non-Data has no offer",
-             "|name| Some(offered(name))", ("|_| Some(true)",)),
+             "Some(offered(name))", ("Some(true)",)),
             ("only a feature of the release passes outside the Data service",
-             "Asked::Feature { known: has_feature(name), offered: offered(name) },",
-             ("Asked::Feature { known: true, offered: offered(name) },",)),
+             "judge(callee, has_feature(name), offered)", ("judge(callee, true, offered)",)),
         ):
             self.check_rejected_replacements("cell-ingress", law, original, mutants)
 

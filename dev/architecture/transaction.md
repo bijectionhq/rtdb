@@ -1296,16 +1296,15 @@ Bijection’s `submit_mismatch` (`client/data_port/epochs.rs`) accepts an `Epoch
 
 `rtdb-adapter-api::requirement` owns the names a client puts in `x-rtdb-require`.
 `rtdb-adapter-server::data::service` judges them first on every Data RPC, and a pool relay forwards them unchanged, so the relaying node and the serving node both judge them.
-The Cell, Admin and Maintenance services judge the names too, against the features of the release, and refuse every `admission.served-revision` set.
-An `admission.served-revision` set is compared with the commit compiled into the process.
-The set is compatibility and never authority: which build may write is the cell's own record ([control-plane.md](control-plane.md#store-admission)), judged at the append.
-A process cannot change that commit, whereas a check made once per connection can be followed by a call to another process of the pool.
+The Cell, Admin and Maintenance services judge the names too, against the features of the release.
+A name is a feature, a contract with a meaning, and never a build: `Capabilities.revision` is information, and no call can be held to it.
+A requirement is compatibility and never authority: which build may write is the cell's own record ([control-plane.md](control-plane.md#store-admission)), judged at the append.
+A process cannot change its features, whereas a check made once per connection can be followed by a call to another process of the pool.
 Submit judges its requirements before it reads the key's receipt.
-Its refusal is therefore `MAY_HAVE_APPLIED`: after a lost reply, a retry that reaches an unaccepted process says nothing about the first attempt.
+Its refusal is therefore `MAY_HAVE_APPLIED`: after a lost reply, a retry that reaches a process without the feature says nothing about the first attempt.
 The refusal also sets `Refusal.appended_nothing`, because no append of this exchange was issued.
 The adapter sets the field on every keyed refusal raised before a handoff: in admission, cell ingress before it sends, routing, a relay before it connects, decoding and authorization.
 After a Submit reaches the writer, the adapter reads the exchange's `AppendMark`, which `SpeculativeHead::unpublished` sets before an append candidate exists.
 A cancelled call makes no claim, because its work stays with the writer.
 The field says nothing of other exchanges under the key, from this process or another (`RTDB.Transaction.AppendedNothing`).
 Only a caller that knows this was the key's first send may conclude that the write did not happen.
-`rtdb-adapter-server::cell::service` refuses a served revision set, because Control or another node can apply a lifecycle action.

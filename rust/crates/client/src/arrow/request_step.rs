@@ -4,21 +4,14 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// Never require a feature set for a read that is not sent.
+/// The features that a page needs, separated by commas.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out is None <==> served is None,
-        out matches Some(pair) ==> served == Some(pair.0)
-            && (system_from ==> pair.1@ == "typed.primary-rows,typed.primary-rows-system-from"@)
-            && (!system_from ==> pair.1@ == "typed.primary-rows"@),
+        system_from ==> out@ == "typed.primary-rows,typed.primary-rows-system-from"@,
+        !system_from ==> out@ == "typed.primary-rows"@,
 ))]
-pub(super) fn required_features<T>(served: Option<T>, system_from: bool) -> Option<(T, &'static str)> {
-    let revision = match served {
-        Some(revision) => revision,
-        None => return None,
-    };
-    let names = if system_from { "typed.primary-rows,typed.primary-rows-system-from" } else { "typed.primary-rows" };
-    Some((revision, names))
+pub(super) fn required_features(system_from: bool) -> &'static str {
+    if system_from { "typed.primary-rows,typed.primary-rows-system-from" } else { "typed.primary-rows" }
 }
 
 /// A value of a cursor under the tag that it has on the wire. A double keeps every bit.
