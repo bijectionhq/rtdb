@@ -1962,3 +1962,4 @@ invariant AlignedBirth {
 -- A later edit requires the previous manifest commitment and the reconstructed successor must match the new commitment.
 -- A missing cut is a deletion, including on replacement with another branch at the same position.
 -- Detached recovery has no authority to fence writers or date a physical retirement.
+-- A detached replay that normalizes a retained cut must publish the changed bytes once even if the next transaction leaves that entry shared.

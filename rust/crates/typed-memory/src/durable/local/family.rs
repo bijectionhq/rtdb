@@ -90,7 +90,12 @@ impl ManagedCheckpoint {
         require!(&image.digest() == expected, "wrong family commitment");
         let state = image.restore::<Registered>()?;
         require!(state.timeline.is_empty(), "unexpected detached timeline");
-        Ok((Self(Some(Detached::new(image, state.members.values()))), state))
+        let mut entries = BTreeMap::new();
+        for (&id, db) in &state.members {
+            let baseline = crate::memory::family::image::SnapshotEntries::reopened(db).map_err(io::Error::other)?;
+            entries.insert(id, baseline);
+        }
+        Ok((Self(Some(Detached { image, entries })), state))
     }
 }
 
@@ -745,6 +750,19 @@ impl LocalFamily {
 mod tests {
     use crate::memory::family::{Families, ManagedFamilies};
     use super::*;
+
+    #[test]
+    fn reopening_rewrites_normalized_cuts_once() {
+        use crate::memory::family::{ManagedFamilies, image::SnapshotEntries};
+        let mut family = ManagedFamilies::default();
+        let db = MemoryDatabase::create([1; 16], [2; 32]);
+        family.register_root(&db, None).unwrap();
+        let position = db.cut().basis.position();
+        db.journal_baseline(std::iter::once(position).collect());
+        let reopened = SnapshotEntries::reopened(&db).unwrap();
+        assert_eq!(reopened.edits(&db).collect::<Vec<_>>(), vec![(position, true)]);
+        assert!(SnapshotEntries::capture(&db).edits(&db).next().is_none());
+    }
 
     #[test]
     fn detached_records_require_the_correct_family_predecessor() -> io::Result<()> {

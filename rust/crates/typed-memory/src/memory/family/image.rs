@@ -373,6 +373,18 @@ impl SnapshotEntries {
         Self(db.history.iter().map(|(&at, entry)| (at, std::sync::Arc::downgrade(entry))).collect())
     }
 
+    /// Recovery can shed ended rows. Remember those positions for
+    /// tombstones, but never reuse the pre-recovery bytes at the same slot.
+    pub(crate) fn reopened(db: &MemoryDatabase) -> Result<Self, Anomaly> {
+        let pending = db.journal_edits()?.ok_or_else(invalid)?;
+        let mut entries = Self::capture(db);
+        for at in pending {
+            let previous = entries.0.get_mut(&at).ok_or_else(invalid)?;
+            *previous = std::sync::Weak::new();
+        }
+        Ok(entries)
+    }
+
     pub(crate) fn edits(&self, db: &MemoryDatabase) -> impl Iterator<Item = (u64, bool)> {
         let retired = self.0.keys().filter(|at| !db.history.contains_key(*at)).map(|&at| (at, false));
         let changed = db.history.iter().filter_map(|(&at, entry)| {
