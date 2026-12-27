@@ -5,8 +5,8 @@ rtdb-fold-core custody 31
 rtdb-fold-persisted custody 249
 rtdb-fold-persisted installation 2
 rtdb-format custody 1
-rtdb-history custody 51
-rtdb-history installation 5
+rtdb-history custody 44
+rtdb-history installation 3
 rtdb-index custody 1
 rtdb-log custody 12
 rtdb-log installation 74

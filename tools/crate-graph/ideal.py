@@ -130,6 +130,7 @@ USES = {crate: set(deps.split()) for crate, deps in USES.items()}
 # consumer trusts, so an edge from any other crate would let that crate make one too.
 EXCLUSIVE = {
     'log-release': {'log', 'reclaim-ledger'},
+    'derivation': {'client-api', 'typed-memory'},  # The custody of derived copies, which `CUSTODY_CONSUMERS` keeps out of the servers.
 }
 # Everything that the simulation facade links. Another repository tests against it, so it exposes the client interface over the
 # embedded database and nothing of a server. The cluster simulation beside it is a test, which takes any crate.
@@ -225,6 +226,13 @@ LOGKEEPER_QUARANTINE = {
     name for name, band in MAP.items() if band in {'Index', 'Write path', 'Query engine', 'Database serving', 'Data plane', 'Protocols'}
 } - {'rtdb-writer', 'rtdb-embedded'} | {'rtdb-auth', 'rtdb-cell-due', 'rtdb-cell-membership', 'rtdb-principal'}
 QUARANTINE_REASON = 'Crates above the log reach Logkeeper through rtdb-log alone.'
+
+# The custody of derived copies belongs to the consumer that holds them, and moves to Bijection's `crates/custody`. Until then
+# these crates, on the caller's side of the boundary, are all that links it. Storage, servers and process roots do not, through
+# any crate between.
+CUSTODY = 'rtdb-derivation'
+CUSTODY_CONSUMERS = {f'rtdb-{name}' for name in ('client', 'client-api', 'conformance', 'embedded', 'ffi', 'sim', 'typed-memory')}
+CUSTODY_REASON = 'The custody of derived copies belongs to the consumer, and no server or storage crate links it.'
 
 
 def points_upward(src, dst):
@@ -365,9 +373,23 @@ def quarantined_edges(packages):
             for dep in package['dependencies'] if dep['name'] in LOGKEEPER_INTERFACE and dep['kind'] != 'dev'}
 
 
+def custody_links(packages):
+    """The crates that link the custody of derived copies in production, over any path, and are not among its consumers."""
+    links = {name: {dep['name'] for dep in package['dependencies'] if dep['kind'] != 'dev'} for name, package in packages.items()}
+    reached, pending = {CUSTODY}, [CUSTODY]
+    while pending:
+        linked = pending.pop()
+        above = {name for name, below in links.items() if linked in below} - reached
+        reached |= above
+        pending += above
+    return {('normal', src, CUSTODY) for src in reached - CUSTODY_CONSUMERS - {CUSTODY}}
+
+
 def outright_reason(entry):
     """Why no allowlist entry can exempt this edge, or None if one can."""
     kind, src, dst = entry
+    if dst == CUSTODY and src not in CUSTODY_CONSUMERS:
+        return CUSTODY_REASON
     if src in LOGKEEPER_QUARANTINE and dst in LOGKEEPER_INTERFACE and kind != 'dev':
         return QUARANTINE_REASON
     return FORBIDDEN.get((src, dst))
@@ -482,6 +504,7 @@ def check_doc(target, allowed):
     test_uses = set()
     forbidden = {}
     quarantined = set()
+    consumers = set()
     violations = {}
     problems = []
     for line in target.splitlines():
@@ -508,6 +531,8 @@ def check_doc(target, allowed):
                 forbidden[(src, dst)] = reason
         if section == 'Logkeeper quarantine' and line.startswith('**Quarantined crates.**'):
             quarantined.update(re.findall(r'`(rtdb-[\w-]+)`', line))
+        if section == 'Custody quarantine' and line.startswith('**Consumer crates.**'):
+            consumers.update(re.findall(r'`(rtdb-[\w-]+)`', line))
         row = re.fullmatch(r'\| (normal|build|dev|path) \| `([^`]+)` \| `([^`]+)` \| `([^`]+)` \| (.+) \|', line)
         if row and section == 'Known violations':
             kind, src, dst, lane, reason = row.groups()
@@ -524,6 +549,8 @@ def check_doc(target, allowed):
             problems.append(f'forbidden {src} -> {dst} differs between {TARGET.name} and ideal.py')
     for name in sorted(LOGKEEPER_QUARANTINE ^ quarantined):
         problems.append(f'the Logkeeper quarantine of {name} differs between {TARGET.name} and ideal.py')
+    for name in sorted(CUSTODY_CONSUMERS ^ consumers):
+        problems.append(f'the custody consumer {name} differs between {TARGET.name} and ideal.py')
     for name in sorted(MAP.keys() | listed.keys()):
         if MAP.get(name) != listed.get(name):
             problems.append(f'{name} has a different layer in {TARGET.name} and ideal.py')
@@ -561,7 +588,7 @@ def resolved_metadata():
 def check_main(meta):
     packages = workspace(meta)
     allowed = read_allow(ALLOW)
-    found = inversions(packages) | forbidden_edges(packages, meta) | quarantined_edges(packages) | path_inversions(packages, REPO)
+    found = inversions(packages) | forbidden_edges(packages, meta) | quarantined_edges(packages) | custody_links(packages) | path_inversions(packages, REPO)
     import third_party  # it reads the deciding crates of `purity`, which imports this module
     target = TARGET.read_text()
     problems = (check(packages, found, allowed) + check_doc(target, allowed) + check_internal(target, CONSUMERS.read_text())

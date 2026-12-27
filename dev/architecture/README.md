@@ -115,7 +115,7 @@ Its `id` module owns `TableIids` and `RowIids`, and delegates keyed derivation t
 It owns the one error vocabulary: the `Kind` tree, the `Code` an owner declares bound to one kind in its `errors.rs`, and `Anomaly`, whose `code` is that typed `Code`; `Kind::code` names each kind's own `rtdb.error/<family>-<leaf>` code, which is the only code any carriage writes or decodes.
 Its default features are empty, and Arrow-backed values opt in via `arrow`.
 `rtdb-client-api` owns the interface `Database` that the embedded and the hosted database both answer, and the loop that applies a schema over it ([client.md](client.md)). It holds no runtime, clock or transport. It takes the lease and the coverage of a staged index from `rtdb-index`.
-Its module `archive` is the facade over `rtdb-derivation` and `rtdb-history::archive`: what a custodian of copies in another repository asks, with no type of those crates in its signatures outside `archive::provider` and `archive::register`.
+Its module `archive` is the facade over `rtdb-derivation` and the archive forms of `rtdb-history`: what a custodian of copies in another repository asks, with no type of those crates in its signatures outside `archive::provider` and `archive::register`.
 `rtdb-codec-derive` is the derive of `rtdb_value::codec::CanonicalCodec`. A new stored record of fixed fields, lists and variants derives it, and its owner checks after the read what else it demands.
 `rtdb-domain` owns cluster, deployment cell, tenancy and authorization identities, including the account states shared by cell administration and certificate admission, and the erasure assurances that the key service states and a purge receipt repeats.
 Its `claim` module owns the `ClaimReads` accumulator for one transaction's reads.
@@ -132,7 +132,8 @@ The shared crate `bijection_effects` owns the one runtime port every core crate 
 `rtdb-effects` owns RTDB's assembly of that port: the root-assembled `Effects` bundle, the thread CPU meter (`CpuMeter`), the production bundle (`system`, over Logkeeper's `Host`, the only code that names it), and the paused-runtime builder `DeterministicEffects`.
 Its `relay` module judges a relayed answer by the count of this host's clock since it asked, over Logkeeper's `RelayWitness`.
 Its `actor` module owns the one loop of an Active Object over a pure core: `contract::ActorCore` (one message in, the next state and the effects to start out), `drive`, which holds the state and every running effect, `run_passes`, which drives the `passes` core for work that falls due and is taken up one pass at a time, `exclusive::ExclusiveCore` and `drive_exclusive` for an actor that does one act at a time on what it alone holds, where the state orders the sources it listens to and says which of them end an act early, and for tests `tla`, which writes the transitions of a core as a TLA+ module.
-`rtdb-derivation` owns passive population maintenance, checkpoint images, the private closure protocol, portable archive objects, and the custody inventory and lifecycle of derived copies. It is [internal to RTDB](#internal-crates).
+`rtdb-derivation` owns passive population maintenance, checkpoint images, the private closure protocol, portable archive objects, the custody inventory and lifecycle of derived copies, and the register that excludes two publications of one database.
+It is [internal to RTDB](#internal-crates), and [consumer-layer custody](#custody-quarantine) that no server links.
 No engine crate holds derived-copy custody: `rtdb-typed` keeps only the observation contract that a copy reads, and `rtdb-database` follows the physical log.
 Its `frame` module owns the frame of an archived decision, which begins with `RTDBFRM1`, the `Stamp` of a position and its digest, and the checksum of RTDB's local files.
 It depends on Foundation alone.
@@ -639,6 +640,20 @@ Another repository reads and keeps archives through `rtdb-client-api::archive`, 
 
 `tools/crate-graph/external-consumers` lists what other repositories pin.
 `ideal.py` refuses a row for an internal crate, except those in its `INTERNAL_DEBT`: Bijection still pins both until it moves to the facade.
+
+## Custody quarantine
+
+`rtdb-derivation` is consumer-layer custody: the inventory, the lifecycle, the checkpoints and the publication register of a copy that somebody derived from RTDB.
+What such a copy owes to an erasure is a fact of the custodian that holds it, and no server of RTDB decides it.
+The crate moves to Bijection's `crates/custody` ([Bijection boundary](bijection-boundary-endgame.md#the-custody-modules)).
+
+Two crates have an edge to it: `rtdb-client-api`, whose `archive` is the facade over it, and `rtdb-typed-memory`, which keeps the inventory of the copies of an embedded database.
+No other crate may have one, in tests either.
+The crates below may link it through those two.
+No other crate may link it in production over any path, so neither a storage crate nor a server or the `rtdb` binary has custody code in it.
+No entry under [Known violations](#known-violations) can exempt one.
+
+**Consumer crates.** `rtdb-client`, `rtdb-client-api`, `rtdb-conformance`, `rtdb-embedded`, `rtdb-ffi`, `rtdb-sim`, `rtdb-typed-memory`.
 
 ## Logkeeper quarantine
 

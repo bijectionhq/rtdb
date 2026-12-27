@@ -6,6 +6,8 @@ Spec: [history.allium](../../spec/history.allium) · Lean namespace: `RTDB.Core.
 
 ## Hosted publication
 
+This register, the portable archives and the custody of derived copies are [consumer-layer custody](README.md#custody-quarantine). They stand in `rtdb-derivation`, and no server or storage crate links them.
+
 The [publication state](../../rust/crates/derivation/src/publication.rs) belongs to one installation family and one permanent birth.
 Every participant must address the same private conditional register.
 The host enters a capture before sampling the writer.

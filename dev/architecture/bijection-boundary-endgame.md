@@ -148,6 +148,29 @@ Not every word that sounds like Bijection is Bijection's. These stay.
 | `owner_counter` | A commit-local counter that the storage still holds. No request reaches it, and it leaves with the next reset of the stored forms. |
 | `custody` in `unit-store`, `store` and `log` | Who answers for a stored key or object. It is a storage term. The custody of a unit's lineage is the other meaning, and leaves. |
 
+## The custody modules
+
+`rtdb-derivation` is not storage. It is what a custodian of derived copies decides, and it moves to Bijection's `crates/custody` with its proofs.
+
+| Module | What it decides |
+| --- | --- |
+| `custody`, `lifecycle` | Which copies exist, where they are, and what each still owes to an erasure. |
+| `publication` | The conditional register that excludes two publications of one database from each other. It stood in `rtdb_history::archive::publication`. |
+| `checkpoint`, `population` | The image of one derived copy, and the projected rows that it maintains. |
+| `closure` | How a copy learns which erasures it has to follow. |
+| `archive` | The portable objects of a point-in-time archive. |
+
+It is quarantined where it stands (built, unverified).
+`rtdb-client-api` and `rtdb-typed-memory` alone have an edge to it, and `tools/crate-graph/ideal.py` refuses every storage crate, server and process root that links it over any path ([Custody quarantine](README.md#custody-quarantine)).
+
+Three things keep it in this repository.
+
+- `rtdb-typed-memory` is storage, and still uses it. It keeps the inventory of the copies of an embedded database in an attachment journal, publishes a copy under the current answer guard of its writer, and answers the closure of a copy from the memory of its engine. Before the crate can go, the inventory has to reach the journal as opaque bytes of its caller, and the closure needs a port of its own. The frame and the checksum of `frame` serve the local files as well as the portable archives, so they stay with storage.
+- `rtdb-client-api::archive` is the facade over it, and moves with it.
+- Bijection still pins the crate, and has to own it in the commit that moves the pin.
+
+What stays is what an archive reads: the sealed rows, the cuts and the erasure observations of `rtdb-typed`, and the ordered index of `rtdb_history::archive`.
+
 ## The order of the cut
 
 Each step is a hard cutover that lands alone, and none leaves an alias.
