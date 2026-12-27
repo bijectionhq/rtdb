@@ -138644,8 +138644,11 @@
         "rtdb_pool_feed::page_step::gives_seals": "rust/crates/pool-feed/src/page_step.rs",
         "rtdb_pool_feed::page_step::hot_point": "rust/crates/pool-feed/src/page_step.rs",
         "rtdb_pool_feed::page_step::page_budget": "rust/crates/pool-feed/src/page_step.rs",
+        "rtdb_pool_feed::page_step::page_due": "rust/crates/pool-feed/src/page_step.rs",
         "rtdb_pool_feed::page_step::pause_factor": "rust/crates/pool-feed/src/page_step.rs",
+        "rtdb_pool_feed::page_step::poll_refusal": "rust/crates/pool-feed/src/page_step.rs",
         "rtdb_pool_feed::page_step::stationary": "rust/crates/pool-feed/src/page_step.rs",
+        "rtdb_pool_feed::page_step::wait_page": "rust/crates/pool-feed/src/page_step.rs",
         "rtdb_pool_feed::page_step::window_below": "rust/crates/pool-feed/src/page_step.rs",
         "rtdb_pool_feed::pool_feed_w43_step::links": "rust/crates/pool-feed/src/pool_feed_w43_step.rs",
         "rtdb_pool_feed::position_step::first_seal": "rust/crates/pool-feed/src/position_step.rs",
@@ -138838,6 +138841,24 @@
           "file": "rust/crates/pool-feed/src/ring_step.rs",
           "find": "        Until::At(end) => db <= end,\n    }\n}\n\n/// What the ring owes",
           "replace": "        Until::At(end) => db < end,\n    }\n}\n\n/// What the ring owes"
+        },
+        "pool_feed_page_due": {
+          "function": "rtdb_pool_feed::page_step::page_due",
+          "file": "rust/crates/pool-feed/src/page_step.rs",
+          "find": "owed || joined || (complete && missing)\n}",
+          "replace": "owed || joined || missing\n}"
+        },
+        "pool_feed_wait_page": {
+          "function": "rtdb_pool_feed::page_step::wait_page",
+          "file": "rust/crates/pool-feed/src/page_step.rs",
+          "find": "None | Some(true) => (Poll::Due, false)",
+          "replace": "None | Some(true) => (Poll::Due, true)"
+        },
+        "pool_feed_poll_refusal": {
+          "function": "rtdb_pool_feed::page_step::poll_refusal",
+          "file": "rust/crates/pool-feed/src/page_step.rs",
+          "find": "Poll::Unanswered => refusal",
+          "replace": "Poll::Unanswered => None"
         }
       }
     }

@@ -2812,8 +2812,12 @@ class ControlPlaneShellTests(ShellCase):
             (refused, "self.refused.insert(keeper, cause);", ("self.current.insert(keeper);",)),
             (refused, "return Err(FeedPollError::KeeperRefused(cause));\n        }\n        reading.dismiss",
              ("tracing::warn!(?cause);\n        }\n        reading.dismiss",)),
-            (wait, "if !cursor.is_continued_by(&page) || self.names_selected(selection, &page).await? {",
-             ("if !cursor.is_continued_by(&page) {", "if self.names_selected(selection, &page).await? {")),
+            (wait, "let selected = if cursor.is_continued_by(&page) {", ("let selected = if true {",)),
+            (wait, "Some(self.names_selected(selection, &page).await?)", ("Some(false)",)),
+            (wait, "let (next, advance) = page_step::wait_page(poll, selected, page.is_current());",
+             ("let (next, advance) = page_step::wait_page(poll, Some(false), page.is_current());",)),
+            (wait, "            if advance {\n                position.take(keeper, &page);",
+             ("            if true {\n                position.take(keeper, &page);",)),
         ):
             self.check_rejected_replacements("pool-feed", law, original, mutants)
 

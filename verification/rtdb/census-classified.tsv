@@ -26350,6 +26350,8 @@ rust/crates/pool-feed/src/commits.rs	may_tell	shell	Checks a database selection 
 rust/crates/pool-feed/src/commits.rs	name	shell	Keeps the furthest commit within one segment and drops the claim across segments.
 rust/crates/pool-feed/src/commits.rs	names_selected	shell	Looks up candidate feed keys until the selection accepts one.
 rust/crates/pool-feed/src/commits.rs	open	shell	Collects the cursors of keepers still open for this page.
+rust/crates/pool-feed/src/commits.rs	page_due	shell	Projects roster membership and owed heads into page_step::page_due.
+rust/crates/pool-feed/src/commits.rs	poll_keepers	shell	Joins keeper replies, looks up selection only on continuous pages and applies wait_page and poll_refusal.
 rust/crates/pool-feed/src/commits.rs	read_commits	shell	Bounds the keeper request and rejects a backward or oversized page.
 rust/crates/pool-feed/src/commits.rs	read_each	shell	Joins one bounded commit read per cursor in cursor order.
 rust/crates/pool-feed/src/commits.rs	read_keepers	shell	Distributes each round with commits_each and rotates cursors when the remaining budget cuts the round short.
@@ -26359,6 +26361,7 @@ rust/crates/pool-feed/src/commits.rs	take	shell	Records a refusal or advances th
 rust/crates/pool-feed/src/commits.rs	tell	shell	Joins head reads in bounded chunks and collects the selected changes.
 rust/crates/pool-feed/src/commits.rs	tell_one	shell	Looks up the feed key, observes a selected head and attaches its keeper coordinates.
 rust/crates/pool-feed/src/commits.rs	tells	shell	Tests the selected database or asks each interval whether it contains the feed key.
+rust/crates/pool-feed/src/commits.rs	until_due	shell	Paces keeper polls according to Poll and returns on a due roster or page.
 rust/crates/pool-feed/src/commits.rs	worst	shell	Returns the first retryable refusal or the first definite refusal when none can be retried.
 rust/crates/pool-feed/src/following.rs	posture	shell	projects Following phase into ExclusiveCore Posture (checked by TLA+ Following)
 rust/crates/pool-feed/src/following.rs	rank	shell	projects Following cancellation rank for ExclusiveCore (checked by TLA+ Following)

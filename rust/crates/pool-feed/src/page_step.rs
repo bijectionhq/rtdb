@@ -109,3 +109,54 @@ pub(super) fn stationary(examined: usize, replay: bool) -> Stationary {
 pub(super) fn hot_point(last: u64, through: u64, same_chain: bool) -> Option<bool> {
     if last < through { Some(false) } else if last == through && same_chain { Some(true) } else { None }
 }
+
+/// Only a complete roster can establish that a previously held keeper left.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (owed || joined || (complete && missing)),
+))]
+pub(crate) fn page_due(owed: bool, joined: bool, complete: bool, missing: bool) -> bool {
+    owed || joined || (complete && missing)
+}
+
+/// Accumulated answers to a single poll. A due page wins over an immediate retry,
+/// which wins over waiting for the next period.
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum Poll {
+    Unanswered,
+    Quiet,
+    More,
+    Due,
+}
+
+/// A gap has no selection result. Only a continuous, unselected page may move
+/// its cursor, even when another keeper has already made the poll due.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.1 <==> selected == Some(false),
+    (out.0 is Due) <==> ((prior is Due) || selected != Some(false)),
+    (out.0 is More) <==> (!(prior is Due) && selected == Some(false) && ((prior is More) || !current)),
+    (out.0 is Quiet) <==> ((prior is Quiet || prior is Unanswered) && selected == Some(false) && current),
+    !(out.0 is Unanswered),
+))]
+pub(crate) fn wait_page(prior: Poll, selected: Option<bool>, current: bool) -> (Poll, bool) {
+    match selected {
+        None | Some(true) => (Poll::Due, false),
+        Some(false) => match prior {
+            Poll::Due => (Poll::Due, true),
+            Poll::More => (Poll::More, true),
+            Poll::Quiet | Poll::Unanswered => if current { (Poll::Quiet, true) } else { (Poll::More, true) },
+        },
+    }
+}
+
+/// An empty roster with no refusal stays quiet.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (poll is Unanswered) ==> out == refusal,
+    !(poll is Unanswered) ==> out == None,
+))]
+pub(crate) fn poll_refusal<T>(poll: Poll, refusal: Option<T>) -> Option<T> {
+    match poll {
+        Poll::Unanswered => refusal,
+        Poll::Quiet | Poll::More | Poll::Due => None,
+    }
+}

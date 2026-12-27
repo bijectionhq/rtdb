@@ -22,6 +22,7 @@ use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
 use super::{FeedChange, FeedPage, FeedPageEnd, FeedPollError, errors, page_step, ring_step};
+use super::page_step::Poll;
 use super::position::{FeedPosition, KeeperCursor, KeeperPoint};
 
 /// How often a reader that has read everything asks the keepers again.
@@ -43,6 +44,14 @@ pub struct KeeperRoster {
     pub keepers: Vec<KeeperId>,
     /// Every open segment of the pool was read for its members, so a keeper that is not here holds none of them.
     pub complete: bool,
+}
+
+impl KeeperRoster {
+    fn page_due(&self, position: &FeedPosition) -> bool {
+        let joined = self.keepers.iter().any(|keeper| !position.holds(*keeper));
+        let missing = position.cursors().iter().any(|held| !self.keepers.contains(&held.keeper));
+        page_step::page_due(position.owes_heads(), joined, self.complete, missing)
+    }
 }
 
 /// Some databases of the pool in the order of their ids.
@@ -365,46 +374,51 @@ impl PoolFeed {
     async fn until_due(
         &self, selection: &FeedSelection, position: &mut FeedPosition,
     ) -> std::result::Result<(), FeedPollError> {
-        let mut moving = false;
+        let mut poll = Poll::Quiet;
         loop {
-            if !moving {
-                self.clock.sleep(COMMIT_POLL_PERIOD).await;
+            match poll {
+                Poll::Due => return Ok(()),
+                Poll::More => {}
+                Poll::Quiet | Poll::Unanswered => self.clock.sleep(COMMIT_POLL_PERIOD).await,
             }
             let roster = self.source.keepers().await.map_err(FeedPollError::Unread)?;
-            let joined = roster.keepers.iter().any(|keeper| !position.holds(*keeper));
-            let left = roster.complete && position.cursors().iter().any(|held| !roster.keepers.contains(&held.keeper));
-            if position.owes_heads() || joined || left {
+            if roster.page_due(position) {
                 return Ok(());
             }
-            moving = false;
-            let mut refused = Vec::new();
-            let mut answered = false;
-            let mut due = false;
-            let held = position.cursors().to_vec();
-            let replies = self.read_each(&held, MAX_COMMITS as usize).await;
-            for (cursor, (keeper, reply)) in held.iter().zip(replies) {
-                let page = match reply {
-                    Ok(page) => page,
-                    Err(cause) => {
-                        refused.push(cause);
-                        continue;
-                    }
-                };
-                answered = true;
-                if !cursor.is_continued_by(&page) || self.names_selected(selection, &page).await? {
-                    due = true;
+            poll = self.poll_keepers(selection, position).await?;
+        }
+    }
+
+    async fn poll_keepers(
+        &self, selection: &FeedSelection, position: &mut FeedPosition,
+    ) -> std::result::Result<Poll, FeedPollError> {
+        let held = position.cursors().to_vec();
+        let replies = self.read_each(&held, MAX_COMMITS as usize).await;
+        let mut refused = Vec::new();
+        let mut poll = Poll::Unanswered;
+        for (cursor, (keeper, reply)) in held.iter().zip(replies) {
+            let page = match reply {
+                Ok(page) => page,
+                Err(cause) => {
+                    refused.push(cause);
                     continue;
                 }
-                moving |= !page.is_current();
+            };
+            let selected = if cursor.is_continued_by(&page) {
+                Some(self.names_selected(selection, &page).await?)
+            } else {
+                None
+            };
+            let (next, advance) = page_step::wait_page(poll, selected, page.is_current());
+            poll = next;
+            if advance {
                 position.take(keeper, &page);
             }
-            if due {
-                return Ok(());
-            }
-            if let Some(cause) = worst(refused.iter()).filter(|_| !answered) {
-                return Err(FeedPollError::KeeperRefused(cause));
-            }
         }
+        if let Some(cause) = page_step::poll_refusal(poll, worst(refused.iter())) {
+            return Err(FeedPollError::KeeperRefused(cause));
+        }
+        Ok(poll)
     }
 
     async fn names_selected(&self, selection: &FeedSelection, page: &CommitPage) -> std::result::Result<bool, FeedPollError> {

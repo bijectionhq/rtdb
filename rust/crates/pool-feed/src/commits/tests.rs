@@ -325,6 +325,33 @@ async fn a_wait_moves_past_other_databases_and_past_no_commit_of_its_own() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_due_keeper_does_not_stop_a_wait_from_passing_unselected_commits_elsewhere() {
+    let pool = Pool::new(&[FIRST, SECOND], &[(A, b"a"), (B, b"b")]);
+    let feed = PoolFeed::new(rtdb_effects::system::monotonic(), pool.clone());
+    let mut position = feed.lookup().await.unwrap();
+    pool.commit(&[FIRST], A);
+    pool.commit(&[SECOND], B);
+    let selection = FeedSelection::Database(A);
+    assert_eq!(feed.await_commit(&selection, &mut position, COMMIT_WAIT).await, Ok(CommitWait::Due));
+    assert_eq!(position.cursors()[0].since(), 0);
+    assert_eq!(position.cursors()[1].since(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_missing_keeper_ends_a_wait_only_on_a_complete_roster() {
+    let pool = Pool::new(&[FIRST, SECOND], &[]);
+    let feed = PoolFeed::new(rtdb_effects::system::monotonic(), pool.clone());
+    let mut position = feed.lookup().await.unwrap();
+    pool.keepers.lock().remove(&SECOND);
+    *pool.complete.lock() = false;
+    assert_eq!(feed.await_commit(&everything(), &mut position, Duration::from_secs(1)).await, Ok(CommitWait::Elapsed));
+    pool.keepers.lock().remove(&FIRST);
+    assert_eq!(feed.await_commit(&everything(), &mut position, COMMIT_WAIT).await, Err(FeedPollError::KeeperRefused(Cause::Unreachable)));
+    *pool.complete.lock() = true;
+    assert_eq!(feed.await_commit(&everything(), &mut position, COMMIT_WAIT).await, Ok(CommitWait::Due));
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_wait_ends_at_a_gap_and_at_a_new_keeper() {
     let pool = Pool::new(&[FIRST], &[(A, b"a")]);
     let feed = PoolFeed::new(rtdb_effects::system::monotonic(), pool.clone());

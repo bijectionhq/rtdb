@@ -78,6 +78,18 @@ def readOwed (r : Reader) (some' : Db → Prop) : Reader where
 def Whole (r : Reader) : Prop :=
   ∀ j s db, 0 < s → s ≤ r.place j → r.rows j s = some db → r.read j s ∨ r.owed db
 
+/-- The advancing branch of `page_step::wait_page` has a continuous page and a
+negative selection result.
+No newly passed row on an honest page can name a selected database. -/
+theorem wait_passes_no_selected_row {r : Reader} {k : Keeper} {p : Page} {selected : Db → Prop}
+    (honest : Honest p) (continued : Continues r k p)
+    (quiet : ∀ db, p.names db → ¬ selected db)
+    {s : Nat} {db : Db} (after : r.place k < s) (passed : s ≤ p.next)
+    (row : p.rows s = some db) : ¬ selected db := by
+  have withinPage : p.start < s := by
+    rcases continued with start | ⟨_, start⟩ <;> omega
+  exact quiet db (honest s db withinPage passed row)
+
 theorem a_gap_owes_every_head {r : Reader} {k : Keeper} {p : Page} (gap : ¬ Continues r k p) (db : Db) :
     (take r k p).owed db := Or.inr gap
 
