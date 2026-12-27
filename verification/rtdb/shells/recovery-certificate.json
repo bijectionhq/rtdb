@@ -93,7 +93,7 @@
         "rust/crates/crypto/src/signing_domain.rs"
       ],
       "require": {
-        "the recovery certificate read signing domain keeps its version": "^    RecoveryCertificateRead = \"rtdb\\.data\\.v1/recovery-certificate-read/v2\",$"
+        "the recovery certificate read signing domain keeps its version": "^signing_domains!\\s*\\{\\s*cose\\s*\\{[^}]*?^[ \\t]+RecoveryCertificateRead = \"rtdb\\.data\\.v1/recovery-certificate-read/v2\",$"
       }
     },
     {

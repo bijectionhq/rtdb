@@ -5,7 +5,7 @@
         "rust/crates/crypto/src/signing_domain.rs"
       ],
       "require": {
-        "the member read signing domain keeps its version": "^    MemberRead = \"rtdb\\.data\\.v1/member-read/v2\",$"
+        "the member read signing domain keeps its version": "^signing_domains!\\s*\\{\\s*cose\\s*\\{[^}]*?^[ \\t]+MemberRead = \"rtdb\\.data\\.v1/member-read/v2\",$"
       }
     },
     {

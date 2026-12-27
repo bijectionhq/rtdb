@@ -13,7 +13,8 @@
         "rust/crates/crypto/src/signed.rs"
       ],
       "require": {
-        "a statement is opened only under the header of its domain and by the signature over it": "let header = protected\\(key\\.algorithm\\(\\), T::DOMAIN\\);[\\s\\S]+?let claim = self\\.claimed\\(&header\\)\\.ok_or_else\\(invalid\\)\\?;[\\s\\S]+?if !key\\.verify_cose_signature\\(&message\\(signed_bytes\\(&header, claim\\.payload\\)\\), signature\\) \\{[\\s\\S]+?return Err\\(invalid\\(\\)\\);[\\s\\S]+?Self::decode_payload\\(claim\\.payload\\)"
+        "a statement is opened only under the header of its domain and by the signature over it": "pub fn verify\\(&self, key: &PublicKey\\) -> Result<T> \\{\\s+let header = protected::<T>\\(key\\.algorithm\\(\\)\\);\\s+let claim = self\\.claimed\\(&header\\)\\.ok_or_else\\(invalid\\)\\?;\\s+let signature: &\\[u8; 64\\] = claim\\.signature\\.try_into\\(\\)\\.map_err\\(\\|_\\| invalid\\(\\)\\)\\?;\\s+if !key\\.verify_cose_signature\\(&signed_bytes\\(&header, claim\\.payload\\), signature\\) \\{\\s+return Err\\(invalid\\(\\)\\);\\s+\\}\\s+Self::decode_payload\\(claim\\.payload\\)\\s+\\}",
+        "the protected header binds the algorithm and the statement domain": "fn protected<T: Signable>\\(algorithm: SignatureAlgorithm\\) -> Vec<u8> \\{\\s+const \\{ assert!\\(!T::DOMAIN\\.is_raw\\(\\), [^;]+\\) \\};\\s+let alg = sign_step::cose_algorithm_code\\(matches!\\(algorithm, SignatureAlgorithm::EcdsaP256Sha256\\)\\);\\s+envelope_step::header_of\\(alg, T::DOMAIN\\.as_str\\(\\)\\)\\s+\\}"
       }
     },
     {

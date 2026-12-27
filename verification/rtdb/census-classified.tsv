@@ -10222,7 +10222,7 @@ rust/crates/crypto/src/signed.rs	prepare	shell	encodes CBOR, checks size via ver
 rust/crates/crypto/src/signed.rs	protected	shell	encodes COSE protected header via verified sign_step::cose_algorithm_code and envelope_step::header_of
 rust/crates/crypto/src/signed.rs	sign	shell	prepare decides; then the signer signs once and the signature is attached; open callees: prepare (this file), attach (this file)
 rust/crates/crypto/src/signed.rs	unverified_payload	shell	finds claim via verified envelope_step::claimed and decodes canonical payload
-rust/crates/crypto/src/signed.rs	verify	shell	delegates bare verification to opened
+rust/crates/crypto/src/signed.rs	verify	shell	Checks the claim under the domain header, submits its COSE signing bytes to the key provider and decodes only on success.
 rust/crates/crypto/src/signing_domain.rs	as_bytes	shell	gives the bytes of the name
 rust/crates/crypto/src/signing_domain.rs	as_str	shell	static macro-generated mapping from SigningDomain to domain string
 rust/crates/crypto/src/signing_domain.rs	begins	shell	const-eval prefix check enforcing compile-time domain prefix-freedom
