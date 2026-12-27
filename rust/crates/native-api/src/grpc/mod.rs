@@ -21,7 +21,7 @@ pub use replica::{ExactReplicaAttachment, ExactReplicaRead, ExactReplicaResolver
 pub use session_service::{MAX_MESSAGE_BYTES, NativeCall, NativeService, Output};
 
 use rtdb_value::error::Anomaly;
-use rtdb_wire::session::v1::{Capabilities, Feature, ServiceLimits};
+use rtdb_wire::session::v1::{Capabilities, EffectiveCapabilities, Feature, ServiceLimits};
 
 use session_service::{MAX_CHANGE_GROUPS, MAX_PAGE_ROWS, MAX_WAIT};
 
@@ -35,8 +35,9 @@ pub mod native_paths {
     pub const CHANGES: &str = "/rtdb.v1.Rtdb/Changes";
 }
 
-/// The typed `rtdb.session.v1.Capabilities` of `rtdb.v1`: the features it serves and the limits it enforces.
-pub fn native_capabilities() -> Capabilities {
+/// The typed `rtdb.session.v1.Capabilities` of `rtdb.v1`: the features it serves, the limits it enforces and what
+/// `caller` may do.
+pub fn native_capabilities(caller: EffectiveCapabilities) -> Capabilities {
     let changes = capabilities_step::change_features(
         Feature::ChangesProgressOnly as i32, Feature::ChangesAppliedPositions as i32,
     );
@@ -52,5 +53,6 @@ pub fn native_capabilities() -> Capabilities {
             min_key_bytes, max_key_bytes,
             max_row_deadlines: capabilities_step::row_deadlines(),
         }),
+        caller: Some(caller),
     }
 }

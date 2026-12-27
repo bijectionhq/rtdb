@@ -2043,7 +2043,9 @@ impl DataService {
         self.require_features(request.metadata())?;
         let admitted = Admitted::of(&request)?;
         let _controls = self.admit_controls(&admitted, request.metadata(), false)?;
-        Ok(Response::new(advertised_capabilities(self.supports_owner_feeds(), self.family_member_routing().is_some())))
+        let caller = rtdb_grpc::caller::effective_capabilities(admitted.principal()).map_err(pre)?;
+        let offered = advertised_capabilities(self.supports_owner_feeds(), self.family_member_routing().is_some());
+        Ok(Response::new(proto::Capabilities { caller: Some(caller), ..offered }))
     }
 }
 

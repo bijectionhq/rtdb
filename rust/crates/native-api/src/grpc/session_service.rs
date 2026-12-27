@@ -424,8 +424,9 @@ impl NativeService {
     }
 
     async fn capabilities(&self, request: Request<proto::CapabilitiesRequest>) -> Result<Response<Capabilities>, Status> {
-        admission::Admitted::of(&request)?;
-        Ok(Response::new(native_capabilities()))
+        let admitted = admission::Admitted::of(&request)?;
+        let caller = rtdb_grpc::caller::effective_capabilities(admitted.principal()).map_err(rtdb_wire::grpc::anomaly)?;
+        Ok(Response::new(native_capabilities(caller)))
     }
 }
 
@@ -608,7 +609,7 @@ mod tests {
 
     #[test]
     fn capabilities_advertise_the_limits_the_service_enforces() {
-        let limits = native_capabilities().limits.expect("limits");
+        let limits = native_capabilities(Default::default()).limits.expect("limits");
         assert_eq!(limits.max_page_rows, MAX_PAGE_ROWS);
         assert_eq!(limits.max_change_groups, MAX_CHANGE_GROUPS);
         assert_eq!(limits.max_wait_millis, MAX_WAIT.as_millis() as u64);

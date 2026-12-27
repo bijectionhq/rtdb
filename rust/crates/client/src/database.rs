@@ -24,7 +24,7 @@ use rtdb_wire::grpc::pool::target_database;
 use tonic::{Request, Streaming, metadata::MetadataValue};
 
 use crate::{
-    Capabilities, DatabaseSession, WriterEvidence, answers::{self, malformed}, connections::{Connections, Lane},
+    Capabilities, DatabaseSession, EffectiveCapabilities, WriterEvidence, answers::{self, malformed}, connections::{Connections, Lane},
     credentials::{self, Credentials}, feed::{Commands, Heard, LiveFeed, Opening, SharedFeed}, footprint::Footprint, hedge::Copied,
     retry::{self, Next, Sends, Told},
 };
@@ -149,6 +149,16 @@ impl HostedDatabase {
     /// The features of the process that answers this call. Another one can have others, so a caller that relies on a feature names
     /// it in [`HostedConfig::requires`]. This tells beforehand what a cell lacks: see [`Capabilities::missing`].
     pub async fn capabilities(&self) -> Result<Capabilities, Anomaly> {
+        Capabilities::new(self.offered().await?.features).map_err(|_| malformed())
+    }
+
+    /// What the credentials of this handle may do in the cell. A host that needs more does not serve: a read under too narrow a
+    /// scope leaves rows out without an error.
+    pub async fn caller(&self) -> Result<EffectiveCapabilities, Anomaly> {
+        EffectiveCapabilities::told(self.offered().await?.caller)
+    }
+
+    async fn offered(&self) -> Result<proto::Capabilities, Anomaly> {
         self.repeated(|| self.in_time(async {
             let chain = self.config.credentials.chain().await?;
             let mut request = Request::new(proto::Empty {});
@@ -156,8 +166,7 @@ impl HostedDatabase {
             // It requires nothing, or a cell that lacks a feature could not say so.
             self.route(&mut request);
             let mut client = self.connections.call(self.connections.turn());
-            let offered = client.capabilities(request).await.map_err(answers::failed)?.into_inner();
-            Capabilities::new(offered.features).map_err(|_| malformed())
+            Ok(client.capabilities(request).await.map_err(answers::failed)?.into_inner())
         })).await
     }
 

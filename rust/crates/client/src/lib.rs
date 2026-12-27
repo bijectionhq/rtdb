@@ -14,6 +14,7 @@
 pub mod admin;
 mod answers;
 mod arrow;
+mod caller;
 mod capabilities;
 mod connections;
 mod credentials;
@@ -40,10 +41,11 @@ mod submission_step;
 mod test_clock;
 
 pub use arrow::{ERROR_HEADER, ReadError, ReadStatus};
+pub use caller::{DatabaseGrant, EffectiveCapabilities, Reach};
 pub use capabilities::Capabilities;
 pub use connections::{Channels, Connections, Effects, Origin};
 pub use credentials::{Chain, Credentials, FixedCredentials, narrow_read_token};
-pub use rtdb_trust::capability::ReadGrant;
+pub use rtdb_trust::{access::AccessVerb, capability::ReadGrant, rights::{Right, RightSet}};
 pub use admin::AdminClient;
 pub use database::{Binding, HostedConfig, HostedDatabase, SpeculativeCut};
 pub use evidence::WriterEvidence;

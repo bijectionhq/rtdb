@@ -26,7 +26,7 @@ use rtdb_crypto::ConnectionProof;
 use bijection_effects::{Monotonic, WallTime};
 use rtdb_trust::{
     capability::{Chain, RootVersions},
-    trust_roots::{AdmittedCapability, TrustRootFreshness},
+    trust_roots::TrustRootFreshness,
 };
 use rtdb_value::{
     error::{Anomaly, Result},
@@ -41,16 +41,18 @@ pub use oidc::{DeviceAuthorization, OidcConfig, OidcTransport};
 pub use password::PasswordHash;
 pub use rtdb_domain::tenant::AccountIncarnation;
 pub use rtdb_principal::{
-    AccessPolicy, AccountIdentity, CellPolicy, ChainBearer, ConfiguredFootprint, ConfiguredRead, Identity, Method, OidcSub, PolicyGrant,
+    AccessPolicy, AccountIdentity, CellPolicy, ChainBearer, ConfiguredFootprint, ConfiguredRead, Holdings, Identity, Method, OidcSub, PolicyGrant,
     Principal, ProvedAccount, ROOT_USERNAME, TrustRootLookup, UserName,
 };
 use rtdb_principal::{AccountProof, ConfiguredAuthority, CredentialRefresh, Entry, authentication_required, policy_step};
 pub use rtdb_trust::{
+    access::AccessVerb,
     authorization::{Authorized, DatabaseTarget},
     capability::{AccessTarget, Coverage, LabelCoverage},
     receipt_namespace::ReceiptNamespace,
     release::AnswerRelease,
     rights::{Right, RightSet, WritePath, WriteUse},
+    trust_roots::AdmittedCapability,
 };
 
 pub use rtdb_trust::capability::{CAPABILITY_CHAIN_HEADER, MAX_CAPABILITY_CHAIN_HEADER_BYTES};

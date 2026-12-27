@@ -18,7 +18,7 @@ use rtdb_value::{
 use rtdb_wire::{admin::v1 as proto, grpc::pool::{target, target_database}};
 use tonic::{Request, Response, Status, metadata::AsciiMetadataValue};
 
-use crate::{DatabaseSession, answers::{self, invalid}, connections::{AdminCalls, Connections}};
+use crate::{DatabaseSession, EffectiveCapabilities, answers::{self, invalid}, connections::{AdminCalls, Connections}};
 
 /// The account under which the orders are given.
 ///
@@ -276,6 +276,18 @@ pub struct AdminClient {
 impl AdminClient {
     pub fn new(connections: Arc<Connections>, config: AdminConfig) -> Self { Self { connections, config } }
 
+    /// What the account may do on the databases of the cell, by their names. Ask before the first order, and give none if it is too
+    /// little. The grant to administer databases is another one, and only an order tells whether the account has it.
+    ///
+    /// The entry pool is asked once. After an error ask again.
+    pub async fn caller(&self) -> Result<EffectiveCapabilities, Anomaly> {
+        let mut request = self.signed(Request::new(rtdb_adapter_api::data::v1::Empty {}));
+        target(&mut request, &self.config.entry);
+        let mut client = self.connections.call(self.connections.turn());
+        let told = self.in_time(client.capabilities(request)).await?;
+        EffectiveCapabilities::told(told.caller)
+    }
+
     /// Makes a database under this name and id, or finds the one that was made so before.
     pub async fn create_database(&self, order: &CreateDatabase) -> Result<Serving, Anomaly> {
         let message = messages::create(order);
@@ -372,15 +384,22 @@ impl AdminClient {
         session.repeated(&self.connections.effects, send).await
     }
 
-    async fn send<M, T, F>(&self, mut request: Request<M>, call: impl FnOnce(AdminCalls, Request<M>) -> F) -> Result<T, Anomaly>
+    async fn send<M, T, F>(&self, request: Request<M>, call: impl FnOnce(AdminCalls, Request<M>) -> F) -> Result<T, Anomaly>
     where
         F: Future<Output = Result<Response<T>, Status>>,
     {
+        self.in_time(call(self.connections.admin(self.connections.turn()), self.signed(request))).await
+    }
+
+    fn signed<M>(&self, mut request: Request<M>) -> Request<M> {
         if let Some(Login(value)) = &self.config.login { request.metadata_mut().insert("authorization", value.clone()); }
-        let client = self.connections.admin(self.connections.turn());
+        request
+    }
+
+    async fn in_time<T>(&self, call: impl Future<Output = Result<Response<T>, Status>>) -> Result<T, Anomaly> {
         tokio::select! {
             biased;
-            answer = call(client, request) => answer.map(Response::into_inner).map_err(answers::failed),
+            answer = call => answer.map(Response::into_inner).map_err(answers::failed),
             () = self.connections.effects.clock.sleep(self.config.patience) => Err(answers::unanswered()),
         }
     }

@@ -8,6 +8,7 @@
 
 pub mod admission;
 pub mod arrow;
+pub mod caller;
 pub mod client;
 pub mod deadline;
 pub mod egress;

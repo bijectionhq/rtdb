@@ -1,0 +1,178 @@
+//! What the caller of a cell may do there, as the cell tells it.
+//!
+//! A read that sees only some rows is no error, and a call that lacks a right is refused only once it is made. A host that needs
+//! certain rights therefore asks for this at its start, and does not serve without them.
+use std::collections::BTreeMap;
+
+use rtdb_trust::{access::AccessVerb, rights::{Right, RightSet}};
+use rtdb_value::{coord::DatabaseId, error::Anomaly};
+use rtdb_wire::session::v1::{self as wire, effective_capabilities};
+
+use crate::answers::malformed;
+
+/// The rights of one caller, as one node judged them at one time. Every call is judged again.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct EffectiveCapabilities {
+    every_other: DatabaseGrant,
+    named: BTreeMap<String, DatabaseGrant>,
+    reach: Reach,
+    orders: Vec<AccessVerb>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct DatabaseGrant {
+    pub rights: RightSet,
+    /// Rights only on a database whose birth names the caller for them.
+    pub rights_at_birth: RightSet,
+    /// Whether the caller sees the rows of every place. Its rights then hold for every place too.
+    pub all_places: bool,
+    /// Whether an account may operate the whole database.
+    pub control: bool,
+}
+
+impl DatabaseGrant {
+    /// Whether the caller has all of `needed` at every place, whatever the birth of the database says.
+    pub fn gives_everywhere(&self, needed: RightSet) -> bool { self.all_places && needed.is_subset_of(self.rights) }
+}
+
+/// The databases that the grants are about.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Reach {
+    EveryDatabase,
+    /// Only at the birth that the capability names.
+    Database(DatabaseId),
+    /// The feeds of key ranges, and no database as such.
+    KeyRanges,
+}
+
+impl EffectiveCapabilities {
+    /// The grant on the database of this name, if it is within [`Self::reach`].
+    pub fn on(&self, database: &str) -> &DatabaseGrant { self.named.get(database).unwrap_or(&self.every_other) }
+
+    /// The grant on each database that has none of its own.
+    pub fn every_other(&self) -> &DatabaseGrant { &self.every_other }
+
+    /// The databases with a grant of their own.
+    pub fn named(&self) -> impl Iterator<Item = (&str, &DatabaseGrant)> { self.named.iter().map(|(name, grant)| (name.as_str(), grant)) }
+
+    pub fn reach(&self) -> Reach { self.reach }
+
+    /// Whether the caller may order this about what it reaches. An account orders over `rtdb.admin.v1`, which is a grant of its own.
+    pub fn orders(&self, verb: AccessVerb) -> bool { self.orders.contains(&verb) }
+
+    /// An answer without its caller, or with a right that this build does not know, settles nothing.
+    pub(crate) fn told(caller: Option<wire::EffectiveCapabilities>) -> Result<Self, Anomaly> {
+        let caller = caller.ok_or_else(malformed)?;
+        let count = caller.named.len();
+        let named = caller.named.into_iter().map(|named| Ok((named.database, grant(named.grant)?))).collect::<Result<BTreeMap<_, _>, Anomaly>>()?;
+        if named.len() != count { return Err(malformed()); }
+        Ok(Self {
+            every_other: grant(caller.databases)?,
+            named,
+            reach: match caller.reach.ok_or_else(malformed)? {
+                effective_capabilities::Reach::EveryDatabase(()) => Reach::EveryDatabase,
+                effective_capabilities::Reach::DatabaseId(id) => Reach::Database(DatabaseId(id.try_into().map_err(|_| malformed())?)),
+                effective_capabilities::Reach::KeyRanges(()) => Reach::KeyRanges,
+            },
+            orders: caller.orders.into_iter().map(order).collect::<Result<_, _>>()?,
+        })
+    }
+}
+
+fn grant(grant: Option<wire::DatabaseGrant>) -> Result<DatabaseGrant, Anomaly> {
+    let grant = grant.ok_or_else(malformed)?;
+    Ok(DatabaseGrant {
+        rights: rights(grant.rights)?, rights_at_birth: rights(grant.rights_at_birth)?, all_places: grant.all_places, control: grant.control,
+    })
+}
+
+fn rights(told: Vec<i32>) -> Result<RightSet, Anomaly> { told.into_iter().map(right).collect() }
+
+fn right(told: i32) -> Result<Right, Anomaly> {
+    Ok(match wire::Right::try_from(told).map_err(|_| malformed())? {
+        wire::Right::Unspecified => return Err(malformed()),
+        wire::Right::Read => Right::Read,
+        wire::Right::Write => Right::Write,
+        wire::Right::HandoffWriter => Right::HandoffWriter,
+        wire::Right::ReadFootprint => Right::ReadFootprint,
+        wire::Right::ReadProtected => Right::ReadProtected,
+        wire::Right::Span => Right::Span,
+        wire::Right::RetirePool => Right::RetirePool,
+        wire::Right::Erase => Right::Erase,
+        wire::Right::Export => Right::Export,
+    })
+}
+
+fn order(told: i32) -> Result<AccessVerb, Anomaly> {
+    Ok(match wire::DatabaseOrder::try_from(told).map_err(|_| malformed())? {
+        wire::DatabaseOrder::Unspecified => return Err(malformed()),
+        wire::DatabaseOrder::Create => AccessVerb::Create,
+        wire::DatabaseOrder::Fork => AccessVerb::Fork,
+        wire::DatabaseOrder::Suspend => AccessVerb::Suspend,
+        wire::DatabaseOrder::ReadSuspension => AccessVerb::ReadSuspension,
+        wire::DatabaseOrder::Resume => AccessVerb::Resume,
+        wire::DatabaseOrder::Restore => AccessVerb::Restore,
+        wire::DatabaseOrder::Drop => AccessVerb::Drop,
+        wire::DatabaseOrder::Split => AccessVerb::Split,
+        wire::DatabaseOrder::RaiseFloor => AccessVerb::RaiseFloor,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn reads(all_places: bool) -> wire::DatabaseGrant {
+        wire::DatabaseGrant { rights: vec![wire::Right::Read.into()], all_places, ..Default::default() }
+    }
+
+    fn account() -> wire::EffectiveCapabilities {
+        wire::EffectiveCapabilities {
+            databases: Some(reads(true)),
+            named: vec![wire::NamedGrant { database: "orders".into(), grant: Some(reads(false)) }],
+            reach: Some(effective_capabilities::Reach::EveryDatabase(())),
+            orders: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_named_grant_stands_in_place_of_the_common_one() {
+        let caller = EffectiveCapabilities::told(Some(account())).unwrap();
+        let read = RightSet::only(Right::Read);
+        assert!(caller.on("ledger").gives_everywhere(read));
+        assert!(!caller.on("orders").gives_everywhere(read), "it sees some places only");
+        assert!(!caller.on("ledger").gives_everywhere(read.with(Right::Write)), "it lacks a right");
+        assert_eq!(caller.reach(), Reach::EveryDatabase);
+    }
+
+    #[test]
+    fn a_capability_tells_its_one_database_and_its_orders() {
+        let caller = EffectiveCapabilities::told(Some(wire::EffectiveCapabilities {
+            named: Vec::new(), reach: Some(effective_capabilities::Reach::DatabaseId(vec![7; 16])),
+            orders: vec![wire::DatabaseOrder::Restore.into()], ..account()
+        })).unwrap();
+        assert_eq!(caller.reach(), Reach::Database(DatabaseId([7; 16])));
+        assert!(caller.orders(AccessVerb::Restore));
+        assert!(!caller.orders(AccessVerb::Drop));
+    }
+
+    #[test]
+    fn an_answer_that_leaves_a_part_open_settles_nothing() {
+        let whole = account();
+        let twice = [whole.named.clone(), whole.named.clone()].concat();
+        let unknown = |right| Some(wire::DatabaseGrant { rights: vec![right], ..Default::default() });
+        for told in [
+            None,
+            Some(wire::EffectiveCapabilities { databases: None, ..whole.clone() }),
+            Some(wire::EffectiveCapabilities { databases: unknown(0), ..whole.clone() }),
+            Some(wire::EffectiveCapabilities { databases: unknown(99), ..whole.clone() }),
+            Some(wire::EffectiveCapabilities { named: twice, ..whole.clone() }),
+            Some(wire::EffectiveCapabilities { named: vec![wire::NamedGrant::default()], ..whole.clone() }),
+            Some(wire::EffectiveCapabilities { reach: None, ..whole.clone() }),
+            Some(wire::EffectiveCapabilities { reach: Some(effective_capabilities::Reach::DatabaseId(vec![7; 15])), ..whole.clone() }),
+            Some(wire::EffectiveCapabilities { orders: vec![0], ..whole.clone() }),
+        ] {
+            assert!(EffectiveCapabilities::told(told.clone()).is_err(), "{told:?}");
+        }
+    }
+}

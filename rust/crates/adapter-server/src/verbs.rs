@@ -1553,7 +1553,7 @@ pub(crate) fn advertises_home_unit_prefix() -> bool {
     data_features().iter().any(|name| name == "units.home-prefix")
 }
 
-/// The adapter's limits and advertised contracts.
+/// The adapter's limits and advertised contracts. What the caller may do is for the service to add, which knows the caller.
 pub fn capabilities() -> proto::Capabilities {
     proto::Capabilities {
         append_envelope: Some(APPEND_ENVELOPE),
@@ -1562,6 +1562,7 @@ pub fn capabilities() -> proto::Capabilities {
         features: data_features().to_vec(),
         home_unit_prefix: advertises_home_unit_prefix().then_some(rtdb_value::key_id::HOME_UNIT_PREFIX),
         logkeeper_revision: option_env!("RTDB_LOGKEEPER_REVISION").unwrap_or_default().into(),
+        caller: None,
     }
 }
 

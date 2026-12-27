@@ -5,6 +5,7 @@ package rtdb.data.v1;
 import "data/evidence.proto";
 import "data/submit.proto";
 import "data/types.proto";
+import "rtdb.session.v1.proto";
 
 // Selects one typed table under the writer's epoch and complete table read authority.
 message PlaceCensusRequest {
@@ -60,6 +61,9 @@ message Capabilities {
   // Logkeeper commit compiled into this process, empty when the build did not supply it.
   // It says nothing about the keepers this process talks to.
   string logkeeper_revision = 7;
+  // What the caller of this call may do. Present in every answer of Capabilities, and absent in one of FamilyRelayCapabilities,
+  // which has no caller. A client that finds none takes it as an answer that settles nothing.
+  rtdb.session.v1.EffectiveCapabilities caller = 8;
 }
 
 // What one Submit may hold. No caller divides a batch that fits. The erases of one batch

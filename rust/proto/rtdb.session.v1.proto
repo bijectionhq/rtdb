@@ -2,6 +2,7 @@ syntax = "proto3";
 package rtdb.session.v1;
 
 import "google/protobuf/duration.proto";
+import "google/protobuf/empty.proto";
 import "google/protobuf/timestamp.proto";
 
 // Client retry key for a read-write transaction (Pass N §3.1, Pass E).
@@ -68,4 +69,74 @@ message ServiceLimits {
 message Capabilities {
   repeated Feature features = 1;
   ServiceLimits limits = 2;
+  // Always present.
+  EffectiveCapabilities caller = 3;
+}
+
+// What the caller of this one call may do, as the answering node judged its credentials then. It is an answer and no grant:
+// every call is judged again. A caller that needs more than it finds here stops at its start instead of at its first refusal.
+//
+// The administration of databases over rtdb.admin.v1 is a grant of its own of the host, and is not told here.
+message EffectiveCapabilities {
+  // What the caller may do on a database within its reach that `named` does not list.
+  DatabaseGrant databases = 1;
+  // The databases on which an account has another grant, by their names in ascending order, each once. Such a grant stands in
+  // place of `databases` and adds nothing to it, so it can also give less. A capability has none.
+  repeated NamedGrant named = 2;
+  // The databases that the grants are about.
+  oneof reach {
+    // Every database of the cell. An account always has this reach, and its grants decide the rest.
+    google.protobuf.Empty every_database = 3;
+    // The one database with this id, and only at the birth that the capability names.
+    bytes database_id = 4;
+    // The key ranges of the capability, and so the feeds of them. It covers no database as such.
+    google.protobuf.Empty key_ranges = 5;
+  }
+  // The orders of rtdb.cell.v1 that the caller may give about what it reaches, each once. An account may give none.
+  repeated DatabaseOrder orders = 6;
+}
+
+message DatabaseGrant {
+  // Each once. None of them, if the caller has no access.
+  repeated Right rights = 1;
+  // Rights that the caller has only on a database whose birth names it for them. Never one of `rights`.
+  repeated Right rights_at_birth = 2;
+  // Whether the caller sees the rows of every place. Each right that it has then holds for every place too.
+  // False if it is limited to some places, and if it lacks RIGHT_READ_PROTECTED: it then sees the unprotected rows alone, and a
+  // read answers without the others and without an error.
+  bool all_places = 3;
+  // Whether an account may operate the whole database.
+  bool control = 4;
+}
+
+message NamedGrant {
+  string database = 1;
+  DatabaseGrant grant = 2;
+}
+
+enum Right {
+  RIGHT_UNSPECIFIED = 0;
+  RIGHT_READ = 1;
+  RIGHT_WRITE = 2;
+  RIGHT_HANDOFF_WRITER = 3;
+  RIGHT_READ_FOOTPRINT = 4;
+  RIGHT_READ_PROTECTED = 5;
+  RIGHT_SPAN = 6;
+  RIGHT_RETIRE_POOL = 7;
+  RIGHT_ERASE = 8;
+  RIGHT_EXPORT = 9;
+}
+
+enum DatabaseOrder {
+  DATABASE_ORDER_UNSPECIFIED = 0;
+  DATABASE_ORDER_CREATE = 1;
+  DATABASE_ORDER_FORK = 2;
+  DATABASE_ORDER_SUSPEND = 3;
+  DATABASE_ORDER_READ_SUSPENSION = 4;
+  DATABASE_ORDER_RESUME = 5;
+  DATABASE_ORDER_RESTORE = 6;
+  DATABASE_ORDER_DROP = 7;
+  DATABASE_ORDER_SPLIT = 8;
+  // The order also needs RIGHT_READ, RIGHT_WRITE and all_places.
+  DATABASE_ORDER_RAISE_FLOOR = 9;
 }

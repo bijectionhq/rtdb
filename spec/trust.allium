@@ -235,6 +235,12 @@ rule ConfiguredLoginSelectsAccountGrants {
 -- A configured user or OIDC subject has no data rights without an explicit database and label grant.
 -- A configured grant admits the rights of a request together or not at all, and it refuses a request that names no right.
 -- An operation without a row visibility filter requires unrestricted reader scope after checking a configured right.
+-- The Capabilities of the native and the Data service tell the authenticated caller its own effective rights, and those of nobody else.
+-- The told all_places is true exactly if the caller's reader scope on that database is unrestricted.
+-- The told rights of an account on a database are those of the one grant that decides the database by name, or else of its default grant.
+-- A right of a capability that applies only at a birth which names the caller is told apart from the rights that it has everywhere.
+-- A configured account whose policy the cell has not recorded is refused its effective rights, as every other call of it is refused.
+-- Told rights admit nothing: each call is judged by its own credentials.
 -- A grant limited to public rows or selected labels receives Unsupported(row-visibility) at that boundary.
 -- Session admission, exact replicas, owner feeds and sealed reads use an admitted scope to apply the grant's visibility.
 -- An outward feed with raw database positions or evidence requires unrestricted reader scope.

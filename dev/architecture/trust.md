@@ -545,6 +545,15 @@ The pool signer also reports the pool named by the chain.
 A known current version comes from the same fresh observation used to check the chain.
 A caller can refresh the public root set when the current version differs from the refused version.
 
+### What a caller is told of its rights
+
+`Principal::holdings` is all that a caller holds before it names a target, and `rtdb_grpc::caller` tells it to that caller in the `Capabilities` of `rtdb.v1` and of `rtdb.data.v1`.
+It holds the grants of an account by database, or the rights, the reach and the lifecycle orders of a capability. Nobody is told of another caller.
+`all_places` is true exactly where the reader scope is unrestricted, so a grant of all labels without ReadProtected is not enough.
+A right that waits for a birth is listed apart, because the caller has it only where a birth names it.
+A node whose configured policy the cell did not record refuses an account here too, since it refuses every other call of that account.
+The answer admits nothing: each call is judged again. The grant to administer databases belongs to the host's `DatabaseAdminAuthority` and is not in it.
+
 ### Original receipt disclosure
 
 The pool node rechecks the principal's tenant admission and write authority against the original birth.

@@ -126,6 +126,15 @@ Until the last Control process is replaced, the caller of a birth that ended unb
 A client of an earlier build reads `ERROR_KIND_CONFLICT_BIRTH_ENDED_UNBORN` as an internal fault, and the refusal `birth_ended_unborn` as a refusal without a reason.
 It does not retry either.
 
+=== A caller is told what it may do
+
+`Capabilities` of `rtdb.v1.Rtdb` and of `rtdb.data.v1.Data` has the field `caller`, an `rtdb.session.v1.EffectiveCapabilities`.
+It tells the rights of the authenticated caller on each database, whether it sees the rows of every place (`all_places`), the reach of a capability and the lifecycle orders that it may give.
+A host that needs more stops at its start. Until now an account with too narrow a grant read without the missing rows and without an error.
+The Rust client asks with `HostedDatabase::caller` and `AdminClient::caller`.
+A node whose configured policy is not the recorded one refuses `Capabilities` to an account, as it refuses its other calls.
+The grants in `databaseAdminPrincipals` and `databaseCreatePrincipals` are not part of the answer.
+
 === Every table goes back with its database
 
 `TableDef.rewind_exempt` is gone. An in-place restore takes back every row of an application, and a fork starts with every row that its parent held at the cut.

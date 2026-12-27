@@ -159,6 +159,12 @@ impl PolicyGrant {
         Ok(self)
     }
 
+    /// Whether it authorizes whole-database operator actions.
+    pub fn controls(&self) -> bool { self.control == DatabaseControl::Granted }
+
+    /// Whether its reader sees the rows of every place.
+    pub fn reads_every_place(&self) -> bool { self.labels.reader_scope(self.rights) == ScopeFilter::Unrestricted }
+
     fn memory_bytes(&self) -> usize {
         match &self.labels {
             LabelCoverage::All => 0,
@@ -438,6 +444,16 @@ fn account_member(account: &AccountIdentity) -> Option<rtdb_domain::tenant::Tena
             incarnation.map(|incarnation| TenantMember::Local { subject: name.as_str(), incarnation }),
         AccountIdentity::Oidc { issuer, sub } => Some(TenantMember::Oidc { issuer: issuer.as_str(), subject: sub.as_str() }),
     }
+}
+
+/// All that a caller holds, before it names a target. It tells the caller about itself and admits nothing.
+pub enum Holdings<'a> {
+    Account {
+        /// Decides each database that `named` does not hold.
+        every_other: &'a PolicyGrant,
+        named: &'a BTreeMap<String, PolicyGrant>,
+    },
+    Capability(&'a AdmittedCapability),
 }
 
 pub struct Principal {
@@ -720,6 +736,20 @@ impl Principal {
             cell.position()?;
         }
         Ok(policy.grants_some_footprint())
+    }
+
+    /// What this caller holds now. A node whose configured policy is not the one that the cell recorded refuses an account, as it
+    /// refuses each of that account's calls.
+    pub fn holdings(&self) -> Result<Holdings<'_>> {
+        match &self.authority {
+            Authority::Configured { policy, cell, .. } => {
+                if let Some(cell) = cell {
+                    cell.position()?;
+                }
+                Ok(Holdings::Account { every_other: &policy.default, named: &policy.overrides })
+            }
+            Authority::Capability { capability, .. } => Ok(Holdings::Capability(capability)),
+        }
     }
 
     pub fn authorize_control(&self, database: &str) -> Result<()> {

@@ -4327,17 +4327,15 @@ class WriterShellTests(ShellCase):
             "suspension", "the directory executor opens the evidence route directly",
             "let heads = self.heads(&admitted, epoch)?;",
             ("self.at_writer(&admitted, &body.database, epoch).await?;\n        let heads = self.heads(&admitted, epoch)?;",))
-        capabilities = (
-            "Ok(Response::new(advertised_capabilities(self.supports_owner_feeds(), "
-            "self.family_member_routing().is_some())))"
-        )
         self.check_rejected_replacements(
             "suspension", "data directory reads go directly to their evidence route",
             ("let _controls = self.admit_controls(&admitted, request.metadata(), false)?;\n"
-             "        Ok(Response::new(advertised_capabilities("),
+             "        let caller = "),
             (("let _controls = self.admit_controls(&admitted, request.metadata(), false)?;\n"
               "        self.heads(&Admitted::of(&request)?, None)?;\n"
-              "        Ok(Response::new(advertised_capabilities("),),
+              "        let caller = "),
+             ("let _controls = self.admit_controls(&admitted, request.metadata(), false)?;\n"
+              "        let caller = Default::default(); let _ = "),),
         )
         manifest = RULES / "suspension.json"
         forbid_check = next(

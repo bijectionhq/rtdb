@@ -431,7 +431,13 @@ impl AdmittedCapability {
     /// with [`Self::covers_database`].
     pub fn admits_lifecycle(&self, verb: AccessVerb, now: WallTime) -> Result<bool> {
         self.check(now)?;
-        Ok(self.leaf.access.is_some_and(|access| access.admits_lifecycle(self.leaf.coverage.reach(), self.leaf.rights, verb)))
+        Ok(self.orders_lifecycle(verb))
+    }
+
+    /// Whether the leaf orders the lifecycle `verb` over what it covers. This tells a caller what it holds. An order is judged by
+    /// [`Self::admits_lifecycle`], which also asks whether the chain still stands.
+    pub fn orders_lifecycle(&self, verb: AccessVerb) -> bool {
+        self.leaf.access.is_some_and(|access| access.admits_lifecycle(self.leaf.coverage.reach(), self.leaf.rights, verb))
     }
 
     /// A floor request needs its own signed act over this database, in addition to

@@ -238,6 +238,11 @@ Each process that relays or serves the call judges it and refuses before the wor
 That answer speaks of one process at one time. Only the names on the call itself hold the process that serves it.
 The client reads neither `Capabilities.revision` nor the Logkeeper revision.
 
+The same answer tells what the caller may do. `HostedDatabase::caller` asks for the capability of a handle, and `AdminClient::caller` for an account.
+A host that needs certain rights compares `EffectiveCapabilities` with them at its start and does not serve without them, because a read under too narrow a scope leaves rows out without an error.
+`DatabaseGrant::gives_everywhere` is that comparison: all the rights, at every place.
+An answer without its caller, or with a right that the client does not know, is unreadable and never counts as a grant.
+
 ### Second copies
 
 A read at an exact cut that records nothing has one answer wherever it is served, so it can be asked for twice.
