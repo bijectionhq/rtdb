@@ -4,10 +4,7 @@ mod control_step;
 use control_step as step;
 pub(crate) use control_step::parameter_bound;
 
-#[path = "control_modes.rs"]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod control_modes;
-pub use control_modes::{AccessMode, ControlCommitMode, DiscardTarget};
+use rtdb_schema_vocab::control_modes::{AccessMode, CommitMode, DiscardTarget};
 
 use crate::{Expr, Identifier};
 use serde::{Deserialize, Serialize};
@@ -68,7 +65,7 @@ pub enum ResetTarget { All, Setting(String) }
 pub enum ControlStatement<E = Expr> {
     Begin(TransactionOptions<E>),
     SetTransaction(TransactionOptions<E>),
-    Commit(Option<ControlCommitMode>),
+    Commit(Option<CommitMode>),
     Rollback,
     CloseAll,
     UnlistenAll,

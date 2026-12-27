@@ -11,7 +11,7 @@ use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_plan::AccessMode;
+use rtdb_schema_vocab::control_modes::AccessMode;
 use rtdb_value::error::{Anomaly, Code, IncorrectKind, Kind, Result};
 use rtdb_value::timestamp::Timestamp;
 use carried_step::{access_reply, carried, notification};

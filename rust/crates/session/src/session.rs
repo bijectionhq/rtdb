@@ -163,9 +163,6 @@ pub struct TransactionSettings {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CommitMode { Sync, Async }
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 /// A projection of the session's [`TxnState`] for frontends: `Pending` is a read transaction its first statement has not
 /// pinned yet.
 pub enum TransactionStatus { Idle, Pending, Reading, Writing, Failed }

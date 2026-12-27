@@ -1,9 +1,10 @@
 use std::{collections::BTreeMap, mem::size_of, sync::Arc};
 
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+use rtdb_schema_vocab::control_modes::AccessMode;
 use rtdb_schema_vocab::copy_format::CopyFormat;
 use rtdb_plan::{
-    AccessMode, ControlAccessOptions, ControlStatement, ControlValue,
+    ControlAccessOptions, ControlStatement, ControlValue,
     ReadOnlyOptions, ReadWriteOptions, ResetTarget, SourceSpan, TransactionOptions,
 };
 use rtdb_sql_syntax::{
@@ -275,7 +276,7 @@ pub(super) fn lower_control_statement(input: &str, statement: ast::Statement) ->
         Control(C::SetTransaction { modes, span }) => {
             Ok(ControlStatement::SetTransaction(lower_tx_options(input, modes, span)?))
         }
-        Control(C::Commit { mode, .. }) => Ok(ControlStatement::Commit(step::commit_mode(mode))),
+        Control(C::Commit { mode, .. }) => Ok(ControlStatement::Commit(mode)),
         Control(C::Rollback { .. }) => Ok(ControlStatement::Rollback),
         Control(C::ShowTransactionIsolationLevel { .. }) => {
             Ok(ControlStatement::ShowTransactionIsolationLevel)
@@ -289,7 +290,7 @@ fn lower_session(input: &str, statement: ast::Statement) -> Result<ControlStatem
     match statement {
         Control(C::CloseAll { .. }) => Ok(ControlStatement::CloseAll),
         Control(C::UnlistenAll { .. }) => Ok(ControlStatement::UnlistenAll),
-        Control(C::Discard { target, .. }) => Ok(ControlStatement::Discard(step::discard_target(target))),
+        Control(C::Discard { target, .. }) => Ok(ControlStatement::Discard(target)),
         Control(C::Prepare { name, statement, .. }) => {
             let body_span = statement_span(&statement);
             let source_text = input.get(body_span.start..body_span.end).unwrap_or("");
@@ -306,7 +307,7 @@ fn lower_session_setting(input: &str, statement: ast::Statement) -> Result<Contr
     use ast::{ControlStatement as C, Statement::Control};
     match statement {
         Control(C::SetSessionCharacteristics { access, .. }) => {
-            Ok(ControlStatement::SetSessionCharacteristics(step::session_access(access)))
+            Ok(ControlStatement::SetSessionCharacteristics(access))
         }
         Control(C::Reset { target, .. }) => Ok(ControlStatement::Reset(match target {
             ast::ResetTarget::All => ResetTarget::All,

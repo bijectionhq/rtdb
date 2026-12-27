@@ -1,5 +1,6 @@
 use rtdb_schema_vocab::copy_format::CopyFormat;
-use rtdb_plan::{ControlAccessOptions, ControlCommitMode, ControlStatement, ControlValue, Expr, ResetTarget};
+use rtdb_schema_vocab::control_modes::CommitMode;
+use rtdb_plan::{ControlAccessOptions, ControlStatement, ControlValue, Expr, ResetTarget};
 use rtdb_sql::{ExecutableSyntax, ExtendedStatement, PrepareOptions, SqlPrepareChild, parse_admitted_control_in, parse_extended_statement, parse_statement_batch};
 use {rtdb_value::{logical::{LogicalType, ScalarType}, value::Value}, rtdb_budget::memory::MemoryBudget};
 
@@ -7,7 +8,7 @@ fn parse(source: &str) -> ControlStatement { parse_control(source, &PrepareOptio
 
 #[test]
 fn omitted_modes_and_discard_targets_survive_control_binding() {
-    use rtdb_plan::{AccessMode, DiscardTarget};
+    use rtdb_schema_vocab::control_modes::{AccessMode, DiscardTarget};
     assert_eq!(parse("COMMIT"), ControlStatement::Commit(None));
     for (clause, access) in [
         ("ISOLATION LEVEL SERIALIZABLE", None),
@@ -71,8 +72,8 @@ fn sql_parser_start_transaction_and_set_transaction_share_characteristics() {
     let ControlStatement::Begin(begin) = parse("START TRANSACTION SYSTEM_TIME ?, READ WRITE, ASYNC TRUE, TIMEZONE DEFAULT") else { panic!() };
     let ControlStatement::SetTransaction(set) = parse("SET TRANSACTION SYSTEM_TIME ?, READ WRITE, ASYNC TRUE, TIMEZONE DEFAULT") else { panic!() };
     assert_eq!(begin, set);
-    assert_eq!(parse("COMMIT ASYNC"), ControlStatement::Commit(Some(ControlCommitMode::Async)));
-    assert_eq!(parse("COMMIT SYNC"), ControlStatement::Commit(Some(ControlCommitMode::Sync)));
+    assert_eq!(parse("COMMIT ASYNC"), ControlStatement::Commit(Some(CommitMode::Async)));
+    assert_eq!(parse("COMMIT SYNC"), ControlStatement::Commit(Some(CommitMode::Sync)));
     assert!(parse_control("SET TRANSACTION READ WRITE, ASYNC ?", &Default::default()).is_err());
 }
 

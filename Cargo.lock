@@ -4792,6 +4792,7 @@ dependencies = [
  "rtdb-engine",
  "rtdb-engine-memory",
  "rtdb-ipc",
+ "rtdb-schema-vocab",
  "rtdb-session",
  "rtdb-trust",
  "rtdb-typed-model",
@@ -6429,6 +6430,7 @@ name = "rtdb-sql-syntax"
 version = "0.1.0"
 dependencies = [
  "rtdb-budget",
+ "rtdb-schema-vocab",
  "rtdb-sql-ident",
  "rtdb-value",
  "stacker",

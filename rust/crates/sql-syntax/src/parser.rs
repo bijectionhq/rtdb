@@ -6,6 +6,7 @@
 
 use std::collections::BTreeSet;
 
+use rtdb_schema_vocab::control_modes::{AccessMode, CommitMode, DiscardTarget};
 use crate::ast::*;
 use crate::budget::ParseBudget;
 use crate::diagnostic::{Expected, Found, FurthestError, ParseError, Span, SyntaxError};
@@ -349,7 +350,7 @@ impl<'b> Parser<'b> {
             Some("ALL") => { self.advance(); DiscardTarget::All }
             Some("PLANS") => { self.advance(); DiscardTarget::Plans }
             Some("SEQUENCES") => { self.advance(); DiscardTarget::Sequences }
-            Some("TEMP" | "TEMPORARY") => { self.advance(); DiscardTarget::Temp }
+            Some("TEMP" | "TEMPORARY") => { self.advance(); DiscardTarget::Temporary }
             _ => return Err(self.unexpected(Expected::Rule("DISCARD target"))),
         };
         Ok(ControlStatement::Discard { target, span: start.merge(self.prev_span()) })

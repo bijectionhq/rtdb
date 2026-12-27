@@ -232,9 +232,9 @@ fn act(session: &Arc<statement::SessionHandle>, token: tokio_util::sync::Cancell
                     4 => state.state_mut().rollback()?,
                     5 | 6 => {
                         let mode = if action == 5 {
-                            rtdb_session::session::CommitMode::Sync
+                            rtdb_schema_vocab::control_modes::CommitMode::Sync
                         } else {
-                            rtdb_session::session::CommitMode::Async
+                            rtdb_schema_vocab::control_modes::CommitMode::Async
                         };
                         state.state_mut().commit_tx(Some(mode)).await?.applied()?;
                     }
@@ -251,7 +251,7 @@ fn act(session: &Arc<statement::SessionHandle>, token: tokio_util::sync::Cancell
 pub(crate) unsafe extern "C" fn session_commit_result(
     session: u64, operation: u64, asynchronous: u32, out: *mut u64, error: *mut u64,
 ) -> i32 {
-    use rtdb_session::session::CommitMode;
+    use rtdb_schema_vocab::control_modes::CommitMode;
 
     unsafe {
         call(error, || {

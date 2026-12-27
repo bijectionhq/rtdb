@@ -5,7 +5,7 @@ use rtdb_attachment::read_selector::ReadSelector;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use {rtdb_budget::allocation::AllocationScope as EvaluationScope, rtdb_eval::Parameters};
 use rtdb_lang::{Asker, CatalogNamesAdapter, DeclaredLocale, NeverCancelled, PgCatalogLookup, ServerIdentity, SessionEnv, StatementInstant};
-use rtdb_plan::{Binder, ControlAccessOptions, ControlCommitMode, ControlStatement, ControlValue, DiscardTarget, Expr, Identifier, ResetTarget, Schema, TransactionOptions};
+use rtdb_plan::{Binder, ControlAccessOptions, ControlStatement, ControlValue, Expr, Identifier, ResetTarget, Schema, TransactionOptions};
 use rtdb_query::{QueryAdmission, QueryContext, QueryCursor};
 use rtdb_eval::parameters::BoundParameters;
 use rtdb_tx_contract::transaction_api::submission::UserMetadata;
@@ -14,7 +14,8 @@ use {rtdb_value::id::TableRef, rtdb_schema_vocab::copy_format::CopyFormat};
 use tokio_util::sync::CancellationToken;
 
 use crate::{QueryCapture, node_runtime::Database, session::{Session, QueryBasis}};
-use crate::session::{AccessSettings, CommitMode, CommitResult, OptionUpdate, ReadOnlySettings, ReadWriteSettings, TransactionSettings};
+use rtdb_schema_vocab::control_modes::{CommitMode, DiscardTarget};
+use crate::session::{AccessSettings, CommitResult, OptionUpdate, ReadOnlySettings, ReadWriteSettings, TransactionSettings};
 use crate::txn::basis::Asks;
 use control_step::{CommitControlAction, ControlAskKind, CopyTargetArity, FloatListKind, PackedListStep, SelectedListStep};
 use set::{Asked, Declared};
@@ -463,13 +464,12 @@ impl Session {
         Ok(())
     }
 
-    async fn commit_control(&mut self, mode: Option<ControlCommitMode>, allocation: Arc<EvaluationScope>) -> Result<ControlResult> {
+    async fn commit_control(&mut self, mode: Option<CommitMode>, allocation: Arc<EvaluationScope>) -> Result<ControlResult> {
         // As in PostgreSQL, a COMMIT after a failure that the client was told is a rollback, and its tag says so.
         if matches!(control_step::commit_control_action(self.state.failure_is_told()), CommitControlAction::RollbackToldFailure) {
             self.state.rollback_tx()?;
             return Ok(command("ROLLBACK", allocation));
         }
-        let mode = mode.map(|mode| match mode { ControlCommitMode::Sync => CommitMode::Sync, ControlCommitMode::Async => CommitMode::Async });
         let result = self.state.commit_tx(mode).await?.applied()?;
         Ok(ControlResult::Command { tag: "COMMIT".into(), transaction: Some(result), parameter_status: None, allocation })
     }

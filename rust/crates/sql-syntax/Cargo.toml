@@ -12,12 +12,14 @@ verify = true
 [features]
 verus = [
     "rtdb-budget/verus",
+    "rtdb-schema-vocab/verus",
     "rtdb-sql-ident/verus",
     "rtdb-value/verus",
 ]
 
 [dependencies]
 rtdb-budget.workspace = true
+rtdb-schema-vocab.workspace = true
 rtdb-sql-ident.workspace = true
 rtdb-value.workspace = true
 stacker.workspace = true

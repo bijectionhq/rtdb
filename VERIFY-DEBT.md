@@ -897,6 +897,9 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- refactor(sql): share control modes from syntax through execution (unverified)
+  Run `cargo test --locked -p rtdb-sql --test control`, session control and host session tests, and the SQL-enabled ffi-core ABI tests. Refresh the persisted-name inventory and w16_c09_steps mounts for shared schema vocabulary and removed identity conversions.
+
 - build: inherit bincode pins and isolate geometry test assets (unverified)
   Run the geometry admission and cell fixture tests with `cargo test --locked -p rtdb-geometry`, then check locked dependency resolution for index-witness, text-epochs, typed-engine, typed-memory and typed-model.
 

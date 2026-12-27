@@ -134,10 +134,7 @@ pub enum CopyDirection {
     ToStdout,
 }
 
-#[path = "control_modes.rs"]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod control_modes;
-pub use control_modes::{AccessMode, CommitMode, DiscardTarget};
+use rtdb_schema_vocab::control_modes::{AccessMode, CommitMode, DiscardTarget};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum ControlOptionValue {
