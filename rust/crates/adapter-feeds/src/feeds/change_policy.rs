@@ -20,7 +20,7 @@ pub(super) fn series_marked(mark: Option<u64>, version: u64) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures !out <==> !signed && !typed,
 ))]
-pub(super) fn named_histories(signed: bool, typed: bool ) -> bool {
+pub(super) fn named_histories(signed: bool, typed: bool) -> bool {
     signed || typed
 }
 
@@ -89,6 +89,47 @@ pub(super) fn scan_receipt<K>(at: u64, after: u64, receipt: Option<K>) -> Option
 ))]
 pub(super) fn scan_count(requested: usize) -> usize {
     if requested == 0 { 2 } else if requested == usize::MAX { requested } else { requested + 1 }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures !out <==> !due || !reached,
+))]
+pub(super) fn page_receipt(due: bool, reached: bool) -> bool {
+    due && reached
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures !out <==> !admitted || !selected,
+))]
+pub(super) fn named_sample(admitted: bool, selected: bool) -> bool {
+    admitted && selected
+}
+
+/// One edit may displace both erased and standing samples.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        !out.0 <==> !marked && !was_erased && !staged_erased,
+        !out.1 <==> !stood && !staged_stands,
+))]
+pub(super) fn displaced_samples(
+    marked: bool, was_erased: bool, stood: bool, staged_erased: bool, staged_stands: bool,
+) -> (bool, bool) {
+    (marked || was_erased || staged_erased, stood || staged_stands)
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn series_visibility_and_both_receipt_bounds_apply_before_delivery() {
+    for (a, b, both) in [(true, true, true), (true, false, false), (false, true, false), (false, false, false)] {
+        assert_eq!(named_histories(a, b), a || b);
+        assert_eq!(page_receipt(a, b), both);
+        assert_eq!(named_sample(a, b), both);
+    }
+    assert_eq!(displaced_samples(false, false, false, false, false), (false, false));
+    assert_eq!(displaced_samples(true, false, false, false, false), (true, false));
+    assert_eq!(displaced_samples(false, true, false, false, true), (true, true));
+    assert_eq!(displaced_samples(false, false, true, true, false), (true, true));
+    assert_eq!(displaced_samples(false, false, false, false, true), (false, true));
 }
 
 #[cfg(all(test, not(verus_keep_ghost)))]

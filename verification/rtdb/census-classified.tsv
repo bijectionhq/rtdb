@@ -1066,20 +1066,24 @@ rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	change_window	shell	thin 
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	charge_touch	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	check_erase_delivery	shell	Checks erase_ends_feed with the later of the two ledger lines at the commit.
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	check_one_unsigned_erase	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	check_series	shell	Validates the series interest and applies the table erase notice before reading any samples.
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	check_unkeyed_row_erases	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	check_unsigned_erases	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	clear_history	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	collect_address_markers	shell	walks the signed commits of a page
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	collect_keyed_owner_markers	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	collect_place_receipts	shell	reads the postings of one place; adapter_changes_w29_step::counts_row decides
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	collect_touches	shell	Checks erasure admission at the starting cut and routes a bounded window to series or row history, guarding pending work.
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	copies_shown_after	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	cursor_is_expired	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	displaced_edit	shell	Loads prior and staged displacement evidence for tells_series, avoiding history reads for standing puts.
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	drop	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	end	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	end_below_floor	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	ended	shell	passes the cause to FeedEnding
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	erase_ends_feed	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	erase_time	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	erased_iids	shell	Collects erased row IDs and the subset ending in this page using reads_erased_row and the signed window.
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	event_at_or_before	shell	asks LinePoint::is_through about the point of the event and the given cut
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	events	shell	reads the page of the source and maps an untold erase to no page
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	first_receipt	shell	starts at the receipt that the request names, or after the cursor
@@ -1092,6 +1096,8 @@ rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	held_events	shell	Walks n
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	hidden_change	shell	Projects the stored operation and both erase sources into hidden_write.
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	history_entry	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	image	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	includes	shell	Delegates commit inclusion to the typed change window with the receipt resume bit.
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	includes_time	shell	Applies within_time to both captured system times and the receipt resume bit.
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	interval_erases	shell	walks the tables that a feed follows and collects their erases
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	is_unretained_position	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	keep_least_receipts	shell	charges and keeps the receipts that changes::keep decides on
@@ -1105,6 +1111,7 @@ rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	ledger_entry	shell	Looks 
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	local_slot_frontier	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	may_have_read	shell	reads the names that an erase recorded; adapter_changes_step::erased_label_reader_may_have_read decides
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	named_erases	shell	reads the erases that name a row of one range
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	named_rows	shell	Collects the first physical identity of each nonempty fetched history for the all_named check.
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	new	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	observe_erase	shell	Feeds erase events to the history precedence tracker.
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	of	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
@@ -1112,9 +1119,11 @@ rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	of_generation	shell	thin 
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	of_owner	shell	nominates the rows of a whole owner page
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	open_window	shell	Combines floor_of and PageStart::reach, dispatches Cursor::opening and checks cursor_is_expired before bounding the page.
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	optional_batch_time	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	outside_lane	shell	Applies outside_cells to the owner lane of the first row event.
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	owner_page	shell	thin change-feed wrapper over the addresses and rows of one owner
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	owner_page_markers	shell	dispatches on the scan that an owner page made
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	owner_time	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	page_histories	shell	Opens named histories when eligible and reopens the range when all_named cannot establish complete coverage.
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	page_through_bound	shell	Returns the cursor for an opening that ends there, otherwise obtains the feed bound from history.
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	page_times	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	passes_over_row	shell	compares one row address with the request and the touches of its page
@@ -1125,11 +1134,16 @@ rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	point_of	shell	names the 
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	position_at	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	prior_image	shell	Uses replaced_hidden and the prior visibility check to supply masked or readable images.
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	prior_images	shell	Restricts prior history to the same generation and asks change_before_images for the replaced interval.
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	project_histories	shell	Projects histories in the selected cells and keeps the latest erasure of each key for range repair.
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	project_ledger	shell	Loads clocks for told ledger entries and dispatches admitted markers and repair_due slices.
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	project_marker	shell	Checks erase_ends_feed before charging and appending the ledger marker.
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	project_ranges	shell	Resolves range erase times and emits surviving images when puts_range_again requests them.
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	project_row_touches	shell	Charges row scratch and projects stored and ledger receipts with the same erasures and certified frontier.
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	project_versions	shell	Combines the checked receipt and before images, charges admitted evidence and appends the requested surviving images.
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	put_again	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	range_erase	shell	Applies the retained receipt and feed-expiry checks before charging and delivering a range erase.
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	range_image	shell	Checks the slice receipt, charges the delivered image and attaches its origin and latest erasure.
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	range_images	shell	Replays surviving valid slices at the erase generation through the page receipt and retained image projection.
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	read	shell	Converts the covered, restored or expired result of HostedStorage::changes to the adapter response.
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	read_adapter_changes	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	read_adapter_changes_from_floor	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
@@ -1149,6 +1163,7 @@ rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	readable_floor	shell	Reso
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	reads_every_row	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	reads_range	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	redaction_disclosed	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	removed_samples	shell	Looks for earlier covered puts in this commit and delegates the two displacement flags to displaced_samples.
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	repair_slices	shell	Copies readable surviving slices under the exact repair receipt.
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	reported_change	shell	Materializes the exact variant selected by RowVersion::told and reads cells only for a put.
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	restore_cap_time	shell	reads a retained batch only at the position returned by restore_time_position
@@ -1157,17 +1172,24 @@ rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	retained_change	shell	Cha
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	retained_changes	shell	Reads every oldest_first index and pairs its event with the retained version and change.
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	retained_clock	shell	Reads the optional cursor time and withholds it on cursor_is_expired.
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	retained_image	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	retains	shell	Combines the cursor and frontier decisions with page_receipt.
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	row	shell	projects the stored row with projected_row and charges defaults to the read budget
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	row_matches_owner_scan	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	row_touches	shell	Gathers closing, named and range touches from a captured history and sorts the page by version and receipt.
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	row_visibility	shell	Resolves the visibility of the told operation using the receipt declaration and the reader and address checks.
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	scan_owner_addresses	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	scope_column_at_change	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	selects	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	series_change_key	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	series_floor	shell	Projects the series retention floor only for a named instant-series table.
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	series_image	shell	Materializes the admitted sample against the read budget or emits the erased sample marker.
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	series_key	shell	Resolves the receipt and projects either an anonymous erase notice or a named key admitted by scope and range.
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	series_notice	shell	Loads the scope at the erasing version and asks erase_notice what the reader may learn.
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	series_slot_frontier	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	series_touches	shell	Walks the manifest in version order, charges selected edits and appends their admitted images.
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	shown_after	shell	Asks copies_shown_after for the selected row table, with no row copies on a whole-feed request.
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	signed	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	staged_puts	shell	Groups puts from this commit by series for the displacement lookup when closed units exist.
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	stored	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	stored_erases	shell	Resolves missing write positions before folding stored erase events with RowErases::with.
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	surviving_images	shell	Appends readable surviving puts other than the original event under its writer receipt.
@@ -1176,7 +1198,9 @@ rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	time	shell	Dispatches a c
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	told_images	shell	Copies the before images selected by RowVersion::telling and reports its removal kind.
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	trim_keyed_window_through	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	unique_touches	shell	orders touches by receipt and drops equal ones
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	unnamed_erases	shell	Folds unnamed erase boundaries by position with ends_range and checks ownership through passes_owner.
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	window	shell	passes the source of the feed to open_window
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	within_frontier	shell	Applies the nominated receipt frontier with the page_span ordering rule.
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	within_one_place	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	written	shell	takes the position of the basis that adapter_read::written gives; open callees: written (adapter-feeds/src/feeds/adapter_read.rs)
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	admit	shell	Passes the selected queries and definitions to populate_table_zone_maps.

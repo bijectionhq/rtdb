@@ -10,6 +10,9 @@
   ],
   "required_functions": {
     "proof::batch_step::independent_query": "rust/crates/typed-engine/src/storage/batch/batch_step.rs",
+    "proof::change_policy::displaced_samples": "rust/crates/adapter-feeds/src/feeds/change_policy.rs",
+    "proof::change_policy::named_sample": "rust/crates/adapter-feeds/src/feeds/change_policy.rs",
+    "proof::change_policy::page_receipt": "rust/crates/adapter-feeds/src/feeds/change_policy.rs",
     "proof::change_policy::applied": "rust/crates/adapter-feeds/src/feeds/change_policy.rs",
     "proof::change_policy::erase_end_bytes": "rust/crates/adapter-feeds/src/feeds/change_policy.rs",
     "proof::change_policy::inspect_tombstone": "rust/crates/adapter-feeds/src/feeds/change_policy.rs",
@@ -39,6 +42,74 @@
     "proof::batch_step::record_direct": "rust/crates/typed-engine/src/storage/batch/batch_step.rs"
   },
   "controls": {
+    "missed_staged_survivor": {
+      "defect": "Ignore a standing sample displaced within this commit.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-feeds/src/feeds/change_policy.rs",
+          "find": "stood || staged_stands",
+          "replace": "stood"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-feeds/src/feeds/change_policy.rs",
+          "function": "displaced_samples",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "missed_staged_erasure": {
+      "defect": "A closed sample staged earlier in the commit goes unnoticed.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-feeds/src/feeds/change_policy.rs",
+          "find": "marked || was_erased || staged_erased",
+          "replace": "marked || was_erased"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-feeds/src/feeds/change_policy.rs",
+          "function": "displaced_samples",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sample_outside_interest": {
+      "defect": "A named sample outside the selected ranges reaches the reader.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-feeds/src/feeds/change_policy.rs",
+          "find": "admitted && selected",
+          "replace": "admitted"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-feeds/src/feeds/change_policy.rs",
+          "function": "named_sample",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "touch_beyond_frontier": {
+      "defect": "An event after the nominated frontier enters this page.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-feeds/src/feeds/change_policy.rs",
+          "find": "due && reached",
+          "replace": "due"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-feeds/src/feeds/change_policy.rs",
+          "function": "page_receipt",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "recorded_probe_prunes_dependencies": {
       "defect": "Reject recorded candidates before fetching their unit dependencies.",
       "mutate": [
@@ -277,13 +348,13 @@
         }
       ]
     },
-    "read_unsigned_hold_by_name": {
-      "defect": "An unsigned hold uses named history.",
+    "ignore_signed_history": {
+      "defect": "A signed history is ignored for an untyped table.",
       "mutate": [
         {
           "file": "rust/crates/adapter-feeds/src/feeds/change_policy.rs",
-          "find": "    signed || (typed && !hold)",
-          "replace": "    signed || typed"
+          "find": "    signed || typed",
+          "replace": "    typed"
         }
       ],
       "expect": [

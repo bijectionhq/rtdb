@@ -124538,6 +124538,9 @@
         "rtdb_adapter_feeds::feeds::adapter_changes::adapter_changes_w33_step::surviving_floor": "rust/crates/adapter-feeds/src/feeds/adapter_changes_w33_step.rs",
         "rtdb_adapter_feeds::feeds::adapter_changes::adapter_changes_w40_step::is_full": "rust/crates/adapter-feeds/src/feeds/adapter_changes_w40_step.rs",
         "rtdb_adapter_feeds::feeds::adapter_changes::adapter_changes_w40_step::is_passed_over": "rust/crates/adapter-feeds/src/feeds/adapter_changes_w40_step.rs",
+        "rtdb_adapter_feeds::feeds::adapter_changes::change_policy::displaced_samples": "rust/crates/adapter-feeds/src/feeds/change_policy.rs",
+        "rtdb_adapter_feeds::feeds::adapter_changes::change_policy::named_sample": "rust/crates/adapter-feeds/src/feeds/change_policy.rs",
+        "rtdb_adapter_feeds::feeds::adapter_changes::change_policy::page_receipt": "rust/crates/adapter-feeds/src/feeds/change_policy.rs",
         "rtdb_adapter_feeds::feeds::adapter_changes::change_policy::applied": "rust/crates/adapter-feeds/src/feeds/change_policy.rs",
         "rtdb_adapter_feeds::feeds::adapter_changes::change_policy::erase_end_bytes": "rust/crates/adapter-feeds/src/feeds/change_policy.rs",
         "rtdb_adapter_feeds::feeds::adapter_changes::change_policy::inspect_tombstone": "rust/crates/adapter-feeds/src/feeds/change_policy.rs",
@@ -124796,6 +124799,30 @@
         "rtdb_adapter_feeds::scope_filter::scope_filter_step::undone_floor": "rust/crates/adapter-feeds/src/scope_filter/scope_filter_step.rs"
       },
       "controls": {
+        "missed_staged_survivor": {
+          "function": "rtdb_adapter_feeds::feeds::adapter_changes::change_policy::displaced_samples",
+          "file": "rust/crates/adapter-feeds/src/feeds/change_policy.rs",
+          "find": "stood || staged_stands",
+          "replace": "stood"
+        },
+        "missed_staged_erasure": {
+          "function": "rtdb_adapter_feeds::feeds::adapter_changes::change_policy::displaced_samples",
+          "file": "rust/crates/adapter-feeds/src/feeds/change_policy.rs",
+          "find": "marked || was_erased || staged_erased",
+          "replace": "marked || was_erased"
+        },
+        "sample_outside_interest": {
+          "function": "rtdb_adapter_feeds::feeds::adapter_changes::change_policy::named_sample",
+          "file": "rust/crates/adapter-feeds/src/feeds/change_policy.rs",
+          "find": "admitted && selected",
+          "replace": "admitted"
+        },
+        "touch_beyond_frontier": {
+          "function": "rtdb_adapter_feeds::feeds::adapter_changes::change_policy::page_receipt",
+          "file": "rust/crates/adapter-feeds/src/feeds/change_policy.rs",
+          "find": "due && reached",
+          "replace": "due"
+        },
         "recorded_probe_prunes_dependencies": {
           "function": "rtdb_adapter_feeds::feeds::adapter_read::read_policy::probe_terms",
           "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
@@ -125382,11 +125409,11 @@
           "find": "    if end > usize::MAX - key || overhead > usize::MAX - key - end {\n        usize::MAX\n    } else {\n        key + end + overhead\n    }",
           "replace": "    if end > usize::MAX - key { usize::MAX } else { key + end }"
         },
-        "read_unsigned_hold_by_name": {
+        "ignore_signed_history": {
           "function": "rtdb_adapter_feeds::feeds::adapter_changes::change_policy::named_histories",
           "file": "rust/crates/adapter-feeds/src/feeds/change_policy.rs",
-          "find": "    signed || (typed && !hold)",
-          "replace": "    signed || typed"
+          "find": "    signed || typed",
+          "replace": "    typed"
         },
         "reads_beyond_the_captured_head": {
           "function": "rtdb_adapter_feeds::feeds::line_point::retained_upper",
