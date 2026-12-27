@@ -1283,37 +1283,42 @@ class SystemShellTests(ShellCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_adapter_read_witness_projection(self):
+        cut = "Read admission checks database, position and basis before admitting the page"
+        page = "Read admission retains the requested witness mode after checking answer count"
+        answer = "Each answer is checked against the admitted witness mode before decoding"
+        parts = "Footprints include the summary, primary answer, fusion components and right join sides"
+        agreement = "Every stated dependency and the recorded answer must agree with the requested mode"
+        records = "Record detection includes contributor metadata and every fusion component"
+        for law, original, mutant in (
+            (cut, "database.0 == cut.basis.database_id()", "true"),
+            (cut, "at.exact(), at.at_least(), position", "at.exact(), at.at_least(), 0"),
+            (cut, "check_basis(at, page, position)?;", ""),
+            (page, "answers_each(record, unwitnessed, tables.len(), page.answers.len())",
+             "answers_each(record, unwitnessed, tables.len(), tables.len())"),
+            (page, "admitted_definitions(tables, page)?, record, unwitnessed", "admitted_definitions(tables, page)?, record, unwitnessed: true"),
+            (answer, "wire.agrees_on_witness(self.unwitnessed)", "wire.agrees_on_witness(false)"),
+            (parts, "self.summary_footprint.iter().chain(self.primary_footprint())", "self.summary_footprint.iter()"),
+            (parts, "fused.components.as_slice(), &[][..]", "&[][..], &[][..]"),
+            (parts, "joined.right.as_slice()", "&[][..]"),
+            (agreement, "permits_record(unwitnessed, carries_record(self))", "true"),
+            (agreement, "self.stated_footprints().all", "self.stated_footprints().any"),
+            (agreement, "Dependency::Derived(_) => FootprintEvidence::Derived", "Dependency::Derived(_) => FootprintEvidence::PlaceWide"),
+            (agreement, "permits_footprint(unwitnessed, dependency)", "permits_footprint(unwitnessed, None)"),
+            (records, "wire.count_contributors.is_some()", "false"),
+            (records, "component.answer_recipe.len()", "0"),
+            (records, "std::iter::once(answer).chain(components)", "std::iter::once(answer)"),
+        ):
+            self.check_rejected_replacements("edep-wire-cutover", law, original, (mutant,))
+
     def test_d5_wire_and_scalar_maximum_mutants(self):
         for shell, law, original, mutant in (
             ("edep-wire-cutover", "D5 SubmitRequest retires 26 and carries 27",
              "optional uint64 custody_edep = 27;", "uint64 custody_edep = 27;"),
             ("edep-wire-cutover", "D5 RestoreRequest retires 7 and carries 8",
              "optional uint64 custody_edep = 8;", "optional uint64 custody_edep = 7;"),
-            ("edep-wire-cutover", "D5 admits only matching cut and dependency openings",
-             "if !edep_step::opened(opening) {", "if false {"),
-            ("edep-wire-cutover", "D5 a page is admitted at its own cut, with every footprint",
-             "admit(page.edep_evidence.as_ref(), opening, position(page.cut.as_ref())?)?;",
-             "admit(page.edep_evidence.as_ref(), opening, 0)?;"),
-            ("edep-wire-cutover", "D5 a change page takes its opening from the unique certificate carrier",
-             "owner.map(|progress| progress.certificate.as_ref())", "None"),
-            ("edep-wire-cutover", "D5 a change page and named owner open at their respective cuts before choosing the newest",
-             "position(self.through.as_ref())?", "0"),
-            ("edep-wire-cutover", "D5 a change page and named owner open at their respective cuts before choosing the newest",
-             "o.owner, o.version,", "Some(0), o.version,"),
-            ("edep-wire-cutover", "D5 a change page and named owner open at their respective cuts before choosing the newest",
-             "admit(evidence, opening, cut)?", "admit(evidence, opening, position(self.through.as_ref())?)?"),
-            ("edep-wire-cutover", "D5 a change page and named owner open at their respective cuts before choosing the newest",
-             "o.version, o.edep_evidence.as_ref()", "o.version, self.edep_evidence.as_ref()"),
-            ("edep-wire-cutover", "D5 a change page and named owner open at their respective cuts before choosing the newest",
-             "edep_step::newest(page, progress)", "edep_step::newest(page, page)"),
-            ("edep-wire-cutover", "D5 a refusal admits its own observation",
-             "admit_refused(self.edep_evidence.as_ref(), None)", "admit_refused(None, None)"),
             ("edep-wire-cutover", "D5 a refusal retires the evidence of single registry owners",
              '"registry_owners", ', ""),
-            ("edep-wire-cutover", "D5 only an absent refusal observation bypasses admission",
-             "edep_step::refusal_cut(evidence.is_some())", "edep_step::refusal_cut(false)"),
-            ("edep-wire-cutover", "D5 all four observation flaws retain the certificate refusal kind",
-             "Anomaly::from_code(CERTIFICATE_INVALID, message)", "Anomaly::from_code(OTHER, message)"),
             ("edep-wire-cutover", "PrimaryRows checks the selected cut and certificate opening before admitting a page",
              "self.page_position(&page)?;", ""),
             ("edep-wire-cutover", "PrimaryRows checks the selected cut and certificate opening before admitting a page",
@@ -1361,14 +1366,6 @@ class SystemShellTests(ShellCase):
              "refusal_step::Status::RowPageUnbounded => Ok(Self::MessageSize),"),
             ("edep-wire-cutover", "D5 PrimaryRows validates refusal evidence before interpreting the reason",
              "refusal_step::read_dependency(sent(refusal.edep_evidence.as_ref()))", "refusal_step::read_dependency(sent(None))"),
-            ("edep-wire-cutover", "D5 a page is admitted at its own cut, with every footprint",
-             "check_footprints(page).map_err(invalid)?;", ""),
-            ("edep-wire-cutover", "D5 encoding requires a wire opening and preserves zero and the negative horizon",
-             "edep_opening_step::stated(dependency, looked)", "edep_opening_step::stated(None, looked)"),
-            ("edep-wire-cutover", "D5 the wire preserves absence, empty evidence, zero and the negative horizon",
-             "Some(None) => Sent::Unnamed,", "Some(None) => Sent::NoneThrough(0),"),
-            ("edep-wire-cutover", "D5 a footprint states its page's dependency",
-             "agrees(observation, sent(footprint.edep_evidence.as_ref()))", "agrees(observation, observation)"),
             ("edep-wire-cutover", "D5 refuses reuse of floor refusal",
              'reserved "edep_floor_unwitnessed";', ""),
         ):

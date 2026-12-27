@@ -1113,6 +1113,16 @@ class WriterShellTests(ShellCase):
              "{ log.observe_clock_bounds(bounds); appended.verify(&sent_segment, &bound, verifier.as_ref()) }"),
         )
 
+    def test_adapter_erase_admission(self):
+        shell = "unit-binding-retirement"
+        law = "Every erase passes permit and nonempty unit checks"
+        self.check_rejected_replacements(shell, law, "permit(&erase.permit_digest)?;", ("",))
+        self.check_rejected_replacements(shell, law, "!erase.units.is_empty()", ("true",))
+        self.check_forbidden_replacements(
+            shell, "The adapter no longer decodes proposed unit bindings", "permit(&erase.permit_digest)?;",
+            ("BoundUnit::from_bytes(&erase.proposed_unit);",),
+        )
+
     def test_unit_binding_retirement_mutants(self):
         shell = "unit-binding-retirement"
         self.check_forbidden_replacements(shell, "AD1 no undated binding encoder or decoder",
@@ -1120,9 +1130,6 @@ class WriterShellTests(ShellCase):
             ('        if form == *b"RTDBIND1" { return Self::new_dated(cell, 0, [0; 10]); }\n'
              "        (form == Self::V2).then_some(Self {",))
         for law, original, mutant in (
-            ("AD1 an undated binding is refused on every wire intent",
-             "BoundUnit::from_bytes(&binding.proposed_unit).ok_or_else(invalid)?",
-             "BoundUnit::new_dated(0, 0, [0; 10]).ok_or_else(invalid)?"),
             ("AD1 the bound-unit parser recognizes the dated tag",
              'const V2: [u8; 8] = *b"RTDBIND2";', 'const V2: [u8; 8] = *b"RTDBIND3";'),
             ("AD1 binary and human-readable bindings require a mint",

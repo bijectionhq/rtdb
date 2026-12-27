@@ -11,7 +11,10 @@
         "rust/crates/adapter-api/src/typed/append.rs"
       ],
       "require": {
-        "AD1 an undated binding is refused on every wire intent": "(?s)pub fn binding_ref_from_wire.*?invalid_request_status\\(.*?let BindingFlags \\{ must_exist, attach_only \\} = binding_flags\\(binding\\);.*?intent: BindingIntent::from_unit\\(\\s*BoundUnit::from_bytes\\(&binding\\.proposed_unit\\)\\.ok_or_else\\(invalid\\)\\?,\\s*present\\(\"binding\\.must_exist\", must_exist\\).*?binding\\.descendant.*?present\\(\"binding\\.attach_only\", attach_only\\)"
+        "Every erase passes permit and nonempty unit checks": "Some\\(Op::Erase\\(erase\\)\\) => \\{\\s+permit\\(&erase\\.permit_digest\\)\\?;\\s+require\\(\\s+!erase\\.units\\.is_empty\\(\\),\\s+\"an erase names at least one unit\",\\s+\\)\\?;\\s+\\}"
+      },
+      "forbid": {
+        "The adapter no longer decodes proposed unit bindings": "\\b(?:BoundUnit|UnitBindingRef|proposed_unit)\\b"
       }
     },
     {
