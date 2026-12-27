@@ -24,7 +24,7 @@ pub struct PrimaryPage {
 }
 
 impl PrimaryPage {
-    /// Accept only the Data.Read envelope emitted by `rtdb_client::read_arrow_stream`
+    /// Accept only the Data.Read envelope emitted by `rtdb_client_api::read_arrow_stream`
     /// for a handle that is bound to no writer epoch.
     /// The caller sets both the transport and per-page memory ceiling.
     pub fn decode(
