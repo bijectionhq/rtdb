@@ -38,6 +38,15 @@ It needs no recorded answer from an earlier time. Such a record would only prove
 Such a node opens every key it could open before the restart. Without (b) it cannot take over a writer, because that needs a new segment, so databases whose writer stopped take no writes until the region is back.
 The change is small: `KeyHome::open` in Logkeeper, `BucketKeyService::open` and `providers/key_home.rs` in RTDB. It is worth doing even if (b) is not.
 
+**RTDB cannot do it alone.** Three questions reach the second bucket at a start, and all three have to wait together:
+
+1. `providers/key_home.rs` `bucket` asks S3 whether the bucket keeps versions. RTDB owns this one.
+2. `BucketKeyService::open` asks both media how they are set up. RTDB owns this one too.
+3. Logkeeper's `KeyHome::open` takes both buckets and asks both. It has no form that starts with one, and every keyring and lineage key goes through it.
+
+If only the first two waited, the node would stop at the third, and a bucket whose versioning nobody had judged would already be in the hands of the key home. So RTDB keeps all three until `KeyHome::open` can answer "the primary is in order, the second is not judged yet" and puts the question before each write itself.
+A partner that opens a lost Cell's keys is not affected. It reads the surviving bucket alone (`ReplicaRecoveryKeys::open`).
+
 ## The choices
 
 **(a) As today, and said plainly.**

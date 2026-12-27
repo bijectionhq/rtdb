@@ -14,7 +14,7 @@ use super::{ExposureRecord, RecoveryWitness, authority_step};
 use keyhome::Key32;
 
 use crate::{
-    BucketKeyService, DataKey, RegionalGenerations, StorageDomain,
+    BucketKeyService, DataKey, Medium, RegionalGenerations, StorageDomain,
     keyrings::{LineageKey, LineageSecrets, ReplicaLineageKeys},
     names::LineageId,
     errors::KEY_HOME,
@@ -90,21 +90,28 @@ impl RecoveryKeys for KeyHomeRecoveryKeys {
 /// - Neither reader can write, settle or serve: nothing here creates, adopts or destroys a key.
 pub struct ReplicaRecoveryKeys {
     region: String,
-    generations: Arc<RegionalGenerations>,
-    lineages: Arc<ReplicaLineageKeys>,
+    generations: RegionalGenerations,
+    lineages: ReplicaLineageKeys,
 }
 
 impl ReplicaRecoveryKeys {
-    pub fn new(
-        region: String, generations: Arc<RegionalGenerations>, lineages: Arc<ReplicaLineageKeys>,
+    /// Both readers of the one key replica bucket of `domain` in `region`: `medium` reads its generations, and `replica`
+    /// with `kms` its lineage keys. No caller names a domain for one reader alone, so the two cannot be of different ones.
+    pub fn open(
+        region: String, domain: StorageDomain, medium: Medium, replica: Arc<dyn logkeeper_proto::Bucket>, kms: Arc<dyn keyhome::Kms>,
+        effects: &rtdb_effects::Effects,
     ) -> Result<Self> {
         if !authority_step::named_region(region.len()) {
             return Err(fault("Recovery keys need their region"));
         }
-        if !authority_step::same_name(lineages.domain().as_bytes(), generations.domain().as_str().as_bytes()) {
-            return Err(fault("Recovery keys read one storage domain's generations and lineage keys"));
-        }
-        Ok(Self { region, generations, lineages })
+        let replica = keyhome::RecoveryReplica::open(domain.as_str(), replica).map_err(|error| {
+            Anomaly::from_code(KEY_HOME, format!("The key replica of {} does not open: {error}", domain.as_str()))
+        })?;
+        Ok(Self {
+            region,
+            generations: RegionalGenerations::open(domain, medium, effects),
+            lineages: ReplicaLineageKeys::new(replica, kms),
+        })
     }
 
     /// The region whose media these keys read.

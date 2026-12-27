@@ -84,6 +84,19 @@ pub(super) async fn release_scope(
     }
 }
 
+/// [`release_scope`] for `ConfirmScopes`, which also refuses each scope of a cell that another region replaced or may have
+/// replaced.
+pub(super) async fn confirm_scope(
+    backend: &BoundHeads, reply: proto::ServingScopeReply,
+) -> Result<UnaryAnswer<proto::ServingScopeReply>, Status> {
+    if let Some(proto::serving_scope_reply::Outcome::Scope(scope)) = &reply.outcome
+        && let Err(reason) = backend.confirm_region(scope).await
+    {
+        return Ok(UnaryAnswer::refused(refused_scope(reply.database_id, Verb::ConfirmScopes, reason)));
+    }
+    release_scope(backend, reply, Verb::ConfirmScopes).await
+}
+
 fn anchor_of(evidence: &proto::ReadCutEvidence) -> Anchor {
     use proto::read_cut_evidence::Anchor as Wire;
     match &evidence.anchor {

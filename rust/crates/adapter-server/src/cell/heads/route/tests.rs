@@ -59,6 +59,36 @@ async fn a_mixed_directory_batch_releases_only_the_successful_entries() {
 }
 
 #[tokio::test]
+async fn confirm_scopes_refuses_every_scope_of_a_cell_whose_region_no_longer_answers() {
+    use rtdb_log::{database_scope::CellWriteFence, region_answer::RegionAnswer};
+
+    struct Region(std::sync::Mutex<RegionAnswer>);
+
+    impl CellWriteFence for Region {
+        fn check(&self, _: &logkeeper_contract::CellId) -> logkeeper_contract::BoxFuture<'_, logkeeper_contract::ReadResult<()>> {
+            Box::pin(async { Ok(()) })
+        }
+
+        fn region(&self) -> Option<RegionAnswer> { Some(*self.0.lock().unwrap()) }
+    }
+
+    let fixture = Fixture::new();
+    let database = fixture.create("orders", 1).await;
+    let region = Arc::new(Region(std::sync::Mutex::new(RegionAnswer::Served)));
+    assert!(fixture.cell_fence.set(region.clone()).is_ok());
+    let bound = fixture.heads.clone().bind(reader(&["orders"]).await, None);
+    for (answer, confirmed) in [
+        (RegionAnswer::Served, true), (RegionAnswer::Unwitnessed, false), (RegionAnswer::Served, true), (RegionAnswer::Replaced, false),
+    ] {
+        *region.0.lock().unwrap() = answer;
+        let request = proto::ConfirmScopesRequest { database_ids: vec![query(database).database_id], writer_epoch: None };
+        let (reply, release) = crate::verbs::confirm_scopes(&bound, request, None).await.unwrap().into_parts();
+        assert_eq!(matches!(reply.scopes[0].outcome, Some(proto::serving_scope_reply::Outcome::Scope(_))), confirmed, "{answer:?}");
+        assert_eq!(release.is_some(), confirmed, "a refusal releases nothing");
+    }
+}
+
+#[tokio::test]
 async fn a_watch_page_waiting_past_its_signed_expiry_cannot_enter_the_session() {
     use crate::{cell::service::watch_reply, verbs::WatchFrame};
     use rtdb_trust::capability::Coverage;

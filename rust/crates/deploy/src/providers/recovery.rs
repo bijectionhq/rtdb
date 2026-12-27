@@ -23,8 +23,6 @@ use bijection_effects::WallClock;
 use rtdb_identity_aws::network::{Aws, AwsService, sdk_config};
 use rtdb_keys::{
     StorageDomain,
-    bucket::RegionalGenerations,
-    keyrings::ReplicaLineageKeys,
     family_head::{
         FamilyAddress, FamilyMaterialRead,
         recovery::{
@@ -155,12 +153,7 @@ async fn partner_ports(
     )?;
     let evidence = super::keepers::ca_verifier(&trust, &partner.source_retired_trust, wall.as_ref())?;
     let keeper = Arc::new(KeeperTenures::new(witness.clone(), evidence));
-    let domain = StorageDomain::new(partner.source_domain.as_str())?;
-    let generations = Arc::new(RegionalGenerations::open(domain.clone(), super::key_home::medium(aws, &partner.source_replica_key_bucket, key)?, bound.effects()));
-    let replica = keyhome::RecoveryReplica::open(domain.as_str(), super::key_home::bucket(aws, &partner.source_replica_key_bucket, key).await?)
-        .map_err(|error| Anomaly::from_code(crate::errors::KEY_HOME, format!("The source key-home replica does not open: {error}")))?;
-    let kms: Arc<dyn keyhome::Kms> = Arc::new(keyhome::AwsKms::new(super::key_home::kms_client(aws, key)?, key.as_str().to_owned(), domain.as_str()));
-    let keys = Arc::new(ReplicaRecoveryKeys::new(region.clone(), generations, Arc::new(ReplicaLineageKeys::new(replica, kms)))?);
+    let keys = Arc::new(source_keys(bound, partner, region.clone()).await?);
     let medium = RegionalMedium::new(region.clone(), Arc::new(S3Objects::new(
         super::key_home::s3_client(aws, &partner.source_history_bucket, key)?, &partner.source_history_bucket,
     )))?;
@@ -179,6 +172,19 @@ async fn partner_ports(
         view: witness,
         source: Arc::new(source),
     })
+}
+
+/// The one reader of the source domain's key replica bucket in this region, for its bucket generations and its lineage keys.
+/// It never opens a two-bucket key home, which needs the lost region.
+async fn source_keys(bound: &Bound<'_>, partner: &RecoveryPartner, region: String) -> Result<ReplicaRecoveryKeys> {
+    let aws = bound.aws()?;
+    let (bucket, key) = (&partner.source_replica_key_bucket, &partner.source_replica_kms_key_arn);
+    let domain = StorageDomain::new(partner.source_domain.as_str())?;
+    let kms = keyhome::AwsKms::new(super::key_home::kms_client(aws, key)?, key.as_str().to_owned(), domain.as_str());
+    ReplicaRecoveryKeys::open(
+        region, domain, super::key_home::medium(aws, bucket, key)?, super::key_home::bucket(aws, bucket, key).await?,
+        Arc::new(kms), bound.effects(),
+    )
 }
 
 /// The source Cell's shipping and bucket ports: the serving region's copies in `servingBucket` under the domain key, the

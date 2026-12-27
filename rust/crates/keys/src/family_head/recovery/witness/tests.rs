@@ -844,16 +844,12 @@ async fn recovery_keys(region: &str) -> (ReplicaRecoveryKeys, Arc<crate::BucketK
         keyhome::KeyRuntime::host(),
     ).await.unwrap());
     let lineages = Arc::new(crate::keyrings::LineageSecrets::new(home, Arc::clone(&kms)));
-    let keys = ReplicaRecoveryKeys::new(
-        region.into(),
-        Arc::new(crate::RegionalGenerations::open(domain, recovery, &rtdb_effects::system::effects())),
-        Arc::new(crate::keyrings::ReplicaLineageKeys::new(keyhome::RecoveryReplica::open("domain", replica).unwrap(), kms)),
-    ).unwrap();
+    let keys = ReplicaRecoveryKeys::open(region.into(), domain, recovery, replica, kms, &rtdb_effects::system::effects()).unwrap();
     (keys, generations, lineages)
 }
 
 #[tokio::test]
-async fn recovery_keys_open_from_the_recovery_region_alone_and_refuse_another_domains_reader() {
+async fn recovery_keys_open_from_the_recovery_region_alone() {
     use crate::KeyService;
     let (keys, generations, _) = recovery_keys(RECOVERY).await;
     assert_eq!(keys.region(), RECOVERY);
@@ -865,17 +861,6 @@ async fn recovery_keys_open_from_the_recovery_region_alone_and_refuse_another_do
     let binding = canonical(b"rtdb.recovery-bucket-key/v1", &certified).unwrap();
     let served = generations.derived_key(name, b"rtdb.recovery-bucket-key/v1", &binding).await.unwrap();
     assert_eq!(*keys.open(&certified, regional).await.unwrap(), *served);
-
-    let (_, recovery) = regional_media();
-    let mismatched = ReplicaRecoveryKeys::new(
-        RECOVERY.into(),
-        Arc::new(crate::RegionalGenerations::open(StorageDomain::new("domain").unwrap(), recovery, &rtdb_effects::system::effects())),
-        Arc::new(crate::keyrings::ReplicaLineageKeys::new(
-            keyhome::RecoveryReplica::open("other", Arc::new(keyhome::MemoryKeyBucket::new("b"))).unwrap(),
-            Arc::new(keyhome::MemoryKms::new(keyhome::Key32::new([5; 32]), rtdb_effects::system::entropy())),
-        )),
-    );
-    assert!(mismatched.is_err(), "generations and lineage keys of two domains never pair");
 }
 
 #[tokio::test]

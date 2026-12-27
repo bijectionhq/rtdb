@@ -774,6 +774,7 @@ A wake or a failover continues the earlier writer.
 A resume or another in-place restore breaks continuity, even when an awake restore keeps the epoch.
 A restore of a suspended database also retires its epoch, and the answer names the restore.
 ConfirmScopes retains request order while checking each database's authority and current scope.
+It then asks whether the region of the cell still answers (`PoolLog::require_region`), because its caller goes on sending rows that it already holds on this answer. ServingScope does not ask.
 The floor evidence routes receive typed databases, and the census route receives a typed database and positive expected head version for each query.
 RetainedFootprint decodes each database separately and carries malformed identities only to their corresponding refusal entries.
 It judges first whether the caller may read footprints at all, so a request without a database tells a caller whether it still has that right.

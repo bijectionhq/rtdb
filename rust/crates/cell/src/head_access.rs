@@ -297,6 +297,12 @@ impl HeadAccess {
             .swap(namespace, proposal, rtdb_cell_records::fences::FenceSwapAuthority::Installation(units.as_ref())).await
     }
 
+    /// Refuses once another region replaced this cell, or may have (`PoolLog::require_region`). A caller asks after it read
+    /// what it confirms, for a caller of its own that goes on sending what it holds on that confirmation.
+    pub async fn confirm_region(&self, pool: &str) -> Result<()> {
+        self.logs.of(&Pool::new(pool)).await?.require_region().map(drop)
+    }
+
     async fn enrollment_disposed(&self, records: &rtdb_cell_records::records::ControlRecords, db: Db) -> Result<bool> {
         use rtdb_log::ended::LogEnded;
         use rtdb_value::error::{IncorrectKind, Kind};

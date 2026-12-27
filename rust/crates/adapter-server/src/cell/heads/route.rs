@@ -696,6 +696,12 @@ impl BoundHeads {
         self.directory_release(database.uuid(), &scope.pool).await
     }
 
+    /// Whether the region of the cell still answers, asked after the scope was read. Its caller renews on the answer its own
+    /// permission to send rows that it already holds, which no read of the database would stop.
+    pub(crate) async fn confirm_region(&self, scope: &proto::ServingScope) -> Reply<()> {
+        self.heads.access.confirm_region(&scope.pool).await.map_err(|error| refusal(&error))
+    }
+
     /// The serving scope with the class recorded at the database's birth.
     pub(crate) async fn classed_scope(&self, database: DatabaseId) -> Reply<(proto::ServingScope, proto::DatabaseClass)> {
         let (admitted, scope) = self.admitted_scope(database).await?;

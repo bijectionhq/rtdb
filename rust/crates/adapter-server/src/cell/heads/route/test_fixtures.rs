@@ -10,7 +10,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_cell::{PoolLogs, head_access::HeadAccess};
 use rtdb_cell_records::records::{NameRecord, NamedRecord};
 use rtdb_cell_due::due_store::DueStore;
-use rtdb_log::{PoolLog, scoped_head::ScopedHeadRegisters, writer_seal::WriterSeal};
+use rtdb_log::{PoolLog, database_scope::CellWriteFence, scoped_head::ScopedHeadRegisters, writer_seal::WriterSeal};
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_trust::{capability::{PoolSigner as TestPoolSigner, SignerCustody}, rights::{Right, RightSet}};
 use rtdb_value::{coord::DatabaseId, error::Result};
@@ -36,6 +36,7 @@ struct RouteLogs {
     scoped_heads: Arc<ScopedHeadRegisters>,
     verifier: Arc<dyn EvidenceVerifier>,
     destination: Arc<std::sync::OnceLock<PoolLog>>,
+    cell_fence: Arc<std::sync::OnceLock<Arc<dyn CellWriteFence>>>,
 }
 
 #[async_trait::async_trait]
@@ -46,8 +47,12 @@ impl PoolLogs for RouteLogs {
         {
             return Ok(destination.clone());
         }
-        Ok(PoolLog::new(Arc::clone(&self.log), Arc::clone(&self.verifier), rtdb_log::CellLimits::TEST_DEFAULT, Scope { cell: cell_id(), pool: pool_id() })
-            .with_scoped_heads(Arc::clone(&self.scoped_heads)))
+        let log = PoolLog::new(Arc::clone(&self.log), Arc::clone(&self.verifier), rtdb_log::CellLimits::TEST_DEFAULT, Scope { cell: cell_id(), pool: pool_id() })
+            .with_scoped_heads(Arc::clone(&self.scoped_heads));
+        Ok(match self.cell_fence.get() {
+            Some(fence) => log.with_cell_write_fence(Arc::clone(fence)),
+            None => log,
+        })
     }
 }
 
@@ -256,6 +261,7 @@ pub struct Fixture {
     head_registers: Arc<CountingRegisters>,
     pub logs: Arc<dyn PoolLogs>,
     destination: Arc<std::sync::OnceLock<PoolLog>>,
+    pub(super) cell_fence: Arc<std::sync::OnceLock<Arc<dyn CellWriteFence>>>,
     pub log: Arc<Log>,
     scoped_heads: Arc<ScopedHeadRegisters>,
     pub(super) changing: Arc<ChangingRegisters>,
@@ -342,9 +348,10 @@ impl Fixture {
         scoped_heads.bind_log(&log, Scope { cell: cell_id(), pool: pool_id() }, Some(|_| Ok(None))).unwrap();
         let feed = Arc::new(rtdb_pool_feed::PoolFeed::new(source));
         let destination = Arc::new(std::sync::OnceLock::new());
+        let cell_fence = Arc::new(std::sync::OnceLock::new());
         let logs: Arc<dyn PoolLogs> = Arc::new(RouteLogs {
             log: Arc::clone(&log), scoped_heads: Arc::clone(&scoped_heads), verifier: memory.identities(),
-            destination: Arc::clone(&destination),
+            destination: Arc::clone(&destination), cell_fence: Arc::clone(&cell_fence),
         });
         if let Some(opener) = sealed_opener {
             let pool_log = PoolLog::new(Arc::clone(&log), memory.identities(), rtdb_log::CellLimits::TEST_DEFAULT, Scope { cell: cell_id(), pool: pool_id() })
@@ -363,7 +370,7 @@ impl Fixture {
             pool_watch: Some(watch), ..collaborators
         });
         drop(tokio::spawn(follower.follow(CancellationToken::new())));
-        Self { memory, keepers, head_registers, logs, destination, log, scoped_heads, changing, feed, registers, heads, roots }
+        Self { memory, keepers, head_registers, logs, destination, cell_fence, log, scoped_heads, changing, feed, registers, heads, roots }
     }
 
     pub(super) fn add_destination(&self, pool: &Pool) -> PoolLog {

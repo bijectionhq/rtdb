@@ -1532,6 +1532,7 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- It names the restore by the log position of its marker. It wakes nothing, and a head that ServingScope would refuse is refused alike. An epoch above the head is refused WriterEpochStale, so broken is always a decision.
 -- A restore of a suspended database retires the epoch as well. WriterContinuation then names the restore, and it names the retirement only when the restore that the caller named still opened the live incarnation.
 -- ConfirmScopes names between one and 1024 distinct databases and returns their scopes or refusals in request order.
+-- It asks for the cell's region after it read each scope, and refuses the scope where another region replaced the cell or may have. Its caller renews on the answer its permission to send rows that it already holds.
 -- An admitted LogicalCensus request decodes distinct database identities before the directory reads them, and a positive head version where it names one.
 -- It answers HeadChanged only to a request that names a head version, and NotFinal only to one that names the moment up to which the totals must be final.
 -- Every cut of a census is a version. The log position of a recorded cut has a field of its own, because the two differ on an imported database.

@@ -1400,7 +1400,7 @@ pub async fn confirm_scopes(
         .into_iter().collect::<Result<Vec<_>, _>>()?;
     directory::attach_recovery_coverage(coverage, &mut scopes).await;
     let entries = futures::stream::iter(scopes)
-        .map(|scope| directory::release_scope(backend, scope, Verb::ConfirmScopes))
+        .map(|scope| directory::confirm_scope(backend, scope))
         .buffered(32)
         .collect::<Vec<_>>().await.into_iter().collect::<Result<Vec<_>, Status>>()?;
     Ok(UnaryAnswer::batch(entries).map(|scopes| proto::ConfirmScopesReply { scopes }))

@@ -7,7 +7,7 @@ use futures::FutureExt;
 use keyhome::{BootClock, Key32, MemoryKeyBucket, MemoryKms};
 use crate::keyrings::{LineageSecrets, PublicationKeyHome};
 #[cfg(feature = "test-support")]
-use crate::{family_head::recovery::witness::authority::{KeyHomeRecoveryKeys, ReplicaRecoveryKeys}, keyrings::ReplicaLineageKeys};
+use crate::family_head::recovery::witness::authority::{KeyHomeRecoveryKeys, ReplicaRecoveryKeys};
 use logkeeper_proto::Bucket;
 use parking_lot::Mutex;
 use rtdb_blob::error::{Error, Result as BlobResult};
@@ -196,7 +196,7 @@ pub struct RegionalKeyHome {
 
 #[cfg(feature = "test-support")]
 pub async fn regional_key_home(domain: &str, serving: &str, recovery: &str) -> Result<RegionalKeyHome> {
-    use crate::{BucketKeyService, Medium, RegionalGenerations, StorageDomain, bucket::{MemoryBucket, MemoryKeystore}};
+    use crate::{BucketKeyService, Medium, StorageDomain, bucket::{MemoryBucket, MemoryKeystore}};
 
     let effects = rtdb_effects::system::effects();
     let storage = StorageDomain::new(domain)?;
@@ -214,12 +214,9 @@ pub async fn regional_key_home(domain: &str, serving: &str, recovery: &str) -> R
         domain, Arc::new(MemoryKeyBucket::new(serving)), lineage_replica.clone(), crate::keyrings::key_runtime(&effects),
     ).await.map_err(refused)?;
     let lineages = Arc::new(LineageSecrets::new(Arc::new(home), kms.clone()));
-    let surviving = ReplicaLineageKeys::new(keyhome::RecoveryReplica::open(domain, lineage_replica).map_err(refused)?, kms);
     Ok(RegionalKeyHome {
         serving: KeyHomeRecoveryKeys::new(serving.to_owned(), generations, lineages.clone())?,
-        recovery: ReplicaRecoveryKeys::new(
-            recovery.to_owned(), Arc::new(RegionalGenerations::open(storage, replica, &effects)), Arc::new(surviving),
-        )?,
+        recovery: ReplicaRecoveryKeys::open(recovery.to_owned(), storage, replica, lineage_replica, kms, &effects)?,
         retirement: Arc::new(retirement),
         lineages,
     })

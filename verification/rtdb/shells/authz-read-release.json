@@ -534,7 +534,7 @@
       ],
       "require": {
         "the watch multiplexer keeps the release of each subscription answer": "Ok\\(WatchFrame::Event\\(event,\\s+release\\)\\)[\\s\\S]*?Ok\\(\\(page,\\s+release\\)\\)\\s+=>\\s+WatchFrame::Page\\(page,\\s+release\\),[\\s\\S]*?yield\\s+\\(id,\\s+reply\\);",
-        "scope releases include the recovery coverage read and join every successful scope": "directory::attach_recovery_coverage\\(coverage,\\s+std::slice::from_mut\\(\\&mut\\s+reply\\)\\)\\.await;\\s+directory::release_scope\\(backend,\\s+reply,\\s+Verb::ServingScope\\)\\.await[\\s\\S]*?directory::attach_recovery_coverage\\(coverage,\\s+\\&mut\\s+scopes\\)\\.await;\\s+let\\s+entries\\s+=\\s+futures::stream::iter\\(scopes\\)\\s+\\.map\\(\\|scope\\|\\s+directory::release_scope\\(backend,\\s+scope,\\s+Verb::ConfirmScopes\\)\\)[\\s\\S]*?Ok\\(UnaryAnswer::batch\\(entries\\)\\.map\\(\\|scopes\\|\\s+proto::ConfirmScopesReply\\s+\\{\\s+scopes\\s+\\}\\)\\)"
+        "scope releases include the recovery coverage read and join every successful scope": "directory::attach_recovery_coverage\\(coverage,\\s+std::slice::from_mut\\(\\&mut\\s+reply\\)\\)\\.await;\\s+directory::release_scope\\(backend,\\s+reply,\\s+Verb::ServingScope\\)\\.await[\\s\\S]*?directory::attach_recovery_coverage\\(coverage,\\s+\\&mut\\s+scopes\\)\\.await;\\s+let\\s+entries\\s+=\\s+futures::stream::iter\\(scopes\\)\\s+\\.map\\(\\|scope\\|\\s+directory::confirm_scope\\(backend,\\s+scope\\)\\)[\\s\\S]*?Ok\\(UnaryAnswer::batch\\(entries\\)\\.map\\(\\|scopes\\|\\s+proto::ConfirmScopesReply\\s+\\{\\s+scopes\\s+\\}\\)\\)"
       }
     },
     {
