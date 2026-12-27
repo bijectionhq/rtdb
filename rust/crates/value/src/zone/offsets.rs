@@ -20,6 +20,13 @@ verus! {
 /// A zone: the offset in force at each second.
 pub type Zone = spec_fn(int) -> int;
 
+/// Successful reads agree with this clock. A refusal says nothing about the offset.
+pub open spec fn reads_zone<F: Fn(i128) -> Result<i32>>(at: F, zone: Zone) -> bool {
+    &&& forall|second: i128, told: Result<i32>| #[trigger] call_ensures(at, (second,), told) && told is Ok
+        ==> told->Ok_0 == zone(second as int)
+    &&& forall|second: int| -64_800 <= #[trigger] zone(second) <= 64_800
+}
+
 /// The zone has one offset wherever a clock can show the reading `local`.
 pub open spec fn unchanged(zone: Zone, local: int, offset: int) -> bool {
     forall|at: int| local - 64_800 <= at <= local + 64_800 ==> #[trigger] zone(at) == offset
@@ -279,17 +286,22 @@ pub(super) fn chosen(before: i32, after: i32, before_shows: bool, after_shows: b
 
 /// The offset that the reading `local` takes in the zone that `at` reads.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(zone): Ghost<Zone>
     requires
         forall|second: i128| #[trigger] call_requires(at, (second,)),
-        forall|second: i128, told: Result<i32>| #[trigger] call_ensures(at, (second,), told) && told is Ok
-            ==> told->Ok_0 == zone(second as int),
-        forall|second: int| -64_800 <= #[trigger] zone(second) <= 64_800,
+        exists|zone: Zone| #[trigger] reads_zone(at, zone),
     ensures
-        out matches Ok(offset) ==> takes(zone, local as int, asked, offset as int) && -64_800 <= offset <= 64_800,
+        out matches Ok(offset) ==> -64_800 <= offset <= 64_800,
+        forall|zone: Zone| #[trigger] reads_zone(at, zone) ==>
+            (out matches Ok(offset) ==> takes(zone, local as int, asked, offset as int)),
         out matches Err(refusal) ==> exists|second: i128| #[trigger] call_ensures(at, (second,), Err(refusal)),
 ))]
 pub(super) fn taken_by<F: Fn(i128) -> Result<i32>>(at: F, local: i64, asked: Option<i32>) -> Result<i32> {
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        let clock = choose|zone: Zone| #[trigger] reads_zone(at, zone);
+        assert forall|second: i128, offset: i32| #[trigger] call_ensures(at, (second,), Ok(offset))
+            implies -64_800 <= offset <= 64_800 by { assert(clock(second as int) == offset); }
+    }
     let before = match at(local as i128 - 64_800) { Ok(offset) => offset, Err(refusal) => return Err(refusal) };
     let after = match at(local as i128 + 64_800) { Ok(offset) => offset, Err(refusal) => return Err(refusal) };
     if before == after { return Ok(before); }
@@ -301,21 +313,20 @@ pub(super) fn taken_by<F: Fn(i128) -> Result<i32>>(at: F, local: i64, asked: Opt
 /// The instant at which a clock shows the time of day that it shows at `second`, on the date `months` and then `days` later.
 /// A reading that is shown twice keeps the offset of `second` where it can.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(zone): Ghost<Zone>
     requires
         forall|second: i128| #[trigger] call_requires(at, (second,)),
-        forall|second: i128, told: Result<i32>| #[trigger] call_ensures(at, (second,), told) && told is Ok
-            ==> told->Ok_0 == zone(second as int),
-        forall|second: int| -64_800 <= #[trigger] zone(second) <= 64_800,
+        exists|zone: Zone| #[trigger] reads_zone(at, zone),
     ensures
-        out matches Ok(moved) ==> exists|reading: int, offset: int| {
-            &&& #[trigger] leads(second + zone(second as int), months as int, days as int, reading)
-            &&& #[trigger] takes(zone, reading, Some(zone(second as int) as i32), offset)
-            &&& moved == reading - offset
-        },
-        out matches Err(refusal) ==> {
-            ||| exists|asked: i128| #[trigger] call_ensures(at, (asked,), Err(refusal))
-            ||| forall|reading: int| !#[trigger] leads(second + zone(second as int), months as int, days as int, reading)
+        forall|zone: Zone| #[trigger] reads_zone(at, zone) ==> match out {
+            Ok(moved) => exists|reading: int, offset: int| {
+                &&& #[trigger] leads(second + zone(second as int), months as int, days as int, reading)
+                &&& #[trigger] takes(zone, reading, Some(zone(second as int) as i32), offset)
+                &&& moved == reading - offset
+            },
+            Err(refusal) => {
+                ||| exists|asked: i128| #[trigger] call_ensures(at, (asked,), Err(refusal))
+                ||| forall|reading: int| !#[trigger] leads(second + zone(second as int), months as int, days as int, reading)
+            },
         },
 ))]
 pub(super) fn moved<F: Fn(i128) -> Result<i32>>(at: F, second: i64, months: i64, days: i64) -> Result<i64> {
@@ -346,30 +357,26 @@ pub(super) fn moved<F: Fn(i128) -> Result<i32>>(at: F, second: i64, months: i64,
     let reading = landed.epoch_day() * 86_400 + (from - day * 86_400);
     #[cfg(verus_keep_ghost)]
     proof! { assert(leads(from as int, months as int, days as int, reading as int)); }
-    #[cfg(verus_keep_ghost)]
-    proof_with! { Ghost(zone) }
     let taken = taken_by(at, reading, Some(offset));
     #[cfg(verus_keep_ghost)]
     proof! {
-        if taken is Ok {
-            assert(leads(second + zone(second as int), months as int, days as int, reading as int));
-            assert(takes(zone, reading as int, Some(zone(second as int) as i32), taken->Ok_0 as int));
-        }
+        assert forall|zone: Zone| #[trigger] reads_zone(at, zone) && taken is Ok implies {
+            &&& leads(second + zone(second as int), months as int, days as int, reading as int)
+            &&& takes(zone, reading as int, Some(zone(second as int) as i32), taken->Ok_0 as int)
+        } by { assert(zone(second as int) == offset); }
     }
     match taken { Ok(taken) => Ok(reading - taken as i64), Err(refusal) => Err(refusal) }
 }
 
 /// The second in (`low`, `high`] at which the offset `before` of `low` ends.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(zone): Ghost<Zone>
     requires
         -20_000_000_000_000_000_000 <= low < high <= 20_000_000_000_000_000_000,
-        zone(low as int) == before, zone(high as int) != before,
         forall|second: i128| #[trigger] call_requires(at, (second,)),
-        forall|second: i128, told: Result<i32>| #[trigger] call_ensures(at, (second,), told) && told is Ok
-            ==> told->Ok_0 == zone(second as int),
     ensures
-        out matches Ok(second) ==> low < second <= high && zone(second - 1) == before && zone(second as int) != before,
+        out matches Ok(second) ==> low < second <= high,
+        forall|zone: Zone| #[trigger] reads_zone(at, zone) && zone(low as int) == before && zone(high as int) != before
+            ==> (out matches Ok(second) ==> zone(second - 1) == before && zone(second as int) != before),
         out matches Err(refusal) ==> exists|second: i128| #[trigger] call_ensures(at, (second,), Err(refusal)),
 ))]
 fn end_of<F: Fn(i128) -> Result<i32>>(at: F, low: i128, high: i128, before: i32) -> Result<i128> {
@@ -377,10 +384,9 @@ fn end_of<F: Fn(i128) -> Result<i32>>(at: F, low: i128, high: i128, before: i32)
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             -20_000_000_000_000_000_000 <= low <= held < ended <= high <= 20_000_000_000_000_000_000,
-            zone(held as int) == before, zone(ended as int) != before,
             forall|second: i128| #[trigger] call_requires(at, (second,)),
-            forall|second: i128, told: Result<i32>| #[trigger] call_ensures(at, (second,), told) && told is Ok
-                ==> told->Ok_0 == zone(second as int),
+            forall|zone: Zone| #[trigger] reads_zone(at, zone) && zone(low as int) == before && zone(high as int) != before
+                ==> zone(held as int) == before && zone(ended as int) != before,
         decreases ended - held,
     ))]
     while ended - held > 1 {
@@ -400,21 +406,17 @@ fn end_of<F: Fn(i128) -> Result<i32>>(at: F, low: i128, high: i128, before: i32)
 
 /// The offset at which the reading `local` resolves and, if no clock showed it, the change that skipped it.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(zone): Ghost<Zone>
     requires
         forall|second: i128| #[trigger] call_requires(at, (second,)),
-        forall|second: i128, told: Result<i32>| #[trigger] call_ensures(at, (second,), told) && told is Ok
-            ==> told->Ok_0 == zone(second as int),
-        forall|second: int| -64_800 <= #[trigger] zone(second) <= 64_800,
+        exists|zone: Zone| #[trigger] reads_zone(at, zone),
     ensures
-        out matches Ok(found) ==> -64_800 <= found.0 <= 64_800
-            && (steady(zone) ==> resolves(zone, local as int, found.0 as int, whole(found.1))),
+        out matches Ok(found) ==> -64_800 <= found.0 <= 64_800,
+        forall|zone: Zone| #[trigger] reads_zone(at, zone) && steady(zone)
+            ==> (out matches Ok(found) ==> resolves(zone, local as int, found.0 as int, whole(found.1))),
         out matches Err(refusal) ==> refusal.raised_by(crate::errors::ZONE_TIME_OVERFLOW)
             || exists|second: i128| #[trigger] call_ensures(at, (second,), Err(refusal)),
 ))]
 pub(super) fn located<F: Fn(i128) -> Result<i32> + Copy>(at: F, local: i64) -> Result<(i32, Option<i64>)> {
-    #[cfg(verus_keep_ghost)]
-    proof_with! { Ghost(zone) }
     let taken = taken_by(at, local, None);
     let offset = match taken { Ok(offset) => offset, Err(refusal) => return Err(refusal) };
     let cand = step::candidate(local, offset);
@@ -433,28 +435,19 @@ pub(super) fn located<F: Fn(i128) -> Result<i32> + Copy>(at: F, local: i64) -> R
         Err(refusal) => return Err(refusal),
     };
     #[cfg(verus_keep_ghost)]
-    proof_decl! { let ghost mut change: int = 0; }
-    #[cfg(verus_keep_ghost)]
     proof! {
-        if steady(zone) {
+        assert forall|zone: Zone| #[trigger] reads_zone(at, zone) && steady(zone) implies before != after by {
             assert(one_change(zone, low as int));
             let (second, x, y) = choose|second: int, x: int, y: int| #[trigger] one_change_at(zone, low as int, second, x, y);
-            change = second;
             assert(zone(low as int) == before && zone(high as int) == after);
             if before == after {
                 assert(unchanged(zone, local as int, before as int));
                 assert(zone(local - offset) == before);
-            } else {
-                assert(changes(zone, local as int, second, before as int, after as int));
-                assert(zone(local - offset) != offset);
-                assert(in_gap(second, before as int, after as int, local as int));
             }
         }
     }
     // Two changes within three days. No zone has them, and then nothing says which one skipped the reading.
     if before == after { return Ok((offset, None)); }
-    #[cfg(verus_keep_ghost)]
-    proof_with! { Ghost(zone) }
     let ended = end_of(at, low, high, before);
     let second = match ended { Ok(second) => second, Err(refusal) => return Err(refusal) };
     if !step::representable(second) { return Err(overflow()); }
@@ -462,7 +455,13 @@ pub(super) fn located<F: Fn(i128) -> Result<i32> + Copy>(at: F, local: i64) -> R
     proof! {
         let s: i64 = second as i64;
         assert(s as int == second as int);
-        if steady(zone) {
+        assert forall|zone: Zone| #[trigger] reads_zone(at, zone) && steady(zone)
+            implies resolves(zone, local as int, offset as int, whole(Some(s))) by {
+            assert(one_change(zone, low as int));
+            let (change, x, y) = choose|t: int, x: int, y: int| #[trigger] one_change_at(zone, low as int, t, x, y);
+            assert(zone(low as int) == before && zone(high as int) == after);
+            assert(changes(zone, local as int, change, before as int, after as int));
+            assert(zone(local - offset) != offset);
             assert(zone(second as int) != before && zone(second - 1) == before);
             assert(second == change);
             assert(takes(zone, local as int, None, offset as int));
