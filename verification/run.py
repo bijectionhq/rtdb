@@ -85,7 +85,7 @@ def rust_function_at(source, line):
     signature = re.compile(r"^(?:pub(?:\([^)]*\))?\s+)?(?:(?:const|async|unsafe|proof)\s+)*fn (\w+)\s*[<(]")
     # The gate can name the build too, as in `cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(..))`.
     contract = re.compile(r"#\[(?:cfg_attr\((?:verus_keep_ghost|all\(verus_keep_ghost, .*?\)), (?:verus_verify\([^)]*\),\s*)?)?verus_spec\(")
-    local_header = re.compile(r"^(?:(?:'\w+:\s*)?(?:for|loop|while)\b|(?:move\s+)?\|)")
+    local_header = re.compile(r"^(?:(?:'\w+:\s*)?(?:for|loop|while)\b|let\b|(?:move\s+)?\|)")
     function = None
     contract_indent = None
     for index, text in enumerate(source.read_text().splitlines(), 1):
@@ -765,6 +765,18 @@ def verus_coverage_selftest():
                 )
                 self.assertEqual(rust_function_at(source, 2), "drive")
                 self.assertEqual(rust_function_at(source, 5), "drive")
+
+        def test_ghost_arguments_on_a_local_call_keep_the_enclosing_function(self):
+            with tempfile.TemporaryDirectory(prefix="rtdb-coverage-") as temp:
+                source = Path(temp) / "cover.rs"
+                source.write_text(
+                    "fn remaining() {\n"
+                    "    #[cfg_attr(verus_keep_ghost, verus_spec(with &mut cost))]\n"
+                    "    let winner = advance_cover(path, receipt, incoming);\n"
+                    "    proof! { assert(winner.is_some()); }\n"
+                    "}\nfn unrelated() {}\n"
+                )
+                self.assertEqual(rust_function_at(source, 4), "remaining")
 
         def test_closure_contract_diagnostic_names_its_owning_function(self):
             with tempfile.TemporaryDirectory(prefix="rtdb-coverage-") as temp:
