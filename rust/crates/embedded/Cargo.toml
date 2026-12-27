@@ -30,7 +30,7 @@ tokio.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
-rtdb-effects.workspace = true
+rtdb-effects = { workspace = true, features = ["host"] }
 arrow-array.workspace = true
 futures.workspace = true
 logkeeper-contract.workspace = true

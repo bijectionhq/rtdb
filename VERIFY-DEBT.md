@@ -899,6 +899,7 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 - fix(catalog): bound whole-page reads and reject trailing bytes (unverified)
   Run `cargo test --locked -p rtdb-fold-persisted catalog::pages` and qualify malformed lengths and canonical readback for every page family.
+- refactor(effects): make host runtime opt-in and yield passive reads to their caller (unverified) — Check default, host and deterministic effects builds, production consumers, typed memory reads across 128 windows and the embedded and FFI inline polling limits. Replay the affected proof controls.
 
 - refactor(index): share projection bounds and distinguish wire and storage limits (unverified) — Check vector dimension boundaries in sql-indexes, index and typed-model, SQL precision and read-tier key bounds. Replay affected Verus controls including register-schema.
 

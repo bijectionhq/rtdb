@@ -120,18 +120,17 @@ impl<'a> PredecessorView<'a> {
     fn compare_ranked_answer(
         &self, answer: &RecordedAnswer, defined: &Defined, places: BTreeSet<Vec<u8>>, time: Timestamp, access: RowAccess<'_>,
     ) -> Result<bool, WitnessError> {
-        use std::{future::Future, pin::pin, task::{Context, Poll, Waker}};
 
         let cut = TimedCut { system_time: time, ..self.db.cut() };
         let state = self.db.state.as_ref();
         let source = source::MemorySections::new(self.db, cut, self.scope, state, self.reflected, self.erased);
         let ranked = read::ServingRanked(&source);
         let mut budget = source::Budget::new(usize::MAX);
-        let mut replay = pin!(answer.replays(&ranked, cut, defined, &places, &mut budget, access));
-        match replay.as_mut().poll(&mut Context::from_waker(Waker::noop())) {
-            Poll::Ready(Ok(agrees)) => Ok(agrees),
-            Poll::Ready(Err(_)) => Err(WitnessError::Invalid),
-            Poll::Pending => Err(WitnessError::EvidenceUnavailable),
+        let replay = answer.replays(&ranked, cut, defined, &places, &mut budget, access);
+        match crate::complete_read(replay) {
+            Some(Ok(agrees)) => Ok(agrees),
+            Some(Err(_)) => Err(WitnessError::Invalid),
+            None => Err(WitnessError::EvidenceUnavailable),
         }
     }
 

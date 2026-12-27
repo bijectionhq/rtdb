@@ -16,7 +16,7 @@ verus = ["rtdb-blob/verus", "rtdb-effects/verus", "rtdb-store/verus", "rtdb-valu
 rtdb-register-schema.workspace = true
 rtdb-blob.workspace = true
 rtdb-buggify.workspace = true
-rtdb-effects.workspace = true
+rtdb-effects = { workspace = true, features = ["host"] }
 rtdb-store.workspace = true
 rtdb-value.workspace = true
 async-trait.workspace = true

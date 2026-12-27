@@ -5,7 +5,7 @@ mod cursor;
 mod directory;
 mod write;
 
-use std::{fs::File, future::Future, io, pin::pin, sync::Arc, task::{Context, Poll, Waker}};
+use std::{fs::File, future::Future, io, sync::Arc};
 use parking_lot::Mutex;
 use rtdb_adapter_api::typed::table_versions::cut_to_wire;
 use rtdb_budget::memory::MemoryBudget;
@@ -41,10 +41,8 @@ fn storage(error: &io::Error) -> Fault { Fault::failed(errors::STORAGE, format!(
 
 /// The engine never waits. A read of it that did would hang the calling thread for good.
 fn ready<F: Future>(future: F) -> Answer<F::Output> {
-    match pin!(future).poll(&mut Context::from_waker(Waker::noop())) {
-        Poll::Ready(output) => Ok(output),
-        Poll::Pending => Err(Fault::failed(errors::TASK, "The engine waited in the middle of a call")),
-    }
+    rtdb_embedded::run_inline(future)
+        .map_err(|_| Fault::failed(errors::TASK, "The engine exceeded the inline yield budget"))
 }
 
 impl Durable {

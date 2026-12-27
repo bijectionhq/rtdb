@@ -31,7 +31,7 @@ verus = [
 [dependencies]
 rtdb-buggify.workspace = true
 rtdb-domain.workspace = true
-rtdb-effects.workspace = true
+rtdb-effects = { workspace = true, features = ["host"] }
 rtdb-budget.workspace = true
 rtdb-schema-vocab.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }

@@ -30,7 +30,7 @@ rtdb-read-tiers.workspace = true
 rtdb-reclaim.workspace = true
 rtdb-crypto.workspace = true
 rtdb-budget.workspace = true
-rtdb-effects.workspace = true
+rtdb-effects = { workspace = true, features = ["host"] }
 rtdb-value.workspace = true
 rtdb-keys.workspace = true
 tracing.workspace = true

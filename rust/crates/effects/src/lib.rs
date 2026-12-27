@@ -3,10 +3,11 @@
 //! thread CPU meter (`CpuMeter`, `system::ThreadCpu`), the production bundle (`system::effects`, over
 //! `logkeeper_effects::Host`), and the sole paused-runtime builder (`deterministic::DeterministicEffects`).
 //! `cancel` drops a future at each of its awaits, for the tests of what a caller that leaves leaves behind.
-//! [`act`] carries what the runner of a long act asks of it.
-//! [`actor`] owns the loop of an Active Object over a pure core.
+//! `act` carries what the runner of a long act asks of it.
+//! `actor` owns the loop of an Active Object over a pure core.
 //! [`plan`] owns the loop of a decision that needs answers from I/O.
-//! [`task`] starts every task of a library.
+//! `task` starts every task of a library.
+//! Enable `host` for the runtime, ambient entropy, thread meter and task drivers.
 //! This crate defines no clock, timer or randomness port of its own.
 #![allow(unexpected_cfgs)]
 #![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
@@ -14,11 +15,14 @@
 
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
+#[cfg(any(test, feature = "host"))]
 pub mod act;
+#[cfg(any(test, feature = "host"))]
 pub mod actor;
 #[cfg(any(test, feature = "deterministic"))]
 pub mod cancel;
 pub mod certificate;
+#[cfg(any(test, feature = "host"))]
 pub mod core_dumps;
 pub mod cpu;
 pub mod deterministic;
@@ -31,7 +35,9 @@ pub mod manual;
 pub mod panics;
 pub mod plan;
 pub mod recent_counts;
+#[cfg(any(test, feature = "host"))]
 pub mod system;
+#[cfg(any(test, feature = "host"))]
 pub mod task;
 pub mod errors;
 
@@ -139,16 +145,19 @@ pub fn query_instant(wall: WallTime) -> QueryInstant {
 /// Why a joined task gave no answer. Tokio's own text for a [`tokio::task::JoinError`] quotes the panic, which can quote a
 /// row, a key or a statement, so a refusal or a log line takes this text and never that one. The panic hook prints where
 /// the panic happened.
+#[cfg(any(test, feature = "host"))]
 pub fn task_stopped(error: &tokio::task::JoinError) -> &'static str {
     effects_step::stop_message(error.is_panic())
 }
 
 /// Yields the current async task to the executor once.
+#[cfg(any(test, feature = "host"))]
 pub async fn yield_now() {
     tokio::task::yield_now().await;
 }
 
 /// Cooperates with the Tokio runtime task budget in CPU-bound async loops.
+#[cfg(any(test, feature = "host"))]
 pub async fn consume_budget() {
     tokio::task::consume_budget().await;
 }

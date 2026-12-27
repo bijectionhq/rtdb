@@ -36,7 +36,7 @@ bytes.workspace = true
 futures.workspace = true
 rtdb-budget.workspace = true
 rtdb-cow-tree.workspace = true
-rtdb-effects.workspace = true
+rtdb-effects = { workspace = true, features = ["host"] }
 rtdb-fold-core.workspace = true
 rtdb-history.workspace = true
 rtdb-keys.workspace = true

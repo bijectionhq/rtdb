@@ -76,7 +76,7 @@ rtdb-read-tiers = { workspace = true, features = ["peer-server"] }
 rtdb-trust.workspace = true
 rtdb-crypto.workspace = true
 rtdb-budget.workspace = true
-rtdb-effects.workspace = true
+rtdb-effects = { workspace = true, features = ["host"] }
 rtdb-keys.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
 rtdb-observe.workspace = true

@@ -21,11 +21,7 @@ mod spatial_replay;
 mod stepped_pages;
 
 fn complete<F: Future>(future: F) -> F::Output {
-    let mut future = pin!(future);
-    match future.as_mut().poll(&mut Context::from_waker(Waker::noop())) {
-        Poll::Ready(value) => value,
-        Poll::Pending => panic!("the memory source has no outstanding effects"),
-    }
+    crate::complete_read(future).expect("the memory source has no outstanding effects")
 }
 
 #[test]
@@ -13599,4 +13595,10 @@ fn local_commit_evidence_binds_database_secret_position_clock_and_kind() {
     assert!(pin.open(marker, &rewind.seal).is_none());
     assert_eq!(db.local_commit(marker).unwrap().digest, rewind.digest);
     assert!(db.attest_local_purge(&[0; 16], false).is_none());
+}
+
+#[test]
+fn inline_reads_resume_cooperative_yields_and_refuse_external_waits() {
+    assert_eq!(crate::complete_read(async { super::yield_read().await; 7 }), Some(7));
+    assert_eq!(crate::complete_read(std::future::pending::<()>()), None);
 }

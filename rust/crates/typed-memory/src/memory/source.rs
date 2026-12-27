@@ -92,6 +92,7 @@ impl<'a> MemorySections<'a> {
 }
 
 pub struct Budget {
+    windows: u8,
     limit: Arc<MemoryBudget>,
     held: Option<MemoryReservation>,
     ceiling: Option<u64>,
@@ -99,7 +100,7 @@ pub struct Budget {
 
 impl Budget {
     pub fn new(limit: usize) -> Self {
-        Self { limit: MemoryBudget::new(limit), held: None, ceiling: None }
+        Self { windows: 0, limit: MemoryBudget::new(limit), held: None, ceiling: None }
     }
 }
 
@@ -276,7 +277,7 @@ impl SectionSource for MemorySections<'_> {
 
     async fn rows(&self, def: &Defined, ranges: Vec<KeyRange>, time: rtdb_typed_engine::read::RowTime, budget: &mut Budget) -> Result<Vec<Vec<(VersionId, AdapterRow)>>> {
         if rtdb_buggify::buggify!("typed_memory.source.yield_before_rows", 80_000) {
-            rtdb_effects::yield_now().await;
+            super::yield_read().await;
         }
         let table = &self.state.tables[&def.def.table];
         let live_at = time.live_at(self.cut.system_time);
@@ -307,10 +308,14 @@ impl SectionSource for MemorySections<'_> {
         &self, def: &Defined, walk: &mut PrimaryWalk<'_>, valid: rtdb_typed_model::filter::ValidSelect, live_at: Option<Timestamp>, budget: &mut Budget,
     ) -> Result<RowWindow> {
         if rtdb_buggify::buggify!("typed_memory.source.yield_before_primary_rows", 80_000) {
-            rtdb_effects::yield_now().await;
+            super::yield_read().await;
         }
         // A page can read many windows, and the deadline of its read ends it between them.
-        rtdb_effects::consume_budget().await;
+        budget.windows += 1;
+        if budget.windows == 128 {
+            budget.windows = 0;
+            super::yield_read().await;
+        }
         let table = &self.state.tables[&def.def.table];
         let restricted = self.scope.for_table(table.visibility.is_some()) != RowAccess::All;
         let mut window = RowWindow::new(walk.limit());
@@ -379,7 +384,7 @@ impl SectionSource for MemorySections<'_> {
 
     async fn sections(&self, key: &SectionKey, ranges: &KeyRanges, _: &[CommittedRouter], budget: &mut Budget) -> Result<HeldSections> {
         if rtdb_buggify::buggify!("typed_memory.source.yield_before_sections", 80_000) {
-            rtdb_effects::yield_now().await;
+            super::yield_read().await;
         }
         let sections: Vec<_> = self.state.sections.get(key).map(|section| section.selecting(ranges)).into_iter().collect();
         for section in &sections { budget.charge(section.read_bytes())?; }

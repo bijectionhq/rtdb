@@ -3365,3 +3365,14 @@ use predecessor::PredecessorView;
 
 #[cfg(test)]
 mod tests;
+
+/// Yield once to the executor polling this read, including a simulation executor.
+async fn yield_read() {
+    let mut yielded = false;
+    std::future::poll_fn(|cx| {
+        if yielded { return std::task::Poll::Ready(()); }
+        yielded = true;
+        cx.waker().wake_by_ref();
+        std::task::Poll::Pending
+    }).await
+}

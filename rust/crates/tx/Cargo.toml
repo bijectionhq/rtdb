@@ -58,7 +58,7 @@ uuid.workspace = true
 [dev-dependencies]
 rtdb-store.workspace = true
 tokio.workspace = true
-rtdb-effects.workspace = true
+rtdb-effects = { workspace = true, features = ["host"] }
 logkeeper-contract.workspace = true
 rtdb-catalog = { workspace = true, features = ["test-support"] }
 rtdb-cow-tree.workspace = true

@@ -29,7 +29,7 @@ parking_lot.workspace = true
 logkeeper-durable.workspace = true
 rtdb-blob.workspace = true
 rtdb-budget.workspace = true
-rtdb-effects.workspace = true
+rtdb-effects = { workspace = true, features = ["host"] }
 rtdb-identity = { workspace = true, optional = true }
 rtdb-net = { workspace = true, optional = true }
 sha2.workspace = true

@@ -884,7 +884,7 @@ impl SchedulerState {
 #[derive(Clone)]
 pub struct Consultation {
     state: Arc<Mutex<SchedulerState>>,
-    origin: tokio::time::Instant,
+    origin: std::time::Instant,
     base_elapsed: Duration,
     monotonic: Arc<dyn Monotonic>,
 }
@@ -1079,7 +1079,7 @@ impl Consultation {
 
     fn elapsed_micros(&self) -> u128 {
         self.base_elapsed.as_micros().saturating_add(
-            tokio::time::Instant::from_std(self.monotonic.now().into_std())
+            self.monotonic.now().into_std()
                 .saturating_duration_since(self.origin)
                 .as_micros(),
         )
@@ -1597,7 +1597,7 @@ impl DeterministicEffects {
     pub fn consultation(&self) -> Consultation {
         Consultation {
             state: Arc::clone(&self.state),
-            origin: self.origin,
+            origin: self.origin.into_std(),
             base_elapsed: self.base_elapsed,
             monotonic: Arc::clone(self.effects.monotonic()),
         }

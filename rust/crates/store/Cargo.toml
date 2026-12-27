@@ -17,7 +17,7 @@ rtdb-register-schema.workspace = true
 rtdb-buggify.workspace = true
 logkeeper-law.workspace = true
 rtdb-blob.workspace = true
-rtdb-effects.workspace = true
+rtdb-effects = { workspace = true, features = ["host"] }
 rtdb-value.workspace = true
 tokio.workspace = true
 uuid.workspace = true

@@ -45,7 +45,7 @@ rtdb-text-epochs.workspace = true
 rtdb-text.workspace = true
 rtdb-blob.workspace = true
 rtdb-budget.workspace = true
-rtdb-effects.workspace = true
+rtdb-effects = { workspace = true, features = ["host"] }
 rtdb-value = { workspace = true, features = ["arrow"] }
 rtdb-store.workspace = true
 rtdb-eval.workspace = true

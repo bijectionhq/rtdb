@@ -40,7 +40,7 @@ rtdb-arrow-ipc.workspace = true
 rtdb-client-api.workspace = true
 rtdb-crypto.workspace = true
 rtdb-domain.workspace = true
-rtdb-effects.workspace = true
+rtdb-effects = { workspace = true, features = ["host"] }
 rtdb-frame-evidence.workspace = true
 rtdb-history.workspace = true
 rtdb-identity.workspace = true

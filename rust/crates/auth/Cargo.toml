@@ -23,7 +23,7 @@ jsonwebtoken = { version = "=11.1.0", default-features = false, features = ["aws
 rtdb-outbound.workspace = true
 rtdb-budget.workspace = true
 rtdb-crypto.workspace = true
-rtdb-effects.workspace = true
+rtdb-effects = { workspace = true, features = ["host"] }
 rtdb-trust.workspace = true
 rtdb-value.workspace = true
 argon2 = "=0.5.3"

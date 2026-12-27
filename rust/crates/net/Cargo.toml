@@ -27,7 +27,7 @@ logkeeper-net = { workspace = true, optional = true }
 parking_lot.workspace = true
 rtdb-crypto.workspace = true
 rtdb-domain.workspace = true
-rtdb-effects.workspace = true
+rtdb-effects = { workspace = true, features = ["host"] }
 rtdb-value.workspace = true
 rustls = { version = "=0.23.46", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 rustls-pki-types = "1"

@@ -1,5 +1,5 @@
 //! Execution contract of passive in-process operations.
-use std::{fmt, future::Future, pin::pin, task::{Context, Poll, Waker}};
+use std::{fmt, future::Future};
 
 /// No external wake can be awaited while the caller owns a database turn.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -22,14 +22,7 @@ impl std::error::Error for Suspended {}
 /// the caller returns to its runtime. Exceeding it drops the future and
 /// refuses delivery. Work and byte budgets still apply inside the engine.
 pub fn run_inline<F: Future>(operation: F) -> Result<F::Output, Suspended> {
-    let mut context = Context::from_waker(Waker::noop());
-    let mut operation = pin!(tokio::task::coop::unconstrained(operation));
-    for _ in 0..4096 {
-        if let Poll::Ready(value) = operation.as_mut().poll(&mut context) {
-            return Ok(value);
-        }
-    }
-    Err(Suspended)
+    rtdb_typed_memory::complete_read(tokio::task::coop::unconstrained(operation)).ok_or(Suspended)
 }
 
 #[cfg(test)]

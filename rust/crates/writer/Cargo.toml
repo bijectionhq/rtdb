@@ -34,7 +34,7 @@ rtdb-typed-model.workspace = true
 rtdb-blob.workspace = true
 rtdb-history.workspace = true
 rtdb-budget.workspace = true
-rtdb-effects.workspace = true
+rtdb-effects = { workspace = true, features = ["host"] }
 rtdb-value = { workspace = true, features = ["arrow"] }
 rtdb-reclaim.workspace = true
 rtdb-observe.workspace = true

@@ -31,7 +31,7 @@ verus = [
 rtdb-deploy-config.workspace = true
 rtdb-cell-evidence.workspace = true
 rtdb-adapter-api = { workspace = true, features = ["grpc"] }
-rtdb-effects.workspace = true
+rtdb-effects = { workspace = true, features = ["host"] }
 rtdb-value.workspace = true
 rtdb-host.workspace = true
 rtdb-iam.workspace = true

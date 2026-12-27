@@ -28,7 +28,7 @@ ciborium.workspace = true
 futures.workspace = true
 rtdb-blob.workspace = true
 rtdb-budget.workspace = true
-rtdb-effects.workspace = true
+rtdb-effects = { workspace = true, features = ["host"] }
 rtdb-fold-core.workspace = true
 rtdb-format.workspace = true
 rtdb-index.workspace = true

@@ -43,7 +43,7 @@ rtdb-cell-membership.workspace = true
 rtdb-cell-registers.workspace = true
 rtdb-domain.workspace = true
 rtdb-dues.workspace = true
-rtdb-effects.workspace = true
+rtdb-effects = { workspace = true, features = ["host"] }
 rtdb-history.workspace = true
 rtdb-keys.workspace = true
 rtdb-log.workspace = true

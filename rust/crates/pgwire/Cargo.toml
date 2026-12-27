@@ -14,7 +14,7 @@ logkeeper-effects.workspace = true
 rtdb-domain.workspace = true
 rtdb-database.workspace = true
 rtdb-budget.workspace = true
-rtdb-effects.workspace = true
+rtdb-effects = { workspace = true, features = ["host"] }
 rtdb-net.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
 rtdb-auth.workspace = true

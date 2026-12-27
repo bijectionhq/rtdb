@@ -23,7 +23,7 @@ logkeeper-contract.workspace = true
 logkeeper-law.workspace = true
 rtdb-blob.workspace = true
 rtdb-domain.workspace = true
-rtdb-effects.workspace = true
+rtdb-effects = { workspace = true, features = ["host"] }
 rtdb-frame-evidence.workspace = true
 rtdb-index.workspace = true
 rtdb-keys.workspace = true

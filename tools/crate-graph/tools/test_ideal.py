@@ -408,6 +408,8 @@ class Architecture(unittest.TestCase):
             ('rtdb-cell-records', 'rtdb-unit-store'),
             ('rtdb-cell-records', 'rtdb-writer'),
             ('rtdb-cell-records', 'tokio'),
+            ('rtdb-restore-plan', 'tokio'),
+            ('rtdb-typed-memory', 'tokio'),
             ('rtdb-cell-records', 'rustls'),
             ('rtdb-embedded', 'hyper'),
             ('rtdb-embedded', 'rtdb-client'),

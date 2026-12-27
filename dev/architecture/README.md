@@ -139,6 +139,8 @@ A workspace linking RTDB needs no crates.io overrides.
 `rtdb-columnar` owns funded batch layouts, cursors, cells and selections, the Arrow schema translation bound (`ipc::schema_translation_bound`), and document normalization (`documents::{Documents, ArrowDocuments}`).
 `rtdb-crypto` owns canonical public keys, deterministic signed envelopes, AES-GCM, AES-SIV and HKDF-SHA256.
 The shared crate `logkeeper_effects` owns the one runtime port every core crate takes: timers and waits (`Monotonic`, `Tick`), CPU offload, owned tasks and joins that poll in argument order, randomness draws (`Entropy`), the boot-clock reading that keeps counting through suspend, and host wall readings (`WallClock`, `WallTime`), which decide nothing.
+The default `rtdb-effects` supplies ports and passive plans without a runtime.
+The `host` feature adds the production bundle, task and actor drivers and ambient draws.
 `rtdb-effects` owns RTDB's assembly of that port: the root-assembled `Effects` bundle, the thread CPU meter (`CpuMeter`), the production bundle (`system`, over Logkeeper's `Host`, the only code that names it), and the paused-runtime builder `DeterministicEffects`.
 `rtdb-buggify` owns fault sites and deterministic thread scope without a runtime.
 Callers name it directly.
@@ -813,6 +815,8 @@ The layer permissions alone would admit some of them, so each is its own rule in
 | `rtdb-cell-records` | `rtdb-unit-store` | The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane. |
 | `rtdb-cell-records` | `rtdb-writer` | The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane. |
 | `rtdb-cell-records` | `tokio` | Register schemas and records have no runtime. |
+| `rtdb-restore-plan` | `tokio` | Passive decisions and memory reads use the caller’s executor. |
+| `rtdb-typed-memory` | `tokio` | Passive decisions and memory reads use the caller’s executor. |
 | `rtdb-cell-records` | `rustls` | The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane. |
 | `rtdb-sql-indexes` | `rtdb-store` | Section objects are reached only through the captured section ports. |
 | `rtdb-sql-indexes` | `tokio` | Runtime and file access go through ports the host implements. |

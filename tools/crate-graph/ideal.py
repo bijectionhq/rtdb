@@ -266,6 +266,8 @@ FORBIDDEN = {
     ('rtdb-cell-records', 'rtdb-unit-store'): 'The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane.',
     ('rtdb-cell-records', 'rtdb-writer'): 'The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane.',
     ('rtdb-cell-records', 'tokio'): 'Register schemas and records have no runtime.',
+    ('rtdb-restore-plan', 'tokio'): 'Passive decisions and memory reads use the caller’s executor.',
+    ('rtdb-typed-memory', 'tokio'): 'Passive decisions and memory reads use the caller’s executor.',
     ('rtdb-cell-records', 'rustls'): 'The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane.',
     ('rtdb-sql-indexes', 'rtdb-store'): 'Section objects are reached only through the captured section ports.',
     ('rtdb-sql-indexes', 'tokio'): 'Runtime and file access go through ports the host implements.',

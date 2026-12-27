@@ -49,7 +49,7 @@ tokio.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
-rtdb-effects.workspace = true
+rtdb-effects = { workspace = true, features = ["host"] }
 rtdb-store.workspace = true
 rcgen = "=0.14.10"
 

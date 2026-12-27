@@ -28,7 +28,7 @@ rtdb-budget.workspace = true
 rtdb-database.workspace = true
 rtdb-domain.workspace = true
 rtdb-dues.workspace = true
-rtdb-effects.workspace = true
+rtdb-effects = { workspace = true, features = ["host"] }
 rtdb-engine.workspace = true
 rtdb-erase-ledger.workspace = true
 rtdb-erasure.workspace = true

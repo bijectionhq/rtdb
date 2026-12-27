@@ -37,7 +37,7 @@ logkeeper-proto.workspace = true
 parking_lot.workspace = true
 rtdb-crypto.workspace = true
 rtdb-domain.workspace = true
-rtdb-effects.workspace = true
+rtdb-effects = { workspace = true, features = ["host"] }
 rtdb-history.workspace = true
 rtdb-keys.workspace = true
 rtdb-recovery-proof.workspace = true

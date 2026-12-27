@@ -217,14 +217,14 @@ impl MemoryDatabase {
             max_page_bytes: options.max_page_bytes, records: recorded, columns: false,
         };
         if rtdb_buggify::buggify!("typed_memory.reads.yield_before_eval", 80_000) {
-            rtdb_effects::yield_now().await;
+            super::yield_read().await;
         }
         let mut result = match &mut redemption {
             Some(redemption) => MemoryStorage::redeem(&mut source, &mut budget, &batch, redemption).await?,
             None => MemoryStorage::read(&mut source, &mut budget, &batch, queries).await?.result,
         };
         if rtdb_buggify::buggify!("typed_memory.reads.yield_after_eval", 80_000) {
-            rtdb_effects::yield_now().await;
+            super::yield_read().await;
         }
         if let Some(redemption) = &redemption {
             let family = self.erasures.lock().expect("memory erase ledger");

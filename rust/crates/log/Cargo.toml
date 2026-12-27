@@ -30,7 +30,7 @@ serde.workspace = true
 serde_json.workspace = true
 rtdb-blob.workspace = true
 rtdb-domain.workspace = true
-rtdb-effects.workspace = true
+rtdb-effects = { workspace = true, features = ["host"] }
 rtdb-format.workspace = true
 rtdb-frame-evidence.workspace = true
 rtdb-history.workspace = true

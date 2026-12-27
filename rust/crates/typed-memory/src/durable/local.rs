@@ -1529,11 +1529,7 @@ mod tests {
     }
 
     fn complete<F: std::future::Future>(future: F) -> F::Output {
-        use std::{future::Future, pin::pin, task::{Context, Poll, Waker}};
-        match pin!(future).as_mut().poll(&mut Context::from_waker(Waker::noop())) {
-            Poll::Ready(value) => value,
-            Poll::Pending => panic!("the memory source has no outstanding effects"),
-        }
+        crate::complete_read(future).expect("the memory source has no outstanding effects")
     }
 
     #[test]

@@ -34,7 +34,7 @@ rtdb-crypto.workspace = true
 rtdb-net.workspace = true
 logkeeper-contract.workspace = true
 logkeeper-net = { workspace = true, features = ["tls"] }
-rtdb-effects.workspace = true
+rtdb-effects = { workspace = true, features = ["host"] }
 rtdb-value.workspace = true
 async-trait.workspace = true
 parking_lot.workspace = true

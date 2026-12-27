@@ -19,7 +19,7 @@ num-bigint.workspace = true
 num-rational.workspace = true
 num-traits.workspace = true
 rtdb-budget.workspace = true
-rtdb-effects.workspace = true
+rtdb-effects = { workspace = true, features = ["host"] }
 rtdb-scalar.workspace = true
 rtdb-schema-vocab.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }

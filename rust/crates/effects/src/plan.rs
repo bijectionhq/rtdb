@@ -22,7 +22,7 @@
 //! An answer that carries bytes carries the owned reservation that pays for them, after the bytes. The plan then holds the
 //! two together and frees them together.
 //!
-//! For work that runs side by side, or that something interrupts, use [`crate::actor`].
+//! For work that runs side by side, or that something interrupts, use `crate::actor` with the `host` feature.
 
 use core::convert::Infallible;
 

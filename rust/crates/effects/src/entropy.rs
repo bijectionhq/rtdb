@@ -2,6 +2,7 @@
 //! seeded stream inside [`crate::deterministic::DeterministicEffects::block_on`], the host CSPRNG otherwise. The port
 //! itself is `logkeeper_effects::Entropy`.
 
+#[cfg(any(test, feature = "host"))]
 use logkeeper_effects::Entropy as _;
 use self::layout::uuid_v4;
 
@@ -10,6 +11,7 @@ mod layout;
 
 /// Fills `dest` using the active deterministic simulation thread's seeded entropy when running
 /// inside [`crate::deterministic::DeterministicEffects::block_on`], or the host CSPRNG otherwise.
+#[cfg(any(test, feature = "host"))]
 pub fn fill_random_bytes(dest: &mut [u8]) {
     #[cfg(any(test, feature = "deterministic"))]
     if rtdb_buggify::determinism::try_fill_thread_entropy(dest) {
@@ -24,6 +26,7 @@ pub fn fill_random_bytes(dest: &mut [u8]) {
 /// Returns 16 random bytes formatted as an RFC 4122 version-4 UUID, drawn deterministically
 /// when running inside [`crate::deterministic::DeterministicEffects::block_on`] and from the
 /// host CSPRNG otherwise.
+#[cfg(any(test, feature = "host"))]
 pub fn random_uuid_bytes() -> [u8; 16] {
     let mut bytes = [0u8; 16];
     fill_random_bytes(&mut bytes);

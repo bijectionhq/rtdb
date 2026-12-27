@@ -31,6 +31,7 @@
 -- A registered writer lends no source while a group or uncommitted clock could expose provisional state.
 -- A standalone or linked source loan holds its original publication generation through the synchronous callback.
 -- Registered and linked modes retain the opening clock for removal observations after each durable barrier.
+-- A memory read yields to its caller every 128 primary row windows so long scans can be interrupted.
 -- Inline memory operations may yield cooperatively for at most 4096 polls. An unfinished operation returns no answer.
 -- An installed session holds the shared keeper generation guard through copy-out, including for groups with no new decisions.
 -- A queued answer carries its opening's erase epoch across the wait and rechecks it under that guard on delivery.

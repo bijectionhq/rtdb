@@ -40,7 +40,7 @@ rtdb-blob.workspace = true
 rtdb-crypto.workspace = true
 rtdb-domain.workspace = true
 serde.workspace = true
-rtdb-effects.workspace = true
+rtdb-effects = { workspace = true, features = ["host"] }
 rtdb-seal.workspace = true
 rtdb-value.workspace = true
 bytes.workspace = true

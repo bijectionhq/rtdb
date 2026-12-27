@@ -47,7 +47,7 @@ prost.workspace = true
 rtdb-blob.workspace = true
 rtdb-crypto.workspace = true
 rtdb-domain.workspace = true
-rtdb-effects.workspace = true
+rtdb-effects = { workspace = true, features = ["host"] }
 rtdb-frame-evidence.workspace = true
 rtdb-head-look.workspace = true
 rtdb-history.workspace = true

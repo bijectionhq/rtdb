@@ -54,7 +54,7 @@ rtdb-fold-persisted.workspace = true
 rtdb-text.workspace = true
 
 [dev-dependencies]
-rtdb-effects.workspace = true
+rtdb-effects = { workspace = true, features = ["host"] }
 rtdb-keys.workspace = true
 tokio.workspace = true
 rtdb-ipc.workspace = true

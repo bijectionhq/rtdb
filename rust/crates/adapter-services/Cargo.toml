@@ -40,7 +40,7 @@ rtdb-cell.workspace = true
 rtdb-cell-registers.workspace = true
 rtdb-crypto.workspace = true
 rtdb-database.workspace = true
-rtdb-effects.workspace = true
+rtdb-effects = { workspace = true, features = ["host"] }
 rtdb-grpc.workspace = true
 rtdb-history.workspace = true
 rtdb-identity.workspace = true

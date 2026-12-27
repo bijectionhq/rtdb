@@ -48,7 +48,7 @@ rtdb-lineage.workspace = true
 rtdb-index.workspace = true
 rtdb-blob.workspace = true
 rtdb-budget.workspace = true
-rtdb-effects.workspace = true
+rtdb-effects = { workspace = true, features = ["host"] }
 rtdb-schema-vocab.workspace = true
 rtdb-tx.workspace = true
 rtdb-typed-model.workspace = true

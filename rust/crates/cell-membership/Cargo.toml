@@ -38,7 +38,7 @@ rtdb-blob.workspace = true
 rtdb-budget.workspace = true
 rtdb-cell-registers.workspace = true
 rtdb-domain.workspace = true
-rtdb-effects.workspace = true
+rtdb-effects = { workspace = true, features = ["host"] }
 rtdb-history.workspace = true
 rtdb-identity.workspace = true
 rtdb-log.workspace = true

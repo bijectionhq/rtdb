@@ -21,7 +21,7 @@ verus = [
 logkeeper-effects.workspace = true
 # The page layout alone. A crate below the storage formats links no Parquet codec.
 bytes.workspace = true
-rtdb-effects.workspace = true
+rtdb-effects = { workspace = true, features = ["host"] }
 rtdb-seal.workspace = true
 rtdb-value.workspace = true
 tempfile.workspace = true
