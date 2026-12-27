@@ -11,6 +11,8 @@ use rtdb_value::{coord::TimedCut as Cut, ordered::StructFields, value::Value};
 use crate::{record_effect::Effect, typed::derive::RowHistories};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod rebind_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod state_w41_step;
 use state_w41_step::{keeps_grant, stands_on};
 
@@ -169,35 +171,41 @@ struct AdapterRebindable {
 }
 
 fn adapter_fences_plain(adapter: &AdapterSubmission) -> bool {
-    adapter.fences.claims.is_empty()
-        && adapter.fences.expected_incarnation.is_none()
-        && adapter.fence_gate.is_none()
-        && adapter.fence_admission.is_none()
-        && adapter.fence_read_count.is_none()
-        && adapter.fence_actor.is_none()
+    rebind_step::plain_fences(
+        adapter.fences.claims.is_empty(),
+        adapter.fences.expected_incarnation.is_none(),
+        adapter.fence_gate.is_none(),
+        adapter.fence_admission.is_none(),
+        adapter.fence_read_count.is_none(),
+        adapter.fence_actor.is_none(),
+    )
 }
 
 fn adapter_publication_plain(adapter: &AdapterSubmission) -> bool {
-    adapter.publication_manifest.is_none()
-        && adapter.publication_intent.is_none()
-        && adapter.publication_settlement.is_none()
-        && adapter.publication_live_until.is_none()
+    rebind_step::plain_publication(
+        adapter.publication_manifest.is_none(),
+        adapter.publication_intent.is_none(),
+        adapter.publication_settlement.is_none(),
+        adapter.publication_live_until.is_none(),
+    )
 }
 
 fn adapter_staged_and_witnesses_plain(adapter: &AdapterSubmission) -> bool {
-    adapter.staged_unchanged.is_empty()
-        && adapter.staged_absent.is_empty()
-        && adapter.witnesses.is_empty()
-        && adapter.answers.is_empty()
+    rebind_step::plain_evidence(
+        adapter.staged_unchanged.is_empty(),
+        adapter.staged_absent.is_empty(),
+        adapter.witnesses.is_empty(),
+        adapter.answers.is_empty(),
+    )
 }
 
 fn adapter_binding_plain(adapter: &AdapterSubmission) -> bool {
     adapter.binding_retirement.is_none()
         && adapter.binding_adoption.as_ref().is_none_or(|adoption| {
-            adoption.frontiers.is_empty()
-                && adoption.births.is_empty()
-                && adoption.probes.is_empty()
-                && adoption.unavailable_births.is_empty()
+            rebind_step::empty_adoption(
+                adoption.frontiers.is_empty(), adoption.births.is_empty(),
+                adoption.probes.is_empty(), adoption.unavailable_births.is_empty(),
+            )
         })
 }
 
@@ -208,9 +216,9 @@ fn is_plain_adapter_submission(adapter: &AdapterSubmission) -> bool {
     );
     let guards_holds = state_step::plain_adapter_guards_and_holds(
         adapter_staged_and_witnesses_plain(adapter),
-        adapter.turn.attempt.is_none() && !adapter.closed_ancestors,
+        rebind_step::plain_turn(adapter.turn.attempt.is_none(), adapter.closed_ancestors),
         adapter_binding_plain(adapter),
-        adapter.hold_family.is_none() && adapter.held_copies.is_none(),
+        rebind_step::plain_holds(adapter.hold_family.is_none(), adapter.held_copies.is_none()),
     );
     fences_pub && guards_holds
 }
@@ -221,15 +229,13 @@ fn same_guard(left: &Guard, right: &Guard) -> bool {
         (
             Guard::Version { table: t1, id: i1, valid_at: v1, expect: e1 },
             Guard::Version { table: t2, id: i2, valid_at: v2, expect: e2 },
-        ) => t1 == t2 && i1 == i2 && v1 == v2 && e1 == e2,
+        ) => rebind_step::same_version_guard(t1 == t2, i1 == i2, v1 == v2, e1 == e2),
         _ => false,
     }
 }
 
 fn same_row(left: &Row, right: &Row) -> bool {
-    left.id == right.id
-        && left.valid == right.valid
-        && left.cells.len() == right.cells.len()
+    rebind_step::same_row_shape(left.id == right.id, left.valid == right.valid, left.cells.len() == right.cells.len())
         && left.cells.iter().zip(right.cells.iter()).all(|((ka, ca), (kb, cb))| {
             ka == kb && match (ca, cb) {
                 (Cell::Value(a), Cell::Value(b)) => a.is_same(b),
@@ -262,7 +268,7 @@ fn same_rebindable_plain_body(left: &[RowEffect], right: &[RowEffect]) -> bool {
         (
             [RowEffect::Delete { table: t1, ids: i1, valid: v1 }],
             [RowEffect::Delete { table: t2, ids: i2, valid: v2 }],
-        ) => t1 == t2 && v1 == v2 && i1 == i2,
+        ) => rebind_step::same_delete(t1 == t2, v1 == v2, i1 == i2),
         _ => false,
     }
 }
@@ -290,9 +296,16 @@ fn same_rebindable_request(left: &GuardedWrite, right: &GuardedWrite) -> bool {
 
 fn plain_table_def_rebindable(definition: Option<&BranchTable>) -> bool {
     definition.is_none_or(|def| {
-        !def.dropped && def.ttl_micros.is_none() && def.visibility.is_none()
-            && def.indexes.is_empty() && def.side_indexes.is_empty() && def.staged_side_indexes.is_empty()
-            && def.constraints.is_empty() && def.grouped_constraints.is_empty()
+        def.visibility.is_none()
+            && rebind_step::plain_definition(
+                !def.dropped,
+                def.ttl_micros.is_none(),
+                def.indexes.is_empty(),
+                def.side_indexes.is_empty(),
+                def.staged_side_indexes.is_empty(),
+                def.constraints.is_empty(),
+                def.grouped_constraints.is_empty(),
+            )
     })
 }
 
@@ -325,20 +338,30 @@ fn measure_plain_rebind_rows(
 }
 
 fn adapter_request_plain(request: &GuardedWrite) -> bool {
-    request.require.is_empty() && request.guards.is_empty() && request.requires.is_empty()
-        && request.then.is_empty() && request.otherwise.is_empty()
+    rebind_step::plain_request(
+        request.require.is_empty(),
+        request.guards.is_empty(),
+        request.requires.is_empty(),
+        request.then.is_empty(),
+        request.otherwise.is_empty(),
+    )
 }
 
 fn adapter_tx_plain(tx: &ResolvedTransact) -> bool {
-    tx.metadata.is_empty() && tx.dated_units.is_empty()
-        && tx.receipt_namespace.is_none()
+    rebind_step::plain_transaction(
+        tx.metadata.is_empty(),
+        tx.dated_units.is_empty(),
+        tx.receipt_namespace.is_none(),
+    )
 }
 
 fn adapter_write_plain(write: &StagedWrite, head: &HeadState) -> bool {
-    !write.registers_tables(head.snapshot().table_catalog())
-        && !write.renews_tables()
-        && write.index_changes().is_empty()
-        && write.automatic_expiries().is_empty()
+    rebind_step::plain_write(
+        !write.registers_tables(head.snapshot().table_catalog()),
+        !write.renews_tables(),
+        write.index_changes().is_empty(),
+        write.automatic_expiries().is_empty(),
+    )
 }
 
 fn check_adapter_rebind_envelope(
@@ -380,8 +403,12 @@ fn adapter_submit_before_bound(submit: &rtdb_typed_model::submit::Submit) -> Opt
 }
 
 fn adapter_submit_no_sweeps(submit: &rtdb_typed_model::submit::Submit) -> bool {
-    submit.names_sweep().is_none() && submit.names_bound_reclaim().is_none()
-        && submit.names_bound_seed().is_none() && submit.names_index_expiry().is_none()
+    rebind_step::no_maintenance(
+        submit.names_sweep().is_none(),
+        submit.names_bound_reclaim().is_none(),
+        submit.names_bound_seed().is_none(),
+        submit.names_index_expiry().is_none(),
+    )
 }
 
 fn check_rebindable_typed_guard(
@@ -399,13 +426,14 @@ fn check_rebindable_typed_guard(
 
 fn rebindable_put_row_plain(table: &rtdb_typed_model::model::TableName, row: &rtdb_typed_model::submit::PutRow) -> bool {
     use rtdb_typed_model::submit::Term;
-    !rtdb_typed_model::bound::is_bound_table(table) && row.valid_from.is_none() && row.valid_to.is_none()
-        && row.expires.is_none()
+    rebind_step::plain_put(
+        rtdb_typed_model::bound::is_bound_table(table), row.valid_from.is_none(), row.valid_to.is_none(), row.expires.is_none(),
+    )
         && row.columns.values().all(|term| matches!(term, Term::Value(_)))
 }
 
 fn rebindable_delete_plain(table: &rtdb_typed_model::model::TableName, units: &BTreeSet<Vec<u8>>) -> bool {
-    !rtdb_typed_model::bound::is_bound_table(table) && units.is_empty()
+    rebind_step::plain_delete(rtdb_typed_model::bound::is_bound_table(table), units.is_empty())
 }
 
 fn check_rebindable_mutation(
@@ -435,7 +463,9 @@ fn adapter_frame_write_rebindable(
 ) -> bool {
     use rtdb_typed_model::{model::ValidTime as TypedValidTime, submit::{DeleteValidTime, Write as TypedWrite}};
     match fw {
-        TypedWrite::Put { table, row } => row.valid == TypedValidTime::ALWAYS && row.expires.is_none() && referenced_tables.contains(table),
+        TypedWrite::Put { table, row } => rebind_step::frame_put(
+            row.valid == TypedValidTime::ALWAYS, row.expires.is_none(), referenced_tables.contains(table),
+        ),
         TypedWrite::Delete { table, valid: DeleteValidTime::All, .. } => referenced_tables.contains(table),
         _ => false,
     }
@@ -446,8 +476,9 @@ fn adapter_frame_outcome_writes(frame: &crate::adapter::SubmitFrame) -> Option<&
     let BatchOutcome::Writes { writes, bindings, row_deadlines, cancelled, erasures, .. } = frame.outcome() else {
         return None;
     };
-    let clean = !writes.is_empty() && bindings.is_empty() && row_deadlines.is_empty()
-        && cancelled.is_empty() && erasures.is_empty();
+    let clean = rebind_step::clean_outcome(
+        !writes.is_empty(), bindings.is_empty(), row_deadlines.is_empty(), cancelled.is_empty(), erasures.is_empty(),
+    );
     clean.then_some(writes)
 }
 
@@ -471,9 +502,15 @@ struct AdapterTableSets {
 
 fn adapter_meta_def_plain(head: &HeadState, table_ref: &TableRef) -> bool {
     head.meta.table(table_ref).is_none_or(|meta_def| {
-        !meta_def.dropped && meta_def.ttl_micros.is_none() && meta_def.indexes.is_empty()
-            && meta_def.side_indexes.is_empty() && meta_def.staged_side_indexes.is_empty()
-            && meta_def.constraints.is_empty() && meta_def.grouped_constraints.is_empty()
+        rebind_step::plain_definition(
+            !meta_def.dropped,
+            meta_def.ttl_micros.is_none(),
+            meta_def.indexes.is_empty(),
+            meta_def.side_indexes.is_empty(),
+            meta_def.staged_side_indexes.is_empty(),
+            meta_def.constraints.is_empty(),
+            meta_def.grouped_constraints.is_empty(),
+        )
     })
 }
 
@@ -576,7 +613,9 @@ fn headers_all_puts(headers: &[rtdb_value::time::EventHeader]) -> bool {
 }
 
 fn headers_all_data_all_time(headers: &[rtdb_value::time::EventHeader]) -> bool {
-    headers.iter().all(|h| matches!(h.op, rtdb_value::time::EventOp::Put | rtdb_value::time::EventOp::Delete) && h.valid_time == Interval::ALL)
+    headers.iter().all(|h| rebind_step::data_header(
+        h.op == rtdb_value::time::EventOp::Put, h.op == rtdb_value::time::EventOp::Delete, h.valid_time == Interval::ALL,
+    ))
 }
 
 fn classify_adapter_table_rebind(
@@ -611,7 +650,9 @@ fn measure_adapter_table_rows(
 fn adapter_table_home_batch<'w>(
     table: &TableRef, table_write: &'w rtdb_fold_persisted::live::TableWrite, head: &HeadState,
 ) -> Option<&'w rtdb_fold_persisted::live::IndexBatch> {
-    let home = head.snapshot().placement(table).is_home() && table_write.placement().is_home() && table_write.declared_columns().is_empty();
+    let home = rebind_step::home_batch(
+        head.snapshot().placement(table).is_home(), table_write.placement().is_home(), table_write.declared_columns().is_empty(),
+    );
     home.then(|| table_write.batch()).flatten().map(Arc::as_ref)
 }
 
@@ -690,7 +731,7 @@ fn classify_one_adapter_effect(
 ) -> bool {
     match effect {
         Effect::Put { table, valid, cells } => classify_one_adapter_put(idx, table, *valid, cells, sets, effect_changes, index_indices, changes_offsets),
-        Effect::Delete { table, valid, .. } => sets.data.contains(table) && *valid == Interval::ALL,
+        Effect::Delete { table, valid, .. } => rebind_step::data_delete(sets.data.contains(table), *valid == Interval::ALL),
         _ => false,
     }
 }
@@ -798,7 +839,7 @@ impl PreparedAppend {
         frame_len: usize, lineage_keys: rtdb_keys::lineage::LineageKeys,
     ) -> Result<Option<(AdapterRebindable, usize, Arc<MemoryBudget>, usize)>> {
         let Some((index_effect_indices, changes_effect_offsets)) = classify_adapter_tx_effects(tx, &sets, effect_changes) else { return Ok(None) };
-        if !staged_changes.is_empty() || !effect_changes.is_empty() { return Ok(None); }
+        if !rebind_step::changes_consumed(staged_changes.is_empty(), effect_changes.is_empty()) { return Ok(None); }
         let Some(keyed_row_addresses) = capture_adapter_row_addresses(&self.sections, total_rows) else { return Ok(None) };
         let Some(canonical_len) = tx.requested_bytes() else { return Ok(None) };
         let bytes = plain_rebind_payload_bytes(tx, canonical_len)?.saturating_add(frame_len.saturating_mul(2));

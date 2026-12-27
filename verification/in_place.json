@@ -105728,6 +105728,28 @@
         "rtdb_tx::transact::row_shown::shown": "rust/crates/tx/src/transact/row_shown.rs",
         "rtdb_tx::transact::row_step::RowStep::after": "rust/crates/tx/src/transact/row_step.rs",
         "rtdb_tx::transact::row_step::RowStep::at": "rust/crates/tx/src/transact/row_step.rs",
+        "rtdb_tx::transact::state::rebind_step::changes_consumed": "rust/crates/tx/src/transact/state/rebind_step.rs",
+        "rtdb_tx::transact::state::rebind_step::clean_outcome": "rust/crates/tx/src/transact/state/rebind_step.rs",
+        "rtdb_tx::transact::state::rebind_step::data_delete": "rust/crates/tx/src/transact/state/rebind_step.rs",
+        "rtdb_tx::transact::state::rebind_step::data_header": "rust/crates/tx/src/transact/state/rebind_step.rs",
+        "rtdb_tx::transact::state::rebind_step::empty_adoption": "rust/crates/tx/src/transact/state/rebind_step.rs",
+        "rtdb_tx::transact::state::rebind_step::frame_put": "rust/crates/tx/src/transact/state/rebind_step.rs",
+        "rtdb_tx::transact::state::rebind_step::home_batch": "rust/crates/tx/src/transact/state/rebind_step.rs",
+        "rtdb_tx::transact::state::rebind_step::no_maintenance": "rust/crates/tx/src/transact/state/rebind_step.rs",
+        "rtdb_tx::transact::state::rebind_step::plain_definition": "rust/crates/tx/src/transact/state/rebind_step.rs",
+        "rtdb_tx::transact::state::rebind_step::plain_delete": "rust/crates/tx/src/transact/state/rebind_step.rs",
+        "rtdb_tx::transact::state::rebind_step::plain_evidence": "rust/crates/tx/src/transact/state/rebind_step.rs",
+        "rtdb_tx::transact::state::rebind_step::plain_fences": "rust/crates/tx/src/transact/state/rebind_step.rs",
+        "rtdb_tx::transact::state::rebind_step::plain_holds": "rust/crates/tx/src/transact/state/rebind_step.rs",
+        "rtdb_tx::transact::state::rebind_step::plain_publication": "rust/crates/tx/src/transact/state/rebind_step.rs",
+        "rtdb_tx::transact::state::rebind_step::plain_put": "rust/crates/tx/src/transact/state/rebind_step.rs",
+        "rtdb_tx::transact::state::rebind_step::plain_request": "rust/crates/tx/src/transact/state/rebind_step.rs",
+        "rtdb_tx::transact::state::rebind_step::plain_transaction": "rust/crates/tx/src/transact/state/rebind_step.rs",
+        "rtdb_tx::transact::state::rebind_step::plain_turn": "rust/crates/tx/src/transact/state/rebind_step.rs",
+        "rtdb_tx::transact::state::rebind_step::plain_write": "rust/crates/tx/src/transact/state/rebind_step.rs",
+        "rtdb_tx::transact::state::rebind_step::same_delete": "rust/crates/tx/src/transact/state/rebind_step.rs",
+        "rtdb_tx::transact::state::rebind_step::same_row_shape": "rust/crates/tx/src/transact/state/rebind_step.rs",
+        "rtdb_tx::transact::state::rebind_step::same_version_guard": "rust/crates/tx/src/transact/state/rebind_step.rs",
         "rtdb_tx::transact::state::state_w41_step::keeps_grant": "rust/crates/tx/src/transact/state/state_w41_step.rs",
         "rtdb_tx::transact::state::state_w41_step::stands_on": "rust/crates/tx/src/transact/state/state_w41_step.rs",
         "rtdb_tx::transact::state_step::retry_decision": "rust/crates/tx/src/transact/state_step.rs",
@@ -105937,6 +105959,138 @@
           "file": "rust/crates/tx/src/transact/checked_step.rs",
           "find": "    records_erasure && deadline\n",
           "replace": "    records_erasure || deadline\n"
+        },
+        "tx_rebind_plain_fences": {
+          "function": "rtdb_tx::transact::state::rebind_step::plain_fences",
+          "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
+          "find": "    no_claims && no_incarnation && no_gate && no_admission && no_read_count && no_actor\n",
+          "replace": "    no_claims && no_incarnation && no_gate && no_admission && no_read_count\n"
+        },
+        "tx_rebind_plain_publication": {
+          "function": "rtdb_tx::transact::state::rebind_step::plain_publication",
+          "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
+          "find": "    no_manifest && no_intent && no_settlement && no_deadline\n",
+          "replace": "    no_manifest && no_intent && no_settlement\n"
+        },
+        "tx_rebind_plain_evidence": {
+          "function": "rtdb_tx::transact::state::rebind_step::plain_evidence",
+          "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
+          "find": "    no_unchanged && no_absent && no_witnesses && no_answers\n",
+          "replace": "    no_unchanged && no_absent && no_witnesses\n"
+        },
+        "tx_rebind_empty_adoption": {
+          "function": "rtdb_tx::transact::state::rebind_step::empty_adoption",
+          "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
+          "find": "    no_frontiers && no_births && no_probes && no_unavailable_births\n",
+          "replace": "    no_frontiers && no_births && no_probes\n"
+        },
+        "tx_rebind_plain_turn": {
+          "function": "rtdb_tx::transact::state::rebind_step::plain_turn",
+          "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
+          "find": "    no_attempt && !closed_ancestors\n",
+          "replace": "    no_attempt\n"
+        },
+        "tx_rebind_plain_holds": {
+          "function": "rtdb_tx::transact::state::rebind_step::plain_holds",
+          "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
+          "find": "    no_family && no_copies\n",
+          "replace": "    no_family\n"
+        },
+        "tx_rebind_same_version_guard": {
+          "function": "rtdb_tx::transact::state::rebind_step::same_version_guard",
+          "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
+          "find": "    same_table && same_id && same_time && same_expectation\n",
+          "replace": "    same_table && same_id && same_time\n"
+        },
+        "tx_rebind_same_row_shape": {
+          "function": "rtdb_tx::transact::state::rebind_step::same_row_shape",
+          "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
+          "find": "    same_id && same_interval && same_width\n",
+          "replace": "    same_id && same_interval\n"
+        },
+        "tx_rebind_same_delete": {
+          "function": "rtdb_tx::transact::state::rebind_step::same_delete",
+          "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
+          "find": "    same_table && same_interval && same_ids\n",
+          "replace": "    same_table && same_interval\n"
+        },
+        "tx_rebind_plain_definition": {
+          "function": "rtdb_tx::transact::state::rebind_step::plain_definition",
+          "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
+          "find": "    live && no_ttl && no_indexes && no_side && no_staged && no_constraints && no_groups\n",
+          "replace": "    live && no_ttl && no_indexes && no_side && no_staged && no_constraints\n"
+        },
+        "tx_rebind_plain_request": {
+          "function": "rtdb_tx::transact::state::rebind_step::plain_request",
+          "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
+          "find": "    no_require && no_guards && no_requires && empty_then && empty_otherwise\n",
+          "replace": "    no_require && no_guards && no_requires && empty_then\n"
+        },
+        "tx_rebind_plain_transaction": {
+          "function": "rtdb_tx::transact::state::rebind_step::plain_transaction",
+          "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
+          "find": "    no_metadata && no_dated_units && no_namespace\n",
+          "replace": "    no_metadata && no_dated_units\n"
+        },
+        "tx_rebind_plain_write": {
+          "function": "rtdb_tx::transact::state::rebind_step::plain_write",
+          "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
+          "find": "    no_registration && no_renewal && no_index_changes && no_expiries\n",
+          "replace": "    no_registration && no_renewal && no_index_changes\n"
+        },
+        "tx_rebind_no_maintenance": {
+          "function": "rtdb_tx::transact::state::rebind_step::no_maintenance",
+          "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
+          "find": "    no_sweep && no_reclaim && no_seed && no_index_expiry\n",
+          "replace": "    no_sweep && no_reclaim && no_seed\n"
+        },
+        "tx_rebind_plain_put": {
+          "function": "rtdb_tx::transact::state::rebind_step::plain_put",
+          "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
+          "find": "    !bound && no_start && no_end && no_expiry\n",
+          "replace": "    !bound && no_start && no_end\n"
+        },
+        "tx_rebind_plain_delete": {
+          "function": "rtdb_tx::transact::state::rebind_step::plain_delete",
+          "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
+          "find": "    !bound && no_units\n",
+          "replace": "    !bound\n"
+        },
+        "tx_rebind_frame_put": {
+          "function": "rtdb_tx::transact::state::rebind_step::frame_put",
+          "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
+          "find": "    all_time && no_expiry && referenced\n",
+          "replace": "    all_time && no_expiry\n"
+        },
+        "tx_rebind_clean_outcome": {
+          "function": "rtdb_tx::transact::state::rebind_step::clean_outcome",
+          "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
+          "find": "    has_writes && no_bindings && no_deadlines && no_cancellations && no_erasures\n",
+          "replace": "    has_writes && no_bindings && no_deadlines && no_cancellations\n"
+        },
+        "tx_rebind_home_batch": {
+          "function": "rtdb_tx::transact::state::rebind_step::home_batch",
+          "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
+          "find": "    table_home && write_home && no_declarations\n",
+          "replace": "    table_home && write_home\n"
+        },
+        "tx_rebind_data_header": {
+          "function": "rtdb_tx::transact::state::rebind_step::data_header",
+          "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
+          "find": "    (put || delete) && all_time\n",
+          "replace": "    (put || delete)\n"
+        },
+        "tx_rebind_data_delete": {
+          "function": "rtdb_tx::transact::state::rebind_step::data_delete",
+          "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
+          "find": "    data && all_time\n",
+          "replace": "    data\n"
+        },
+        "tx_rebind_changes_consumed": {
+          "function": "rtdb_tx::transact::state::rebind_step::changes_consumed",
+          "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
+          "find": "    staged_empty && effects_empty\n",
+          "replace": "    staged_empty\n"
         },
         "tx_put_target": {
           "function": "rtdb_tx::transact::adapter_resolve::replay::change_step::put_target",
