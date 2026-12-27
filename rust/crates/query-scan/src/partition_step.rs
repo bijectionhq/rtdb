@@ -190,6 +190,14 @@ pub fn leaf_match_precheck(
     }
 }
 
+/// A scan with an access claim or range event positions needs the gathered rows.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures !out <==> !plain || range_event_positions,
+))]
+pub(crate) fn filter_before_gather(plain: bool, range_event_positions: bool) -> bool {
+    plain && !range_event_positions
+}
+
 /// Whether `scan_ahead` may prefetch subsequent pages from the same file.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (read_any_rows && !has_confined && !has_iid_scope && !has_pushdowns),

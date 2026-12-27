@@ -82861,6 +82861,7 @@
         "rtdb_query_scan::partition_step::published_rows_mismatch": "rust/crates/query-scan/src/partition_step.rs",
         "rtdb_query_scan::partition_step::resolve_task_scratch_bytes": "rust/crates/query-scan/src/partition_step.rs",
         "rtdb_query_scan::partition_step::resolved_group_next_cap": "rust/crates/query-scan/src/partition_step.rs",
+        "rtdb_query_scan::partition_step::filter_before_gather": "rust/crates/query-scan/src/partition_step.rs",
         "rtdb_query_scan::partition_step::scan_ahead_allowed": "rust/crates/query-scan/src/partition_step.rs",
         "rtdb_query_scan::partition_step::scan_files_pruned": "rust/crates/query-scan/src/partition_step.rs",
         "rtdb_query_scan::partition_step::selector_scratch_bytes": "rust/crates/query-scan/src/partition_step.rs",
@@ -82898,6 +82899,8 @@
         "rtdb_query_scan::scan_parts::scan_parts_step::advance": "rust/crates/query-scan/src/scan_parts_step.rs",
         "rtdb_query_scan::scan_parts::scan_parts_step::definite": "rust/crates/query-scan/src/scan_parts_step.rs",
         "rtdb_query_scan::scan_parts::scan_parts_step::exhausted": "rust/crates/query-scan/src/scan_parts_step.rs",
+        "rtdb_query_scan::scan_parts::scan_parts_step::filter_target": "rust/crates/query-scan/src/scan_parts_step.rs",
+        "rtdb_query_scan::scan_parts::scan_parts_step::filter_union": "rust/crates/query-scan/src/scan_parts_step.rs",
         "rtdb_query_scan::scan_parts::scan_parts_step::fragment": "rust/crates/query-scan/src/scan_parts_step.rs",
         "rtdb_query_scan::scan_parts::scan_parts_step::ordered": "rust/crates/query-scan/src/scan_parts_step.rs",
         "rtdb_query_scan::scan_parts::scan_parts_step::resolved": "rust/crates/query-scan/src/scan_parts_step.rs",
@@ -83165,6 +83168,12 @@
           "find": "    let cap = if doubled >= 64 { doubled } else { 64 };",
           "replace": "    let cap = doubled;"
         },
+        "w10_part_filter_ignores_positions": {
+          "function": "rtdb_query_scan::partition_step::filter_before_gather",
+          "file": "rust/crates/query-scan/src/partition_step.rs",
+          "find": "plain && !range_event_positions",
+          "replace": "plain"
+        },
         "w10_part_scan_ahead_ignores_pushdowns": {
           "function": "rtdb_query_scan::partition_step::scan_ahead_allowed",
           "file": "rust/crates/query-scan/src/partition_step.rs",
@@ -83374,6 +83383,18 @@
           "file": "rust/crates/query-scan/src/scan_parts_step.rs",
           "find": "    parts == 0\n}",
           "replace": "    parts <= 1\n}"
+        },
+        "w20_c16_scan_parts_filter_target": {
+          "function": "rtdb_query_scan::scan_parts::scan_parts_step::filter_target",
+          "file": "rust/crates/query-scan/src/scan_parts_step.rs",
+          "find": "Part::Local(partition) => Some(partition),",
+          "replace": "Part::Local(_) => None,"
+        },
+        "w20_c16_scan_parts_filter_union": {
+          "function": "rtdb_query_scan::scan_parts::scan_parts_step::filter_union",
+          "file": "rust/crates/query-scan/src/scan_parts_step.rs",
+          "find": "parts != 0 && all_eligible",
+          "replace": "all_eligible"
         },
         "w20_c16_scan_parts_fragment": {
           "function": "rtdb_query_scan::scan_parts::scan_parts_step::fragment",

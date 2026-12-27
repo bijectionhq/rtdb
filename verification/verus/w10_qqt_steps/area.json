@@ -107,6 +107,7 @@
     "proof::partition_step::selector_scratch_bytes": "rust/crates/query-scan/src/partition_step.rs",
     "proof::partition_step::scan_files_pruned": "rust/crates/query-scan/src/partition_step.rs",
     "proof::partition_step::leaf_match_precheck": "rust/crates/query-scan/src/partition_step.rs",
+    "proof::partition_step::filter_before_gather": "rust/crates/query-scan/src/partition_step.rs",
     "proof::partition_step::scan_ahead_allowed": "rust/crates/query-scan/src/partition_step.rs",
     "proof::partition_step::published_rows_mismatch": "rust/crates/query-scan/src/partition_step.rs",
     "proof::partition_step::parallel_scan_allowed": "rust/crates/query-scan/src/partition_step.rs",
@@ -1651,6 +1652,23 @@
         {
           "file": "rust/crates/query-scan/src/partition_step.rs",
           "function": "leaf_match_precheck",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_part_filter_ignores_positions": {
+      "defect": "Pushes a filter into a scan that needs range event positions.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/partition_step.rs",
+          "find": "plain && !range_event_positions",
+          "replace": "plain"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/partition_step.rs",
+          "function": "filter_before_gather",
           "category": "postcondition not satisfied"
         }
       ]

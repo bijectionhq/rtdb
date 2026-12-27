@@ -27886,7 +27886,7 @@ rust/crates/query-scan/src/partition.rs	bind_like_text	shell	thin partition scan
 rust/crates/query-scan/src/partition.rs	buffer_task	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
 rust/crates/query-scan/src/partition.rs	build_candidate_summaries	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
 rust/crates/query-scan/src/partition.rs	build_text_selection	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
-rust/crates/query-scan/src/partition.rs	can_filter_before_gather	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
+rust/crates/query-scan/src/partition.rs	can_filter_before_gather	shell	passes the scan access and event position policy to filter_before_gather
 rust/crates/query-scan/src/partition.rs	clip_header	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
 rust/crates/query-scan/src/partition.rs	clip_page_anchor	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
 rust/crates/query-scan/src/partition.rs	cold_archive_overlaps_scan	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
@@ -28015,6 +28015,7 @@ rust/crates/query-scan/src/scan_parts.rs	partition	shell	borrows the local scan 
 rust/crates/query-scan/src/scan_parts.rs	partition_mut	shell	borrows the owned local scan exclusively
 rust/crates/query-scan/src/scan_parts.rs	refusal	shell	projects typed errors into the fragment source decision
 rust/crates/query-scan/src/scan_parts.rs	remaining	shell	reads the bound of an ordered merge
+rust/crates/query-scan/src/scan_parts.rs	try_filter	shell	checks each filter_target before filter_union admits building and sharing one filter across all local partitions
 rust/crates/query-scan/src/scan_tasks.rs	advance	shell	partitions the top range and funds intersecting children in stack order
 rust/crates/query-scan/src/scan_tasks.rs	index_bytes	shell	uses checked byte accounting for the page index allocation
 rust/crates/query-scan/src/scan_tasks.rs	look_ahead	shell	observes the bounded queue and requests one append at its end

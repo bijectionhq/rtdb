@@ -493,8 +493,7 @@ impl<W: ScanEvaluator> BatchCursor for PartitionScan<W> {
 
 impl<W: ScanEvaluator> PartitionScan<W> {
     pub fn can_filter_before_gather(&self) -> bool {
-        self.read.scan.access.is_plain()
-            && !self.read.policy.range_event_positions
+        partition_step::filter_before_gather(self.read.scan.access.is_plain(), self.read.policy.range_event_positions)
     }
 
     pub fn bounds(&self) -> TemporalBounds { self.read.bounds }

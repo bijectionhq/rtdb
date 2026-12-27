@@ -264,6 +264,19 @@ theorem before_gather (handles : List Handle) (gather : Handle → Row Key Value
     have tail := ih (fun x hx => binds x (by simp [hx]))
     cases pass : accepts (evaluate (projectInputs (gather h))) <;> simp [head, pass, tail]
 
+/-- Installing the same filter on every local partition preserves the union's order and multiplicity. -/
+theorem union_before_gather (parts : List (List Handle)) (gather : Handle → Row Key Value)
+    (columns : Handle → Input) (projectInputs : Row Key Value → Input) (evaluate : Input → Truth)
+    (binds : ∀ part ∈ parts, ∀ h ∈ part, columns h = projectInputs (gather h)) :
+    (parts.flatMap fun part => (part.filter fun h => accepts (evaluate (columns h))).map gather) =
+      (parts.flatMap fun part => part.map gather).filter (fun r => accepts (evaluate (projectInputs r))) := by
+  induction parts with
+  | nil => rfl
+  | cons part rest ih =>
+    rw [List.flatMap_cons, List.flatMap_cons, List.filter_append,
+        before_gather part gather columns projectInputs evaluate (binds part (by simp)),
+        ih (fun p hp => binds p (by simp [hp]))]
+
 /-- Each resolved handle is appended to the one group indexed by its active page. -/
 def byPage (source : Handle → Nat) (pages : List Nat) (rows : List Handle) :=
   pages.flatMap fun page => rows.filter fun row => source row == page
@@ -697,6 +710,7 @@ theorem omitted_hit_and_repeated_slots :
 #print axioms scopedAnswer
 #print axioms filtered_fold_exact_iff
 #print axioms before_gather
+#print axioms union_before_gather
 #print axioms grouped_filter
 #print axioms pushed_conjunct
 

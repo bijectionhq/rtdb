@@ -48,6 +48,8 @@
     "proof::step::range_bound": "rust/crates/format/src/ordered_index_key_step.rs",
     "proof::step::agrees": "rust/crates/format/src/ordered_index_key_step.rs",
     "proof::scan_parts_step::resolved": "rust/crates/query-scan/src/scan_parts_step.rs",
+    "proof::scan_parts_step::filter_target": "rust/crates/query-scan/src/scan_parts_step.rs",
+    "proof::scan_parts_step::filter_union": "rust/crates/query-scan/src/scan_parts_step.rs",
     "proof::scan_parts_step::fragment": "rust/crates/query-scan/src/scan_parts_step.rs",
     "proof::scan_parts_step::definite": "rust/crates/query-scan/src/scan_parts_step.rs",
     "proof::scan_parts_step::exhausted": "rust/crates/query-scan/src/scan_parts_step.rs",
@@ -194,6 +196,40 @@
         {
           "file": "rust/crates/query-scan/src/scan_parts_step.rs",
           "function": "resolved",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c16_scan_parts_filter_target": {
+      "defect": "Refuses every local filter target.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/scan_parts_step.rs",
+          "find": "Part::Local(partition) => Some(partition),",
+          "replace": "Part::Local(_) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/scan_parts_step.rs",
+          "function": "filter_target",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c16_scan_parts_filter_union": {
+      "defect": "Accepts an empty union because its universal check succeeds.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/scan_parts_step.rs",
+          "find": "parts != 0 && all_eligible",
+          "replace": "all_eligible"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/scan_parts_step.rs",
+          "function": "filter_union",
           "category": "postcondition not satisfied"
         }
       ]

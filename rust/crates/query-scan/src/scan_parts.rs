@@ -195,11 +195,10 @@ impl<W: ScanEvaluator> ScanParts<W> {
 
     pub fn try_filter(&mut self, make: impl FnOnce(&Arc<MemoryBudget>) -> Result<Option<W::Filter>>) -> Result<bool> {
         let Self::Union(union) = self else { return Ok(false); };
-        if union.parts.is_empty()
-            || !union.parts.iter().all(|part| matches!(part, ScanPart::Local(partition) if partition.can_filter_before_gather()))
-        {
-            return Ok(false);
-        }
+        let all_eligible = union.parts.iter().all(|part| {
+            step::filter_target(part).is_some_and(PartitionScan::can_filter_before_gather)
+        });
+        if !step::filter_union(union.parts.len(), all_eligible) { return Ok(false); }
         let Some(filter) = make(&union.memory)? else { return Ok(false); };
         let filter = Arc::new(filter);
         for part in &mut union.parts {
@@ -227,5 +226,28 @@ impl<W: ScanEvaluator> ScanParts<W> {
             }
             Self::Ordered(merge) => merge.next_batch().await,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::step::{Part, filter_target, filter_union};
+    use crate::partition_step::filter_before_gather;
+
+    #[test]
+    fn filtering_before_gather_requires_a_nonempty_union_of_eligible_local_scans() {
+        let eligible = |parts: &[Part<(bool, bool), (), ()>]| {
+            filter_union(parts.len(), parts.iter().all(|part| {
+                filter_target(part).is_some_and(|&(plain, positions)| filter_before_gather(plain, positions))
+            }))
+        };
+        let local = || Part::Local((true, false));
+        assert!(eligible(&[local(), local()]));
+        assert!(!eligible(&[]));
+        assert!(!eligible(&[local(), Part::Fragment(())]));
+        assert!(!eligible(&[local(), Part::Resolved(Some(()))]));
+        assert!(!eligible(&[local(), Part::Resolved(None)]));
+        assert!(!eligible(&[local(), Part::Local((false, false))]));
+        assert!(!eligible(&[local(), Part::Local((true, true))]));
     }
 }

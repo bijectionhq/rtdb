@@ -62,6 +62,26 @@ pub(crate) fn exhausted(parts: usize) -> bool {
     parts == 0
 }
 
+/// A fragment may still answer remotely even when it owns a local fallback.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures (*part) matches Part::Local(p) ==> (out matches Some(q) && *q == p),
+        (out is Some) <==> (*part) is Local,
+))]
+pub(crate) fn filter_target<P, F, B>(part: &Part<P, F, B>) -> Option<&P> {
+    match part {
+        Part::Local(partition) => Some(partition),
+        Part::Fragment(_) | Part::Resolved(_) => None,
+    }
+}
+
+/// The caller drops the residual only if the whole union can take the filter.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures !out <==> drained(parts) || !all_eligible,
+))]
+pub(crate) fn filter_union(parts: usize, all_eligible: bool) -> bool {
+    parts != 0 && all_eligible
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures (*route) matches Route::Union(u) ==> (out matches Some(v) && *v == u),
         (*route) is Ordered ==> out is None,
