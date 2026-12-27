@@ -17,6 +17,8 @@
   ],
   "required_functions": {
     "proof::laws::unread_expiry_survives_without_a_root": "verification/verus/w19_c04_steps/laws.rs",
+    "proof::query_step::trailer_progress": "rust/crates/native-api/src/grpc/query/query_step.rs",
+    "proof::query_step::query_progress": "rust/crates/native-api/src/grpc/query/query_step.rs",
     "proof::query_step::is_single_row": "rust/crates/native-api/src/grpc/query/query_step.rs",
     "proof::query_step::is_empty_at": "rust/crates/native-api/src/grpc/query/query_step.rs",
     "proof::query_step::serves_exact_read": "rust/crates/native-api/src/grpc/query/query_step.rs",
@@ -100,6 +102,40 @@
     "proof::bound_step::unit_exhausted": "rust/crates/typed/src/read/bound_step.rs"
   },
   "controls": {
+    "native_trailer_progress": {
+      "defect": "Discloses the system time of a hidden cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/native-api/src/grpc/query/query_step.rs",
+          "find": "Progress::Hidden => (None, 0, None, None),",
+          "replace": "Progress::Hidden => (None, system, None, None),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/native-api/src/grpc/query/query_step.rs",
+          "function": "trailer_progress",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "native_query_progress": {
+      "defect": "Admits a restricted reader asking for the applied position.",
+      "mutate": [
+        {
+          "file": "rust/crates/native-api/src/grpc/query/query_step.rs",
+          "find": "else if latest && !track && !paged && !observe {",
+          "replace": "else if latest && !track && !paged {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/native-api/src/grpc/query/query_step.rs",
+          "function": "query_progress",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_larger_census_forgets_the_reservation": {
       "defect": "The expanded set of subjects is charged as an empty set.",
       "mutate": [

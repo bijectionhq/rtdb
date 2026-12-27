@@ -166,3 +166,46 @@ pub(super) fn claim_source(tracks: bool, scoped: bool) -> ClaimSource {
         ClaimSource::Issuer
     }
 }
+
+/// Progress visible in a catalog query trailer.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Progress {
+    Hidden,
+    Basis,
+    Position,
+}
+
+/// A restricted reader may only ask for untracked, unpaged latest rows without a position.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> (!unrestricted && (track || paged || observe || !latest)),
+    out == Some(Progress::Hidden) <==> (!unrestricted && !track && !paged && !observe && latest),
+    out == Some(Progress::Basis) <==> (unrestricted && !observe),
+    out == Some(Progress::Position) <==> (unrestricted && observe),
+))]
+pub(super) fn query_progress(unrestricted: bool, track: bool, paged: bool, observe: bool, latest: bool) -> Option<Progress> {
+    if unrestricted {
+        if observe { Some(Progress::Position) } else { Some(Progress::Basis) }
+    } else if latest && !track && !paged && !observe {
+        Some(Progress::Hidden)
+    } else {
+        None
+    }
+}
+
+/// A hidden basis hides both of its clocks as well as its applied position.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    progress is Hidden ==> out == (None::<B>, 0i64, None::<i64>, None::<u64>),
+    !(progress is Hidden) ==> out.0 == Some(basis) && out.1 == system && out.2 == order,
+    out.3 == if progress is Position { Some(position) } else { None },
+))]
+pub(super) fn trailer_progress<B>(
+    progress: Progress, basis: B, system: i64, order: Option<i64>, position: u64,
+) -> (Option<B>, i64, Option<i64>, Option<u64>) {
+    match progress {
+        Progress::Hidden => (None, 0, None, None),
+        Progress::Basis => (Some(basis), system, order, None),
+        Progress::Position => (Some(basis), system, order, Some(position)),
+    }
+}

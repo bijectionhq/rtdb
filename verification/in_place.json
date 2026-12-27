@@ -81529,6 +81529,8 @@
         "rust/crates/native-api/src/native_fields.rs"
       ],
       "required": {
+        "rtdb_native_api::grpc::query::query_step::trailer_progress": "rust/crates/native-api/src/grpc/query/query_step.rs",
+        "rtdb_native_api::grpc::query::query_step::query_progress": "rust/crates/native-api/src/grpc/query/query_step.rs",
         "rtdb_native_api::grpc::capabilities_step::change_features": "rust/crates/native-api/src/grpc/capabilities_step.rs",
         "rtdb_native_api::grpc::capabilities_step::features": "rust/crates/native-api/src/grpc/capabilities_step.rs",
         "rtdb_native_api::grpc::capabilities_step::key_bounds": "rust/crates/native-api/src/grpc/capabilities_step.rs",
@@ -81597,6 +81599,20 @@
         "rtdb_native_api::transact::transact_step::wire_index": "rust/crates/native-api/src/transact_step.rs"
       },
       "controls": {
+        "native_trailer_progress": {
+          "function": "rtdb_native_api::grpc::query::query_step::trailer_progress",
+          "file": "rust/crates/native-api/src/grpc/query/query_step.rs",
+          "find": "Progress::Hidden => (None, 0, None, None),",
+          "replace": "Progress::Hidden => (None, system, None, None),",
+          "defect": "Discloses the system time of a hidden cut."
+        },
+        "native_query_progress": {
+          "function": "rtdb_native_api::grpc::query::query_step::query_progress",
+          "file": "rust/crates/native-api/src/grpc/query/query_step.rs",
+          "find": "else if latest && !track && !paged && !observe {",
+          "replace": "else if latest && !track && !paged {",
+          "defect": "Admits a restricted reader asking for the applied position."
+        },
         "a_batch_is_sent_past_the_limit": {
           "function": "rtdb_native_api::grpc::query::page_cut::page_cut",
           "file": "rust/crates/native-api/src/grpc/query/page_cut.rs",

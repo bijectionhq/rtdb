@@ -4,7 +4,7 @@
       "paths": ["rust/crates/native-api/src/grpc/query.rs"],
       "require": {
         "a tracked query's claim carries the clock its statement read valid time at, and leaves lifetimes to its cut": "let evidence = ClaimEvidence \\{\\s*basis: page\\.basis,\\s*footprint,\\s*binding: rtdb_domain::claim::evidence::ClaimBinding::Unbound,\\s*(?://[^\\n]*\\s*)?live_at: None,\\s*valid_at: Some\\(clock\\),\\s*\\};",
-        "a label-scoped query's claim carries the clock its statement runs at": "let scoped_clock = continuation\\.map_or\\(now, \\|page\\| page\\.clock\\);[\\s\\S]*?self\\.admit_query\\(&admitted, at, &request, now, scoped_clock\\)\\.await\\?;[\\s\\S]*?self\\.node\\(\\)\\.admit_cell_statement\\(\\s*&call\\.database,\\s*database\\.storage\\(\\),\\s*read,\\s*Arc::clone\\(call\\.memory\\(\\)\\),\\s*scoped_clock,"
+        "a label-scoped query's claim carries the clock its statement runs at": "let scoped_clock = continuation\\.map_or\\(now, \\|page\\| page\\.clock\\);[\\s\\S]*?self\\.admit_query\\(admitted, at, request, now, scoped_clock\\)\\.await\\?;[\\s\\S]*?self\\.node\\(\\)\\.admit_cell_statement\\(\\s*&call\\.database,\\s*database\\.storage\\(\\),\\s*read,\\s*Arc::clone\\(call\\.memory\\(\\)\\),\\s*scoped_clock,"
       }
     },
     {
