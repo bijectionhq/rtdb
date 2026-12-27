@@ -1572,16 +1572,27 @@ rust/crates/adapter-feeds/src/read_files.rs	standing_rows	shell	passes the call 
 rust/crates/adapter-feeds/src/read_files.rs	visit_full_trie_events	shell	passes the call to persisted::visit_full_trie_events
 rust/crates/adapter-feeds/src/read_files.rs	with_read_context	shell	passes the call to the buffer pool
 rust/crates/adapter-feeds/src/read_files.rs	with_read_context_source	shell	passes the call to the buffer pool
+rust/crates/adapter-feeds/src/read_progress.rs	activity_uncertain	shell	Passes the gap evidence to Gaps::uncertain.
+rust/crates/adapter-feeds/src/read_progress.rs	add_applied	shell	Applies Gaps::look by marking uncertainty or appending the signed table and place touches.
 rust/crates/adapter-feeds/src/read_progress.rs	address	shell	Binds the watched table and lineage keys to change_place.
 rust/crates/adapter-feeds/src/read_progress.rs	amend	shell	Edits the table entry and removes it when watch_step::idle says it has no postings.
+rust/crates/adapter-feeds/src/read_progress.rs	applied_touches	shell	Chains the index definition changes, signed row addresses and series edits in the requested window.
 rust/crates/adapter-feeds/src/read_progress.rs	count	shell	Writes the new registration count returned by WatchChange::counted and reports an invariant violation on failure.
 rust/crates/adapter-feeds/src/read_progress.rs	default	shell	Allocates empty posting maps and an uninitialized translation cache.
+rust/crates/adapter-feeds/src/read_progress.rs	gaps	shell	Reads erasure, restore and address coverage from the head with gaps_floor_version choosing the effective floor and Version::next_or_last the first address.
 rust/crates/adapter-feeds/src/read_progress.rs	observes	shell	Looks up the watched table and lazily translates names for watch_step::named when wakes needs them. observes_watched_place combines the matches.
 rust/crates/adapter-feeds/src/read_progress.rs	observes_router	shell	Looks up the router registration and place observation for router_place_observed.
 rust/crates/adapter-feeds/src/read_progress.rs	place	shell	Posts the name and forwards its edge to watch_step::follow when the translation cache exists.
 rust/crates/adapter-feeds/src/read_progress.rs	place_digest	shell	Forwards the digest and registration change to post inside amend.
 rust/crates/adapter-feeds/src/read_progress.rs	post	shell	Applies watch_step::count to one posting and reports a registration invariant violation on failure.
+rust/crates/adapter-feeds/src/read_progress.rs	require_judgment	shell	Sets the pending judgment bit on the activity accumulator.
+rust/crates/adapter-feeds/src/read_progress.rs	rerouted	shell	Translates rerouted places with the lineage keys and supplies observes_router to any_wakes.
+rust/crates/adapter-feeds/src/read_progress.rs	router_rows_changed	shell	Supplies the two routing tables to any_wakes with the head checking writes since the given version.
 rust/crates/adapter-feeds/src/read_progress.rs	router_table	shell	Posts the registration in the router table map.
+rust/crates/adapter-feeds/src/read_progress.rs	series_touches	shell	Walks the manifest over versions and projects the table and signed place of each edit.
+rust/crates/adapter-feeds/src/read_progress.rs	touched	shell	Supplies Gaps::look and the applied touch stream to woken with applied_touch_wakes judging place and witness matches.
+rust/crates/adapter-feeds/src/read_progress.rs	touched_feed	shell	Forwards the head registers and window to touched.
+rust/crates/adapter-feeds/src/read_progress.rs	versions	shell	Maps the ends selected by Stretch::past to an inclusive range of versions.
 rust/crates/adapter-feeds/src/read_progress.rs	watches_router	shell	Reads whether the router registration map has any entries.
 rust/crates/adapter-feeds/src/read_progress.rs	watches_router_table	shell	Looks up the table in the router registration map maintained by post.
 rust/crates/adapter-feeds/src/read_progress.rs	whole	shell	Applies WatchChange::count to the whole-table slot through amend.

@@ -197,7 +197,7 @@ fn gaps(head: &HeadState, after: u64) -> Gaps {
         restored: head.meta.restored_after(after),
         // The read floor takes the edits of a series without an ordered raise.
         floor: read_progress_step::gaps_floor_version(head.meta.floor_version().0, head.meta.instant_series().retained_floor().0),
-        signed: head.meta.index().address_coverage(rtdb_value::coord::Version(after.saturating_add(1))) == AddressCoverage::Whole,
+        signed: head.meta.index().address_coverage(rtdb_value::coord::Version(after).next_or_last()) == AddressCoverage::Whole,
     }
 }
 
@@ -242,7 +242,7 @@ impl FeedActivity {
 pub fn router_rows_changed(head: &HeadState, after: u64) -> bool {
     use rtdb_index::generation::{router_generations_table, router_models_table};
     let after = rtdb_value::coord::Version(after);
-    [router_generations_table(), router_models_table()].iter().any(|table| head.may_have_written_since(table, after))
+    any_wakes([router_generations_table(), router_models_table()].into_iter(), |table| head.may_have_written_since(table, after))
 }
 
 #[cfg(test)]
