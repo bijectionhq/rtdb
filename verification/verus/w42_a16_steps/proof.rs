@@ -5,6 +5,9 @@ mod storage_w42_step;
 #[path = "../../../rust/crates/database/src/feeds/adapter_read/adapter_read_w42_step.rs"]
 mod adapter_read_w42_step;
 
+#[path = "../../../rust/crates/adapter-server/src/protocol/status/status_step.rs"]
+mod status_step;
+
 mod laws;
 
 fn main() {}

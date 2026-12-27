@@ -14,7 +14,7 @@
   ],
   "required_functions": {
     "proof::storage_w42_step::classify": "rust/crates/adapter-api/src/status/storage/storage_w42_step.rs",
-    "proof::status_w42_step::report_untaken": "rust/crates/adapter-server/src/protocol/status/status_w42_step.rs",
+    "proof::status_step::pin_untaken": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
     "proof::adapter_read_w42_step::scan_access": "rust/crates/database/src/feeds/adapter_read/adapter_read_w42_step.rs",
     "proof::adapter_read_w42_step::label_lookup": "rust/crates/database/src/feeds/adapter_read/adapter_read_w42_step.rs",
     "proof::laws::index_only_rows_have_both_checks": "verification/verus/w42_a16_steps/laws.rs",
@@ -69,6 +69,23 @@
         {
           "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w42_step.rs",
           "function": "label_lookup",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w42-a16-pin-untaken": {
+      "defect": "Reports a pin as unsettled even when the write could not have applied.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
+          "find": "    unavailable && may_have_applied",
+          "replace": "    unavailable || may_have_applied"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
+          "function": "pin_untaken",
           "category": "postcondition not satisfied"
         }
       ]

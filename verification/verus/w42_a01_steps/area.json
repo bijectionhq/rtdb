@@ -2,7 +2,8 @@
   "summary": "Park control, open head identity, inherited row reservations, terminal key sweeps and reachable fallback arms for tagged codecs.",
   "caller_sources": [
     "rust/crates/log/src/database_scope.rs",
-    "rust/crates/codec-derive/src/lib.rs"
+    "rust/crates/codec-derive/src/lib.rs",
+    "rust/crates/log/src/deadline.rs"
   ],
   "flags": [
     "--edition",
@@ -13,11 +14,12 @@
   ],
   "required_functions": {
     "proof::database_scope_w42_step::Selection::standing": "rust/crates/log/src/database_scope/database_scope_w42_step.rs",
-    "proof::database_scope_w42_step::inherited": "rust/crates/log/src/database_scope/database_scope_w42_step.rs",
+    "proof::append_step::within_segment": "rust/crates/log/src/deadline/append_step.rs",
     "proof::database_scope_w42_step::names_segment": "rust/crates/log/src/database_scope/database_scope_w42_step.rs",
-    "proof::database_scope_w42_step::open_identity": "rust/crates/log/src/database_scope/database_scope_w42_step.rs",
+    "proof::database_scope_w31_step::hot_identity": "rust/crates/log/src/database_scope/database_scope_w31_step.rs",
     "proof::lib_w42_step::needs_other_variant": "rust/crates/codec-derive/src/lib_w42_step.rs",
     "proof::lib_w42_step::needs_unknown_tag": "rust/crates/codec-derive/src/lib_w42_step.rs",
+    "proof::laws::inherited_reservation": "verification/verus/w42_a01_steps/laws.rs",
     "proof::laws::reservation_names_genesis": "verification/verus/w42_a01_steps/laws.rs",
     "proof::laws::another_segment_loses_both_checks": "verification/verus/w42_a01_steps/laws.rs",
     "proof::laws::one_variant_leaves_unused_tags": "verification/verus/w42_a01_steps/laws.rs",
@@ -56,6 +58,40 @@
         {
           "file": "rust/crates/codec-derive/src/lib_w42_step.rs",
           "function": "needs_unknown_tag",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w42-a01-hot-identity": {
+      "defect": "Accepts a segment other than the one opened.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/database_scope_w31_step.rs",
+          "find": "    same_log && opened == segment && same_writer",
+          "replace": "    same_log && same_writer"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/database_scope_w31_step.rs",
+          "function": "hot_identity",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w42-a01-within-segment": {
+      "defect": "Treats the first position of a segment as inherited.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/deadline/append_step.rs",
+          "find": "    base <= at\n",
+          "replace": "    base < at\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/deadline/append_step.rs",
+          "function": "within_segment",
           "category": "postcondition not satisfied"
         }
       ]

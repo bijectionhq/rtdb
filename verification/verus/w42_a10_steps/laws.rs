@@ -5,10 +5,10 @@ use vstd::prelude::*;
 verus! {
 
 /// Accumulating more evidence cannot undo an observed reason to withdraw.
-proof fn withdrawal_stands(missing: bool, denied: bool, conflict: bool, later: (bool, bool, bool))
-    requires !can_retry(missing, denied, conflict),
-    ensures !can_retry(missing || later.0, denied || later.1, conflict || later.2),
-{
+fn withdrawal_stands(missing: bool, denied: bool, conflict: bool, later: (bool, bool, bool)) {
+    let stopped = crate::seat_w32_step::terminal_settlement(missing, denied, conflict);
+    let next = crate::seat_w32_step::terminal_settlement(missing || later.0, denied || later.1, conflict || later.2);
+    assert(stopped ==> next);
 }
 
 /// A lost reading cannot unblock a refusal that still applies to the observed decision.
@@ -19,19 +19,20 @@ proof fn unread_decision_keeps_the_block(held: i64, prior: Option<bool>, turn: i
 }
 
 /// An unfinished plan reports the first transient miss unless a permanent refusal intervenes.
-proof fn two_refusals<S, E>(stays: S, first: E, next: E, blocked: bool)
-    ensures ({
-        let prior = remembered(None, first, false);
-        reported(Err(stays), remembered(prior, next, blocked)) == Err(if blocked { next } else { first })
-    }),
-{
+fn two_refusals<S, E>(stays: S, first: E, next: E, blocked: bool) {
+    let prior = crate::ended_nodes_step::remember(None, first, false);
+    let failure = crate::ended_nodes_step::remember(Some(prior), next, blocked);
+    let result = crate::ended_nodes_step::settled(Err(stays), Some(failure));
+    assert(result == Err(if blocked { next } else { first }));
 }
 
 /// An earlier miss cannot overturn a plan that finished after a permitted give-up.
-proof fn completed_after_miss<S, E>(end: Result<(), S>, prior: Option<E>, miss: E)
+fn completed_after_miss<S, E>(end: Result<(), S>, prior: Option<E>, miss: E)
     requires end is Ok,
-    ensures reported(end, remembered(prior, miss, false)) == Ok(Ok(())),
 {
+    let failure = crate::ended_nodes_step::remember(prior, miss, false);
+    let result = crate::ended_nodes_step::settled(end, Some(failure));
+    assert(result == Ok(Ok(())));
 }
 
 }

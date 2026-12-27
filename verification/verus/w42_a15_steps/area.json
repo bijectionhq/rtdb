@@ -14,8 +14,8 @@
   ],
   "required_functions": {
     "proof::received_w42_step::resolve": "rust/crates/adapter-api/src/status/received/received_w42_step.rs",
-    "proof::pause_w42_step::pause_nanos": "rust/crates/domain/src/pause/pause_w42_step.rs",
-    "proof::judge_w42_step::stores": "rust/crates/typed/src/judge/judge_w42_step.rs",
+    "proof::pause_step::bounded_nanos": "rust/crates/domain/src/pause/pause_step.rs",
+    "proof::bound_step::scope_value_admitted": "rust/crates/typed/src/bound/bound_step.rs",
     "proof::laws::nested_detail": "verification/verus/w42_a15_steps/laws.rs",
     "proof::laws::widen_column": "verification/verus/w42_a15_steps/laws.rs",
     "proof::laws::missing_column": "verification/verus/w42_a15_steps/laws.rs",
@@ -35,6 +35,40 @@
         {
           "file": "rust/crates/adapter-api/src/status/received/received_w42_step.rs",
           "function": "resolve",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w42-a15-bounded-nanos": {
+      "defect": "Wraps long pauses to zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/pause/pause_step.rs",
+          "find": "if nanos > u64::MAX as u128 { u64::MAX }",
+          "replace": "if nanos > u64::MAX as u128 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/pause/pause_step.rs",
+          "function": "bounded_nanos",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w42-a15-scope-value-admitted": {
+      "defect": "Admits null in a non-nullable column.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/bound_step.rs",
+          "find": "    ty_admits || (nullable && is_null)",
+          "replace": "    ty_admits || is_null"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/bound_step.rs",
+          "function": "scope_value_admitted",
           "category": "postcondition not satisfied"
         }
       ]

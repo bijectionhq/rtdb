@@ -6,17 +6,15 @@ use vstd::prelude::*;
 
 verus! {
 
-proof fn a_pool_review_always_keeps_its_database<T>(work: FollowUp<T>)
-    requires routed(work).archive_review,
-    ensures routed(work).rewrite_issuer is None,
-{
+fn a_pool_review_always_keeps_its_database<T>(work: crate::due_step::Evidence<T, ()>) {
+    let (kind, rewrite, _) = crate::due_step::evidence_fields(work);
+    assert(kind is Review ==> rewrite is None);
 }
 
-proof fn a_rewrite_keeps_its_issuer_at_the_reader<T>(issuer: T)
-    ensures
-        !routed(FollowUp::Rewrite(issuer)).archive_review,
-        routed(FollowUp::Rewrite(issuer)).rewrite_issuer == Some(issuer),
-{
+fn a_rewrite_keeps_its_issuer_at_the_reader<T>(issuer: T) {
+    let work = crate::due_step::Evidence::<T, ()>::Rewrite(issuer);
+    let (kind, rewrite, _) = crate::due_step::evidence_fields(work);
+    assert(kind is Rewrite && rewrite == Some(issuer));
 }
 
 proof fn the_longest_silence_is_independent_of_bucket_order(

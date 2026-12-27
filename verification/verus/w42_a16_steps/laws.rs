@@ -20,12 +20,11 @@ proof fn index_only_rows_have_both_checks<C>(
 }
 
 /// The more specific pin reason has the same failure class as the unavailable service it describes.
-proof fn pin_settlement_preserves_the_failure(may_have_applied: bool)
-    ensures ({
-        let reason = if unsettled_floor(true, may_have_applied) { Cause::PinFloorUntaken } else { Cause::Unavailable };
-        outcome(reason) == outcome(Cause::Unavailable) && outcome(reason) == Outcome::Transient
-    }),
-{
+fn pin_settlement_preserves_the_failure(may_have_applied: bool) {
+    let unsettled = crate::status_step::pin_untaken(true, may_have_applied);
+    let reason = if unsettled { Cause::PinFloorUntaken } else { Cause::Unavailable };
+    assert(unsettled == may_have_applied);
+    assert(outcome(reason) == outcome(Cause::Unavailable) && outcome(reason) == Outcome::Transient);
 }
 
 /// A stated refusal survives either wire carrier, even though their defaults differ.

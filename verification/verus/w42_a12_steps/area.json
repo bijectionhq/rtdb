@@ -11,10 +11,45 @@
     "silent"
   ],
   "required_functions": {
-    "proof::fence_evidence_w42_step::point_tag": "rust/crates/frame-evidence/src/fence_evidence_w42_step.rs",
-    "proof::fence_evidence_w42_step::checks_payload": "rust/crates/frame-evidence/src/fence_evidence_w42_step.rs",
+    "proof::fence_evidence_w29_step::point_bytes": "rust/crates/frame-evidence/src/fence_evidence_w29_step.rs",
+    "proof::fence_evidence_w29_step::head_matches": "rust/crates/frame-evidence/src/fence_evidence_w29_step.rs",
     "proof::laws::encoded_point_selects_only_its_root": "verification/verus/w42_a12_steps/laws.rs",
     "proof::laws::a_different_tag_cannot_substitute_for_a_checkpoint": "verification/verus/w42_a12_steps/laws.rs"
   },
-  "controls": {}
+  "controls": {
+    "w42-a12-point-bytes": {
+      "defect": "Encodes an empty point as a checkpoint.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/fence_evidence_w29_step.rs",
+          "find": "        None => out.push(0),",
+          "replace": "        None => out.push(1),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/fence_evidence_w29_step.rs",
+          "function": "point_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w42-a12-head-matches": {
+      "defect": "Inverts the comparison of the tagged checkpoint bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/fence_evidence_w29_step.rs",
+          "find": "    same\n}",
+          "replace": "    !same\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/fence_evidence_w29_step.rs",
+          "function": "head_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
 }

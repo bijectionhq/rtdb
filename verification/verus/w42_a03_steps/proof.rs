@@ -5,6 +5,9 @@ mod key_home_w42_step;
 #[path = "../../../rust/crates/cell-records/src/registers/registers_w42_step.rs"]
 mod registers_w42_step;
 
+#[path = "../../../rust/crates/attachment/src/due/due_step.rs"]
+mod due_step;
+
 mod laws;
 
 fn main() {}

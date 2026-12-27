@@ -13,7 +13,7 @@
     "silent"
   ],
   "required_functions": {
-    "proof::due_w42_step::route": "rust/crates/attachment/src/due/due_w42_step.rs",
+    "proof::due_step::evidence_fields": "rust/crates/attachment/src/due/due_step.rs",
     "proof::key_home_w42_step::longer": "rust/crates/host/src/meters/key_home/key_home_w42_step.rs",
     "proof::registers_w42_step::ring_prefix": "rust/crates/cell-records/src/registers/registers_w42_step.rs",
     "proof::registers_w42_step::hex_digit": "rust/crates/cell-records/src/registers/registers_w42_step.rs",
@@ -90,6 +90,23 @@
         {
           "file": "rust/crates/cell-records/src/registers/registers_w42_step.rs",
           "function": "hex_pair",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w42-a03-evidence-fields": {
+      "defect": "Loses the issuer of a rewrite.",
+      "mutate": [
+        {
+          "file": "rust/crates/attachment/src/due/due_step.rs",
+          "find": "Evidence::Rewrite(r) => (Owed::Rewrite, Some(r), None),",
+          "replace": "Evidence::Rewrite(_) => (Owed::Rewrite, None, None),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/attachment/src/due/due_step.rs",
+          "function": "evidence_fields",
           "category": "postcondition not satisfied"
         }
       ]

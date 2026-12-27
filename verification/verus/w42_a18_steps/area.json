@@ -11,10 +11,44 @@
     "silent"
   ],
   "required_functions": {
-    "proof::data_w42_step::join_alone": "rust/crates/adapter-server/src/protocol/decode/data_w42_step.rs",
-    "proof::data_w42_step::join_allowed": "rust/crates/adapter-server/src/protocol/decode/data_w42_step.rs",
+    "proof::data_step::join_read": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
     "proof::laws::query_options_exclude_a_join": "verification/verus/w42_a18_steps/laws.rs",
     "proof::laws::a_lone_join_needs_a_committed_unwitnessed_read": "verification/verus/w42_a18_steps/laws.rs"
   },
-  "controls": {}
+  "controls": {
+    "w42-a18-join-read": {
+      "defect": "Allows a speculative join.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
+          "find": "    queries == 0 && unwitnessed && !report && !page_limit && !speculative",
+          "replace": "    queries == 0 && unwitnessed && !report && !page_limit"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
+          "function": "join_read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w42-a18-join-shape": {
+      "defect": "Allows queries alongside a join.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
+          "find": "    queries == 0 && unwitnessed && !report && !page_limit && !speculative",
+          "replace": "    unwitnessed && !report && !page_limit && !speculative"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
+          "function": "join_read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
 }

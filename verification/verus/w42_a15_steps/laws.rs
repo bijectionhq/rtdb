@@ -1,5 +1,8 @@
 //! Composition of refusal details, tuple admission and bounded pauses.
 
+use crate::bound_step::scope_value_admitted;
+use crate::pause_step::bounded_nanos;
+use crate::received_w42_step::resolved;
 use vstd::prelude::*;
 
 verus! {
@@ -13,29 +16,31 @@ proof fn nested_detail<T>(detail: Option<T>, category: T, unknown: T)
 }
 
 /// Making a column nullable preserves all existing tuples and only adds nulls.
-proof fn widen_column(fits: bool, null: bool, other: bool)
-    ensures
-        (other && storable(Some((fits, true)), null))
-            == (other && (storable(Some((fits, false)), null) || null)),
-        !storable(None, null),
-{
+fn widen_column(fits: bool, null: bool, other: bool) {
+    let wide = scope_value_admitted(fits, true, null);
+    let narrow = scope_value_admitted(fits, false, null);
+    assert((other && wide) == (other && (narrow || null)));
 }
 
-/// Resolving an absent column to a failed type check with no null allowance preserves tuple admission.
-proof fn missing_column(column: Option<(bool, bool)>, null: bool)
-    ensures
-        storable(column, null) == storable(Some(resolved(column, (false, false))), null),
-{
+/// Missing columns fail both the type and nullability checks.
+fn missing_column(column: Option<(bool, bool)>, null: bool) {
+    let (fits, nullable) = crate::received_w42_step::resolve(column, (false, false));
+    let admitted = scope_value_admitted(fits, nullable, null);
+    assert(admitted == match column {
+        Some((ty, optional)) => ty || (optional && null),
+        None => false,
+    });
 }
 
 /// A shorter pause cannot pass a longer one when both are converted.
-proof fn ordered_pauses(short: u128, long: u128)
+fn ordered_pauses(short: u128, long: u128)
     requires short <= long,
-    ensures
-        bounded(short) <= bounded(long),
-        short < long && short < u64::MAX ==> bounded(short) < bounded(long),
-        short >= u64::MAX ==> bounded(short) == bounded(long),
 {
+    let a = bounded_nanos(short);
+    let b = bounded_nanos(long);
+    assert(a <= b);
+    assert(short < long && short < u64::MAX ==> a < b);
+    assert(short >= u64::MAX ==> a == b);
 }
 
 }

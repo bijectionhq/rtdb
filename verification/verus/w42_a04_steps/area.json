@@ -16,7 +16,7 @@
   ],
   "required_functions": {
     "proof::scoped_head_w42_step::same_database": "rust/crates/log/src/scoped_head/scoped_head_w42_step.rs",
-    "proof::scoped_head_w42_step::same_source": "rust/crates/log/src/scoped_head/scoped_head_w42_step.rs",
+    "proof::scoped_head_w32_step::source_matches": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
     "proof::scoped_head_w42_step::move_check": "rust/crates/log/src/scoped_head/scoped_head_w42_step.rs",
     "proof::scoped_head_w42_step::same_control": "rust/crates/log/src/scoped_head/scoped_head_w42_step.rs",
     "proof::ended_w42_step::dropped_child": "rust/crates/cell-records/src/records/ended/ended_w42_step.rs",
@@ -115,6 +115,23 @@
         {
           "file": "rust/crates/writer/src/pipeline/seat/seat_w42_step.rs",
           "function": "settle_suffix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w42-a04-source-matches": {
+      "defect": "Accepts a stored observation for the wrong key.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
+          "find": "    if observed { scoped && owner && key } else { !scoped }",
+          "replace": "    if observed { scoped && owner } else { !scoped }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
+          "function": "source_matches",
           "category": "postcondition not satisfied"
         }
       ]

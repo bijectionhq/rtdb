@@ -59,6 +59,9 @@ mod ended_w42_step;
 #[path = "../../../rust/crates/writer/src/pipeline/seat/seat_w42_step.rs"]
 mod seat_w42_step;
 
+#[path = "../../../rust/crates/log/src/scoped_head/scoped_head_w32_step.rs"]
+mod scoped_head_w32_step;
+
 mod laws;
 
 fn main() {}

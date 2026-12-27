@@ -3,29 +3,25 @@
 use crate::{
     ArchiveError, archive::Refusal, archive_w42_step, ended_w42_step, seat_w42_step,
     address_history_w42_step::{pruning, Prune},
-    scoped_head_w42_step::{check_for, consumes, database_matches, source_matches, Posture},
+    scoped_head_w32_step::source_matches,
+    scoped_head_w42_step::{check_for, consumes, database_matches, Posture},
 };
 use vstd::prelude::*;
 
 verus! {
 
 /// When a stored observation passes both checks, it has the right database, register and key.
-proof fn stored_observation_is_bound(same_log: bool, owner: Option<bool>, same_key: bool)
-    requires
-        database_matches(Some(same_log)),
-        source_matches(owner, Some(same_key)),
-    ensures
-        same_log,
-        owner == Some(true),
-        same_key,
+fn stored_observation_is_bound(same_log: bool, scoped: bool, owner: bool, same_key: bool)
+    requires database_matches(Some(same_log)),
 {
+    let accepted = source_matches(true, scoped, owner, same_key);
+    assert(accepted ==> same_log && scoped && owner && same_key);
 }
 
 /// A register cannot supply the source of an unregistered observation.
-proof fn no_register_for_a_local_head(owner: Option<bool>)
-    requires source_matches(owner, None),
-    ensures owner == None,
-{
+fn no_register_for_a_local_head(scoped: bool, owner: bool, key: bool) {
+    let accepted = source_matches(false, scoped, owner, key);
+    assert(accepted ==> !scoped);
 }
 
 /// Only a parked head at the exact predecessor can ask for its selected control.
