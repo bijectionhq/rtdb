@@ -31,4 +31,21 @@ theorem answer_requires_both_directions (cut running requestLost answerLost : Bo
     cut = false ∧ running = true ∧ requestLost = false ∧ answerLost = false :=
   ⟨connected.2, connected.1, reply⟩
 
+def due (now deadline : Nat) : Prop := deadline ≤ now
+
+theorem stays_due {now later deadline : Nat} (ready : due now deadline) (step : now ≤ later) :
+    due later deadline := Nat.le_trans ready step
+
+def wallRange (value : Int) : Int :=
+  if value > 9223372036854775807 then 9223372036854775807
+  else if value < -9223372036854775808 then -9223372036854775808
+  else value
+
+theorem wall_range_bounds (value : Int) :
+    -9223372036854775808 ≤ wallRange value ∧ wallRange value ≤ 9223372036854775807 := by
+  unfold wallRange
+  split
+  · omega
+  · split <;> omega
+
 end RTDB.Serve.SimValues

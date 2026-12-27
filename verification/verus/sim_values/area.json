@@ -1,6 +1,7 @@
 {
-  "summary": "Simulation fault profiles, sampling, request and reply delivery, disk translation and trace divergence.",
+  "summary": "Simulation fault profiles, sampling, request and reply delivery, virtual time, disk translation and trace divergence.",
   "caller_sources": [
+    "rust/crates/sim/src/clock.rs",
     "rust/crates/sim/src/database.rs",
     "rust/crates/sim/src/handle.rs"
   ],
@@ -25,7 +26,11 @@
     "proof::link::route": "rust/crates/sim/src/link.rs",
     "proof::link::observed": "rust/crates/sim/src/link.rs",
     "proof::link::deliver": "rust/crates/sim/src/link.rs",
-    "proof::link::immediate": "rust/crates/sim/src/link.rs"
+    "proof::link::immediate": "rust/crates/sim/src/link.rs",
+    "proof::clock_step::due": "rust/crates/sim/src/clock/step.rs",
+    "proof::clock_step::registration": "rust/crates/sim/src/clock/step.rs",
+    "proof::clock_step::add_micros": "rust/crates/sim/src/clock/step.rs",
+    "proof::clock_step::wall_micros": "rust/crates/sim/src/clock/step.rs"
   },
   "controls": {
     "sim_new": {
@@ -330,6 +335,74 @@
         {
           "file": "rust/crates/sim/src/link.rs",
           "function": "immediate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sim_due": {
+      "defect": "Leaves a sleeper pending at its exact deadline.",
+      "mutate": [
+        {
+          "file": "rust/crates/sim/src/clock/step.rs",
+          "find": "bool { deadline <= now }",
+          "replace": "bool { deadline < now }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sim/src/clock/step.rs",
+          "function": "due",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sim_registration": {
+      "defect": "Reserves another seat on a repeated poll.",
+      "mutate": [
+        {
+          "file": "rust/crates/sim/src/clock/step.rs",
+          "find": "Some(index) => Wait::Replace(index)",
+          "replace": "Some(index) => Wait::Reserve"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sim/src/clock/step.rs",
+          "function": "registration",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sim_add_micros": {
+      "defect": "Clamps a negative underflow to the far future.",
+      "mutate": [
+        {
+          "file": "rust/crates/sim/src/clock/step.rs",
+          "find": "sum < i64::MIN as i128 { i64::MIN }",
+          "replace": "sum < i64::MIN as i128 { i64::MAX }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sim/src/clock/step.rs",
+          "function": "add_micros",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sim_wall_micros": {
+      "defect": "Applies skew before saturating the elapsed reading.",
+      "mutate": [
+        {
+          "file": "rust/crates/sim/src/clock/step.rs",
+          "find": "add_micros(add_micros(epoch, elapsed), skew)",
+          "replace": "add_micros(add_micros(epoch, skew), elapsed)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sim/src/clock/step.rs",
+          "function": "wall_micros",
           "category": "postcondition not satisfied"
         }
       ]

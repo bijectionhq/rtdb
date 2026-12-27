@@ -33,5 +33,19 @@
     "find": "!request_lost && !answer_lost",
     "replace": "!answer_lost",
     "theorem": "link_reply_visible"
+  },
+  {
+    "name": "miss_equal_deadline",
+    "file": "rust/crates/sim/src/clock/step.rs",
+    "find": "now >= deadline",
+    "replace": "now > deadline",
+    "theorem": "link_due_spec"
+  },
+  {
+    "name": "reverse_lower_clamp",
+    "file": "rust/crates/sim/src/clock/step.rs",
+    "find": "value < i64::MIN { i64::MIN as int }",
+    "replace": "value < i64::MIN { i64::MAX as int }",
+    "theorem": "link_wall_range"
   }
 ]

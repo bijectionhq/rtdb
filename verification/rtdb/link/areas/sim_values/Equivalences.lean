@@ -26,4 +26,12 @@ theorem link_reply_visible (requestLost answerLost : Bool) :
     reply_visible requestLost answerLost ↔ answered requestLost answerLost := by
   cases requestLost <;> cases answerLost <;> simp [reply_visible, answered]
 
+theorem link_due_spec (now deadline : Nat) :
+    due_spec now deadline ↔ due now deadline := by
+  rfl
+
+theorem link_wall_range (value : Int) :
+    wall_range value = wallRange value := by
+  rfl
+
 end RTDB.Link.sim_values

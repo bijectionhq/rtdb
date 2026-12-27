@@ -4,6 +4,9 @@ use std::{collections::BTreeMap, future::Future, pin::Pin, sync::{Arc, atomic::{
 use bijection_effects::{Monotonic, Pause, Spawned, Task, Tick, WallClock, WallTime};
 use parking_lot::Mutex;
 
+mod step;
+use step::Wait;
+
 /// Virtual time since the simulation began, and who waits for it.
 pub(crate) struct SimClock {
     origin: Tick,
@@ -40,8 +43,9 @@ impl SimClock {
     fn advance_to(&self, to: Duration) {
         let due = {
             let mut line = self.line.lock();
-            line.now = line.now.max(to);
-            let later = line.sleepers.split_off(&(line.now, u64::MAX));
+            if step::due(to.as_nanos(), line.now.as_nanos()) { line.now = to; }
+            let boundary = (line.now, u64::MAX);
+            let later = line.sleepers.split_off(&boundary);
             std::mem::replace(&mut line.sleepers, later)
         };
         // A waker can poll its task at once, which asks for the time.
@@ -60,9 +64,15 @@ impl Future for Sleep<'_> {
 
     fn poll(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<()> {
         let mut line = self.clock.line.lock();
-        if line.now >= self.deadline { return Poll::Ready(()); }
-        let seat = self.seat.unwrap_or(line.seats);
-        if self.seat.is_none() { line.seats += 1; }
+        let seat = match step::registration(line.now.as_nanos(), self.deadline.as_nanos(), self.seat) {
+            Wait::Ready => return Poll::Ready(()),
+            Wait::Replace(seat) => seat,
+            Wait::Reserve => {
+                let seat = line.seats;
+                line.seats += 1;
+                seat
+            }
+        };
         line.sleepers.insert((self.deadline, seat), context.waker().clone());
         drop(line);
         self.seat = Some(seat);
@@ -112,8 +122,8 @@ impl SimWall {
 
 impl WallClock for SimWall {
     fn now(&self) -> WallTime {
-        let elapsed = i64::try_from(self.clock.elapsed().as_micros()).unwrap_or(i64::MAX);
-        WallTime::from_micros(self.epoch.saturating_add(elapsed).saturating_add(self.skew.load(Ordering::SeqCst)))
+        let elapsed = self.clock.elapsed().as_micros();
+        WallTime::from_micros(step::wall_micros(self.epoch, elapsed, self.skew.load(Ordering::SeqCst)))
     }
 }
 

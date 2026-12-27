@@ -9,6 +9,9 @@ mod trace;
 #[path = "../../../rust/crates/sim/src/link.rs"]
 mod link;
 
+#[path = "../../../rust/crates/sim/src/clock/step.rs"]
+mod clock_step;
+
 // Nanoseconds retain sub-microsecond distinctions in effects and profiles.
 #[verus_verify]
 #[derive(Clone, Copy, Default, PartialEq, Eq, Structural)]
