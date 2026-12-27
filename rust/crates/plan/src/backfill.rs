@@ -12,7 +12,7 @@ use crate::{backfill_span::{BackfillSpan, SpanBytes, WRITTEN_VERSION, may_lack_c
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod backfill_step;
-use backfill_step::{Junction, Operand, Predicate, ScanBasis};
+use backfill_step::{Operand, Predicate, ScanBasis};
 
 /// One backfilled column as a table's binding holds it.
 #[derive(Clone, Debug, PartialEq)]
@@ -79,22 +79,21 @@ fn literal_bytes(expr: &Expr) -> Option<[u8; 8]> {
 fn span_of(condition: &Expr) -> Option<(&Expr, SpanBytes)> {
     let Expr::Binary { op, left, right } = condition else { return None };
     let Expr::Binary { op: BinaryOp::Lt, right: added, .. } = right.as_ref() else { return None };
-    let junction = match op {
-        BinaryOp::And => Junction::And,
-        BinaryOp::Or => Junction::Or,
-        _ => Junction::Other,
-    };
-    let (written, from) = match left.as_ref() {
+    let (written, from) = lower_endpoint(left)?;
+    if !backfill_step::span_step(*op, from.is_some()) { return None; }
+    let span = SpanBytes { from, added: literal_bytes(added)? };
+    within(written.clone(), span).is_ok_and(|made| made == *condition).then_some((written, span))
+}
+
+fn lower_endpoint(left: &Expr) -> Option<(&Expr, Option<[u8; 8]>)> {
+    Some(match left {
         Expr::Binary { op: BinaryOp::GtEq, left: version, right: from } => {
             let Expr::Call { args, .. } = version.as_ref() else { return None };
             (args.first()?, Some(literal_bytes(from)?))
         }
         Expr::Unary { op: UnaryOp::IsNull, expr: written } => (written.as_ref(), None),
         _ => return None,
-    };
-    if !backfill_step::span_form(junction, from.is_some()) { return None; }
-    let span = SpanBytes { from, added: literal_bytes(added)? };
-    within(written.clone(), span).is_ok_and(|made| made == *condition).then_some((written, span))
+    })
 }
 
 fn operand(expr: &Expr) -> Operand {
@@ -249,19 +248,22 @@ impl Relation {
         let dropped = reachable_drop(scan.table.dropped.before, scan.system_time == TemporalFilter::Default);
         let mut expressions = Vec::with_capacity(shown.len());
         for output in shown {
-            let expr = match scan.table.backfilled.get(&output.name) {
-                None => output.expression(),
-                Some(column) => {
-                    let stored = field(&output.name, column.stored.clone())?;
-                    let expr = column.shown(stored.expression(), &written, dropped)?;
-                    if let Some(scanned) = scan.columns.iter_mut().find(|scanned| scanned.id == output.id) { *scanned = stored; }
-                    expr
-                }
-            };
+            let expr = shown_expression(&mut scan, &output, &written, dropped, &mut field)?;
             expressions.push(NamedExpr { field: output, expr });
         }
         std::sync::Arc::new(Self::scan(scan)?).project(expressions)
     }
+}
+
+fn shown_expression(
+    scan: &mut Scan, output: &Field, written: &Field, dropped: Option<u64>,
+    field: &mut impl FnMut(&str, LogicalType) -> Result<Field>,
+) -> Result<Expr> {
+    let Some(column) = scan.table.backfilled.get(&output.name) else { return Ok(output.expression()) };
+    let stored = field(&output.name, column.stored.clone())?;
+    let expr = column.shown(stored.expression(), written, dropped)?;
+    if let Some(scanned) = scan.columns.iter_mut().find(|scanned| scanned.id == output.id) { *scanned = stored; }
+    Ok(expr)
 }
 
 #[cfg(test)]

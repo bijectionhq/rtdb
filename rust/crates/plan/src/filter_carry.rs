@@ -188,3 +188,22 @@ mod tests {
         }
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if mode is Copied { computed } else { empty },
+))]
+pub(crate) fn computed_step<T>(mode: Carry, computed: T, empty: T) -> T {
+    match mode {
+        Carry::Copied => computed,
+        Carry::Nothing | Carry::SameColumn | Carry::SamePlace => empty,
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn only_copied_filters_use_computed_columns() {
+    assert_eq!(computed_step(Carry::Copied, 1, 0), 1);
+    for mode in [Carry::SameColumn, Carry::SamePlace, Carry::Nothing] {
+        assert_eq!(computed_step(mode, 1, 0), 0);
+    }
+}

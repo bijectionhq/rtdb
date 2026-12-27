@@ -127,30 +127,12 @@ fn attach_claims_inner(
             RelationNode::Filter { .. } => OrderStep::Filter,
             RelationNode::Project { expressions, .. } | RelationNode::Extend { expressions, .. }
             | RelationNode::Rename { expressions, .. } => {
-                if let Some((keys, _)) = order {
-                    translated = translate_order(keys, expressions);
-                    OrderStep::Project(translated.as_slice())
-                } else {
-                    OrderStep::Stop
-                }
+                translated = order.map(|(keys, _)| translate_order(keys, expressions));
+                crate::bound_reach::projected_order_step(translated.as_deref())
             }
             RelationNode::Scan(scan) => {
-                let context = ClaimContext {
-                    table: &scan.table,
-                    columns: &scan.columns,
-                    predicates: &scan.predicates,
-                    order_by: order.map(|(keys, _)| keys),
-                    bounded_sort,
-                    top_k: scan_rows(scan.predicates.len(), scan.access.points().is_some(), order.and_then(|(_, count)| count)),
-                    declarations: declarations.get(&scan.table.name).map(Vec::as_slice).unwrap_or_default(),
-                };
-                let next_claim = if context.declarations.is_empty() { None } else { select_claim(providers, &context) };
-                if scan.access.claim() == next_claim.as_ref() {
-                    return Ok(relation);
-                }
-                let mut updated = scan.clone();
-                updated.access.set_claim(next_claim);
-                return Ok(Arc::new(Relation::new(relation.schema().clone(), RelationNode::Scan(updated))?));
+                let declared = declarations.get(&scan.table.name).map(Vec::as_slice);
+                return claim_scan(&relation, scan, providers, declared, order, bounded_sort);
             }
             RelationNode::Values { .. } | RelationNode::LiteralPages { .. } | RelationNode::ArrowLiteralPages { .. }
             | RelationNode::List { .. } | RelationNode::ColumnTable { .. } | RelationNode::Ordinality { .. }
@@ -160,16 +142,34 @@ fn attach_claims_inner(
             | RelationNode::Set { .. } | RelationNode::Unnest { .. } | RelationNode::PatchGaps { .. }
             | RelationNode::Effect { .. } => OrderStep::Stop,
         };
-        let bounded_sort = match &step {
-            OrderStep::Sort(_, count) => count.is_some_and(|rows| rows > 0),
-            OrderStep::Filter | OrderStep::Project(_) => bounded_sort,
-            OrderStep::Stop => false,
-        };
+        let bounded_sort = crate::bound_reach::bounded_sort_step(&step, bounded_sort);
         let request = child_order(order, step);
         crate::with_children(&relation, |child| {
             attach_claims_inner(Arc::clone(child), providers, declarations, request, bounded_sort)
         })
     })
+}
+
+fn claim_scan(
+    relation: &Arc<Relation>, scan: &crate::Scan, providers: &[&dyn ClaimProvider], declarations: Option<&[IndexDeclaration]>,
+    order: Option<(&[SortExpr], Option<usize>)>, bounded_sort: bool,
+) -> Result<Arc<Relation>> {
+    let context = ClaimContext {
+        table: &scan.table,
+        columns: &scan.columns,
+        predicates: &scan.predicates,
+        order_by: order.map(|(keys, _)| keys),
+        bounded_sort,
+        top_k: scan_rows(scan.predicates.len(), scan.access.points().is_some(), order.and_then(|(_, count)| count)),
+        declarations: declarations.unwrap_or_default(),
+    };
+    let next_claim = if context.declarations.is_empty() { None } else { select_claim(providers, &context) };
+    if scan.access.claim() == next_claim.as_ref() {
+        return Ok(Arc::clone(relation));
+    }
+    let mut updated = scan.clone();
+    updated.access.set_claim(next_claim);
+    Ok(Arc::new(Relation::new(relation.schema().clone(), RelationNode::Scan(updated))?))
 }
 
 fn translate_order(order_by: &[SortExpr], expressions: &[NamedExpr]) -> Vec<SortExpr> {
@@ -185,9 +185,10 @@ fn translate_order(order_by: &[SortExpr], expressions: &[NamedExpr]) -> Vec<Sort
 
 fn substitute_named(expr: &Expr, expressions: &[NamedExpr]) -> Expr {
     match expr {
-        Expr::Column { id, .. } => rtdb_value::walks::find(expressions.iter(), |named| {
-            order_source(id.0, named.field.id.0, &named.expr)
-        }).unwrap_or(expr).clone(),
+        Expr::Column { id, .. } => {
+            let source = rtdb_value::walks::find(expressions.iter(), |named| order_source(id.0, named.field.id.0, &named.expr));
+            crate::bound_reach::substitution_step(source, expr).clone()
+        }
         Expr::Unary { op, expr } => Expr::unary(*op, substitute_named(expr, expressions)),
         Expr::Binary { op, left, right } => Expr::binary(
             *op, substitute_named(left, expressions), substitute_named(right, expressions),

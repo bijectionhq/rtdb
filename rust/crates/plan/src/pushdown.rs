@@ -35,25 +35,33 @@ pub fn filter_carry<'a>(operator: &PhysicalOperator<'a>, child: usize, output: &
     use PhysicalOperator as Op;
     let (over, computed): (Operator, &'a [NamedExpr]) = match operator {
         Op::Join { kind, .. } => (Operator::Join { passes: filter_passes(*kind, child == 0) }, &[]),
-        Op::Filter { .. } => (Operator::Filter, &[]),
-        Op::Sort { .. } => (Operator::Sort { bounded: false }, &[]),
-        Op::SortLimit { offset, fetch, .. } =>
-            (Operator::Sort { bounded: !is_whole_sort(offset.is_some(), fetch.is_some()) }, &[]),
-        Op::Distinct => (Operator::Distinct, &[]),
-        Op::Set { .. } => (Operator::Set, &[]),
-        Op::Unnest { .. } => (Operator::Unnest, &[]),
         Op::Extend { expressions } => (Operator::Extend { copies: expressions.iter().all(NamedExpr::is_positional) }, &[]),
         Op::Project { expressions } | Op::Rename { expressions, .. } =>
             (Operator::Project { copies: passes_rows(expressions) }, expressions),
         Op::Aggregate { groups, .. } => (Operator::Aggregate, groups),
-        Op::Limit { .. } | Op::Window { .. } | Op::Ordinality { .. } | Op::Mark { .. } | Op::Apply { .. }
-        | Op::Let { .. } | Op::Effect { .. } | Op::PatchGaps { .. }
-        | Op::Values { .. } | Op::LiteralPages { .. } | Op::ArrowLiteralPages { .. } | Op::List { .. }
-        | Op::ColumnTable { .. } | Op::Scan { .. } | Op::Reference { .. } => (Operator::Other, &[]),
+        Op::Filter { .. } | Op::Sort { .. } | Op::SortLimit { .. } | Op::Distinct | Op::Set { .. } | Op::Unnest { .. }
+        | Op::Limit { .. } | Op::Window { .. } | Op::Ordinality { .. } | Op::Mark { .. } | Op::Apply { .. }
+        | Op::Let { .. } | Op::Effect { .. } | Op::PatchGaps { .. } | Op::Values { .. } | Op::LiteralPages { .. }
+        | Op::ArrowLiteralPages { .. } | Op::List { .. } | Op::ColumnTable { .. } | Op::Scan { .. }
+        | Op::Reference { .. } => (pass_through_operator(operator), &[]),
     };
     let carry = carry(over);
-    let computed = if matches!(carry, Carry::Copied) { computed } else { &[] };
+    let computed = crate::filter_carry::computed_step(carry, computed, &[]);
     FilterCarry { carry, output, computed }
+}
+
+fn pass_through_operator(operator: &PhysicalOperator<'_>) -> Operator {
+    use PhysicalOperator as Op;
+    match operator {
+        Op::Filter { .. } => Operator::Filter,
+        Op::Sort { .. } => Operator::Sort { bounded: false },
+        Op::SortLimit { offset, fetch, .. } =>
+            Operator::Sort { bounded: !is_whole_sort(offset.is_some(), fetch.is_some()) },
+        Op::Distinct => Operator::Distinct,
+        Op::Set { .. } => Operator::Set,
+        Op::Unnest { .. } => Operator::Unnest,
+        _ => Operator::Other,
+    }
 }
 
 pub use crate::relation::relation_node::probe_scan;
@@ -64,6 +72,12 @@ pub fn join_key_bound(expr: &Expr) -> usize {
         JoinTerm::Both(a, b) => Some((join_key_bound(a), join_key_bound(b))),
         JoinTerm::Equality(_) | JoinTerm::Other => None,
     })
+}
+
+fn probe_field<'a>(candidate: &Expr, expression: &Expr, build: &Schema, probe: &'a Schema) -> Option<&'a Field> {
+    let field = probe.get(candidate.direct_column_id()?)?;
+    let columns = expression.referenced_columns();
+    build_operand(columns.len(), columns.iter().all(|id| build.get(*id).is_some())).then_some(field)
 }
 
 pub fn visit_join_keys(expr: &Expr, build: &Schema, probe: &Schema,
@@ -80,11 +94,8 @@ pub fn visit_join_keys(expr: &Expr, build: &Schema, probe: &Schema,
             }
             JoinTerm::Equality(pairs) => {
                 for (expression, candidate) in pairs {
-                    let Expr::Column { id, .. } = candidate else { continue; };
-                    let Some(field) = probe.get(*id) else { continue; };
-                    let columns = expression.referenced_columns();
-                    if !build_operand(columns.len(), columns.iter().all(|id| build.get(*id).is_some())) { continue; }
-                    if accept(expression, field)? { break; }
+                    if let Some(field) = probe_field(candidate, expression, build, probe)
+                        && accept(expression, field)? { break; }
                 }
             }
             JoinTerm::Other => {}

@@ -79708,6 +79708,7 @@
         "rtdb_plan::backfill::backfill_step::reads_alike": "rust/crates/plan/src/backfill/backfill_step.rs",
         "rtdb_plan::backfill::backfill_step::scan_basis": "rust/crates/plan/src/backfill/backfill_step.rs",
         "rtdb_plan::backfill::backfill_step::span_form": "rust/crates/plan/src/backfill/backfill_step.rs",
+        "rtdb_plan::backfill::backfill_step::span_step": "rust/crates/plan/src/backfill/backfill_step.rs",
         "rtdb_plan::backfill::backfill_step::version_test": "rust/crates/plan/src/backfill/backfill_step.rs",
         "rtdb_plan::backfill_span::BackfillSpan::bytes": "rust/crates/plan/src/backfill_span.rs",
         "rtdb_plan::backfill_span::column_bytes": "rust/crates/plan/src/backfill_span.rs",
@@ -79719,11 +79720,13 @@
         "rtdb_plan::backfill_span::the_lower_version_comes_first": "rust/crates/plan/src/backfill_span.rs",
         "rtdb_plan::backfill_span::versions_stand_as_their_bytes": "rust/crates/plan/src/backfill_span.rs",
         "rtdb_plan::bound_reach::beneath": "rust/crates/plan/src/bound_reach.rs",
+        "rtdb_plan::bound_reach::bounded_sort_step": "rust/crates/plan/src/bound_reach.rs",
         "rtdb_plan::bound_reach::child_order": "rust/crates/plan/src/bound_reach.rs",
         "rtdb_plan::bound_reach::literal_rows": "rust/crates/plan/src/bound_reach.rs",
         "rtdb_plan::bound_reach::row_count": "rust/crates/plan/src/bound_reach.rs",
         "rtdb_plan::bound_reach::rows_wanted": "rust/crates/plan/src/bound_reach.rs",
         "rtdb_plan::bound_reach::scan_rows": "rust/crates/plan/src/bound_reach.rs",
+        "rtdb_plan::bound_reach::substitution_step": "rust/crates/plan/src/bound_reach.rs",
         "rtdb_plan::can_fail::can_fail_step::aggregate_answers": "rust/crates/plan/src/can_fail_step.rs",
         "rtdb_plan::can_fail::can_fail_step::conjunct_stage": "rust/crates/plan/src/can_fail_step.rs",
         "rtdb_plan::can_fail::can_fail_step::escape_open": "rust/crates/plan/src/can_fail_step.rs",
@@ -79826,6 +79829,7 @@
         "rtdb_plan::failure_step::never_fails": "rust/crates/plan/src/failure_step.rs",
         "rtdb_plan::filter_carry::build_operand": "rust/crates/plan/src/filter_carry.rs",
         "rtdb_plan::filter_carry::carry": "rust/crates/plan/src/filter_carry.rs",
+        "rtdb_plan::filter_carry::computed_step": "rust/crates/plan/src/filter_carry.rs",
         "rtdb_plan::filter_carry::hands_down": "rust/crates/plan/src/filter_carry.rs",
         "rtdb_plan::filter_carry::join_term": "rust/crates/plan/src/filter_carry.rs",
         "rtdb_plan::filter_carry::key_slots": "rust/crates/plan/src/filter_carry.rs",
@@ -80615,6 +80619,13 @@
           "replace": "if null { return None; }",
           "defect": "A null array member invalidates all point keys."
         },
+        "plan_bounded_sort_step": {
+          "function": "rtdb_plan::bound_reach::bounded_sort_step",
+          "file": "rust/crates/plan/src/bound_reach.rs",
+          "find": "OrderStep::Sort(_, Some(rows)) => *rows > 0,",
+          "replace": "OrderStep::Sort(_, Some(rows)) => *rows > 1,",
+          "defect": "A one-row page loses its bounded scan request."
+        },
         "plan_candidate_slot_step": {
           "function": "rtdb_plan::tests_beneath::candidate_slot_step",
           "file": "rust/crates/plan/src/tests_beneath.rs",
@@ -80627,6 +80638,13 @@
           "file": "rust/crates/plan/src/access_step.rs",
           "find": "if !matches!(kind, Ordering::Equal) { return kind; }",
           "replace": "if !matches!(kind, Ordering::Equal) { return name; }"
+        },
+        "plan_computed_step": {
+          "function": "rtdb_plan::filter_carry::computed_step",
+          "file": "rust/crates/plan/src/filter_carry.rs",
+          "find": "Carry::Copied => computed,",
+          "replace": "Carry::Copied => empty,",
+          "defect": "A copied filter loses the expressions needed to trace its source."
         },
         "plan_count_distinct_loses_values": {
           "function": "rtdb_plan::row_need::counts_presence",
@@ -81002,11 +81020,25 @@
           "find": "!(offset || fetch)",
           "replace": "!offset"
         },
+        "plan_span_step": {
+          "function": "rtdb_plan::backfill::backfill_step::span_step",
+          "file": "rust/crates/plan/src/backfill/backfill_step.rs",
+          "find": "BinaryOp::And => Junction::And,",
+          "replace": "BinaryOp::And => Junction::Or,",
+          "defect": "A lower bound can be mistaken for an absent basis."
+        },
         "plan_stale_declaration": {
           "function": "rtdb_plan::access_step::declared_claim",
           "file": "rust/crates/plan/src/access_step.rs",
           "find": "same_name && declared == claimed\n}",
           "replace": "same_name && declared >= claimed\n}"
+        },
+        "plan_substitution_step": {
+          "function": "rtdb_plan::bound_reach::substitution_step",
+          "file": "rust/crates/plan/src/bound_reach.rs",
+          "find": "Some(expression) => expression,",
+          "replace": "Some(_) => original,",
+          "defect": "A projected sort ignores the source of a named expression."
         },
         "plan_top_k_replays_a_volatile_input": {
           "function": "rtdb_plan::physical_step::replayable_limit",

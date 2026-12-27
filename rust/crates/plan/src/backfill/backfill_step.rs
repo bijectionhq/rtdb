@@ -158,3 +158,25 @@ pub(crate) fn reads_alike(
     };
     same_table && columns && backfills && drops
 }
+
+/// Only a conjunction can carry a lower bound. Only a disjunction can admit an absent basis.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> ((op is And && lower) || (op is Or && !lower)),
+))]
+pub(crate) fn span_step(op: BinaryOp, lower: bool) -> bool {
+    let junction = match op {
+        BinaryOp::And => Junction::And,
+        BinaryOp::Or => Junction::Or,
+        _ => Junction::Other,
+    };
+    span_form(junction, lower)
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn span_shape_requires_the_right_connective() {
+    assert!(span_step(BinaryOp::And, true));
+    assert!(span_step(BinaryOp::Or, false));
+    assert!(!span_step(BinaryOp::Or, true));
+    assert!(!span_step(BinaryOp::Eq, false));
+}

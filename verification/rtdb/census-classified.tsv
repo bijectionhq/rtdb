@@ -26674,11 +26674,13 @@ rust/crates/plan/src/backfill.rs	backfill_parts	shell	Destructures the two proje
 rust/crates/plan/src/backfill.rs	beneath_backfill	shell	Substitutes the column and literal admitted by goes_beneath into the comparison and renders the operators from guarded_probe.
 rust/crates/plan/src/backfill.rs	compares_with_constants	shell	Walks the disjunctions identified by predicate and forwards leaves to holds_constant and list_test.
 rust/crates/plan/src/backfill.rs	literal_bytes	shell	Projects the binary literal into record_field::fixed for an exact eight-byte read
+rust/crates/plan/src/backfill.rs	lower_endpoint	shell	Extracts the written operand and literal bytes for the span_step decision
 rust/crates/plan/src/backfill.rs	operand	shell	Projects an expression variant to the Operand tag used by projection, holds_constant and list_test.
 rust/crates/plan/src/backfill.rs	passes_rows	shell	Folds backfill_step::never_fails over positional and recognized backfill expressions
 rust/crates/plan/src/backfill.rs	reads_as	shell	Passes table identities and comparisons of columns and history to backfill_step::reads_alike
 rust/crates/plan/src/backfill.rs	shown	shell	Builds COALESCE or CASE using missing_means_backfill and BackfillSpan::bytes
 rust/crates/plan/src/backfill.rs	shown_column_type	shell	Applies nullable type construction according to reachable_drop and may_lack_column
+rust/crates/plan/src/backfill.rs	shown_expression	shell	Projects each stored cell through shown and substitutes its scan field when backfilled
 rust/crates/plan/src/backfill.rs	shown_scan	shell	Implements scan_basis with the field allocator and substitutes the stored field for each projected backfill under reachable_drop.
 rust/crates/plan/src/backfill.rs	shown_type	shell	Applies coalesce_type or join_all to stored and literal types according to missing_means_backfill for the current table.
 rust/crates/plan/src/backfill.rs	shows_backfill	shell	Projects the presence of the pair returned by backfill_parts.
@@ -27108,6 +27110,8 @@ rust/crates/plan/src/physical.rs	window_order_matches	shell	Uses order_slot to c
 rust/crates/plan/src/pushdown.rs	column	shell	Looks up the copied source and both schema positions for source_column and hands_down
 rust/crates/plan/src/pushdown.rs	filter_carry	shell	Projects the physical operator and expression metadata into filter_passes, is_whole_sort and carry, retaining the borrowed outputs for copies
 rust/crates/plan/src/pushdown.rs	join_key_bound	shell	Walks the conjunction tree and passes both child capacities or a leaf to key_slots
+rust/crates/plan/src/pushdown.rs	pass_through_operator	shell	Projects pass-through operator shape and delegates sort bounds to is_whole_sort
+rust/crates/plan/src/pushdown.rs	probe_field	shell	Looks up the probe column and requires build_operand for the opposite side
 rust/crates/plan/src/pushdown.rs	visit	shell	Traverses both children or tries the orientations from join_term, checking build_operand before invoking the callback.
 rust/crates/plan/src/pushdown.rs	visit_join_keys	shell	Borrows the callback for the nested visit traversal.
 rust/crates/plan/src/relation.rs	apply_kind_tag	shell	thin planner relation shell delegating projection, join-schema, temporal, and operator-invariant decisions to verified relation_step
@@ -27456,6 +27460,7 @@ rust/crates/plan/src/rules/presence.rs	scan_nullness	shell	Returns the unchanged
 rust/crates/plan/src/rules/presence.rs	scan_nullness_at	shell	Walks filters and direct copies via presence_serves and presence_source, then retypes the plain scan fields selected by scan_field.
 rust/crates/plan/src/side_index.rs	attach_claims	shell	Starts the claim traversal with no enclosing order or row bound
 rust/crates/plan/src/side_index.rs	attach_claims_inner	shell	Projects relation variants into child_order, translates projected keys and invokes with_children. The scan passes scan_rows and the table declarations to select_claim and replaces changed claims.
+rust/crates/plan/src/side_index.rs	claim_scan	shell	Builds ClaimContext with scan_rows and installs a changed provider claim, preserving the original relation otherwise
 rust/crates/plan/src/side_index.rs	column_name	shell	Looks up the field name by column identifier
 rust/crates/plan/src/side_index.rs	literal_top_k	shell	Converts literal expressions to machine counts for bound_reach::literal_rows
 rust/crates/plan/src/side_index.rs	select_claim	shell	Enumerates provider proposals, projects identities for declared_claim over each declaration and applies min_by with claim_order

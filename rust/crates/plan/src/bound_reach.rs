@@ -188,3 +188,50 @@ mod tests {
         assert_eq!((beneath(Step::Filter, Some(5)), beneath(Step::Scan { narrowed: true }, Some(5))), (None, None));
     }
 }
+
+/// A filter removes the row cutoff but preserves the fact that a bounded sort requested the order.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match *step {
+        OrderStep::Sort(_, Some(rows)) => rows > 0,
+        OrderStep::Filter | OrderStep::Project(_) => outer,
+        OrderStep::Stop | OrderStep::Sort(_, None) => false,
+    },
+))]
+pub(crate) fn bounded_sort_step<K>(step: &OrderStep<K>, outer: bool) -> bool {
+    match step {
+        OrderStep::Sort(_, Some(rows)) => *rows > 0,
+        OrderStep::Filter | OrderStep::Project(_) => outer,
+        OrderStep::Stop | OrderStep::Sort(_, None) => false,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match source { Some(value) => value, None => original },
+))]
+pub(crate) fn substitution_step<T>(source: Option<T>, original: T) -> T {
+    match source {
+        Some(expression) => expression,
+        None => original,
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn filters_keep_bounded_order_but_nearer_sorts_replace_it() {
+    assert!(bounded_sort_step(&OrderStep::<()>::Filter, true));
+    assert!(!bounded_sort_step(&OrderStep::Sort((), Some(0)), true));
+    assert!(bounded_sort_step(&OrderStep::Sort((), Some(1)), false));
+    assert!(!bounded_sort_step(&OrderStep::Sort((), None), true));
+    assert_eq!(substitution_step(Some(1), 2), 1);
+    assert_eq!(substitution_step(None, 2), 2);
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match translated { Some(keys) => OrderStep::Project(keys), None => OrderStep::Stop },
+))]
+pub(crate) fn projected_order_step<K>(translated: Option<K>) -> OrderStep<K> {
+    match translated {
+        Some(keys) => OrderStep::Project(keys),
+        None => OrderStep::Stop,
+    }
+}
