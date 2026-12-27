@@ -1015,6 +1015,7 @@ impl Cell {
             ports,
         })?;
         let jobs = Arc::new(rtdb_maintenance::jobs::DomainJobs::new(
+            rtdb_maintenance::MergeConfig::new(std::env::temp_dir()),
             domain, units, Arc::clone(opener.page_cache()), Arc::clone(&settings.lineage_secrets), collection.clone(),
             rtdb_engine::node_assembly::default_derived_kinds(), Arc::clone(&settings.memory),
             Arc::clone(&settings.monotonic), Arc::new(rtdb_erasure::ProgressCoverage),

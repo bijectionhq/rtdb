@@ -96,6 +96,7 @@ impl HostedCell {
             ports: PoolPorts { masking_marks: Some(masking_marks), ..PoolPorts::isolated() },
         }).expect("fresh root cache");
         let jobs = Arc::new(rtdb_maintenance::jobs::DomainJobs::new(
+            rtdb_maintenance::MergeConfig::new(std::env::temp_dir()),
             domain, units, Arc::clone(opener.page_cache()), Arc::clone(&settings.lineage_secrets), collection.clone(),
             rtdb_fold_persisted::derived_kinds::DerivedKinds::default(), Arc::clone(&memory),
             Arc::clone(&settings.monotonic), Arc::new(rtdb_erasure::ProgressCoverage),

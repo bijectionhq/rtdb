@@ -6666,7 +6666,7 @@ async fn a_long_hourly_timeline_is_read_and_written_by_valid_time_across_flushes
 
     let wall = Arc::new(AtomicI64::new(100));
     let current = Arc::clone(&wall);
-    let merge = MergeConfig::default()
+    let merge = MergeConfig::new(std::env::temp_dir())
         .with_cold_tier(Some(ColdTierPolicy { warm_window: Duration::ZERO, ..ColdTierPolicy::default() }))
         .with_cold_promotion_now(Some(Timestamp(2 * HOURS * HOUR)));
     let cell = HostedCell::with_merge_config(Arc::new(move || Timestamp(current.load(Ordering::SeqCst))), 1 << 30, merge);
@@ -6750,7 +6750,7 @@ async fn a_change_page_holds_the_writes_into_the_past_that_were_archived() {
 
     let wall = Arc::new(AtomicI64::new(400 * DAY));
     let current = Arc::clone(&wall);
-    let merge = MergeConfig::default()
+    let merge = MergeConfig::new(std::env::temp_dir())
         .with_cold_tier(Some(ColdTierPolicy { warm_window: Duration::ZERO, ..ColdTierPolicy::default() }))
         .with_cold_promotion_now(Some(Timestamp(400 * DAY)));
     let cell = HostedCell::with_merge_config(Arc::new(move || Timestamp(current.load(Ordering::SeqCst))), 1 << 30, merge);
@@ -6801,7 +6801,7 @@ async fn a_window_of_the_typed_feeds_names_a_write_into_the_past_that_was_archiv
 
     let wall = Arc::new(AtomicI64::new(400 * DAY));
     let current = Arc::clone(&wall);
-    let merge = MergeConfig::default()
+    let merge = MergeConfig::new(std::env::temp_dir())
         .with_cold_tier(Some(ColdTierPolicy { warm_window: Duration::ZERO, ..ColdTierPolicy::default() }))
         .with_cold_promotion_now(Some(Timestamp(400 * DAY)));
     let cell = HostedCell::with_merge_config(Arc::new(move || Timestamp(current.load(Ordering::SeqCst))), 1 << 30, merge);

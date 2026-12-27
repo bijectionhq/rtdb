@@ -58,21 +58,19 @@ pub struct MergeConfig {
     pub cold_promotion_now: Option<Timestamp>,
 }
 
-impl Default for MergeConfig {
-    fn default() -> Self {
+impl MergeConfig {
+    pub fn new(temporary_directory: PathBuf) -> Self {
         Self {
             page_size: 1024,
             recency_partition: RecencyPartition::Week,
-            temporary_directory: std::env::temp_dir(),
+            temporary_directory,
             temporary_byte_limit: u64::MAX,
             cold_tier: None,
             cold_table_profile: crate::compact::cold_tier::ColdTableProfile::Indexed,
             cold_promotion_now: None,
         }
     }
-}
 
-impl MergeConfig {
     /// Configures the cold-tier Parquet graduation policy (`None` keeps all outputs in Arrow IPC).
     pub fn with_cold_tier(mut self, policy: Option<crate::compact::cold_tier::ColdTierPolicy>) -> Self {
         self.cold_tier = policy;

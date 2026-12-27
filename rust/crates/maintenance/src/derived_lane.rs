@@ -88,6 +88,7 @@ async fn stage_owner_history(
     store: &Arc<UnitStore>,
     memory: &Arc<MemoryBudget>,
     monotonic: &Arc<dyn Monotonic>,
+    scratch_dir: &std::path::Path,
     cancellation: &CancellationToken,
 ) -> Result<(ScratchFile, Vec<u8>)> {
     let entry = snapshot.table_catalog().require_entry(&job.table)?;
@@ -112,7 +113,7 @@ async fn stage_owner_history(
     };
     // There is at most one plaintext copy of each input. Leave room for scratch sealing and its block framing.
     let scratch_limit = derived_lane_step::scratch_limit(size, metadata_size);
-    let spill = ScratchRegion::in_directory(&std::env::temp_dir(), scratch_limit).map_err(crate::invalid)?;
+    let spill = ScratchRegion::in_directory(scratch_dir, scratch_limit).map_err(crate::invalid)?;
     let metadata_object = catalog_entry.metadata_object()
         .ok_or_else(|| crate::invalid("The intrinsic history job's metadata object records no digest"))?;
     let metadata = open_metadata(
@@ -165,6 +166,7 @@ pub async fn build_derived_job(
     store: Arc<UnitStore>,
     memory: Arc<MemoryBudget>,
     monotonic: &Arc<dyn Monotonic>,
+    scratch_dir: &std::path::Path,
     cancellation: &CancellationToken,
 ) -> Result<Option<Decision>> {
     let snapshot = snapshots.snapshot();
@@ -173,7 +175,7 @@ pub async fn build_derived_job(
     let view = HeldView::new(snapshot.clone());
     let read_ctx = ReadContext::foreground().with_held_view(view);
     let store = Arc::new(store.with_read_context(&read_ctx));
-    let (file, receipt) = stage_owner_history(job, &snapshot, &store, &memory, monotonic, cancellation).await?;
+    let (file, receipt) = stage_owner_history(job, &snapshot, &store, &memory, monotonic, scratch_dir, cancellation).await?;
     if rtdb_buggify::buggify!("maintenance.derived.yield_before_publish", 150_000) {
         monotonic.yield_now().await;
     }

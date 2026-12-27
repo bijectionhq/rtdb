@@ -629,11 +629,6 @@ impl DomainJobs {
         (review.held, walk.failed.into_iter().map(|(table, error)| (table.clone(), error)).collect())
     }
 
-    pub fn with_merge_config(mut self, config: MergeConfig) -> Self {
-        self.merge_config = config;
-        self
-    }
-
     /// Configures the live cold-tier Parquet promotion and manifest offload policy (`None` disables both).
     pub fn with_cold_tier_policy(mut self, policy: Option<ColdTierPolicy>) -> Self {
         self.merge_config.cold_tier = policy;
@@ -1334,7 +1329,7 @@ impl DomainJobs {
         };
         let captured = Captured::new(cancellation);
         let built = build_derived_job(&derived, &AtRoot(value), &captured, Arc::clone(store),
-            Arc::clone(&self.memory), &self.monotonic, &captured.stop).await;
+            Arc::clone(&self.memory), &self.monotonic, &self.merge_config.temporary_directory, &captured.stop).await;
         captured.take(built.map(drop))
     }
 
@@ -1652,7 +1647,7 @@ mod tests {
         assert_eq!(jobs.len(), 1);
         let job = jobs.pop().unwrap();
         assert!(job.purge_deadline().is_some());
-        let compactor = SegmentCompactor::new(database.into(), Arc::clone(&store), state, Arc::clone(&memory), MergeConfig::default(), rtdb_effects::system::monotonic())?;
+        let compactor = SegmentCompactor::new(database.into(), Arc::clone(&store), state, Arc::clone(&memory), MergeConfig::new(std::env::temp_dir()), rtdb_effects::system::monotonic())?;
         let rewrite = compactor.execute(&job, &CancellationToken::new()).await?;
         assert_eq!(rewrite.publication().inputs, inputs);
         let catalog = catalog.step(Version(catalog.at().0 + 1), &CatalogEvent::Publish(rewrite)).unwrap();
@@ -1801,7 +1796,7 @@ mod tests {
         let behind = ErasureBehindRegistry::default().of(database);
         let jobs = available_jobs_purging(&catalog, &rtdb_fold_persisted::BaseHead, Some(Arc::clone(&erased)),
             None, &hits, behind.reprioritized()).await?;
-        let compactor = SegmentCompactor::new(database.into(), Arc::clone(&store), state, Arc::clone(&memory), MergeConfig::default(), rtdb_effects::system::monotonic())?;
+        let compactor = SegmentCompactor::new(database.into(), Arc::clone(&store), state, Arc::clone(&memory), MergeConfig::new(std::env::temp_dir()), rtdb_effects::system::monotonic())?;
         let prior = catalog.clone();
         let mut rewritten = Vec::new();
         for job in jobs.into_iter().filter(|job| job.purge_deadline().is_some()) {
@@ -2025,6 +2020,7 @@ mod tests {
             .await?;
 
         let jobs = DomainJobs::new(
+            MergeConfig::new(std::env::temp_dir()),
             StorageDomain::new("cold-test").unwrap(),
             (*store).clone(),
             PageCache::new(Arc::clone(&memory)),

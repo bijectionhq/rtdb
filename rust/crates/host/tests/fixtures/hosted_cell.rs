@@ -241,15 +241,13 @@ impl HostedCell {
             reclaim: collection.clone(),
             ports,
         }).expect("fresh root cache");
-        let mut jobs = rtdb_maintenance::jobs::DomainJobs::new(
+        let jobs = rtdb_maintenance::jobs::DomainJobs::new(
+            merge_config.unwrap_or_else(|| rtdb_maintenance::MergeConfig::new(std::env::temp_dir())),
             domain, units, Arc::clone(opener.page_cache()), Arc::clone(&settings.lineage_secrets), collection.clone(),
             rtdb_engine::node_assembly::default_derived_kinds(), Arc::clone(&memory),
             Arc::clone(&settings.monotonic), Arc::new(rtdb_erasure::ProgressCoverage),
             rtdb_fold_core::erasure::ErasurePolicy::new(rtdb_fold_core::erasure::EraseInflight::DEFAULT), opener.masking_marks().cloned(),
         ).with_head_codec(opener.head_codec());
-        if let Some(merge_config) = merge_config {
-            jobs = jobs.with_merge_config(merge_config);
-        }
         let jobs = Arc::new(jobs);
         let store = Arc::clone(opener.store());
         let logs = match keepers {

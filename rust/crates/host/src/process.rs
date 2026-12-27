@@ -186,11 +186,11 @@ pub fn node_domain(
     let merge_config = crate::maintenance::merge_config(configuration)?;
     let units = Arc::new(opened.units.clone());
     let jobs = Arc::new(DomainJobs::new(
+        merge_config,
         domain, opened.units, Arc::clone(opener.page_cache()), Arc::clone(&opened.settings.lineage_secrets),
         collection.clone(), rtdb_engine::node_assembly::default_derived_kinds(), Arc::clone(&opened.settings.memory),
         Arc::clone(effects.monotonic()), Arc::new(rtdb_erasure::ProgressCoverage), removal, opener.masking_marks().cloned(),
     ).with_head_codec(runtime.head_codec())
-        .with_merge_config(merge_config)
         .with_observer(Arc::new(rtdb_maintenance::incidents::CompactionIncidents::new(Arc::clone(opener.incidents()))))
         .with_removal_standing(Arc::clone(collection.erasure_behind_registry()), erasure_time));
     Ok(NodeDomain { opener, collection, jobs, units, families: opened.families, cold_tier_policy })
@@ -224,12 +224,12 @@ pub(crate) fn worker_jobs(
     let erasure = erasure_policy(&configuration.domain_storage)?;
     // A worker plans nothing: it builds under the ledgers its request names, so it reads no masking mark.
     let jobs = DomainJobs::new(
+        merge_config,
         domain, opened.units, page_cache, Arc::clone(&opened.settings.lineage_secrets),
         Arc::new(ByReachability::without_retirement()), rtdb_engine::node_assembly::default_derived_kinds(),
         Arc::clone(&opened.settings.memory),
         Arc::clone(effects.monotonic()), Arc::new(rtdb_erasure::ProgressCoverage), erasure, None,
-    ).with_head_codec(crate::database_runtime::install().head_codec())
-        .with_merge_config(merge_config);
+    ).with_head_codec(crate::database_runtime::install().head_codec());
     // Without an exporter nothing reads a counter, and the default observer logs.
     Ok(Arc::new(match incidents {
         Some(incidents) => jobs.with_observer(Arc::new(rtdb_maintenance::incidents::CompactionIncidents::new(incidents))),

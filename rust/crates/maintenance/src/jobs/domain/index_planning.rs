@@ -37,6 +37,7 @@ impl DomainJobs {
     /// passes `None`.
     #[expect(clippy::too_many_arguments, reason = "each is a separate port the host assembles; no bundle type carries them")]
     pub fn new(
+        merge_config: MergeConfig,
         domain: StorageDomain, units: UnitStore, page_cache: Arc<PageCache>, lineage_secrets: Arc<dyn LineageSecrets>,
         successors: Arc<dyn SuccessorSource>, derived_kinds: DerivedKinds, memory: Arc<MemoryBudget>,
         monotonic: Arc<dyn Monotonic>, coverage: Arc<dyn ErasureCoverage>, erasure: ErasurePolicy,
@@ -46,7 +47,7 @@ impl DomainJobs {
         let removal = Removal { purge: UnitPurge::new(erasure), standing: None, paces: Default::default() };
         Self {
             domain, head_codec: &rtdb_fold_persisted::BaseHead, units, store, page_cache, lineage_secrets, successors, derived_kinds, memory,
-            merge_config: MergeConfig::default(), masking_marks, monotonic, removal, coverage,
+            merge_config, masking_marks, monotonic, removal, coverage,
             observer: Arc::new(crate::LoggingCompactionObserver), refusals: Default::default(),
         }
     }

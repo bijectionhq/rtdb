@@ -187,6 +187,7 @@ impl FakeStorage {
                 ports: PoolPorts { masking_marks: Some(masking_marks), ..PoolPorts::isolated() },
             }).expect("fresh root cache");
             let jobs = Arc::new(rtdb_maintenance::jobs::DomainJobs::new(
+                rtdb_maintenance::MergeConfig::new(std::env::temp_dir()),
                 domain,
                 units,
                 Arc::clone(opener.page_cache()),

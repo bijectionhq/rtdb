@@ -119,7 +119,7 @@ async fn compact_retains_erase_in_current_without_an_admitted_floor() -> Result<
         rtdb_unit_store::memory::writer(),
         Arc::new(rtdb_fold_persisted::PartitionState::empty(rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys())?),
         Arc::clone(&memory),
-        MergeConfig::default(),
+        MergeConfig::new(std::env::temp_dir()),
         rtdb_effects::system::monotonic(),
     )?;
     let rows = [(3, StoredOperation::DELETE), (2, StoredOperation::Erase), (1, StoredOperation::DELETE)].map(|(time, operation)| StoredEvent {
@@ -241,7 +241,7 @@ async fn merged_recording(
         rtdb_unit_store::memory::writer(),
         Arc::new(rtdb_fold_persisted::PartitionState::empty(rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys())?),
         Arc::clone(&memory),
-        MergeConfig::default(),
+        MergeConfig::new(std::env::temp_dir()),
         rtdb_effects::system::monotonic(),
     )?;
     let batch = stored_page(rows, None)?;
@@ -328,7 +328,7 @@ async fn redacted_bounded_receipts_reclaim_at_their_horizon_while_redacted_perpe
         rtdb_unit_store::memory::writer(),
         Arc::new(rtdb_fold_persisted::PartitionState::empty(rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys())?),
         Arc::clone(&memory),
-        MergeConfig::default(),
+        MergeConfig::new(std::env::temp_dir()),
         rtdb_effects::system::monotonic(),
     )?;
     let units = Value::List(vec![Value::Binary(b"closed".to_vec())].into());
@@ -375,7 +375,7 @@ async fn redacted_bounded_receipts_reclaim_at_their_horizon_while_redacted_perpe
     let redacted_out = compactor.merge_tasks(&job, &mut inputs, &plan, initial, None, &CancellationToken::new()).await?.outputs;
     let redacted_normalized = redacted_out.into_iter().next().unwrap()
         .finish(&memory, &CancellationToken::new())?
-        .normalize(&table, &MergeConfig::default(), &memory, StatsSeed::from_subkey(&[0; 32]), &CancellationToken::new())?;
+        .normalize(&table, &MergeConfig::new(std::env::temp_dir()), &memory, StatsSeed::from_subkey(&[0; 32]), &CancellationToken::new())?;
     assert_eq!(redacted_normalized.summary.earliest_retry_horizon, Some(100),
         "redacted bounded receipt preserves earliest_retry_horizon in file summary");
 
@@ -401,7 +401,7 @@ async fn redacted_bounded_receipts_reclaim_at_their_horizon_while_redacted_perpe
     let reclaimed_out = compactor.merge_tasks(&job2, &mut inputs2, &plan, initial2, None, &CancellationToken::new()).await?.outputs;
     let reclaimed_normalized = reclaimed_out.into_iter().next().unwrap()
         .finish(&memory, &CancellationToken::new())?
-        .normalize(&table, &MergeConfig::default(), &memory, StatsSeed::from_subkey(&[0; 32]), &CancellationToken::new())?;
+        .normalize(&table, &MergeConfig::new(std::env::temp_dir()), &memory, StatsSeed::from_subkey(&[0; 32]), &CancellationToken::new())?;
     assert_eq!(reclaimed_normalized.summary.earliest_retry_horizon, None,
         "after reclaiming the redacted bounded receipt, only perpetual rows remain so earliest_retry_horizon clears");
     let mut final_bytes = Vec::new();
@@ -431,7 +431,7 @@ async fn a_closed_unit_reads_as_erased_before_and_after_compaction() -> Result<(
         rtdb_unit_store::memory::writer(),
         Arc::new(rtdb_fold_persisted::PartitionState::empty(rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys())?),
         Arc::clone(&memory),
-        MergeConfig::default(),
+        MergeConfig::new(std::env::temp_dir()),
         rtdb_effects::system::monotonic(),
     )?;
     let units_type = Value::List(vec![Value::Binary(vec![1])].into()).logical_type();
@@ -479,7 +479,7 @@ async fn a_closed_unit_reads_as_erased_before_and_after_compaction() -> Result<(
     let output = compactor.merge_tasks(&job, &mut inputs, &plan, initial, None, &cancellation).await?.outputs;
     let [current] = <[MergeOutput; 1]>::try_from(output).ok().expect("expected one current output");
     let current = current.finish(&memory, &cancellation)?;
-    let normalized = current.normalize(&job.table, &MergeConfig::default(), &memory, rtdb_keys::memory::stats_seed(), &cancellation)?;
+    let normalized = current.normalize(&job.table, &MergeConfig::new(std::env::temp_dir()), &memory, rtdb_keys::memory::stats_seed(), &cancellation)?;
     let mut file = ArrowFile::open(normalized.data.read_all().map_err(crate::invalid)?.into(), None)?;
     let mut merged = Vec::new();
     for page in 0..file.page_count() {
@@ -525,7 +525,7 @@ async fn a_merge_sketches_no_value_of_a_row_whose_unit_is_closed() -> Result<()>
         rtdb_unit_store::memory::writer(),
         Arc::new(rtdb_fold_persisted::PartitionState::empty(rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys())?),
         Arc::clone(&memory),
-        MergeConfig::default(),
+        MergeConfig::new(std::env::temp_dir()),
         rtdb_effects::system::monotonic(),
     )?;
     let units = |unit: &[u8]| Value::List(vec![Value::Binary(unit.to_vec())].into());
@@ -567,7 +567,7 @@ async fn a_merge_sketches_no_value_of_a_row_whose_unit_is_closed() -> Result<()>
     let output = compactor.merge_tasks(&job, &mut inputs, &plan, initial, None, &cancellation).await?.outputs;
     let [current] = <[MergeOutput; 1]>::try_from(output).ok().expect("expected one current output");
     let seed = rtdb_keys::memory::stats_seed();
-    let normalized = current.normalize(&job.table, &MergeConfig::default(), &memory, seed, &cancellation)?;
+    let normalized = current.normalize(&job.table, &MergeConfig::new(std::env::temp_dir()), &memory, seed, &cancellation)?;
     let written = MetadataFile::read_reader(normalized.metadata.open().map_err(crate::invalid)?)?.column_sketches()?
         .expect("a merge sketches its output");
     let sketch = |rows: &[StoredEvent]| -> Result<_> {
@@ -591,7 +591,7 @@ async fn an_erasure_rewrite_recomputes_the_bounds_and_bloom_its_erased_rows_set(
         rtdb_unit_store::memory::writer(),
         Arc::new(rtdb_fold_persisted::PartitionState::empty(rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys())?),
         Arc::clone(&memory),
-        MergeConfig::default(),
+        MergeConfig::new(std::env::temp_dir()),
         rtdb_effects::system::monotonic(),
     )?;
     let fields = StructFields::from([
@@ -628,7 +628,7 @@ async fn an_erasure_rewrite_recomputes_the_bounds_and_bloom_its_erased_rows_set(
     let initial = MergeOutput::pending(spill_region(u64::MAX), None, &[], schema);
     let output = compactor.merge_tasks(&job, &mut inputs, &plan, initial, None, &CancellationToken::new()).await?.outputs;
     let [current] = <[MergeOutput; 1]>::try_from(output).ok().expect("expected one current output");
-    let normalized = current.normalize(&rtdb_value::id::TableRef::new("public", "rows"), &MergeConfig::default(), &memory, rtdb_keys::memory::stats_seed(), &CancellationToken::new())?;
+    let normalized = current.normalize(&rtdb_value::id::TableRef::new("public", "rows"), &MergeConfig::new(std::env::temp_dir()), &memory, rtdb_keys::memory::stats_seed(), &CancellationToken::new())?;
     let metadata = MetadataFile::read_reader(normalized.metadata.open().map_err(crate::invalid)?)?;
     let leaves: Vec<_> = metadata.nodes().iter()
         .filter_map(|node| match node { MetadataNode::Leaf { columns, .. } => Some(columns), _ => None }).collect();
@@ -801,7 +801,7 @@ async fn an_erase_goes_only_behind_a_newer_one_that_hides_the_same_rows_of_an_un
 #[test]
 fn default_compaction_spill_has_no_fixed_disk_quota() {
     let previous_limit = 16 * 1024 * 1024 * 1024;
-    let spill = spill_region(MergeConfig::default().temporary_byte_limit);
+    let spill = spill_region(MergeConfig::new(std::env::temp_dir()).temporary_byte_limit);
     assert!(spill.check_capacity(previous_limit + 1).is_ok());
 }
 
@@ -1241,7 +1241,7 @@ fn retained_compaction_pages_match_spill_geometry_and_event_witnesses() {
     use rtdb_value::{time::{EventOrigin, EventPosition}, logical::TimeUnit, coord::Version, position::TxId};
 
     let memory = MemoryBudget::new(32 << 20);
-    let config = MergeConfig { page_size: 3, ..Default::default() };
+    let config = MergeConfig { page_size: 3, ..MergeConfig::new(std::env::temp_dir()) };
     let cancellation = CancellationToken::new();
     let fixed_width = [
         ("day", Value::DateDay(-2)),
@@ -1331,7 +1331,7 @@ fn historical_replay_keeps_all_rows_across_sparse_recency_cells() -> Result<()> 
     const SIX_HOURS: i64 = 6 * 3_600_000_000;
     let memory = MemoryBudget::new(16 << 20);
     let cancel = CancellationToken::new();
-    let config = MergeConfig { page_size: 1, ..Default::default() };
+    let config = MergeConfig { page_size: 1, ..MergeConfig::new(std::env::temp_dir()) };
     let date = CivilDate::from_ymd(1970, 4, 1).unwrap();
     let schema = OutputSchema {
         put: None, iid_encoding: None, recency: false, include_origins: false, include_admissions: false, include_units: false, include_retry_horizons: false,
@@ -1381,7 +1381,7 @@ fn retained_historical_subtries_match_spill_with_iid_runs_and_recency_cells() {
     let date = CivilDate::from_ymd(1970, 1, 5).unwrap();
     let mut previous_layout = None;
     for recency in [false, true] {
-        let config = MergeConfig { page_size: if recency { 4 } else { 8 }, ..Default::default() };
+        let config = MergeConfig { page_size: if recency { 4 } else { 8 }, ..MergeConfig::new(std::env::temp_dir()) };
         let schema = OutputSchema {
             put: None, iid_encoding: Some(RunEndWidth::I32), recency,
             include_origins: false, include_admissions: false, include_units: false, include_retry_horizons: false, positions: EventPositionLayout::Unpositioned, redacted_leg: false,
@@ -1445,7 +1445,7 @@ fn retained_historical_subtries_match_spill_with_iid_runs_and_recency_cells() {
 #[test]
 fn flat_compaction_pages_over_the_aggregate_retention_cap_spill_in_task_order() {
     let memory = MemoryBudget::new(64 << 20);
-    let config = MergeConfig::default();
+    let config = MergeConfig::new(std::env::temp_dir());
     let cancellation = CancellationToken::new();
     let schema = OutputSchema {
         put: Some(Arc::new(StructFields::from([("blob".into(), LogicalType::Scalar(ScalarType::Binary))]))),
@@ -1481,7 +1481,7 @@ fn flat_compaction_pages_over_the_aggregate_retention_cap_spill_in_task_order() 
 #[test]
 fn retained_compaction_pages_obey_cancellation_and_temporary_byte_limit() {
     let memory = MemoryBudget::new(8 << 20);
-    let config = MergeConfig { page_size: 1, ..Default::default() };
+    let config = MergeConfig { page_size: 1, ..MergeConfig::new(std::env::temp_dir()) };
     let cancellation = CancellationToken::new();
     let schema = OutputSchema {
         put: None, iid_encoding: None, recency: false,
@@ -1515,7 +1515,7 @@ fn retained_compaction_pages_obey_cancellation_and_temporary_byte_limit() {
 #[test]
 fn normalization_shares_the_disk_limit_with_merge_spill_and_releases_partial_outputs() {
     let memory = MemoryBudget::new(8 << 20);
-    let config = MergeConfig::default();
+    let config = MergeConfig::new(std::env::temp_dir());
     let cancellation = CancellationToken::new();
     let schema = OutputSchema {
         put: None, iid_encoding: None, recency: false,
@@ -1563,7 +1563,7 @@ fn normalization_reuses_a_spill_page_with_nullable_union_components() {
 
     let directory = tempfile::tempdir().unwrap();
     let memory = MemoryBudget::new(32 << 20);
-    let config = MergeConfig::default();
+    let config = MergeConfig::new(std::env::temp_dir());
     let cancellation = CancellationToken::new();
     let values = [Value::FixedSizeList(vec![Value::F32(-0.0), Value::F64(f64::from_bits(0x7ff8_0000_0000_0042)), Value::Null].into()), Value::Null];
     let item = LogicalType::from_legs([LogicalType::Scalar(ScalarType::F32), LogicalType::Scalar(ScalarType::F64), LogicalType::Null]);
@@ -1641,7 +1641,7 @@ fn normalization_splits_and_coalesces_spill_ranges_without_changing_events() {
     for (name, page_size) in [("split", 2), ("coalesce", 4)] {
         let directory = directory.path().join(name);
         std::fs::create_dir(&directory).unwrap();
-        let config = MergeConfig { page_size, ..Default::default() };
+        let config = MergeConfig { page_size, ..MergeConfig::new(std::env::temp_dir()) };
         let mut spill = spill(output_schema.clone(), &memory);
         let events_in = |events: &[StoredEvent]| {
             EventBatch::new(build_event_batch(events, fields.clone(), None).unwrap()).unwrap().page_events().unwrap()
@@ -2043,7 +2043,7 @@ fn compaction_emits_rtdbdir3_with_salted_zone_maps_for_places_labels_and_units()
 
     let memory = MemoryBudget::new(32 << 20);
     let cancellation = CancellationToken::new();
-    let config = MergeConfig { page_size: 2, ..Default::default() };
+    let config = MergeConfig { page_size: 2, ..MergeConfig::new(std::env::temp_dir()) };
 
     let fields = StructFields::from([
         ("_id".into(), Value::Binary(Vec::new()).logical_type()),
@@ -2220,7 +2220,7 @@ async fn compaction_merges_mixed_arrow_and_parquet_inputs_and_seals_cold_parquet
         Arc::clone(&store),
         Arc::new(rtdb_fold_persisted::PartitionState::empty(rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys())?),
         Arc::clone(&memory),
-        MergeConfig::default(),
+        MergeConfig::new(std::env::temp_dir()),
         rtdb_effects::system::monotonic(),
     )?;
 
@@ -2340,7 +2340,7 @@ fn an_output_that_parquet_cannot_hold_is_written_warm_and_its_graduation_is_refu
     use rtdb_value::{coord::Version, decimal_text::DecimalValue};
 
     let table = TableRef::new("public", "amounts");
-    let (memory, cancellation, config) = (MemoryBudget::new(8 << 20), CancellationToken::new(), MergeConfig::default());
+    let (memory, cancellation, config) = (MemoryBudget::new(8 << 20), CancellationToken::new(), MergeConfig::new(std::env::temp_dir()));
     let day = CivilDate::from_epoch_day(10).unwrap();
     let recency = Timestamp(10 * 86_400_000_000 - 1_000);
     // The declared precision takes four bytes in Parquet, and the coefficient has five.
@@ -2535,7 +2535,7 @@ async fn a_port_without_an_executor_runs_the_merge_on_its_caller_so_paused_timer
     // port on a paused current-thread runtime runs nothing beside its caller.
 
     assert!(!runtime.parallel(), "a paused current-thread runtime has no executor beside the caller");
-    let compactor = SegmentCompactor::new(OWNER, delayed_store, state, memory, MergeConfig::default(), Arc::clone(&runtime))?;
+    let compactor = SegmentCompactor::new(OWNER, delayed_store, state, memory, MergeConfig::new(std::env::temp_dir()), Arc::clone(&runtime))?;
     let cancel = CancellationToken::new();
     let (done_tx, done_rx) = std::sync::mpsc::channel();
     let watchdog = std::thread::spawn(move || {
@@ -2668,7 +2668,7 @@ async fn a_merge_of_an_input_unlike_its_record_writes_nothing_and_tells_which_fi
     let state = PartitionValue::loaded(Default::default(), TableCatalog::default().with_entries_for([table.clone()])?, None,
         rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys());
     let compactor = SegmentCompactor::new(
-        OWNER, Arc::clone(&store), Arc::new(Held(Arc::new(state))), memory, MergeConfig::default(), rtdb_effects::system::monotonic(),
+        OWNER, Arc::clone(&store), Arc::new(Held(Arc::new(state))), memory, MergeConfig::new(std::env::temp_dir()), rtdb_effects::system::monotonic(),
     )?;
     let merge = async |file: &publication::File| {
         let input = crate::job::CompactionInput::from_descriptor(&rtdb_catalog::file_meta(file)?, file, Version(4), None)?;
@@ -2726,7 +2726,7 @@ async fn a_date_with_more_rows_than_the_target_gets_several_files_and_no_row_is_
         policy.target_cold_file_bytes = target;
         let compactor = SegmentCompactor::new(
             OWNER, Arc::clone(&store), Arc::new(Held(Arc::clone(&state))), Arc::clone(&memory),
-            MergeConfig::default().with_cold_tier(Some(policy)), rtdb_effects::system::monotonic(),
+            MergeConfig::new(std::env::temp_dir()).with_cold_tier(Some(policy)), rtdb_effects::system::monotonic(),
         )?;
         let job = CompactionJob {
             table: table.clone(), base: Version(4), part: Vec::new(),
@@ -2793,7 +2793,7 @@ async fn a_merge_that_closes_a_unit_carries_no_section_that_nothing_maintains() 
         .make_resident(std::slice::from_ref(&table)).await?;
     let compactor = SegmentCompactor::new(
         OWNER, Arc::clone(&store), Arc::new(Held(Arc::new(PartitionValue::at_head(&head, None, config)))), memory,
-        MergeConfig::default(), rtdb_effects::system::monotonic(),
+        MergeConfig::new(std::env::temp_dir()), rtdb_effects::system::monotonic(),
     )?;
 
     let mut closing = LineageErasures::default();
@@ -2909,7 +2909,7 @@ async fn a_pruning_job_over_an_archived_run_counts_every_row_once() -> Result<()
     let compactor = SegmentCompactor::new(
         OWNER,
         Arc::clone(&store), Arc::new(Held(Arc::new(PartitionValue::at_head(&head, None, config)))), Arc::clone(&memory),
-        MergeConfig::default(), rtdb_effects::system::monotonic(),
+        MergeConfig::new(std::env::temp_dir()), rtdb_effects::system::monotonic(),
     )?.with_projections(maintained, pool);
     let pruned = compactor.execute(job, &CancellationToken::new()).await?;
 
@@ -2997,7 +2997,7 @@ async fn a_merge_tells_of_a_unit_that_the_file_s_evidence_leaves_out_and_removes
         rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys());
     let missed = Arc::new(Missed::default());
     let compactor = SegmentCompactor::new(
-        OWNER, Arc::clone(&store), Arc::new(Held(Arc::new(state))), Arc::clone(&memory), MergeConfig::default(), rtdb_effects::system::monotonic(),
+        OWNER, Arc::clone(&store), Arc::new(Held(Arc::new(state))), Arc::clone(&memory), MergeConfig::new(std::env::temp_dir()), rtdb_effects::system::monotonic(),
     )?.with_observer(missed.clone());
     let mut mask = LineageErasures::default();
     mask.close_units([closed.0], Timestamp(1));
@@ -3094,7 +3094,7 @@ async fn a_row_whose_units_cannot_be_read_holds_up_its_own_file_and_no_other_row
 
     let state = PartitionValue::loaded(Default::default(), tables, None, rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys());
     let compactor = SegmentCompactor::new(
-        OWNER, Arc::clone(&store), Arc::new(Held(Arc::new(state))), Arc::clone(&memory), MergeConfig::default(), rtdb_effects::system::monotonic(),
+        OWNER, Arc::clone(&store), Arc::new(Held(Arc::new(state))), Arc::clone(&memory), MergeConfig::new(std::env::temp_dir()), rtdb_effects::system::monotonic(),
     )?;
     let input = |file: &rtdb_catalog::proto::publication::File| -> Result<_> {
         crate::job::CompactionInput::from_descriptor(&rtdb_catalog::file_meta(file)?, file, Version(5), None)
@@ -3161,7 +3161,7 @@ async fn a_cell_that_no_reader_decodes_is_carried_as_it_is_and_the_erase_beside_
         rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys());
     let missed = Arc::new(Missed::default());
     let compactor = SegmentCompactor::new(
-        OWNER, Arc::clone(&store), Arc::new(Held(Arc::new(state))), Arc::clone(&memory), MergeConfig::default(), rtdb_effects::system::monotonic(),
+        OWNER, Arc::clone(&store), Arc::new(Held(Arc::new(state))), Arc::clone(&memory), MergeConfig::new(std::env::temp_dir()), rtdb_effects::system::monotonic(),
     )?.with_observer(missed.clone());
     let mut mask = LineageErasures::default();
     mask.close_units([KeyId::of(b"closed").0], Timestamp(1));

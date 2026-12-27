@@ -412,6 +412,7 @@ impl DifferentialCell {
             ports: rtdb_writer::PoolPorts { masking_marks: Some(masking_marks), ..rtdb_writer::PoolPorts::isolated() },
         }).expect("fresh root cache");
         let jobs = Arc::new(rtdb_maintenance::jobs::DomainJobs::new(
+            rtdb_maintenance::MergeConfig::new(std::env::temp_dir()),
             domain, units, Arc::clone(storage.page_cache()), Arc::clone(&settings.lineage_secrets), reclaim.clone(),
             Default::default(), Arc::clone(&settings.memory),
             Arc::clone(&settings.monotonic), Arc::new(rtdb_erasure::ProgressCoverage),

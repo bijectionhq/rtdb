@@ -112,6 +112,7 @@ async fn the_same_workload_answers_the_same_before_and_after_reopen() {
         ports: PoolPorts { masking_marks: Some(masking_marks), ..PoolPorts::isolated() },
     }).expect("fresh root cache");
     let jobs = Arc::new(rtdb_maintenance::jobs::DomainJobs::new(
+        rtdb_maintenance::MergeConfig::new(std::env::temp_dir()),
         domain, units, Arc::clone(storage.page_cache()), Arc::clone(&settings.lineage_secrets), collection,
         Default::default(), Arc::clone(&memory),
         Arc::clone(&settings.monotonic), Arc::new(rtdb_erasure::ProgressCoverage),

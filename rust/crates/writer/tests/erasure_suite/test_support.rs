@@ -456,6 +456,7 @@ impl Cell {
     ) -> rtdb_maintenance::jobs::DomainJobs {
         let settings = storage.settings();
         rtdb_maintenance::jobs::DomainJobs::new(
+            rtdb_maintenance::MergeConfig::new(std::env::temp_dir()),
             storage.domain(), units, Arc::clone(storage.page_cache()), Arc::clone(&settings.lineage_secrets), collection,
             Default::default(), memory, Arc::clone(&settings.monotonic), Arc::new(rtdb_erasure::ProgressCoverage),
             rtdb_fold_core::erasure::ErasurePolicy::new(settings.erase_inflight), storage.masking_marks().cloned(),

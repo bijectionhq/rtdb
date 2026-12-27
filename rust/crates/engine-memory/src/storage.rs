@@ -240,11 +240,11 @@ impl Storage {
             ports: PoolPorts { due_reporter: Some(dues.clone()), masking_marks: Some(marks), ..PoolPorts::isolated() },
         })?;
         let jobs = DomainJobs::new(
+            MergeConfig::new(std::env::temp_dir()),
             domain, units, Arc::clone(opener.page_cache()), lineage_secrets, collection.clone(),
             rtdb_engine::node_assembly::default_derived_kinds(), Arc::clone(&settings.memory), Arc::clone(effects.monotonic()),
             Arc::new(rtdb_erasure::ProgressCoverage), ErasurePolicy::new(inflight), opener.masking_marks().cloned(),
         ).with_head_codec(opener.head_codec())
-            .with_merge_config(MergeConfig::default())
             .with_observer(Arc::new(rtdb_maintenance::incidents::CompactionIncidents::new(incidents)))
             .with_removal_standing(Arc::clone(collection.erasure_behind_registry()), Arc::new(KeeperErasureTime::over(pool.clone())));
         Ok(Self {

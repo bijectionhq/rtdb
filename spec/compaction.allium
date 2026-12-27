@@ -45,6 +45,7 @@
 -- A reader waiting for a fetched window requires a parallel port, otherwise the merge retains or spills the input.
 -- A merge and a derived build hold each page of an Arrow input to the digest its published page directory records, and refuse an input without a directory.
 -- They hold every other input, a Parquet file or a metadata object, to the digest its catalog entry records of its stored bytes, and refuse an input without one.
+-- Merges and derived history builds use the scratch directory supplied by their host.
 -- An input too large to keep in memory is hashed while it is copied to scratch, and nothing reads the copy before the digest matches.
 -- A merge or a derived build that finds an input unlike its record, or a page that does not decode, stops before it publishes anything, so no output lacks the rows of a damaged page.
 -- Its inputs stay live, and reads go on from them as before. The error is a corrupt object that names the file, and the node raises rtdb_stored_object_damaged_total for the file once.

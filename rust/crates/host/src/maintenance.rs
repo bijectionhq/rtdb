@@ -60,7 +60,7 @@ pub(crate) fn merge_config(
 ) -> Result<rtdb_maintenance::MergeConfig> {
     Ok(rtdb_maintenance::MergeConfig {
         cold_tier: cold_tier_policy(configuration)?,
-        ..rtdb_maintenance::MergeConfig::default()
+        ..rtdb_maintenance::MergeConfig::new(std::env::temp_dir())
     })
 }
 

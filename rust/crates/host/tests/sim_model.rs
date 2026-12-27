@@ -2190,7 +2190,7 @@ fn run_masked_seed(seed: u64, steps: Steps, mask: shrink::Mask, swarm: SwarmProf
         let principal = placed::eraser().await;
         let started = Instant::now();
         let cold_merge_config = swarm.cold(seed).then(|| {
-            rtdb_maintenance::MergeConfig::default()
+            rtdb_maintenance::MergeConfig::new(std::env::temp_dir())
                 .with_cold_tier(Some(rtdb_maintenance::compact::cold_tier::ColdTierPolicy {
                     warm_window: Duration::ZERO,
                     ..rtdb_maintenance::compact::cold_tier::ColdTierPolicy::default()
@@ -3756,7 +3756,7 @@ fn cold_manifest_graduation_offload_erasure_and_restart_dst() {
             let principal = placed::eraser().await;
             let started = Instant::now();
             // Configure immediate cold Parquet graduation + ColdManifest offload for historical runs aged past 1970-01-01.
-            let merge_config = MergeConfig::default()
+            let merge_config = MergeConfig::new(std::env::temp_dir())
                 .with_cold_tier(Some(ColdTierPolicy {
                     warm_window: Duration::ZERO,
                     ..ColdTierPolicy::default()
