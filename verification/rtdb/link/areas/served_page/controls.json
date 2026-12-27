@@ -1,5 +1,19 @@
 [
   {
+    "name": "a_single_nomination_is_not_drained",
+    "file": "rust/crates/typed-engine/src/read/page_policy.rs",
+    "find": "    behind && queued > 0",
+    "replace": "    behind && queued > 1",
+    "theorem": "link_drain_region"
+  },
+  {
+    "name": "a_different_cell_is_scored",
+    "file": "rust/crates/typed-engine/src/read/page_policy.rs",
+    "find": "out == (sought == Some(posted))",
+    "replace": "out == (sought != Some(posted))",
+    "theorem": "link_region_cell"
+  },
+  {
     "name": "a_family_is_counted_as_a_closed_place_set",
     "file": "rust/crates/typed-model/src/read/read_step.rs",
     "find": "out == (placed && !is_retention_hold && has_closed_places && is_row_shape)",

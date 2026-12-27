@@ -78,9 +78,53 @@ pub(super) fn reads_group_carry(groups: bool, carries: bool) -> bool {
     groups && carries
 }
 
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Boundary {
+    Take,
+    Drain,
+    Stop,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+// lean-link: served_page = RTDB.Read.PageLaws.drainRegion
+pub open spec fn drain_region(behind: bool, queued: usize) -> bool {
+    behind && queued > 0
+}
+}
+
+/// A head past the page cannot displace an earlier candidate still awaiting hydration.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is Take) == !behind,
+    (out is Drain) == drain_region(behind, queued),
+    (out is Stop) == (behind && queued == 0),
+))]
+pub(super) fn region_boundary(behind: bool, queued: usize) -> Boundary {
+    if !behind { Boundary::Take }
+    else if queued == 0 { Boundary::Stop }
+    else { Boundary::Drain }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (sought == Some(posted))))]
+// lean-link: served_page = RTDB.Read.PageLaws.regionCell
+pub(super) fn region_cell(sought: Option<u64>, posted: u64) -> bool {
+    matches!(sought, Some(cell) if cell == posted)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn region_drains_earlier_candidates_and_only_scores_the_sought_cell() {
+        assert!(matches!(region_boundary(false, 0), Boundary::Take));
+        assert!(matches!(region_boundary(true, 1), Boundary::Drain));
+        assert!(matches!(region_boundary(true, 0), Boundary::Stop));
+        assert!(region_cell(Some(0), 0));
+        assert!(!region_cell(None, 0));
+        assert!(!region_cell(Some(1), 0));
+    }
 
     #[test]
     fn full_batches_stop_and_complete_aggregates_keep_reading() {

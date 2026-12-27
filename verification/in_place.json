@@ -134220,6 +134220,8 @@
         "rtdb_typed_engine::read::page_policy::opens_places": "rust/crates/typed-engine/src/read/page_policy.rs",
         "rtdb_typed_engine::read::page_policy::output_limit": "rust/crates/typed-engine/src/read/page_policy.rs",
         "rtdb_typed_engine::read::page_policy::reads_group_carry": "rust/crates/typed-engine/src/read/page_policy.rs",
+        "rtdb_typed_engine::read::page_policy::region_boundary": "rust/crates/typed-engine/src/read/page_policy.rs",
+        "rtdb_typed_engine::read::page_policy::region_cell": "rust/crates/typed-engine/src/read/page_policy.rs",
         "rtdb_typed_engine::read::page_policy::reports_section": "rust/crates/typed-engine/src/read/page_policy.rs",
         "rtdb_typed_engine::read::page_policy::samples_text": "rust/crates/typed-engine/src/read/page_policy.rs",
         "rtdb_typed_engine::read::page_policy::takes_group": "rust/crates/typed-engine/src/read/page_policy.rs",
@@ -134968,6 +134970,20 @@
           "file": "rust/crates/typed-engine/src/read/page_policy.rs",
           "find": "    groups && carries\n",
           "replace": "    groups || carries\n"
+        },
+        "page_policy_region_boundary": {
+          "function": "rtdb_typed_engine::read::page_policy::region_boundary",
+          "file": "rust/crates/typed-engine/src/read/page_policy.rs",
+          "find": "else if queued == 0 { Boundary::Stop }",
+          "replace": "else if queued <= 1 { Boundary::Stop }",
+          "defect": "The last queued candidate is discarded before hydration."
+        },
+        "page_policy_region_cell": {
+          "function": "rtdb_typed_engine::read::page_policy::region_cell",
+          "file": "rust/crates/typed-engine/src/read/page_policy.rs",
+          "find": "matches!(sought, Some(cell) if cell == posted)",
+          "replace": "matches!(sought, Some(cell) if cell <= posted)",
+          "defect": "An earlier cell is scored again at a later posting."
         },
         "page_policy_reports_section": {
           "function": "rtdb_typed_engine::read::page_policy::reports_section",

@@ -36794,6 +36794,7 @@ rust/crates/typed-engine/src/read.rs	leaf_head	shell	thin projection, arithmetic
 rust/crates/typed-engine/src/read.rs	left_identities	shell	writes the canonical bytes of each left fact
 rust/crates/typed-engine/src/read.rs	live_at	shell	Passes the row clock and the admitted cut to read_w43_step::resolve.
 rust/crates/typed-engine/src/read.rs	measure	shell	read_w29_step::seek_total, answer_step::window_loses and read_w29_step::stops_measuring decide
+rust/crates/typed-engine/src/read.rs	meet_region_batch	shell	Consumes hydrated versions through region_cell and SpatialProbe::meet and relays the selected page cut.
 rust/crates/typed-engine/src/read.rs	member_position	shell	finds the declared member column in the index
 rust/crates/typed-engine/src/read.rs	membership_columns	shell	looks up the index; member_position, selector_matches and require_membership_table judge the operand
 rust/crates/typed-engine/src/read.rs	membership_dependency	shell	thin constructor or default accessor returning a fixed structural value
@@ -36826,6 +36827,7 @@ rust/crates/typed-engine/src/read.rs	push	shell	charges a complete key through p
 rust/crates/typed-engine/src/read.rs	range	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed-engine/src/read.rs	range_footprint	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed-engine/src/read.rs	rank_nominated	shell	ranks each nominated version that is still owed
+rust/crates/typed-engine/src/read.rs	rank_region_pieces	shell	Updates work counters and passes each scored version to the ranked window.
 rust/crates/typed-engine/src/read.rs	rank_ring	shell	Takes each hydrated version once and passes its competitive scores to the ranked window.
 rust/crates/typed-engine/src/read.rs	rank_spatial_additions	shell	Adds staged hits scored by the probe and records their measured work.
 rust/crates/typed-engine/src/read.rs	ranked_points	shell	thin forwarding shell delegating to its underlying helper or verified rule
@@ -36834,6 +36836,10 @@ rust/crates/typed-engine/src/read.rs	reads_point_cells	shell	thin constructor or
 rust/crates/typed-engine/src/read.rs	record_refused	shell	Joins the work of the parts of a refused read; reports_parts decides whether it is told.
 rust/crates/typed-engine/src/read.rs	record_work	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed-engine/src/read.rs	recorded_cut	shell	Projects the cut of a recorded ranking boundary.
+rust/crates/typed-engine/src/read.rs	region_batch	shell	Assembles a prefix using batch_has_room, behind_page, region_boundary and the canonical posting and staged-row lookups.
+rust/crates/typed-engine/src/read.rs	region_entries	shell	Sequences range scans and row hydration, preserving the batch limit and the boundary returned by meet_region_batch.
+rust/crates/typed-engine/src/read.rs	region_ranges	shell	Charges and orders the posting ranges returned for a region leaf and its selected places.
+rust/crates/typed-engine/src/read.rs	region_walk	shell	Collects the head of each posting iterator for leaf_walk::begin_walk.
 rust/crates/typed-engine/src/read.rs	registry_columns	shell	supplies ordered index width and section identity to registry_matches
 rust/crates/typed-engine/src/read.rs	registry_row	shell	restricts rows to the registry place, valid window via overlaps and scope via admits
 rust/crates/typed-engine/src/read.rs	replay_fusion	shell	supplies staged rows and each component answer to fuse_rank_bounded at the recorded cut
@@ -36887,6 +36893,7 @@ rust/crates/typed-engine/src/read.rs	table_allow_cost_alternatives	shell	thin pr
 rust/crates/typed-engine/src/read.rs	table_scan_properties	shell	thin constructor or default accessor returning a fixed structural value
 rust/crates/typed-engine/src/read.rs	take_family	shell	removes ordered entries in the requested nonempty half-open interval from the family cache
 rust/crates/typed-engine/src/read.rs	take_members	shell	looks up the retained projection, indexes repeated destinations by family and drains requested members through take_family
+rust/crates/typed-engine/src/read.rs	take_posting	shell	Supplies the follower to leaf_walk::take_entry and maps invalid ranges or ordering to typed errors.
 rust/crates/typed-engine/src/read.rs	text_statistics	shell	thin constructor or default accessor returning a fixed structural value
 rust/crates/typed-engine/src/read.rs	text_statistics_label	shell	thin constructor or default accessor returning a fixed structural value
 rust/crates/typed-engine/src/read.rs	unit_page	shell	walks unit ranges with key_walk and stops at unit_exhausted or a page refusal

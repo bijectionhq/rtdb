@@ -22,6 +22,17 @@ still holds show what the whole log shows at the page's cut. That is the law of 
 
 namespace RTDB.Read.PageLaws
 
+/-- The first head beyond a page still leaves any earlier nominations to be read. -/
+def drainRegion (behind : Bool) (queued : Nat) : Prop :=
+  behind = true ∧ queued > 0
+
+def regionCell (sought : Option Nat) (posted : Nat) : Prop :=
+  sought = some posted
+
+theorem region_cell_unique {sought : Option Nat} {first second : Nat}
+    (one : regionCell sought first) (two : regionCell sought second) : first = second :=
+  Option.some.inj (Eq.trans (Eq.symm one) two)
+
 /-- The expiry posting belongs to this place and the unconsumed key range. -/
 def expiryPosting (samePlace inside : Bool) : Prop :=
   samePlace = true ∧ inside = true

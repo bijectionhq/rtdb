@@ -2865,6 +2865,101 @@ fn spatial_meta(
     }
 }
 
+type RegionBatch = Vec<(LeafOrder, (Vec<u8>, VersionId))>;
+type RegionEnd = std::ops::ControlFlow<Option<(RankedPosition, u64)>>;
+
+fn region_ranges(
+    probe: &SpatialProbe<'_>, places: &BTreeSet<Vec<u8>>, leaves: rtdb_index::spatial::LeafRange, budget: &mut impl Admission,
+) -> Result<Vec<KeyRange>> {
+    let mut ranges = Vec::new();
+    for range in places.iter().flat_map(|place| probe.leaf_ranges(place, leaves)) {
+        budget.charge(held_range_bytes(&range))?;
+        ranges.push(range);
+    }
+    ranges.sort_unstable();
+    Ok(ranges)
+}
+
+fn region_walk<'e>(
+    probe: &SpatialProbe<'_>, entries: &mut [impl Iterator<Item = &'e SignedEntry>], floor: u64,
+) -> Result<leaf_walk::LeafWalk<&'e SignedEntry>> {
+    let mut heads = Vec::with_capacity(entries.len());
+    for range in entries { heads.push(leaf_head(probe, range.next(), floor)?); }
+    Ok(leaf_walk::begin_walk(heads))
+}
+
+fn take_posting<'e>(
+    probe: &SpatialProbe<'_>, walk: &mut leaf_walk::LeafWalk<&'e SignedEntry>,
+    entries: &mut [impl Iterator<Item = &'e SignedEntry>], range: usize, floor: u64,
+) -> Result<LeafHead<&'e SignedEntry>> {
+    let rest = entries.get_mut(range).ok_or_else(|| invalid_predicate("A spatial range has no entries"))?;
+    let follower = leaf_head(probe, rest.next(), floor)?;
+    leaf_walk::take_entry(walk, follower).ok_or_else(||
+        Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "A spatial index range is not in key order"))
+}
+
+fn region_batch<'e>(
+    probe: &SpatialProbe<'_>, window: &RankedWindow<'_, AdapterOrigin>, query: &Query,
+    walk: &mut leaf_walk::LeafWalk<&'e SignedEntry>, entries: &mut [impl Iterator<Item = &'e SignedEntry>],
+    floor: u64, limit: usize,
+) -> Result<Option<RegionBatch>> {
+    use page_policy::Boundary;
+    let mut batch = Vec::with_capacity(limit);
+    while page_policy::batch_has_room(batch.len(), limit) {
+        let Some((range, next)) = leaf_walk::first_entry(walk) else { break };
+        // Even a masked or secondary posting bounds all later nominations.
+        let behind = leaf_walk::behind_page(window.last_place(), leaf_place(&next.order));
+        match page_policy::region_boundary(behind, batch.len()) {
+            Boundary::Stop => return Ok(None),
+            Boundary::Drain => break,
+            Boundary::Take => {}
+        }
+        let LeafHead { order, entry } = take_posting(probe, walk, entries, range, floor)?;
+        if !probe.meets_here(entry, &order)? { continue; }
+        let key = rtdb_value::place::row_key(&order.2, &order.1);
+        if !query.staged.edits(&key) { batch.push((order, (key, entry.version))); }
+    }
+    Ok(Some(batch))
+}
+
+fn rank_region_pieces(
+    pieces: Vec<AdapterRow>, version: VersionId, probe: &SpatialProbe<'_>, window: &mut RankedWindow<'_, AdapterOrigin>,
+    work: &mut Option<&mut QueryWork>, budget: &mut impl Admission,
+) -> Result<()> {
+    for (row, origin) in pieces {
+        if let Some(work) = work.as_deref_mut() {
+            work.examined(1, true);
+            work.ranked_candidates = bound_step::raised_by(work.ranked_candidates, 1);
+        }
+        if let Some(rank) = probe.row_score(&row)? {
+            window.add_version(&row, &origin, rank, origin.rank_position(version.ordinal), budget)?;
+        }
+    }
+    Ok(())
+}
+
+fn meet_region_batch(
+    batch: RegionBatch, held_rows: &mut SpatialTimelines, last: &mut Option<LeafOrder>,
+    probe: &mut SpatialProbe<'_>, window: &mut RankedWindow<'_, AdapterOrigin>,
+    work: &mut Option<&mut QueryWork>, budget: &mut impl Admission,
+) -> Result<RegionEnd> {
+    use std::ops::ControlFlow;
+    for (order, (key, version)) in batch {
+        let Some(pieces) = held_rows.get_mut(&key).and_then(|rows| rows.remove(&version)) else { continue };
+        let cell = pieces.first().and_then(|(row, _)| probe.sought_cell(row));
+        if !page_policy::region_cell(cell, order.0) { continue; }
+        // Earlier pieces in this batch may have tightened the boundary.
+        match probe.meet(window, leaf_place(&order), last.as_ref().map(leaf_place)) {
+            Met::Taken => {}
+            Met::Behind => return Ok(ControlFlow::Break(None)),
+            Met::Left(cut) => return Ok(ControlFlow::Break(Some((cut, order.0)))),
+        }
+        *last = Some(order);
+        rank_region_pieces(pieces, version, probe, window, work, budget)?;
+    }
+    Ok(ControlFlow::Continue(()))
+}
+
 /// Merge admitted versions in leaf, ID and place order. Charge before
 /// the residual so even a page of misses can advance its logical cut. A read that spends its work gives that cut and the cell of
 /// the first entry behind it.
@@ -2879,62 +2974,21 @@ async fn region_entries<'section, S: RankedPageSource>(
     let mut last: Option<LeafOrder> = None;
     let mut batch_limit = window.first_batch_len(BATCH, defined.def.valid_time());
     for leaves in probe.region_leaves() {
-        let mut ranges = Vec::new();
-        for range in places.iter().flat_map(|place| probe.leaf_ranges(place, leaves)) {
-            budget.charge(held_range_bytes(&range))?;
-            ranges.push(range);
-        }
-        ranges.sort_unstable();
+        let ranges = region_ranges(probe, places, leaves, budget)?;
         let mut entries = Vec::with_capacity(ranges.len());
         for range in &ranges { entries.push(probe.entries(reads.at(range)?, range, now)); }
         sought.extend(ranges);
-        let mut heads = Vec::with_capacity(entries.len());
-        for entries in &mut entries { heads.push(leaf_head(probe, entries.next(), leaves.first)?); }
-        let mut walk = leaf_walk::begin_walk(heads);
+        let mut walk = region_walk(probe, &mut entries, leaves.first)?;
         while leaf_walk::first_entry(&walk).is_some() {
-            let mut batch = Vec::with_capacity(batch_limit);
-            while page_policy::batch_has_room(batch.len(), batch_limit) {
-                let Some((range, next)) = leaf_walk::first_entry(&walk) else { break };
-                // Every range contributes its least remaining prefix. Even a
-                // masked or secondary posting bounds all later nominations.
-                if leaf_walk::behind_page(window.last_place(), leaf_place(&next.order)) {
-                    if batch.is_empty() { return Ok(None); }
-                    break;
-                }
-                let rest = entries.get_mut(range).ok_or_else(|| invalid_predicate("A spatial range has no entries"))?;
-                let follower = leaf_head(probe, rest.next(), leaves.first)?;
-                let Some(LeafHead { order, entry }) = leaf_walk::take_entry(&mut walk, follower) else {
-                    return Err(Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "A spatial index range is not in key order"));
-                };
-                // Another cell of a shape met earlier, or a point a cell seek passes, is not read again.
-                if !probe.meets_here(entry, &order)? { continue; }
-                let key = rtdb_value::place::row_key(&order.2, &order.1);
-                if !query.staged.edits(&key) { batch.push((order, (key, entry.version))); }
-            }
+            let Some(batch) = region_batch(probe, window, query, &mut walk, &mut entries, leaves.first, batch_limit)? else {
+                return Ok(None);
+            };
             if batch.is_empty() { continue; }
             batch_limit = BATCH;
             let keys = batch.iter().map(|(_, (key, _))| key.as_slice()).collect();
             spatial_rows(captured, defined, query.predicate.valid, keys, &mut held_rows, budget).await?;
-            for (order, identity) in batch {
-                let Some(pieces) = held_rows.get_mut(&identity.0).and_then(|rows| rows.remove(&identity.1)) else { continue };
-                if pieces.first().and_then(|(row, _)| probe.sought_cell(row)) != Some(order.0) { continue; }
-                // Earlier pieces in this batch may have tightened the boundary.
-                match probe.meet(window, leaf_place(&order), last.as_ref().map(leaf_place)) {
-                    Met::Taken => {}
-                    Met::Behind => return Ok(None),
-                    Met::Left(cut) => return Ok(Some((cut, order.0))),
-                }
-                last = Some(order);
-                for (row, origin) in pieces {
-                    if let Some(work) = work.as_deref_mut() {
-                        work.examined(1, true);
-                        work.ranked_candidates = bound_step::raised_by(work.ranked_candidates, 1);
-                    }
-                    if let Some(rank) = probe.row_score(&row)? {
-                        window.add_version(&row, &origin, rank, origin.rank_position(identity.1.ordinal), budget)?;
-                    }
-                }
-            }
+            let progress = meet_region_batch(batch, &mut held_rows, &mut last, probe, window, work, budget)?;
+            if let std::ops::ControlFlow::Break(end) = progress { return Ok(end); }
         }
     }
     Ok(None)

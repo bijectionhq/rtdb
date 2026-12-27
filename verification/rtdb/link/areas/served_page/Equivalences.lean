@@ -9,6 +9,18 @@ namespace RTDB.Link.served_page
 
 open RTDB.Read.VisibleWindow RTDB.Read.ServedPage RTDB.Read
 
+theorem link_drain_region (behind : Bool) (queued : Nat) :
+    drain_region behind queued ↔ PageLaws.drainRegion behind queued := by
+  rfl
+
+theorem link_region_cell (sought : Option Nat) (posted : Nat) :
+    region_cell sought posted ↔ PageLaws.regionCell sought posted := by
+  rfl
+
+#print axioms link_drain_region
+#print axioms link_region_cell
+#print axioms PageLaws.region_cell_unique
+
 theorem link_posting_belongs (samePlace inside : Bool) :
     posting_belongs samePlace inside ↔ PageLaws.expiryPosting samePlace inside := by
   rfl
