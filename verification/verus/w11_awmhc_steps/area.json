@@ -159,7 +159,9 @@
     "proof::status_step::refusal_route": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
     "proof::status_step::exchange_append": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
     "proof::laws::predicate_disclosure_depends_on_the_operation": "verification/verus/w11_awmhc_steps/laws.rs",
-    "proof::laws::exchange_keeps_recorded_facts": "verification/verus/w11_awmhc_steps/laws.rs"
+    "proof::laws::exchange_keeps_recorded_facts": "verification/verus/w11_awmhc_steps/laws.rs",
+    "proof::hosted_step::prepared_by": "rust/crates/adapter-server/src/cell/lifecycle/hosted_step.rs",
+    "proof::hosted_step::term_mismatch": "rust/crates/adapter-server/src/cell/lifecycle/hosted_step.rs"
   },
   "controls": {
     "a_foreign_parent_sees_the_fork": {
@@ -2334,6 +2336,40 @@
         {
           "file": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
           "function": "pin_untaken",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "invert_prepared_parent": {
+      "defect": "Accepts a preparation from a different parent and rejects the matching parent.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/hosted_step.rs",
+          "find": "match prepared { Some(source) => source == parent, None => false }",
+          "replace": "match prepared { Some(source) => source != parent, None => false }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/hosted_step.rs",
+          "function": "prepared_by",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "equal_terms_mismatch": {
+      "defect": "Reports a mismatch when the two known terms agree.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/hosted_step.rs",
+          "find": "Some(Some(equal)) => !equal,",
+          "replace": "Some(Some(equal)) => equal,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/hosted_step.rs",
+          "function": "term_mismatch",
           "category": "postcondition not satisfied"
         }
       ]

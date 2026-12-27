@@ -41,7 +41,11 @@
     "proof::laws::a_run_ends_early_only_at_another_value": "verification/verus/w33_c05_steps/laws.rs",
     "proof::laws::an_unknown_type_meets_only_an_open_demand": "verification/verus/w33_c05_steps/laws.rs",
     "proof::laws::reservations_end_in_order": "verification/verus/w33_c05_steps/laws.rs",
-    "proof::laws::an_owner_of_all_holds_each_row": "verification/verus/w33_c05_steps/laws.rs"
+    "proof::laws::an_owner_of_all_holds_each_row": "verification/verus/w33_c05_steps/laws.rs",
+    "proof::adapter_changes_w33_step::surviving_floor": "rust/crates/adapter-feeds/src/feeds/adapter_changes_w33_step.rs",
+    "proof::adapter_changes_w33_step::hidden_write": "rust/crates/adapter-feeds/src/feeds/adapter_changes_w33_step.rs",
+    "proof::adapter_changes_w33_step::repair_due": "rust/crates/adapter-feeds/src/feeds/adapter_changes_w33_step.rs",
+    "proof::adapter_changes_w33_step::slice_end": "rust/crates/adapter-feeds/src/feeds/adapter_changes_w33_step.rs"
   },
   "controls": {
     "w33_c05_finish_typed": {
@@ -397,6 +401,74 @@
         {
           "file": "rust/crates/tx/src/transact/adapter_resolve/witness/witness_w33_step.rs",
           "function": "clock_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ignore_surviving_floor": {
+      "defect": "Uses the head even when a surviving position supplies the floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_changes_w33_step.rs",
+          "find": "let first = match survivor { Some(at) => at, None => head };\n    let bounded = if first < seen { first } else { seen };",
+          "replace": "let first = match survivor { Some(at) => head, None => head };\n    let bounded = if first < seen { first } else { seen };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_changes_w33_step.rs",
+          "function": "surviving_floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "hide_non_write": {
+      "defect": "Hides a non-write solely because it has ledger or storage evidence.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_changes_w33_step.rs",
+          "find": "write && (ledger || stored)",
+          "replace": "ledger || stored"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_changes_w33_step.rs",
+          "function": "hidden_write",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "run_disabled_repair": {
+      "defect": "Runs a due repair even when repair is disabled.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_changes_w33_step.rs",
+          "find": "repair && due && reached",
+          "replace": "due && reached"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_changes_w33_step.rs",
+          "function": "repair_due",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ignore_slice_end": {
+      "defect": "Treats an explicitly bounded slice as open-ended.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_changes_w33_step.rs",
+          "find": "match end { Some(at) => at, None => i64::MAX }",
+          "replace": "match end { Some(_) => i64::MAX, None => i64::MAX }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_changes_w33_step.rs",
+          "function": "slice_end",
           "category": "postcondition not satisfied"
         }
       ]

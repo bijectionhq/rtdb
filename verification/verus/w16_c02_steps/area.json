@@ -83,7 +83,8 @@
     "proof::laws::lengths_are_as_far_apart_from_either_side": "verification/verus/w16_c02_steps/laws.rs",
     "proof::laws::the_least_cost_ignores_the_order": "verification/verus/w16_c02_steps/laws.rs",
     "proof::laws::passing_over_stars_keeps_every_state": "verification/verus/w16_c02_steps/laws.rs",
-    "proof::laws::a_lost_match_stays_lost": "verification/verus/w16_c02_steps/laws.rs"
+    "proof::laws::a_lost_match_stays_lost": "verification/verus/w16_c02_steps/laws.rs",
+    "proof::lifecycle_step::fork_answer": "rust/crates/adapter-server/src/cell/lifecycle/lifecycle_step.rs"
   },
   "controls": {
     "a_receipt_contributes_a_row": {
@@ -1085,6 +1086,23 @@
         {
           "file": "rust/crates/text/src/query/syntax/syntax_step.rs",
           "function": "is_near",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lose_resolved_absence": {
+      "defect": "Discards the absence report that resolves a fork.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/lifecycle_step.rs",
+          "find": "(Replay | Resolve, End(a)) | (Resolve, Absence(a)) => Some(Ok(a)),",
+          "replace": "(Replay | Resolve, End(a)) => Some(Ok(a)),\n        (Resolve, Absence(_)) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/lifecycle_step.rs",
+          "function": "fork_answer",
           "category": "postcondition not satisfied"
         }
       ]

@@ -565,6 +565,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "reject_exact_share": {
+      "defect": "Rejects a positive allocation that exactly fills the remaining share.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/fair/shares.rs",
+          "find": "bytes <= share - has",
+          "replace": "bytes < share - has"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/fair/shares.rs",
+          "function": "within_share",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "release_all_on_partial_return": {
+      "defect": "Releases the entire holding on a partial return.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/fair/shares.rs",
+          "find": "if bytes < has { bytes } else { has }\n}",
+          "replace": "has\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/fair/shares.rs",
+          "function": "returned",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

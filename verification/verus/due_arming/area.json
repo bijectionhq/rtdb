@@ -13,7 +13,8 @@
     "proof::laws::a_claim_keeps_its_time": "verification/verus/due_arming/laws.rs",
     "proof::laws::a_report_leaves_a_waiting_item": "verification/verus/due_arming/laws.rs",
     "proof::laws::a_met_claim_fires_again": "verification/verus/due_arming/laws.rs",
-    "proof::laws::an_unmet_claim_waits": "verification/verus/due_arming/laws.rs"
+    "proof::laws::an_unmet_claim_waits": "verification/verus/due_arming/laws.rs",
+    "proof::arm_step::signals_owed_work": "rust/crates/cell-due/src/arm_step.rs"
   },
   "controls": {
     "a_request_joins_the_item_that_waits": {
@@ -63,6 +64,23 @@
         {
           "file": "rust/crates/cell-due/src/arm_step.rs",
           "function": "fires_again_now",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "signal_partial_payment": {
+      "defect": "Signals work on a partial payment at time zero or after a delay.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/arm_step.rs",
+          "find": "(at == 0 || delayed) && pays_all",
+          "replace": "at == 0 || delayed"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/arm_step.rs",
+          "function": "signals_owed_work",
           "category": "postcondition not satisfied"
         }
       ]
