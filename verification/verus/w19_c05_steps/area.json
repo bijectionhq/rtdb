@@ -123,7 +123,9 @@
     "proof::laws::a_hold_was_kept_at_earlier_floors": "verification/verus/w19_c05_steps/laws.rs",
     "proof::laws::cuts_are_told_apart": "verification/verus/w19_c05_steps/laws.rs",
     "proof::laws::a_verdict_to_go_on_tells_of_no_staging": "verification/verus/w19_c05_steps/laws.rs",
-    "proof::laws::only_one_role_has_tenure": "verification/verus/w19_c05_steps/laws.rs"
+    "proof::laws::only_one_role_has_tenure": "verification/verus/w19_c05_steps/laws.rs",
+    "proof::collector_step::hold_released": "rust/crates/gc/src/collector_step.rs",
+    "proof::collector_step::check_unconfirmed_holds": "rust/crates/gc/src/collector_step.rs"
   },
   "controls": {
     "project_an_unanswered_exchange": {
@@ -896,6 +898,40 @@
         {
           "file": "rust/crates/gc/src/collector_step.rs",
           "function": "is_outstanding",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ignore_destroyed_hold": {
+      "defect": "Keeps a destroyed hold without a tombstone.",
+      "mutate": [
+        {
+          "file": "rust/crates/gc/src/collector_step.rs",
+          "find": "tombstone || destroyed",
+          "replace": "tombstone"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/gc/src/collector_step.rs",
+          "function": "hold_released",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "check_unmarked_destruction": {
+      "defect": "Checks unconfirmed holds even without a mark.",
+      "mutate": [
+        {
+          "file": "rust/crates/gc/src/collector_step.rs",
+          "find": "destroys && marked\n}",
+          "replace": "destroys\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/gc/src/collector_step.rs",
+          "function": "check_unconfirmed_holds",
           "category": "postcondition not satisfied"
         }
       ]

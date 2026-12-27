@@ -95,7 +95,11 @@
     "proof::laws::a_shown_bound_names_the_stored_one": "verification/verus/w18_c03_steps/laws.rs",
     "proof::laws::a_larger_limit_keeps_each_identity": "verification/verus/w18_c03_steps/laws.rs",
     "proof::laws::only_identities_name_rows": "verification/verus/w18_c03_steps/laws.rs",
-    "proof::laws::what_is_missing_is_not_known": "verification/verus/w18_c03_steps/laws.rs"
+    "proof::laws::what_is_missing_is_not_known": "verification/verus/w18_c03_steps/laws.rs",
+    "proof::pass_step::reject_image": "rust/crates/gc/src/pass_step.rs",
+    "proof::pass_step::needs_withdrawn_roots": "rust/crates/gc/src/pass_step.rs",
+    "proof::pass_step::claim_blocks_sweep": "rust/crates/gc/src/pass_step.rs",
+    "proof::pass_step::may_delete_before_roots": "rust/crates/gc/src/pass_step.rs"
   },
   "controls": {
     "w18_c03_ranked_is_sized": {
@@ -1229,6 +1233,74 @@
         {
           "file": "rust/crates/index/src/section/part/part_step.rs",
           "function": "stands_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "allow_image_behind_registration": {
+      "defect": "Accepts a stored image whose cut is behind the registered cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/gc/src/pass_step.rs",
+          "find": "stored && through != registered\n}",
+          "replace": "stored && through > registered\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/gc/src/pass_step.rs",
+          "function": "reject_image",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reload_withdrawn_roots": {
+      "defect": "Requests withdrawn roots again after they were loaded.",
+      "mutate": [
+        {
+          "file": "rust/crates/gc/src/pass_step.rs",
+          "find": "!loaded && !root",
+          "replace": "!root"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/gc/src/pass_step.rs",
+          "function": "needs_withdrawn_roots",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "trust_unprobed_claim": {
+      "defect": "Lets an unprobed claim block a sweep.",
+      "mutate": [
+        {
+          "file": "rust/crates/gc/src/pass_step.rs",
+          "find": "probed && claimed\n}",
+          "replace": "claimed\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/gc/src/pass_step.rs",
+          "function": "claim_blocks_sweep",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "delete_while_root_remains": {
+      "defect": "Allows a non-root deletion while a root remains.",
+      "mutate": [
+        {
+          "file": "rust/crates/gc/src/pass_step.rs",
+          "find": "root || !root_remains",
+          "replace": "root || root_remains"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/gc/src/pass_step.rs",
+          "function": "may_delete_before_roots",
           "category": "postcondition not satisfied"
         }
       ]

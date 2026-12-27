@@ -65,7 +65,10 @@
     "proof::laws::ledger_key_and_format_guards": "verification/verus/collection_steps/laws.rs",
     "proof::laws::drop_window_and_settlement_laws": "verification/verus/collection_steps/laws.rs",
     "proof::laws::ring_budget_and_seal_laws": "verification/verus/collection_steps/laws.rs",
-    "proof::laws::disposal_and_audit_laws": "verification/verus/collection_steps/laws.rs"
+    "proof::laws::disposal_and_audit_laws": "verification/verus/collection_steps/laws.rs",
+    "proof::ring_step::lost_inventory": "rust/crates/gc/src/ring_step.rs",
+    "proof::ring_step::withdraw_beside_claims": "rust/crates/gc/src/ring_step.rs",
+    "proof::ring_step::probe_lost_name": "rust/crates/gc/src/ring_step.rs"
   },
   "controls": {
     "key_format_accepts_mismatch": {
@@ -982,6 +985,57 @@
         {
           "file": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
           "function": "page_backlog",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lose_named_inventory": {
+      "defect": "Treats every recorded inventory as lost even when named.",
+      "mutate": [
+        {
+          "file": "rust/crates/gc/src/ring_step.rs",
+          "find": "!named && recorded",
+          "replace": "recorded"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/gc/src/ring_step.rs",
+          "function": "lost_inventory",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ignore_one_late_claim": {
+      "defect": "Overlooks a single late claim on a named object.",
+      "mutate": [
+        {
+          "file": "rust/crates/gc/src/ring_step.rs",
+          "find": "named && late != 0",
+          "replace": "named && late > 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/gc/src/ring_step.rs",
+          "function": "withdraw_beside_claims",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "probe_present_name": {
+      "defect": "Probes an opening name even when it is present.",
+      "mutate": [
+        {
+          "file": "rust/crates/gc/src/ring_step.rs",
+          "find": "absent && opens\n}",
+          "replace": "opens\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/gc/src/ring_step.rs",
+          "function": "probe_lost_name",
           "category": "postcondition not satisfied"
         }
       ]

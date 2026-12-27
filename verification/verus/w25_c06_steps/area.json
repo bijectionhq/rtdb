@@ -50,7 +50,9 @@
     "proof::laws::a_failed_review_never_settles": "verification/verus/w25_c06_steps/laws.rs",
     "proof::laws::a_recorded_permit_only_admits": "verification/verus/w25_c06_steps/laws.rs",
     "proof::join_step::probe_frontier": "rust/crates/typed-engine/src/temporal_join/join_step.rs",
-    "proof::join_step::compact_probe": "rust/crates/typed-engine/src/temporal_join/join_step.rs"
+    "proof::join_step::compact_probe": "rust/crates/typed-engine/src/temporal_join/join_step.rs",
+    "proof::review_step::reviews_named_departure": "rust/crates/gc/src/retirement_review_step.rs",
+    "proof::review_step::check_unit_survival": "rust/crates/gc/src/retirement_review_step.rs"
   },
   "controls": {
     "a_reserved_entry_drops_its_key": {
@@ -465,6 +467,40 @@
         {
           "file": "rust/crates/typed-engine/src/temporal_join/join_step.rs",
           "function": "inside",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "review_active_name": {
+      "defect": "Reviews the departure of a named unit that is still active.",
+      "mutate": [
+        {
+          "file": "rust/crates/gc/src/retirement_review_step.rs",
+          "find": "retiring && named",
+          "replace": "named"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/gc/src/retirement_review_step.rs",
+          "function": "reviews_named_departure",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "check_survival_before_retirement": {
+      "defect": "Checks every closed unit for survival even without retirement.",
+      "mutate": [
+        {
+          "file": "rust/crates/gc/src/retirement_review_step.rs",
+          "find": "closed && retiring\n}",
+          "replace": "closed\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/gc/src/retirement_review_step.rs",
+          "function": "check_unit_survival",
           "category": "postcondition not satisfied"
         }
       ]

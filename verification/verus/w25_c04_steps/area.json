@@ -41,7 +41,8 @@
     "proof::laws::a_row_without_a_locality_value_has_the_empty_key": "verification/verus/w25_c04_steps/laws.rs",
     "proof::laws::a_stated_bound_has_contributors_in_order": "verification/verus/w25_c04_steps/laws.rs",
     "proof::laws::a_generation_follows_only_one": "verification/verus/w25_c04_steps/laws.rs",
-    "proof::laws::a_settled_exchange_tells_the_order_that_stands": "verification/verus/w25_c04_steps/laws.rs"
+    "proof::laws::a_settled_exchange_tells_the_order_that_stands": "verification/verus/w25_c04_steps/laws.rs",
+    "proof::root_objects_step::keeps_birth_root": "rust/crates/gc/src/root_objects_step.rs"
   },
   "controls": {
     "w25_c04_pool_kek_successor": {
@@ -339,6 +340,23 @@
         {
           "file": "rust/crates/tx/src/family/refusal/refusal_step.rs",
           "function": "disclosure",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "pin_unread_birth_root": {
+      "defect": "Keeps a birth root for an unread reference.",
+      "mutate": [
+        {
+          "file": "rust/crates/gc/src/root_objects_step.rs",
+          "find": "Reference::Orphaned => true, Reference::Unread => false",
+          "replace": "Reference::Orphaned => true, Reference::Unread => true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/gc/src/root_objects_step.rs",
+          "function": "keeps_birth_root",
           "category": "postcondition not satisfied"
         }
       ]
