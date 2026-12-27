@@ -918,7 +918,7 @@ The table says what is registered. A run record says what passed.
 | [`catalog_publish`](../verus/catalog_publish/area.json) | 15 | 9 | `rust/crates/fold-core/src/publish_step.rs` |
 | [`cbor_items`](../verus/cbor_items/area.json) | 49 | 39 | `rust/crates/crypto/src/cbor.rs` |
 | [`ceiling_stride`](../verus/ceiling_stride/area.json) | 7 | 5 | `rust/crates/log/src/version_ceiling/stride.rs` |
-| [`cell_call_access`](../verus/cell_call_access/area.json) | 19 | 11 | `rust/crates/adapter-services/src/cell/lifecycle/verb_step.rs`, `rust/crates/adapter-services/src/cell/service/call_step.rs` |
+| [`cell_call_access`](../verus/cell_call_access/area.json) | 12 | 8 | `rust/crates/adapter-services/src/cell/lifecycle/verb_step.rs`, `rust/crates/adapter-services/src/cell/service/call_step.rs` |
 | [`cell_curve`](../verus/cell_curve/area.json) | 23 | 20 | `rust/crates/geometry/src/cells/curve.rs`, `rust/crates/geometry/src/cells/id.rs` |
 | [`cell_faces`](../verus/cell_faces/area.json) | 3 | 4 | `rust/crates/geometry/src/cells/faces.rs`, `rust/crates/geometry/src/float.rs` |
 | [`cell_idx_engine_steps`](../verus/cell_idx_engine_steps/area.json) | 84 | 77 | `rust/crates/adapter-services/src/data/service/service_step.rs`, `rust/crates/cell-registers/src/records/records_step.rs`, `rust/crates/cell/src/maintenance/due_queue/due_step.rs`, `rust/crates/index/src/section/section_step.rs` |

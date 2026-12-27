@@ -4049,6 +4049,12 @@
         "rtdb_adapter_services::verbs::watch_step::watch_command": "rust/crates/adapter-services/src/verbs/watch_step.rs"
       },
       "controls": {
+        "a_drop_uses_resume_authority": {
+          "function": "rtdb_adapter_services::cell::lifecycle::verb_step::needed",
+          "file": "rust/crates/adapter-services/src/cell/lifecycle/verb_step.rs",
+          "find": "pub(super) fn needed(verb: Verb) -> AccessVerb {\n    match verb {\n        Verb::Drop => AccessVerb::Drop,",
+          "replace": "pub(super) fn needed(verb: Verb) -> AccessVerb {\n    match verb {\n        Verb::Drop => AccessVerb::Resume,"
+        },
         "a_birth_from_another_cell_is_accepted": {
           "function": "rtdb_adapter_services::verbs::directory::directory_step::birth_scope",
           "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",

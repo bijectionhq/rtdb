@@ -1,5 +1,5 @@
 {
-  "summary": "Who gets which call of the Cell service. A capability without Read gets no directory access, and only the watch session needs a watch connection. A hosted lifecycle verb is served without a further check only under its access and over what the grant covers, and Read with Write orders nothing. Each act on a database is ordered with its own access bit over that database alone, so the list of forks and the Drop are two rights, and a grant that only retires pools orders nothing. The checks take only facts of the caller, so a refusal tells of no database. That each handler asks the table for its own call, and that a copy under Shape alone is checked at its parent, is read from the source.",
+  "summary": "The Cell service requires Read for directory calls and a watch connection for a watch session. Each lifecycle call requires its own access bit over exactly one database. Neither Read and Write nor pool retirement alone authorizes it.",
   "caller_sources": [
     "rust/crates/adapter-services/src/cell/service.rs",
     "rust/crates/adapter-services/src/cell/lifecycle.rs"
@@ -12,20 +12,13 @@
     "proof::call_step::carriage": "rust/crates/adapter-services/src/cell/service/call_step.rs",
     "proof::call_step::to_capability": "rust/crates/adapter-services/src/cell/service/call_step.rs",
     "proof::verb_step::needed": "rust/crates/adapter-services/src/cell/lifecycle/verb_step.rs",
-    "proof::laws::only_a_fresh_attachment_reaches_the_copy_gate": "verification/verus/cell_call_access/laws.rs",
-    "proof::laws::split_access_requires_children": "verification/verus/cell_call_access/laws.rs",
     "proof::laws::a_capability_without_read_gets_no_directory_access": "verification/verus/cell_call_access/laws.rs",
     "proof::laws::a_restore_chain_opens_with_read_alone": "verification/verus/cell_call_access/laws.rs",
     "proof::laws::only_watch_needs_a_watch_connection": "verification/verus/cell_call_access/laws.rs",
     "proof::laws::a_lifecycle_order_is_not_judged_as_a_read": "verification/verus/cell_call_access/laws.rs",
     "proof::laws::a_served_verb_has_its_access": "verification/verus/cell_call_access/laws.rs",
     "proof::laws::a_reader_and_writer_orders_nothing": "verification/verus/cell_call_access/laws.rs",
-    "proof::laws::only_a_copy_or_an_attach_asks_for_a_fork": "verification/verus/cell_call_access/laws.rs",
-    "proof::laws::the_list_of_forks_and_the_drop_are_two_rights": "verification/verus/cell_call_access/laws.rs",
-    "proof::laws::who_drops_a_database_and_lists_its_forks_holds_both_rights": "verification/verus/cell_call_access/laws.rs",
     "proof::laws::who_only_retires_pools_orders_nothing": "verification/verus/cell_call_access/laws.rs",
-    "proof::laws::nobody_seals_a_terminal_without_children": "verification/verus/cell_call_access/laws.rs",
-    "proof::laws::a_shaper_orders_only_a_copy_or_an_attach": "verification/verus/cell_call_access/laws.rs",
     "proof::laws::each_act_is_ordered_with_its_own_bit": "verification/verus/cell_call_access/laws.rs"
   },
   "controls": {
@@ -63,202 +56,13 @@
         }
       ]
     },
-    "a_shaper_suspends": {
-      "defect": "A suspension asks for the access of a fork.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/lifecycle/verb_step.rs",
-          "find": "        Verb::Suspend => Some(AccessVerb::Suspend),\n        // The list",
-          "replace": "        Verb::Suspend => Some(AccessVerb::Fork),\n        // The list"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/cell_call_access/laws.rs",
-          "function": "only_a_copy_or_an_attach_asks_for_a_fork",
-          "category": "assertion failed"
-        },
-        {
-          "file": "verification/verus/cell_call_access/laws.rs",
-          "function": "a_shaper_orders_only_a_copy_or_an_attach",
-          "category": "assertion failed"
-        },
-        {
-          "file": "verification/verus/cell_call_access/laws.rs",
-          "function": "each_act_is_ordered_with_its_own_bit",
-          "category": "assertion failed"
-        }
-      ]
-    },
-    "a_shaper_lists_the_forks": {
-      "defect": "The read of a suspension and the list of forks ask for the access of a fork.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/lifecycle/verb_step.rs",
-          "find": "        Verb::ReadSuspension | Verb::ListForks => Some(AccessVerb::ReadSuspension),\n        Verb::Resume => Some(AccessVerb::Resume),\n        // A Drop",
-          "replace": "        Verb::ReadSuspension | Verb::ListForks => Some(AccessVerb::Fork),\n        Verb::Resume => Some(AccessVerb::Resume),\n        // A Drop"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/cell_call_access/laws.rs",
-          "function": "only_a_copy_or_an_attach_asks_for_a_fork",
-          "category": "assertion failed"
-        },
-        {
-          "file": "verification/verus/cell_call_access/laws.rs",
-          "function": "the_list_of_forks_and_the_drop_are_two_rights",
-          "category": "assertion failed"
-        },
-        {
-          "file": "verification/verus/cell_call_access/laws.rs",
-          "function": "who_drops_a_database_and_lists_its_forks_holds_both_rights",
-          "category": "assertion failed"
-        },
-        {
-          "file": "verification/verus/cell_call_access/laws.rs",
-          "function": "a_shaper_orders_only_a_copy_or_an_attach",
-          "category": "assertion failed"
-        },
-        {
-          "file": "verification/verus/cell_call_access/laws.rs",
-          "function": "each_act_is_ordered_with_its_own_bit",
-          "category": "assertion failed"
-        }
-      ]
-    },
-    "a_drop_brings_the_list": {
-      "defect": "Whoever may drop a database is told which forks of it live.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/lifecycle/verb_step.rs",
-          "find": "        Verb::ReadSuspension | Verb::ListForks => Some(AccessVerb::ReadSuspension),\n        Verb::Resume => Some(AccessVerb::Resume),\n        // A Drop",
-          "replace": "        Verb::ReadSuspension => Some(AccessVerb::ReadSuspension),\n        Verb::ListForks => Some(AccessVerb::Drop),\n        Verb::Resume => Some(AccessVerb::Resume),\n        // A Drop"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/cell_call_access/laws.rs",
-          "function": "the_list_of_forks_and_the_drop_are_two_rights",
-          "category": "assertion failed"
-        },
-        {
-          "file": "verification/verus/cell_call_access/laws.rs",
-          "function": "who_drops_a_database_and_lists_its_forks_holds_both_rights",
-          "category": "assertion failed"
-        },
-        {
-          "file": "verification/verus/cell_call_access/laws.rs",
-          "function": "each_act_is_ordered_with_its_own_bit",
-          "category": "assertion failed"
-        }
-      ]
-    },
-    "a_shaper_resumes": {
-      "defect": "The end of a suspension asks for the access of a fork.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/lifecycle/verb_step.rs",
-          "find": "        Verb::Resume => Some(AccessVerb::Resume),\n        // A Drop",
-          "replace": "        Verb::Resume => Some(AccessVerb::Fork),\n        // A Drop"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/cell_call_access/laws.rs",
-          "function": "only_a_copy_or_an_attach_asks_for_a_fork",
-          "category": "assertion failed"
-        },
-        {
-          "file": "verification/verus/cell_call_access/laws.rs",
-          "function": "a_shaper_orders_only_a_copy_or_an_attach",
-          "category": "assertion failed"
-        },
-        {
-          "file": "verification/verus/cell_call_access/laws.rs",
-          "function": "each_act_is_ordered_with_its_own_bit",
-          "category": "assertion failed"
-        }
-      ]
-    },
-    "a_shaper_drops": {
-      "defect": "A Drop asks for the access of a split.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/lifecycle/verb_step.rs",
-          "find": "Verb::Drop => Some(AccessVerb::Drop),",
-          "replace": "Verb::Drop => Some(AccessVerb::Split),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/cell_call_access/laws.rs",
-          "function": "the_list_of_forks_and_the_drop_are_two_rights",
-          "category": "assertion failed"
-        },
-        {
-          "file": "verification/verus/cell_call_access/laws.rs",
-          "function": "who_drops_a_database_and_lists_its_forks_holds_both_rights",
-          "category": "assertion failed"
-        },
-        {
-          "file": "verification/verus/cell_call_access/laws.rs",
-          "function": "each_act_is_ordered_with_its_own_bit",
-          "category": "assertion failed"
-        }
-      ]
-    },
-    "a_reader_restores": {
-      "defect": "A Restore asks for Read.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/lifecycle/verb_step.rs",
-          "find": "Verb::Restore => Some(AccessVerb::Restore),",
-          "replace": "Verb::Restore => Some(AccessVerb::Read),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/cell_call_access/laws.rs",
-          "function": "a_reader_and_writer_orders_nothing",
-          "category": "assertion failed"
-        },
-        {
-          "file": "verification/verus/cell_call_access/laws.rs",
-          "function": "a_shaper_orders_only_a_copy_or_an_attach",
-          "category": "assertion failed"
-        },
-        {
-          "file": "verification/verus/cell_call_access/laws.rs",
-          "function": "each_act_is_ordered_with_its_own_bit",
-          "category": "assertion failed"
-        }
-      ]
-    },
-    "a_drop_grant_resumes": {
-      "defect": "The end of a suspension asks for the right to drop.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/lifecycle/verb_step.rs",
-          "find": "        Verb::Resume => Some(AccessVerb::Resume),\n        // A Drop",
-          "replace": "        Verb::Resume => Some(AccessVerb::Drop),\n        // A Drop"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/cell_call_access/laws.rs",
-          "function": "each_act_is_ordered_with_its_own_bit",
-          "category": "assertion failed"
-        }
-      ]
-    },
     "lifecycle_observations_escape_their_grant": {
-      "defect": "A directory read admits lifecycle observations.",
+      "defect": "A directory reader sees suspensions without lifecycle authority.",
       "mutate": [
         {
           "file": "rust/crates/adapter-services/src/cell/service/call_step.rs",
-          "find": "CellCall::ReadSuspension | CellCall::ListForks => OpenTo::Lifecycle,\n    }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_spec(out =>",
-          "replace": "CellCall::ReadSuspension | CellCall::ListForks => OpenTo::Readers,\n    }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_spec(out =>"
+          "find": "fn open_to(call: CellCall) -> OpenTo {\n    match call {\n        CellCall::WatchSession | CellCall::Heads | CellCall::SealsAfter | CellCall::RestoreChain\n | CellCall::ServingScope\n        | CellCall::WriterContinuation | CellCall::DatabaseEnd | CellCall::ConfirmScopes => OpenTo::Readers,\n        CellCall::ReadSuspension => OpenTo::Lifecycle,",
+          "replace": "fn open_to(call: CellCall) -> OpenTo {\n    match call {\n        CellCall::WatchSession | CellCall::Heads | CellCall::SealsAfter | CellCall::RestoreChain\n | CellCall::ServingScope\n        | CellCall::WriterContinuation | CellCall::DatabaseEnd | CellCall::ConfirmScopes => OpenTo::Readers,\n        CellCall::ReadSuspension => OpenTo::Readers,"
         }
       ],
       "expect": [
@@ -269,13 +73,13 @@
         }
       ]
     },
-    "no_verb_is_promised_an_access": {
-      "defect": "Every verb is promised to be one that nobody gets.",
+    "wrong_grant_for_drop": {
+      "defect": "Drop uses the access bit for Resume.",
       "mutate": [
         {
           "file": "rust/crates/adapter-services/src/cell/lifecycle/verb_step.rs",
-          "find": "returns needed(verb)",
-          "replace": "returns needed(Verb::SealTerminal)"
+          "find": "pub(super) fn needed(verb: Verb) -> AccessVerb {\n    match verb {\n        Verb::Drop => AccessVerb::Drop,",
+          "replace": "pub(super) fn needed(verb: Verb) -> AccessVerb {\n    match verb {\n        Verb::Drop => AccessVerb::Resume,"
         }
       ],
       "expect": [
@@ -283,26 +87,74 @@
           "file": "rust/crates/adapter-services/src/cell/lifecycle/verb_step.rs",
           "function": "needed",
           "category": "postcondition not satisfied"
-        },
+        }
+      ]
+    },
+    "wrong_grant_for_restore": {
+      "defect": "Restore uses the access bit for ReadSuspension.",
+      "mutate": [
         {
-          "file": "verification/verus/cell_call_access/laws.rs",
-          "function": "the_list_of_forks_and_the_drop_are_two_rights",
-          "category": "assertion failed"
-        },
+          "file": "rust/crates/adapter-services/src/cell/lifecycle/verb_step.rs",
+          "find": "pub(super) fn needed(verb: Verb) -> AccessVerb {\n    match verb {\n        Verb::Drop => AccessVerb::Drop,\n        Verb::Restore => AccessVerb::Restore,",
+          "replace": "pub(super) fn needed(verb: Verb) -> AccessVerb {\n    match verb {\n        Verb::Drop => AccessVerb::Drop,\n        Verb::Restore => AccessVerb::ReadSuspension,"
+        }
+      ],
+      "expect": [
         {
-          "file": "verification/verus/cell_call_access/laws.rs",
-          "function": "who_drops_a_database_and_lists_its_forks_holds_both_rights",
-          "category": "assertion failed"
-        },
+          "file": "rust/crates/adapter-services/src/cell/lifecycle/verb_step.rs",
+          "function": "needed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "wrong_grant_for_suspend": {
+      "defect": "Suspend uses the access bit for Resume.",
+      "mutate": [
         {
-          "file": "verification/verus/cell_call_access/laws.rs",
-          "function": "each_act_is_ordered_with_its_own_bit",
-          "category": "assertion failed"
-        },
+          "file": "rust/crates/adapter-services/src/cell/lifecycle/verb_step.rs",
+          "find": "pub(super) fn needed(verb: Verb) -> AccessVerb {\n    match verb {\n        Verb::Drop => AccessVerb::Drop,\n        Verb::Restore => AccessVerb::Restore,\n        Verb::Suspend => AccessVerb::Suspend,",
+          "replace": "pub(super) fn needed(verb: Verb) -> AccessVerb {\n    match verb {\n        Verb::Drop => AccessVerb::Drop,\n        Verb::Restore => AccessVerb::Restore,\n        Verb::Suspend => AccessVerb::Resume,"
+        }
+      ],
+      "expect": [
         {
-          "file": "verification/verus/cell_call_access/laws.rs",
-          "function": "split_access_requires_children",
-          "category": "assertion failed"
+          "file": "rust/crates/adapter-services/src/cell/lifecycle/verb_step.rs",
+          "function": "needed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "wrong_grant_for_read_suspension": {
+      "defect": "ReadSuspension uses the access bit for Suspend.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/cell/lifecycle/verb_step.rs",
+          "find": "pub(super) fn needed(verb: Verb) -> AccessVerb {\n    match verb {\n        Verb::Drop => AccessVerb::Drop,\n        Verb::Restore => AccessVerb::Restore,\n        Verb::Suspend => AccessVerb::Suspend,\n        Verb::ReadSuspension => AccessVerb::ReadSuspension,",
+          "replace": "pub(super) fn needed(verb: Verb) -> AccessVerb {\n    match verb {\n        Verb::Drop => AccessVerb::Drop,\n        Verb::Restore => AccessVerb::Restore,\n        Verb::Suspend => AccessVerb::Suspend,\n        Verb::ReadSuspension => AccessVerb::Suspend,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/cell/lifecycle/verb_step.rs",
+          "function": "needed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "wrong_grant_for_resume": {
+      "defect": "Resume uses the access bit for Drop.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/cell/lifecycle/verb_step.rs",
+          "find": "pub(super) fn needed(verb: Verb) -> AccessVerb {\n    match verb {\n        Verb::Drop => AccessVerb::Drop,\n        Verb::Restore => AccessVerb::Restore,\n        Verb::Suspend => AccessVerb::Suspend,\n        Verb::ReadSuspension => AccessVerb::ReadSuspension,\n        Verb::Resume => AccessVerb::Resume,",
+          "replace": "pub(super) fn needed(verb: Verb) -> AccessVerb {\n    match verb {\n        Verb::Drop => AccessVerb::Drop,\n        Verb::Restore => AccessVerb::Restore,\n        Verb::Suspend => AccessVerb::Suspend,\n        Verb::ReadSuspension => AccessVerb::ReadSuspension,\n        Verb::Resume => AccessVerb::Drop,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/cell/lifecycle/verb_step.rs",
+          "function": "needed",
+          "category": "postcondition not satisfied"
         }
       ]
     }

@@ -18,6 +18,15 @@ pub enum Verb {
     Resume,
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match verb {
+        Verb::Drop => AccessVerb::Drop,
+        Verb::Restore => AccessVerb::Restore,
+        Verb::Suspend => AccessVerb::Suspend,
+        Verb::ReadSuspension => AccessVerb::ReadSuspension,
+        Verb::Resume => AccessVerb::Resume,
+    },
+))]
 pub(super) fn needed(verb: Verb) -> AccessVerb {
     match verb {
         Verb::Drop => AccessVerb::Drop,
