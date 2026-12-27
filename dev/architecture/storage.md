@@ -824,6 +824,7 @@ The passive owner below it is [rtdb-typed-memory](../../rust/crates/typed-memory
 The [standalone example](../../rust/crates/typed-memory/examples/local.rs) creates a table, checkpoints it, writes a row, reopens and reads its changes without a server.
 Use `LocalDatabase::memory` for volatile use.
 For durable databases and families pass `rtdb_embedded::Directory::new(path)` to `create` once under an existing parent, then to `open` with the same identity and secret key.
+After an interrupted `create`, `Directory::present` is false and the same `create` starts again.
 The caller supplies the principal, visibility and time and keeps the key outside the directory.
 Call `witness_time` before admitting physically bounded retry keys and advance it explicitly as physical time passes.
 The database folds that lower bound monotonically across restarts.

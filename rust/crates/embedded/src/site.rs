@@ -8,6 +8,9 @@
 //! | `log/` | Logkeeper's local log |
 //! | `images/` | the checkpoint images and their roots, all sealed |
 //!
+//! An opaque journal (`journal`) is created by the same steps, with `cache.lock` and `keeper/` in place of the locks and
+//! directories above.
+//!
 //! The session lock keeps two processes from one database, and says so at once. Who may write is decided by the head register
 //! of the log alone. A lock that the system lost costs an answer, never a decision.
 use std::{fmt, fs::{self, DirBuilder, File, OpenOptions, TryLockError}, io::{self, Write as _}, path::{Path, PathBuf}, sync::Arc};
@@ -25,6 +28,8 @@ pub(crate) const CREATING: &str = "creating";
 const LOG: &str = "log";
 pub(crate) const IMAGES: &str = "images";
 const STAGED: &str = ".tmp";
+/// The lock of an opaque journal.
+pub(crate) const CACHE_LOCK: &str = "cache.lock";
 
 /// Another process, or another handle of this one, has the database open.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -98,15 +103,15 @@ impl Site {
     }
 }
 
-/// Whether `path` holds a database. A directory with anything else in it does too: nothing is created over it, and it does
-/// not open.
+/// Whether `path` holds a database or a journal. A directory with anything else in it does too: nothing is created over it,
+/// and it does not open.
 pub(crate) fn present(path: &Path) -> io::Result<bool> {
     let exists = path.try_exists()?;
     let creating = exists && path.join(CREATING).try_exists()?;
     if !site_step::may_hold(exists, creating) { return Ok(false); }
     for entry in fs::read_dir(path)? {
         let name = entry?.file_name();
-        if name != LOCK && name != IMAGE_LOCK { return Ok(true); }
+        if name != LOCK && name != IMAGE_LOCK && name != CACHE_LOCK { return Ok(true); }
     }
     Ok(false)
 }

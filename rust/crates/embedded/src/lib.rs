@@ -47,6 +47,10 @@ pub struct Directory(PathBuf);
 impl Directory {
     pub fn new(path: impl AsRef<Path>) -> Self { Self(path.as_ref().to_owned()) }
 
+    /// Whether a creation was completed here. After an interrupted one this is false, no opening succeeds and the next
+    /// creation starts again. It is true for a directory that holds anything else, since nothing is created over that.
+    pub fn present(&self) -> io::Result<bool> { site::present(self.path()) }
+
     pub(crate) fn path(&self) -> &Path { &self.0 }
 }
 

@@ -50,6 +50,9 @@ The database and log coordinate these parts.
 
 A missing session lock cannot let a successor take over during delivery. Keep the image lock file in place and use a filesystem that honors shared and exclusive locks.
 An existing directory without its log or its images never opens as an empty database.
+The creation of a database or of an opaque journal writes the file `creating` before any content and removes it last, under the lock of the directory.
+A directory that still has the file holds nothing yet: it does not open, and the next `create` empties it and starts again.
+`Directory::present` tells a host which of the two calls to make. The existence of the path does not.
 The simulator stores creation markers, images and roots on the keeper's simulated disk in a separate namespace.
 RTDB chooses their names and publication order. The disk owns staging, recovery of unfinished publications, faults and crashes.
 Local keeper stores and RTDB's image directory both require full sync on Apple platforms.

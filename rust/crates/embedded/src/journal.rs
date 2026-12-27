@@ -1,7 +1,8 @@
 //! The opaque journal of a family or of a registered installation, over Logkeeper's local journal.
 //! A standalone database keeps typed decisions instead, see [`crate::Directory`] and `log`.
-use std::{fs::{DirBuilder, File, OpenOptions}, io};
+use std::{fs::{File, OpenOptions}, io, path::Path};
 
+use logkeeper_durable::{SyncPolicy, sync_directory};
 use logkeeper_local::{Journal as LocalLog, PublicationError, simulation};
 pub use logkeeper_local::simulation::{Disk, File as SimFile};
 use rtdb_effects::journal::{AnswerGuard, CommitError, Expectation, Held, Position, Settlement, Write};
@@ -9,10 +10,13 @@ use sha2::{Digest, Sha256};
 
 use rtdb_effects::journal::{Journal, JournalDirectory, Kind, Replay};
 
-use crate::Directory;
+use crate::{Directory, site};
 use self::journal_step::{Registration, Standing};
 
 mod journal_step;
+
+/// Where Logkeeper keeps the journal inside its directory.
+const KEEPER: &str = "keeper";
 
 /// How the local log registers a journal of `kind`.
 fn registered(kind: Kind) -> Registration {
@@ -39,46 +43,44 @@ struct BoundJournal {
     _cache: Option<File>,
 }
 
+/// Takes the lock of the journal in `path`, or says at once that another opening or creation has it.
+fn lock_cache(path: &Path, options: &OpenOptions) -> io::Result<File> {
+    let file = options.open(path.join(site::CACHE_LOCK))?;
+    file.try_lock().map_err(io::Error::from)?;
+    Ok(file)
+}
+
 impl JournalDirectory for Directory {
+    /// The journal exists once its first image is held. A creation that ended before that is started again by the next one.
     fn create(self, kind: Kind, id: [u8; 16], key: [u8; 32], image: &[u8]) -> io::Result<Box<dyn Journal>> {
         if !journal_step::image_fits(image.len(), logkeeper_local::MAX_LOCAL_BYTES) {
             return Err(io::ErrorKind::InvalidInput.into());
         }
-        let path = self.path();
-        let mut builder = DirBuilder::new();
-        let mut options = OpenOptions::new();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
-            builder.mode(0o700);
-            options.mode(0o600);
-        }
-        builder.create(path)?;
-        let path = path.canonicalize()?;
+        let path = site::claim(self.path())?;
+        // A family takes the lock too, until it exists: a second creation would remove what the first one is writing.
+        let creation = lock_cache(&path, &site::private_file())?;
+        site::begin(&path, &[KEEPER])?;
         let registration = registered(kind);
-        let cache = if journal_step::excludes_caches(registration) {
-            let file = options.read(true).write(true).create_new(true).open(path.join("cache.lock"))?;
-            file.try_lock().map_err(io::Error::from)?;
-            Some(file)
-        } else { None };
-        logkeeper_durable::sync_directory(path.parent().ok_or(io::ErrorKind::InvalidInput)?, logkeeper_durable::SyncPolicy::Full)?;
         let installation = installation(registration, id);
-        let mut log = LocalLog::create(path.join("keeper"), installation, id, key)?;
+        let mut log = LocalLog::create(path.join(KEEPER), installation, id, key)?;
         log.checkpoint(0, image).map_err(io::Error::other)?;
+        site::finish(&path)?;
+        let cache = journal_step::excludes_caches(registration).then_some(creation);
         Ok(Box::new(BoundJournal { log: Backend::Local(Box::new(log)), installation, _cache: cache }))
     }
 
     fn open(self, kind: Kind, id: [u8; 16], key: [u8; 32]) -> io::Result<Box<dyn Journal>> {
-        let path = self.path();
-        let path = path.canonicalize()?;
+        let path = self.path().canonicalize()?;
+        // A journal that is complete stays so, and no creation touches it any more.
+        if !site::present(&path)? { return Err(io::ErrorKind::NotFound.into()); }
         let registration = registered(kind);
         let cache = if journal_step::excludes_caches(registration) {
-            let file = OpenOptions::new().read(true).write(true).open(path.join("cache.lock"))?;
-            file.try_lock().map_err(io::Error::from)?;
-            Some(file)
+            Some(lock_cache(&path, OpenOptions::new().read(true).write(true))?)
         } else { None };
+        // The creation can have ended between the removal of its marker and the sync. The marker must not return after this.
+        sync_directory(&path, SyncPolicy::Full)?;
         let installation = installation(registration, id);
-        let log = LocalLog::open(path.join("keeper"), installation, id, key)?;
+        let log = LocalLog::open(path.join(KEEPER), installation, id, key)?;
         Ok(Box::new(BoundJournal { log: Backend::Local(Box::new(log)), installation, _cache: cache }))
     }
 
@@ -208,19 +210,20 @@ impl Directory {
     /// installation exclusively and supplies an already protected body.
     /// No held object, register or acknowledged ordinal is edited.
     pub fn tear_staged_write(&self, protected: &[u8], offset: u64) -> io::Result<u64> {
-        logkeeper_local::test_support::tear_staged_write(&self.path().join("keeper"), protected, offset)
+        logkeeper_local::test_support::tear_staged_write(&self.path().join(KEEPER), protected, offset)
     }
 
     pub fn staged_write_exists(&self) -> io::Result<bool> {
-        logkeeper_local::test_support::staged_write_exists(&self.path().join("keeper"))
+        logkeeper_local::test_support::staged_write_exists(&self.path().join(KEEPER))
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use std::{io, sync::{Arc, Mutex}};
+    use std::{fs, io, path::Path, sync::{Arc, Mutex}};
 
-    use super::{Disk, JournalDirectory, SimFile, Simulated};
+    use super::{Disk, JournalDirectory, KEEPER, SimFile, Simulated, lock_cache};
+    use crate::{Directory, site};
     use rtdb_effects::journal::{CommitError, Held, Kind, Position, Settlement, Write};
 
     #[derive(Default)]
@@ -258,6 +261,77 @@ mod tests {
         }
         fn append_synced(&self, bytes: &[u8]) -> io::Result<()> {
             self.write(|files| files.tail.extend_from_slice(bytes))
+        }
+    }
+
+    const ID: [u8; 16] = [1; 16];
+    const KEY: [u8; 32] = [2; 32];
+
+    fn create(path: &Path, kind: Kind, image: &[u8]) -> io::Result<Box<dyn super::Journal>> {
+        JournalDirectory::create(Directory::new(path), kind, ID, KEY, image)
+    }
+
+    fn open(path: &Path, kind: Kind) -> io::Result<Box<dyn super::Journal>> {
+        JournalDirectory::open(Directory::new(path), kind, ID, KEY)
+    }
+
+    #[test]
+    fn an_interrupted_creation_does_not_open_and_starts_again() {
+        // What is on the disk after a crash at each step of a creation.
+        let interruptions: [fn(&Path, Kind); 5] = [
+            |path, _| fs::create_dir(path).unwrap(),
+            |path, _| {
+                fs::create_dir(path).unwrap();
+                fs::write(path.join(site::CACHE_LOCK), b"").unwrap();
+            },
+            |path, _| {
+                fs::create_dir(path).unwrap();
+                fs::write(path.join(site::CACHE_LOCK), b"").unwrap();
+                fs::write(path.join(site::CREATING), b"").unwrap();
+            },
+            |path, _| {
+                fs::create_dir_all(path.join(KEEPER).join("keys-primary")).unwrap();
+                fs::write(path.join(KEEPER).join("lock"), b"").unwrap();
+                fs::write(path.join(site::CACHE_LOCK), b"").unwrap();
+                fs::write(path.join(site::CREATING), b"").unwrap();
+            },
+            |path, kind| {
+                drop(create(path, kind, b"interrupted").unwrap());
+                fs::write(path.join(site::CREATING), b"").unwrap();
+            },
+        ];
+        for kind in [Kind::Family, Kind::Installation, Kind::Attachment] {
+            for (step, interrupt) in interruptions.iter().enumerate() {
+                let parent = tempfile::tempdir().unwrap();
+                let path = parent.path().join("journal");
+                interrupt(&path, kind);
+                assert!(!Directory::new(&path).present().unwrap(), "step {step}");
+                assert_eq!(open(&path, kind).err().unwrap().kind(), io::ErrorKind::NotFound, "step {step}");
+
+                let mut journal = create(&path, kind, b"birth").unwrap();
+                assert!(Directory::new(&path).present().unwrap(), "step {step}");
+                assert_eq!((journal.root(), journal.end()), ((0, b"birth".as_slice()), 0), "step {step}");
+                journal.append(b"first").unwrap();
+                drop(journal);
+                assert_eq!(create(&path, kind, b"again").err().unwrap().kind(), io::ErrorKind::AlreadyExists);
+                let reopened = open(&path, kind).unwrap();
+                assert_eq!((reopened.root(), reopened.end()), ((0, b"birth".as_slice()), 1), "step {step}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_creation_removes_nothing_of_another_that_is_under_way() {
+        for kind in [Kind::Family, Kind::Installation, Kind::Attachment] {
+            let parent = tempfile::tempdir().unwrap();
+            let path = site::claim(&parent.path().join("journal")).unwrap();
+            let first = lock_cache(&path, &site::private_file()).unwrap();
+            site::begin(&path, &[KEEPER]).unwrap();
+            fs::create_dir(path.join(KEEPER)).unwrap();
+            assert_eq!(create(&path, kind, b"second").err().unwrap().kind(), io::ErrorKind::WouldBlock);
+            assert!(path.join(KEEPER).is_dir());
+            drop(first);
+            assert_eq!(create(&path, kind, b"second").unwrap().root(), (0, b"second".as_slice()));
         }
     }
 
