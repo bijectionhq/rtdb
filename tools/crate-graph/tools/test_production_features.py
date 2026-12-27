@@ -105,6 +105,7 @@ class ProductionFeatures(unittest.TestCase):
         packages = clean()
         packages["rtdb-embedded"][0].append(dep("rtdb-effects", ["deterministic"]))
         self.assertEqual(production_features.problems(meta(**packages)), [
+            "rtdb-ffi reaches simulation or test feature rtdb-effects/deterministic",
             "rtdb-embedded reaches simulation or test feature rtdb-effects/deterministic",
         ])
 

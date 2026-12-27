@@ -399,6 +399,13 @@ class Architecture(unittest.TestCase):
 
     def test_each_forbidden_edge_fires_under_every_dependency_kind(self):
         self.assertEqual(set(ideal.FORBIDDEN), {
+            ('rtdb-cell-custody', 'rtdb-cell-ingress'),
+            ('rtdb-cell-ingress', 'rtdb-cell'),
+            ('rtdb-dr-export', 'rtdb-writer'),
+            ('rtdb-flush-cut', 'rtdb-writer'),
+            ('rtdb-pool-feed', 'rtdb-cell'),
+            ('rtdb-writer-index', 'rtdb-writer'),
+            ('rtdb-writer-retention', 'rtdb-writer'),
             ('rtdb-adapter-api', 'rtdb-cell'),
             ('rtdb-adapter-api', 'rtdb-cell-membership'),
             ('rtdb-adapter-api', 'rtdb-cell-records'),
