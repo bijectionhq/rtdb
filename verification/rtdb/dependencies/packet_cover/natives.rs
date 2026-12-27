@@ -10,7 +10,7 @@ use crate::sign_kind::SignKind;
 use crate::{Digest32, lineage};
 use vstd::prelude::*;
 
-pub type SegmentGenesis = lineage::SegmentGenesis<(), (), (), Checkpoint, ()>;
+pub type SegmentGenesis = lineage::SegmentGenesis<(), (), (), Checkpoint>;
 
 verus! {
 
@@ -53,7 +53,7 @@ impl SegmentHeader {
     pub fn id(&self) -> SegmentId { loop {} }
 }
 
-impl lineage::SegmentGenesis<(), (), (), Checkpoint, ()> {
+impl lineage::SegmentGenesis<(), (), (), Checkpoint> {
     #[verifier::exec_allows_no_decreases_clause]
     pub fn id(&self) -> SegmentId { loop {} }
 }
