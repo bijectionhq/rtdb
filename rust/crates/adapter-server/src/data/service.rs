@@ -71,7 +71,7 @@ use crate::protocol::{
     proto::{self, SubmitRequest, refusal::Reason},
     status::{
         cancelled_status, feed_effect, feed_status, forbidden_status, internal_status, pin_needs_write, read_status, settled_refusal, status_from_anomaly,
-        RefusalVerbExt as _, WriteStatus, status_from_external, status_from_refusal, unavailable_status, unsupported_status, write_of,
+        RefusalVerbExt as _, WriteRefused, WriteStatus, status_from_external, status_from_refusal, unavailable_status, unsupported_status, write_of,
     },
 };
 use rtdb_auth::chain::ChainAdmission;
@@ -1789,7 +1789,8 @@ impl DataService {
                 if let Some(proto::pin_feed_reply::Outcome::Recorded(cut)) = &answered.reply.outcome {
                     answered.reply.clock_bounds = call.clock_bounds_evidence(cut)
                         .map_err(|reason| WriteStatus::of_handler(Verb::PinFeed, status_from_refusal(
-                            proto::Refusal::for_verb(Verb::PinFeed, reason, answered.handed_off),
+                            // The pin is recorded.
+                            proto::Refusal::for_write(Verb::PinFeed, WriteRefused::open(reason)),
                             "Pin feed clock bounds unavailable",
                         )))?;
                 }

@@ -7,7 +7,7 @@ use rtdb_value::{error::Anomaly, outcome::Fate};
 use tonic::Status;
 
 use super::{
-    Effect, Reason, Refusal, RefusalEffect, Verb, cancelled_status, decode_status_refusal, effect_behind, lost_effect,
+    Effect, Reason, Refusal, RefusalEffect, Verb, cancelled_status, decode_status_refusal, effect_behind, lost_effect, pin_reason,
     status_before_handoff, status_from_anomaly, status_from_verb_anomaly, status_step, unappended_write_status,
     unsettled_write_status,
 };
@@ -43,7 +43,11 @@ impl WriteRefused {
 
     pub(super) fn told(self, verb: Verb) -> Refusal {
         let effect = self.effect(verb);
-        Refusal::new(self.reason, effect)
+        let reason = match verb {
+            Verb::PinFeed | Verb::ReleaseFeedPin => pin_reason(self.reason, effect),
+            _ => self.reason,
+        };
+        Refusal::new(reason, effect)
     }
 
     pub(crate) fn into_reason(self) -> Reason { self.reason }

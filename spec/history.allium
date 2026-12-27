@@ -902,6 +902,8 @@ entity FeedPin {
     -- Its compaction horizon, restorable floor raise, flush and collection use the same durable register.
     -- The hold stays on the database through writer takeover and pool movement.
     -- An unhold releases the durable floor before answering.
+    -- A hold or an unhold whose outcome the writer cannot tell refuses PinFloorUntaken with MAY_HAVE_APPLIED, and the same request under the same pin id settles it.
+    -- Unavailable is told of a hold or an unhold only with NOT_APPLIED, or by a status that no RTDB node typed.
     -- Before queue admission a cancelled caller has ordered nothing.
     -- Once queued the writer owns release independently of reply delivery.
     -- Absence orders a close unless the name is already closed, so a delayed acquisition cannot take the slot while that close is retained.

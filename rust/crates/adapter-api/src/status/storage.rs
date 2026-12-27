@@ -78,7 +78,7 @@ pub fn unapplied_class(reason: &Reason) -> OutcomeClass {
         Reason::Unavailable(_) | Reason::IncompleteHistory(_) | Reason::NotWriter(_) | Reason::Redirect(_) | Reason::Moved(_)
         | Reason::SealUnavailable(_) | Reason::NotResident(_) | Reason::IndexBuilding(_) | Reason::VectorUncalibrated(_)
         | Reason::NotSeat(_) | Reason::ErasureBehind(_) | Reason::EraseStagingHeld(_) | Reason::ErasureFenced(_)
-        | Reason::SpanBusy(_) | Reason::NoBirthPool(_) | Reason::ReadOvertaken(_) => return PASSES,
+        | Reason::SpanBusy(_) | Reason::NoBirthPool(_) | Reason::ReadOvertaken(_) | Reason::PinFloorUntaken(_) => return PASSES,
 
         Reason::Internal(_) | Reason::UnrecordableDecision(_) | Reason::ReplicationDiffers(_) | Reason::KeyMissing(_)
         | Reason::ConfigurationDrift(_) | Reason::ClockExhausted(_) => return STAYS,

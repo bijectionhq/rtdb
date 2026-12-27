@@ -53,6 +53,27 @@ fn only_a_feed_that_asked_for_a_pin_ends_unsettled() {
     assert_eq!(bare.effect(), Effect::MayHaveApplied);
 }
 
+/// (Unrun.)
+#[test]
+fn only_a_named_pin_whose_floor_nobody_can_tell_is_refused_as_untaken() {
+    use refusal::Effect;
+
+    let lost = || Reason::Unavailable(Empty {});
+    let untaken = Some(Reason::PinFloorUntaken(Empty {}));
+    for verb in [Verb::PinFeed, Verb::ReleaseFeedPin] {
+        let refusal = Refusal::for_write(verb, WriteRefused::open(lost()));
+        assert_eq!((refusal.effect(), &refusal.reason), (Effect::MayHaveApplied, &untaken));
+        let retired = Refusal::for_write(verb, WriteRefused::settled(Reason::BasisRetired(Default::default())));
+        assert_eq!((retired.effect(), retired.reason), (Effect::NotApplied, Some(Reason::BasisRetired(Default::default()))));
+    }
+    assert_eq!(Refusal::for_write(Verb::RaiseFloor, WriteRefused::open(lost())).reason, Some(lost()));
+    let enrolment = feed_refusal(FeedPin::Asked, lost());
+    assert_eq!((enrolment.effect(), enrolment.reason), (Effect::MayHaveApplied, untaken));
+    for pin in [FeedPin::Unasked, FeedPin::Held] {
+        assert_eq!(feed_refusal(pin, lost()).reason, Some(lost()));
+    }
+}
+
 #[test]
 fn every_adapter_rpc_has_a_verb_or_an_operator_owned_outcome() {
     use std::collections::BTreeSet;
@@ -141,6 +162,7 @@ fn all_reasons() -> Vec<Reason> {
         Reason::KeyMissing(Empty {}),
         Reason::Unavailable(Empty {}),
         Reason::ReplicationDiffers(Empty {}),
+        Reason::PinFloorUntaken(Empty {}),
         Reason::Unauthorized(refusal::Unauthorized {
             root_id: Some("operator".into()), root_version: Some(3), current_root_version: Some(5), root_pool: None, outside_footprint_audience: false, outside_pool_ceiling: false,
         }),
@@ -322,6 +344,7 @@ fn is_ambiguous_after_write_handoff(reason: &Reason) -> bool {
         reason,
         Reason::Unavailable(_)
             | Reason::ReplicationDiffers(_)
+            | Reason::PinFloorUntaken(_)
             | Reason::SealUnavailable(_)
             | Reason::RetryUnverifiable(_)
             | Reason::RetryHistoryLost(_)
@@ -340,6 +363,7 @@ fn a_submit_session_ends_on_a_refusal_against_its_binding_or_of_a_request_that_c
             reason,
             Reason::Unavailable(_)
                 | Reason::ReplicationDiffers(_)
+                | Reason::PinFloorUntaken(_)
                 | Reason::Fenced(_)
                 | Reason::WriterEpochStale(_)
                 | Reason::LogRegressed(_)
@@ -607,7 +631,6 @@ fn busy_refusals_keep_their_code_or_dedicated_arm_in_hosted_replies_and_grpc() {
     };
     let mut cases = vec![
         generic(AnomalyCode::new("rtdb.shard/merge-folding", Kind::Busy(BusyKind::Busy))),
-        generic(AnomalyCode::new("rtdb.shard/floor-untaken", Kind::Busy(BusyKind::Busy))),
         generic(rtdb_budget::errors::MEMORY_BUDGET_EXCEEDED),
         (rtdb_writer::errors::STAGING_EXHAUSTED, Reason::StagingExhausted(Empty {})),
         (rtdb_catalog::errors::ERASURE_BEHIND, Reason::ErasureBehind(Empty {})),

@@ -173,6 +173,7 @@ fn leaf(reason: &Reason) -> Kind {
         // The same feed can be opened again at the same cursor.
         Reason::ReadOvertaken(_) => Kind::Busy(BusyKind::Busy),
         Reason::Unavailable(_) | Reason::SealUnavailable(_) | Reason::Withheld(_) => Kind::Unavailable(UnavailableKind::Unavailable),
+        Reason::PinFloorUntaken(_) => Kind::Unavailable(UnavailableKind::OutcomeUnknown),
         Reason::KeyMissing(_) => Kind::Unavailable(UnavailableKind::KeyMissing),
         Reason::ReplicationDiffers(_) => Kind::Unavailable(UnavailableKind::ReplicationDiffers),
         Reason::VectorUncalibrated(_) => Kind::Unavailable(UnavailableKind::VectorUncalibrated),
@@ -276,6 +277,13 @@ mod tests {
         assert_eq!(anomaly_of_reason(&reason_for_anomaly(&early)).remedy(), early.remedy());
         let moved = Anomaly::moved("pool-b".to_owned(), 4);
         assert_eq!(anomaly_of_reason(&reason_for_anomaly(&moved)).moved_to(), Some(("pool-b", 4)));
+    }
+
+    /// (Unrun.)
+    #[test]
+    fn an_untaken_pin_floor_is_an_unknown_outcome_that_the_same_request_settles() {
+        let told = refused(&Refusal::new(Reason::PinFloorUntaken(Default::default()), RefusalEffect::MayHaveApplied));
+        assert_eq!((told.kind.clone(), told.effect()), (Kind::Unavailable(UnavailableKind::OutcomeUnknown), OutcomeEffect::MayHaveApplied));
     }
 
     #[test]

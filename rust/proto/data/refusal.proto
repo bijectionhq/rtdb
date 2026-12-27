@@ -1023,6 +1023,12 @@ message Refusal {
     // DEFINITE (NOT_APPLIED): read what stands, and send a new request made from it. A hold that names nothing standing is
     // never sent again without its mark to get past this.
     Conflict conflict = 181;
+    // MAY_HAVE_APPLIED: the writer had the request for this caller's named pin (PinFeed, ReleaseFeedPin or
+    // ChangesOpen.cursor_pin_id), and RTDB can not tell whether it took the floor of the pin, or gave it up. Send the same
+    // request again with the same pin id: it settles the pin, and a pin that is held stays the one it was. Until then count
+    // the pin as held for its slot, and do not count on the history that it would keep. A request for a pin that never
+    // reached the writer is refused unavailable with NOT_APPLIED.
+    Empty pin_floor_untaken = 182;
   }
   reserved 139;
   reserved "edep_floor_unwitnessed";

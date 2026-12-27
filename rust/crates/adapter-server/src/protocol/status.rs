@@ -128,7 +128,17 @@ pub(crate) fn told_of(write: WriteState) -> RefusalEffect {
 /// The refusal that ends a change feed. An open that enrols no cursor pin is a read.
 pub(crate) fn feed_refusal(pin: FeedPin, reason: Reason) -> Refusal {
     let effect = feed_effect(pin, &reason);
+    let reason = if pin == FeedPin::Asked { pin_reason(reason, effect) } else { reason };
     Refusal::new(reason, effect)
+}
+
+/// The reason that a refused request for a named pin tells. Where nobody knows whether the writer took the pin's floor, or
+/// gave it up, the refusal says that, and the caller settles it with the same request.
+fn pin_reason(reason: Reason, effect: RefusalEffect) -> Reason {
+    match reason {
+        Reason::Unavailable(_) if effect == RefusalEffect::MayHaveApplied => Reason::PinFloorUntaken(Empty {}),
+        reason => reason,
+    }
 }
 
 /// `refusal` as the end of a change feed. It speaks for the cursor pin of the feed too.
@@ -187,7 +197,7 @@ pub(crate) fn feed_open_status(pin: FeedPin, error: Status) -> Status {
 fn class(reason: &Reason) -> Class {
     match reason {
         // This node reaches no writer of a log that another replication policy wrote.
-        Reason::Unavailable(_) | Reason::ReplicationDiffers(_) => Class::Lost,
+        Reason::Unavailable(_) | Reason::ReplicationDiffers(_) | Reason::PinFloorUntaken(_) => Class::Lost,
         Reason::Cancelled(_) => Class::Stopped,
         Reason::Internal(_) => Class::Fault,
         Reason::UnrecordableDecision(_) => Class::OwnRecord,
