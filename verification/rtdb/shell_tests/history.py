@@ -162,6 +162,27 @@ class HistoryShellTests(ShellCase):
         ):
             self.check_forbidden_replacements(shell, law, original, (mutant,))
 
+    def test_blob_deletions_keep_the_observed_tag(self):
+        for law, original, mutant in (
+            ("consultation forwards only the requested key and tag",
+             "self.inner.delete_tagged(key, tag)", "self.inner.delete_tagged(key, other)"),
+            ("provider deletion requires the supplied tag to be unchanged",
+             "match store.delete(name, Some(tag)).await", "match store.delete(name, None).await"),
+            ("provider retirement deletes the version it read and checks absence",
+             "store.delete(name, Some(tag)).await.map_err", "store.delete(name, None).await.map_err"),
+            ("tagged retirement goes through the conditional provider delete",
+             "BlobStore::delete_tagged(self, key, tag)", "BlobStore::delete_tagged(self, key, other)"),
+        ):
+            self.check_rejected_replacements("deletion-sites", law, original, (mutant,))
+        self.check_forbidden_replacements(
+            "deletion-sites", "consultation issues another delete", "self.inner.delete_tagged(key, tag)",
+            ("{ self.inner.delete_tagged(key, tag).await?; self.inner.delete_tagged(key, tag) }",),
+        )
+        self.check_forbidden_replacements(
+            "deletion-sites", "provider issues another delete", "match store.delete(name, Some(tag)).await",
+            ("store.delete(name, None).await?; match store.delete(name, Some(tag)).await",),
+        )
+
     def test_no_deletion_takes_what_a_reader_still_asks_for(self):
         shell = "deletion-sites"
         for law, original, mutant in (

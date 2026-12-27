@@ -105,6 +105,30 @@
     },
     {
       "paths": [
+        "rust/crates/blob/src/consulted.rs"
+      ],
+      "require": {
+        "consultation forwards only the requested key and tag": "async fn delete_tagged\\(&self, key: &ObjectKey, tag: &Tag\\) -> Result<DeleteOutcome> \\{\\s*self\\.call\\(\"delete_tagged\", key\\.to_string\\(\\), self\\.inner\\.delete_tagged\\(key, tag\\)\\)\\.await\\s*\\}"
+      },
+      "forbid": {
+        "consultation issues another delete": "(?:(?:\\.|::)\\s*delete(?:_tagged)?\\s*\\(|\\bdelete_missing_ok\\s*\\()(?:[\\s\\S]*?(?:(?:\\.|::)\\s*delete(?:_tagged)?\\s*\\(|\\bdelete_missing_ok\\s*\\()){1}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/blob/src/provider.rs"
+      ],
+      "require": {
+        "provider deletion requires the supplied tag to be unchanged": "async fn delete_tagged\\(&self, key: &ObjectKey, tag: &Tag\\) -> Result<DeleteOutcome> \\{\\s*self\\.storage\\.driver\\(\\)\\.check_precondition\\(tag\\)\\?;\\s*let key = self\\.physical\\(key\\)\\?;\\s*let tag = tag\\.clone\\(\\);\\s*self\\.run\\(&ReadContext::foreground\\(\\), 0, move \\|store\\| async move \\{\\s*let name = key\\.as_str\\(\\);\\s*match store\\.get_if_changed\\(name, Some\\(&tag\\)\\)\\.await\\.map_err\\(\\|e\\| failure\\(name, e\\)\\)\\? \\{\\s*TaggedObject::Missing => return Ok\\(DeleteOutcome::Missing\\),\\s*TaggedObject::Changed\\(\\.\\.\\) => return Ok\\(DeleteOutcome::Conflict\\),\\s*TaggedObject::Unchanged => \\{\\}\\s*\\}\\s*match store\\.delete\\(name, Some\\(tag\\)\\)\\.await \\{",
+        "provider retirement deletes the version it read and checks absence": "async fn erase\\(&self, key: &ObjectKey\\) -> Result<EraseOutcome> \\{\\s*let key = self\\.physical\\(key\\)\\?;[\\s\\S]*?let name = key\\.as_str\\(\\);\\s*if let Some\\(\\(_, tag\\)\\) = store\\.get\\(name\\)\\.await\\.map_err\\(\\|e\\| failure\\(name, e\\)\\)\\? \\{\\s*store\\.delete\\(name, Some\\(tag\\)\\)\\.await\\.map_err\\(\\|e\\| failure\\(name, e\\)\\)\\?;\\s*if store\\.get\\(name\\)\\.await\\.map_err\\(\\|e\\| failure\\(name, e\\)\\.after_change\\(\\)\\)\\?\\.is_some\\(\\) \\{\\s*return Err\\(Error::Remote",
+        "tagged retirement goes through the conditional provider delete": "async fn delete_tagged\\(&self, key: &ObjectKey, tag: &Tag\\) -> Result<DeleteOutcome> \\{\\s*BlobStore::delete_tagged\\(self, key, tag\\)\\.await\\s*\\}"
+      },
+      "forbid": {
+        "provider issues another delete": "(?:(?:\\.|::)\\s*delete(?:_tagged)?\\s*\\(|\\bdelete_missing_ok\\s*\\()(?:[\\s\\S]*?(?:(?:\\.|::)\\s*delete(?:_tagged)?\\s*\\(|\\bdelete_missing_ok\\s*\\()){3}"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/*/src/**/*.rs"
       ],
       "exclude": [
@@ -114,8 +138,9 @@
         "rust/crates/*/src/**/test_support/**/*.rs",
         "rust/crates/*/src/**/test_support.rs",
         "rust/crates/blob/src/contract.rs",
-        "rust/crates/blob/src/faulty.rs",
+        "rust/crates/blob/src/consulted.rs",
         "rust/crates/blob/src/probe.rs",
+        "rust/crates/blob/src/provider.rs",
         "rust/crates/blob/src/spaces.rs",
         "rust/crates/blob/src/store.rs",
         "rust/crates/store/src/register.rs",
