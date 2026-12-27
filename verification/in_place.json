@@ -4879,8 +4879,8 @@
         "restore_changes_placement": {
           "function": "rtdb_adapter_services::verbs::lifecycle::receipt_step::restore_scope",
           "file": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
-          "find": "predecessor >= suspended && same_place && match",
-          "replace": "predecessor >= suspended && match"
+          "find": "    predecessor >= suspended && same_place\n",
+          "replace": "    predecessor >= suspended\n"
         },
         "restore_changes_position": {
           "function": "rtdb_adapter_services::verbs::lifecycle::receipt_step::restores_cut",
@@ -5865,8 +5865,8 @@
         "w13_c10_native_ordered_frame": {
           "function": "rtdb_adapter_services::protocol::native::native_step::ordered_frame",
           "file": "rust/crates/adapter-services/src/protocol/native/native_step.rs",
-          "find": "    tag || lease || versions || quorum\n}",
-          "replace": "    tag || versions || quorum\n}"
+          "find": "    lease || versions || quorum\n",
+          "replace": "    versions || quorum\n"
         },
         "w13_c10_native_ordered_transaction": {
           "function": "rtdb_adapter_services::protocol::native::native_step::ordered_transaction",
@@ -7095,11 +7095,11 @@
           "find": "    capacity <= 65536\n}",
           "replace": "    capacity <= 131072\n}"
         },
-        "w8_decode_sealed_range_names_a_database": {
+        "sealed_range_ignores_seal_evidence": {
           "function": "rtdb_adapter_services::protocol::decode::data_step::asks_live_feed",
           "file": "rust/crates/adapter-services/src/protocol/decode/data_step.rs",
-          "find": "    asks.named || asks.seal_evidence || asks.event_pages || asks.enrolls\n}",
-          "replace": "    asks.seal_evidence || asks.event_pages || asks.enrolls\n}"
+          "find": "    asks.named || asks.seal_evidence || asks.event_pages\n",
+          "replace": "    asks.named || asks.event_pages\n"
         },
         "w8_decode_staged_ignores_child": {
           "function": "rtdb_adapter_services::protocol::decode::data_step::query_has_staged_edits",
@@ -7143,11 +7143,11 @@
           "find": "asked && position != Some(0) && !strict_scan",
           "replace": "asked && position != Some(0) && position != Some(1) && !strict_scan"
         },
-        "w8_verbs_read_basis_skips_edep": {
+        "read_basis_skips_evidence": {
           "function": "rtdb_adapter_services::verbs::verbs_step::read_page_basis_matches",
           "file": "rust/crates/adapter-services/src/verbs/verbs_step.rs",
-          "find": "    db_matches && speculative_matches && cut_matches && evidence_matches\n        && edep_matches\n}",
-          "replace": "    db_matches && speculative_matches && cut_matches && evidence_matches\n}"
+          "find": "    db_matches && speculative_matches && cut_matches && evidence_matches\n",
+          "replace": "    db_matches && speculative_matches && cut_matches\n"
         },
         "w8_verbs_read_stream_ignores_strict_scan": {
           "function": "rtdb_adapter_services::verbs::verbs_step::read_stream_should_stop",
@@ -10085,8 +10085,8 @@
         "w13_c03_unit_filter_ordinary_posting": {
           "function": "rtdb_catalog::unit_filter::unit_filter_step::ordinary_posting",
           "file": "rust/crates/catalog/src/unit_filter/unit_filter_step.rs",
-          "find": "    put && units && !held\n}",
-          "replace": "    units && put\n}"
+          "find": "    put && units\n",
+          "replace": "    put\n"
         },
         "w13_c03_unit_filter_probe_stride": {
           "function": "rtdb_catalog::unit_filter::unit_filter_step::probe_stride",
@@ -11678,8 +11678,8 @@
         "a_claim_gets_no_mark": {
           "function": "rtdb_cell::maintenance::meet_step::meeting",
           "file": "rust/crates/cell/src/maintenance/meet_step.rs",
-          "find": "if marks || extends || always { Meeting::Written }",
-          "replace": "if extends || always { Meeting::Written }"
+          "find": "        return if marks || extends { Meeting::Written } else { Meeting::Kept };\n",
+          "replace": "        return if extends { Meeting::Written } else { Meeting::Kept };\n"
         },
         "a_closed_route_takes_a_due": {
           "function": "rtdb_cell::maintenance::route_step::takes_by_route",
@@ -12462,8 +12462,8 @@
         "cell_same_binding": {
           "function": "rtdb_cell::lifecycle::desk::operations::operations_step::same_binding",
           "file": "rust/crates/cell/src/lifecycle/desk/operations/operations_step.rs",
-          "find": "pub(super) fn same_binding(owner: bool, name: bool, audience: bool, export: bool) -> bool {\n    owner && name && audience && export\n}",
-          "replace": "pub(super) fn same_binding(owner: bool, name: bool, audience: bool, export: bool) -> bool {\n    owner && name && export\n}"
+          "find": "    owner && name && audience\n",
+          "replace": "    owner && name\n"
         },
         "cell_scan_after_boundary": {
           "function": "rtdb_cell::control::balancer::balancer_step::scan_after",
@@ -12963,17 +12963,17 @@
           "find": "    escalated || overdue",
           "replace": "    escalated"
         },
-        "partner_birth_accepts_a_filtered_source": {
+        "partner_birth_reuses_source": {
           "function": "rtdb_cell::lifecycle::region_recovery::partner::partner_step::whole_source",
           "file": "rust/crates/cell/src/lifecycle/region_recovery/partner_step.rs",
-          "find": "if filtered || replacement == 0",
-          "replace": "if replacement == 0"
+          "find": "    if replacement == 0 || replacement == source { return false; }\n",
+          "replace": "    if replacement == 0 { return false; }\n"
         },
-        "partner_birth_accepts_a_ledger": {
+        "partner_birth_ignores_family": {
           "function": "rtdb_cell::lifecycle::region_recovery::partner::partner_step::birth_check",
           "file": "rust/crates/cell/src/lifecycle/region_recovery/partner_step.rs",
-          "find": "if immutable { return BirthCheck::Immutable; }",
-          "replace": "if !immutable { return BirthCheck::Immutable; }"
+          "find": "    if !whole || !bound || !cut || !family || since != cut_time { return BirthCheck::Mismatch; }\n",
+          "replace": "    if !whole || !bound || !cut || since != cut_time { return BirthCheck::Mismatch; }\n"
         },
         "partner_birth_ignores_the_lost_instant": {
           "function": "rtdb_cell::lifecycle::region_recovery::partner::partner_step::birth_check",
@@ -13569,11 +13569,11 @@
           "find": "    is_loss_refuted || is_loss_durable || is_head_moved\n}",
           "replace": "    is_loss_refuted || is_loss_durable\n}"
         },
-        "w11_term_outcome_maps_split_to_sealed": {
+        "sealed_terminal_outcome_is_over": {
           "function": "rtdb_cell::lifecycle::acts::terminal::terminal_step::terminal_outcome_kind",
           "file": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
-          "find": "        TerminalDecisionTag::Split => TerminalOutcomeKind::Split,",
-          "replace": "        TerminalDecisionTag::Split => TerminalOutcomeKind::Sealed,"
+          "find": "        TerminalDecisionTag::Sealed => TerminalOutcomeKind::Sealed,\n",
+          "replace": "        TerminalDecisionTag::Sealed => TerminalOutcomeKind::Over,\n"
         },
         "w11_term_qdrop_ignores_scope": {
           "function": "rtdb_cell::lifecycle::acts::terminal::terminal_step::quarantined_drop_scope_matches",
@@ -14215,20 +14215,20 @@
         "w15_c02_desk_plan": {
           "function": "rtdb_cell::lifecycle::desk::desk_step::plan",
           "file": "rust/crates/cell/src/lifecycle/desk/desk_step.rs",
-          "find": "if keeps { Plan::Fresh } else { Plan::Nothing }",
-          "replace": "if keeps { Plan::Nothing } else { Plan::Fresh }"
+          "find": "        Order::Create | Order::Fork => Plan::Named,\n",
+          "replace": "        Order::Create | Order::Fork => Plan::Nothing,\n"
         },
         "w15_c02_desk_rebuilds_base": {
           "function": "rtdb_cell::lifecycle::desk::desk_step::rebuilds_base",
           "file": "rust/crates/cell/src/lifecycle/desk/desk_step.rs",
-          "find": "Order::Fork | Order::PrepareFork | Order::Restore => true,",
-          "replace": "Order::Fork | Order::PrepareFork | Order::Restore => false,"
+          "find": "        Order::Fork | Order::Restore => true,\n",
+          "replace": "        Order::Fork | Order::Restore => false,\n"
         },
         "w15_c02_desk_receipt_at_birth": {
           "function": "rtdb_cell::lifecycle::desk::desk_step::receipt_at_birth",
           "file": "rust/crates/cell/src/lifecycle/desk/desk_step.rs",
-          "find": "Order::Create | Order::Attach => true,",
-          "replace": "Order::Create | Order::Attach => false,"
+          "find": "        Order::Create => true,\n",
+          "replace": "        Order::Create => false,\n"
         },
         "w15_c02_desk_window_seconds": {
           "function": "rtdb_cell::lifecycle::desk::desk_step::window_seconds",
@@ -15538,8 +15538,8 @@
         "w20_c01_reads_end_can_be_forked": {
           "function": "rtdb_cell::lifecycle::acts::reads::reads_step::end_can_be_forked",
           "file": "rust/crates/cell/src/lifecycle/acts/reads/reads_step.rs",
-          "find": "        Ending::Sealed | Ending::Split => true,\n        Ending::Dropped | Ending::Lost => false,",
-          "replace": "        Ending::Sealed | Ending::Split | Ending::Lost => true,\n        Ending::Dropped => false,"
+          "find": "        Ending::Sealed => true,\n",
+          "replace": "        Ending::Sealed => false,\n"
         },
         "w20_c01_reads_is_after": {
           "function": "rtdb_cell::lifecycle::acts::reads::reads_step::is_after",
@@ -16540,8 +16540,8 @@
         "w24_c02_asked_asker_of": {
           "function": "rtdb_cell::agent::asked_passes::asked_passes_step::asker_of",
           "file": "rust/crates/cell/src/agent/asked_passes/asked_passes_step.rs",
-          "find": "        Asked::Pass => AskedBy::Maintenance,\n        Asked::ExpireIndex => AskedBy::IndexExpiry,\n        Asked::HeldCopies => AskedBy::HeldCopies,\n        Asked::DamagedRoot | Asked::PruneHistory => AskedBy::Collect,\n        Asked::HoldLease => AskedBy::Awake,\n        Asked::RowExpiry => AskedBy::RowExpiry,\n    }\n}\n\n/// Whether a failure",
-          "replace": "        Asked::Pass | Asked::DamagedRoot => AskedBy::Maintenance,\n        Asked::ExpireIndex => AskedBy::IndexExpiry,\n        Asked::HeldCopies => AskedBy::HeldCopies,\n        Asked::PruneHistory => AskedBy::Collect,\n        Asked::HoldLease => AskedBy::Awake,\n        Asked::RowExpiry => AskedBy::RowExpiry,\n    }\n}\n\n/// Whether a failure"
+          "find": "pub(crate) fn asker_of(asked: Asked) -> AskedBy {\n    match asked {\n        Asked::Pass => AskedBy::Maintenance,\n",
+          "replace": "pub(crate) fn asker_of(asked: Asked) -> AskedBy {\n    match asked {\n        Asked::Pass => AskedBy::IndexExpiry,\n"
         },
         "w24_c02_asked_is_recent": {
           "function": "rtdb_cell::agent::asked_passes::asked_passes_step::is_recent",
@@ -16552,8 +16552,8 @@
         "w24_c02_asked_slot_of": {
           "function": "rtdb_cell::agent::asked_passes::asked_passes_step::slot_of",
           "file": "rust/crates/cell/src/agent/asked_passes/asked_passes_step.rs",
-          "find": "        Asked::Pass | Asked::ExpireIndex => Slot::Jobs,\n        Asked::HeldCopies => Slot::HeldCopies,\n        Asked::DamagedRoot => Slot::DamagedRoot,\n        Asked::PruneHistory => Slot::PruneHistory,\n        Asked::HoldLease => Slot::HoldLease,\n        Asked::RowExpiry => Slot::RowExpiry,\n    }\n}\n\n#[cfg_attr",
-          "replace": "        Asked::Pass => Slot::Jobs,\n        Asked::HeldCopies => Slot::HeldCopies,\n        Asked::DamagedRoot => Slot::DamagedRoot,\n        Asked::PruneHistory => Slot::PruneHistory,\n        Asked::HoldLease => Slot::HoldLease,\n        Asked::RowExpiry | Asked::ExpireIndex => Slot::RowExpiry,\n    }\n}\n\n#[cfg_attr"
+          "find": "pub(crate) fn slot_of(asked: Asked) -> Slot {\n    match asked {\n        Asked::Pass | Asked::ExpireIndex => Slot::Jobs,\n",
+          "replace": "pub(crate) fn slot_of(asked: Asked) -> Slot {\n    match asked {\n        Asked::Pass | Asked::ExpireIndex => Slot::HoldLease,\n"
         },
         "w24_c02_asked_stays": {
           "function": "rtdb_cell::agent::asked_passes::asked_passes_step::stays",
@@ -27794,8 +27794,8 @@
         "w13_c10_image_base_contents": {
           "function": "rtdb_dr_recovery::family_head::recovery::image::image_step::base_contents",
           "file": "rust/crates/dr-recovery/src/family_head/recovery/image/image_step.rs",
-          "find": "root != 0 && deadlines != 0 && erases != 0",
-          "replace": "root != 0 && erases != 0"
+          "find": "    root != 0 && erases != 0\n",
+          "replace": "    root != 0\n"
         },
         "w13_c10_image_base_coordinates": {
           "function": "rtdb_dr_recovery::family_head::recovery::image::image_step::base_coordinates",
@@ -28787,11 +28787,11 @@
           "find": "    if issued_time.0 != recorded_time.0 || issued.len() != standing.len() { return false; }",
           "replace": "    if issued.len() != standing.len() { return false; }"
         },
-        "order_raised_skips_step_check": {
+        "order_raised_after_three_steps": {
           "function": "rtdb_erase_ledger::settled::order::raised",
           "file": "rust/crates/erase-ledger/src/settled/order.rs",
-          "find": "    if review.steps != 5 { return None; }",
-          "replace": "    if review.steps > 5 { return None; }"
+          "find": "    if review.steps != 4 { return None; }\n",
+          "replace": "    if review.steps != 3 { return None; }\n"
         },
         "owing_wraps_to_the_first_count": {
           "function": "rtdb_erase_ledger::purge_archive::receipt_step::owing",
@@ -30881,8 +30881,8 @@
         "w9_plan_searched_attachment_drops_receipts": {
           "function": "rtdb_erasure::passes::erasure::plan::plan_step::searched_by_attachment_kind",
           "file": "rust/crates/erasure/src/passes/erasure/plan/plan_step.rs",
-          "find": "    is_retention_hold || is_held_units || is_receipts || untyped_writable\n}",
-          "replace": "    is_retention_hold || is_held_units || untyped_writable\n}"
+          "find": "    is_receipts || untyped_writable\n",
+          "replace": "    untyped_writable\n"
         },
         "w9_plan_table_unseen_ignores_dead_below": {
           "function": "rtdb_erasure::passes::erasure::plan::plan_step::table_may_have_unseen",
@@ -36987,12 +36987,12 @@
           "replace": "        if prune_closed && digests_empty && has_closed_units {\n            SeekQueryMode::BorrowQuery",
           "defect": "Fails to augment caller query with snapshot closed units."
         },
-        "w10_rd_seek_versions_and": {
+        "seek_versions_inverts_index_selection": {
           "function": "rtdb_fold_persisted::persisted::read_set::reader_step::seek_versions_mode",
           "file": "rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs",
-          "find": "    if is_index_table || is_deadlines_table {\n        SeekVersionsMode::VisibleAt",
-          "replace": "    if is_index_table && is_deadlines_table {\n        SeekVersionsMode::VisibleAt",
-          "defect": "Uses full VisibleAll instead of VisibleAt for index or deadlines tables."
+          "find": "    if is_index_table {\n",
+          "replace": "    if !is_index_table {\n",
+          "defect": "Reverses the version selection for index and ordinary tables."
         },
         "w10_rd_shared_pass_ge": {
           "function": "rtdb_fold_persisted::persisted::read_set::reader_step::range_uses_shared_pass",
@@ -38564,8 +38564,8 @@
         "w16_c09_feed_ids_follow_keys": {
           "function": "rtdb_fold_persisted::persisted::read_set::feed::feed_step::ids_follow_keys",
           "file": "rust/crates/fold-persisted/src/persisted/read_set/feed_step.rs",
-          "find": "    typed && !holds\n",
-          "replace": "    typed\n"
+          "find": "    typed\n",
+          "replace": "    !typed\n"
         },
         "w16_c09_feed_left_after": {
           "function": "rtdb_fold_persisted::persisted::read_set::feed::feed_step::left_after",
@@ -44263,11 +44263,11 @@
           "find": "{ bytes > 0 && !matches!(leg, Leg::Redacted) }",
           "replace": "{ !matches!(leg, Leg::Redacted) }"
         },
-        "event_admission_named_as_delete_units": {
+        "delete_units_column_is_unknown": {
           "function": "rtdb_format::batch::event_columns::column_named",
           "file": "rust/crates/format/src/batch/event_columns.rs",
-          "find": "if name == WRITE_ADMISSION_FIELD { return EventColumn::Admission; }",
-          "replace": "if name == WRITE_ADMISSION_FIELD { return EventColumn::Units; }"
+          "find": "    if name == DELETE_UNITS_FIELD { return EventColumn::Units; }\n",
+          "replace": "    if name == DELETE_UNITS_FIELD { return EventColumn::Other; }\n"
         },
         "event_delete_units_on_erase": {
           "function": "rtdb_format::batch::page_rules::may_name_units",
@@ -48702,9 +48702,9 @@
         "w19_c05_collector_wait_told": {
           "function": "rtdb_gc::collector_step::wait_told",
           "file": "rust/crates/gc/src/collector_step.rs",
-          "find": "{ WaitTold::ForkStaging } else { WaitTold::Unknown }",
-          "replace": "{ WaitTold::ForkStaging } else { WaitTold::ForkStaging }",
-          "defect": "Tells of a staging that no verdict waits for."
+          "find": "        Found::Incident => if awaits { WaitTold::PendingBirth } else { WaitTold::Unknown },\n",
+          "replace": "        Found::Incident => if awaits { WaitTold::Unknown } else { WaitTold::PendingBirth },\n",
+          "defect": "Reports a pending birth exactly when the incident has none."
         },
         "w19_c16_owed_erase_already_recorded": {
           "function": "rtdb_gc::owed_erase_step::already_recorded",
@@ -53316,11 +53316,11 @@
           "find": "    available != 0",
           "replace": "    available > 1"
         },
-        "grpc_unpulled_limit_is_exclusive": {
+        "grpc_unread_keeps_the_reply_at_the_limit": {
           "function": "rtdb_grpc::egress::egress_step::unread",
           "file": "rust/crates/grpc/src/egress_step.rs",
-          "find": "Some(ns) if ns < limit => Unread::CheckEgress,",
-          "replace": "Some(ns) if ns <= limit => Unread::CheckEgress,"
+          "find": "        Some(ns) if ns < limit => Unread::WithinLimit,\n",
+          "replace": "        Some(ns) if ns <= limit => Unread::WithinLimit,\n"
         },
         "w19_c19_status_page_context": {
           "function": "rtdb_grpc::status::status_step::page_context",
@@ -53505,7 +53505,7 @@
         "w21_c03_admission_one_actor": {
           "function": "rtdb_grpc::admission::admission_step::one_actor",
           "file": "rust/crates/grpc/src/admission_step.rs",
-          "find": "    !chains && one_account\n",
+          "find": "    !bearers && one_account\n",
           "replace": "    one_account\n"
         },
         "w21_c03_admission_relay_refused": {
@@ -54499,17 +54499,17 @@
           "find": "if self.cut.system_time.0 == i64::MIN { None }",
           "replace": "if self.cut.system_time.0 == i64::MAX { None }"
         },
-        "a_deadline_arms_a_report_too": {
+        "first_expiry_arms_a_report_too": {
           "function": "rtdb_history::succession::Timers::with",
           "file": "rust/crates/history/src/succession.rs",
-          "find": "Timer::Deadlines => Self { deadlines: true, ..self },",
-          "replace": "Timer::Deadlines => Self { deadlines: true, report: true, ..self },"
+          "find": "            Timer::FirstExpiry => Self { first_expiry: true, ..self },\n",
+          "replace": "            Timer::FirstExpiry => Self { first_expiry: true, report: true, ..self },\n"
         },
-        "a_deadline_arms_no_timer": {
+        "first_expiry_arms_no_timer": {
           "function": "rtdb_history::succession::Timers::with",
           "file": "rust/crates/history/src/succession.rs",
-          "find": "Timer::Deadlines => Self { deadlines: true, ..self },",
-          "replace": "Timer::Deadlines => self,"
+          "find": "            Timer::FirstExpiry => Self { first_expiry: true, ..self },\n",
+          "replace": "            Timer::FirstExpiry => self,\n"
         },
         "a_durable_limit_names_the_system_class": {
           "function": "rtdb_history::history_pin::PinClass::from_limit",
@@ -54910,8 +54910,8 @@
         "attachment_due_at": {
           "function": "rtdb_history::attachment::due::purpose::DuePurpose::due_at",
           "file": "rust/crates/history/src/attachment/due/purpose.rs",
-          "find": "Self::AfterErase(_) | Self::HeldCopies => Deadline::Immediate,",
-          "replace": "Self::AfterErase(_) | Self::HeldCopies => Deadline::Scheduled(1),"
+          "find": "            Self::AfterErase(_) | Self::FinishErase => Deadline::Immediate,\n",
+          "replace": "            Self::AfterErase(_) | Self::FinishErase => Deadline::Scheduled(1),\n"
         },
         "attachment_invitation": {
           "function": "rtdb_history::attachment::due::purpose::invitation",
@@ -73113,8 +73113,8 @@
         "codec_pg_interval_no_scale": {
           "function": "rtdb_pg_codec::codec_step::pg_interval_micros_to_nanos",
           "file": "rust/crates/pg-codec/src/codec_step.rs",
-          "find": "    Some(micros * 1000)\n}\n\n/// Validates",
-          "replace": "    Some(micros)\n}\n\n/// Validates"
+          "find": "    if micros > i64::MAX / 1000 || micros < i64::MIN / 1000 {\n        return None;\n    }\n    Some(micros * 1000)\n",
+          "replace": "    if micros > i64::MAX / 1000 || micros < i64::MIN / 1000 {\n        return None;\n    }\n    Some(micros)\n"
         },
         "codec_pg_time_allows_full_day": {
           "function": "rtdb_pg_codec::codec_step::pg_time_micros_to_nanos",
@@ -73602,14 +73602,14 @@
         "w29_c02_output_null_cell": {
           "function": "rtdb_pg_codec::output::output_w29_step::null_cell",
           "file": "rust/crates/pg-codec/src/output_w29_step.rs",
-          "find": "    } else {\n        NullCell::Refused\n",
-          "replace": "    } else {\n        NullCell::Length\n"
+          "find": "    if binary { NullCell::Length } else { NullCell::Word }\n",
+          "replace": "    if binary { NullCell::Word } else { NullCell::Length }\n"
         },
         "w29_c02_output_null_flag": {
           "function": "rtdb_pg_codec::output::output_w29_step::null_flag",
           "file": "rust/crates/pg-codec/src/output_w29_step.rs",
-          "find": "    if floats && has_nulls { 1 }",
-          "replace": "    if has_nulls { 1 }"
+          "find": "    if has_nulls { 1 } else { 0 }\n",
+          "replace": "    if has_nulls { 0 } else { 1 }\n"
         },
         "w29_c02_output_omits_dimension": {
           "function": "rtdb_pg_codec::output::output_w29_step::omits_dimension",
@@ -73620,8 +73620,8 @@
         "w29_c02_output_owes_null_flag": {
           "function": "rtdb_pg_codec::output::output_w29_step::owes_null_flag",
           "file": "rust/crates/pg-codec/src/output_w29_step.rs",
-          "find": "    binary && saw_null && floats\n",
-          "replace": "    saw_null && floats\n"
+          "find": "    binary && saw_null\n",
+          "replace": "    binary\n"
         },
         "w36_c05_argument_cell_of": {
           "function": "rtdb_pg_codec::argument_step::cell_of",
@@ -99021,8 +99021,8 @@
         "tx_rebind_clean_outcome": {
           "function": "rtdb_tx::transact::state::rebind_step::clean_outcome",
           "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
-          "find": "    has_writes && no_bindings && no_deadlines && no_cancellations && no_erasures\n",
-          "replace": "    has_writes && no_bindings && no_deadlines && no_cancellations\n"
+          "find": "    has_writes && no_bindings && no_erasures\n",
+          "replace": "    has_writes && no_bindings\n"
         },
         "tx_rebind_home_batch": {
           "function": "rtdb_tx::transact::state::rebind_step::home_batch",
@@ -99618,11 +99618,11 @@
           "find": "    is_reservation || has_non_app_staging\n}",
           "replace": "    is_reservation\n}"
         },
-        "log_entry_step_replace_first_removal": {
+        "unbound_masks_a_family_hold": {
           "function": "rtdb_tx::log_entry_step::hold_mask",
           "file": "rust/crates/tx/src/log_entry_step.rs",
-          "find": "        (HoldMask::Removal(unit), _) => HoldMask::Removal(unit),\n        (_, HoldMask::Removal(unit)) => HoldMask::Removal(unit),",
-          "replace": "        (_, HoldMask::Removal(unit)) => HoldMask::Removal(unit),\n        (HoldMask::Removal(unit), _) => HoldMask::Removal(unit),"
+          "find": "        (HoldMask::Family, _) | (_, HoldMask::Family) => HoldMask::Family,\n",
+          "replace": "        (HoldMask::Family, _) | (_, HoldMask::Family) => HoldMask::Unbound,\n"
         },
         "log_entry_step_tx_effects_need_erasure_check_breaks_postcondition": {
           "function": "rtdb_tx::log_entry_step::tx_effects_need_erasure_check",
@@ -99957,8 +99957,8 @@
         "state_step_rebindable_header_matches_breaks_postcondition": {
           "function": "rtdb_tx::transact::state_step::rebindable_header_matches",
           "file": "rust/crates/tx/src/transact/state_step.rs",
-          "find": "    key_eq && require_eq && window_eq && anchor_eq && digest_eq && admission_eq && client_digest_eq\n}",
-          "replace": "    key_eq && require_eq && window_eq && anchor_eq && digest_eq && admission_eq\n}"
+          "find": "    key_eq && require_eq && window_eq && anchor_eq && digest_eq\n",
+          "replace": "    key_eq && require_eq && window_eq && anchor_eq\n"
         },
         "state_step_record_has_appended_sections_breaks_postcondition": {
           "function": "rtdb_tx::transact::state_step::record_has_appended_sections",
@@ -100062,11 +100062,11 @@
           "find": "pub fn metadata_is_empty(has_stored_edits: bool, has_generation_floors: bool) -> bool {\n    !has_stored_edits && !has_generation_floors\n}",
           "replace": "pub fn metadata_is_empty(has_stored_edits: bool, has_generation_floors: bool) -> bool {\n    !has_stored_edits\n}"
         },
-        "w10_entry_step_orphan_qualifier_without_batch_ignores_binding": {
+        "orphan_qualifier_inverts_binding": {
           "function": "rtdb_tx::transact::entry::entry_step::orphan_qualifier_without_batch",
           "file": "rust/crates/tx/src/transact/entry/entry_step.rs",
-          "find": "        || has_admission\n        || has_binding\n}",
-          "replace": "        || has_admission\n}"
+          "find": "        || has_binding\n",
+          "replace": "        || !has_binding\n"
         },
         "w10_entry_step_rows_owed_admitted_admits_multiple_owed": {
           "function": "rtdb_tx::transact::entry::entry_step::rows_owed_admitted",
@@ -101062,8 +101062,8 @@
         "w18_c09_frame_is_effectless": {
           "function": "rtdb_tx::adapter::frame::frame_step::is_effectless",
           "file": "rust/crates/tx/src/adapter/frame/frame_step.rs",
-          "find": "    writes == 0 && adds == 0 && deadlines == 0 && erasures == 0\n",
-          "replace": "    writes == 0 && adds == 0 && deadlines == 0\n"
+          "find": "    writes == 0 && adds == 0 && erasures == 0\n",
+          "replace": "    writes == 0 && adds == 0\n"
         },
         "w18_c09_frame_may_publish": {
           "function": "rtdb_tx::adapter::frame::frame_step::may_publish",
@@ -101548,20 +101548,20 @@
         "w21_c13_request_fingerprint_domain": {
           "function": "rtdb_tx::request::request_step::fingerprint_domain",
           "file": "rust/crates/tx/src/request_step.rs",
-          "find": "    if resolution { \"rtdb/family-erase/v1\\0\" } else { \"rtdb/held-copies/v1\\0\" }\n",
-          "replace": "    \"rtdb/family-erase/v1\\0\"\n"
+          "find": "    \"rtdb/family-erase/v1\\0\"\n",
+          "replace": "    \"rtdb/family-erase/v2\\0\"\n"
         },
         "w21_c13_request_key_prefix": {
           "function": "rtdb_tx::request::request_step::key_prefix",
           "file": "rust/crates/tx/src/request_step.rs",
-          "find": "    if resolution { \"family-erase\\0\" } else { \"held-copies\\0\" }\n",
-          "replace": "    \"held-copies\\0\"\n"
+          "find": "    \"family-erase\\0\"\n",
+          "replace": "    \"family-erase\"\n"
         },
         "w21_c13_request_receipt_domain": {
           "function": "rtdb_tx::request::request_step::receipt_domain",
           "file": "rust/crates/tx/src/request_step.rs",
-          "find": "    if resolution { \"rtdb/v1/family-erase-receipt\\0\" } else { \"rtdb/v1/held-copies-receipt\\0\" }\n",
-          "replace": "    \"rtdb/v1/held-copies-receipt\\0\"\n"
+          "find": "    \"rtdb/v1/family-erase-receipt\\0\"\n",
+          "replace": "    \"rtdb/v1/family-erase\\0\"\n"
         },
         "w21_c13_request_resolution_part": {
           "function": "rtdb_tx::request::request_step::resolution_part",
@@ -103441,8 +103441,8 @@
         "w41-c01-receipt-status-same-decision": {
           "function": "rtdb_tx_contract::receipt_status::receipt_status_w41_step::same_decision",
           "file": "rust/crates/tx-contract/src/receipt_status/receipt_status_w41_step.rs",
-          "find": "    place && answer && erasure && deadlines && commitment\n}",
-          "replace": "    place && answer && erasure && deadlines\n}",
+          "find": "    place && answer && erasure && commitment\n",
+          "replace": "    place && answer && erasure\n",
           "defect": "Takes two decisions with other commitments for one."
         },
         "w41-c01-write-intent-verb-of": {
@@ -104626,11 +104626,11 @@
           "find": "    unnamed && known\n",
           "replace": "    unnamed || known\n"
         },
-        "memory_epoch_binding_creation_gates": {
+        "memory_live_epoch_gates_erasure": {
           "function": "rtdb_typed_memory::memory::memory_step::epoch_gates_erasure",
           "file": "rust/crates/typed-memory/src/memory/memory_step.rs",
-          "find": "retention_hold || matches!(live_binding, Some(false))",
-          "replace": "retention_hold || matches!(live_binding, Some(true))"
+          "find": "    matches!(live_binding, Some(false))\n",
+          "replace": "    matches!(live_binding, Some(true))\n"
         },
         "memory_evidence_admission": {
           "function": "rtdb_typed_memory::memory::evidence_step::admission",
@@ -104996,11 +104996,11 @@
           "find": "    } else {\n        i64::MAX - 1\n    }",
           "replace": "    } else {\n        i64::MAX\n    }"
         },
-        "w11_pred_guard_scan_ignores_hold": {
+        "guard_scan_ignores_binding": {
           "function": "rtdb_typed_memory::memory::predecessor_step::guard_table_needs_unit_scan",
           "file": "rust/crates/typed-memory/src/memory/predecessor_step.rs",
-          "find": "    !unit_keys_empty || is_bound || is_hold\n}",
-          "replace": "    !unit_keys_empty || is_bound\n}"
+          "find": "    !unit_keys_empty || is_bound\n",
+          "replace": "    !unit_keys_empty\n"
         },
         "w11_pred_history_empty_allows_le": {
           "function": "rtdb_typed_memory::memory::predecessor_step::history_empty_is_ok",
@@ -105653,8 +105653,8 @@
         "w25_c01_clock_control_code": {
           "function": "rtdb_typed_memory::memory::clock_step::control_code",
           "file": "rust/crates/typed-memory/src/memory/clock_step.rs",
-          "find": "-> u8 {\n    match control {\n        Control::Register => 1,\n        Control::Firing => 2,\n        Control::Collection => 3,\n        Control::Clock => 4,\n    }\n}\n\n/// The lower",
-          "replace": "-> u8 {\n    match control {\n        Control::Register => 2,\n        Control::Firing => 2,\n        Control::Collection => 3,\n        Control::Clock => 4,\n    }\n}\n\n/// The lower"
+          "find": "pub(super) fn control_code(control: Control) -> u8 {\n    match control {\n        Control::Register => 1,\n        Control::Collection => 3,\n",
+          "replace": "pub(super) fn control_code(control: Control) -> u8 {\n    match control {\n        Control::Register => 1,\n        Control::Collection => 2,\n"
         },
         "w25_c01_clock_may_fire": {
           "function": "rtdb_typed_memory::memory::clock_step::may_fire",
@@ -106206,8 +106206,8 @@
         "w30_c05_family_bore": {
           "function": "rtdb_typed_memory::memory::family::family_w30_step::bore",
           "file": "rust/crates/typed-memory/src/memory/family/family_w30_step.rs",
-          "find": "!own_parent && same_root && !reserved && !closed",
-          "replace": "!own_parent && same_root && !reserved"
+          "find": "    !own_parent && same_root\n",
+          "replace": "    same_root\n"
         },
         "w30_c05_family_copies_roster": {
           "function": "rtdb_typed_memory::memory::family::family_w30_step::copies_roster",
@@ -106230,8 +106230,8 @@
         "w30_c05_family_known_ancestor": {
           "function": "rtdb_typed_memory::memory::family::family_w30_step::known_ancestor",
           "file": "rust/crates/typed-memory/src/memory/family/family_w30_step.rs",
-          "find": "pub(super) fn known_ancestor(live: bool, same_root: bool, closed: bool) -> bool {\n    live || (same_root && !closed)\n}\n",
-          "replace": "pub(super) fn known_ancestor(live: bool, same_root: bool, closed: bool) -> bool {\n    live || same_root\n}\n"
+          "find": "pub(super) fn known_ancestor(live: bool, same_root: bool) -> bool {\n    live || same_root\n",
+          "replace": "pub(super) fn known_ancestor(live: bool, same_root: bool) -> bool {\n    live\n"
         },
         "w30_c05_family_listed": {
           "function": "rtdb_typed_memory::memory::family::family_w30_step::listed",
@@ -106412,8 +106412,8 @@
         "w32_c02_image_copy_stands": {
           "function": "rtdb_typed_memory::memory::family::image::image_w32_step::copy_stands",
           "file": "rust/crates/typed-memory/src/memory/family/image_w32_step.rs",
-          "find": "    same_edge && filtered == bare && at_root\n",
-          "replace": "    same_edge && at_root\n"
+          "find": "    same_edge && !bare\n",
+          "replace": "    same_edge\n"
         },
         "w32_c02_image_copy_timed": {
           "function": "rtdb_typed_memory::memory::family::image::image_w32_step::copy_timed",
@@ -106454,8 +106454,8 @@
         "w32_c02_image_successor_stands": {
           "function": "rtdb_typed_memory::memory::family::image::image_w32_step::successor_stands",
           "file": "rust/crates/typed-memory/src/memory/family/image_w32_step.rs",
-          "find": "    forked && published && !filtered && at_cut\n",
-          "replace": "    forked && published && at_cut\n"
+          "find": "    forked && published && at_cut\n",
+          "replace": "    forked && published\n"
         },
         "w32_c03_family_checkpoint_bytes": {
           "function": "rtdb_typed_memory::durable::local::family::family_w32_step::checkpoint_bytes",
@@ -107445,8 +107445,8 @@
         "w9_prg_cut_purge_ignores_series": {
           "function": "rtdb_typed_memory::memory::purge_step::cut_needs_payload_purge",
           "file": "rust/crates/typed-memory/src/memory/purge_step.rs",
-          "find": ") -> bool {\n    removed_rows || ended_armings || affected_series_nonempty\n}",
-          "replace": ") -> bool {\n    removed_rows || ended_armings\n}"
+          "find": "    removed_rows || affected_series_nonempty\n",
+          "replace": "    removed_rows\n"
         },
         "w9_prg_deadline_origin_takes_max": {
           "function": "rtdb_typed_memory::memory::purge_step::erase_deadline_origin",
@@ -124771,11 +124771,11 @@
           "find": "                    DirAdmissionKind::Published => DirectoryMoveStep::Conflict,",
           "replace": "                    DirAdmissionKind::Published => DirectoryMoveStep::Finish,"
         },
-        "w9_names_drop_target_allows_fork": {
+        "drop_target_allows_loss_successor": {
           "function": "rtdb_cell_registers::records::names::names_step::drop_target_unserved_admitted",
           "file": "rust/crates/cell-registers/src/records/names/names_step.rs",
-          "find": "    name_matches && !has_succeeds && !has_fork_reservation\n}",
-          "replace": "    name_matches && !has_succeeds\n}"
+          "find": "    name_matches && !has_succeeds\n",
+          "replace": "    name_matches\n"
         },
         "w9_names_forget_vacates_with_route": {
           "function": "rtdb_cell_registers::records::names::names_step::forget_route_name_action",
