@@ -4,7 +4,6 @@
     "rust/crates/grpc/src/traffic_lane.rs",
     "rust/crates/adapter-services/src/ingress.rs",
     "rust/crates/adapter-services/src/data/service.rs",
-    "rust/crates/adapter-services/src/data/service/page_release.rs",
     "rust/crates/adapter-services/src/data/service/recovery.rs"
   ],
   "flags": [
@@ -17,8 +16,8 @@
     "proof::call_step::family_service": "rust/crates/adapter-services/src/data/service/call_step.rs",
     "proof::laws::a_continuation_does_not_discount_the_query": "verification/verus/data_call_step/laws.rs",
     "proof::laws::no_family_without_a_router": "verification/verus/data_call_step/laws.rs",
-    "proof::laws::a_second_window_retains_custody": "verification/verus/data_call_step/laws.rs",
-    "proof::laws::a_routed_page_preserves_the_cutoff": "verification/verus/data_call_step/laws.rs",
+    "proof::laws::a_continuation_does_not_arm_a_new_ceiling": "verification/verus/data_call_step/laws.rs",
+    "proof::laws::a_page_and_refusal_keep_their_own_views": "verification/verus/data_call_step/laws.rs",
     "proof::call_step::recovery_request": "rust/crates/adapter-services/src/data/service/call_step.rs",
     "proof::laws::recovery_requires_a_named_writer": "verification/verus/data_call_step/laws.rs",
     "proof::call_step::carried": "rust/crates/adapter-services/src/data/service/call_step.rs",
@@ -123,74 +122,6 @@
         {
           "file": "rust/crates/adapter-services/src/data/service/call_step.rs",
           "function": "family_service",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "meet_a_foreign_clock": {
-      "defect": "A release on another clock can replace a local deadline.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/data/service/call_step.rs",
-          "find": "if !same_clock { return Window::Foreign; }",
-          "replace": ""
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/data/service/call_step.rs",
-          "function": "window",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "forget_custody": {
-      "defect": "The next release replaces an earlier custody cutoff instead of meeting it.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/data/service/call_step.rs",
-          "find": "Some(c) => Window::Intersect(c),",
-          "replace": "Some(_) => Window::First,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/data/service/call_step.rs",
-          "function": "window",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "relay_without_a_cutoff": {
-      "defect": "A routed page without a cutoff is announced as a direct page.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/data/service/call_step.rs",
-          "find": "None => PageRoute::Missing,",
-          "replace": "None => PageRoute::Direct(None),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/data/service/call_step.rs",
-          "function": "page_route",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "drop_a_direct_cutoff": {
-      "defect": "A direct answer loses its own custody deadline when no relay witness is needed.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/data/service/call_step.rs",
-          "find": "if !routed { return PageRoute::Direct(cutoff); }",
-          "replace": "if !routed { return PageRoute::Direct(None); }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/data/service/call_step.rs",
-          "function": "page_route",
           "category": "postcondition not satisfied"
         }
       ]
@@ -446,6 +377,40 @@
         {
           "file": "rust/crates/grpc/src/traffic_lane_step.rs",
           "function": "lane_named",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_continuation_samples_again": {
+      "defect": "A continuation samples another ceiling.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/data/service/call_step.rs",
+          "find": "if !opening { return Ceiling::Skip; }",
+          "replace": "if !opening { return Ceiling::Sample; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/data/service/call_step.rs",
+          "function": "opening_ceiling",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_view_is_discarded": {
+      "defect": "A reply discards the view that authorizes it.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/data/service/call_step.rs",
+          "find": "(Leaves::Granted, Some(held)) => Handoff::Grant(held),",
+          "replace": "(Leaves::Granted, Some(_)) => Handoff::Refusal,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/data/service/call_step.rs",
+          "function": "read_handoff",
           "category": "postcondition not satisfied"
         }
       ]

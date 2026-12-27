@@ -35,15 +35,15 @@ fn refusal_ordinal_round_trip(index: usize) {
     }
 }
 
-/// A refusal starts without custody. A direct refusal keeps that absence.
-/// A relay cannot send that same refusal without obtaining the answer window.
-fn an_unrouted_refusal_has_no_bound(window: u64) {
-    let direct = call_step::page_route(false, None::<u64>);
-    let missing = call_step::page_route(true, None::<u64>);
-    let routed = call_step::page_route(true, Some(window));
-    assert(direct == call_step::PageRoute::Direct(None));
-    assert(missing is Missing);
-    assert(routed == call_step::PageRoute::Routed(window));
+/// Only a refusal may leave without a view.
+fn a_refusal_without_a_view_needs_no_grant(view: u64) {
+    use call_step::{read_handoff, Handoff, ReplyKind};
+    let refused = read_handoff(None::<u64>, ReplyKind::Refusal);
+    let page = read_handoff(None::<u64>, ReplyKind::Page);
+    let granted = read_handoff(Some(view), ReplyKind::Refusal);
+    assert(refused is Refusal);
+    assert(page is Fault);
+    assert(granted == Handoff::Grant(view));
 }
 
 /// Two operations of one request are never named by the same ordinal.

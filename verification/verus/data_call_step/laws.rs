@@ -28,17 +28,17 @@ pub(crate) fn no_family_without_a_router<T>(service: T) {
     assert(selected is None);
 }
 
-pub(crate) fn a_second_window_retains_custody<C>(custody: C, same_clock: bool) {
-    let decision = crate::call_step::window(same_clock, Some(custody));
-    assert(!same_clock ==> decision is Foreign);
-    assert(same_clock ==> decision == crate::call_step::Window::Intersect(custody));
+pub(crate) fn a_continuation_does_not_arm_a_new_ceiling(announced: Option<i64>) {
+    let next = crate::call_step::opening_ceiling(false, announced);
+    assert(next is Skip);
 }
 
-pub(crate) fn a_routed_page_preserves_the_cutoff<C>(cutoff: C) {
-    let bounded = crate::call_step::page_route(true, Some(cutoff));
-    let unbounded = crate::call_step::page_route::<C>(true, None);
-    assert(bounded == crate::call_step::PageRoute::Routed(cutoff));
-    assert(unbounded is Missing);
+pub(crate) fn a_page_and_refusal_keep_their_own_views<V>(page: V, refusal: V) {
+    use crate::call_step::{Handoff, read_handoff};
+    let first = read_handoff(Some(page), ReplyKind::Page);
+    let second = read_handoff(Some(refusal), ReplyKind::Refusal);
+    assert(first == Handoff::Grant(page));
+    assert(second == Handoff::Grant(refusal));
 }
 
 pub(crate) fn recovery_requires_a_named_writer(database: bool, named: bool, epoch: u64, challenge: usize) {

@@ -1002,7 +1002,7 @@ The table says what is registered. A run record says what passed.
 | [`cut_tick`](../verus/cut_tick/area.json) | 2 | 3 | `rust/crates/value/src/cut_tick.rs` |
 | [`cut_view`](../verus/cut_view/area.json) | 14 | 7 | `rust/crates/domain/src/cut_selection.rs` |
 | [`damaged_cell`](../verus/damaged_cell/area.json) | 3 | 6 | `rust/crates/format/src/batch/damaged_cell.rs` |
-| [`data_call_step`](../verus/data_call_step/area.json) | 27 | 24 | `rust/crates/adapter-services/src/data/service/call_step.rs`, `rust/crates/grpc/src/traffic_lane_step.rs` |
+| [`data_call_step`](../verus/data_call_step/area.json) | 27 | 22 | `rust/crates/adapter-services/src/data/service/call_step.rs`, `rust/crates/grpc/src/traffic_lane_step.rs` |
 | [`data_format`](../verus/data_format/area.json) | 6 | 3 | `rust/crates/format/src/magic.rs` |
 | [`database_address`](../verus/database_address/area.json) | 14 | 7 | `rust/crates/adapter-services/src/cell/heads/address_step.rs` |
 | [`date_shift`](../verus/date_shift/area.json) | 8 | 9 | `rust/crates/lang/src/date_shift.rs` |
