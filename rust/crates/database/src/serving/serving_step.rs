@@ -197,3 +197,27 @@ pub fn witness_cause_time_source(at: u64, observed_version: u64) -> WitnessTimeS
         WitnessTimeSource::BatchStorage
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    !out <==> strict_scan || !record_answers,
+))]
+pub(crate) fn needs_custody(record_answers: bool, strict_scan: bool) -> bool {
+    record_answers && !strict_scan
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> judged >= due,
+))]
+pub(crate) fn premise_reached(due: i64, judged: i64) -> bool {
+    due <= judged
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn physical_scans_skip_custody_and_premises_wake_at_equality() {
+    assert!(!needs_custody(true, true));
+    assert!(!needs_custody(false, false));
+    assert!(needs_custody(true, false));
+    assert!(!premise_reached(5, 4));
+    assert!(premise_reached(5, 5));
+}

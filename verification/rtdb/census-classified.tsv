@@ -10469,6 +10469,7 @@ rust/crates/database/src/serving.rs	adapter_submit	shell	thin serving wrapper de
 rust/crates/database/src/serving.rs	adapter_submit_ordered	shell	passes the submission to the handle inside serve_keyed; open callees: serve_keyed (this file)
 rust/crates/database/src/serving.rs	adapter_submit_writer	shell	passes the call to the writer; open callees: bind_submit_writer (writer/src/pipeline/writer.rs)
 rust/crates/database/src/serving.rs	adapter_tip_seal	shell	runs the call of the handle under the caller's cancellation
+rust/crates/database/src/serving.rs	adapter_wait_applied	shell	Waits for the family baseline or a feed_window wake and probes each remaining window for local and routed touches.
 rust/crates/database/src/serving.rs	adapter_wait_floor_raised	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	adapter_witness_activity	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	adapter_witness_cause	shell	thin serving wrapper delegating pure decisions to serving_step
@@ -10481,6 +10482,7 @@ rust/crates/database/src/serving.rs	admit_statement_cut_within	shell	runs wait_f
 rust/crates/database/src/serving.rs	admitted_change_head	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	admitted_feed_head	shell	takes the head of admitted_change_head
 rust/crates/database/src/serving.rs	analytical_read_only_refusal	shell	thin serving wrapper delegating pure decisions to serving_step
+rust/crates/database/src/serving.rs	answer_custody	shell	Acquires the answer token reservation exactly when needs_custody requires one.
 rust/crates/database/src/serving.rs	answer_join	shell	reads the join and moves its answer into the rows
 rust/crates/database/src/serving.rs	applied_head	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	applied_router_touches	shell	thin serving wrapper delegating pure decisions to serving_step
@@ -10500,6 +10502,7 @@ rust/crates/database/src/serving.rs	erase_status	shell	cut_step::can_be_recorded
 rust/crates/database/src/serving.rs	execute_typed_read_queries	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	explicit_ceilings	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	feed_router_places	shell	passes the positions to changed_router_places; open callees: changed_router_places (tx/src/typed/routers.rs)
+rust/crates/database/src/serving.rs	feed_window	shell	Supplies the captured progress to FeedWait and checks premise_reached before advancing the watched window.
 rust/crates/database/src/serving.rs	finish_block	shell	passes the call to the handle; open callees: finish_block (database/src/lib.rs)
 rust/crates/database/src/serving.rs	fleet_clock_bounds	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	incarnation	shell	thin serving wrapper delegating pure decisions to serving_step

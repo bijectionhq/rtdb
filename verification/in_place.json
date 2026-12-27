@@ -30100,8 +30100,10 @@
         "rtdb_database::serving::serving_step::applied_router_scan_needed": "rust/crates/database/src/serving/serving_step.rs",
         "rtdb_database::serving::serving_step::floor_raise_wakes": "rust/crates/database/src/serving/serving_step.rs",
         "rtdb_database::serving::serving_step::judge_cut_opening": "rust/crates/database/src/serving/serving_step.rs",
+        "rtdb_database::serving::serving_step::needs_custody": "rust/crates/database/src/serving/serving_step.rs",
         "rtdb_database::serving::serving_step::needs_cut_opening": "rust/crates/database/src/serving/serving_step.rs",
         "rtdb_database::serving::serving_step::place_census_resume_at": "rust/crates/database/src/serving/serving_step.rs",
+        "rtdb_database::serving::serving_step::premise_reached": "rust/crates/database/src/serving/serving_step.rs",
         "rtdb_database::serving::serving_step::should_recheck_family_on_read_err": "rust/crates/database/src/serving/serving_step.rs",
         "rtdb_database::serving::serving_step::speculative_read_admitted": "rust/crates/database/src/serving/serving_step.rs",
         "rtdb_database::serving::serving_step::strict_scan_cut_valid": "rust/crates/database/src/serving/serving_step.rs",
@@ -30496,6 +30498,20 @@
           "find": "    if !purged || issuer != local { None } else { dues }",
           "replace": "    if !purged { None } else { dues }",
           "defect": "Arms local collection for a purged ancestor."
+        },
+        "database_needs_custody": {
+          "function": "rtdb_database::serving::serving_step::needs_custody",
+          "file": "rust/crates/database/src/serving/serving_step.rs",
+          "find": "    record_answers && !strict_scan\n",
+          "replace": "    record_answers || !strict_scan\n",
+          "defect": "Reserves answer custody for a recorded physical scan."
+        },
+        "database_premise_reached": {
+          "function": "rtdb_database::serving::serving_step::premise_reached",
+          "file": "rust/crates/database/src/serving/serving_step.rs",
+          "find": "    due <= judged\n",
+          "replace": "    due < judged\n",
+          "defect": "Sleeps through the exact premise deadline."
         },
         "db_page_hidden_batch_advances": {
           "function": "rtdb_database::feeds::page_end::group_step",

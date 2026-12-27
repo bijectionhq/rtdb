@@ -928,6 +928,16 @@ impl HostedDatabase {
         Ok(())
     }
 
+    async fn answer_custody(
+        &self, record_answers: bool, strict_scan: bool,
+    ) -> Result<Option<rtdb_reclaim_ledger::held_answers::WitnessAdmission>> {
+        if serving_step::needs_custody(record_answers, strict_scan) {
+            Ok(Some(self.tokens.admit_answers().await?))
+        } else {
+            Ok(None)
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
     async fn typed_read_with_versions(
         &self, queries: ReadBody, at: TypedCut, evidence: crate::feeds::AdapterReadEvidence,
@@ -945,9 +955,7 @@ impl HostedDatabase {
         let options = crate::feeds::TypedReadOptions { record_answers, prefer_columnar, max_page_bytes };
         let work = &work;
         let (inner, view) = cancellation.run_until_cancelled(read_past_erase(Some(work), || async {
-            let custody = if record_answers && !strict_scan {
-                Some(self.tokens.admit_answers().await?)
-            } else { None };
+            let custody = self.answer_custody(record_answers, strict_scan).await?;
             let (admission, captured_head) = self.admit_cut(at).await?;
             let admission = &admission;
             self.handle.protected_answer(Arc::clone(&self.memory), admission, captured_head, None, Some(work), |head, read_ctx| async move {
@@ -1211,27 +1219,36 @@ impl HostedDatabase {
                 }
                 let head = self.handle.feed_head().await?;
                 let fold = head.registers().state();
-                let position = head.cut().basis.position();
-                let found = Found {
-                    applied: fold.ordering_position().max(position), placed: fold.meta.placed(),
-                    floor: head.raised_floor().map(|floor| floor.position), restored: fold.meta.restored_after(observed),
+                let Some(Window { after, through }) = self.feed_window(&head, &mut wait, observed, next_premise).await? else {
+                    return Ok(FeedAdvance::Applied);
                 };
-                if wait.must_judge(found) {
-                    return Ok(FeedAdvance::Applied);
-                }
-                if let Some(due) = next_premise && due <= self.judged_time(head.registers(), position).await? {
-                    return Ok(FeedAdvance::Applied);
-                }
-                if wait.has_crossed(found) {
-                    return Ok(FeedAdvance::Applied);
-                }
-                let Window { after, through } = wait.look(found.applied);
                 if watch.touched(fold, after, through) || self.applied_router_touches(&watch, fold, after, through).await {
                     return Ok(FeedAdvance::Applied);
                 }
                 applied.changed(self.runtime_now() + Duration::from_secs(30)).await?;
             }
         }).await.ok_or_else(operation_cancelled)?
+    }
+
+    async fn feed_window(
+        &self, head: &UnopenedHead, wait: &mut FeedWait, observed: u64, next_premise: Option<Timestamp>,
+    ) -> Result<Option<Window>> {
+        let fold = head.registers().state();
+        let position = head.cut().basis.position();
+        let found = Found {
+            applied: fold.ordering_position().max(position), placed: fold.meta.placed(),
+            floor: head.raised_floor().map(|floor| floor.position), restored: fold.meta.restored_after(observed),
+        };
+        if wait.must_judge(found) {
+            return Ok(None);
+        }
+        if let Some(due) = next_premise && serving_step::premise_reached(due.0, self.judged_time(head.registers(), position).await?.0) {
+            return Ok(None);
+        }
+        if wait.has_crossed(found) {
+            return Ok(None);
+        }
+        Ok(Some(wait.look(found.applied)))
     }
 
     async fn applied_router_touches(
