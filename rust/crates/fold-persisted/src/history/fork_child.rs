@@ -720,7 +720,7 @@ mod tests {
     /// An image ships no staging page, so a replacement that named one could neither collect its objects nor erase a unit.
     #[test]
     fn a_replacement_names_no_staged_publication_of_its_source() -> Result<()> {
-        use rtdb_format::cow_page::{PageDigest, RootParts, RootRef};
+        use rtdb_cow_tree::cow_page::{PageDigest, RootParts, RootRef};
         use rtdb_value::object::PhysicalObjectName;
         use crate::history::StagingRoot;
 

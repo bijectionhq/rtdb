@@ -1,7 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
 extern crate self as rtdb_value;
-extern crate self as rtdb_format;
+extern crate self as rtdb_cow_tree;
 
 #[path = "../../../rust/crates/scalar/src/big_endian.rs"]
 pub mod big_endian;
@@ -17,10 +17,10 @@ pub mod codec;
 #[path = "../../../rust/crates/scalar/src/varint.rs"]
 mod varint;
 
-#[path = "../../../rust/crates/format/src/cow_page/stored.rs"]
+#[path = "../../../rust/crates/cow-tree/src/cow_page/stored.rs"]
 pub mod stored;
 
-#[path = "../../../rust/crates/format/src/cow_page/reference.rs"]
+#[path = "../../../rust/crates/cow-tree/src/cow_page/reference.rs"]
 mod cow_page;
 
 #[path = "../../../rust/crates/fold-persisted/src/history/staging/pages.rs"]

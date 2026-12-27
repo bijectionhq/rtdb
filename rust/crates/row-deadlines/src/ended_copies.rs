@@ -25,7 +25,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use futures::{StreamExt, TryStreamExt};
 use rtdb_budget::memory::MemoryReservation;
-use rtdb_format::cow_page::{PageDigest, RootRef};
+use rtdb_cow_tree::cow_page::{PageDigest, RootRef};
 use rtdb_history::row_deadline::{KeyNamespace, RowAddress, RowRange, Slots};
 use rtdb_keys::lineage::ErasedRows;
 use rtdb_log::deadline::{RowDeadlineRoots, UnreadHead};

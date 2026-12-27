@@ -2086,10 +2086,10 @@ rust/crates/format/src/catalog_time.rs	rust/crates/format	kernel+test	6	0	0	2	0	
 rust/crates/format/src/catalog_time/grain.rs	rust/crates/format	kernel	7	7	0	0	0	0	0	0	0	0	7	0	catalog_grain
 rust/crates/format/src/columns.rs	rust/crates/format	kernel+test	27	0	0	1	0	0	0	22	4	0	0	0	-
 rust/crates/format/src/columns_step.rs	rust/crates/format	kernel	13	9	0	0	0	0	0	0	0	4	9	0	w21_c01_steps
-rust/crates/format/src/cow_page.rs	rust/crates/format	kernel+test	50	0	0	7	0	0	0	32	9	2	0	0	-
-rust/crates/format/src/cow_page/cow_page_step.rs	rust/crates/format	kernel	10	10	0	0	0	0	0	0	0	0	10	0	w13_c05_steps
-rust/crates/format/src/cow_page/page_range.rs	rust/crates/format	kernel	5	0	5	0	0	0	0	0	0	0	5	0	-
-rust/crates/format/src/cow_page/reference.rs	rust/crates/format	kernel	6	3	2	0	0	0	0	0	0	1	5	0	staged_payload
+rust/crates/cow-tree/src/cow_page.rs	rust/crates/cow-tree	kernel+test	50	0	0	7	0	0	0	32	9	2	0	0	-
+rust/crates/cow-tree/src/cow_page/cow_page_step.rs	rust/crates/cow-tree	kernel	10	10	0	0	0	0	0	0	0	0	10	0	w13_c05_steps
+rust/crates/cow-tree/src/cow_page/page_range.rs	rust/crates/cow-tree	kernel	5	0	5	0	0	0	0	0	0	0	5	0	-
+rust/crates/cow-tree/src/cow_page/reference.rs	rust/crates/cow-tree	kernel	6	3	2	0	0	0	0	0	0	1	5	0	staged_payload
 rust/crates/format/src/dated_file.rs	rust/crates/format	kernel	2	1	1	0	0	0	0	0	0	0	2	0	dated_file
 rust/crates/format/src/derived.rs	rust/crates/format	kernel+test	36	0	0	7	0	0	0	22	4	3	0	0	-
 rust/crates/format/src/derived/derived_step.rs	rust/crates/format	kernel	6	6	0	0	0	0	0	0	0	0	6	0	w16_c10_steps

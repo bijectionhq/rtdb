@@ -6,11 +6,11 @@ use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_budget::memory::MemoryBudget;
 use bytes::Bytes;
-use rtdb_format::cow_page::{self, PageDescriptor, RootRef, Row};
+use rtdb_cow_tree::cow_page::{self, PageDescriptor, RootRef, Row};
 use rtdb_value::{error::{Anomaly, Result}, hash::Digest, key_id::{ProtectedUnits, KeyId}};
 use sha2::{Digest as _, Sha256};
 
-use rtdb_cow_tree::{AllocatedPageStore, Edit, PageReader};
+use rtdb_cow_tree::{Edit, PageReader, StagedPageStore};
 
 use super::{PartBody, StagingPartRef, pages::{BODY_PAGE_BYTES, begin}};
 
@@ -26,7 +26,7 @@ impl StagingPartRef {
 
     /// Writes one canonical body and commits to it under `salt`.
     pub async fn store_body(
-        pages: &dyn AllocatedPageStore, memory: &Arc<MemoryBudget>, bytes: &[u8], salt: [u8; 32], units: BTreeSet<KeyId>,
+        pages: &dyn StagedPageStore, memory: &Arc<MemoryBudget>, bytes: &[u8], salt: [u8; 32], units: BTreeSet<KeyId>,
     ) -> Result<Self> {
         let digest = Self::commit_body(&salt, bytes);
         let body_bytes = body_step::manifest_size(bytes.len());

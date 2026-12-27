@@ -141,7 +141,7 @@ Its `frame` module owns the frame of an archived decision, which begins with `RT
 It depends on Foundation alone.
 The storage adapter implements its journal and closure ports without granting access to the rest of the database.
 `rtdb-history` owns the ordered entry sections, passive register contracts, canonical birth, fork selection and authenticated opening, history pins, physical erasure time bounds, row-deadline slots, and the change-position postings shared by persisted and embedded history. It is [internal to RTDB](#internal-crates).
-`rtdb-format` owns the trie encoding and layout, table storage keys, the immutable copy-on-write page codec, and the structural `log_record` envelope and dedicated turn edit codec.
+`rtdb-format` owns the trie encoding and layout, table storage keys, and the structural `log_record` envelope and dedicated turn edit codec.
 It also owns funded batch IPC framing, Arrow IPC page layout, funded diagnostics and their persisted JSON encoding.
 `rtdb-geometry` owns the pure geometry kernel, coordinate spaces, WKB codec, exact and prepared predicates, envelopes, measures and spatial cover keys.
 `rtdb-wire-build` writes the table of message sizes for the build scripts of `rtdb-wire` and `rtdb-adapter-api`. No crate links it.
@@ -247,7 +247,8 @@ The host assembles certificate identity with the keeper transport.
 **Owns.** `rtdb-blob` owns the provider-neutral byte-storage contract (`BlobStore` with required methods only, `BlobRetirement`, `ProviderProfile` with sum-type dimensions carrying `VersionInventory`/`RetentionHolds`/`LocalFiles`, `NamespaceId`, `StorageRoot`, disjoint `UnitSpace`/`ImmutableSpace`/`RegisterSpace`/`LeaseSpace`/`RetirementHandle`, content-addressed `publish`, and `IoRegion`/`IoLane`/`ReadLease`/`ReadReservation`).
 `rtdb-blob-http` owns what the answer of an HTTP object store means to that contract: the bounds of a request, the text of a refusal and the error of a status.
 The native providers share it over `rtdb-outbound`, and each reads for itself whether a refusal names a missing object.
-`rtdb-cow-tree` owns copy-on-write page traversal and editing through separate page reader and store ports.
+`rtdb-cow-tree` owns the immutable copy-on-write page codec, and page traversal and editing through separate page reader and store ports.
+`AllocatedPageStore` is the port of every tree, and `StagedPageStore` extends it with the key custody of staged bodies, so a store without custody cannot be handed a protected body.
 `rtdb-read-tiers` owns sealed-byte read tiers (`DiskCache` with its Active Object writer, concrete `ReadTiers` and the peer client port) with no keys, no plaintext, and no TLS server.
 The peer cache ranks validated cache lifetimes using the shared `rtdb-domain::names::NodeId` and the existing compact UUID encoding.
 The peer fetch port takes that cache identity; the host resolves the current process and checks its authenticated channel.

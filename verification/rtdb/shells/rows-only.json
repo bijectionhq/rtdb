@@ -56,7 +56,7 @@
     },
     {
       "paths": [
-        "rust/crates/format/src/cow_page.rs"
+        "rust/crates/cow-tree/src/cow_page.rs"
       ],
       "require": {
         "a page of a tree holds only its rows": "if\\s+!rtdb_columnar::page_holds_only_rows\\(&batch\\)\\?\\s+\\{\\s+return\\s+Err\\("

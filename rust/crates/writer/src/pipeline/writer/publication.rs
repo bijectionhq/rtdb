@@ -3,9 +3,8 @@ use std::{collections::BTreeSet, convert::Infallible, sync::{Arc, Mutex, PoisonE
 use bytes::Bytes;
 use logkeeper_contract::Lsn;
 use rtdb_blob::key::ObjectKey;
-use rtdb_cow_tree::{AllocatedPageStore, PageReader};
+use rtdb_cow_tree::{AllocatedPageStore, PageReader, StagedPageStore, cow_page::{PageDescriptor, RootRef}};
 use rtdb_fold_persisted::history::{StagingDisposition, StagingPageReader, StagingRelease, StagingRoot, StagingRootEdit};
-use rtdb_format::cow_page::{PageDescriptor, RootRef};
 use rtdb_unit_store::{allocation::ObjectAllocator, unit_name::UnitName, unit_store::UnitStore};
 use rtdb_reclaim_ledger::{collection::CollectionRecords, collection::StagedPayloadKey};
 use rtdb_domain::admission::WriteAdmission;
@@ -187,7 +186,10 @@ impl AllocatedPageStore for PublicationPages {
     async fn put_allocated(&self, descriptor: PageDescriptor, bytes: Bytes) -> Result<PhysicalObjectName> {
         self.upload(descriptor, bytes, None).await
     }
+}
 
+#[async_trait::async_trait]
+impl StagedPageStore for PublicationPages {
     async fn put_staged_payload(
         &self, descriptor: PageDescriptor, bytes: Bytes, units: &ProtectedUnits,
     ) -> Result<PhysicalObjectName> {

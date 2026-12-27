@@ -717,7 +717,7 @@ pub(super) fn read_footer_place(reader: &mut (impl Read + Seek + ?Sized)) -> Res
 
 /// Why a footer's block is refused. The reader says it in its own error.
 #[derive(Debug)]
-pub(crate) enum BlockFault {
+pub enum BlockFault {
     Number(std::num::TryFromIntError),
     Outside,
 }
@@ -732,7 +732,7 @@ impl std::fmt::Display for BlockFault {
 }
 
 /// Where a footer's block lies, once all of it is inside `region` of the file.
-pub(crate) fn file_block(block: &rtdb_arrow_ipc::Block, region: Range<u64>) -> std::result::Result<FileBlock, BlockFault> {
+pub fn file_block(block: &rtdb_arrow_ipc::Block, region: Range<u64>) -> std::result::Result<FileBlock, BlockFault> {
     let start = u64::try_from(block.offset()).map_err(BlockFault::Number)?;
     let metadata = u64::try_from(block.metaDataLength()).map_err(BlockFault::Number)?;
     let body = u64::try_from(block.bodyLength()).map_err(BlockFault::Number)?;
@@ -792,7 +792,7 @@ pub(super) fn block_message(block: &rtdb_arrow_ipc::Block, bytes: &[u8]) -> Resu
 }
 
 /// The place of the message in a block's metadata, after its length prefix.
-pub(crate) fn block_header(metadata: &[u8]) -> Result<std::ops::Range<usize>> {
+pub fn block_header(metadata: &[u8]) -> Result<std::ops::Range<usize>> {
     metadata_place(metadata, 0).map_err(|fault| message_fault(fault, "Arrow block header exceeds its metadata"))
 }
 

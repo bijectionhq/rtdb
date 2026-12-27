@@ -17,7 +17,6 @@ verus = [
     "rtdb-cow-tree/verus",
     "rtdb-effects/verus",
     "rtdb-fold-core/verus",
-    "rtdb-format/verus",
     "rtdb-history/verus",
     "rtdb-keys/verus",
     "rtdb-log/verus",
@@ -35,7 +34,6 @@ rtdb-budget.workspace = true
 rtdb-cow-tree.workspace = true
 rtdb-effects.workspace = true
 rtdb-fold-core.workspace = true
-rtdb-format.workspace = true
 rtdb-history.workspace = true
 rtdb-keys.workspace = true
 rtdb-log.workspace = true

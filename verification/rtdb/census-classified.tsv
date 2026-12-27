@@ -16363,35 +16363,35 @@ rust/crates/format/src/columns.rs	type_from_proto	shell	passes each recorded kin
 rust/crates/format/src/columns.rs	type_to_proto	shell	writes each kind of a valid type in its recorded form
 rust/crates/format/src/columns.rs	union_from_proto	shell	columns_step::union_holds judges each leg
 rust/crates/format/src/columns.rs	unstored	shell	gives each reason of columns_step::stored its refusal
-rust/crates/format/src/cow_page.rs	allocation	shell	converts between stored and physical allocation addresses
-rust/crates/format/src/cow_page.rs	at	shell	assembles or validates a page reference using the reference limits
-rust/crates/format/src/cow_page.rs	binary	shell	appends slices to the Arrow binary builder
-rust/crates/format/src/cow_page.rs	binary_column	shell	downcasts a page column or reports the layout error
-rust/crates/format/src/cow_page.rs	branch_order	shell	translates the caller's failure into the corresponding typed anomaly or wording
-rust/crates/format/src/cow_page.rs	check	shell	coordinates ordering and capacity checks before encoding
-rust/crates/format/src/cow_page.rs	check_capacity	shell	maps row and byte limit failures to the page errors
-rust/crates/format/src/cow_page.rs	decode	shell	opens reference fields or routes a validated page to its typed columns
-rust/crates/format/src/cow_page.rs	decode_allocation	shell	converts between stored and physical allocation addresses
-rust/crates/format/src/cow_page.rs	decode_batch	shell	checks IPC message bounds before reading Arrow buffers
-rust/crates/format/src/cow_page.rs	decode_branch	shell	reconstructs child references and checks their order
-rust/crates/format/src/cow_page.rs	decode_described	shell	authenticates the referenced bytes before decoding
-rust/crates/format/src/cow_page.rs	decode_referenced	shell	authenticates the referenced bytes before decoding
-rust/crates/format/src/cow_page.rs	digest	shell	wraps the page hash
-rust/crates/format/src/cow_page.rs	encode	shell	serializes a reference or a validated Arrow page
-rust/crates/format/src/cow_page.rs	fences	shell	borrows the first and last keys of rows or edges
-rust/crates/format/src/cow_page.rs	into_edges	shell	materializes references for reachable child fences
-rust/crates/format/src/cow_page.rs	into_rows	shell	copies the requested key range with bounded prefetch
-rust/crates/format/src/cow_page.rs	invalid	shell	translates the caller's failure into the corresponding typed anomaly or wording
-rust/crates/format/src/cow_page.rs	invalid_reference	shell	translates the caller's failure into the corresponding typed anomaly or wording
-rust/crates/format/src/cow_page.rs	leaf_order	shell	translates the caller's failure into the corresponding typed anomaly or wording
-rust/crates/format/src/cow_page.rs	object_key	shell	projects the stored root identity
-rust/crates/format/src/cow_page.rs	of	shell	assembles or validates a page reference using the reference limits
-rust/crates/format/src/cow_page.rs	page_children	shell	projects child roots from the decoded page
-rust/crates/format/src/cow_page.rs	page_layout	shell	checks the stored schema and returns the sole page block
-rust/crates/format/src/cow_page.rs	schema	shell	selects the Arrow schema for the page height
-rust/crates/format/src/cow_page.rs	try_from	shell	assembles or validates a page reference using the reference limits
-rust/crates/format/src/cow_page.rs	validate	shell	assembles or validates a page reference using the reference limits
-rust/crates/format/src/cow_page.rs	validate_reference	shell	maps reference bounds failure to a typed anomaly
+rust/crates/cow-tree/src/cow_page.rs	allocation	shell	converts between stored and physical allocation addresses
+rust/crates/cow-tree/src/cow_page.rs	at	shell	assembles or validates a page reference using the reference limits
+rust/crates/cow-tree/src/cow_page.rs	binary	shell	appends slices to the Arrow binary builder
+rust/crates/cow-tree/src/cow_page.rs	binary_column	shell	downcasts a page column or reports the layout error
+rust/crates/cow-tree/src/cow_page.rs	branch_order	shell	translates the caller's failure into the corresponding typed anomaly or wording
+rust/crates/cow-tree/src/cow_page.rs	check	shell	coordinates ordering and capacity checks before encoding
+rust/crates/cow-tree/src/cow_page.rs	check_capacity	shell	maps row and byte limit failures to the page errors
+rust/crates/cow-tree/src/cow_page.rs	decode	shell	opens reference fields or routes a validated page to its typed columns
+rust/crates/cow-tree/src/cow_page.rs	decode_allocation	shell	converts between stored and physical allocation addresses
+rust/crates/cow-tree/src/cow_page.rs	decode_batch	shell	checks IPC message bounds before reading Arrow buffers
+rust/crates/cow-tree/src/cow_page.rs	decode_branch	shell	reconstructs child references and checks their order
+rust/crates/cow-tree/src/cow_page.rs	decode_described	shell	authenticates the referenced bytes before decoding
+rust/crates/cow-tree/src/cow_page.rs	decode_referenced	shell	authenticates the referenced bytes before decoding
+rust/crates/cow-tree/src/cow_page.rs	digest	shell	wraps the page hash
+rust/crates/cow-tree/src/cow_page.rs	encode	shell	serializes a reference or a validated Arrow page
+rust/crates/cow-tree/src/cow_page.rs	fences	shell	borrows the first and last keys of rows or edges
+rust/crates/cow-tree/src/cow_page.rs	into_edges	shell	materializes references for reachable child fences
+rust/crates/cow-tree/src/cow_page.rs	into_rows	shell	copies the requested key range with bounded prefetch
+rust/crates/cow-tree/src/cow_page.rs	invalid	shell	translates the caller's failure into the corresponding typed anomaly or wording
+rust/crates/cow-tree/src/cow_page.rs	invalid_reference	shell	translates the caller's failure into the corresponding typed anomaly or wording
+rust/crates/cow-tree/src/cow_page.rs	leaf_order	shell	translates the caller's failure into the corresponding typed anomaly or wording
+rust/crates/cow-tree/src/cow_page.rs	object_key	shell	projects the stored root identity
+rust/crates/cow-tree/src/cow_page.rs	of	shell	assembles or validates a page reference using the reference limits
+rust/crates/cow-tree/src/cow_page.rs	page_children	shell	projects child roots from the decoded page
+rust/crates/cow-tree/src/cow_page.rs	page_layout	shell	checks the stored schema and returns the sole page block
+rust/crates/cow-tree/src/cow_page.rs	schema	shell	selects the Arrow schema for the page height
+rust/crates/cow-tree/src/cow_page.rs	try_from	shell	assembles or validates a page reference using the reference limits
+rust/crates/cow-tree/src/cow_page.rs	validate	shell	assembles or validates a page reference using the reference limits
+rust/crates/cow-tree/src/cow_page.rs	validate_reference	shell	maps reference bounds failure to a typed anomaly
 rust/crates/format/src/derived.rs	as_wire	shell	gives the metadata key of a patched view and nothing for a stored one
 rust/crates/format/src/derived.rs	covers	shell	gathers the format and the view; derived_step::covers decides
 rust/crates/format/src/derived.rs	deserialize	shell	reads the text or number through serde and hands it to the checked constructor

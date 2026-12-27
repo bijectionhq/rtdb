@@ -1128,7 +1128,7 @@ async fn publication_commands_require_the_seated_writer_binding() {
 async fn a_staging_directory_is_charged_at_its_order_point_without_moving_the_row_cut() {
     use crate::test_support::{Cell, DATABASE};
     use rtdb_fold_persisted::history::{StagingRoot, StagingRootEdit};
-    use rtdb_format::cow_page::{PageDigest, RootParts, RootRef};
+    use rtdb_cow_tree::cow_page::{PageDigest, RootParts, RootRef};
     use rtdb_value::object::PhysicalObjectName;
 
     let cell = Cell::new();

@@ -15,7 +15,7 @@ pub mod lex_native;
 pub mod algebra_cut;
 pub mod algebra { pub use crate::algebra_cut as cut; }
 
-#[path = "../../../rust/crates/format/src/cow_page/page_range.rs"]
+#[path = "../../../rust/crates/cow-tree/src/cow_page/page_range.rs"]
 mod page_range;
 
 mod laws;

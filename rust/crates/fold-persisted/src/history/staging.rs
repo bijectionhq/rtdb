@@ -3,7 +3,7 @@
 use std::{collections::BTreeSet, num::NonZeroU64};
 
 use prost::Message as _;
-use rtdb_format::cow_page::RootRef;
+use rtdb_cow_tree::cow_page::RootRef;
 use rtdb_value::{error::{Anomaly, Result}, hash::Digest, schema::{Schema, SchemaId}, timestamp::Timestamp, key_id::{ProtectedUnits, KeyId}};
 
 use crate::{proto, schemas::{STAGING_ROOT_EDIT_ID, STAGING_ROOT_EDIT_NAME, STAGING_ROOT_ID, STAGING_ROOT_NAME}};
@@ -422,7 +422,7 @@ fn invalid() -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_format::cow_page::{PageDigest, RootParts};
+    use rtdb_cow_tree::cow_page::{PageDigest, RootParts};
     use rtdb_value::object::PhysicalObjectName;
     use rtdb_value::schema::Framed;
 

@@ -4,7 +4,7 @@
 //! slots also edits the entries, so an entry goes in the tree edit that ends its slot, and no slot of an interest stands without
 //! its entry.
 
-use rtdb_format::cow_page::RootRef;
+use rtdb_cow_tree::cow_page::RootRef;
 use rtdb_history::row_deadline::{KeyNamespace, RowAddress, Slots, row_prefix};
 use rtdb_log::deadline::RowDeadlineRoots;
 use rtdb_store::value_envelope::{decode_value, encode_value};

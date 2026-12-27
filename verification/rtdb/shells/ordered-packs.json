@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/format/src/cow_page.rs"
+        "rust/crates/cow-tree/src/cow_page.rs"
       ],
       "require": {
         "tree verifies page length and digest before decoding": "if bytes\\.len\\(\\) as u64 != page\\.length \\|\\| digest\\(&bytes\\) != page\\.digest \\{\\s*return Err\\(invalid\\(\"Page digest or length differs from its reference\"\\)\\);\\s*\\}"

@@ -4,13 +4,13 @@ use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroU64, sync::Arc};
 
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_fold_core::erasure::LedgerMark;
-use rtdb_cow_tree::{AllocatedPageStore, Edit};
+use rtdb_cow_tree::{Edit, StagedPageStore};
 use rtdb_fold_persisted::{
     history::{DbHead, StagedFoldSet, StagedUnchangedPrefix, StagingDisposition, StagingPartRef, StagingRelease,
         StagingRoot, StagingRootEdit, unit_custody_address, unit_custody_key as custody_key, staging_range},
     snapshot::Snapshot,
 };
-use rtdb_format::cow_page::{RootRef, Row};
+use rtdb_cow_tree::cow_page::{RootRef, Row};
 use rtdb_tx::{publication::{self, Part, PartKey, PublicationId, PublicationPlacements, StoredPartBody}, transact::GuardedWrite};
 use rtdb_typed::submit::HistoryWindow;
 use rtdb_value::{error::{Anomaly, ConflictKind, ForbiddenKind, Kind, PublicationMoveCause, Result}, hash::Digest, scope::{DecisionScope, RowAnswers}, retry_identity::split_derived, timestamp::Timestamp, key_id::KeyId};
@@ -23,7 +23,7 @@ use super::{
 use crate::pipeline::writer::publication_step::release_stands;
 
 pub struct Directory<'a> {
-    pages: &'a dyn AllocatedPageStore,
+    pages: &'a dyn StagedPageStore,
     memory: &'a Arc<MemoryBudget>,
 }
 
@@ -107,7 +107,7 @@ pub(crate) fn release_refusal(release: StagingRelease) -> Anomaly {
 }
 
 impl<'a> Directory<'a> {
-    pub fn new(pages: &'a dyn AllocatedPageStore, memory: &'a Arc<MemoryBudget>) -> Self {
+    pub fn new(pages: &'a dyn StagedPageStore, memory: &'a Arc<MemoryBudget>) -> Self {
         Self { pages, memory }
     }
 

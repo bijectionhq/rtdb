@@ -1,3 +1,5 @@
+//! The stored pages of a copy-on-write tree and the references to them.
+
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod cow_page_step;
 
@@ -24,9 +26,8 @@ use uuid::Uuid;
 
 use rtdb_value::object::PhysicalObjectName;
 
-use crate::arrow_tail::footer_in;
+use rtdb_format::{arrow_tail::footer_in, ipc::{block_header, file_block}, probe::prefetch_read_l1};
 use rtdb_value::field;
-use crate::ipc::read::{block_header, file_block};
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves that nothing here panics.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -42,7 +43,6 @@ use page_range::in_order;
 
 pub const MAX_LEAF_ROWS: usize = 2048;
 pub const MAX_FANOUT: usize = 64;
-pub const COW_TREE_ERROR: &str = "rtdb.format/cow-tree";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct PageDigest(pub [u8; 32]);
@@ -338,10 +338,10 @@ impl LeafRows {
             .map(|row| {
                 if let Some(next) = cow_page_step::prefetch_row(row, end) {
                     if let Some(byte) = self.keys.value(next).first() {
-                        crate::probe::prefetch_read_l1(byte);
+                        prefetch_read_l1(byte);
                     }
                     if let Some(byte) = self.values.value(next).first() {
-                        crate::probe::prefetch_read_l1(byte);
+                        prefetch_read_l1(byte);
                     }
                 }
                 Row { key: self.keys.value(row).to_vec(), value: self.values.value(row).to_vec() }
@@ -541,7 +541,7 @@ pub fn digest(bytes: &[u8]) -> PageDigest {
 }
 
 fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly {
-    Anomaly::from_code(crate::errors::COW_TREE, message)
+    Anomaly::from_code(crate::errors::COW_TREE_ERROR, message)
 }
 
 #[cfg(test)]

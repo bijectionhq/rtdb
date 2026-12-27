@@ -122,8 +122,8 @@ An incompatible activation requires authenticated replacement of still-required 
 A persisted name can be removed through schema evolution only when the owning family's identity changes, the previous identity leaves the inventory, and admission and frame decoding still enforce the typed refusal. [Persisted-name check](../../tools/crate-graph/persisted.py)
 Open admits the current `rtdb.fold.TxBatch` descriptor for every database.
 Every transaction entry frames its batch under that descriptor after its metadata sections.
-`rtdb-format` owns trie encodings, copy-on-write page decoding and plaintext log record encoding.
-`rtdb-cow-tree` traverses pages by key and writes empty summary bytes for newly allocated references.
+`rtdb-format` owns trie encodings and plaintext log record encoding.
+`rtdb-cow-tree` encodes and decodes the copy-on-write pages and their references, traverses pages by key and writes empty summary bytes for newly allocated references.
 Its structural diff compares two roots range by range and skips any subtree whose page descriptor both trees share, so comparing a checkpoint with a later root costs the change between them.
 The `RTDBCOW2` root reference and the Arrow branch page retain their existing summary fields, with the original bytes carried forward for reused child references.
 The ordered temporal operator takes an already selected domain, a basis and a window.

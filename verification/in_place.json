@@ -27063,6 +27063,29 @@
     },
     "rust/crates/cow-tree": {
       "required": {
+        "rtdb_cow_tree::cow_page::cow_page_step::batch_allowed": "rust/crates/cow-tree/src/cow_page/cow_page_step.rs",
+        "rtdb_cow_tree::cow_page::cow_page_step::block_matches": "rust/crates/cow-tree/src/cow_page/cow_page_step.rs",
+        "rtdb_cow_tree::cow_page::cow_page_step::cell_bytes_fit": "rust/crates/cow-tree/src/cow_page/cow_page_step.rs",
+        "rtdb_cow_tree::cow_page::cow_page_step::child_height": "rust/crates/cow-tree/src/cow_page/cow_page_step.rs",
+        "rtdb_cow_tree::cow_page::cow_page_step::child_of": "rust/crates/cow-tree/src/cow_page/cow_page_step.rs",
+        "rtdb_cow_tree::cow_page::cow_page_step::is_leaf": "rust/crates/cow-tree/src/cow_page/cow_page_step.rs",
+        "rtdb_cow_tree::cow_page::cow_page_step::layout_matches": "rust/crates/cow-tree/src/cow_page/cow_page_step.rs",
+        "rtdb_cow_tree::cow_page::cow_page_step::prefetch_row": "rust/crates/cow-tree/src/cow_page/cow_page_step.rs",
+        "rtdb_cow_tree::cow_page::cow_page_step::row_limit": "rust/crates/cow-tree/src/cow_page/cow_page_step.rs",
+        "rtdb_cow_tree::cow_page::cow_page_step::valid_rows": "rust/crates/cow-tree/src/cow_page/cow_page_step.rs",
+        "rtdb_cow_tree::cow_page::page_range::below": "rust/crates/cow-tree/src/cow_page/page_range.rs",
+        "rtdb_cow_tree::cow_page::page_range::in_order": "rust/crates/cow-tree/src/cow_page/page_range.rs",
+        "rtdb_cow_tree::cow_page::page_range::less": "rust/crates/cow-tree/src/cow_page/page_range.rs",
+        "rtdb_cow_tree::cow_page::page_range::reaches": "rust/crates/cow-tree/src/cow_page/page_range.rs",
+        "rtdb_cow_tree::cow_page::page_range::rows_in": "rust/crates/cow-tree/src/cow_page/page_range.rs",
+        "rtdb_cow_tree::cow_page::reference::Reference::encode": "rust/crates/cow-tree/src/cow_page/reference.rs",
+        "rtdb_cow_tree::cow_page::reference::decode": "rust/crates/cow-tree/src/cow_page/reference.rs",
+        "rtdb_cow_tree::cow_page::reference::in_bounds": "rust/crates/cow-tree/src/cow_page/reference.rs",
+        "rtdb_cow_tree::cow_page::reference::one_allocation": "rust/crates/cow-tree/src/cow_page/reference.rs",
+        "rtdb_cow_tree::cow_page::reference::one_reference": "rust/crates/cow-tree/src/cow_page/reference.rs",
+        "rtdb_cow_tree::cow_page::reference::one_width": "rust/crates/cow-tree/src/cow_page/reference.rs",
+        "rtdb_cow_tree::cow_page::reference::open_allocation": "rust/crates/cow-tree/src/cow_page/reference.rs",
+        "rtdb_cow_tree::cow_page::reference::valid_database": "rust/crates/cow-tree/src/cow_page/reference.rs",
         "rtdb_cow_tree::cow_tree_step::branch_edge_estimate": "rust/crates/cow-tree/src/cow_tree_step.rs",
         "rtdb_cow_tree::cow_tree_step::diff_expand_base_first": "rust/crates/cow-tree/src/cow_tree_step.rs",
         "rtdb_cow_tree::cow_tree_step::diff_row_replaced": "rust/crates/cow-tree/src/cow_tree_step.rs",
@@ -27232,6 +27255,66 @@
           "find": "estimated.saturating_mul(3).saturating_add(4096)",
           "replace": "estimated.saturating_mul(3)",
           "defect": "write_reserve_bytes omits the 4096-byte encode overhead."
+        },
+        "w13_c05_cow_page_batch_allowed": {
+          "function": "rtdb_cow_tree::cow_page::cow_page_step::batch_allowed",
+          "file": "rust/crates/cow-tree/src/cow_page/cow_page_step.rs",
+          "find": "    rows > 0 && rows as u64 <= limit as u64 && !variadic\n}",
+          "replace": "    rows > 0 && rows as u64 <= limit as u64\n}"
+        },
+        "w13_c05_cow_page_block_matches": {
+          "function": "rtdb_cow_tree::cow_page::cow_page_step::block_matches",
+          "file": "rust/crates/cow-tree/src/cow_page/cow_page_step.rs",
+          "find": "    (legacy || version) && declared >= 0 && declared as u64 == size as u64\n}",
+          "replace": "    (legacy || version) && declared >= 0\n}"
+        },
+        "w13_c05_cow_page_cell_bytes_fit": {
+          "function": "rtdb_cow_tree::cow_page::cow_page_step::cell_bytes_fit",
+          "file": "rust/crates/cow-tree/src/cow_page/cow_page_step.rs",
+          "find": "    bytes <= limit\n}",
+          "replace": "    bytes < limit\n}"
+        },
+        "w13_c05_cow_page_child_height": {
+          "function": "rtdb_cow_tree::cow_page::cow_page_step::child_height",
+          "file": "rust/crates/cow-tree/src/cow_page/cow_page_step.rs",
+          "find": "    height - 1\n}",
+          "replace": "    height\n}"
+        },
+        "w13_c05_cow_page_child_of": {
+          "function": "rtdb_cow_tree::cow_page::cow_page_step::child_of",
+          "file": "rust/crates/cow-tree/src/cow_page/cow_page_step.rs",
+          "find": "    child < u8::MAX && child + 1 == parent\n}",
+          "replace": "    child == parent\n}"
+        },
+        "w13_c05_cow_page_is_leaf": {
+          "function": "rtdb_cow_tree::cow_page::cow_page_step::is_leaf",
+          "file": "rust/crates/cow-tree/src/cow_page/cow_page_step.rs",
+          "find": "    height == 0\n}",
+          "replace": "    height <= 1\n}"
+        },
+        "w13_c05_cow_page_layout_matches": {
+          "function": "rtdb_cow_tree::cow_page::cow_page_step::layout_matches",
+          "file": "rust/crates/cow-tree/src/cow_page/cow_page_step.rs",
+          "find": "    fields && blocks == 1 && !dictionaries && !metadata\n}",
+          "replace": "    fields && blocks == 1 && !metadata\n}"
+        },
+        "w13_c05_cow_page_prefetch_row": {
+          "function": "rtdb_cow_tree::cow_page::cow_page_step::prefetch_row",
+          "file": "rust/crates/cow-tree/src/cow_page/cow_page_step.rs",
+          "find": "    if row + 4 < end { Some(row + 4) } else { None }\n}",
+          "replace": "    if row + 4 < end { Some(row) } else { None }\n}"
+        },
+        "w13_c05_cow_page_row_limit": {
+          "function": "rtdb_cow_tree::cow_page::cow_page_step::row_limit",
+          "file": "rust/crates/cow-tree/src/cow_page/cow_page_step.rs",
+          "find": "    if height == 0 { leaf_rows } else { fanout }\n}",
+          "replace": "    fanout\n}"
+        },
+        "w13_c05_cow_page_valid_rows": {
+          "function": "rtdb_cow_tree::cow_page::cow_page_step::valid_rows",
+          "file": "rust/crates/cow-tree/src/cow_page/cow_page_step.rs",
+          "find": "    rows > 0 && rows <= limit\n}",
+          "replace": "    rows <= limit\n}"
         },
         "width_without_the_page_floor": {
           "function": "rtdb_cow_tree::split_step::cut_balanced",
@@ -48935,29 +49018,6 @@
         "rtdb_format::columns::columns_step::union_holds": "rust/crates/format/src/columns_step.rs",
         "rtdb_format::columns::columns_step::unit_of": "rust/crates/format/src/columns_step.rs",
         "rtdb_format::columns::columns_step::unit_tag": "rust/crates/format/src/columns_step.rs",
-        "rtdb_format::cow_page::cow_page_step::batch_allowed": "rust/crates/format/src/cow_page/cow_page_step.rs",
-        "rtdb_format::cow_page::cow_page_step::block_matches": "rust/crates/format/src/cow_page/cow_page_step.rs",
-        "rtdb_format::cow_page::cow_page_step::cell_bytes_fit": "rust/crates/format/src/cow_page/cow_page_step.rs",
-        "rtdb_format::cow_page::cow_page_step::child_height": "rust/crates/format/src/cow_page/cow_page_step.rs",
-        "rtdb_format::cow_page::cow_page_step::child_of": "rust/crates/format/src/cow_page/cow_page_step.rs",
-        "rtdb_format::cow_page::cow_page_step::is_leaf": "rust/crates/format/src/cow_page/cow_page_step.rs",
-        "rtdb_format::cow_page::cow_page_step::layout_matches": "rust/crates/format/src/cow_page/cow_page_step.rs",
-        "rtdb_format::cow_page::cow_page_step::prefetch_row": "rust/crates/format/src/cow_page/cow_page_step.rs",
-        "rtdb_format::cow_page::cow_page_step::row_limit": "rust/crates/format/src/cow_page/cow_page_step.rs",
-        "rtdb_format::cow_page::cow_page_step::valid_rows": "rust/crates/format/src/cow_page/cow_page_step.rs",
-        "rtdb_format::cow_page::page_range::below": "rust/crates/format/src/cow_page/page_range.rs",
-        "rtdb_format::cow_page::page_range::in_order": "rust/crates/format/src/cow_page/page_range.rs",
-        "rtdb_format::cow_page::page_range::less": "rust/crates/format/src/cow_page/page_range.rs",
-        "rtdb_format::cow_page::page_range::reaches": "rust/crates/format/src/cow_page/page_range.rs",
-        "rtdb_format::cow_page::page_range::rows_in": "rust/crates/format/src/cow_page/page_range.rs",
-        "rtdb_format::cow_page::reference::Reference::encode": "rust/crates/format/src/cow_page/reference.rs",
-        "rtdb_format::cow_page::reference::decode": "rust/crates/format/src/cow_page/reference.rs",
-        "rtdb_format::cow_page::reference::in_bounds": "rust/crates/format/src/cow_page/reference.rs",
-        "rtdb_format::cow_page::reference::one_allocation": "rust/crates/format/src/cow_page/reference.rs",
-        "rtdb_format::cow_page::reference::one_reference": "rust/crates/format/src/cow_page/reference.rs",
-        "rtdb_format::cow_page::reference::one_width": "rust/crates/format/src/cow_page/reference.rs",
-        "rtdb_format::cow_page::reference::open_allocation": "rust/crates/format/src/cow_page/reference.rs",
-        "rtdb_format::cow_page::reference::valid_database": "rust/crates/format/src/cow_page/reference.rs",
         "rtdb_format::dated_file::a_current_version_is_never_skipped": "rust/crates/format/src/dated_file.rs",
         "rtdb_format::dated_file::date_end": "rust/crates/format/src/dated_file.rs",
         "rtdb_format::dated_file::may_hold": "rust/crates/format/src/dated_file.rs",
@@ -51901,66 +51961,6 @@
           "file": "rust/crates/format/src/bloom/bloom_step.rs",
           "find": "    positions >= 1024\n}",
           "replace": "    positions > 1024\n}"
-        },
-        "w13_c05_cow_page_batch_allowed": {
-          "function": "rtdb_format::cow_page::cow_page_step::batch_allowed",
-          "file": "rust/crates/format/src/cow_page/cow_page_step.rs",
-          "find": "    rows > 0 && rows as u64 <= limit as u64 && !variadic\n}",
-          "replace": "    rows > 0 && rows as u64 <= limit as u64\n}"
-        },
-        "w13_c05_cow_page_block_matches": {
-          "function": "rtdb_format::cow_page::cow_page_step::block_matches",
-          "file": "rust/crates/format/src/cow_page/cow_page_step.rs",
-          "find": "    (legacy || version) && declared >= 0 && declared as u64 == size as u64\n}",
-          "replace": "    (legacy || version) && declared >= 0\n}"
-        },
-        "w13_c05_cow_page_cell_bytes_fit": {
-          "function": "rtdb_format::cow_page::cow_page_step::cell_bytes_fit",
-          "file": "rust/crates/format/src/cow_page/cow_page_step.rs",
-          "find": "    bytes <= limit\n}",
-          "replace": "    bytes < limit\n}"
-        },
-        "w13_c05_cow_page_child_height": {
-          "function": "rtdb_format::cow_page::cow_page_step::child_height",
-          "file": "rust/crates/format/src/cow_page/cow_page_step.rs",
-          "find": "    height - 1\n}",
-          "replace": "    height\n}"
-        },
-        "w13_c05_cow_page_child_of": {
-          "function": "rtdb_format::cow_page::cow_page_step::child_of",
-          "file": "rust/crates/format/src/cow_page/cow_page_step.rs",
-          "find": "    child < u8::MAX && child + 1 == parent\n}",
-          "replace": "    child == parent\n}"
-        },
-        "w13_c05_cow_page_is_leaf": {
-          "function": "rtdb_format::cow_page::cow_page_step::is_leaf",
-          "file": "rust/crates/format/src/cow_page/cow_page_step.rs",
-          "find": "    height == 0\n}",
-          "replace": "    height <= 1\n}"
-        },
-        "w13_c05_cow_page_layout_matches": {
-          "function": "rtdb_format::cow_page::cow_page_step::layout_matches",
-          "file": "rust/crates/format/src/cow_page/cow_page_step.rs",
-          "find": "    fields && blocks == 1 && !dictionaries && !metadata\n}",
-          "replace": "    fields && blocks == 1 && !metadata\n}"
-        },
-        "w13_c05_cow_page_prefetch_row": {
-          "function": "rtdb_format::cow_page::cow_page_step::prefetch_row",
-          "file": "rust/crates/format/src/cow_page/cow_page_step.rs",
-          "find": "    if row + 4 < end { Some(row + 4) } else { None }\n}",
-          "replace": "    if row + 4 < end { Some(row) } else { None }\n}"
-        },
-        "w13_c05_cow_page_row_limit": {
-          "function": "rtdb_format::cow_page::cow_page_step::row_limit",
-          "file": "rust/crates/format/src/cow_page/cow_page_step.rs",
-          "find": "    if height == 0 { leaf_rows } else { fanout }\n}",
-          "replace": "    fanout\n}"
-        },
-        "w13_c05_cow_page_valid_rows": {
-          "function": "rtdb_format::cow_page::cow_page_step::valid_rows",
-          "file": "rust/crates/format/src/cow_page/cow_page_step.rs",
-          "find": "    rows > 0 && rows <= limit\n}",
-          "replace": "    rows <= limit\n}"
         },
         "w13_c05_entity_history_authenticated_length": {
           "function": "rtdb_format::entity_history::entity_history_step::authenticated_length",

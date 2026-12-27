@@ -6,7 +6,7 @@
     "rust/crates/format/src/ipc/admission.rs",
     "rust/crates/format/src/ipc/pages.rs",
     "rust/crates/format/src/ipc/copy_input.rs",
-    "rust/crates/format/src/cow_page.rs",
+    "rust/crates/cow-tree/src/cow_page.rs",
     "rust/crates/format/src/entity_history.rs",
     "rust/crates/format/src/page_directory.rs"
   ],

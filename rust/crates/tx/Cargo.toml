@@ -59,6 +59,7 @@ protoc-bin-vendored.workspace = true
 [dev-dependencies]
 logkeeper-contract.workspace = true
 rtdb-catalog = { workspace = true, features = ["test-support"] }
+rtdb-cow-tree.workspace = true
 rtdb-log = { workspace = true, features = ["test-fixtures"] }
 rtdb-reclaim-ledger = { workspace = true, features = ["test-support"] }
 rtdb-unit-store = { workspace = true, features = ["test-support"] }

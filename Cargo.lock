@@ -4138,13 +4138,19 @@ dependencies = [
 name = "rtdb-cow-tree"
 version = "0.1.0"
 dependencies = [
+ "arrow-array",
+ "arrow-buffer",
+ "arrow-schema",
  "async-trait",
  "bytes",
  "parking_lot",
+ "rtdb-arrow-ipc",
  "rtdb-budget",
+ "rtdb-columnar",
  "rtdb-effects",
  "rtdb-format",
  "rtdb-value",
+ "sha2 0.10.9",
  "tokio",
  "uuid",
 ]
@@ -5668,7 +5674,6 @@ dependencies = [
  "rtdb-cow-tree",
  "rtdb-effects",
  "rtdb-fold-core",
- "rtdb-format",
  "rtdb-history",
  "rtdb-keys",
  "rtdb-log",
@@ -6000,6 +6005,7 @@ dependencies = [
  "rtdb-budget",
  "rtdb-catalog",
  "rtdb-columnar",
+ "rtdb-cow-tree",
  "rtdb-crypto",
  "rtdb-domain",
  "rtdb-effects",

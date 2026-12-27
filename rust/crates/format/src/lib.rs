@@ -25,7 +25,6 @@ pub mod row_times;
 mod time_bounds;
 pub mod columns;
 pub mod batch;
-pub mod cow_page;
 pub mod event;
 pub mod event_file;
 pub mod fsst;

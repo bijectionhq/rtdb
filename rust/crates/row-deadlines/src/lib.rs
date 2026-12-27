@@ -31,7 +31,7 @@ use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroUsize, ops::Range, sync
 use bytes::Bytes;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_value::object::PhysicalObjectName;
-use rtdb_format::cow_page::{PageDescriptor, PageDigest, RootRef, Row, digest};
+use rtdb_cow_tree::cow_page::{PageDescriptor, PageDigest, RootRef, Row, digest};
 use rtdb_keys::database_secret::{DatabaseSecrets, DatabaseSubkeys, SecretRecord};
 use rtdb_log::{DatabaseLog, deadline::RowDeadlineRoots, head_snapshot::HeadRevision};
 use rtdb_typed::submit::interest::{DeclaredInterest, InterestRegistry, Rearm};

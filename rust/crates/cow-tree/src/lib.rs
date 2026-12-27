@@ -4,6 +4,7 @@
 #![cfg_attr(not(test), deny(clippy::disallowed_methods, clippy::disallowed_types))]
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
+pub mod cow_page;
 pub mod errors;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod cow_tree_step;
@@ -20,7 +21,7 @@ use std::{
 
 use bytes::Bytes;
 use rtdb_value::{index_key::prefix_range, object::PhysicalObjectName};
-use rtdb_format::cow_page::{
+use crate::cow_page::{
     BranchRows, DecodedPage, Edge, LeafRows, MAX_FANOUT, MAX_LEAF_ROWS, MAX_PAGE_BYTES, Page,
     PageDescriptor, RootRef, Row, decode_referenced, encode,
 };
@@ -52,13 +53,15 @@ pub trait PageReader: Send + Sync {
 pub trait AllocatedPageStore: PageReader {
     /// Commits the allocation and its child edges before writing the immutable page bytes.
     async fn put_allocated(&self, page: PageDescriptor, bytes: Bytes) -> Result<PhysicalObjectName>;
+}
 
+/// A page store that also holds the custody of the keys of staged bodies.
+#[async_trait::async_trait]
+pub trait StagedPageStore: AllocatedPageStore {
     /// Commits a protected staged body's key custody, recording the units its part carries, before writing its immutable page.
     async fn put_staged_payload(
-        &self, _page: PageDescriptor, _bytes: Bytes, _units: &rtdb_value::key_id::ProtectedUnits,
-    ) -> Result<PhysicalObjectName> {
-        Err(invalid("This page store does not hold staged payload keys"))
-    }
+        &self, page: PageDescriptor, bytes: Bytes, units: &rtdb_value::key_id::ProtectedUnits,
+    ) -> Result<PhysicalObjectName>;
 }
 
 async fn load(
@@ -929,7 +932,11 @@ impl AllocatedPageStore for PackedPageStore {
         buffer.extend_from_slice(&bytes);
         Ok(PhysicalObjectName { database_id: uuid::Uuid::nil(), sequence: offset })
     }
+}
 
+/// The pages stay in memory under no key, so there is no custody to record.
+#[async_trait::async_trait]
+impl StagedPageStore for PackedPageStore {
     async fn put_staged_payload(
         &self, page: PageDescriptor, bytes: Bytes, _units: &rtdb_value::key_id::ProtectedUnits,
     ) -> Result<PhysicalObjectName> {
@@ -968,7 +975,7 @@ mod tests {
     use std::sync::Mutex;
 
     use super::*;
-    use rtdb_format::cow_page::{digest, page_children};
+    use crate::cow_page::{digest, page_children};
     use uuid::Uuid;
 
     #[derive(Default)]

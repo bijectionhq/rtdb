@@ -66,7 +66,7 @@ pub mod family_header;
 pub mod successor_fields;
 #[path = "../../../rust/crates/session/src/portable/stored.rs"]
 pub mod portable_header;
-#[path = "../../../rust/crates/format/src/cow_page/stored.rs"]
+#[path = "../../../rust/crates/cow-tree/src/cow_page/stored.rs"]
 pub mod page_reference;
 #[path = "../../../rust/crates/unit-store/src/ephemeral/stored.rs"]
 pub mod witness_fence;

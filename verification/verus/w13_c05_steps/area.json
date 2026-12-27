@@ -4,7 +4,7 @@
     "rust/crates/format/src/bloom.rs",
     "rust/crates/format/src/entity_history.rs",
     "rust/crates/format/src/page_directory.rs",
-    "rust/crates/format/src/cow_page.rs",
+    "rust/crates/cow-tree/src/cow_page.rs",
     "rust/crates/format/src/statistics.rs",
     "rust/crates/fold-persisted/src/live/rows.rs",
     "rust/crates/format/src/page_limit.rs"
@@ -48,16 +48,16 @@
     "proof::page_directory_step::allocation_bytes": "rust/crates/format/src/page_directory/page_directory_step.rs",
     "proof::page_directory_step::salted_section": "rust/crates/format/src/page_directory/page_directory_step.rs",
     "proof::page_directory_step::section_flags": "rust/crates/format/src/page_directory/page_directory_step.rs",
-    "proof::cow_page_step::is_leaf": "rust/crates/format/src/cow_page/cow_page_step.rs",
-    "proof::cow_page_step::child_of": "rust/crates/format/src/cow_page/cow_page_step.rs",
-    "proof::cow_page_step::child_height": "rust/crates/format/src/cow_page/cow_page_step.rs",
-    "proof::cow_page_step::row_limit": "rust/crates/format/src/cow_page/cow_page_step.rs",
-    "proof::cow_page_step::valid_rows": "rust/crates/format/src/cow_page/cow_page_step.rs",
-    "proof::cow_page_step::cell_bytes_fit": "rust/crates/format/src/cow_page/cow_page_step.rs",
-    "proof::cow_page_step::layout_matches": "rust/crates/format/src/cow_page/cow_page_step.rs",
-    "proof::cow_page_step::block_matches": "rust/crates/format/src/cow_page/cow_page_step.rs",
-    "proof::cow_page_step::batch_allowed": "rust/crates/format/src/cow_page/cow_page_step.rs",
-    "proof::cow_page_step::prefetch_row": "rust/crates/format/src/cow_page/cow_page_step.rs",
+    "proof::cow_page_step::is_leaf": "rust/crates/cow-tree/src/cow_page/cow_page_step.rs",
+    "proof::cow_page_step::child_of": "rust/crates/cow-tree/src/cow_page/cow_page_step.rs",
+    "proof::cow_page_step::child_height": "rust/crates/cow-tree/src/cow_page/cow_page_step.rs",
+    "proof::cow_page_step::row_limit": "rust/crates/cow-tree/src/cow_page/cow_page_step.rs",
+    "proof::cow_page_step::valid_rows": "rust/crates/cow-tree/src/cow_page/cow_page_step.rs",
+    "proof::cow_page_step::cell_bytes_fit": "rust/crates/cow-tree/src/cow_page/cow_page_step.rs",
+    "proof::cow_page_step::layout_matches": "rust/crates/cow-tree/src/cow_page/cow_page_step.rs",
+    "proof::cow_page_step::block_matches": "rust/crates/cow-tree/src/cow_page/cow_page_step.rs",
+    "proof::cow_page_step::batch_allowed": "rust/crates/cow-tree/src/cow_page/cow_page_step.rs",
+    "proof::cow_page_step::prefetch_row": "rust/crates/cow-tree/src/cow_page/cow_page_step.rs",
     "proof::statistics_step::absolute_row": "rust/crates/format/src/statistics/statistics_step.rs",
     "proof::statistics_step::relative_row": "rust/crates/format/src/statistics/statistics_step.rs",
     "proof::statistics_step::parent_has_nulls": "rust/crates/format/src/statistics/statistics_step.rs",
@@ -650,14 +650,14 @@
       "defect": "Allows a height-one leaf.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/cow_page/cow_page_step.rs",
+          "file": "rust/crates/cow-tree/src/cow_page/cow_page_step.rs",
           "find": "    height == 0\n}",
           "replace": "    height <= 1\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/cow_page/cow_page_step.rs",
+          "file": "rust/crates/cow-tree/src/cow_page/cow_page_step.rs",
           "function": "is_leaf",
           "category": "postcondition not satisfied"
         }
@@ -667,14 +667,14 @@
       "defect": "Treats a sibling as a child.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/cow_page/cow_page_step.rs",
+          "file": "rust/crates/cow-tree/src/cow_page/cow_page_step.rs",
           "find": "    child < u8::MAX && child + 1 == parent\n}",
           "replace": "    child == parent\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/cow_page/cow_page_step.rs",
+          "file": "rust/crates/cow-tree/src/cow_page/cow_page_step.rs",
           "function": "child_of",
           "category": "postcondition not satisfied"
         }
@@ -684,14 +684,14 @@
       "defect": "Keeps the parent height when decoding a child.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/cow_page/cow_page_step.rs",
+          "file": "rust/crates/cow-tree/src/cow_page/cow_page_step.rs",
           "find": "    height - 1\n}",
           "replace": "    height\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/cow_page/cow_page_step.rs",
+          "file": "rust/crates/cow-tree/src/cow_page/cow_page_step.rs",
           "function": "child_height",
           "category": "postcondition not satisfied"
         }
@@ -701,14 +701,14 @@
       "defect": "Applies branch fanout to leaves.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/cow_page/cow_page_step.rs",
+          "file": "rust/crates/cow-tree/src/cow_page/cow_page_step.rs",
           "find": "    if height == 0 { leaf_rows } else { fanout }\n}",
           "replace": "    fanout\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/cow_page/cow_page_step.rs",
+          "file": "rust/crates/cow-tree/src/cow_page/cow_page_step.rs",
           "function": "row_limit",
           "category": "postcondition not satisfied"
         }
@@ -718,14 +718,14 @@
       "defect": "Allows empty pages.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/cow_page/cow_page_step.rs",
+          "file": "rust/crates/cow-tree/src/cow_page/cow_page_step.rs",
           "find": "    rows > 0 && rows <= limit\n}",
           "replace": "    rows <= limit\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/cow_page/cow_page_step.rs",
+          "file": "rust/crates/cow-tree/src/cow_page/cow_page_step.rs",
           "function": "valid_rows",
           "category": "postcondition not satisfied"
         }
@@ -735,14 +735,14 @@
       "defect": "Rejects pages at the exact byte limit.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/cow_page/cow_page_step.rs",
+          "file": "rust/crates/cow-tree/src/cow_page/cow_page_step.rs",
           "find": "    bytes <= limit\n}",
           "replace": "    bytes < limit\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/cow_page/cow_page_step.rs",
+          "file": "rust/crates/cow-tree/src/cow_page/cow_page_step.rs",
           "function": "cell_bytes_fit",
           "category": "postcondition not satisfied"
         }
@@ -752,14 +752,14 @@
       "defect": "Allows page dictionaries.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/cow_page/cow_page_step.rs",
+          "file": "rust/crates/cow-tree/src/cow_page/cow_page_step.rs",
           "find": "    fields && blocks == 1 && !dictionaries && !metadata\n}",
           "replace": "    fields && blocks == 1 && !metadata\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/cow_page/cow_page_step.rs",
+          "file": "rust/crates/cow-tree/src/cow_page/cow_page_step.rs",
           "function": "layout_matches",
           "category": "postcondition not satisfied"
         }
@@ -769,14 +769,14 @@
       "defect": "Ignores a body length mismatch.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/cow_page/cow_page_step.rs",
+          "file": "rust/crates/cow-tree/src/cow_page/cow_page_step.rs",
           "find": "    (legacy || version) && declared >= 0 && declared as u64 == size as u64\n}",
           "replace": "    (legacy || version) && declared >= 0\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/cow_page/cow_page_step.rs",
+          "file": "rust/crates/cow-tree/src/cow_page/cow_page_step.rs",
           "function": "block_matches",
           "category": "postcondition not satisfied"
         }
@@ -786,14 +786,14 @@
       "defect": "Admits variadic buffers.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/cow_page/cow_page_step.rs",
+          "file": "rust/crates/cow-tree/src/cow_page/cow_page_step.rs",
           "find": "    rows > 0 && rows as u64 <= limit as u64 && !variadic\n}",
           "replace": "    rows > 0 && rows as u64 <= limit as u64\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/cow_page/cow_page_step.rs",
+          "file": "rust/crates/cow-tree/src/cow_page/cow_page_step.rs",
           "function": "batch_allowed",
           "category": "postcondition not satisfied"
         }
@@ -803,14 +803,14 @@
       "defect": "Prefetches the current row.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/cow_page/cow_page_step.rs",
+          "file": "rust/crates/cow-tree/src/cow_page/cow_page_step.rs",
           "find": "    if row + 4 < end { Some(row + 4) } else { None }\n}",
           "replace": "    if row + 4 < end { Some(row) } else { None }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/cow_page/cow_page_step.rs",
+          "file": "rust/crates/cow-tree/src/cow_page/cow_page_step.rs",
           "function": "prefetch_row",
           "category": "postcondition not satisfied"
         }
