@@ -25197,6 +25197,7 @@ rust/crates/maintenance/src/failure.rs	describe_state	shell	formats the removal 
 rust/crates/maintenance/src/failure.rs	evidence	shell	maps file_evidence to the storage evidence type
 rust/crates/maintenance/src/failure.rs	fmt	shell	formats the typed incident and its selected evidence
 rust/crates/maintenance/src/failure.rs	holding	shell	adds the unread row to a file description
+rust/crates/maintenance/src/failure.rs	late_publication	shell	Constructs the fixed JOB_LATE anomaly with its upload deadline message through Anomaly::from_code
 rust/crates/maintenance/src/failure.rs	name	shell	delegates to named
 rust/crates/maintenance/src/failure.rs	named	shell	parses the physical name and projects its history name
 rust/crates/maintenance/src/failure.rs	new	shell	packages diagnostic fields with validated labels, object names and row counts
@@ -25207,7 +25208,7 @@ rust/crates/maintenance/src/failure.rs	refused	shell	dispatches the refusal vari
 rust/crates/maintenance/src/failure.rs	refused_by	shell	reads typed refusal context from the anomaly
 rust/crates/maintenance/src/failure.rs	stopped	shell	selects the diagnostic text for the job variant
 rust/crates/maintenance/src/failure.rs	unjudged	shell	constructs the refusal of a held row
-rust/crates/maintenance/src/failure.rs	write_json_line	shell	serializes the event and writes a newline
+rust/crates/maintenance/src/incidents.rs	failed	shell	Logs the supplied compaction failure and records it under the fixed JOB_FAILED metric and code
 rust/crates/maintenance/src/incidents.rs	outside_bounds	shell	Records the reported bounds violation and database with the fixed OUTSIDE_BOUNDS code
 rust/crates/maintenance/src/incidents.rs	refused	shell	records one incident; the variant names its metric and code
 rust/crates/maintenance/src/incidents.rs	removal_behind	shell	the state of the removal names its metric
