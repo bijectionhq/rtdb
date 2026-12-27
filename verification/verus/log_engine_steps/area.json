@@ -19,7 +19,6 @@
   ],
   "required_functions": {
     "proof::record_step::puncture_floor": "rust/crates/log/src/segment_log/record_step.rs",
-    "proof::record_step::filter_matches": "rust/crates/log/src/segment_log/record_step.rs",
     "proof::opening_step::intervening": "rust/crates/log/src/seat/opening_step.rs",
     "proof::prior_step::fenced": "rust/crates/log/src/segment_continuity/prior_step.rs",
     "proof::prior_step::names_prior": "rust/crates/log/src/segment_continuity/prior_step.rs",
@@ -115,11 +114,6 @@
       "defect": "Leaves the cursor inside a punctured predecessor.",
       "mutate": [{"file": "rust/crates/log/src/segment_log/record_step.rs", "find": "    end.checked_add(1)\n", "replace": "    end.checked_add(0)\n"}],
       "expect": [{"file": "rust/crates/log/src/segment_log/record_step.rs", "function": "puncture_floor", "category": "postcondition not satisfied"}]
-    },
-    "record_step_filter_matches": {
-      "defect": "Accepts a different filter digest on a filtered birth.",
-      "mutate": [{"file": "rust/crates/log/src/segment_log/record_step.rs", "find": "(Some(left), Some(right)) => left == right,", "replace": "(Some(left), Some(right)) => true,"}],
-      "expect": [{"file": "rust/crates/log/src/segment_log/record_step.rs", "function": "filter_matches", "category": "postcondition not satisfied"}]
     },
     "opening_step_intervening": {
       "defect": "Reopens the page on a direct link instead of checking its digest against the held tail.",

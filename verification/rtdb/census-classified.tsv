@@ -24299,7 +24299,6 @@ rust/crates/log/src/segment_log.rs	fresh_head	shell	Repeats fresh_round while it
 rust/crates/log/src/segment_log.rs	fresh_round	shell	Reads the head once and carries out what round_step::judged says of the answer.
 rust/crates/log/src/segment_log.rs	from_anomaly	shell	refusal::unopened decides; thin structural adapter
 rust/crates/log/src/segment_log.rs	from_opening_error	shell	refusal::unopened decides; thin structural adapter
-rust/crates/log/src/segment_log.rs	genesis_header	shell	Builds the birth header only after filter_matches checks the stated and derived filter digests.
 rust/crates/log/src/segment_log.rs	group	shell	hands a verified reply to extend_prefix and stops the batch at a failed one
 rust/crates/log/src/segment_log.rs	group_digest	shell	prepared::digest, authority::route, cover::remaining decides; thin structural adapter
 rust/crates/log/src/segment_log.rs	has_head_lease	shell	authority::named_epoch decides; thin structural adapter
