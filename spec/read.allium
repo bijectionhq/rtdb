@@ -99,6 +99,7 @@
 -- Equality requires simultaneous exhaustion and an empty prefix accepts every present string including the empty string.
 -- A missing code, dangling escape or unavailable cell invalidates the whole accelerated mask even after a decisive comparison.
 -- The ordinary gather and bound evaluator then determine the answer or refusal, without reviving shadowed or deleted puts.
+-- Point index bucket selection and split order depend only on key bytes and bucket count.
 -- At every retained cut the point index and ordered row scan expose the same event history, including deletes and purged slots.
 -- At equal system times, every positioned event follows every unpositioned commit.
 -- Positioned events order by signed transaction and ordinal, unpositioned events by commit position.

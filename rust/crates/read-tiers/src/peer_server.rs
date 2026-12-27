@@ -7,7 +7,7 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod peer_server_step;
 
-use std::{collections::HashMap, ops::Range, sync::Arc, time::Duration};
+use std::{collections::BTreeMap, ops::Range, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
 use bytes::Bytes;
@@ -44,7 +44,7 @@ pub trait PeerRoster: ZonePeers {
 struct PeerCacheTransport {
     dialer: MemberDialer<Cache>,
     roster: Arc<dyn PeerRoster>,
-    idle: Mutex<HashMap<NodeId, IdlePeer>>,
+    idle: Mutex<BTreeMap<NodeId, IdlePeer>>,
 }
 
 struct IdlePeer {

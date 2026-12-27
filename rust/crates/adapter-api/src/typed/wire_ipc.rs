@@ -1,7 +1,7 @@
 //! Columnar Arrow IPC wire codecs for `Answer.Groups`, `Answer.Fused` and `Query.Staged`.
 
 use std::{
-    collections::{BTreeMap, BTreeSet, HashMap},
+    collections::{BTreeMap, BTreeSet},
     sync::Arc,
 };
 
@@ -240,8 +240,8 @@ impl Columns {
         Ok(())
     }
 
-    fn batch(self, metadata: HashMap<String, String>, unformed: &'static str) -> Result<RecordBatch, Status> {
-        let schema = Arc::new(Schema::new_with_metadata(self.fields, metadata));
+    fn batch(self, metadata: BTreeMap<String, String>, unformed: &'static str) -> Result<RecordBatch, Status> {
+        let schema = Arc::new(Schema::new_with_metadata(self.fields, metadata.into_iter().collect()));
         RecordBatch::try_new(schema, self.arrays).map_err(|_| invalid(unformed))
     }
 }
@@ -464,7 +464,7 @@ pub(super) fn encode_fused_hits(
     push_origins(&mut columns, hits)?;
     let row_images: Vec<_> = images(hits).map(Some).collect();
     columns.sparse(&row_images)?;
-    let batch = columns.batch(HashMap::new(), "fused hits do not form an Arrow batch")?;
+    let batch = columns.batch(BTreeMap::new(), "fused hits do not form an Arrow batch")?;
     rows::encode_built(&batch, memory)
 }
 
@@ -655,7 +655,7 @@ pub(super) fn encode_staged(staged: &Staged) -> Result<Bytes, Status> {
     push_edits(&mut columns, &entries);
     push_edit_spans(&mut columns, &images);
     columns.sparse(&images)?;
-    let batch = columns.batch(HashMap::new(), "staged edits do not form an Arrow batch")?;
+    let batch = columns.batch(BTreeMap::new(), "staged edits do not form an Arrow batch")?;
     rows::encode_built(&batch, None)
 }
 

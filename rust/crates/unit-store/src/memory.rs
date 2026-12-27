@@ -7,7 +7,7 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod memory_step;
 
-use std::{collections::HashMap, sync::Arc};
+use std::{collections::BTreeMap, sync::Arc};
 
 use bytes::Bytes;
 use rtdb_blob::error::Result;
@@ -56,7 +56,7 @@ pub async fn stage_recovery_image(image: &CertifiedImage, lineage: LineageId) ->
     let staged = units_of(&MemoryBlobStore::new(memory_step::leaf_namespace(true)), keyrings).confined_to(lineage);
     let (keys, writer) = staged.publication(UploadTag::writer(staged.store(), source, WriterEpoch::GENESIS));
     let units = &image.base().units;
-    let mut digests = HashMap::with_capacity(units.len());
+    let mut digests = BTreeMap::new();
     let mut next = memory_step::first_unit(units.len());
     while let Some(at) = next {
         #[allow(clippy::indexing_slicing, reason = "Both cursor steps return only indices below the unchanged unit count.")]
@@ -173,14 +173,14 @@ mod tests {
         let plaintext = Bytes::from_static(b"sketch page");
         let staged = put(&store, &key, &FIXED, plaintext.clone()).await.unwrap();
         let source = ExpectedObject { sha256: [7; 32], length: Some(staged.length) };
-        let reader = store.as_ref().clone().with_recovery_digests(HashMap::from([
+        let reader = store.as_ref().clone().with_recovery_digests(BTreeMap::from([
             (key.clone(), RecoveryDigest { source: source.sha256, staged: staged.sha256 }),
         ]));
         assert_eq!(reader.read_object(&key, ObjectRead::Sealed(&source)).await.unwrap(), plaintext);
         let unknown = ExpectedObject { sha256: staged.sha256, ..source };
         assert!(matches!(reader.read_object(&key, ObjectRead::Sealed(&unknown)).await, Err(Error::CorruptUnit { .. })));
 
-        let conflicting = store.as_ref().clone().with_recovery_digests(HashMap::from([
+        let conflicting = store.as_ref().clone().with_recovery_digests(BTreeMap::from([
             (key.clone(), RecoveryDigest { source: source.sha256, staged: [0; 32] }),
         ]));
         assert!(matches!(conflicting.read_object(&key, ObjectRead::Sealed(&source)).await, Err(Error::CorruptUnit { .. })));

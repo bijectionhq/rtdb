@@ -8,7 +8,7 @@
 //! to an erased unit across all projections and releases its [`MemoryBudget`] credit.
 
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeMap, BTreeSet},
     sync::{
         Arc,
         atomic::{AtomicU64, AtomicUsize, Ordering},
@@ -29,7 +29,7 @@ pub const DECODED_CACHE_SHARDS: usize = 16;
 ///
 /// The budget's decoded cache is shared by every pool on a node, and it holds what a pool had to open a keyring for. A hit
 /// opens nothing, so an entry is known only under the pool that filled it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct PoolId(pub(crate) u64);
 
 /// Composite lookup key for a decoded persisted page.
@@ -43,7 +43,7 @@ pub struct PoolId(pub(crate) u64);
 /// use rtdb_unit_store::decoded_cache::DecodedCacheKey;
 /// DecodedCacheKey::new(ObjectKey::new("~objects/a/1").unwrap(), 0, 0);
 /// ```
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct DecodedCacheKey {
     pub unit: ScopedKey<PoolId, ObjectKey>,
     pub page: usize,
@@ -109,9 +109,9 @@ struct Shard<V> {
     free: Vec<usize>,
     head: Option<usize>,
     tail: Option<usize>,
-    entries: HashMap<DecodedCacheKey, usize>,
+    entries: BTreeMap<DecodedCacheKey, usize>,
     /// By unit alone: an erase purges a unit under every pool.
-    unit_keys: HashMap<ObjectKey, HashSet<DecodedCacheKey>>,
+    unit_keys: BTreeMap<ObjectKey, BTreeSet<DecodedCacheKey>>,
 }
 
 impl<V> Default for Shard<V> {
@@ -121,8 +121,8 @@ impl<V> Default for Shard<V> {
             free: Vec::new(),
             head: None,
             tail: None,
-            entries: HashMap::new(),
-            unit_keys: HashMap::new(),
+            entries: BTreeMap::new(),
+            unit_keys: BTreeMap::new(),
         }
     }
 }

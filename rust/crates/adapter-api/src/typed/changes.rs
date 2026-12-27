@@ -4,7 +4,7 @@
 mod changes_step;
 pub mod keyed;
 
-use std::{borrow::Borrow, collections::{BTreeMap, BTreeSet, HashMap}};
+use std::{borrow::Borrow, collections::{BTreeMap, BTreeSet}};
 
 use bytes::Bytes;
 use rtdb_typed_model::{
@@ -262,8 +262,8 @@ type ImageKey<'a> = (
 
 #[derive(Default)]
 struct Images<'a> {
-    by_ref: HashMap<*const Row, u32>,
-    by_value: HashMap<ImageKey<'a>, u32>,
+    by_ref: BTreeMap<*const Row, u32>,
+    by_value: BTreeMap<ImageKey<'a>, u32>,
     rows: Vec<&'a Row>,
 }
 
@@ -275,8 +275,8 @@ impl<'a> Images<'a> {
         }
         let key = (row.place.as_slice(), row.id.as_slice(), row.valid.from, row.valid.to, row.expires, &row.columns);
         let index = match self.by_value.entry(key) {
-            std::collections::hash_map::Entry::Occupied(held) => *held.get(),
-            std::collections::hash_map::Entry::Vacant(slot) => {
+            std::collections::btree_map::Entry::Occupied(held) => *held.get(),
+            std::collections::btree_map::Entry::Vacant(slot) => {
                 let index = u32::try_from(self.rows.len()).map_err(|_| invalid())?;
                 self.rows.push(row);
                 slot.insert(index);

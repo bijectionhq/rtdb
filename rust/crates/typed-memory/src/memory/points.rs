@@ -1,25 +1,28 @@
-//! Linear hashing over copy-on-write SwissTables. A split touches one bucket,
+//! Linear hashing over copy-on-write ordered maps. A split touches one bucket,
 //! so retaining a cut never forces a copy of the complete point index.
 use super::{EventList, memory_step::{self, PointGrowth}};
-use std::{collections::HashMap, hash::{BuildHasher, RandomState}, sync::Arc};
+use std::{collections::BTreeMap, sync::Arc};
+use sha2::{Digest as _, Sha256};
 
 #[path = "points_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod points_step;
 use points_step as step;
 
-type Bucket = HashMap<Vec<u8>, EventList>;
+type Bucket = BTreeMap<Vec<u8>, EventList>;
 
 #[derive(Clone, Default)]
 pub(super) struct Points {
-    hash: RandomState,
     buckets: imbl::Vector<Arc<Bucket>>,
 }
 
 impl Points {
     fn bucket(&self, key: &[u8]) -> usize {
         let count = self.buckets.len();
-        step::bucket_of(self.hash.hash_one(key) as usize, count, count.next_power_of_two())
+        let hash = Sha256::digest(key);
+        let mut word = [0; 8];
+        word.copy_from_slice(&hash[..8]);
+        step::bucket_of(u64::from_le_bytes(word) as usize, count, count.next_power_of_two())
     }
 
     pub(super) fn get(&self, key: &[u8]) -> Option<(&Vec<u8>, &EventList)> {
@@ -62,6 +65,19 @@ impl Points {
 #[cfg(test)]
 mod tests {
     use super::super::*;
+
+    #[test]
+    fn independent_point_indexes_route_the_same_key_to_the_same_bucket() {
+        let mut left = super::Points::default();
+        let mut right = super::Points::default();
+        for _ in 0..31 {
+            left.buckets.push_back(Arc::default());
+            right.buckets.push_back(Arc::default());
+            for key in [b"".as_slice(), b"a", b"key"] {
+                assert_eq!(left.bucket(key), right.bucket(key));
+            }
+        }
+    }
 
     #[test]
     fn growth_needs_a_first_slot_and_splits_only_past_capacity() {

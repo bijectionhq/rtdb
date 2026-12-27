@@ -10,7 +10,7 @@
 //! A scan reads a unit's ranges through the store and opens only the frames it covers. With a [`PlaintextCache`], a whole unit's opened bytes are kept for the lease of the
 //! keyring that opened them (DEC-E6).
 
-use std::{collections::HashMap, io::{Seek, SeekFrom}, ops::Range, path::{Path, PathBuf}, sync::Arc, time::Duration};
+use std::{collections::BTreeMap, io::{Seek, SeekFrom}, ops::Range, path::{Path, PathBuf}, sync::Arc, time::Duration};
 use crate::publication::UploadTag;
 
 use async_trait::async_trait;
@@ -278,7 +278,7 @@ pub struct UnitStore {
     inner: Arc<ProviderBackend>,
     recovery_history: Option<Arc<dyn RecoveryCopies>>,
     statement_roots: Option<Arc<dyn ControlStatements>>,
-    recovery_digests: Option<Arc<HashMap<ObjectKey, RecoveryDigest>>>,
+    recovery_digests: Option<Arc<BTreeMap<ObjectKey, RecoveryDigest>>>,
     keys: Arc<UnitKeyrings>,
     sealing: Option<Sealing>,
     fork_staging: Option<WritingForkStaging>,
@@ -373,7 +373,7 @@ impl UnitStore {
         self.recovery_history.is_some()
     }
 
-    pub(super) fn with_recovery_digests(self, digests: HashMap<ObjectKey, RecoveryDigest>) -> Self {
+    pub(super) fn with_recovery_digests(self, digests: BTreeMap<ObjectKey, RecoveryDigest>) -> Self {
         Self { recovery_digests: Some(Arc::new(digests)), ..self }
     }
 
@@ -913,7 +913,7 @@ impl UnitStore {
     ) -> Result<(zeroize::Zeroizing<Vec<u8>>, bool)> {
         let mut base_opened = false;
         let mut bytes = zeroize::Zeroizing::new(Vec::new());
-        let mut patches = HashMap::new();
+        let mut patches = BTreeMap::new();
         let mut at = range.start;
         while at < range.end {
             let page = page_at(&base.header, view.base(), at)?;
@@ -948,11 +948,11 @@ impl UnitStore {
 
     /// The reader of the patch unit `key`, which a view prepares once however many of its pages it takes.
     async fn prepared_patch<'a, 'p>(
-        &'a self, patches: &'p mut HashMap<&'a ObjectKey, UnitReader<'a>>, key: &'a ObjectKey, fresh: bool,
+        &'a self, patches: &'p mut BTreeMap<&'a ObjectKey, UnitReader<'a>>, key: &'a ObjectKey, fresh: bool,
     ) -> Result<&'p UnitReader<'a>> {
         Ok(match patches.entry(key) {
-            std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
-            std::collections::hash_map::Entry::Vacant(entry) => entry.insert(self.prepare_unit(key, fresh).await?),
+            std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
+            std::collections::btree_map::Entry::Vacant(entry) => entry.insert(self.prepare_unit(key, fresh).await?),
         })
     }
 

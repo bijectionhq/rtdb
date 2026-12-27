@@ -1,5 +1,7 @@
 //! AWS KMS multi-Region domain keys (Pass L §3.1, §4).
 
+#![allow(clippy::disallowed_types, reason = "The KMS request requires a hash map for its encryption context. RTDB only constructs it.")]
+
 use std::{collections::HashMap, fmt};
 
 use async_trait::async_trait;

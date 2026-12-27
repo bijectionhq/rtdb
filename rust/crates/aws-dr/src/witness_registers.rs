@@ -7,6 +7,8 @@
 //! A failed condition is a definitive refusal. Every other write failure, including `ReplicatedWriteConflictException`
 //! from a concurrent write in another region, leaves the outcome unknown for the protocol to settle by reading.
 
+#![allow(clippy::disallowed_types, reason = "DynamoDB returns a hash map. Admission reads named fields and the count only.")]
+
 #[path = "witness_registers_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod witness_registers_step;

@@ -4,7 +4,7 @@
 //! Holds ONLY sealed bytes — never sees keys or plaintext.
 
 use std::{
-    collections::{HashMap, VecDeque},
+    collections::{BTreeMap, VecDeque},
     fs::{self, File, OpenOptions},
     io::{self, Read, Seek, SeekFrom, Write},
     ops::Range,
@@ -136,26 +136,26 @@ struct IndexState {
     next_region: u64,
     disk_bytes: u64,
     /// In-memory write-back buffer for entries queued to the writer.
-    buffered: HashMap<ObjectKey, BufferedEntry>,
+    buffered: BTreeMap<ObjectKey, BufferedEntry>,
     /// On-disk entries indexed by object key.
-    stored: HashMap<ObjectKey, StoredLocation>,
+    stored: BTreeMap<ObjectKey, StoredLocation>,
     /// Regions get one second chance after a read sets their hot bit.
-    regions: HashMap<u64, RegionEntry>,
+    regions: BTreeMap<u64, RegionEntry>,
     fifo: VecDeque<u64>,
     /// Monotonic invalidation sequence per key.
-    tombstones: HashMap<ObjectKey, u64>,
+    tombstones: BTreeMap<ObjectKey, u64>,
 }
 
 impl IndexState {
-    fn new(tombstones: HashMap<ObjectKey, u64>) -> Self {
+    fn new(tombstones: BTreeMap<ObjectKey, u64>) -> Self {
         let next_seq = tombstones.values().copied().max().unwrap_or(0) + 1;
         Self {
             next_seq,
             next_region: 1,
             disk_bytes: 0,
-            buffered: HashMap::new(),
-            stored: HashMap::new(),
-            regions: HashMap::new(),
+            buffered: BTreeMap::new(),
+            stored: BTreeMap::new(),
+            regions: BTreeMap::new(),
             fifo: VecDeque::new(),
             tombstones,
         }
@@ -1081,12 +1081,12 @@ fn open_tombstones(path: &Path) -> Result<Option<File>> {
     }
 }
 
-fn read_tombstones(path: &Path) -> Result<HashMap<ObjectKey, u64>> {
-    let Some(mut file) = open_tombstones(path)? else { return Ok(HashMap::new()) };
+fn read_tombstones(path: &Path) -> Result<BTreeMap<ObjectKey, u64>> {
+    let Some(mut file) = open_tombstones(path)? else { return Ok(BTreeMap::new()) };
     let mut bytes = Vec::new();
     file.read_to_end(&mut bytes)
         .map_err(|error| Error::io(path, error))?;
-    let mut tombstones = HashMap::new();
+    let mut tombstones = BTreeMap::new();
     let mut unread = bytes.as_slice();
     while let Some((seq, key, rest)) = take_tombstone(unread) {
         if let Some(key) = object_key(key) {

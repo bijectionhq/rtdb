@@ -42,12 +42,6 @@ PURE = {
     if band in ideal.PASSIVE | {'Index', 'Query engine', 'Write resolution'}
 } - {'rtdb-effects', 'rtdb-wire-build'} - {f'rtdb-{name}' for name in ideal.TEST_SUPPORT}
 
-# The crates whose results are folded, signed, answered or replayed: the pure ones, the write path, and the
-# deciding crates of the other bands.
-DECIDING = PURE | {name for name, band in ideal.MAP.items() if band == 'Write path'} | {f'rtdb-{name}' for name in (
-    'adapter-feeds', 'adapter-server', 'adapter-services', 'auth', 'blob', 'cell', 'cell-due', 'cow-tree', 'database', 'delivery', 'flight-sql', 'fork-staging',
-    'grpc', 'grpc-flight', 'identity', 'keys', 'lineage', 'log', 'pgwire', 'reclaim', 'reclaim-ledger', 'served', 'session', 'store', 'trust',
-)}
 HASH_ALLOWANCE = re.compile(
     r'#!?\s*\[\s*allow\s*\(\s*clippy::disallowed_types\s*,\s*reason\s*=\s*"[^"]+"\s*,?\s*\)\s*\]'
 )
@@ -57,6 +51,13 @@ CLOCK_READERS = {
     'rtdb-effects': 'implements the runtime port',
 }
 BELOW_ROOTS = {name for name, band in ideal.MAP.items() if band not in ideal.ROOTS}
+# A split inherits deterministic ordering and the third-party ledger unless it only
+# implements transport, host effects, test guidance or a build-time helper.
+NON_DECIDING = {f'rtdb-{name}' for name in (
+    'azure', 'blob-http', 'effects', 'gcs', 'guidance', 'net', 'outbound',
+    's3', 'store-fs', 'telemetry', 'wire-build',
+)}
+DECIDING = BELOW_ROOTS - NON_DECIDING
 CLOCKLESS = BELOW_ROOTS - set(CLOCK_READERS)
 # The one crate below the roots that may reach the runtime's `spawn` and an ambient source of identities.
 PORTS = {'rtdb-effects'}
@@ -72,8 +73,10 @@ EFFECTS = {
     'timer': re.compile(
         r'\b(?:use\s+)?tokio\s*::\s*(?:\{[^;]*?\b)?time\s*::\s*(?:\{[^}]*?\b)?(?:sleep(?:_until)?|timeout(?:_at)?)\b'
     ),
-    'runtime_access': re.compile(r'\.\s*spawn\s*\(|\bHandle\s*::\s*current\b'),
-    'spawn': re.compile(r'\btokio\s*::\s*(?:task\s*::\s*)?spawn(?:_local)?\b|\buse\s+tokio\s*::[^;]*\bspawn\b'),
+    'runtime_access': re.compile(r'\bHandle\s*::\s*current\b|\.\s*spawn(?:_local|_blocking)\s*\('),
+    # A bare method can also be the injected task port, a JoinSet or a scoped thread.
+    'spawn_method': re.compile(r'\.\s*spawn\s*\('),
+    'spawn': re.compile(r'\btokio\s*::\s*(?:task\s*::\s*)?spawn(?:_local|_blocking)?\b|\buse\s+tokio\s*::[^;]*\bspawn(?:_local|_blocking)?\b'),
     'identity': re.compile(r'\bUuid\s*::\s*(?:new_v[1467]|now_v[67])\b|\bSystemRandom\b'),
     'runtime': re.compile(
         r'(?<![A-Za-z0-9_])tokio\s*::|\buse\s+tokio\b|\b(?:async_std|smol)\s*::'
@@ -97,14 +100,14 @@ EFFECTS = {
         r'\b\w*(?:Instant|SystemTime)\s*::\s*now\b|\b(?:Utc|Local)\s*::\s*now\b|'
         r'\bUNIX_EPOCH\s*\.\s*elapsed\b|\bclock_gettime\b'
     ),
-    'hash_order': re.compile(r'\bHash(?:Map|Set)\b'),
+    'hash_order': re.compile(r'\b(?:Hash(?:Map|Set)|RandomState)\b'),
 }
 
 ALL = re.compile('|'.join(f'(?P<{k}>{rx.pattern})' for k, rx in EFFECTS.items()))
 HINT = re.compile(
     r'tokio|async_std|smol|std\s*::\s*(?:fs|net|env|process)|\{[^}]*\b(?:fs|net)\b|'
     r'File\s*::|Tcp|Udp|sleep|timeout|spawn|Handle|thread|rng|OsRng|getrandom|rand\s*::|env\s*::|'
-    r'::\s*now\b|UNIX_EPOCH|clock_gettime|Hash(?:Map|Set)|n[eo]w_v[1467]|SystemRandom'
+    r'::\s*now\b|UNIX_EPOCH|clock_gettime|(?:Hash(?:Map|Set)|RandomState)|n[eo]w_v[1467]|SystemRandom'
 )
 
 
@@ -116,7 +119,7 @@ def forbidden(crate_name):
     """The kinds of effect that production code of `crate_name` may not reach."""
     kinds = set(EFFECTS) - {'clock', 'hash_order'} if crate_name in PURE else set()
     if crate_name in BELOW_ROOTS - PORTS:
-        kinds |= {'spawn', 'identity'}
+        kinds |= {'spawn', 'identity', 'runtime_access'}
     if crate_name in DECIDING:
         kinds |= {'hash_order', 'random'}
     if crate_name in PURE or crate_name in CLOCKLESS or crate_name in DECIDING:
@@ -333,10 +336,15 @@ def selftest():
     for crate in ('rtdb-value', 'rtdb-trust'):
         for source in ('rand_core::OsRng', 'getrandom::fill(buf)'):
             mutants.append((source, crate, 'src/lib.rs', source, 'random'))
-    for source in ('executor.spawn(work)', 'Handle::current()'):
-        mutants.append((source, 'rtdb-query', 'src/lib.rs', source, 'runtime_access'))
+    mutants.append(('executor method', 'rtdb-query', 'src/lib.rs', 'executor.spawn(work)', 'spawn_method'))
     mutants.append(('mixed address and listener import', 'rtdb-domain', 'src/lib.rs',
                     'use std::{fmt, net::{SocketAddr, TcpListener}};', 'net'))
+
+    for source in ('tokio::task::spawn_blocking(f)', 'use tokio::task::{spawn_local, yield_now};'):
+        mutants.append((source, 'rtdb-cell-registers', 'src/lib.rs', source, 'spawn'))
+    mutants.append(('runtime handle', 'rtdb-unit-store', 'src/lib.rs', 'Handle::current()', 'runtime_access'))
+    for crate in ('rtdb-unit-store', 'rtdb-typed-memory', 'rtdb-cell-records'):
+        mutants.append(('random hasher', crate, 'src/lib.rs', 'RandomState::new()', 'hash_order'))
 
     positives = [
         ('address group', 'rtdb-domain', 'src/lib.rs', 'use std::{fmt, net::{SocketAddr, SocketAddrV6}};', cg.PROD, ()),
@@ -385,8 +393,8 @@ def selftest():
         ),
         (
             'crate outside DECIDING holding a hash map',
-            'rtdb-unit-store',
-            'rust/crates/unit-store/src/lib.rs',
+            'rtdb-net',
+            'rust/crates/net/src/lib.rs',
             'use std::collections::HashMap;\npub fn count(m: &HashMap<u8, u8>) -> usize { m.len() }\n',
             cg.PROD,
             (),

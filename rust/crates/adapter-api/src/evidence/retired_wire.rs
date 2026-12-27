@@ -3,7 +3,7 @@
 //! `rtdb_wire::fields` has the walk, and this file has the rules of the adapter's protocols and their refusals.
 //! The same walk sums what Prost may allocate for a request, so that its codec charges the memory before it decodes.
 
-use std::{collections::HashMap, sync::LazyLock};
+use std::{collections::BTreeMap, sync::LazyLock};
 
 use prost::{Message, Name};
 
@@ -30,7 +30,7 @@ type MessageSchema = rtdb_wire::fields::MessageSchema<Status>;
 
 macro_rules! reply_admission {
     ($($message:ty),+ $(,)?) => {
-        HashMap::<String, AdmitReply>::from([
+        BTreeMap::<String, AdmitReply>::from([
             $((
                 format!(".{}", <$message as Name>::full_name()),
                 (|bytes| {

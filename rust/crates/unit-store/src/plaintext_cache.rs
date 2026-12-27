@@ -13,7 +13,7 @@
 //! Entries evicted for space may spill to a local directory, sealed under a key held only in this process's memory:
 //! a restart loses the key, which leaves every spilled file unreadable. Nothing here is offered to zone peers.
 
-use std::{collections::{BTreeMap, HashMap}, io::Read, path::PathBuf, sync::Arc};
+use std::{collections::BTreeMap, io::Read, path::PathBuf, sync::Arc};
 
 use bytes::Bytes;
 use memmap2::MmapMut;
@@ -251,14 +251,14 @@ struct Spilled {
 /// Like the budget LRU, this indexes the oldest value without walking the cache.
 /// Removing a value transfers ownership to the caller so it can spill or unlink outside the state lock.
 struct Recency<V> {
-    entries: HashMap<ObjectKey, (u128, V)>,
+    entries: BTreeMap<ObjectKey, (u128, V)>,
     order: BTreeMap<u128, ObjectKey>,
     clock: u128,
 }
 
 impl<V> Default for Recency<V> {
     fn default() -> Self {
-        Self { entries: HashMap::new(), order: BTreeMap::new(), clock: 0 }
+        Self { entries: BTreeMap::new(), order: BTreeMap::new(), clock: 0 }
     }
 }
 
