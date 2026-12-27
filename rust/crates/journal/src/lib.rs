@@ -4,7 +4,7 @@
 //! A standalone database keeps typed decisions through `rtdb_frame_evidence::decision_log` instead.
 #![allow(unexpected_cfgs)]
 #![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
-#![deny(unsafe_code)]
+#![forbid(unsafe_code)]
 
 use std::io;
 

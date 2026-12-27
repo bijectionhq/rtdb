@@ -1,4 +1,5 @@
 //! Durable operator evidence shared by the cell control plane and keeper release readers.
+#![forbid(unsafe_code)]
 
 pub mod destruction_family;
 
