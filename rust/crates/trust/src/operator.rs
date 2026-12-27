@@ -92,6 +92,18 @@ pub enum OperatorTarget {
     Extension { family: String },
 }
 
+/// Hash the compact UTF-8 administrative wire value with every object recursively sorted by key.
+/// Array order is significant. An encoding failure denies admission before a permit can be made.
+pub fn request_digest(request: &impl serde::Serialize) -> Result<[u8; 32]> {
+    let invalid = |_| denied("The operator request cannot be encoded");
+    let mut value = serde_json::to_value(request).map_err(invalid)?;
+    value.sort_all_objects();
+    let mut bytes = Vec::new();
+    serde_json::to_writer(&mut bytes, &value).map_err(invalid)?;
+    Ok(Sha256::new_with_prefix(rtdb_crypto::signed::SigningDomain::OperatorRequest.as_bytes())
+        .chain_update(bytes).finalize().into())
+}
+
 /// One request's exact target, effect and canonical request digest.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OperatorOperation {
@@ -180,6 +192,15 @@ mod tests {
     use rtdb_domain::principal_revocation::TerminalPrincipalRevocation;
 
     use super::*;
+
+    #[test]
+    fn operator_digest_orders_nested_maps_and_preserves_sequence_order() {
+        let first = serde_json::json!({"b": {"z": 1, "a": 2}, "a": [1, 2]});
+        let second = serde_json::json!({"a": [1, 2], "b": {"a": 2, "z": 1}});
+        let swapped = serde_json::json!({"a": [2, 1], "b": {"a": 2, "z": 1}});
+        assert_eq!(request_digest(&first).unwrap(), request_digest(&second).unwrap());
+        assert_ne!(request_digest(&first).unwrap(), request_digest(&swapped).unwrap());
+    }
 
     fn cell(name: &str) -> CellName {
         CellName::try_from(name.to_owned()).unwrap()

@@ -1061,7 +1061,7 @@ impl ControlPlane {
     }
 
     pub async fn handle_admin(&self, actor: rtdb_trust::operator::OperatorActor, request: Request) -> Result<Reply> {
-        let permit = self.authorize_operator(actor, administration::operation(&request)).await?;
+        let permit = self.authorize_operator(actor, administration::operation(&request)?).await?;
         let operator = AdminCall::admit(permit);
         tracing::info!(target: "rtdb_multi::control", operator = %operator.caller.principal(), "Admin request");
         let answer = self.execute_admin(&operator, request, &DispatchBudget::standard(self.dialer.monotonic())).await;
@@ -1819,7 +1819,7 @@ mod tests {
         let request = Request::Move { name: "orders".into(), to_pool: Pool::new("blue") };
         let accepted = rtdb_domain::principal_revocation::PrincipalRevocations::empty(cell.to_string());
         let permit = rtdb_trust::operator::authorize(
-            &cell, actor, administration::operation(&request), &accepted, WallTime::from_micros(1_000_000),
+            &cell, actor, administration::operation(&request).unwrap(), &accepted, WallTime::from_micros(1_000_000),
         ).unwrap();
         AdminCall::admit(permit)
     }

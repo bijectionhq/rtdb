@@ -8,6 +8,10 @@
       "note": "SigningDomain::RowDue, in a COSE Sig_structure."
     },
     {
+      "context": "rtdb.authz/operator-request/v1\\0",
+      "note": "The canonical administrative request bound to an operator permit."
+    },
+    {
       "context": "rtdb.cell.v1/copy-publication/v1",
       "note": "SigningDomain::CopyPublication, in a COSE Sig_structure."
     },

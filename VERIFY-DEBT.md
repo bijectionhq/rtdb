@@ -934,6 +934,9 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 - **refactor(domain): validate provider account numbers at AWS admission (unverified)**
   Owes domain account grammar, control account paging, AWS admission tests and operator_names proofs and the affected static and proof gates.
+
+- **fix(trust): bind operator permits to canonical registered request digests (unverified)**
+  Owes operator digest and Control authorization tests and signing-domain manifest checks and the affected static and proof gates.
 - **refactor(maintenance): remove job owner and report failures through observe (unverified)**
   Owes `cargo test --locked -p rtdb-maintenance --test failures`, JobRoot decoding tests and host incident registration checks and the affected static and proof gates.
 

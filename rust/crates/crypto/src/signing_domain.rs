@@ -71,6 +71,7 @@ signing_domains! {
         OtherTestStatement = "rtdb.identity/other-test-statement/v1",
     }
     raw {
+        OperatorRequest = "rtdb.authz/operator-request/v1\0",
         FounderAuthority = "rtdb.control/founder-authority/v2\0",
         LocalFrame = "rtdb/local-frame/v2\0",
         LocalPurge = "rtdb/local-purge/v2\0",

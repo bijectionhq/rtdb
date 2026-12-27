@@ -2,15 +2,15 @@
 //! actor its channel proved.
 
 use rtdb_trust::operator::{OperatorEffect, OperatorOperation, OperatorTarget};
-use sha2::{Digest, Sha256};
+use rtdb_value::error::Result;
 
 use crate::admin::Request;
 
 /// The exact typed target, effect and canonical request digest of one Admin request.
-pub(crate) fn operation(request: &Request) -> OperatorOperation {
+pub(crate) fn operation(request: &Request) -> Result<OperatorOperation> {
     let effect = if request.mutates() { OperatorEffect::Write } else { OperatorEffect::Read };
     let target = target_of(request);
-    OperatorOperation { target, effect, request: digest(request) }
+    Ok(OperatorOperation { target, effect, request: rtdb_trust::operator::request_digest(request)? })
 }
 
 /// What a request acts on, by its own names.
@@ -75,17 +75,13 @@ fn cell_target(request: &Request) -> OperatorTarget {
     OperatorTarget::StoreAdmission
 }
 
-#[allow(clippy::expect_used, reason = "The variants of a request are strings, numbers and lists, which JSON always takes. A digest of nothing would let one permit pass for another request.")]
-fn digest(request: &Request) -> [u8; 32] {
-    let canonical = serde_json::to_vec(request).expect("an admin request always encodes");
-    Sha256::new_with_prefix(b"rtdb.authz/operator-request/v1\0").chain_update(canonical).finalize().into()
-}
-
 #[cfg(test)]
 mod tests {
     use rtdb_store::register::{Db, NodeId, Pool};
 
     use super::*;
+
+    fn admitted(request: &Request) -> OperatorOperation { super::operation(request).unwrap() }
 
     #[test]
     fn an_operators_drop_names_the_writer_it_suspended() {
@@ -114,38 +110,38 @@ mod tests {
     fn each_admin_request_names_its_exact_target_effect_and_request() {
         let moved = Request::Move { name: "orders".into(), to_pool: Pool::new("blue") };
         let other = Request::Move { name: "orders".into(), to_pool: Pool::new("green") };
-        let operation = super::operation(&moved);
+        let operation = admitted(&moved);
         assert_eq!(operation.target, OperatorTarget::Move { name: "orders".into(), to_pool: "blue".into() });
         assert_eq!(operation.effect, OperatorEffect::Write);
-        assert_ne!(operation.request, super::operation(&other).request);
-        assert_eq!(super::operation(&Request::Resolve { name: "orders".into() }).effect, OperatorEffect::Read);
-        let members = super::operation(&Request::Members { pool: Some(Pool::new("blue")) });
+        assert_ne!(operation.request, admitted(&other).request);
+        assert_eq!(admitted(&Request::Resolve { name: "orders".into() }).effect, OperatorEffect::Read);
+        let members = admitted(&Request::Members { pool: Some(Pool::new("blue")) });
         assert_eq!(members.target, OperatorTarget::Members { pool: Some("blue".into()) });
         assert_eq!(members.effect, OperatorEffect::Read);
-        let settle = |instance| super::operation(&Request::SettleMember {
+        let settle = |instance| admitted(&Request::SettleMember {
             pool: Pool::new("blue"), node: NodeId::new("n"), instance: uuid::Uuid::from_u128(instance), because: "stopped".into(),
         });
         assert_eq!(settle(1).target, OperatorTarget::Node { pool: "blue".into(), node: "n".into() });
         assert_eq!(settle(1).effect, OperatorEffect::Write);
         assert_ne!(settle(1).request, settle(2).request, "the permit covers one exact instance");
-        let rotate = |replaces| super::operation(&Request::RotatePoolKek { pool: Pool::new("blue"), replaces });
+        let rotate = |replaces| admitted(&Request::RotatePoolKek { pool: Pool::new("blue"), replaces });
         assert_eq!((rotate(0).target, rotate(0).effect), (OperatorTarget::PoolKek { pool: "blue".into() }, OperatorEffect::Write));
         assert_ne!(rotate(0).request, rotate(1).request, "the permit covers one generation");
-        assert_eq!(super::operation(&Request::ReadPoolKek { pool: Pool::new("blue") }).effect, OperatorEffect::Read);
-        let account = |state| super::operation(&Request::SetAccount { account: "000011112222".into(), expected_revision: 1, state });
+        assert_eq!(admitted(&Request::ReadPoolKek { pool: Pool::new("blue") }).effect, OperatorEffect::Read);
+        let account = |state| admitted(&Request::SetAccount { account: "000011112222".into(), expected_revision: 1, state });
         let (open, closed) = (account(crate::admin::CellAccountState::Open), account(crate::admin::CellAccountState::Closed));
         assert_eq!((&open.target, open.effect), (&OperatorTarget::Accounts { account: Some("000011112222".into()) }, OperatorEffect::Write));
         assert_ne!(open.request, closed.request, "the permit covers one state");
-        let listed = super::operation(&Request::ListAccounts { after: None, limit: Some(1) });
+        let listed = admitted(&Request::ListAccounts { after: None, limit: Some(1) });
         assert_eq!((listed.target, listed.effect), (OperatorTarget::Accounts { account: None }, OperatorEffect::Read));
-        let builds = |revision: &str| super::operation(&Request::SetStoreAdmission {
+        let builds = |revision: &str| admitted(&Request::SetStoreAdmission {
             expected_generation: 1, revisions: crate::admin::RevisionSet::new([revision.repeat(40)]).unwrap(),
         });
         assert_eq!((builds("a").target, builds("a").effect), (OperatorTarget::StoreAdmission, OperatorEffect::Write));
         assert_ne!(builds("a").request, builds("b").request, "the permit covers the exact builds");
-        assert_eq!(super::operation(&Request::ReadStoreAdmission {}).effect, OperatorEffect::Read);
+        assert_eq!(admitted(&Request::ReadStoreAdmission {}).effect, OperatorEffect::Read);
         let accept = Request::AcceptQuarantine { name: "orders".into(), db: Db(uuid::Uuid::from_u128(9)), seal: vec![1] };
-        assert_eq!(super::operation(&accept).target, OperatorTarget::Quarantine {
+        assert_eq!(admitted(&accept).target, OperatorTarget::Quarantine {
             name: "orders".into(), database: Some(*uuid::Uuid::from_u128(9).as_bytes()),
         });
     }
