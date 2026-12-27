@@ -32,6 +32,10 @@
 
 use std::{process::ExitCode, sync::Arc, time::Duration};
 
+use bytes::Bytes;
+use http_body_util::{BodyExt as _, Full, Limited};
+use hyper::{Method, Request, Response, body::Incoming};
+use hyper_util::{client::legacy::{Client, connect::HttpConnector}, rt::TokioExecutor};
 use logkeeper_effects::WallClock;
 
 use rtdb_identity::{PoolAddress, issuance::Issuance};
@@ -50,13 +54,37 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
 const RESPONSE_TIMEOUT: Duration = Duration::from_secs(5);
 const INVOCATION_POLL_TIMEOUT: Duration = Duration::from_secs(300);
 
-fn runtime_client() -> reqwest::Result<reqwest::Client> {
-    reqwest::Client::builder()
-        .connect_timeout(CONNECT_TIMEOUT)
-        .timeout(RESPONSE_TIMEOUT)
-        .redirect(reqwest::redirect::Policy::none())
-        .no_proxy()
-        .build()
+type RuntimeClient = Client<HttpConnector, Full<Bytes>>;
+type RuntimeError = Box<dyn std::error::Error + Send + Sync>;
+
+fn runtime_client() -> RuntimeClient {
+    let mut connector = HttpConnector::new();
+    connector.set_connect_timeout(Some(CONNECT_TIMEOUT));
+    Client::builder(TokioExecutor::new()).build(connector)
+}
+
+async fn send(client: &RuntimeClient, request: Request<Full<Bytes>>) -> Result<Response<Incoming>, RuntimeError> {
+    let response = client.request(request).await?;
+    if !response.status().is_success() {
+        return Err(format!("Lambda runtime returned {}", response.status()).into());
+    }
+    Ok(response)
+}
+
+async fn next_invocation(client: &RuntimeClient, runtime: &str) -> Result<Response<Incoming>, RuntimeError> {
+    let request = Request::get(format!("{runtime}/invocation/next")).body(Full::new(Bytes::new()))?;
+    tokio::time::timeout(INVOCATION_POLL_TIMEOUT, send(client, request)).await?
+}
+
+async fn post(client: &RuntimeClient, uri: String, value: &serde_json::Value) -> Result<(), RuntimeError> {
+    let request = Request::builder().method(Method::POST).uri(uri)
+        .header(hyper::header::CONTENT_TYPE, "application/json")
+        .body(Full::new(Bytes::from(serde_json::to_vec(value)?)))?;
+    tokio::time::timeout(RESPONSE_TIMEOUT, async {
+        let response = send(client, request).await?;
+        Limited::new(response.into_body(), 64 * 1024).collect().await?;
+        Ok::<_, RuntimeError>(())
+    }).await?
 }
 
 #[tokio::main(flavor = "current_thread")]
@@ -72,31 +100,19 @@ async fn main() -> ExitCode {
         return ExitCode::FAILURE;
     };
     let runtime = format!("http://{api}/{RUNTIME_API_VERSION}/runtime");
-    let http = match runtime_client() {
-        Ok(http) => http,
-        Err(error) => {
-            eprintln!("Could not configure the Lambda runtime API client: {error}");
-            return ExitCode::FAILURE;
-        }
-    };
+    let http = runtime_client();
     let wall = rtdb_effects::system::wall();
     let (issuance, ca) = match configure(Arc::clone(&wall)).await {
         Ok(configured) => configured,
         Err(message) => {
             eprintln!("{message}");
-            let _ = http
-                .post(format!("{runtime}/init/error"))
-                .json(&serde_json::json!({ "errorType": "Configuration", "errorMessage": message }))
-                .send()
-                .await;
+            let _ = post(&http, format!("{runtime}/init/error"),
+                &serde_json::json!({ "errorType": "Configuration", "errorMessage": message })).await;
             return ExitCode::FAILURE;
         }
     };
     loop {
-        let next = match http.get(format!("{runtime}/invocation/next"))
-            .timeout(INVOCATION_POLL_TIMEOUT)
-            .send().await.and_then(reqwest::Response::error_for_status)
-        {
+        let next = match next_invocation(&http, &runtime).await {
             Ok(next) => next,
             Err(error) => {
                 eprintln!("The Lambda runtime API is unreachable: {error}");
@@ -112,27 +128,18 @@ async fn main() -> ExitCode {
             eprintln!("The Lambda runtime API sent an invocation without a request id");
             return ExitCode::FAILURE;
         };
-        let event = match tokio::time::timeout(RESPONSE_TIMEOUT, next.bytes()).await {
-            Ok(Ok(body)) => serde_json::from_slice::<serde_json::Value>(&body).ok(),
+        let event = match tokio::time::timeout(RESPONSE_TIMEOUT, Limited::new(next.into_body(), 16 << 20).collect()).await {
+            Ok(Ok(body)) => serde_json::from_slice::<serde_json::Value>(&body.to_bytes()).ok(),
             _ => None,
         };
         let Some(event) = event else {
-            let _ = http
-                .post(format!("{runtime}/invocation/{id}/error"))
-                .json(&serde_json::json!({ "errorType": "Event", "errorMessage": "The event could not be read as JSON" }))
-                .send()
-                .await;
+            let _ = post(&http, format!("{runtime}/invocation/{id}/error"),
+                &serde_json::json!({ "errorType": "Event", "errorMessage": "The event could not be read as JSON" })).await;
             continue;
         };
         // Refusals are function URL responses (403 or 503), not invocation errors.
         let response = handle(&issuance, &ca, &event, wall.now()).await;
-        if let Err(error) = http
-            .post(format!("{runtime}/invocation/{id}/response"))
-            .json(&response)
-            .send()
-            .await
-            .and_then(reqwest::Response::error_for_status)
-        {
+        if let Err(error) = post(&http, format!("{runtime}/invocation/{id}/response"), &response).await {
             eprintln!("Could not post the response for {id}: {error}");
         }
     }
@@ -224,4 +231,29 @@ async fn configure(wall: Arc<dyn WallClock>) -> Result<(Issuance<AwsAttestation>
     let ca = PrivateCa::new(aws_sdk_acmpca::Client::new(&config(AwsService::AcmPca)?), authority, codec, clients, domain, bindings);
     let attestation = configure_keepers(&aws, &region, account.clone(), wall, AwsAttestation::new(account, members, cell))?;
     Ok((Issuance::new(attestation), ca))
+}
+
+#[cfg(test)]
+mod runtime_tests {
+    use super::*;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    #[tokio::test]
+    async fn runtime_post_sends_json_and_refuses_a_redirect() {
+        let listener = tokio::net::TcpListener::bind("[::1]:0").await.unwrap();
+        let uri = format!("http://{}/runtime/init/error", listener.local_addr().unwrap());
+        let client = runtime_client();
+        let event = serde_json::json!({"errorType": "Configuration"});
+        let receive = async {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut request = Vec::new();
+            while !request.ends_with(event.to_string().as_bytes()) {
+                assert!(stream.read_buf(&mut request).await.unwrap() > 0);
+            }
+            assert!(request.starts_with(b"POST /runtime/init/error HTTP/1.1"));
+            stream.write_all(b"HTTP/1.1 302 Found\r\nContent-Length: 0\r\n\r\n").await.unwrap();
+        };
+        let (result, ()) = tokio::join!(post(&client, uri, &event), receive);
+        assert!(result.unwrap_err().to_string().contains("302"));
+    }
 }
