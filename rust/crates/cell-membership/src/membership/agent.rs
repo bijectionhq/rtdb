@@ -465,7 +465,7 @@ impl MembershipAgent {
                     tracing::error!(target: "rtdb::incident", pool = %self.pool, node = %self.node, code = %error.code.name,
                         "The process could not enter its pool; it ends");
                     // Peers forget the record after its time to live, so a withdrawal that takes longer does nothing more.
-                    let _ = tokio::time::timeout(self.config.ttl, self.withdraw()).await;
+                    let _ = rtdb_net::timeout(self.monotonic.as_ref(), self.config.ttl, self.withdraw()).await;
                     return Err(error);
                 }
                 EntryStep::Wait => tracing::warn!(pool = %self.pool, node = %self.node, code = failed.as_ref().map(|error| error.code.name),
@@ -477,7 +477,7 @@ impl MembershipAgent {
                     self.withdraw().await;
                     return Ok(false);
                 }
-                _ = tokio::time::sleep(interval) => {}
+                _ = self.monotonic.sleep(interval) => {}
             }
         }
         Ok(true)
@@ -493,7 +493,8 @@ impl MembershipAgent {
         loop {
             let state = self.renew_once().await;
             if matches!(state, PresenceState::Displaced) {
-                let _ = tokio::time::timeout(
+                let _ = rtdb_net::timeout(
+                    self.monotonic.as_ref(),
                     self.config.displaced_park_deadline,
                     self.drain.stop_admitting_and_park_all(self.config.displaced_park_deadline),
                 )
@@ -506,7 +507,7 @@ impl MembershipAgent {
                     self.withdraw().await;
                     return Ok(());
                 }
-                _ = tokio::time::sleep(interval) => {}
+                _ = self.monotonic.sleep(interval) => {}
             }
         }
     }
@@ -942,7 +943,7 @@ mod tests {
 
         let drop_next_put_reply = Arc::new(AtomicBool::new(false));
         let (opened, _) = MemoryBlobStore::new("ns-membership")
-            .open_decorated(&StorageRoot::root(), |inner| Arc::new(LostReplyStore { inner, drop_next_put_reply: Arc::clone(&drop_next_put_reply) }))
+            .open_decorated(rtdb_effects::system::monotonic(), &StorageRoot::root(), |inner| Arc::new(LostReplyStore { inner, drop_next_put_reply: Arc::clone(&drop_next_put_reply) }))
             .unwrap();
         let records = ControlRecords::new(opened.registers);
         let pool = Pool::new("p1");

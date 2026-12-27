@@ -37,7 +37,7 @@ impl BlobStore for CyclicInventory {
 pub(crate) fn cyclic_inventory() -> (RegisterStore, Arc<AtomicUsize>) {
     let requests = Arc::new(AtomicUsize::new(0));
     let blob = MemoryBlobStore::new("cyclic-inventory");
-    let (space, _) = blob.open_decorated(&StorageRoot::root(), |inner| Arc::new(CyclicInventory {
+    let (space, _) = blob.open_decorated(rtdb_effects::system::monotonic(), &StorageRoot::root(), |inner| Arc::new(CyclicInventory {
         inner, requests: requests.clone(),
     })).unwrap();
     (RegisterStore::new(space.registers), requests)

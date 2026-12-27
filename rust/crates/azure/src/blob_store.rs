@@ -444,9 +444,10 @@ pub(crate) async fn open_provider(
     ports: AzurePorts,
     storage_root: &StorageRoot,
 ) -> Result<OpenedProvider> {
+    let clock = Arc::clone(io.monotonic());
     let (store, profile) = open_probed(config, client, credentials, io, ports).await?;
     // The provider's one PUT carries no client barrier: the lease space mounts the leaf itself.
-    OpenedProvider::from_probed(profile, store.clone(), store, storage_root)
+    OpenedProvider::from_probed(clock, profile, store.clone(), store, storage_root)
 }
 
 pub(crate) async fn open_retirement(

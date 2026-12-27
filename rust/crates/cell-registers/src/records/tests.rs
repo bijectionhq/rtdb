@@ -544,7 +544,7 @@ fn a_later_name_page_progresses_while_earlier_point_reads_stall() {
     use rtdb_effects::deterministic::{CallFault, CallRule, DeterministicEffects, FaultPlan, Occurrence, ProcessIdentity, Seed};
 
     let (opened, _) = MemoryBlobStore::new("membership-page-progress")
-        .open_with_retirement(&StorageRoot::root()).unwrap();
+        .open_with_retirement(rtdb_effects::system::monotonic(), &StorageRoot::root()).unwrap();
     let records = ControlRecords::new(opened.registers.clone());
     let pool = Pool::new("membership");
     let last = 5 * MEMBER_PAGE_LIMIT.get();
@@ -596,7 +596,7 @@ fn a_complete_listing_does_not_withdraw_an_unresolved_previously_known_member() 
     use rtdb_effects::deterministic::{CallFault, CallRule, DeterministicEffects, FaultPlan, Occurrence, ProcessIdentity, Seed};
 
     let (opened, _) = MemoryBlobStore::new("membership-known-point-read")
-        .open_with_retirement(&StorageRoot::root()).unwrap();
+        .open_with_retirement(rtdb_effects::system::monotonic(), &StorageRoot::root()).unwrap();
     let pool = Pool::new("membership");
     let known = NodeId::new("retained");
     let records = ControlRecords::new(opened.registers.clone());
@@ -625,7 +625,7 @@ fn a_listing_timeout_preserves_exact_withdrawal_evidence() {
     use rtdb_blob::{StorageRoot, memory::MemoryBlobStore};
     use rtdb_effects::deterministic::{CallFault, CallRule, DeterministicEffects, FaultPlan, Occurrence, ProcessIdentity, Seed};
 
-    let (opened, _) = MemoryBlobStore::new("membership-withdrawal").open_with_retirement(&StorageRoot::root()).unwrap();
+    let (opened, _) = MemoryBlobStore::new("membership-withdrawal").open_with_retirement(rtdb_effects::system::monotonic(), &StorageRoot::root()).unwrap();
     let effects = DeterministicEffects::new(Seed(22), FaultPlan::empty().with_call_rule(CallRule {
         process: None, domain: "blob".into(), operation: Some("list_children".into()), detail: None,
         occurrence: Occurrence::Every, fault: CallFault::Delay(crate::timing::ACT_TIMEOUT + Duration::from_secs(1)),
@@ -1114,7 +1114,7 @@ async fn delete_unfinished_receipt_keeps_receipt_finished_between_read_and_delet
     }
 
     let blob = MemoryBlobStore::new("ns-receipts");
-    let (plain, _) = blob.open_with_retirement(&StorageRoot::root()).unwrap();
+    let (plain, _) = blob.open_with_retirement(rtdb_effects::system::monotonic(), &StorageRoot::root()).unwrap();
     let seed = ControlRecords::new(plain.registers.clone());
     let pool = Pool::new("p1");
     let receipt_key = ReceiptKey { issued_at_millis: 1_000, principal: "alice".into(), key: "k1".into() };
@@ -1135,7 +1135,7 @@ async fn delete_unfinished_receipt_keeps_receipt_finished_between_read_and_delet
     assert!(seed.begin_receipt(&pool, &receipt_key, &initial).await.unwrap().is_ok());
 
     let receipt_at = plain.registers.qualify(&ObjectKey::new(reg_key.as_str()).unwrap()).unwrap();
-    let (racing, _) = blob.open_decorated(&StorageRoot::root(), |inner| Arc::new(FinishBetweenReadAndDeleteStore {
+    let (racing, _) = blob.open_decorated(rtdb_effects::system::monotonic(), &StorageRoot::root(), |inner| Arc::new(FinishBetweenReadAndDeleteStore {
         inner,
         receipt_key: receipt_at,
         finished_bytes,
@@ -1188,7 +1188,7 @@ fn control_records_settle_lost_ack_creates_and_deletes_via_logkeeper_law() {
         });
     let effects = DeterministicEffects::new(Seed(7), faults).unwrap();
     let (opened, _) = MemoryBlobStore::new("control-settle")
-        .open_decorated(&StorageRoot::root(), |inner| {
+        .open_decorated(rtdb_effects::system::monotonic(), &StorageRoot::root(), |inner| {
             Arc::new(Faulty::new(inner, effects.consultation(), ProcessIdentity::new("control")))
         })
         .unwrap();
@@ -1250,7 +1250,7 @@ fn pool_class_drop_and_principal_revocation_settle_lost_acks_via_prepared_write(
         });
     let effects = DeterministicEffects::new(Seed(11), faults).unwrap();
     let (opened, _) = MemoryBlobStore::new("control-settle-create-only")
-        .open_decorated(&StorageRoot::root(), |inner| {
+        .open_decorated(rtdb_effects::system::monotonic(), &StorageRoot::root(), |inner| {
             Arc::new(Faulty::new(inner, effects.consultation(), ProcessIdentity::new("control")))
         })
         .unwrap();

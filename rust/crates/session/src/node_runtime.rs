@@ -93,6 +93,7 @@ impl NodeRun {
 
 #[derive(Clone)]
 pub struct Node {
+    workers: Arc<dyn rtdb_columnar::BatchWorkers>,
     factory: Arc<DatabaseFactory>,
     placement: Arc<AttachmentPort<Database, HostedServingAttachment>>,
     run: Arc<NodeRun>,
@@ -116,6 +117,11 @@ pub struct NodeDriver {
 }
 
 impl Node {
+    pub fn with_workers(mut self, workers: Arc<dyn rtdb_columnar::BatchWorkers>) -> Self {
+        self.workers = workers;
+        self
+    }
+
     /// The provider observes current catalog generations and keeps no node or database alive between samples.
     pub fn metrics_provider(&self) -> Result<Arc<dyn CatalogMetrics>> {
         Ok(Arc::new(metrics::NodeMetrics::new(
@@ -146,6 +152,7 @@ impl Node {
         let run = Arc::new(NodeRun::new());
         let catalog_metrics = services.catalog_metrics;
         let node = Self {
+            workers: Arc::new(rtdb_columnar::Serial),
             factory,
             placement: Arc::new(placement),
             run,
@@ -366,6 +373,7 @@ impl Node {
     /// The ports this node's statements execute with: its effects, wall clock and side indexes.
     fn query_host(&self) -> QueryHost {
         QueryHost {
+            workers: Arc::clone(&self.workers),
             entropy: Some(Arc::clone(&self.factory.entropy)),
             monotonic: Some(Arc::clone(&self.factory.monotonic)),
             wall: Some(Arc::clone(&self.factory.clock)),

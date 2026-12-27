@@ -1199,7 +1199,7 @@ impl Spec {
         let context = self.work.as_ref();
         if !self.morsel_config.should_parallelize(rows) { return Ok(vec![join(0..rows, context)?]); }
         let ranges = self.morsel_config.balanced_morsel_ranges(rows, 2, 1);
-        run_morsels_ordered(self.morsel_config, &ranges, || context.check_cancelled(), |_, range, aborted| {
+        run_morsels_ordered(context.workers(), self.morsel_config, &ranges, || context.check_cancelled(), |_, range, aborted| {
             join(range.clone(), &ScopedMorselWork::new(context, aborted))
         })
     }

@@ -29,7 +29,7 @@ impl LostAnswers {
     fn open() -> (Arc<Self>, RegisterStore) {
         let holder: Mutex<Option<Arc<Self>>> = Mutex::new(None);
         let (opened, _) = MemoryBlobStore::new("lost-answers")
-            .open_decorated(&StorageRoot::root(), |inner| {
+            .open_decorated(rtdb_effects::system::monotonic(), &StorageRoot::root(), |inner| {
                 let store = Arc::new(Self { inner, deletes: Mutex::default(), denied_reads: Mutex::default() });
                 *holder.lock() = Some(Arc::clone(&store));
                 store as Arc<dyn BlobStore>

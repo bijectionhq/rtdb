@@ -206,7 +206,7 @@ pub fn attach_peer_cache(
 ) -> BlobResult<()> {
     let config = PeerCacheConfig { timeout, ..PeerCacheConfig::default() };
     let transport = Arc::new(PeerCacheTransport { dialer, roster: Arc::clone(&peers), idle: Mutex::default() });
-    cache.consult_peers(Arc::new(PeerFetch::new(this, peers, transport, config, Arc::clone(memory))))
+    cache.consult_peers(Arc::new(PeerFetch::new(Arc::clone(cache.monotonic()), this, peers, transport, config, Arc::clone(memory))))
 }
 
 /// The zone peer cache's route on the member's peer listener: it answers the ranged reads of the pool's live writers and

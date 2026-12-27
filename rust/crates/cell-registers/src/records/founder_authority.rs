@@ -911,7 +911,7 @@ mod tests {
     #[test]
     fn a_disposal_takes_the_seed_of_the_birth_and_leaves_the_founder_bound() {
         let effects = DeterministicEffects::new(Seed(1), FaultPlan::empty()).unwrap();
-        let (opened, _) = MemoryBlobStore::new("founder-seed").open_with_retirement(&StorageRoot::root()).unwrap();
+        let (opened, _) = MemoryBlobStore::new("founder-seed").open_with_retirement(rtdb_effects::system::monotonic(), &StorageRoot::root()).unwrap();
         let records = ControlRecords::new(opened.registers);
         effects.block_on(async {
             let identity = control_identity(&effects).await;
@@ -936,7 +936,7 @@ mod tests {
     fn a_founder_raise_returns_its_installed_outcome_when_the_watermark_overtakes_its_cas() {
         let effects = DeterministicEffects::new(Seed(1), FaultPlan::empty()).unwrap();
         let blob = MemoryBlobStore::new("founder-watermark-race");
-        let (opened, _) = blob.open_with_retirement(&StorageRoot::root()).unwrap();
+        let (opened, _) = blob.open_with_retirement(rtdb_effects::system::monotonic(), &StorageRoot::root()).unwrap();
         let plain = ControlRecords::new(opened.registers);
         effects.block_on(async {
             let identity = control_identity(&effects).await;
@@ -975,7 +975,7 @@ mod tests {
         });
         let effects = DeterministicEffects::new(Seed(1), faults).unwrap();
         let (opened, _) = MemoryBlobStore::new("founder-authority")
-            .open_decorated(&StorageRoot::root(), |inner| {
+            .open_decorated(rtdb_effects::system::monotonic(), &StorageRoot::root(), |inner| {
                 Arc::new(Faulty::new(inner, effects.consultation(), ProcessIdentity::new("control")))
             }).unwrap();
         let records = ControlRecords::on(RegisterStore::new(opened.registers));
@@ -1024,7 +1024,7 @@ mod tests {
     fn lowering_a_declared_bound_replays_its_typed_refusal_after_a_later_raise() {
         let effects = DeterministicEffects::new(Seed(1), FaultPlan::empty()).unwrap();
         let (opened, _) = MemoryBlobStore::new("founder-lowering")
-            .open_with_retirement(&StorageRoot::root()).unwrap();
+            .open_with_retirement(rtdb_effects::system::monotonic(), &StorageRoot::root()).unwrap();
         let records = ControlRecords::new(opened.registers);
         effects.block_on(async {
             let control = control_identity(&effects).await;

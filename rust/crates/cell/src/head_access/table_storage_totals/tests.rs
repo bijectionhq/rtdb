@@ -810,7 +810,7 @@ impl rtdb_blob::BlobStore for HeldFence {
 async fn census_overtaken_by_a_wake(at: HeldAt) -> (StorageTotals, Timestamp) {
     let mut held = None;
     let (opened, _) = rtdb_blob::memory::MemoryBlobStore::new("ns-census-fence")
-        .open_decorated(&rtdb_blob::StorageRoot::root(), |inner| {
+        .open_decorated(rtdb_effects::system::monotonic(), &rtdb_blob::StorageRoot::root(), |inner| {
             let fence = Arc::new(HeldFence { inner, at, reached: tokio::sync::Notify::new(), go: tokio::sync::Notify::new() });
             held = Some(Arc::clone(&fence));
             fence

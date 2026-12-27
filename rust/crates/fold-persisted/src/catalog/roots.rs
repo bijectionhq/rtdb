@@ -1353,7 +1353,7 @@ mod tests {
         use rtdb_value::coord::WriterEpoch;
 
         let leaf = MemoryBlobStore::content_tagged("rebased-root");
-        let (_, deletion) = leaf.open_with_retirement(&StorageRoot::root()).unwrap();
+        let (_, deletion) = leaf.open_with_retirement(rtdb_effects::system::monotonic(), &StorageRoot::root()).unwrap();
         let retirement = ObjectRetirement::new(Arc::new(deletion));
         let base_store = rtdb_unit_store::memory::units_of(&leaf, rtdb_keys::memory::boot_clock_keyrings())
             .confined_to(WRITER_LINEAGE);

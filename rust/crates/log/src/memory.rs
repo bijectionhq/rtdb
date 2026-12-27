@@ -643,7 +643,10 @@ impl KeeperCall {
     async fn blocking<T: Send + 'static>(
         self, decision: impl FnOnce(&KeeperStore) -> io::Result<T> + Send + 'static,
     ) -> std::result::Result<T, PortError> {
-        tokio::task::spawn_blocking(move || self.decide(decision)).await.map_err(|_| PortError::Unreachable)?
+        let runtime = Arc::clone(&self.shared.monotonic);
+        logkeeper_effects::run_offloaded(runtime.as_ref(), move || {
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.decide(decision)))
+        }).await.map_err(|_| PortError::Unreachable)?
     }
 }
 

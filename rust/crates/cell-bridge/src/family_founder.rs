@@ -43,7 +43,7 @@ mod tests {
     fn a_loss_successor_reads_the_live_founder_bound_after_its_parent_is_disposed() {
         let effects = DeterministicEffects::new(Seed(1), FaultPlan::empty()).unwrap();
         let (opened, _) = MemoryBlobStore::new("founder-inheritance")
-            .open_with_retirement(&StorageRoot::root()).unwrap();
+            .open_with_retirement(rtdb_effects::system::monotonic(), &StorageRoot::root()).unwrap();
         let records = ControlRecords::new(opened.registers);
         effects.block_on(async {
             let identity = control_identity(&effects).await;
@@ -91,7 +91,7 @@ mod tests {
     fn an_inherited_family_reads_and_raises_its_founder_bound_in_the_partner_cell() {
         let effects = DeterministicEffects::new(Seed(1), FaultPlan::empty()).unwrap();
         let (opened, _) = MemoryBlobStore::new("founder-inherited")
-            .open_with_retirement(&StorageRoot::root()).unwrap();
+            .open_with_retirement(rtdb_effects::system::monotonic(), &StorageRoot::root()).unwrap();
         let records = ControlRecords::new(opened.registers);
         effects.block_on(async {
             let identity = control_identity(&effects).await;

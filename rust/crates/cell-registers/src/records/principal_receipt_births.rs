@@ -367,9 +367,9 @@ fn after_page(
 }
 
 /// Rests after a lost attempt that another one follows.
-async fn rest_after(attempt: usize) {
+async fn rest_after(clock: &dyn logkeeper_effects::Monotonic, attempt: usize) {
     if step::tries_again(attempt, DEFAULT_CAS_BUDGET) {
-        tokio::time::sleep(std::time::Duration::from_micros(100 << attempt.min(6))).await;
+        clock.sleep(std::time::Duration::from_micros(100 << attempt.min(6))).await;
     }
 }
 
@@ -491,7 +491,7 @@ impl ControlRecords {
         for attempt in 0..DEFAULT_CAS_BUDGET {
             match self.try_claim_sweep(cell, leader, authority, force_fresh_tenure).await? {
                 ControlFlow::Break(claimed) => return Ok(claimed),
-                ControlFlow::Continue(()) => rest_after(attempt).await,
+                ControlFlow::Continue(()) => rest_after(self.store.space().monotonic(), attempt).await,
             }
         }
         Err(Anomaly::from_code(
@@ -1578,7 +1578,7 @@ mod tests {
         let blob = MemoryBlobStore::new("receipt-births");
         let writes = Arc::new(AtomicUsize::new(0));
         let lists = Arc::new(AtomicUsize::new(0));
-        let (decorated, _) = blob.open_decorated(&StorageRoot::root(), |inner| {
+        let (decorated, _) = blob.open_decorated(rtdb_effects::system::monotonic(), &StorageRoot::root(), |inner| {
             Arc::new(CountingStore { inner, writes: Arc::clone(&writes), lists: Arc::clone(&lists) })
         }).unwrap();
         let records = ControlRecords::new(decorated.registers);
@@ -1668,9 +1668,9 @@ mod tests {
         }
 
         let blob = MemoryBlobStore::new("receipt-births");
-        let (plain, _) = blob.open_with_retirement(&StorageRoot::root()).unwrap();
+        let (plain, _) = blob.open_with_retirement(rtdb_effects::system::monotonic(), &StorageRoot::root()).unwrap();
         let fault: Arc<Mutex<Option<(ObjectKey, Fault)>>> = Arc::new(Mutex::new(None));
-        let (decorated, _) = blob.open_decorated(&StorageRoot::root(), |inner| {
+        let (decorated, _) = blob.open_decorated(rtdb_effects::system::monotonic(), &StorageRoot::root(), |inner| {
             Arc::new(DeleteFaultStore { inner, fault: Arc::clone(&fault) })
         }).unwrap();
         let records = ControlRecords::new(decorated.registers);

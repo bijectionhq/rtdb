@@ -175,6 +175,7 @@ impl MemoryBlobStore {
 
     pub fn open_with_retirement(
         self: &Arc<Self>,
+        clock: Arc<dyn logkeeper_effects::Monotonic>,
         root: &StorageRoot,
     ) -> Result<(OpenedProvider, RetirementHandle)> {
         let profile = ProviderProfile {
@@ -190,6 +191,7 @@ impl MemoryBlobStore {
         };
         // One write, no client barrier: the lease space mounts the leaf itself.
         let opened = OpenedProvider::from_probed(
+            clock,
             profile,
             Arc::clone(self) as Arc<dyn BlobStore>,
             Arc::clone(self) as Arc<dyn BlobStore>,
@@ -204,12 +206,13 @@ impl MemoryBlobStore {
     /// test's fault-injecting or observing [`BlobStore`] decorator. Retirement reaches the store undecorated.
     pub fn open_decorated(
         self: &Arc<Self>,
+        clock: Arc<dyn logkeeper_effects::Monotonic>,
         root: &StorageRoot,
         decorate: impl FnOnce(Arc<dyn BlobStore>) -> Arc<dyn BlobStore>,
     ) -> Result<(OpenedProvider, RetirementHandle)> {
-        let (probed, retirement) = self.open_with_retirement(root)?;
+        let (probed, retirement) = self.open_with_retirement(Arc::clone(&clock), root)?;
         let decorated = decorate(Arc::clone(self) as Arc<dyn BlobStore>);
-        Ok((OpenedProvider::from_probed(probed.profile, Arc::clone(&decorated), decorated, root)?, retirement))
+        Ok((OpenedProvider::from_probed(clock, probed.profile, Arc::clone(&decorated), decorated, root)?, retirement))
     }
 
     #[cfg(test)]

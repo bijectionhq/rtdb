@@ -47,8 +47,8 @@ impl Provider {
     /// This leaf opened at the storage root, its spaces reading through the count.
     fn open(self: &Arc<Self>) -> OpenedProvider {
         let root = StorageRoot::root();
-        let (probed, _) = self.inner.open_with_retirement(&root).unwrap();
-        OpenedProvider::from_probed(probed.profile, Arc::clone(self) as Arc<dyn BlobStore>, Arc::clone(self) as Arc<dyn BlobStore>, &root).unwrap()
+        let (probed, _) = self.inner.open_with_retirement(rtdb_effects::system::monotonic(), &root).unwrap();
+        OpenedProvider::from_probed(rtdb_effects::system::monotonic(), probed.profile, Arc::clone(self) as Arc<dyn BlobStore>, Arc::clone(self) as Arc<dyn BlobStore>, &root).unwrap()
     }
 
     /// The collector's retirement of this leaf's objects.
@@ -185,7 +185,7 @@ impl Domain {
     /// Lets `node` ask its one zone peer through `transport`, charging what is in flight to `memory`.
     fn consult_within(&self, node: &Node, transport: Arc<dyn PeerTransport>, config: PeerCacheConfig, memory: Arc<MemoryBudget>) {
         let zone = Zone(vec![NodeId::new(uuid::Uuid::from_u128(1)).unwrap(), NodeId::new(uuid::Uuid::from_u128(2)).unwrap()]);
-        node.cache.consult_peers(Arc::new(PeerFetch::new(NodeId::new(uuid::Uuid::from_u128(1)).unwrap(), Arc::new(zone), transport, config, memory))).unwrap();
+        node.cache.consult_peers(Arc::new(PeerFetch::new(Arc::clone(node.cache.monotonic()), NodeId::new(uuid::Uuid::from_u128(1)).unwrap(), Arc::new(zone), transport, config, memory))).unwrap();
     }
 }
 

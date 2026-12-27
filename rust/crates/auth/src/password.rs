@@ -242,15 +242,11 @@ impl PasswordAdmission {
         let (hash, password, memory) = (hash.clone(), Zeroizing::new(password.to_owned()), Arc::clone(&self.memory));
         #[cfg(test)]
         self.kdf_calls.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let verified = if tokio::runtime::Handle::current().runtime_flavor() == tokio::runtime::RuntimeFlavor::CurrentThread {
-            hash.verify(&password, &memory)?
-        } else {
-            // The hash runs to its end though its caller leaves, and keeps its turn and its room until then.
-            tokio::task::spawn_blocking(move || {
-                let _turn = turn;
-                hash.verify(&password, &memory)
-            }).await.map_err(admission_error)??
-        };
+        // A cancelled caller leaves the turn and the memory with the running hash.
+        let verified = logkeeper_effects::run_offloaded(self.monotonic.as_ref(), move || {
+            let _turn = turn;
+            hash.verify(&password, &memory)
+        }).await?;
         if verified {
             self.cache.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).insert(digest, self.monotonic.as_ref());
         }

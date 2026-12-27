@@ -409,8 +409,8 @@ impl ForkStaging {
                 | ForkStagingPhase::Draining { .. }) => return Err(staging_pending()),
         };
         let obligation = self.obligation(attempt, upload)?;
-        let receipt = tokio::time::timeout(SETTLEMENT_BUDGET, provider.settle_fork_upload(&obligation))
-            .await.map_err(|_| staging_pending())??;
+        let receipt = self.register.space().within(SETTLEMENT_BUDGET, provider.settle_fork_upload(&obligation))
+            .await.ok_or_else(staging_pending)??;
         let outcome = receipt.into_outcome(&obligation).ok_or_else(staging_pending)?;
         let upload = obligation.upload;
         let evidence = match outcome {

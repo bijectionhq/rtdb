@@ -101,7 +101,7 @@ impl ControlRecords {
     pub(super) async fn ready_clock(&self, cell: &Cell) -> Result<Identified<ReceiptClock>> {
         // A pending projection can stall without returning an error. Release
         // the turn for DrainOnly without assuming the last send was rejected.
-        tokio::time::timeout(CLOCK_HELP_BUDGET, self.help_clock(cell)).await.map_err(|_| {
+        self.store.space().within(CLOCK_HELP_BUDGET, self.help_clock(cell)).await.ok_or_else(|| {
             Anomaly::from_code(rtdb_store::errors::OUTCOME_UNKNOWN, "Receipt clock help did not settle in time")
         })?
     }

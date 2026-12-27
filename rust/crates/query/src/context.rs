@@ -587,6 +587,7 @@ impl QueryContext {
 }
 
 impl rtdb_columnar::BatchWork for QueryContext {
+    fn workers(&self) -> &dyn rtdb_columnar::BatchWorkers { self.host.workers.as_ref() }
     fn memory(&self) -> &Arc<MemoryBudget> { &self.memory }
     fn check_cancelled(&self) -> Result<()> { self.check_cancelled() }
 }

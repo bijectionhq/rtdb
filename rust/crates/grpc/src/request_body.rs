@@ -16,7 +16,7 @@ use http_body::{Body as _, Frame, SizeHint};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::error::Anomaly;
 use rtdb_wire::grpc::anomaly;
-use tokio::time::Sleep;
+use logkeeper_effects::{Monotonic, Pause};
 use tonic::{Status, body::Body, codegen::Bytes};
 
 /// The length prefix of a gRPC message: a compression flag and a four-byte length.
@@ -58,9 +58,9 @@ impl RequestMemory {
 
     /// `request` with its body charged here. `may_open_silent` is for a call that holds no place among the concurrent
     /// calls: it may wait as long as it likes before its first message.
-    pub fn meter(&self, request: http::Request<Body>, may_open_silent: bool) -> http::Request<Body> {
+    pub fn meter(&self, request: http::Request<Body>, may_open_silent: bool, clock: Arc<dyn Monotonic>) -> http::Request<Body> {
         let memory = self.clone();
-        request.map(|inner| Body::new(MeteredBody { inner, memory, framing: Framing::default(), charge: None, stall: None, begun: may_open_silent }))
+        request.map(|inner| Body::new(MeteredBody { inner, memory, clock, framing: Framing::default(), charge: None, stall: None, begun: may_open_silent }))
     }
 }
 
@@ -143,13 +143,14 @@ impl Framing {
 }
 
 struct MeteredBody {
+    clock: Arc<dyn Monotonic>,
     inner: Body,
     memory: RequestMemory,
     framing: Framing,
     /// What the decoder holds, and whether it is charged as a large message.
     charge: Option<(bool, Arc<MemoryReservation>)>,
     /// When the message in progress must have grown by [`SMALL`], and its size when that was set.
-    stall: Option<(Pin<Box<Sleep>>, usize)>,
+    stall: Option<(Pause<'static>, usize)>,
     /// Whether the first message started to arrive, or need not.
     begun: bool,
 }
@@ -174,7 +175,7 @@ impl MeteredBody {
     fn stalled(&mut self, cx: &mut Context<'_>) -> bool {
         let size = self.framing.partial;
         if !request_body_step::needs_timer(size, self.begun) { return false; }
-        let (deadline, _) = self.stall.get_or_insert_with(|| (Box::pin(tokio::time::sleep(STALL)), size));
+        let (deadline, _) = self.stall.get_or_insert_with(|| (crate::deadline::pause(Arc::clone(&self.clock), STALL), size));
         deadline.as_mut().poll(cx).is_ready()
     }
 
@@ -269,7 +270,7 @@ mod tests {
 
     fn metered(memory: &RequestMemory, frames: Vec<Vec<u8>>) -> Body {
         let body = Body::new(Unfinished(frames.into_iter().map(Bytes::from).collect()));
-        memory.meter(http::Request::new(body), false).into_body()
+        memory.meter(http::Request::new(body), false, rtdb_effects::system::monotonic()).into_body()
     }
 
     async fn next(body: &mut Body) -> Option<Result<Frame<Bytes>, Status>> {
@@ -316,7 +317,7 @@ mod tests {
             assert_eq!(refused.code(), tonic::Code::DeadlineExceeded);
         }
         let watch = http::Request::new(Body::new(Unfinished(VecDeque::new())));
-        let mut watch = memory.meter(watch, true).into_body();
+        let mut watch = memory.meter(watch, true, rtdb_effects::system::monotonic()).into_body();
         assert!(tokio::time::timeout(10 * STALL, next(&mut watch)).await.is_err());
     }
 

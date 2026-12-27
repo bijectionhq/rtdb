@@ -290,7 +290,7 @@ impl rtdb_recovery_proof::replaced::ControlStatements for SignsAsOne {
 
 fn fixture_with_keyrings(keyrings: Arc<rtdb_keys::keyrings::UnitKeyrings>) -> (Fixture, Arc<UnitStore>) {
     let blob = MemoryBlobStore::new("ns-collection");
-    let (opened, retirement) = blob.open_with_retirement(&StorageRoot::root()).unwrap();
+    let (opened, retirement) = blob.open_with_retirement(rtdb_effects::system::monotonic(), &StorageRoot::root()).unwrap();
     let (keys, key_retirement) = rtdb_keys::memory::LocalKeyService::new(rtdb_effects::system::entropy()).with_retirement();
     let lineage_secrets: Arc<dyn rtdb_keys::lineage::LineageSecrets> = Arc::new(rtdb_keys::memory::FixedLineageSecret);
     let (units, spaces) = UnitStore::open_provider(opened, Arc::clone(&keyrings), PlaintextTier::Off).unwrap();
@@ -2062,7 +2062,7 @@ async fn a_disposal_grant_requires_the_last_attempt_on_the_last_page_and_a_fresh
     let other = cell.erasure.fork_staging(Db(DATABASE)).unwrap();
     let attempt = Uuid::from_u128(129);
     let _unrelated = other.start(other.prepare(attempt, 50).await.unwrap()).await.unwrap();
-    let (opened, _) = cell.raw.0.open_with_retirement(&StorageRoot::root()).unwrap();
+    let (opened, _) = cell.raw.0.open_with_retirement(rtdb_effects::system::monotonic(), &StorageRoot::root()).unwrap();
     let foreign = ForkStaging::new(&RegisterStore::new(opened.registers), "elsewhere", Db(CHILD)).unwrap();
     let _foreign = foreign.start(foreign.prepare(attempt, 50).await.unwrap()).await.unwrap();
     let first = stages.start(stages.prepare(attempt, 50).await.unwrap()).await.unwrap();
@@ -2735,7 +2735,7 @@ async fn collect_orphans_samples_witness_before_listing_claims_so_concurrent_pub
     let claims_prefix = rtdb_unit_store::collection_kind::CollectionKind::Claim.of(CHILD).unwrap().to_string();
 
     let blob = MemoryBlobStore::new("ns-collection-race");
-    let (opened, retirement) = blob.open_decorated(&StorageRoot::root(), {
+    let (opened, retirement) = blob.open_decorated(rtdb_effects::system::monotonic(), &StorageRoot::root(), {
         let armed = Arc::clone(&armed);
         let fired = Arc::clone(&fired);
         let store_slot = Arc::clone(&store_slot);

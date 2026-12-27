@@ -20,6 +20,7 @@ impl SortRuntime {
 }
 
 impl BatchWork for SortRuntime {
+    fn workers(&self) -> &dyn rtdb_columnar::BatchWorkers { self.0.context.host.workers.as_ref() }
     fn memory(&self) -> &Arc<MemoryBudget> { &self.0.context.memory }
     fn check_cancelled(&self) -> Result<()> { self.0.context.check_cancelled() }
 }

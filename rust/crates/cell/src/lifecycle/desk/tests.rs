@@ -1005,7 +1005,7 @@ async fn expired_key_retry_is_refused_and_not_redispatched_even_across_stale_wat
     use rtdb_blob::{StorageRoot, memory::MemoryBlobStore};
 
     let blob = MemoryBlobStore::new("ns-desk");
-    let (plain, _) = blob.open_with_retirement(&StorageRoot::root()).unwrap();
+    let (plain, _) = blob.open_with_retirement(rtdb_effects::system::monotonic(), &StorageRoot::root()).unwrap();
     let seed_records = ControlRecords::new(plain.registers);
     let pool = Pool::new("p1");
     let expired_key = ReceiptKey { issued_at_millis: 4_000, principal: "alice".into(), key: "old-1".into() };

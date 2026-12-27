@@ -60,7 +60,7 @@ impl HostedCell {
         let lease = Arc::new(ManualLeaseClock::default());
         let keyrings = rtdb_keys::memory::memory_keyrings(lease.clone()).expect("a key home in memory opens");
         let (opened, retirement) = MemoryBlobStore::new("test")
-            .open_with_retirement(&StorageRoot::root())
+            .open_with_retirement(rtdb_effects::system::monotonic(), &StorageRoot::root())
             .expect("a memory leaf opens at its root");
         let (units, spaces) = UnitStore::open_provider(opened, keyrings, PlaintextTier::Off).expect("a unit store opens over the leaf");
         let (keys, key_retirement) = LocalKeyService::new(rtdb_effects::system::entropy()).with_retirement();

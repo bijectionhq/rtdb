@@ -2232,7 +2232,7 @@ mod tests {
     /// A store opened over a fresh provider leaf at the storage root.
     fn open_at_root(keys: Arc<UnitKeyrings>, tier: PlaintextTier) -> (Raw, UnitStore) {
         let blob = MemoryBlobStore::new("ns-unit-store");
-        let (opened, _) = blob.open_with_retirement(&rtdb_blob::StorageRoot::root()).unwrap();
+        let (opened, _) = blob.open_with_retirement(rtdb_effects::system::monotonic(), &rtdb_blob::StorageRoot::root()).unwrap();
         let (store, _) = UnitStore::open_provider(opened, keys, tier).unwrap();
         (Raw(blob), store)
     }
@@ -2253,7 +2253,7 @@ mod tests {
     /// A store opened over a provider leaf, with the leaf's raw bytes and its remaining disjoint spaces.
     async fn provider_store() -> (Arc<rtdb_blob::memory::MemoryBlobStore>, UnitStore, rtdb_blob::ProviderSpaces, rtdb_blob::RetirementHandle) {
         let blob = rtdb_blob::memory::MemoryBlobStore::new("ns-unit-store");
-        let (opened, retirement) = blob.open_with_retirement(&rtdb_blob::StorageRoot::root()).unwrap();
+        let (opened, retirement) = blob.open_with_retirement(rtdb_effects::system::monotonic(), &rtdb_blob::StorageRoot::root()).unwrap();
         let keys = memory_keyrings(Arc::new(ManualLeaseClock::default())).unwrap();
         let (store, spaces) = UnitStore::open_provider(opened, keys, PlaintextTier::Off).unwrap();
         (blob, store, spaces, retirement)
@@ -2264,7 +2264,7 @@ mod tests {
         use rtdb_value::coord::WriterEpoch;
         let (raw, store, _, _) = provider_store().await;
         let root = rtdb_blob::StorageRoot::prefixed(ObjectKey::new("other").unwrap());
-        let (opened, _) = raw.open_with_retirement(&root).unwrap();
+        let (opened, _) = raw.open_with_retirement(rtdb_effects::system::monotonic(), &root).unwrap();
         let (other, _) = UnitStore::open_provider(opened, Arc::clone(store.keys()), PlaintextTier::Off).unwrap();
         let database = uuid::Uuid::from_u128(17);
         let page = ObjectKey::new(format!("catalog/{}/page", database.simple())).unwrap();
@@ -2277,7 +2277,7 @@ mod tests {
         assert!(foreign.claimed().unwrap().is_empty());
         assert!(matches!(store.head_fresh(&page).await, Err(Error::MissingObject(_))));
 
-        let (opened, _) = raw.open_with_retirement(&rtdb_blob::StorageRoot::root()).unwrap();
+        let (opened, _) = raw.open_with_retirement(rtdb_effects::system::monotonic(), &rtdb_blob::StorageRoot::root()).unwrap();
         let (same, _) = UnitStore::open_provider(opened, Arc::clone(store.keys()), PlaintextTier::Off).unwrap();
         let tag = UploadTag::writer(Arc::new(same), database, WriterEpoch(1)).fresh_tracked();
         let (_, writer) = publication.publication(tag.clone());
@@ -2323,7 +2323,7 @@ mod tests {
         let key = ObjectKey::new("~objects/db/first").unwrap();
         store.admit_object(&key).await.unwrap();
         let other_root = rtdb_blob::StorageRoot::prefixed(ObjectKey::new("other").unwrap());
-        let (opened, _) = raw.open_with_retirement(&other_root).unwrap();
+        let (opened, _) = raw.open_with_retirement(rtdb_effects::system::monotonic(), &other_root).unwrap();
         let (other, _) = UnitStore::open_provider(opened, Arc::clone(store.keys()), PlaintextTier::Off).unwrap();
         let old = RetirementProbe::begin(&store, &key).await.unwrap();
         assert!(old.close(&other).await.is_err());
@@ -2478,7 +2478,7 @@ mod tests {
         assert!(!stale.close(&local).await.unwrap());
         drop(writer);
 
-        let (opened, _) = raw.open_with_retirement(&rtdb_blob::StorageRoot::root()).unwrap();
+        let (opened, _) = raw.open_with_retirement(rtdb_effects::system::monotonic(), &rtdb_blob::StorageRoot::root()).unwrap();
         let (reopened, _) = UnitStore::open_provider(opened, Arc::clone(local.keys()), PlaintextTier::Off).unwrap();
         let replacement = RecoveryBucket { name: Some("replacement"), ..Default::default() };
         let wrong = reopened.clone().with_recovery_history(replacement.clone());
@@ -2552,7 +2552,7 @@ mod tests {
         assert_eq!(store.read_fresh(&key).await.unwrap(), body);
         assert!(RetirementProbe::begin(&store, &key).await.unwrap().close(&store).await.unwrap());
         retirement.retire(&store, &key).await.unwrap();
-        let (opened, _) = raw.open_with_retirement(&rtdb_blob::StorageRoot::root()).unwrap();
+        let (opened, _) = raw.open_with_retirement(rtdb_effects::system::monotonic(), &rtdb_blob::StorageRoot::root()).unwrap();
         let (reopened, _) = UnitStore::open_provider(opened, Arc::clone(store.keys()), PlaintextTier::Off).unwrap();
         assert!(reopened.put(&key, body.clone()).await.is_err());
         assert!(reopened.create(&key, body.clone()).await.is_err());
@@ -3309,7 +3309,7 @@ mod tests {
         use rtdb_blob::StorageRoot;
 
         let raw = MemoryBlobStore::new("ns-provider-confined");
-        let (opened, _retirement) = raw.open_with_retirement(&StorageRoot::parse("data/test").unwrap()).unwrap();
+        let (opened, _retirement) = raw.open_with_retirement(rtdb_effects::system::monotonic(), &StorageRoot::parse("data/test").unwrap()).unwrap();
         let clock = Arc::new(ManualLeaseClock::default());
         let keys = memory_keyrings(clock).unwrap();
         let (store, spaces) = UnitStore::open_provider(opened, keys, PlaintextTier::Off).unwrap();

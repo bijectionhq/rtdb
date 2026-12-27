@@ -1289,7 +1289,7 @@ async fn the_pool_lists_fired_unclaimed_deadlines_by_table_purpose_and_prefix_un
 
     let listed = Arc::new(std::sync::Mutex::new(Vec::new()));
     let (opened, _) = rtdb_blob::memory::MemoryBlobStore::new("ns-fired")
-        .open_decorated(&rtdb_blob::StorageRoot::root(), |inner| Arc::new(Listings { inner, listed: Arc::clone(&listed) }))
+        .open_decorated(rtdb_effects::system::monotonic(), &rtdb_blob::StorageRoot::root(), |inner| Arc::new(Listings { inner, listed: Arc::clone(&listed) }))
         .unwrap();
     let registers = DueStore::new(opened.registers);
     let pool = Pool::new("pool");

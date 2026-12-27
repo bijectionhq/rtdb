@@ -82,7 +82,7 @@ impl ServerHandle {
 
     fn serve_with_extensions(&self, stream: NetStream, mut origin: RequestOrigin, extensions: http::Extensions) -> Result<()> {
         origin.listener = ListenerAuth::from_tls(stream.is_tls());
-        self.ingress.serve(stream, origin, extensions)
+        self.ingress.serve(Arc::clone(stream.monotonic()), stream, origin, extensions)
     }
 
     /// Accepts connections on `listener` until it stops, serving each one that proves its transport.
@@ -136,7 +136,7 @@ impl<S> Clone for ConnectionIngress<S> {
 }
 
 impl<S> ConnectionIngress<S> {
-    fn serve(&self, stream: S, origin: RequestOrigin, mut extensions: http::Extensions) -> Result<()> {
+    fn serve(&self, clock: Arc<dyn logkeeper_effects::Monotonic>, stream: S, origin: RequestOrigin, mut extensions: http::Extensions) -> Result<()> {
         let connection = AnswerConnection::under(&self.cancellation);
         let ended = connection.ended().clone();
         extensions.insert(origin);
@@ -145,7 +145,7 @@ impl<S> ConnectionIngress<S> {
             stream,
             ended: Box::pin(ended.cancelled_owned()),
             extensions: ConnectionExtensions(extensions),
-            opening: Some((Box::pin(tokio::time::sleep(OPENING)), PREFACE)),
+            opening: Some((crate::deadline::pause(clock, OPENING), PREFACE)),
         }).map_err(|_| network("The gRPC listener cannot accept this connection"))
     }
 }
@@ -190,7 +190,7 @@ struct ConnectionIo<S> {
     ended: Pin<Box<dyn Future<Output = ()> + Send>>,
     extensions: ConnectionExtensions,
     /// The deadline of the connection preface and the bytes of it still to come, until it has arrived.
-    opening: Option<(Pin<Box<tokio::time::Sleep>>, usize)>,
+    opening: Option<(logkeeper_effects::Pause<'static>, usize)>,
 }
 
 impl<S> Connected for ConnectionIo<S> {

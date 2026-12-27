@@ -84,6 +84,7 @@ impl AsRef<[u8]> for PeerBytes {
 /// Passive client: asks the preferred zone peer for a missing range, answering `None` whenever it
 /// cannot so the caller falls back to the provider.
 pub struct PeerFetch {
+    clock: Arc<dyn logkeeper_effects::Monotonic>,
     this: NodeId,
     peers: Arc<dyn ZonePeers>,
     transport: Arc<dyn PeerTransport>,
@@ -95,6 +96,7 @@ pub struct PeerFetch {
 
 impl PeerFetch {
     pub fn new(
+        clock: Arc<dyn logkeeper_effects::Monotonic>,
         this: NodeId,
         peers: Arc<dyn ZonePeers>,
         transport: Arc<dyn PeerTransport>,
@@ -103,6 +105,7 @@ impl PeerFetch {
     ) -> Self {
         let bytes = step::byte_permits(config.max_bytes, Semaphore::MAX_PERMITS);
         Self {
+            clock,
             this,
             peers,
             transport,
@@ -169,7 +172,12 @@ impl PeerFetch {
             Some(length) => Some(self.memory.try_reserve(length)?),
             None => None,
         };
-        match tokio::time::timeout(self.config.timeout, transfer).await {
+        let answer = tokio::select! {
+            biased;
+            answer = transfer => Ok(answer),
+            () = self.clock.sleep(self.config.timeout) => Err(()),
+        };
+        match answer {
             Ok(Ok(Some(bytes)))
                 if step::takes_answer(bytes.len(), maximum_bytes, length) =>
             {

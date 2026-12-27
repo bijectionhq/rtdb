@@ -39,7 +39,7 @@ const FIRST_RESEND_PAUSE: Duration = Duration::from_millis(100);
 /// [`settle_immutable`], so it does not matter which send landed. Once any send answers unknown, a later definite
 /// refusal or unsettled/interrupted read-back speaks for that attempt only and never downgrades the call from unknown
 /// (`MutationSends`). A register create has no such identity and is never sent again.
-pub(crate) async fn create_content(store: &dyn BlobStore, key: &ObjectKey, bytes: Bytes, digest: [u8; 32], sends_limit: u32) -> Result<Published> {
+pub(crate) async fn create_content(clock: &dyn logkeeper_effects::Monotonic, store: &dyn BlobStore, key: &ObjectKey, bytes: Bytes, digest: [u8; 32], sends_limit: u32) -> Result<Published> {
     let mut pause = FIRST_RESEND_PAUSE;
     let mut attempts = 1;
     let mut sends = MutationSends::default();
@@ -54,7 +54,7 @@ pub(crate) async fn create_content(store: &dyn BlobStore, key: &ObjectKey, bytes
         if rtdb_buggify::buggify!("blob::delay_resend") {
             rtdb_effects::yield_now().await;
         }
-        tokio::time::sleep(pause).await;
+        clock.sleep(pause).await;
         pause *= 4;
         attempts = next;
     }
@@ -114,22 +114,24 @@ async fn settle_occupied(
 /// On `Occupied`, `publish` verifies that the existing object's stored SHA-256 equals the digest
 /// of `bytes` (using native provider SHA-256 metadata when available, otherwise reading back once)
 /// and refuses `Error::ConflictingObject` on any mismatch. Exists is never silent success.
-pub async fn publish(store: &dyn BlobStore, key: &ObjectKey, bytes: Bytes) -> Result<Published> {
+pub async fn publish(clock: &dyn logkeeper_effects::Monotonic, store: &dyn BlobStore, key: &ObjectKey, bytes: Bytes) -> Result<Published> {
     let digest = sha256(&bytes);
-    create_content(store, key, bytes, digest, PUBLISH_SENDS).await
+    create_content(clock, store, key, bytes, digest, PUBLISH_SENDS).await
 }
 
 /// Two-pass immutable file publication (Pass L §3.2): hashes the file first, creates from its bytes,
 /// and verifies stored SHA-256 on `Occupied`.
 pub async fn publish_file(
+    clock: &dyn logkeeper_effects::Monotonic,
     store: &dyn BlobStore,
     key: &ObjectKey,
     source: &Path,
 ) -> Result<Published> {
-    publish_file_with_limit(store, key, source, PUBLISH_SENDS).await
+    publish_file_with_limit(clock, store, key, source, PUBLISH_SENDS).await
 }
 
 pub(crate) async fn publish_file_with_limit(
+    clock: &dyn logkeeper_effects::Monotonic,
     store: &dyn BlobStore, key: &ObjectKey, source: &Path, sends_limit: u32,
 ) -> Result<Published> {
     let (digest, expected_size) = file_sha256(source)?;
@@ -140,7 +142,7 @@ pub(crate) async fn publish_file_with_limit(
             source.display()
         )));
     }
-    create_content(store, key, Bytes::from(bytes), digest, sends_limit).await
+    create_content(clock, store, key, Bytes::from(bytes), digest, sends_limit).await
 }
 
 /// Provider-gathered evidence from reading back a target object after an ended-session completion

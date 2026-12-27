@@ -122,13 +122,15 @@ impl ServerDriver {
                     if let Some(observer) = self.host.execution_observer() { observer.connection_event(rtdb_observe::ConnectionEvent::Refused); }
                     if refusals.len() < self.config.pending_connections {
                         let (mut stream, memory) = (stream, Arc::clone(self.host.memory()));
-                        refusals.spawn(async move { let _ = tokio::time::timeout(REFUSAL_WRITE, refuse_over_capacity(&mut stream, &memory)).await; });
+                        let clock = self.host.monotonic();
+                        refusals.spawn(async move { let _ = rtdb_net::timeout(clock.as_ref(), REFUSAL_WRITE, refuse_over_capacity(&mut stream, &memory)).await; });
                     }
                 }
             }
         }
         drop(refusals); draining.cancel();
-        let deadline = tokio::time::sleep(self.config.drain_timeout); tokio::pin!(deadline);
+        let clock = self.host.monotonic();
+        let mut deadline = clock.sleep(self.config.drain_timeout);
         while !tasks.is_empty() {
             tokio::select! { biased; _ = &mut deadline => break, completion = tasks.join_next() => ended(completion) }
         }

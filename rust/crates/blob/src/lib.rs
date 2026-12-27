@@ -90,11 +90,11 @@ mod tests {
             MemoryBlobStore::without_native_sha256("ns-readback"),
         ] {
             let key = ObjectKey::new("a/b.bin").unwrap();
-            let first = publish(store.as_ref(), &key, Bytes::from_static(b"hello")).await.unwrap();
-            let retry = publish(store.as_ref(), &key, Bytes::from_static(b"hello")).await.unwrap();
+            let first = publish(rtdb_effects::system::monotonic().as_ref(), store.as_ref(), &key, Bytes::from_static(b"hello")).await.unwrap();
+            let retry = publish(rtdb_effects::system::monotonic().as_ref(), store.as_ref(), &key, Bytes::from_static(b"hello")).await.unwrap();
             assert_eq!(first.digest, retry.digest);
             assert_eq!(first.size, 5);
-            let conflict = publish(store.as_ref(), &key, Bytes::from_static(b"other")).await;
+            let conflict = publish(rtdb_effects::system::monotonic().as_ref(), store.as_ref(), &key, Bytes::from_static(b"other")).await;
             assert!(matches!(conflict, Err(Error::ConflictingObject(_))));
         }
     }
@@ -106,18 +106,18 @@ mod tests {
         std::fs::write(&path, b"payload-bytes").unwrap();
         let store = MemoryBlobStore::without_native_sha256("ns-file");
         let key = ObjectKey::new("files/one").unwrap();
-        let first = publish_file(store.as_ref(), &key, &path).await.unwrap();
-        let retry = publish_file(store.as_ref(), &key, &path).await.unwrap();
+        let first = publish_file(rtdb_effects::system::monotonic().as_ref(), store.as_ref(), &key, &path).await.unwrap();
+        let retry = publish_file(rtdb_effects::system::monotonic().as_ref(), store.as_ref(), &key, &path).await.unwrap();
         assert_eq!(first.digest, retry.digest);
         std::fs::write(&path, b"different-len").unwrap();
-        let conflict = publish_file(store.as_ref(), &key, &path).await;
+        let conflict = publish_file(rtdb_effects::system::monotonic().as_ref(), store.as_ref(), &key, &path).await;
         assert!(matches!(conflict, Err(Error::ConflictingObject(_))));
     }
 
     #[tokio::test]
     async fn register_reads_absent_and_preserves_values_on_create_and_tag_conflicts() {
         let store = MemoryBlobStore::new("ns-reg");
-        let (opened, _) = store.open_with_retirement(&StorageRoot::parse("cell-1").unwrap()).unwrap();
+        let (opened, _) = store.open_with_retirement(rtdb_effects::system::monotonic(), &StorageRoot::parse("cell-1").unwrap()).unwrap();
         let reg = opened.registers;
         let key = ObjectKey::new("head").unwrap();
         let ctx = ReadContext::foreground();
@@ -144,7 +144,7 @@ mod tests {
     #[tokio::test]
     async fn spaces_are_disjoint_and_retirement_observes_holds() {
         let store = MemoryBlobStore::new("ns-space");
-        let (opened, retirement) = store.open_with_retirement(&StorageRoot::root()).unwrap();
+        let (opened, retirement) = store.open_with_retirement(rtdb_effects::system::monotonic(), &StorageRoot::root()).unwrap();
         let (units, spaces) = opened.open_units(|units, _, _, _| Ok::<_, Error>(units)).unwrap();
         let key = ObjectKey::new("same-name").unwrap();
 
@@ -287,18 +287,18 @@ mod tests {
         let bytes = Bytes::from_static(b"hello");
         for (script, sends) in [(&[Lands][..], 2), (&[Vanishes][..], 2), (&[Vanishes, Lands][..], 3)] {
             let store = LostReplies::new(script);
-            let published = publish(&store, &key, bytes.clone()).await.unwrap();
+            let published = publish(rtdb_effects::system::monotonic().as_ref(), &store, &key, bytes.clone()).await.unwrap();
             assert_eq!((published.digest, published.size), (sha256(&bytes), 5), "{script:?}");
             assert_eq!(store.inner.read(&key, None, &ReadContext::foreground()).await.unwrap(), bytes);
             assert_eq!(store.sends(), sends, "{script:?}");
         }
         let store = LostReplies::new(&[Rival]);
-        assert!(matches!(publish(&store, &key, bytes.clone()).await, Err(Error::ConflictingObject(_))));
+        assert!(matches!(publish(rtdb_effects::system::monotonic().as_ref(), &store, &key, bytes.clone()).await, Err(Error::ConflictingObject(_))));
         let store = LostReplies::new(&[Refused]);
-        assert!(matches!(publish(&store, &key, bytes.clone()).await, Err(Error::PermissionDenied { .. })));
+        assert!(matches!(publish(rtdb_effects::system::monotonic().as_ref(), &store, &key, bytes.clone()).await, Err(Error::PermissionDenied { .. })));
         assert_eq!(store.sends(), 1);
         let store = LostReplies::new(&[Vanishes; 4]);
-        assert!(matches!(publish(&store, &key, bytes).await, Err(Error::Remote { .. })));
+        assert!(matches!(publish(rtdb_effects::system::monotonic().as_ref(), &store, &key, bytes).await, Err(Error::Remote { .. })));
         assert_eq!(store.sends(), 3);
     }
 
@@ -312,7 +312,7 @@ mod tests {
         let bytes = Bytes::from_static(b"hello");
         for script in [&[Lands, Refused][..], &[Vanishes, Refused][..]] {
             let store = LostReplies::new(script);
-            let result = publish(&store, &key, bytes.clone()).await;
+            let result = publish(rtdb_effects::system::monotonic().as_ref(), &store, &key, bytes.clone()).await;
             assert!(matches!(result, Err(Error::Remote { .. })), "{script:?}: {result:?}");
             assert_eq!(store.sends(), 2, "{script:?}");
         }
@@ -380,7 +380,7 @@ mod tests {
                 message: "readback denied".into(),
             })),
         };
-        let err = publish(&store, &key, bytes.clone()).await.unwrap_err();
+        let err = publish(rtdb_effects::system::monotonic().as_ref(), &store, &key, bytes.clone()).await.unwrap_err();
         assert!(err.is_unknown_write(), "interrupted read-back must preserve unknown write error: {err:?}");
 
         let vanished = InterruptedReadback {
@@ -391,7 +391,7 @@ mod tests {
             ])),
             head_error: std::sync::Mutex::new(Some(Error::MissingObject(key.to_string()))),
         };
-        let err = publish(&vanished, &key, bytes.clone()).await.unwrap_err();
+        let err = publish(rtdb_effects::system::monotonic().as_ref(), &vanished, &key, bytes.clone()).await.unwrap_err();
         assert!(err.is_unknown_write(), "absent read-back after doubt must preserve unknown write error: {err:?}");
 
         // Control: Error::Io(PermissionDenied) is a definite denial, not an unknown write.
@@ -402,7 +402,7 @@ mod tests {
             creates: std::sync::Mutex::new(std::collections::VecDeque::from([Err(io_denied)])),
             head_error: std::sync::Mutex::new(None),
         };
-        let err = publish(&store_denied, &key, bytes).await.unwrap_err();
+        let err = publish(rtdb_effects::system::monotonic().as_ref(), &store_denied, &key, bytes).await.unwrap_err();
         assert!(!err.is_unknown_write());
     }
 
@@ -506,7 +506,7 @@ mod tests {
 
         // 1. On a fenced store, Occupied after a concurrent identical write fences and settles.
         let fenced = MemoryBlobStore::new("fork-fenced");
-        let (opened, _) = fenced.open_with_retirement(&StorageRoot::root()).unwrap();
+        let (opened, _) = fenced.open_with_retirement(rtdb_effects::system::monotonic(), &StorageRoot::root()).unwrap();
         let (units, _) = opened.open_units(|units, _, _, _| Ok::<_, Error>(units)).unwrap();
         units.publish(&key, bytes.clone()).await.unwrap();
         let units = units.fork_uploads();
@@ -517,8 +517,8 @@ mod tests {
         // 2. On an unconfirmed-cancel provider (S3/Azure), Occupied refuses with Error::Closed so
         //    fork staging retains the unfenced upload, and a lost reply stays Error::Remote.
         let inner = Arc::new(LostReplies::new(&[]));
-        let (opened, _) = inner.inner.open_with_retirement(&StorageRoot::root()).unwrap();
-        let opened = OpenedProvider::from_probed(opened.profile, inner.clone() as Arc<dyn BlobStore>, inner.clone() as Arc<dyn BlobStore>, &StorageRoot::root()).unwrap();
+        let (opened, _) = inner.inner.open_with_retirement(rtdb_effects::system::monotonic(), &StorageRoot::root()).unwrap();
+        let opened = OpenedProvider::from_probed(rtdb_effects::system::monotonic(), opened.profile, inner.clone() as Arc<dyn BlobStore>, inner.clone() as Arc<dyn BlobStore>, &StorageRoot::root()).unwrap();
         let (units, _) = opened.open_units(|units, _, _, _| Ok::<_, Error>(units)).unwrap();
         units.publish(&key, bytes.clone()).await.unwrap();
         let units = units.fork_uploads();
@@ -529,8 +529,8 @@ mod tests {
         ));
 
         let inner = Arc::new(LostReplies::new(&[Fate::Lands]));
-        let (opened, _) = inner.inner.open_with_retirement(&StorageRoot::root()).unwrap();
-        let opened = OpenedProvider::from_probed(opened.profile, inner.clone() as Arc<dyn BlobStore>, inner as Arc<dyn BlobStore>, &StorageRoot::root()).unwrap();
+        let (opened, _) = inner.inner.open_with_retirement(rtdb_effects::system::monotonic(), &StorageRoot::root()).unwrap();
+        let opened = OpenedProvider::from_probed(rtdb_effects::system::monotonic(), opened.profile, inner.clone() as Arc<dyn BlobStore>, inner as Arc<dyn BlobStore>, &StorageRoot::root()).unwrap();
         let (units, _) = opened.open_units(|units, _, _, _| Ok::<_, Error>(units)).unwrap();
         let units = units.fork_uploads();
         let token = units.allocate_fork(&key, id, 5).await.unwrap();
@@ -657,7 +657,7 @@ mod tests {
         }
 
         let blob = MemoryBlobStore::new("decorated");
-        let (opened, _) = blob.open_decorated(&StorageRoot::root(), |inner| Arc::new(Refusing(inner))).unwrap();
+        let (opened, _) = blob.open_decorated(rtdb_effects::system::monotonic(), &StorageRoot::root(), |inner| Arc::new(Refusing(inner))).unwrap();
         let key = ObjectKey::new("x").unwrap();
         assert!(matches!(opened.registers.create(&key, Bytes::from_static(b"r")).await, Err(Error::Remote { .. })));
         assert!(matches!(opened.immutable.create(&key, Bytes::from_static(b"i")).await, Err(Error::Remote { .. })));

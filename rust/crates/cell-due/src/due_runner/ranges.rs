@@ -36,13 +36,13 @@ impl DueRunner {
         burst.as_mut().enable();
         let full = || self.budget.capacity.available_permits() == 0 || self.budget.promotions.available_permits() == 0;
         let initially_full = full();
-        tokio::time::sleep(BUCKET_REVIEW_EVERY * ranges_step::review_intervals(extra_intervals)).await;
+        self.monotonic.sleep(BUCKET_REVIEW_EVERY * ranges_step::review_intervals(extra_intervals)).await;
         // A reservation can exhaust capacity before its recipient is polled.
         while !initially_full && !full() {
             tokio::select! {
                 biased;
                 () = &mut burst => return,
-                () = tokio::time::sleep(BUCKET_REVIEW_EVERY) => (),
+                () = self.monotonic.sleep(BUCKET_REVIEW_EVERY) => (),
             }
         }
     }
@@ -127,7 +127,7 @@ type Invitation = std::result::Result<(DueWork, bool), broadcast::error::RecvErr
 
 enum ShardNews {
     /// What the tenure is told as it is.
-    Plain(TenureNews<Instant>),
+    Plain(TenureNews<logkeeper_effects::Tick>),
     ChildEnded,
     Woke,
     /// `None`: the director is gone.
@@ -136,8 +136,8 @@ enum ShardNews {
     Batch,
 }
 
-impl Sources<Tenure<Instant>, ShardNews> for Interrupts<'_> {
-    fn sources(&mut self, _: &Tenure<Instant>) -> Vec<(TenureSource, BoxFuture<'_, ShardNews>)> {
+impl Sources<Tenure<logkeeper_effects::Tick>, ShardNews> for Interrupts<'_> {
+    fn sources(&mut self, _: &Tenure<logkeeper_effects::Tick>) -> Vec<(TenureSource, BoxFuture<'_, ShardNews>)> {
         vec![
             (TenureSource::Stop, self.stop.cancelled().map(|()| ShardNews::Plain(TenureNews::Stop)).boxed()),
             (TenureSource::Pressure, self.pressure.as_mut().map(|()| ShardNews::Plain(TenureNews::Pressure)).boxed()),
@@ -145,8 +145,8 @@ impl Sources<Tenure<Instant>, ShardNews> for Interrupts<'_> {
     }
 }
 
-async fn repair_due(at: Option<Instant>) -> ShardNews {
-    if let Some(at) = at { tokio::time::sleep_until(at).await; }
+async fn repair_due(clock: &dyn logkeeper_effects::Monotonic, at: Option<logkeeper_effects::Tick>) -> ShardNews {
+    if let Some(at) = at { clock.sleep_until(at).await; }
     ShardNews::Plain(TenureNews::RepairDue)
 }
 
@@ -189,14 +189,14 @@ struct ShardDesk<'a> {
     announcement_after: &'a mut String,
 }
 
-impl Sources<Tenure<Instant>, ShardNews> for ShardDesk<'_> {
-    fn sources(&mut self, tenure: &Tenure<Instant>) -> Vec<(TenureSource, BoxFuture<'_, ShardNews>)> {
+impl Sources<Tenure<logkeeper_effects::Tick>, ShardNews> for ShardDesk<'_> {
+    fn sources(&mut self, tenure: &Tenure<logkeeper_effects::Tick>) -> Vec<(TenureSource, BoxFuture<'_, ShardNews>)> {
         let next = self.next_due();
         let repair_at = tenure.repair_at().copied();
         let Self { runner, family, subscription, review_range, seen, standby, .. } = self;
         let (family, seen) = (&*family, &*seen);
         vec![
-            (TenureSource::Repair, repair_due(repair_at).boxed()),
+            (TenureSource::Repair, repair_due(self.runner.monotonic.as_ref(), repair_at).boxed()),
             (TenureSource::Child, Standby::joined(standby).map(|()| ShardNews::ChildEnded).boxed()),
             (TenureSource::Dues, runner.until_wall(next).map(|()| ShardNews::Woke).boxed()),
             (TenureSource::Sweep, future::ready(ShardNews::Woke).boxed()),
@@ -210,8 +210,8 @@ impl Sources<Tenure<Instant>, ShardNews> for ShardDesk<'_> {
     }
 }
 
-impl Desk<Tenure<Instant>, ShardNews> for ShardDesk<'_> {
-    fn hear(&mut self, news: ShardNews) -> TenureNews<Instant> {
+impl Desk<Tenure<logkeeper_effects::Tick>, ShardNews> for ShardDesk<'_> {
+    fn hear(&mut self, news: ShardNews) -> TenureNews<logkeeper_effects::Tick> {
         match news {
             ShardNews::Plain(news) => news,
             ShardNews::ChildEnded => self.child_ended(),
@@ -231,7 +231,7 @@ impl Desk<Tenure<Instant>, ShardNews> for ShardDesk<'_> {
         }
     }
 
-    async fn carry_out(&mut self, act: TenureAct) -> TenureNews<Instant> {
+    async fn carry_out(&mut self, act: TenureAct) -> TenureNews<logkeeper_effects::Tick> {
         match act {
             TenureAct::Merge => self.merge().await,
             TenureAct::Split => self.split().await,
@@ -243,17 +243,17 @@ impl Desk<Tenure<Instant>, ShardNews> for ShardDesk<'_> {
 }
 
 impl ShardDesk<'_> {
-    fn child_ended(&mut self) -> TenureNews<Instant> {
+    fn child_ended(&mut self) -> TenureNews<logkeeper_effects::Tick> {
         *self.standby = None;
         TenureNews::ChildEnded
     }
 
-    fn ranges_changed(&mut self, latest: Revisions) -> TenureNews<Instant> {
+    fn ranges_changed(&mut self, latest: Revisions) -> TenureNews<logkeeper_effects::Tick> {
         let seen = std::mem::replace(&mut self.seen, latest);
         TenureNews::Ranges { own: latest.0 != seen.0, children: latest.1 != seen.1, empty: self.deadlines.is_empty() }
     }
 
-    fn invited(&mut self, invitation: Invitation) -> TenureNews<Instant> {
+    fn invited(&mut self, invitation: Invitation) -> TenureNews<logkeeper_effects::Tick> {
         match invitation {
             Ok((work, true)) => self.arm(work),
             Ok((work, false)) => self.disarm(&work),
@@ -262,7 +262,7 @@ impl ShardDesk<'_> {
         }
     }
 
-    fn arm(&mut self, work: DueWork) -> TenureNews<Instant> {
+    fn arm(&mut self, work: DueWork) -> TenureNews<logkeeper_effects::Tick> {
         let key = work.key();
         if self.cursor.is_some() {
             self.listed.insert(key.clone());
@@ -273,13 +273,13 @@ impl ShardDesk<'_> {
         TenureNews::Armed
     }
 
-    fn disarm(&mut self, work: &DueWork) -> TenureNews<Instant> {
+    fn disarm(&mut self, work: &DueWork) -> TenureNews<logkeeper_effects::Tick> {
         self.deadlines.remove(&work.key());
         self.watch_first();
         TenureNews::Removed { empty: self.deadlines.is_empty() }
     }
 
-    async fn merge(&mut self) -> TenureNews<Instant> {
+    async fn merge(&mut self) -> TenureNews<logkeeper_effects::Tick> {
         let merged = self.timers.merge_if_empty(&self.runner.pool, &self.family.shard).await;
         let retry = merged.err().map(|error| {
             tracing::warn!(code = %error.code, shard = self.family.shard.as_str(), "Could not merge an empty due shard");
@@ -288,7 +288,7 @@ impl ShardDesk<'_> {
         TenureNews::Merged { retry }
     }
 
-    async fn split(&mut self) -> TenureNews<Instant> {
+    async fn split(&mut self) -> TenureNews<logkeeper_effects::Tick> {
         let split = self.timers.split(&self.runner.pool, &self.family.shard).await.unwrap_or_else(|error| {
             tracing::warn!(code = %error.code, shard = self.family.shard.as_str(), "Could not split a due shard");
             false
@@ -296,14 +296,14 @@ impl ShardDesk<'_> {
         TenureNews::Split { split }
     }
 
-    async fn fire_next(&mut self, split: bool) -> TenureNews<Instant> {
+    async fn fire_next(&mut self, split: bool) -> TenureNews<logkeeper_effects::Tick> {
         let fired = self.fire(split).await;
         self.watch_first();
         TenureNews::Fired { retry: (!fired).then(|| self.next_review()) }
     }
 
     /// Provider order is opaque. Only a complete, unchanged scan can drop cached nominations missing from the listing.
-    async fn close_listing(&mut self, prune: bool) -> TenureNews<Instant> {
+    async fn close_listing(&mut self, prune: bool) -> TenureNews<logkeeper_effects::Tick> {
         if prune {
             self.deadlines.retain(|key, _| self.listed.contains(key));
         }
@@ -372,8 +372,8 @@ impl ShardDesk<'_> {
         self.runner.takes(&self.family.rank_key, now)
     }
 
-    fn next_review(&self) -> Instant {
-        Instant::from_std(self.runner.monotonic.now().into_std()) + BUCKET_REVIEW_EVERY
+    fn next_review(&self) -> logkeeper_effects::Tick {
+        self.runner.monotonic.now().saturating_add(BUCKET_REVIEW_EVERY)
     }
 
     /// Fires the next invitation of the batch, or parks it as the standby once it holds the shard up for too long.
@@ -417,7 +417,7 @@ impl ShardDesk<'_> {
         }
     }
 
-    async fn read_page(&mut self, scan: QueueScan) -> TenureNews<Instant> {
+    async fn read_page(&mut self, scan: QueueScan) -> TenureNews<logkeeper_effects::Tick> {
         let shard = &self.family.shard;
         let page = match self.timers.repair_page(&self.runner.pool, shard, self.cursor.clone(), scan, self.announcement_after).await {
             Ok(page) => page,
@@ -438,7 +438,7 @@ impl ShardDesk<'_> {
         TenureNews::Page { more: self.cursor.is_some(), rescan: page.rescan, retry: page.retry_repair }
     }
 
-    fn page_failed(&mut self) -> TenureNews<Instant> {
+    fn page_failed(&mut self) -> TenureNews<logkeeper_effects::Tick> {
         self.leave_listing();
         TenureNews::PageFailed { retry: self.next_review() }
     }

@@ -299,6 +299,8 @@ impl IoAdmission {
 }
 
 impl IoRegion {
+    pub fn monotonic(&self) -> &Arc<dyn Monotonic> { &self.runtime }
+
     pub fn new(runtime: Arc<dyn Monotonic>) -> Arc<Self> {
         Self::region(runtime, None, None, None)
     }

@@ -16,6 +16,29 @@ use tokio_util::sync::CancellationToken;
 
 use crate::config::NodeConfiguration;
 
+struct ScopedWorkers(usize);
+
+impl rtdb_columnar::BatchWorkers for ScopedWorkers {
+    fn run(&self, additional: usize, work: &(dyn Fn(usize) + Sync)) {
+        std::thread::scope(|scope| {
+            for id in 1..=additional.min(self.0) {
+                scope.spawn(move || work(id));
+            }
+            work(0);
+        });
+    }
+}
+
+#[test]
+fn scoped_workers_finish_before_the_borrow_ends() {
+    use rtdb_columnar::BatchWorkers;
+    let seen = std::sync::Mutex::new(Vec::new());
+    ScopedWorkers(2).run(5, &|id| seen.lock().unwrap().push(id));
+    let mut ids = seen.into_inner().unwrap();
+    ids.sort_unstable();
+    assert_eq!(ids, [0, 1, 2]);
+}
+
 /// What a node placed by an outside authority needs beyond its configuration.
 #[derive(Default)]
 pub struct HostedOptions {
@@ -336,6 +359,12 @@ impl ServerDriver {
                 if let Some(cache) = &disk_cache { cache.close_and_wait().await; }
                 return Err(error);
             }
+        };
+        let node = if effects.monotonic().parallel() {
+            let additional = std::thread::available_parallelism().map_or(0, |n| n.get() - 1);
+            node.with_workers(Arc::new(ScopedWorkers(additional)))
+        } else {
+            node
         };
         let node = match stateless_analytical {
             Some(port) => node.with_stateless_analytical(port),

@@ -196,6 +196,8 @@ fn peer_expired_io() -> io::Error {
 }
 
 impl NetStream {
+    pub fn monotonic(&self) -> &Arc<dyn Monotonic> { &self.monotonic }
+
     pub fn plain(
         inner: impl WireStream,
         peer: NetAddress,

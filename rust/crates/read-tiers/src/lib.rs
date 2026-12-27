@@ -118,6 +118,7 @@ mod tests {
             map.insert(ns.join(&bad_key).unwrap(), bad_peer_bytes);
 
             let peer = PeerFetch::new(
+                Arc::clone(cache.monotonic()),
                 node_id(1),
                 Arc::new(StaticPeers(vec![node_id(2)])),
                 Arc::new(MapTransport { objects: map }),
@@ -188,6 +189,7 @@ mod tests {
         let key = ObjectKey::new("unit/peer-only").unwrap();
         cache
             .consult_peers(Arc::new(PeerFetch::new(
+                Arc::clone(cache.monotonic()),
                 node_id(1),
                 Arc::new(StaticPeers(vec![node_id(2)])),
                 Arc::new(MapTransport {

@@ -189,7 +189,7 @@ impl HostedCell {
         let limits = CellLimits { quota_bytes: defaults.quota_bytes.max(settings.limits.unpublished_bytes), ..defaults };
         let leaf = MemoryBlobStore::new("test");
         let (opened, retirement) = leaf
-            .open_with_retirement(&StorageRoot::root())
+            .open_with_retirement(rtdb_effects::system::monotonic(), &StorageRoot::root())
             .expect("a memory leaf opens at its root");
         let (units, spaces) = UnitStore::open_provider(opened, keyrings, PlaintextTier::Off).expect("a unit store opens over the leaf");
         let (keys, key_retirement) = LocalKeyService::new(units.keys().entropy().clone()).with_retirement();

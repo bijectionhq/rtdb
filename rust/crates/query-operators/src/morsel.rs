@@ -1,7 +1,7 @@
 //! Scoped morsel-driven intra-query parallelism for vectorized Arrow operators.
 //!
 //! Provides a passive, structured-concurrency work-stealing morsel driver over
-//! `std::thread::scope`:
+//! the caller’s batch worker port:
 //! - Zero overhead for small OLTP batches below [`MorselConfig::min_parallel_rows`]
 //!   or when `max_threads <= 1` (stays strictly on the caller's thread with zero
 //!   thread spawns or atomic coordination).
@@ -36,11 +36,8 @@ pub const MAX_DEFAULT_THREADS: usize = 8;
 
 impl Default for MorselConfig {
     fn default() -> Self {
-        let max_threads = std::thread::available_parallelism()
-            .map(|n| step::thread_limit(n.get(), MAX_DEFAULT_THREADS))
-            .unwrap_or(1);
         Self {
-            max_threads,
+            max_threads: MAX_DEFAULT_THREADS,
             morsel_rows: DEFAULT_MORSEL_ROWS,
             min_parallel_rows: DEFAULT_MIN_PARALLEL_ROWS,
         }
@@ -148,12 +145,13 @@ pub(crate) enum MorselOutcome<T> {
 /// The workers are those of [`run_morsel_workers`], and the state of each is the results that it has.
 ///
 /// - The calling thread acts as worker `0`; at most `effective_threads - 1`
-///   additional OS threads are spawned inside `std::thread::scope`.
+///   additional workers may take morsels before the port returns.
 /// - On the first error or cancellation, `aborted` is raised so all sibling
 ///   workers stop promptly, drop all in-flight reservations, and join cleanly.
 /// - If multiple morsels fail concurrently, the lowest failing index wins.
 ///   A sibling observing the abort cannot replace its cause with cancellation.
 pub fn run_morsels_ordered<T, Out, F>(
+    executor: &dyn rtdb_columnar::BatchWorkers,
     config: MorselConfig,
     morsels: &[T],
     check_cancelled: impl Fn() -> Result<()> + Sync,
@@ -166,7 +164,7 @@ where
 {
     let serial = rtdb_buggify::buggify!("query_operators::serialize_ordered_morsels");
     let config = MorselConfig { max_threads: step::ordered_threads(serial, config.max_threads), ..config };
-    let outcome = run_morsel_workers(config, morsels, check_cancelled, |_| Ok(MorselOutcome::Done(Vec::new())),
+    let outcome = run_morsel_workers(executor, config, morsels, check_cancelled, |_| Ok(MorselOutcome::Done(Vec::new())),
         |done: &mut Vec<(usize, Out)>, idx, morsel, aborted| {
             done.push((idx, process(idx, morsel, aborted)?));
             Ok(MorselOutcome::Done(()))
@@ -191,6 +189,7 @@ where
 /// - Returns `Err(anomaly)` on error or cancellation, deterministically keeping
 ///   the earliest morsel's root-cause error.
 pub(crate) fn run_morsel_workers<T, State, Init, Step>(
+    executor: &dyn rtdb_columnar::BatchWorkers,
     config: MorselConfig,
     morsels: &[T],
     check_cancelled: impl Fn() -> Result<()> + Sync,
@@ -216,22 +215,14 @@ where
         let state = group.outcome(init_state(id), None)?;
         group.consume(state, morsels, &check_cancelled, &step)
     };
-    let states = std::thread::scope(|scope| {
-        let mut handles = Vec::with_capacity(step::spawn_count(workers));
-        for worker_id in 1..workers {
-            handles.push(scope.spawn(move || worker_fn(worker_id)));
+    let slots: Vec<_> = (0..workers).map(|_| Mutex::new(None)).collect();
+    executor.run(step::spawn_count(workers), &|id| {
+        if let Some(slot) = slots.get(id) {
+            let state = worker_fn(id);
+            *slot.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = state;
         }
-        let main_state = worker_fn(0);
-        let mut all = Vec::with_capacity(workers);
-        all.push(main_state);
-        for handle in handles {
-            match handle.join() {
-                Ok(state) => all.push(state),
-                Err(payload) => std::panic::resume_unwind(payload),
-            }
-        }
-        all
     });
+    let states = slots.into_iter().map(|slot| slot.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner)).collect();
     group.finish(states)
 }
 
@@ -303,7 +294,7 @@ mod tests {
     #[test]
     fn only_workers_that_completed_a_morsel_return_state() {
         let outcome = run_morsel_workers(
-            MorselConfig::with_threads(4), &[1, 2], || Ok(()),
+            &rtdb_columnar::Serial, MorselConfig::with_threads(4), &[1, 2], || Ok(()),
             |_| Ok(MorselOutcome::Done(0usize)),
             |count, _, _, _| {
                 *count += 1;
@@ -337,7 +328,7 @@ mod tests {
         let cfg = MorselConfig::with_threads(4).with_morsel_rows(17).with_min_parallel_rows(34);
         let ranges = cfg.morsel_ranges(1000);
         let out = run_morsels_ordered(
-            cfg,
+            &rtdb_columnar::Serial, cfg,
             &ranges,
             || Ok(()),
             |idx, range, _| Ok((idx, range.start, range.end)),
@@ -356,7 +347,7 @@ mod tests {
         let items: Vec<usize> = (0..128).collect();
         let processed = AtomicUsize::new(0);
         let err = run_morsels_ordered(
-            cfg,
+            &rtdb_columnar::Serial, cfg,
             &items,
             || Ok(()),
             |idx, &val, _| {

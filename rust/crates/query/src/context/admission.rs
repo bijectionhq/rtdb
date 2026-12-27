@@ -33,6 +33,7 @@ impl QueryBinding<'_> {
 /// (Pass J §3.1, I07-06): a context never gains or swaps one afterwards.
 #[derive(Clone)]
 pub struct QueryHost {
+    pub workers: Arc<dyn rtdb_columnar::BatchWorkers>,
     pub entropy: Option<Arc<dyn logkeeper_effects::Entropy>>,
     /// The clock deadlines and delivery are measured on; absent, the default database's buffer pool's.
     pub monotonic: Option<Arc<dyn logkeeper_effects::Monotonic>>,
@@ -47,6 +48,7 @@ impl QueryHost {
     /// A host with no effects, no wall clock and no derived index: the bare engine a tool or test runs.
     pub fn detached() -> Self {
         Self {
+            workers: Arc::new(rtdb_columnar::Serial),
             entropy: None,
             monotonic: None,
             wall: None,

@@ -258,7 +258,7 @@ mod tests {
         use rtdb_unit_store::unit_store::PlaintextTier;
 
         let leaf = MemoryBlobStore::new("held-answer-test");
-        let (opened, retirement) = leaf.open_with_retirement(&StorageRoot::root()).unwrap();
+        let (opened, retirement) = leaf.open_with_retirement(rtdb_effects::system::monotonic(), &StorageRoot::root()).unwrap();
         let (store, _) = UnitStore::open_provider(opened, rtdb_keys::memory::boot_clock_keyrings(), PlaintextTier::Off).unwrap();
         (Arc::new(store), ObjectRetirement::new(Arc::new(retirement)))
     }
@@ -335,9 +335,9 @@ mod tests {
 
         let leaf = MemoryBlobStore::new("torn-witness");
         let store = rtdb_unit_store::memory::units_of(&leaf, rtdb_keys::memory::boot_clock_keyrings());
-        let (_, deletion) = leaf.open_with_retirement(&StorageRoot::root()).unwrap();
+        let (_, deletion) = leaf.open_with_retirement(rtdb_effects::system::monotonic(), &StorageRoot::root()).unwrap();
         let retirement = ObjectRetirement::new(Arc::new(deletion));
-        let (_, wrong) = leaf.open_with_retirement(&StorageRoot::prefixed(ObjectKey::new("other").unwrap())).unwrap();
+        let (_, wrong) = leaf.open_with_retirement(rtdb_effects::system::monotonic(), &StorageRoot::prefixed(ObjectKey::new("other").unwrap())).unwrap();
         let wrong = ObjectRetirement::new(Arc::new(wrong));
         let holds = home_of(store.ephemeral_custody(), Uuid::nil());
         assert!(holds.collect_retired(&wrong).await.is_err());
@@ -364,7 +364,7 @@ mod tests {
 
         let leaf = MemoryBlobStore::new("held-alias");
         let store = rtdb_unit_store::memory::units_of(&leaf, rtdb_keys::memory::boot_clock_keyrings());
-        let (_, deletion) = leaf.open_with_retirement(&StorageRoot::root()).unwrap();
+        let (_, deletion) = leaf.open_with_retirement(rtdb_effects::system::monotonic(), &StorageRoot::root()).unwrap();
         let retirement = ObjectRetirement::new(Arc::new(deletion));
         let holds = home_of(store.ephemeral_custody(), Uuid::nil());
         let handle = AnswerHandle::from_body(7, b"clean");
@@ -390,7 +390,7 @@ mod tests {
 
         let leaf = MemoryBlobStore::new("plain-answer");
         let store = rtdb_unit_store::memory::units_of(&leaf, rtdb_keys::memory::boot_clock_keyrings());
-        let (_, deletion) = leaf.open_with_retirement(&StorageRoot::root()).unwrap();
+        let (_, deletion) = leaf.open_with_retirement(rtdb_effects::system::monotonic(), &StorageRoot::root()).unwrap();
         let retirement = ObjectRetirement::new(Arc::new(deletion));
         let holds = home_of(store.ephemeral_custody(), Uuid::nil());
         let handle = AnswerHandle::from_body(7, b"plain");
@@ -454,7 +454,7 @@ mod tests {
         let leaf = MemoryBlobStore::content_tagged("interrupted-purge");
         let mount = || rtdb_unit_store::memory::units_of(&leaf, rtdb_keys::memory::boot_clock_keyrings());
         let store = mount();
-        let (_, deletion) = leaf.open_with_retirement(&StorageRoot::root()).unwrap();
+        let (_, deletion) = leaf.open_with_retirement(rtdb_effects::system::monotonic(), &StorageRoot::root()).unwrap();
         let retirement = ObjectRetirement::new(Arc::new(deletion));
         let db = Uuid::nil();
         let first = AnswerHandle::from_body(3, b"first");
@@ -590,7 +590,7 @@ mod tests {
 
         let leaf = MemoryBlobStore::new("held-fragment");
         let store = rtdb_unit_store::memory::units_of(&leaf, rtdb_keys::memory::boot_clock_keyrings());
-        let (_, deletion) = leaf.open_with_retirement(&StorageRoot::root()).unwrap();
+        let (_, deletion) = leaf.open_with_retirement(rtdb_effects::system::monotonic(), &StorageRoot::root()).unwrap();
         let retirement = ObjectRetirement::new(Arc::new(deletion));
         let db = Uuid::nil();
         let holds = home_of(store.ephemeral_custody(), db);

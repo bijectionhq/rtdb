@@ -595,70 +595,21 @@ fn append_ceiling(
     seat.append_time(wall.now().as_micros(), seat.log.clock_bounds().max_behind_us)
 }
 
-/// Owns the serial writer actor task, isolating it onto a dedicated single-thread runtime when the writer's runtime port
-/// runs tasks beside its caller, so client connection tasks cannot preempt the Judge loop. A port without an executor
-/// (a paused current-thread runtime) keeps the actor on its caller's runtime.
-enum WriterActor {
-    Shared(AbortOnDropHandle<()>),
-    Isolated {
-        cancel: CancellationToken,
-        thread: Option<std::thread::JoinHandle<()>>,
-    },
+/// The assembly's executor owns the judge. A port that hands tasks back
+/// delegates to the opening task's executor. Either handle aborts on drop.
+struct WriterActor {
+    // Spawned owns a Send abort closure. Only the dropping owner invokes it.
+    _task: std::sync::Mutex<logkeeper_effects::Spawned>,
 }
 
 impl WriterActor {
-    fn spawn(database_id: [u8; 16], writer: Writer) -> Self {
-        // An isolated actor runs on a single-threaded runtime; the port still runs its frame sealing beside it.
-        if !writer.database.options.monotonic.parallel() {
-            return Self::shared(writer);
-        }
-        let Ok(runtime) = tokio::runtime::Builder::new_current_thread().enable_all().build() else {
-            return Self::shared(writer);
-        };
-        let name = format!(
-            "rtdb-writer-{:02x}{:02x}{:02x}{:02x}",
-            database_id[0], database_id[1], database_id[2], database_id[3],
-        );
-        Self::isolated(runtime, writer, |run| std::thread::Builder::new().name(name).spawn(run))
-    }
-
-    fn shared(writer: Writer) -> Self { Self::Shared(AbortOnDropHandle::new(rtdb_effects::task::spawn(Self::run(writer)))) }
-
-    /// Runs the actor on the thread that `start` makes, or on its caller's runtime if the system refuses that thread.
-    fn isolated(
-        runtime: tokio::runtime::Runtime, writer: Writer,
-        start: impl FnOnce(Box<dyn FnOnce() + Send>) -> std::io::Result<std::thread::JoinHandle<()>>,
-    ) -> Self {
-        let cancel = CancellationToken::new();
-        let thread_cancel = cancel.clone();
-        let dispatch = tracing::dispatcher::get_default(Clone::clone);
-        // The thread takes the writer only once it runs, so a refused thread leaves the writer here.
-        let (hand_over, taken) = std::sync::mpsc::sync_channel::<(tokio::runtime::Runtime, Writer)>(1);
-        let thread = start(Box::new(move || {
-            let Ok((runtime, writer)) = taken.recv() else { return };
-            tracing::dispatcher::with_default(&dispatch, || {
-                runtime.block_on(async move {
-                    tokio::select! {
-                        biased;
-                        () = thread_cancel.cancelled() => {}
-                        () = Self::run(writer) => {}
-                    }
-                });
-                runtime.shutdown_background();
-            });
-        }));
-        let (thread, refused) = match thread {
-            Ok(thread) => (Some(thread), hand_over.send((runtime, writer)).err().map(|unsent| unsent.0)),
-            Err(error) => {
-                tracing::warn!(kind = ?error.kind(), "No thread for the writer; it runs on its caller's runtime");
-                (None, Some((runtime, writer)))
-            }
-        };
-        if let Some((runtime, writer)) = refused {
-            runtime.shutdown_background();
-            return Self::shared(writer);
-        }
-        Self::Isolated { cancel, thread }
+    fn spawn(writer: Writer) -> Self {
+        let executor = Arc::clone(&writer.database.options.monotonic);
+        let task = executor.spawn(Box::pin(Self::run(writer))).unwrap_or_else(|local| {
+            let running = rtdb_effects::task::spawn(local);
+            logkeeper_effects::Spawned::aborting(move || running.abort())
+        });
+        Self { _task: std::sync::Mutex::new(task) }
     }
 
     async fn run(writer: Writer) {
@@ -680,19 +631,6 @@ impl Drop for ActorDeath {
         tracing::error!("A database writer panicked; its seat is released and the next request opens another writer");
         let notify = self.on_progress.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
         if let Some(notify) = notify { notify(); }
-    }
-}
-
-impl Drop for WriterActor {
-    fn drop(&mut self) {
-        if let Self::Isolated { cancel, thread } = self {
-            cancel.cancel();
-            if let Some(handle) = thread.take()
-                && handle.thread().id() != std::thread::current().id()
-            {
-                let _ = handle.join();
-            }
-        }
     }
 }
 
@@ -1222,7 +1160,7 @@ impl WriterHandle {
             input: receive,
             controls,
         };
-        let task = WriterActor::spawn(database_id, writer);
+        let task = WriterActor::spawn(writer);
         Self {
             input,
             control,

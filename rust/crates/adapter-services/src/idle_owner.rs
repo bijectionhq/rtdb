@@ -34,9 +34,10 @@ impl MarkTransport {
 #[async_trait::async_trait]
 impl IdleOwnerTransport for MarkTransport {
     async fn serve(&self, stream: NetStream, seat: Arc<Seat>) {
+        let clock = Arc::clone(stream.monotonic());
         let incoming = tokio_stream::once(Ok::<_, io::Error>(PeerStream(stream)));
         let ended = tonic::transport::Server::builder()
-            .add_service(IdleOwnerService(seat, self.0.clone())).serve_with_incoming(incoming).await;
+            .add_service(IdleOwnerService(seat, self.0.clone(), clock)).serve_with_incoming(incoming).await;
         if let Some(error) = idle_owner_step::session_failure(ended) {
             tracing::debug!(%error, "A single-log owner reader's connection ended");
         }
@@ -61,7 +62,7 @@ impl IdleOwnerTransport for MarkTransport {
 }
 
 #[derive(Clone)]
-struct IdleOwnerService(Arc<Seat>, RequestMemory);
+struct IdleOwnerService(Arc<Seat>, RequestMemory, Arc<dyn logkeeper_effects::Monotonic>);
 
 impl NamedService for IdleOwnerService {
     const NAME: &'static str = SERVICE;
@@ -82,7 +83,7 @@ impl Service<http::Request<Body>> for IdleOwnerService {
         if request.uri().path() != IDLE_OWNER_TIME_PATH {
             return Box::pin(async { Ok(non_mark_refusal().into_http()) });
         }
-        let request = self.1.meter(request, false);
+        let request = self.1.meter(request, false, Arc::clone(&self.2));
         let decoding = self.1.decoding();
         let method = IdleOwnerMark(Arc::clone(&self.0));
         Box::pin(async move {

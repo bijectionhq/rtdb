@@ -92,7 +92,7 @@ pub fn try_eval_predicate_selection_with_config(
     let memory = execution.context.memory();
     let ranges = config.balanced_morsel_ranges(batch.len, 1, 64);
     let morsels = run_morsels_ordered(
-        config,
+        execution.context.workers(), config,
         &ranges,
         || execution.context.check_cancelled(),
         |_, range, _| {
@@ -195,7 +195,7 @@ pub fn try_eval_truth_with_config(
 
     let ranges = config.balanced_morsel_ranges(batch.len, 1, 64);
     let morsels = run_morsels_ordered(
-        config,
+        execution.context.workers(), config,
         &ranges,
         || execution.context.check_cancelled(),
         |_, range, _| Ok(morsel_truth(program, batch, range.clone(), execution)?.map(|truth| truths(&truth.rows))),
@@ -272,7 +272,7 @@ pub(crate) fn try_filter_batch_parallel(
 
     let ranges = config.balanced_morsel_ranges(batch.len, 1, 64);
     let morsels = run_morsels_ordered(
-        config,
+        execution.context.workers(), config,
         &ranges,
         || execution.context.check_cancelled(),
         |_, range, _| filter_morsel(batch, programs, range.clone(), execution),

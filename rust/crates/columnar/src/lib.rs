@@ -190,7 +190,20 @@ pub use layout::{
 };
 pub use selection::PredicateSelection;
 
+/// Run worker zero and up to `additional` siblings, joining them before returning.
+/// Worker indices are distinct and in 0..=additional. A serial port runs only zero.
+pub trait BatchWorkers: Send + Sync {
+    fn run(&self, additional: usize, work: &(dyn Fn(usize) + Sync));
+}
+
+pub struct Serial;
+
+impl BatchWorkers for Serial {
+    fn run(&self, _: usize, work: &(dyn Fn(usize) + Sync)) { work(0); }
+}
+
 pub trait BatchWork: Sync {
+    fn workers(&self) -> &dyn BatchWorkers { &Serial }
     fn memory(&self) -> &std::sync::Arc<rtdb_budget::memory::MemoryBudget>;
     fn check_cancelled(&self) -> rtdb_value::error::Result<()>;
 
@@ -200,6 +213,7 @@ pub trait BatchWork: Sync {
 }
 
 impl<T: BatchWork + Send> BatchWork for std::sync::Arc<T> {
+    fn workers(&self) -> &dyn BatchWorkers { (**self).workers() }
     fn memory(&self) -> &std::sync::Arc<rtdb_budget::memory::MemoryBudget> { (**self).memory() }
     fn check_cancelled(&self) -> rtdb_value::error::Result<()> { (**self).check_cancelled() }
 }

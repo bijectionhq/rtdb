@@ -2487,7 +2487,7 @@ async fn recovering_seat_cannot_answer_a_miss_from_the_previous_prefix() {
 }
 
 #[tokio::test]
-async fn a_writer_whose_thread_is_refused_runs_on_its_callers_runtime() {
+async fn a_writer_on_the_opening_executor_stops_with_its_owner() {
     use crate::test_support::{Cell, DATABASE};
 
     let cell = Cell::new();
@@ -2503,18 +2503,13 @@ async fn a_writer_whose_thread_is_refused_runs_on_its_callers_runtime() {
         register: Arc::new(std::sync::Mutex::new(None)),
         snapshot: watch::channel(None).0,
     };
-    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
-
-    let actor = WriterActor::isolated(
-        runtime, Writer { database, status, input: receive, controls },
-        |_| Err(std::io::Error::other("the system has no thread left")),
-    );
-
-    assert!(matches!(actor, WriterActor::Shared(_)));
+    let actor = WriterActor::spawn(Writer { database, status, input: receive, controls });
     let (reply, role) = oneshot::channel();
     let inspect = Submission::Inspect(Box::new(move |database| { let _ = reply.send(database.role()); }));
     assert!(input.send(inspect).await.is_ok());
     assert_eq!(role.await.unwrap(), served);
+    drop(actor);
+    input.closed().await;
 }
 
 #[tokio::test]

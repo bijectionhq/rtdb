@@ -421,11 +421,11 @@ impl AdmissionLayer {
                 admitted.end = end;
                 let memory = RequestMemory::admitted(admitted.memory());
                 request.extensions_mut().insert(admitted);
-                memory.meter(request, admission_step::is_watch(route))
+                memory.meter(request, admission_step::is_watch(route), Arc::clone(&self.0.clock))
             }
             Entered::Public(call) => {
                 request.extensions_mut().insert(call);
-                self.0.unadmitted.meter(request, false)
+                self.0.unadmitted.meter(request, false, Arc::clone(&self.0.clock))
             }
         }
     }

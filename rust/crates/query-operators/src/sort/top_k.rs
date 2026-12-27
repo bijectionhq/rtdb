@@ -242,7 +242,7 @@ impl TopKHeap {
         let local_bytes = step::charge_array(64, limit, size_of::<IncomingItem>());
 
         let outcome = run_morsel_workers(
-            config,
+            context.workers(), config,
             &ranges,
             || context.check_cancelled(),
             |_| Ok(LocalWorkerHeap::reserve(memory.try_reserve(local_bytes), limit)),

@@ -1076,7 +1076,7 @@ pub(crate) fn try_accumulate_global_parallel<W: AggregateWork>(
     let memory = execution.memory();
     let ranges = config.balanced_morsel_ranges(batch.len, 2, 1);
     let outcome = run_morsel_workers(
-        config, &ranges, || execution.check_cancelled(),
+        execution.workers(), config, &ranges, || execution.check_cancelled(),
         |_| -> Result<MorselOutcome<Vec<WorkerAggState>>> {
             Ok(MorselOutcome::Done(shared.iter().map(|target| target.worker_state(memory)).collect::<Result<_>>()?))
         },
@@ -1270,7 +1270,7 @@ pub(crate) fn try_accumulate_grouped_parallel<W: AggregateWork>(
     let morsel_cap = max_morsel_cap(&ranges);
     let per_worker_spill_cap = vectorized_agg_step::per_worker_spill_cap(spill_allowance);
     let outcome = run_morsel_workers(
-        config, &ranges, || execution.check_cancelled(),
+        execution.workers(), config, &ranges, || execution.check_cancelled(),
         |_| init_worker_group_state(global_table, shared, morsel_cap, memory),
         |state, _, range, aborted| {
             let work = ScopedMorselWork::new(execution, aborted);

@@ -774,7 +774,7 @@ impl RegisterStore {
     #[allow(clippy::expect_used, reason = "A memory leaf has fixed facts, and its provider probe accepts them at the root.")]
     pub fn in_memory() -> Self {
         let (opened, _) = MemoryBlobStore::new("registers")
-            .open_with_retirement(&StorageRoot::root())
+            .open_with_retirement(rtdb_effects::system::monotonic(), &StorageRoot::root())
             .expect("an in-memory provider leaf opens at the storage root");
         Self::new(opened.registers)
     }
@@ -853,7 +853,7 @@ impl RegisterStore {
             match self.exchange_round(place, &mut rounds, &mut step).await? {
                 std::ops::ControlFlow::Break(done) => return Ok(done),
                 std::ops::ControlFlow::Continue(pause_micros) => {
-                    tokio::time::sleep(Duration::from_micros(pause_micros)).await;
+                    self.space.monotonic().sleep(Duration::from_micros(pause_micros)).await;
                 }
             }
         }
@@ -1065,6 +1065,8 @@ impl<T> Clone for Register<T> {
 }
 
 impl<T> Register<T> {
+    pub fn space(&self) -> &RegisterSpace { self.store.space() }
+
     pub fn new(store: RegisterStore, family: RegisterFamily) -> Self {
         Self { store, family, _value: PhantomData }
     }
@@ -1789,7 +1791,7 @@ mod tests {
         }
 
         let (opened, _) = MemoryBlobStore::new("short-pages")
-            .open_decorated(&StorageRoot::root(), |inner| Arc::new(ShortPages(inner))).unwrap();
+            .open_decorated(rtdb_effects::system::monotonic(), &StorageRoot::root(), |inner| Arc::new(ShortPages(inner))).unwrap();
         let store = RegisterStore::new(opened.registers);
         for name in ["a", "b", "c", "d"] {
             store.create(&format!("rtdb/pool/p/{name}"), &b"x"[..]).await.unwrap();

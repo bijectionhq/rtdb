@@ -127,7 +127,7 @@ where
     if let Some(end) = end.filter(|end| end.has_come(clock.as_ref())) {
         return Ok(anomaly(stopped(end.stop, WriteState::NotSent)).into_http());
     }
-    let served = service.call(unadmitted.meter(request, false));
+    let served = service.call(unadmitted.meter(request, false, Arc::clone(&clock)));
     match end {
         None => served.await,
         Some(end) => deadline::within(clock, end.at, anomaly(stopped(end.stop, flight_write(method))), served).await,

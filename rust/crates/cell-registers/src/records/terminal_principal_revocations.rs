@@ -99,7 +99,7 @@ impl ControlRecords {
     /// Two complete strong scans of the create-only prefix agree at the boundary between the scans.
     /// The immutable rows may be read after that boundary.
     pub async fn terminal_principal_revocations(&self, cell: &Cell) -> Result<Arc<PrincipalRevocations>> {
-        tokio::time::timeout(crate::timing::ACT_TIMEOUT, async {
+        self.store.space().within(crate::timing::ACT_TIMEOUT, async {
             let register = self.revocations();
             let prefix = register.prefix(cell.as_str(), &[])?;
             let keys = scan(&register, &prefix).await?;
@@ -112,25 +112,25 @@ impl ControlRecords {
                 rows.observe(read_revocation(&register, cell, &key).await?)?;
             }
             self.revocation_observations.accept(rows).await
-        }).await.map_err(|_| unavailable("The terminal revocation snapshot exceeded its deadline"))?
+        }).await.ok_or_else(|| unavailable("The terminal revocation snapshot exceeded its deadline"))?
     }
 
     pub async fn claim_with_terminal_revocations<T>(
         &self, cell: &Cell, use_current: impl FnOnce(&PrincipalRevocations) -> Result<T>,
     ) -> Result<T> {
         let observed = self.terminal_principal_revocations(cell).await?;
-        tokio::time::timeout(crate::timing::ACT_TIMEOUT, self.revocation_observations.claim(&observed, use_current))
-            .await.map_err(|_| unavailable("The terminal revocation claim exceeded its deadline"))?
+        self.store.space().within(crate::timing::ACT_TIMEOUT, self.revocation_observations.claim(&observed, use_current))
+            .await.ok_or_else(|| unavailable("The terminal revocation claim exceeded its deadline"))?
     }
 
     /// Orders a private owner effect against the same cell's locally accepted revocations.
     pub async fn order_with_terminal_revocations<T, F: Future<Output = Result<T>>>(
         &self, cell: &Cell, use_current: impl FnOnce(&PrincipalRevocations) -> Result<F>,
     ) -> Result<T> {
-        tokio::time::timeout(crate::timing::ACT_TIMEOUT, async {
+        self.store.space().within(crate::timing::ACT_TIMEOUT, async {
             let observed = self.terminal_principal_revocations(cell).await?;
             self.revocation_observations.order(&observed, use_current).await
-        }).await.map_err(|_| unavailable("The terminal revocation order exceeded its deadline"))?
+        }).await.ok_or_else(|| unavailable("The terminal revocation order exceeded its deadline"))?
     }
 
     /// Claims the current terminal observation for this exact, already authenticated application actor.
@@ -273,7 +273,7 @@ mod tests {
         });
         let effects = DeterministicEffects::new(Seed(1), plan).unwrap();
         let (opened, _) = MemoryBlobStore::new("terminal-trust")
-            .open_decorated(&StorageRoot::root(), |inner| {
+            .open_decorated(rtdb_effects::system::monotonic(), &StorageRoot::root(), |inner| {
                 Arc::new(Faulty::new(inner, effects.consultation(), ProcessIdentity::new("control")))
             }).unwrap();
         (ControlRecords::on(RegisterStore::new(opened.registers)), effects)

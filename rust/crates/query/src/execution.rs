@@ -252,6 +252,7 @@ fn is_list(leg: &LogicalType) -> bool {
 }
 
 impl rtdb_columnar::BatchWork for Execution {
+    fn workers(&self) -> &dyn rtdb_columnar::BatchWorkers { self.context.host.workers.as_ref() }
     fn memory(&self) -> &Arc<MemoryBudget> { &self.context.memory }
     fn check_cancelled(&self) -> Result<()> { self.context.check_cancelled() }
 }

@@ -200,7 +200,7 @@ impl Storage {
 
         let domain = StorageDomain::new(DOMAIN)?;
         let incidents: Arc<dyn IncidentSink> = Arc::new(LoggedIncidents);
-        let (opened, objects) = MemoryBlobStore::new(DOMAIN).open_with_retirement(&StorageRoot::parse("data/memory")?)?;
+        let (opened, objects) = MemoryBlobStore::new(DOMAIN).open_with_retirement(Arc::clone(effects.monotonic()), &StorageRoot::parse("data/memory")?)?;
         let keyrings = keys.units(effects);
         let (units, spaces) = UnitStore::open_provider(opened, Arc::clone(&keyrings), PlaintextTier::Off)?;
         let units = units.with_damage_told_to(Arc::clone(&incidents));

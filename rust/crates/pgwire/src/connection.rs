@@ -97,7 +97,8 @@ impl ConnectionDriver {
                         PgType::Json,
                         matches!(error.kind, Kind::NotFound(NotFoundKind::Database)),
                     );
-                    let _ = tokio::time::timeout(
+                    let _ = rtdb_net::timeout(
+                        self.host.monotonic().as_ref(),
                         LAST_WORD,
                         self.cancellation.run_until_cancelled(send),
                     )
@@ -153,7 +154,7 @@ impl ConnectionDriver {
                 _ = self.cancellation.cancelled() => break Ok(()),
                 _ = async {
                     match held_until {
-                        Some(deadline) => tokio::time::sleep_until(deadline).await,
+                        Some(deadline) => monotonic.sleep_until(logkeeper_effects::Tick::from_std(deadline.into_std())).await,
                         None => std::future::pending::<()>().await,
                     }
                 } => {
@@ -194,7 +195,7 @@ impl ConnectionDriver {
         // sent last did not run.
         let outcome = match outcome {
             Err(stop) if stop.code.is(&crate::errors::SERVER_STOPPING) => {
-                let _ = tokio::time::timeout(LAST_WORD, self.cancellation.run_until_cancelled(writer.error(&stop, PgType::Json, true))).await;
+                let _ = rtdb_net::timeout(monotonic.as_ref(), LAST_WORD, self.cancellation.run_until_cancelled(writer.error(&stop, PgType::Json, true))).await;
                 Ok(())
             }
             outcome => outcome,

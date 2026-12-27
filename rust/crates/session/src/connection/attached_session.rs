@@ -2,7 +2,7 @@ use std::{future::Future, sync::{Arc, Weak}, time::Duration};
 
 use parking_lot::Mutex;
 use rtdb_value::error::Result;
-use tokio::time::Instant;
+use logkeeper_effects::{Monotonic, Tick};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod attached_session_step;
@@ -34,19 +34,23 @@ impl<A, P> AttachedSession<A, P> {
 
     /// Retries a lost read while a reopen or writer recovery still holds the session's placement.
     pub async fn while_placed<T, Read, Reopen>(
-        &self, now: Instant, mut read: impl FnMut() -> Read, mut reopened: impl FnMut(Instant) -> Reopen,
+        &self, clock: &dyn Monotonic, mut read: impl FnMut() -> Read, mut reopened: impl FnMut(Tick) -> Reopen,
         still_placed: impl Fn(&Arc<P>) -> bool,
     ) -> Result<T>
     where
         Read: Future<Output = Result<T>>,
         Reopen: Future<Output = bool>,
     {
-        let deadline = now + REOPEN_WAIT;
+        let deadline = clock.now().saturating_add(REOPEN_WAIT);
         loop {
             match read().await {
                 Err(error) if error.is_not_here() && (
                     reopened(deadline).await || still_placed(&self.token) &&
-                        tokio::time::timeout_at(deadline, tokio::time::sleep(REOPEN_PAUSE)).await.is_ok()
+                        tokio::select! {
+                            biased;
+                            () = clock.sleep_until(deadline) => false,
+                            () = clock.sleep(REOPEN_PAUSE) => true,
+                        }
                 ) => {}
                 read => return read,
             }

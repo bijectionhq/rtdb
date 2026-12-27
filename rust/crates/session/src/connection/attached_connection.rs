@@ -521,7 +521,7 @@ impl SessionPlacement {
 
     async fn while_placed<T, F: Future<Output = Result<T>>>(&self, database: &str, read: impl FnMut() -> F) -> Result<T> {
         self.placement.while_placed(
-            tokio::time::Instant::from_std(self.node.monotonic().now().into_std()), read,
+            self.node.monotonic().as_ref(), read,
             |deadline| self.wait_for_admitted_reopen(database, deadline),
             |token| self.node.catalog().database(database).is_ok_and(|current| {
                 let continues = current.attachment_generation().continues(token);
@@ -531,20 +531,28 @@ impl SessionPlacement {
         ).await
     }
 
-    async fn wait_for_admitted_reopen(&self, database: &str, deadline: tokio::time::Instant) -> bool {
+    async fn wait_for_admitted_reopen(&self, database: &str, deadline: logkeeper_effects::Tick) -> bool {
         // The token came from the exact attachment this principal was admitted to at session open.
         // Only a same-writer roll can continue it, so its immutable birth, pool, and tenant facts still apply.
         let token = self.placement.token();
         let catalog = self.node.catalog();
         if database != self.database || !catalog.reopens(database, token) { return false; }
-        let wait = tokio::time::timeout_at(deadline, async {
+        let clock = self.node.monotonic();
+        let reopen = async {
             if self.identity.revalidate(self.node.now()).await.is_err()
                 || authorize_database_request(&self.identity, database, Right::Read, self.node.now()).is_err()
             {
                 return false;
             }
-            catalog.reopen_settled(database, token, self.node.monotonic().as_ref(), logkeeper_effects::Tick::from_std(deadline.into_std())).await
-        });
+            catalog.reopen_settled(database, token, clock.as_ref(), deadline).await
+        };
+        let wait = async {
+            tokio::select! {
+                biased;
+                result = reopen => Ok(result),
+                () = clock.sleep_until(deadline) => Err(()),
+            }
+        };
         attached_connection_step::reopen_completed(self.node.cancellation().run_until_cancelled(wait).await)
     }
 
@@ -583,7 +591,7 @@ impl SessionPlacement {
 /// The reads a session's statements take.
 impl SessionPlacement {
     pub(crate) async fn reopen_settled(&self, database: &str) {
-        let deadline = tokio::time::Instant::from_std(self.node.monotonic().now().saturating_add(crate::connection::REOPEN_WAIT).into_std());
+        let deadline = self.node.monotonic().now().saturating_add(crate::connection::REOPEN_WAIT);
         self.wait_for_admitted_reopen(database, deadline).await;
     }
 

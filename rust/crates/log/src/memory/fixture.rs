@@ -380,7 +380,7 @@ impl KeeperCell {
     /// node may fence the segment: what a writer that lost its node leaves behind.
     pub async fn silence(&self, segment: logkeeper_contract::SegmentId, writer: KeyDigest) {
         self.shared.silenced.lock().insert(segment, writer);
-        tokio::time::sleep(self.shared.quiet * 2).await;
+        self.shared.node_ports.monotonic.sleep(self.shared.quiet * 2).await;
     }
 
     /// The keepers' witnessed interval, as last set.

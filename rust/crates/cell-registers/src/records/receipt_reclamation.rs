@@ -572,7 +572,7 @@ impl ControlRecords {
                 cell, authority, "The requested authority epoch changed during pool receipt sweep claim",
             ).await?;
             if let Some(lease) = self.claim_sweep_once(&key, pool, leader, authority).await? { return Ok(lease); }
-            pause_claim(attempt).await;
+            pause_claim(self.store.space().monotonic(), attempt).await;
         }
         Err(Anomaly::from_code(
             rtdb_store::errors::CONTENDED,
@@ -881,9 +881,9 @@ impl ControlRecords {
 }
 
 /// Waits before a claim that lost its `attempt` is tried again.
-async fn pause_claim(attempt: usize) {
+async fn pause_claim(clock: &dyn logkeeper_effects::Monotonic, attempt: usize) {
     if let Some(micros) = reclamation_step::pause_after(attempt, DEFAULT_CAS_BUDGET) {
-        tokio::time::sleep(std::time::Duration::from_micros(micros)).await;
+        clock.sleep(std::time::Duration::from_micros(micros)).await;
     }
 }
 
@@ -1384,9 +1384,9 @@ mod tests {
         }
 
         let blob = MemoryBlobStore::new("receipt-reclamation");
-        let (plain, _) = blob.open_with_retirement(&StorageRoot::root()).unwrap();
+        let (plain, _) = blob.open_with_retirement(rtdb_effects::system::monotonic(), &StorageRoot::root()).unwrap();
         let target: Arc<Mutex<Option<ObjectKey>>> = Arc::new(Mutex::new(None));
-        let (decorated, _) = blob.open_decorated(&StorageRoot::root(), |inner| {
+        let (decorated, _) = blob.open_decorated(rtdb_effects::system::monotonic(), &StorageRoot::root(), |inner| {
             Arc::new(ConflictOnce { inner, target: Arc::clone(&target) })
         }).unwrap();
         let records = ControlRecords::new(decorated.registers);

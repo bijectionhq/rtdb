@@ -1340,7 +1340,7 @@ async fn an_erased_entity_reads_absent_at_every_cut_in_the_issuer_and_a_fork_chi
         assert_eq!(forked.docs(at).await.unwrap(), docs(&[(2, "kept")]), "the fork child as of {at:?}");
     }
 
-    let (opened, _) = backup.open_with_retirement(&rtdb_blob::StorageRoot::root()).unwrap();
+    let (opened, _) = backup.open_with_retirement(rtdb_effects::system::monotonic(), &rtdb_blob::StorageRoot::root()).unwrap();
     let (copies, _) = rtdb_unit_store::unit_store::UnitStore::open_provider(opened, Arc::clone(node.keyrings()), rtdb_unit_store::unit_store::PlaintextTier::Off).unwrap();
     let mut unreadable = 0;
     for key in &units {

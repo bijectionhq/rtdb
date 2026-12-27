@@ -68,7 +68,7 @@ async fn check_first_payload(payload: Payload, scenario: Scenario) {
     let probe = Probe::new();
     let mut recording = None;
     let root = StorageRoot::parse("data/test-domain").unwrap();
-    let (opened, _) = blob.open_decorated(&root, |inner| {
+    let (opened, _) = blob.open_decorated(rtdb_effects::system::monotonic(), &root, |inner| {
         let provider = Arc::new(RecordingProvider {
             inner: probe.decorate(inner),
             scenario,
@@ -369,7 +369,7 @@ impl BlobStore for RecordingProvider {
 async fn provider_fork_staging_drain_fences_abandoned_upload_and_refuses_post_close_writes() {
     let blob = MemoryBlobStore::new("ns-fork-drain");
     let root = StorageRoot::parse("data/test-domain").unwrap();
-    let (opened, _) = blob.open_with_retirement(&root).unwrap();
+    let (opened, _) = blob.open_with_retirement(rtdb_effects::system::monotonic(), &root).unwrap();
     let keys = memory_keyrings(Arc::new(ManualLeaseClock::default())).unwrap();
     let (units, spaces) = UnitStore::open_provider(opened, keys, PlaintextTier::Off).unwrap();
 
@@ -479,7 +479,7 @@ async fn unconfirmed_fork_cancel_settles_owned_lost_success_and_keeps_absent_or_
     let denied = Arc::new(AtomicBool::new(false));
     let misdirect = Arc::new(AtomicBool::new(true));
     let (opened, _) = blob
-        .open_decorated(&root, |inner| Arc::new(UnconfirmedCancelProvider {
+        .open_decorated(rtdb_effects::system::monotonic(), &root, |inner| Arc::new(UnconfirmedCancelProvider {
             inner, denied: denied.clone(), misdirect: misdirect.clone(),
         }))
         .unwrap();
@@ -589,7 +589,7 @@ async fn fenced_fork_settlement_distinguishes_committed_converged_other_conflict
 
     let blob = MemoryBlobStore::without_native_sha256("ns-fork-fenced-matrix");
     let root = StorageRoot::parse("data/test-domain").unwrap();
-    let (opened, _) = blob.open_with_retirement(&root).unwrap();
+    let (opened, _) = blob.open_with_retirement(rtdb_effects::system::monotonic(), &root).unwrap();
     let keys = memory_keyrings(Arc::new(ManualLeaseClock::default())).unwrap();
     let (units, spaces) = UnitStore::open_provider(opened, keys, PlaintextTier::Off).unwrap();
     let staging = ForkStaging::new(&RegisterStore::new(spaces.registers), "test-domain",
@@ -760,7 +760,7 @@ async fn interrupted_lookup_and_stalled_cancel_pay_only_the_late_exact_upload_af
     let oversized = Arc::new(AtomicBool::new(false));
     let pause_page = Arc::new(AtomicBool::new(false));
     let (opened, _) = blob
-        .open_decorated(&root, |inner| Arc::new(UnfencedDelayedProvider {
+        .open_decorated(rtdb_effects::system::monotonic(), &root, |inner| Arc::new(UnfencedDelayedProvider {
             inner, stall: stall.clone(), fence: fence.clone(), reading: reading.clone(),
             foreign_completion: foreign_completion.clone(),
             pause_payment: AtomicBool::new(false), lose_retry_reply: AtomicBool::new(false), paid: paid.clone(),
@@ -1003,7 +1003,7 @@ async fn fork_staged_pre_allocate_dedup_succeeds_without_handle_on_unconfirmed_p
     let root = StorageRoot::parse("data/test-domain").unwrap();
     let mut counter = None;
     let (opened, _) = blob
-        .open_decorated(&root, |inner| {
+        .open_decorated(rtdb_effects::system::monotonic(), &root, |inner| {
             let p = Arc::new(CountingUnconfirmedProvider { inner, allocations: AtomicUsize::new(0) });
             counter = Some(p.clone());
             p
@@ -1126,7 +1126,7 @@ async fn fork_staged_pre_allocate_dedup_race_retains_debt_on_unfenced_and_conver
     let unfenced_blob = MemoryBlobStore::new("ns-dedup-race-unfenced");
     let root = StorageRoot::parse("data/test-domain").unwrap();
     let (opened_u, _) = unfenced_blob
-        .open_decorated(&root, |inner| {
+        .open_decorated(rtdb_effects::system::monotonic(), &root, |inner| {
             Arc::new(RacingOlderCompletionProvider {
                 inner,
                 fenced_cancel: false,
@@ -1159,7 +1159,7 @@ async fn fork_staged_pre_allocate_dedup_race_retains_debt_on_unfenced_and_conver
     let fenced_blob = MemoryBlobStore::new("ns-dedup-race-fenced");
     let mut controller = None;
     let (opened_f, _) = fenced_blob
-        .open_decorated(&root, |inner| {
+        .open_decorated(rtdb_effects::system::monotonic(), &root, |inner| {
             let p = Arc::new(RacingOlderCompletionProvider {
                 inner,
                 fenced_cancel: true,
@@ -1203,7 +1203,7 @@ async fn fork_staged_pre_allocate_dedup_race_retains_debt_on_unfenced_and_conver
 #[tokio::test]
 async fn a_valid_transfer_cannot_resolve_an_empty_sibling_attempt() {
     let blob = MemoryBlobStore::new("ns-fork-siblings");
-    let (opened, _) = blob.open_with_retirement(&StorageRoot::root()).unwrap();
+    let (opened, _) = blob.open_with_retirement(rtdb_effects::system::monotonic(), &StorageRoot::root()).unwrap();
     let (space, spaces) = opened.open_units(|space, _, _, _| Ok::<_, Error>(space)).unwrap();
     let registers = RegisterStore::new(spaces.registers);
     let staging = ForkStaging::new(&registers, "test-domain", Db(Uuid::from_u128(41))).unwrap();
@@ -1315,7 +1315,7 @@ async fn an_upload_dropped_at_any_await_is_ended_by_the_collection_and_a_finishe
         async || {
             let blob = MemoryBlobStore::new("ns-fork-dropped");
             let open = Arc::new(Mutex::new(std::collections::BTreeSet::new()));
-            let (opened, _) = blob.open_decorated(&StorageRoot::parse("data/test-domain").unwrap(), |inner| {
+            let (opened, _) = blob.open_decorated(rtdb_effects::system::monotonic(), &StorageRoot::parse("data/test-domain").unwrap(), |inner| {
                 Arc::new(SlowUploads { inner, open: open.clone() })
             }).unwrap();
             let keys = memory_keyrings(Arc::new(ManualLeaseClock::default())).unwrap();

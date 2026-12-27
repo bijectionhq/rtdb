@@ -44,6 +44,7 @@ fn own_completion(prefix: &ObjectKey, token: &ObjectKey, meta: BlobMeta) -> Resu
 
 #[derive(Clone)]
 struct MountedSpace {
+    clock: Arc<dyn logkeeper_effects::Monotonic>,
     store: Arc<dyn BlobStore>,
     prefix: ObjectKey,
 }
@@ -55,7 +56,7 @@ impl MountedSpace {
         consultation: rtdb_effects::deterministic::Consultation,
         process: rtdb_effects::deterministic::ProcessIdentity,
     ) -> Self {
-        Self { store: Arc::new(crate::faulty::Faulty::new(self.store, consultation, process)), prefix: self.prefix }
+        Self { clock: self.clock, store: Arc::new(crate::faulty::Faulty::new(self.store, consultation, process)), prefix: self.prefix }
     }
 
     fn check_upload_token(&self, token: &UploadToken) -> Result<()> {
@@ -87,12 +88,12 @@ impl MountedSpace {
 
     async fn publish(&self, key: &ObjectKey, bytes: Bytes) -> Result<Published> {
         let full = self.qualify(key)?;
-        publish(self.store.as_ref(), &full, bytes).await
+        publish(self.clock.as_ref(), self.store.as_ref(), &full, bytes).await
     }
 
     async fn publish_file(&self, key: &ObjectKey, source: &Path) -> Result<Published> {
         let full = self.qualify(key)?;
-        publish_file(self.store.as_ref(), &full, source).await
+        publish_file(self.clock.as_ref(), self.store.as_ref(), &full, source).await
     }
 
     async fn stage(&self, key: &ObjectKey, payload: StagePayload) -> Result<UploadToken> {
@@ -206,8 +207,8 @@ impl ForkTransfer {
 }
 
 impl UnitSpace {
-    pub(crate) fn new(store: Arc<dyn BlobStore>, root: &StorageRoot) -> Result<Self> {
-        Ok(Self(MountedSpace { store, prefix: root.space_key(FamilySpace::Unit, None)? }))
+    pub(crate) fn new(clock: Arc<dyn logkeeper_effects::Monotonic>, store: Arc<dyn BlobStore>, root: &StorageRoot) -> Result<Self> {
+        Ok(Self(MountedSpace { clock, store, prefix: root.space_key(FamilySpace::Unit, None)? }))
     }
 
     pub fn namespace(&self) -> &NamespaceId {
@@ -226,11 +227,11 @@ impl UnitSpace {
         // A retry after an unknown create could still land after retirement.
         // UnitStore charges one durable obligation for exactly one send.
         let digest = crate::object::sha256(&bytes);
-        crate::publish::create_content(self.0.store.as_ref(), &self.qualify(key)?, bytes, digest, 1).await
+        crate::publish::create_content(self.0.clock.as_ref(), self.0.store.as_ref(), &self.qualify(key)?, bytes, digest, 1).await
     }
 
     pub async fn publish_file(&self, key: &ObjectKey, source: &Path) -> Result<Published> {
-        crate::publish::publish_file_with_limit(self.0.store.as_ref(), &self.qualify(key)?, source, 1).await
+        crate::publish::publish_file_with_limit(self.0.clock.as_ref(), self.0.store.as_ref(), &self.qualify(key)?, source, 1).await
     }
 
     pub async fn stage(&self, key: &ObjectKey, payload: StagePayload) -> Result<UploadToken> {
@@ -464,8 +465,8 @@ pub struct ImmutableSpace(MountedSpace);
 impl ImmutableSpace {
     pub fn fork_uploads(&self) -> ForkSpace<'_> { ForkSpace(&self.0) }
 
-    pub(crate) fn new(store: Arc<dyn BlobStore>, root: &StorageRoot) -> Result<Self> {
-        Ok(Self(MountedSpace { store, prefix: root.space_key(FamilySpace::Immutable, None)? }))
+    pub(crate) fn new(clock: Arc<dyn logkeeper_effects::Monotonic>, store: Arc<dyn BlobStore>, root: &StorageRoot) -> Result<Self> {
+        Ok(Self(MountedSpace { clock, store, prefix: root.space_key(FamilySpace::Immutable, None)? }))
     }
 
     pub fn namespace(&self) -> &NamespaceId {
@@ -568,8 +569,8 @@ impl ImmutableSpace {
 pub struct LeaseSpace(MountedSpace);
 
 impl LeaseSpace {
-    pub(crate) fn new(store: Arc<dyn BlobStore>, root: &StorageRoot) -> Result<Self> {
-        Ok(Self(MountedSpace { store, prefix: root.space_key(FamilySpace::Lease, None)? }))
+    pub(crate) fn new(clock: Arc<dyn logkeeper_effects::Monotonic>, store: Arc<dyn BlobStore>, root: &StorageRoot) -> Result<Self> {
+        Ok(Self(MountedSpace { clock, store, prefix: root.space_key(FamilySpace::Lease, None)? }))
     }
 
     pub fn namespace(&self) -> &NamespaceId {
@@ -665,8 +666,19 @@ impl LeaseSpace {
 pub struct RegisterSpace(MountedSpace);
 
 impl RegisterSpace {
-    pub(crate) fn new(store: Arc<dyn BlobStore>, root: &StorageRoot) -> Result<Self> {
-        Ok(Self(MountedSpace { store, prefix: Self::physical_prefix(root)? }))
+    pub fn monotonic(&self) -> &dyn logkeeper_effects::Monotonic { self.0.clock.as_ref() }
+
+    /// Keep a ready answer when both it and the register deadline are ready.
+    pub async fn within<T>(&self, budget: std::time::Duration, work: impl std::future::Future<Output = T>) -> Option<T> {
+        tokio::select! {
+            biased;
+            answer = work => Some(answer),
+            () = self.0.clock.sleep(budget) => None,
+        }
+    }
+
+    pub(crate) fn new(clock: Arc<dyn logkeeper_effects::Monotonic>, store: Arc<dyn BlobStore>, root: &StorageRoot) -> Result<Self> {
+        Ok(Self(MountedSpace { clock, store, prefix: Self::physical_prefix(root)? }))
     }
 
     /// The provider prefix of the register mount under this storage root.
@@ -851,6 +863,7 @@ impl OpenedProvider {
     /// handle for ephemeral custody on the same namespace: a barrier-free handle where the leaf barrier-syncs its durable
     /// writes (the filesystem), and the leaf itself where its one write carries no client barrier (object stores, memory).
     pub fn from_probed(
+        clock: Arc<dyn logkeeper_effects::Monotonic>,
         profile: ProviderProfile,
         store: Arc<dyn BlobStore>,
         leases: Arc<dyn BlobStore>,
@@ -859,10 +872,10 @@ impl OpenedProvider {
         if !spaces_step::lease_namespace_matches(leases.namespace() == store.namespace()) {
             return Err(Error::Task("a lease store must share its leaf's namespace".into()));
         }
-        let units = UnitSpace::new(Arc::clone(&store), root)?;
-        let leases = LeaseSpace::new(leases, root)?;
-        let immutable = ImmutableSpace::new(Arc::clone(&store), root)?;
-        let registers = RegisterSpace::new(store, root)?;
+        let units = UnitSpace::new(Arc::clone(&clock), Arc::clone(&store), root)?;
+        let leases = LeaseSpace::new(Arc::clone(&clock), leases, root)?;
+        let immutable = ImmutableSpace::new(Arc::clone(&clock), Arc::clone(&store), root)?;
+        let registers = RegisterSpace::new(clock, store, root)?;
         Ok(Self { profile, units, leases, immutable, registers })
     }
 
@@ -912,7 +925,7 @@ mod tests {
             (StorageRoot::root(), ""),
             (StorageRoot::parse("realm/é").unwrap(), "realm/é/"),
         ] {
-            let (opened, retirement) = store.open_with_retirement(&root).unwrap();
+            let (opened, retirement) = store.open_with_retirement(rtdb_effects::system::monotonic(), &root).unwrap();
             let key = ObjectKey::new("catalog/space/page").unwrap();
             assert!(retirement.covers_registers(&opened.registers));
             assert!(retirement.covers_leases(&opened.leases));
@@ -926,7 +939,7 @@ mod tests {
                 assert_eq!(read.join(&key).unwrap(), retirement.root.space_key(space, Some(&key)).unwrap());
             }
             let sibling = StorageRoot::parse(&format!("{parent}other")).unwrap();
-            let (_, unrelated) = store.open_with_retirement(&sibling).unwrap();
+            let (_, unrelated) = store.open_with_retirement(rtdb_effects::system::monotonic(), &sibling).unwrap();
             assert!(!unrelated.covers_registers(&opened.registers));
             assert!(!unrelated.covers_leases(&opened.leases));
         }
@@ -935,7 +948,7 @@ mod tests {
     #[tokio::test]
     async fn a_completion_that_names_another_object_is_corrupt_and_never_absent() {
         let store = MemoryBlobStore::new("shared");
-        let (opened, _) = store.open_with_retirement(&StorageRoot::root()).unwrap();
+        let (opened, _) = store.open_with_retirement(rtdb_effects::system::monotonic(), &StorageRoot::root()).unwrap();
         let (key, bytes) = (ObjectKey::new("object").unwrap(), Bytes::from_static(b"content"));
         let token = opened.units.stage(&key, StagePayload::Bytes(bytes.clone())).await.unwrap();
         opened.units.complete_staged(&token, sha256(&bytes), bytes.len() as u64).await.unwrap();
@@ -956,9 +969,9 @@ mod tests {
     #[tokio::test]
     async fn staged_operations_refuse_tokens_outside_the_mount() {
         let store = MemoryBlobStore::new("shared");
-        let (opened, _) = store.open_with_retirement(&StorageRoot::root()).unwrap();
+        let (opened, _) = store.open_with_retirement(rtdb_effects::system::monotonic(), &StorageRoot::root()).unwrap();
         let other_root = StorageRoot::parse("other").unwrap();
-        let (other, _) = store.open_with_retirement(&other_root).unwrap();
+        let (other, _) = store.open_with_retirement(rtdb_effects::system::monotonic(), &other_root).unwrap();
         let key = ObjectKey::new("object").unwrap();
         let bytes = Bytes::from_static(b"content");
         let unit = opened.units;

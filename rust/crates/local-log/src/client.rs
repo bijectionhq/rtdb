@@ -17,54 +17,66 @@ use crate::site::Medium;
 mod client_w33_step;
 use client_w33_step::counted_on;
 
+/// The synchronous API can be called from inside another runtime. Dispatch
+/// through the log's own blocking port so that waiting never nests block_on.
 struct Worker {
+    executor: Arc<dyn Monotonic>,
     runtime: Option<Runtime>,
-    /// One thread at a time runs the caller, a call of the log or the tasks that the log left behind.
     #[cfg(feature = "sim")]
-    alone: bool,
+    stepped: Option<Arc<Runtime>>,
 }
 
 impl Worker {
     fn start() -> io::Result<Self> {
         let runtime = Builder::new_multi_thread().worker_threads(2).thread_name("rtdb-embedded").enable_all().build()?;
+        let executor = {
+            let _entered = runtime.enter();
+            rtdb_effects::system::monotonic()
+        };
         Ok(Self {
             runtime: Some(runtime),
+            executor,
             #[cfg(feature = "sim")]
-            alone: false,
+            stepped: None,
         })
     }
 
-    /// A log whose every wait ends by `idle`, so that the same calls take the same turns.
+    /// The dispatch port only drives the call. All keeper tasks and idle
+    /// advances stay on the same single-thread timeline between calls.
     #[cfg(feature = "sim")]
     fn alone(idle: crate::Idle) -> io::Result<Self> {
-        let runtime = Builder::new_current_thread().on_thread_park(move || idle()).enable_all().build()?;
-        Ok(Self { runtime: Some(runtime), alone: true })
+        let mut worker = Self::start()?;
+        let stepped = Builder::new_current_thread().on_thread_park(move || idle()).enable_all().build()?;
+        worker.stepped = Some(Arc::new(stepped));
+        Ok(worker)
     }
 
     fn run<T: Send + 'static, F: Future<Output = T>>(&self, work: impl FnOnce() -> F + Send + 'static) -> io::Result<T> {
         let stopped = || io::Error::other("the log's runtime stopped");
-        let runtime = self.runtime.as_ref().ok_or_else(stopped)?;
+        let handle = self.runtime.as_ref().ok_or_else(stopped)?.handle().clone();
         #[cfg(feature = "sim")]
-        if self.alone {
-            // The caller can be inside a runtime, which refuses to block on another one. It waits here for the whole call.
-            return std::thread::scope(|scope| {
-                let call = std::thread::Builder::new().name("rtdb-embedded".into())
-                    .spawn_scoped(scope, move || runtime.block_on(work()))?;
-                call.join().map_err(|_| stopped())
-            });
-        }
-        let handle = runtime.handle().clone();
+        let stepped = self.stepped.clone();
         let (reply, answer) = mpsc::sync_channel(1);
-        runtime.spawn_blocking(move || {
-            // Nobody waits any more if this fails.
+        // Submission is synchronous. The reply channel joins the work even
+        // when this caller cannot poll a future. A panic closes the channel.
+        drop(self.executor.offload(Box::new(move || {
+            #[cfg(feature = "sim")]
+            if let Some(runtime) = stepped {
+                let result = runtime.block_on(work());
+                drop(runtime);
+                let _ = reply.send(result);
+                return;
+            }
             let _ = reply.send(handle.block_on(work()));
-        });
+        })));
         answer.recv().map_err(|_| stopped())
     }
 }
 
 impl Drop for Worker {
     fn drop(&mut self) {
+        #[cfg(feature = "sim")]
+        if let Some(runtime) = self.stepped.take().and_then(Arc::into_inner) { runtime.shutdown_background(); }
         if let Some(runtime) = self.runtime.take() { runtime.shutdown_background(); }
     }
 }

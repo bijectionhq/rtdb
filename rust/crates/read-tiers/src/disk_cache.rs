@@ -291,54 +291,54 @@ struct ActiveRegion {
     size: u64,
 }
 
-/// Serializes region writes, eviction and durable invalidation on a dedicated blocking thread.
+/// A serial command receiver. Only an actual disk operation occupies an offload slot.
 struct DiskWriter {
     commands: Mutex<Option<mpsc::Sender<WriterCommand>>>,
     finished: tokio::sync::Mutex<Option<oneshot::Receiver<()>>>,
+    pending: Mutex<Option<logkeeper_effects::Task>>,
+    tasks: std::sync::OnceLock<rtdb_effects::task::TaskGroup>,
 }
 
 impl DiskWriter {
-    fn start(shared: Arc<Shared>, root: &Path, runtime: &dyn Monotonic) -> Result<Self> {
-        let (commands, rx) = mpsc::channel(WRITER_QUEUE);
+    fn start(shared: Arc<Shared>, runtime: Arc<dyn Monotonic>) -> Self {
+        let (commands, mut rx) = mpsc::channel(WRITER_QUEUE);
         let (done, finished) = oneshot::channel();
-        if !runtime.parallel() {
-            rtdb_effects::task::spawn(async move {
-                Self::run_async(shared, rx).await;
-                let _ = done.send(());
-            });
-        } else {
-            std::thread::Builder::new()
-                .name("rtdb-disk-cache".into())
-                .spawn(move || {
-                    Self::run(shared, rx);
-                    let _ = done.send(());
-                })
-                .map_err(|error| Error::io(root, error))?;
-        }
-        Ok(Self {
+        let run = async move {
+            let mut active = None;
+            while let Some(cmd) = rx.recv().await {
+                let disk = Arc::clone(&shared);
+                active = logkeeper_effects::run_offloaded(runtime.as_ref(), move || {
+                    Self::handle(&disk, &mut active, cmd);
+                    active
+                }).await;
+            }
+            logkeeper_effects::run_offloaded(runtime.as_ref(), move || Self::seal(&mut active)).await;
+            let _ = done.send(());
+        };
+        let writer = Self {
             commands: Mutex::new(Some(commands)),
             finished: tokio::sync::Mutex::new(Some(finished)),
-        })
+            pending: Mutex::new(Some(Box::pin(run))),
+            tasks: std::sync::OnceLock::new(),
+        };
+        writer.drive();
+        writer
+    }
+
+    // A synchronous open may precede the executor. In that case the first
+    // async command or close starts the receiver and drains buffered keeps.
+    fn drive(&self) {
+        let mut pending = self.pending.lock();
+        if pending.is_some() && let Some(tasks) = rtdb_effects::task::TaskGroup::capture()
+            && let Some(run) = pending.take()
+        {
+            self.tasks.get_or_init(|| tasks).start(run);
+        }
     }
 
     fn sender(&self) -> Result<mpsc::Sender<WriterCommand>> {
+        self.drive();
         self.commands.lock().clone().ok_or_else(writer_closed)
-    }
-
-    fn run(shared: Arc<Shared>, mut rx: mpsc::Receiver<WriterCommand>) {
-        let mut active = None;
-        while let Some(cmd) = rx.blocking_recv() {
-            Self::handle(&shared, &mut active, cmd);
-        }
-        Self::seal(&mut active);
-    }
-
-    async fn run_async(shared: Arc<Shared>, mut rx: mpsc::Receiver<WriterCommand>) {
-        let mut active = None;
-        while let Some(cmd) = rx.recv().await {
-            Self::handle(&shared, &mut active, cmd);
-        }
-        Self::seal(&mut active);
     }
 
     fn handle(shared: &Arc<Shared>, active: &mut Option<ActiveRegion>, cmd: WriterCommand) {
@@ -489,6 +489,7 @@ impl DiskWriter {
     }
 
     async fn stop(&self) {
+        self.drive();
         self.commands.lock().take();
         let mut finished = self.finished.lock().await;
         if let Some(done) = finished.as_mut() {
@@ -582,7 +583,7 @@ impl DiskCache {
         fs::create_dir_all(&staging).map_err(|error| Error::io(&staging, error))?;
 
         let traffic = Arc::new(Traffic::default());
-        let keeping = Self::recover(&root, &regions_dir, &staging, geometry, maximum_bytes, &traffic, &lock, monotonic.as_ref())?;
+        let keeping = Self::recover(&root, &regions_dir, &staging, geometry, maximum_bytes, &traffic, &lock, Arc::clone(&monotonic))?;
 
         Ok(Arc::new(Self {
             root,
@@ -598,10 +599,10 @@ impl DiskCache {
         }))
     }
 
-    /// The regions of an earlier run and the thread that writes more, or `None` for a cache too small to keep a region.
+    /// The regions of an earlier run and the writer that appends more, or `None` for a cache too small to keep a region.
     fn recover(
         root: &Path, regions_dir: &Path, staging: &Path, geometry: Geometry, maximum_bytes: u64,
-        traffic: &Arc<Traffic>, lock: &Arc<File>, runtime: &dyn Monotonic,
+        traffic: &Arc<Traffic>, lock: &Arc<File>, runtime: Arc<dyn Monotonic>,
     ) -> Result<Option<(Arc<Shared>, DiskWriter)>> {
         let Some((fitted, region_bytes)) = geometry.fitted(maximum_bytes) else { return Ok(None) };
         let tombstones_path = root.join(TOMBSTONES);
@@ -621,7 +622,7 @@ impl DiskCache {
             traffic: Arc::clone(traffic),
             _lock: Arc::clone(lock),
         });
-        let writer = DiskWriter::start(Arc::clone(&shared), root, runtime)?;
+        let writer = DiskWriter::start(Arc::clone(&shared), runtime);
         Ok(Some((shared, writer)))
     }
 

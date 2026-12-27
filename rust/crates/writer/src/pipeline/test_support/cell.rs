@@ -45,7 +45,7 @@ impl Marks {
         let marks = Arc::new(Self {
             inner: leaf.clone(), failing: Default::default(), reads: Default::default(), suspension_reads: Default::default(),
         });
-        let (opened, _) = leaf.open_decorated(&StorageRoot::root(), |_| Arc::clone(&marks) as Arc<dyn rtdb_blob::BlobStore>)
+        let (opened, _) = leaf.open_decorated(rtdb_effects::system::monotonic(), &StorageRoot::root(), |_| Arc::clone(&marks) as Arc<dyn rtdb_blob::BlobStore>)
             .expect("a memory leaf opens at its root");
         (marks, opened.registers)
     }
@@ -170,7 +170,7 @@ impl rtdb_unit_store::unit_store::RecoveryCopies for RegionCopies {
 
 /// The units a provider `leaf` holds, opened under `keyrings` and `tier` as another node would open them.
 pub fn open_leaf(leaf: &Arc<MemoryBlobStore>, keyrings: Arc<UnitKeyrings>, tier: PlaintextTier) -> UnitStore {
-    let (opened, _) = leaf.open_with_retirement(&StorageRoot::root()).expect("a memory leaf opens at its root");
+    let (opened, _) = leaf.open_with_retirement(rtdb_effects::system::monotonic(), &StorageRoot::root()).expect("a memory leaf opens at its root");
     UnitStore::open_provider(opened, keyrings, tier).expect("a unit store opens over the leaf").0
 }
 
@@ -290,12 +290,12 @@ impl Cell {
         };
         let leaf = MemoryBlobStore::new("test");
         let (reads, faults) = (Probe::new(), Probe::new());
-        let (opened, retirement) = leaf.open_decorated(&StorageRoot::root(), |blob| reads.decorate(blob))
+        let (opened, retirement) = leaf.open_decorated(rtdb_effects::system::monotonic(), &StorageRoot::root(), |blob| reads.decorate(blob))
             .expect("a memory leaf opens at its root");
         let objects = ObjectRetirement::new(Arc::new(retirement));
         let (domain_units, spaces) = UnitStore::open_provider(opened, Arc::clone(&keyrings), PlaintextTier::Off)
             .expect("a unit store opens over the leaf");
-        let (faulted, _) = leaf.open_decorated(&StorageRoot::root(), |blob| faults.decorate(reads.decorate(blob)))
+        let (faulted, _) = leaf.open_decorated(rtdb_effects::system::monotonic(), &StorageRoot::root(), |blob| faults.decorate(reads.decorate(blob)))
             .expect("a memory leaf opens at its root");
         let faulted_objects = ObjectRetirement::new(Arc::new(
             rtdb_blob::RetirementHandle::new(faults.decorate_retirement(leaf.clone()), &StorageRoot::root()).expect("a memory leaf retires at its root"),
