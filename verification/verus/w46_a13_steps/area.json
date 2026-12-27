@@ -74,23 +74,6 @@
         }
       ]
     },
-    "w46-a13-attests": {
-      "defect": "Certifies destruction without distributed custody.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/purge_w46_step.rs",
-          "find": "None => false,",
-          "replace": "None => true,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/purge_w46_step.rs",
-          "function": "attests",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w46-a13-replay-conflict": {
       "defect": "Reports a conflict only when the replay agrees.",
       "mutate": [

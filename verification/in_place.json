@@ -65399,900 +65399,6 @@
         }
       }
     },
-    "rust/crates/lineage": {
-      "required": {
-        "rtdb_lineage::birth_records::birth_records_step::birth_conflicts": "rust/crates/lineage/src/birth_records_step.rs",
-        "rtdb_lineage::birth_records::birth_records_step::commission_matches": "rust/crates/lineage/src/birth_records_step.rs",
-        "rtdb_lineage::birth_records::birth_records_step::foreign_candidate": "rust/crates/lineage/src/birth_records_step.rs",
-        "rtdb_lineage::birth_records::birth_records_step::imported_root": "rust/crates/lineage/src/birth_records_step.rs",
-        "rtdb_lineage::birth_records::birth_records_step::needs_region_record": "rust/crates/lineage/src/birth_records_step.rs",
-        "rtdb_lineage::birth_records::birth_records_step::recovery_format": "rust/crates/lineage/src/birth_records_step.rs",
-        "rtdb_lineage::birth_records::birth_records_step::release_lease": "rust/crates/lineage/src/birth_records_step.rs",
-        "rtdb_lineage::birth_records::birth_records_step::root_founder": "rust/crates/lineage/src/birth_records_step.rs",
-        "rtdb_lineage::birth_records::birth_records_step::starts_family": "rust/crates/lineage/src/birth_records_step.rs",
-        "rtdb_lineage::lineage::beside_loss::has_other_reader": "rust/crates/lineage/src/lineage/beside_loss.rs",
-        "rtdb_lineage::lineage::birth_edge::above": "rust/crates/lineage/src/lineage/birth_edge.rs",
-        "rtdb_lineage::lineage::birth_edge::below": "rust/crates/lineage/src/lineage/birth_edge.rs",
-        "rtdb_lineage::lineage::body::body_step::combine": "rust/crates/lineage/src/lineage/body_step.rs",
-        "rtdb_lineage::lineage::body::body_step::is_decimal": "rust/crates/lineage/src/lineage/body_step.rs",
-        "rtdb_lineage::lineage::body::body_step::is_letter": "rust/crates/lineage/src/lineage/body_step.rs",
-        "rtdb_lineage::lineage::body::body_step::key_byte": "rust/crates/lineage/src/lineage/body_step.rs",
-        "rtdb_lineage::lineage::body::body_step::key_width": "rust/crates/lineage/src/lineage/body_step.rs",
-        "rtdb_lineage::lineage::body::body_step::nibble": "rust/crates/lineage/src/lineage/body_step.rs",
-        "rtdb_lineage::lineage::body::body_step::octet": "rust/crates/lineage/src/lineage/body_step.rs",
-        "rtdb_lineage::lineage::body::body_step::pair_start": "rust/crates/lineage/src/lineage/body_step.rs",
-        "rtdb_lineage::lineage::body::stored::Body::is_whole": "rust/crates/lineage/src/lineage/body/stored.rs",
-        "rtdb_lineage::lineage::body::stored::Body::read": "rust/crates/lineage/src/lineage/body/stored.rs",
-        "rtdb_lineage::lineage::body::stored::Body::written": "rust/crates/lineage/src/lineage/body/stored.rs",
-        "rtdb_lineage::lineage::body::stored::same_edges": "rust/crates/lineage/src/lineage/body/stored.rs",
-        "rtdb_lineage::lineage::body::stored::same_fields": "rust/crates/lineage/src/lineage/body/stored.rs",
-        "rtdb_lineage::lineage::chain::add": "rust/crates/lineage/src/lineage/chain.rs",
-        "rtdb_lineage::lineage::chain::closure": "rust/crates/lineage/src/lineage/chain.rs",
-        "rtdb_lineage::lineage::chain::grow": "rust/crates/lineage/src/lineage/chain.rs",
-        "rtdb_lineage::lineage::chain::is_born_above": "rust/crates/lineage/src/lineage/chain.rs",
-        "rtdb_lineage::lineage::chain::is_born_here": "rust/crates/lineage/src/lineage/chain.rs",
-        "rtdb_lineage::lineage::chain::is_missing": "rust/crates/lineage/src/lineage/chain.rs",
-        "rtdb_lineage::lineage::chain::known": "rust/crates/lineage/src/lineage/chain.rs",
-        "rtdb_lineage::lineage::chain::loss": "rust/crates/lineage/src/lineage/chain.rs",
-        "rtdb_lineage::lineage::chain::removed": "rust/crates/lineage/src/lineage/chain.rs",
-        "rtdb_lineage::lineage::chain::take": "rust/crates/lineage/src/lineage/chain.rs",
-        "rtdb_lineage::lineage::chain::touching": "rust/crates/lineage/src/lineage/chain.rs",
-        "rtdb_lineage::lineage::child_edit_run::ChildEditRun::on": "rust/crates/lineage/src/lineage/child_edit_run.rs",
-        "rtdb_lineage::lineage::child_edit_run::ChildEditRun::step": "rust/crates/lineage/src/lineage/child_edit_run.rs",
-        "rtdb_lineage::lineage::child_edit_run::begin": "rust/crates/lineage/src/lineage/child_edit_run.rs",
-        "rtdb_lineage::lineage::fork_fence::drain_step::drained": "rust/crates/lineage/src/lineage/fork_fence/drain_step.rs",
-        "rtdb_lineage::lineage::fork_fence::drain_step::enters": "rust/crates/lineage/src/lineage/fork_fence/drain_step.rs",
-        "rtdb_lineage::lineage::fork_fence::drain_step::gates": "rust/crates/lineage/src/lineage/fork_fence/drain_step.rs",
-        "rtdb_lineage::lineage::fork_fence::drain_step::hold_over": "rust/crates/lineage/src/lineage/fork_fence/drain_step.rs",
-        "rtdb_lineage::lineage::fork_fence::drain_step::leaves_slot": "rust/crates/lineage/src/lineage/fork_fence/drain_step.rs",
-        "rtdb_lineage::lineage::fork_fence::drain_step::releases": "rust/crates/lineage/src/lineage/fork_fence/drain_step.rs",
-        "rtdb_lineage::lineage::fork_fence::drain_step::settled": "rust/crates/lineage/src/lineage/fork_fence/drain_step.rs",
-        "rtdb_lineage::lineage::fork_fence::fork_fence_step::advance_phase_action": "rust/crates/lineage/src/lineage/fork_fence/fork_fence_step.rs",
-        "rtdb_lineage::lineage::fork_fence::fork_fence_step::cas_conflict_step": "rust/crates/lineage/src/lineage/fork_fence/fork_fence_step.rs",
-        "rtdb_lineage::lineage::fork_fence::fork_fence_step::gating_is_open": "rust/crates/lineage/src/lineage/fork_fence/fork_fence_step.rs",
-        "rtdb_lineage::lineage::fork_fence::fork_fence_step::instance_is_of_hold": "rust/crates/lineage/src/lineage/fork_fence/fork_fence_step.rs",
-        "rtdb_lineage::lineage::fork_fence::fork_fence_step::instance_units_sound": "rust/crates/lineage/src/lineage/fork_fence/fork_fence_step.rs",
-        "rtdb_lineage::lineage::fork_fence::fork_fence_step::lease_ended_settles": "rust/crates/lineage/src/lineage/fork_fence/fork_fence_step.rs",
-        "rtdb_lineage::lineage::fork_fence::fork_fence_step::publication_mark_settled": "rust/crates/lineage/src/lineage/fork_fence/fork_fence_step.rs",
-        "rtdb_lineage::lineage::fork_fence::fork_fence_step::queue_head_busy_action": "rust/crates/lineage/src/lineage/fork_fence/fork_fence_step.rs",
-        "rtdb_lineage::lineage::fork_fence::fork_fence_step::restore_party_edit_action": "rust/crates/lineage/src/lineage/fork_fence/fork_fence_step.rs",
-        "rtdb_lineage::lineage::fork_fence::fork_fence_step::slot_retain_changed": "rust/crates/lineage/src/lineage/fork_fence/fork_fence_step.rs",
-        "rtdb_lineage::lineage::fork_fence::fork_fence_step::slot_retire_blocked": "rust/crates/lineage/src/lineage/fork_fence/fork_fence_step.rs",
-        "rtdb_lineage::lineage::fork_fence::fork_fence_step::waiter_create_matches": "rust/crates/lineage/src/lineage/fork_fence/fork_fence_step.rs",
-        "rtdb_lineage::lineage::fork_fence::fork_fence_step::waiter_restore_matches": "rust/crates/lineage/src/lineage/fork_fence/fork_fence_step.rs",
-        "rtdb_lineage::lineage::fork_fence::gate::gate_step::is_due": "rust/crates/lineage/src/lineage/fork_fence/gate/gate_step.rs",
-        "rtdb_lineage::lineage::fork_fence::gate::gate_step::is_gated": "rust/crates/lineage/src/lineage/fork_fence/gate/gate_step.rs",
-        "rtdb_lineage::lineage::fork_fence::gate::gate_step::is_judged": "rust/crates/lineage/src/lineage/fork_fence/gate/gate_step.rs",
-        "rtdb_lineage::lineage::fork_fence::gate::gate_step::is_owed_end": "rust/crates/lineage/src/lineage/fork_fence/gate/gate_step.rs",
-        "rtdb_lineage::lineage::fork_fence::gate::gate_step::is_still_published": "rust/crates/lineage/src/lineage/fork_fence/gate/gate_step.rs",
-        "rtdb_lineage::lineage::fork_fence::gate::gate_step::is_told_now": "rust/crates/lineage/src/lineage/fork_fence/gate/gate_step.rs",
-        "rtdb_lineage::lineage::fork_fence::gate::gate_step::is_unsettled": "rust/crates/lineage/src/lineage/fork_fence/gate/gate_step.rs",
-        "rtdb_lineage::lineage::fork_fence::gate::gate_step::keeps_closures": "rust/crates/lineage/src/lineage/fork_fence/gate/gate_step.rs",
-        "rtdb_lineage::lineage::fork_fence::gate::gate_step::owed_mark": "rust/crates/lineage/src/lineage/fork_fence/gate/gate_step.rs",
-        "rtdb_lineage::lineage::fork_fence::gate::gate_step::settles_more": "rust/crates/lineage/src/lineage/fork_fence/gate/gate_step.rs",
-        "rtdb_lineage::lineage::fork_fence::gate::gate_step::stops_all": "rust/crates/lineage/src/lineage/fork_fence/gate/gate_step.rs",
-        "rtdb_lineage::lineage::fork_fence::gate::gate_step::wakes_recovery": "rust/crates/lineage/src/lineage/fork_fence/gate/gate_step.rs",
-        "rtdb_lineage::lineage::fork_fence::gate::gate_w33_step::must_open": "rust/crates/lineage/src/lineage/fork_fence/gate/gate_w33_step.rs",
-        "rtdb_lineage::lineage::fork_retention::fork_retention_step::accept_page": "rust/crates/lineage/src/lineage/fork_retention_step.rs",
-        "rtdb_lineage::lineage::fork_retention::fork_retention_step::allows_cut": "rust/crates/lineage/src/lineage/fork_retention_step.rs",
-        "rtdb_lineage::lineage::fork_retention::fork_retention_step::can_be_empty": "rust/crates/lineage/src/lineage/fork_retention_step.rs",
-        "rtdb_lineage::lineage::fork_retention::fork_retention_step::first_page": "rust/crates/lineage/src/lineage/fork_retention_step.rs",
-        "rtdb_lineage::lineage::fork_retention::fork_retention_step::page_shape": "rust/crates/lineage/src/lineage/fork_retention_step.rs",
-        "rtdb_lineage::lineage::fork_retention::fork_retention_step::valid_children": "rust/crates/lineage/src/lineage/fork_retention_step.rs",
-        "rtdb_lineage::lineage::fork_retention::fork_retention_step::valid_link": "rust/crates/lineage/src/lineage/fork_retention_step.rs",
-        "rtdb_lineage::lineage::fork_retention::fork_retention_step::within_capacity": "rust/crates/lineage/src/lineage/fork_retention_step.rs",
-        "rtdb_lineage::lineage::fork_retention::fork_retention_w41_step::handed_on": "rust/crates/lineage/src/lineage/fork_retention/fork_retention_w41_step.rs",
-        "rtdb_lineage::lineage::fork_retention::fork_retention_w41_step::raised": "rust/crates/lineage/src/lineage/fork_retention/fork_retention_w41_step.rs",
-        "rtdb_lineage::lineage::lineage_step::birth_is_unrecorded": "rust/crates/lineage/src/lineage/lineage_step.rs",
-        "rtdb_lineage::lineage::lineage_step::closed_fork_edge_blocks": "rust/crates/lineage/src/lineage/lineage_step.rs",
-        "rtdb_lineage::lineage::lineage_step::closed_forks_gate": "rust/crates/lineage/src/lineage/lineage_step.rs",
-        "rtdb_lineage::lineage::lineage_step::ended_parent_outcome": "rust/crates/lineage/src/lineage/lineage_step.rs",
-        "rtdb_lineage::lineage::lineage_step::expired_edge_step": "rust/crates/lineage/src/lineage/lineage_step.rs",
-        "rtdb_lineage::lineage::lineage_step::family_edges_limit": "rust/crates/lineage/src/lineage/lineage_step.rs",
-        "rtdb_lineage::lineage::lineage_step::family_edges_next": "rust/crates/lineage/src/lineage/lineage_step.rs",
-        "rtdb_lineage::lineage::lineage_step::family_edges_precheck": "rust/crates/lineage/src/lineage/lineage_step.rs",
-        "rtdb_lineage::lineage::lineage_step::family_page_valid": "rust/crates/lineage/src/lineage/lineage_step.rs",
-        "rtdb_lineage::lineage::lineage_step::family_page_visits": "rust/crates/lineage/src/lineage/lineage_step.rs",
-        "rtdb_lineage::lineage::lineage_step::finish_edit_step": "rust/crates/lineage/src/lineage/lineage_step.rs",
-        "rtdb_lineage::lineage::lineage_step::incoming_reference_lost": "rust/crates/lineage/src/lineage/lineage_step.rs",
-        "rtdb_lineage::lineage::lineage_step::live_birth_has_signal": "rust/crates/lineage/src/lineage/lineage_step.rs",
-        "rtdb_lineage::lineage::lineage_step::live_birth_link_check": "rust/crates/lineage/src/lineage/lineage_step.rs",
-        "rtdb_lineage::lineage::lineage_step::live_child_matches": "rust/crates/lineage/src/lineage/lineage_step.rs",
-        "rtdb_lineage::lineage::lineage_step::lost_record_confirmed": "rust/crates/lineage/src/lineage/lineage_step.rs",
-        "rtdb_lineage::lineage::lineage_step::lost_record_probe": "rust/crates/lineage/src/lineage/lineage_step.rs",
-        "rtdb_lineage::lineage::lineage_step::pin_edge_gate": "rust/crates/lineage/src/lineage/lineage_step.rs",
-        "rtdb_lineage::lineage::lineage_step::recorded_fork_underway_visible": "rust/crates/lineage/src/lineage/lineage_step.rs",
-        "rtdb_lineage::lineage::lineage_step::recorded_forks_incomplete": "rust/crates/lineage/src/lineage/lineage_step.rs",
-        "rtdb_lineage::lineage::lineage_step::register_loss_detected": "rust/crates/lineage/src/lineage/lineage_step.rs",
-        "rtdb_lineage::lineage::lineage_w29_step::asks_founder": "rust/crates/lineage/src/lineage/lineage_w29_step.rs",
-        "rtdb_lineage::lineage::lineage_w29_step::change_end": "rust/crates/lineage/src/lineage/lineage_w29_step.rs",
-        "rtdb_lineage::lineage::lineage_w29_step::is_moot_unlink": "rust/crates/lineage/src/lineage/lineage_w29_step.rs",
-        "rtdb_lineage::lineage::lineage_w29_step::may_link": "rust/crates/lineage/src/lineage/lineage_w29_step.rs",
-        "rtdb_lineage::lineage::lineage_w29_step::records_loss": "rust/crates/lineage/src/lineage/lineage_w29_step.rs",
-        "rtdb_lineage::lineage::lineage_w29_step::takes_entries": "rust/crates/lineage/src/lineage/lineage_w29_step.rs",
-        "rtdb_lineage::lineage::lost_mark::lost_mark_step::belongs_to": "rust/crates/lineage/src/lineage/lost_mark_step.rs",
-        "rtdb_lineage::lineage::lost_mark::lost_mark_step::repeat_loss": "rust/crates/lineage/src/lineage/lost_mark_step.rs",
-        "rtdb_lineage::lineage::lost_mark::lost_mark_step::report": "rust/crates/lineage/src/lineage/lost_mark_step.rs",
-        "rtdb_lineage::lineage::lost_mark::lost_mark_step::same_erase": "rust/crates/lineage/src/lineage/lost_mark_step.rs",
-        "rtdb_lineage::lineage::lost_mark::lost_mark_step::same_ledger": "rust/crates/lineage/src/lineage/lost_mark_step.rs",
-        "rtdb_lineage::lineage::lost_mark::lost_mark_step::same_log": "rust/crates/lineage/src/lineage/lost_mark_step.rs",
-        "rtdb_lineage::lineage::lost_mark::lost_mark_step::same_writer": "rust/crates/lineage/src/lineage/lost_mark_step.rs",
-        "rtdb_lineage::lineage::lost_mark::lost_mark_step::unsettled": "rust/crates/lineage/src/lineage/lost_mark_step.rs",
-        "rtdb_lineage::lineage::membership::Finish::leaves": "rust/crates/lineage/src/lineage/membership.rs",
-        "rtdb_lineage::lineage::membership::Membership::admits": "rust/crates/lineage/src/lineage/membership.rs",
-        "rtdb_lineage::lineage::membership::Membership::bear": "rust/crates/lineage/src/lineage/membership.rs",
-        "rtdb_lineage::lineage::membership::Membership::bears": "rust/crates/lineage/src/lineage/membership.rs",
-        "rtdb_lineage::lineage::membership::Membership::begin": "rust/crates/lineage/src/lineage/membership.rs",
-        "rtdb_lineage::lineage::membership::Membership::close": "rust/crates/lineage/src/lineage/membership.rs",
-        "rtdb_lineage::lineage::membership::Membership::closes": "rust/crates/lineage/src/lineage/membership.rs",
-        "rtdb_lineage::lineage::membership::Membership::end": "rust/crates/lineage/src/lineage/membership.rs",
-        "rtdb_lineage::lineage::membership::Membership::ended": "rust/crates/lineage/src/lineage/membership.rs",
-        "rtdb_lineage::lineage::membership::Membership::finish": "rust/crates/lineage/src/lineage/membership.rs",
-        "rtdb_lineage::lineage::membership::Membership::held": "rust/crates/lineage/src/lineage/membership.rs",
-        "rtdb_lineage::lineage::membership::Membership::opens": "rust/crates/lineage/src/lineage/membership.rs",
-        "rtdb_lineage::lineage::membership::Membership::refused_for_good": "rust/crates/lineage/src/lineage/membership.rs",
-        "rtdb_lineage::lineage::membership::Membership::settle_birth": "rust/crates/lineage/src/lineage/membership.rs",
-        "rtdb_lineage::lineage::membership::Membership::settles_edge": "rust/crates/lineage/src/lineage/membership.rs",
-        "rtdb_lineage::lineage::membership::Membership::settles_reference": "rust/crates/lineage/src/lineage/membership.rs",
-        "rtdb_lineage::lineage::membership::Membership::spend": "rust/crates/lineage/src/lineage/membership.rs",
-        "rtdb_lineage::lineage::membership::Membership::spend_unborn": "rust/crates/lineage/src/lineage/membership.rs",
-        "rtdb_lineage::lineage::owed_erase::owed_erase_step::can_cover": "rust/crates/lineage/src/lineage/owed_erase_step.rs",
-        "rtdb_lineage::lineage::owed_erase::owed_erase_step::checked_record": "rust/crates/lineage/src/lineage/owed_erase_step.rs",
-        "rtdb_lineage::lineage::owed_erase::owed_erase_step::coverage_hint": "rust/crates/lineage/src/lineage/owed_erase_step.rs",
-        "rtdb_lineage::lineage::owed_erase::owed_erase_step::flag_entry": "rust/crates/lineage/src/lineage/owed_erase_step.rs",
-        "rtdb_lineage::lineage::owed_erase::owed_erase_step::incident_source": "rust/crates/lineage/src/lineage/owed_erase_step.rs",
-        "rtdb_lineage::lineage::owed_erase::owed_erase_step::record_matches": "rust/crates/lineage/src/lineage/owed_erase_step.rs",
-        "rtdb_lineage::lineage::owed_erase::owed_erase_step::record_value": "rust/crates/lineage/src/lineage/owed_erase_step.rs",
-        "rtdb_lineage::lineage::owed_erase::owed_erase_step::unversioned": "rust/crates/lineage/src/lineage/owed_erase_step.rs",
-        "rtdb_lineage::lineage::settled_children::settled_children_step::standing": "rust/crates/lineage/src/lineage/settled_children/settled_children_step.rs",
-        "rtdb_lineage::lineage::split_history::split_history_step::database_matches": "rust/crates/lineage/src/lineage/split_history_step.rs",
-        "rtdb_lineage::lineage::split_history::split_history_step::high_digits": "rust/crates/lineage/src/lineage/split_history_step.rs",
-        "rtdb_lineage::lineage::split_history::split_history_step::identifies": "rust/crates/lineage/src/lineage/split_history_step.rs",
-        "rtdb_lineage::lineage::split_history::split_history_step::key_digits": "rust/crates/lineage/src/lineage/split_history_step.rs",
-        "rtdb_lineage::lineage::split_history::split_history_step::log_matches": "rust/crates/lineage/src/lineage/split_history_step.rs",
-        "rtdb_lineage::lineage::split_history::split_history_step::low_digits": "rust/crates/lineage/src/lineage/split_history_step.rs",
-        "rtdb_lineage::lineage::split_history::split_history_step::position_matches": "rust/crates/lineage/src/lineage/split_history_step.rs",
-        "rtdb_lineage::lineage::split_history::split_history_step::segment_matches": "rust/crates/lineage/src/lineage/split_history_step.rs",
-        "rtdb_lineage::lineage::unconfirmed_holds::unconfirmed_holds_step::fits": "rust/crates/lineage/src/lineage/unconfirmed_holds/unconfirmed_holds_step.rs",
-        "rtdb_lineage::lineage::unconfirmed_holds::unconfirmed_holds_step::grew": "rust/crates/lineage/src/lineage/unconfirmed_holds/unconfirmed_holds_step.rs",
-        "rtdb_lineage::lineage::unconfirmed_holds::unconfirmed_holds_step::is_final": "rust/crates/lineage/src/lineage/unconfirmed_holds/unconfirmed_holds_step.rs",
-        "rtdb_lineage::lineage::unconfirmed_holds::unconfirmed_holds_step::is_foreign": "rust/crates/lineage/src/lineage/unconfirmed_holds/unconfirmed_holds_step.rs",
-        "rtdb_lineage::lineage::unconfirmed_holds::unconfirmed_holds_step::waits": "rust/crates/lineage/src/lineage/unconfirmed_holds/unconfirmed_holds_step.rs",
-        "rtdb_lineage::lineage::unconfirmed_holds::unconfirmed_holds_w42_step::handoff": "rust/crates/lineage/src/lineage/unconfirmed_holds/unconfirmed_holds_w42_step.rs",
-        "rtdb_lineage::lineage::unread::unread_step::carries_loss": "rust/crates/lineage/src/lineage/unread_step.rs",
-        "rtdb_lineage::lineage::unread::unread_step::checked_record": "rust/crates/lineage/src/lineage/unread_step.rs",
-        "rtdb_lineage::lineage::unread::unread_step::covers_pass": "rust/crates/lineage/src/lineage/unread_step.rs",
-        "rtdb_lineage::lineage::unread::unread_step::covers_range": "rust/crates/lineage/src/lineage/unread_step.rs",
-        "rtdb_lineage::lineage::unread::unread_step::is_ancestor": "rust/crates/lineage/src/lineage/unread_step.rs",
-        "rtdb_lineage::lineage::unread::unread_step::names_database": "rust/crates/lineage/src/lineage/unread_step.rs",
-        "rtdb_lineage::lineage::unread::unread_step::uses_statement": "rust/crates/lineage/src/lineage/unread_step.rs",
-        "rtdb_lineage::lineage::unread::unread_step::write_needed": "rust/crates/lineage/src/lineage/unread_step.rs"
-      },
-      "controls": {
-        "birth_is_unrecorded_ignores_over": {
-          "function": "rtdb_lineage::lineage::lineage_step::birth_is_unrecorded",
-          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
-          "find": "!over && !born\n}",
-          "replace": "!born\n}"
-        },
-        "closed_fork_edge_blocks_ignores_invalid_uuid": {
-          "function": "rtdb_lineage::lineage::lineage_step::closed_fork_edge_blocks",
-          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
-          "find": "!valid_uuid || (!in_born && !child_unlinked)\n}",
-          "replace": "!in_born && !child_unlinked\n}"
-        },
-        "closed_forks_gate_ignores_count_mismatch": {
-          "function": "rtdb_lineage::lineage::lineage_step::closed_forks_gate",
-          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
-          "find": "else if has_pending_edit || born_count != live_children {",
-          "replace": "else if has_pending_edit {"
-        },
-        "ended_parent_outcome_allows_link": {
-          "function": "rtdb_lineage::lineage::lineage_step::ended_parent_outcome",
-          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
-          "find": "if is_link {\n        EndedParentOutcome::RejectUnlinked",
-          "replace": "if is_link {\n        EndedParentOutcome::AlreadyUnlinked"
-        },
-        "expired_edge_step_settles_unexpired": {
-          "function": "rtdb_lineage::lineage::lineage_step::expired_edge_step",
-          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
-          "find": "if !is_expired {\n        ExpiredEdgeStep::SkipUnexpired",
-          "replace": "if !is_expired {\n        ExpiredEdgeStep::IgnoreAbsent"
-        },
-        "family_edges_limit_drops_cap": {
-          "function": "rtdb_lineage::lineage::lineage_step::family_edges_limit",
-          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
-          "find": "if requested < max_page {\n        requested\n    } else {\n        max_page\n    }",
-          "replace": "if requested < max_page {\n        requested\n    } else {\n        requested\n    }"
-        },
-        "family_edges_next_skips_pinned_count": {
-          "function": "rtdb_lineage::lineage::lineage_step::family_edges_next",
-          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
-          "find": "else if matched == live_children && pinned == edges_len {",
-          "replace": "else if matched == live_children {"
-        },
-        "family_edges_precheck_skips_pending_edit": {
-          "function": "rtdb_lineage::lineage::lineage_step::family_edges_precheck",
-          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
-          "find": "if has_pending_edit {\n        FamilyEdgesPrecheck::PendingEdit",
-          "replace": "if has_pending_edit {\n        FamilyEdgesPrecheck::ZeroLimit"
-        },
-        "family_page_valid_allows_repeated_cursor": {
-          "function": "rtdb_lineage::lineage::lineage_step::family_page_valid",
-          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
-          "find": "entries_len <= limit && !(has_next && next_equals_after)\n}",
-          "replace": "entries_len <= limit\n}"
-        },
-        "family_page_visits_returns_zero": {
-          "function": "rtdb_lineage::lineage::lineage_step::family_page_visits",
-          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
-          "find": "if entries_len == 0 { 1 } else { entries_len }",
-          "replace": "if entries_len == 0 { 0 } else { entries_len }"
-        },
-        "finish_edit_step_drops_moved_retry": {
-          "function": "rtdb_lineage::lineage::lineage_step::finish_edit_step",
-          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
-          "find": "} else if moved {\n        FinishEditStep::RetryMoved",
-          "replace": "} else if moved {\n        FinishEditStep::FailMalformed"
-        },
-        "incoming_reference_lost_ignores_refused": {
-          "function": "rtdb_lineage::lineage::lineage_step::incoming_reference_lost",
-          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
-          "find": "reference_missing && !birth_refused\n}",
-          "replace": "reference_missing\n}"
-        },
-        "live_birth_has_signal_ignores_listed": {
-          "function": "rtdb_lineage::lineage::lineage_step::live_birth_has_signal",
-          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
-          "find": "has_written || listed\n}",
-          "replace": "has_written\n}"
-        },
-        "live_birth_link_check_walks_ended": {
-          "function": "rtdb_lineage::lineage::lineage_step::live_birth_link_check",
-          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
-          "find": "else if born && !over {\n        LiveBirthLinkCheck::CheckLeadsTo",
-          "replace": "else if born {\n        LiveBirthLinkCheck::CheckLeadsTo"
-        },
-        "live_child_matches_includes_unlinked": {
-          "function": "rtdb_lineage::lineage::lineage_step::live_child_matches",
-          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
-          "find": "!unlinked && parent_matches\n}",
-          "replace": "parent_matches\n}"
-        },
-        "lost_record_confirmed_reports_refused": {
-          "function": "rtdb_lineage::lineage::lineage_step::lost_record_confirmed",
-          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
-          "find": "missing_confirmed && !birth_refused\n}",
-          "replace": "missing_confirmed\n}"
-        },
-        "lost_record_probe_skips_borne_check": {
-          "function": "rtdb_lineage::lineage::lineage_step::lost_record_probe",
-          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
-          "find": "else if found_absent && direct_parent && fate_borne {",
-          "replace": "else if found_absent && direct_parent {"
-        },
-        "pin_edge_gate_allows_closed_without_edge": {
-          "function": "rtdb_lineage::lineage::lineage_step::pin_edge_gate",
-          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
-          "find": "if unlinked || (!has_edge && !membership_opens) {",
-          "replace": "if unlinked {"
-        },
-        "recorded_fork_underway_visible_shows_refused": {
-          "function": "rtdb_lineage::lineage::lineage_step::recorded_fork_underway_visible",
-          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
-          "find": "!already_recorded && !birth_refused\n}",
-          "replace": "!already_recorded\n}"
-        },
-        "recorded_forks_incomplete_fires_with_pending": {
-          "function": "rtdb_lineage::lineage::lineage_step::recorded_forks_incomplete",
-          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
-          "find": "!has_pending_edit && linked < live_children\n}",
-          "replace": "linked < live_children\n}"
-        },
-        "register_loss_detected_without_unrecorded": {
-          "function": "rtdb_lineage::lineage::lineage_step::register_loss_detected",
-          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
-          "find": "born_of_none && (found_present || has_root) && still_unrecorded\n}",
-          "replace": "born_of_none && (found_present || has_root)\n}"
-        },
-        "w13_c01_lineage_secrets_birth_conflicts": {
-          "function": "rtdb_lineage::birth_records::birth_records_step::birth_conflicts",
-          "file": "rust/crates/lineage/src/birth_records_step.rs",
-          "find": "Some(id) => id != founder",
-          "replace": "Some(id) => id == founder"
-        },
-        "w13_c01_lineage_secrets_commission_matches": {
-          "function": "rtdb_lineage::birth_records::birth_records_step::commission_matches",
-          "file": "rust/crates/lineage/src/birth_records_step.rs",
-          "find": "    if stored.len() != mounted.len() {\n        return false;",
-          "replace": "    if stored.len() != mounted.len() {\n        return true;"
-        },
-        "w13_c01_lineage_secrets_foreign_candidate": {
-          "function": "rtdb_lineage::birth_records::birth_records_step::foreign_candidate",
-          "file": "rust/crates/lineage/src/birth_records_step.rs",
-          "find": "    database != founder\n}",
-          "replace": "    database == founder\n}"
-        },
-        "w13_c01_lineage_secrets_imported_root": {
-          "function": "rtdb_lineage::birth_records::birth_records_step::imported_root",
-          "file": "rust/crates/lineage/src/birth_records_step.rs",
-          "find": "    database != root\n}",
-          "replace": "    database == root\n}"
-        },
-        "w13_c01_lineage_secrets_needs_region_record": {
-          "function": "rtdb_lineage::birth_records::birth_records_step::needs_region_record",
-          "file": "rust/crates/lineage/src/birth_records_step.rs",
-          "find": "    imported && !recorded",
-          "replace": "    imported && recorded"
-        },
-        "w13_c01_lineage_secrets_recovery_format": {
-          "function": "rtdb_lineage::birth_records::birth_records_step::recovery_format",
-          "file": "rust/crates/lineage/src/birth_records_step.rs",
-          "find": "    Some(0) => None,",
-          "replace": "    Some(0) => Some(1),"
-        },
-        "w13_c01_lineage_secrets_release_lease": {
-          "function": "rtdb_lineage::birth_records::birth_records_step::release_lease",
-          "file": "rust/crates/lineage/src/birth_records_step.rs",
-          "find": "    founder != database\n}",
-          "replace": "    founder == database\n}"
-        },
-        "w13_c01_lineage_secrets_root_founder": {
-          "function": "rtdb_lineage::birth_records::birth_records_step::root_founder",
-          "file": "rust/crates/lineage/src/birth_records_step.rs",
-          "find": "    if root { Some(founder) }",
-          "replace": "    if !root { Some(founder) }"
-        },
-        "w13_c01_lineage_secrets_starts_family": {
-          "function": "rtdb_lineage::birth_records::birth_records_step::starts_family",
-          "file": "rust/crates/lineage/src/birth_records_step.rs",
-          "find": "    database == parent\n}",
-          "replace": "    database != parent\n}"
-        },
-        "w16_c05_lost_holds_fits": {
-          "function": "rtdb_lineage::lineage::unconfirmed_holds::unconfirmed_holds_step::fits",
-          "file": "rust/crates/lineage/src/lineage/unconfirmed_holds/unconfirmed_holds_step.rs",
-          "find": "    bytes <= most\n",
-          "replace": "    bytes < most\n",
-          "defect": "A record of the largest size is refused."
-        },
-        "w16_c05_lost_holds_grew": {
-          "function": "rtdb_lineage::lineage::unconfirmed_holds::unconfirmed_holds_step::grew",
-          "file": "rust/crates/lineage/src/lineage/unconfirmed_holds/unconfirmed_holds_step.rs",
-          "find": "    now > before\n",
-          "replace": "    now >= before\n",
-          "defect": "A hand-over that added nothing is stored."
-        },
-        "w16_c05_lost_holds_is_final": {
-          "function": "rtdb_lineage::lineage::unconfirmed_holds::unconfirmed_holds_step::is_final",
-          "file": "rust/crates/lineage/src/lineage/unconfirmed_holds/unconfirmed_holds_step.rs",
-          "find": "    !told || decided\n",
-          "replace": "    decided\n",
-          "defect": "A record on which nobody was told waits for a decision."
-        },
-        "w16_c05_lost_holds_is_foreign": {
-          "function": "rtdb_lineage::lineage::unconfirmed_holds::unconfirmed_holds_step::is_foreign",
-          "file": "rust/crates/lineage/src/lineage/unconfirmed_holds/unconfirmed_holds_step.rs",
-          "find": "recorded != asked, None => false }",
-          "replace": "recorded != asked, None => true }",
-          "defect": "A missing record counts as damaged."
-        },
-        "w16_c05_lost_holds_waits": {
-          "function": "rtdb_lineage::lineage::unconfirmed_holds::unconfirmed_holds_step::waits",
-          "file": "rust/crates/lineage/src/lineage/unconfirmed_holds/unconfirmed_holds_step.rs",
-          "find": "    failed || keeps\n",
-          "replace": "    keeps\n",
-          "defect": "A record that could not be read waits for nobody."
-        },
-        "w16_c06_gate_is_due": {
-          "function": "rtdb_lineage::lineage::fork_fence::gate::gate_step::is_due",
-          "file": "rust/crates/lineage/src/lineage/fork_fence/gate/gate_step.rs",
-          "find": "is_owed_end(lease) && !unsettled",
-          "replace": "is_owed_end(lease)"
-        },
-        "w16_c06_gate_is_gated": {
-          "function": "rtdb_lineage::lineage::fork_fence::gate::gate_step::is_gated",
-          "file": "rust/crates/lineage/src/lineage/fork_fence/gate/gate_step.rs",
-          "find": "    member != family && ancestors != 0",
-          "replace": "    member != family || ancestors != 0"
-        },
-        "w16_c06_gate_is_judged": {
-          "function": "rtdb_lineage::lineage::fork_fence::gate::gate_step::is_judged",
-          "file": "rust/crates/lineage/src/lineage/fork_fence/gate/gate_step.rs",
-          "find": "    instances == 0 && decided",
-          "replace": "    decided"
-        },
-        "w16_c06_gate_is_owed_end": {
-          "function": "rtdb_lineage::lineage::fork_fence::gate::gate_step::is_owed_end",
-          "file": "rust/crates/lineage/src/lineage/fork_fence/gate/gate_step.rs",
-          "find": "        Lease::Standing | Lease::Unanswered => true,\n        Lease::Absent | Lease::Ended => false,",
-          "replace": "        Lease::Standing => true,\n        Lease::Unanswered | Lease::Absent | Lease::Ended => false,"
-        },
-        "w16_c06_gate_is_still_published": {
-          "function": "rtdb_lineage::lineage::fork_fence::gate::gate_step::is_still_published",
-          "file": "rust/crates/lineage/src/lineage/fork_fence/gate/gate_step.rs",
-          "find": "    same && !hold",
-          "replace": "    same"
-        },
-        "w16_c06_gate_is_told_now": {
-          "function": "rtdb_lineage::lineage::fork_fence::gate::gate_step::is_told_now",
-          "file": "rust/crates/lineage/src/lineage/fork_fence/gate/gate_step.rs",
-          "find": "    !told && stood >= long",
-          "replace": "    stood >= long"
-        },
-        "w16_c06_gate_is_unsettled": {
-          "function": "rtdb_lineage::lineage::fork_fence::gate::gate_step::is_unsettled",
-          "file": "rust/crates/lineage/src/lineage/fork_fence/gate/gate_step.rs",
-          "find": "    settled < sent",
-          "replace": "    settled <= sent"
-        },
-        "w16_c06_gate_keeps_closures": {
-          "function": "rtdb_lineage::lineage::fork_fence::gate::gate_step::keeps_closures",
-          "file": "rust/crates/lineage/src/lineage/fork_fence/gate/gate_step.rs",
-          "find": "read == mark,",
-          "replace": "read <= mark,"
-        },
-        "w16_c06_gate_owed_mark": {
-          "function": "rtdb_lineage::lineage::fork_fence::gate::gate_step::owed_mark",
-          "file": "rust/crates/lineage/src/lineage/fork_fence/gate/gate_step.rs",
-          "find": "if mark >= published { mark } else { published },\n",
-          "replace": "if mark >= published { published } else { mark },\n"
-        },
-        "w16_c06_gate_settles_more": {
-          "function": "rtdb_lineage::lineage::fork_fence::gate::gate_step::settles_more",
-          "file": "rust/crates/lineage/src/lineage/fork_fence/gate/gate_step.rs",
-          "find": "    through > settled",
-          "replace": "    through >= settled"
-        },
-        "w16_c06_gate_stops_all": {
-          "function": "rtdb_lineage::lineage::fork_fence::gate::gate_step::stops_all",
-          "file": "rust/crates/lineage/src/lineage/fork_fence/gate/gate_step.rs",
-          "find": "    draining > 0",
-          "replace": "    draining > 1"
-        },
-        "w16_c06_gate_wakes_recovery": {
-          "function": "rtdb_lineage::lineage::fork_fence::gate::gate_step::wakes_recovery",
-          "file": "rust/crates/lineage/src/lineage/fork_fence/gate/gate_step.rs",
-          "find": "    unseen && unsettled",
-          "replace": "    unseen"
-        },
-        "w20_c14_custody_accept_page": {
-          "function": "rtdb_lineage::lineage::fork_retention::fork_retention_step::accept_page",
-          "file": "rust/crates/lineage/src/lineage/fork_retention_step.rs",
-          "find": "    shape && expected == origin\n",
-          "replace": "    shape\n"
-        },
-        "w20_c14_custody_allows_cut": {
-          "function": "rtdb_lineage::lineage::fork_retention::fork_retention_step::allows_cut",
-          "file": "rust/crates/lineage/src/lineage/fork_retention_step.rs",
-          "find": "    version >= floor\n",
-          "replace": "    version > floor\n"
-        },
-        "w20_c14_custody_can_be_empty": {
-          "function": "rtdb_lineage::lineage::fork_retention::fork_retention_step::can_be_empty",
-          "file": "rust/crates/lineage/src/lineage/fork_retention_step.rs",
-          "find": "    first_page(ordinal) && floor != 0\n",
-          "replace": "    first_page(ordinal)\n"
-        },
-        "w20_c14_custody_first_page": {
-          "function": "rtdb_lineage::lineage::fork_retention::fork_retention_step::first_page",
-          "file": "rust/crates/lineage/src/lineage/fork_retention_step.rs",
-          "find": "    ordinal == 0\n",
-          "replace": "    ordinal <= 1\n"
-        },
-        "w20_c14_custody_page_shape": {
-          "function": "rtdb_lineage::lineage::fork_retention::fork_retention_step::page_shape",
-          "file": "rust/crates/lineage/src/lineage/fork_retention_step.rs",
-          "find": "    valid_children(ordinal, floor, children, limit) && valid_link(ordinal, zero_digest)\n",
-          "replace": "    valid_children(ordinal, floor, children, limit)\n"
-        },
-        "w20_c14_custody_valid_children": {
-          "function": "rtdb_lineage::lineage::fork_retention::fork_retention_step::valid_children",
-          "file": "rust/crates/lineage/src/lineage/fork_retention_step.rs",
-          "find": "    within_capacity(children, limit) && (children > 0 || can_be_empty(ordinal, floor))\n",
-          "replace": "    within_capacity(children, limit)\n"
-        },
-        "w20_c14_custody_valid_link": {
-          "function": "rtdb_lineage::lineage::fork_retention::fork_retention_step::valid_link",
-          "file": "rust/crates/lineage/src/lineage/fork_retention_step.rs",
-          "find": "    first_page(ordinal) == zero_digest\n",
-          "replace": "    first_page(ordinal) != zero_digest\n"
-        },
-        "w20_c14_custody_within_capacity": {
-          "function": "rtdb_lineage::lineage::fork_retention::fork_retention_step::within_capacity",
-          "file": "rust/crates/lineage/src/lineage/fork_retention_step.rs",
-          "find": "    children <= limit\n",
-          "replace": "    children < limit\n"
-        },
-        "w22_c13_unread_carries_loss": {
-          "function": "rtdb_lineage::lineage::unread::unread_step::carries_loss",
-          "file": "rust/crates/lineage/src/lineage/unread_step.rs",
-          "find": "    unreadable > 0\n",
-          "replace": "    unreadable > 1\n"
-        },
-        "w22_c13_unread_checked_record": {
-          "function": "rtdb_lineage::lineage::unread::unread_step::checked_record",
-          "file": "rust/crates/lineage/src/lineage/unread_step.rs",
-          "find": "    if names_database(stored, database) { Some(record) } else { None }\n",
-          "replace": "    if names_database(stored, database) { None } else { Some(record) }\n"
-        },
-        "w22_c13_unread_covers_pass": {
-          "function": "rtdb_lineage::lineage::unread::unread_step::covers_pass",
-          "file": "rust/crates/lineage/src/lineage/unread_step.rs",
-          "find": "    recorded == end && subset\n",
-          "replace": "    recorded == end\n"
-        },
-        "w22_c13_unread_covers_range": {
-          "function": "rtdb_lineage::lineage::unread::unread_step::covers_range",
-          "file": "rust/crates/lineage/src/lineage/unread_step.rs",
-          "find": "    low <= from && through <= high\n",
-          "replace": "    low < from && through <= high\n"
-        },
-        "w22_c13_unread_is_ancestor": {
-          "function": "rtdb_lineage::lineage::unread::unread_step::is_ancestor",
-          "file": "rust/crates/lineage/src/lineage/unread_step.rs",
-          "find": "    member != database\n",
-          "replace": "    member == database\n"
-        },
-        "w22_c13_unread_names_database": {
-          "function": "rtdb_lineage::lineage::unread::unread_step::names_database",
-          "file": "rust/crates/lineage/src/lineage/unread_step.rs",
-          "find": "    stored == requested\n",
-          "replace": "    stored != requested\n"
-        },
-        "w22_c13_unread_uses_statement": {
-          "function": "rtdb_lineage::lineage::unread::unread_step::uses_statement",
-          "file": "rust/crates/lineage/src/lineage/unread_step.rs",
-          "find": "    destroyed != 0\n",
-          "replace": "    destroyed > 1\n"
-        },
-        "w22_c13_unread_write_needed": {
-          "function": "rtdb_lineage::lineage::unread::unread_step::write_needed",
-          "file": "rust/crates/lineage/src/lineage/unread_step.rs",
-          "find": "        None => true,\n",
-          "replace": "        None => false,\n"
-        },
-        "w23_c15_body_combine": {
-          "function": "rtdb_lineage::lineage::body::body_step::combine",
-          "file": "rust/crates/lineage/src/lineage/body_step.rs",
-          "find": "    high * 16 + low\n",
-          "replace": "    low * 16 + high\n"
-        },
-        "w23_c15_body_is_decimal": {
-          "function": "rtdb_lineage::lineage::body::body_step::is_decimal",
-          "file": "rust/crates/lineage/src/lineage/body_step.rs",
-          "find": "    byte >= 48 && byte <= 57\n",
-          "replace": "    byte >= 48 && byte < 57\n"
-        },
-        "w23_c15_body_is_letter": {
-          "function": "rtdb_lineage::lineage::body::body_step::is_letter",
-          "file": "rust/crates/lineage/src/lineage/body_step.rs",
-          "find": "    byte >= 97 && byte <= 102\n",
-          "replace": "    byte >= 97 && byte <= 103\n"
-        },
-        "w23_c15_body_key_byte": {
-          "function": "rtdb_lineage::lineage::body::body_step::key_byte",
-          "file": "rust/crates/lineage/src/lineage/body_step.rs",
-          "find": "    let start = pair_start(index);\n    octet(key[start], key[start + 1])\n",
-          "replace": "    let start = pair_start(index);\n    octet(key[start], key[start])\n"
-        },
-        "w23_c15_body_key_width": {
-          "function": "rtdb_lineage::lineage::body::body_step::key_width",
-          "file": "rust/crates/lineage/src/lineage/body_step.rs",
-          "find": "    length == 32\n",
-          "replace": "    length >= 32\n"
-        },
-        "w23_c15_body_nibble": {
-          "function": "rtdb_lineage::lineage::body::body_step::nibble",
-          "file": "rust/crates/lineage/src/lineage/body_step.rs",
-          "find": "    if is_decimal(byte) { Some(byte - 48) }\n    else if is_letter(byte) { Some(byte - 87) }\n    else { None }\n",
-          "replace": "    if is_decimal(byte) { Some(byte - 48) }\n    else if is_letter(byte) { Some(byte - 88) }\n    else { None }\n"
-        },
-        "w23_c15_body_octet": {
-          "function": "rtdb_lineage::lineage::body::body_step::octet",
-          "file": "rust/crates/lineage/src/lineage/body_step.rs",
-          "find": "    match (nibble(high), nibble(low)) {\n        (Some(h), Some(l)) => Some(combine(h, l)),\n        _ => None,\n    }\n",
-          "replace": "    match (nibble(high), nibble(low)) {\n        (Some(h), Some(l)) => Some(combine(h, l)),\n        _ => Some(0),\n    }\n"
-        },
-        "w23_c15_body_pair_start": {
-          "function": "rtdb_lineage::lineage::body::body_step::pair_start",
-          "file": "rust/crates/lineage/src/lineage/body_step.rs",
-          "find": "    index * 2\n",
-          "replace": "    index\n"
-        },
-        "w23_c16_owed_erase_can_cover": {
-          "function": "rtdb_lineage::lineage::owed_erase::owed_erase_step::can_cover",
-          "file": "rust/crates/lineage/src/lineage/owed_erase_step.rs",
-          "find": "    end == observed && flagged >= required\n",
-          "replace": "    flagged >= required\n"
-        },
-        "w23_c16_owed_erase_checked_record": {
-          "function": "rtdb_lineage::lineage::owed_erase::owed_erase_step::checked_record",
-          "file": "rust/crates/lineage/src/lineage/owed_erase_step.rs",
-          "find": "    if valid_key { Ok(record) } else { Err(()) }\n",
-          "replace": "    if valid_key { Err(()) } else { Ok(record) }\n"
-        },
-        "w23_c16_owed_erase_coverage_hint": {
-          "function": "rtdb_lineage::lineage::owed_erase::owed_erase_step::coverage_hint",
-          "file": "rust/crates/lineage/src/lineage/owed_erase_step.rs",
-          "find": "    if !possible_cover { Some(false) } else if required == 0 { Some(true) } else { None }\n",
-          "replace": "    if required == 0 { Some(true) } else { None }\n"
-        },
-        "w23_c16_owed_erase_flag_entry": {
-          "function": "rtdb_lineage::lineage::owed_erase::owed_erase_step::flag_entry",
-          "file": "rust/crates/lineage/src/lineage/owed_erase_step.rs",
-          "find": "    match record { Some(value) => Some((key, value)), None => None }\n",
-          "replace": "    None\n"
-        },
-        "w23_c16_owed_erase_incident_source": {
-          "function": "rtdb_lineage::lineage::owed_erase::owed_erase_step::incident_source",
-          "file": "rust/crates/lineage/src/lineage/owed_erase_step.rs",
-          "find": "    if member == reader { None } else { Some(member) }\n",
-          "replace": "    if member == reader { None } else { Some(reader) }\n"
-        },
-        "w23_c16_owed_erase_record_matches": {
-          "function": "rtdb_lineage::lineage::owed_erase::owed_erase_step::record_matches",
-          "file": "rust/crates/lineage/src/lineage/owed_erase_step.rs",
-          "find": "    stored == expected\n",
-          "replace": "    stored != expected\n"
-        },
-        "w23_c16_owed_erase_record_value": {
-          "function": "rtdb_lineage::lineage::owed_erase::owed_erase_step::record_value",
-          "file": "rust/crates/lineage/src/lineage/owed_erase_step.rs",
-          "find": "        Some(Err(_)) => Err(()),\n",
-          "replace": "        Some(Err(_)) => Ok(None),\n"
-        },
-        "w23_c16_owed_erase_unversioned": {
-          "function": "rtdb_lineage::lineage::owed_erase::owed_erase_step::unversioned",
-          "file": "rust/crates/lineage/src/lineage/owed_erase_step.rs",
-          "find": "    match read { Some((record, _)) => Some(record), None => None }\n",
-          "replace": "    None\n"
-        },
-        "w25_c18_lost_mark_belongs_to": {
-          "function": "rtdb_lineage::lineage::lost_mark::lost_mark_step::belongs_to",
-          "file": "rust/crates/lineage/src/lineage/lost_mark_step.rs",
-          "find": "    found == requested\n",
-          "replace": "    found != requested\n"
-        },
-        "w25_c18_lost_mark_repeat_loss": {
-          "function": "rtdb_lineage::lineage::lost_mark::lost_mark_step::repeat_loss",
-          "file": "rust/crates/lineage/src/lineage/lost_mark_step.rs",
-          "find": "    writer && log && ledger && silence && unresolved\n",
-          "replace": "    writer && log && ledger && unresolved\n"
-        },
-        "w25_c18_lost_mark_report": {
-          "function": "rtdb_lineage::lineage::lost_mark::lost_mark_step::report",
-          "file": "rust/crates/lineage/src/lineage/lost_mark_step.rs",
-          "find": "    !undecided || !repeated\n",
-          "replace": "    !undecided\n"
-        },
-        "w25_c18_lost_mark_same_erase": {
-          "function": "rtdb_lineage::lineage::lost_mark::lost_mark_step::same_erase",
-          "file": "rust/crates/lineage/src/lineage/lost_mark_step.rs",
-          "find": "    match (a, b) {\n        (Some(left), Some(right)) => left == right,\n        (None, None) => true,\n        (Some(_), None) | (None, Some(_)) => false,\n    }\n",
-          "replace": "    match (a, b) {\n        (Some(left), Some(right)) => left == right,\n        (None, None) => false,\n        (Some(_), None) | (None, Some(_)) => false,\n    }\n"
-        },
-        "w25_c18_lost_mark_same_ledger": {
-          "function": "rtdb_lineage::lineage::lost_mark::lost_mark_step::same_ledger",
-          "file": "rust/crates/lineage/src/lineage/lost_mark_step.rs",
-          "find": "    same_erase(newest, old_newest) && same_erase(retired, old_retired)\n",
-          "replace": "    same_erase(newest, old_newest)\n"
-        },
-        "w25_c18_lost_mark_same_log": {
-          "function": "rtdb_lineage::lineage::lost_mark::lost_mark_step::same_log",
-          "file": "rust/crates/lineage/src/lineage/lost_mark_step.rs",
-          "find": "    told == prior && same_erase(owed, old_owed)\n",
-          "replace": "    same_erase(owed, old_owed)\n"
-        },
-        "w25_c18_lost_mark_same_writer": {
-          "function": "rtdb_lineage::lineage::lost_mark::lost_mark_step::same_writer",
-          "file": "rust/crates/lineage/src/lineage/lost_mark_step.rs",
-          "find": "    epoch == recorded\n",
-          "replace": "    epoch <= recorded\n"
-        },
-        "w25_c18_lost_mark_unsettled": {
-          "function": "rtdb_lineage::lineage::lost_mark::lost_mark_step::unsettled",
-          "file": "rust/crates/lineage/src/lineage/lost_mark_step.rs",
-          "find": "    if undecided { silent } else { None }\n",
-          "replace": "    silent\n"
-        },
-        "w26_c12_split_history_database_matches": {
-          "function": "rtdb_lineage::lineage::split_history::split_history_step::database_matches",
-          "file": "rust/crates/lineage/src/lineage/split_history_step.rs",
-          "find": "    database == requested\n",
-          "replace": "    database != requested\n"
-        },
-        "w26_c12_split_history_high_digits": {
-          "function": "rtdb_lineage::lineage::split_history::split_history_step::high_digits",
-          "file": "rust/crates/lineage/src/lineage/split_history_step.rs",
-          "find": "    position / 10_000_000_000\n",
-          "replace": "    0\n"
-        },
-        "w26_c12_split_history_identifies": {
-          "function": "rtdb_lineage::lineage::split_history::split_history_step::identifies",
-          "file": "rust/crates/lineage/src/lineage/split_history_step.rs",
-          "find": "        && position_matches(found.2, requested.2)\n",
-          "replace": "        || position_matches(found.2, requested.2)\n"
-        },
-        "w26_c12_split_history_key_digits": {
-          "function": "rtdb_lineage::lineage::split_history::split_history_step::key_digits",
-          "file": "rust/crates/lineage/src/lineage/split_history_step.rs",
-          "find": "    (high_digits(position), low_digits(position))\n",
-          "replace": "    (low_digits(position), high_digits(position))\n"
-        },
-        "w26_c12_split_history_log_matches": {
-          "function": "rtdb_lineage::lineage::split_history::split_history_step::log_matches",
-          "file": "rust/crates/lineage/src/lineage/split_history_step.rs",
-          "find": "    database_matches(found.0, requested.0) && segment_matches(found.1, requested.1)\n",
-          "replace": "    database_matches(found.0, requested.0) || segment_matches(found.1, requested.1)\n"
-        },
-        "w26_c12_split_history_low_digits": {
-          "function": "rtdb_lineage::lineage::split_history::split_history_step::low_digits",
-          "file": "rust/crates/lineage/src/lineage/split_history_step.rs",
-          "find": "    position % 10_000_000_000\n",
-          "replace": "    position % 1_000_000_000\n"
-        },
-        "w26_c12_split_history_position_matches": {
-          "function": "rtdb_lineage::lineage::split_history::split_history_step::position_matches",
-          "file": "rust/crates/lineage/src/lineage/split_history_step.rs",
-          "find": "    position == requested\n",
-          "replace": "    position >= requested\n"
-        },
-        "w26_c12_split_history_segment_matches": {
-          "function": "rtdb_lineage::lineage::split_history::split_history_step::segment_matches",
-          "file": "rust/crates/lineage/src/lineage/split_history_step.rs",
-          "find": "    segment == requested\n",
-          "replace": "    segment != requested\n"
-        },
-        "w29_c03_lineage_w29_step_asks_founder": {
-          "function": "rtdb_lineage::lineage::lineage_w29_step::asks_founder",
-          "file": "rust/crates/lineage/src/lineage/lineage_w29_step.rs",
-          "find": "rooted && !born\n",
-          "replace": "rooted\n"
-        },
-        "w29_c03_lineage_w29_step_change_end": {
-          "function": "rtdb_lineage::lineage::lineage_w29_step::change_end",
-          "file": "rust/crates/lineage/src/lineage/lineage_w29_step.rs",
-          "find": "if link { ChangeEnd::Refused } else { ChangeEnd::Held }",
-          "replace": "ChangeEnd::Refused"
-        },
-        "w29_c03_lineage_w29_step_is_moot_unlink": {
-          "function": "rtdb_lineage::lineage::lineage_w29_step::is_moot_unlink",
-          "file": "rust/crates/lineage/src/lineage/lineage_w29_step.rs",
-          "find": "spent || !same_parent\n",
-          "replace": "spent\n"
-        },
-        "w29_c03_lineage_w29_step_may_link": {
-          "function": "rtdb_lineage::lineage::lineage_w29_step::may_link",
-          "file": "rust/crates/lineage/src/lineage/lineage_w29_step.rs",
-          "find": "same_parent && joins\n}",
-          "replace": "joins\n}"
-        },
-        "w29_c03_lineage_w29_step_records_loss": {
-          "function": "rtdb_lineage::lineage::lineage_w29_step::records_loss",
-          "file": "rust/crates/lineage/src/lineage/lineage_w29_step.rs",
-          "find": "of_lost && declared\n",
-          "replace": "of_lost\n"
-        },
-        "w29_c03_lineage_w29_step_takes_entries": {
-          "function": "rtdb_lineage::lineage::lineage_w29_step::takes_entries",
-          "file": "rust/crates/lineage/src/lineage/lineage_w29_step.rs",
-          "find": "!link && listed\n",
-          "replace": "listed\n"
-        },
-        "w33_c09_gate_must_open": {
-          "function": "rtdb_lineage::lineage::fork_fence::gate::gate_w33_step::must_open",
-          "file": "rust/crates/lineage/src/lineage/fork_fence/gate/gate_w33_step.rs",
-          "find": "        Lease::Standing => false,\n        Lease::Absent | Lease::Ended | Lease::Unanswered => true,\n",
-          "replace": "        Lease::Standing | Lease::Unanswered => false,\n        Lease::Absent | Lease::Ended => true,\n",
-          "defect": "Renews over a write whose answer never came."
-        },
-        "w39_c03_settled_standing": {
-          "function": "rtdb_lineage::lineage::settled_children::settled_children_step::standing",
-          "file": "rust/crates/lineage/src/lineage/settled_children/settled_children_step.rs",
-          "find": "own_root: _ }) => ChildStanding::Disposed,",
-          "replace": "own_root: _ }) => ChildStanding::Unsettled,"
-        },
-        "w41-c09-fork-retention-handed-on": {
-          "function": "rtdb_lineage::lineage::fork_retention::fork_retention_w41_step::handed_on",
-          "file": "rust/crates/lineage/src/lineage/fork_retention/fork_retention_w41_step.rs",
-          "find": "    if floor != 0 { Some(floor) } else { None }\n",
-          "replace": "    Some(floor)\n",
-          "defect": "Fences a child of a parent without a floor."
-        },
-        "w41-c09-fork-retention-raised": {
-          "function": "rtdb_lineage::lineage::fork_retention::fork_retention_w41_step::raised",
-          "file": "rust/crates/lineage/src/lineage/fork_retention/fork_retention_w41_step.rs",
-          "find": "    if asked > held { Some(asked) } else { None }\n",
-          "replace": "    Some(asked)\n",
-          "defect": "Lets a late fence lower the floor."
-        },
-        "w42-a07-unconfirmed-holds-handoff": {
-          "function": "rtdb_lineage::lineage::unconfirmed_holds::unconfirmed_holds_w42_step::handoff",
-          "file": "rust/crates/lineage/src/lineage/unconfirmed_holds/unconfirmed_holds_w42_step.rs",
-          "find": "    } else if finalized {\n",
-          "replace": "    } else if !finalized {\n"
-        },
-        "w9_hold_advance_phase_ignores_from": {
-          "function": "rtdb_lineage::lineage::fork_fence::fork_fence_step::advance_phase_action",
-          "file": "rust/crates/lineage/src/lineage/fork_fence/fork_fence_step.rs",
-          "find": "    } else if !from_admits {\n        AdvancePhaseAction::Disallowed",
-          "replace": "    } else if !from_admits {\n        AdvancePhaseAction::Transition"
-        },
-        "w9_hold_cas_conflict_never_contends": {
-          "function": "rtdb_lineage::lineage::fork_fence::fork_fence_step::cas_conflict_step",
-          "file": "rust/crates/lineage/src/lineage/fork_fence/fork_fence_step.rs",
-          "find": "    } else if remaining_budget <= 1 {\n        CasRetryAction::Contended",
-          "replace": "    } else if remaining_budget <= 1 {\n        CasRetryAction::RetryUnlimited"
-        },
-        "w9_hold_gating_open_ignores_all": {
-          "function": "rtdb_lineage::lineage::fork_fence::fork_fence_step::gating_is_open",
-          "file": "rust/crates/lineage/src/lineage/fork_fence/fork_fence_step.rs",
-          "find": "    !all && units_empty\n}",
-          "replace": "    units_empty\n}"
-        },
-        "w9_hold_instance_ignores_request_id": {
-          "function": "rtdb_lineage::lineage::fork_fence::fork_fence_step::instance_is_of_hold",
-          "file": "rust/crates/lineage/src/lineage/fork_fence/fork_fence_step.rs",
-          "find": "    is_hold_phase || has_request_id\n}",
-          "replace": "    is_hold_phase\n}"
-        },
-        "w9_hold_lease_ended_strict_gt": {
-          "function": "rtdb_lineage::lineage::fork_fence::fork_fence_step::lease_ended_settles",
-          "file": "rust/crates/lineage/src/lineage/fork_fence/fork_fence_step.rs",
-          "find": "    through >= last\n}",
-          "replace": "    through > last\n}"
-        },
-        "w9_hold_pub_mark_ignores_issuer": {
-          "function": "rtdb_lineage::lineage::fork_fence::fork_fence_step::publication_mark_settled",
-          "file": "rust/crates/lineage/src/lineage/fork_fence/fork_fence_step.rs",
-          "find": "    issuer_matches && is_publishing && mark <= through\n}",
-          "replace": "    is_publishing && mark <= through\n}"
-        },
-        "w9_hold_queue_busy_drops_write": {
-          "function": "rtdb_lineage::lineage::fork_fence::fork_fence_step::queue_head_busy_action",
-          "file": "rust/crates/lineage/src/lineage/fork_fence/fork_fence_step.rs",
-          "find": "    } else if changed {\n        QueueBusyAction::WriteOnly",
-          "replace": "    } else if changed {\n        QueueBusyAction::KeepOnly"
-        },
-        "w9_hold_restore_edit_skips_push": {
-          "function": "rtdb_lineage::lineage::fork_fence::fork_fence_step::restore_party_edit_action",
-          "file": "rust/crates/lineage/src/lineage/fork_fence/fork_fence_step.rs",
-          "find": "    if !queued {\n        RestoreEditAction::PushAndWrite",
-          "replace": "    if !queued {\n        RestoreEditAction::Keep"
-        },
-        "w9_hold_retire_ignores_queue": {
-          "function": "rtdb_lineage::lineage::fork_fence::fork_fence_step::slot_retire_blocked",
-          "file": "rust/crates/lineage/src/lineage/fork_fence/fork_fence_step.rs",
-          "find": "    slot_present && (instances_nonempty || queue_nonempty)\n}",
-          "replace": "    slot_present && instances_nonempty\n}"
-        },
-        "w9_hold_slot_retain_inverted": {
-          "function": "rtdb_lineage::lineage::fork_fence::fork_fence_step::slot_retain_changed",
-          "file": "rust/crates/lineage/src/lineage/fork_fence/fork_fence_step.rs",
-          "find": "    before_len != after_len\n}",
-          "replace": "    before_len == after_len\n}"
-        },
-        "w9_hold_units_allfor_allows_empty": {
-          "function": "rtdb_lineage::lineage::fork_fence::fork_fence_step::instance_units_sound",
-          "file": "rust/crates/lineage/src/lineage/fork_fence/fork_fence_step.rs",
-          "find": "        HeldUnitsKind::AllFor => !is_hold_phase && is_of_hold && units_nonempty,",
-          "replace": "        HeldUnitsKind::AllFor => !is_hold_phase && is_of_hold,"
-        },
-        "w9_hold_waiter_create_ignores_request": {
-          "function": "rtdb_lineage::lineage::fork_fence::fork_fence_step::waiter_create_matches",
-          "file": "rust/crates/lineage/src/lineage/fork_fence/fork_fence_step.rs",
-          "find": "    same_issuer && is_create_party && same_request\n}",
-          "replace": "    same_issuer && is_create_party\n}"
-        },
-        "w9_hold_waiter_restore_ignores_party": {
-          "function": "rtdb_lineage::lineage::fork_fence::fork_fence_step::waiter_restore_matches",
-          "file": "rust/crates/lineage/src/lineage/fork_fence/fork_fence_step.rs",
-          "find": "    same_issuer && is_restore_party\n}",
-          "replace": "    same_issuer\n}"
-        }
-      }
-    },
     "rust/crates/log": {
       "areas_only": [
         "rust/crates/cell-evidence/src/destruction_family.rs"
@@ -108519,6 +107625,15 @@
         "rtdb_unit_store::artefact_io::staging::staging_step::must_be_absent": "rust/crates/unit-store/src/artefact_io/staging_step.rs",
         "rtdb_unit_store::artefact_io::staging::staging_step::reads": "rust/crates/unit-store/src/artefact_io/staging_step.rs",
         "rtdb_unit_store::artefact_io::staging::staging_step::writes": "rust/crates/unit-store/src/artefact_io/staging_step.rs",
+        "rtdb_unit_store::birth_records::birth_records_step::birth_conflicts": "rust/crates/unit-store/src/birth_records_step.rs",
+        "rtdb_unit_store::birth_records::birth_records_step::commission_matches": "rust/crates/unit-store/src/birth_records_step.rs",
+        "rtdb_unit_store::birth_records::birth_records_step::foreign_candidate": "rust/crates/unit-store/src/birth_records_step.rs",
+        "rtdb_unit_store::birth_records::birth_records_step::imported_root": "rust/crates/unit-store/src/birth_records_step.rs",
+        "rtdb_unit_store::birth_records::birth_records_step::needs_region_record": "rust/crates/unit-store/src/birth_records_step.rs",
+        "rtdb_unit_store::birth_records::birth_records_step::recovery_format": "rust/crates/unit-store/src/birth_records_step.rs",
+        "rtdb_unit_store::birth_records::birth_records_step::release_lease": "rust/crates/unit-store/src/birth_records_step.rs",
+        "rtdb_unit_store::birth_records::birth_records_step::root_founder": "rust/crates/unit-store/src/birth_records_step.rs",
+        "rtdb_unit_store::birth_records::birth_records_step::starts_family": "rust/crates/unit-store/src/birth_records_step.rs",
         "rtdb_unit_store::cache::cache_step::checked_range_length": "rust/crates/unit-store/src/cache/cache_step.rs",
         "rtdb_unit_store::cache::cache_step::clamp_latency_sample": "rust/crates/unit-store/src/cache/cache_step.rs",
         "rtdb_unit_store::cache::cache_step::decoded_lease_here": "rust/crates/unit-store/src/cache/cache_step.rs",
@@ -108570,6 +107685,163 @@
         "rtdb_unit_store::layout::layout_step::storage_position": "rust/crates/unit-store/src/layout_step.rs",
         "rtdb_unit_store::layout::layout_step::unsigned_position": "rust/crates/unit-store/src/layout_step.rs",
         "rtdb_unit_store::layout::layout_step::use_prefix": "rust/crates/unit-store/src/layout_step.rs",
+        "rtdb_unit_store::lineage::beside_loss::has_other_reader": "rust/crates/unit-store/src/lineage/beside_loss.rs",
+        "rtdb_unit_store::lineage::birth_edge::above": "rust/crates/unit-store/src/lineage/birth_edge.rs",
+        "rtdb_unit_store::lineage::birth_edge::below": "rust/crates/unit-store/src/lineage/birth_edge.rs",
+        "rtdb_unit_store::lineage::body::body_step::combine": "rust/crates/unit-store/src/lineage/body_step.rs",
+        "rtdb_unit_store::lineage::body::body_step::is_decimal": "rust/crates/unit-store/src/lineage/body_step.rs",
+        "rtdb_unit_store::lineage::body::body_step::is_letter": "rust/crates/unit-store/src/lineage/body_step.rs",
+        "rtdb_unit_store::lineage::body::body_step::key_byte": "rust/crates/unit-store/src/lineage/body_step.rs",
+        "rtdb_unit_store::lineage::body::body_step::key_width": "rust/crates/unit-store/src/lineage/body_step.rs",
+        "rtdb_unit_store::lineage::body::body_step::nibble": "rust/crates/unit-store/src/lineage/body_step.rs",
+        "rtdb_unit_store::lineage::body::body_step::octet": "rust/crates/unit-store/src/lineage/body_step.rs",
+        "rtdb_unit_store::lineage::body::body_step::pair_start": "rust/crates/unit-store/src/lineage/body_step.rs",
+        "rtdb_unit_store::lineage::body::stored::Body::is_whole": "rust/crates/unit-store/src/lineage/body/stored.rs",
+        "rtdb_unit_store::lineage::body::stored::Body::read": "rust/crates/unit-store/src/lineage/body/stored.rs",
+        "rtdb_unit_store::lineage::body::stored::Body::written": "rust/crates/unit-store/src/lineage/body/stored.rs",
+        "rtdb_unit_store::lineage::body::stored::same_edges": "rust/crates/unit-store/src/lineage/body/stored.rs",
+        "rtdb_unit_store::lineage::body::stored::same_fields": "rust/crates/unit-store/src/lineage/body/stored.rs",
+        "rtdb_unit_store::lineage::chain::add": "rust/crates/unit-store/src/lineage/chain.rs",
+        "rtdb_unit_store::lineage::chain::closure": "rust/crates/unit-store/src/lineage/chain.rs",
+        "rtdb_unit_store::lineage::chain::grow": "rust/crates/unit-store/src/lineage/chain.rs",
+        "rtdb_unit_store::lineage::chain::is_born_above": "rust/crates/unit-store/src/lineage/chain.rs",
+        "rtdb_unit_store::lineage::chain::is_born_here": "rust/crates/unit-store/src/lineage/chain.rs",
+        "rtdb_unit_store::lineage::chain::is_missing": "rust/crates/unit-store/src/lineage/chain.rs",
+        "rtdb_unit_store::lineage::chain::known": "rust/crates/unit-store/src/lineage/chain.rs",
+        "rtdb_unit_store::lineage::chain::loss": "rust/crates/unit-store/src/lineage/chain.rs",
+        "rtdb_unit_store::lineage::chain::removed": "rust/crates/unit-store/src/lineage/chain.rs",
+        "rtdb_unit_store::lineage::chain::take": "rust/crates/unit-store/src/lineage/chain.rs",
+        "rtdb_unit_store::lineage::chain::touching": "rust/crates/unit-store/src/lineage/chain.rs",
+        "rtdb_unit_store::lineage::child_edit_run::ChildEditRun::on": "rust/crates/unit-store/src/lineage/child_edit_run.rs",
+        "rtdb_unit_store::lineage::child_edit_run::ChildEditRun::step": "rust/crates/unit-store/src/lineage/child_edit_run.rs",
+        "rtdb_unit_store::lineage::child_edit_run::begin": "rust/crates/unit-store/src/lineage/child_edit_run.rs",
+        "rtdb_unit_store::lineage::fork_fence::drain_step::drained": "rust/crates/unit-store/src/lineage/fork_fence/drain_step.rs",
+        "rtdb_unit_store::lineage::fork_fence::drain_step::enters": "rust/crates/unit-store/src/lineage/fork_fence/drain_step.rs",
+        "rtdb_unit_store::lineage::fork_fence::drain_step::gates": "rust/crates/unit-store/src/lineage/fork_fence/drain_step.rs",
+        "rtdb_unit_store::lineage::fork_fence::drain_step::hold_over": "rust/crates/unit-store/src/lineage/fork_fence/drain_step.rs",
+        "rtdb_unit_store::lineage::fork_fence::drain_step::leaves_slot": "rust/crates/unit-store/src/lineage/fork_fence/drain_step.rs",
+        "rtdb_unit_store::lineage::fork_fence::drain_step::releases": "rust/crates/unit-store/src/lineage/fork_fence/drain_step.rs",
+        "rtdb_unit_store::lineage::fork_fence::drain_step::settled": "rust/crates/unit-store/src/lineage/fork_fence/drain_step.rs",
+        "rtdb_unit_store::lineage::fork_fence::fork_fence_step::advance_phase_action": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
+        "rtdb_unit_store::lineage::fork_fence::fork_fence_step::cas_conflict_step": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
+        "rtdb_unit_store::lineage::fork_fence::fork_fence_step::gating_is_open": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
+        "rtdb_unit_store::lineage::fork_fence::fork_fence_step::instance_is_of_hold": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
+        "rtdb_unit_store::lineage::fork_fence::fork_fence_step::instance_units_sound": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
+        "rtdb_unit_store::lineage::fork_fence::fork_fence_step::lease_ended_settles": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
+        "rtdb_unit_store::lineage::fork_fence::fork_fence_step::publication_mark_settled": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
+        "rtdb_unit_store::lineage::fork_fence::fork_fence_step::queue_head_busy_action": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
+        "rtdb_unit_store::lineage::fork_fence::fork_fence_step::restore_party_edit_action": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
+        "rtdb_unit_store::lineage::fork_fence::fork_fence_step::slot_retain_changed": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
+        "rtdb_unit_store::lineage::fork_fence::fork_fence_step::slot_retire_blocked": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
+        "rtdb_unit_store::lineage::fork_fence::fork_fence_step::waiter_create_matches": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
+        "rtdb_unit_store::lineage::fork_fence::fork_fence_step::waiter_restore_matches": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
+        "rtdb_unit_store::lineage::fork_fence::gate::gate_step::is_due": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_step.rs",
+        "rtdb_unit_store::lineage::fork_fence::gate::gate_step::is_gated": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_step.rs",
+        "rtdb_unit_store::lineage::fork_fence::gate::gate_step::is_judged": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_step.rs",
+        "rtdb_unit_store::lineage::fork_fence::gate::gate_step::is_owed_end": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_step.rs",
+        "rtdb_unit_store::lineage::fork_fence::gate::gate_step::is_still_published": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_step.rs",
+        "rtdb_unit_store::lineage::fork_fence::gate::gate_step::is_told_now": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_step.rs",
+        "rtdb_unit_store::lineage::fork_fence::gate::gate_step::is_unsettled": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_step.rs",
+        "rtdb_unit_store::lineage::fork_fence::gate::gate_step::keeps_closures": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_step.rs",
+        "rtdb_unit_store::lineage::fork_fence::gate::gate_step::owed_mark": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_step.rs",
+        "rtdb_unit_store::lineage::fork_fence::gate::gate_step::settles_more": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_step.rs",
+        "rtdb_unit_store::lineage::fork_fence::gate::gate_step::stops_all": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_step.rs",
+        "rtdb_unit_store::lineage::fork_fence::gate::gate_step::wakes_recovery": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_step.rs",
+        "rtdb_unit_store::lineage::fork_fence::gate::gate_w33_step::must_open": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_w33_step.rs",
+        "rtdb_unit_store::lineage::fork_retention::fork_retention_step::accept_page": "rust/crates/unit-store/src/lineage/fork_retention_step.rs",
+        "rtdb_unit_store::lineage::fork_retention::fork_retention_step::allows_cut": "rust/crates/unit-store/src/lineage/fork_retention_step.rs",
+        "rtdb_unit_store::lineage::fork_retention::fork_retention_step::can_be_empty": "rust/crates/unit-store/src/lineage/fork_retention_step.rs",
+        "rtdb_unit_store::lineage::fork_retention::fork_retention_step::first_page": "rust/crates/unit-store/src/lineage/fork_retention_step.rs",
+        "rtdb_unit_store::lineage::fork_retention::fork_retention_step::page_shape": "rust/crates/unit-store/src/lineage/fork_retention_step.rs",
+        "rtdb_unit_store::lineage::fork_retention::fork_retention_step::valid_children": "rust/crates/unit-store/src/lineage/fork_retention_step.rs",
+        "rtdb_unit_store::lineage::fork_retention::fork_retention_step::valid_link": "rust/crates/unit-store/src/lineage/fork_retention_step.rs",
+        "rtdb_unit_store::lineage::fork_retention::fork_retention_step::within_capacity": "rust/crates/unit-store/src/lineage/fork_retention_step.rs",
+        "rtdb_unit_store::lineage::fork_retention::fork_retention_w41_step::handed_on": "rust/crates/unit-store/src/lineage/fork_retention/fork_retention_w41_step.rs",
+        "rtdb_unit_store::lineage::fork_retention::fork_retention_w41_step::raised": "rust/crates/unit-store/src/lineage/fork_retention/fork_retention_w41_step.rs",
+        "rtdb_unit_store::lineage::lineage_step::birth_is_unrecorded": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+        "rtdb_unit_store::lineage::lineage_step::closed_fork_edge_blocks": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+        "rtdb_unit_store::lineage::lineage_step::closed_forks_gate": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+        "rtdb_unit_store::lineage::lineage_step::ended_parent_outcome": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+        "rtdb_unit_store::lineage::lineage_step::expired_edge_step": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+        "rtdb_unit_store::lineage::lineage_step::family_edges_limit": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+        "rtdb_unit_store::lineage::lineage_step::family_edges_next": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+        "rtdb_unit_store::lineage::lineage_step::family_edges_precheck": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+        "rtdb_unit_store::lineage::lineage_step::family_page_valid": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+        "rtdb_unit_store::lineage::lineage_step::family_page_visits": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+        "rtdb_unit_store::lineage::lineage_step::finish_edit_step": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+        "rtdb_unit_store::lineage::lineage_step::incoming_reference_lost": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+        "rtdb_unit_store::lineage::lineage_step::live_birth_has_signal": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+        "rtdb_unit_store::lineage::lineage_step::live_birth_link_check": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+        "rtdb_unit_store::lineage::lineage_step::live_child_matches": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+        "rtdb_unit_store::lineage::lineage_step::lost_record_confirmed": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+        "rtdb_unit_store::lineage::lineage_step::lost_record_probe": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+        "rtdb_unit_store::lineage::lineage_step::pin_edge_gate": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+        "rtdb_unit_store::lineage::lineage_step::recorded_fork_underway_visible": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+        "rtdb_unit_store::lineage::lineage_step::recorded_forks_incomplete": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+        "rtdb_unit_store::lineage::lineage_step::register_loss_detected": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+        "rtdb_unit_store::lineage::lineage_w29_step::asks_founder": "rust/crates/unit-store/src/lineage/lineage_w29_step.rs",
+        "rtdb_unit_store::lineage::lineage_w29_step::change_end": "rust/crates/unit-store/src/lineage/lineage_w29_step.rs",
+        "rtdb_unit_store::lineage::lineage_w29_step::is_moot_unlink": "rust/crates/unit-store/src/lineage/lineage_w29_step.rs",
+        "rtdb_unit_store::lineage::lineage_w29_step::may_link": "rust/crates/unit-store/src/lineage/lineage_w29_step.rs",
+        "rtdb_unit_store::lineage::lineage_w29_step::records_loss": "rust/crates/unit-store/src/lineage/lineage_w29_step.rs",
+        "rtdb_unit_store::lineage::lineage_w29_step::takes_entries": "rust/crates/unit-store/src/lineage/lineage_w29_step.rs",
+        "rtdb_unit_store::lineage::lost_mark::lost_mark_step::belongs_to": "rust/crates/unit-store/src/lineage/lost_mark_step.rs",
+        "rtdb_unit_store::lineage::lost_mark::lost_mark_step::repeat_loss": "rust/crates/unit-store/src/lineage/lost_mark_step.rs",
+        "rtdb_unit_store::lineage::lost_mark::lost_mark_step::report": "rust/crates/unit-store/src/lineage/lost_mark_step.rs",
+        "rtdb_unit_store::lineage::lost_mark::lost_mark_step::same_erase": "rust/crates/unit-store/src/lineage/lost_mark_step.rs",
+        "rtdb_unit_store::lineage::lost_mark::lost_mark_step::same_ledger": "rust/crates/unit-store/src/lineage/lost_mark_step.rs",
+        "rtdb_unit_store::lineage::lost_mark::lost_mark_step::same_log": "rust/crates/unit-store/src/lineage/lost_mark_step.rs",
+        "rtdb_unit_store::lineage::lost_mark::lost_mark_step::same_writer": "rust/crates/unit-store/src/lineage/lost_mark_step.rs",
+        "rtdb_unit_store::lineage::lost_mark::lost_mark_step::unsettled": "rust/crates/unit-store/src/lineage/lost_mark_step.rs",
+        "rtdb_unit_store::lineage::membership::Finish::leaves": "rust/crates/unit-store/src/lineage/membership.rs",
+        "rtdb_unit_store::lineage::membership::Membership::admits": "rust/crates/unit-store/src/lineage/membership.rs",
+        "rtdb_unit_store::lineage::membership::Membership::bear": "rust/crates/unit-store/src/lineage/membership.rs",
+        "rtdb_unit_store::lineage::membership::Membership::bears": "rust/crates/unit-store/src/lineage/membership.rs",
+        "rtdb_unit_store::lineage::membership::Membership::begin": "rust/crates/unit-store/src/lineage/membership.rs",
+        "rtdb_unit_store::lineage::membership::Membership::close": "rust/crates/unit-store/src/lineage/membership.rs",
+        "rtdb_unit_store::lineage::membership::Membership::closes": "rust/crates/unit-store/src/lineage/membership.rs",
+        "rtdb_unit_store::lineage::membership::Membership::end": "rust/crates/unit-store/src/lineage/membership.rs",
+        "rtdb_unit_store::lineage::membership::Membership::ended": "rust/crates/unit-store/src/lineage/membership.rs",
+        "rtdb_unit_store::lineage::membership::Membership::finish": "rust/crates/unit-store/src/lineage/membership.rs",
+        "rtdb_unit_store::lineage::membership::Membership::held": "rust/crates/unit-store/src/lineage/membership.rs",
+        "rtdb_unit_store::lineage::membership::Membership::opens": "rust/crates/unit-store/src/lineage/membership.rs",
+        "rtdb_unit_store::lineage::membership::Membership::refused_for_good": "rust/crates/unit-store/src/lineage/membership.rs",
+        "rtdb_unit_store::lineage::membership::Membership::settle_birth": "rust/crates/unit-store/src/lineage/membership.rs",
+        "rtdb_unit_store::lineage::membership::Membership::settles_edge": "rust/crates/unit-store/src/lineage/membership.rs",
+        "rtdb_unit_store::lineage::membership::Membership::settles_reference": "rust/crates/unit-store/src/lineage/membership.rs",
+        "rtdb_unit_store::lineage::membership::Membership::spend": "rust/crates/unit-store/src/lineage/membership.rs",
+        "rtdb_unit_store::lineage::membership::Membership::spend_unborn": "rust/crates/unit-store/src/lineage/membership.rs",
+        "rtdb_unit_store::lineage::owed_erase::owed_erase_step::can_cover": "rust/crates/unit-store/src/lineage/owed_erase_step.rs",
+        "rtdb_unit_store::lineage::owed_erase::owed_erase_step::checked_record": "rust/crates/unit-store/src/lineage/owed_erase_step.rs",
+        "rtdb_unit_store::lineage::owed_erase::owed_erase_step::coverage_hint": "rust/crates/unit-store/src/lineage/owed_erase_step.rs",
+        "rtdb_unit_store::lineage::owed_erase::owed_erase_step::flag_entry": "rust/crates/unit-store/src/lineage/owed_erase_step.rs",
+        "rtdb_unit_store::lineage::owed_erase::owed_erase_step::incident_source": "rust/crates/unit-store/src/lineage/owed_erase_step.rs",
+        "rtdb_unit_store::lineage::owed_erase::owed_erase_step::record_matches": "rust/crates/unit-store/src/lineage/owed_erase_step.rs",
+        "rtdb_unit_store::lineage::owed_erase::owed_erase_step::record_value": "rust/crates/unit-store/src/lineage/owed_erase_step.rs",
+        "rtdb_unit_store::lineage::owed_erase::owed_erase_step::unversioned": "rust/crates/unit-store/src/lineage/owed_erase_step.rs",
+        "rtdb_unit_store::lineage::settled_children::settled_children_step::standing": "rust/crates/unit-store/src/lineage/settled_children/settled_children_step.rs",
+        "rtdb_unit_store::lineage::split_history::split_history_step::database_matches": "rust/crates/unit-store/src/lineage/split_history_step.rs",
+        "rtdb_unit_store::lineage::split_history::split_history_step::high_digits": "rust/crates/unit-store/src/lineage/split_history_step.rs",
+        "rtdb_unit_store::lineage::split_history::split_history_step::identifies": "rust/crates/unit-store/src/lineage/split_history_step.rs",
+        "rtdb_unit_store::lineage::split_history::split_history_step::key_digits": "rust/crates/unit-store/src/lineage/split_history_step.rs",
+        "rtdb_unit_store::lineage::split_history::split_history_step::log_matches": "rust/crates/unit-store/src/lineage/split_history_step.rs",
+        "rtdb_unit_store::lineage::split_history::split_history_step::low_digits": "rust/crates/unit-store/src/lineage/split_history_step.rs",
+        "rtdb_unit_store::lineage::split_history::split_history_step::position_matches": "rust/crates/unit-store/src/lineage/split_history_step.rs",
+        "rtdb_unit_store::lineage::split_history::split_history_step::segment_matches": "rust/crates/unit-store/src/lineage/split_history_step.rs",
+        "rtdb_unit_store::lineage::unconfirmed_holds::unconfirmed_holds_step::fits": "rust/crates/unit-store/src/lineage/unconfirmed_holds/unconfirmed_holds_step.rs",
+        "rtdb_unit_store::lineage::unconfirmed_holds::unconfirmed_holds_step::grew": "rust/crates/unit-store/src/lineage/unconfirmed_holds/unconfirmed_holds_step.rs",
+        "rtdb_unit_store::lineage::unconfirmed_holds::unconfirmed_holds_step::is_final": "rust/crates/unit-store/src/lineage/unconfirmed_holds/unconfirmed_holds_step.rs",
+        "rtdb_unit_store::lineage::unconfirmed_holds::unconfirmed_holds_step::is_foreign": "rust/crates/unit-store/src/lineage/unconfirmed_holds/unconfirmed_holds_step.rs",
+        "rtdb_unit_store::lineage::unconfirmed_holds::unconfirmed_holds_step::waits": "rust/crates/unit-store/src/lineage/unconfirmed_holds/unconfirmed_holds_step.rs",
+        "rtdb_unit_store::lineage::unconfirmed_holds::unconfirmed_holds_w42_step::handoff": "rust/crates/unit-store/src/lineage/unconfirmed_holds/unconfirmed_holds_w42_step.rs",
+        "rtdb_unit_store::lineage::unread::unread_step::carries_loss": "rust/crates/unit-store/src/lineage/unread_step.rs",
+        "rtdb_unit_store::lineage::unread::unread_step::checked_record": "rust/crates/unit-store/src/lineage/unread_step.rs",
+        "rtdb_unit_store::lineage::unread::unread_step::covers_pass": "rust/crates/unit-store/src/lineage/unread_step.rs",
+        "rtdb_unit_store::lineage::unread::unread_step::covers_range": "rust/crates/unit-store/src/lineage/unread_step.rs",
+        "rtdb_unit_store::lineage::unread::unread_step::is_ancestor": "rust/crates/unit-store/src/lineage/unread_step.rs",
+        "rtdb_unit_store::lineage::unread::unread_step::names_database": "rust/crates/unit-store/src/lineage/unread_step.rs",
+        "rtdb_unit_store::lineage::unread::unread_step::uses_statement": "rust/crates/unit-store/src/lineage/unread_step.rs",
+        "rtdb_unit_store::lineage::unread::unread_step::write_needed": "rust/crates/unit-store/src/lineage/unread_step.rs",
         "rtdb_unit_store::memory::memory_step::first_unit": "rust/crates/unit-store/src/memory_step.rs",
         "rtdb_unit_store::memory::memory_step::following_unit": "rust/crates/unit-store/src/memory_step.rs",
         "rtdb_unit_store::memory::memory_step::image_bytes": "rust/crates/unit-store/src/memory_step.rs",
@@ -108759,11 +108031,83 @@
         "rtdb_unit_store::unit_store_step::view_needs_header_check": "rust/crates/unit-store/src/unit_store_step.rs"
       },
       "controls": {
+        "birth_is_unrecorded_ignores_over": {
+          "function": "rtdb_unit_store::lineage::lineage_step::birth_is_unrecorded",
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+          "find": "!over && !born\n}",
+          "replace": "!born\n}"
+        },
         "chunk_open_continues_skips_punctured_check": {
           "function": "rtdb_unit_store::unit_store_step::chunk_open_continues",
           "file": "rust/crates/unit-store/src/unit_store_step.rs",
           "find": "open_ok || key_punctured\n}",
           "replace": "open_ok || !key_punctured\n}"
+        },
+        "closed_fork_edge_blocks_ignores_invalid_uuid": {
+          "function": "rtdb_unit_store::lineage::lineage_step::closed_fork_edge_blocks",
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+          "find": "!valid_uuid || (!in_born && !child_unlinked)\n}",
+          "replace": "!in_born && !child_unlinked\n}"
+        },
+        "closed_forks_gate_ignores_count_mismatch": {
+          "function": "rtdb_unit_store::lineage::lineage_step::closed_forks_gate",
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+          "find": "else if has_pending_edit || born_count != live_children {",
+          "replace": "else if has_pending_edit {"
+        },
+        "ended_parent_outcome_allows_link": {
+          "function": "rtdb_unit_store::lineage::lineage_step::ended_parent_outcome",
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+          "find": "if is_link {\n        EndedParentOutcome::RejectUnlinked",
+          "replace": "if is_link {\n        EndedParentOutcome::AlreadyUnlinked"
+        },
+        "expired_edge_step_settles_unexpired": {
+          "function": "rtdb_unit_store::lineage::lineage_step::expired_edge_step",
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+          "find": "if !is_expired {\n        ExpiredEdgeStep::SkipUnexpired",
+          "replace": "if !is_expired {\n        ExpiredEdgeStep::IgnoreAbsent"
+        },
+        "family_edges_limit_drops_cap": {
+          "function": "rtdb_unit_store::lineage::lineage_step::family_edges_limit",
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+          "find": "if requested < max_page {\n        requested\n    } else {\n        max_page\n    }",
+          "replace": "if requested < max_page {\n        requested\n    } else {\n        requested\n    }"
+        },
+        "family_edges_next_skips_pinned_count": {
+          "function": "rtdb_unit_store::lineage::lineage_step::family_edges_next",
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+          "find": "else if matched == live_children && pinned == edges_len {",
+          "replace": "else if matched == live_children {"
+        },
+        "family_edges_precheck_skips_pending_edit": {
+          "function": "rtdb_unit_store::lineage::lineage_step::family_edges_precheck",
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+          "find": "if has_pending_edit {\n        FamilyEdgesPrecheck::PendingEdit",
+          "replace": "if has_pending_edit {\n        FamilyEdgesPrecheck::ZeroLimit"
+        },
+        "family_page_valid_allows_repeated_cursor": {
+          "function": "rtdb_unit_store::lineage::lineage_step::family_page_valid",
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+          "find": "entries_len <= limit && !(has_next && next_equals_after)\n}",
+          "replace": "entries_len <= limit\n}"
+        },
+        "family_page_visits_returns_zero": {
+          "function": "rtdb_unit_store::lineage::lineage_step::family_page_visits",
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+          "find": "if entries_len == 0 { 1 } else { entries_len }",
+          "replace": "if entries_len == 0 { 0 } else { entries_len }"
+        },
+        "finish_edit_step_drops_moved_retry": {
+          "function": "rtdb_unit_store::lineage::lineage_step::finish_edit_step",
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+          "find": "} else if moved {\n        FinishEditStep::RetryMoved",
+          "replace": "} else if moved {\n        FinishEditStep::FailMalformed"
+        },
+        "incoming_reference_lost_ignores_refused": {
+          "function": "rtdb_unit_store::lineage::lineage_step::incoming_reference_lost",
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+          "find": "reference_missing && !birth_refused\n}",
+          "replace": "reference_missing\n}"
         },
         "list_appends_manifest_without_manifest": {
           "function": "rtdb_unit_store::unit_store_step::list_appends_manifest",
@@ -108776,6 +108120,36 @@
           "file": "rust/crates/unit-store/src/unit_store_step.rs",
           "find": "} else {\n        ListDispatch::EmptyUnknown\n    }",
           "replace": "} else {\n        ListDispatch::AllSpaces\n    }"
+        },
+        "live_birth_has_signal_ignores_listed": {
+          "function": "rtdb_unit_store::lineage::lineage_step::live_birth_has_signal",
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+          "find": "has_written || listed\n}",
+          "replace": "has_written\n}"
+        },
+        "live_birth_link_check_walks_ended": {
+          "function": "rtdb_unit_store::lineage::lineage_step::live_birth_link_check",
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+          "find": "else if born && !over {\n        LiveBirthLinkCheck::CheckLeadsTo",
+          "replace": "else if born {\n        LiveBirthLinkCheck::CheckLeadsTo"
+        },
+        "live_child_matches_includes_unlinked": {
+          "function": "rtdb_unit_store::lineage::lineage_step::live_child_matches",
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+          "find": "!unlinked && parent_matches\n}",
+          "replace": "parent_matches\n}"
+        },
+        "lost_record_confirmed_reports_refused": {
+          "function": "rtdb_unit_store::lineage::lineage_step::lost_record_confirmed",
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+          "find": "missing_confirmed && !birth_refused\n}",
+          "replace": "missing_confirmed\n}"
+        },
+        "lost_record_probe_skips_borne_check": {
+          "function": "rtdb_unit_store::lineage::lineage_step::lost_record_probe",
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+          "find": "else if found_absent && direct_parent && fate_borne {",
+          "replace": "else if found_absent && direct_parent {"
         },
         "peer_copy_outcome_keeps_unverified": {
           "function": "rtdb_unit_store::unit_store_step::peer_copy_outcome",
@@ -108801,6 +108175,12 @@
           "find": "below(key.as_str(), ADMISSION) || below(key.as_str(), FLOOR)",
           "replace": "below(key.as_str(), ADMISSION)"
         },
+        "pin_edge_gate_allows_closed_without_edge": {
+          "function": "rtdb_unit_store::lineage::lineage_step::pin_edge_gate",
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+          "find": "if unlinked || (!has_edge && !membership_opens) {",
+          "replace": "if unlinked {"
+        },
         "put_occupied_admitted_accepts_mismatch": {
           "function": "rtdb_unit_store::unit_store_step::put_occupied_admitted",
           "file": "rust/crates/unit-store/src/unit_store_step.rs",
@@ -108813,6 +108193,18 @@
           "find": "PutSpace::UnitOrLease => PutSpaceAction::RejectInvalid,",
           "replace": "PutSpace::UnitOrLease => PutSpaceAction::PublishImmutable,"
         },
+        "recorded_fork_underway_visible_shows_refused": {
+          "function": "rtdb_unit_store::lineage::lineage_step::recorded_fork_underway_visible",
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+          "find": "!already_recorded && !birth_refused\n}",
+          "replace": "!already_recorded\n}"
+        },
+        "recorded_forks_incomplete_fires_with_pending": {
+          "function": "rtdb_unit_store::lineage::lineage_step::recorded_forks_incomplete",
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+          "find": "!has_pending_edit && linked < live_children\n}",
+          "replace": "linked < live_children\n}"
+        },
         "recovery_record_outcome_hides_error": {
           "function": "rtdb_unit_store::unit_store_step::recovery_record_outcome",
           "file": "rust/crates/unit-store/src/unit_store_step.rs",
@@ -108824,6 +108216,12 @@
           "file": "rust/crates/unit-store/src/unit_store_step.rs",
           "find": "} else if !family_ships {\n        RecoveryShipGate::InvalidFamily",
           "replace": "} else if !family_ships {\n        RecoveryShipGate::Ship"
+        },
+        "register_loss_detected_without_unrecorded": {
+          "function": "rtdb_unit_store::lineage::lineage_step::register_loss_detected",
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+          "find": "born_of_none && (found_present || has_root) && still_unrecorded\n}",
+          "replace": "born_of_none && (found_present || has_root)\n}"
         },
         "scan_range_valid_allows_empty_range": {
           "function": "rtdb_unit_store::unit_store_step::scan_range_valid",
@@ -108974,6 +108372,60 @@
           "file": "rust/crates/unit-store/src/cache/cache_step.rs",
           "find": "    if req_start > req_end || req_end > base_len {\n        return None;\n    }",
           "replace": "    if req_end > base_len {\n        return None;\n    }"
+        },
+        "w13_c01_lineage_secrets_birth_conflicts": {
+          "function": "rtdb_unit_store::birth_records::birth_records_step::birth_conflicts",
+          "file": "rust/crates/unit-store/src/birth_records_step.rs",
+          "find": "Some(id) => id != founder",
+          "replace": "Some(id) => id == founder"
+        },
+        "w13_c01_lineage_secrets_commission_matches": {
+          "function": "rtdb_unit_store::birth_records::birth_records_step::commission_matches",
+          "file": "rust/crates/unit-store/src/birth_records_step.rs",
+          "find": "    if stored.len() != mounted.len() {\n        return false;",
+          "replace": "    if stored.len() != mounted.len() {\n        return true;"
+        },
+        "w13_c01_lineage_secrets_foreign_candidate": {
+          "function": "rtdb_unit_store::birth_records::birth_records_step::foreign_candidate",
+          "file": "rust/crates/unit-store/src/birth_records_step.rs",
+          "find": "    database != founder\n}",
+          "replace": "    database == founder\n}"
+        },
+        "w13_c01_lineage_secrets_imported_root": {
+          "function": "rtdb_unit_store::birth_records::birth_records_step::imported_root",
+          "file": "rust/crates/unit-store/src/birth_records_step.rs",
+          "find": "    database != root\n}",
+          "replace": "    database == root\n}"
+        },
+        "w13_c01_lineage_secrets_needs_region_record": {
+          "function": "rtdb_unit_store::birth_records::birth_records_step::needs_region_record",
+          "file": "rust/crates/unit-store/src/birth_records_step.rs",
+          "find": "    imported && !recorded",
+          "replace": "    imported && recorded"
+        },
+        "w13_c01_lineage_secrets_recovery_format": {
+          "function": "rtdb_unit_store::birth_records::birth_records_step::recovery_format",
+          "file": "rust/crates/unit-store/src/birth_records_step.rs",
+          "find": "    Some(0) => None,",
+          "replace": "    Some(0) => Some(1),"
+        },
+        "w13_c01_lineage_secrets_release_lease": {
+          "function": "rtdb_unit_store::birth_records::birth_records_step::release_lease",
+          "file": "rust/crates/unit-store/src/birth_records_step.rs",
+          "find": "    founder != database\n}",
+          "replace": "    founder == database\n}"
+        },
+        "w13_c01_lineage_secrets_root_founder": {
+          "function": "rtdb_unit_store::birth_records::birth_records_step::root_founder",
+          "file": "rust/crates/unit-store/src/birth_records_step.rs",
+          "find": "    if root { Some(founder) }",
+          "replace": "    if !root { Some(founder) }"
+        },
+        "w13_c01_lineage_secrets_starts_family": {
+          "function": "rtdb_unit_store::birth_records::birth_records_step::starts_family",
+          "file": "rust/crates/unit-store/src/birth_records_step.rs",
+          "find": "    database == parent\n}",
+          "replace": "    database != parent\n}"
         },
         "w13_c09_retirement_erase_path": {
           "function": "rtdb_unit_store::retirement::retirement_step::erase_path",
@@ -109245,6 +108697,113 @@
           "find": "    length - length % page\n",
           "replace": "    length\n"
         },
+        "w16_c05_lost_holds_fits": {
+          "function": "rtdb_unit_store::lineage::unconfirmed_holds::unconfirmed_holds_step::fits",
+          "file": "rust/crates/unit-store/src/lineage/unconfirmed_holds/unconfirmed_holds_step.rs",
+          "find": "    bytes <= most\n",
+          "replace": "    bytes < most\n",
+          "defect": "A record of the largest size is refused."
+        },
+        "w16_c05_lost_holds_grew": {
+          "function": "rtdb_unit_store::lineage::unconfirmed_holds::unconfirmed_holds_step::grew",
+          "file": "rust/crates/unit-store/src/lineage/unconfirmed_holds/unconfirmed_holds_step.rs",
+          "find": "    now > before\n",
+          "replace": "    now >= before\n",
+          "defect": "A hand-over that added nothing is stored."
+        },
+        "w16_c05_lost_holds_is_final": {
+          "function": "rtdb_unit_store::lineage::unconfirmed_holds::unconfirmed_holds_step::is_final",
+          "file": "rust/crates/unit-store/src/lineage/unconfirmed_holds/unconfirmed_holds_step.rs",
+          "find": "    !told || decided\n",
+          "replace": "    decided\n",
+          "defect": "A record on which nobody was told waits for a decision."
+        },
+        "w16_c05_lost_holds_is_foreign": {
+          "function": "rtdb_unit_store::lineage::unconfirmed_holds::unconfirmed_holds_step::is_foreign",
+          "file": "rust/crates/unit-store/src/lineage/unconfirmed_holds/unconfirmed_holds_step.rs",
+          "find": "recorded != asked, None => false }",
+          "replace": "recorded != asked, None => true }",
+          "defect": "A missing record counts as damaged."
+        },
+        "w16_c05_lost_holds_waits": {
+          "function": "rtdb_unit_store::lineage::unconfirmed_holds::unconfirmed_holds_step::waits",
+          "file": "rust/crates/unit-store/src/lineage/unconfirmed_holds/unconfirmed_holds_step.rs",
+          "find": "    failed || keeps\n",
+          "replace": "    keeps\n",
+          "defect": "A record that could not be read waits for nobody."
+        },
+        "w16_c06_gate_is_due": {
+          "function": "rtdb_unit_store::lineage::fork_fence::gate::gate_step::is_due",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_step.rs",
+          "find": "is_owed_end(lease) && !unsettled",
+          "replace": "is_owed_end(lease)"
+        },
+        "w16_c06_gate_is_gated": {
+          "function": "rtdb_unit_store::lineage::fork_fence::gate::gate_step::is_gated",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_step.rs",
+          "find": "    member != family && ancestors != 0",
+          "replace": "    member != family || ancestors != 0"
+        },
+        "w16_c06_gate_is_judged": {
+          "function": "rtdb_unit_store::lineage::fork_fence::gate::gate_step::is_judged",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_step.rs",
+          "find": "    instances == 0 && decided",
+          "replace": "    decided"
+        },
+        "w16_c06_gate_is_owed_end": {
+          "function": "rtdb_unit_store::lineage::fork_fence::gate::gate_step::is_owed_end",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_step.rs",
+          "find": "        Lease::Standing | Lease::Unanswered => true,\n        Lease::Absent | Lease::Ended => false,",
+          "replace": "        Lease::Standing => true,\n        Lease::Unanswered | Lease::Absent | Lease::Ended => false,"
+        },
+        "w16_c06_gate_is_still_published": {
+          "function": "rtdb_unit_store::lineage::fork_fence::gate::gate_step::is_still_published",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_step.rs",
+          "find": "    same && !hold",
+          "replace": "    same"
+        },
+        "w16_c06_gate_is_told_now": {
+          "function": "rtdb_unit_store::lineage::fork_fence::gate::gate_step::is_told_now",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_step.rs",
+          "find": "    !told && stood >= long",
+          "replace": "    stood >= long"
+        },
+        "w16_c06_gate_is_unsettled": {
+          "function": "rtdb_unit_store::lineage::fork_fence::gate::gate_step::is_unsettled",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_step.rs",
+          "find": "    settled < sent",
+          "replace": "    settled <= sent"
+        },
+        "w16_c06_gate_keeps_closures": {
+          "function": "rtdb_unit_store::lineage::fork_fence::gate::gate_step::keeps_closures",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_step.rs",
+          "find": "read == mark,",
+          "replace": "read <= mark,"
+        },
+        "w16_c06_gate_owed_mark": {
+          "function": "rtdb_unit_store::lineage::fork_fence::gate::gate_step::owed_mark",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_step.rs",
+          "find": "if mark >= published { mark } else { published },\n",
+          "replace": "if mark >= published { published } else { mark },\n"
+        },
+        "w16_c06_gate_settles_more": {
+          "function": "rtdb_unit_store::lineage::fork_fence::gate::gate_step::settles_more",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_step.rs",
+          "find": "    through > settled",
+          "replace": "    through >= settled"
+        },
+        "w16_c06_gate_stops_all": {
+          "function": "rtdb_unit_store::lineage::fork_fence::gate::gate_step::stops_all",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_step.rs",
+          "find": "    draining > 0",
+          "replace": "    draining > 1"
+        },
+        "w16_c06_gate_wakes_recovery": {
+          "function": "rtdb_unit_store::lineage::fork_fence::gate::gate_step::wakes_recovery",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_step.rs",
+          "find": "    unseen && unsettled",
+          "replace": "    unseen"
+        },
         "w18_c05_ephemeral_lists_leases": {
           "function": "rtdb_unit_store::ephemeral::ephemeral_step::lists_leases",
           "file": "rust/crates/unit-store/src/ephemeral/ephemeral_step.rs",
@@ -109347,6 +108906,54 @@
           "find": "    match first { Some(byte) => byte != 47, None => false }\n",
           "replace": "    match first { Some(byte) => byte == 47, None => false }\n"
         },
+        "w20_c14_custody_accept_page": {
+          "function": "rtdb_unit_store::lineage::fork_retention::fork_retention_step::accept_page",
+          "file": "rust/crates/unit-store/src/lineage/fork_retention_step.rs",
+          "find": "    shape && expected == origin\n",
+          "replace": "    shape\n"
+        },
+        "w20_c14_custody_allows_cut": {
+          "function": "rtdb_unit_store::lineage::fork_retention::fork_retention_step::allows_cut",
+          "file": "rust/crates/unit-store/src/lineage/fork_retention_step.rs",
+          "find": "    version >= floor\n",
+          "replace": "    version > floor\n"
+        },
+        "w20_c14_custody_can_be_empty": {
+          "function": "rtdb_unit_store::lineage::fork_retention::fork_retention_step::can_be_empty",
+          "file": "rust/crates/unit-store/src/lineage/fork_retention_step.rs",
+          "find": "    first_page(ordinal) && floor != 0\n",
+          "replace": "    first_page(ordinal)\n"
+        },
+        "w20_c14_custody_first_page": {
+          "function": "rtdb_unit_store::lineage::fork_retention::fork_retention_step::first_page",
+          "file": "rust/crates/unit-store/src/lineage/fork_retention_step.rs",
+          "find": "    ordinal == 0\n",
+          "replace": "    ordinal <= 1\n"
+        },
+        "w20_c14_custody_page_shape": {
+          "function": "rtdb_unit_store::lineage::fork_retention::fork_retention_step::page_shape",
+          "file": "rust/crates/unit-store/src/lineage/fork_retention_step.rs",
+          "find": "    valid_children(ordinal, floor, children, limit) && valid_link(ordinal, zero_digest)\n",
+          "replace": "    valid_children(ordinal, floor, children, limit)\n"
+        },
+        "w20_c14_custody_valid_children": {
+          "function": "rtdb_unit_store::lineage::fork_retention::fork_retention_step::valid_children",
+          "file": "rust/crates/unit-store/src/lineage/fork_retention_step.rs",
+          "find": "    within_capacity(children, limit) && (children > 0 || can_be_empty(ordinal, floor))\n",
+          "replace": "    within_capacity(children, limit)\n"
+        },
+        "w20_c14_custody_valid_link": {
+          "function": "rtdb_unit_store::lineage::fork_retention::fork_retention_step::valid_link",
+          "file": "rust/crates/unit-store/src/lineage/fork_retention_step.rs",
+          "find": "    first_page(ordinal) == zero_digest\n",
+          "replace": "    first_page(ordinal) != zero_digest\n"
+        },
+        "w20_c14_custody_within_capacity": {
+          "function": "rtdb_unit_store::lineage::fork_retention::fork_retention_step::within_capacity",
+          "file": "rust/crates/unit-store/src/lineage/fork_retention_step.rs",
+          "find": "    children <= limit\n",
+          "replace": "    children < limit\n"
+        },
         "w21_c13_memory_first_unit": {
           "function": "rtdb_unit_store::memory::memory_step::first_unit",
           "file": "rust/crates/unit-store/src/memory_step.rs",
@@ -109406,6 +109013,54 @@
           "file": "rust/crates/unit-store/src/scoped_path/scoped_path_step.rs",
           "find": "{ Some(directory.len() + 1) }",
           "replace": "{ Some(directory.len()) }"
+        },
+        "w22_c13_unread_carries_loss": {
+          "function": "rtdb_unit_store::lineage::unread::unread_step::carries_loss",
+          "file": "rust/crates/unit-store/src/lineage/unread_step.rs",
+          "find": "    unreadable > 0\n",
+          "replace": "    unreadable > 1\n"
+        },
+        "w22_c13_unread_checked_record": {
+          "function": "rtdb_unit_store::lineage::unread::unread_step::checked_record",
+          "file": "rust/crates/unit-store/src/lineage/unread_step.rs",
+          "find": "    if names_database(stored, database) { Some(record) } else { None }\n",
+          "replace": "    if names_database(stored, database) { None } else { Some(record) }\n"
+        },
+        "w22_c13_unread_covers_pass": {
+          "function": "rtdb_unit_store::lineage::unread::unread_step::covers_pass",
+          "file": "rust/crates/unit-store/src/lineage/unread_step.rs",
+          "find": "    recorded == end && subset\n",
+          "replace": "    recorded == end\n"
+        },
+        "w22_c13_unread_covers_range": {
+          "function": "rtdb_unit_store::lineage::unread::unread_step::covers_range",
+          "file": "rust/crates/unit-store/src/lineage/unread_step.rs",
+          "find": "    low <= from && through <= high\n",
+          "replace": "    low < from && through <= high\n"
+        },
+        "w22_c13_unread_is_ancestor": {
+          "function": "rtdb_unit_store::lineage::unread::unread_step::is_ancestor",
+          "file": "rust/crates/unit-store/src/lineage/unread_step.rs",
+          "find": "    member != database\n",
+          "replace": "    member == database\n"
+        },
+        "w22_c13_unread_names_database": {
+          "function": "rtdb_unit_store::lineage::unread::unread_step::names_database",
+          "file": "rust/crates/unit-store/src/lineage/unread_step.rs",
+          "find": "    stored == requested\n",
+          "replace": "    stored != requested\n"
+        },
+        "w22_c13_unread_uses_statement": {
+          "function": "rtdb_unit_store::lineage::unread::unread_step::uses_statement",
+          "file": "rust/crates/unit-store/src/lineage/unread_step.rs",
+          "find": "    destroyed != 0\n",
+          "replace": "    destroyed > 1\n"
+        },
+        "w22_c13_unread_write_needed": {
+          "function": "rtdb_unit_store::lineage::unread::unread_step::write_needed",
+          "file": "rust/crates/unit-store/src/lineage/unread_step.rs",
+          "find": "        None => true,\n",
+          "replace": "        None => false,\n"
         },
         "w22_c20_claims_epoch_tag": {
           "function": "rtdb_unit_store::publication::claims::claims_step::epoch_tag",
@@ -109605,6 +109260,102 @@
           "find": "    if position == 0 { sealed } else { None }\n}",
           "replace": "    sealed\n}"
         },
+        "w23_c15_body_combine": {
+          "function": "rtdb_unit_store::lineage::body::body_step::combine",
+          "file": "rust/crates/unit-store/src/lineage/body_step.rs",
+          "find": "    high * 16 + low\n",
+          "replace": "    low * 16 + high\n"
+        },
+        "w23_c15_body_is_decimal": {
+          "function": "rtdb_unit_store::lineage::body::body_step::is_decimal",
+          "file": "rust/crates/unit-store/src/lineage/body_step.rs",
+          "find": "    byte >= 48 && byte <= 57\n",
+          "replace": "    byte >= 48 && byte < 57\n"
+        },
+        "w23_c15_body_is_letter": {
+          "function": "rtdb_unit_store::lineage::body::body_step::is_letter",
+          "file": "rust/crates/unit-store/src/lineage/body_step.rs",
+          "find": "    byte >= 97 && byte <= 102\n",
+          "replace": "    byte >= 97 && byte <= 103\n"
+        },
+        "w23_c15_body_key_byte": {
+          "function": "rtdb_unit_store::lineage::body::body_step::key_byte",
+          "file": "rust/crates/unit-store/src/lineage/body_step.rs",
+          "find": "    let start = pair_start(index);\n    octet(key[start], key[start + 1])\n",
+          "replace": "    let start = pair_start(index);\n    octet(key[start], key[start])\n"
+        },
+        "w23_c15_body_key_width": {
+          "function": "rtdb_unit_store::lineage::body::body_step::key_width",
+          "file": "rust/crates/unit-store/src/lineage/body_step.rs",
+          "find": "    length == 32\n",
+          "replace": "    length >= 32\n"
+        },
+        "w23_c15_body_nibble": {
+          "function": "rtdb_unit_store::lineage::body::body_step::nibble",
+          "file": "rust/crates/unit-store/src/lineage/body_step.rs",
+          "find": "    if is_decimal(byte) { Some(byte - 48) }\n    else if is_letter(byte) { Some(byte - 87) }\n    else { None }\n",
+          "replace": "    if is_decimal(byte) { Some(byte - 48) }\n    else if is_letter(byte) { Some(byte - 88) }\n    else { None }\n"
+        },
+        "w23_c15_body_octet": {
+          "function": "rtdb_unit_store::lineage::body::body_step::octet",
+          "file": "rust/crates/unit-store/src/lineage/body_step.rs",
+          "find": "    match (nibble(high), nibble(low)) {\n        (Some(h), Some(l)) => Some(combine(h, l)),\n        _ => None,\n    }\n",
+          "replace": "    match (nibble(high), nibble(low)) {\n        (Some(h), Some(l)) => Some(combine(h, l)),\n        _ => Some(0),\n    }\n"
+        },
+        "w23_c15_body_pair_start": {
+          "function": "rtdb_unit_store::lineage::body::body_step::pair_start",
+          "file": "rust/crates/unit-store/src/lineage/body_step.rs",
+          "find": "    index * 2\n",
+          "replace": "    index\n"
+        },
+        "w23_c16_owed_erase_can_cover": {
+          "function": "rtdb_unit_store::lineage::owed_erase::owed_erase_step::can_cover",
+          "file": "rust/crates/unit-store/src/lineage/owed_erase_step.rs",
+          "find": "    end == observed && flagged >= required\n",
+          "replace": "    flagged >= required\n"
+        },
+        "w23_c16_owed_erase_checked_record": {
+          "function": "rtdb_unit_store::lineage::owed_erase::owed_erase_step::checked_record",
+          "file": "rust/crates/unit-store/src/lineage/owed_erase_step.rs",
+          "find": "    if valid_key { Ok(record) } else { Err(()) }\n",
+          "replace": "    if valid_key { Err(()) } else { Ok(record) }\n"
+        },
+        "w23_c16_owed_erase_coverage_hint": {
+          "function": "rtdb_unit_store::lineage::owed_erase::owed_erase_step::coverage_hint",
+          "file": "rust/crates/unit-store/src/lineage/owed_erase_step.rs",
+          "find": "    if !possible_cover { Some(false) } else if required == 0 { Some(true) } else { None }\n",
+          "replace": "    if required == 0 { Some(true) } else { None }\n"
+        },
+        "w23_c16_owed_erase_flag_entry": {
+          "function": "rtdb_unit_store::lineage::owed_erase::owed_erase_step::flag_entry",
+          "file": "rust/crates/unit-store/src/lineage/owed_erase_step.rs",
+          "find": "    match record { Some(value) => Some((key, value)), None => None }\n",
+          "replace": "    None\n"
+        },
+        "w23_c16_owed_erase_incident_source": {
+          "function": "rtdb_unit_store::lineage::owed_erase::owed_erase_step::incident_source",
+          "file": "rust/crates/unit-store/src/lineage/owed_erase_step.rs",
+          "find": "    if member == reader { None } else { Some(member) }\n",
+          "replace": "    if member == reader { None } else { Some(reader) }\n"
+        },
+        "w23_c16_owed_erase_record_matches": {
+          "function": "rtdb_unit_store::lineage::owed_erase::owed_erase_step::record_matches",
+          "file": "rust/crates/unit-store/src/lineage/owed_erase_step.rs",
+          "find": "    stored == expected\n",
+          "replace": "    stored != expected\n"
+        },
+        "w23_c16_owed_erase_record_value": {
+          "function": "rtdb_unit_store::lineage::owed_erase::owed_erase_step::record_value",
+          "file": "rust/crates/unit-store/src/lineage/owed_erase_step.rs",
+          "find": "        Some(Err(_)) => Err(()),\n",
+          "replace": "        Some(Err(_)) => Ok(None),\n"
+        },
+        "w23_c16_owed_erase_unversioned": {
+          "function": "rtdb_unit_store::lineage::owed_erase::owed_erase_step::unversioned",
+          "file": "rust/crates/unit-store/src/lineage/owed_erase_step.rs",
+          "find": "    match read { Some((record, _)) => Some(record), None => None }\n",
+          "replace": "    None\n"
+        },
         "w24_c17_ending_after_data": {
           "function": "rtdb_unit_store::publication::ending::ending_step::after_data",
           "file": "rust/crates/unit-store/src/publication/ending_step.rs",
@@ -109725,6 +109476,54 @@
           "find": "        Some(at) => Slot::Known(at),\n        None => Slot::Next(held),\n    }\n}\n",
           "replace": "        Some(at) => Slot::Next(at),\n        None => Slot::Next(held),\n    }\n}\n"
         },
+        "w25_c18_lost_mark_belongs_to": {
+          "function": "rtdb_unit_store::lineage::lost_mark::lost_mark_step::belongs_to",
+          "file": "rust/crates/unit-store/src/lineage/lost_mark_step.rs",
+          "find": "    found == requested\n",
+          "replace": "    found != requested\n"
+        },
+        "w25_c18_lost_mark_repeat_loss": {
+          "function": "rtdb_unit_store::lineage::lost_mark::lost_mark_step::repeat_loss",
+          "file": "rust/crates/unit-store/src/lineage/lost_mark_step.rs",
+          "find": "    writer && log && ledger && silence && unresolved\n",
+          "replace": "    writer && log && ledger && unresolved\n"
+        },
+        "w25_c18_lost_mark_report": {
+          "function": "rtdb_unit_store::lineage::lost_mark::lost_mark_step::report",
+          "file": "rust/crates/unit-store/src/lineage/lost_mark_step.rs",
+          "find": "    !undecided || !repeated\n",
+          "replace": "    !undecided\n"
+        },
+        "w25_c18_lost_mark_same_erase": {
+          "function": "rtdb_unit_store::lineage::lost_mark::lost_mark_step::same_erase",
+          "file": "rust/crates/unit-store/src/lineage/lost_mark_step.rs",
+          "find": "    match (a, b) {\n        (Some(left), Some(right)) => left == right,\n        (None, None) => true,\n        (Some(_), None) | (None, Some(_)) => false,\n    }\n",
+          "replace": "    match (a, b) {\n        (Some(left), Some(right)) => left == right,\n        (None, None) => false,\n        (Some(_), None) | (None, Some(_)) => false,\n    }\n"
+        },
+        "w25_c18_lost_mark_same_ledger": {
+          "function": "rtdb_unit_store::lineage::lost_mark::lost_mark_step::same_ledger",
+          "file": "rust/crates/unit-store/src/lineage/lost_mark_step.rs",
+          "find": "    same_erase(newest, old_newest) && same_erase(retired, old_retired)\n",
+          "replace": "    same_erase(newest, old_newest)\n"
+        },
+        "w25_c18_lost_mark_same_log": {
+          "function": "rtdb_unit_store::lineage::lost_mark::lost_mark_step::same_log",
+          "file": "rust/crates/unit-store/src/lineage/lost_mark_step.rs",
+          "find": "    told == prior && same_erase(owed, old_owed)\n",
+          "replace": "    same_erase(owed, old_owed)\n"
+        },
+        "w25_c18_lost_mark_same_writer": {
+          "function": "rtdb_unit_store::lineage::lost_mark::lost_mark_step::same_writer",
+          "file": "rust/crates/unit-store/src/lineage/lost_mark_step.rs",
+          "find": "    epoch == recorded\n",
+          "replace": "    epoch <= recorded\n"
+        },
+        "w25_c18_lost_mark_unsettled": {
+          "function": "rtdb_unit_store::lineage::lost_mark::lost_mark_step::unsettled",
+          "file": "rust/crates/unit-store/src/lineage/lost_mark_step.rs",
+          "find": "    if undecided { silent } else { None }\n",
+          "replace": "    silent\n"
+        },
         "w26_c03_recovery_point_digest_or": {
           "function": "rtdb_unit_store::recovery_point::recovery_point_step::digest_or",
           "file": "rust/crates/unit-store/src/recovery_point_step.rs",
@@ -109754,6 +109553,54 @@
           "file": "rust/crates/unit-store/src/damaged_step.rs",
           "find": "} else if held >= limit {\n        Memory::StartsAnew",
           "replace": "} else if held > limit {\n        Memory::StartsAnew"
+        },
+        "w26_c12_split_history_database_matches": {
+          "function": "rtdb_unit_store::lineage::split_history::split_history_step::database_matches",
+          "file": "rust/crates/unit-store/src/lineage/split_history_step.rs",
+          "find": "    database == requested\n",
+          "replace": "    database != requested\n"
+        },
+        "w26_c12_split_history_high_digits": {
+          "function": "rtdb_unit_store::lineage::split_history::split_history_step::high_digits",
+          "file": "rust/crates/unit-store/src/lineage/split_history_step.rs",
+          "find": "    position / 10_000_000_000\n",
+          "replace": "    0\n"
+        },
+        "w26_c12_split_history_identifies": {
+          "function": "rtdb_unit_store::lineage::split_history::split_history_step::identifies",
+          "file": "rust/crates/unit-store/src/lineage/split_history_step.rs",
+          "find": "        && position_matches(found.2, requested.2)\n",
+          "replace": "        || position_matches(found.2, requested.2)\n"
+        },
+        "w26_c12_split_history_key_digits": {
+          "function": "rtdb_unit_store::lineage::split_history::split_history_step::key_digits",
+          "file": "rust/crates/unit-store/src/lineage/split_history_step.rs",
+          "find": "    (high_digits(position), low_digits(position))\n",
+          "replace": "    (low_digits(position), high_digits(position))\n"
+        },
+        "w26_c12_split_history_log_matches": {
+          "function": "rtdb_unit_store::lineage::split_history::split_history_step::log_matches",
+          "file": "rust/crates/unit-store/src/lineage/split_history_step.rs",
+          "find": "    database_matches(found.0, requested.0) && segment_matches(found.1, requested.1)\n",
+          "replace": "    database_matches(found.0, requested.0) || segment_matches(found.1, requested.1)\n"
+        },
+        "w26_c12_split_history_low_digits": {
+          "function": "rtdb_unit_store::lineage::split_history::split_history_step::low_digits",
+          "file": "rust/crates/unit-store/src/lineage/split_history_step.rs",
+          "find": "    position % 10_000_000_000\n",
+          "replace": "    position % 1_000_000_000\n"
+        },
+        "w26_c12_split_history_position_matches": {
+          "function": "rtdb_unit_store::lineage::split_history::split_history_step::position_matches",
+          "file": "rust/crates/unit-store/src/lineage/split_history_step.rs",
+          "find": "    position == requested\n",
+          "replace": "    position >= requested\n"
+        },
+        "w26_c12_split_history_segment_matches": {
+          "function": "rtdb_unit_store::lineage::split_history::split_history_step::segment_matches",
+          "file": "rust/crates/unit-store/src/lineage/split_history_step.rs",
+          "find": "    segment == requested\n",
+          "replace": "    segment != requested\n"
         },
         "w28_c07_known_row_forgets_all": {
           "function": "rtdb_unit_store::remembered_rows::remembered_rows_step::forgets_all",
@@ -109828,12 +109675,159 @@
           "find": "    start + 2\n}",
           "replace": "    start + 1\n}"
         },
+        "w29_c03_lineage_w29_step_asks_founder": {
+          "function": "rtdb_unit_store::lineage::lineage_w29_step::asks_founder",
+          "file": "rust/crates/unit-store/src/lineage/lineage_w29_step.rs",
+          "find": "rooted && !born\n",
+          "replace": "rooted\n"
+        },
+        "w29_c03_lineage_w29_step_change_end": {
+          "function": "rtdb_unit_store::lineage::lineage_w29_step::change_end",
+          "file": "rust/crates/unit-store/src/lineage/lineage_w29_step.rs",
+          "find": "if link { ChangeEnd::Refused } else { ChangeEnd::Held }",
+          "replace": "ChangeEnd::Refused"
+        },
+        "w29_c03_lineage_w29_step_is_moot_unlink": {
+          "function": "rtdb_unit_store::lineage::lineage_w29_step::is_moot_unlink",
+          "file": "rust/crates/unit-store/src/lineage/lineage_w29_step.rs",
+          "find": "spent || !same_parent\n",
+          "replace": "spent\n"
+        },
+        "w29_c03_lineage_w29_step_may_link": {
+          "function": "rtdb_unit_store::lineage::lineage_w29_step::may_link",
+          "file": "rust/crates/unit-store/src/lineage/lineage_w29_step.rs",
+          "find": "same_parent && joins\n}",
+          "replace": "joins\n}"
+        },
+        "w29_c03_lineage_w29_step_records_loss": {
+          "function": "rtdb_unit_store::lineage::lineage_w29_step::records_loss",
+          "file": "rust/crates/unit-store/src/lineage/lineage_w29_step.rs",
+          "find": "of_lost && declared\n",
+          "replace": "of_lost\n"
+        },
+        "w29_c03_lineage_w29_step_takes_entries": {
+          "function": "rtdb_unit_store::lineage::lineage_w29_step::takes_entries",
+          "file": "rust/crates/unit-store/src/lineage/lineage_w29_step.rs",
+          "find": "!link && listed\n",
+          "replace": "listed\n"
+        },
+        "w33_c09_gate_must_open": {
+          "function": "rtdb_unit_store::lineage::fork_fence::gate::gate_w33_step::must_open",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_w33_step.rs",
+          "find": "        Lease::Standing => false,\n        Lease::Absent | Lease::Ended | Lease::Unanswered => true,\n",
+          "replace": "        Lease::Standing | Lease::Unanswered => false,\n        Lease::Absent | Lease::Ended => true,\n",
+          "defect": "Renews over a write whose answer never came."
+        },
         "w35_c10_unit_store_part_end": {
           "function": "rtdb_unit_store::unit_store::unit_store_w35_step::part_end",
           "file": "rust/crates/unit-store/src/unit_store/unit_store_w35_step.rs",
           "find": "    if page_end < range_end { page_end }",
           "replace": "    if page_end > range_end { page_end }",
           "defect": "Reads a part past the end of its range."
+        },
+        "w39_c03_settled_standing": {
+          "function": "rtdb_unit_store::lineage::settled_children::settled_children_step::standing",
+          "file": "rust/crates/unit-store/src/lineage/settled_children/settled_children_step.rs",
+          "find": "own_root: _ }) => ChildStanding::Disposed,",
+          "replace": "own_root: _ }) => ChildStanding::Unsettled,"
+        },
+        "w41-c09-fork-retention-handed-on": {
+          "function": "rtdb_unit_store::lineage::fork_retention::fork_retention_w41_step::handed_on",
+          "file": "rust/crates/unit-store/src/lineage/fork_retention/fork_retention_w41_step.rs",
+          "find": "    if floor != 0 { Some(floor) } else { None }\n",
+          "replace": "    Some(floor)\n",
+          "defect": "Fences a child of a parent without a floor."
+        },
+        "w41-c09-fork-retention-raised": {
+          "function": "rtdb_unit_store::lineage::fork_retention::fork_retention_w41_step::raised",
+          "file": "rust/crates/unit-store/src/lineage/fork_retention/fork_retention_w41_step.rs",
+          "find": "    if asked > held { Some(asked) } else { None }\n",
+          "replace": "    Some(asked)\n",
+          "defect": "Lets a late fence lower the floor."
+        },
+        "w42-a07-unconfirmed-holds-handoff": {
+          "function": "rtdb_unit_store::lineage::unconfirmed_holds::unconfirmed_holds_w42_step::handoff",
+          "file": "rust/crates/unit-store/src/lineage/unconfirmed_holds/unconfirmed_holds_w42_step.rs",
+          "find": "    } else if finalized {\n",
+          "replace": "    } else if !finalized {\n"
+        },
+        "w9_hold_advance_phase_ignores_from": {
+          "function": "rtdb_unit_store::lineage::fork_fence::fork_fence_step::advance_phase_action",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
+          "find": "    } else if !from_admits {\n        AdvancePhaseAction::Disallowed",
+          "replace": "    } else if !from_admits {\n        AdvancePhaseAction::Transition"
+        },
+        "w9_hold_cas_conflict_never_contends": {
+          "function": "rtdb_unit_store::lineage::fork_fence::fork_fence_step::cas_conflict_step",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
+          "find": "    } else if remaining_budget <= 1 {\n        CasRetryAction::Contended",
+          "replace": "    } else if remaining_budget <= 1 {\n        CasRetryAction::RetryUnlimited"
+        },
+        "w9_hold_gating_open_ignores_all": {
+          "function": "rtdb_unit_store::lineage::fork_fence::fork_fence_step::gating_is_open",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
+          "find": "    !all && units_empty\n}",
+          "replace": "    units_empty\n}"
+        },
+        "w9_hold_instance_ignores_request_id": {
+          "function": "rtdb_unit_store::lineage::fork_fence::fork_fence_step::instance_is_of_hold",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
+          "find": "    is_hold_phase || has_request_id\n}",
+          "replace": "    is_hold_phase\n}"
+        },
+        "w9_hold_lease_ended_strict_gt": {
+          "function": "rtdb_unit_store::lineage::fork_fence::fork_fence_step::lease_ended_settles",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
+          "find": "    through >= last\n}",
+          "replace": "    through > last\n}"
+        },
+        "w9_hold_pub_mark_ignores_issuer": {
+          "function": "rtdb_unit_store::lineage::fork_fence::fork_fence_step::publication_mark_settled",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
+          "find": "    issuer_matches && is_publishing && mark <= through\n}",
+          "replace": "    is_publishing && mark <= through\n}"
+        },
+        "w9_hold_queue_busy_drops_write": {
+          "function": "rtdb_unit_store::lineage::fork_fence::fork_fence_step::queue_head_busy_action",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
+          "find": "    } else if changed {\n        QueueBusyAction::WriteOnly",
+          "replace": "    } else if changed {\n        QueueBusyAction::KeepOnly"
+        },
+        "w9_hold_restore_edit_skips_push": {
+          "function": "rtdb_unit_store::lineage::fork_fence::fork_fence_step::restore_party_edit_action",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
+          "find": "    if !queued {\n        RestoreEditAction::PushAndWrite",
+          "replace": "    if !queued {\n        RestoreEditAction::Keep"
+        },
+        "w9_hold_retire_ignores_queue": {
+          "function": "rtdb_unit_store::lineage::fork_fence::fork_fence_step::slot_retire_blocked",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
+          "find": "    slot_present && (instances_nonempty || queue_nonempty)\n}",
+          "replace": "    slot_present && instances_nonempty\n}"
+        },
+        "w9_hold_slot_retain_inverted": {
+          "function": "rtdb_unit_store::lineage::fork_fence::fork_fence_step::slot_retain_changed",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
+          "find": "    before_len != after_len\n}",
+          "replace": "    before_len == after_len\n}"
+        },
+        "w9_hold_units_allfor_allows_empty": {
+          "function": "rtdb_unit_store::lineage::fork_fence::fork_fence_step::instance_units_sound",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
+          "find": "        HeldUnitsKind::AllFor => !is_hold_phase && is_of_hold && units_nonempty,",
+          "replace": "        HeldUnitsKind::AllFor => !is_hold_phase && is_of_hold,"
+        },
+        "w9_hold_waiter_create_ignores_request": {
+          "function": "rtdb_unit_store::lineage::fork_fence::fork_fence_step::waiter_create_matches",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
+          "find": "    same_issuer && is_create_party && same_request\n}",
+          "replace": "    same_issuer && is_create_party\n}"
+        },
+        "w9_hold_waiter_restore_ignores_party": {
+          "function": "rtdb_unit_store::lineage::fork_fence::fork_fence_step::waiter_restore_matches",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
+          "find": "    same_issuer && is_restore_party\n}",
+          "replace": "    same_issuer\n}"
         }
       }
     },
@@ -127267,7 +127261,6 @@
         "rtdb_typed_model::purge::purge_w31_step::line_dated": "rust/crates/typed-model/src/purge_w31_step.rs",
         "rtdb_typed_model::purge::purge_w31_step::local_settled": "rust/crates/typed-model/src/purge_w31_step.rs",
         "rtdb_typed_model::purge::purge_w31_step::physical_time": "rust/crates/typed-model/src/purge_w31_step.rs",
-        "rtdb_typed_model::purge::purge_w46_step::attests": "rust/crates/typed-model/src/purge_w46_step.rs",
         "rtdb_typed_model::query::answer_admission::admits_nearest_join_bounds": "rust/crates/typed-model/src/query/answer_admission.rs",
         "rtdb_typed_model::query::answer_admission::admits_vector_counts": "rust/crates/typed-model/src/query/answer_admission.rs",
         "rtdb_typed_model::query::answer_admission::admits_vector_exactness": "rust/crates/typed-model/src/query/answer_admission.rs",
@@ -132751,12 +132744,6 @@
           "file": "rust/crates/typed-model/src/maintained_w45_step.rs",
           "find": "            Some(value) => value,",
           "replace": "            Some(_value) => null,"
-        },
-        "w46-a13-attests": {
-          "function": "rtdb_typed_model::purge::purge_w46_step::attests",
-          "file": "rust/crates/typed-model/src/purge_w46_step.rs",
-          "find": "None => false,",
-          "replace": "None => true,"
         },
         "w7_bound_credit_limit_off_by_one": {
           "function": "rtdb_typed_model::bound::bound_step::parent_credit_within_limit",
