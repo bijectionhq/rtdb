@@ -160,11 +160,9 @@ impl LogEnded {
         Ok(Self { kind: EndKind::UnsealedFork, ..ended })
     }
 
-    /// Open every batch of the selected last segment without executing any frame.
-    /// No earlier segment or catalog publication is certified by this walk.
-    pub async fn certify_held_tail(
-        mut self, log: &crate::DatabaseLog, head: &Versioned<Head>, held: &logkeeper_contract::BatchSeal,
-    ) -> Result<Self> {
+    async fn held_tail_segment(
+        &self, log: &crate::DatabaseLog, head: &Versioned<Head>, held: &logkeeper_contract::BatchSeal,
+    ) -> Result<logkeeper_proto::SegmentRef> {
         let invalid = || crate::log_error(Cause::InvalidBasis);
         if !tail_step::basis(
             self.db() == log.database(), self.kind == EndKind::Dropped, self.end.0, held.last.0, log.holds_pool(head),
@@ -176,19 +174,30 @@ impl LogEnded {
         log.check_head(&head.value).map_err(crate::log_error)?;
         let Head::Ended { cause: EndCause::Closed { last: Some(last), .. }, .. } = &head.value
             else { return Err(invalid()); };
-        let segment = logkeeper_proto::SegmentRef::new((**last).clone());
-        let mut through = last.predecessor_end();
+        Ok(logkeeper_proto::SegmentRef::new((**last).clone()))
+    }
+
+    /// Open every batch of the selected last segment without executing any frame.
+    /// No earlier segment or catalog publication is certified by this walk.
+    pub async fn certify_held_tail(
+        mut self, log: &crate::DatabaseLog, head: &Versioned<Head>, held: &logkeeper_contract::BatchSeal,
+    ) -> Result<Self> {
+        let invalid = || crate::log_error(Cause::InvalidBasis);
+        let segment = self.held_tail_segment(log, head, held).await?;
+        let mut through = segment.genesis.predecessor_end();
         let mut chain = logkeeper_contract::chain_base(segment.id);
         while let Some(position) = tail_step::next_position(through.0, self.end.0) {
             let at = Lsn(position);
             let batch = log.retained_frame_batch(&segment, at, Some(self.end)).await?
                 .into_option_or_loss()?.ok_or_else(|| crate::log_error(Cause::Busy))?;
             let seal = batch.witness().seal.ok_or_else(invalid)?;
-            let linked = batch.witness().genesis == segment.genesis && seal.previous == chain;
-            if !tail_step::extends(through.0, self.end.0, seal.previous_last.0, seal.last.0, linked, seal.reseals(held)) {
+            if !tail_step::batch_step(
+                through.0, self.end.0, seal.previous_last.0, seal.last.0,
+                (batch.witness().genesis == segment.genesis, seal.previous == chain),
+                seal.reseals(held), batch.frames().len(),
+            ) {
                 return Err(invalid());
             }
-            if !tail_step::full_span(through.0, seal.last.0, batch.frames().len()) { return Err(invalid()); }
             for (offset, frame) in batch.frames().iter().enumerate() {
                 let point = tail_step::frame_at(through.0, seal.last.0, offset).ok_or_else(invalid)?;
                 frame.verify(batch.witness(), Lsn(point))?;
@@ -196,7 +205,7 @@ impl LogEnded {
             (through, chain) = (seal.last, seal.chain);
         }
         if !tail_step::complete(through.0, self.end.0, chain == held.chain) { return Err(invalid()); }
-        self.certified_from = Some(last.base);
+        self.certified_from = Some(segment.genesis.base);
         Ok(self)
     }
 

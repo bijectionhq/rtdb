@@ -133,6 +133,16 @@ pub(super) fn birth_at_base(birth: bool, base: u64, first: u64) -> bool {
     !birth || base == first
 }
 
+/// A pack begins inside the named segment and can include birth only at the base.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (actual == requested && same_database && base <= first && (birth ==> first == base)),
+))]
+pub(super) fn pack_source_step(
+    actual: u128, requested: u128, same_database: bool, birth: bool, base: u64, first: u64,
+) -> bool {
+    actual == requested && same_database && base <= first && birth_at_base(birth, base, first)
+}
+
 /// Where the header of a pack of `length` bytes ends, if the pack holds a whole one.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures

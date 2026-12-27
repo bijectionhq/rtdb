@@ -56,6 +56,7 @@
     "proof::pool_keys_step::key_start": "rust/crates/keys/src/pool_keys_step.rs",
     "proof::pool_keys_step::envelope": "rust/crates/keys/src/pool_keys_step.rs",
     "proof::pool_keys_step::own_key": "rust/crates/keys/src/pool_keys_step.rs",
+    "proof::seal_pack_step::pack_source_step": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
     "proof::seal_pack_step::opening_fits": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
     "proof::seal_pack_step::stated": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
     "proof::seal_pack_step::pack_admitted": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
@@ -80,6 +81,40 @@
     "proof::laws::an_admitted_pack_is_based": "verification/verus/w22_c01_steps/laws.rs"
   },
   "controls": {
+    "pack_source_foreign_database": {
+      "defect": "Admits a signed pack for another database.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
+          "find": "actual == requested && same_database && base <= first && birth_at_base",
+          "replace": "actual == requested && base <= first && birth_at_base"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
+          "function": "pack_source_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "pack_source_before_base": {
+      "defect": "Admits an ordinary pack starting before its genesis.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
+          "find": "base <= first && birth_at_base(birth, base, first)",
+          "replace": "birth_at_base(birth, base, first)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
+          "function": "pack_source_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w22_c01_aside_version_name": {
       "defect": "Two versions of one transaction share the same ordinal.",
       "mutate": [

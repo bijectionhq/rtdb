@@ -7,6 +7,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::tail_step::batch_step": "rust/crates/log/src/ended/tail_step.rs",
     "proof::tail_step::basis": "rust/crates/log/src/ended/tail_step.rs",
     "proof::tail_step::frame_at": "rust/crates/log/src/ended/tail_step.rs",
     "proof::tail_step::full_span": "rust/crates/log/src/ended/tail_step.rs",
@@ -17,6 +18,40 @@
     "proof::laws::a_certified_walk_leaves_no_gap": "verification/verus/held_tail/laws.rs"
   },
   "controls": {
+    "tail_wrong_chain": {
+      "defect": "Certifies a batch whose predecessor chain differs.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/ended/tail_step.rs",
+          "find": "previous, last, link.0 && link.1, reseals",
+          "replace": "previous, last, link.0, reseals"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/ended/tail_step.rs",
+          "function": "batch_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tail_unchecked_span": {
+      "defect": "Certifies a batch with missing frames.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/ended/tail_step.rs",
+          "find": "&& full_span(through, last, count)",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/ended/tail_step.rs",
+          "function": "batch_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "omit_the_last_frame": {
       "defect": "A proper prefix counts as the complete signed batch.",
       "mutate": [{

@@ -23484,7 +23484,7 @@ rust/crates/log/src/database_scope/retirement.rs	trimmed_keys_unusable_from	shel
 rust/crates/log/src/database_scope/retirement.rs	unusable_from	shell	takes the later of retirement_step::lease_end and the deadline witnessed on keeper clocks
 rust/crates/log/src/end_order.rs	shown_order	shell	Projects the selected record and decoded annex to their optional order bytes. order_matches decides agreement and the shell maps disagreement to Corrupted.
 rust/crates/log/src/end_order.rs	stated_order	shell	Decodes the selected Named evidence and applies the EndOrder constructor chosen by choice::source. The seal-evidence rule binds both digest inputs and the original record bytes.
-rust/crates/log/src/ended.rs	certify_held_tail	shell	reads the held head and each retained batch, verifies every frame at tail_step::frame_at and advances only on a full linked span through the selected seal
+rust/crates/log/src/ended.rs	certify_held_tail	shell	Reads each retained batch, applies tail_step::batch_step and verifies every frame at frame_at before advancing the chain.
 rust/crates/log/src/ended.rs	checked	shell	Converts the witness to its head and optional record, then forwards the verdict from drop_read::judged.
 rust/crates/log/src/ended.rs	db	shell	projects the database from the dropped or lost witness
 rust/crates/log/src/ended.rs	dropped	shell	Copies the judged cut and retention into a drop with no tail certification and maps any refusal to not_ended.
@@ -23492,6 +23492,7 @@ rust/crates/log/src/ended.rs	feed_end	shell	maps the log error from head_end to 
 rust/crates/log/src/ended.rs	from_unborn_receipt	shell	maps the receipt child's Logkeeper same_database check to an unborn cut at zero without retention or a typed refusal
 rust/crates/log/src/ended.rs	head_end	shell	projects the end of a read head
 rust/crates/log/src/ended.rs	heirs	shell	names the heirs of each succession, one for one
+rust/crates/log/src/ended.rs	held_tail_segment	shell	Checks the terminal cut with tail_step::basis and rereads the exact head before extracting its segment.
 rust/crates/log/src/ended.rs	names_no_other	shell	projects the terminal predecessor and checkpoint database ids into drop_read::names_only
 rust/crates/log/src/ended.rs	not_ended	shell	Attaches the database identifier to the existing not-ended anomaly.
 rust/crates/log/src/ended.rs	of	shell	ended_w41_step::memo_of and end_of decide; decodes the annex and the memo
@@ -23716,7 +23717,7 @@ rust/crates/log/src/refusal.rs	named_operation	shell	names the operation of a de
 rust/crates/log/src/refusal.rs	names_one	shell	compares a code with each code of a group
 rust/crates/log/src/refusal.rs	no_head	shell	names the refusal of an absent head
 rust/crates/log/src/refusal.rs	no_writer	shell	names the refusal of an absent writer
-rust/crates/log/src/refusal.rs	observation	shell	Projects Logkeeper variants into their refusal families and carries the original judge and storage details.
+rust/crates/log/src/refusal.rs	observation	shell	Projects Logkeeper variants into their refusal families and delegates unborn retirement precedence to ended_step.
 rust/crates/log/src/refusal.rs	proves	shell	names the word of each refusal, without a wildcard
 rust/crates/log/src/refusal.rs	read_end	shell	reads the end of an ended head; refusal_w40_step::told_end picks what is told
 rust/crates/log/src/refusal.rs	record_observation	shell	Projects the record or policy refusal without inspecting its payload.
@@ -23990,7 +23991,7 @@ rust/crates/log/src/scoped_head/seal_preparations.rs	told	shell	names the answer
 rust/crates/log/src/scoped_head/seal_preparations.rs	update_preparations	shell	swapped decides after each put; at most 16 turns
 rust/crates/log/src/seal_pack.rs	decode	shell	dispatches a typed frame range to its decoder or maps Header::matched refusal to malformed
 rust/crates/log/src/seal_pack.rs	encode	shell	checks and writes a pack; seal_pack_step::pack_admitted decides; open callees: verify_batches, write_pack (this file)
-rust/crates/log/src/seal_pack.rs	evidence	shell	Checks the genesis against the named segment and database, passes the bounded candidates to requested_prefix, then authenticates the selected seals with Window::collect.
+rust/crates/log/src/seal_pack.rs	evidence	shell	Checks the genesis with pack_source_step, bounds candidates with requested_prefix and authenticates them with Window::collect.
 rust/crates/log/src/seal_pack.rs	malformed	shell	names the refusal of a pack
 rust/crates/log/src/seal_pack.rs	opening_offsets	shell	scales the interior cuts of Header::opening_cuts to bytes
 rust/crates/log/src/seal_pack.rs	opening_payload	shell	encodes the openings in their order

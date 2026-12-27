@@ -13,8 +13,8 @@ class LogShellTests(ShellCase):
     def test_a_held_tail_opens_the_exact_signed_span(self):
         for original, replacement in (
             ("retained_frame_batch(&segment, at, Some(self.end))", "retained_frame_batch(&segment, at, None)"),
-            ("batch.witness().genesis == segment.genesis && seal.previous == chain", "true"),
-            ("linked, seal.reseals(held)", "linked, true"),
+            ("batch.witness().genesis == segment.genesis, seal.previous == chain", "true, true"),
+            ("seal.reseals(held), batch.frames().len()", "true, batch.frames().len()"),
         ):
             self.check_rejected_replacements(
                 "standing", "every retained read takes the next physical position under the fixed terminal cut",
@@ -29,7 +29,7 @@ class LogShellTests(ShellCase):
                 original, (replacement,),
             )
         for original, replacement in (
-            ("through.0, seal.last.0, batch.frames().len()", "through.0, self.end.0, batch.frames().len()"),
+            ("seal.reseals(held), batch.frames().len()", "seal.reseals(held), 0"),
             ("batch.frames().iter().enumerate()", "batch.frames().iter().skip(1).enumerate()"),
             ("tail_step::frame_at(through.0, seal.last.0, offset)", "Some(at.0)"),
             ("frame.verify(batch.witness(), Lsn(point))?;", ""),

@@ -192,10 +192,10 @@ pub fn evidence(
 ) -> Result<Vec<WriterSeal>> {
     let genesis = SegmentGenesis::decode(genesis).ok_or_else(malformed)?;
     logkeeper_proto::Cause::refuse_other(replication, &genesis.members).map_err(crate::log_error)?;
-    if !genesis.well_formed_with_replication(replication) || genesis.id().0 != segment || genesis.base > header.first
-        || !seal_pack_step::birth_at_base(header.birth, genesis.base.0, header.first.0)
-        || crate::log_address::database_id(genesis.log_ref.log) != database
-    {
+    if !genesis.well_formed_with_replication(replication) || !seal_pack_step::pack_source_step(
+        genesis.id().0, segment, crate::log_address::database_id(genesis.log_ref.log) == database,
+        header.birth, genesis.base.0, header.first.0,
+    ) {
         return Err(malformed());
     }
     if seal_pack_step::ends_before(Some(through.0), position.0) { return Err(malformed()); }

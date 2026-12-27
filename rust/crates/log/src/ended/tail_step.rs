@@ -46,6 +46,17 @@ pub(super) fn full_span(previous: u64, last: u64, count: usize) -> bool {
     previous < last && last - previous == count as u64
 }
 
+/// The batch must extend the authenticated chain and supply exactly the frames it signs.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> previous == through && link.0 && link.1 && through < last <= end &&
+        (last == end ==> reseals) && through + count == last,
+))]
+pub(super) fn batch_step(
+    through: u64, end: u64, previous: u64, last: u64, link: (bool, bool), reseals: bool, count: usize,
+) -> bool {
+    extends(through, end, previous, last, link.0 && link.1, reseals) && full_span(through, last, count)
+}
+
 /// Slot zero follows the previous cut. Testing the difference first excludes both additions wrapping.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures

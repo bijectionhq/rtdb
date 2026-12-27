@@ -381,8 +381,7 @@ type Observation<'a> = Observed<(ObjectOperation, &'a str)>;
 /// Each external variant enters one family. Only a denial needs its original text.
 fn observation(error: &Cause) -> Observation<'_> {
     match error {
-        _ if is_retired_unborn(error) => Observed::RetiredUnborn,
-        Cause::Ended { current } => Observed::Ended(ended_by_split(current)),
+        Cause::Ended { current } => refusal_w43_step::ended_step(is_retired_head(current), ended_by_split(current)),
         Cause::StorageDenied { access, object } => Observed::Denied((request_for(*access), object)),
         Cause::InvalidFence | Cause::InvalidBasis | Cause::HeadMoved { .. } | Cause::TailBeyondRoot { .. }
         | Cause::RootBeyondTail { .. } | Cause::ChainMismatch { .. } | Cause::EndMismatch { .. }

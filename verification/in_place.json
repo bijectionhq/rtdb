@@ -66792,6 +66792,7 @@
         "rtdb_log::ended::drop_read::keeps_its_deadline": "rust/crates/log/src/ended/drop_read.rs",
         "rtdb_log::ended::drop_read::names_only": "rust/crates/log/src/ended/drop_read.rs",
         "rtdb_log::ended::drop_read::terminal": "rust/crates/log/src/ended/drop_read.rs",
+        "rtdb_log::ended::tail_step::batch_step": "rust/crates/log/src/ended/tail_step.rs",
         "rtdb_log::ended::tail_step::basis": "rust/crates/log/src/ended/tail_step.rs",
         "rtdb_log::ended::tail_step::complete": "rust/crates/log/src/ended/tail_step.rs",
         "rtdb_log::ended::tail_step::extends": "rust/crates/log/src/ended/tail_step.rs",
@@ -66944,6 +66945,7 @@
         "rtdb_log::refusal::refusal_w35_step::denied_operation": "rust/crates/log/src/refusal/refusal_w35_step.rs",
         "rtdb_log::refusal::refusal_w35_step::ground": "rust/crates/log/src/refusal/refusal_w35_step.rs",
         "rtdb_log::refusal::refusal_w40_step::told_end": "rust/crates/log/src/refusal/refusal_w40_step.rs",
+        "rtdb_log::refusal::refusal_w43_step::ended_step": "rust/crates/log/src/refusal/refusal_w43_step.rs",
         "rtdb_log::refusal::refusal_w43_step::definite": "rust/crates/log/src/refusal/refusal_w43_step.rs",
         "rtdb_log::refusal::refusal_w43_step::writer": "rust/crates/log/src/refusal/refusal_w43_step.rs",
         "rtdb_log::refusal::word::may_tell": "rust/crates/log/src/refusal/word.rs",
@@ -67184,6 +67186,7 @@
         "rtdb_log::seal_pack::header::Header::seals_start": "rust/crates/log/src/seal_pack/header.rs",
         "rtdb_log::seal_pack::header::Header::seek": "rust/crates/log/src/seal_pack/seek.rs",
         "rtdb_log::seal_pack::header::Header::write": "rust/crates/log/src/seal_pack/header.rs",
+        "rtdb_log::seal_pack::seal_pack_step::pack_source_step": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
         "rtdb_log::seal_pack::seal_pack_step::batch_span": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
         "rtdb_log::seal_pack::seal_pack_step::birth_at_base": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
         "rtdb_log::seal_pack::seal_pack_step::distance": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
@@ -67552,6 +67555,41 @@
         "rtdb_log::writer_seal::codec::finish": "rust/crates/log/src/writer_seal/codec.rs"
       },
       "controls": {
+        "pack_source_foreign_database": {
+          "function": "rtdb_log::seal_pack::seal_pack_step::pack_source_step",
+          "file": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
+          "find": "actual == requested && same_database && base <= first && birth_at_base",
+          "replace": "actual == requested && base <= first && birth_at_base",
+          "defect": "Admits a signed pack for another database."
+        },
+        "pack_source_before_base": {
+          "function": "rtdb_log::seal_pack::seal_pack_step::pack_source_step",
+          "file": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
+          "find": "base <= first && birth_at_base(birth, base, first)",
+          "replace": "birth_at_base(birth, base, first)",
+          "defect": "Admits an ordinary pack starting before its genesis."
+        },
+        "ended_loses_unborn": {
+          "function": "rtdb_log::refusal::refusal_w43_step::ended_step",
+          "file": "rust/crates/log/src/refusal/refusal_w43_step.rs",
+          "find": "if unborn { Observed::RetiredUnborn }",
+          "replace": "if unborn { Observed::Ended(false) }",
+          "defect": "Reports a retired birth as a database that once existed."
+        },
+        "tail_wrong_chain": {
+          "function": "rtdb_log::ended::tail_step::batch_step",
+          "file": "rust/crates/log/src/ended/tail_step.rs",
+          "find": "previous, last, link.0 && link.1, reseals",
+          "replace": "previous, last, link.0, reseals",
+          "defect": "Certifies a batch whose predecessor chain differs."
+        },
+        "tail_unchecked_span": {
+          "function": "rtdb_log::ended::tail_step::batch_step",
+          "file": "rust/crates/log/src/ended/tail_step.rs",
+          "find": "&& full_span(through, last, count)",
+          "replace": "",
+          "defect": "Certifies a batch with missing frames."
+        },
         "puncture_foreign_cut": {
           "function": "rtdb_log::segment_log::frame_step::sealed_puncture_step",
           "file": "rust/crates/log/src/segment_log/frame_step.rs",

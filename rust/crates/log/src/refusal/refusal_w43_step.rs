@@ -15,6 +15,14 @@ pub(super) enum Observed<D> {
     Equivocated, Exhausted, EndUnrecorded, Unavailable, Unreachable,
 }
 
+/// An unborn retirement takes precedence over any reported ending.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if unborn { Observed::<D>::RetiredUnborn } else { Observed::<D>::Ended(split) },
+))]
+pub(super) fn ended_step<D>(unborn: bool, split: bool) -> Observed<D> {
+    if unborn { Observed::RetiredUnborn } else { Observed::Ended(split) }
+}
+
 pub(super) enum RequestCode {
     Conflict, Busy, Ended, RetiredUnborn, NotFound, Scope, Forbidden, Incorrect,
 }
