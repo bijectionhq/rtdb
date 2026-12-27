@@ -89,6 +89,10 @@ pub mod date_order;
 pub mod number;
 #[path = "../../../rust/crates/value/src/order/node.rs"]
 pub mod node;
+#[path = "../../../rust/crates/value/src/order/key_word.rs"]
+pub mod key_word;
+#[path = "../../../rust/crates/value/src/gather.rs"]
+pub mod gather;
 pub mod instant_text { pub use crate::instant::Instant; }
 pub mod order { pub use crate::key::OrderKey; }
 

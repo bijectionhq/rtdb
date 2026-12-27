@@ -14,7 +14,11 @@
     "--verify-module",
     "laws",
     "--verify-module",
-    "node"
+    "node",
+    "--verify-module",
+    "key_word",
+    "--verify-module",
+    "gather"
   ],
   "required_functions": {
     "proof::list_node::list": "rust/crates/query-operators/src/keys/batch/list_node.rs",
@@ -32,7 +36,12 @@
     "proof::node::decide": "rust/crates/value/src/order/node.rs",
     "proof::node::equal": "rust/crates/value/src/order/node.rs",
     "proof::node::same_bytes": "rust/crates/value/src/order/node.rs",
-    "proof::node::kinds": "rust/crates/value/src/order/node.rs"
+    "proof::node::kinds": "rust/crates/value/src/order/node.rs",
+    "proof::key::OrderKey::word": "rust/crates/value/src/order/key_word.rs",
+    "proof::key_word::equal_heads_have_one_word": "rust/crates/value/src/order/key_word.rs",
+    "proof::gather::gather": "rust/crates/value/src/gather.rs",
+    "proof::gather::equal_values_gather_the_same": "rust/crates/value/src/gather.rs",
+    "proof::gather::a_sum_forgets_the_order": "rust/crates/value/src/gather.rs"
   },
   "controls": {
     "decoded_child_defect": {
@@ -354,6 +363,108 @@
         {
           "file": "rust/crates/value/src/order/node.rs",
           "function": "kinds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "key_hash_a_number_is_read_with_two_zeros": {
+      "defect": "Leaves the sign bit of a negative zero in the numeric hash input.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/order/key_word.rs",
+          "find": "Word::Number(numeric(nearest(self))),",
+          "replace": "Word::Number(nearest(self)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/order/key_word.rs",
+          "function": "word",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "key_hash_an_absent_key_is_read_as_a_number": {
+      "defect": "Collapses a missing key into a number.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/order/key_word.rs",
+          "find": "            Self::Null => Word::Absent,",
+          "replace": "            Self::Null => Word::Number(0),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/order/key_word.rs",
+          "function": "word",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "key_hash_equal_uris_are_written_alike": {
+      "defect": "Demands identical URI spellings even for normalized equality.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/order/key_word.rs",
+          "find": "read_of(round, a) == read_of(round, b) || (a is Uri && b is Uri),",
+          "replace": "read_of(round, a) == read_of(round, b),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/order/key_word.rs",
+          "function": "equal_heads_have_one_word",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "key_hash_a_set_hashes_as_an_empty_one": {
+      "defect": "Discards all contributions to an unordered hash.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/gather.rs",
+          "find": "        Ok(Gather::Sum) => false,",
+          "replace": "        Ok(Gather::Sum) => return Ok(0),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/gather.rs",
+          "function": "gather",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "key_hash_equal_heads_may_hash_apart": {
+      "defect": "Lets equal leaves contribute distinct hash values.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/gather.rs",
+          "find": "Some(Some(true)) => (by.says)(a) == (by.says)(b) && (by.says)(a) is Leaf,",
+          "replace": "Some(Some(true)) => (by.says)(a) is Leaf && (by.says)(b) is Leaf,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/gather.rs",
+          "function": "equal_values_gather_the_same",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "key_hash_a_fold_forgets_the_order_too": {
+      "defect": "Applies the permutation law to an ordered fold.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/gather.rs",
+          "find": "(by.says)(a.head) is Sum, (by.says)(b.head) is Sum,",
+          "replace": "(by.says)(a.head) is Sum, (by.says)(b.head) is Fold,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/gather.rs",
+          "function": "a_sum_forgets_the_order",
           "category": "postcondition not satisfied"
         }
       ]

@@ -11156,6 +11156,7 @@ rust/crates/value/src/framing.rs	signed_header	verus	keep	r-w1-core	An address n
 rust/crates/value/src/framing.rs	staged_payload	verus	keep	r-w1-core	Canonical staged payload page sequences, reopening and minimum direct reference stock [P7-05]	design	active
 rust/crates/value/src/framing.rs	timeline_tree	verus	keep	r-w1-core	the tree of a bound's timeline holds and answers what one list of its change points would (timeline_tree)	design	active
 rust/crates/value/src/framing.rs	value_identity	verus	keep	r-w1-core	VALUE-IDENTITY: equal trees have equal bytes and different trees have different bytes	design	active
+rust/crates/value/src/gather.rs	flat_key	verus	keep	r-w4-query	Equal trees gather the same hash and summing member contributions forgets their order.	design	active
 rust/crates/value/src/hash.rs	w27_c11_steps	verus	keep	r-w1-core	W27-C11: Journal rotation, catalog hashing, keeper time, custody stamps, provider diagnostics and retry slot order. (w27_c11_steps)	inferred	active
 rust/crates/value/src/hash_step.rs	w27_c11_steps	verus	keep	r-w1-core	W27-C11: Journal rotation, catalog hashing, keeper time, custody stamps, provider diagnostics and retry slot order. (w27_c11_steps)	design	active
 rust/crates/value/src/hashing.rs	reply_inputs	verus	keep	r-w10-system	Bijection ReplyInputs.shipped_noCollision: production hashes exactly the byte strings of RTDB.Transaction.ReplyHashes	inferred	active
@@ -11551,6 +11552,7 @@ rust/crates/value/src/order/key.rs	order_key	verus	keep	r-w1-core	What a key of 
 rust/crates/value/src/order/key.rs	settled_keys	verus	keep	r-w1-core	The order of two keys by family and within a family, where no library decides (settled_keys)	design	active
 rust/crates/value/src/order/key.rs	w25_c10_steps	verus	keep	r-w1-core	W25-C10: Pure steps for the build side and row counts of a join, the lane that a request names and the rest before a pass, and the exact order of two numbers. (w25_c10_steps)	design	active
 rust/crates/value/src/order/key.rs	w27_c06_steps	verus	keep	r-w1-core	W27-C06: Pure decisions for OTLP requests, resolved clock readings, recorded page overlays, probe orders, due failure series and table versions. (w27_c06_steps)	inferred	active
+rust/crates/value/src/order/key_word.rs	flat_key	verus	keep	r-w4-query	RTDB.Query.KeyHash.Scalar.hash_of_same and Time.hash_of_same constrain the word read from equal heads.	design	active
 rust/crates/value/src/order/local_time.rs	decimal_coefficient	verus	keep	r-w1-core	What the bytes of a decimal coefficient spell, read as an i128 or as a sign (decimal_coefficient)	design	active
 rust/crates/value/src/order/local_time.rs	equal_keys	verus	keep	r-w4-query	RTDB.Query.KeyHash (Scalar.hash_of_same, matched by reading): numbers that = puts together have one word in a key hash, and a flat key that decides alone separates what = separates (equal_keys)	design	active
 rust/crates/value/src/order/local_time.rs	flat_key	verus	keep	r-w4-query	FLAT-KEY-1 and 2: the short comparison of two keys of one kind answers = as the order over all values does (flat_key)	design	active

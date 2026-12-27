@@ -152,9 +152,12 @@ impl<'a> OrderKey<'a> {
     /// All that the hash of a key without members reads of it. `nearest` rounds a number to the nearest double and is asked
     /// for numbers only.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        with Ghost(round): Ghost<Rounding>
-        requires rounds(nearest, round),
-        ensures out.read() == read_of(round, *self),
+        requires is_number(*self) ==> call_requires(nearest, (self,)),
+        ensures
+            is_number(*self) ==> exists|bits: u64| #[trigger] call_ensures(nearest, (self,), bits)
+                && out.read() == Read::Number(numeric_of(bits)),
+            forall|round: Rounding| !is_number(*self) || #[trigger] rounds(nearest, round)
+                ==> out.read() == read_of(round, *self),
     ))]
     pub fn word<N: Fn(&OrderKey<'a>) -> u64>(&self, nearest: N) -> Word<'_> {
         if let Some(bytes) = self.byte_buffer() { return Word::Bytes(bytes); }
