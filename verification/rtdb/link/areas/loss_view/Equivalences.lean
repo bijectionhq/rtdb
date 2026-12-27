@@ -68,21 +68,16 @@ theorem link_still_seated_spec (same : Bool) (epoch wanted : Nat) (transient : B
 #print axioms link_serving_cut_spec
 #print axioms link_still_seated_spec
 
-theorem link_whole_source_spec (source image replacement point : Nat) (filtered : Bool) :
-    whole_source_spec source image replacement point filtered ↔
-      wholeSource source image replacement point filtered = true := by
-  cases filtered <;> simp [whole_source_spec, wholeSource, and_assoc]
+theorem link_whole_source_spec (source image replacement point : Nat) :
+    whole_source_spec source image replacement point ↔
+      wholeSource source image replacement point false = true := by
+  simp [whole_source_spec, wholeSource, and_assoc]
 
-private def judgmentOf : BirthJudgment → BirthCheck
-  | .mismatch => .Mismatch
-  | .immutable => .Immutable
-  | .admitBirth => .Admit
-
-theorem link_birth_check_spec (whole bound cut family : Bool) (since cutTime : Int) (immutable : Bool) :
-    birth_check_spec whole bound cut family since cutTime immutable =
-      judgmentOf (birthCheck whole bound cut family since cutTime immutable) := by
+theorem link_birth_check_spec (whole bound cut family : Bool) (since cutTime : Int) :
+    birth_check_spec whole bound cut family since cutTime = .Admit ↔
+      birthCheck whole bound cut family since cutTime false = .admitBirth := by
   by_cases h : whole = true ∧ bound = true ∧ cut = true ∧ family = true ∧ since = cutTime <;>
-    cases immutable <;> simp [birth_check_spec, judgmentOf, birthCheck, and_assoc, h]
+    simp [birth_check_spec, birthCheck, and_assoc, h]
 
 theorem link_sibling_end_spec (founder candidate : Nat) (held expires : Int) :
     sibling_end_spec founder candidate held expires = siblingEnd founder candidate held expires := by

@@ -5,9 +5,9 @@ namespace RTDB.Link.certified_cut
 
 open RTDB.System.RegionReturn
 
-theorem link_base_contents_spec (root deadlines erases : Nat) :
-    base_contents_spec root deadlines erases ↔ completeBase root deadlines erases := by
-  simp [base_contents_spec, completeBase, and_assoc]
+theorem link_base_contents_spec (root erases : Nat) :
+    base_contents_spec root erases ↔ completeBase root erases := by
+  simp [base_contents_spec, completeBase]
 
 #print axioms link_base_contents_spec
 

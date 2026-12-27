@@ -58,8 +58,8 @@
   {
     "name": "a_replacement_uses_its_own_source_id",
     "file": "rust/crates/cell/src/lifecycle/region_recovery/partner_step.rs",
-    "find": "replacement != 0 && replacement != source && !filtered",
-    "replace": "replacement != 0 && !filtered",
+    "find": "replacement != 0 && replacement != source",
+    "replace": "replacement != 0",
     "theorem": "link_whole_source_spec"
   },
   {
