@@ -16291,18 +16291,26 @@ rust/crates/fold-persisted/src/persisted/read_set/aside.rs	of_all	shell	collects
 rust/crates/fold-persisted/src/persisted/read_set/aside.rs	read	shell	projects requested damaged cells through is_shown and is_cut and records only recoveries from set_aside under erased-units
 rust/crates/fold-persisted/src/persisted/read_set/aside.rs	whole	shell	Forwards the first located mark to settled and renders its row refusal.
 rust/crates/fold-persisted/src/persisted/read_set/believed.rs	believed_histories	shell	Builds standing windows and projects each history to its stored events.
+rust/crates/fold-persisted/src/persisted/read_set/believed.rs	check_history_read	shell	Propagates cancellation through the point reader refusal at file and page boundaries.
 rust/crates/fold-persisted/src/persisted/read_set/believed.rs	histories_since	shell	Builds a since window for each supplied basis and projects the histories to events.
 rust/crates/fold-persisted/src/persisted/read_set/believed.rs	live_locations	shell	Applies is_later to adjacent headers, reserves location_growth, and follows first_check and after_check while collecting admitted offsets.
+rust/crates/fold-persisted/src/persisted/read_set/believed.rs	live_run	shell	Maps the feed flag or adjacent header precedence checks into LiveRun for first_check.
+rust/crates/fold-persisted/src/persisted/read_set/believed.rs	masked_visit	shell	Maps clipped and masked events and their put marks into after_mask.
 rust/crates/fold-persisted/src/persisted/read_set/believed.rs	open_to	shell	Enumerates the row identifiers selected by the path and file predicates through is_open.
 rust/crates/fold-persisted/src/persisted/read_set/believed.rs	open_version	shell	Dispatches the open_mode result to the corresponding event reader and retains the feed read lease.
 rust/crates/fold-persisted/src/persisted/read_set/believed.rs	page_histories	shell	Projects the feed window and selected columns into windowed_histories.
+rust/crates/fold-persisted/src/persisted/read_set/believed.rs	reserve_location	shell	Applies location_growth to the scratch charge before extending the location vector.
+rust/crates/fold-persisted/src/persisted/read_set/believed.rs	route_history	shell	Routes open identities through leaves_out and publishes the learned route after retaining points.
 rust/crates/fold-persisted/src/persisted/read_set/believed.rs	settled_from	shell	Reduces settling positions with position_of and earlier_settled.
 rust/crates/fold-persisted/src/persisted/read_set/believed.rs	standing_histories	shell	Builds standing windows with set-aside reads and returns the event and column parts.
-rust/crates/fold-persisted/src/persisted/read_set/believed.rs	take_file	shell	visits pages from page_route with point and time admission checked under sealed-changes
+rust/crates/fold-persisted/src/persisted/read_set/believed.rs	take_file	shell	Dispatches page_route to the prefetched, direct or split file reader.
+rust/crates/fold-persisted/src/persisted/read_set/believed.rs	take_live_rows	shell	Pairs each live range with its own offsets and passes admitted locations through take_wanted.
 rust/crates/fold-persisted/src/persisted/read_set/believed.rs	take_page	shell	groups admitted headers by row in descending precedence and forwards the clipped event and marks under sealed-changes
-rust/crates/fold-persisted/src/persisted/read_set/believed.rs	take_wanted	shell	dispatches after_mask for each wanted version and records its marks, charge or erase under sealed-changes
+rust/crates/fold-persisted/src/persisted/read_set/believed.rs	take_split	shell	Visits matching pages by page_rank and loads those admitted by the history and its point index.
+rust/crates/fold-persisted/src/persisted/read_set/believed.rs	take_wanted	shell	Consumes masked_visit outcomes in prefix order, charging offered versions and recording erases and unread columns.
 rust/crates/fold-persisted/src/persisted/read_set/believed.rs	takes_page	shell	Applies any_takes to the page selection and each row history’s takes_page result.
-rust/crates/fold-persisted/src/persisted/read_set/believed.rs	windowed_histories	shell	visits matching live offsets and reads the files selected through sole_point and archive_floor under sealed-changes
+rust/crates/fold-persisted/src/persisted/read_set/believed.rs	wanted_prefix	shell	Counts feed visits, retains eligible headers and asks wanted and leaves_older for the prefix.
+rust/crates/fold-persisted/src/persisted/read_set/believed.rs	windowed_histories	shell	Reserves scratch_bytes, fills live histories and opens files selected through sole_point and archive_floor.
 rust/crates/fold-persisted/src/persisted/read_set/carriers.rs	carriers	shell	visits the row, again where an erase left the answer short; carriers_step says what is owed and whether ends are sought
 rust/crates/fold-persisted/src/persisted/read_set/carriers.rs	end_of	shell	reads the end of a put; an end that is no instant is in no entry
 rust/crates/fold-persisted/src/persisted/read_set/carriers.rs	ends	shell	lists the end of each held version that has one

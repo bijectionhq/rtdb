@@ -11,7 +11,7 @@ use super::*;
 use crate::persisted::{
     cold_manifests::matching_cold_tries,
     page_choice, page_fetch,
-    page_reader::{point_cancelled, route_pages, visit_routed_pages},
+    page_reader::{RoutedPages, point_cancelled, route_pages, visit_routed_pages},
     point_routes::Files,
     visible::{BelievedHistory, Window},
 };
@@ -39,6 +39,21 @@ struct Opening<'c> {
 /// The memory held while a version is opened.
 type Lease = Option<Arc<MemoryReservation>>;
 
+fn live_run(opening: Opening<'_>, headers: &[EventHeader]) -> LiveRun {
+    if opening.page { LiveRun::Feed } else {
+        LiveRun::Row { newest_first: headers.is_sorted_by(|a, b| !later::is_later(Some(a.precedence()), b.precedence())) }
+    }
+}
+
+fn reserve_location(located: &mut Vec<(EventHeader, usize)>, scratch: &mut Arc<MemoryReservation>) -> Result<()> {
+    let stride = size_of::<(EventHeader, usize)>();
+    if let Some((more, bytes)) = believed_step::location_growth(located.len(), located.capacity(), stride) {
+        Arc::get_mut(scratch).ok_or_else(miss)?.extend(bytes)?;
+        located.reserve_exact(more);
+    }
+    Ok(())
+}
+
 /// Select live locations before acquiring batch handles. A live leaf
 /// orders equal IIDs by insertion, which need not be version precedence.
 /// Only a proven newest-first run can stop at an early settling prefix.
@@ -48,19 +63,12 @@ fn live_locations(
     history: &BelievedHistory, headers: &[EventHeader], opening: Opening<'_>, admits: impl Fn(EventHeader) -> bool,
     memory: &Arc<MemoryBudget>,
 ) -> Result<(Vec<(EventHeader, usize)>, Arc<MemoryReservation>)> {
-    let run = if opening.page { LiveRun::Feed } else {
-        LiveRun::Row { newest_first: headers.is_sorted_by(|a, b| !later::is_later(Some(a.precedence()), b.precedence())) }
-    };
-    let mut plan = believed_step::first_check(run);
-    let stride = size_of::<(EventHeader, usize)>();
+    let mut plan = believed_step::first_check(live_run(opening, headers));
     let mut located = Vec::new();
     let mut scratch = memory.reserve(0)?;
     for (offset, header) in headers.iter().copied().enumerate() {
         if !admits(header) { continue; }
-        if let Some((more, bytes)) = believed_step::location_growth(located.len(), located.capacity(), stride) {
-            Arc::get_mut(&mut scratch).ok_or_else(miss)?.extend(bytes)?;
-            located.reserve_exact(more);
-        }
+        reserve_location(&mut located, &mut scratch)?;
         located.push((header, offset));
         if believed_step::checks_prefix(plan, located.len()) {
             let prefix: Vec<_> = located.iter().map(|(header, _)| *header).collect();
@@ -141,13 +149,9 @@ impl Reader<'_> {
         self.windowed_histories(table, &asked, Opening { columns, page: true, aside: false }, charge).await
     }
 
-    async fn windowed_histories(
-        &self, table: &TableRef, asked: &[(Iid, Window)], opening: Opening<'_>, charge: &mut ChargeEvent<'_>,
-    ) -> Result<Vec<BelievedHistory>> {
-        let _scratch = self.memory.reserve(believed_step::scratch_bytes(asked.len(), 2 * size_of::<Iid>() + size_of::<BelievedHistory>()))?;
-        let (ids, histories): (Vec<Iid>, Vec<_>) = asked.iter().map(|(iid, window)| (*iid, BelievedHistory::over(*window))).unzip();
-        let iids = ids.as_slice();
-        let mut rows = Rows { iids, histories, opening };
+    fn take_live_rows(&self, table: &TableRef, rows: &mut Rows<'_>, charge: &mut ChargeEvent<'_>) -> Result<()> {
+        let iids = rows.iids;
+        let opening = rows.opening;
         for segment in self.snapshot.iter_segments(table) {
             for (&iid, history) in iids.iter().zip(&mut rows.histories) {
                 let (leaf, range) = segment.iid_rows(iid, self.memory.is_prepaid().then_some(&self.memory))?;
@@ -163,6 +167,17 @@ impl Reader<'_> {
                 self.take_wanted(table, history, located, opening, read, charge)?;
             }
         }
+        Ok(())
+    }
+
+    async fn windowed_histories(
+        &self, table: &TableRef, asked: &[(Iid, Window)], opening: Opening<'_>, charge: &mut ChargeEvent<'_>,
+    ) -> Result<Vec<BelievedHistory>> {
+        let _scratch = self.memory.reserve(believed_step::scratch_bytes(asked.len(), 2 * size_of::<Iid>() + size_of::<BelievedHistory>()))?;
+        let (ids, histories): (Vec<Iid>, Vec<_>) = asked.iter().map(|(iid, window)| (*iid, BelievedHistory::over(*window))).unzip();
+        let iids = ids.as_slice();
+        let mut rows = Rows { iids, histories, opening };
+        self.take_live_rows(table, &mut rows, charge)?;
         if let Some(entry) = self.snapshot.table_entry(table) {
             let point = believed_step::sole_point(iids).copied();
             let mut files = self.files(table, point)?;
@@ -185,24 +200,34 @@ impl Reader<'_> {
         Ok(rows.histories)
     }
 
-    /// Adds what one file holds of the rows that are open to it.
-    async fn take_file(
-        &self, table: &TableRef, slug: &TableSlug, file: &CatalogTrie, rows: &mut Rows<'_>, charge: &mut ChargeEvent<'_>,
-    ) -> Result<()> {
+    fn check_history_read(&self) -> Result<()> {
+        if self.cancellation.is_cancelled() { Err(point_cancelled()) } else { Ok(()) }
+    }
+
+    async fn route_history(&self, slug: &TableSlug, file: &CatalogTrie, rows: &Rows<'_>) -> Result<Option<(Vec<Iid>, RoutedPages)>> {
         let open = rows.open_to(file.key.part(), file.written_through().map(|last| last.0));
-        if open.is_empty() { return Ok(()); }
+        if open.is_empty() { return Ok(None); }
         let selected = EventSelection::Selected(&open);
-        let check = || if self.cancellation.is_cancelled() { Err(point_cancelled()) } else { Ok(()) };
+        let check = || self.check_history_read();
         check()?;
         let evidence = &self.snapshot.live().point_routes;
         let pool = self.storage.read_memory();
         let files = Files::of(file);
         use super::reader::Bounds;
         let seen = SeenFile { trie: file, partition: None, evidence, pool, files };
-        if leaves_out(seen.partition(), seen.recorded(), |id| seen.may_hold(id), |lower, upper| selected.meets(*lower, *upper), selected.small_points()) { return Ok(()); }
+        if leaves_out(seen.partition(), seen.recorded(), |id| seen.may_hold(id), |lower, upper| selected.meets(*lower, *upper), selected.small_points()) { return Ok(None); }
         let mut routed = route_pages(self.storage, &self.memory, check, slug, file, |first, last| selected.meets(first, last)).await?;
         let learning = learned_route(evidence, pool, selected, files, file, &routed);
         if let Some(route) = routed.retain_points(&self.memory, check, &open, learning).await? { evidence.publish(route); }
+        Ok(Some((open, routed)))
+    }
+
+    /// Adds what one file holds of the rows that are open to it.
+    async fn take_file(
+        &self, table: &TableRef, slug: &TableSlug, file: &CatalogTrie, rows: &mut Rows<'_>, charge: &mut ChargeEvent<'_>,
+    ) -> Result<()> {
+        let Some((open, mut routed)) = self.route_history(slug, file, rows).await? else { return Ok(()) };
+        let check = || self.check_history_read();
         match believed_step::page_route(rows.opening.page, routed.pages.len(), open.len()) {
             PageRoute::Prefetch => {
                 return visit_routed_pages(
@@ -221,8 +246,15 @@ impl Reader<'_> {
             }
             PageRoute::NewestFirst => {}
         }
-        // More pages than rows: the file parts the history of a row by time, and the newest page comes first.
         drop(routed);
+        self.take_split(table, slug, file, rows, charge, open).await
+    }
+
+    async fn take_split(
+        &self, table: &TableRef, slug: &TableSlug, file: &CatalogTrie, rows: &mut Rows<'_>, charge: &mut ChargeEvent<'_>, open: Vec<Iid>,
+    ) -> Result<()> {
+        let check = || self.check_history_read();
+        // More pages than rows: the file parts the history of a row by time, and the newest page comes first.
         let mut keyed = self.open_history_file(slug, file).await?;
         let mut pages: Vec<_> = matching_pages(&keyed.pages, self.looks(page_choice::Rows::Each(&open)))
             .map(|page| (page.page, page.iids, page.times.max_system_from))
@@ -275,6 +307,32 @@ impl Reader<'_> {
         }
     }
 
+    fn wanted_prefix<R>(
+        &self, located: &mut Vec<(EventHeader, R)>, history: &mut BelievedHistory, opening: Opening<'_>,
+    ) -> Option<(usize, bool)> {
+        if opening.page { located.iter().for_each(|_| self.storage.record_feed_visit(false)); }
+        located.retain(|(header, _)| !history.leaves_out(*header));
+        if located.is_empty() { return None; }
+        let headers: Vec<EventHeader> = located.iter().map(|(header, _)| *header).collect();
+        let wanted = history.wanted(&headers);
+        let older = believed_step::leaves_older(wanted, headers.len());
+        Some((wanted, older))
+    }
+
+    fn masked_visit(
+        &self, table: &TableRef, history: &BelievedHistory, header: EventHeader, event: Option<StoredEvent>, unread: Vec<String>,
+    ) -> Visit<StoredEvent, Vec<String>> {
+        let erased = self.snapshot.lineage_erasures();
+        let Some(event) = event else { return Visit::Pass };
+        let event = if history.is_raw() { Some(event) } else { masked_stored_event(erased, table, event) };
+        let passes = event.is_none() && history.passes_erased(header);
+        let tagged = event.map(|event| {
+            let put = matches!(event.operation, StoredOperation::Put(_));
+            (event, put)
+        });
+        believed_step::after_mask(tagged, passes, unread)
+    }
+
     /// Reads those versions of one source, newest first, that stand beside the ones held, and leaves the rest undecoded.
     /// A version that an erase redacted still stands in its place, and one that an erase of the row took away took every
     /// older one with it, so none below either shows.
@@ -282,24 +340,11 @@ impl Reader<'_> {
         &self, table: &TableRef, history: &mut BelievedHistory, mut located: Vec<(EventHeader, R)>, opening: Opening<'_>,
         mut read: impl FnMut(R) -> Result<(Option<StoredEvent>, Vec<String>, Lease)>, charge: &mut ChargeEvent<'_>,
     ) -> Result<()> {
-        if opening.page { located.iter().for_each(|_| self.storage.record_feed_visit(false)); }
-        located.retain(|(header, _)| !history.leaves_out(*header));
-        if located.is_empty() { return Ok(()); }
-        let headers: Vec<EventHeader> = located.iter().map(|(header, _)| *header).collect();
-        let wanted = history.wanted(&headers);
-        let older = believed_step::leaves_older(wanted, headers.len());
-        let erased = self.snapshot.lineage_erasures();
+        let Some((wanted, older)) = self.wanted_prefix(&mut located, history, opening) else { return Ok(()) };
         let mut events = Vec::with_capacity(wanted);
         for (header, row) in located.into_iter().take(wanted) {
             let (event, unread, _lease) = read(row)?;
-            let Some(event) = event else { continue };
-            let event = if history.is_raw() { Some(event) } else { masked_stored_event(erased, table, event) };
-            let passes = event.is_none() && history.passes_erased(header);
-            let tagged = event.map(|event| {
-                let put = matches!(event.operation, StoredOperation::Put(_));
-                (event, put)
-            });
-            match believed_step::after_mask(tagged, passes, unread) {
+            match self.masked_visit(table, history, header, event, unread) {
                 Visit::Pass => continue,
                 Visit::Stop => {
                     history.erase(header);
