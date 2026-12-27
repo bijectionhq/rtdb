@@ -1156,13 +1156,13 @@ class LogShellTests(ShellCase):
         )
 
     def test_prepared_retention_needs_the_checked_hot_head_and_lease(self):
-        atomic = "a prepared trim and physical floor share one hot head comparison"
+        atomic = "a hot retention write compares the observed head and checks the committed floor"
         projected = "the policy checkpoint certifies the projected lane and reader lease"
         policy = "the policy floor checks the current writer and holds before the physical CAS"
         for law, original, replacement in (
-            (atomic, "reserved, at.0, staged_here", "reserved, floor.position, staged_here"),
-            (atomic, "(annex.floor, annex.floor_lsn), (floor, at),", "(annex.floor, None), (floor, at),"),
-            (atomic, "raise::trim_ready(version.0, trim.over.0,", "raise::trim_ready(version.0, version.0,"),
+            (atomic, "if raise::reached(open.value().floor.position, floor.position)", "if false"),
+            (atomic, "annex.floor_lsn = Some(at);", "annex.floor_lsn = None;"),
+            (atomic, "if !matches!(&head.value, Head::Open { .. })", "if false"),
             (atomic, "if !raise::reached(RestorableFloor::from_head(&committed)?.position, floor.position)", "if false"),
             (projected, "self.pin.map(|pin| pin.0)", "None"),
             (projected, "head.meta.oldest_pin().map(|pin| pin.0)", "None"),

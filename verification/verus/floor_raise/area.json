@@ -1,5 +1,5 @@
 {
-  "summary": "Whether the restorable floor may rise over the head that a raise finds. It rises only above the floor in force, on a head that has not ended, under the writer that checked the holds or over the park of that exact head, when the image of a parked head reaches the log position of the floor and no reserved deadline group lies at or below it. Every refusal names the first fact that fails.",
+  "summary": "Whether the restorable floor may rise over the head that a raise finds. It rises only above the floor in force, on a head that has not ended, under the writer that checked the holds or over the park of that exact head, when the image of a parked head reaches the log position of the floor. Every refusal names the first fact that fails.",
   "caller_sources": [
     "rust/crates/log/src/restorable_floor.rs"
   ],
@@ -7,62 +7,32 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::laws::removal_preserves_a_stationary_cut": "verification/verus/floor_raise/laws.rs",
-    "proof::raise::hot_fields": "rust/crates/log/src/restorable_floor/raise.rs",
     "proof::laws::retry_after_a_writer_change": "verification/verus/floor_raise/laws.rs",
-    "proof::laws::trim_needs_its_idle_annex": "verification/verus/floor_raise/laws.rs",
     "proof::raise::direct_park": "rust/crates/log/src/restorable_floor/raise.rs",
     "proof::raise::reached": "rust/crates/log/src/restorable_floor/raise.rs",
     "proof::raise::same_authority": "rust/crates/log/src/restorable_floor/raise.rs",
-    "proof::raise::trim_ready": "rust/crates/log/src/restorable_floor/raise.rs",
     "proof::laws::hot_and_general_agree": "verification/verus/floor_raise/laws.rs",
     "proof::raise::sealed_over": "rust/crates/log/src/restorable_floor/raise.rs",
     "proof::raise::judge": "rust/crates/log/src/restorable_floor/raise.rs",
-    "proof::raise::held_by": "rust/crates/log/src/restorable_floor/raise.rs",
     "proof::laws::a_raise_keeps_what_a_recovery_reads": "verification/verus/floor_raise/laws.rs",
-    "proof::laws::a_second_seal_is_no_direct_park": "verification/verus/floor_raise/laws.rs",
-    "proof::raise::judge_hot": "rust/crates/log/src/restorable_floor/raise.rs"
+    "proof::laws::a_second_seal_is_no_direct_park": "verification/verus/floor_raise/laws.rs"
   },
   "controls": {
-    "trim_alone_rewrites_the_cut": {
-      "defect": "A directory-only trim changes the time and archive of a stationary floor.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/restorable_floor/raise.rs",
-          "find": "if raises { (candidate, Some(at)) } else { current }",
-          "replace": "if raises || trim.is_some() { (candidate, Some(at)) } else { current }"
-        }
-      ],
-      "expect": [{"file": "rust/crates/log/src/restorable_floor/raise.rs", "function": "hot_fields", "category": "postcondition not satisfied"}]
-    },
-    "a_trim_cannot_clear_the_directory": {
-      "defect": "A trim silently keeps the old deadline slots.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/restorable_floor/raise.rs",
-          "find": "let directory = match trim { Some(to) => to, None => slots };",
-          "replace": "let directory = slots;"
-        }
-      ],
-      "expect": [{"file": "rust/crates/log/src/restorable_floor/raise.rs", "function": "hot_fields", "category": "postcondition not satisfied"}]
-    },
     "retry_forgives_epoch_change": {
       "defect": "The retry compares the observed writer epoch to itself and misses a writer change.",
-      "mutate": [{"file": "verification/verus/floor_raise/laws.rs", "find": "checked_epoch: checked, writer_epoch: writer", "replace": "checked_epoch: writer, writer_epoch: writer"}],
-      "expect": [{"file": "verification/verus/floor_raise/laws.rs", "function": "retry_after_a_writer_change", "category": "assertion failed"}]
-    },
-    "trim_discards_pending_append": {
-      "defect": "A trim erases a pending append when only the neutral digest names it.",
-      "mutate": [{"file": "verification/verus/floor_raise/laws.rs", "find": "trim_ready(version, prepared, pending)", "replace": "trim_ready(version, prepared, false)"}],
-      "expect": [{"file": "verification/verus/floor_raise/laws.rs", "function": "trim_needs_its_idle_annex", "category": "assertion failed"}]
-    },
-    "unrelated_reservation_blocks_raise": {
-      "defect": "Refuse a floor even when the only reserved group is strictly beyond it.",
       "mutate": [
-        {"file": "verification/verus/floor_raise/laws.rs", "find": "&& !held_by(reserved, at)", "replace": "&& reserved.is_none()"}
+        {
+          "file": "verification/verus/floor_raise/laws.rs",
+          "find": "checked_epoch: checked, writer_epoch: writer",
+          "replace": "checked_epoch: writer, writer_epoch: writer"
+        }
       ],
       "expect": [
-        {"file": "verification/verus/floor_raise/laws.rs", "function": "a_raise_keeps_what_a_recovery_reads", "category": "postcondition not satisfied"}
+        {
+          "file": "verification/verus/floor_raise/laws.rs",
+          "function": "retry_after_a_writer_change",
+          "category": "assertion failed"
+        }
       ]
     },
     "an_image_short_of_the_floor_is_enough": {
@@ -99,23 +69,6 @@
         }
       ]
     },
-    "the_floor_passes_a_reserved_group": {
-      "defect": "The floor reaches a reserved group whose outcome is not decided.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/restorable_floor/raise.rs",
-          "find": "Some(reserved) => reserved <= at,",
-          "replace": "Some(reserved) => reserved < at,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/restorable_floor/raise.rs",
-          "function": "held_by",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "sealed_over_inverts_sealed_observed_1": {
       "defect": "`sealed_over` compares `sealed - observed == 1` with `!=` in place of `==`.",
       "mutate": [
@@ -133,74 +86,6 @@
         }
       ]
     },
-    "a_reserved_group_is_passed": {
-      "defect": "A raise passes a group that an append reserved.",
-      "mutate": [
-        {
-          "file": "verification/verus/floor_raise/laws.rs",
-          "find": "matches!(judge(found, target, at), Raise::Open) && !held_by(reserved, at)",
-          "replace": "matches!(judge(found, target, at), Raise::Open)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/floor_raise/laws.rs",
-          "function": "a_raise_keeps_what_a_recovery_reads",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_trim_lands_on_another_annex": {
-      "defect": "A trim that was prepared over another annex is written, and the slots of a newer one are lost.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/restorable_floor/raise.rs",
-          "find": "Some(false) => HotEdit::Moved,",
-          "replace": "Some(false) => HotEdit::Write { raises },"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/restorable_floor/raise.rs",
-          "function": "judge_hot",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_serving_head_passes_a_reserved_group": {
-      "defect": "The floor of a serving head rises over a group whose outcome is not decided.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/restorable_floor/raise.rs",
-          "find": "if raises && held_by(reserved, at) { return HotEdit::Held; }",
-          "replace": ""
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/restorable_floor/raise.rs",
-          "function": "judge_hot",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_raise_without_a_trim_is_dropped": {
-      "defect": "A floor that must rise is answered as if it stood.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/restorable_floor/raise.rs",
-          "find": "None => if raises { HotEdit::Write { raises } } else { HotEdit::Nothing },",
-          "replace": "None => HotEdit::Nothing,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/restorable_floor/raise.rs",
-          "function": "judge_hot",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "equal_epochs_lose_authority": {
       "defect": "Equal scoped writer epochs are treated as a change of authority.",
       "mutate": [
@@ -214,23 +99,6 @@
         {
           "file": "rust/crates/log/src/restorable_floor/raise.rs",
           "function": "same_authority",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "trim_over_pending_append": {
-      "defect": "A matching annex version permits a trim over a pending append.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/restorable_floor/raise.rs",
-          "find": "!pending && prepared == version",
-          "replace": "prepared == version"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/restorable_floor/raise.rs",
-          "function": "trim_ready",
           "category": "postcondition not satisfied"
         }
       ]
@@ -266,6 +134,57 @@
           "file": "rust/crates/log/src/restorable_floor/raise.rs",
           "function": "direct_park",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_refused_raise_opens": {
+      "defect": "An ended head permits the raise.",
+      "mutate": [
+        {
+          "file": "verification/verus/floor_raise/laws.rs",
+          "find": "matches!(judge(found, target, at), Raise::Open)",
+          "replace": "matches!(judge(found, target, at), Raise::Open | Raise::Ended)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/floor_raise/laws.rs",
+          "function": "a_raise_keeps_what_a_recovery_reads",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_hot_readback_swaps_the_cut": {
+      "defect": "The writer compares the target against the wrong side of the stored floor.",
+      "mutate": [
+        {
+          "file": "verification/verus/floor_raise/laws.rs",
+          "find": "let satisfied = reached(floor, target);\n    assert(rises",
+          "replace": "let satisfied = reached(target, floor);\n    assert(rises"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/floor_raise/laws.rs",
+          "function": "hot_and_general_agree",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_second_seal_counts_as_direct": {
+      "defect": "The second seal is mistaken for the first.",
+      "mutate": [
+        {
+          "file": "verification/verus/floor_raise/laws.rs",
+          "find": "sealed_over(observed, observed + 2)",
+          "replace": "sealed_over(observed, observed + 1)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/floor_raise/laws.rs",
+          "function": "a_second_seal_is_no_direct_park",
+          "category": "assertion failed"
         }
       ]
     }

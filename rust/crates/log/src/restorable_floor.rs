@@ -79,7 +79,7 @@ impl DatabaseLog {
         self.require_not_moving(&head).await?;
         if !matches!(&head.value, Head::Open { .. }) { return Err(Refusal::NotWriter.into()); }
         let mut open = self.open_annex(head).await?;
-        if open.value().floor.position >= floor.position { return Ok(open.into_parts().0); }
+        if raise::reached(open.value().floor.position, floor.position) { return Ok(open.into_parts().0); }
         let annex = open.value_mut();
         annex.floor = floor;
         annex.floor_lsn = Some(at);
@@ -226,7 +226,7 @@ mod tests {
     use rtdb_value::timestamp::Timestamp;
 
     #[test]
-    fn only_a_direct_park_bridges_a_changed_writer_and_a_trim_needs_its_own_idle_head() {
+    fn only_a_direct_park_bridges_a_changed_writer() {
         use raise::{Authority, direct_park, reached, same_authority};
 
         assert!(!same_authority(Authority::Scoped { checked_epoch: 7, writer_epoch: 8 }));

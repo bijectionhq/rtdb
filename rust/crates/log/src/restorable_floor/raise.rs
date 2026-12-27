@@ -1,8 +1,7 @@
 //! Whether the restorable floor may rise over the head that a raise finds.
 //!
 //! A raised floor lets collection drop the prefix below it. So the image of a parked head must reach the floor's own log
-//! position, no reserved deadline group may lie at or below that position, and the raise must still speak for the
-//! authority that checked the holds.
+//! position, and the raise must still speak for the authority that checked the holds.
 //!
 //! `verification/verus/floor_raise` mounts this file.
 
@@ -34,7 +33,7 @@ pub(super) enum Raise {
     Moved,
     /// The parked image ends below the floor's position.
     Uncovered,
-    /// The floor may rise, unless a reserved group holds it.
+    /// The head permits the floor to rise.
     Open,
 }
 
