@@ -16,7 +16,7 @@ VARIABLES
   turnHeld,         \* Exclusive per-database lifecycle turn lock.
   boundTasks,       \* Seat-bound background tasks that must cancel before parking finishes.
   prewarming,       \* Whether a successor handoff pre-warm is running for this seat.
-  recoveryShipping  \* Whether a region recovery shipping/bucket pass is active.
+  recoveryShipping  \* Shipping and its fallback coverage report share one job slot.
 
 vars == <<nodeState, seatState, seatEpoch, turnHeld, boundTasks, prewarming, recoveryShipping>>
 
@@ -31,7 +31,7 @@ TypeOK ==
   /\ turnHeld \in [Dbs -> BOOLEAN]
   /\ boundTasks \in [Dbs -> 0..1]
   /\ prewarming \in [Dbs -> BOOLEAN]
-  /\ recoveryShipping \in BOOLEAN
+  /\ recoveryShipping \in {"idle", "shipping", "reporting"}
 
 Init ==
   /\ nodeState = "serving"
@@ -40,7 +40,7 @@ Init ==
   /\ turnHeld = [d \in Dbs |-> FALSE]
   /\ boundTasks = [d \in Dbs |-> 0]
   /\ prewarming = [d \in Dbs |-> FALSE]
-  /\ recoveryShipping = FALSE
+  /\ recoveryShipping = "idle"
 
 AdmitWake(d) ==
   /\ nodeState = "serving"
@@ -108,14 +108,24 @@ FinishPark(d) ==
 
 StartRecoveryShip ==
   /\ nodeState = "serving"
-  /\ ~recoveryShipping
-  /\ recoveryShipping' = TRUE
+  /\ recoveryShipping = "idle"
+  /\ recoveryShipping' = "shipping"
   /\ UNCHANGED <<nodeState, seatState, seatEpoch, turnHeld, boundTasks, prewarming>>
 
-FinishRecoveryShip ==
-  /\ recoveryShipping
-  /\ recoveryShipping' = FALSE
+\* A failed or expired pass starts a fresh, separately bounded observation.
+\* It cannot trigger another shipping pass while that report is outstanding.
+ReportUnpublished ==
+  /\ recoveryShipping = "shipping"
+  /\ recoveryShipping' = "reporting"
   /\ UNCHANGED <<nodeState, seatState, seatEpoch, turnHeld, boundTasks, prewarming>>
+
+\* Successful publication, completion or expiry of the report, or cancellation.
+FinishRecoveryShip ==
+  /\ recoveryShipping \in {"shipping", "reporting"}
+  /\ recoveryShipping' = "idle"
+  /\ UNCHANGED <<nodeState, seatState, seatEpoch, turnHeld, boundTasks, prewarming>>
+
+AdvanceRecovery == ReportUnpublished \/ FinishRecoveryShip
 
 StartDrain ==
   /\ nodeState = "serving"
@@ -126,7 +136,7 @@ FinishDrain ==
   /\ nodeState = "draining"
   /\ ActiveSeats = 0
   /\ \A d \in Dbs : ~turnHeld[d]
-  /\ ~recoveryShipping
+  /\ recoveryShipping = "idle"
   /\ nodeState' = "drained"
   /\ UNCHANGED <<seatState, seatEpoch, turnHeld, boundTasks, prewarming, recoveryShipping>>
 
@@ -137,7 +147,7 @@ DrainProgress ==
         \/ BeginPark(d)
         \/ CancelBoundTasks(d)
         \/ FinishPark(d))
-  \/ FinishRecoveryShip
+  \/ AdvanceRecovery
   \/ FinishDrain
 
 Next ==
@@ -146,7 +156,8 @@ Next ==
   \/ (\E d \in Dbs : AdmitWake(d) \/ StartLifecycleTurn(d) \/ StartPrewarm(d) \/ AbortPrewarm(d))
   \/ DrainProgress
 
-Spec == Init /\ [][Next]_vars /\ WF_vars(DrainProgress)
+\* The monotonic clock advances and the job polls its current deadline.
+Spec == Init /\ [][Next]_vars /\ WF_vars(DrainProgress) /\ WF_vars(AdvanceRecovery)
 
 \* Safety invariants.
 AdmissionWithinCapacity ==
@@ -160,11 +171,17 @@ WakingHoldsTurn ==
 
 DrainedHasNoWork ==
   nodeState = "drained" =>
-    (ActiveSeats = 0 /\ ~recoveryShipping /\ \A d \in Dbs : ~turnHeld[d] /\ boundTasks[d] = 0)
+    (ActiveSeats = 0 /\ recoveryShipping = "idle" /\ \A d \in Dbs : ~turnHeld[d] /\ boundTasks[d] = 0)
 
 \* Temporal safety & liveness properties.
 EpochMonotone ==
   [][\A d \in Dbs : seatEpoch'[d] >= seatEpoch[d]]_vars
+
+ReportBeforeNextPass ==
+  [][recoveryShipping = "reporting" => recoveryShipping' # "shipping"]_vars
+
+RecoveryPassEnds ==
+  (recoveryShipping # "idle") ~> (recoveryShipping = "idle")
 
 DrainCompletes ==
   (nodeState = "draining") ~> (nodeState = "drained")
