@@ -9,6 +9,8 @@
     "rust/crates/tx/src/transact/adapter_resolve/witness.rs"
   ],
   "flags": [
+    "--cfg",
+    "answer_footprint_model",
     "--no-external-by-default"
   ],
   "required_functions": {
