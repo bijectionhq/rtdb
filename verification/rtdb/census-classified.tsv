@@ -28494,7 +28494,7 @@ rust/crates/query-scan/src/source.rs	take	shell	removes a funded page and transf
 rust/crates/query-scan/src/source.rs	visit_buffered_pages	shell	queues ordered page reads and drains outstanding work on memory exhaustion
 rust/crates/query-scan/src/visibility.rs	admits_winner	shell	reads winning rows and applies label access and stored expiry checks
 rust/crates/query-scan/src/visibility.rs	check_dropped_types	shell	looks up retyped projected columns when visibility_step requires a generation check
-rust/crates/query-scan/src/visibility.rs	expiry_instant	shell	asks the captured snapshot for generations and lifetime bounds at the statement instant
+rust/crates/query-scan/src/visibility.rs	expiry_instant	shell	passes the last window instant to judged_at with the snapshot expiry clock only for default and all-time scans
 rust/crates/query-scan/src/visibility.rs	filter_labels	shell	adapts the read scope and label metadata to scan visibility decisions
 rust/crates/query-scan/src/visibility.rs	for_scan	shell	adapts the read scope and label metadata to scan visibility decisions
 rust/crates/query-scan/src/visibility.rs	hides_redacted_assertions	shell	adapts the read scope and label metadata to scan visibility decisions
