@@ -19936,6 +19936,41 @@
           "find": "fn registration(at_cursor: bool, awaited: bool) -> Registration {\n    if !at_cursor {\n        Registration::Reopen\n    } else if awaited {\n        Registration::Take\n    } else {\n        Registration::Foreign\n    }\n}",
           "replace": "fn registration(at_cursor: bool, awaited: bool) -> Registration {\n    if !at_cursor {\n        Registration::Reopen\n    } else if awaited {\n        Registration::Take\n    } else {\n        Registration::Take\n    }\n}"
         },
+        "primary_rows_accepts_one_work_report": {
+          "function": "rtdb_client::arrow::refusal::refusal_step::read_envelope",
+          "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
+          "find": "    effect == NOT_APPLIED && !recorded && work == 0\n}",
+          "replace": "    effect == NOT_APPLIED && !recorded && work <= 1\n}",
+          "defect": "Allow a read refusal to carry one work report."
+        },
+        "primary_rows_drops_message_retry": {
+          "function": "rtdb_client::arrow::refusal::refusal_step::smaller_page",
+          "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
+          "find": "    kind == MESSAGE_SIZE || kind == PAGE_BYTES\n}",
+          "replace": "    kind == PAGE_BYTES\n}",
+          "defect": "Lose the smaller-page retry for a message-size limit."
+        },
+        "primary_rows_only_retries_unbounded_limits": {
+          "function": "rtdb_client::arrow::refusal::refusal_step::ReadError::page_size_exceeded",
+          "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
+          "find": "Self::LimitExceeded { kind, .. } => smaller_page(*kind),",
+          "replace": "Self::LimitExceeded { kind, limit } => limit.is_none() && smaller_page(*kind),",
+          "defect": "Deny a smaller-page retry when the refusal gives an explicit byte ceiling."
+        },
+        "primary_rows_rejects_exact_erasure": {
+          "function": "rtdb_client::arrow::refusal::refusal_step::erased_since_basis",
+          "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
+          "find": "Some(name) => matches!(lex::compare(name, erased), Ordering::Equal),",
+          "replace": "Some(name) => matches!(lex::compare(name, erased), Ordering::Less),",
+          "defect": "Interpret lexical ordering as the erasure diagnostic instead of exact equality."
+        },
+        "primary_rows_loses_missing_database": {
+          "function": "rtdb_client::arrow::refusal::refusal_step::status",
+          "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
+          "find": "Kind::NotFound(NotFoundKind::Database) => Status::Unavailable,",
+          "replace": "Kind::NotFound(NotFoundKind::Database) => Status::Other,",
+          "defect": "Let an absent database fall through as an unrelated status."
+        },
         "primary_rows_accepts_feed_limit": {
           "function": "rtdb_client::arrow::refusal::refusal_step::read_limit",
           "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
