@@ -332,3 +332,17 @@ mod tests {
         Ok(())
     }
 }
+
+/// Identity of one admitted table projection in the local database.
+/// Its digest binds the complete sorted row population at this exact cut.
+/// Only the surrounding authenticated manifest gives this statement authority.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SourceTip {
+    pub database: [u8; 16],
+    pub table: String,
+    pub place: Vec<u8>,
+    pub position: u64,
+    pub timestamp_us: u64,
+    pub digest: Digest,
+}

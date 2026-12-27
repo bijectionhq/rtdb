@@ -5,6 +5,7 @@
 use std::{collections::BTreeMap, io};
 
 use bincode::Options;
+pub mod source;
 use sha2::{Digest as _, Sha256};
 
 use rtdb_history::archive::Selection;
