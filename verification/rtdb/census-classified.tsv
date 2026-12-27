@@ -18777,7 +18777,6 @@ rust/crates/frame-evidence/src/writer_evidence.rs	feed_key	shell	SHA-256 genesis
 rust/crates/frame-evidence/src/writer_evidence.rs	genesis	shell	SHA-256 genesis digest and logkeeper_contract adapter delegating checks to writer_evidence::{check,commit,path} and frame_header::commitment
 rust/crates/frame-evidence/src/writer_evidence.rs	genesis_chain	shell	SHA-256 genesis digest and logkeeper_contract adapter delegating checks to writer_evidence::{check,commit,path} and frame_header::commitment
 rust/crates/frame-evidence/src/writer_evidence.rs	open_frame	shell	SHA-256 genesis digest and logkeeper_contract adapter delegating checks to writer_evidence::{check,commit,path} and frame_header::commitment
-rust/crates/frame-evidence/src/writer_evidence.rs	opens_log	shell	Projects the predecessor variant and first position into commitment::is_create_segment.
 rust/crates/frame-evidence/src/writer_evidence.rs	opens_log	shell	Supplies the predecessor shape and first position to commitment::is_create_segment
 rust/crates/frame-evidence/src/writer_evidence.rs	pool	shell	SHA-256 genesis digest and logkeeper_contract adapter delegating checks to writer_evidence::{check,commit,path} and frame_header::commitment
 rust/crates/frame-evidence/src/writer_evidence.rs	relation_to	shell	SHA-256 genesis digest and logkeeper_contract adapter delegating checks to writer_evidence::{check,commit,path} and frame_header::commitment
