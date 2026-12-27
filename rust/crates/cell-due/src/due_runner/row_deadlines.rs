@@ -9,7 +9,7 @@ use rtdb_history::{row_deadline::RowRange, succession::{Succession, Timers, time
 use rtdb_log::{DatabaseLog, KeeperTime, PoolLog, deadline::{CopyBasis, EndedCopies, HeadRoots, ReviewedCopies, RowDeadlineHead, RowDeadlineRoots, UnreadHead}};
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_value::error::{Anomaly, Result};
-use rtdb_writer::due::NamedDeadlines;
+use rtdb_dues::NamedDeadlines;
 
 use rtdb_cell_records::pool_name::holder;
 use crate::database_dues::DatabaseDue;
@@ -113,7 +113,7 @@ pub(super) async fn reconcile_timers(
 }
 
 /// Brings the pool in step with `roots` after a restore, which armed all that `roots` owes before they were public
-/// ([`rtdb_writer::due::DueReporter`]). What the restore undid goes here. `stored` was listed before the head that holds `roots` was read.
+/// ([`rtdb_dues::DueReporter`]). What the restore undid goes here. `stored` was listed before the head that holds `roots` was read.
 pub async fn reconcile_restored(
     registers: &DueStore, pool: &Pool, log: &DatabaseLog, stored: &StoredCopies, roots: RowDeadlineRoots, armed_by: &str, memory: &Arc<MemoryBudget>,
 ) -> Result<()> {

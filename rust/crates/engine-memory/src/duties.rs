@@ -16,7 +16,8 @@ use rtdb_typed::{model::IndexStageExpiry, submit::{Evidence, Refusal, WindowSide
 use rtdb_keys::keyrings::PublicationKeys;
 use rtdb_unit_store::publication::UploadTag;
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::Iid, timestamp::Timestamp};
-use rtdb_writer::{due::DueReporter as _, writer::ReceiptWitness};
+use rtdb_dues::DueReporter as _;
+use rtdb_writer::writer::ReceiptWitness;
 use rtdb_attachment::due::{AfterErase, AfterErasePurpose};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
@@ -113,7 +114,7 @@ impl DutyRunner {
                 AfterErasePurpose::RouterRetirement => self.retire_routers(*position).await,
                 AfterErasePurpose::DestroyFrames { member, .. } => self.destroy_frames(*position, *member).await,
                 AfterErasePurpose::RewriteCondemned { .. } => Err(Anomaly::from_code(
-                    rtdb_writer::errors::ROW_DEADLINE_TIMER, format!("{database} has no fork that reads inherited files"),
+                    rtdb_dues::errors::ROW_DEADLINE_TIMER, format!("{database} has no fork that reads inherited files"),
                 )),
             },
         }
@@ -299,7 +300,7 @@ impl DutyRunner {
     /// one still does near the legal bound.
     async fn destroy_frames(&self, position: u64, member: Uuid) -> Result<Left> {
         if member != self.database() {
-            return Err(Anomaly::from_code(rtdb_writer::errors::ROW_DEADLINE_TIMER, format!("{member} is no database of this process")));
+            return Err(Anomaly::from_code(rtdb_dues::errors::ROW_DEADLINE_TIMER, format!("{member} is no database of this process")));
         }
         let log = self.log();
         let storage = self.storage.collection.erasure(&self.storage.opener);

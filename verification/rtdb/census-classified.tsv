@@ -7718,7 +7718,7 @@ rust/crates/codec-derive/src/lib.rs	variant_tags	shell	variant_tag of the verifi
 rust/crates/collection/src/lib.rs	admit_pending	shell	passes the call to the reach
 rust/crates/collection/src/lib.rs	arm_frames	shell	destroy_frames names the due time; the reporter arms it; open callees: destroy_frames (cell/src/node_dues.rs)
 rust/crates/collection/src/lib.rs	arm_rewrite	shell	rewrite_condemned names the due time; the reporter arms it
-rust/crates/collection/src/lib.rs	clear_ended	shell	passes the call to the reporter; open callees: clear_ended_row_deadlines (writer/src/due.rs)
+rust/crates/collection/src/lib.rs	clear_ended	shell	passes the call to the reporter; open callees: clear_ended_row_deadlines (dues/src/lib.rs)
 rust/crates/collection/src/lib.rs	clear_late_writes	shell	passes its arguments to the erasure reach
 rust/crates/collection/src/lib.rs	close_fork_edge	shell	passes the call to the reach
 rust/crates/collection/src/lib.rs	close_fork_edge_attempt	shell	passes the call to the reach
@@ -41337,40 +41337,40 @@ rust/crates/wire/src/status/plain.rs	new	shell	a status without details
 rust/crates/wire/src/status/plain.rs	unavailable	shell	names the code Unavailable and hands the text to new
 rust/crates/wire/src/status/plain.rs	unimplemented	shell	names the code Unimplemented and hands the text to new
 rust/crates/wire/src/status/plain.rs	with_details	shell	puts the parts of a status together
-rust/crates/writer/src/due.rs	apply_report	shell	assembles keyed duties and delegates duplicate reduction to the join rule
-rust/crates/writer/src/due.rs	arm_after_erase	shell	forwards an invitation to the due reporter or returns the port's default response
-rust/crates/writer/src/due.rs	arm_erase	shell	forwards an invitation to the due reporter or returns the port's default response
-rust/crates/writer/src/due.rs	arm_erase_collection	shell	forwards an invitation to the due reporter or returns the port's default response
-rust/crates/writer/src/due.rs	arm_held_copies	shell	forwards an invitation to the due reporter or returns the port's default response
-rust/crates/writer/src/due.rs	arm_hold_fence_close	shell	forwards an invitation to the due reporter or returns the port's default response
-rust/crates/writer/src/due.rs	arm_hold_takeover	shell	forwards an invitation to the due reporter or returns the port's default response
-rust/crates/writer/src/due.rs	arm_index_stage_expiry	shell	forwards an invitation to the due reporter or returns the port's default response
-rust/crates/writer/src/due.rs	arm_index_stages	shell	reads registry stages and delivers expiry invitations to the reporter
-rust/crates/writer/src/due.rs	arm_restore	shell	forwards an invitation to the due reporter or returns the port's default response
-rust/crates/writer/src/due.rs	arm_row_deadline	shell	forwards an invitation to the due reporter or returns the port's default response
-rust/crates/writer/src/due.rs	arm_row_expiry	shell	forwards an invitation to the due reporter or returns the port's default response
-rust/crates/writer/src/due.rs	by_key	shell	assembles keyed duties and delegates duplicate reduction to the join rule
-rust/crates/writer/src/due.rs	decode_invitation	shell	translates due envelopes, participants and evidence for the persistent wire format
-rust/crates/writer/src/due.rs	derive	shell	maps the disposition and each recorded time to its duty; owed decides for the flags
-rust/crates/writer/src/due.rs	derive_from_reclaim	shell	assembles keyed duties and delegates duplicate reduction to the join rule
-rust/crates/writer/src/due.rs	deserialize	shell	passes the call on with its own arguments
-rust/crates/writer/src/due.rs	destroy_frames	shell	translates due envelopes, participants and evidence for the persistent wire format
-rust/crates/writer/src/due.rs	due_at	shell	projects due timing, owner scope and report stage through due_step
-rust/crates/writer/src/due.rs	from	shell	translates due envelopes, participants and evidence for the persistent wire format
-rust/crates/writer/src/due.rs	from_iter	shell	assembles keyed duties and delegates duplicate reduction to the join rule
-rust/crates/writer/src/due.rs	holds_deadline_of	shell	forwards an invitation to the due reporter or returns the port's default response
-rust/crates/writer/src/due.rs	is_cover	shell	projects due timing, owner scope and report stage through due_step
-rust/crates/writer/src/due.rs	is_pool_level	shell	projects due timing, owner scope and report stage through due_step
-rust/crates/writer/src/due.rs	issuer	shell	translates due envelopes, participants and evidence for the persistent wire format
-rust/crates/writer/src/due.rs	join	shell	assembles keyed duties and delegates duplicate reduction to the join rule
-rust/crates/writer/src/due.rs	record_adopted	shell	passes the call on with its own arguments
-rust/crates/writer/src/due.rs	refuses_for_good	shell	forwards an invitation to the due reporter or returns the port's default response
-rust/crates/writer/src/due.rs	rewrite_condemned	shell	translates due envelopes, participants and evidence for the persistent wire format
-rust/crates/writer/src/due.rs	scope_job	shell	hold_close_scope decides; words the refusal
-rust/crates/writer/src/due.rs	seal_number	shell	projects due timing, owner scope and report stage through due_step
-rust/crates/writer/src/due.rs	sealed_lsn	shell	projects due timing, owner scope and report stage through due_step
-rust/crates/writer/src/due.rs	serialize	shell	passes the call on with its own arguments
-rust/crates/writer/src/due.rs	standing_index_stages	shell	reads registry stages and delivers expiry invitations to the reporter
+rust/crates/dues/src/lib.rs	apply_report	shell	assembles keyed duties and delegates duplicate reduction to the join rule
+rust/crates/dues/src/lib.rs	arm_after_erase	shell	forwards an invitation to the due reporter or returns the port's default response
+rust/crates/dues/src/lib.rs	arm_erase	shell	forwards an invitation to the due reporter or returns the port's default response
+rust/crates/dues/src/lib.rs	arm_erase_collection	shell	forwards an invitation to the due reporter or returns the port's default response
+rust/crates/dues/src/lib.rs	arm_held_copies	shell	forwards an invitation to the due reporter or returns the port's default response
+rust/crates/dues/src/lib.rs	arm_hold_fence_close	shell	forwards an invitation to the due reporter or returns the port's default response
+rust/crates/dues/src/lib.rs	arm_hold_takeover	shell	forwards an invitation to the due reporter or returns the port's default response
+rust/crates/dues/src/lib.rs	arm_index_stage_expiry	shell	forwards an invitation to the due reporter or returns the port's default response
+rust/crates/dues/src/lib.rs	arm_index_stages	shell	reads registry stages and delivers expiry invitations to the reporter
+rust/crates/dues/src/lib.rs	arm_restore	shell	forwards an invitation to the due reporter or returns the port's default response
+rust/crates/dues/src/lib.rs	arm_row_deadline	shell	forwards an invitation to the due reporter or returns the port's default response
+rust/crates/dues/src/lib.rs	arm_row_expiry	shell	forwards an invitation to the due reporter or returns the port's default response
+rust/crates/dues/src/lib.rs	by_key	shell	assembles keyed duties and delegates duplicate reduction to the join rule
+rust/crates/dues/src/lib.rs	decode_invitation	shell	translates due envelopes, participants and evidence for the persistent wire format
+rust/crates/dues/src/lib.rs	derive	shell	maps the disposition and each recorded time to its duty; owed decides for the flags
+rust/crates/dues/src/lib.rs	derive_from_reclaim	shell	assembles keyed duties and delegates duplicate reduction to the join rule
+rust/crates/dues/src/lib.rs	deserialize	shell	passes the call on with its own arguments
+rust/crates/dues/src/lib.rs	destroy_frames	shell	translates due envelopes, participants and evidence for the persistent wire format
+rust/crates/dues/src/lib.rs	due_at	shell	projects due timing, owner scope and report stage through due_step
+rust/crates/dues/src/lib.rs	from	shell	translates due envelopes, participants and evidence for the persistent wire format
+rust/crates/dues/src/lib.rs	from_iter	shell	assembles keyed duties and delegates duplicate reduction to the join rule
+rust/crates/dues/src/lib.rs	holds_deadline_of	shell	forwards an invitation to the due reporter or returns the port's default response
+rust/crates/dues/src/lib.rs	is_cover	shell	projects due timing, owner scope and report stage through due_step
+rust/crates/dues/src/lib.rs	is_pool_level	shell	projects due timing, owner scope and report stage through due_step
+rust/crates/dues/src/lib.rs	issuer	shell	translates due envelopes, participants and evidence for the persistent wire format
+rust/crates/dues/src/lib.rs	join	shell	assembles keyed duties and delegates duplicate reduction to the join rule
+rust/crates/dues/src/lib.rs	record_adopted	shell	passes the call on with its own arguments
+rust/crates/dues/src/lib.rs	refuses_for_good	shell	forwards an invitation to the due reporter or returns the port's default response
+rust/crates/dues/src/lib.rs	rewrite_condemned	shell	translates due envelopes, participants and evidence for the persistent wire format
+rust/crates/dues/src/lib.rs	scope_job	shell	hold_close_scope decides; words the refusal
+rust/crates/dues/src/lib.rs	seal_number	shell	projects due timing, owner scope and report stage through due_step
+rust/crates/dues/src/lib.rs	sealed_lsn	shell	projects due timing, owner scope and report stage through due_step
+rust/crates/dues/src/lib.rs	serialize	shell	passes the call on with its own arguments
+rust/crates/dues/src/lib.rs	standing_index_stages	shell	reads registry stages and delivers expiry invitations to the reporter
 rust/crates/writer/src/errors.rs	held_scope	shell	Copies the database and writer epoch with pool and cell names from the supplied log reference
 rust/crates/writer/src/errors.rs	writer_epoch_stale	shell	Attaches the current held scope to WRITER_EPOCH_STALE after the caller rejects the epoch
 rust/crates/writer/src/exact_mirror.rs	capture	shell	captures the mask evidence and applied head together after a ledger reading

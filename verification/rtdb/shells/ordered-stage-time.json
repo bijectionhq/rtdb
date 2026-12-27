@@ -36,7 +36,7 @@
       }
     },
     {
-      "paths": ["rust/crates/writer/src/due.rs"],
+      "paths": ["rust/crates/dues/src/lib.rs"],
       "require": {
         "an invitation is armed only for a stage live at the transaction instant": "staged\\.iter\\(\\)\\.filter\\(\\|stage\\| \\{\\s*rtdb_index::lifecycle::stage_live_at\\(tx\\.receipt\\(\\)\\.system_time\\.0, stage\\.expires_at_micros\\)"
       },

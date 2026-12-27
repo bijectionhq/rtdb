@@ -52,7 +52,7 @@ pub struct FamilyCapture {
     masking_marks: Option<MaskingMarks>,
     buffers: Arc<BufferPool>,
     /// The pool's due set, through which a stalled stream's takeover is requested (§2.10-H.19 G6).
-    due_reporter: Option<Arc<dyn crate::due::DueReporter>>,
+    due_reporter: Option<Arc<dyn rtdb_dues::DueReporter>>,
     /// The issuer's log: each family member's log is its sibling.
     log: Option<DatabaseLog>,
     erasure_reader: Arc<ErasureReader>,
@@ -712,7 +712,7 @@ pub enum StreamTakeover<'a> {
     /// A due of the member's pool asks the member's live writer to bring its lease up to date, and seats a successor over a
     /// writer that is gone, whose seal fences the old tenure in Logkeeper.
     /// Without a due reporter the settle waits out its bound.
-    Wake(Option<&'a dyn crate::due::DueReporter>),
+    Wake(Option<&'a dyn rtdb_dues::DueReporter>),
 }
 
 /// A settle that outlived `HOLD_ARM_WAIT` plus its takeover: H.2.6, cause `TakeoverBlocked`, retried by the erase.

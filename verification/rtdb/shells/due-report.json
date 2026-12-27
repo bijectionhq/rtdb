@@ -79,7 +79,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/due.rs"
+        "rust/crates/dues/src/lib.rs"
       ],
       "require": {
         "reclaim due derivation invokes rtdb_reclaim::due_items directly for Erase, Collect and Dispose": "pub\\s*fn\\s*derive_from_reclaim\\([\\s\\S]*?for\\s+item\\s+in\\s+rtdb_reclaim::due_items\\(evidence\\)\\s*\\{\\s*match\\s+item\\s*\\{\\s*rtdb_reclaim::DueItem::Erase\\s*\\{[\\s\\S]*?rtdb_reclaim::DueItem::Collect\\s*\\{[\\s\\S]*?rtdb_reclaim::DueItem::Dispose\\s*\\{",

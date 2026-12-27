@@ -1640,7 +1640,7 @@ impl WriterCore {
             self.options.row_deadline_store.is_some(), self.options.due_reporter.is_some(), self.db_log.seat().is_some(),
             self.applied_head()?.meta.placed(),
         ) {
-            return Err(Anomaly::from_code(crate::errors::ROW_DEADLINE_TIMER,
+            return Err(Anomaly::from_code(rtdb_dues::errors::ROW_DEADLINE_TIMER,
                 "A change interest needs a durable deadline index with its timer, and one owner of every place"));
         }
         Ok(())

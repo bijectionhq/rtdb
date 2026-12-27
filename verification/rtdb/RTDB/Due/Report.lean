@@ -10,7 +10,7 @@ set_option linter.unusedVariables false
 Pass C2: `SealPlan`, `ReportPosition` and the due set (Pass C §3.3, §5, T11a-P/C/I; DEVIATIONS.md Amendment 7).
 
 Production correspondence (`shells/due-report.json`):
-- `rust/crates/writer/src/due.rs`: `ReportPosition`/`ReportStage` ordering (`Position.cmp`), `DuePurpose::join` and
+- `rust/crates/dues/src/lib.rs`: `ReportPosition`/`ReportStage` ordering (`Position.cmp`), `DuePurpose::join` and
   `Purpose.join`, `DueSet::join` (`joinSets`), `DueSet::apply_report`
   (`applyReport`), `derive` (`derive`). The link area `due_report` binds `step` to `due/report_step.rs`.
 - `rust/crates/cell/src/lifecycle/acts.rs`: `SealPlan::{bracketed, for_park, for_drop, unbracketed}` and the order of

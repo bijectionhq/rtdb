@@ -5338,7 +5338,7 @@ rust/crates/wire/src/told/reach.rs	rust/crates/wire	kernel	3	2	0	0	0	0	0	0	0	1	2
 rust/crates/wire/src/told/table.rs	rust/crates/wire	kernel+test	6	3	0	0	0	0	0	0	2	1	3	0	told
 rust/crates/wire/src/told/unit.rs	rust/crates/wire	kernel	2	2	0	0	0	0	0	0	0	0	2	0	told
 rust/crates/writer/src/acknowledged.rs	rust/crates/writer	kernel+test	22	19	1	0	0	0	0	0	2	0	20	0	retained_watch_ack
-rust/crates/writer/src/due.rs	rust/crates/writer	kernel+test	72	0	0	8	0	4	0	35	15	10	0	0	-
+rust/crates/dues/src/lib.rs	rust/crates/writer	kernel+test	72	0	0	8	0	4	0	35	15	10	0	0	-
 rust/crates/attachment/src/due/due_step.rs	rust/crates/attachment	kernel	13	10	0	0	0	0	0	0	0	3	10	0	w13_c08_steps
 rust/crates/attachment/src/due/first_step.rs	rust/crates/attachment	kernel	1	0	1	0	0	0	0	0	0	0	1	0	-
 rust/crates/attachment/src/due/report_step.rs	rust/crates/attachment	kernel	3	0	2	0	0	0	0	0	0	1	2	0	-

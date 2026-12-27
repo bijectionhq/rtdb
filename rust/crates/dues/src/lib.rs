@@ -3,13 +3,16 @@
 //!
 //! The writer reports the whole [`DueSet`] of its database at a version-first [`ReportPosition`] through [`DueReporter::report`].
 //! `rtdb_attachment::due` owns the vocabulary, and the control plane stores it.
+#![allow(unexpected_cfgs)]
+#![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
+#![forbid(unsafe_code)]
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
+pub mod errors;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod due_w33_step;
+mod derive_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod due_w35_step;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod registry_step;
+mod disposal_step;
 
 use std::collections::BTreeSet;
 use std::future::Future;
@@ -119,14 +122,14 @@ pub fn derive(input: &DeriveInput, disposition: Disposition) -> DueSet {
         Disposition::Serving | Disposition::Parked => {}
     }
 
-    items.extend(due_w33_step::owed(input.has_open_erase, DuePurpose::Erase { due_at_micros: input.erase_due_micros }));
-    items.extend(due_w33_step::owed(input.needs_collect, DuePurpose::Collect { due_at_micros: input.collect_due_micros }));
+    items.extend(derive_step::owed(input.has_open_erase, DuePurpose::Erase { due_at_micros: input.erase_due_micros }));
+    items.extend(derive_step::owed(input.needs_collect, DuePurpose::Collect { due_at_micros: input.collect_due_micros }));
     items.extend(input.earliest_pin_expiry_micros.map(|at_micros| DuePurpose::PinExpiry { at_micros }));
     if disposition == Disposition::Parked && let Some(at_micros) = input.row_expiry_micros {
         items.push(DuePurpose::RowExpiry { at_micros });
     }
     items.extend(input.earliest_receipt_reclamation_micros.map(|at_micros| DuePurpose::ReceiptReclamation { at_micros }));
-    items.extend(due_w33_step::owed(input.has_unfinished_erase, DuePurpose::HeldCopies));
+    items.extend(derive_step::owed(input.has_unfinished_erase, DuePurpose::HeldCopies));
     items.extend(input.app_due.clone().map(DuePurpose::App));
     DueSet::from_iter(items)
 }
@@ -143,14 +146,14 @@ pub fn derive_from_reclaim(
         match item {
             rtdb_reclaim::DueItem::Erase { due, .. } => {
                 input.has_open_erase = true;
-                input.erase_due_micros = Some(due_w33_step::sooner(input.erase_due_micros, due.0));
+                input.erase_due_micros = Some(derive_step::sooner(input.erase_due_micros, due.0));
             }
             rtdb_reclaim::DueItem::Collect { .. } => {
                 input.needs_collect = true;
             }
             rtdb_reclaim::DueItem::Dispose { due, .. } => {
-                let at = due_w35_step::disposal_time(due.map(|time| time.0));
-                input.dispose_at_micros = Some(due_w33_step::sooner(input.dispose_at_micros, at));
+                let at = disposal_step::disposal_time(due.map(|time| time.0));
+                input.dispose_at_micros = Some(derive_step::sooner(input.dispose_at_micros, at));
             }
         }
     }
@@ -328,53 +331,8 @@ pub trait DueReporter: Send + Sync {
         &'a self, _cell: &'a str, _log: &'a rtdb_log::DatabaseLog, _erased: &'a rtdb_row_deadlines::ErasedRows,
         _memory: &'a std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
     ) -> Pin<Box<dyn Future<Output = Result<NamedDeadlines>> + Send + 'a>> {
-        Box::pin(async { Err(rtdb_log::log_error(logkeeper_contract::Refusal::Busy)) })
+        Box::pin(async { Err(rtdb_log::log_error(rtdb_log::physical::Refusal::Busy)) })
     }
-}
-
-/// The leases of every staged index that `head` defines at `cut`, live or not: each stands until its expiry ran. They hold no
-/// row of the application.
-pub(crate) async fn standing_index_stages(
-    head: &rtdb_fold_persisted::HeadState, buffers: &std::sync::Arc<rtdb_unit_store::cache::BufferPool>,
-    memory: &std::sync::Arc<rtdb_budget::memory::MemoryBudget>, cut: rtdb_value::coord::TimedCut,
-) -> Result<Vec<rtdb_typed::model::IndexStageExpiry>> {
-    let registry = rtdb_tx::typed::cells::definitions();
-    let catalog = head.catalog().tables().any(|table| *table == registry);
-    let live = !catalog && head.live().table_names().any(|table| *table == registry);
-    if !registry_step::registry_needed(catalog, live) { return Ok(Vec::new()); }
-    let stored = rtdb_fold_persisted::persisted::whole_rows_at_cut(
-        head, buffers, memory, &registry, cut.basis.position(), cut.system_time,
-    ).await?;
-    let mut expiries = Vec::new();
-    for defined in rtdb_tx::typed::derive::registry_live_definitions(&stored.rows)?.into_values() {
-        for stage in &defined.staged { expiries.push(stage.expiry(&defined.def.table)?); }
-    }
-    Ok(expiries)
-}
-
-/// Arms leases before the append carrying them can become durable.
-pub async fn arm_index_stages(
-    reporter: &dyn DueReporter, database: Uuid,
-    record: &rtdb_format::log_record::ContinuingRecord, sections: &rtdb_history::Entry,
-    facts: &dyn rtdb_format::log_record::RecordFacts,
-) -> Result<()> {
-    use rtdb_typed::{judge::BatchOutcome, submit::{Lineage, Write}};
-
-    let projection = rtdb_format::log_record::record_projection(record, facts)?;
-    let Some(tx) = rtdb_tx::log_entry::frame_transaction(&projection, sections)? else { return Ok(()); };
-    let Some(frame) = tx.adapter_frame().map(rtdb_tx::adapter::SubmitFrame::decode).transpose()? else {
-        return Ok(());
-    };
-    let BatchOutcome::Writes { writes, .. } = frame.outcome() else { return Ok(()); };
-    for write in writes {
-        let Write::Define { def, lineage: Lineage::Evolves { staged, .. }, .. } = write else { continue; };
-        for stage in staged.iter().filter(|stage| {
-            rtdb_index::lifecycle::stage_live_at(tx.receipt().system_time.0, stage.expires_at_micros)
-        }) {
-            reporter.arm_index_stage_expiry(database, stage.expiry(&def.table)?).await?;
-        }
-    }
-    Ok(())
 }
 
 #[cfg(test)]

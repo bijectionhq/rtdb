@@ -555,7 +555,7 @@ async fn a_takeover_resumes_a_floor_raise_interrupted_before_collection() {
 
 #[tokio::test]
 async fn parking_preserves_the_due_for_an_unpruned_raise() {
-    use crate::due::Disposition;
+    use rtdb_dues::Disposition;
     use rtdb_attachment::due::DueKey;
 
     let cell = Cell::new();

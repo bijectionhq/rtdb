@@ -769,7 +769,7 @@ impl SeatLifecycle<'_> {
             self.database.erasure_work().hold_family_closure().await?;
             self.database.erasure_work().require_family_resolved()?;
             if let Some(reporter) = self.database.options.due_reporter.clone() {
-                let (position, set) = self.database.erasure().due_report(false, crate::due::Disposition::Serving).await?;
+                let (position, set) = self.database.erasure().due_report(false, rtdb_dues::Disposition::Serving).await?;
                 reporter.report(self.database.options.database, position, &set).await?;
             }
             Ok(())
@@ -1789,16 +1789,16 @@ async fn superseded_writer_refuses_stale_park_due_report_and_staged_payload_reti
     #[derive(Default)]
     struct CountingDueReporter(AtomicUsize);
 
-    impl crate::due::DueReporter for CountingDueReporter {
+    impl rtdb_dues::DueReporter for CountingDueReporter {
         fn report<'a>(
             &'a self, _: Uuid, _: rtdb_attachment::due::ReportPosition, _: &'a rtdb_attachment::due::DueSet,
         ) -> futures::future::BoxFuture<'a, Result<()>> {
             self.0.fetch_add(1, Ordering::Relaxed);
             Box::pin(async { Ok(()) })
         }
-        fn record_fired_row_deadline<'a>(&'a self, _: Uuid, _: &'a crate::due::RowDeadlineDue) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
-        fn reconcile_row_deadlines<'a>(&'a self, _: Uuid, _: crate::due::HeadRead<'a, crate::due::HeldDeadlines>) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
-        fn row_deadlines_ended<'a>(&'a self, _: Uuid, _: &'a [crate::due::RowDeadlineDue], _: crate::due::HeadRead<'a, std::collections::BTreeSet<Uuid>>) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
+        fn record_fired_row_deadline<'a>(&'a self, _: Uuid, _: &'a rtdb_dues::RowDeadlineDue) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
+        fn reconcile_row_deadlines<'a>(&'a self, _: Uuid, _: rtdb_dues::HeadRead<'a, rtdb_dues::HeldDeadlines>) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
+        fn row_deadlines_ended<'a>(&'a self, _: Uuid, _: &'a [rtdb_dues::RowDeadlineDue], _: rtdb_dues::HeadRead<'a, std::collections::BTreeSet<Uuid>>) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
         fn clear_ended_row_deadlines<'a>(
             &'a self, _: &'a str, _: Uuid, _: Option<&'a rtdb_log::DatabaseLog>,
             _: rtdb_log::deadline::CopyBasis<&'a rtdb_row_deadlines::ErasedPlaces>, _: &'a std::sync::Arc<rtdb_budget::memory::MemoryBudget>,

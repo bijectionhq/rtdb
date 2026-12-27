@@ -17,7 +17,7 @@ use rtdb_tx::publication::{Part, PartKey, PublicationId, StoredPartBody};
 use rtdb_typed::submit::HistoryWindow;
 use rtdb_value::coord::TerminalCut;
 use rtdb_store::{fork_upload::staging::WritingForkStaging};
-use crate::due::Disposition;
+use rtdb_dues::Disposition;
 use rtdb_attachment::due::{DueSet, ReportPosition};
 use {
     rtdb_history::fork_scope::ForkScopeFilter,
@@ -990,12 +990,12 @@ impl WriterHandle {
         Ok(self.call_control(WriterControl::AppliedHead).await?.frontier())
     }
 
-    /// The leases of every staged index that the applied head defines ([`crate::due::standing_index_stages`]).
+    /// The leases of every staged index that the applied head defines ([`crate::index_stages::standing_index_stages`]).
     pub async fn applied_index_stages(
         &self, buffers: &Arc<rtdb_unit_store::cache::BufferPool>, memory: &Arc<rtdb_budget::memory::MemoryBudget>,
     ) -> Result<Vec<rtdb_typed::model::IndexStageExpiry>> {
         let head = self.call_control(WriterControl::AppliedHead).await?;
-        crate::due::standing_index_stages(&head, buffers, memory, head.cut()).await
+        crate::index_stages::standing_index_stages(&head, buffers, memory, head.cut()).await
     }
 
     /// Whether the applied head can hold a row that expires. It reads no row.

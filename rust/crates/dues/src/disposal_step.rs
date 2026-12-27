@@ -1,6 +1,6 @@
 //! When the disposal of a dropped database is due.
 //!
-//! `verification/verus/w35_c06_steps` mounts this file and `rust/crates/writer` verifies it in place.
+//! `verification/verus/w35_c06_steps` mounts this file and `rust/crates/dues` verifies it in place.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]

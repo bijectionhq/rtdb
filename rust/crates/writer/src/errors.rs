@@ -143,7 +143,6 @@ pub const ROW_DEADLINE_EDIT: Code =
 pub const ROW_DEADLINE_LIMIT: Code =
     Code::new("rtdb.adapter/row-deadline-limit", Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::RowDeadlines)));
 pub const ROW_DEADLINE_FRAME: Code = Code::new("rtdb.adapter/row-deadline-frame", Kind::Fault(FaultKind::Internal));
-pub const ROW_DEADLINE_TIMER: Code = Code::new("rtdb.cell/row-deadline-timer", Kind::Unsupported(UnsupportedKind::Unsupported));
 /// The keepers have forgotten the segment that an open head names, so no quorum can fence it and no seal can land. The head is
 /// left as it is.
 pub const SEGMENT_FORGOTTEN: Code = Code::new("rtdb/segment-forgotten", Kind::Fault(FaultKind::Internal));

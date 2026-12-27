@@ -34466,6 +34466,36 @@
         }
       }
     },
+    "rust/crates/dues": {
+      "required": {
+        "rtdb_dues::derive_step::owed": "rust/crates/dues/src/derive_step.rs",
+        "rtdb_dues::derive_step::sooner": "rust/crates/dues/src/derive_step.rs",
+        "rtdb_dues::disposal_step::disposal_time": "rust/crates/dues/src/disposal_step.rs"
+      },
+      "controls": {
+        "w33_c04_due_owed": {
+          "function": "rtdb_dues::derive_step::owed",
+          "file": "rust/crates/dues/src/derive_step.rs",
+          "find": "    if open { Some(due) } else { None }\n",
+          "replace": "    Some(due)\n",
+          "defect": "Reports a duty that the state does not owe."
+        },
+        "w33_c04_due_sooner": {
+          "function": "rtdb_dues::derive_step::sooner",
+          "file": "rust/crates/dues/src/derive_step.rs",
+          "find": "        Some(at) => if at <= due { at } else { due },\n        None => due,\n",
+          "replace": "        Some(_) => due,\n        None => due,\n",
+          "defect": "Puts a duty off to the time that was found last."
+        },
+        "w35_c06_due_disposal_time": {
+          "function": "rtdb_dues::disposal_step::disposal_time",
+          "file": "rust/crates/dues/src/disposal_step.rs",
+          "find": "        None => 0,\n",
+          "replace": "        None => i64::MAX,\n",
+          "defect": "Puts an undated disposal off for good."
+        }
+      }
+    },
     "rust/crates/effects": {
       "features": [
         "deterministic"
@@ -67273,6 +67303,1023 @@
         }
       }
     },
+    "rust/crates/ipc": {
+      "required": {
+        "rtdb_ipc::admission_step::block_body_length_matches": "rust/crates/ipc/src/admission_step.rs",
+        "rtdb_ipc::admission_step::block_header_fits": "rust/crates/ipc/src/admission_step.rs",
+        "rtdb_ipc::admission_step::block_kind_matches": "rust/crates/ipc/src/admission_step.rs",
+        "rtdb_ipc::admission_step::checked_allocation_add": "rust/crates/ipc/src/admission_step.rs",
+        "rtdb_ipc::admission_step::checked_allocation_mul": "rust/crates/ipc/src/admission_step.rs",
+        "rtdb_ipc::admission_step::codec_workspace_for_kind": "rust/crates/ipc/src/admission_step.rs",
+        "rtdb_ipc::admission_step::file_footer_bound": "rust/crates/ipc/src/admission_step.rs",
+        "rtdb_ipc::admission_step::footer_encoded_bytes": "rust/crates/ipc/src/admission_step.rs",
+        "rtdb_ipc::admission_step::footer_reserve_bound": "rust/crates/ipc/src/admission_step.rs",
+        "rtdb_ipc::admission_step::message_body_fits": "rust/crates/ipc/src/admission_step.rs",
+        "rtdb_ipc::admission_step::null_batch_fast_path": "rust/crates/ipc/src/admission_step.rs",
+        "rtdb_ipc::admission_step::schema_field_base_bytes": "rust/crates/ipc/src/admission_step.rs",
+        "rtdb_ipc::admission_step::stream_end_marker_valid": "rust/crates/ipc/src/admission_step.rs",
+        "rtdb_ipc::admission_step::stream_eof_valid": "rust/crates/ipc/src/admission_step.rs",
+        "rtdb_ipc::admission_step::stream_metadata_entry_bytes": "rust/crates/ipc/src/admission_step.rs",
+        "rtdb_ipc::allocation::BlockCopies::of": "rust/crates/ipc/src/allocation.rs",
+        "rtdb_ipc::allocation::BlockCopies::total": "rust/crates/ipc/src/allocation.rs",
+        "rtdb_ipc::allocation::BlockCopies::with": "rust/crates/ipc/src/allocation.rs",
+        "rtdb_ipc::allocation::CopyCost::of": "rust/crates/ipc/src/allocation.rs",
+        "rtdb_ipc::allocation::CopyCost::total": "rust/crates/ipc/src/allocation.rs",
+        "rtdb_ipc::allocation::CopyCost::with": "rust/crates/ipc/src/allocation.rs",
+        "rtdb_ipc::allocation::FrameCost::batch": "rust/crates/ipc/src/allocation.rs",
+        "rtdb_ipc::allocation::FrameCost::buffer": "rust/crates/ipc/src/allocation.rs",
+        "rtdb_ipc::allocation::FrameCost::copied": "rust/crates/ipc/src/allocation.rs",
+        "rtdb_ipc::allocation::FrameCost::message": "rust/crates/ipc/src/allocation.rs",
+        "rtdb_ipc::allocation::FrameCost::schema": "rust/crates/ipc/src/allocation.rs",
+        "rtdb_ipc::allocation::FrameCost::storage": "rust/crates/ipc/src/allocation.rs",
+        "rtdb_ipc::allocation::StreamCost::none": "rust/crates/ipc/src/allocation.rs",
+        "rtdb_ipc::allocation::StreamCost::pages": "rust/crates/ipc/src/allocation.rs",
+        "rtdb_ipc::allocation::StreamCost::reserved": "rust/crates/ipc/src/allocation.rs",
+        "rtdb_ipc::allocation::StreamCost::with": "rust/crates/ipc/src/allocation.rs",
+        "rtdb_ipc::allocation::addressed": "rust/crates/ipc/src/allocation.rs",
+        "rtdb_ipc::allocation::arrow_descriptors": "rust/crates/ipc/src/allocation.rs",
+        "rtdb_ipc::allocation::buffer_allocation": "rust/crates/ipc/src/allocation.rs",
+        "rtdb_ipc::allocation::copy_aligned": "rust/crates/ipc/src/allocation.rs",
+        "rtdb_ipc::allocation::copy_body_end": "rust/crates/ipc/src/allocation.rs",
+        "rtdb_ipc::allocation::copy_descriptors": "rust/crates/ipc/src/allocation.rs",
+        "rtdb_ipc::allocation::copy_metadata": "rust/crates/ipc/src/allocation.rs",
+        "rtdb_ipc::allocation::copy_retained": "rust/crates/ipc/src/allocation.rs",
+        "rtdb_ipc::allocation::decoded_buffer_bound": "rust/crates/ipc/src/allocation.rs",
+        "rtdb_ipc::allocation::full_bound": "rust/crates/ipc/src/allocation.rs",
+        "rtdb_ipc::allocation::kept_buffer_bound": "rust/crates/ipc/src/allocation.rs",
+        "rtdb_ipc::allocation::message_base": "rust/crates/ipc/src/allocation.rs",
+        "rtdb_ipc::allocation::metadata_bound": "rust/crates/ipc/src/allocation.rs",
+        "rtdb_ipc::allocation::opening_bound": "rust/crates/ipc/src/allocation.rs",
+        "rtdb_ipc::allocation::pages_only_add": "rust/crates/ipc/src/allocation.rs",
+        "rtdb_ipc::allocation::row_descriptors": "rust/crates/ipc/src/allocation.rs",
+        "rtdb_ipc::arrow_tail::footer_in": "rust/crates/ipc/src/arrow_tail.rs",
+        "rtdb_ipc::arrow_tail::footer_place": "rust/crates/ipc/src/arrow_tail.rs",
+        "rtdb_ipc::arrow_tail::tail_start": "rust/crates/ipc/src/arrow_tail.rs",
+        "rtdb_ipc::buffer_layout::content": "rust/crates/ipc/src/buffer_layout.rs",
+        "rtdb_ipc::buffer_layout::count": "rust/crates/ipc/src/buffer_layout.rs",
+        "rtdb_ipc::buffer_layout::decoded_after": "rust/crates/ipc/src/buffer_layout.rs",
+        "rtdb_ipc::buffer_layout::placed": "rust/crates/ipc/src/buffer_layout.rs",
+        "rtdb_ipc::buffer_layout::prefixed": "rust/crates/ipc/src/buffer_layout.rs",
+        "rtdb_ipc::canonical_step::align8_padding": "rust/crates/ipc/src/canonical_step.rs",
+        "rtdb_ipc::canonical_step::child_count_matches": "rust/crates/ipc/src/canonical_step.rs",
+        "rtdb_ipc::canonical_step::fixed_width_needs_slice": "rust/crates/ipc/src/canonical_step.rs",
+        "rtdb_ipc::canonical_step::fixed_width_slice_bounds": "rust/crates/ipc/src/canonical_step.rs",
+        "rtdb_ipc::canonical_step::framed_total_bytes": "rust/crates/ipc/src/canonical_step.rs",
+        "rtdb_ipc::canonical_step::include_metadata_entry": "rust/crates/ipc/src/canonical_step.rs",
+        "rtdb_ipc::canonical_step::initial_file_position": "rust/crates/ipc/src/canonical_step.rs",
+        "rtdb_ipc::canonical_step::metadata_key_group": "rust/crates/ipc/src/canonical_step.rs",
+        "rtdb_ipc::canonical_step::next_file_position": "rust/crates/ipc/src/canonical_step.rs",
+        "rtdb_ipc::canonical_step::padded_block_capacity": "rust/crates/ipc/src/canonical_step.rs",
+        "rtdb_ipc::canonical_step::padded_body_fits": "rust/crates/ipc/src/canonical_step.rs",
+        "rtdb_ipc::canonical_step::rebase_zero_slice_bounds": "rust/crates/ipc/src/canonical_step.rs",
+        "rtdb_ipc::canonical_step::run_end_is_unsliced": "rust/crates/ipc/src/canonical_step.rs",
+        "rtdb_ipc::canonical_step::time_bit_width": "rust/crates/ipc/src/canonical_step.rs",
+        "rtdb_ipc::column_shape::ColumnShape::buffers": "rust/crates/ipc/src/column_shape.rs",
+        "rtdb_ipc::column_shape::ColumnShape::nulls_without_bitmap": "rust/crates/ipc/src/column_shape.rs",
+        "rtdb_ipc::column_shape::ColumnShape::of_kind": "rust/crates/ipc/src/column_shape.rs",
+        "rtdb_ipc::column_shape::concatenable": "rust/crates/ipc/src/column_shape.rs",
+        "rtdb_ipc::column_shape::span_walk": "rust/crates/ipc/src/column_shape.rs",
+        "rtdb_ipc::decimal::patch::end": "rust/crates/ipc/src/decimal/patch.rs",
+        "rtdb_ipc::decimal::patch::native": "rust/crates/ipc/src/decimal/patch.rs",
+        "rtdb_ipc::decimal::patch::position": "rust/crates/ipc/src/decimal/patch.rs",
+        "rtdb_ipc::decimal::patch::wire": "rust/crates/ipc/src/decimal/patch.rs",
+        "rtdb_ipc::decimal::patch::write": "rust/crates/ipc/src/decimal/patch.rs",
+        "rtdb_ipc::decimal::step::all_consumed": "rust/crates/ipc/src/decimal_step.rs",
+        "rtdb_ipc::decimal::step::child_depth": "rust/crates/ipc/src/decimal_step.rs",
+        "rtdb_ipc::decimal::step::depth_allowed": "rust/crates/ipc/src/decimal_step.rs",
+        "rtdb_ipc::decimal::step::needs_copy": "rust/crates/ipc/src/decimal_step.rs",
+        "rtdb_ipc::decimal::step::read_width": "rust/crates/ipc/src/decimal_step.rs",
+        "rtdb_ipc::decimal::step::reserved_key": "rust/crates/ipc/src/decimal_step.rs",
+        "rtdb_ipc::decimal::step::root_size": "rust/crates/ipc/src/decimal_step.rs",
+        "rtdb_ipc::decimal::step::supported_width": "rust/crates/ipc/src/decimal_step.rs",
+        "rtdb_ipc::decimal::step::wire_width": "rust/crates/ipc/src/decimal_step.rs",
+        "rtdb_ipc::decimal::step::write_root": "rust/crates/ipc/src/decimal_step.rs",
+        "rtdb_ipc::decoded_schema::decoded_schema_step::child_offset": "rust/crates/ipc/src/decoded_schema_step.rs",
+        "rtdb_ipc::decoded_schema::decoded_schema_step::list_may_be_empty": "rust/crates/ipc/src/decoded_schema_step.rs",
+        "rtdb_ipc::decoded_schema::decoded_schema_step::list_window": "rust/crates/ipc/src/decoded_schema_step.rs",
+        "rtdb_ipc::decoded_schema::decoded_schema_step::map_key": "rust/crates/ipc/src/decoded_schema_step.rs",
+        "rtdb_ipc::decoded_schema::decoded_schema_step::next_depth": "rust/crates/ipc/src/decoded_schema_step.rs",
+        "rtdb_ipc::decoded_schema::decoded_schema_step::nullable": "rust/crates/ipc/src/decoded_schema_step.rs",
+        "rtdb_ipc::decoded_schema::decoded_schema_step::nullable_leg": "rust/crates/ipc/src/decoded_schema_step.rs",
+        "rtdb_ipc::decoded_schema::decoded_schema_step::reuse_field": "rust/crates/ipc/src/decoded_schema_step.rs",
+        "rtdb_ipc::decoded_schema::decoded_schema_step::reuse_offsets": "rust/crates/ipc/src/decoded_schema_step.rs",
+        "rtdb_ipc::decoded_schema::decoded_schema_step::same_arity": "rust/crates/ipc/src/decoded_schema_step.rs",
+        "rtdb_ipc::decoded_schema::decoded_schema_step::strip_zone": "rust/crates/ipc/src/decoded_schema_step.rs",
+        "rtdb_ipc::decoded_schema::decoded_schema_step::union_may_be_empty": "rust/crates/ipc/src/decoded_schema_step.rs",
+        "rtdb_ipc::decoded_schema::decoded_schema_step::whole_runs": "rust/crates/ipc/src/decoded_schema_step.rs",
+        "rtdb_ipc::errors::errors_step::blames_caller": "rust/crates/ipc/src/errors_step.rs",
+        "rtdb_ipc::errors::errors_step::failed_read": "rust/crates/ipc/src/errors_step.rs",
+        "rtdb_ipc::errors::errors_step::read_failure": "rust/crates/ipc/src/errors_step.rs",
+        "rtdb_ipc::file_block::FileBlock::body_length": "rust/crates/ipc/src/file_block.rs",
+        "rtdb_ipc::file_block::FileBlock::metadata": "rust/crates/ipc/src/file_block.rs",
+        "rtdb_ipc::file_block::FileBlock::metadata_length": "rust/crates/ipc/src/file_block.rs",
+        "rtdb_ipc::file_block::FileBlock::new": "rust/crates/ipc/src/file_block.rs",
+        "rtdb_ipc::file_block::FileBlock::range": "rust/crates/ipc/src/file_block.rs",
+        "rtdb_ipc::file_block::FileBlock::within": "rust/crates/ipc/src/file_block.rs",
+        "rtdb_ipc::file_block::page_after": "rust/crates/ipc/src/file_block.rs",
+        "rtdb_ipc::funded::funded_step::after_message": "rust/crates/ipc/src/funded/funded_step.rs",
+        "rtdb_ipc::funded::funded_step::after_prefix": "rust/crates/ipc/src/funded/funded_step.rs",
+        "rtdb_ipc::funded::funded_step::asks_exactly": "rust/crates/ipc/src/funded/funded_step.rs",
+        "rtdb_ipc::funded::funded_step::covers": "rust/crates/ipc/src/funded/funded_step.rs",
+        "rtdb_ipc::funded::funded_step::extended": "rust/crates/ipc/src/funded/funded_step.rs",
+        "rtdb_ipc::funded::funded_step::frame_end": "rust/crates/ipc/src/funded/funded_step.rs",
+        "rtdb_ipc::funded::funded_step::frame_table": "rust/crates/ipc/src/funded/funded_step.rs",
+        "rtdb_ipc::funded::funded_step::is_whole": "rust/crates/ipc/src/funded/funded_step.rs",
+        "rtdb_ipc::funded::funded_step::null_is_undeclared": "rust/crates/ipc/src/funded/funded_step.rs",
+        "rtdb_ipc::funded::funded_step::outgrows": "rust/crates/ipc/src/funded/funded_step.rs",
+        "rtdb_ipc::funded::funded_step::owned_bytes": "rust/crates/ipc/src/funded/funded_step.rs",
+        "rtdb_ipc::funded::funded_step::preferred_capacity": "rust/crates/ipc/src/funded/funded_step.rs",
+        "rtdb_ipc::funded::funded_step::prefix_is_valid": "rust/crates/ipc/src/funded/funded_step.rs",
+        "rtdb_ipc::funded::funded_step::retained_frame": "rust/crates/ipc/src/funded/funded_step.rs",
+        "rtdb_ipc::funded::funded_step::taken": "rust/crates/ipc/src/funded/funded_step.rs",
+        "rtdb_ipc::patch_room::stores_bitmap": "rust/crates/ipc/src/patch_room.rs",
+        "rtdb_ipc::read_step::block_message_matches": "rust/crates/ipc/src/read_step.rs",
+        "rtdb_ipc::read_step::block_slice_accepted": "rust/crates/ipc/src/read_step.rs",
+        "rtdb_ipc::read_step::flat_field_matches": "rust/crates/ipc/src/read_step.rs",
+        "rtdb_ipc::read_step::flat_nulls_match": "rust/crates/ipc/src/read_step.rs",
+        "rtdb_ipc::read_step::flat_shape_matches": "rust/crates/ipc/src/read_step.rs",
+        "rtdb_ipc::read_step::flat_validity_fits": "rust/crates/ipc/src/read_step.rs",
+        "rtdb_ipc::read_step::is_stream_end_marker": "rust/crates/ipc/src/read_step.rs",
+        "rtdb_ipc::read_step::normalized_header_route": "rust/crates/ipc/src/read_step.rs",
+        "rtdb_ipc::read_step::normalized_layout_preserved": "rust/crates/ipc/src/read_step.rs",
+        "rtdb_ipc::read_step::projection_is_identity": "rust/crates/ipc/src/read_step.rs",
+        "rtdb_ipc::read_step::schemaless_frame_allowed": "rust/crates/ipc/src/read_step.rs",
+        "rtdb_ipc::read_step::stream_alignment_for": "rust/crates/ipc/src/read_step.rs",
+        "rtdb_ipc::read_step::stream_body_copy_action": "rust/crates/ipc/src/read_step.rs",
+        "rtdb_ipc::read_step::stream_source_needs_copy": "rust/crates/ipc/src/read_step.rs",
+        "rtdb_ipc::read_step::version_is_native": "rust/crates/ipc/src/read_step.rs",
+        "rtdb_ipc::read_step::zstd_buffer_valid": "rust/crates/ipc/src/read_step.rs",
+        "rtdb_ipc::record_spans::record_spans_w35_step::column_offsets": "rust/crates/ipc/src/record_spans/record_spans_w35_step.rs",
+        "rtdb_ipc::record_spans::record_spans_w35_step::value_width": "rust/crates/ipc/src/record_spans/record_spans_w35_step.rs",
+        "rtdb_ipc::record_spans_step::all_valid": "rust/crates/ipc/src/record_spans_step.rs",
+        "rtdb_ipc::record_spans_step::bitmap_bytes": "rust/crates/ipc/src/record_spans_step.rs",
+        "rtdb_ipc::record_spans_step::column_allocation": "rust/crates/ipc/src/record_spans_step.rs",
+        "rtdb_ipc::record_spans_step::descriptor_columns": "rust/crates/ipc/src/record_spans_step.rs",
+        "rtdb_ipc::record_spans_step::exact_tail": "rust/crates/ipc/src/record_spans_step.rs",
+        "rtdb_ipc::record_spans_step::fixed_span": "rust/crates/ipc/src/record_spans_step.rs",
+        "rtdb_ipc::record_spans_step::inspect_tail": "rust/crates/ipc/src/record_spans_step.rs",
+        "rtdb_ipc::record_spans_step::needs_validity": "rust/crates/ipc/src/record_spans_step.rs",
+        "rtdb_ipc::record_spans_step::offset_storage": "rust/crates/ipc/src/record_spans_step.rs",
+        "rtdb_ipc::record_spans_step::padded": "rust/crates/ipc/src/record_spans_step.rs",
+        "rtdb_ipc::record_spans_step::padding": "rust/crates/ipc/src/record_spans_step.rs",
+        "rtdb_ipc::record_spans_step::page_descriptors": "rust/crates/ipc/src/record_spans_step.rs",
+        "rtdb_ipc::record_spans_step::share_offsets": "rust/crates/ipc/src/record_spans_step.rs",
+        "rtdb_ipc::record_spans_step::stream_alignment": "rust/crates/ipc/src/record_spans_step.rs",
+        "rtdb_ipc::record_spans_step::tail_index": "rust/crates/ipc/src/record_spans_step.rs",
+        "rtdb_ipc::record_spans_step::valid_alignment": "rust/crates/ipc/src/record_spans_step.rs",
+        "rtdb_ipc::record_spans_step::value_scratch": "rust/crates/ipc/src/record_spans_step.rs",
+        "rtdb_ipc::record_spans_step::width": "rust/crates/ipc/src/record_spans_step.rs",
+        "rtdb_ipc::slice_rules::cleaned_last_byte": "rust/crates/ipc/src/slice_rules.rs",
+        "rtdb_ipc::slice_rules::leg_spans": "rust/crates/ipc/src/slice_rules.rs",
+        "rtdb_ipc::slice_rules::moved_offset": "rust/crates/ipc/src/slice_rules.rs",
+        "rtdb_ipc::slice_rules::partial_bitmap_span": "rust/crates/ipc/src/slice_rules.rs",
+        "rtdb_ipc::slice_rules::span_bitmap_matches": "rust/crates/ipc/src/slice_rules.rs",
+        "rtdb_ipc::validity::decoded_exact": "rust/crates/ipc/src/validity.rs",
+        "rtdb_ipc::validity::exhausted": "rust/crates/ipc/src/validity.rs",
+        "rtdb_ipc::validity::in_inventory": "rust/crates/ipc/src/validity.rs",
+        "rtdb_ipc::validity::null_rows": "rust/crates/ipc/src/validity.rs",
+        "rtdb_ipc::validity::observe": "rust/crates/ipc/src/validity.rs",
+        "rtdb_ipc::validity::omitted": "rust/crates/ipc/src/validity.rs",
+        "rtdb_ipc::validity::patch_end": "rust/crates/ipc/src/validity.rs",
+        "rtdb_ipc::validity::patch_offset": "rust/crates/ipc/src/validity.rs",
+        "rtdb_ipc::validity::probe_limit": "rust/crates/ipc/src/validity.rs",
+        "rtdb_ipc::write_step::alignment_padding_64": "rust/crates/ipc/src/write_step.rs",
+        "rtdb_ipc::write_step::block_bound_bytes": "rust/crates/ipc/src/write_step.rs",
+        "rtdb_ipc::write_step::byte_limit_admits_position": "rust/crates/ipc/src/write_step.rs",
+        "rtdb_ipc::write_step::footer_reserve_bytes": "rust/crates/ipc/src/write_step.rs",
+        "rtdb_ipc::write_step::limited_write_fits": "rust/crates/ipc/src/write_step.rs",
+        "rtdb_ipc::write_step::limited_written_count_valid": "rust/crates/ipc/src/write_step.rs",
+        "rtdb_ipc::write_step::page_scratch_bytes": "rust/crates/ipc/src/write_step.rs",
+        "rtdb_ipc::write_step::schema_frame_progress": "rust/crates/ipc/src/write_step.rs",
+        "rtdb_ipc::write_step::schema_frame_take": "rust/crates/ipc/src/write_step.rs",
+        "rtdb_ipc::write_step::schema_frame_target": "rust/crates/ipc/src/write_step.rs",
+        "rtdb_ipc::write_step::sink_buffer_capacity": "rust/crates/ipc/src/write_step.rs",
+        "rtdb_ipc::write_step::stream_is_empty": "rust/crates/ipc/src/write_step.rs",
+        "rtdb_ipc::write_step::stream_writer_mode": "rust/crates/ipc/src/write_step.rs",
+        "rtdb_ipc::write_step::uncompressed_span_remaining": "rust/crates/ipc/src/write_step.rs",
+        "rtdb_ipc::write_step::uncompressed_spans_complete": "rust/crates/ipc/src/write_step.rs"
+      },
+      "controls": {
+        "accept_sixteen_byte_spans": {
+          "function": "rtdb_ipc::record_spans_step::valid_alignment",
+          "file": "rust/crates/ipc/src/record_spans_step.rs",
+          "find": "64 => Some(Alignment::SixtyFour)",
+          "replace": "16 | 64 => Some(Alignment::SixtyFour)"
+        },
+        "borrow_a_fixed_list_as_one_child": {
+          "function": "rtdb_ipc::column_shape::span_walk",
+          "file": "rust/crates/ipc/src/column_shape.rs",
+          "find": "        ColumnKind::FixedSizeList(width) => SpanWalk::Fixed(width),\n        ColumnKind::Struct",
+          "replace": "        ColumnKind::FixedSizeList(width) => SpanWalk::Fixed(1),\n        ColumnKind::Struct"
+        },
+        "borrow_unbased_offsets": {
+          "function": "rtdb_ipc::record_spans_step::share_offsets",
+          "file": "rust/crates/ipc/src/record_spans_step.rs",
+          "find": "rows != 0 && matches!(first, Some(0))",
+          "replace": "rows != 0 && first.is_some()"
+        },
+        "concatenate_a_borrowed_map": {
+          "function": "rtdb_ipc::column_shape::concatenable",
+          "file": "rust/crates/ipc/src/column_shape.rs",
+          "find": "SpanWalk::Map32 | SpanWalk::Unsupported => false,",
+          "replace": "SpanWalk::Map32 => true, SpanWalk::Unsupported => false,"
+        },
+        "copy_loses_decoder_base": {
+          "function": "rtdb_ipc::allocation::copy_metadata",
+          "file": "rust/crates/ipc/src/allocation.rs",
+          "find": "addressed(64 * length as u128 + base as u128)",
+          "replace": "addressed(64 * length as u128)",
+          "defect": "The metadata charge loses the temporary decoder base."
+        },
+        "copy_omits_grant": {
+          "function": "rtdb_ipc::allocation::copy_descriptors",
+          "file": "rust/crates/ipc/src/allocation.rs",
+          "find": "messages as u128 + grant as u128 + 2",
+          "replace": "messages as u128 + 2",
+          "defect": "The grant backing a retained COPY page goes uncharged."
+        },
+        "copy_refuses_exact_end": {
+          "function": "rtdb_ipc::allocation::copy_body_end",
+          "file": "rust/crates/ipc/src/allocation.rs",
+          "find": "if next <= end { Some(next) }",
+          "replace": "if next < end { Some(next) }",
+          "defect": "A message body ending at the last byte is refused."
+        },
+        "copy_replaces_dictionary": {
+          "function": "rtdb_ipc::allocation::copy_retained",
+          "file": "rust/crates/ipc/src/allocation.rs",
+          "find": "addressed(retained as u128 + metadata as u128 + body as u128)",
+          "replace": "addressed(metadata as u128 + body as u128)",
+          "defect": "Settling the record drops every earlier dictionary from the retained charge."
+        },
+        "copy_short_block": {
+          "function": "rtdb_ipc::allocation::copy_aligned",
+          "file": "rust/crates/ipc/src/allocation.rs",
+          "find": "length % BLOCK_ALIGNMENT == 0",
+          "replace": "length % 32 == 0",
+          "defect": "A half block can be emitted as an aligned COPY message."
+        },
+        "decimal_annotation_scale_admitted": {
+          "function": "rtdb_ipc::decimal::step::reserved_key",
+          "file": "rust/crates/ipc/src/decimal_step.rs",
+          "find": "key == precision || key == scale",
+          "replace": "key == precision"
+        },
+        "decimal_carrier_width_ignored": {
+          "function": "rtdb_ipc::decimal::patch::wire",
+          "file": "rust/crates/ipc/src/decimal/patch.rs",
+          "find": " || stored.2 != width as i32",
+          "replace": ""
+        },
+        "decimal_child_too_deep": {
+          "function": "rtdb_ipc::decimal::step::child_depth",
+          "file": "rust/crates/ipc/src/decimal_step.rs",
+          "find": "if depth_allowed(child) {",
+          "replace": "if depth_allowed(depth) {"
+        },
+        "decimal_depth_excludes_leaf": {
+          "function": "rtdb_ipc::decimal::step::depth_allowed",
+          "file": "rust/crates/ipc/src/decimal_step.rs",
+          "find": "depth <= 64 }",
+          "replace": "depth < 64 }",
+          "defect": "The deepest permitted leaf is refused."
+        },
+        "decimal_first_patch_is_lost": {
+          "function": "rtdb_ipc::decimal::step::needs_copy",
+          "file": "rust/crates/ipc/src/decimal_step.rs",
+          "find": "replacements != 0 }",
+          "replace": "replacements > 1 }",
+          "defect": "A schema with one replacement is read without a copy."
+        },
+        "decimal_missing_parameter_slot": {
+          "function": "rtdb_ipc::decimal::patch::position",
+          "file": "rust/crates/ipc/src/decimal/patch.rs",
+          "find": "if offset == 0 { return Err(Fault::Missing); }",
+          "replace": "if offset == 0 { return Ok(base); }"
+        },
+        "decimal_one_parameter_remains": {
+          "function": "rtdb_ipc::decimal::step::all_consumed",
+          "file": "rust/crates/ipc/src/decimal_step.rs",
+          "find": "remaining == 0 }",
+          "replace": "remaining <= 1 }",
+          "defect": "One extra decimal parameter passes validation."
+        },
+        "decimal_short_root": {
+          "function": "rtdb_ipc::decimal::step::root_size",
+          "file": "rust/crates/ipc/src/decimal_step.rs",
+          "find": "if size >= 4 { Some(4) }",
+          "replace": "if size >= 3 { Some(4) }",
+          "defect": "The schema has no room for the last byte of the root offset."
+        },
+        "decimal_truncated_parameter": {
+          "function": "rtdb_ipc::decimal::patch::end",
+          "file": "rust/crates/ipc/src/decimal/patch.rs",
+          "find": "start.checked_add(4)",
+          "replace": "start.checked_add(3)"
+        },
+        "decimal_truncated_root_succeeds": {
+          "function": "rtdb_ipc::decimal::step::write_root",
+          "file": "rust/crates/ipc/src/decimal_step.rs",
+          "find": "let end = root_size(bytes.len())?;",
+          "replace": "if bytes.len() < 4 { return Some(()); } let end = root_size(bytes.len())?;"
+        },
+        "decimal_unpatched_scale": {
+          "function": "rtdb_ipc::decimal::patch::native",
+          "file": "rust/crates/ipc/src/decimal/patch.rs",
+          "find": "if scale == s { None } else { Some(scale) }",
+          "replace": "None"
+        },
+        "decimal_width_accepts_big_endian": {
+          "function": "rtdb_ipc::decimal::step::read_width",
+          "file": "rust/crates/ipc/src/decimal_step.rs",
+          "find": "Some(_) if big =>",
+          "replace": "Some(_) if big && width != 128 =>"
+        },
+        "decimal_width_is_truncated": {
+          "function": "rtdb_ipc::decimal::step::wire_width",
+          "file": "rust/crates/ipc/src/decimal_step.rs",
+          "find": "if supported_width(width) {",
+          "replace": "if supported_width(width) || width == 65_568 {",
+          "defect": "A large signed width with the low bits of a supported carrier is accepted."
+        },
+        "decimal_width_narrowed": {
+          "function": "rtdb_ipc::decimal::step::supported_width",
+          "file": "rust/crates/ipc/src/decimal_step.rs",
+          "find": "matches!(width, 32 |",
+          "replace": "matches!(width as u16, 32 |"
+        },
+        "decimal_write_skips_last_slot": {
+          "function": "rtdb_ipc::decimal::patch::write",
+          "file": "rust/crates/ipc/src/decimal/patch.rs",
+          "find": "bytes[start..stop].copy_from_slice(&word);",
+          "replace": "if stop == bytes.len() { return Ok(()); } bytes[start..stop].copy_from_slice(&word);"
+        },
+        "empty_schema_free": {
+          "function": "rtdb_ipc::record_spans_step::descriptor_columns",
+          "file": "rust/crates/ipc/src/record_spans_step.rs",
+          "find": "if columns == 0 { 1 } else { columns }",
+          "replace": "columns"
+        },
+        "ignore_only_null": {
+          "function": "rtdb_ipc::record_spans_step::needs_validity",
+          "file": "rust/crates/ipc/src/record_spans_step.rs",
+          "find": "{ nulls != 0 }",
+          "replace": "{ nulls > 1 }"
+        },
+        "lend_mismatched_partial_validity": {
+          "function": "rtdb_ipc::record_spans_step::exact_tail",
+          "file": "rust/crates/ipc/src/record_spans_step.rs",
+          "find": "Some(ones) => all_valid(ones, rows),",
+          "replace": "Some(ones) => ones <= rows,"
+        },
+        "omit_boolean_bitmap": {
+          "function": "rtdb_ipc::record_spans_step::value_scratch",
+          "file": "rust/crates/ipc/src/record_spans_step.rs",
+          "find": "if boolean { bitmap_bytes(rows) } else { 0 }",
+          "replace": "0"
+        },
+        "short_record_alignment": {
+          "function": "rtdb_ipc::record_spans_step::width",
+          "file": "rust/crates/ipc/src/record_spans_step.rs",
+          "find": "Alignment::SixtyFour => 64",
+          "replace": "Alignment::SixtyFour => 8"
+        },
+        "skip_nulls_in_slice": {
+          "function": "rtdb_ipc::record_spans_step::all_valid",
+          "file": "rust/crates/ipc/src/record_spans_step.rs",
+          "find": "{ set == rows }",
+          "replace": "{ set <= rows }"
+        },
+        "skip_one_row_validity": {
+          "function": "rtdb_ipc::record_spans_step::inspect_tail",
+          "file": "rust/crates/ipc/src/record_spans_step.rs",
+          "find": "needs_validity(nulls) && rows != 0",
+          "replace": "needs_validity(nulls) && rows > 1"
+        },
+        "span_column_loses_marks": {
+          "function": "rtdb_ipc::record_spans_step::column_allocation",
+          "file": "rust/crates/ipc/src/record_spans_step.rs",
+          "find": "descriptors.checked_add(marks)?.checked_add(payload)",
+          "replace": "descriptors.checked_add(payload)"
+        },
+        "span_empty_schema_is_free": {
+          "function": "rtdb_ipc::record_spans_step::page_descriptors",
+          "file": "rust/crates/ipc/src/record_spans_step.rs",
+          "find": "block.checked_mul(descriptor_columns(columns))",
+          "replace": "block.checked_mul(columns)"
+        },
+        "span_fixed_slice_restarts": {
+          "function": "rtdb_ipc::record_spans_step::fixed_span",
+          "file": "rust/crates/ipc/src/record_spans_step.rs",
+          "find": "let start = offset.checked_mul(width)?;",
+          "replace": "let start = 0usize;"
+        },
+        "span_loses_last_bit": {
+          "function": "rtdb_ipc::record_spans_step::bitmap_bytes",
+          "file": "rust/crates/ipc/src/record_spans_step.rs",
+          "find": "(rows - 1) / 8 + 1",
+          "replace": "rows / 8"
+        },
+        "span_padding_omitted": {
+          "function": "rtdb_ipc::record_spans_step::padded",
+          "file": "rust/crates/ipc/src/record_spans_step.rs",
+          "find": "bytes.checked_add(padding(bytes, alignment))",
+          "replace": "Some(bytes)"
+        },
+        "span_terminal_offset_omitted": {
+          "function": "rtdb_ipc::record_spans_step::offset_storage",
+          "file": "rust/crates/ipc/src/record_spans_step.rs",
+          "find": "let count = rows.checked_add(1)?;",
+          "replace": "let count = rows;"
+        },
+        "stream_alignment_ignored": {
+          "function": "rtdb_ipc::record_spans_step::stream_alignment",
+          "file": "rust/crates/ipc/src/record_spans_step.rs",
+          "find": "width(alignment) == stream",
+          "replace": "width(alignment) >= stream"
+        },
+        "terminal_offset_unshifted": {
+          "function": "rtdb_ipc::record_spans_step::tail_index",
+          "file": "rust/crates/ipc/src/record_spans_step.rs",
+          "find": "start.checked_add(rows)",
+          "replace": "Some(rows)"
+        },
+        "unnecessary_record_padding": {
+          "function": "rtdb_ipc::record_spans_step::padding",
+          "file": "rust/crates/ipc/src/record_spans_step.rs",
+          "find": "if used == 0 { 0 } else { width - used }",
+          "replace": "width - used"
+        },
+        "validity_omits_short_bitmap": {
+          "function": "rtdb_ipc::validity::omitted",
+          "file": "rust/crates/ipc/src/validity.rs",
+          "find": "{ expected == 0 }",
+          "replace": "{ expected < 8 }",
+          "defect": "Treats a partial word of bitmap bytes as absent."
+        },
+        "validity_overlong_output": {
+          "function": "rtdb_ipc::validity::decoded_exact",
+          "file": "rust/crates/ipc/src/validity.rs",
+          "find": "{ decoded == expected }",
+          "replace": "{ decoded >= expected }",
+          "defect": "Admits the first excess byte."
+        },
+        "validity_patch_excludes_last_node": {
+          "function": "rtdb_ipc::validity::patch_end",
+          "file": "rust/crates/ipc/src/validity.rs",
+          "find": "if end <= size { Ok(end) }",
+          "replace": "if end < size { Ok(end) }"
+        },
+        "validity_patch_in_next_node": {
+          "function": "rtdb_ipc::validity::patch_offset",
+          "file": "rust/crates/ipc/src/validity.rs",
+          "find": "relative.checked_add(8)",
+          "replace": "relative.checked_add(16)",
+          "defect": "The patch lands in the following node."
+        },
+        "validity_probe_truncates": {
+          "function": "rtdb_ipc::validity::probe_limit",
+          "file": "rust/crates/ipc/src/validity.rs",
+          "find": "expected.checked_add(1)",
+          "replace": "expected.checked_add(0)",
+          "defect": "Bounds the reader before the first excess byte."
+        },
+        "validity_unknown_lost": {
+          "function": "rtdb_ipc::validity::observe",
+          "file": "rust/crates/ipc/src/validity.rs",
+          "find": "Some(unknown || count == -1)",
+          "replace": "Some(count == -1)",
+          "defect": "A later known null count hides an earlier unknown."
+        },
+        "validity_unused_buffers": {
+          "function": "rtdb_ipc::validity::exhausted",
+          "file": "rust/crates/ipc/src/validity.rs",
+          "find": "used.1 == stated.1",
+          "replace": "used.1 <= stated.1",
+          "defect": "Accepts a schema that leaves trailing buffers."
+        },
+        "validity_walks_past_inventory": {
+          "function": "rtdb_ipc::validity::in_inventory",
+          "file": "rust/crates/ipc/src/validity.rs",
+          "find": "{ index < entries }",
+          "replace": "{ index <= entries }"
+        },
+        "w10_adm_alloc_add_sub": {
+          "function": "rtdb_ipc::admission_step::checked_allocation_add",
+          "file": "rust/crates/ipc/src/admission_step.rs",
+          "find": "    left.checked_add(right)\n}",
+          "replace": "    left.checked_sub(right)\n}",
+          "defect": "Subtracts instead of adding allocation bounds."
+        },
+        "w10_adm_alloc_mul_add": {
+          "function": "rtdb_ipc::admission_step::checked_allocation_mul",
+          "file": "rust/crates/ipc/src/admission_step.rs",
+          "find": "    left.checked_mul(right)\n}",
+          "replace": "    left.checked_add(right)\n}",
+          "defect": "Adds instead of multiplying allocation bounds."
+        },
+        "w10_adm_block_body_le": {
+          "function": "rtdb_ipc::admission_step::block_body_length_matches",
+          "file": "rust/crates/ipc/src/admission_step.rs",
+          "find": "    message_body_len == extent_body_len\n}",
+          "replace": "    message_body_len <= extent_body_len\n}",
+          "defect": "Accepts mismatched block and message body lengths."
+        },
+        "w10_adm_block_header_lt": {
+          "function": "rtdb_ipc::admission_step::block_header_fits",
+          "file": "rust/crates/ipc/src/admission_step.rs",
+          "find": "    header_end <= metadata_length\n}",
+          "replace": "    header_end < metadata_length\n}",
+          "defect": "Rejects block header filling exact metadata length."
+        },
+        "w10_adm_block_kind_ne": {
+          "function": "rtdb_ipc::admission_step::block_kind_matches",
+          "file": "rust/crates/ipc/src/admission_step.rs",
+          "find": "    expected_dict == actual_dict\n}",
+          "replace": "    expected_dict != actual_dict\n}",
+          "defect": "Inverts footer inventory vs message header kind check."
+        },
+        "w10_adm_codec_ws_swap": {
+          "function": "rtdb_ipc::admission_step::codec_workspace_for_kind",
+          "file": "rust/crates/ipc/src/admission_step.rs",
+          "find": "    if codec_tag == 0 {\n        Some(67_108_864)\n    } else if codec_tag == 1 {\n        Some(1_048_576)",
+          "replace": "    if codec_tag == 0 {\n        Some(1_048_576)\n    } else if codec_tag == 1 {\n        Some(67_108_864)",
+          "defect": "Under-budgets LZ4_FRAME workspace to 1 MiB."
+        },
+        "w10_adm_field_base_no_2048": {
+          "function": "rtdb_ipc::admission_step::schema_field_base_bytes",
+          "file": "rust/crates/ipc/src/admission_step.rs",
+          "find": "    body.checked_add(2048)\n}",
+          "replace": "    Some(body)\n}",
+          "defect": "Omits 2048-byte field base reservation."
+        },
+        "w10_adm_file_footer_no_add": {
+          "function": "rtdb_ipc::admission_step::file_footer_bound",
+          "file": "rust/crates/ipc/src/admission_step.rs",
+          "find": "    scaled.checked_add(65_536)\n}",
+          "replace": "    Some(scaled)\n}",
+          "defect": "Omits 64 KiB base from file allocation footer bound."
+        },
+        "w10_adm_footer_enc_no_10": {
+          "function": "rtdb_ipc::admission_step::footer_encoded_bytes",
+          "file": "rust/crates/ipc/src/admission_step.rs",
+          "find": "    if footer_length <= usize::MAX - 10 {\n        footer_length + 10",
+          "replace": "    if footer_length <= usize::MAX - 10 {\n        footer_length",
+          "defect": "Omits 10-byte Arrow tail from encoded footer size."
+        },
+        "w10_adm_footer_reserve_no_add": {
+          "function": "rtdb_ipc::admission_step::footer_reserve_bound",
+          "file": "rust/crates/ipc/src/admission_step.rs",
+          "find": "    doubled.checked_add(65_536)\n}",
+          "replace": "    Some(doubled)\n}",
+          "defect": "Omits 64 KiB scratch headroom from footer reservation."
+        },
+        "w10_adm_meta_entry_no_512": {
+          "function": "rtdb_ipc::admission_step::stream_metadata_entry_bytes",
+          "file": "rust/crates/ipc/src/admission_step.rs",
+          "find": "    scaled.checked_add(512)\n}",
+          "replace": "    Some(scaled)\n}",
+          "defect": "Omits 512-byte overhead per stream metadata entry."
+        },
+        "w10_adm_msg_body_lt": {
+          "function": "rtdb_ipc::admission_step::message_body_fits",
+          "file": "rust/crates/ipc/src/admission_step.rs",
+          "find": "    declared_body_len <= body_length\n}",
+          "replace": "    declared_body_len < body_length\n}",
+          "defect": "Rejects message body filling exact body slice."
+        },
+        "w10_adm_null_fast_or": {
+          "function": "rtdb_ipc::admission_step::null_batch_fast_path",
+          "file": "rust/crates/ipc/src/admission_step.rs",
+          "find": "    is_record_batch && body_empty && uncompressed && buffers_empty && nodes_match_fields\n}",
+          "replace": "    is_record_batch && body_empty && uncompressed && buffers_empty || nodes_match_fields\n}",
+          "defect": "Uses bufferless null fast path on compressed or non-empty body."
+        },
+        "w10_adm_stream_end_and": {
+          "function": "rtdb_ipc::admission_step::stream_end_marker_valid",
+          "file": "rust/crates/ipc/src/admission_step.rs",
+          "find": "    !terminated || position == bytes_len\n}",
+          "replace": "    !terminated && position == bytes_len\n}",
+          "defect": "Rejects valid terminated stream ending at exact length."
+        },
+        "w10_adm_stream_eof_inv": {
+          "function": "rtdb_ipc::admission_step::stream_eof_valid",
+          "file": "rust/crates/ipc/src/admission_step.rs",
+          "find": "    !terminated\n}",
+          "replace": "    terminated\n}",
+          "defect": "Accepts missing end marker on a terminated stream."
+        },
+        "w11_can_align8_wrong": {
+          "function": "rtdb_ipc::canonical_step::align8_padding",
+          "file": "rust/crates/ipc/src/canonical_step.rs",
+          "find": "    if rem == 0 {\n        0\n    } else {\n        8 - rem\n    }",
+          "replace": "    if rem == 0 {\n        0\n    } else {\n        rem\n    }",
+          "defect": "Returns remainder instead of 8 - remainder for alignment padding."
+        },
+        "w11_can_block_cap_sub": {
+          "function": "rtdb_ipc::canonical_step::padded_block_capacity",
+          "file": "rust/crates/ipc/src/canonical_step.rs",
+          "find": "    metadata_end.checked_add(body_end)\n}",
+          "replace": "    metadata_end.checked_sub(body_end)\n}",
+          "defect": "Subtracts body_end from metadata_end for block capacity."
+        },
+        "w11_can_child_cnt_le": {
+          "function": "rtdb_ipc::canonical_step::child_count_matches",
+          "file": "rust/crates/ipc/src/canonical_step.rs",
+          "find": "    fields_len == children_len\n}",
+          "replace": "    fields_len <= children_len\n}",
+          "defect": "Admits compound array with extra child buffers."
+        },
+        "w11_can_fixed_bounds_max": {
+          "function": "rtdb_ipc::canonical_step::fixed_width_slice_bounds",
+          "file": "rust/crates/ipc/src/canonical_step.rs",
+          "find": "    let len = if wanted < avail { wanted } else { avail };",
+          "replace": "    let len = if wanted > avail { wanted } else { avail };",
+          "defect": "Uses max instead of min of wanted and available buffer bytes."
+        },
+        "w11_can_fixed_slice_and": {
+          "function": "rtdb_ipc::canonical_step::fixed_width_needs_slice",
+          "file": "rust/crates/ipc/src/canonical_step.rs",
+          "find": "    offset != 0 || wanted < buf_len\n}",
+          "replace": "    offset != 0 && wanted < buf_len\n}",
+          "defect": "Skips slicing non-zero offset buffer when wanted >= buf_len."
+        },
+        "w11_can_framed_no_pad": {
+          "function": "rtdb_ipc::canonical_step::framed_total_bytes",
+          "file": "rust/crates/ipc/src/canonical_step.rs",
+          "find": "    head.checked_add(padding)\n}",
+          "replace": "    Some(head)\n}",
+          "defect": "Omits alignment padding from framed total byte count."
+        },
+        "w11_can_inc_meta_or": {
+          "function": "rtdb_ipc::canonical_step::include_metadata_entry",
+          "file": "rust/crates/ipc/src/canonical_step.rs",
+          "find": "    !(is_field && is_reserved)\n}",
+          "replace": "    !(is_field || is_reserved)\n}",
+          "defect": "Drops non-reserved field metadata entries."
+        },
+        "w11_can_init_pos_no_8": {
+          "function": "rtdb_ipc::canonical_step::initial_file_position",
+          "file": "rust/crates/ipc/src/canonical_step.rs",
+          "find": "    8u64.checked_add(framed_len)\n}",
+          "replace": "    Some(framed_len)\n}",
+          "defect": "Omits 8-byte Arrow file magic header from initial position."
+        },
+        "w11_can_meta_group_swap": {
+          "function": "rtdb_ipc::canonical_step::metadata_key_group",
+          "file": "rust/crates/ipc/src/canonical_step.rs",
+          "find": "    if is_ext_name {\n        0\n    } else if is_ext_meta {\n        1",
+          "replace": "    if is_ext_name {\n        1\n    } else if is_ext_meta {\n        0",
+          "defect": "Swaps extension name and extension metadata sort order."
+        },
+        "w11_can_next_pos_sub": {
+          "function": "rtdb_ipc::canonical_step::next_file_position",
+          "file": "rust/crates/ipc/src/canonical_step.rs",
+          "find": "    position.checked_add(block_bytes)\n}",
+          "replace": "    position.checked_sub(block_bytes)\n}",
+          "defect": "Subtracts block bytes from file position."
+        },
+        "w11_can_padded_lt": {
+          "function": "rtdb_ipc::canonical_step::padded_body_fits",
+          "file": "rust/crates/ipc/src/canonical_step.rs",
+          "find": "    actual_body <= max_body\n}",
+          "replace": "    actual_body < max_body\n}",
+          "defect": "Rejects patched batch body matching exact target body length."
+        },
+        "w11_can_rebase_no_plus1": {
+          "function": "rtdb_ipc::canonical_step::rebase_zero_slice_bounds",
+          "file": "rust/crates/ipc/src/canonical_step.rs",
+          "find": "    let count = match rows.checked_add(1) {",
+          "replace": "    let count = match rows.checked_add(0) {",
+          "defect": "Omits trailing +1 offset entry from zero-based offset slice."
+        },
+        "w11_can_run_unsliced_none": {
+          "function": "rtdb_ipc::canonical_step::run_end_is_unsliced",
+          "file": "rust/crates/ipc/src/canonical_step.rs",
+          "find": "        Some(m) => m == len,\n        None => false,",
+          "replace": "        Some(m) => m == len,\n        None => true,",
+          "defect": "Treats missing max run end as unsliced."
+        },
+        "w11_can_time_width_swap": {
+          "function": "rtdb_ipc::canonical_step::time_bit_width",
+          "file": "rust/crates/ipc/src/canonical_step.rs",
+          "find": "    if is_second_or_milli {\n        32\n    } else {\n        64\n    }",
+          "replace": "    if is_second_or_milli {\n        64\n    } else {\n        32\n    }",
+          "defect": "Swaps 32-bit and 64-bit Arrow Time widths."
+        },
+        "w14_c03_funded_after_message": {
+          "function": "rtdb_ipc::funded::funded_step::after_message",
+          "file": "rust/crates/ipc/src/funded/funded_step.rs",
+          "find": "    if !records { return Some(Framing::Prefix { offset: next }); }",
+          "replace": "    if records { return Some(Framing::Prefix { offset: next }); }"
+        },
+        "w14_c03_funded_after_prefix": {
+          "function": "rtdb_ipc::funded::funded_step::after_prefix",
+          "file": "rust/crates/ipc/src/funded/funded_step.rs",
+          "find": "        Some(metadata_end) => Some(Framing::Metadata { start: end, end: metadata_end }),",
+          "replace": "        Some(metadata_end) => Some(Framing::Metadata { start: end, end }),"
+        },
+        "w14_c03_funded_asks_exactly": {
+          "function": "rtdb_ipc::funded::funded_step::asks_exactly",
+          "file": "rust/crates/ipc/src/funded/funded_step.rs",
+          "find": "pub(crate) fn asks_exactly(preferred: usize, required: usize) -> bool { preferred > required }",
+          "replace": "pub(crate) fn asks_exactly(preferred: usize, required: usize) -> bool { preferred == required }"
+        },
+        "w14_c03_funded_covers": {
+          "function": "rtdb_ipc::funded::funded_step::covers",
+          "file": "rust/crates/ipc/src/funded/funded_step.rs",
+          "find": "pub(crate) fn covers(reserved: usize, needed: usize) -> bool { needed <= reserved }",
+          "replace": "pub(crate) fn covers(reserved: usize, needed: usize) -> bool { needed >= reserved }"
+        },
+        "w14_c03_funded_extended": {
+          "function": "rtdb_ipc::funded::funded_step::extended",
+          "file": "rust/crates/ipc/src/funded/funded_step.rs",
+          "find": "pub(crate) fn extended(length: usize, more: usize) -> Option<usize> { length.checked_add(more) }",
+          "replace": "pub(crate) fn extended(length: usize, more: usize) -> Option<usize> { length.checked_add(length) }"
+        },
+        "w14_c03_funded_frame_end": {
+          "function": "rtdb_ipc::funded::funded_step::frame_end",
+          "file": "rust/crates/ipc/src/funded/funded_step.rs",
+          "find": "        },\n        Framing::Metadata { end, .. } => FrameEnd::At(end),",
+          "replace": "        },\n        Framing::Metadata { start, .. } => FrameEnd::At(start),"
+        },
+        "w14_c03_funded_frame_table": {
+          "function": "rtdb_ipc::funded::funded_step::frame_table",
+          "file": "rust/crates/ipc/src/funded/funded_step.rs",
+          "find": "bytes.checked_add(shared)",
+          "replace": "Some(bytes)"
+        },
+        "w14_c03_funded_is_whole": {
+          "function": "rtdb_ipc::funded::funded_step::is_whole",
+          "file": "rust/crates/ipc/src/funded/funded_step.rs",
+          "find": "        Framing::Body { stream_len } => stream_len == length,",
+          "replace": "        Framing::Body { stream_len } => stream_len <= length,"
+        },
+        "w14_c03_funded_null_is_undeclared": {
+          "function": "rtdb_ipc::funded::funded_step::null_is_undeclared",
+          "file": "rust/crates/ipc/src/funded/funded_step.rs",
+          "find": "pub(crate) fn null_is_undeclared(nullable: bool, null_count: usize) -> bool { !nullable && null_count != 0 }",
+          "replace": "pub(crate) fn null_is_undeclared(nullable: bool, null_count: usize) -> bool { nullable && null_count != 0 }"
+        },
+        "w14_c03_funded_outgrows": {
+          "function": "rtdb_ipc::funded::funded_step::outgrows",
+          "file": "rust/crates/ipc/src/funded/funded_step.rs",
+          "find": "pub(crate) fn outgrows(required: usize, capacity: usize) -> bool { required > capacity }",
+          "replace": "pub(crate) fn outgrows(required: usize, capacity: usize) -> bool { required >= capacity }"
+        },
+        "w14_c03_funded_owned_bytes": {
+          "function": "rtdb_ipc::funded::funded_step::owned_bytes",
+          "file": "rust/crates/ipc/src/funded/funded_step.rs",
+          "find": "pub(crate) fn owned_bytes(payload: usize) -> Option<usize> { payload.checked_add(128) }",
+          "replace": "pub(crate) fn owned_bytes(payload: usize) -> Option<usize> { payload.checked_add(0) }"
+        },
+        "w14_c03_funded_preferred_capacity": {
+          "function": "rtdb_ipc::funded::funded_step::preferred_capacity",
+          "file": "rust/crates/ipc/src/funded/funded_step.rs",
+          "find": "    let room = if half < 256 { 256 } else { half };",
+          "replace": "    let room = if half < 256 { 0 } else { half };"
+        },
+        "w14_c03_funded_prefix_is_valid": {
+          "function": "rtdb_ipc::funded::funded_step::prefix_is_valid",
+          "file": "rust/crates/ipc/src/funded/funded_step.rs",
+          "find": "pub(crate) fn prefix_is_valid(continuation: bool, length: i32) -> bool { continuation && length > 0 }",
+          "replace": "pub(crate) fn prefix_is_valid(continuation: bool, length: i32) -> bool { continuation || length > 0 }"
+        },
+        "w14_c03_funded_retained_frame": {
+          "function": "rtdb_ipc::funded::funded_step::retained_frame",
+          "file": "rust/crates/ipc/src/funded/funded_step.rs",
+          "find": "retained.checked_add(owner.checked_mul(2)?)",
+          "replace": "retained.checked_add(owner)"
+        },
+        "w14_c03_funded_taken": {
+          "function": "rtdb_ipc::funded::funded_step::taken",
+          "file": "rust/crates/ipc/src/funded/funded_step.rs",
+          "find": "    if missing < available { missing } else { available }",
+          "replace": "    if missing < available { available } else { missing }"
+        },
+        "w19_c12_decoded_schema_child_offset": {
+          "function": "rtdb_ipc::decoded_schema::decoded_schema_step::child_offset",
+          "file": "rust/crates/ipc/src/decoded_schema_step.rs",
+          "find": "    if is_struct { 0 } else { offset }\n",
+          "replace": "    offset\n"
+        },
+        "w19_c12_decoded_schema_list_may_be_empty": {
+          "function": "rtdb_ipc::decoded_schema::decoded_schema_step::list_may_be_empty",
+          "file": "rust/crates/ipc/src/decoded_schema_step.rs",
+          "find": "    parent || width == 0\n",
+          "replace": "    parent || width != 0\n"
+        },
+        "w19_c12_decoded_schema_list_window": {
+          "function": "rtdb_ipc::decoded_schema::decoded_schema_step::list_window",
+          "file": "rust/crates/ipc/src/decoded_schema_step.rs",
+          "find": "    if empty { (0, 0) } else { (first, last) }\n",
+          "replace": "    (first, last)\n"
+        },
+        "w19_c12_decoded_schema_map_key": {
+          "function": "rtdb_ipc::decoded_schema::decoded_schema_step::map_key",
+          "file": "rust/crates/ipc/src/decoded_schema_step.rs",
+          "find": "    entries && index == 0\n",
+          "replace": "    entries\n"
+        },
+        "w19_c12_decoded_schema_next_depth": {
+          "function": "rtdb_ipc::decoded_schema::decoded_schema_step::next_depth",
+          "file": "rust/crates/ipc/src/decoded_schema_step.rs",
+          "find": "    if depth > limit || depth == usize::MAX { None } else { Some(depth + 1) }\n",
+          "replace": "    if depth >= limit || depth == usize::MAX { None } else { Some(depth + 1) }\n"
+        },
+        "w19_c12_decoded_schema_nullable": {
+          "function": "rtdb_ipc::decoded_schema::decoded_schema_step::nullable",
+          "file": "rust/crates/ipc/src/decoded_schema_step.rs",
+          "find": "    declared || (child && dense_null)\n",
+          "replace": "    declared || dense_null\n"
+        },
+        "w19_c12_decoded_schema_nullable_leg": {
+          "function": "rtdb_ipc::decoded_schema::decoded_schema_step::nullable_leg",
+          "file": "rust/crates/ipc/src/decoded_schema_step.rs",
+          "find": "    nullable || null_type\n",
+          "replace": "    nullable\n"
+        },
+        "w19_c12_decoded_schema_reuse_field": {
+          "function": "rtdb_ipc::decoded_schema::decoded_schema_step::reuse_field",
+          "file": "rust/crates/ipc/src/decoded_schema_step.rs",
+          "find": "    before == after && same_type\n",
+          "replace": "    same_type\n"
+        },
+        "w19_c12_decoded_schema_reuse_offsets": {
+          "function": "rtdb_ipc::decoded_schema::decoded_schema_step::reuse_offsets",
+          "file": "rust/crates/ipc/src/decoded_schema_step.rs",
+          "find": "    base == 0\n",
+          "replace": "    base != 0\n"
+        },
+        "w19_c12_decoded_schema_same_arity": {
+          "function": "rtdb_ipc::decoded_schema::decoded_schema_step::same_arity",
+          "file": "rust/crates/ipc/src/decoded_schema_step.rs",
+          "find": "    actual == target\n",
+          "replace": "    actual <= target\n"
+        },
+        "w19_c12_decoded_schema_strip_zone": {
+          "function": "rtdb_ipc::decoded_schema::decoded_schema_step::strip_zone",
+          "file": "rust/crates/ipc/src/decoded_schema_step.rs",
+          "find": "    enabled && bytes == 0\n",
+          "replace": "    enabled\n"
+        },
+        "w19_c12_decoded_schema_union_may_be_empty": {
+          "function": "rtdb_ipc::decoded_schema::decoded_schema_step::union_may_be_empty",
+          "file": "rust/crates/ipc/src/decoded_schema_step.rs",
+          "find": "    parent || dense\n",
+          "replace": "    parent && dense\n"
+        },
+        "w19_c12_decoded_schema_whole_runs": {
+          "function": "rtdb_ipc::decoded_schema::decoded_schema_step::whole_runs",
+          "file": "rust/crates/ipc/src/decoded_schema_step.rs",
+          "find": "    start == 0 && count == total && last == end\n",
+          "replace": "    start == 0 && count == total\n"
+        },
+        "w22_c04_pages_tail_start": {
+          "function": "rtdb_ipc::arrow_tail::tail_start",
+          "file": "rust/crates/ipc/src/arrow_tail.rs",
+          "find": "Some(length - tail)",
+          "replace": "Some(0)"
+        },
+        "w26_c09_errors_blames_caller": {
+          "function": "rtdb_ipc::errors::errors_step::blames_caller",
+          "file": "rust/crates/ipc/src/errors_step.rs",
+          "find": "event || arrow || rtdb_arrow",
+          "replace": "event || arrow"
+        },
+        "w26_c09_errors_failed_read": {
+          "function": "rtdb_ipc::errors::errors_step::failed_read",
+          "file": "rust/crates/ipc/src/errors_step.rs",
+          "find": "if ended_early { FailedRead::Short } else { FailedRead::Unseen }",
+          "replace": "FailedRead::Short"
+        },
+        "w26_c09_errors_read_failure": {
+          "function": "rtdb_ipc::errors::errors_step::read_failure",
+          "file": "rust/crates/ipc/src/errors_step.rs",
+          "find": "Err((failed_read(ended_early), error))",
+          "replace": "Err((failed_read(!ended_early), error))"
+        },
+        "w35_c04_spans_column_offsets": {
+          "function": "rtdb_ipc::record_spans::record_spans_w35_step::column_offsets",
+          "file": "rust/crates/ipc/src/record_spans/record_spans_w35_step.rs",
+          "find": "        Some(held) => held,\n",
+          "replace": "        Some(_) => built,\n",
+          "defect": "Writes built offsets over the ones that a source lends."
+        },
+        "w35_c04_spans_value_width": {
+          "function": "rtdb_ipc::record_spans::record_spans_w35_step::value_width",
+          "file": "rust/crates/ipc/src/record_spans/record_spans_w35_step.rs",
+          "find": "Some(width) => Some(width),",
+          "replace": "Some(_) => primitive,",
+          "defect": "Forgets the width that a fixed binary type states."
+        },
+        "w9_write_align64_returns_rem": {
+          "function": "rtdb_ipc::write_step::alignment_padding_64",
+          "file": "rust/crates/ipc/src/write_step.rs",
+          "find": "    } else {\n        64 - rem\n    }",
+          "replace": "    } else {\n        rem\n    }",
+          "defect": "Returns remainder instead of 64 - remainder."
+        },
+        "w9_write_block_bound_wrong_mul": {
+          "function": "rtdb_ipc::write_step::block_bound_bytes",
+          "file": "rust/crates/ipc/src/write_step.rs",
+          "find": "    entries.checked_mul(512)\n}",
+          "replace": "    entries.checked_mul(256)\n}",
+          "defect": "Multiplies block metadata bound by 256 instead of 512."
+        },
+        "w9_write_byte_limit_lt": {
+          "function": "rtdb_ipc::write_step::byte_limit_admits_position",
+          "file": "rust/crates/ipc/src/write_step.rs",
+          "find": "    position <= byte_limit\n}",
+          "replace": "    position < byte_limit\n}",
+          "defect": "Rejects limit equal to already-written bytes."
+        },
+        "w9_write_count_valid_lt": {
+          "function": "rtdb_ipc::write_step::limited_written_count_valid",
+          "file": "rust/crates/ipc/src/write_step.rs",
+          "find": "    count <= buf_len\n}",
+          "replace": "    count < buf_len\n}",
+          "defect": "Rejects full buffer write."
+        },
+        "w9_write_footer_reserve_ignores_schema": {
+          "function": "rtdb_ipc::write_step::footer_reserve_bytes",
+          "file": "rust/crates/ipc/src/write_step.rs",
+          "find": "    schema_bytes.checked_add(blocks)\n}",
+          "replace": "    Some(blocks)\n}",
+          "defect": "Omits schema bytes from footer reservation."
+        },
+        "w9_write_limited_fits_lt": {
+          "function": "rtdb_ipc::write_step::limited_write_fits",
+          "file": "rust/crates/ipc/src/write_step.rs",
+          "find": "        Some(next) => next <= limit,",
+          "replace": "        Some(next) => next < limit,",
+          "defect": "Rejects write landing exactly on byte limit."
+        },
+        "w9_write_page_scratch_wrong_mul": {
+          "function": "rtdb_ipc::write_step::page_scratch_bytes",
+          "file": "rust/crates/ipc/src/write_step.rs",
+          "find": "    let scaled = match array_bytes.checked_mul(4) {",
+          "replace": "    let scaled = match array_bytes.checked_mul(2) {",
+          "defect": "Multiplies array bytes by 2 instead of 4."
+        },
+        "w9_write_schema_progress_ready_without_expected": {
+          "function": "rtdb_ipc::write_step::schema_frame_progress",
+          "file": "rust/crates/ipc/src/write_step.rs",
+          "find": "    } else if expected.is_none() {\n        SchemaFrameProgress::ParseHeader",
+          "replace": "    } else if expected.is_none() {\n        SchemaFrameProgress::Ready",
+          "defect": "Reports Ready when expected length is still None."
+        },
+        "w9_write_schema_take_takes_input": {
+          "function": "rtdb_ipc::write_step::schema_frame_take",
+          "file": "rust/crates/ipc/src/write_step.rs",
+          "find": "    if need < input_len {\n        need",
+          "replace": "    if need < input_len {\n        input_len",
+          "defect": "Returns full input_len even when exceeding need."
+        },
+        "w9_write_schema_target_wrong_default": {
+          "function": "rtdb_ipc::write_step::schema_frame_target",
+          "file": "rust/crates/ipc/src/write_step.rs",
+          "find": "        None => 8,\n    }\n}",
+          "replace": "        None => 4,\n    }\n}",
+          "defect": "Uses 4-byte initial target instead of 8."
+        },
+        "w9_write_sink_cap_nonzero_none": {
+          "function": "rtdb_ipc::write_step::sink_buffer_capacity",
+          "file": "rust/crates/ipc/src/write_step.rs",
+          "find": "        None => 0,\n    }\n}",
+          "replace": "        None => 1,\n    }\n}",
+          "defect": "Returns non-zero capacity when unbuffered."
+        },
+        "w9_write_span_remaining_adds": {
+          "function": "rtdb_ipc::write_step::uncompressed_span_remaining",
+          "file": "rust/crates/ipc/src/write_step.rs",
+          "find": "    remaining.checked_sub(chunk_len)\n}",
+          "replace": "    remaining.checked_add(chunk_len)\n}",
+          "defect": "Adds chunk_len instead of subtracting."
+        },
+        "w9_write_spans_complete_le_1": {
+          "function": "rtdb_ipc::write_step::uncompressed_spans_complete",
+          "file": "rust/crates/ipc/src/write_step.rs",
+          "find": "    remaining == 0\n}",
+          "replace": "    remaining <= 1\n}",
+          "defect": "Accepts 1 remaining byte as complete."
+        },
+        "w9_write_stream_empty_or": {
+          "function": "rtdb_ipc::write_step::stream_is_empty",
+          "file": "rust/crates/ipc/src/write_step.rs",
+          "find": "    stream_pos == 0 && end_pos == 0\n}",
+          "replace": "    stream_pos == 0 || end_pos == 0\n}",
+          "defect": "Accepts non-empty file if positioned at zero."
+        },
+        "w9_write_stream_mode_inverted": {
+          "function": "rtdb_ipc::write_step::stream_writer_mode",
+          "file": "rust/crates/ipc/src/write_step.rs",
+          "find": "    if canonical_supported {\n        StreamWriterMode::Canonical",
+          "replace": "    if canonical_supported {\n        StreamWriterMode::Standard",
+          "defect": "Routes canonical schema to standard writer."
+        }
+      }
+    },
     "rust/crates/keys": {
       "left_out": {
         "rust/crates/keys/src/bucket/stored_key.rs": 1,
@@ -69299,8 +70346,8 @@
         "like_forgets_dotless_i": {
           "function": "rtdb_lang::like_step::i_variant",
           "file": "rust/crates/lang/src/like_step.rs",
-          "find": "matches!(ch, 'I' | 'i' | '\u0130' | '\u0131')",
-          "replace": "matches!(ch, 'I' | 'i' | '\u0130')"
+          "find": "matches!(ch, 'I' | 'i' | 'İ' | 'ı')",
+          "replace": "matches!(ch, 'I' | 'i' | 'İ')"
         },
         "like_rejects_case_member": {
           "function": "rtdb_lang::like_step::in_class",
@@ -70913,8 +71960,8 @@
         "w21_c14_like_i_variant": {
           "function": "rtdb_lang::like_step::i_variant",
           "file": "rust/crates/lang/src/like_step.rs",
-          "find": "matches!(ch, 'I' | 'i' | '\u0130' | '\u0131')",
-          "replace": "matches!(ch, 'i' | '\u0130' | '\u0131')"
+          "find": "matches!(ch, 'I' | 'i' | 'İ' | 'ı')",
+          "replace": "matches!(ch, 'i' | 'İ' | 'ı')"
         },
         "w21_c14_like_in_class": {
           "function": "rtdb_lang::like_step::in_class",
@@ -103374,8 +104421,8 @@
         "a_final_sigma_uses_the_medial_character": {
           "function": "rtdb_text::letters::letters_step::sigma",
           "file": "rust/crates/text/src/letters/letters_step.rs",
-          "find": "if ends_word(cased_before, cased_after) { '\u03c2' }",
-          "replace": "if ends_word(cased_before, cased_after) { '\u03c3' }"
+          "find": "if ends_word(cased_before, cased_after) { 'ς' }",
+          "replace": "if ends_word(cased_before, cased_after) { 'σ' }"
         },
         "a_frequency_band_excludes_its_first_count": {
           "function": "rtdb_text::score::counts::CountBand::contains",
@@ -135148,10 +136195,6 @@
         "rtdb_writer::acknowledged::settled": "rust/crates/writer/src/acknowledged.rs",
         "rtdb_writer::acknowledged::stored": "rust/crates/writer/src/acknowledged.rs",
         "rtdb_writer::acknowledged::takes_group": "rust/crates/writer/src/acknowledged.rs",
-        "rtdb_writer::due::registry_step::registry_needed": "rust/crates/writer/src/due/registry_step.rs",
-        "rtdb_writer::due::due_w33_step::owed": "rust/crates/writer/src/due/due_w33_step.rs",
-        "rtdb_writer::due::due_w33_step::sooner": "rust/crates/writer/src/due/due_w33_step.rs",
-        "rtdb_writer::due::due_w35_step::disposal_time": "rust/crates/writer/src/due/due_w35_step.rs",
         "rtdb_writer::exact_mirror::exact_mirror_step::check_basis": "rust/crates/writer/src/exact_mirror_step.rs",
         "rtdb_writer::exact_mirror::exact_mirror_step::check_database": "rust/crates/writer/src/exact_mirror_step.rs",
         "rtdb_writer::exact_mirror::exact_mirror_step::check_position": "rust/crates/writer/src/exact_mirror_step.rs",
@@ -135181,6 +136224,7 @@
         "rtdb_writer::image_export::export_step::scan_from": "rust/crates/writer/src/image_export/export_step.rs",
         "rtdb_writer::image_export::export_step::tenure_of": "rust/crates/writer/src/image_export/export_step.rs",
         "rtdb_writer::image_export::export_step::time_after": "rust/crates/writer/src/image_export/export_step.rs",
+        "rtdb_writer::index_stages::registry_step::registry_needed": "rust/crates/writer/src/index_stages/registry_step.rs",
         "rtdb_writer::opener::opener_step::answers_receipts": "rust/crates/writer/src/opener/opener_step.rs",
         "rtdb_writer::opener::opener_step::arms_erase": "rust/crates/writer/src/opener/opener_step.rs",
         "rtdb_writer::opener::opener_step::ended_receipts": "rust/crates/writer/src/opener/opener_step.rs",
@@ -137693,12 +138737,6 @@
           "find": "    at == last\n}",
           "replace": "    at <= last\n}"
         },
-        "w13_c08_due_step_registry_needed": {
-          "function": "rtdb_writer::due::registry_step::registry_needed",
-          "file": "rust/crates/writer/src/due/registry_step.rs",
-          "find": "    catalog || live\n}",
-          "replace": "    catalog && live\n}"
-        },
         "w14_c02_record_step_expected_cap": {
           "function": "rtdb_writer::pipeline::restore::record_step::expected_cap",
           "file": "rust/crates/writer/src/pipeline/restore/record_step.rs",
@@ -140178,20 +141216,6 @@
           "find": "    cursor > 0\n",
           "replace": "    cursor > 1\n"
         },
-        "w33_c04_due_owed": {
-          "function": "rtdb_writer::due::due_w33_step::owed",
-          "file": "rust/crates/writer/src/due/due_w33_step.rs",
-          "find": "    if open { Some(due) } else { None }\n",
-          "replace": "    Some(due)\n",
-          "defect": "Reports a duty that the state does not owe."
-        },
-        "w33_c04_due_sooner": {
-          "function": "rtdb_writer::due::due_w33_step::sooner",
-          "file": "rust/crates/writer/src/due/due_w33_step.rs",
-          "find": "        Some(at) => if at <= due { at } else { due },\n        None => due,\n",
-          "replace": "        Some(_) => due,\n        None => due,\n",
-          "defect": "Puts a duty off to the time that was found last."
-        },
         "w33_c05_recovery_unheld": {
           "function": "rtdb_writer::recovery::recovery_w33_step::unheld",
           "file": "rust/crates/writer/src/recovery/recovery_w33_step.rs",
@@ -140257,13 +141281,6 @@
           "find": "    None\n}",
           "replace": "    Some(0)\n}",
           "defect": "A page of tombstones names its first key as work."
-        },
-        "w35_c06_due_disposal_time": {
-          "function": "rtdb_writer::due::due_w35_step::disposal_time",
-          "file": "rust/crates/writer/src/due/due_w35_step.rs",
-          "find": "        None => 0,\n",
-          "replace": "        None => i64::MAX,\n",
-          "defect": "Puts an undated disposal off for good."
         },
         "w36_c05_retention_floor_time": {
           "function": "rtdb_writer::retention::retention_w36_step::floor_time",
@@ -140546,6 +141563,12 @@
           "file": "rust/crates/writer/src/pipeline/writer/stages/answer.rs",
           "find": "cut.database.same(self.cut.database) && self.cut.version.0 < cut.version.0",
           "replace": "cut.database.same(self.cut.database) && self.cut.version.0 <= cut.version.0"
+        },
+        "w13_c08_due_step_registry_needed": {
+          "function": "rtdb_writer::index_stages::registry_step::registry_needed",
+          "file": "rust/crates/writer/src/index_stages/registry_step.rs",
+          "find": "    catalog || live\n}",
+          "replace": "    catalog && live\n}"
         }
       }
     },
@@ -141105,1023 +142128,6 @@
           "file": "rust/crates/xtql/src/literal_step.rs",
           "find": "    !time && start == offset\n",
           "replace": "    start == offset\n"
-        }
-      }
-    },
-    "rust/crates/ipc": {
-      "required": {
-        "rtdb_ipc::admission_step::block_body_length_matches": "rust/crates/ipc/src/admission_step.rs",
-        "rtdb_ipc::admission_step::block_header_fits": "rust/crates/ipc/src/admission_step.rs",
-        "rtdb_ipc::admission_step::block_kind_matches": "rust/crates/ipc/src/admission_step.rs",
-        "rtdb_ipc::admission_step::checked_allocation_add": "rust/crates/ipc/src/admission_step.rs",
-        "rtdb_ipc::admission_step::checked_allocation_mul": "rust/crates/ipc/src/admission_step.rs",
-        "rtdb_ipc::admission_step::codec_workspace_for_kind": "rust/crates/ipc/src/admission_step.rs",
-        "rtdb_ipc::admission_step::file_footer_bound": "rust/crates/ipc/src/admission_step.rs",
-        "rtdb_ipc::admission_step::footer_encoded_bytes": "rust/crates/ipc/src/admission_step.rs",
-        "rtdb_ipc::admission_step::footer_reserve_bound": "rust/crates/ipc/src/admission_step.rs",
-        "rtdb_ipc::admission_step::message_body_fits": "rust/crates/ipc/src/admission_step.rs",
-        "rtdb_ipc::admission_step::null_batch_fast_path": "rust/crates/ipc/src/admission_step.rs",
-        "rtdb_ipc::admission_step::schema_field_base_bytes": "rust/crates/ipc/src/admission_step.rs",
-        "rtdb_ipc::admission_step::stream_end_marker_valid": "rust/crates/ipc/src/admission_step.rs",
-        "rtdb_ipc::admission_step::stream_eof_valid": "rust/crates/ipc/src/admission_step.rs",
-        "rtdb_ipc::admission_step::stream_metadata_entry_bytes": "rust/crates/ipc/src/admission_step.rs",
-        "rtdb_ipc::allocation::BlockCopies::of": "rust/crates/ipc/src/allocation.rs",
-        "rtdb_ipc::allocation::BlockCopies::total": "rust/crates/ipc/src/allocation.rs",
-        "rtdb_ipc::allocation::BlockCopies::with": "rust/crates/ipc/src/allocation.rs",
-        "rtdb_ipc::allocation::CopyCost::of": "rust/crates/ipc/src/allocation.rs",
-        "rtdb_ipc::allocation::CopyCost::total": "rust/crates/ipc/src/allocation.rs",
-        "rtdb_ipc::allocation::CopyCost::with": "rust/crates/ipc/src/allocation.rs",
-        "rtdb_ipc::allocation::FrameCost::batch": "rust/crates/ipc/src/allocation.rs",
-        "rtdb_ipc::allocation::FrameCost::buffer": "rust/crates/ipc/src/allocation.rs",
-        "rtdb_ipc::allocation::FrameCost::copied": "rust/crates/ipc/src/allocation.rs",
-        "rtdb_ipc::allocation::FrameCost::message": "rust/crates/ipc/src/allocation.rs",
-        "rtdb_ipc::allocation::FrameCost::schema": "rust/crates/ipc/src/allocation.rs",
-        "rtdb_ipc::allocation::FrameCost::storage": "rust/crates/ipc/src/allocation.rs",
-        "rtdb_ipc::allocation::StreamCost::none": "rust/crates/ipc/src/allocation.rs",
-        "rtdb_ipc::allocation::StreamCost::pages": "rust/crates/ipc/src/allocation.rs",
-        "rtdb_ipc::allocation::StreamCost::reserved": "rust/crates/ipc/src/allocation.rs",
-        "rtdb_ipc::allocation::StreamCost::with": "rust/crates/ipc/src/allocation.rs",
-        "rtdb_ipc::allocation::addressed": "rust/crates/ipc/src/allocation.rs",
-        "rtdb_ipc::allocation::arrow_descriptors": "rust/crates/ipc/src/allocation.rs",
-        "rtdb_ipc::allocation::buffer_allocation": "rust/crates/ipc/src/allocation.rs",
-        "rtdb_ipc::allocation::copy_aligned": "rust/crates/ipc/src/allocation.rs",
-        "rtdb_ipc::allocation::copy_body_end": "rust/crates/ipc/src/allocation.rs",
-        "rtdb_ipc::allocation::copy_descriptors": "rust/crates/ipc/src/allocation.rs",
-        "rtdb_ipc::allocation::copy_metadata": "rust/crates/ipc/src/allocation.rs",
-        "rtdb_ipc::allocation::copy_retained": "rust/crates/ipc/src/allocation.rs",
-        "rtdb_ipc::allocation::decoded_buffer_bound": "rust/crates/ipc/src/allocation.rs",
-        "rtdb_ipc::allocation::full_bound": "rust/crates/ipc/src/allocation.rs",
-        "rtdb_ipc::allocation::kept_buffer_bound": "rust/crates/ipc/src/allocation.rs",
-        "rtdb_ipc::allocation::message_base": "rust/crates/ipc/src/allocation.rs",
-        "rtdb_ipc::allocation::metadata_bound": "rust/crates/ipc/src/allocation.rs",
-        "rtdb_ipc::allocation::opening_bound": "rust/crates/ipc/src/allocation.rs",
-        "rtdb_ipc::allocation::pages_only_add": "rust/crates/ipc/src/allocation.rs",
-        "rtdb_ipc::allocation::row_descriptors": "rust/crates/ipc/src/allocation.rs",
-        "rtdb_ipc::arrow_tail::footer_in": "rust/crates/ipc/src/arrow_tail.rs",
-        "rtdb_ipc::arrow_tail::footer_place": "rust/crates/ipc/src/arrow_tail.rs",
-        "rtdb_ipc::arrow_tail::tail_start": "rust/crates/ipc/src/arrow_tail.rs",
-        "rtdb_ipc::buffer_layout::content": "rust/crates/ipc/src/buffer_layout.rs",
-        "rtdb_ipc::buffer_layout::count": "rust/crates/ipc/src/buffer_layout.rs",
-        "rtdb_ipc::buffer_layout::decoded_after": "rust/crates/ipc/src/buffer_layout.rs",
-        "rtdb_ipc::buffer_layout::placed": "rust/crates/ipc/src/buffer_layout.rs",
-        "rtdb_ipc::buffer_layout::prefixed": "rust/crates/ipc/src/buffer_layout.rs",
-        "rtdb_ipc::canonical_step::align8_padding": "rust/crates/ipc/src/canonical_step.rs",
-        "rtdb_ipc::canonical_step::child_count_matches": "rust/crates/ipc/src/canonical_step.rs",
-        "rtdb_ipc::canonical_step::fixed_width_needs_slice": "rust/crates/ipc/src/canonical_step.rs",
-        "rtdb_ipc::canonical_step::fixed_width_slice_bounds": "rust/crates/ipc/src/canonical_step.rs",
-        "rtdb_ipc::canonical_step::framed_total_bytes": "rust/crates/ipc/src/canonical_step.rs",
-        "rtdb_ipc::canonical_step::include_metadata_entry": "rust/crates/ipc/src/canonical_step.rs",
-        "rtdb_ipc::canonical_step::initial_file_position": "rust/crates/ipc/src/canonical_step.rs",
-        "rtdb_ipc::canonical_step::metadata_key_group": "rust/crates/ipc/src/canonical_step.rs",
-        "rtdb_ipc::canonical_step::next_file_position": "rust/crates/ipc/src/canonical_step.rs",
-        "rtdb_ipc::canonical_step::padded_block_capacity": "rust/crates/ipc/src/canonical_step.rs",
-        "rtdb_ipc::canonical_step::padded_body_fits": "rust/crates/ipc/src/canonical_step.rs",
-        "rtdb_ipc::canonical_step::rebase_zero_slice_bounds": "rust/crates/ipc/src/canonical_step.rs",
-        "rtdb_ipc::canonical_step::run_end_is_unsliced": "rust/crates/ipc/src/canonical_step.rs",
-        "rtdb_ipc::canonical_step::time_bit_width": "rust/crates/ipc/src/canonical_step.rs",
-        "rtdb_ipc::column_shape::ColumnShape::buffers": "rust/crates/ipc/src/column_shape.rs",
-        "rtdb_ipc::column_shape::ColumnShape::nulls_without_bitmap": "rust/crates/ipc/src/column_shape.rs",
-        "rtdb_ipc::column_shape::ColumnShape::of_kind": "rust/crates/ipc/src/column_shape.rs",
-        "rtdb_ipc::column_shape::concatenable": "rust/crates/ipc/src/column_shape.rs",
-        "rtdb_ipc::column_shape::span_walk": "rust/crates/ipc/src/column_shape.rs",
-        "rtdb_ipc::decimal::patch::end": "rust/crates/ipc/src/decimal/patch.rs",
-        "rtdb_ipc::decimal::patch::native": "rust/crates/ipc/src/decimal/patch.rs",
-        "rtdb_ipc::decimal::patch::position": "rust/crates/ipc/src/decimal/patch.rs",
-        "rtdb_ipc::decimal::patch::wire": "rust/crates/ipc/src/decimal/patch.rs",
-        "rtdb_ipc::decimal::patch::write": "rust/crates/ipc/src/decimal/patch.rs",
-        "rtdb_ipc::decimal::step::all_consumed": "rust/crates/ipc/src/decimal_step.rs",
-        "rtdb_ipc::decimal::step::child_depth": "rust/crates/ipc/src/decimal_step.rs",
-        "rtdb_ipc::decimal::step::depth_allowed": "rust/crates/ipc/src/decimal_step.rs",
-        "rtdb_ipc::decimal::step::needs_copy": "rust/crates/ipc/src/decimal_step.rs",
-        "rtdb_ipc::decimal::step::read_width": "rust/crates/ipc/src/decimal_step.rs",
-        "rtdb_ipc::decimal::step::reserved_key": "rust/crates/ipc/src/decimal_step.rs",
-        "rtdb_ipc::decimal::step::root_size": "rust/crates/ipc/src/decimal_step.rs",
-        "rtdb_ipc::decimal::step::supported_width": "rust/crates/ipc/src/decimal_step.rs",
-        "rtdb_ipc::decimal::step::wire_width": "rust/crates/ipc/src/decimal_step.rs",
-        "rtdb_ipc::decimal::step::write_root": "rust/crates/ipc/src/decimal_step.rs",
-        "rtdb_ipc::decoded_schema::decoded_schema_step::child_offset": "rust/crates/ipc/src/decoded_schema_step.rs",
-        "rtdb_ipc::decoded_schema::decoded_schema_step::list_may_be_empty": "rust/crates/ipc/src/decoded_schema_step.rs",
-        "rtdb_ipc::decoded_schema::decoded_schema_step::list_window": "rust/crates/ipc/src/decoded_schema_step.rs",
-        "rtdb_ipc::decoded_schema::decoded_schema_step::map_key": "rust/crates/ipc/src/decoded_schema_step.rs",
-        "rtdb_ipc::decoded_schema::decoded_schema_step::next_depth": "rust/crates/ipc/src/decoded_schema_step.rs",
-        "rtdb_ipc::decoded_schema::decoded_schema_step::nullable": "rust/crates/ipc/src/decoded_schema_step.rs",
-        "rtdb_ipc::decoded_schema::decoded_schema_step::nullable_leg": "rust/crates/ipc/src/decoded_schema_step.rs",
-        "rtdb_ipc::decoded_schema::decoded_schema_step::reuse_field": "rust/crates/ipc/src/decoded_schema_step.rs",
-        "rtdb_ipc::decoded_schema::decoded_schema_step::reuse_offsets": "rust/crates/ipc/src/decoded_schema_step.rs",
-        "rtdb_ipc::decoded_schema::decoded_schema_step::same_arity": "rust/crates/ipc/src/decoded_schema_step.rs",
-        "rtdb_ipc::decoded_schema::decoded_schema_step::strip_zone": "rust/crates/ipc/src/decoded_schema_step.rs",
-        "rtdb_ipc::decoded_schema::decoded_schema_step::union_may_be_empty": "rust/crates/ipc/src/decoded_schema_step.rs",
-        "rtdb_ipc::decoded_schema::decoded_schema_step::whole_runs": "rust/crates/ipc/src/decoded_schema_step.rs",
-        "rtdb_ipc::errors::errors_step::blames_caller": "rust/crates/ipc/src/errors_step.rs",
-        "rtdb_ipc::errors::errors_step::failed_read": "rust/crates/ipc/src/errors_step.rs",
-        "rtdb_ipc::errors::errors_step::read_failure": "rust/crates/ipc/src/errors_step.rs",
-        "rtdb_ipc::file_block::FileBlock::body_length": "rust/crates/ipc/src/file_block.rs",
-        "rtdb_ipc::file_block::FileBlock::metadata": "rust/crates/ipc/src/file_block.rs",
-        "rtdb_ipc::file_block::FileBlock::metadata_length": "rust/crates/ipc/src/file_block.rs",
-        "rtdb_ipc::file_block::FileBlock::new": "rust/crates/ipc/src/file_block.rs",
-        "rtdb_ipc::file_block::FileBlock::range": "rust/crates/ipc/src/file_block.rs",
-        "rtdb_ipc::file_block::FileBlock::within": "rust/crates/ipc/src/file_block.rs",
-        "rtdb_ipc::file_block::page_after": "rust/crates/ipc/src/file_block.rs",
-        "rtdb_ipc::funded::funded_step::after_message": "rust/crates/ipc/src/funded/funded_step.rs",
-        "rtdb_ipc::funded::funded_step::after_prefix": "rust/crates/ipc/src/funded/funded_step.rs",
-        "rtdb_ipc::funded::funded_step::asks_exactly": "rust/crates/ipc/src/funded/funded_step.rs",
-        "rtdb_ipc::funded::funded_step::covers": "rust/crates/ipc/src/funded/funded_step.rs",
-        "rtdb_ipc::funded::funded_step::extended": "rust/crates/ipc/src/funded/funded_step.rs",
-        "rtdb_ipc::funded::funded_step::frame_end": "rust/crates/ipc/src/funded/funded_step.rs",
-        "rtdb_ipc::funded::funded_step::frame_table": "rust/crates/ipc/src/funded/funded_step.rs",
-        "rtdb_ipc::funded::funded_step::is_whole": "rust/crates/ipc/src/funded/funded_step.rs",
-        "rtdb_ipc::funded::funded_step::null_is_undeclared": "rust/crates/ipc/src/funded/funded_step.rs",
-        "rtdb_ipc::funded::funded_step::outgrows": "rust/crates/ipc/src/funded/funded_step.rs",
-        "rtdb_ipc::funded::funded_step::owned_bytes": "rust/crates/ipc/src/funded/funded_step.rs",
-        "rtdb_ipc::funded::funded_step::preferred_capacity": "rust/crates/ipc/src/funded/funded_step.rs",
-        "rtdb_ipc::funded::funded_step::prefix_is_valid": "rust/crates/ipc/src/funded/funded_step.rs",
-        "rtdb_ipc::funded::funded_step::retained_frame": "rust/crates/ipc/src/funded/funded_step.rs",
-        "rtdb_ipc::funded::funded_step::taken": "rust/crates/ipc/src/funded/funded_step.rs",
-        "rtdb_ipc::patch_room::stores_bitmap": "rust/crates/ipc/src/patch_room.rs",
-        "rtdb_ipc::read_step::block_message_matches": "rust/crates/ipc/src/read_step.rs",
-        "rtdb_ipc::read_step::block_slice_accepted": "rust/crates/ipc/src/read_step.rs",
-        "rtdb_ipc::read_step::flat_field_matches": "rust/crates/ipc/src/read_step.rs",
-        "rtdb_ipc::read_step::flat_nulls_match": "rust/crates/ipc/src/read_step.rs",
-        "rtdb_ipc::read_step::flat_shape_matches": "rust/crates/ipc/src/read_step.rs",
-        "rtdb_ipc::read_step::flat_validity_fits": "rust/crates/ipc/src/read_step.rs",
-        "rtdb_ipc::read_step::is_stream_end_marker": "rust/crates/ipc/src/read_step.rs",
-        "rtdb_ipc::read_step::normalized_header_route": "rust/crates/ipc/src/read_step.rs",
-        "rtdb_ipc::read_step::normalized_layout_preserved": "rust/crates/ipc/src/read_step.rs",
-        "rtdb_ipc::read_step::projection_is_identity": "rust/crates/ipc/src/read_step.rs",
-        "rtdb_ipc::read_step::schemaless_frame_allowed": "rust/crates/ipc/src/read_step.rs",
-        "rtdb_ipc::read_step::stream_alignment_for": "rust/crates/ipc/src/read_step.rs",
-        "rtdb_ipc::read_step::stream_body_copy_action": "rust/crates/ipc/src/read_step.rs",
-        "rtdb_ipc::read_step::stream_source_needs_copy": "rust/crates/ipc/src/read_step.rs",
-        "rtdb_ipc::read_step::version_is_native": "rust/crates/ipc/src/read_step.rs",
-        "rtdb_ipc::read_step::zstd_buffer_valid": "rust/crates/ipc/src/read_step.rs",
-        "rtdb_ipc::record_spans::record_spans_w35_step::column_offsets": "rust/crates/ipc/src/record_spans/record_spans_w35_step.rs",
-        "rtdb_ipc::record_spans::record_spans_w35_step::value_width": "rust/crates/ipc/src/record_spans/record_spans_w35_step.rs",
-        "rtdb_ipc::record_spans_step::all_valid": "rust/crates/ipc/src/record_spans_step.rs",
-        "rtdb_ipc::record_spans_step::bitmap_bytes": "rust/crates/ipc/src/record_spans_step.rs",
-        "rtdb_ipc::record_spans_step::column_allocation": "rust/crates/ipc/src/record_spans_step.rs",
-        "rtdb_ipc::record_spans_step::descriptor_columns": "rust/crates/ipc/src/record_spans_step.rs",
-        "rtdb_ipc::record_spans_step::exact_tail": "rust/crates/ipc/src/record_spans_step.rs",
-        "rtdb_ipc::record_spans_step::fixed_span": "rust/crates/ipc/src/record_spans_step.rs",
-        "rtdb_ipc::record_spans_step::inspect_tail": "rust/crates/ipc/src/record_spans_step.rs",
-        "rtdb_ipc::record_spans_step::needs_validity": "rust/crates/ipc/src/record_spans_step.rs",
-        "rtdb_ipc::record_spans_step::offset_storage": "rust/crates/ipc/src/record_spans_step.rs",
-        "rtdb_ipc::record_spans_step::padded": "rust/crates/ipc/src/record_spans_step.rs",
-        "rtdb_ipc::record_spans_step::padding": "rust/crates/ipc/src/record_spans_step.rs",
-        "rtdb_ipc::record_spans_step::page_descriptors": "rust/crates/ipc/src/record_spans_step.rs",
-        "rtdb_ipc::record_spans_step::share_offsets": "rust/crates/ipc/src/record_spans_step.rs",
-        "rtdb_ipc::record_spans_step::stream_alignment": "rust/crates/ipc/src/record_spans_step.rs",
-        "rtdb_ipc::record_spans_step::tail_index": "rust/crates/ipc/src/record_spans_step.rs",
-        "rtdb_ipc::record_spans_step::valid_alignment": "rust/crates/ipc/src/record_spans_step.rs",
-        "rtdb_ipc::record_spans_step::value_scratch": "rust/crates/ipc/src/record_spans_step.rs",
-        "rtdb_ipc::record_spans_step::width": "rust/crates/ipc/src/record_spans_step.rs",
-        "rtdb_ipc::slice_rules::cleaned_last_byte": "rust/crates/ipc/src/slice_rules.rs",
-        "rtdb_ipc::slice_rules::leg_spans": "rust/crates/ipc/src/slice_rules.rs",
-        "rtdb_ipc::slice_rules::moved_offset": "rust/crates/ipc/src/slice_rules.rs",
-        "rtdb_ipc::slice_rules::partial_bitmap_span": "rust/crates/ipc/src/slice_rules.rs",
-        "rtdb_ipc::slice_rules::span_bitmap_matches": "rust/crates/ipc/src/slice_rules.rs",
-        "rtdb_ipc::validity::decoded_exact": "rust/crates/ipc/src/validity.rs",
-        "rtdb_ipc::validity::exhausted": "rust/crates/ipc/src/validity.rs",
-        "rtdb_ipc::validity::in_inventory": "rust/crates/ipc/src/validity.rs",
-        "rtdb_ipc::validity::null_rows": "rust/crates/ipc/src/validity.rs",
-        "rtdb_ipc::validity::observe": "rust/crates/ipc/src/validity.rs",
-        "rtdb_ipc::validity::omitted": "rust/crates/ipc/src/validity.rs",
-        "rtdb_ipc::validity::patch_end": "rust/crates/ipc/src/validity.rs",
-        "rtdb_ipc::validity::patch_offset": "rust/crates/ipc/src/validity.rs",
-        "rtdb_ipc::validity::probe_limit": "rust/crates/ipc/src/validity.rs",
-        "rtdb_ipc::write_step::alignment_padding_64": "rust/crates/ipc/src/write_step.rs",
-        "rtdb_ipc::write_step::block_bound_bytes": "rust/crates/ipc/src/write_step.rs",
-        "rtdb_ipc::write_step::byte_limit_admits_position": "rust/crates/ipc/src/write_step.rs",
-        "rtdb_ipc::write_step::footer_reserve_bytes": "rust/crates/ipc/src/write_step.rs",
-        "rtdb_ipc::write_step::limited_write_fits": "rust/crates/ipc/src/write_step.rs",
-        "rtdb_ipc::write_step::limited_written_count_valid": "rust/crates/ipc/src/write_step.rs",
-        "rtdb_ipc::write_step::page_scratch_bytes": "rust/crates/ipc/src/write_step.rs",
-        "rtdb_ipc::write_step::schema_frame_progress": "rust/crates/ipc/src/write_step.rs",
-        "rtdb_ipc::write_step::schema_frame_take": "rust/crates/ipc/src/write_step.rs",
-        "rtdb_ipc::write_step::schema_frame_target": "rust/crates/ipc/src/write_step.rs",
-        "rtdb_ipc::write_step::sink_buffer_capacity": "rust/crates/ipc/src/write_step.rs",
-        "rtdb_ipc::write_step::stream_is_empty": "rust/crates/ipc/src/write_step.rs",
-        "rtdb_ipc::write_step::stream_writer_mode": "rust/crates/ipc/src/write_step.rs",
-        "rtdb_ipc::write_step::uncompressed_span_remaining": "rust/crates/ipc/src/write_step.rs",
-        "rtdb_ipc::write_step::uncompressed_spans_complete": "rust/crates/ipc/src/write_step.rs"
-      },
-      "controls": {
-        "accept_sixteen_byte_spans": {
-          "function": "rtdb_ipc::record_spans_step::valid_alignment",
-          "file": "rust/crates/ipc/src/record_spans_step.rs",
-          "find": "64 => Some(Alignment::SixtyFour)",
-          "replace": "16 | 64 => Some(Alignment::SixtyFour)"
-        },
-        "borrow_a_fixed_list_as_one_child": {
-          "function": "rtdb_ipc::column_shape::span_walk",
-          "file": "rust/crates/ipc/src/column_shape.rs",
-          "find": "        ColumnKind::FixedSizeList(width) => SpanWalk::Fixed(width),\n        ColumnKind::Struct",
-          "replace": "        ColumnKind::FixedSizeList(width) => SpanWalk::Fixed(1),\n        ColumnKind::Struct"
-        },
-        "borrow_unbased_offsets": {
-          "function": "rtdb_ipc::record_spans_step::share_offsets",
-          "file": "rust/crates/ipc/src/record_spans_step.rs",
-          "find": "rows != 0 && matches!(first, Some(0))",
-          "replace": "rows != 0 && first.is_some()"
-        },
-        "concatenate_a_borrowed_map": {
-          "function": "rtdb_ipc::column_shape::concatenable",
-          "file": "rust/crates/ipc/src/column_shape.rs",
-          "find": "SpanWalk::Map32 | SpanWalk::Unsupported => false,",
-          "replace": "SpanWalk::Map32 => true, SpanWalk::Unsupported => false,"
-        },
-        "copy_loses_decoder_base": {
-          "function": "rtdb_ipc::allocation::copy_metadata",
-          "file": "rust/crates/ipc/src/allocation.rs",
-          "find": "addressed(64 * length as u128 + base as u128)",
-          "replace": "addressed(64 * length as u128)",
-          "defect": "The metadata charge loses the temporary decoder base."
-        },
-        "copy_omits_grant": {
-          "function": "rtdb_ipc::allocation::copy_descriptors",
-          "file": "rust/crates/ipc/src/allocation.rs",
-          "find": "messages as u128 + grant as u128 + 2",
-          "replace": "messages as u128 + 2",
-          "defect": "The grant backing a retained COPY page goes uncharged."
-        },
-        "copy_refuses_exact_end": {
-          "function": "rtdb_ipc::allocation::copy_body_end",
-          "file": "rust/crates/ipc/src/allocation.rs",
-          "find": "if next <= end { Some(next) }",
-          "replace": "if next < end { Some(next) }",
-          "defect": "A message body ending at the last byte is refused."
-        },
-        "copy_replaces_dictionary": {
-          "function": "rtdb_ipc::allocation::copy_retained",
-          "file": "rust/crates/ipc/src/allocation.rs",
-          "find": "addressed(retained as u128 + metadata as u128 + body as u128)",
-          "replace": "addressed(metadata as u128 + body as u128)",
-          "defect": "Settling the record drops every earlier dictionary from the retained charge."
-        },
-        "copy_short_block": {
-          "function": "rtdb_ipc::allocation::copy_aligned",
-          "file": "rust/crates/ipc/src/allocation.rs",
-          "find": "length % BLOCK_ALIGNMENT == 0",
-          "replace": "length % 32 == 0",
-          "defect": "A half block can be emitted as an aligned COPY message."
-        },
-        "decimal_annotation_scale_admitted": {
-          "function": "rtdb_ipc::decimal::step::reserved_key",
-          "file": "rust/crates/ipc/src/decimal_step.rs",
-          "find": "key == precision || key == scale",
-          "replace": "key == precision"
-        },
-        "decimal_carrier_width_ignored": {
-          "function": "rtdb_ipc::decimal::patch::wire",
-          "file": "rust/crates/ipc/src/decimal/patch.rs",
-          "find": " || stored.2 != width as i32",
-          "replace": ""
-        },
-        "decimal_child_too_deep": {
-          "function": "rtdb_ipc::decimal::step::child_depth",
-          "file": "rust/crates/ipc/src/decimal_step.rs",
-          "find": "if depth_allowed(child) {",
-          "replace": "if depth_allowed(depth) {"
-        },
-        "decimal_depth_excludes_leaf": {
-          "function": "rtdb_ipc::decimal::step::depth_allowed",
-          "file": "rust/crates/ipc/src/decimal_step.rs",
-          "find": "depth <= 64 }",
-          "replace": "depth < 64 }",
-          "defect": "The deepest permitted leaf is refused."
-        },
-        "decimal_first_patch_is_lost": {
-          "function": "rtdb_ipc::decimal::step::needs_copy",
-          "file": "rust/crates/ipc/src/decimal_step.rs",
-          "find": "replacements != 0 }",
-          "replace": "replacements > 1 }",
-          "defect": "A schema with one replacement is read without a copy."
-        },
-        "decimal_missing_parameter_slot": {
-          "function": "rtdb_ipc::decimal::patch::position",
-          "file": "rust/crates/ipc/src/decimal/patch.rs",
-          "find": "if offset == 0 { return Err(Fault::Missing); }",
-          "replace": "if offset == 0 { return Ok(base); }"
-        },
-        "decimal_one_parameter_remains": {
-          "function": "rtdb_ipc::decimal::step::all_consumed",
-          "file": "rust/crates/ipc/src/decimal_step.rs",
-          "find": "remaining == 0 }",
-          "replace": "remaining <= 1 }",
-          "defect": "One extra decimal parameter passes validation."
-        },
-        "decimal_short_root": {
-          "function": "rtdb_ipc::decimal::step::root_size",
-          "file": "rust/crates/ipc/src/decimal_step.rs",
-          "find": "if size >= 4 { Some(4) }",
-          "replace": "if size >= 3 { Some(4) }",
-          "defect": "The schema has no room for the last byte of the root offset."
-        },
-        "decimal_truncated_parameter": {
-          "function": "rtdb_ipc::decimal::patch::end",
-          "file": "rust/crates/ipc/src/decimal/patch.rs",
-          "find": "start.checked_add(4)",
-          "replace": "start.checked_add(3)"
-        },
-        "decimal_truncated_root_succeeds": {
-          "function": "rtdb_ipc::decimal::step::write_root",
-          "file": "rust/crates/ipc/src/decimal_step.rs",
-          "find": "let end = root_size(bytes.len())?;",
-          "replace": "if bytes.len() < 4 { return Some(()); } let end = root_size(bytes.len())?;"
-        },
-        "decimal_unpatched_scale": {
-          "function": "rtdb_ipc::decimal::patch::native",
-          "file": "rust/crates/ipc/src/decimal/patch.rs",
-          "find": "if scale == s { None } else { Some(scale) }",
-          "replace": "None"
-        },
-        "decimal_width_accepts_big_endian": {
-          "function": "rtdb_ipc::decimal::step::read_width",
-          "file": "rust/crates/ipc/src/decimal_step.rs",
-          "find": "Some(_) if big =>",
-          "replace": "Some(_) if big && width != 128 =>"
-        },
-        "decimal_width_is_truncated": {
-          "function": "rtdb_ipc::decimal::step::wire_width",
-          "file": "rust/crates/ipc/src/decimal_step.rs",
-          "find": "if supported_width(width) {",
-          "replace": "if supported_width(width) || width == 65_568 {",
-          "defect": "A large signed width with the low bits of a supported carrier is accepted."
-        },
-        "decimal_width_narrowed": {
-          "function": "rtdb_ipc::decimal::step::supported_width",
-          "file": "rust/crates/ipc/src/decimal_step.rs",
-          "find": "matches!(width, 32 |",
-          "replace": "matches!(width as u16, 32 |"
-        },
-        "decimal_write_skips_last_slot": {
-          "function": "rtdb_ipc::decimal::patch::write",
-          "file": "rust/crates/ipc/src/decimal/patch.rs",
-          "find": "bytes[start..stop].copy_from_slice(&word);",
-          "replace": "if stop == bytes.len() { return Ok(()); } bytes[start..stop].copy_from_slice(&word);"
-        },
-        "empty_schema_free": {
-          "function": "rtdb_ipc::record_spans_step::descriptor_columns",
-          "file": "rust/crates/ipc/src/record_spans_step.rs",
-          "find": "if columns == 0 { 1 } else { columns }",
-          "replace": "columns"
-        },
-        "ignore_only_null": {
-          "function": "rtdb_ipc::record_spans_step::needs_validity",
-          "file": "rust/crates/ipc/src/record_spans_step.rs",
-          "find": "{ nulls != 0 }",
-          "replace": "{ nulls > 1 }"
-        },
-        "lend_mismatched_partial_validity": {
-          "function": "rtdb_ipc::record_spans_step::exact_tail",
-          "file": "rust/crates/ipc/src/record_spans_step.rs",
-          "find": "Some(ones) => all_valid(ones, rows),",
-          "replace": "Some(ones) => ones <= rows,"
-        },
-        "omit_boolean_bitmap": {
-          "function": "rtdb_ipc::record_spans_step::value_scratch",
-          "file": "rust/crates/ipc/src/record_spans_step.rs",
-          "find": "if boolean { bitmap_bytes(rows) } else { 0 }",
-          "replace": "0"
-        },
-        "short_record_alignment": {
-          "function": "rtdb_ipc::record_spans_step::width",
-          "file": "rust/crates/ipc/src/record_spans_step.rs",
-          "find": "Alignment::SixtyFour => 64",
-          "replace": "Alignment::SixtyFour => 8"
-        },
-        "skip_nulls_in_slice": {
-          "function": "rtdb_ipc::record_spans_step::all_valid",
-          "file": "rust/crates/ipc/src/record_spans_step.rs",
-          "find": "{ set == rows }",
-          "replace": "{ set <= rows }"
-        },
-        "skip_one_row_validity": {
-          "function": "rtdb_ipc::record_spans_step::inspect_tail",
-          "file": "rust/crates/ipc/src/record_spans_step.rs",
-          "find": "needs_validity(nulls) && rows != 0",
-          "replace": "needs_validity(nulls) && rows > 1"
-        },
-        "span_column_loses_marks": {
-          "function": "rtdb_ipc::record_spans_step::column_allocation",
-          "file": "rust/crates/ipc/src/record_spans_step.rs",
-          "find": "descriptors.checked_add(marks)?.checked_add(payload)",
-          "replace": "descriptors.checked_add(payload)"
-        },
-        "span_empty_schema_is_free": {
-          "function": "rtdb_ipc::record_spans_step::page_descriptors",
-          "file": "rust/crates/ipc/src/record_spans_step.rs",
-          "find": "block.checked_mul(descriptor_columns(columns))",
-          "replace": "block.checked_mul(columns)"
-        },
-        "span_fixed_slice_restarts": {
-          "function": "rtdb_ipc::record_spans_step::fixed_span",
-          "file": "rust/crates/ipc/src/record_spans_step.rs",
-          "find": "let start = offset.checked_mul(width)?;",
-          "replace": "let start = 0usize;"
-        },
-        "span_loses_last_bit": {
-          "function": "rtdb_ipc::record_spans_step::bitmap_bytes",
-          "file": "rust/crates/ipc/src/record_spans_step.rs",
-          "find": "(rows - 1) / 8 + 1",
-          "replace": "rows / 8"
-        },
-        "span_padding_omitted": {
-          "function": "rtdb_ipc::record_spans_step::padded",
-          "file": "rust/crates/ipc/src/record_spans_step.rs",
-          "find": "bytes.checked_add(padding(bytes, alignment))",
-          "replace": "Some(bytes)"
-        },
-        "span_terminal_offset_omitted": {
-          "function": "rtdb_ipc::record_spans_step::offset_storage",
-          "file": "rust/crates/ipc/src/record_spans_step.rs",
-          "find": "let count = rows.checked_add(1)?;",
-          "replace": "let count = rows;"
-        },
-        "stream_alignment_ignored": {
-          "function": "rtdb_ipc::record_spans_step::stream_alignment",
-          "file": "rust/crates/ipc/src/record_spans_step.rs",
-          "find": "width(alignment) == stream",
-          "replace": "width(alignment) >= stream"
-        },
-        "terminal_offset_unshifted": {
-          "function": "rtdb_ipc::record_spans_step::tail_index",
-          "file": "rust/crates/ipc/src/record_spans_step.rs",
-          "find": "start.checked_add(rows)",
-          "replace": "Some(rows)"
-        },
-        "unnecessary_record_padding": {
-          "function": "rtdb_ipc::record_spans_step::padding",
-          "file": "rust/crates/ipc/src/record_spans_step.rs",
-          "find": "if used == 0 { 0 } else { width - used }",
-          "replace": "width - used"
-        },
-        "validity_omits_short_bitmap": {
-          "function": "rtdb_ipc::validity::omitted",
-          "file": "rust/crates/ipc/src/validity.rs",
-          "find": "{ expected == 0 }",
-          "replace": "{ expected < 8 }",
-          "defect": "Treats a partial word of bitmap bytes as absent."
-        },
-        "validity_overlong_output": {
-          "function": "rtdb_ipc::validity::decoded_exact",
-          "file": "rust/crates/ipc/src/validity.rs",
-          "find": "{ decoded == expected }",
-          "replace": "{ decoded >= expected }",
-          "defect": "Admits the first excess byte."
-        },
-        "validity_patch_excludes_last_node": {
-          "function": "rtdb_ipc::validity::patch_end",
-          "file": "rust/crates/ipc/src/validity.rs",
-          "find": "if end <= size { Ok(end) }",
-          "replace": "if end < size { Ok(end) }"
-        },
-        "validity_patch_in_next_node": {
-          "function": "rtdb_ipc::validity::patch_offset",
-          "file": "rust/crates/ipc/src/validity.rs",
-          "find": "relative.checked_add(8)",
-          "replace": "relative.checked_add(16)",
-          "defect": "The patch lands in the following node."
-        },
-        "validity_probe_truncates": {
-          "function": "rtdb_ipc::validity::probe_limit",
-          "file": "rust/crates/ipc/src/validity.rs",
-          "find": "expected.checked_add(1)",
-          "replace": "expected.checked_add(0)",
-          "defect": "Bounds the reader before the first excess byte."
-        },
-        "validity_unknown_lost": {
-          "function": "rtdb_ipc::validity::observe",
-          "file": "rust/crates/ipc/src/validity.rs",
-          "find": "Some(unknown || count == -1)",
-          "replace": "Some(count == -1)",
-          "defect": "A later known null count hides an earlier unknown."
-        },
-        "validity_unused_buffers": {
-          "function": "rtdb_ipc::validity::exhausted",
-          "file": "rust/crates/ipc/src/validity.rs",
-          "find": "used.1 == stated.1",
-          "replace": "used.1 <= stated.1",
-          "defect": "Accepts a schema that leaves trailing buffers."
-        },
-        "validity_walks_past_inventory": {
-          "function": "rtdb_ipc::validity::in_inventory",
-          "file": "rust/crates/ipc/src/validity.rs",
-          "find": "{ index < entries }",
-          "replace": "{ index <= entries }"
-        },
-        "w10_adm_alloc_add_sub": {
-          "function": "rtdb_ipc::admission_step::checked_allocation_add",
-          "file": "rust/crates/ipc/src/admission_step.rs",
-          "find": "    left.checked_add(right)\n}",
-          "replace": "    left.checked_sub(right)\n}",
-          "defect": "Subtracts instead of adding allocation bounds."
-        },
-        "w10_adm_alloc_mul_add": {
-          "function": "rtdb_ipc::admission_step::checked_allocation_mul",
-          "file": "rust/crates/ipc/src/admission_step.rs",
-          "find": "    left.checked_mul(right)\n}",
-          "replace": "    left.checked_add(right)\n}",
-          "defect": "Adds instead of multiplying allocation bounds."
-        },
-        "w10_adm_block_body_le": {
-          "function": "rtdb_ipc::admission_step::block_body_length_matches",
-          "file": "rust/crates/ipc/src/admission_step.rs",
-          "find": "    message_body_len == extent_body_len\n}",
-          "replace": "    message_body_len <= extent_body_len\n}",
-          "defect": "Accepts mismatched block and message body lengths."
-        },
-        "w10_adm_block_header_lt": {
-          "function": "rtdb_ipc::admission_step::block_header_fits",
-          "file": "rust/crates/ipc/src/admission_step.rs",
-          "find": "    header_end <= metadata_length\n}",
-          "replace": "    header_end < metadata_length\n}",
-          "defect": "Rejects block header filling exact metadata length."
-        },
-        "w10_adm_block_kind_ne": {
-          "function": "rtdb_ipc::admission_step::block_kind_matches",
-          "file": "rust/crates/ipc/src/admission_step.rs",
-          "find": "    expected_dict == actual_dict\n}",
-          "replace": "    expected_dict != actual_dict\n}",
-          "defect": "Inverts footer inventory vs message header kind check."
-        },
-        "w10_adm_codec_ws_swap": {
-          "function": "rtdb_ipc::admission_step::codec_workspace_for_kind",
-          "file": "rust/crates/ipc/src/admission_step.rs",
-          "find": "    if codec_tag == 0 {\n        Some(67_108_864)\n    } else if codec_tag == 1 {\n        Some(1_048_576)",
-          "replace": "    if codec_tag == 0 {\n        Some(1_048_576)\n    } else if codec_tag == 1 {\n        Some(67_108_864)",
-          "defect": "Under-budgets LZ4_FRAME workspace to 1 MiB."
-        },
-        "w10_adm_field_base_no_2048": {
-          "function": "rtdb_ipc::admission_step::schema_field_base_bytes",
-          "file": "rust/crates/ipc/src/admission_step.rs",
-          "find": "    body.checked_add(2048)\n}",
-          "replace": "    Some(body)\n}",
-          "defect": "Omits 2048-byte field base reservation."
-        },
-        "w10_adm_file_footer_no_add": {
-          "function": "rtdb_ipc::admission_step::file_footer_bound",
-          "file": "rust/crates/ipc/src/admission_step.rs",
-          "find": "    scaled.checked_add(65_536)\n}",
-          "replace": "    Some(scaled)\n}",
-          "defect": "Omits 64 KiB base from file allocation footer bound."
-        },
-        "w10_adm_footer_enc_no_10": {
-          "function": "rtdb_ipc::admission_step::footer_encoded_bytes",
-          "file": "rust/crates/ipc/src/admission_step.rs",
-          "find": "    if footer_length <= usize::MAX - 10 {\n        footer_length + 10",
-          "replace": "    if footer_length <= usize::MAX - 10 {\n        footer_length",
-          "defect": "Omits 10-byte Arrow tail from encoded footer size."
-        },
-        "w10_adm_footer_reserve_no_add": {
-          "function": "rtdb_ipc::admission_step::footer_reserve_bound",
-          "file": "rust/crates/ipc/src/admission_step.rs",
-          "find": "    doubled.checked_add(65_536)\n}",
-          "replace": "    Some(doubled)\n}",
-          "defect": "Omits 64 KiB scratch headroom from footer reservation."
-        },
-        "w10_adm_meta_entry_no_512": {
-          "function": "rtdb_ipc::admission_step::stream_metadata_entry_bytes",
-          "file": "rust/crates/ipc/src/admission_step.rs",
-          "find": "    scaled.checked_add(512)\n}",
-          "replace": "    Some(scaled)\n}",
-          "defect": "Omits 512-byte overhead per stream metadata entry."
-        },
-        "w10_adm_msg_body_lt": {
-          "function": "rtdb_ipc::admission_step::message_body_fits",
-          "file": "rust/crates/ipc/src/admission_step.rs",
-          "find": "    declared_body_len <= body_length\n}",
-          "replace": "    declared_body_len < body_length\n}",
-          "defect": "Rejects message body filling exact body slice."
-        },
-        "w10_adm_null_fast_or": {
-          "function": "rtdb_ipc::admission_step::null_batch_fast_path",
-          "file": "rust/crates/ipc/src/admission_step.rs",
-          "find": "    is_record_batch && body_empty && uncompressed && buffers_empty && nodes_match_fields\n}",
-          "replace": "    is_record_batch && body_empty && uncompressed && buffers_empty || nodes_match_fields\n}",
-          "defect": "Uses bufferless null fast path on compressed or non-empty body."
-        },
-        "w10_adm_stream_end_and": {
-          "function": "rtdb_ipc::admission_step::stream_end_marker_valid",
-          "file": "rust/crates/ipc/src/admission_step.rs",
-          "find": "    !terminated || position == bytes_len\n}",
-          "replace": "    !terminated && position == bytes_len\n}",
-          "defect": "Rejects valid terminated stream ending at exact length."
-        },
-        "w10_adm_stream_eof_inv": {
-          "function": "rtdb_ipc::admission_step::stream_eof_valid",
-          "file": "rust/crates/ipc/src/admission_step.rs",
-          "find": "    !terminated\n}",
-          "replace": "    terminated\n}",
-          "defect": "Accepts missing end marker on a terminated stream."
-        },
-        "w11_can_align8_wrong": {
-          "function": "rtdb_ipc::canonical_step::align8_padding",
-          "file": "rust/crates/ipc/src/canonical_step.rs",
-          "find": "    if rem == 0 {\n        0\n    } else {\n        8 - rem\n    }",
-          "replace": "    if rem == 0 {\n        0\n    } else {\n        rem\n    }",
-          "defect": "Returns remainder instead of 8 - remainder for alignment padding."
-        },
-        "w11_can_block_cap_sub": {
-          "function": "rtdb_ipc::canonical_step::padded_block_capacity",
-          "file": "rust/crates/ipc/src/canonical_step.rs",
-          "find": "    metadata_end.checked_add(body_end)\n}",
-          "replace": "    metadata_end.checked_sub(body_end)\n}",
-          "defect": "Subtracts body_end from metadata_end for block capacity."
-        },
-        "w11_can_child_cnt_le": {
-          "function": "rtdb_ipc::canonical_step::child_count_matches",
-          "file": "rust/crates/ipc/src/canonical_step.rs",
-          "find": "    fields_len == children_len\n}",
-          "replace": "    fields_len <= children_len\n}",
-          "defect": "Admits compound array with extra child buffers."
-        },
-        "w11_can_fixed_bounds_max": {
-          "function": "rtdb_ipc::canonical_step::fixed_width_slice_bounds",
-          "file": "rust/crates/ipc/src/canonical_step.rs",
-          "find": "    let len = if wanted < avail { wanted } else { avail };",
-          "replace": "    let len = if wanted > avail { wanted } else { avail };",
-          "defect": "Uses max instead of min of wanted and available buffer bytes."
-        },
-        "w11_can_fixed_slice_and": {
-          "function": "rtdb_ipc::canonical_step::fixed_width_needs_slice",
-          "file": "rust/crates/ipc/src/canonical_step.rs",
-          "find": "    offset != 0 || wanted < buf_len\n}",
-          "replace": "    offset != 0 && wanted < buf_len\n}",
-          "defect": "Skips slicing non-zero offset buffer when wanted >= buf_len."
-        },
-        "w11_can_framed_no_pad": {
-          "function": "rtdb_ipc::canonical_step::framed_total_bytes",
-          "file": "rust/crates/ipc/src/canonical_step.rs",
-          "find": "    head.checked_add(padding)\n}",
-          "replace": "    Some(head)\n}",
-          "defect": "Omits alignment padding from framed total byte count."
-        },
-        "w11_can_inc_meta_or": {
-          "function": "rtdb_ipc::canonical_step::include_metadata_entry",
-          "file": "rust/crates/ipc/src/canonical_step.rs",
-          "find": "    !(is_field && is_reserved)\n}",
-          "replace": "    !(is_field || is_reserved)\n}",
-          "defect": "Drops non-reserved field metadata entries."
-        },
-        "w11_can_init_pos_no_8": {
-          "function": "rtdb_ipc::canonical_step::initial_file_position",
-          "file": "rust/crates/ipc/src/canonical_step.rs",
-          "find": "    8u64.checked_add(framed_len)\n}",
-          "replace": "    Some(framed_len)\n}",
-          "defect": "Omits 8-byte Arrow file magic header from initial position."
-        },
-        "w11_can_meta_group_swap": {
-          "function": "rtdb_ipc::canonical_step::metadata_key_group",
-          "file": "rust/crates/ipc/src/canonical_step.rs",
-          "find": "    if is_ext_name {\n        0\n    } else if is_ext_meta {\n        1",
-          "replace": "    if is_ext_name {\n        1\n    } else if is_ext_meta {\n        0",
-          "defect": "Swaps extension name and extension metadata sort order."
-        },
-        "w11_can_next_pos_sub": {
-          "function": "rtdb_ipc::canonical_step::next_file_position",
-          "file": "rust/crates/ipc/src/canonical_step.rs",
-          "find": "    position.checked_add(block_bytes)\n}",
-          "replace": "    position.checked_sub(block_bytes)\n}",
-          "defect": "Subtracts block bytes from file position."
-        },
-        "w11_can_padded_lt": {
-          "function": "rtdb_ipc::canonical_step::padded_body_fits",
-          "file": "rust/crates/ipc/src/canonical_step.rs",
-          "find": "    actual_body <= max_body\n}",
-          "replace": "    actual_body < max_body\n}",
-          "defect": "Rejects patched batch body matching exact target body length."
-        },
-        "w11_can_rebase_no_plus1": {
-          "function": "rtdb_ipc::canonical_step::rebase_zero_slice_bounds",
-          "file": "rust/crates/ipc/src/canonical_step.rs",
-          "find": "    let count = match rows.checked_add(1) {",
-          "replace": "    let count = match rows.checked_add(0) {",
-          "defect": "Omits trailing +1 offset entry from zero-based offset slice."
-        },
-        "w11_can_run_unsliced_none": {
-          "function": "rtdb_ipc::canonical_step::run_end_is_unsliced",
-          "file": "rust/crates/ipc/src/canonical_step.rs",
-          "find": "        Some(m) => m == len,\n        None => false,",
-          "replace": "        Some(m) => m == len,\n        None => true,",
-          "defect": "Treats missing max run end as unsliced."
-        },
-        "w11_can_time_width_swap": {
-          "function": "rtdb_ipc::canonical_step::time_bit_width",
-          "file": "rust/crates/ipc/src/canonical_step.rs",
-          "find": "    if is_second_or_milli {\n        32\n    } else {\n        64\n    }",
-          "replace": "    if is_second_or_milli {\n        64\n    } else {\n        32\n    }",
-          "defect": "Swaps 32-bit and 64-bit Arrow Time widths."
-        },
-        "w14_c03_funded_after_message": {
-          "function": "rtdb_ipc::funded::funded_step::after_message",
-          "file": "rust/crates/ipc/src/funded/funded_step.rs",
-          "find": "    if !records { return Some(Framing::Prefix { offset: next }); }",
-          "replace": "    if records { return Some(Framing::Prefix { offset: next }); }"
-        },
-        "w14_c03_funded_after_prefix": {
-          "function": "rtdb_ipc::funded::funded_step::after_prefix",
-          "file": "rust/crates/ipc/src/funded/funded_step.rs",
-          "find": "        Some(metadata_end) => Some(Framing::Metadata { start: end, end: metadata_end }),",
-          "replace": "        Some(metadata_end) => Some(Framing::Metadata { start: end, end }),"
-        },
-        "w14_c03_funded_asks_exactly": {
-          "function": "rtdb_ipc::funded::funded_step::asks_exactly",
-          "file": "rust/crates/ipc/src/funded/funded_step.rs",
-          "find": "pub(crate) fn asks_exactly(preferred: usize, required: usize) -> bool { preferred > required }",
-          "replace": "pub(crate) fn asks_exactly(preferred: usize, required: usize) -> bool { preferred == required }"
-        },
-        "w14_c03_funded_covers": {
-          "function": "rtdb_ipc::funded::funded_step::covers",
-          "file": "rust/crates/ipc/src/funded/funded_step.rs",
-          "find": "pub(crate) fn covers(reserved: usize, needed: usize) -> bool { needed <= reserved }",
-          "replace": "pub(crate) fn covers(reserved: usize, needed: usize) -> bool { needed >= reserved }"
-        },
-        "w14_c03_funded_extended": {
-          "function": "rtdb_ipc::funded::funded_step::extended",
-          "file": "rust/crates/ipc/src/funded/funded_step.rs",
-          "find": "pub(crate) fn extended(length: usize, more: usize) -> Option<usize> { length.checked_add(more) }",
-          "replace": "pub(crate) fn extended(length: usize, more: usize) -> Option<usize> { length.checked_add(length) }"
-        },
-        "w14_c03_funded_frame_end": {
-          "function": "rtdb_ipc::funded::funded_step::frame_end",
-          "file": "rust/crates/ipc/src/funded/funded_step.rs",
-          "find": "        },\n        Framing::Metadata { end, .. } => FrameEnd::At(end),",
-          "replace": "        },\n        Framing::Metadata { start, .. } => FrameEnd::At(start),"
-        },
-        "w14_c03_funded_frame_table": {
-          "function": "rtdb_ipc::funded::funded_step::frame_table",
-          "file": "rust/crates/ipc/src/funded/funded_step.rs",
-          "find": "bytes.checked_add(shared)",
-          "replace": "Some(bytes)"
-        },
-        "w14_c03_funded_is_whole": {
-          "function": "rtdb_ipc::funded::funded_step::is_whole",
-          "file": "rust/crates/ipc/src/funded/funded_step.rs",
-          "find": "        Framing::Body { stream_len } => stream_len == length,",
-          "replace": "        Framing::Body { stream_len } => stream_len <= length,"
-        },
-        "w14_c03_funded_null_is_undeclared": {
-          "function": "rtdb_ipc::funded::funded_step::null_is_undeclared",
-          "file": "rust/crates/ipc/src/funded/funded_step.rs",
-          "find": "pub(crate) fn null_is_undeclared(nullable: bool, null_count: usize) -> bool { !nullable && null_count != 0 }",
-          "replace": "pub(crate) fn null_is_undeclared(nullable: bool, null_count: usize) -> bool { nullable && null_count != 0 }"
-        },
-        "w14_c03_funded_outgrows": {
-          "function": "rtdb_ipc::funded::funded_step::outgrows",
-          "file": "rust/crates/ipc/src/funded/funded_step.rs",
-          "find": "pub(crate) fn outgrows(required: usize, capacity: usize) -> bool { required > capacity }",
-          "replace": "pub(crate) fn outgrows(required: usize, capacity: usize) -> bool { required >= capacity }"
-        },
-        "w14_c03_funded_owned_bytes": {
-          "function": "rtdb_ipc::funded::funded_step::owned_bytes",
-          "file": "rust/crates/ipc/src/funded/funded_step.rs",
-          "find": "pub(crate) fn owned_bytes(payload: usize) -> Option<usize> { payload.checked_add(128) }",
-          "replace": "pub(crate) fn owned_bytes(payload: usize) -> Option<usize> { payload.checked_add(0) }"
-        },
-        "w14_c03_funded_preferred_capacity": {
-          "function": "rtdb_ipc::funded::funded_step::preferred_capacity",
-          "file": "rust/crates/ipc/src/funded/funded_step.rs",
-          "find": "    let room = if half < 256 { 256 } else { half };",
-          "replace": "    let room = if half < 256 { 0 } else { half };"
-        },
-        "w14_c03_funded_prefix_is_valid": {
-          "function": "rtdb_ipc::funded::funded_step::prefix_is_valid",
-          "file": "rust/crates/ipc/src/funded/funded_step.rs",
-          "find": "pub(crate) fn prefix_is_valid(continuation: bool, length: i32) -> bool { continuation && length > 0 }",
-          "replace": "pub(crate) fn prefix_is_valid(continuation: bool, length: i32) -> bool { continuation || length > 0 }"
-        },
-        "w14_c03_funded_retained_frame": {
-          "function": "rtdb_ipc::funded::funded_step::retained_frame",
-          "file": "rust/crates/ipc/src/funded/funded_step.rs",
-          "find": "retained.checked_add(owner.checked_mul(2)?)",
-          "replace": "retained.checked_add(owner)"
-        },
-        "w14_c03_funded_taken": {
-          "function": "rtdb_ipc::funded::funded_step::taken",
-          "file": "rust/crates/ipc/src/funded/funded_step.rs",
-          "find": "    if missing < available { missing } else { available }",
-          "replace": "    if missing < available { available } else { missing }"
-        },
-        "w19_c12_decoded_schema_child_offset": {
-          "function": "rtdb_ipc::decoded_schema::decoded_schema_step::child_offset",
-          "file": "rust/crates/ipc/src/decoded_schema_step.rs",
-          "find": "    if is_struct { 0 } else { offset }\n",
-          "replace": "    offset\n"
-        },
-        "w19_c12_decoded_schema_list_may_be_empty": {
-          "function": "rtdb_ipc::decoded_schema::decoded_schema_step::list_may_be_empty",
-          "file": "rust/crates/ipc/src/decoded_schema_step.rs",
-          "find": "    parent || width == 0\n",
-          "replace": "    parent || width != 0\n"
-        },
-        "w19_c12_decoded_schema_list_window": {
-          "function": "rtdb_ipc::decoded_schema::decoded_schema_step::list_window",
-          "file": "rust/crates/ipc/src/decoded_schema_step.rs",
-          "find": "    if empty { (0, 0) } else { (first, last) }\n",
-          "replace": "    (first, last)\n"
-        },
-        "w19_c12_decoded_schema_map_key": {
-          "function": "rtdb_ipc::decoded_schema::decoded_schema_step::map_key",
-          "file": "rust/crates/ipc/src/decoded_schema_step.rs",
-          "find": "    entries && index == 0\n",
-          "replace": "    entries\n"
-        },
-        "w19_c12_decoded_schema_next_depth": {
-          "function": "rtdb_ipc::decoded_schema::decoded_schema_step::next_depth",
-          "file": "rust/crates/ipc/src/decoded_schema_step.rs",
-          "find": "    if depth > limit || depth == usize::MAX { None } else { Some(depth + 1) }\n",
-          "replace": "    if depth >= limit || depth == usize::MAX { None } else { Some(depth + 1) }\n"
-        },
-        "w19_c12_decoded_schema_nullable": {
-          "function": "rtdb_ipc::decoded_schema::decoded_schema_step::nullable",
-          "file": "rust/crates/ipc/src/decoded_schema_step.rs",
-          "find": "    declared || (child && dense_null)\n",
-          "replace": "    declared || dense_null\n"
-        },
-        "w19_c12_decoded_schema_nullable_leg": {
-          "function": "rtdb_ipc::decoded_schema::decoded_schema_step::nullable_leg",
-          "file": "rust/crates/ipc/src/decoded_schema_step.rs",
-          "find": "    nullable || null_type\n",
-          "replace": "    nullable\n"
-        },
-        "w19_c12_decoded_schema_reuse_field": {
-          "function": "rtdb_ipc::decoded_schema::decoded_schema_step::reuse_field",
-          "file": "rust/crates/ipc/src/decoded_schema_step.rs",
-          "find": "    before == after && same_type\n",
-          "replace": "    same_type\n"
-        },
-        "w19_c12_decoded_schema_reuse_offsets": {
-          "function": "rtdb_ipc::decoded_schema::decoded_schema_step::reuse_offsets",
-          "file": "rust/crates/ipc/src/decoded_schema_step.rs",
-          "find": "    base == 0\n",
-          "replace": "    base != 0\n"
-        },
-        "w19_c12_decoded_schema_same_arity": {
-          "function": "rtdb_ipc::decoded_schema::decoded_schema_step::same_arity",
-          "file": "rust/crates/ipc/src/decoded_schema_step.rs",
-          "find": "    actual == target\n",
-          "replace": "    actual <= target\n"
-        },
-        "w19_c12_decoded_schema_strip_zone": {
-          "function": "rtdb_ipc::decoded_schema::decoded_schema_step::strip_zone",
-          "file": "rust/crates/ipc/src/decoded_schema_step.rs",
-          "find": "    enabled && bytes == 0\n",
-          "replace": "    enabled\n"
-        },
-        "w19_c12_decoded_schema_union_may_be_empty": {
-          "function": "rtdb_ipc::decoded_schema::decoded_schema_step::union_may_be_empty",
-          "file": "rust/crates/ipc/src/decoded_schema_step.rs",
-          "find": "    parent || dense\n",
-          "replace": "    parent && dense\n"
-        },
-        "w19_c12_decoded_schema_whole_runs": {
-          "function": "rtdb_ipc::decoded_schema::decoded_schema_step::whole_runs",
-          "file": "rust/crates/ipc/src/decoded_schema_step.rs",
-          "find": "    start == 0 && count == total && last == end\n",
-          "replace": "    start == 0 && count == total\n"
-        },
-        "w22_c04_pages_tail_start": {
-          "function": "rtdb_ipc::arrow_tail::tail_start",
-          "file": "rust/crates/ipc/src/arrow_tail.rs",
-          "find": "Some(length - tail)",
-          "replace": "Some(0)"
-        },
-        "w26_c09_errors_blames_caller": {
-          "function": "rtdb_ipc::errors::errors_step::blames_caller",
-          "file": "rust/crates/ipc/src/errors_step.rs",
-          "find": "event || arrow || rtdb_arrow",
-          "replace": "event || arrow"
-        },
-        "w26_c09_errors_failed_read": {
-          "function": "rtdb_ipc::errors::errors_step::failed_read",
-          "file": "rust/crates/ipc/src/errors_step.rs",
-          "find": "if ended_early { FailedRead::Short } else { FailedRead::Unseen }",
-          "replace": "FailedRead::Short"
-        },
-        "w26_c09_errors_read_failure": {
-          "function": "rtdb_ipc::errors::errors_step::read_failure",
-          "file": "rust/crates/ipc/src/errors_step.rs",
-          "find": "Err((failed_read(ended_early), error))",
-          "replace": "Err((failed_read(!ended_early), error))"
-        },
-        "w35_c04_spans_column_offsets": {
-          "function": "rtdb_ipc::record_spans::record_spans_w35_step::column_offsets",
-          "file": "rust/crates/ipc/src/record_spans/record_spans_w35_step.rs",
-          "find": "        Some(held) => held,\n",
-          "replace": "        Some(_) => built,\n",
-          "defect": "Writes built offsets over the ones that a source lends."
-        },
-        "w35_c04_spans_value_width": {
-          "function": "rtdb_ipc::record_spans::record_spans_w35_step::value_width",
-          "file": "rust/crates/ipc/src/record_spans/record_spans_w35_step.rs",
-          "find": "Some(width) => Some(width),",
-          "replace": "Some(_) => primitive,",
-          "defect": "Forgets the width that a fixed binary type states."
-        },
-        "w9_write_align64_returns_rem": {
-          "function": "rtdb_ipc::write_step::alignment_padding_64",
-          "file": "rust/crates/ipc/src/write_step.rs",
-          "find": "    } else {\n        64 - rem\n    }",
-          "replace": "    } else {\n        rem\n    }",
-          "defect": "Returns remainder instead of 64 - remainder."
-        },
-        "w9_write_block_bound_wrong_mul": {
-          "function": "rtdb_ipc::write_step::block_bound_bytes",
-          "file": "rust/crates/ipc/src/write_step.rs",
-          "find": "    entries.checked_mul(512)\n}",
-          "replace": "    entries.checked_mul(256)\n}",
-          "defect": "Multiplies block metadata bound by 256 instead of 512."
-        },
-        "w9_write_byte_limit_lt": {
-          "function": "rtdb_ipc::write_step::byte_limit_admits_position",
-          "file": "rust/crates/ipc/src/write_step.rs",
-          "find": "    position <= byte_limit\n}",
-          "replace": "    position < byte_limit\n}",
-          "defect": "Rejects limit equal to already-written bytes."
-        },
-        "w9_write_count_valid_lt": {
-          "function": "rtdb_ipc::write_step::limited_written_count_valid",
-          "file": "rust/crates/ipc/src/write_step.rs",
-          "find": "    count <= buf_len\n}",
-          "replace": "    count < buf_len\n}",
-          "defect": "Rejects full buffer write."
-        },
-        "w9_write_footer_reserve_ignores_schema": {
-          "function": "rtdb_ipc::write_step::footer_reserve_bytes",
-          "file": "rust/crates/ipc/src/write_step.rs",
-          "find": "    schema_bytes.checked_add(blocks)\n}",
-          "replace": "    Some(blocks)\n}",
-          "defect": "Omits schema bytes from footer reservation."
-        },
-        "w9_write_limited_fits_lt": {
-          "function": "rtdb_ipc::write_step::limited_write_fits",
-          "file": "rust/crates/ipc/src/write_step.rs",
-          "find": "        Some(next) => next <= limit,",
-          "replace": "        Some(next) => next < limit,",
-          "defect": "Rejects write landing exactly on byte limit."
-        },
-        "w9_write_page_scratch_wrong_mul": {
-          "function": "rtdb_ipc::write_step::page_scratch_bytes",
-          "file": "rust/crates/ipc/src/write_step.rs",
-          "find": "    let scaled = match array_bytes.checked_mul(4) {",
-          "replace": "    let scaled = match array_bytes.checked_mul(2) {",
-          "defect": "Multiplies array bytes by 2 instead of 4."
-        },
-        "w9_write_schema_progress_ready_without_expected": {
-          "function": "rtdb_ipc::write_step::schema_frame_progress",
-          "file": "rust/crates/ipc/src/write_step.rs",
-          "find": "    } else if expected.is_none() {\n        SchemaFrameProgress::ParseHeader",
-          "replace": "    } else if expected.is_none() {\n        SchemaFrameProgress::Ready",
-          "defect": "Reports Ready when expected length is still None."
-        },
-        "w9_write_schema_take_takes_input": {
-          "function": "rtdb_ipc::write_step::schema_frame_take",
-          "file": "rust/crates/ipc/src/write_step.rs",
-          "find": "    if need < input_len {\n        need",
-          "replace": "    if need < input_len {\n        input_len",
-          "defect": "Returns full input_len even when exceeding need."
-        },
-        "w9_write_schema_target_wrong_default": {
-          "function": "rtdb_ipc::write_step::schema_frame_target",
-          "file": "rust/crates/ipc/src/write_step.rs",
-          "find": "        None => 8,\n    }\n}",
-          "replace": "        None => 4,\n    }\n}",
-          "defect": "Uses 4-byte initial target instead of 8."
-        },
-        "w9_write_sink_cap_nonzero_none": {
-          "function": "rtdb_ipc::write_step::sink_buffer_capacity",
-          "file": "rust/crates/ipc/src/write_step.rs",
-          "find": "        None => 0,\n    }\n}",
-          "replace": "        None => 1,\n    }\n}",
-          "defect": "Returns non-zero capacity when unbuffered."
-        },
-        "w9_write_span_remaining_adds": {
-          "function": "rtdb_ipc::write_step::uncompressed_span_remaining",
-          "file": "rust/crates/ipc/src/write_step.rs",
-          "find": "    remaining.checked_sub(chunk_len)\n}",
-          "replace": "    remaining.checked_add(chunk_len)\n}",
-          "defect": "Adds chunk_len instead of subtracting."
-        },
-        "w9_write_spans_complete_le_1": {
-          "function": "rtdb_ipc::write_step::uncompressed_spans_complete",
-          "file": "rust/crates/ipc/src/write_step.rs",
-          "find": "    remaining == 0\n}",
-          "replace": "    remaining <= 1\n}",
-          "defect": "Accepts 1 remaining byte as complete."
-        },
-        "w9_write_stream_empty_or": {
-          "function": "rtdb_ipc::write_step::stream_is_empty",
-          "file": "rust/crates/ipc/src/write_step.rs",
-          "find": "    stream_pos == 0 && end_pos == 0\n}",
-          "replace": "    stream_pos == 0 || end_pos == 0\n}",
-          "defect": "Accepts non-empty file if positioned at zero."
-        },
-        "w9_write_stream_mode_inverted": {
-          "function": "rtdb_ipc::write_step::stream_writer_mode",
-          "file": "rust/crates/ipc/src/write_step.rs",
-          "find": "    if canonical_supported {\n        StreamWriterMode::Canonical",
-          "replace": "    if canonical_supported {\n        StreamWriterMode::Standard",
-          "defect": "Routes canonical schema to standard writer."
         }
       }
     }

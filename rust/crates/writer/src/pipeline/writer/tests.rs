@@ -381,9 +381,9 @@ async fn an_interest_needs_a_durable_deadline_index_and_its_timer() {
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     // The writer of this cell reports to no timer.
-    assert_eq!(writer.require_interest_custody().unwrap_err().code, crate::errors::ROW_DEADLINE_TIMER);
+    assert_eq!(writer.require_interest_custody().unwrap_err().code, rtdb_dues::errors::ROW_DEADLINE_TIMER);
     writer.options.row_deadline_store = None;
-    assert_eq!(writer.require_interest_custody().unwrap_err().code, crate::errors::ROW_DEADLINE_TIMER);
+    assert_eq!(writer.require_interest_custody().unwrap_err().code, rtdb_dues::errors::ROW_DEADLINE_TIMER);
 }
 
 #[tokio::test]

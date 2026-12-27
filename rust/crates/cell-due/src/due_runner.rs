@@ -937,7 +937,7 @@ impl DueReporter for CellDueReporter {
     fn holds_deadline_of<'a>(
         &'a self, cell: &'a str, log: &'a rtdb_log::DatabaseLog, erased: &'a rtdb_row_deadlines::ErasedRows,
         memory: &'a Arc<rtdb_budget::memory::MemoryBudget>,
-    ) -> Pin<Box<dyn Future<Output = Result<rtdb_writer::due::NamedDeadlines>> + Send + 'a>> {
+    ) -> Pin<Box<dyn Future<Output = Result<rtdb_dues::NamedDeadlines>> + Send + 'a>> {
         Box::pin(row_deadlines::holds_deadline_of(&self.registers, cell, Db(log.database()), log, erased, memory))
     }
 
@@ -1074,7 +1074,7 @@ impl DueReporter for CellDueReporter {
     fn reconcile_row_deadlines<'a>(
         &'a self,
         database: Uuid,
-        slots: rtdb_writer::due::HeadRead<'a, rtdb_writer::due::HeldDeadlines>,
+        slots: rtdb_dues::HeadRead<'a, rtdb_dues::HeldDeadlines>,
     ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + 'a>> {
         Box::pin(async move {
             let db = Db(database);
@@ -1091,7 +1091,7 @@ impl DueReporter for CellDueReporter {
         &'a self,
         database: Uuid,
         ended: &'a [RowDeadlineDue],
-        named: rtdb_writer::due::HeadRead<'a, std::collections::BTreeSet<Uuid>>,
+        named: rtdb_dues::HeadRead<'a, std::collections::BTreeSet<Uuid>>,
     ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + 'a>> {
         Box::pin(async move {
             let (timers, fired) = (self.registers.timers(), self.registers.fired_dues());

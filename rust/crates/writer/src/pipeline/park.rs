@@ -2,7 +2,7 @@
 //! recovered end, store the root object and read it back, then seal the head on it. Nothing touches the log between the
 //! fence and the seal.
 
-use crate::due::Disposition;
+use rtdb_dues::Disposition;
 use rtdb_attachment::due::DueSet;
 use rtdb_fold_persisted::durable_roots::{ColdImage, RootRef};
 use rtdb_log::{ComparedEnd, RecoveredEnd, fenced_end, no_writer, scoped_head::RecordedCut};

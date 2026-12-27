@@ -20,7 +20,7 @@ use {
     rtdb_history::row_deadline::{Armed, Slot, Slots, Refusal as SlotRefusal},
 };
 use rtdb_store::register::Db;
-use crate::due::{DueReporter, RowDeadlineDue};
+use rtdb_dues::{DueReporter, RowDeadlineDue};
 use rtdb_attachment::timer::DueTarget;
 use {
     rtdb_typed::{judge::BatchOutcome, submit::{DeadlinePreviewError, Mutation, RowDeadlineAddress, RowDeadlineEdit, RowDeadlineEdited}},
@@ -877,7 +877,7 @@ fn reservation_failure(error: WriteError) -> DeadlineAppendFailure {
 
 fn invalid_frame() -> Anomaly { Anomaly::from_code(crate::errors::ROW_DEADLINE_FRAME, "The row deadline cannot be bound to this Submit") }
 
-fn timer_unavailable() -> Anomaly { Anomaly::from_code(crate::errors::ROW_DEADLINE_TIMER, "The pool has no row-deadline timer sink") }
+fn timer_unavailable() -> Anomaly { Anomaly::from_code(rtdb_dues::errors::ROW_DEADLINE_TIMER, "The pool has no row-deadline timer sink") }
 
 #[cfg(test)]
 mod tests {

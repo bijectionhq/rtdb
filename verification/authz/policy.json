@@ -28,6 +28,7 @@
         "rtdb_delivery": [],
         "rtdb_deploy": [],
         "rtdb_domain": [],
+        "rtdb_dues": [],
         "rtdb_effects": [],
         "rtdb_erase_ledger": [],
         "rtdb_erasure": [],

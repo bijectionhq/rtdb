@@ -1,6 +1,6 @@
 //! Which duties a committed state owes, and the time of a duty that is owed twice.
 //!
-//! `verification/verus/w33_c04_steps` mounts this file and `rust/crates/writer` verifies it in place.
+//! `verification/verus/w33_c04_steps` mounts this file and `rust/crates/dues` verifies it in place.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]

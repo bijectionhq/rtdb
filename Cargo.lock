@@ -3862,6 +3862,7 @@ dependencies = [
  "rtdb-database",
  "rtdb-domain",
  "rtdb-dr-recovery",
+ "rtdb-dues",
  "rtdb-effects",
  "rtdb-erase-ledger",
  "rtdb-erasure",
@@ -3949,6 +3950,7 @@ dependencies = [
  "rtdb-cell-membership",
  "rtdb-cell-records",
  "rtdb-domain",
+ "rtdb-dues",
  "rtdb-effects",
  "rtdb-history",
  "rtdb-keys",
@@ -3957,7 +3959,6 @@ dependencies = [
  "rtdb-store",
  "rtdb-typed",
  "rtdb-value",
- "rtdb-writer",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -4126,6 +4127,7 @@ dependencies = [
  "rtdb-budget",
  "rtdb-catalog",
  "rtdb-domain",
+ "rtdb-dues",
  "rtdb-erase-ledger",
  "rtdb-erasure",
  "rtdb-fold-persisted",
@@ -4410,6 +4412,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "rtdb-dues"
+version = "0.1.0"
+dependencies = [
+ "rtdb-attachment",
+ "rtdb-budget",
+ "rtdb-erase-ledger",
+ "rtdb-index",
+ "rtdb-log",
+ "rtdb-reclaim",
+ "rtdb-row-deadlines",
+ "rtdb-typed",
+ "rtdb-value",
+ "uuid",
+]
+
+[[package]]
 name = "rtdb-effects"
 version = "0.1.0"
 dependencies = [
@@ -4492,6 +4510,7 @@ dependencies = [
  "rtdb-collection",
  "rtdb-database",
  "rtdb-domain",
+ "rtdb-dues",
  "rtdb-effects",
  "rtdb-engine",
  "rtdb-engine-memory",
@@ -6564,6 +6583,7 @@ dependencies = [
  "rtdb-cow-tree",
  "rtdb-domain",
  "rtdb-dr-recovery",
+ "rtdb-dues",
  "rtdb-effects",
  "rtdb-erase-ledger",
  "rtdb-erasure",

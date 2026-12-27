@@ -211,7 +211,7 @@ async fn the_jobs_of_a_sketch_drop_are_armed_and_run_here_only_when_they_cannot_
     for armable in [true, false] {
         let (cell, _parent, mut child) = erased_in_a_family().await;
         let due = Arc::new(DueItems::default());
-        child.options.due_reporter = armable.then(|| due.clone() as Arc<dyn crate::due::DueReporter>);
+        child.options.due_reporter = armable.then(|| due.clone() as Arc<dyn rtdb_dues::DueReporter>);
         // The drop reads the ledger, so the ledger breaks after it: a job that runs here fails.
         let epoch = child.authority().unwrap();
         child.flush_writer().drop_inherited_sketches(epoch).await.unwrap();
@@ -561,7 +561,7 @@ async fn a_loss_successor_that_was_born_empty_enters_its_erases_and_opens_again(
 /// The second erase closes the first in the head, whose physical erasure never ran. The first stays the earliest due.
 #[tokio::test]
 async fn an_overdue_erase_stays_in_the_due_report_after_its_entry_closed() {
-    use crate::due::Disposition;
+    use rtdb_dues::Disposition;
     use rtdb_attachment::due::{DueKey, DuePurpose};
     use rtdb_fold_core::erasure::EraseInflight;
 

@@ -10,7 +10,7 @@ mod refusal_w35_step;
 mod lowering_w35_step;
 #[path = "../../../rust/crates/typed/src/query/query_w35_step.rs"]
 mod query_w35_step;
-#[path = "../../../rust/crates/writer/src/due/due_w35_step.rs"]
+#[path = "../../../rust/crates/dues/src/disposal_step.rs"]
 mod due_w35_step;
 
 mod laws;

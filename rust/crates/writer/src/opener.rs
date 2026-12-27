@@ -89,7 +89,7 @@ impl DatabaseSettings {
 #[derive(Clone)]
 pub struct PoolPorts {
     /// The writer's sole upward call to report its whole `DueSet` and arm row deadlines (Pass C T16, Amendment 7).
-    pub due_reporter: Option<Arc<dyn crate::due::DueReporter>>,
+    pub due_reporter: Option<Arc<dyn rtdb_dues::DueReporter>>,
     /// Where each database's writer advances its masking mark, which its descendants read in place of its ledgers.
     /// Without it no erase commits, and a chain that ever erased is not read.
     pub masking_marks: Option<MaskingMarks>,
@@ -447,7 +447,7 @@ impl DatabaseOpener {
 
 
     /// The writer's upward call to report its due set.
-    pub fn due_reporter(&self) -> Option<&Arc<dyn crate::due::DueReporter>> { self.ports.due_reporter.as_ref() }
+    pub fn due_reporter(&self) -> Option<&Arc<dyn rtdb_dues::DueReporter>> { self.ports.due_reporter.as_ref() }
 
     /// A reader of `db_id` that never appends or creates keys, over what storage holds: it restores, forks and closes
     /// fork edges from parked images, and has no segment to read from.

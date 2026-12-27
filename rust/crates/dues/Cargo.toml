@@ -1,0 +1,28 @@
+[package]
+name = "rtdb-dues"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[package.metadata.verus]
+verify = true
+
+[features]
+verus = ["rtdb-attachment/verus", "rtdb-budget/verus", "rtdb-erase-ledger/verus", "rtdb-index/verus", "rtdb-log/verus", "rtdb-reclaim/verus", "rtdb-row-deadlines/verus", "rtdb-typed/verus", "rtdb-value/verus"]
+
+[dependencies]
+rtdb-attachment.workspace = true
+rtdb-budget.workspace = true
+rtdb-erase-ledger.workspace = true
+rtdb-index.workspace = true
+rtdb-log.workspace = true
+rtdb-reclaim.workspace = true
+rtdb-row-deadlines.workspace = true
+rtdb-typed.workspace = true
+rtdb-value.workspace = true
+uuid.workspace = true
+
+[lints]
+workspace = true

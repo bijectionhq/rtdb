@@ -263,7 +263,7 @@ impl DomainReclaim for DomainCollection {
 
 /// The row-deadline copies the pool's timers keep, cleared through the reporter that arms them.
 struct PoolDeadlineCopies {
-    reporter: Arc<dyn rtdb_writer::due::DueReporter>,
+    reporter: Arc<dyn rtdb_dues::DueReporter>,
     memory: Arc<rtdb_budget::memory::MemoryBudget>,
 }
 
@@ -282,7 +282,7 @@ impl rtdb_erasure::DeadlineCopies for PoolDeadlineCopies {
 
 /// Arms what the erase job of an issuer leaves to do. The job runs in the pool that holds the issuer, so it asks as it.
 struct FollowUpDues {
-    reporter: Arc<dyn rtdb_writer::due::DueReporter>,
+    reporter: Arc<dyn rtdb_dues::DueReporter>,
     cell: String,
 }
 

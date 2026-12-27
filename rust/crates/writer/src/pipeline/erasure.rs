@@ -1331,7 +1331,7 @@ impl ErasureView<'_> {
     }
 
     async fn is_collection_pending(
-        &self, root_moved: bool, raised: Option<rtdb_fold_persisted::history::RaisedFloor>, disposition: crate::due::Disposition,
+        &self, root_moved: bool, raised: Option<rtdb_fold_persisted::history::RaisedFloor>, disposition: rtdb_dues::Disposition,
     ) -> Result<bool> {
         let Some(raised) = raised else {
             return Ok(erasure_step::floor_collection_pending(root_moved, false, false, false, false, false, false));
@@ -1342,7 +1342,7 @@ impl ErasureView<'_> {
         let Ok(head) = seat.log.observe_head().await else {
             return Ok(erasure_step::floor_collection_pending(root_moved, true, true, false, false, false, false));
         };
-        if disposition == crate::due::Disposition::Serving && !seat.matches_observed(&head) {
+        if disposition == rtdb_dues::Disposition::Serving && !seat.matches_observed(&head) {
             return Err(rtdb_log::no_writer());
         }
         let (has_history, time_behind, collected_below) = floor_history_flags(&head.head, raised);
@@ -1354,7 +1354,7 @@ impl ErasureView<'_> {
     pub async fn due_report(
         &self,
         root_moved: bool,
-        disposition: crate::due::Disposition,
+        disposition: rtdb_dues::Disposition,
     ) -> Result<(rtdb_attachment::due::ReportPosition, rtdb_attachment::due::DueSet)> {
         let state = self.database.require_prefix()?;
         let through = Lsn(state.head.0);
@@ -1372,20 +1372,20 @@ impl ErasureView<'_> {
         } else {
             None
         };
-        let extra = crate::due::DeriveInput {
+        let extra = rtdb_dues::DeriveInput {
             earliest_pin_expiry_micros: meta.live_pins(None).map(|(_, pin)| pin.expires.0).min(),
             row_expiry_micros: self.database.row_expiry_due(),
             earliest_receipt_reclamation_micros,
             has_unfinished_erase: meta.open_held_copies().is_some()
-                || disposition == crate::due::Disposition::Serving
+                || disposition == rtdb_dues::Disposition::Serving
                     && self.database.erasure_reader.reading().is_none_or(|read| read.erasures().has_unresolved()),
-            ..crate::due::DeriveInput::default()
+            ..rtdb_dues::DeriveInput::default()
         };
-        let set = crate::due::derive_from_reclaim(&evidence, &extra, disposition);
+        let set = rtdb_dues::derive_from_reclaim(&evidence, &extra, disposition);
         Ok((rtdb_attachment::due::ReportPosition::sealed(writer_epoch, through), set))
     }
 
-    /// Reports this database's current [`rtdb_attachment::due::DueSet`] to Pass C's [`crate::due::DueReporter`].
+    /// Reports this database's current [`rtdb_attachment::due::DueSet`] to Pass C's [`rtdb_dues::DueReporter`].
     /// Requires active writer authority both before and after awaits so a withdrawn or superseded writer never emits a
     /// stale or epoch-zero report. A failure is logged as an incident rather than the caller's error: the commit is
     /// durable and the next reclaim pass or control-plane tend reports again.
@@ -1413,7 +1413,7 @@ impl ErasureView<'_> {
         if !erasure_step::report_authority_valid(true, self.seat_fenced()) {
             return Ok(false);
         }
-        let (position, set) = self.due_report(false, crate::due::Disposition::Serving).await?;
+        let (position, set) = self.due_report(false, rtdb_dues::Disposition::Serving).await?;
         if !erasure_step::report_still_valid(self.authority_epoch(), expected, position.head_version, self.seat_fenced()) {
             return Ok(false);
         }
@@ -1430,7 +1430,7 @@ impl ErasureView<'_> {
         }
     }
 
-    /// Reports an immediate Erase due item for `issuer` through Pass C's [`crate::due::DueReporter`]
+    /// Reports an immediate Erase due item for `issuer` through Pass C's [`rtdb_dues::DueReporter`]
     /// via [`rtdb_reclaim::due_items`]. Arming it again arms the same due, and one that fires meanwhile fires again. It runs the
     /// same pass as the due of the erase itself, which judges its deadline by the ledger entry and tells the operator of a late one.
     async fn arm_erasure(&self, issuer: Uuid) -> Arming {

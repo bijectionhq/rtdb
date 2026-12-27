@@ -51,7 +51,7 @@ use {
     rtdb_budget::memory::MemoryBudget, rtdb_value::object::ObjectRef, rtdb_catalog::publish::RootPublish,
 };
 
-use crate::due::Disposition;
+use rtdb_dues::Disposition;
 use rtdb_attachment::due::DueSet;
 use super::{AppendAuthority, WriterCore};
 use rtdb_tx::replay::{BoundaryError, Committed, CutTip, FrameChain, PendingCut, RootPublished, SegmentOpening, SegmentStart};
@@ -3205,7 +3205,7 @@ impl FlushRead<'_> {
         self.upload_lease_expires().await
     }
 
-    /// Reports this database's `Collect` due item through Pass C's [`crate::due::DueReporter`] via
+    /// Reports this database's `Collect` due item through Pass C's [`rtdb_dues::DueReporter`] via
     /// [`rtdb_reclaim::due_items`], so a pass deletes what the root just published retired whether
     /// or not the writer is still running then.
     pub(super) async fn arm_collect(&self) {

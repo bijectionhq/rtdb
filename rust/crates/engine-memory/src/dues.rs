@@ -12,7 +12,7 @@ use rtdb_log::{DatabaseLog, deadline::{CopyBasis, EndedCopies, ReviewedCopies}};
 use rtdb_row_deadlines::{ErasedPlaces, ErasedRows};
 use rtdb_typed::model::IndexStageExpiry;
 use rtdb_value::error::{Anomaly, Result};
-use rtdb_writer::due::{DueReporter, HeadRead, HeldDeadlines, NamedDeadlines, RowDeadlineDue};
+use rtdb_dues::{DueReporter, HeadRead, HeldDeadlines, NamedDeadlines, RowDeadlineDue};
 use rtdb_attachment::due::{AfterErase, DuePurpose, DueSet, ReportPosition, ScopeJobDue};
 use tokio::sync::Notify;
 use uuid::Uuid;
@@ -159,7 +159,7 @@ fn duty_of(purpose: &DuePurpose) -> Result<(Duty, i64)> {
         DuePurpose::RowDeadline(_) | DuePurpose::App(_) | DuePurpose::Unbound { .. } | DuePurpose::Fork { .. }
         | DuePurpose::ForkEdge { .. } | DuePurpose::LateBirth { .. } | DuePurpose::ForkStaging { .. } | DuePurpose::Dispose { .. }
         | DuePurpose::Awake { .. } => return Err(Anomaly::from_code(
-            rtdb_writer::errors::ROW_DEADLINE_TIMER, format!("A database in memory has no duty for {:?}", purpose.key()),
+            rtdb_dues::errors::ROW_DEADLINE_TIMER, format!("A database in memory has no duty for {:?}", purpose.key()),
         )),
     })
 }
@@ -280,7 +280,7 @@ mod tests {
 
     #[test]
     fn a_duty_of_a_cell_is_refused() {
-        assert_eq!(duty_of(&DuePurpose::Awake { at_micros: 0 }).unwrap_err().code, rtdb_writer::errors::ROW_DEADLINE_TIMER);
+        assert_eq!(duty_of(&DuePurpose::Awake { at_micros: 0 }).unwrap_err().code, rtdb_dues::errors::ROW_DEADLINE_TIMER);
         assert_eq!(duty_of(&DuePurpose::Erase { due_at_micros: None }).unwrap(), (Duty::Erase, NOW));
     }
 }

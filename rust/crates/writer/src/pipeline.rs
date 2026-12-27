@@ -140,7 +140,7 @@ pub struct WriterOptions {
     /// The storage domain, whose objects the database's erase ledger is named under.
     pub domain: String,
     /// The writer's sole upward call to report its whole `DueSet` as of a `ReportPosition` and arm row deadlines (Pass C §1.4, T16, Amendment 7).
-    pub due_reporter: Option<Arc<dyn crate::due::DueReporter>>,
+    pub due_reporter: Option<Arc<dyn rtdb_dues::DueReporter>>,
     /// The catalog page cache the domain's databases share on this node.
     pub page_cache: Arc<rtdb_fold_persisted::catalog::PageCache>,
     /// The successors the domain's erase jobs recorded, which the database's heads read its files through.

@@ -5,7 +5,7 @@
     "rust/crates/log/src/refusal.rs",
     "rust/crates/tx/src/transact/adapter_resolve/lowering.rs",
     "rust/crates/typed/src/query.rs",
-    "rust/crates/writer/src/due.rs"
+    "rust/crates/dues/src/lib.rs"
   ],
   "flags": [
     "--edition",
@@ -27,7 +27,7 @@
     "proof::query_w35_step::group_size": "rust/crates/typed/src/query/query_w35_step.rs",
     "proof::query_w35_step::key_charge": "rust/crates/typed/src/query/query_w35_step.rs",
     "proof::query_w35_step::distinct_charge": "rust/crates/typed/src/query/query_w35_step.rs",
-    "proof::due_w35_step::disposal_time": "rust/crates/writer/src/due/due_w35_step.rs",
+    "proof::due_w35_step::disposal_time": "rust/crates/dues/src/disposal_step.rs",
     "proof::laws::a_denial_is_always_told": "verification/verus/w35_c06_steps/laws.rs",
     "proof::laws::sound_evidence_is_never_judged_by_category": "verification/verus/w35_c06_steps/laws.rs",
     "proof::laws::a_placed_table_stays_placed": "verification/verus/w35_c06_steps/laws.rs",
@@ -245,14 +245,14 @@
       "defect": "Puts an undated disposal off for good.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/due/due_w35_step.rs",
+          "file": "rust/crates/dues/src/disposal_step.rs",
           "find": "        None => 0,\n",
           "replace": "        None => i64::MAX,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/due/due_w35_step.rs",
+          "file": "rust/crates/dues/src/disposal_step.rs",
           "function": "disposal_time",
           "category": "postcondition not satisfied"
         }

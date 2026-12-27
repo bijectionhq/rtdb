@@ -38,7 +38,7 @@
         "rust/crates/writer/src/pipeline/erasure.rs"
       ],
       "require": {
-        "the first receipt wake uses every published file without an assumed clock floor": "(?s)let earliest_receipt_reclamation_micros = if catalog\\.table_catalog\\(\\)\\.entry\\(&receipts\\)\\.is_some\\(\\) \\{\\s*let tries = catalog\\.tries\\(&receipts\\)\\.await\\?;\\s*rtdb_maintenance::jobs::ReceiptWork::from_files\\(&tries, None\\)\\.next_witness\\.map\\(\\|h\\| h\\.0\\)\\s*\\} else \\{\\s*None\\s*\\};.*?let extra = crate::due::DeriveInput \\{.*?earliest_receipt_reclamation_micros,"
+        "the first receipt wake uses every published file without an assumed clock floor": "(?s)let earliest_receipt_reclamation_micros = if catalog\\.table_catalog\\(\\)\\.entry\\(&receipts\\)\\.is_some\\(\\) \\{\\s*let tries = catalog\\.tries\\(&receipts\\)\\.await\\?;\\s*rtdb_maintenance::jobs::ReceiptWork::from_files\\(&tries, None\\)\\.next_witness\\.map\\(\\|h\\| h\\.0\\)\\s*\\} else \\{\\s*None\\s*\\};.*?let extra = rtdb_dues::DeriveInput \\{.*?earliest_receipt_reclamation_micros,"
       }
     },
     {

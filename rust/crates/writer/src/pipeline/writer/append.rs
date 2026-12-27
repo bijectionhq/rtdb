@@ -102,7 +102,7 @@ pub(in crate::pipeline) struct Authority {
     pub(super) owner_interests: Option<row_deadlines::OwnerInterests>,
     pub(super) restore: u64,
     pub(super) memory: Arc<rtdb_budget::memory::MemoryBudget>,
-    pub(super) due_reporter: Option<Arc<dyn crate::due::DueReporter>>,
+    pub(super) due_reporter: Option<Arc<dyn rtdb_dues::DueReporter>>,
     pub(super) row_expiry: super::super::expiry::OwnerExpiry,
     pub(super) wall: Arc<dyn logkeeper_effects::WallClock>,
     pub(in crate::pipeline) writer_epoch: AppendAuthority,
@@ -377,7 +377,7 @@ impl Authority {
                 let facts = self.db_log.record_facts();
                 let (record, sections) = (&write.entry.record, write.sections());
                 Box::pin(async {
-                    crate::due::arm_index_stages(reporter.as_ref(), db, record, sections, facts).await
+                    crate::index_stages::arm_index_stages(reporter.as_ref(), db, record, sections, facts).await
                 })
                 .await
                 .map_err(AttemptError::Local)?;

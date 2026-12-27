@@ -1677,7 +1677,7 @@ impl Forks<'_> {
     /// them is public: the timers and the wake for the first automatic expiry. A crash after that head leaves nothing for a
     /// later caller to arm. The restore's receipt is stored, so no
     /// declared loss gives this restore up and none of these outlives it. The claim keeps every other reader from the head
-    /// meanwhile, so no review judges a timer armed here ([`crate::due::HeadRead`]).
+    /// meanwhile, so no review judges a timer armed here ([`rtdb_dues::HeadRead`]).
     async fn stage_restored_row_deadlines(
         &self, log: &DatabaseLog, base: &Versioned<Head>, position: u64, cap: Timestamp, restore_at: u64,
     ) -> Result<Option<(rtdb_log::deadline::RowDeadlineRoots, rtdb_log::deadline::RowDeadlineRoots)>> {
@@ -1725,7 +1725,7 @@ impl Forks<'_> {
 
     /// Records the fires that a parked restore brings back.
     async fn record_refired(
-        &self, reporter: &dyn crate::due::DueReporter, restored: &super::writer::row_deadlines::RestoredRoots,
+        &self, reporter: &dyn rtdb_dues::DueReporter, restored: &super::writer::row_deadlines::RestoredRoots,
     ) -> Result<()> {
         for fired in &restored.refired {
             reporter.record_fired_row_deadline(self.database.options.database, fired).await?;
@@ -1765,7 +1765,7 @@ impl Forks<'_> {
             basis: rtdb_value::coord::Cut::new(options.database.into_bytes(), position.0), system_time: cap,
         };
         let head = self.database.erasure().masked(self.database.require_prefix()?.transactions.head())?;
-        for expiry in crate::due::standing_index_stages(&head, &self.database.buffers, &options.memory, cut).await? {
+        for expiry in crate::index_stages::standing_index_stages(&head, &self.database.buffers, &options.memory, cut).await? {
             reporter.arm_index_stage_expiry(options.database, expiry).await?;
         }
         Ok(())
@@ -1793,7 +1793,7 @@ impl Forks<'_> {
     async fn report_restored_deadlines(&self) -> Result<()> {
         use rtdb_row_deadlines::{RowDeadlineIndex, armed_timers, pending_timers};
         use rtdb_log::deadline::RowDeadlineHead;
-        use crate::due::HeldDeadlines;
+        use rtdb_dues::HeldDeadlines;
 
         let options = &self.database.options;
         let (Some(objects), Some(reporter)) = (&options.row_deadline_store, &options.due_reporter) else { return Ok(()) };

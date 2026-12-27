@@ -2596,7 +2596,7 @@ struct DueItems {
     refusing: std::sync::atomic::AtomicBool,
 }
 
-impl crate::due::DueReporter for DueItems {
+impl rtdb_dues::DueReporter for DueItems {
     fn refuses_for_good(&self, _: &Anomaly) -> bool { self.refusing.load(Ordering::SeqCst) }
     fn report<'a>(
         &'a self,
@@ -2613,9 +2613,9 @@ impl crate::due::DueReporter for DueItems {
         };
         Box::pin(async move { reported })
     }
-    fn record_fired_row_deadline<'a>(&'a self, _: Uuid, _: &'a crate::due::RowDeadlineDue) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
-    fn reconcile_row_deadlines<'a>(&'a self, _: Uuid, _: crate::due::HeadRead<'a, crate::due::HeldDeadlines>) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
-    fn row_deadlines_ended<'a>(&'a self, _: Uuid, _: &'a [crate::due::RowDeadlineDue], _: crate::due::HeadRead<'a, std::collections::BTreeSet<Uuid>>) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
+    fn record_fired_row_deadline<'a>(&'a self, _: Uuid, _: &'a rtdb_dues::RowDeadlineDue) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
+    fn reconcile_row_deadlines<'a>(&'a self, _: Uuid, _: rtdb_dues::HeadRead<'a, rtdb_dues::HeldDeadlines>) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
+    fn row_deadlines_ended<'a>(&'a self, _: Uuid, _: &'a [rtdb_dues::RowDeadlineDue], _: rtdb_dues::HeadRead<'a, std::collections::BTreeSet<Uuid>>) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
     fn clear_ended_row_deadlines<'a>(
         &'a self, _: &'a str, _: Uuid, _: Option<&'a rtdb_log::DatabaseLog>,
         _: rtdb_log::deadline::CopyBasis<&'a rtdb_row_deadlines::ErasedPlaces>, _: &'a std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
@@ -2640,7 +2640,7 @@ impl DueItems {
 
 #[tokio::test]
 async fn an_erase_is_acknowledged_only_after_the_control_plane_holds_its_erase_job() {
-    use crate::due::Disposition;
+    use rtdb_dues::Disposition;
     use rtdb_attachment::due::DueKey;
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -2822,7 +2822,7 @@ async fn an_erase_whose_due_cannot_be_armed_is_not_recorded() {
 
 #[tokio::test]
 async fn an_erase_whose_obligations_fail_to_arm_is_still_acknowledged_and_the_next_reclaim_pass_arms_them() {
-    use crate::due::Disposition;
+    use rtdb_dues::Disposition;
     use rtdb_attachment::due::DueKey;
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -2871,7 +2871,7 @@ async fn cold_fork_restore_uses_the_inherited_version_before_the_first_frame() {
 
 #[tokio::test]
 async fn due_report_uses_the_log_position_of_an_offset_head() {
-    use crate::due::Disposition;
+    use rtdb_dues::Disposition;
     use rtdb_history::frame_header::FrameCoordinates;
 
     let cell = Cell::new();
@@ -2888,7 +2888,7 @@ async fn due_report_uses_the_log_position_of_an_offset_head() {
 
 #[tokio::test]
 async fn a_later_fold_of_the_obligations_has_a_through_no_lower_than_an_earlier_one_across_a_takeover() {
-    use crate::due::Disposition;
+    use rtdb_dues::Disposition;
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
