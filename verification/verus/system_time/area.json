@@ -28,6 +28,8 @@
     "rust/crates/erase-ledger/src/purge_archive.rs"
   ],
   "flags": [
+    "--cfg",
+    "tx_area",
     "--no-external-by-default"
   ],
   "required_functions": {

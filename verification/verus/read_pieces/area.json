@@ -4,6 +4,8 @@
     "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs"
   ],
   "flags": [
+    "--cfg",
+    "tx_area",
     "--no-external-by-default"
   ],
   "required_functions": {

@@ -32,6 +32,8 @@
     "rust/crates/wire/src/fields.rs"
   ],
   "flags": [
+    "--cfg",
+    "tx_area",
     "--no-external-by-default",
     "--cfg",
     "told_messages",
@@ -1657,7 +1659,7 @@
       "mutate": [
         {
           "file": "rust/crates/tx/src/family/kept_fields.rs",
-          "find": "#[cfg_attr(all(verus_keep_ghost, not(feature = \"verus\")), verus_spec(out => ensures out.from == bound_says(wire.from), out.to == bound_says(wire.to)))]\n",
+          "find": "#[cfg_attr(all(verus_keep_ghost, tx_area), verus_spec(out => ensures out.from == bound_says(wire.from), out.to == bound_says(wire.to)))]\n",
           "replace": ""
         }
       ],

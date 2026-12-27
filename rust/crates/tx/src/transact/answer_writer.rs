@@ -9,10 +9,10 @@ use super::failed_guards::Packed;
 use super::recorded;
 use rtdb_value::{submessage, varint};
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, tx_area))]
 use {super::answer, vstd::prelude::*};
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, tx_area))]
 verus! {
 spec fn framed(n: int) -> int {
     1 + varint::bytes(n as u64).len() + n
@@ -31,7 +31,7 @@ pub(super) open spec fn decision_measured(d: Decision<Vec<u8>, Packed<'_>>) -> b
 }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, tx_area), verus_spec(out => ensures
     out.is_some() == (framed(len as int) <= usize::MAX),
     out matches Some(n) ==> n == framed(len as int),
 ))]
@@ -39,17 +39,17 @@ fn size(len: usize) -> Option<usize> {
     len.checked_add(1 + varint::encoded_len(len as u64))
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(ensures
+#[cfg_attr(all(verus_keep_ghost, tx_area), verus_spec(ensures
     final(out)@ == old(out)@ + (seq![tag] + varint::bytes(len as u64)),
 ))]
 fn header(out: &mut Vec<u8>, tag: u8, len: usize) {
     out.push(tag);
     varint::append(out, len as u64);
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, tx_area))]
     proof! { assert(out@ =~= old(out)@ + (seq![tag] + varint::bytes(len as u64))); }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, tx_area), verus_spec(out => ensures
     out.is_some() == (recorded::number(8, code as u64).len() + framed(len as int) <= usize::MAX),
     out matches Some(n) ==> n == recorded::number(8, code as u64).len() + framed(len as int),
 ))]
@@ -58,7 +58,7 @@ fn refusal_size(code: i32, len: usize) -> Option<usize> {
     code_size.checked_add(size(len)?)
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(ok =>
+#[cfg_attr(all(verus_keep_ghost, tx_area), verus_spec(ok =>
     requires answer::decision_bytes(Decision::Refused { error: (code, details@) }).len() <= usize::MAX,
     ensures
         ok.is_some(),
@@ -69,14 +69,14 @@ fn append_refusal(out: &mut Vec<u8>, code: i32, details: &[u8]) -> Option<()> {
     out.push(8);
     varint::append(out, code as u64);
     submessage::append(out, 18, details);
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, tx_area))]
     proof! {
         assert(out@ =~= old(out)@ + answer::decision_bytes(Decision::Refused { error: (code, details@) }));
     }
     Some(())
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, tx_area), verus_spec(out =>
     requires decision_measured(*decision),
     ensures
         out.is_some() == (answer::declared(decision_value(*decision)) &&
@@ -96,7 +96,7 @@ fn decision_size(decision: &Decision<Vec<u8>, Packed<'_>>) -> Option<usize> {
 
 /// The outer field contains one branch. The packed guard ordinals
 /// and the refusal details then have their own length delimiters.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(ok =>
+#[cfg_attr(all(verus_keep_ghost, tx_area), verus_spec(ok =>
     requires
         decision_measured(*decision), answer::declared(decision_value(*decision)),
         answer::decision_bytes(decision_value(*decision)).len() <= usize::MAX,
@@ -115,52 +115,52 @@ fn append_decision(decision: &Decision<Vec<u8>, Packed<'_>>, out: &mut Vec<u8>) 
         }
         Decision::Refused { error: (code, details) } => append_refusal(out, *code, details.as_slice())?,
     }
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, tx_area))]
     proof! { assert(out@ =~= old(out)@ + submessage::bytes(34, answer::decision_bytes(decision_value(*decision)))); }
     Some(())
 }
 
 // The native interpreter supplies generated message codecs for the three
 // leaves. The proofs below quantify over their exact byte images.
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg(not(all(verus_keep_ghost, tx_area)))]
 pub(super) trait Image {}
 
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg(not(all(verus_keep_ghost, tx_area)))]
 impl Image for Vec<u8> {}
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, tx_area))]
 verus! {
 pub(super) trait Image {
     spec fn contents(&self) -> Seq<u8>;
 }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, tx_area), verus_verify)]
 pub(super) trait Nested: Image {
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == self.contents().len(),))]
+    #[cfg_attr(all(verus_keep_ghost, tx_area), verus_spec(out => ensures out == self.contents().len(),))]
     fn length(&self) -> usize;
 
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, tx_area), verus_spec(
         requires old(out)@.len() + self.contents().len() <= isize::MAX,
         ensures final(out)@ == old(out)@ + self.contents(),
     ))]
     fn emit(&self, out: &mut Vec<u8>);
 }
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, tx_area))]
 verus! {
 impl Image for Vec<u8> {
     open spec fn contents(&self) -> Seq<u8> { self@ }
 }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, tx_area), verus_verify)]
 impl Nested for Vec<u8> {
     fn length(&self) -> usize { self.len() }
     fn emit(&self, out: &mut Vec<u8>) { out.extend_from_slice(self.as_slice()); }
 }
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, tx_area))]
 verus! {
 pub(super) open spec fn attached<A: Nested, R: Nested>(a: Option<Adapter<A, R>>) -> Option<Adapter<Seq<u8>>> {
     match a {
@@ -175,7 +175,7 @@ pub(super) open spec fn images<C: Nested>(rows: Seq<C>) -> Seq<Seq<u8>> {
 }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, tx_area), verus_spec(out => ensures
     out.is_some() == (answer::carried(attached(*adapter)).len() <= usize::MAX),
     out matches Some(n) ==> n == answer::carried(attached(*adapter)).len(),
 ))]
@@ -188,7 +188,7 @@ fn adapter_size<A: Nested, R: Nested>(adapter: &Option<Adapter<A, R>>) -> Option
     size(size(n)?)
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(ok =>
+#[cfg_attr(all(verus_keep_ghost, tx_area), verus_spec(ok =>
     requires old(out)@.len() + submessage::bytes(66, submessage::bytes(tag, body.contents())).len() <= isize::MAX,
     ensures
         ok.is_some(),
@@ -199,12 +199,12 @@ fn evidence<P: Nested>(out: &mut Vec<u8>, tag: u8, body: &P) -> Option<()> {
     header(out, 66, size(n)?);
     header(out, tag, n);
     body.emit(out);
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, tx_area))]
     proof! { assert(out@ =~= old(out)@ + submessage::bytes(66, submessage::bytes(tag, body.contents()))); }
     Some(())
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(ok =>
+#[cfg_attr(all(verus_keep_ghost, tx_area), verus_spec(ok =>
     requires old(out)@.len() + answer::carried(attached(*adapter)).len() <= isize::MAX,
     ensures ok.is_some(), final(out)@ == old(out)@ + answer::carried(attached(*adapter)),
 ))]
@@ -213,26 +213,26 @@ fn append_adapter<A: Nested, R: Nested>(out: &mut Vec<u8>, adapter: &Option<Adap
         Some(Adapter::Applied(body)) => evidence(out, 10, body),
         Some(Adapter::Refused(body)) => evidence(out, 18, body),
         None => {
-            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+            #[cfg(all(verus_keep_ghost, tx_area))]
             proof! { assert(out@ =~= old(out)@ + answer::carried(attached(*adapter))); }
             Some(())
         }
     }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, tx_area), verus_spec(out => ensures
     out.is_some() == (submessage::rows(74, images(rows@)).len() <= usize::MAX),
     out matches Some(n) ==> n == submessage::rows(74, images(rows@)).len(),
 ))]
 fn deadlines_size<C: Nested>(rows: &[C]) -> Option<usize> {
     let mut total = 0usize;
     let mut i = 0;
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, tx_area), verus_spec(
         invariant i <= rows.len(), total == submessage::rows(74, images(rows@).take(i as int)).len(),
         decreases rows.len() - i,
     ))]
     while i < rows.len() {
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(all(verus_keep_ghost, tx_area))]
         proof! {
             submessage::next_row(74, images(rows@), i as int);
             submessage::prefix_bound(74, images(rows@), i + 1);
@@ -241,20 +241,20 @@ fn deadlines_size<C: Nested>(rows: &[C]) -> Option<usize> {
         total = total.checked_add(size(rows[i].length())?)?;
         i += 1;
     }
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, tx_area))]
     proof! { assert(images(rows@).take(i as int) =~= images(rows@)); }
     Some(total)
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+#[cfg_attr(all(verus_keep_ghost, tx_area), verus_spec(
     requires old(out)@.len() + submessage::rows(74, images(rows@)).len() <= isize::MAX,
     ensures final(out)@ == old(out)@ + submessage::rows(74, images(rows@)),
 ))]
 fn append_deadlines<C: Nested>(out: &mut Vec<u8>, rows: &[C]) {
     let mut i = 0;
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, tx_area))]
     proof! { assert(out@ =~= old(out)@ + submessage::rows(74, images(rows@).take(0))); }
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, tx_area), verus_spec(
         invariant
             i <= rows.len(),
             out@ == old(out)@ + submessage::rows(74, images(rows@).take(i as int)),
@@ -262,7 +262,7 @@ fn append_deadlines<C: Nested>(out: &mut Vec<u8>, rows: &[C]) {
         decreases rows.len() - i,
     ))]
     while i < rows.len() {
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(all(verus_keep_ghost, tx_area))]
         proof! {
             submessage::next_row(74, images(rows@), i as int);
             submessage::prefix_bound(74, images(rows@), i + 1);
@@ -272,15 +272,15 @@ fn append_deadlines<C: Nested>(out: &mut Vec<u8>, rows: &[C]) {
         header(out, 74, row.length());
         row.emit(out);
         i += 1;
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(all(verus_keep_ghost, tx_area))]
         proof! { assert(out@ =~= old(out)@ + submessage::rows(74, images(rows@).take(i as int))); }
     }
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, tx_area))]
     proof! { assert(images(rows@).take(i as int) =~= images(rows@)); }
 }
 
 /// An erasure time of zero still occupies its own field.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(ensures
+#[cfg_attr(all(verus_keep_ghost, tx_area), verus_spec(ensures
     final(out)@ == old(out)@ + answer::erased(erasure),
 ))]
 fn append_erasure(out: &mut Vec<u8>, erasure: Option<i64>) {
@@ -288,7 +288,7 @@ fn append_erasure(out: &mut Vec<u8>, erasure: Option<i64>) {
         out.push(48);
         varint::append(out, varint::zigzag(time));
     }
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, tx_area))]
     proof! { assert(out@ =~= old(out)@ + answer::erased(erasure)); }
 }
 
@@ -302,7 +302,7 @@ pub(super) struct Writer<'a, A, R, C> {
     pub(super) cancelled_deadlines: Vec<C>,
 }
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, tx_area))]
 verus! {
 impl<'a, A: Nested, R: Nested, C: Nested> Writer<'a, A, R, C> {
     pub(super) open spec fn fields(self) -> answer::Fields {
@@ -319,9 +319,9 @@ impl<'a, A: Nested, R: Nested, C: Nested> Writer<'a, A, R, C> {
 }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, tx_area), verus_verify)]
 impl<'a, A: Nested, R: Nested, C: Nested> Writer<'a, A, R, C> {
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, tx_area), verus_spec(out =>
         requires decision_measured(self.outcome),
         ensures
             out.is_some() == (answer::declared(self.fields().outcome) &&
@@ -329,7 +329,7 @@ impl<'a, A: Nested, R: Nested, C: Nested> Writer<'a, A, R, C> {
             out matches Some(n) ==> n == self.payload(origin.stamp()).len(),
     ))]
     pub(super) fn receipt_len(&self, origin: recorded::Origin<'_>) -> Option<usize> {
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(all(verus_keep_ghost, tx_area))]
         proof! { answer::parts(self.fields()); }
         let mut len = size(decision_size(&self.outcome)?)?;
         if let Some(time) = self.erasure {
@@ -340,26 +340,26 @@ impl<'a, A: Nested, R: Nested, C: Nested> Writer<'a, A, R, C> {
         origin.len(len)
     }
 
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, tx_area), verus_spec(out =>
         requires
             decision_measured(self.outcome), answer::declared(self.fields().outcome),
             bytes@.len() + answer::bytes(self.fields()).len() <= isize::MAX,
         ensures out matches Some(b) && b@ == bytes@ + answer::bytes(self.fields()),
     ))]
     fn append(&self, bytes: Vec<u8>) -> Option<Vec<u8>> {
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(all(verus_keep_ghost, tx_area))]
         proof! { answer::parts(self.fields()); }
         let mut out = bytes;
         append_decision(&self.outcome, &mut out)?;
         append_erasure(&mut out, self.erasure);
         append_adapter(&mut out, &self.adapter)?;
         append_deadlines(&mut out, self.cancelled_deadlines.as_slice());
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(all(verus_keep_ghost, tx_area))]
         proof! { assert(out@ =~= bytes@ + answer::bytes(self.fields())); }
         Some(out)
     }
 
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, tx_area), verus_spec(out =>
         requires
             decision_measured(self.outcome), answer::declared(self.fields().outcome),
             bytes@.len() + self.payload(origin.stamp()).len() <= isize::MAX,
@@ -369,7 +369,7 @@ impl<'a, A: Nested, R: Nested, C: Nested> Writer<'a, A, R, C> {
         let mut started = bytes;
         origin.append(&mut started);
         let complete = self.append(started)?;
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(all(verus_keep_ghost, tx_area))]
         proof! { assert(complete@ =~= bytes@ + self.payload(origin.stamp())); }
         Some(complete)
     }

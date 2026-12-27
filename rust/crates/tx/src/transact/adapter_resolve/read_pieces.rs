@@ -11,12 +11,12 @@ use std::collections::BTreeSet;
 
 use rtdb_typed::{erase::binding::{BindingEvidence, BindingRef}, submit::{ChangeError, IndexedGuardError, Key, Refusal, UniqueRead}};
 use rtdb_value::keyed::{Grouped, Members, Tables};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, tx_area))]
 use rtdb_value::keyed::{Contained, Shown};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, tx_area))]
 use vstd::prelude::*;
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, tx_area))]
 verus! {
 
 /// The refusals that say only that a piece was not read. None of them is an answer to the caller of the write.
@@ -46,7 +46,7 @@ pub(super) open spec fn names_unread<T, K, V, M: Shown<K, V>>(asked: Seq<(T, K)>
 } // verus!
 
 /// The clock of the log. One without a batch stands before every row's start.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, tx_area), verus_spec(out => ensures
     time matches Some(at) ==> out == at,
     time is None ==> out == i64::MIN,
 ))]
@@ -58,7 +58,7 @@ pub(super) fn clock(time: Option<i64>) -> i64 {
 }
 
 /// The piece under `key`. `lacks` notes one that was not read.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, tx_area), verus_spec(out =>
     requires call_requires(lacks, ()),
     ensures match read.held(*key) {
         Some(held) => out matches Ok(said) && *said == held,
@@ -76,7 +76,7 @@ pub(super) fn piece<'a, K, V, M: Tables<K, V>, N: FnOnce()>(read: &'a M, key: &K
 }
 
 /// What was read of a table under `key`. Nothing is read of a table that is not `defined`, and it has nothing.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, tx_area), verus_spec(out =>
     requires call_requires(lacks, ()),
     ensures
         !defined ==> (out matches Ok(said) && said@.len() == 0),
@@ -100,7 +100,7 @@ pub(super) fn of_table<'a, K, T, M: Tables<K, Vec<T>>, N: FnOnce()>(
 
 /// How many versions of a row stand beyond those that are listed. The rows are counted with the listing, so one without a count
 /// has none.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, tx_area), verus_spec(out => ensures
     beyond.held(*row) matches Some(held) ==> out == held,
     beyond.held(*row) is None ==> out == 0,
 ))]
@@ -112,16 +112,16 @@ pub(super) fn counted<K, M: Tables<K, usize>>(beyond: &M, row: &K) -> usize {
 }
 
 /// Puts each of `rows` behind those that are `shown`.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(ensures
+#[cfg_attr(all(verus_keep_ghost, tx_area), verus_spec(ensures
     final(shown)@.len() == old(shown)@.len() + rows@.len(),
     forall|i: int| 0 <= i < old(shown)@.len() ==> #[trigger] final(shown)@[i] == old(shown)@[i],
     forall|i: int| old(shown)@.len() <= i < final(shown)@.len() ==> *#[trigger] final(shown)@[i] == rows@[i - old(shown)@.len()],
 ))]
 fn show<'a, R>(shown: &mut Vec<&'a R>, rows: &'a [R]) {
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, tx_area))]
     proof_decl! { let ghost before = shown@; }
     let mut at: usize = 0;
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, tx_area), verus_spec(
         invariant
             at <= rows@.len(),
             before == old(shown)@,
@@ -138,7 +138,7 @@ fn show<'a, R>(shown: &mut Vec<&'a R>, rows: &'a [R]) {
 
 /// The rows that a guard sees. One that pins its keys sees the versions of every one of them, and another what its seek found.
 /// Each key that it pins was read, or it sees nothing and is refused.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, tx_area), verus_spec(out =>
     requires call_requires(lacks, ()),
     ensures
         out matches Err(refusal) ==> refusal is EvidenceUnavailable && call_ensures(lacks, (), ()),
@@ -170,10 +170,10 @@ pub(super) fn seen<'a, K, P, R, M: Tables<K, Vec<R>>, S: Tables<P, Vec<R>>, N: F
         },
     };
     if !defined { return Ok(seen); }
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, tx_area))]
     proof_decl! { let ghost whole = keys@; }
     let items = keys.into_iter();
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(iter =>
+    #[cfg_attr(all(verus_keep_ghost, tx_area), verus_spec(iter =>
         invariant
             defined,
             pinned matches Some(k) && k@ == whole,
@@ -183,14 +183,14 @@ pub(super) fn seen<'a, K, P, R, M: Tables<K, Vec<R>>, S: Tables<P, Vec<R>>, N: F
             shows(seen@, all_rows::<K, R, M>(*rows, whole.take(iter.index@ as int))),
     ))]
     for key in items {
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(all(verus_keep_ghost, tx_area))]
         proof_decl! { let ghost at = iter.index@ as int; let ghost before = seen@; }
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(all(verus_keep_ghost, tx_area))]
         proof! { assert(key == whole[at]); }
         match rows.get(&key) {
             Some(held) => {
                 show(&mut seen, held.as_slice());
-                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                #[cfg(all(verus_keep_ghost, tx_area))]
                 proof! {
                     assert(whole.take(at + 1).drop_last() =~= whole.take(at));
                     assert(whole.take(at + 1).last() == whole[at]);
@@ -203,20 +203,20 @@ pub(super) fn seen<'a, K, P, R, M: Tables<K, Vec<R>>, S: Tables<P, Vec<R>>, N: F
                 }
             }
             None => {
-                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                #[cfg(all(verus_keep_ghost, tx_area))]
                 proof! { assert(rows.held(whole[at]) is None); }
                 lacks();
                 return Err(Refusal::EvidenceUnavailable);
             }
         }
     }
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, tx_area))]
     proof! { assert(whole.take(whole.len() as int) =~= whole); }
     Ok(seen)
 }
 
 /// What the reads told of the changes that a guard asks for. Changes that were not read are not known. They are not none.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, tx_area), verus_spec(out =>
     requires call_requires(lacks, ()),
     ensures match read.held(*key) {
         Some(Ok(told)) => out matches Ok(said) && *said == told,
@@ -238,7 +238,7 @@ pub(super) fn changes<'a, K, V, M: Tables<K, Result<V, ChangeError>>, N: FnOnce(
 }
 
 /// The same for a guard whose places an index names.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, tx_area), verus_spec(out =>
     requires call_requires(lacks, ()),
     ensures match read.held(*key) {
         Some(Ok(told)) => out matches Ok(said) && *said == told,
@@ -260,7 +260,7 @@ pub(super) fn selection<'a, K, V, M: Tables<K, Result<V, IndexedGuardError>>, N:
 }
 
 /// The evidence of a binding, or the refusal that names the binding and its `carrier`.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, tx_area), verus_spec(out =>
     requires call_requires(named, ()),
     ensures match read.held(*target) {
         Some(held) => out matches Ok(said) && said == held,
@@ -280,7 +280,7 @@ pub(super) fn binding<M: Tables<BindingRef, BindingEvidence>, F: FnOnce() -> (Bi
 }
 
 /// How many rows hold a unique value, or the refusal that names the count to read. A count that was not read is not none.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, tx_area), verus_spec(out =>
     requires call_requires(named, ()),
     ensures match read.held(*asked) {
         Some(held) => out matches Ok(said) && said == held,
@@ -298,7 +298,7 @@ pub(super) fn holders<M: Tables<UniqueRead, u64>, F: FnOnce() -> BTreeSet<Unique
 
 /// Whether an erase closed `unit`. A unit that only a page of the closed units knows is refused by `later`, and one that no read
 /// asked for by `unread`. Neither is answered as open.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, tx_area), verus_spec(out =>
     requires call_requires(later, ()), call_requires(unread, ()),
     ensures match known.held(*unit) {
         Some(closed) => out matches Ok(said) && said == closed,
@@ -316,34 +316,34 @@ pub(super) fn closed<K, E, M: Tables<K, bool>, S: Members<K>, L: FnOnce() -> E, 
 }
 
 /// The names of those that were `asked` and whose keys were not read. None is left out, and none is named that was read.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, tx_area), verus_spec(out => ensures
     out is Ok <==> forall|i: int| 0 <= i < asked@.len() ==> read.held((#[trigger] asked@[i]).1) is Some,
     out matches Err(left) ==>
         forall|item: T| #[trigger] left.has(item) <==> names_unread::<T, K, V, M>(asked@, *read, asked@.len() as int, item),
 ))]
 pub(super) fn all_read<T, K, V, M: Tables<K, V>, S: Grouped<T>>(asked: Vec<(T, K)>, read: &M) -> Result<(), S> {
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, tx_area))]
     proof_decl! { let ghost whole = asked@; }
     let mut left = S::none();
     let mut lacking = false;
     let items = asked.into_iter();
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(iter =>
+    #[cfg_attr(all(verus_keep_ghost, tx_area), verus_spec(iter =>
         invariant
             iter.seq() == whole,
             !lacking <==> forall|i: int| 0 <= i < iter.index@ ==> read.held((#[trigger] whole[i]).1) is Some,
             forall|item: T| #[trigger] left.has(item) <==> names_unread::<T, K, V, M>(whole, *read, iter.index@ as int, item),
     ))]
     for one in items {
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(all(verus_keep_ghost, tx_area))]
         proof_decl! { let ghost at = iter.index@ as int; let ghost before = left; }
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(all(verus_keep_ghost, tx_area))]
         proof! { assert(one == whole[at]); }
         let (name, key) = one;
         if read.get(&key).is_none() {
             left.enter(name);
             lacking = true;
         }
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(all(verus_keep_ghost, tx_area))]
         proof! {
             assert forall|item: T| #[trigger] left.has(item) <==> names_unread::<T, K, V, M>(whole, *read, at + 1, item) by {
                 assert(before.has(item) <==> names_unread::<T, K, V, M>(whole, *read, at, item));
