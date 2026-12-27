@@ -131,8 +131,8 @@ verification/verus/session_values/proof.rs	carried::WriteBuffer	carrier	crate	Th
 verification/verus/session_values/proof.rs	carried::WriteOptions	carrier	crate	The mounted code only passes the value on. The proof says which value goes where and nothing of what it holds
 verification/verus/settled_values/proof.rs	time::EventHeader	model	crate	The real header has more fields. The mounted code reads only these
 verification/verus/shared_plans/proof.rs	SharedPlanKey	model	crate	The real key has more fields. The mounted code only compares two keys, and equal keys are one plan
-verification/verus/sim_values/proof.rs	Duration	model	law	The model counts nanoseconds, preserving equality and zero, exact construction from milliseconds and truncation to whole microseconds.
-verification/verus/sim_values/proof.rs	SimDiskFaults	model	law	The Logkeeper disk fields carry the translated rates and delay. The calm constructor supplies read, write and sync delay bounds of 50, 100 and 200 microseconds.
+verification/verus/sim_values/proof.rs	DiskFaults	model	law	Logkeeper exposes the eight translated disk fault rates as u32 fields with the same names and meanings as the embedded disk port.
+verification/verus/sim_values/proof.rs	Duration	model	law	Nanoseconds preserve duration equality, zero and exact construction from milliseconds for profiles and trace entries.
 verification/verus/statement_choices/proof.rs	carried::RowUse	carrier	crate	The mounted code only passes the value on. The proof says which value goes where and nothing of what it holds
 verification/verus/statement_choices/proof.rs	carried::Schema	carrier	crate	The mounted code only passes the value on. The proof says which value goes where and nothing of what it holds
 verification/verus/typed_value_order/model.rs	model::F64	model	crate	The real `F64` holds the `f64` and this one its bits. `get` answers that float, and `order_key` the word of its bits, as `rtdb_scalar::float_order` computes it
