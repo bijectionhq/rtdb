@@ -2450,7 +2450,7 @@ class HistoryShellTests(ShellCase):
             ("the transaction probe checks its cap and live clock before opening a segment",
              "basis.system_time.0, cap, head)", "basis.system_time.0, None, head)"),
             ("the first exact segment row settles even a malformed clock",
-             "break 'segments;", "continue;"),
+             "return Ok(asked::Evidence::Row(event_batch_time(&event.operation)));", "continue;"),
             ("predecessor files confirm only the exact requested row",
              "asked::exact_row(&event.iid.0, &target.0)", "true"),
             ("each scoped probe uses its own retained clock and projection",

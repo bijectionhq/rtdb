@@ -93,6 +93,18 @@ pub async fn batch_written_at(head: &crate::HeadState, storage: &Arc<BufferPool>
     Ok(Version(asked::written_at(first.map(|at| at.0), head.cut().basis.version().0)))
 }
 
+fn segment_clock(snapshot: &Snapshot, table: &rtdb_value::id::TableRef, target: rtdb_value::id::Iid) -> Result<asked::Evidence> {
+    for segment in snapshot.iter_segments(table) {
+        for row in segment.ordered_events()? {
+            if asked::exact_row(&row.header.iid.0, &target.0) {
+                let event = row.source.event()?;
+                return Ok(asked::Evidence::Row(event_batch_time(&event.operation)));
+            }
+        }
+    }
+    Ok(asked::Evidence::Missing)
+}
+
 /// Whether `basis` names an applied transaction (committed or aborted) recorded in `snapshot` at or below its cut.
 pub async fn records_transaction(
     snapshot: &Snapshot,
@@ -108,16 +120,7 @@ pub async fn records_transaction(
     if let Some(answer) = asked::after_live(live, requested) { return Ok(answer); }
     let table = batches_table();
     let target = batch_iid(pos);
-    let mut found = asked::Evidence::Missing;
-    'segments: for segment in snapshot.iter_segments(&table) {
-        for row in segment.ordered_events()? {
-            if asked::exact_row(&row.header.iid.0, &target.0) {
-                let event = row.source.event()?;
-                found = asked::Evidence::Row(event_batch_time(&event.operation));
-                break 'segments;
-            }
-        }
-    }
+    let found = segment_clock(snapshot, &table, target)?;
     if let Some(answer) = asked::after_segments(found, requested) { return Ok(answer); }
     // The key proves itself: a row counts only where both its position and its time are the asked ones. So the cap of a file
     // does not matter here, and this lookup never says what time a version has.

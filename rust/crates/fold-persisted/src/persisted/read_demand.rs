@@ -65,6 +65,17 @@ fn unknown_number() -> Anomaly {
     Anomaly::from_code(crate::errors::FOREIGN_BASIS, "The basis names no batch of this read scope")
 }
 
+async fn scoped_probe(
+    head: &HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, scope: &ScopeGrant, current: Cut, position: u64,
+) -> Result<(Cut, u64)> {
+    let basis = Basis::new(current.basis.database_id(), position);
+    let retained = surviving_data_time(head, storage, basis.version()).await?;
+    let system_time = search::clock(position, current.basis.position(), retained, rtdb_value::timestamp::Timestamp::MIN)
+        .ok_or_else(|| Anomaly::from_code(crate::errors::BASIS_UNRETAINED, "The requested cut is no longer retained"))?;
+    let cut = Cut { basis, system_time };
+    Ok((cut, projected_basis(head, storage, memory, cut, scope).await?))
+}
+
 /// Finds the last cut whose number is at most `projected`. Numbers rise with position, so this bisects. They rise by one,
 /// except at the record of a restore: a number between the last one before the record and the record itself is one that the
 /// restore took back.
@@ -75,21 +86,16 @@ pub async fn scoped_cut(
     if !search::same_scope(u128::from_be_bytes(projected.database_id()), u128::from_be_bytes(current.basis.database_id())) {
         return Err(Anomaly::from_code(crate::errors::FOREIGN_BASIS, "The basis belongs to another read scope"));
     }
-    let at = |position: u64| async move {
-        let basis = Basis::new(current.basis.database_id(), position);
-        let retained = surviving_data_time(head, storage, basis.version()).await?;
-        let system_time = search::clock(position, current.basis.position(), retained, rtdb_value::timestamp::Timestamp::MIN)
-            .ok_or_else(|| Anomaly::from_code(crate::errors::BASIS_UNRETAINED, "The requested cut is no longer retained"))?;
-        let cut = Cut { basis, system_time };
-        Ok::<_, Anomaly>((cut, projected_basis(head, storage, memory, cut, scope).await?))
-    };
-    if search::ahead(projected.position(), at(current.basis.position()).await?.1) { return Err(basis_ahead()); }
-    let (mut low, mut high) = (0, current.basis.position());
+    let at = |position| scoped_probe(head, storage, memory, scope, current, position);
+    let target = projected.position();
+    let last = current.basis.position();
+    if search::ahead(target, at(last).await?.1) { return Err(basis_ahead()); }
+    let (mut low, mut high) = (0, last);
     while let Some(middle) = search::probe(low, high) {
-        (low, high) = search::narrow(low, high, middle, at(middle).await?.1, projected.position());
+        (low, high) = search::narrow(low, high, middle, at(middle).await?.1, target);
     }
     let (cut, number) = at(low).await?;
-    match search::resolve(number, projected.position(), head.undone_cap(low)) {
+    match search::resolve(number, target, head.undone_cap(low)) {
         search::Resolution::Gap => Ok(ScopedCut::Undone(cut)),
         search::Resolution::Cap(cap) => Ok(ScopedCut::At(at(cap).await?.0)),
         search::Resolution::Here => Ok(ScopedCut::At(cut)),
