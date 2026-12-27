@@ -1028,6 +1028,49 @@ fn restore_chain_refuses_entry_after_birth_terminated_link() {
     );
 }
 
+#[test]
+fn a_lineage_shows_no_restore_without_the_ones_between() {
+    use rtdb_adapter_api::evidence::{lineage::LineageEvidence, reply::ReplyVerifier};
+    use rtdb_history::frame_header::RestoredControlFields;
+    use rtdb_value::coord::Version;
+
+    let writer = Signer::generate().unwrap();
+    let seg = genesis(&writer, 1, empty());
+    let id = seg.log_ref.log.0.to_be_bytes();
+    let trust = TestIdentities::new();
+    let fields = |marker, cap, previous: Option<u64>| RestoredControlFields {
+        marker_position: Lsn(marker), marker_version: Version(marker), cap_position: Version(cap), cap_time_micros: None,
+        previous_marker: previous.map(Version), restore_time_micros: Some(marker as i64),
+    };
+    let entry = |record| sealed_aligned_restore_entry(&writer, &seg, record, [7; 32]);
+    let born = |cell| Some(proto::BirthEvidence {
+        birth: Some(proto::birth_evidence::Birth::Created(created_birth_evidence(id, 1, "pool", cell))),
+    });
+    let (newest, middle, oldest) = (fields(12, 11, Some(10)), fields(10, 9, Some(7)), fields(7, 3, None));
+    let read = |birth, restores: &[RestoredControlFields], floor| {
+        let kept = LineageEvidence { birth, restores: restores.iter().map(|record| entry(*record)).collect(), floor };
+        ReplyVerifier::new("cell", id, &trust).lineage(&kept)
+    };
+
+    let whole = read(born("cell"), &[newest, middle, oldest], None).unwrap();
+    assert_eq!(whole.restores, [newest, middle, oldest]);
+    assert_eq!((whole.birth.created().unwrap().0, whole.born_at), (rtdb_value::coord::DatabaseId(id), Version(1)));
+    assert!(read(born("cell"), &[], None).unwrap().restores.is_empty());
+    assert_eq!(read(born("cell"), &[newest, middle], Some(8)).unwrap().restores, [newest, middle]);
+
+    assert!(read(born("cell"), &[newest, oldest], None).is_err(), "a restore is left out");
+    assert!(read(born("cell"), &[newest, middle], None).is_err(), "the oldest restore is left out without a floor");
+    assert!(read(born("cell"), &[newest, middle], Some(6)).is_err(), "the floor retains the restore that is left out");
+    assert!(read(born("cell"), &[newest, middle, oldest], Some(8)).is_err(), "nothing lies before the first restore");
+    assert!(read(born("cell"), &[fields(1, 0, None)], None).is_err(), "no restore precedes the birth");
+    assert!(read(None, &[newest, middle, oldest], None).is_err());
+    assert!(read(born("other"), &[newest, middle, oldest], None).is_err(), "another cell gave birth to it");
+
+    let mut edited = LineageEvidence { birth: born("cell"), restores: vec![entry(oldest)], floor: None };
+    edited.restores[0].opening = entry(fields(7, 4, None)).opening;
+    assert!(ReplyVerifier::new("cell", id, &trust).lineage(&edited).is_err(), "the writer signed another cap");
+}
+
 fn birth_without_entries() -> proto::RestoreChainPage {
     proto::RestoreChainPage { entries: Vec::new(), end: Some(proto::restore_chain_page::End::Birth(proto::Empty {})) }
 }

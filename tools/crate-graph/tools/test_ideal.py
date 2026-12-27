@@ -133,7 +133,7 @@ class Architecture(unittest.TestCase):
         self.assertFalse(ideal.permits('rtdb-identity', 'rtdb-log', 'normal'))
 
     def test_the_hosted_client_and_the_embedded_database_share_the_interface_alone(self):
-        for name in ('rtdb-client-api', 'rtdb-adapter-api', 'rtdb-trust', 'rtdb-wire'):
+        for name in ('rtdb-client-api', 'rtdb-adapter-api', 'rtdb-identity', 'rtdb-trust', 'rtdb-wire'):
             self.assertTrue(ideal.permits('rtdb-client', name, 'normal'), name)
         for name in ('rtdb-session', 'rtdb-database', 'rtdb-cell', 'rtdb-embedded', 'rtdb-typed-memory'):
             self.assertFalse(ideal.permits('rtdb-client', name, 'normal'), name)

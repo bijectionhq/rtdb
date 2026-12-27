@@ -8,7 +8,8 @@ mod messages;
 use std::{future::Future, sync::Arc, time::Duration};
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
-use rtdb_crypto::PublicKey;
+use prost::Message as _;
+use rtdb_client_api::evidence::{RecoveryCertificate, VerifiedRecoveryCertificate};
 use rtdb_domain::names::{CellName, PoolName};
 use rtdb_value::{
     coord::{DatabaseId, Version},
@@ -18,7 +19,7 @@ use rtdb_value::{
 use rtdb_wire::{admin::v1 as proto, grpc::pool::{target, target_database}};
 use tonic::{Request, Response, Status, metadata::AsciiMetadataValue};
 
-use crate::{DatabaseSession, EffectiveCapabilities, answers::{self, invalid}, connections::{AdminCalls, Connections}};
+use crate::{CellTrustAnchors, DatabaseSession, EffectiveCapabilities, EvidenceVerifier, answers::{self, invalid}, connections::{AdminCalls, Connections}};
 
 /// The account under which the orders are given.
 ///
@@ -235,38 +236,6 @@ pub struct FailoverRegion {
     pub databases: Vec<TakeOver>,
 }
 
-/// What the takeover of one database came to.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum TakeOverEnd {
-    /// The replacement serves. It has the lost database up to this version, and what came after it is lost.
-    Serves { covered: Version },
-    /// The id of the replacement was spent before its birth. The lost database can be taken over under another id.
-    IdSpent,
-}
-
-/// Every named database has its end. The Control of the replacement cell signed it.
-#[derive(Clone, Debug, PartialEq)]
-pub struct FailoverCertificate {
-    pub replacement_cell: CellName,
-    pub partner_region: String,
-    /// Until when the cell may read the images of the lost one. Each order about the loss moves it.
-    pub images_readable_until: Timestamp,
-    /// In the order in which they were named.
-    pub databases: Vec<(TakeOver, TakeOverEnd)>,
-    signed: proto::FailoverCertificate,
-}
-
-impl FailoverCertificate {
-    /// Checks the signature. Take the key from the trust history of the replacement cell: a certificate proves nothing under a key
-    /// that it names itself.
-    pub fn verify(&self, control: &PublicKey) -> Result<(), Anomaly> {
-        rtdb_adapter_api::evidence::failover::verify_failover_certificate(&self.signed, control).map(drop)
-    }
-
-    /// The signed `rtdb.admin.v1.FailoverCertificate`, to keep or to hand on.
-    pub fn signed(&self) -> &proto::FailoverCertificate { &self.signed }
-}
-
 /// Gives the orders of one account to one cell.
 pub struct AdminClient {
     connections: Arc<Connections>,
@@ -364,8 +333,14 @@ impl AdminClient {
     /// refuses the order. The login, the entry and the patience of the client have no part in it: the images of the databases are
     /// read meanwhile, which can take long, and a connection that is lost ends the send.
     ///
+    /// `replacement` holds what the caller believes about the cell that takes over, with a key of its Control. A certificate that
+    /// Control did not sign is an error, and then the order can have had its effect.
+    ///
     /// After an error give the same order again. The lost cell can be fenced by then, and some of the databases taken over.
-    pub async fn failover_region(&self, order: &FailoverRegion) -> Result<FailoverCertificate, Anomaly> {
+    pub async fn failover_region(
+        &self, order: &FailoverRegion, replacement: &CellTrustAnchors,
+    ) -> Result<(VerifiedRecoveryCertificate, RecoveryCertificate), Anomaly> {
+        if !replacement.names_control() { return Err(invalid("The trust anchors of the replacement cell name no key of its Control")); }
         let message = messages::failover(order);
         let first = order.databases.first().ok_or_else(|| invalid("A failover names at least one database"))?;
         let session = DatabaseSession::new(first.lost);
@@ -374,7 +349,9 @@ impl AdminClient {
             let mut client = self.connections.region_admin(self.connections.turn());
             async move { client.failover_region(request).await.map(Response::into_inner).map_err(answers::failed) }
         }).await?;
-        messages::failed_over(order, told)
+        let certificate = messages::failed_over(order, told)?;
+        let proven = EvidenceVerifier::new(replacement.clone()).recovered(&certificate)?;
+        Ok((proven, RecoveryCertificate::from_bytes(certificate.encode_to_vec())))
     }
 
     async fn ordered<T, F>(&self, session: &DatabaseSession, send: impl Fn() -> F) -> Result<T, Anomaly>

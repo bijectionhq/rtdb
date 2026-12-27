@@ -19,7 +19,7 @@ use rtdb_value::{
 };
 use tonic::Status;
 
-use crate::WriterEvidence;
+use crate::evidence::HandleEvidence;
 
 use answers_step::{self as step, Asked, Ending, Fate, Ruling, Said};
 
@@ -136,7 +136,7 @@ pub(crate) fn selector(at: ReadAt) -> typed::ReadAt {
 
 /// The rows of a join, once the page answers exactly this request at a cut that it may have.
 pub(crate) fn joined(
-    id: DatabaseId, asked: &JoinRequest, evidence: Option<&WriterEvidence>, page: &proto::ReadPage,
+    id: DatabaseId, asked: &JoinRequest, evidence: Option<&HandleEvidence>, page: &proto::ReadPage,
 ) -> Result<JoinedPage, Anomaly> {
     if !step::is_whole(page.complete, page.answers.len(), 0) || !page.work.is_empty() { return Err(malformed()); }
     page.admitted_edep().map_err(|_| malformed())?;
@@ -150,7 +150,7 @@ pub(crate) fn joined(
 
 /// No result escapes until every slot answers the request at this cut.
 pub(crate) fn page(
-    id: DatabaseId, asked: &ReadRequest, sent: &proto::ReadRequest, evidence: Option<&WriterEvidence>, page: &proto::ReadPage,
+    id: DatabaseId, asked: &ReadRequest, sent: &proto::ReadRequest, evidence: Option<&HandleEvidence>, page: &proto::ReadPage,
 ) -> Result<ReadPage, Anomaly> {
     if page.join.is_some() || !step::is_whole(page.complete, page.answers.len(), asked.asks.len()) || !page.work.is_empty() || sent.queries.len() != asked.asks.len() {
         return Err(malformed());

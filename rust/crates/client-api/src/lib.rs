@@ -3,7 +3,7 @@
 //! `rtdb-embedded` answers [`Database`] from a directory of this process, and `rtdb-client` from a cell over gRPC.
 //! A handle is bound to one database and one authority when it is made, so no call names either.
 //! [`AnalyticalReader`] answers the rows of a table as Arrow, and every [`Database`] implements it as well.
-//! [`archive`] is what a custodian of copies asks beside it.
+//! [`archive`] is what a custodian of copies asks beside it, and [`evidence`] is what a client has verified.
 //! `dev/architecture/client.md` states the contract. This crate holds no runtime, no clock and no transport.
 #![forbid(unsafe_code)]
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
@@ -13,7 +13,7 @@ pub mod archive;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod client_api_step;
 mod decision;
-mod evidence;
+pub mod evidence;
 mod feed;
 mod interests;
 mod read;

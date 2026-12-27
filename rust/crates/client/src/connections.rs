@@ -3,7 +3,7 @@ use std::{net::SocketAddr, sync::{Arc, atomic::{AtomicUsize, Ordering}}, time::D
 
 use async_trait::async_trait;
 use bijection_effects::{Entropy, Monotonic};
-use rtdb_adapter_api::{AdminClient, DataClient, RegionAdminClient};
+use rtdb_adapter_api::{AdminClient, CellClient, DataClient, RegionAdminClient};
 use rtdb_client_api::schema::{Awaited, SchemaHost};
 use rtdb_value::error::{Anomaly, IncorrectKind, Kind, UnavailableKind};
 use tonic::transport::{Channel, ClientTlsConfig, Endpoint};
@@ -149,6 +149,8 @@ impl Connections {
     pub(crate) fn call(&self, lane: Lane) -> DataClient<Channel> { DataClient::new(self.channels.calls.channel(lane)).max_decoding_message_size(MAX_ANSWER_BYTES) }
 
     pub(crate) fn admin(&self, lane: Lane) -> AdminCalls { AdminClient::new(self.channels.calls.channel(lane)) }
+
+    pub(crate) fn cell(&self, lane: Lane) -> CellClient<Channel> { CellClient::new(self.channels.calls.channel(lane)).max_decoding_message_size(MAX_ANSWER_BYTES) }
 
     pub(crate) fn region_admin(&self, lane: Lane) -> RegionAdminClient<Channel> { RegionAdminClient::new(self.channels.calls.channel(lane)) }
 

@@ -121,7 +121,7 @@ USES = {
     'session': 'database principal trust tx',
     'adapter-api': 'keys trust',  # Recovery receipts use the shared passive key-home verifier.
     'adapter-server': 'cell-records cell-membership cell-due grpc identity keys log net pool-feed trust tx',  # Peer relays carry NetStream; the cell ingress admits client certificates.
-    'client': 'adapter-api trust',  # Trust names the header that carries a capability chain.
+    'client': 'adapter-api identity trust',  # Identity certifies the writers of a cell. Trust names the header that carries a capability chain.
     'flight-sql': 'grpc lang',
     'pgwire': 'net scratch',  # NetStream carries PostgreSQL and performs SSLRequest TLS upgrades. COPY input spools sealed.
     'grpc': 'net',  # The HTTP/2 listener serves NetStream connections.

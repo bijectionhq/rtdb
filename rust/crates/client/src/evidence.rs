@@ -1,4 +1,14 @@
 //! What the handles of `rtdb_client_api` rest on: the checks of a reply under an authority that the caller holds itself.
+//!
+//! A caller names the roots of its trust once, as [`CellTrustAnchors`], and hears conclusions. The certificates, segments, frames
+//! and keys that lead there stay in this crate.
+//!
+//! Two things have authority in a cell. The CAs certify its writers and keepers, and so the records of the log. Statements about
+//! the cell's own work, such as a purge or an end, are sealed by the signer of a pool. No CA certifies that signer: its key is told
+//! over an authenticated connection to the cell, and is a [`PoolKey`]. The takeover of a lost cell is signed by Control, whose key the
+//! installation names too.
+mod verifier;
+
 use std::sync::Arc;
 
 use rtdb_adapter_api::{
@@ -6,29 +16,122 @@ use rtdb_adapter_api::{
     evidence::{certificate::PageRecord, cut::CutStanding, reply::ReplyVerifier, request::DecisionRequest},
 };
 use rtdb_client_api::{CommitReceipt, CutRecord, VerifiedCut};
-use rtdb_history::certificate::EvidenceVerifier;
-use rtdb_trust::receipt_namespace::OwnerId;
+use rtdb_crypto::{PublicKey, cbor::{Reader, Writer}};
+use rtdb_domain::names::{CellName, PoolName};
+use rtdb_identity::cell_authority::CellAuthority;
+use rtdb_trust::{capability::PoolSignerSlot, receipt_namespace::OwnerId};
 use rtdb_value::{
     coord::{Cut, DatabaseId, TimedCut},
     error::Anomaly,
     timestamp::Timestamp,
 };
+use tonic::transport::{Certificate, ClientTlsConfig};
 
-/// Whom the caller believes about the writers of a cell. It comes from the installation, and never from a reply.
-pub struct WriterEvidence {
-    pub cell: String,
-    /// The authority that certifies the writers of `cell`.
-    pub writers: Arc<dyn EvidenceVerifier>,
+use crate::answers::invalid;
+pub use verifier::EvidenceVerifier;
+
+/// Whom a caller believes about one cell. It comes from the installation, and never from a reply.
+///
+/// The name of the cell is part of it, because one CA can certify the writers of several cells.
+#[derive(Clone)]
+pub struct CellTrustAnchors {
+    cell: CellName,
+    writers: Arc<CellAuthority>,
+    connection_ca_pem: Arc<[u8]>,
+    pool_keys: Vec<PoolKey>,
+    control_keys: Vec<PublicKey>,
+}
+
+impl CellTrustAnchors {
+    /// `connection_ca_pem` holds the CAs of the cell today. `evidence_cas_pem` holds every CA that certified evidence which the
+    /// cell or the caller still keeps, those of today included.
+    pub fn from_pem(cell: CellName, connection_ca_pem: &[u8], evidence_cas_pem: &[u8]) -> Result<Self, Anomaly> {
+        let writers = Arc::new(CellAuthority::from_pem(connection_ca_pem, evidence_cas_pem)?);
+        Ok(Self { cell, writers, connection_ca_pem: connection_ca_pem.into(), pool_keys: Vec::new(), control_keys: Vec::new() })
+    }
+
+    /// Also believes this key about its pool. Add each key under which evidence was kept: a pool changes its key, and the cell
+    /// tells only the present one.
+    pub fn with_pool_key(mut self, key: PoolKey) -> Result<Self, Anomaly> {
+        if key.cell != self.cell { return Err(invalid("The key is one of another cell")); }
+        if !self.pool_keys.contains(&key) { self.pool_keys.push(key); }
+        Ok(self)
+    }
+
+    /// Also believes this key about the takeover of lost cells, which the Control of this cell signs. `spki` is the public key in
+    /// DER, from the trust history of the cell and never from a certificate. Add each key that Control had.
+    pub fn with_control_key(mut self, spki: &[u8]) -> Result<Self, Anomaly> {
+        let key = PublicKey::from_spki(spki)?;
+        if !self.control_keys.contains(&key) { self.control_keys.push(key); }
+        Ok(self)
+    }
+
+    pub(crate) fn names_control(&self) -> bool { !self.control_keys.is_empty() }
+
+    pub fn cell(&self) -> &CellName { &self.cell }
+
+    /// The TLS of a connection to the cell, which its CAs have to certify. The caller adds its own certificate and gives it to
+    /// [`crate::Origin::tls`].
+    pub fn tls(&self) -> ClientTlsConfig { ClientTlsConfig::new().ca_certificate(Certificate::from_pem(&self.connection_ca_pem)) }
+
+    fn replies(&self, id: DatabaseId) -> ReplyVerifier<'_> { ReplyVerifier::new(self.cell.as_str(), id.0, &*self.writers) }
+}
+
+impl std::fmt::Debug for CellTrustAnchors {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.debug_struct("CellTrustAnchors").field("cell", &self.cell).field("pool_keys", &self.pool_keys).field("control_keys", &self.control_keys).finish_non_exhaustive()
+    }
+}
+
+/// The key under which a pool sealed its statements at one time.
+///
+/// [`crate::HostedDatabase::pool_key`] takes it from the cell, and the connection is all that vouches for it. Keep it apart from
+/// the evidence. A key that came with an envelope proves nothing about it.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PoolKey {
+    cell: CellName,
+    pool: PoolName,
+    signer: PoolSignerSlot,
+}
+
+impl PoolKey {
+    const FIELDS: u64 = 4;
+
+    pub(crate) fn told(cell: CellName, pool: PoolName, signer: PoolSignerSlot) -> Self { Self { cell, pool, signer } }
+
+    pub fn pool(&self) -> &PoolName { &self.pool }
+
+    pub fn to_bytes(&self) -> Vec<u8> {
+        let mut out = Writer::new();
+        out.array(Self::FIELDS).str(self.cell.as_str()).str(self.pool.as_str()).u64(self.signer.version()).bytes(self.signer.key().spki());
+        out.finish()
+    }
+
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self, Anomaly> {
+        let unread = || invalid("The bytes are not a pool key");
+        let mut input = Reader::new(bytes);
+        if input.array() != Some(Self::FIELDS) { return Err(unread()); }
+        let cell = CellName::try_from(input.str().ok_or_else(unread)?.to_owned()).map_err(|_| unread())?;
+        let pool = PoolName::try_from(input.str().ok_or_else(unread)?.to_owned()).map_err(|_| unread())?;
+        let version = input.u64().ok_or_else(unread)?;
+        let key = PublicKey::from_spki(input.bytes().ok_or_else(unread)?)?;
+        if !input.finished() { return Err(unread()); }
+        Ok(Self { cell, pool, signer: PoolSignerSlot::new(version, key)? })
+    }
+}
+
+/// By what a handle judges the evidence that it is given.
+#[derive(Clone, Debug)]
+pub struct HandleEvidence {
+    pub anchors: CellTrustAnchors,
     /// Under whose name the submissions of the handle are decided. A decision of anyone else does not verify.
     pub owner: OwnerId,
 }
 
-impl WriterEvidence {
-    fn verifier(&self, id: DatabaseId) -> ReplyVerifier<'_> { ReplyVerifier::new(&self.cell, id.0, &*self.writers) }
-
+impl HandleEvidence {
     /// Verifies the record at the cut of a page. `cut` is that cut, decoded.
     pub(crate) fn page(&self, id: DatabaseId, cut: TimedCut, page: &proto::ReadPage) -> Result<VerifiedCut, Anomaly> {
-        let verifier = self.verifier(id);
+        let verifier = self.anchors.replies(id);
         let record = match verifier.page_record(page).map_err(unproven)? {
             PageRecord::Empty => CutRecord::Empty,
             PageRecord::Frame { digest, signs_time } => CutRecord::Frame { digest, signs_time },
@@ -46,7 +149,7 @@ impl WriterEvidence {
     pub(crate) fn decision(
         &self, id: DatabaseId, request: &DecisionRequest, reply: &proto::SubmitReply,
     ) -> Result<Option<CommitReceipt>, Anomaly> {
-        let (verifier, owner) = (self.verifier(id), self.owner.into_bytes());
+        let (verifier, owner) = (self.anchors.replies(id), self.owner.into_bytes());
         let commitment = match &reply.outcome {
             Some(Outcome::Applied(applied)) => verifier.applied(applied, &owner, request),
             Some(Outcome::ErasedLate(late)) => verifier.erased_late(late, &owner, request),
@@ -67,3 +170,33 @@ impl WriterEvidence {
 
 /// A reply that does not prove what it says. It settles nothing.
 fn unproven(anomaly: Anomaly) -> Anomaly { anomaly.with_prior_use_unknown() }
+
+#[cfg(test)]
+mod tests {
+    use rtdb_trust::capability::PoolSigner;
+
+    use super::*;
+
+    fn key(cell: &str, version: u64) -> PoolKey {
+        PoolKey::told(
+            CellName::try_from(cell.to_owned()).unwrap(), PoolName::try_from("pool".to_owned()).unwrap(),
+            PoolSigner::new(version, &[7; 32]).slot(),
+        )
+    }
+
+    #[test]
+    fn a_pool_key_comes_back_from_its_bytes_and_from_no_others() {
+        let kept = key("cell", 3);
+        let bytes = kept.to_bytes();
+        assert_eq!(PoolKey::from_bytes(&bytes).unwrap(), kept);
+        assert!(PoolKey::from_bytes(&bytes[..bytes.len() - 1]).is_err());
+        assert!(PoolKey::from_bytes(&[&bytes[..], &[0]].concat()).is_err());
+        assert!(PoolKey::from_bytes(&key("cell", 0).to_bytes()).is_err(), "no activation has the version zero");
+    }
+
+    #[test]
+    fn anchors_need_a_certificate() {
+        let cell = CellName::try_from("cell".to_owned()).unwrap();
+        assert!(CellTrustAnchors::from_pem(cell, b"", b"").is_err());
+    }
+}

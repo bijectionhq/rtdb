@@ -24,10 +24,13 @@ use rtdb_wire::grpc::pool::target_database;
 use tonic::{Request, Streaming, metadata::MetadataValue};
 
 use crate::{
-    Capabilities, DatabaseSession, EffectiveCapabilities, WriterEvidence, answers::{self, malformed}, connections::{Connections, Lane},
-    credentials::{self, Credentials}, feed::{Commands, Heard, LiveFeed, Opening, SharedFeed}, footprint::Footprint, hedge::Copied,
+    Capabilities, DatabaseSession, EffectiveCapabilities, answers::{self, malformed}, connections::{Connections, Lane},
+    credentials::{self, Credentials}, evidence::{HandleEvidence, PoolKey}, feed::{Commands, Heard, LiveFeed, Opening, SharedFeed}, footprint::Footprint, hedge::Copied,
     retry::{self, Next, Sends, Told},
 };
+
+mod evidenced;
+pub use evidenced::EraseProgress;
 
 /// Feeds between two calls of their followers.
 const IDLE_FEEDS: usize = 16;
@@ -42,9 +45,9 @@ pub struct HostedConfig {
     pub binding: Binding,
     /// What each process that relays or serves a call has to have. One that lacks a feature refuses the call before the work.
     pub requires: Capabilities,
-    /// By whom the decisions of the database are verified. With it a decision without a valid record is `Unknown`, and a read can
-    /// ask for a verified cut. Without it the client trusts the server that TLS authenticated.
-    pub evidence: Option<WriterEvidence>,
+    /// By what the evidence of the database is judged. With it a decision without a valid record is `Unknown`, a read can ask for
+    /// a verified cut, and the calls whose answer is evidence work. Without it the client trusts the server that TLS authenticated.
+    pub evidence: Option<HandleEvidence>,
 }
 
 /// What the answers of a handle are held to beyond the database. The default holds them to nothing more.
@@ -73,6 +76,8 @@ pub struct HostedDatabase {
     pub(crate) config: HostedConfig,
     pub(crate) session: DatabaseSession,
     idle: IdleFeeds,
+    /// The pool key that the cell told last.
+    learned: Mutex<Option<PoolKey>>,
 }
 
 /// Open feeds whose followers have a page and will ask for the next one. The oldest makes room.
@@ -106,7 +111,7 @@ impl Drop for Followed<'_> {
 
 impl HostedDatabase {
     pub fn new(connections: Arc<Connections>, config: HostedConfig) -> Self {
-        Self { session: DatabaseSession::new(config.id), connections, config, idle: IdleFeeds(Mutex::default()) }
+        Self { session: DatabaseSession::new(config.id), connections, config, idle: IdleFeeds(Mutex::default()), learned: Mutex::default() }
     }
 
     pub(crate) fn id_bytes(&self) -> Bytes { Bytes::copy_from_slice(&self.config.id.0) }
@@ -171,7 +176,7 @@ impl HostedDatabase {
     }
 
     /// Who verifies the page of a read, if it asks for that. Every record that a client verifies is by a certified writer.
-    fn page_evidence(&self, verify: Verify) -> Result<Option<&WriterEvidence>, Anomaly> {
+    fn page_evidence(&self, verify: Verify) -> Result<Option<&HandleEvidence>, Anomaly> {
         if verify == Verify::No { return Ok(None); }
         self.config.evidence.as_ref().map(Some).ok_or_else(|| {
             Anomaly::from_code(Kind::Unsupported(UnsupportedKind::Unsupported).code(), "The client holds no authority to verify a cut by")
@@ -350,7 +355,7 @@ struct Sent<'a> {
     message: &'a proto::SubmitRequest,
     /// The position that the decision has to lie after.
     floor: Option<u64>,
-    verified_by: Option<(&'a WriterEvidence, DecisionRequest)>,
+    verified_by: Option<(&'a HandleEvidence, DecisionRequest)>,
 }
 
 /// The streams of a database that carry many interests.
@@ -481,19 +486,19 @@ impl Database for HostedDatabase {
 
     async fn retained_floor(&self) -> Result<Version, Anomaly> {
         let message = proto::RetainedFloorRequest { database_id: self.id_bytes() };
-        self.repeated(|| self.in_time(async {
+        let retained = self.repeated(|| self.in_time(async {
             let request = self.admitted(message.clone()).await?;
             let mut client = self.connections.call(self.connections.turn());
             let reply = client.retained_floor(request).await.map_err(answers::failed)?.into_inner();
             answers::from_database(self.config.id, &reply.database_id)?;
             match reply.outcome.ok_or_else(malformed)? {
-                proto::retained_floor_reply::Outcome::Retained(retained) => {
-                    let retained = rtdb_adapter_api::evidence::floors::admit_retained(&self.config.id.0, &retained).map_err(|_| malformed())?;
-                    Ok(Version(retained.floor.position))
-                }
+                proto::retained_floor_reply::Outcome::Retained(retained) => Ok(retained),
                 proto::retained_floor_reply::Outcome::Refusal(refusal) => Err(status::refused(&refusal)),
             }
-        })).await
+        })).await?;
+        let admitted = rtdb_adapter_api::evidence::floors::admit_retained(&self.config.id.0, &retained).map_err(|_| malformed())?;
+        self.verify_retained(&retained).await?;
+        Ok(Version(admitted.floor.position))
     }
 
     async fn raise_floor(&self, floor: Version) -> Result<RaisedFloor<TimedCut>, Anomaly> {
@@ -501,16 +506,18 @@ impl Database for HostedDatabase {
             database_id: self.id_bytes(), database: self.config.name.clone(), writer_epoch: self.config.binding.writer_epoch,
             floor: Some(floor.0),
         };
-        self.repeated(|| self.in_time(async {
+        let raised = self.repeated(|| self.in_time(async {
             let request = self.admitted(message.clone()).await?;
             let mut client = self.connections.call(self.connections.turn());
             let reply = client.raise_floor(request).await.map_err(answers::failed)?.into_inner();
             answers::from_database(self.config.id, &reply.database_id)?;
             match reply.outcome.ok_or_else(malformed)? {
-                proto::raise_floor_reply::Outcome::Raised(raised) => self.raised(floor, &raised),
+                proto::raise_floor_reply::Outcome::Raised(raised) => Ok(raised),
                 proto::raise_floor_reply::Outcome::Refusal(refusal) => Err(status::refused(&refusal)),
             }
-        })).await
+        })).await?;
+        self.verify_raise(&raised).await?;
+        self.raised(floor, &raised)
     }
 
     /// Opens the head without a query. The server joins a keeper round for that, or gives the one that routed the call.

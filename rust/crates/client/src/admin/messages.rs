@@ -6,8 +6,8 @@ use rtdb_value::{coord::{DatabaseId, Version}, error::Anomaly, timestamp::Timest
 use rtdb_wire::disposal::v1 as disposal;
 
 use super::{
-    CreateDatabase, DeleteDatabase, DropCoverage, DropStatement, ErasureProof, FailoverCertificate, FailoverRegion, ForkDatabase, Restored,
-    RestoreDatabase, ResumeDatabase, Resumed, Rewind, Serving, Standing, SuspendDatabase, Suspension, TakeOverEnd, proto,
+    CreateDatabase, DeleteDatabase, DropCoverage, DropStatement, ErasureProof, FailoverRegion, ForkDatabase, Restored,
+    RestoreDatabase, ResumeDatabase, Resumed, Rewind, Serving, Standing, SuspendDatabase, Suspension, proto,
 };
 use crate::answers::malformed;
 
@@ -130,23 +130,14 @@ pub(super) fn deleted(order: &DeleteDatabase, told: proto::ErasureProof) -> Resu
     Ok(ErasureProof { record: told.proof, unreadable_by: told.unreadable_by_micros.map(Timestamp) })
 }
 
-pub(super) fn failed_over(order: &FailoverRegion, told: proto::FailoverRegionReply) -> Result<FailoverCertificate, Anomaly> {
-    use proto::{failed_over_database::Outcome, failover_region_reply::Outcome as Answer};
-    let Some(Answer::Certificate(told)) = told.outcome else { return Err(malformed()) };
+/// The certificate that answers this order. Its signature is not checked yet.
+pub(super) fn failed_over(order: &FailoverRegion, told: proto::FailoverRegionReply) -> Result<proto::FailoverCertificate, Anomaly> {
+    let Some(proto::failover_region_reply::Outcome::Certificate(told)) = told.outcome else { return Err(malformed()) };
     let same_loss = told.operation_id == order.loss && told.lost_cell == order.lost_cell.as_str() && told.manifest_digest == order.cut;
-    if !same_loss || told.databases.len() != order.databases.len() { return Err(malformed()); }
-    let databases = order.databases.iter().zip(&told.databases).map(|(named, ended)| {
-        if ended.lost_database_id != named.lost.0 || ended.replacement_database_id != named.replacement.0 { return Err(malformed()); }
-        Ok((*named, match ended.outcome.as_ref().ok_or_else(malformed)? {
-            Outcome::Serves(serves) => TakeOverEnd::Serves { covered: Version(serves.covered_version) },
-            Outcome::IdSpent(_) => TakeOverEnd::IdSpent,
-        }))
-    }).collect::<Result<_, Anomaly>>()?;
-    Ok(FailoverCertificate {
-        replacement_cell: CellName::try_from(told.replacement_cell.clone()).map_err(|_| malformed())?,
-        partner_region: told.partner_region.clone(), images_readable_until: Timestamp(told.images_readable_until_micros), databases,
-        signed: told,
-    })
+    let same_databases = told.databases.len() == order.databases.len() && order.databases.iter().zip(&told.databases).all(|(named, ended)| {
+        ended.lost_database_id == named.lost.0 && ended.replacement_database_id == named.replacement.0 && ended.outcome.is_some()
+    });
+    if same_loss && same_databases { Ok(told) } else { Err(malformed()) }
 }
 
 fn serving(database: DatabaseId, told: Option<proto::ServingScope>) -> Result<Serving, Anomaly> {
@@ -253,9 +244,7 @@ mod tests {
         };
         let answer = |outcome| proto::FailoverRegionReply { outcome: Some(outcome) };
         let certificate = |told| answer(proto::failover_region_reply::Outcome::Certificate(told));
-        let read = failed_over(&order, certificate(told.clone())).unwrap();
-        assert_eq!(read.databases[0].1, TakeOverEnd::Serves { covered: Version(9) });
-        assert_eq!(read.databases[1], (order.databases[1], TakeOverEnd::IdSpent));
+        assert_eq!(failed_over(&order, certificate(told.clone())).unwrap(), told);
         for other in [
             proto::FailoverCertificate { operation_id: vec![7; 16], ..told.clone() },
             proto::FailoverCertificate { manifest_digest: vec![7; 32], ..told.clone() },

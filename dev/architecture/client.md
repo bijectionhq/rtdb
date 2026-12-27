@@ -182,7 +182,7 @@ Feeds have four of their own, because a feed holds a stream for as long as it is
 A cell is reached over TLS with the certificate of the caller. Without TLS only a loopback address is accepted.
 
 A request names its database by its id, and the router of the cell finds the pool ([the boundary](bijection-boundary-endgame.md)).
-The client reads no route and no pool envelope.
+The client reads no pool envelope, and asks for the route only to learn which pool seals the evidence of a database.
 `DatabaseSession` owns the highest generation and bounded retries of an ordinary exact read for both clients.
 An adapter passes only unobserved, retryable failures to the session and retains custody of all other answers.
 Of a `Moved` the client keeps only the highest route generation, and sends it with each later request, so that the router passes over a route that it cached before the move.
@@ -200,7 +200,8 @@ The account is proved by the certificate of the connection or by a password. A c
 `failover_region` is the exception to both. It carries every order about a lost cell: read what can be taken over, take databases over into this one, and record that the lost cell is destroyed ([storage.md](storage.md)). Only an operator can give one.
 So the connections of that client lead to the operator listener of the cell's Control, under the certificate of an operator. A pool does not have the call.
 It has no patience of its own, because the images of the databases are read meanwhile. HTTP/2 pings end a send whose connection is gone.
-`FailoverCertificate::verify` checks the signature under a key that the caller has from the trust history of the cell.
+`AdminClient::failover_region` gives the order to take databases over, and no other yet.
+It verifies the certificate under the key of Control in the trust anchors of the replacement cell before it returns, and refuses the order where they name none ([what it verifies](#what-it-verifies)).
 
 Every order can be given again as it was and gets the first answer, so the client repeats it like a call that has the same effect however often it is sent.
 A create and a delete are told apart by their database, and the others by an `OrderKey`, which begins with its time and which RTDB forgets about a day after it.
@@ -378,17 +379,50 @@ The last follower of a selection ends its interest, and the last one of the hub 
 Without `HostedConfig::evidence` the client trusts the server that TLS authenticated.
 It checks that a reply names its database, its cut and its cursor, and verifies no signature.
 
-`WriterEvidence` holds the cell, the authority that certifies its writers, and the owner under whose name the handle submits.
-All three come from the installation, and never from a reply.
+`HandleEvidence` holds the `CellTrustAnchors` and the owner under whose name the handle submits.
+Both come from the installation, and never from a reply.
 
-- Each submission keeps the digest of its request, and `ReplyVerifier` judges the reply against it. A decision without a valid record is `Unknown`, and is not sent again on its own: the caller settles it.
+`CellTrustAnchors` names everything that a caller believes about one cell:
+
+| Anchor | What it judges |
+| --- | --- |
+| The name of the cell | Everything. One CA can certify the writers of several cells. |
+| `connection_ca_pem` | The connection, and evidence of this moment. |
+| `evidence_cas_pem` | The writers of the records that the cell or the caller still keeps. It contains the CAs of today. |
+| A `PoolKey` for each key that a pool had | What a pool states of its own work: purges, floors, raises and ends. No CA certifies the signer of a pool. |
+| The key of Control | The takeover of a lost cell. |
+
+`HostedDatabase::pool_key` asks the cell for the key of now, and only the connection vouches for it.
+Keep it apart from the evidence: a pool changes its key, and nobody tells an old one.
+
+With the anchors, each of these calls verifies its answer before it returns:
+
+| Call | Conclusion | What the caller keeps |
+| --- | --- | --- |
+| A submission | `CommitReceipt` | |
+| A read that asks to verify | `VerifiedCut` | |
+| `HostedDatabase::erase_progress` | `VerifiedPurgeReceipt`, once it is purged | `PurgeReceipt` |
+| `HostedDatabase::floor_inventory` | `VerifiedFloorInventory` | `FloorStatement` |
+| `Database::retained_floor` and `raise_floor`, under a capability | Their plain answer | |
+| `HostedDatabase::lineage` | `VerifiedLineage` | `LineageEnvelope` |
+| `HostedDatabase::database_end` | `VerifiedDatabaseEnd` | `DatabaseEnd` |
+| `AdminClient::failover_region` | `VerifiedRecoveryCertificate` | `RecoveryCertificate` |
+
+What the caller keeps is an envelope: bytes that only RTDB reads, and that prove nothing by themselves.
+`EvidenceVerifier::new(anchors)` reads one later. It asks no server and no clock, so it says that the statement was made, and not that it still holds.
+No call names a frame, a segment, a seal or a certificate authority of RTDB or Logkeeper.
+
+- Each submission keeps the digest of its request, and the reply is judged against it. A decision without a valid record is `Unknown`, and is not sent again on its own: the caller settles it.
 - A key that is erased stays `Forgotten`. The position and any frame beside it are verified, and prove nothing of the request.
 - A read that asks to verify also asks for the frame at the cut and for the signature over a committed prefix.
   The frame is mandatory. A follower holds no signature for a cut that the caller named and leaves it out, and then `is_committed` is false. A signature that is there and does not hold fails the read.
-- The statements of a pool signer, such as the status of an erase, are not part of `Database`. An adapter judges those with `rtdb-adapter-api::evidence`.
+- An answer that does not hold under the key that the handle learned last is judged once more under the key of now, because the pool can have changed it.
+- A pool seals nothing for a caller without a capability. `erase_progress` and `floor_inventory` need one. `retained_floor` and `raise_floor` verify the seal of their answer only for a caller that has one, and are the word of the server for any other.
+- A purge receipt names the erase and not its units. A purge without attested key custody does not verify.
+- An end carries the challenge that its call drew. A kept one can be old, and answer somebody else.
+  It is no permission to delete: whoever deletes on it reads the end on the head of the database too, with credentials of its own.
+- No restore is missing between two restores of a lineage. That the first one is the newest, that a restore was committed, and that the older ones are out of retention is the word of the server.
 - Feeds and Arrow scans are not verified. Their pages carry evidence that the client does not open.
-
-A caller that hands evidence to a third party keeps the reply itself, through `rtdb-adapter-api::evidence`. The handles are conclusions, and prove nothing to anyone else.
 
 ## Archives and replication
 
@@ -440,7 +474,7 @@ It is one database without a cell. Placement, pools, failover, a keeper quorum a
 `rtdb-client-api` is Foundation. It depends on the Arrow arrays and on `rtdb-derivation`, `rtdb-effects`, `rtdb-history`, `rtdb-typed` and `rtdb-value`.
 Another repository links neither `rtdb-derivation` nor `rtdb-history` ([internal crates](README.md#internal-crates)).
 `rtdb-client` is a protocol client.
-It uses Foundation, `rtdb-adapter-api` for the messages and codecs, `rtdb-trust` for the chain that `narrow_read_token` signs, and the Arrow crates for scans.
+It uses Foundation, `rtdb-adapter-api` for the messages and codecs, `rtdb-trust` for the chain that `narrow_read_token` signs, `rtdb-identity` for the authority that certifies the writers of a cell, and the Arrow crates for scans.
 `rtdb-embedded` and `rtdb-ffi` never link `rtdb-client`, `tonic` or `hyper`, directly or through another crate; `tools/crate-graph/ideal.py` refuses each.
 Both still reach `h2` and `rustls` through Logkeeper's network client.
 
@@ -449,7 +483,9 @@ Both still reach `h2` and `rustls` through Logkeeper's network client.
 - The installation adapter uses the shared channels, database session, queue, feed windows and reply decoders.
   It supplies the authority and signature policy and owns the tenant-specific operations beyond `Database`.
 - Bijection does not use `HostedDatabase` yet. Its adapter has to name features in the place of a set of builds before it meets a cell of this build.
-- No `VerifiedCut` or `CommitReceipt` of the client is tested against signed replies. The verifier under them is.
+- No `VerifiedCut`, `CommitReceipt`, purge receipt or lineage of the client is tested against signed replies. The verifier under each is, except for lineages of forks.
+- Bijection still judges evidence through `rtdb-history` and `rtdb-identity`. It can leave both once it uses `rtdb_client::evidence`.
+- The client reads neither the certified cut of a lost cell nor the recovery certificate of a database, and records no destroyed cell.
 - Bijection's `store_interests` can be deleted once it follows through `InterestHub`. Its delay between the last follower and the end of an interest has no counterpart here: a reader that comes back at once registers again.
 - The kept commits of a selection are bounded by their number and not by their bytes.
 - An embedded database shares no feed among its followers.

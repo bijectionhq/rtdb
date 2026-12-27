@@ -21,6 +21,7 @@ pub mod floors;
 pub mod fork_discard;
 #[path = "../../../wire/limit.rs"]
 pub mod limit;
+pub mod lineage;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod observation;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

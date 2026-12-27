@@ -477,7 +477,8 @@ Flight SQL and pgwire translate SQL requests and responses at session ports.
 The adapter bindings share the internal `protocol` module for request checks, refusals, evidence, and typed page projection.
 `rtdb-adapter-api` generates and owns the `rtdb.data.v1`, `rtdb.cell.v1`, `rtdb.operator.v1` and `rtdb.maintenance.v1` messages.
 `rtdb-client` answers `rtdb-client-api::Database` over `rtdb.data.v1` ([client.md](client.md)). It owns its connections, second copies, order of submissions, feeds, the interests that share one, retries, Arrow scans and the orders of `rtdb.admin.v1`.
-It uses Foundation, `rtdb-adapter-api` for the messages and their codecs, and from `rtdb-trust` the capability header, the narrowing of a chain and the names of rights and orders.
+It uses Foundation, `rtdb-adapter-api` for the messages and their codecs, from `rtdb-trust` the capability header, the narrowing of a chain and the names of rights and orders, and from `rtdb-identity` the authority that certifies the writers of a cell.
+Its module `evidence` is the one judge of a cell's evidence for another repository, which names neither `rtdb-history` nor `rtdb-identity`.
 Control alone serves `Operator` and data nodes receive its internal maintenance calls on the peer plane.
 The service schemas publicly import their domain messages from `rust/proto/data/` and `rust/proto/cell/`.
 `rtdb-adapter-api::typed` owns the typed message and Arrow row codecs.
@@ -659,6 +660,7 @@ The layer permissions alone would admit some of them, so each is its own rule in
 
 These crates own the storage model, and only RTDB links them.
 Another repository reads and keeps archives through `rtdb-client-api::archive`, and names a pin or a floor by the types that `rtdb-client-api` exports.
+It judges evidence through `rtdb_client::evidence`, and holds the conclusions of `rtdb-client-api::evidence`.
 
 **Internal to RTDB.** `rtdb-derivation`, `rtdb-history`.
 

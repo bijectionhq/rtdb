@@ -308,6 +308,11 @@
 -- A page of changes names the cursor that it follows and the cut that it reaches, in an embedded and in a hosted database alike.
 -- A read that asks for the record at its cut is answered with the digest of the record that the writer of the database made there, the birth of a fork and the marker of a restore included.
 -- An embedded database answers it from its own log and names itself as the writer. It never passes for a certified one, and refuses a read that asks for a certified writer.
+-- A hosted client that holds trust anchors verifies an answer that is evidence before it returns the answer. An answer that does not verify settles nothing, and after an order its effect is not known.
+-- The anchors come from the installation and never from an answer: the name of the cell, its CAs of today and of its retained evidence, each key of a pool, and the key of Control.
+-- The CAs certify the writers of records. A purge, a floor, a raise and an end are the word of the signer of a pool, whose key only an authenticated connection to the cell tells. The takeover of a lost cell is the word of Control.
+-- The client keeps such an answer as bytes that it can verify again without a server. That shows that the statement was made, and not that it still holds.
+-- Between two restores that a lineage shows none is missing. That the first one is the newest is the word of the server.
 -- The hosted client accepts one complete committed Rows answer for the requested database and position, and bounds the bytes and the memory of a reply before it decodes it.
 -- Only a refusal of the size of a page is answered by a page of half its rows at the same cursor; a single row that is too large ends the scan.
 -- Followers of equal selections share one interest of one change feed. A follower whose cursor lies below what the feed tells of its selection reads the gap from the history before it joins, so each follower is told every selected commit after its cursor once and in order.
