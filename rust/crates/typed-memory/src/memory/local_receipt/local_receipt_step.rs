@@ -145,3 +145,40 @@ pub(super) fn entry_agrees(same_time: bool, committed: Option<bool>) -> bool {
 pub(super) fn attests_purge(own: bool, volatile: bool) -> bool {
     own && volatile
 }
+
+/// Resolve a cut to the local decision that can witness it. Zero denotes
+/// genesis. A fork may have skipped every position up to its parent's root.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out == Some(0u64)) <==> (at == 0 && birth == 0),
+    at == birth && at != 0 ==> (
+        out.is_some() <==> (first matches Some(pos) && at < pos && pos <= head)),
+    at == birth && at != 0 && out.is_some() ==> first == out,
+    at != birth && at != 0 ==> ((out == Some(at)) <==> (birth < at && signable(first, head, at))),
+    at != birth && out.is_some() ==> out == Some(at),
+))]
+pub(super) fn witness(at: u64, birth: u64, first: Option<u64>, head: u64) -> Option<u64> {
+    if at == 0 {
+        return if birth == 0 { Some(0) } else { None };
+    }
+    if at == birth {
+        return match first {
+            Some(pos) if at < pos && pos <= head => Some(pos),
+            _ => None,
+        };
+    }
+    if birth < at && is_signable(first, head, at) { Some(at) } else { None }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn birth_skips_inherited_positions_and_never_wraps() {
+    assert_eq!(witness(0, 0, None, 0), Some(0));
+    assert_eq!(witness(0, 5, Some(14), 14), None);
+    assert_eq!(witness(5, 5, Some(14), 14), Some(14));
+    assert_eq!(witness(5, 5, Some(5), 14), None);
+    assert_eq!(witness(6, 5, Some(14), 14), None);
+    assert_eq!(witness(15, 5, Some(14), 14), None);
+    assert_eq!(witness(u64::MAX - 1, u64::MAX - 1, Some(u64::MAX), u64::MAX), Some(u64::MAX));
+    assert_eq!(witness(u64::MAX, u64::MAX, None, u64::MAX), None);
+    assert_eq!(witness(u64::MAX, 5, Some(6), u64::MAX), Some(u64::MAX));
+}

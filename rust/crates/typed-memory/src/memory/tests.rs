@@ -16174,6 +16174,15 @@ fn historical_birth_separates_exact_cuts_from_minimums_and_skips_the_parent_root
     ] {
         let mut branch = parent.fork_with_birth([id; 16], cut, [1; 32], share).unwrap();
         assert_eq!(branch.first_frame_position(), Some(22));
+        use super::local_receipt::CutWitness;
+        let digest = branch.local_retained_frame(22).unwrap().1;
+        assert_eq!(branch.retained_witness(cut), Some(CutWitness::Birth { position: 22, digest }));
+        assert_eq!(branch.retained_witness(22), Some(CutWitness::Record { digest }));
+        assert_eq!(branch.historical_witness(23), None);
+        if cut < 21 {
+            assert_eq!(branch.historical_witness(21), None);
+            assert_eq!(branch.retained_witness(21), None);
+        }
         let birth = TimedCut { basis: Cut::new([id; 16], cut), system_time: Timestamp(cut as i64) };
         assert!(branch.admits_stamp(birth));
         assert!(branch.admits_stamp(branch.cut()));

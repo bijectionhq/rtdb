@@ -81,7 +81,39 @@ impl Writer {
     }
 }
 
+/// The writer's witness for an admitted cut. A birth points to the first
+/// local frame, which can be several positions past the inherited cut.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum CutWitness<D> {
+    Genesis,
+    Birth { position: u64, digest: D },
+    Record { digest: D },
+}
+
 impl MemoryDatabase {
+    /// Compare a previously authenticated receipt to any frame still
+    /// retained. A missing digest cannot authorize a fresh receipt.
+    pub fn historical_witness(&self, at: u64) -> Option<CutWitness<Option<[u8; 32]>>> {
+        let frame = step::witness(at, self.birth_position(), self.first_frame_position(), self.head)?;
+        if frame == 0 { return Some(CutWitness::Genesis); }
+        let digest = self.local_retained_frame(frame).map(|(_, digest)| digest);
+        Some(if frame == at {
+            CutWitness::Record { digest }
+        } else {
+            CutWitness::Birth { position: frame, digest }
+        })
+    }
+
+    /// Issue only from the retained cut and its own retained witness.
+    pub fn retained_witness(&self, at: u64) -> Option<CutWitness<[u8; 32]>> {
+        self.retained_stamp(at)?;
+        Some(match self.historical_witness(at)? {
+            CutWitness::Genesis => CutWitness::Genesis,
+            CutWitness::Birth { position, digest } => CutWitness::Birth { position, digest: digest? },
+            CutWitness::Record { digest } => CutWitness::Record { digest: digest? },
+        })
+    }
+
     fn local_key(&self) -> LocalKey { LocalKey::derive(&self.key, &self.id) }
 
     pub fn local_writer(&self) -> Writer {
