@@ -13,8 +13,8 @@ use rtdb_value::{coord::HistoryFloor, id::TableRef, timestamp::Timestamp};
 
 /// Read refusal returned by [`check_history_floor`].
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Refusal {
     BelowFloor { floor: u64 },
     UnknownHistoryFloor,

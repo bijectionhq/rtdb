@@ -27,6 +27,7 @@ use crate::{
 mod admission;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod place_census_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod stored;
 
 pub enum Start {

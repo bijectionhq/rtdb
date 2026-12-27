@@ -10,6 +10,7 @@ use crate::derived::KindId;
 #[path = "vector_index_spec_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod vector_index_spec_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod stored;
 pub use stored::Method;
 

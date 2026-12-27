@@ -20,16 +20,20 @@ pub const INVALID_ENTRY: Code = Code::new("rtdb.history/invalid-entry", Kind::In
 pub const INVALID_RESTORE: Code = Code { name: "rtdb.history/invalid-restore", kind: Kind::Fault(FaultKind::Internal) };
 pub const MISSING_SNAPSHOT: Code = Code::new("rtdb.history/missing-snapshot", Kind::Incorrect(IncorrectKind::Invalid));
 pub const SPLIT_FILTER: Code = Code::new("rtdb/split-filter", Kind::Fault(FaultKind::Internal));
-pub const FRAME_HEADER: Code = Code::new("rtdb.adapter/frame-header", Kind::Fault(FaultKind::Internal));
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_spec)]
+pub const FRAME_HEADER: Code = Code { name: "rtdb.adapter/frame-header", kind: Kind::Fault(FaultKind::Internal) };
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_spec)]
 pub const FRAME_EXTENSION_UNSUPPORTED: Code =
-    Code::new("rtdb/frame-extension-unsupported", Kind::Unsupported(UnsupportedKind::Unsupported));
+    Code { name: "rtdb/frame-extension-unsupported", kind: Kind::Unsupported(UnsupportedKind::Unsupported) };
 /// The requested cut still needs a verifying certificate (R79 §3.5).
 pub const CERTIFICATE_REQUIRED: Code = Code::new("rtdb.shard/certificate-required", Kind::Busy(BusyKind::Busy));
 
 #[cfg_attr(verus_keep_ghost, vstd::prelude::verus_spec)]
 pub const SHARD_FRAME_UNSUPPORTED: Code = Code { name: "rtdb/shard-frame-unsupported", kind: Kind::Unsupported(UnsupportedKind::Unsupported) };
-pub const STREAM_MISALIGNED: Code = Code::new("rtdb/stream-misaligned", Kind::Fault(FaultKind::Internal));
-pub const VERSION_UNMAPPED: Code = Code::new("rtdb/version-unmapped", Kind::Fault(FaultKind::Internal));
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_spec)]
+pub const STREAM_MISALIGNED: Code = Code { name: "rtdb/stream-misaligned", kind: Kind::Fault(FaultKind::Internal) };
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_spec)]
+pub const VERSION_UNMAPPED: Code = Code { name: "rtdb/version-unmapped", kind: Kind::Fault(FaultKind::Internal) };
 
 /// The head or the evidence was written under another replication policy than this node runs. It is no damage, and a node with the
 /// right policy judges it. No later try on this node does.

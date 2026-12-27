@@ -13,7 +13,7 @@ verify = true
 # Deterministic sweeps only. Requires the active test-support simulation guard.
 dst-fast-crypto = []
 test-support = ["rtdb-effects/deterministic"]
-verus = ["rtdb-value/verus"]
+verus = ["rtdb-effects/verus", "rtdb-value/verus"]
 
 [dependencies]
 aes-siv = "0.7"

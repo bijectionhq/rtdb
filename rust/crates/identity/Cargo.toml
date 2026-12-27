@@ -16,6 +16,8 @@ verus = [
     "rtdb-budget/verus",
     "rtdb-crypto/verus",
     "rtdb-domain/verus",
+    "rtdb-effects/verus",
+    "rtdb-net/verus",
     "rtdb-store/verus",
     "rtdb-value/verus",
 ]

@@ -11,7 +11,7 @@ verify = true
 
 [features]
 grpc = ["dep:tonic"]
-verus = ["rtdb-value/verus", "rtdb-domain/verus"]
+verus = ["rtdb-domain/verus", "rtdb-effects/verus", "rtdb-value/verus"]
 
 [dependencies]
 rtdb-domain.workspace = true

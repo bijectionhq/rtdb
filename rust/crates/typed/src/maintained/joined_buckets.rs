@@ -16,7 +16,7 @@ use vstd::{
     std_specs::{btree::*, cmp::{OrdSpec, PartialOrdSpec}, iter::IteratorSpec},
 };
 
-use super::joined_page::{JoinedPage, PartnerStored, page};
+use super::joined_page::{self, JoinedPage, PartnerStored};
 #[cfg(verus_keep_ghost)]
 use super::joined_page::{ends, joined, missing_payload, shown, starts, unpaired};
 use crate::query::join_mode::Mode;
@@ -134,7 +134,7 @@ proof fn a_walk_gives_the_partners<K: Ord, V>(bucket: &BTreeMap<K, V>, seen: Seq
         seen.len() == partners_of(Some(bucket)).len(),
         forall|i: int| 0 <= i < seen.len() ==> *#[trigger] seen[i] == partners_of(Some(bucket))[i],
 {
-    axiom_key_obeys_cmp_spec_meaning::<K>();
+    broadcast use axiom_key_obeys_cmp_spec_meaning;
     let keys = choose|keys: Seq<K>| #![trigger increasing_seq(keys)] {
         &&& increasing_seq(keys)
         &&& keys.to_set() == bucket@.dom()
@@ -196,7 +196,7 @@ fn first_partners<'a, K: Ord, R>(
     while joined_buckets_step::needs_partner(found.len(), limit) {
         let Some(partner) = values.next() else { return joined_buckets_step::exhausted(found) };
         #[cfg(verus_keep_ghost)]
-        proof! { assert(all.skip(found@.len() as int).drop_first() =~= all.skip(found@.len() + 1)); }
+        proof! { assert(all.skip(found@.len() as int).drop_first() =~= all.skip((found@.len() + 1) as int)); }
         found = joined_buckets_step::append(found, partner);
     }
     (found, bucket.len() > most)
@@ -240,7 +240,7 @@ pub(super) fn bucket_page<'a, K: Ord, R>(
     };
     #[cfg(verus_keep_ghost)]
     proof_with! { Ghost(all_partners(lefts@)) }
-    let out = page(mode, limit, lefts.len(), any, first);
+    let out = joined_page::page(mode, limit, lefts.len(), any, first);
     out
 }
 

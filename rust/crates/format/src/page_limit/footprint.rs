@@ -9,7 +9,8 @@ use vstd::prelude::*;
         out is Some <==> (start <= end && end <= length),
         out matches Some(pair) ==> (
             pair.0 as int == end as int - start as int
-            && pair.0 as int <= 8 * pair.1 as int < pair.0 as int + 8
+            && pair.0 as int <= 8 * (pair.1 as int)
+            && 8 * (pair.1 as int) < (pair.0 as int) + 8
         ),
 ))]
 pub(super) fn span(start: usize, end: usize, length: usize) -> Option<(usize, usize)> {

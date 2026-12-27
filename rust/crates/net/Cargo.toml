@@ -13,7 +13,7 @@ verify = true
 [features]
 # The fault decorator `faulty::Faulty`, over the one deterministic pipe (`logkeeper_net::SimWire`).
 test-support = ["logkeeper-net/sim-wire"]
-verus = ["bijection-effects/verus", "rtdb-crypto/verus", "rtdb-effects/verus", "rtdb-value/verus"]
+verus = ["bijection-effects/verus", "logkeeper-net/verus", "logkeeper-proto/verus", "rtdb-crypto/verus", "rtdb-effects/verus", "rtdb-value/verus"]
 
 [dependencies]
 bijection-effects.workspace = true

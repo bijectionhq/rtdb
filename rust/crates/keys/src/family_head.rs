@@ -18,6 +18,7 @@ pub mod erase_seal;
 pub mod recovery;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod retired_floor;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod stored;
 
 const HEADER_PURPOSE: &[u8] = b"rtdb.family-head/v1\0";

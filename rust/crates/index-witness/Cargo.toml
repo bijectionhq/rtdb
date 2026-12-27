@@ -10,7 +10,7 @@ publish.workspace = true
 verify = true
 
 [features]
-verus = ["rtdb-index/verus", "rtdb-value/verus"]
+verus = ["rtdb-index/verus", "rtdb-text/verus", "rtdb-text-epochs/verus", "rtdb-value/verus"]
 
 [dependencies]
 arrow-buffer.workspace = true

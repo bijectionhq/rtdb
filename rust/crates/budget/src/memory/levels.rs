@@ -287,7 +287,7 @@ pub open spec fn counters<C, T, E, L>(level: Level<C, T, E, L>) -> int
         Up::Under(parent) | Up::Shared(parent, _) => {
             if parent.depth + 1 == level.depth {
                 let above = counters(*parent);
-                if above > 0 { above + if level.up is Shared { 2 } else { 1 } } else { 0 }
+                if above > 0 { above + if level.up is Shared { 2int } else { 1int } } else { 0 }
             } else { 0 }
         },
         Up::Beyond(_, _) | Up::Prepaid(_, _) => 0,

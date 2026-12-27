@@ -11,7 +11,22 @@ verify = true
 
 [features]
 test-support = []
-verus = ["bijection-effects/verus", "logkeeper-contract/verus", "rtdb-domain/verus", "rtdb-history/verus", "rtdb-value/verus"]
+verus = [
+    "bijection-effects/verus",
+    "keyhome/verus",
+    "logkeeper-contract/verus",
+    "logkeeper-durable/verus",
+    "logkeeper-proto/verus",
+    "rtdb-blob/verus",
+    "rtdb-crypto/verus",
+    "rtdb-domain/verus",
+    "rtdb-effects/verus",
+    "rtdb-history/verus",
+    "rtdb-index/verus",
+    "rtdb-reclaim/verus",
+    "rtdb-seal/verus",
+    "rtdb-value/verus",
+]
 
 [dependencies]
 bijection-effects.workspace = true

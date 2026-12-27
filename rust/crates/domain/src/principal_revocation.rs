@@ -324,8 +324,18 @@ impl<At: Copy> RevocationRows<At> {
             return if held.0.same(&row) { Taken::Held } else { Taken::Conflicting };
         }
         #[cfg(verus_keep_ghost)]
+        proof_decl! { let ghost inserted = row; }
+        #[cfg(verus_keep_ghost)]
         proof! { arrays_are_ordered::<32>(); }
         self.rows.insert(row.principal, (row, at));
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            if old(self).of_one(cell@) {
+                assert forall|p: Digest| #[trigger] self.holds(p) implies self.row(p).of_cell() == cell@ by {
+                    if p != inserted.digest() { assert(old(self).holds(p)); }
+                }
+            }
+        }
         Taken::Held
     }
 }
@@ -359,7 +369,14 @@ impl PrincipalRevocations {
     pub fn cell(&self) -> &str { self.cell.as_str() }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> forall|p: Digest| !(#[trigger] self.held().holds(p))))]
-    pub fn is_empty(&self) -> bool { self.rows.is_empty() }
+    pub fn is_empty(&self) -> bool {
+        let empty = self.rows.is_empty();
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|p: Digest| #[trigger] self.held().holds(p) == self.rows.holds(p) by {}
+        }
+        empty
+    }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         self.stands() ==> match out {
@@ -385,7 +402,7 @@ impl PrincipalRevocations {
         #[cfg(verus_keep_ghost)]
         proof! {
             arrays_are_ordered::<32>();
-            axiom_key_obeys_cmp_spec_meaning::<Digest>();
+            broadcast use axiom_key_obeys_cmp_spec_meaning;
         }
         let mut left = accepted.rows.rows.values();
         #[cfg(verus_keep_ghost)]
@@ -480,7 +497,7 @@ impl PrincipalRevocations {
         #[cfg(verus_keep_ghost)]
         proof! {
             arrays_are_ordered::<32>();
-            axiom_key_obeys_cmp_spec_meaning::<Digest>();
+            broadcast use axiom_key_obeys_cmp_spec_meaning;
         }
         let mut new_rows: Vec<&'a TerminalPrincipalRevocation> = Vec::new();
         let mut left = observed.rows.rows.values();

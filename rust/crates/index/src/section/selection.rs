@@ -140,7 +140,7 @@ pub(super) closed spec fn has_room<T>(net: Net<T>) -> bool {
     -85070591730234615865843651857942052864 <= net.sum <= 85070591730234615865843651857942052864
 }
 
-pub(crate) proof fn a_sum_has_room<T>(net: Net<T>, parts: Seq<(int, bool, T)>)
+pub(super) proof fn a_sum_has_room<T>(net: Net<T>, parts: Seq<(int, bool, T)>)
     requires
         folds(net, parts),
         parts.len() <= 0x4000_0000_0000_0000,

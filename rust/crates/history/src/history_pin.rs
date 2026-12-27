@@ -1074,12 +1074,12 @@ fn is_paid_by(pin: &HistoryPinState, payer: Payer) -> bool {
 /// quota is refused with the account's name, then at its end, then against its class (`Budget.classes_admit_one`,
 /// `Budget.slots quota`). It is the one admission of a feed pin ([`fold_pin`]) and of a cursor enrollment ([`fold_cursor_pin`]).
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is Ok <==> account_fits(pin, pins@, witnessed) && !pin.expires.passed(witnessed) && class_fits(pin, pins@, limits, witnessed),
+    out is Ok <==> account_fits(*pin, pins@, witnessed) && !pin.expires.passed(witnessed) && class_fits(*pin, pins@, limits, witnessed),
     match out {
         Ok(()) => true,
-        Err(Refused::AccountFull(account)) => pin.account == Some(account) && !account_fits(pin, pins@, witnessed),
+        Err(Refused::AccountFull(account)) => pin.account == Some(account) && !account_fits(*pin, pins@, witnessed),
         Err(Refused::Ended) => pin.expires.passed(witnessed),
-        Err(Refused::ClassFull) => !class_fits(pin, pins@, limits, witnessed),
+        Err(Refused::ClassFull) => !class_fits(*pin, pins@, limits, witnessed),
         Err(_) => false,
     },
 ))]
@@ -1207,9 +1207,9 @@ fn cursor_asks(
 /// one's cut, so the floor never moves down and no gap opens, and it has its own fixed window: the old hold's deadline is dropped
 /// with it, never extended.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    held is None ==> (out is Ok <==> account_fits(pin, pins@, witnessed) && !pin.expires.passed(witnessed)
-        && class_fits(pin, pins@, limits, witnessed)),
-    held matches Some(held) ==> (out is Ok ==> goes_on(held, pin) && held.expires.0 <= pin.expires.0),
+    held is None ==> (out is Ok <==> account_fits(*pin, pins@, witnessed) && !pin.expires.passed(witnessed)
+        && class_fits(*pin, pins@, limits, witnessed)),
+    held matches Some(held) ==> (out is Ok ==> goes_on(held, *pin) && held.expires.0 <= pin.expires.0),
     held matches Some(held) ==> (out matches Err(refused) ==> refused is OtherHold),
 ))]
 fn enroll(
@@ -1534,7 +1534,7 @@ fn reads_on(held: HistoryPinState, pin: HistoryPinState) -> bool {
 /// and its end: an acknowledgement never makes a consumer's hold longer.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out ==> goes_on(held, pin) && held.after != pin.after,
-    out ==> pin == HistoryPinState { time: pin.time, after: pin.after, settling: pin.settling, account: pin.account, ..held },
+    out ==> pin == (HistoryPinState { time: pin.time, after: pin.after, settling: pin.settling, account: pin.account, ..held }),
     goes_on(held, pin) && held.after != pin.after
         && pin == (HistoryPinState { time: pin.time, after: pin.after, settling: pin.settling, account: pin.account, ..held }) ==> out,
 ))]

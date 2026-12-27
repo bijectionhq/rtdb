@@ -69,6 +69,7 @@ pub open spec fn shares<T: Known, Share: Fn(&T) -> T>(share: Share) -> bool {
 #[cfg(all(verus_keep_ghost, feature = "verus"))]
 #[verifier::external]
 mod believed {
+    use vstd::prelude::*;
     vstd::prelude::verus! {
         #[verifier::external]
         impl<T> super::Known for T {

@@ -61,7 +61,7 @@ pub(super) fn collect_root<T, E>(roots: Vec<T>, item: Result<T, E>) -> Result<Ve
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (can_build(count)),
+    ensures out <==> (can_build(count as int)),
 ))]
 pub(super) fn has_anchors(count: usize) -> bool {
     count != 0

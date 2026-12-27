@@ -15,6 +15,7 @@ use rtdb_value::{codec::{image, read_image}, error::{Anomaly, IncorrectKind, Kin
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod read_token_step;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod stored;
 
 const LOCATOR_BYTES: usize = read_token_step::locator_width(16, 32);

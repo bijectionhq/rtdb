@@ -19,6 +19,7 @@ use crate::submit::{Mutation, Refusal};
 mod floor;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod held;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod stored;
 pub use floor::GenerationFloor;
 use floor::{Denied, floor_at};

@@ -26,8 +26,8 @@ pub(super) open spec fn inside(reaches: bool, source: Option<usize>) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires offset(source, place) <= usize::MAX,
-    ensures out == offset(source, place), out == span_row_spec(source, place as nat),
+    requires offset(source, place as int) <= usize::MAX,
+    ensures out == offset(source, place as int), out == span_row_spec(source, place as nat),
 ))]
 pub(super) fn source_row(source: Option<usize>, place: usize) -> usize {
     match source {

@@ -97,7 +97,7 @@ pub open spec fn marks_of_slots(stems: Dictionary, slots: Slots) -> u64 {
 pub open spec fn marks_of_list(stems: Stems) -> u64 { raised_by(unions(), 0u64, marks(stems.list())) }
 
 /// The stored form.
-pub(super) open spec fn laid(lattice: CompiledLabelLattice) -> Seq<u8> {
+pub(crate) open(super) spec fn laid(lattice: CompiledLabelLattice) -> Seq<u8> {
     match lattice {
         CompiledLabelLattice::Compact { stems, pages } =>
             seq![(*stems).list().len() as u8] + joined(views((*stems).list())) + joined(slot_entries(pages@)),

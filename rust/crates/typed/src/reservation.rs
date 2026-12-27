@@ -25,6 +25,7 @@ mod book;
 #[allow(clippy::indexing_slicing, clippy::arithmetic_side_effects, reason = "Verus proves every index in bounds and every sum in range.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod stock;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod stored;
 
 pub use book::{AfterConflict, Book, Check, ConflictId, Grant, Refusal, Reservation, RestoreFence, Rival, Succession, Ticket};

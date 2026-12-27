@@ -19,6 +19,8 @@ use arrow_buffer::i256;
 use rtdb_value::index_key::{KeyRange, KeyRanges, KeySpan, skip_ordered_place};
 use rtdb_value::{byte_reader::Reader, error::{Anomaly, Result}, field::array as take};
 use sha2::{Digest, Sha256};
+#[cfg(all(verus_keep_ghost, feature = "verus"))]
+use vstd::prelude::verus_spec;
 
 use super::moved_entry::{self, EntryStamps, Stamp};
 use super::projection::VersionId;
@@ -239,6 +241,7 @@ impl SectionSummary {
 /// The valid-time slice over which a ranked entry asserts or retracts its version.
 /// The slice is a key suffix, so compaction can cancel entries only over the same slice.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub struct ValidSlice {
     pub from: i64,
     pub to: i64,

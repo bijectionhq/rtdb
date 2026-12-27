@@ -63,7 +63,7 @@ pub(super) fn point_limit(points: u32) -> usize {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == if interpolate { 3 } else { 1 },
+    ensures out == if interpolate { 3usize } else { 1usize },
 ))]
 pub(super) fn geodesic_steps(interpolate: bool) -> usize {
     if interpolate { 3 } else { 1 }

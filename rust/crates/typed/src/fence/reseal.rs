@@ -200,7 +200,7 @@ pub(super) fn touches(seal: Seal, span: FenceSpan) -> bool {
     !apart
 }
 
-/// Goes on to `to`, over lineages that `old` holds for. No end of the span lies between.
+/// Goes on to `to`, over lineages that `prior` holds for. No end of the span lies between.
 #[cfg_attr(verus_keep_ghost, verus_spec(
     requires
         sound(span), lined(span.start().ledger, old(cuts)@, old(stretches)@), on(span.start().ledger, to),
@@ -211,10 +211,10 @@ pub(super) fn touches(seal: Seal, span: FenceSpan) -> bool {
         final(cuts)@[0] == old(cuts)@[0],
         place(final(cuts)@.last()) == (if place(old(cuts)@.last()) < place(to) { place(to) } else { place(old(cuts)@.last()) }),
         forall|held: Seq<Seal>| #[trigger] told(old(cuts)@, old(stretches)@, held, span)
-            && (forall|n: int| place(old(cuts)@.last()) <= n < place(to) ==> #[trigger] state(held, n, old))
+            && (forall|n: int| place(old(cuts)@.last()) <= n < place(to) ==> #[trigger] state(held, n, prior))
             ==> told(final(cuts)@, final(stretches)@, held, span),
 ))]
-fn extend(cuts: &mut Vec<FenceUpper>, stretches: &mut Vec<Stretch>, to: FenceUpper, old: Option<u64>, span: FenceSpan) {
+fn extend(cuts: &mut Vec<FenceUpper>, stretches: &mut Vec<Stretch>, to: FenceUpper, prior: Option<u64>, span: FenceSpan) {
     #[cfg(verus_keep_ghost)]
     proof_decl! { let ghost cut = cuts@; let ghost had = stretches@; let ghost ledger = span.start().ledger; }
     let last = cuts[cuts.len() - 1];
@@ -223,14 +223,14 @@ fn extend(cuts: &mut Vec<FenceUpper>, stretches: &mut Vec<Stretch>, to: FenceUpp
     if !below(last, to) { return; }
     let covered = !below(last, FenceUpper::To(span.from())) && below(last, span.upper());
     cuts.push(to);
-    stretches.push(Stretch { old, covered });
+    stretches.push(Stretch { old: prior, covered });
     #[cfg(verus_keep_ghost)]
     proof! {
         assert forall|i: int, j: int| 0 <= i < j < cuts@.len() implies place(#[trigger] cuts@[i]) < place(#[trigger] cuts@[j]) by {
             if j == cut.len() && i < cut.len() - 1 { assert(place(cut[i]) < place(cut[cut.len() - 1])); }
         }
         assert forall|held: Seq<Seal>| #[trigger] told(cut, had, held, span)
-            && (forall|n: int| place(cut.last()) <= n < place(to) ==> #[trigger] state(held, n, old))
+            && (forall|n: int| place(cut.last()) <= n < place(to) ==> #[trigger] state(held, n, prior))
             implies told(cuts@, stretches@, held, span) by {
             assert forall|i: int, n: int| 0 <= i < stretches@.len() && place(cuts@[i]) <= n < place(cuts@[i + 1]) implies
                 #[trigger] state(held, n, (#[trigger] stretches@[i]).old) && takes(span, n) == stretches@[i].covered by {
@@ -238,7 +238,7 @@ fn extend(cuts: &mut Vec<FenceUpper>, stretches: &mut Vec<Stretch>, to: FenceUpp
                     assert(cuts@[i] == cut[i] && cuts@[i + 1] == cut[i + 1] && stretches@[i] == had[i]);
                     assert(state(held, n, had[i].old));
                 } else {
-                    assert(state(held, n, old));
+                    assert(state(held, n, prior));
                 }
             }
         }
@@ -255,16 +255,16 @@ fn extend(cuts: &mut Vec<FenceUpper>, stretches: &mut Vec<Stretch>, to: FenceUpp
         final(cuts)@[0] == old(cuts)@[0],
         place(final(cuts)@.last()) == place(to),
         forall|held: Seq<Seal>| #[trigger] told(old(cuts)@, old(stretches)@, held, span)
-            && (forall|n: int| place(old(cuts)@.last()) <= n < place(to) ==> #[trigger] state(held, n, old))
+            && (forall|n: int| place(old(cuts)@.last()) <= n < place(to) ==> #[trigger] state(held, n, prior))
             ==> told(final(cuts)@, final(stretches)@, held, span),
 ))]
-fn go_on(cuts: &mut Vec<FenceUpper>, stretches: &mut Vec<Stretch>, to: FenceUpper, old: Option<u64>, span: FenceSpan) {
+fn go_on(cuts: &mut Vec<FenceUpper>, stretches: &mut Vec<Stretch>, to: FenceUpper, prior: Option<u64>, span: FenceSpan) {
     let from = FenceUpper::To(span.from());
     #[cfg(verus_keep_ghost)]
     proof! { assert(on(span.start().ledger, from)); }
-    if below(from, to) { extend(cuts, stretches, from, old, span); }
-    if below(span.upper(), to) { extend(cuts, stretches, span.upper(), old, span); }
-    extend(cuts, stretches, to, old, span);
+    if below(from, to) { extend(cuts, stretches, from, prior, span); }
+    if below(span.upper(), to) { extend(cuts, stretches, span.upper(), prior, span); }
+    extend(cuts, stretches, to, prior, span);
 }
 
 /// What stands in the place of the seals that the new one touches, `held` in their order. A new seal takes a lineage that had

@@ -12,7 +12,7 @@ use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
 verus! {
 pub open spec fn sign_of(count: i128) -> i128 {
-    if count > 0 { 1 } else if count < 0 { -1 } else { 0 }
+    if count > 0 { 1i128 } else if count < 0 { -1i128 } else { 0i128 }
 }
 
 /// A record goes behind the last one of its source, under the label that the source has.

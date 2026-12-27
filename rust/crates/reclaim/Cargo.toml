@@ -10,7 +10,7 @@ publish.workspace = true
 verify = true
 
 [features]
-verus = ["rtdb-blob/verus", "rtdb-value/verus"]
+verus = ["rtdb-blob/verus", "rtdb-effects/verus", "rtdb-value/verus"]
 
 [dependencies]
 rtdb-blob.workspace = true

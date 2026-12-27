@@ -101025,11 +101025,6 @@
         "rtdb_trust::access_step::lifecycle_admits": "rust/crates/trust/src/access_step.rs",
         "rtdb_trust::access_step::lifecycle_holds": "rust/crates/trust/src/access_step.rs",
         "rtdb_trust::access_step::orders_databases": "rust/crates/trust/src/access_step.rs",
-        "rtdb_trust::actor::layout::of_actor": "rust/crates/trust/src/actor/layout.rs",
-        "rtdb_trust::actor::layout::of_authority": "rust/crates/trust/src/actor/layout.rs",
-        "rtdb_trust::actor::layout::of_grant": "rust/crates/trust/src/actor/layout.rs",
-        "rtdb_trust::actor::layout::put_label_set": "rust/crates/trust/src/actor/layout.rs",
-        "rtdb_trust::actor::layout::put_labels": "rust/crates/trust/src/actor/layout.rs",
         "rtdb_trust::authorization::decision::advance": "rust/crates/trust/src/authorization/decision.rs",
         "rtdb_trust::authorization::decision::authorize": "rust/crates/trust/src/authorization/decision.rs",
         "rtdb_trust::authorization::decision::copy_actor_bound": "rust/crates/trust/src/authorization/decision.rs",
@@ -101118,7 +101113,6 @@
         "rtdb_trust::receipt_namespace::f2::birth_step::same": "rust/crates/trust/src/receipt_namespace/f2/birth_step.rs",
         "rtdb_trust::receipt_namespace::f2::preimage::encode": "rust/crates/trust/src/receipt_namespace/f2/preimage.rs",
         "rtdb_trust::receipt_namespace::f2::preimage::encode_epoch": "rust/crates/trust/src/receipt_namespace/f2/preimage.rs",
-        "rtdb_trust::receipt_namespace::owner::digest": "rust/crates/trust/src/receipt_namespace/owner.rs",
         "rtdb_trust::rights::grant_step::grant": "rust/crates/trust/src/rights/grant_step.rs",
         "rtdb_trust::rights::set::Right::ordinal": "rust/crates/trust/src/rights/set.rs",
         "rtdb_trust::rights::set::RightSet::bits": "rust/crates/trust/src/rights/set.rs",
@@ -101262,7 +101256,11 @@
           "find": "write: used.writes || matches!(path, WritePath::Session),",
           "replace": "write: used.writes,"
         }
-      }
+      },
+      "areas_only": [
+        "rust/crates/trust/src/actor/layout.rs",
+        "rust/crates/trust/src/receipt_namespace/owner.rs"
+      ]
     },
     "rust/crates/tx": {
       "areas_only": [

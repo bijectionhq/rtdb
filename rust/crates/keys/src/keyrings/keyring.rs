@@ -38,6 +38,7 @@ mod keyring_step;
 mod rotation;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod stored;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod successor_fields;
 
 use commit_step::{BaseStep, Unanswered};

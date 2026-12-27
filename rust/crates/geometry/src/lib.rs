@@ -62,7 +62,10 @@ pub use operations::GeometryOperation;
 /// Largest admitted absolute WGS84 ellipsoidal height, in metres.
 pub const HEIGHT_LIMIT_METRES: f64 = bounds::GEOMETRY_HEIGHT_LIMIT_METRES as f64;
 /// Conservative coordinate-plane padding for physical candidate bounds.
-pub const TOLERANCE: f64 = bounds::GEOMETRY_TOLERANCE_DEGREES;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+#[cfg_attr(verus_keep_ghost, verus::internal(open))]
+pub const TOLERANCE: f64 = 1e-10;
+const _: () = assert!(TOLERANCE.to_bits() == bounds::GEOMETRY_TOLERANCE_DEGREES.to_bits());
 pub mod predicates;
 pub mod raster;
 pub mod space;

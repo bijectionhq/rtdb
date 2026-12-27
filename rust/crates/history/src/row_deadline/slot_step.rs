@@ -171,7 +171,7 @@ pub(super) fn came_from(slot: Shown, origin: Origin, event: u128, at: i64, cap: 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     match out {
         // A firing stays only if it was at or before the cut.
-        AtCut::Held => fired_by(held, cap) || (held.fired is None && now matches Some(now) && now.fired is None && one_arming(held, now)),
+        AtCut::Held => fired_by(held, cap) || (held.fired is None && (now matches Some(now) && now.fired is None && one_arming(held, now))),
         AtCut::Current => now matches Some(now) && fired_by(now, cap) && one_arming(held, now),
         // It fired after the cut, or its event is gone: the old id is spent.
         AtCut::Again => !fired_by(held, cap)
@@ -191,7 +191,7 @@ pub(super) fn at_cut(held: Shown, now: Option<Shown>, cap: i64) -> AtCut {
 /// What a restore to `cap` does with an arming for `at`. `slot` is the slot that came from it, if one did ([`came_from`]),
 /// `fired` says that the row's slot has a firing that waits, and `now` is the latest time that the clock can show.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is Survives <==> slot matches Some(slot) && (slot.fired is None || fired_by(slot, cap)),
+    out is Survives <==> (slot matches Some(slot) && (slot.fired is None || fired_by(slot, cap))),
     // An event that somebody may have acted on after the cut never comes back under its own id.
     out is AsArmed ==> now < at && !fired,
     out is Again ==> at <= now || fired,

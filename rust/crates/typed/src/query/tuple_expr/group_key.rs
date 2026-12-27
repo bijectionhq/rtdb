@@ -166,12 +166,12 @@ pub fn whole_key() -> GroupKey {
 }
 
 /// What a reader of a stored key needs: its values, from which the bytes follow.
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 impl serde::Serialize for Shown<Vec<Value>> {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> { self.held().serialize(serializer) }
 }
 
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 impl<'de> serde::Deserialize<'de> for Shown<Vec<Value>> {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let values = <Vec<Value> as serde::Deserialize>::deserialize(deserializer)?;

@@ -1,5 +1,6 @@
 //! A typed text read over the signed document and posting ranges of a pinned cut.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod stored;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod text_step;

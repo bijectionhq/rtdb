@@ -7,7 +7,7 @@
 
 #![allow(unexpected_cfgs)]
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::prelude::*;
 
 use bytes::Bytes;
@@ -237,7 +237,7 @@ pub struct RestoredForm {
     pub cap_time: Option<i64>,
 }
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 /// What a bound of the valid time says.
@@ -416,7 +416,7 @@ pub fn terminal_seal(wire: &SealTerminalRequest) -> SealForm<'_> {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == window_says(*wire)))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == window_says(*wire)))]
 pub fn window(wire: &HistoryWindow) -> Ends<i64> {
     let HistoryWindow { start, end } = wire;
     Ends {
@@ -455,7 +455,7 @@ fn bound(wire: Option<ValidTimeBound>) -> Option<Reach<Instant>> {
 }
 
 /// The stretch of a row's history that a removal takes.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.from == bound_says(wire.from), out.to == bound_says(wire.to)))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out.from == bound_says(wire.from), out.to == bound_says(wire.to)))]
 pub fn retract(wire: &Retract) -> Ends<Instant> {
     let Retract { row: _, from, to, units: _ } = wire;
     Ends { from: bound(*from), to: bound(*to) }

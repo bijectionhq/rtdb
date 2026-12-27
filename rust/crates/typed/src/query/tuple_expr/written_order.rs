@@ -86,7 +86,7 @@ pub struct NoOrder {
     pub kind: &'static str,
 }
 
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 impl std::fmt::Display for NoOrder {
     fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(out, "MIN, MAX and ORDER BY ask which value comes first, and a {} has no order. Name one of its fields, or a \
@@ -94,7 +94,7 @@ impl std::fmt::Display for NoOrder {
     }
 }
 
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 impl NoOrder {
     pub fn into_anomaly(self) -> rtdb_value::error::Anomaly {
         rtdb_value::error::Anomaly::from_code(crate::errors::INVALID_PREDICATE, self.to_string())

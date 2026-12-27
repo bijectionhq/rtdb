@@ -129,7 +129,7 @@ pub(super) open spec fn has_slot(list: Seq<Tag>, bits: u128, tag: Seq<u8>) -> bo
     exists|k: int| 0 <= k < list.len() && (#[trigger] list[k])@ == tag && slot(bits, k)
 }
 
-pub(super) open spec fn well_laid(lattice: CompiledLabelLattice) -> bool {
+pub(crate) open(super) spec fn well_laid(lattice: CompiledLabelLattice) -> bool {
     match lattice {
         CompiledLabelLattice::Compact { stems, .. } => (*stems).well(),
         CompiledLabelLattice::Overflow(pages) => forall|i: int| 0 <= i < pages@.len() ==> (#[trigger] pages@[i]).well(),

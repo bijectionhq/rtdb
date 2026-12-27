@@ -53,17 +53,24 @@ pub struct RightSet(u16);
 impl RightSet {
     pub const NONE: Self = Self(0);
     pub const ALL: Self = Self(0x7f);
-    pub const DATABASE_ALL: Self = Self::only(Right::Read)
-        .with(Right::Write)
-        .with(Right::ReadFootprint)
-        .with(Right::ReadProtected);
+    pub const DATABASE_ALL: Self = Self(0x1b);
 }
 
 /// The bits of all rights that there are: ordinals 0 to 6, 9 and 10.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 const KNOWN_BITS: u16 = 0x67f;
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-const _: () = assert!(KNOWN_BITS == RightSet::ALL.with(Right::Erase).with(Right::Export).bits());
+const _: () = {
+    assert!(KNOWN_BITS == RightSet::ALL.with(Right::Erase).with(Right::Export).bits());
+    assert!(
+        RightSet::DATABASE_ALL.bits()
+            == RightSet::only(Right::Read)
+                .with(Right::Write)
+                .with(Right::ReadFootprint)
+                .with(Right::ReadProtected)
+                .bits()
+    );
+};
 
 #[cfg(verus_keep_ghost)]
 verus! {

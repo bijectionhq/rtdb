@@ -125,6 +125,8 @@ pub(super) fn scratch(words: usize) -> usize {
     ensures out == if field == 0 { fraction as int } else { fraction + 4503599627370496 },
 ))]
 pub(super) fn mantissa(field: u16, fraction: u64) -> u64 {
+    #[cfg(verus_keep_ghost)]
+    proof! { assert((1u64 << 52) == 4503599627370496u64) by (bit_vector); }
     if field == 0 { fraction } else { fraction + (1u64 << 52) }
 }
 
@@ -178,7 +180,7 @@ pub(super) fn binary_bytes(bits: u64) -> usize {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out == cap(vector_prefix(raw@, raw@.len())),
-        cap(128 * raw@.len()) <= out <= cap(700 * raw@.len()),
+        cap((128 * raw@.len()) as int) <= out <= cap((700 * raw@.len()) as int),
 ))]
 pub(super) fn vector_bytes(raw: &[u64]) -> usize {
     let mut at = 0usize;

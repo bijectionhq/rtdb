@@ -65,13 +65,14 @@ pub(super) enum Limit {
 ))]
 pub(super) fn limit(class: LimitKind, pins: bool, vector: bool, page: bool) -> Limit {
     match class {
-        LimitKind::PinRead | LimitKind::PinDurable | LimitKind::PinSystem | LimitKind::PinAccount if pins => Limit::Pins,
+        LimitKind::PinRead | LimitKind::PinDurable | LimitKind::PinSystem | LimitKind::PinAccount => {
+            if pins { Limit::Pins } else { Limit::Ordinary(class) }
+        }
         LimitKind::RowCount if vector => Limit::Vector,
         LimitKind::MemoryBudget if page => Limit::Page,
         LimitKind::RowDeadlines => Limit::Deadlines,
         LimitKind::SeriesBytes => Limit::Series,
-        LimitKind::PinRead | LimitKind::PinDurable | LimitKind::PinSystem | LimitKind::PinAccount
-        | LimitKind::RowCount | LimitKind::MemoryBudget | LimitKind::Configuration | LimitKind::Program
+        LimitKind::RowCount | LimitKind::MemoryBudget | LimitKind::Configuration | LimitKind::Program
         | LimitKind::MessageSize | LimitKind::RequestSize | LimitKind::QuerySpill | LimitKind::BatchSize
         | LimitKind::KeySize | LimitKind::RecordSize => Limit::Ordinary(class),
     }

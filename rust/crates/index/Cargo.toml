@@ -13,7 +13,7 @@ verify = true
 # `projection::OtherBuild`, for deterministic simulation and tests. No production build enables it.
 sim = []
 token-sealing = ["dep:rtdb-seal", "dep:zeroize"]
-verus = ["rtdb-geometry/verus", "rtdb-value/verus"]
+verus = ["rtdb-effects/verus", "rtdb-geometry/verus", "rtdb-seal?/verus", "rtdb-text/verus", "rtdb-value/verus"]
 
 [dependencies]
 arrow-buffer.workspace = true
