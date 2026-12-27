@@ -1609,13 +1609,16 @@ run "the_control_process_registers_the_deployments_assignment_root_at_genesis" {
 run "commissioned_databases_publish_the_ids_and_routes_passed_to_control" {
   command = apply
   variables {
-    genesis_pools = { cell = "pool-a", installation = "pool-b" }
+    genesis_pools = {
+      system = { pool = "pool-a", namespace = "core" }
+      user   = { pool = "pool-b", namespace = "app" }
+    }
     genesis_databases = [
-      { role = "index_worker", pool_class = "cell", statement = "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a" },
-      { role = "index_worker", pool_class = "installation", statement = "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a" },
+      { role = "index_worker", pool_class = "system", statement = "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a" },
+      { role = "index_worker", pool_class = "user", statement = "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a" },
       {
         role                    = "maintenance"
-        pool_class              = "cell"
+        pool_class              = "system"
         statement               = "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
         creator                 = { subject = "maintenance-owner", incarnation = "01010101-0101-0101-0101-010101010101" }
         stale_work_bound_micros = 2592000000000
@@ -1629,12 +1632,12 @@ run "commissioned_databases_publish_the_ids_and_routes_passed_to_control" {
   }
   assert {
     condition = (
-      toset(keys(output.genesis_databases)) == toset(["index_worker/cell", "index_worker/installation", "maintenance/cell"]) &&
-      output.genesis_databases["index_worker/cell"].name == "genesis.cell.index_worker" &&
-      output.genesis_databases["index_worker/cell"].pool == "pool-a" &&
-      output.genesis_databases["index_worker/installation"].name == "genesis.tenant.index_worker" &&
-      output.genesis_databases["index_worker/installation"].database_id == random_uuid.genesis_database["index_worker/tenant"].result &&
-      output.genesis_databases["index_worker/installation"].pool == "pool-b" &&
+      toset(keys(output.genesis_databases)) == toset(["index_worker/system", "index_worker/user", "maintenance/system"]) &&
+      output.genesis_databases["index_worker/system"].name == "genesis.core.index_worker" &&
+      output.genesis_databases["index_worker/system"].pool == "pool-a" &&
+      output.genesis_databases["index_worker/user"].name == "genesis.app.index_worker" &&
+      output.genesis_databases["index_worker/user"].database_id == random_uuid.genesis_database["index_worker/app"].result &&
+      output.genesis_databases["index_worker/user"].pool == "pool-b" &&
       length(toset([for database in values(output.genesis_databases) : database.database_id])) == 3 &&
       alltrue([for database in values(output.genesis_databases) :
         can(regex("^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$", database.database_id))
@@ -1652,14 +1655,14 @@ run "commissioned_databases_publish_the_ids_and_routes_passed_to_control" {
         databaseId           = database.database_id
         name                 = database.name
         pool                 = database.pool
-        access = merge({ state = "granted" }, database.name == "genesis.cell.maintenance" ? {
+        access = merge({ state = "granted" }, database.name == "genesis.core.maintenance" ? {
           subject = "maintenance-owner", incarnation = "01010101-0101-0101-0101-010101010101"
           } : {
           subject = "rtdb", incarnation = "00000000-0000-0000-0000-000000000000"
         })
         statement            = "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
-        staleWorkBoundMicros = database.name == "genesis.cell.maintenance" ? 2592000000000 : null
-        }, database.name == "genesis.cell.maintenance" ? {
+        staleWorkBoundMicros = database.name == "genesis.core.maintenance" ? 2592000000000 : null
+        }, database.name == "genesis.core.maintenance" ? {
         tenantGrants = [{
           kind       = "capability_key"
           cell       = "production"
@@ -1674,11 +1677,14 @@ run "commissioned_databases_publish_the_ids_and_routes_passed_to_control" {
 run "reordering_the_declarations_preserves_every_id" {
   command = plan
   variables {
-    genesis_pools = { cell = "pool-a", installation = "pool-b" }
+    genesis_pools = {
+      system = { pool = "pool-a", namespace = "core" }
+      user   = { pool = "pool-b", namespace = "app" }
+    }
     genesis_databases = [
-      { role = "maintenance", pool_class = "cell", statement = "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a" },
-      { role = "index_worker", pool_class = "installation", statement = "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a" },
-      { role = "index_worker", pool_class = "cell", statement = "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a" },
+      { role = "maintenance", pool_class = "system", statement = "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a" },
+      { role = "index_worker", pool_class = "user", statement = "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a" },
+      { role = "index_worker", pool_class = "system", statement = "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a" },
     ]
   }
   assert {
@@ -1690,10 +1696,10 @@ run "reordering_the_declarations_preserves_every_id" {
 run "reject_duplicate_genesis_pairs" {
   command = plan
   variables {
-    genesis_pools = { cell = "pool-a" }
+    genesis_pools = { system = { pool = "pool-a", namespace = "core" } }
     genesis_databases = [
-      { role = "index_worker", pool_class = "cell", statement = "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a" },
-      { role = "index_worker", pool_class = "cell", statement = "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a" },
+      { role = "index_worker", pool_class = "system", statement = "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a" },
+      { role = "index_worker", pool_class = "system", statement = "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a" },
     ]
   }
   expect_failures = [var.genesis_databases]
@@ -1702,8 +1708,8 @@ run "reject_duplicate_genesis_pairs" {
 run "reject_a_short_birth_statement" {
   command = plan
   variables {
-    genesis_pools     = { cell = "pool-a" }
-    genesis_databases = [{ role = "index_worker", pool_class = "cell", statement = "5a" }]
+    genesis_pools     = { system = { pool = "pool-a", namespace = "core" } }
+    genesis_databases = [{ role = "index_worker", pool_class = "system", statement = "5a" }]
   }
   expect_failures = [var.genesis_databases]
 }
@@ -1711,33 +1717,45 @@ run "reject_a_short_birth_statement" {
 run "reject_a_zero_birth_statement" {
   command = plan
   variables {
-    genesis_pools     = { cell = "pool-a" }
-    genesis_databases = [{ role = "index_worker", pool_class = "cell", statement = "0000000000000000000000000000000000000000000000000000000000000000" }]
+    genesis_pools     = { system = { pool = "pool-a", namespace = "core" } }
+    genesis_databases = [{ role = "index_worker", pool_class = "system", statement = "0000000000000000000000000000000000000000000000000000000000000000" }]
   }
   expect_failures = [var.genesis_databases]
 }
 
-run "reject_unknown_genesis_pool_classes" {
+run "reject_genesis_of_a_class_without_an_initial_pool" {
   command = plan
   variables {
+    genesis_pools     = { system = { pool = "pool-a", namespace = "core" } }
     genesis_databases = [{ role = "index_worker", pool_class = "archive", statement = "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a" }]
   }
   expect_failures = [var.genesis_databases]
 }
 
-run "reject_genesis_without_an_initial_pool" {
+run "reject_two_genesis_classes_of_one_namespace" {
   command = plan
   variables {
-    genesis_databases = [{ role = "index_worker", pool_class = "cell", statement = "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a" }]
+    genesis_pools = {
+      system = { pool = "pool-a", namespace = "core" }
+      user   = { pool = "pool-b", namespace = "core" }
+    }
   }
-  expect_failures = [var.genesis_databases]
+  expect_failures = [var.genesis_pools]
+}
+
+run "reject_a_malformed_genesis_pool_class" {
+  command = plan
+  variables {
+    genesis_pools = { "user/data" = { pool = "pool-a", namespace = "app" } }
+  }
+  expect_failures = [var.genesis_pools]
 }
 
 run "reject_reserved_genesis_pool_names" {
   command = plan
   variables {
-    genesis_pools     = { cell = "control" }
-    genesis_databases = [{ role = "index_worker", pool_class = "cell", statement = "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a" }]
+    genesis_pools     = { system = { pool = "control", namespace = "core" } }
+    genesis_databases = [{ role = "index_worker", pool_class = "system", statement = "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a" }]
   }
   expect_failures = [var.genesis_pools]
 }

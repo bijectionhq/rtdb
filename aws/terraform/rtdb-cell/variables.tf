@@ -250,19 +250,36 @@ variable "assignment_root" {
 }
 
 variable "genesis_pools" {
-  description = "The initial data pool name for each commissioned pool class. Use that name as rtdb-pool's pool input when applying the class's initial pool."
-  type        = map(string)
-  default     = {}
-  nullable    = false
+  description = <<-EOT
+    The initial data pool of each commissioned pool class, by the class's name. Use `pool` as rtdb-pool's pool input when
+    applying the class's initial pool. `namespace` names the class's genesis databases, `genesis.<namespace>.<role>`, and
+    keys their UUIDs in the Terraform state, so it never changes in the cell's life.
+  EOT
+  type = map(object({
+    pool      = string
+    namespace = string
+  }))
+  default  = {}
+  nullable = false
   validation {
-    condition = alltrue([for class, pool in var.genesis_pools :
-      contains(keys(local.genesis_namespaces), class) && can(regex("^[a-z0-9-]{1,38}$", pool)) && !contains(["control", "ingress", "keepers"], coalesce(pool, "-"))
-    ])
-    error_message = "Genesis pools must map release pool classes to valid data pool names."
+    condition     = alltrue([for class in keys(var.genesis_pools) : can(regex("^[a-z][a-z0-9-]{0,63}$", class))])
+    error_message = "Name each pool class with 1 to 64 lowercase letters, digits or hyphens, starting with a letter."
   }
   validation {
-    condition     = length(distinct(values(var.genesis_pools))) == length(var.genesis_pools)
-    error_message = "Each genesis pool class must name a different initial pool."
+    condition = alltrue([for genesis in values(var.genesis_pools) : try(
+      can(regex("^[a-z0-9-]{1,38}$", genesis.pool)) && !contains(["control", "ingress", "keepers"], genesis.pool), false
+    )])
+    error_message = "Genesis pools must map pool classes to valid data pool names."
+  }
+  validation {
+    condition     = alltrue([for genesis in values(var.genesis_pools) : try(can(regex("^[a-z][a-z0-9-]{0,62}$", genesis.namespace)), false)])
+    error_message = "Give each genesis pool class a namespace of 1 to 63 lowercase letters, digits or hyphens, starting with a letter."
+  }
+  validation {
+    condition = alltrue([for field in ["pool", "namespace"] :
+      length(distinct([for genesis in values(var.genesis_pools) : try(genesis[field], null)])) == length(var.genesis_pools)
+    ])
+    error_message = "Each genesis pool class must name a different initial pool and a different namespace."
   }
 }
 
@@ -346,10 +363,9 @@ variable "genesis_databases" {
   }
   validation {
     condition = alltrue([for database in var.genesis_databases : try(
-      can(regex("^[a-z][a-z0-9_-]{0,62}$", database.role)) && contains(keys(local.genesis_namespaces), database.pool_class),
-      false
+      can(regex("^[a-z][a-z0-9_-]{0,62}$", database.role)), false
     )])
-    error_message = "Each genesis database needs a role of 1 to 63 lowercase letters, digits, underscores or hyphens starting with a letter, and a release pool class."
+    error_message = "Each genesis database needs a role of 1 to 63 lowercase letters, digits, underscores or hyphens starting with a letter."
   }
   validation {
     condition = alltrue([for database in var.genesis_databases : try(

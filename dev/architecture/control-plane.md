@@ -879,7 +879,7 @@ The route slots, journal, bounds, closures and reference index are control-writt
 Pool readers can discover control replicas through a read grant on the reserved control pool's pool-mutable `control-members/roster` register.
 
 At cell genesis, the control process commissions the deployment's declared databases under its certified control tenure.
-The Terraform cell root keeps one UUID per declared role and pool class in its state and receives the initial pool names from the caller.
+The Terraform cell root keeps one UUID per declared role and pool class in its state and receives each class's name, initial pool and database namespace from the caller.
 Each name pins its exact deployment-supplied UUID, initial data pool, creator access and initial stale-work bound in a permanent cell-admin declaration.
 An authorized operator Create records the requested bound, or an explicit absence, in its exact founder birth reservation before dispatch.
 The pool's Admin installation Create uses the same Control dispatcher as genesis and tenant Create.

@@ -1,21 +1,16 @@
 locals {
-  # These namespaces fix the Terraform instance keys and commissioned database names.
-  genesis_namespaces = {
-    cell         = "cell"
-    installation = "tenant"
-  }
-
   genesis_declarations = {
     for database in toset(var.genesis_databases) : "${database.role}/${database.pool_class}" => {
-      state_key               = "${database.role}/${local.genesis_namespaces[database.pool_class]}"
-      name                    = "genesis.${local.genesis_namespaces[database.pool_class]}.${database.role}"
-      pool                    = lookup(var.genesis_pools, database.pool_class, null)
+      # The namespace fixes the Terraform instance key and the commissioned database name.
+      state_key               = "${database.role}/${var.genesis_pools[database.pool_class].namespace}"
+      name                    = "genesis.${var.genesis_pools[database.pool_class].namespace}.${database.role}"
+      pool                    = var.genesis_pools[database.pool_class].pool
       creator                 = database.creator
       statement               = database.statement
       stale_work_bound_micros = database.stale_work_bound_micros
       tenant_grants           = database.tenant_grants
       explicit_ceilings       = database.explicit_ceilings
-    } if try(database.role != null && contains(keys(local.genesis_namespaces), database.pool_class), false)
+    } if try(database.role != null && contains(keys(var.genesis_pools), database.pool_class), false)
   }
 
   genesis_databases = {

@@ -36,7 +36,7 @@ The cell passes `aws.replica` and nothing else for the recovery region: the modu
 | `aws_https_ca_pem` | The pinned HTTPS trust anchors for S3, KMS, CloudWatch and the issuance function's ACM PCA connection.
 | `keepers` | The composed Logkeeper keepers: `subnet_ids` (private IPv6-enabled, one per zone and at least three), `per_zone`, `instance_type`, `ami_id`, `image_repository_name`, `image_digest`, `q_ms`, `segment_expiry_secs` and the optional `metrics` (<<_keeper_metrics>>).
 | `assignment_root` | Optional: the cell's KMS assignment key by ARN (`kms_key_arn`), an asymmetric `SIGN_VERIFY` key whose public half the control process registers as the cell's first grant root at genesis.
-| `genesis_pools` | Initial data pool name by pool class for classes named by `genesis_databases`. Use those same names when applying the independent pool roots.
+| `genesis_pools` | Map from each pool class named by `genesis_databases` to its initial data `pool` and the `namespace` of its genesis databases. Use those same pool names when applying the independent pool roots.
 | `configured_access` | The cell's one access policy: optional YAML text in the exact shape of the node engine `authn` section.
 The control process records its digest as the cell's configured policy revision, and `pool_contract.configured_access` carries the same text to every pool, whose nodes in every account take it as their engine `authn`.
 Control and nodes therefore cannot differ in a rendered deployment; a node that does differ refuses configured-grant reads and writes with the definite `rtdb.authz/configuration-drift` refusal.
@@ -49,7 +49,7 @@ A list in `labels.read`, or `all: true`, also gives the reading of the rows that
 A `TRUST` rule lets in whoever types a name, without a proof, so it states its `remoteAddress`. Under `!OpenIdConnect` it is refused.
 Null is the empty `!UserList {users: {}, rules: [], grants: {}}`, which configures no account.
 | `genesis_databases` | Optional list of declarations with distinct `role` and `pool_class` pairs, a required `statement`, a `creator`, optional `tenant_grants`, optional `explicit_ceilings`, and optional `stale_work_bound_micros`.
-Each class must exist in the release manifest's `pool_classes` and have an entry in `genesis_pools`.
+Each class must have an entry in `genesis_pools`, and the initial pool's root names the same class.
 An omitted bound commissions a signed founder entry with an absent bound.
 | `control_tasks` | Control replica count, task size and `operator_security_group_ids` allowed to reach TCP 3006.
 | `operator_principals` | Operator names mapped to sets of IAM principal ARNs allowed to assume the corresponding home-account issuance roles.
@@ -182,7 +182,7 @@ Grant roots are the cell's: registered once, every pool of the cell admits their
 Genesis (round 28 items 6 and 8): when `assignment_root` names the cell's KMS assignment key, the module reads its public half (`aws_kms_public_key`) and passes it, as base64 DER SubjectPublicKeyInfo, in the control process's `assignmentRoot`.
 The first control replica to start registers it as the cell's first root, `assignment`, with the cell as its coverage and every right as its ceiling, under its own live control-pool tenure and only while the cell has published no root set.
 Genesis happens once: a later start, a second replica or a changed `assignment_root` registers nothing; the root rotates in-band, signed under its current key, and a key that changes in this input without that rotation is not the cell's root.
-Bijection needs no operator role to deploy the cell.
+Deploying the cell needs no operator role.
 
 To administer other grant roots, assume `rtdb.<cell>.operator.<name>` from a principal in `operator_principals` and connect from an allowed operator security group.
 Use `rtdb grant-root show` to read the current version and `rtdb grant-root register --version <next> --root <id> --rule <file> --ceiling <file>` to add a root.
@@ -194,13 +194,13 @@ pgwire clients connect with direct TLS (`sslnegotiation=direct`).
 
 == Genesis databases
 
-Choose the initial pool names as part of commissioning the cell, and pass their class-to-name mapping in `genesis_pools`.
+Choose the initial pool names as part of commissioning the cell, and pass each with its class in `genesis_pools`.
 After applying the cell root, apply each corresponding pool root with that name as its `pool` input and the cell's unchanged `pool_contract` as its `cell` input.
 Choose an image with the release capability `cell.genesis-databases` when declaring databases.
 
-The module reports databases by `<role>/<pool_class>`, using the `cell` and `installation` class names.
+The module reports databases by `<role>/<pool_class>`, using the class names of `genesis_pools`.
 It allocates each UUID once in Terraform state and names the database `genesis.<namespace>.<role>`.
-The fixed namespaces are `cell` and `tenant` respectively, preserving the UUID resource addresses and commissioned database names.
+The class's `namespace` in `genesis_pools` fixes the UUID resource addresses and the commissioned database names: a changed one allocates new UUIDs and commissions new databases.
 Keep the Terraform state and the genesis declarations for the lifetime of the cell.
 Each `statement` is 64 lowercase hexadecimal digits, not all zero, and has no default.
 The database's signed birth carries those 32 bytes for its life; RTDB never interprets them, and changing a declared one is refused as a genesis conflict.
