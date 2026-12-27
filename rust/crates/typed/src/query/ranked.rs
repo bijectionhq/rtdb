@@ -1,3 +1,6 @@
+#[cfg(all(verus_keep_ghost, feature = "verus"))]
+use vstd::prelude::*;
+
 use crate::summary_witness::SummaryWitness;
 use std::{cmp::Ordering, collections::BTreeSet};
 
@@ -42,6 +45,11 @@ pub fn checked_row_page_bytes(row: &Row) -> Option<u64> {
     checked_row_image_bytes(row.held_bytes())
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out => ensures
+    out is Some <==> held as int + ranked_step::RANKED_HIT_OVERHEAD as int <= u64::MAX as int,
+    out matches Some(total) ==> total as int == held as int + ranked_step::RANKED_HIT_OVERHEAD as int,
+))]
 pub(crate) fn checked_row_image_bytes(held: usize) -> Option<u64> {
     ranked_step::hit_page_bytes(held)
 }

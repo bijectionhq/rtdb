@@ -5,6 +5,9 @@
 #[path = "answer_charge_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod answer_charge_step;
+#[cfg(all(verus_keep_ghost, feature = "verus"))]
+use vstd::prelude::*;
+
 use answer_charge_step as step;
 
 use arrow_array::{Array, BinaryArray, ListArray, RecordBatch};
@@ -17,12 +20,22 @@ use crate::{
     submit::columnar::{arrow_value_at, row_units}, workspace,
 };
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+impl AnswerCharge {
+    #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(ensures
+        final(self).ceiling() == old(self).ceiling(),
+        final(self).admitted() == (old(self).admitted() && old(self).accepts(Some(256u64))),
+        final(self).used() == old(self).used() + (if old(self).ceiling() is Some && old(self).accepts(Some(256u64)) {
+            256int
+        } else { 0int }),
+    ))]
+    pub fn section(&mut self) { self.hold(step::section_bytes(true)); }
+}
+
 impl AnswerCharge {
     pub fn ordered(&mut self, resume: Option<&Keyset>) {
         if let Some(cursor) = resume { self.hold(query::checked_keyset_bytes(cursor)); }
     }
-
-    pub fn section(&mut self) { self.hold(step::section_bytes(true)); }
 
     pub fn ranked<D>(&mut self, footprint: &ReadFootprint<D>, resume: Option<&RankedCursor>, meta: Option<&RankedPageMeta>) {
         if !self.limited() { return; }

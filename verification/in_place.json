@@ -114831,6 +114831,10 @@
         "rtdb_typed::place_census::place_census_step::names_place": "rust/crates/typed/src/place_census/place_census_step.rs",
         "rtdb_typed::place_census::place_census_step::new_places": "rust/crates/typed/src/place_census/place_census_step.rs",
         "rtdb_typed::place_census::place_census_step::page_fits": "rust/crates/typed/src/place_census/place_census_step.rs",
+        "rtdb_typed::planning::ProbeInputs::batched": "rust/crates/typed/src/planning.rs",
+        "rtdb_typed::planning::ProbeInputs::fresh": "rust/crates/typed/src/planning.rs",
+        "rtdb_typed::planning::ProbeInputs::ran": "rust/crates/typed/src/planning.rs",
+        "rtdb_typed::planning::adaptive_right_window": "rust/crates/typed/src/planning.rs",
         "rtdb_typed::planning::checked::asks": "rust/crates/typed/src/planning/checked.rs",
         "rtdb_typed::planning::checked::may_list": "rust/crates/typed/src/planning/checked.rs",
         "rtdb_typed::planning::checked::order_fault": "rust/crates/typed/src/planning/checked.rs",
@@ -115121,6 +115125,7 @@
         "rtdb_typed::query::query_w35_step::key_charge": "rust/crates/typed/src/query/query_w35_step.rs",
         "rtdb_typed::query::query_w41_step::is_exact_page": "rust/crates/typed/src/query/query_w41_step.rs",
         "rtdb_typed::query::rank_windows::rank_windows_w40_step::resumes_at_version": "rust/crates/typed/src/query/rank_windows/rank_windows_w40_step.rs",
+        "rtdb_typed::query::ranked::checked_row_image_bytes": "rust/crates/typed/src/query/ranked.rs",
         "rtdb_typed::query::ranked::page_hits::PageHits::held": "rust/crates/typed/src/query/ranked/page_hits.rs",
         "rtdb_typed::query::ranked::page_hits::PageHits::next": "rust/crates/typed/src/query/ranked/page_hits.rs",
         "rtdb_typed::query::ranked::page_hits::a_page_is_whole": "rust/crates/typed/src/query/ranked/page_hits.rs",
@@ -115325,6 +115330,7 @@
         "rtdb_typed::read::analytics::analytics_step::scalar": "rust/crates/typed/src/read/analytics_step.rs",
         "rtdb_typed::read::analytics::analytics_step::triple": "rust/crates/typed/src/read/analytics_step.rs",
         "rtdb_typed::read::analytics::analytics_step::widest": "rust/crates/typed/src/read/analytics_step.rs",
+        "rtdb_typed::read::answer_charge::AnswerCharge::section": "rust/crates/typed/src/read/answer_charge.rs",
         "rtdb_typed::read::answer_charge::answer_charge_step::count_bytes": "rust/crates/typed/src/read/answer_charge_step.rs",
         "rtdb_typed::read::answer_charge::answer_charge_step::field_total": "rust/crates/typed/src/read/answer_charge_step.rs",
         "rtdb_typed::read::answer_charge::answer_charge_step::held_bytes": "rust/crates/typed/src/read/answer_charge_step.rs",
@@ -118319,11 +118325,47 @@
           "find": "!hidden && !captured_rows",
           "replace": "!captured_rows"
         },
+        "typed_planning_adaptive_right_window": {
+          "function": "rtdb_typed::planning::adaptive_right_window",
+          "file": "rust/crates/typed/src/planning.rs",
+          "find": "    RightWindow { rows, target_bytes }\n",
+          "replace": "    RightWindow { rows, target_bytes: inputs.max_read_bytes }\n"
+        },
+        "typed_planning_probeinputs_batched": {
+          "function": "rtdb_typed::planning::ProbeInputs::batched",
+          "file": "rust/crates/typed/src/planning.rs",
+          "find": "if settled_any { 0 } else { self.misses.saturating_add(1) }",
+          "replace": "if settled_any { self.misses } else { self.misses.saturating_add(1) }"
+        },
+        "typed_planning_probeinputs_fresh": {
+          "function": "rtdb_typed::planning::ProbeInputs::fresh",
+          "file": "rust/crates/typed/src/planning.rs",
+          "find": "Self { unsettled, room, misses: 0, runs: 0 }",
+          "replace": "Self { unsettled, room, misses: 1, runs: 0 }"
+        },
+        "typed_planning_probeinputs_ran": {
+          "function": "rtdb_typed::planning::ProbeInputs::ran",
+          "file": "rust/crates/typed/src/planning.rs",
+          "find": "self.runs = self.runs.saturating_add(1);",
+          "replace": "self.runs = self.runs.saturating_add(2);"
+        },
         "typed_probe_frontier": {
           "function": "rtdb_typed::temporal_join::join_step::probe_frontier",
           "file": "rust/crates/typed/src/temporal_join/join_step.rs",
           "find": "(next, index < next)",
           "replace": "(next, index <= next)"
+        },
+        "typed_query_ranked_checked_row_image_bytes": {
+          "function": "rtdb_typed::query::ranked::checked_row_image_bytes",
+          "file": "rust/crates/typed/src/query/ranked.rs",
+          "find": "    ranked_step::hit_page_bytes(held)\n",
+          "replace": "    Some(held as u64)\n"
+        },
+        "typed_read_answer_charge_answercharge_section": {
+          "function": "rtdb_typed::read::answer_charge::AnswerCharge::section",
+          "file": "rust/crates/typed/src/read/answer_charge.rs",
+          "find": "self.hold(step::section_bytes(true));",
+          "replace": "self.hold(step::section_bytes(false));"
         },
         "typed_receipt_admitted": {
           "function": "rtdb_typed::changes::delivery::receipt_admitted",

@@ -7,6 +7,9 @@
 //! bounded, closed-vocabulary [`PlanReceipt`]s that carry zero protected
 //! literals, schema identifiers, or hidden cardinalities.
 
+#[cfg(all(verus_keep_ghost, feature = "verus"))]
+use vstd::prelude::*;
+
 use std::cell::Cell;
 
 use {rtdb_value::error::{Anomaly, Result}, rtdb_domain::scope::{ScopeFilter, RowAccess}};
@@ -841,7 +844,9 @@ pub enum ProbeAccess {
 /// estimate cannot steer the choice and a scoped reader learns nothing that
 /// its own reads did not return. Nothing here enters a position or seal: a
 /// resumed request starts again from `ProbeInputs::fresh`.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct ProbeInputs {
     /// Distinct present probes from this one to the end of the left window.
     pub unsettled: usize,
@@ -854,17 +859,33 @@ pub struct ProbeInputs {
     pub runs: usize,
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 impl ProbeInputs {
+    #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out => ensures
+        out.unsettled == unsettled, out.room == room, out.misses == 0, out.runs == 0,
+    ))]
     pub fn fresh(unsettled: usize, room: usize) -> Self { Self { unsettled, room, misses: 0, runs: 0 } }
 
     /// Records a batched window. It settled at least one probe, or it
     /// proved its first probe hot.
+    #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(ensures
+        final(self).unsettled == old(self).unsettled, final(self).room == old(self).room,
+        final(self).runs == 0,
+        final(self).misses as int == if settled_any { 0int } else if old(self).misses == u32::MAX {
+            u32::MAX as int
+        } else { old(self).misses + 1 },
+    ))]
     pub fn batched(&mut self, settled_any: bool) {
         self.misses = if settled_any { 0 } else { self.misses.saturating_add(1) };
         self.runs = 0;
     }
 
     /// Records a settled run.
+    #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(ensures
+        final(self).unsettled == old(self).unsettled, final(self).room == old(self).room,
+        final(self).misses == old(self).misses,
+        final(self).runs as int == if old(self).runs == usize::MAX { usize::MAX as int } else { old(self).runs + 1 },
+    ))]
     pub fn ran(&mut self) { self.runs = self.runs.saturating_add(1); }
 }
 
@@ -888,7 +909,9 @@ pub fn probe_access(inputs: ProbeInputs) -> ProbeAccess {
 
 /// Exact disclosed inputs for sizing one right-side equality join window.
 /// Consults no hidden rows or global statistics, and never enters a cursor or seal.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct RightWindowInputs {
     /// Remaining disclosed memory headroom in the request's account.
     pub remaining_bytes: u64,
@@ -901,7 +924,9 @@ pub struct RightWindowInputs {
 }
 
 /// Adaptive row limit and disclosed-row byte target for one right-side read.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct RightWindow {
     /// Row limit for the right side read (`1..=SIDE_LIMIT`).
     pub rows: usize,
@@ -914,6 +939,14 @@ pub struct RightWindow {
 /// Reserves half the remaining account (and at most half the side-read byte budget) so keys,
 /// lowering and output rows retain room beside the window. Always admits at least one row so a
 /// caller either makes progress or refuses `ResourceExhausted` on that row.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out => ensures
+    1 <= out.rows <= planning_step::SIDE_LIMIT,
+    1 <= inputs.max_rows <= planning_step::SIDE_LIMIT ==> out.rows <= inputs.max_rows,
+    out.target_bytes <= inputs.remaining_bytes,
+    out.target_bytes == 0 <==> inputs.remaining_bytes == 0,
+    inputs.max_read_bytes >= 2 ==> out.target_bytes <= inputs.max_read_bytes / 2,
+))]
 pub fn adaptive_right_window(inputs: RightWindowInputs) -> RightWindow {
     let target_bytes = planning_step::adaptive_target_bytes(inputs.remaining_bytes, inputs.max_read_bytes);
     let rows = planning_step::adaptive_window_rows(target_bytes, inputs.observed_row_bytes, inputs.max_rows);
