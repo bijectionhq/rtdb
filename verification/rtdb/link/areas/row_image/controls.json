@@ -7,6 +7,13 @@
     "theorem": "link_drop_query_spec"
   },
   {
+    "name": "a_denied_image_forgets_an_earlier_readable_row",
+    "file": "rust/crates/adapter-feeds/src/scope_filter/image_step.rs",
+    "find": "    seen || visible",
+    "replace": "    visible",
+    "theorem": "link_readable_predecessor"
+  },
+  {
     "name": "an_erase_is_masked_as_an_ordinary_delete",
     "file": "rust/crates/adapter-feeds/src/scope_filter/image_step.rs",
     "find": "ordinary && !visible && predecessor",

@@ -132488,6 +132488,7 @@
         "rtdb_adapter_feeds::retained_batches::batch_step::retain_id": "rust/crates/adapter-feeds/src/retained_batches/batch_step.rs",
         "rtdb_adapter_feeds::retained_batches::batch_step::starts_at_birth": "rust/crates/adapter-feeds/src/retained_batches/batch_step.rs",
         "rtdb_adapter_feeds::retained_batches::batch_step::told_restore": "rust/crates/adapter-feeds/src/retained_batches/batch_step.rs",
+        "rtdb_adapter_feeds::scope_filter::image_step::project_predecessor": "rust/crates/adapter-feeds/src/scope_filter/image_step.rs",
         "rtdb_adapter_feeds::scope_filter::image_step::drop_query": "rust/crates/adapter-feeds/src/scope_filter/image_step.rs",
         "rtdb_adapter_feeds::scope_filter::image_step::image": "rust/crates/adapter-feeds/src/scope_filter/image_step.rs",
         "rtdb_adapter_feeds::scope_filter::image_step::named_drop": "rust/crates/adapter-feeds/src/scope_filter/image_step.rs",
@@ -132503,6 +132504,24 @@
         "rtdb_adapter_feeds::scope_filter::scope_filter_step::undone_floor": "rust/crates/adapter-feeds/src/scope_filter/scope_filter_step.rs"
       },
       "controls": {
+        "forget_readable_predecessor": {
+          "function": "rtdb_adapter_feeds::scope_filter::image_step::project_predecessor",
+          "file": "rust/crates/adapter-feeds/src/scope_filter/image_step.rs",
+          "find": "    *admission = None;\n    seen",
+          "replace": "    *admission = None;\n    false"
+        },
+        "denied_predecessor_keeps_body": {
+          "function": "rtdb_adapter_feeds::scope_filter::image_step::project_predecessor",
+          "file": "rust/crates/adapter-feeds/src/scope_filter/image_step.rs",
+          "find": "    *operation = deletion;",
+          "replace": ""
+        },
+        "denied_predecessor_keeps_admission": {
+          "function": "rtdb_adapter_feeds::scope_filter::image_step::project_predecessor",
+          "file": "rust/crates/adapter-feeds/src/scope_filter/image_step.rs",
+          "find": "    *admission = None;",
+          "replace": ""
+        },
         "a_later_image_tells_of_the_erase": {
           "function": "rtdb_adapter_feeds::feeds::line_point::LinePoint::is_before",
           "file": "rust/crates/adapter-feeds/src/feeds/line_point.rs",

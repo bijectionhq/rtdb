@@ -21,8 +21,17 @@ theorem a_fresh_follower_must_find_a_write_before_checking_a_drop (labelled : Bo
 
 #print axioms a_fresh_follower_must_find_a_write_before_checking_a_drop
 
+def readablePredecessor (seen visible : Bool) : Prop :=
+  seen = true ∨ visible = true
+
 def masksChange (ordinary visible predecessor : Bool) : Prop :=
   predecessor = true ∧ visible = false ∧ ordinary = true
+
+theorem hidden_change_closes_either_readable_predecessor (seen visible : Bool) :
+    masksChange true false (seen || visible) ↔ readablePredecessor seen visible := by
+  cases seen <;> cases visible <;> simp [masksChange, readablePredecessor]
+
+#print axioms hidden_change_closes_either_readable_predecessor
 
 theorem a_hidden_ordinary_change_closes_only_a_readable_predecessor (predecessor : Bool) :
     masksChange true false predecessor ↔ predecessor = true := by

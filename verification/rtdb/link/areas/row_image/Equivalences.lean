@@ -14,6 +14,12 @@ theorem link_drop_query_spec (labelled startsEmpty : Bool) :
     drop_query_spec labelled startsEmpty = dropOf (Visibility.dropQuery labelled startsEmpty) := by
   cases labelled <;> cases startsEmpty <;> simp [drop_query_spec, dropOf, Visibility.dropQuery]
 
+theorem link_readable_predecessor (seen visible : Bool) :
+    readable_predecessor seen visible ↔ Visibility.readablePredecessor seen visible := by
+  cases seen <;> cases visible <;> simp [readable_predecessor, Visibility.readablePredecessor]
+
+#print axioms link_readable_predecessor
+
 theorem link_masks_change (ordinary visible predecessor : Bool) :
     masks_change ordinary visible predecessor ↔ Visibility.masksChange ordinary visible predecessor := by
   cases ordinary <;> cases visible <;> cases predecessor <;> simp [masks_change, Visibility.masksChange]

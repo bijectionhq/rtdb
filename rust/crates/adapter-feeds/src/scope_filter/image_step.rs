@@ -25,10 +25,43 @@ pub(super) open spec fn drop_query_spec(labelled: bool, starts_empty: bool) -> D
     else { DropQuery::CheckBatch }
 }
 
+// lean-link: row_image = RTDB.Read.Visibility.readablePredecessor
+pub(super) open spec fn readable_predecessor(seen: bool, visible: bool) -> bool {
+    seen || visible
+}
+
 // lean-link: row_image = RTDB.Read.Visibility.masksChange
 pub(super) open spec fn masks_change(ordinary: bool, visible: bool, predecessor: bool) -> bool {
     ordinary && !visible && predecessor
 }
+}
+
+/// A denied before-image keeps its coordinates but loses both its contents and its admission.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == readable_predecessor(seen, visible),
+    *final(operation) == if visible { *old(operation) } else { deletion },
+    *final(admission) == if visible { *old(admission) } else { None },
+))]
+pub(super) fn project_predecessor<O, A>(
+    seen: bool, visible: bool, operation: &mut O, admission: &mut Option<A>, deletion: O,
+) -> bool {
+    if visible { return true; }
+    *operation = deletion;
+    *admission = None;
+    seen
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn denied_history_clears_admission_without_forgetting_an_earlier_visible_row() {
+    for seen in [false, true] {
+        let (mut op, mut admission) = (7, Some(3));
+        assert_eq!(project_predecessor(seen, false, &mut op, &mut admission, 0), seen);
+        assert_eq!((op, admission), (0, None));
+    }
+    let (mut op, mut admission) = (7, Some(3));
+    assert!(project_predecessor(false, true, &mut op, &mut admission, 0));
+    assert_eq!((op, admission), (7, Some(3)));
 }
 
 /// A follower starting empty can hold this table only through a visible write before the drop.

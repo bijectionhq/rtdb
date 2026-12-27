@@ -1662,10 +1662,12 @@ rust/crates/adapter-feeds/src/scope_filter.rs	declared_rule	shell	scope_filter_s
 rust/crates/adapter-feeds/src/scope_filter.rs	event_visible	shell	scope_filter_step::governing gives the label; visible_to_labels judges the event
 rust/crates/adapter-feeds/src/scope_filter.rs	project_event_at_cut	shell	ScopeFilter::for_table gives the access; projects the event under it
 rust/crates/adapter-feeds/src/scope_filter.rs	readable_cells	shell	scope_filter_step::hides_unlabelled decides, and then the row access of the scope
+rust/crates/adapter-feeds/src/scope_filter.rs	readable_images	shell	Clones the before-images and passes each visibility result and both mutable fields to project_predecessor, carrying its readable flag.
 rust/crates/adapter-feeds/src/scope_filter.rs	readable_row_image	shell	projects the operation and declaration at the admitted head into image_candidate and passes its cells and column to readable_cells
 rust/crates/adapter-feeds/src/scope_filter.rs	refuse_before_floor	shell	scope_filter_step::missed_floor decides; words the refusal
 rust/crates/adapter-feeds/src/scope_filter.rs	scope_column_at	shell	one lookup in the fold
 rust/crates/adapter-feeds/src/scope_filter.rs	scope_column_at_cut	shell	Passes the built-in column and versioned catalog lookup to cut_column.
+rust/crates/adapter-feeds/src/scope_filter.rs	scoped_batch_rows	shell	Reads standing rows in batch order and applies image_step::image to the projected write and the readable predecessor flag before appending changes.
 rust/crates/adapter-feeds/src/scope_filter.rs	scoped_floor	shell	scope_filter_step::undone_floor decides what the refusal names; one translation of the floor
 rust/crates/adapter-feeds/src/scope_filter.rs	scoped_hold_publication	shell	finds the table and its label, and makes one point read; scoped_publication_version picks the version
 rust/crates/adapter-feeds/src/scope_filter.rs	scoped_selector	shell	refuse_before_floor decides; translates an exact point after its floor

@@ -36,12 +36,9 @@ fn readable_images<'e>(
     let mut visible_before: Vec<_> = images.cloned().collect();
     let mut has_readable_predecessor = false;
     for event in &mut visible_before {
-        if visible(event) {
-            has_readable_predecessor = true;
-        } else {
-            event.operation = StoredOperation::DELETE;
-            event.admission = None;
-        }
+        has_readable_predecessor = image_step::project_predecessor(
+            has_readable_predecessor, visible(event), &mut event.operation, &mut event.admission, StoredOperation::DELETE,
+        );
     }
     (visible_before, has_readable_predecessor)
 }
