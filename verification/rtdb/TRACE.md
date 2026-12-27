@@ -2387,11 +2387,11 @@ The table says what is registered. A run record says what passed.
 | [`w43_a09_steps`](../verus/w43_a09_steps/area.json) | 9 | 5 | `rust/crates/fold-persisted/src/catalog/pages/series/series_w43_step.rs`, `rust/crates/typed-memory/src/memory/snapshot/snapshot_w43_step.rs` |
 | [`w43_a10_steps`](../verus/w43_a10_steps/area.json) | 5 | 1 | `rust/crates/fold-persisted/src/catalog/pages/root/root_w43_step.rs`, `rust/crates/log/src/database_scope/database_scope_w43_step.rs` |
 | [`w43_a11_steps`](../verus/w43_a11_steps/area.json) | 3 | 3 | `rust/crates/resolve/src/resolver/transaction_sql_w43_step.rs`, `rust/crates/tx/src/index_settlement_w43_step.rs`, `rust/crates/value/src/cbor_record_w43_step.rs` |
-| [`w43_a13_steps`](../verus/w43_a13_steps/area.json) | 6 | 5 | `rust/crates/log/src/recovery_history/segments/segments_w43_step.rs`, `rust/crates/log/src/refusal/refusal_w43_step.rs` |
-| [`w43_a14_steps`](../verus/w43_a14_steps/area.json) | 4 | 0 | `rust/crates/log/src/recovery_history/recovery_history_w43_step.rs` |
+| [`w43_a13_steps`](../verus/w43_a13_steps/area.json) | 6 | 6 | `rust/crates/log/src/recovery_history/ship_step.rs`, `rust/crates/log/src/refusal/refusal_w43_step.rs` |
+| [`w43_a14_steps`](../verus/w43_a14_steps/area.json) | 5 | 2 | `rust/crates/log/src/recovery_history/ship_step.rs`, `rust/crates/typed-model/src/submit/sorts.rs` |
 | [`w43_a15_steps`](../verus/w43_a15_steps/area.json) | 5 | 2 | `rust/crates/fold-persisted/src/persisted/timeseries_store/budget/budget_w43_step.rs` |
 | [`w43_a16_steps`](../verus/w43_a16_steps/area.json) | 6 | 3 | `rust/crates/fold-persisted/src/persisted/timeseries_store/values/values_w43_step.rs`, `rust/crates/typed-model/src/filter/operand/operand_w43_step.rs` |
-| [`w43_a17_steps`](../verus/w43_a17_steps/area.json) | 11 | 2 | `rust/crates/trust/src/capability/attenuation_w43_step.rs`, `rust/crates/value/src/client_input_w43_step.rs`, `rust/crates/value/src/error_w43_step.rs` |
+| [`w43_a17_steps`](../verus/w43_a17_steps/area.json) | 10 | 6 | `rust/crates/trust/src/capability/narrowing.rs`, `rust/crates/value/src/client_input_w43_step.rs`, `rust/crates/value/src/error_w43_step.rs` |
 | [`w43_a18_steps`](../verus/w43_a18_steps/area.json) | 6 | 3 | `rust/crates/iam/src/acts/acts_w43_step.rs`, `rust/crates/value/src/column_type/column_type_w43_step.rs` |
 | [`w43_a19_steps`](../verus/w43_a19_steps/area.json) | 6 | 3 | `rust/crates/lang/src/functions/spatial/spatial_w43_step.rs`, `rust/crates/typed-model/src/query/query_w43_step.rs`, `rust/crates/typed-model/src/query/tuple_expr/tuple_expr_w43_step.rs` |
 | [`w43_a20_steps`](../verus/w43_a20_steps/area.json) | 3 | 1 | `rust/crates/catalog/src/page_names/page_names_w43_step.rs` |

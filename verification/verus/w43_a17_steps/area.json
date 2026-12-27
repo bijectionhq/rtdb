@@ -15,15 +15,14 @@
   "required_functions": {
     "proof::client_input_w43_step::unsigned_bits": "rust/crates/value/src/client_input_w43_step.rs",
     "proof::error_w43_step::overload_code": "rust/crates/value/src/error_w43_step.rs",
-    "proof::attenuation_w43_step::read_access": "rust/crates/trust/src/capability/attenuation_w43_step.rs",
-    "proof::attenuation_w43_step::expiry": "rust/crates/trust/src/capability/attenuation_w43_step.rs",
-    "proof::attenuation_w43_step::may_delegate": "rust/crates/trust/src/capability/attenuation_w43_step.rs",
-    "proof::attenuation_w43_step::same_root": "rust/crates/trust/src/capability/attenuation_w43_step.rs",
-    "proof::attenuation_w43_step::live_read": "rust/crates/trust/src/capability/attenuation_w43_step.rs",
     "proof::laws::read_lifetime_is_the_intersection": "verification/verus/w43_a17_steps/laws.rs",
     "proof::laws::narrowing_twice_cannot_revive_a_read": "verification/verus/w43_a17_steps/laws.rs",
     "proof::laws::an_assigned_read_needs_the_current_root_and_both_rights": "verification/verus/w43_a17_steps/laws.rs",
-    "proof::laws::reported_width_orders_the_signed_limits": "verification/verus/w43_a17_steps/laws.rs"
+    "proof::laws::reported_width_orders_the_signed_limits": "verification/verus/w43_a17_steps/laws.rs",
+    "proof::narrowing::read_access_allowed": "rust/crates/trust/src/capability/narrowing.rs",
+    "proof::narrowing::read_expiry": "rust/crates/trust/src/capability/narrowing.rs",
+    "proof::narrowing::read_parent": "rust/crates/trust/src/capability/narrowing.rs",
+    "proof::narrowing::read_target": "rust/crates/trust/src/capability/narrowing.rs"
   },
   "controls": {
     "w43-a17-client-input-unsigned-bits": {
@@ -56,6 +55,74 @@
         {
           "file": "rust/crates/value/src/error_w43_step.rs",
           "function": "overload_code",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w43-a17-read-access-allowed": {
+      "defect": "Accepts a missing access mask on an assigned read.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/narrowing.rs",
+          "find": "        None => !assigned,\n    }\n}",
+          "replace": "        None => true,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/narrowing.rs",
+          "function": "read_access_allowed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w43-a17-read-expiry": {
+      "defect": "Extends the leaf past its parent when the request expires later.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/narrowing.rs",
+          "find": "let end = if requested < parent { requested } else { parent };",
+          "replace": "let end = requested;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/narrowing.rs",
+          "function": "read_expiry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w43-a17-read-parent": {
+      "defect": "Allows a delegation from a previous root version.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/narrowing.rs",
+          "find": "    issued == named && cell && root && delegate",
+          "replace": "    cell && root && delegate"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/narrowing.rs",
+          "function": "read_parent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w43-a17-read-target": {
+      "defect": "Accepts a leaf at its expiry instant.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/narrowing.rs",
+          "find": "end > now && nonzero",
+          "replace": "end >= now && nonzero"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/narrowing.rs",
+          "function": "read_target",
           "category": "postcondition not satisfied"
         }
       ]

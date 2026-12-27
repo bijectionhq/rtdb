@@ -23,10 +23,9 @@ proof fn a_dropped_segment_is_never_an_outage()
 {
 }
 
-proof fn a_marker_covers_the_last_slot(base: u64, width: u64)
-    requires width > 0,
-    ensures boundary(base, 0, width) + 1 == base as int + width as int,
-{
+fn a_marker_covers_the_last_slot(base: u64, window: u64) {
+    let through = crate::ship_step::retired_through(base, window);
+    assert(through + 1 == base as int + (window as int + 1) * crate::ship_step::RETIRE_RECORDS as int);
 }
 
 }

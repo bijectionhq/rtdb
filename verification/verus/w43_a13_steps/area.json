@@ -14,10 +14,10 @@
   "required_functions": {
     "proof::refusal_w43_step::definite": "rust/crates/log/src/refusal/refusal_w43_step.rs",
     "proof::refusal_w43_step::writer": "rust/crates/log/src/refusal/refusal_w43_step.rs",
-    "proof::segments_w43_step::prefix_end": "rust/crates/log/src/recovery_history/segments/segments_w43_step.rs",
     "proof::laws::the_same_judgement_reaches_both_callers": "verification/verus/w43_a13_steps/laws.rs",
     "proof::laws::a_dropped_segment_is_never_an_outage": "verification/verus/w43_a13_steps/laws.rs",
-    "proof::laws::a_marker_covers_the_last_slot": "verification/verus/w43_a13_steps/laws.rs"
+    "proof::laws::a_marker_covers_the_last_slot": "verification/verus/w43_a13_steps/laws.rs",
+    "proof::ship_step::retired_through": "rust/crates/log/src/recovery_history/ship_step.rs"
   },
   "controls": {
     "w43-a13-refusal-definite": {
@@ -93,14 +93,31 @@
       "mutate": [
         {
           "file": "verification/verus/w43_a13_steps/laws.rs",
-          "find": "boundary(base, 0, width) + 1",
-          "replace": "boundary(base, 0, width) + 2"
+          "find": "through + 1",
+          "replace": "through + 2"
         }
       ],
       "expect": [
         {
           "file": "verification/verus/w43_a13_steps/laws.rs",
           "function": "a_marker_covers_the_last_slot",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "w43-a13-retired-through": {
+      "defect": "Includes the first slot of the following window in the retirement marker.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/recovery_history/ship_step.rs",
+          "find": " * RETIRE_RECORDS as u128 - 1",
+          "replace": " * RETIRE_RECORDS as u128"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/recovery_history/ship_step.rs",
+          "function": "retired_through",
           "category": "postcondition not satisfied"
         }
       ]
