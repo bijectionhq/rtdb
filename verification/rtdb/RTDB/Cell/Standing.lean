@@ -68,6 +68,17 @@ structure Selected where
   successor : Nat
   deriving DecidableEq
 
+/-- A resume carries the same fence and exactly the cut and verified prefix that its caller observed. -/
+def selectionMatches (sameFence : Bool) (cut : Cut) (verified : Nat) (expected : Expected) (held : Nat) : Prop :=
+  sameFence = true ∧ cut.version = expected.version ∧ cut.position = expected.position ∧ verified = held
+
+theorem selection_determines_the_observed_cut (sameFence : Bool) (cut : Cut) (verified : Nat)
+    (expected : Expected) (held : Nat) (h : selectionMatches sameFence cut verified expected held) :
+    cut = ⟨expected.position, expected.version⟩ ∧ verified = held := by
+  rcases h with ⟨_, version, position, hprefix⟩
+  cases cut
+  simp_all
+
 inductive Service where
   | serving (retiredThrough : Nat)
   | suspending (identity : SuspensionId) (cut : Cut) (retiredThrough : Nat)

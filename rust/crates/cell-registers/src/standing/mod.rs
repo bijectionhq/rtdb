@@ -51,7 +51,8 @@ use uuid::Uuid;
 use crate::records::{life_step::{ResumeNumbers, resume_holds_together, suspension_began}, restore_step::{SuspensionOrder, relies},
     witness_step::{HeadPlace, fence_covers, resume_covers, suspension_holds}};
 use carried_step::{Carried, carries};
-use lawful_step::{Act, Place, Stand, annex_keeps, may_follow};
+use lawful_step::{Place, Stand, annex_keeps, may_follow};
+use next_step::{Change, Completion, Fence, Marking, Parking, Resumption};
 use parked_step::{EraseStep, Erasures, ParkedHead, ResumeStep, erase_step, resume_step};
 use rtdb_log::{EvidenceDigest, EvidenceKind, head_annex::STANDING_TAG};
 
@@ -524,86 +525,10 @@ impl Default for Standing {
     }
 }
 
-/// Every control-plane event that transitions [`Standing`].
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum StandingEvent {
-    /// Begin suspending after draining wider commits under the turn.
-    BeginSuspend { identity: SuspensionId, cut: SuspensionCut },
-    /// Complete parking the database into `Suspended` (no idle seat), with the exact seal of its fence.
-    CompleteSuspend { identity: SuspensionId, cut: SuspensionCut, fence_sealed: Option<EvidenceDigest> },
-    /// Transient erase-only act while `Suspended`, gated by mandatory `expected_head` CAS.
-    EraseWhileSuspended {
-        expected_head: ExpectedHead,
-        next_cut: SuspensionCut,
-        writer_epoch: u64,
-        non_erase_at: Option<u64>,
-    },
-    /// Restorable-floor raise while `Live` (admitted while `Suspended`, advancing `head_version`).
-    RaiseFloor { next_head_version: u64 },
-    /// Pool move of a `Live` database (admitted while `Suspended`, preserving `SuspensionId`).
-    PoolMove { next_head_version: u64 },
-    /// Resume a `Suspended` database, gated by mandatory `expected_head` CAS.
-    BeginResume { expected_head: ExpectedHead, retire_through: u64, selected: Box<ResumeSelection> },
-    /// Finish resuming once a successor writer epoch above `retired_through` is seated.
-    CompleteResume { successor_epoch: u64, completion_version: u64 },
-    /// Record writer equivocation quarantine (withdraws writer; blocks terminal seal). It retires the seat of a Resume
-    /// that has not completed: the register refuses every seal while a Resume is selected, so a mark that kept it
-    /// could be neither dropped nor, without a corroborated held batch, cleared.
-    RecordQuarantine(Quarantine),
-    /// Show the head of a restore in place of the head that `replaced_epoch` wrote. A suspension ends with the history it
-    /// fixed, so it retires that epoch as a resume does.
-    Restore { replaced_epoch: u64 },
-    /// Quarantine a Resume whose successor has not seated, retaining the parked suspension.
-    QuarantineUnseatedResume { mark: Quarantine, next_head_version: u64 },
-    /// Give the parked suspension back from a Resume that seated no writer and cannot be finished. The caller compares the
-    /// parked head that the selection stands on, so a writer that is seated at the same time wins or loses to it.
-    /// A Suspend that ordered this under a name of its own takes the suspension over, so the withdrawn order, which names the old
-    /// one, lifts nothing when it comes again.
-    WithdrawResume { next_head_version: u64, taken_over_by: Option<SuspensionId> },
-    /// Advance the verified recovery bound.
-    VerifyQuarantine { verified_through: u64 },
-    /// Operator-admitted clearance of quarantine.
-    ClearQuarantine,
-    /// Refuse the pool move `id` for good (`lawful_step::retires`): under a quarantine, or over the fence of that
-    /// very move, which `fenced` names. Elsewhere the move can still be made.
-    RetireMove { id: Uuid, fenced: Option<Uuid> },
-    /// Seal a terminal decision (`End{Terminal}` / `Dropped` / `Moved` / `Lost`).
-    End(TerminalDecision),
-}
-
-impl StandingEvent {
-    fn act_service(&self) -> Option<Act> {
-        match self {
-            Self::BeginSuspend { .. } => Some(Act::BeginSuspend),
-            Self::CompleteSuspend { .. } => Some(Act::CompleteSuspend),
-            Self::EraseWhileSuspended { .. } => Some(Act::Erase),
-            Self::RaiseFloor { .. } | Self::PoolMove { .. } => Some(Act::Move),
-            Self::BeginResume { .. } => Some(Act::BeginResume),
-            Self::CompleteResume { .. } => Some(Act::CompleteResume),
-            Self::Restore { .. } => Some(Act::Restore),
-            _ => None,
-        }
-    }
-
-    fn act_quarantine(&self) -> Option<Act> {
-        match self {
-            Self::RecordQuarantine(_) => Some(Act::RecordQuarantine),
-            Self::QuarantineUnseatedResume { .. } => Some(Act::QuarantineUnseatedResume),
-            Self::VerifyQuarantine { .. } => Some(Act::VerifyQuarantine),
-            Self::ClearQuarantine => Some(Act::ClearQuarantine),
-            _ => None,
-        }
-    }
-
-    fn act(&self) -> Act {
-        if let Some(act) = self.act_service().or_else(|| self.act_quarantine()) { return act; }
-        match self {
-            Self::WithdrawResume { .. } => Act::WithdrawResume,
-            Self::RetireMove { fenced, .. } => next_step::retiring_act(fenced.is_some()),
-            _ => Act::End,
-        }
-    }
-}
+/// The control-plane events of a database, with the concrete evidence carried by each event.
+pub type StandingEvent = next_step::Event<
+    SuspensionId, SuspensionCut, EvidenceDigest, ExpectedHead, Box<ResumeSelection>, Quarantine, Uuid, TerminalDecision,
+>;
 
 /// Typed refusal returned by [`Standing::step`].
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -645,6 +570,264 @@ impl StandingRefusal {
                 "The Resume selects writer epoch {attempted}, which is retired at or below {retired_through}; select it again"
             )),
         }
+    }
+}
+
+/// Borrowed for one transition. Only an ended database lacks this view.
+struct Live<'a> {
+    service: &'a Service,
+    quarantine: Option<Quarantine>,
+    retired_move: Option<Uuid>,
+    unbound: bool,
+}
+
+type LiveChange = Change<
+    SuspensionId, SuspensionCut, EvidenceDigest, ExpectedHead, Box<ResumeSelection>, Quarantine, Uuid, TerminalDecision,
+>;
+type NextStanding = std::result::Result<Standing, StandingRefusal>;
+type NextService = std::result::Result<Service, StandingRefusal>;
+
+impl Live<'_> {
+    fn with_service(&self, service: Service) -> Standing {
+        Standing::Live { service, quarantine: self.quarantine, retired_move: self.retired_move, unbound: self.unbound }
+    }
+
+    fn retire_move(mut self, id: Uuid, fenced: Option<Uuid>) -> NextStanding {
+        if !lawful_step::retires(self.quarantine.is_some(), id.as_u128(), fenced.map(|fenced| fenced.as_u128())) {
+            return Err(StandingRefusal::InvalidState { expected: "quarantined, or fenced for this move" });
+        }
+        self.retired_move = Some(id);
+        Ok(self.with_service(self.service.clone()))
+    }
+
+    fn next(self, change: LiveChange) -> NextStanding {
+        match change {
+            Change::Park(event) => Ok(self.with_service(self.service.park(event)?)),
+            Change::Resume(event) => Ok(self.with_service(self.resume(event)?)),
+            Change::Mark(event) => self.mark(event),
+            Change::RetireMove { id, fenced } => self.retire_move(id, fenced),
+            Change::End(decision) => {
+                let seal = match &decision {
+                    TerminalDecision::Sealed { .. } => true,
+                    TerminalDecision::Dropped { .. } | TerminalDecision::Lost { .. } => false,
+                };
+                if standing_w50_step::blocks_end(self.quarantine.is_some(), seal) {
+                    return Err(StandingRefusal::Quarantined);
+                }
+                Ok(Standing::Ended(decision))
+            }
+        }
+    }
+}
+
+impl Service {
+    fn park(&self, event: Parking<SuspensionId, SuspensionCut, EvidenceDigest, ExpectedHead>) -> NextService {
+        match event {
+            Parking::BeginSuspend { identity, cut } => self.suspending(identity, cut),
+            Parking::CompleteSuspend { identity, cut, fence_sealed } => self.complete_suspend(identity, cut, fence_sealed),
+            Parking::EraseWhileSuspended { expected_head, next_cut, writer_epoch, non_erase_at } => {
+                self.erase(expected_head, next_cut, writer_epoch, non_erase_at)
+            }
+            Parking::Move { next_head_version } => self.moved(next_head_version),
+            Parking::Restore { replaced_epoch } => self.restored(replaced_epoch),
+        }
+    }
+
+    fn complete_suspend(&self, identity: SuspensionId, cut: SuspensionCut, fence_sealed: Option<EvidenceDigest>) -> NextService {
+        let (pending, same) = match self {
+            Self::Suspending { identity: existing, .. } => (true, *existing == identity),
+            Self::Suspended { identity: existing, .. } => (false, *existing == identity),
+            Self::Serving { .. } | Self::Resuming { .. } => (false, false),
+        };
+        match next_step::finish_suspend(pending, same) {
+            Fence::Install => Ok(Self::Suspended {
+                relied_on: relies(identity.began_by.freeze()),
+                identity, fence: cut, cut, verified_through: cut.head_position, non_erase_at: None,
+                retired_through: self.retired_through(), fence_sealed,
+            }),
+            Fence::Keep => Ok(self.clone()),
+            Fence::Refuse => Err(StandingRefusal::InvalidState { expected: "suspending" }),
+        }
+    }
+
+    fn erase(&self, expected_head: ExpectedHead, next_cut: SuspensionCut, writer_epoch: u64, non_erase_at: Option<u64>) -> NextService {
+        let Self::Suspended {
+            identity, fence, cut, verified_through, non_erase_at: existing_non_erase, retired_through, fence_sealed, relied_on,
+        } = self else {
+            return Err(StandingRefusal::InvalidState { expected: "suspended" });
+        };
+        let held = Erasures { verified: *verified_through, non_erase: *existing_non_erase, retired: *retired_through };
+        let step = erase_step(cut.parked(), held, expected_head.parked(), next_cut.parked(), writer_epoch, non_erase_at);
+        let next = match step {
+            EraseStep::Moved => return Err(StandingRefusal::HeadMismatch {
+                current_head: cut.head_position,
+                current_version: cut.head_version,
+                suspension_identity: identity.clone(),
+            }),
+            EraseStep::NotNext => {
+                return Err(StandingRefusal::InvalidState { expected: "the successor of the erase-only seat" });
+            }
+            EraseStep::Next(next) => next,
+        };
+        Ok(Self::Suspended {
+            identity: identity.clone(), fence: *fence, cut: next_cut, verified_through: next.verified,
+            non_erase_at: next.non_erase, retired_through: next.retired, fence_sealed: *fence_sealed, relied_on: *relied_on,
+        })
+    }
+
+    fn withdraw(&self, next_head_version: u64, taken_over_by: Option<SuspensionId>) -> std::result::Result<Self, StandingRefusal> {
+        let Self::Resuming { identity, retired_through, selected } = self else {
+            return Err(StandingRefusal::InvalidState { expected: "resuming" });
+        };
+        let database = identity.database_id;
+        let identity = taken_over_by.as_ref().unwrap_or(identity);
+        if !next_step::same_database(database.as_u128(), identity.database_id.as_u128()) {
+            return Err(StandingRefusal::InvalidState { expected: "a suspension of this database" });
+        }
+        Ok(selected.withdrawn(identity, *retired_through, next_head_version))
+    }
+
+    fn marked(&self) -> Self {
+        match self {
+            Self::Resuming { selected, .. } => Self::Serving {
+                retired_through: selected.successor_epoch, resumed: None,
+            },
+            service => service.clone(),
+        }
+    }
+
+    fn moved(&self, next_head_version: u64) -> NextService {
+        let mut service = self.clone();
+        match &mut service {
+            Self::Serving { .. } => {}
+            Self::Suspending { cut, .. } | Self::Suspended { cut, .. } => cut.head_version = next_head_version,
+            Self::Resuming { selected, .. } => {
+                return Err(StandingRefusal::ResumeBusy { fingerprint: selected.order.fingerprint });
+            }
+        }
+        Ok(service)
+    }
+
+    fn restored(&self, replaced_epoch: u64) -> NextService {
+        match self {
+            Self::Serving { .. } => Ok(self.clone()),
+            Self::Suspended { retired_through, .. } => Ok(Self::Serving {
+                retired_through: standing_w50_step::retire_replaced(*retired_through, replaced_epoch), resumed: None,
+            }),
+            Self::Suspending { .. } | Self::Resuming { .. } => {
+                Err(StandingRefusal::InvalidState { expected: "serving or suspended" })
+            }
+        }
+    }
+}
+
+impl Live<'_> {
+    fn resume(&self, event: Resumption<SuspensionId, ExpectedHead, Box<ResumeSelection>>) -> NextService {
+        match event {
+            Resumption::BeginResume { expected_head, retire_through, selected } => {
+                self.begin_resume(expected_head, retire_through, selected)
+            }
+            Resumption::CompleteResume { successor_epoch, completion_version } => {
+                self.complete_resume(successor_epoch, completion_version)
+            }
+            Resumption::WithdrawResume { next_head_version, taken_over_by } => {
+                self.service.withdraw(next_head_version, taken_over_by)
+            }
+        }
+    }
+
+    fn begin_resume(&self, expected_head: ExpectedHead, retire_through: u64, selected: Box<ResumeSelection>) -> NextService {
+        if self.quarantine.is_some() {
+            return Err(StandingRefusal::Quarantined);
+        }
+        let Service::Suspended { identity, fence, cut, verified_through, non_erase_at, retired_through, fence_sealed, .. } = self.service else {
+            return Err(StandingRefusal::InvalidState { expected: "suspended" });
+        };
+        let held = Erasures { verified: *verified_through, non_erase: *non_erase_at, retired: *retired_through };
+        let selects = standing_w50_step::selects(
+            selected.fence == *fence, selected.cut.head_version, expected_head.version,
+            selected.cut.head_position, expected_head.position, selected.verified_through, *verified_through,
+        );
+        let step = resume_step(
+            cut.parked(), held, expected_head.parked(), selects, retire_through, identity.writer_epoch, selected.successor_epoch,
+        );
+        let retired_through = selected.retirement(step, cut, identity)?;
+        selected.require_ordered(identity, retired_through, *fence_sealed)?;
+        Ok(Service::Resuming { identity: identity.clone(), retired_through, selected })
+    }
+}
+
+impl ResumeSelection {
+    fn retirement(&self, step: ResumeStep, cut: &SuspensionCut, identity: &SuspensionId) -> std::result::Result<u64, StandingRefusal> {
+        match step {
+            ResumeStep::NonErase(position) => Err(StandingRefusal::NonEraseObserved { position }),
+            ResumeStep::Moved => Err(StandingRefusal::HeadMismatch {
+                current_head: cut.head_position,
+                current_version: cut.head_version,
+                suspension_identity: identity.clone(),
+            }),
+            ResumeStep::Retired(retired_through) => {
+                Err(StandingRefusal::EpochRetired { retired_through, attempted: self.successor_epoch })
+            }
+            ResumeStep::After(retired_through) => Ok(retired_through),
+        }
+    }
+
+    fn require_ordered(&self, identity: &SuspensionId, retired: u64, sealed: Option<EvidenceDigest>) -> std::result::Result<(), StandingRefusal> {
+        match next_step::selection(self.fence_sealed == sealed, self.ordered(identity, retired)) {
+            next_step::Selection::Admitted => Ok(()),
+            next_step::Selection::OtherSeal => Err(StandingRefusal::InvalidState { expected: "the seal kept with the suspension" }),
+            next_step::Selection::Unordered => Err(StandingRefusal::InvalidState { expected: "an ordered Resume selection" }),
+        }
+    }
+}
+
+impl Live<'_> {
+    fn complete_resume(&self, successor_epoch: u64, completion_version: u64) -> NextService {
+        if self.quarantine.is_some() { return Err(StandingRefusal::Quarantined); }
+        let Service::Resuming { identity, retired_through, selected } = self.service else {
+            return Err(StandingRefusal::InvalidState { expected: "resuming" });
+        };
+        match next_step::completion(successor_epoch, selected.successor_epoch, follows(completion_version, successor_epoch)) {
+            Completion::OtherSuccessor => {
+                return Err(StandingRefusal::InvalidState { expected: "the selected Resume successor" });
+            }
+            Completion::OtherRevision => {
+                return Err(StandingRefusal::InvalidState { expected: "the revision after the Resume seat" });
+            }
+            Completion::Complete => {}
+        }
+        Ok(Service::Serving {
+            retired_through: *retired_through,
+            resumed: Some(Box::new(CompletedResume {
+                identity: identity.clone(), selected: (**selected).clone(), completion_version,
+            })),
+        })
+    }
+
+    fn mark(mut self, event: Marking<Quarantine>) -> NextStanding {
+        let service = match event {
+            Marking::RecordQuarantine(mark) => {
+                self.quarantine = Some(next_step::first_mark(self.quarantine, mark));
+                self.service.marked()
+            }
+            Marking::QuarantineUnseatedResume { mark, next_head_version } => {
+                self.quarantine = Some(next_step::first_mark(self.quarantine, mark));
+                self.service.withdraw(next_head_version, None)?
+            }
+            Marking::VerifyQuarantine { verified_through } => {
+                let Some(existing) = &mut self.quarantine else {
+                    return Err(StandingRefusal::InvalidState { expected: "quarantined" });
+                };
+                existing.verified_through = Some(next_step::verified_through(existing.verified_through, verified_through));
+                self.service.clone()
+            }
+            Marking::ClearQuarantine => {
+                self.quarantine = None;
+                self.service.clone()
+            }
+        };
+        Ok(self.with_service(service))
     }
 }
 
@@ -807,8 +990,17 @@ impl Standing {
 
     /// Total pure state transition over `Standing::Live`, refusing every event on `Standing::Ended`.
     pub fn step(&self, event: StandingEvent) -> std::result::Result<Self, StandingRefusal> {
-        let act = event.act();
-        let next = self.next(event)?;
+        let live = match self {
+            Self::Ended(decision) => return Err(StandingRefusal::Ended(decision.clone())),
+            Self::Live { service, quarantine, retired_move, unbound } => Live {
+                service, quarantine: *quarantine, retired_move: *retired_move, unbound: *unbound,
+            },
+        };
+        let (act, change) = next_step::dispatch(event);
+        if let Service::Resuming { selected, .. } = live.service && !next_step::passes_resume(act) {
+            return Err(StandingRefusal::ResumeBusy { fingerprint: selected.order.fingerprint });
+        }
+        let next = live.next(change)?;
         let (from, to) = (self.stand(), next.stand());
         if !may_follow(from, act, to) || !carries(from.place, act, to.place, self.carried(&next)) {
             return Err(StandingRefusal::InvalidState { expected: "a standing that may follow" });
@@ -816,238 +1008,6 @@ impl Standing {
         Ok(next)
     }
 
-    fn next(&self, event: StandingEvent) -> std::result::Result<Self, StandingRefusal> {
-        let (service, quarantine, retired_move, unbound) = match self {
-            Self::Live { service, quarantine, retired_move, unbound } => (service, quarantine, retired_move, unbound),
-            Self::Ended(decision) => return Err(StandingRefusal::Ended(decision.clone())),
-        };
-
-        if let Service::Resuming { selected, .. } = service
-            && !next_step::passes_resume(event.act())
-        {
-            return Err(StandingRefusal::ResumeBusy { fingerprint: selected.order.fingerprint });
-        }
-        if let StandingEvent::End(decision) = event {
-            let seal = match &decision {
-                TerminalDecision::Sealed { .. } => true,
-                TerminalDecision::Dropped { .. } | TerminalDecision::Lost { .. } => false,
-            };
-            if standing_w50_step::blocks_end(quarantine.is_some(), seal) {
-                return Err(StandingRefusal::Quarantined);
-            }
-            return Ok(Self::Ended(decision));
-        }
-
-        let next_mark = event.next_mark(*quarantine)?;
-        let retired_move = event.next_retired_move(*retired_move, quarantine.is_some())?;
-        let service = service.after_event(event, quarantine.is_some())?;
-        Ok(Self::Live { service, quarantine: next_mark, retired_move, unbound: *unbound })
-    }
-}
-
-impl StandingEvent {
-    fn next_mark(&self, quarantine: Option<Quarantine>) -> std::result::Result<Option<Quarantine>, StandingRefusal> {
-        match self {
-            Self::RecordQuarantine(mark) | Self::QuarantineUnseatedResume { mark, .. } => Ok(quarantine.or(Some(*mark))),
-            Self::VerifyQuarantine { verified_through } => {
-                let existing = quarantine.ok_or(StandingRefusal::InvalidState { expected: "quarantined" })?;
-                Ok(Some(Quarantine {
-                    evidence_digest: existing.evidence_digest,
-                    verified_through: Some(next_step::verified_through(existing.verified_through, *verified_through)),
-                }))
-            }
-            Self::ClearQuarantine => Ok(None),
-            _ => Ok(quarantine),
-        }
-    }
-
-    fn next_retired_move(&self, prior: Option<Uuid>, quarantined: bool) -> std::result::Result<Option<Uuid>, StandingRefusal> {
-        let Self::RetireMove { id, fenced } = self else { return Ok(prior) };
-        if !lawful_step::retires(quarantined, id.as_u128(), fenced.map(|fenced| fenced.as_u128())) {
-            return Err(StandingRefusal::InvalidState { expected: "quarantined, or fenced for this move" });
-        }
-        Ok(Some(*id))
-    }
-}
-
-impl Service {
-    fn after_event(&self, event: StandingEvent, quarantined: bool) -> std::result::Result<Self, StandingRefusal> {
-        match event {
-            StandingEvent::BeginSuspend { identity, cut } => self.suspending(identity, cut),
-            StandingEvent::CompleteSuspend { identity, cut, fence_sealed } => self.complete_suspend(identity, cut, fence_sealed),
-            StandingEvent::EraseWhileSuspended { expected_head, next_cut, writer_epoch, non_erase_at } =>
-                self.erased(expected_head, next_cut, writer_epoch, non_erase_at),
-            StandingEvent::RaiseFloor { next_head_version } | StandingEvent::PoolMove { next_head_version } =>
-                self.moved_head(next_head_version),
-            StandingEvent::Restore { replaced_epoch } => self.restored_service(replaced_epoch),
-            other => self.after_resume_event(other, quarantined),
-        }
-    }
-
-    fn complete_suspend(
-        &self, identity: SuspensionId, cut: SuspensionCut, fence_sealed: Option<EvidenceDigest>,
-    ) -> std::result::Result<Self, StandingRefusal> {
-        match self {
-            Self::Suspending { identity: existing, retired_through, .. } if *existing == identity => {
-                let relied_on = relies(identity.began_by.freeze());
-                Ok(Self::Suspended {
-                    identity, fence: cut, cut, verified_through: cut.head_position, non_erase_at: None,
-                    retired_through: *retired_through, fence_sealed, relied_on,
-                })
-            }
-            Self::Suspended { identity: existing, .. } if *existing == identity => Ok(self.clone()),
-            _ => Err(StandingRefusal::InvalidState { expected: "suspending" }),
-        }
-    }
-
-    fn erased(
-        &self, expected_head: ExpectedHead, next_cut: SuspensionCut, writer_epoch: u64, non_erase_at: Option<u64>,
-    ) -> std::result::Result<Self, StandingRefusal> {
-        let Self::Suspended {
-            identity, fence, cut, verified_through, non_erase_at: existing_non_erase, retired_through, fence_sealed, relied_on,
-        } = self else {
-            return Err(StandingRefusal::InvalidState { expected: "suspended" });
-        };
-        let held = Erasures { verified: *verified_through, non_erase: *existing_non_erase, retired: *retired_through };
-        let step = erase_step(cut.parked(), held, expected_head.parked(), next_cut.parked(), writer_epoch, non_erase_at);
-        let next = match step {
-            EraseStep::Moved => return Err(StandingRefusal::HeadMismatch {
-                current_head: cut.head_position,
-                current_version: cut.head_version,
-                suspension_identity: identity.clone(),
-            }),
-            EraseStep::NotNext => {
-                return Err(StandingRefusal::InvalidState { expected: "the successor of the erase-only seat" });
-            }
-            EraseStep::Next(next) => next,
-        };
-        Ok(Self::Suspended {
-            identity: identity.clone(), fence: *fence, cut: next_cut,
-            verified_through: next.verified, non_erase_at: next.non_erase, retired_through: next.retired,
-            fence_sealed: *fence_sealed, relied_on: *relied_on,
-        })
-    }
-
-    fn moved_head(&self, next_head_version: u64) -> std::result::Result<Self, StandingRefusal> {
-        let mut next = self.clone();
-        match &mut next {
-            Self::Serving { .. } => {}
-            Self::Suspending { cut, .. } | Self::Suspended { cut, .. } => cut.head_version = next_head_version,
-            Self::Resuming { selected, .. } => {
-                return Err(StandingRefusal::ResumeBusy { fingerprint: selected.order.fingerprint });
-            }
-        }
-        Ok(next)
-    }
-
-    fn restored_service(&self, replaced_epoch: u64) -> std::result::Result<Self, StandingRefusal> {
-        match self {
-            Self::Serving { .. } => Ok(self.clone()),
-            Self::Suspended { retired_through, .. } => Ok(Self::Serving {
-                retired_through: standing_w50_step::retire_replaced(*retired_through, replaced_epoch), resumed: None,
-            }),
-            _ => Err(StandingRefusal::InvalidState { expected: "serving or suspended" }),
-        }
-    }
-
-    fn after_resume_event(&self, event: StandingEvent, quarantined: bool) -> std::result::Result<Self, StandingRefusal> {
-        match event {
-            StandingEvent::BeginResume { expected_head, retire_through, selected } =>
-                self.begin_resume(quarantined, expected_head, retire_through, selected),
-            StandingEvent::CompleteResume { successor_epoch, completion_version } =>
-                self.complete_resume(quarantined, successor_epoch, completion_version),
-            StandingEvent::RecordQuarantine(_) => Ok(self.quarantined_service()),
-            StandingEvent::QuarantineUnseatedResume { next_head_version, .. } => self.withdraw(next_head_version, None),
-            StandingEvent::WithdrawResume { next_head_version, taken_over_by } => self.withdraw(next_head_version, taken_over_by),
-            _ => Ok(self.clone()),
-        }
-    }
-
-    fn begin_resume(
-        &self, quarantined: bool, expected_head: ExpectedHead, retire_through: u64, selected: Box<ResumeSelection>,
-    ) -> std::result::Result<Self, StandingRefusal> {
-        if quarantined { return Err(StandingRefusal::Quarantined); }
-        let Self::Suspended { identity, fence, cut, verified_through, non_erase_at, retired_through, fence_sealed, .. } = self else {
-            return Err(StandingRefusal::InvalidState { expected: "suspended" });
-        };
-        let held = Erasures { verified: *verified_through, non_erase: *non_erase_at, retired: *retired_through };
-        let selects = standing_w50_step::selects(
-            selected.fence == *fence, selected.cut.head_version, expected_head.version,
-            selected.cut.head_position, expected_head.position, selected.verified_through, *verified_through,
-        );
-        let retired_through = selected.resume_floor(identity, cut, held, expected_head, selects, retire_through)?;
-        match next_step::selection(selected.fence_sealed == *fence_sealed, selected.ordered(identity, retired_through)) {
-            next_step::Selection::Admitted => Ok(Self::Resuming { identity: identity.clone(), retired_through, selected }),
-            next_step::Selection::OtherSeal => Err(StandingRefusal::InvalidState { expected: "the seal kept with the suspension" }),
-            next_step::Selection::Unordered => Err(StandingRefusal::InvalidState { expected: "an ordered Resume selection" }),
-        }
-    }
-
-    fn complete_resume(
-        &self, quarantined: bool, successor_epoch: u64, completion_version: u64,
-    ) -> std::result::Result<Self, StandingRefusal> {
-        if quarantined { return Err(StandingRefusal::Quarantined); }
-        let Self::Resuming { identity, retired_through, selected } = self else {
-            return Err(StandingRefusal::InvalidState { expected: "resuming" });
-        };
-        if successor_epoch != selected.successor_epoch {
-            return Err(StandingRefusal::InvalidState { expected: "the selected Resume successor" });
-        }
-        if !follows(completion_version, successor_epoch) {
-            return Err(StandingRefusal::InvalidState { expected: "the revision after the Resume seat" });
-        }
-        Ok(Self::Serving {
-            retired_through: *retired_through,
-            resumed: Some(Box::new(CompletedResume {
-                identity: identity.clone(), selected: (**selected).clone(), completion_version,
-            })),
-        })
-    }
-
-    fn quarantined_service(&self) -> Self {
-        match self {
-            Self::Resuming { selected, .. } => Self::Serving { retired_through: selected.successor_epoch, resumed: None },
-            _ => self.clone(),
-        }
-    }
-
-    fn withdraw(&self, next_head_version: u64, taken_over_by: Option<SuspensionId>) -> std::result::Result<Self, StandingRefusal> {
-        let Self::Resuming { identity, retired_through, selected } = self else {
-            return Err(StandingRefusal::InvalidState { expected: "resuming" });
-        };
-        let database = identity.database_id;
-        let identity = taken_over_by.as_ref().unwrap_or(identity);
-        if !next_step::same_database(database.as_u128(), identity.database_id.as_u128()) {
-            return Err(StandingRefusal::InvalidState { expected: "a suspension of this database" });
-        }
-        Ok(selected.withdrawn(identity, *retired_through, next_head_version))
-    }
-}
-
-impl ResumeSelection {
-    fn resume_floor(
-        &self, identity: &SuspensionId, cut: &SuspensionCut, held: Erasures,
-        expected_head: ExpectedHead, selects: bool, retire_through: u64,
-    ) -> std::result::Result<u64, StandingRefusal> {
-        // The caller compares the exact observed keeper version again when it seals BeginResume.
-        match resume_step(
-            cut.parked(), held, expected_head.parked(), selects, retire_through, identity.writer_epoch, self.successor_epoch,
-        ) {
-            ResumeStep::NonErase(position) => Err(StandingRefusal::NonEraseObserved { position }),
-            ResumeStep::Moved => Err(StandingRefusal::HeadMismatch {
-                current_head: cut.head_position,
-                current_version: cut.head_version,
-                suspension_identity: identity.clone(),
-            }),
-            ResumeStep::Retired(retired_through) => {
-                Err(StandingRefusal::EpochRetired { retired_through, attempted: self.successor_epoch })
-            }
-            ResumeStep::After(retired_through) => Ok(retired_through),
-        }
-    }
-}
-
-impl Standing {
     pub fn require_not_resuming(&self) -> Result<()> {
         if let Self::Live { service: Service::Resuming { selected, .. }, .. } = self {
             return Err(StandingRefusal::ResumeBusy { fingerprint: selected.order.fingerprint }.into_anomaly());

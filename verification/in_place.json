@@ -122540,6 +122540,10 @@
         "rtdb_cell_registers::standing::lawful_step::may_follow": "rust/crates/cell-registers/src/standing/lawful_step.rs",
         "rtdb_cell_registers::standing::lawful_step::retires": "rust/crates/cell-registers/src/standing/lawful_step.rs",
         "rtdb_cell_registers::standing::lawful_step::same": "rust/crates/cell-registers/src/standing/lawful_step.rs",
+        "rtdb_cell_registers::standing::next_step::completion": "rust/crates/cell-registers/src/standing/next_step.rs",
+        "rtdb_cell_registers::standing::next_step::dispatch": "rust/crates/cell-registers/src/standing/next_step.rs",
+        "rtdb_cell_registers::standing::next_step::finish_suspend": "rust/crates/cell-registers/src/standing/next_step.rs",
+        "rtdb_cell_registers::standing::next_step::first_mark": "rust/crates/cell-registers/src/standing/next_step.rs",
         "rtdb_cell_registers::standing::next_step::one_suspension": "rust/crates/cell-registers/src/standing/next_step.rs",
         "rtdb_cell_registers::standing::next_step::order_time": "rust/crates/cell-registers/src/standing/next_step.rs",
         "rtdb_cell_registers::standing::next_step::passes_resume": "rust/crates/cell-registers/src/standing/next_step.rs",
@@ -122707,6 +122711,12 @@
           "find": "Some(held) if *held >= at => Ruling::Keep,",
           "replace": "Some(held) if *held == at => Ruling::Keep,"
         },
+        "a_repeat_replaces_the_fence": {
+          "function": "rtdb_cell_registers::standing::next_step::finish_suspend",
+          "file": "rust/crates/cell-registers/src/standing/next_step.rs",
+          "find": "else if pending { Fence::Install } else { Fence::Keep }",
+          "replace": "else if pending { Fence::Keep } else { Fence::Install }"
+        },
         "a_reservation_outlives_its_key": {
           "function": "rtdb_cell_registers::records::receipt_write_step::same_fork_stamp",
           "file": "rust/crates/cell-registers/src/records/receipt_write_step.rs",
@@ -122850,6 +122860,12 @@
           "file": "rust/crates/cell-registers/src/records/witness_step.rs",
           "find": "    proved && match how {",
           "replace": "    match how {"
+        },
+        "an_unrelated_successor_completes_resume": {
+          "function": "rtdb_cell_registers::standing::next_step::completion",
+          "file": "rust/crates/cell-registers/src/standing/next_step.rs",
+          "find": "    if successor != selected {",
+          "replace": "    if successor == selected {"
         },
         "another_caller_resumes": {
           "function": "rtdb_cell_registers::records::restore_step::lifts",
@@ -123031,6 +123047,12 @@
           "find": "!control && !ingress && !keepers",
           "replace": "!control && !ingress"
         },
+        "later_mark_loses_verified_progress": {
+          "function": "rtdb_cell_registers::standing::next_step::first_mark",
+          "file": "rust/crates/cell-registers/src/standing/next_step.rs",
+          "find": "    match existing { Some(held) => held, None => reported }",
+          "replace": "    match existing { Some(_) => reported, None => reported }"
+        },
         "more_stock_than_at_birth": {
           "function": "rtdb_cell_registers::records::bounds_step::within_birth",
           "file": "rust/crates/cell-registers/src/records/bounds_step.rs",
@@ -123054,6 +123076,12 @@
           "file": "rust/crates/cell-registers/src/records/bounds_step.rs",
           "find": "    bytes <= 64\n",
           "replace": "    bytes < 64\n"
+        },
+        "pool_move_checks_the_restore_rule": {
+          "function": "rtdb_cell_registers::standing::next_step::dispatch",
+          "file": "rust/crates/cell-registers/src/standing/next_step.rs",
+          "find": "| Event::PoolMove { next_head_version } =>\n            (Act::Move,",
+          "replace": "| Event::PoolMove { next_head_version } =>\n            (Act::Restore,"
         },
         "pool_releases_the_last_segment": {
           "function": "rtdb_cell_registers::records::pool_hold::hold_step::holds_any",

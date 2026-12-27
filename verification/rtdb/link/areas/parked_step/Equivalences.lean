@@ -17,6 +17,27 @@ theorem link_parked_revision_spec (cold : Bool) (seen expected : Nat) :
     parked_revision_spec cold seen expected ↔ Standing.parkedRevision cold seen expected := by
   cases cold <;> simp [parked_revision_spec, Standing.parkedRevision]
 
+theorem link_selects_rule (sameFence : Bool) (cut : Standing.Cut) (verified : Nat)
+    (expected : Standing.Expected) (held : Nat) :
+    selects_rule sameFence cut.version expected.version cut.position expected.position verified held ↔
+      Standing.selectionMatches sameFence cut verified expected held := by
+  simp [selects_rule, Standing.selectionMatches, and_assoc]
+
+theorem link_retire_replaced_rule (identity : Standing.SuspensionId) (cut : Standing.Cut)
+    (verified retired replaced : Nat) (nonErase : Option Nat) (quarantine : Option Standing.Quarantine) :
+    Standing.liveStep (.suspended identity cut verified nonErase retired) quarantine (.restore replaced) =
+      .ok (.live (.serving (retire_replaced_rule retired replaced)) quarantine) := by
+  have floor : retire_replaced_rule retired replaced = max retired replaced := by
+    unfold retire_replaced_rule
+    split <;> omega
+  simp [Standing.liveStep, floor]
+
+theorem link_blocks_end_rule (service : Standing.Service) (quarantine : Option Standing.Quarantine)
+    (decision : Standing.Decision) :
+    blocks_end_rule quarantine.isSome decision.isSealed ↔
+      Standing.liveStep service quarantine (.finish decision) = .refused .quarantined := by
+  cases quarantine <;> cases decision <;> simp [blocks_end_rule, Standing.liveStep, Standing.Decision.isSealed]
+
 def headOf (cut : Standing.Cut) : ParkedHead := ⟨cut.position, cut.version⟩
 
 def seenOf (expected : Standing.Expected) : ParkedHead := ⟨expected.position, expected.version⟩

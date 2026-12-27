@@ -40,5 +40,26 @@
     "find": "            || held.verified < expected.position || !selects {",
     "replace": "            || !selects {",
     "theorem": "link_resuming"
+  },
+  {
+    "name": "a_selection_for_another_fence_passes",
+    "file": "rust/crates/cell-registers/src/standing/standing_w50_step.rs",
+    "find": "same_fence && version == expected_version",
+    "replace": "version == expected_version",
+    "theorem": "link_selects_rule"
+  },
+  {
+    "name": "restore_lowers_the_retirement_floor",
+    "file": "rust/crates/cell-registers/src/standing/standing_w50_step.rs",
+    "find": "if replaced > prior { replaced } else { prior }",
+    "replace": "if replaced > prior { prior } else { replaced }",
+    "theorem": "link_retire_replaced_rule"
+  },
+  {
+    "name": "every_quarantine_blocks_every_end",
+    "file": "rust/crates/cell-registers/src/standing/standing_w50_step.rs",
+    "find": "    quarantined && seal",
+    "replace": "    quarantined || seal",
+    "theorem": "link_blocks_end_rule"
   }
 ]

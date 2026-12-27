@@ -5084,11 +5084,9 @@ rust/crates/cell-registers/src/records/pool_kek.rs	settle_pool_kek	shell	telling
 rust/crates/cell-registers/src/records/principal_receipt_births.rs	advance_receipt_birth_floor	shell	exchanges the floor row under floor_ruling and names each answer
 rust/crates/cell-registers/src/records/principal_receipt_births.rs	after_page	shell	builds the pass after a page; pass_bound, swept_through and births_step::another_pass decide
 rust/crates/cell-registers/src/records/principal_receipt_births.rs	authority_matches	shell	compares the active incarnation with the one that is asked for
-rust/crates/cell-registers/src/records/principal_receipt_births.rs	bind_receipt_birth	shell	Claims the actor around the lookup and ordered create, reading the winner on conflict.
 rust/crates/cell-registers/src/records/principal_receipt_births.rs	bind_receipt_birth	shell	Claims the key before lookup and after the reply, consults may_bind and routed_here before ordering under the revocation snapshot, and reads the winner on conflict.
 rust/crates/cell-registers/src/records/principal_receipt_births.rs	birth_key	shell	names the register of a binding, and refuses a key that is no digest
 rust/crates/cell-registers/src/records/principal_receipt_births.rs	birth_parts	shell	splits a register name in two and reads the horizon of the key that births_step::hex_decoded spells
-rust/crates/cell-registers/src/records/principal_receipt_births.rs	check_birth_route	shell	Checks membership and the feed with may_route before reading the destination pool.
 rust/crates/cell-registers/src/records/principal_receipt_births.rs	claim	shell	asks whether the actor is revoked, and gives back what was prepared or its refusal
 rust/crates/cell-registers/src/records/principal_receipt_births.rs	claim_receipt_birth_sweep	shell	checks the authority, projects the floor and claims until one attempt ends or the budget does
 rust/crates/cell-registers/src/records/principal_receipt_births.rs	claimed_row	shell	builds the row of the tenure that sweep_step::next_tenure names
@@ -5154,7 +5152,6 @@ rust/crates/cell-registers/src/records/receipt_reclamation.rs	claim_pool_receipt
 rust/crates/cell-registers/src/records/receipt_reclamation.rs	claim_sweep_once	shell	sends one claim and settles it
 rust/crates/cell-registers/src/records/receipt_reclamation.rs	claimed_row	shell	builds the next row from the answer of `next_tenure`
 rust/crates/cell-registers/src/records/receipt_reclamation.rs	commit_sweep	shell	sends the row of a sweep and settles it
-rust/crates/cell-registers/src/records/receipt_reclamation.rs	drain_pool_receipts	shell	Reads the watermark and claims a sweep lease before draining a bounded page.
 rust/crates/cell-registers/src/records/receipt_reclamation.rs	drop_page	shell	walks one page as `visit` says and counts what each receipt became
 rust/crates/cell-registers/src/records/receipt_reclamation.rs	drop_receipt	shell	drives `drop_row_run` for one receipt
 rust/crates/cell-registers/src/records/receipt_reclamation.rs	expired_receipt_act	shell	hands each act of `drop_row_run` to its read or write
@@ -5173,12 +5170,10 @@ rust/crates/cell-registers/src/records/receipt_reclamation.rs	pool_sweep_policy_
 rust/crates/cell-registers/src/records/receipt_reclamation.rs	prefix	shell	the key prefix of each source, one arm each
 rust/crates/cell-registers/src/records/receipt_reclamation.rs	prepare_receipt_sweep	shell	Acquires the evidence policy, consults receipt_watermark_cutoff and raises_watermark, and rechecks rank immediately before publishing.
 rust/crates/cell-registers/src/records/receipt_reclamation.rs	project_pool_policy	shell	one exchange under the answer of `widening`
-rust/crates/cell-registers/src/records/receipt_reclamation.rs	project_pool_watermark	shell	Joins the clock bounds and checks advances and leadership before publishing the cutoff.
 rust/crates/cell-registers/src/records/receipt_reclamation.rs	read_expired	shell	reads one receipt for `is_over`
 rust/crates/cell-registers/src/records/receipt_reclamation.rs	receipt_authority_matches	shell	reads the active authority and compares it with the asked one
 rust/crates/cell-registers/src/records/receipt_reclamation.rs	receipt_is_referred	shell	reads the route and the fork that a receipt names
 rust/crates/cell-registers/src/records/receipt_reclamation.rs	receipt_parts	shell	splits a name at its separators and parses the time; `spells_time` judges the digits
-rust/crates/cell-registers/src/records/receipt_reclamation.rs	reclaim_expired_receipts_owned	shell	Bounds the page, checks authority and drains only after an unfenced projection.
 rust/crates/cell-registers/src/records/receipt_reclamation.rs	reclaim_expired_receipts_owned	shell	Bounds the request, checks authority, prepares the watermark, and calls the page sweep only after the idle and visit_claimed checks.
 rust/crates/cell-registers/src/records/receipt_reclamation.rs	replace_pool_backlog_cursor	shell	sends one conditional write and settles it
 rust/crates/cell-registers/src/records/receipt_reclamation.rs	require_receipt_authority	shell	refuses where `receipt_authority_matches` does not hold
@@ -5198,15 +5193,12 @@ rust/crates/cell-registers/src/records/receipts.rs	new	shell	encodes the princip
 rust/crates/cell-registers/src/records/receipts.rs	of_reservation	shell	parse_hex_bytes requires canonical spelling and same_fork_stamp checks the decoded issue time against the reservation
 rust/crates/cell-registers/src/records/receipts.rs	receipt_key	shell	copies the timestamp and principal and hex encodes all 32 bytes of the key
 rust/crates/cell-registers/src/records/receipts.rs	wire_bytes	shell	places the original big-endian timestamp and nonce in adjacent fixed-width fields
-rust/crates/cell-registers/src/records/restore.rs	admit	shell	Maps owner_evidence to custody and passes the named ground and observed standing to admit_restore.
 rust/crates/cell-registers/src/records/restore.rs	admit	shell	Projects the named and observed heads for custody.admits and admit_restore, then renders their refusals.
 rust/crates/cell-registers/src/records/restore.rs	custody_evidence	shell	Translates the basis and sender into the evidence consumed by custody.admits.
 rust/crates/cell-registers/src/records/restore.rs	later_commit	shell	Builds the typed head-moved refusal and remedy for a commit mismatch selected by admit_restore.
 rust/crates/cell-registers/src/records/restore.rs	marker_lsn	shell	Delegates the source checkpoint successor to segment_log::next and converts the LSN.
 rust/crates/cell-registers/src/records/restore.rs	refused_for_good	shell	Projects whether the order names a suspension and passes the refusal to restore_step::refused_for_good.
 rust/crates/cell-registers/src/records/restore.rs	restore_error	shell	Renders the selected restore refusal with the current suspension, commit, or held scope.
-rust/crates/cell-registers/src/records/restore.rs	restore_error	shell	Renders the typed restore refusal with the observed scope or suspension.
-rust/crates/cell-registers/src/records/restore.rs	restore_standing	shell	Projects the serving commit or the original suspension fence for admit_restore.
 rust/crates/cell-registers/src/records/routes.rs	append_route_page	shell	thin route-journal wrapper delegating pure guard, retirement, and page checks to routes_step
 rust/crates/cell-registers/src/records/routes.rs	armed_timer	shell	thin route-journal wrapper delegating pure guard, retirement, and page checks to routes_step
 rust/crates/cell-registers/src/records/routes.rs	attach_in_pool	shell	thin route-journal wrapper delegating pure guard, retirement, and page checks to routes_step
@@ -5346,11 +5338,8 @@ rust/crates/cell-registers/src/records/store_admission.rs	read_store_admission	s
 rust/crates/cell-registers/src/records/store_admission.rs	set_store_admission	shell	generation_available gates the numbered edit, replay_candidate supplies its equality test and opening carries the prior floor into the new record
 rust/crates/cell-registers/src/records/store_admission.rs	settle_store_admission	shell	one exchange passes the numbers of the record and the witness to round, and settled tells spent attempts from an absent record
 rust/crates/cell-registers/src/records/terminal_evidence_cutover.rs	inspect_receipt	shell	Feeds the parsed time to inspect_key, reads only on Read, and carries out start_over for the decoded terminal version or read error.
-rust/crates/cell-registers/src/records/terminal_evidence_cutover.rs	legacy_receipt	shell	Projects the terminal End version for legacy_terminal.
 rust/crates/cell-registers/src/records/terminal_evidence_cutover.rs	receipt_stamp	shell	Strips the register prefix and parses the leading issue time, forwarding missing or malformed input to inspect_key as None.
-rust/crates/cell-registers/src/records/terminal_evidence_cutover.rs	receipt_to_inspect	shell	Parses the receipt timestamp and reports malformed keys according to inspect_key.
 rust/crates/cell-registers/src/records/terminal_evidence_cutover.rs	require_versioned_terminal_evidence	shell	scans each evidence page and raises the format refusal on the first legacy_evidence key
-rust/crates/cell-registers/src/records/terminal_evidence_cutover.rs	require_versioned_terminal_receipts	shell	Walks receipt pages at expiry_floor and reports the verdict of start_over for each read.
 rust/crates/cell-registers/src/records/terminal_evidence_cutover.rs	require_versioned_terminal_receipts	shell	Walks the receipt inventory at the stored expiry watermark, collecting damage reported by inspect_receipt.
 rust/crates/cell-registers/src/records/terminal_principal_revocations.rs	accept	shell	seeing decides; keeps the observation under the lock of its cell
 rust/crates/cell-registers/src/records/terminal_principal_revocations.rs	cell	shell	finds or makes the one held observation of a cell
@@ -5384,29 +5373,24 @@ rust/crates/cell-registers/src/standing/longest.rs	resumed	shell	test fixture (f
 rust/crates/cell-registers/src/standing/longest.rs	resuming	shell	test fixture (feature test-fixtures): the longest value of one record, fixed in code
 rust/crates/cell-registers/src/standing/longest.rs	selection	shell	test fixture (feature test-fixtures): the longest value of one record, fixed in code
 rust/crates/cell-registers/src/standing/longest.rs	suspended	shell	test fixture (feature test-fixtures): the longest value of one record, fixed in code
-rust/crates/cell-registers/src/standing/mod.rs	act	shell	thin wrapper delegating pure decisions to verified standing_step and domain helpers (score 4 <= 8)
-rust/crates/cell-registers/src/standing/mod.rs	act_quarantine	shell	thin wrapper delegating pure decisions to verified standing_step and domain helpers (score 4 <= 8)
-rust/crates/cell-registers/src/standing/mod.rs	act_service	shell	thin wrapper delegating pure decisions to verified standing_step and domain helpers (score 8 <= 8)
 rust/crates/cell-registers/src/standing/mod.rs	admit_resume	shell	thin wrapper delegating pure decisions to verified standing_step and domain helpers (score 1 <= 8)
-rust/crates/cell-registers/src/standing/mod.rs	after_event	shell	Dispatches service events to the suspension, erase, move, restore and Resume handlers.
 rust/crates/cell-registers/src/standing/mod.rs	after_restore	shell	thin wrapper delegating pure decisions to verified standing_step and domain helpers (score 1 <= 8)
-rust/crates/cell-registers/src/standing/mod.rs	after_resume_event	shell	Routes Resume and quarantine events and preserves service on mark-only changes.
 rust/crates/cell-registers/src/standing/mod.rs	answers	shell	thin wrapper delegating pure decisions to verified standing_step and domain helpers (score 0 <= 8)
 rust/crates/cell-registers/src/standing/mod.rs	at_birth	shell	thin wrapper delegating pure decisions to verified standing_step and domain helpers (score 0 <= 8)
 rust/crates/cell-registers/src/standing/mod.rs	began_at	shell	thin wrapper delegating pure decisions to verified standing_step and domain helpers (score 1 <= 8)
-rust/crates/cell-registers/src/standing/mod.rs	begin_resume	shell	Checks the selected extent with selects and installs the ordered selection after resume_floor.
+rust/crates/cell-registers/src/standing/mod.rs	begin_resume	shell	Projects the observed cut for selects and resume_step, then checks the seal and ordering before retaining the selection.
 rust/crates/cell-registers/src/standing/mod.rs	bound	shell	thin wrapper delegating pure decisions to verified standing_step and domain helpers (score 1 <= 8)
 rust/crates/cell-registers/src/standing/mod.rs	carried	shell	thin wrapper delegating pure decisions to verified standing_step and domain helpers (score 7 <= 8)
 rust/crates/cell-registers/src/standing/mod.rs	check_live_standing_covers	shell	thin wrapper delegating pure decisions to verified standing_step and domain helpers (score 8 <= 8)
 rust/crates/cell-registers/src/standing/mod.rs	check_live_standing_place	shell	thin wrapper delegating pure decisions to verified standing_step and domain helpers (score 5 <= 8)
 rust/crates/cell-registers/src/standing/mod.rs	closing	shell	Passes the pending cut or original parked fence with its identity to closing_cut.
-rust/crates/cell-registers/src/standing/mod.rs	complete_resume	shell	Installs only the selected successor with the following completion revision.
-rust/crates/cell-registers/src/standing/mod.rs	complete_suspend	shell	Parks the matching suspension with its original fence and reliance verdict.
+rust/crates/cell-registers/src/standing/mod.rs	complete_resume	shell	Checks the selected successor and following revision with completion, then records the completed selection.
+rust/crates/cell-registers/src/standing/mod.rs	complete_suspend	shell	Projects pending and matching identities for finish_suspend and installs the supplied fence only on Install.
 rust/crates/cell-registers/src/standing/mod.rs	decode	shell	thin wrapper delegating pure decisions to verified standing_step and domain helpers (score 6 <= 8)
 rust/crates/cell-registers/src/standing/mod.rs	default	shell	thin wrapper delegating pure decisions to verified standing_step and domain helpers (score 0 <= 8)
 rust/crates/cell-registers/src/standing/mod.rs	digest	shell	names the encoded cut under the kind of a fence seal
 rust/crates/cell-registers/src/standing/mod.rs	encode	shell	thin wrapper delegating pure decisions to verified standing_step and domain helpers (score 1 <= 8)
-rust/crates/cell-registers/src/standing/mod.rs	erased	shell	Maps erase_step to the new parked extent or a typed head refusal.
+rust/crates/cell-registers/src/standing/mod.rs	erase	shell	Passes parked coordinates and erasure history to erase_step and translates its answer to the new service or a typed refusal.
 rust/crates/cell-registers/src/standing/mod.rs	fence_sealed	shell	projects the seal that a suspended or resuming standing keeps
 rust/crates/cell-registers/src/standing/mod.rs	freeze	shell	thin wrapper delegating pure decisions to verified standing_step and domain helpers (score 1 <= 8)
 rust/crates/cell-registers/src/standing/mod.rs	held_at	shell	thin wrapper delegating pure decisions to verified standing_step and domain helpers (score 2 <= 8)
@@ -5421,30 +5405,33 @@ rust/crates/cell-registers/src/standing/mod.rs	is_suspended	shell	thin wrapper d
 rust/crates/cell-registers/src/standing/mod.rs	is_unbound	shell	thin wrapper delegating pure decisions to verified standing_step and domain helpers (score 1 <= 8)
 rust/crates/cell-registers/src/standing/mod.rs	issued	shell	thin wrapper delegating pure decisions to verified standing_step and domain helpers (score 2 <= 8)
 rust/crates/cell-registers/src/standing/mod.rs	judged	shell	thin wrapper delegating pure decisions to verified standing_step and domain helpers (score 1 <= 8)
-rust/crates/cell-registers/src/standing/mod.rs	moved_head	shell	Updates only the parked head version and refuses a selected Resume.
-rust/crates/cell-registers/src/standing/mod.rs	next	shell	Refuses ended and busy states and applies blocks_end before assembling the next live standing.
-rust/crates/cell-registers/src/standing/mod.rs	next_mark	shell	Keeps the first quarantine and uses verified_through to advance its recovery bound.
-rust/crates/cell-registers/src/standing/mod.rs	next_retired_move	shell	Records a move only when lawful_step::retires authorizes its fence or quarantine.
+rust/crates/cell-registers/src/standing/mod.rs	mark	shell	Builds the requested quarantine change using first_mark and verified_through and returns an unseated resume to its parked service.
+rust/crates/cell-registers/src/standing/mod.rs	marked	shell	Projects the selected successor as the retired epoch on quarantine of a resuming service, cloning the other services.
+rust/crates/cell-registers/src/standing/mod.rs	moved	shell	Applies the dispatched head version to the cut of a parking or parked service and returns the selected order on a busy resume.
+rust/crates/cell-registers/src/standing/mod.rs	next	shell	Routes the payload from dispatch, consulting retires for a move fence and blocks_end for terminal seals.
 rust/crates/cell-registers/src/standing/mod.rs	of	shell	thin wrapper delegating pure decisions to verified standing_step and domain helpers (score 0 <= 8)
 rust/crates/cell-registers/src/standing/mod.rs	opened	shell	thin wrapper delegating pure decisions to verified standing_step and domain helpers (score 0 <= 8)
+rust/crates/cell-registers/src/standing/mod.rs	park	shell	Forwards each parking change and its fields to the corresponding service transition.
 rust/crates/cell-registers/src/standing/mod.rs	quarantine_mark	shell	thin wrapper delegating pure decisions to verified standing_step and domain helpers (score 1 <= 8)
 rust/crates/cell-registers/src/standing/mod.rs	quarantined	shell	thin wrapper delegating pure decisions to verified standing_step and domain helpers (score 0 <= 8)
-rust/crates/cell-registers/src/standing/mod.rs	quarantined_service	shell	Returns a selected Resume to service with its successor retired.
 rust/crates/cell-registers/src/standing/mod.rs	read_live	shell	thin wrapper delegating pure decisions to verified standing_step and domain helpers (score 3 <= 8)
 rust/crates/cell-registers/src/standing/mod.rs	refusal	shell	thin wrapper delegating pure decisions to verified standing_step and domain helpers (score 0 <= 8)
 rust/crates/cell-registers/src/standing/mod.rs	relied_on_by	shell	thin wrapper delegating pure decisions to verified standing_step and domain helpers (score 3 <= 8)
 rust/crates/cell-registers/src/standing/mod.rs	require_annex_preserves_suspension	shell	thin wrapper delegating pure decisions to verified standing_step and domain helpers (score 6 <= 8)
 rust/crates/cell-registers/src/standing/mod.rs	require_due_work	shell	checks quarantine and resume guards and translates a closing suspension into its scoped refusal
 rust/crates/cell-registers/src/standing/mod.rs	require_not_resuming	shell	thin wrapper delegating pure decisions to verified standing_step and domain helpers (score 1 <= 8)
+rust/crates/cell-registers/src/standing/mod.rs	require_ordered	shell	Maps the seal and ordering verdict from selection to typed refusals.
 rust/crates/cell-registers/src/standing/mod.rs	require_unquarantined	shell	thin wrapper delegating pure decisions to verified standing_step and domain helpers (score 1 <= 8)
 rust/crates/cell-registers/src/standing/mod.rs	requires_idle_parked	shell	thin wrapper delegating pure decisions to verified standing_step and domain helpers (score 1 <= 8)
-rust/crates/cell-registers/src/standing/mod.rs	restored_service	shell	Leaves serving unchanged and retires the replaced suspended writer with retire_replaced.
-rust/crates/cell-registers/src/standing/mod.rs	resume_floor	shell	Projects the parked cut and maps resume_step to the retired bound or typed refusal.
+rust/crates/cell-registers/src/standing/mod.rs	restored	shell	Carries serving state through unchanged or rebuilds a suspended service with retire_replaced as its retirement bound.
+rust/crates/cell-registers/src/standing/mod.rs	resume	shell	Routes resume requests to selection, completion or withdrawal with the supplied takeover identity.
+rust/crates/cell-registers/src/standing/mod.rs	retire_move	shell	Records the supplied move only after lawful_step::retires admits its fence and quarantine state.
 rust/crates/cell-registers/src/standing/mod.rs	retired_move	shell	thin wrapper delegating pure decisions to verified standing_step and domain helpers (score 0 <= 8)
 rust/crates/cell-registers/src/standing/mod.rs	retired_move_id	shell	thin wrapper delegating pure decisions to verified standing_step and domain helpers (score 1 <= 8)
 rust/crates/cell-registers/src/standing/mod.rs	retired_through	shell	thin wrapper delegating pure decisions to verified standing_step and domain helpers (score 1 <= 8)
+rust/crates/cell-registers/src/standing/mod.rs	retirement	shell	Translates the four resume_step replies into the admitted epoch floor or a refusal with the observed coordinates.
 rust/crates/cell-registers/src/standing/mod.rs	stand	shell	thin wrapper delegating pure decisions to verified standing_step and domain helpers (score 5 <= 8)
-rust/crates/cell-registers/src/standing/mod.rs	step	shell	thin wrapper delegating pure decisions to verified standing_step and domain helpers (score 2 <= 8)
+rust/crates/cell-registers/src/standing/mod.rs	step	shell	Rejects ended records, dispatches the event, and checks passes_resume, may_follow and carries around the live transition.
 rust/crates/cell-registers/src/standing/mod.rs	suspend_at	shell	StandingEvent steps decide; their refusals are translated; open callees: step (this file)
 rust/crates/cell-registers/src/standing/mod.rs	suspending	shell	standing_w41_step::begin decides; builds the suspending service
 rust/crates/cell-registers/src/standing/mod.rs	suspension	shell	thin wrapper delegating pure decisions to verified standing_step and domain helpers (score 4 <= 8)
