@@ -54,7 +54,7 @@ pub mod scalar_table;
 #[path = "../../../rust/crates/lang/src/common_type.rs"]
 pub mod common_type;
 
-#[path = "../../../rust/crates/lang/src/decimal_shape.rs"]
+#[path = "../../../rust/crates/scalar/src/decimal_shape.rs"]
 pub mod decimal_shape;
 
 #[path = "../../../rust/crates/lang/src/declared_integers/leg.rs"]

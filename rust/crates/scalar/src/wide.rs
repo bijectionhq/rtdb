@@ -7,7 +7,7 @@
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
-use rtdb_value::{limbs::{base, low, low_is_below_its_place, low_reads_its_limbs, place}, tens::{tens, tens_rise}};
+use crate::{limbs::{base, low, low_is_below_its_place, low_reads_its_limbs, place}, tens::{tens, tens_rise}};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

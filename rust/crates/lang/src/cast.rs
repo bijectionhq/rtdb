@@ -18,6 +18,7 @@ use rtdb_value::{
     calendar::{CivilDate, CivilDateTime, DateUnit, MILLIS_PER_DAY},
     cut_tick::{Cut, cut_tick},
     decimal_float::decimal_bytes_to_f64,
+    decimal_shape::DecimalShape,
     decimal_text::{decimal_text, hexadecimal_digit},
     error::{Anomaly, Result},
     id::Keyword,
@@ -36,7 +37,6 @@ use crate::cast_table::{Cast, Kind, cast_of, is_total_for_rows, qualified_interv
 use crate::context::EvalContext;
 use crate::errors::overflow;
 use crate::kernel::Operand;
-use crate::decimal_shape::DecimalShape;
 use crate::types::{CastTarget, CastTimezone, SqlInteger};
 use crate::value_ops::{decimal_at, decimal_from_text};
 use crate::volatility::Volatility;

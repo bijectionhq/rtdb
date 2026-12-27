@@ -16,7 +16,7 @@ use crate::wide::{Wide, at_least, difference, divides, of, product, raised, sum,
 #[cfg(verus_keep_ghost)]
 use crate::wide::{is_division, places_rise, room, split, up, value, zeros_above};
 #[cfg(verus_keep_ghost)]
-use rtdb_value::{limbs::{base, low, low_is_below_its_place, low_reads_its_limbs, place}, tens::{tens, tens_rise}};
+use crate::{limbs::{base, low, low_is_below_its_place, low_reads_its_limbs, place}, tens::{tens, tens_rise}};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

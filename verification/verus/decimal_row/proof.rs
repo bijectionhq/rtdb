@@ -9,13 +9,13 @@ pub mod limbs;
 #[path = "../../../rust/crates/scalar/src/tens.rs"]
 pub mod tens;
 
-#[path = "../../../rust/crates/lang/src/decimal_shape.rs"]
+#[path = "../../../rust/crates/scalar/src/decimal_shape.rs"]
 pub mod decimal_shape;
 
-#[path = "../../../rust/crates/lang/src/wide.rs"]
+#[path = "../../../rust/crates/scalar/src/wide.rs"]
 pub mod wide;
 
-#[path = "../../../rust/crates/lang/src/decimal_row.rs"]
+#[path = "../../../rust/crates/scalar/src/decimal_row.rs"]
 pub mod decimal_row;
 
 #[path = "../../../rust/crates/lang/src/decimal_bytes.rs"]

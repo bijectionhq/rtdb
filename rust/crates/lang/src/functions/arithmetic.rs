@@ -7,6 +7,7 @@ use rtdb_value::column_type::ColumnKind;
 
 use rtdb_value::{
     coercion::Width,
+    decimal_row::{Toward, whole_scale},
     division::{self, Refusal},
     error::{Anomaly, Result},
     errors::OVERFLOW_ERROR,
@@ -25,7 +26,6 @@ use crate::catalog::{Body, ComputeOverload, FunctionDef, Nameable, Params, Resul
 use crate::common_type::Number;
 use crate::context::EvalContext;
 use crate::date_shift;
-use crate::decimal_row::{Toward, whole_scale};
 use crate::errors::overflow;
 use crate::integer_result::sign_changed;
 use crate::kernel::{Kernel, Operand, RowFn};

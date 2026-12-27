@@ -11,12 +11,12 @@ use rtdb_value::coercion::Width;
 use rtdb_value::logical::TimeUnit;
 
 use crate::common_type::{Number, common_number, finer_unit};
-use crate::decimal_shape::{DecimalOp, arithmetic_shape, remainder_shape};
+use rtdb_value::decimal_shape::{DecimalOp, arithmetic_shape, remainder_shape};
 
 #[cfg(verus_keep_ghost)]
 use crate::common_type::{common, is_float, the_order_of_two_types_decides_nothing};
 #[cfg(verus_keep_ghost)]
-use crate::decimal_shape::digits_of;
+use rtdb_value::decimal_shape::digits_of;
 #[cfg(verus_keep_ghost)]
 use rtdb_value::logical::units;
 #[cfg(verus_keep_ghost)]

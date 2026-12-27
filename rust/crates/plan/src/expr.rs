@@ -307,7 +307,7 @@ impl Expr {
         let scale = Self::decimal_round_scale(args)?;
         let (mut precision, mut bit_width) = (0, 0);
         for (digits, from, width) in shapes {
-            let shape = rtdb_lang::decimal_shape::rounded_shape(digits, from, width, scale).ok_or_else(|| {
+            let shape = rtdb_value::decimal_shape::rounded_shape(digits, from, width, scale).ok_or_else(|| {
                 Anomaly::from_code(rtdb_lang::errors::UNSUPPORTED_PRECISION,
                     format!("ROUND of a DECIMAL({digits}, {from}) to {scale} places needs more than 76 digits"))
             })?;

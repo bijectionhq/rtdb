@@ -69674,29 +69674,6 @@
         "rtdb_lang::decimal_digits::coefficient_of": "rust/crates/lang/src/decimal_digits.rs",
         "rtdb_lang::decimal_digits::digits": "rust/crates/lang/src/decimal_digits.rs",
         "rtdb_lang::decimal_digits::rounded": "rust/crates/lang/src/decimal_digits.rs",
-        "rtdb_lang::decimal_row::added": "rust/crates/lang/src/decimal_row.rs",
-        "rtdb_lang::decimal_row::at_more_places": "rust/crates/lang/src/decimal_row.rs",
-        "rtdb_lang::decimal_row::fits": "rust/crates/lang/src/decimal_row.rs",
-        "rtdb_lang::decimal_row::half_of": "rust/crates/lang/src/decimal_row.rs",
-        "rtdb_lang::decimal_row::one": "rust/crates/lang/src/decimal_row.rs",
-        "rtdb_lang::decimal_row::parts": "rust/crates/lang/src/decimal_row.rs",
-        "rtdb_lang::decimal_row::product_of": "rust/crates/lang/src/decimal_row.rs",
-        "rtdb_lang::decimal_row::quotient_of": "rust/crates/lang/src/decimal_row.rs",
-        "rtdb_lang::decimal_row::quotient_parts": "rust/crates/lang/src/decimal_row.rs",
-        "rtdb_lang::decimal_row::read": "rust/crates/lang/src/decimal_row.rs",
-        "rtdb_lang::decimal_row::remainder_of": "rust/crates/lang/src/decimal_row.rs",
-        "rtdb_lang::decimal_row::remainder_parts": "rust/crates/lang/src/decimal_row.rs",
-        "rtdb_lang::decimal_row::rescaled": "rust/crates/lang/src/decimal_row.rs",
-        "rtdb_lang::decimal_row::settled": "rust/crates/lang/src/decimal_row.rs",
-        "rtdb_lang::decimal_row::sign_changed": "rust/crates/lang/src/decimal_row.rs",
-        "rtdb_lang::decimal_row::total_of": "rust/crates/lang/src/decimal_row.rs",
-        "rtdb_lang::decimal_row::turn": "rust/crates/lang/src/decimal_row.rs",
-        "rtdb_lang::decimal_row::whole_of": "rust/crates/lang/src/decimal_row.rs",
-        "rtdb_lang::decimal_row::whole_parts": "rust/crates/lang/src/decimal_row.rs",
-        "rtdb_lang::decimal_row::whole_scale": "rust/crates/lang/src/decimal_row.rs",
-        "rtdb_lang::decimal_shape::arithmetic_shape": "rust/crates/lang/src/decimal_shape.rs",
-        "rtdb_lang::decimal_shape::remainder_shape": "rust/crates/lang/src/decimal_shape.rs",
-        "rtdb_lang::decimal_shape::rounded_shape": "rust/crates/lang/src/decimal_shape.rs",
         "rtdb_lang::declared_integers::leg::integer_leg": "rust/crates/lang/src/declared_integers/leg.rs",
         "rtdb_lang::declared_integers::leg::members": "rust/crates/lang/src/declared_integers/leg.rs",
         "rtdb_lang::declared_integers::leg::preferred_leg": "rust/crates/lang/src/declared_integers/leg.rs",
@@ -69999,16 +69976,7 @@
         "rtdb_lang::value_ops_step::timestamp_direct_cast_eligible": "rust/crates/lang/src/value_ops_step.rs",
         "rtdb_lang::volatility::Volatility::combine": "rust/crates/lang/src/volatility.rs",
         "rtdb_lang::volatility::Volatility::is_stable_or_less": "rust/crates/lang/src/volatility.rs",
-        "rtdb_lang::volatility::Volatility::is_volatile": "rust/crates/lang/src/volatility.rs",
-        "rtdb_lang::wide::at_least": "rust/crates/lang/src/wide.rs",
-        "rtdb_lang::wide::difference": "rust/crates/lang/src/wide.rs",
-        "rtdb_lang::wide::divides": "rust/crates/lang/src/wide.rs",
-        "rtdb_lang::wide::of": "rust/crates/lang/src/wide.rs",
-        "rtdb_lang::wide::product": "rust/crates/lang/src/wide.rs",
-        "rtdb_lang::wide::raised": "rust/crates/lang/src/wide.rs",
-        "rtdb_lang::wide::sum": "rust/crates/lang/src/wide.rs",
-        "rtdb_lang::wide::ten_to": "rust/crates/lang/src/wide.rs",
-        "rtdb_lang::wide::times_plus": "rust/crates/lang/src/wide.rs"
+        "rtdb_lang::volatility::Volatility::is_volatile": "rust/crates/lang/src/volatility.rs"
       },
       "controls": {
         "a_bigint_meets_a_real_in_a_real": {
@@ -70035,18 +70003,6 @@
           "find": "Some(out) => out, None => return None };\n            } else",
           "replace": "Some(more) => more, None => return Some(out) };\n            } else"
         },
-        "a_lost_carry_of_a_sum": {
-          "function": "rtdb_lang::wide::sum",
-          "file": "rust/crates/lang/src/wide.rs",
-          "find": "        assert(carry == 1 ==> carry * place(10) == place(10)) by (nonlinear_arith);\n    }\n    if carry == 0 { Some(out) } else { None }",
-          "replace": "        assert(carry == 1 ==> carry * place(10) == place(10)) by (nonlinear_arith);\n    }\n    Some(out)"
-        },
-        "a_negative_coefficient_is_read_without_its_sign": {
-          "function": "rtdb_lang::decimal_row::read",
-          "file": "rust/crates/lang/src/decimal_row.rs",
-          "find": "if limbs[3] < 0x8000_0000_0000_0000 { return",
-          "replace": "if limbs[3] <= u64::MAX { return"
-        },
         "a_number_of_the_same_width_loses_its_sign": {
           "function": "rtdb_lang::cast_table::to_signed",
           "file": "rust/crates/lang/src/cast_table.rs",
@@ -70058,18 +70014,6 @@
           "file": "rust/crates/lang/src/operator_type.rs",
           "find": "Arithmetic::Multiply => arithmetic_shape(DecimalOp::Product, one, other),",
           "replace": "Arithmetic::Multiply => arithmetic_shape(DecimalOp::Sum, one, other),"
-        },
-        "a_product_loses_fraction_digits": {
-          "function": "rtdb_lang::decimal_shape::arithmetic_shape",
-          "file": "rust/crates/lang/src/decimal_shape.rs",
-          "find": "DecimalOp::Product => one + other,",
-          "replace": "DecimalOp::Product => if one >= other { one } else { other },"
-        },
-        "a_quotient_truncates_the_scale_adjustment": {
-          "function": "rtdb_lang::decimal_row::quotient_parts",
-          "file": "rust/crates/lang/src/decimal_row.rs",
-          "find": "let by = scale as i64 - left.scale as i64 + right.scale as i64;",
-          "replace": "let by = (scale as i64 - left.scale as i64 + right.scale as i64) as i32 as i64;"
         },
         "a_reader_may_insert": {
           "function": "rtdb_lang::privilege_words::gives",
@@ -96058,6 +96002,29 @@
         "rtdb_scalar::decimal_order::ten_to_monotone": "rust/crates/scalar/src/decimal_order.rs",
         "rtdb_scalar::decimal_order::ten_to_positive": "rust/crates/scalar/src/decimal_order.rs",
         "rtdb_scalar::decimal_order::zeros_value": "rust/crates/scalar/src/decimal_order.rs",
+        "rtdb_scalar::decimal_row::added": "rust/crates/scalar/src/decimal_row.rs",
+        "rtdb_scalar::decimal_row::at_more_places": "rust/crates/scalar/src/decimal_row.rs",
+        "rtdb_scalar::decimal_row::fits": "rust/crates/scalar/src/decimal_row.rs",
+        "rtdb_scalar::decimal_row::half_of": "rust/crates/scalar/src/decimal_row.rs",
+        "rtdb_scalar::decimal_row::one": "rust/crates/scalar/src/decimal_row.rs",
+        "rtdb_scalar::decimal_row::parts": "rust/crates/scalar/src/decimal_row.rs",
+        "rtdb_scalar::decimal_row::product_of": "rust/crates/scalar/src/decimal_row.rs",
+        "rtdb_scalar::decimal_row::quotient_of": "rust/crates/scalar/src/decimal_row.rs",
+        "rtdb_scalar::decimal_row::quotient_parts": "rust/crates/scalar/src/decimal_row.rs",
+        "rtdb_scalar::decimal_row::read": "rust/crates/scalar/src/decimal_row.rs",
+        "rtdb_scalar::decimal_row::remainder_of": "rust/crates/scalar/src/decimal_row.rs",
+        "rtdb_scalar::decimal_row::remainder_parts": "rust/crates/scalar/src/decimal_row.rs",
+        "rtdb_scalar::decimal_row::rescaled": "rust/crates/scalar/src/decimal_row.rs",
+        "rtdb_scalar::decimal_row::settled": "rust/crates/scalar/src/decimal_row.rs",
+        "rtdb_scalar::decimal_row::sign_changed": "rust/crates/scalar/src/decimal_row.rs",
+        "rtdb_scalar::decimal_row::total_of": "rust/crates/scalar/src/decimal_row.rs",
+        "rtdb_scalar::decimal_row::turn": "rust/crates/scalar/src/decimal_row.rs",
+        "rtdb_scalar::decimal_row::whole_of": "rust/crates/scalar/src/decimal_row.rs",
+        "rtdb_scalar::decimal_row::whole_parts": "rust/crates/scalar/src/decimal_row.rs",
+        "rtdb_scalar::decimal_row::whole_scale": "rust/crates/scalar/src/decimal_row.rs",
+        "rtdb_scalar::decimal_shape::arithmetic_shape": "rust/crates/scalar/src/decimal_shape.rs",
+        "rtdb_scalar::decimal_shape::remainder_shape": "rust/crates/scalar/src/decimal_shape.rs",
+        "rtdb_scalar::decimal_shape::rounded_shape": "rust/crates/scalar/src/decimal_shape.rs",
         "rtdb_scalar::division::magnitude": "rust/crates/scalar/src/division.rs",
         "rtdb_scalar::division::negated": "rust/crates/scalar/src/division.rs",
         "rtdb_scalar::division::quotient": "rust/crates/scalar/src/division.rs",
@@ -96268,6 +96235,15 @@
         "rtdb_scalar::whole_part::times": "rust/crates/scalar/src/whole_part.rs",
         "rtdb_scalar::whole_part::truncated_whole": "rust/crates/scalar/src/whole_part.rs",
         "rtdb_scalar::whole_part::whole_part": "rust/crates/scalar/src/whole_part.rs",
+        "rtdb_scalar::wide::at_least": "rust/crates/scalar/src/wide.rs",
+        "rtdb_scalar::wide::difference": "rust/crates/scalar/src/wide.rs",
+        "rtdb_scalar::wide::divides": "rust/crates/scalar/src/wide.rs",
+        "rtdb_scalar::wide::of": "rust/crates/scalar/src/wide.rs",
+        "rtdb_scalar::wide::product": "rust/crates/scalar/src/wide.rs",
+        "rtdb_scalar::wide::raised": "rust/crates/scalar/src/wide.rs",
+        "rtdb_scalar::wide::sum": "rust/crates/scalar/src/wide.rs",
+        "rtdb_scalar::wide::ten_to": "rust/crates/scalar/src/wide.rs",
+        "rtdb_scalar::wide::times_plus": "rust/crates/scalar/src/wide.rs",
         "rtdb_scalar::word_bits::marked": "rust/crates/scalar/src/word_bits.rs",
         "rtdb_scalar::word_bits::no_bit_of_zero": "rust/crates/scalar/src/word_bits.rs",
         "rtdb_scalar::word_bits::same_value": "rust/crates/scalar/src/word_bits.rs"
@@ -96302,6 +96278,18 @@
           "file": "rust/crates/scalar/src/key_bounds.rs",
           "find": "Some(high) => matches!(compare(key, high), Ordering::Less),",
           "replace": "Some(high) => !matches!(compare(key, high), Ordering::Greater),"
+        },
+        "a_lost_carry_of_a_sum": {
+          "function": "rtdb_scalar::wide::sum",
+          "file": "rust/crates/scalar/src/wide.rs",
+          "find": "        assert(carry == 1 ==> carry * place(10) == place(10)) by (nonlinear_arith);\n    }\n    if carry == 0 { Some(out) } else { None }",
+          "replace": "        assert(carry == 1 ==> carry * place(10) == place(10)) by (nonlinear_arith);\n    }\n    Some(out)"
+        },
+        "a_negative_coefficient_is_read_without_its_sign": {
+          "function": "rtdb_scalar::decimal_row::read",
+          "file": "rust/crates/scalar/src/decimal_row.rs",
+          "find": "if limbs[3] < 0x8000_0000_0000_0000 { return",
+          "replace": "if limbs[3] <= u64::MAX { return"
         },
         "a_negative_decimal_is_cut_to_a_positive_integer": {
           "function": "rtdb_scalar::whole_part::truncated_whole",
@@ -96338,6 +96326,18 @@
           "file": "rust/crates/scalar/src/float_as_decimal.rs",
           "find": "    (significand, place)\n",
           "replace": "    (significand, place + 1)\n"
+        },
+        "a_product_loses_fraction_digits": {
+          "function": "rtdb_scalar::decimal_shape::arithmetic_shape",
+          "file": "rust/crates/scalar/src/decimal_shape.rs",
+          "find": "DecimalOp::Product => one + other,",
+          "replace": "DecimalOp::Product => if one >= other { one } else { other },"
+        },
+        "a_quotient_truncates_the_scale_adjustment": {
+          "function": "rtdb_scalar::decimal_row::quotient_parts",
+          "file": "rust/crates/scalar/src/decimal_row.rs",
+          "find": "let by = scale as i64 - left.scale as i64 + right.scale as i64;",
+          "replace": "let by = (scale as i64 - left.scale as i64 + right.scale as i64) as i32 as i64;"
         },
         "a_range_is_proper_by_its_end_alone": {
           "function": "rtdb_scalar::key_bounds::KeyBounds::is_proper",
