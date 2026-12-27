@@ -10,6 +10,7 @@ use std::io;
 use bincode::Options;
 use rtdb_journal::{CommitError, Expectation, Held, Journal as Storage, JournalDirectory, Kind, Position, Write};
 use journal_w40_step::{Place, Record, record_tag, tagged_record};
+use super::super::local_step;
 use super::{FamilyCommit, FamilyError, FamilyMaintenance, Id, family_step, invalid, manifest::Image};
 
 pub(super) const IMAGE_LIMIT: usize = 128 * 1024 * 1024;
@@ -160,11 +161,12 @@ impl Journal {
         if self.lose_reply == Some(position) {
             return Err(CommitError::Unknown(receipt, io::ErrorKind::Interrupted.into()));
         }
+        let end = (receipt.position == position).then_some(self.storage.end());
         let selected = match position {
-            Position::Decision(end) => self.storage.end() == end,
-            Position::Checkpoint(at) => self.storage.end() == at && self.storage.root() == (at, bytes),
+            Position::Decision(at) => local_step::receipt_through(end, at),
+            Position::Checkpoint(at) => local_step::receipt_through(end, at) && self.storage.root() == (at, bytes),
         };
-        if !selected || receipt.position != position {
+        if !selected {
             return Err(CommitError::Unknown(receipt, invalid("wrong family publication")));
         }
         Ok(receipt)

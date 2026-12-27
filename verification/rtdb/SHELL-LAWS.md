@@ -152,7 +152,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`fold-subfolds`](shells/fold-subfolds.json) | 46 | 0 | - | `catalog`, `fold-persisted`, `history`, `maintenance`, `tx`, `typed-memory`, `value`, `writer` |
 | [`fork-discard-fence`](shells/fork-discard-fence.json) | 43 | 0 | - | `adapter-api`, `adapter-services`, `cell-registers`, `cell`, `erasure`, `frame-evidence`, `log` |
 | [`fork-filter-opening`](shells/fork-filter-opening.json) | 52 | 0 | - | `adapter-services`, `cell`, `fold-persisted`, `history`, `log`, `record-payload`, `rust/proto`, `tx`, `writer` |
-| [`format-tags`](shells/format-tags.json) | 28 | 0 | - | `blob`, `erase-ledger`, `erasure`, `format`, `log`, `query-scan`, `reclaim-ledger`, `typed-memory`, `unit-store`, `value` |
+| [`format-tags`](shells/format-tags.json) | 29 | 0 | - | `blob`, `erase-ledger`, `erasure`, `format`, `log`, `query-scan`, `reclaim-ledger`, `typed-memory`, `unit-store`, `value` |
 | [`founder-authority`](shells/founder-authority.json) | 28 | 0 | - | `cell-bridge`, `cell-records`, `cell-registers`, `cell`, `log` |
 | [`founder-database-create`](shells/founder-database-create.json) | 5 | 0 | - | `adapter-services`, `cell` |
 | [`frame-address`](shells/frame-address.json) | 21 | 0 | - | `fold-persisted`, `frame-evidence`, `log`, `record-payload`, `tx`, `writer` |

@@ -1241,16 +1241,38 @@ class StorageShellTests(ShellCase):
         ):
             self.check_rejected_replacements("format-tags", law, original, (mutant,))
 
-    def test_family_marker_selects_the_exact_prefix_and_reconstruction(self):
-        prefix = "only the selected prefix is available to the checkpoint reader"
-        finish = "the published prefix must finish on the exact sealed record and reconstructed image"
+    def test_family_keeper_reconstructs_and_publishes_the_selected_image(self):
         for law, original, mutant in (
-            (prefix, "(&file).take(head.committed)", "(&file).take(length)"),
-            (prefix, "sequence: head.base, prior: [0; 32]", "sequence: head.sequence, prior: [0; 32]"),
-            (prefix, "checkpoint_end(head.committed,", "checkpoint_end(length,"),
-            (finish, "replay_complete(stream.limit(),", "replay_complete(0,"),
-            (finish, "prior == head.tail", "true"),
-            (finish, "image.digest() == head.image", "true"),
+            ("the family keeper opens under its scope and key and replays its selected suffix",
+             'dir.open(Kind::Family, scope, key)', 'dir.open(Kind::Attachment, scope, key)'),
+            ("the family keeper opens under its scope and key and replays its selected suffix",
+             'storage.root().1)?;', '&[])?;'),
+            ("the family keeper opens under its scope and key and replays its selected suffix",
+             'replayed.follow(bytes)', 'Ok(())'),
+            ("the family root has a published base, a root tag, no predecessor and the decoded digest",
+             'begins(tagged_record(kind), prior == [0; 32],', 'begins(tagged_record(kind), true,'),
+            ("the family root has a published base, a root tag, no predecessor and the decoded digest",
+             'image.digest() == digest, "divergent family root"', 'true, "divergent family root"'),
+            ("each family suffix record names its predecessor and the image reconstructed at the admitted turn",
+             'prior == self.image.digest()', 'true'),
+            ("each family suffix record names its predecessor and the image reconstructed at the admitted turn",
+             'self.admit(tagged_record(kind), next)?', 'false'),
+            ("each family suffix record names its predecessor and the image reconstructed at the admitted turn",
+             '(!self.replaces).then_some(&self.image)', 'None'),
+            ("each family suffix record names its predecessor and the image reconstructed at the admitted turn",
+             'self.image.digest() == digest, "divergent family replay"', 'true, "divergent family replay"'),
+            ("a family receipt names the requested position, the selected end and any checkpoint bytes",
+             'self.storage.commit(Write { position, bytes })?', 'self.storage.commit(Write { position, bytes: &[] })?'),
+            ("a family receipt names the requested position, the selected end and any checkpoint bytes",
+             '(receipt.position == position).then_some(self.storage.end())', 'Some(self.storage.end())'),
+            ("a family receipt names the requested position, the selected end and any checkpoint bytes",
+             'self.storage.root() == (at, bytes)', 'true'),
+            ("the family checkpoint covers the selected end before resetting the suffix",
+             'self.commit(Position::Checkpoint(through), &bytes)?;', 'self.commit(Position::Checkpoint(self.base), &bytes)?;'),
+            ("the family image advances only after the next decision is held",
+             'let receipt = self.commit(Position::Decision(next), bytes)?;', 'let receipt = self.commit(Position::Decision(self.sequence), bytes)?;'),
+            ("the family image advances only after the next decision is held",
+             'self.image = image;', 'drop(image);'),
         ):
             self.check_rejected_replacements("format-tags", law, original, (mutant,))
 

@@ -37556,16 +37556,16 @@ rust/crates/typed-memory/src/durable/local/family/journal.rs	admit	shell	journal
 rust/crates/typed-memory/src/durable/local/family/journal.rs	answer_guard	shell	one call of the storage
 rust/crates/typed-memory/src/durable/local/family/journal.rs	begin	shell	journal_w40_step::begins decides; reads the root and compares the digest of its image
 rust/crates/typed-memory/src/durable/local/family/journal.rs	codec	shell	states the options of the stored form
-rust/crates/typed-memory/src/durable/local/family/journal.rs	commit	shell	Passes the sealed head and its domain to directory replacement and propagates publication failure.
-rust/crates/typed-memory/src/durable/local/family/journal.rs	compact	shell	Replaces the checkpoint in the alternate slot only when needs_compaction finds a suffix.
-rust/crates/typed-memory/src/durable/local/family/journal.rs	create	shell	Initializes the owner with the head returned by the first checkpoint in slot A.
+rust/crates/typed-memory/src/durable/local/family/journal.rs	commit	shell	Submits the requested position and bytes, checks the matching receipt with receipt_through and compares checkpoint bytes with the selected root.
+rust/crates/typed-memory/src/durable/local/family/journal.rs	compact	shell	Commits the current image through the keeper end when needs_compaction finds a suffix, then resets the base and suffix.
+rust/crates/typed-memory/src/durable/local/family/journal.rs	create	shell	Creates a family keeper under the supplied scope and key with the encoded root and an empty suffix.
 rust/crates/typed-memory/src/durable/local/family/journal.rs	date	shell	Requests a receipt at the current sequence only after undated_base accepts it.
 rust/crates/typed-memory/src/durable/local/family/journal.rs	decode	shell	reads an entry within the limit
-rust/crates/typed-memory/src/durable/local/family/journal.rs	encode	shell	Serializes the marker fields and seals them under the supplied scope and head label.
+rust/crates/typed-memory/src/durable/local/family/journal.rs	encode	shell	Serializes the record tag, sequence, predecessor digest, image digest and body under the bounded family codec.
 rust/crates/typed-memory/src/durable/local/family/journal.rs	follow	shell	journal_w40_step::grown and is_bounded decide; reads the next image and compares both digests
 rust/crates/typed-memory/src/durable/local/family/journal.rs	incarnation	shell	one call of the storage
-rust/crates/typed-memory/src/durable/local/family/journal.rs	install	shell	Uses can_extend and suffix_space to stage a bounded delta, syncs before committing and otherwise replaces the checkpoint.
-rust/crates/typed-memory/src/durable/local/family/journal.rs	open	shell	Replays only the selected prefix under the checkpoint and replay guards, then syncs and removes staging files.
+rust/crates/typed-memory/src/durable/local/family/journal.rs	install	shell	Commits the next keeper decision before updating the suffix charge, sequence and image.
+rust/crates/typed-memory/src/durable/local/family/journal.rs	open	shell	Replays the selected keeper root and suffix through begin and follow, then settles before compacting a replacement.
 rust/crates/typed-memory/src/durable/local/family/journal.rs	prepare	shell	family_step::can_extend, suffix_space and record_fits decide between a delta and the whole image
 rust/crates/typed-memory/src/durable/local/family/journal.rs	publish	shell	Checks the supplied sequence against next_sequence and requests a turn from install.
 rust/crates/typed-memory/src/durable/local/family/journal.rs	root	shell	encodes the root of an image
