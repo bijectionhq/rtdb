@@ -54,7 +54,13 @@
     "proof::timestamp::Timestamp::from_epoch_parts": "rust/crates/value/src/epoch_timestamp.rs",
     "proof::timestamp::Timestamp::next": "rust/crates/value/src/epoch_timestamp.rs",
     "proof::yearly::between_yearly_changes": "rust/crates/value/src/zone/yearly.rs",
-    "proof::yearly::between_listed_changes": "rust/crates/value/src/zone/yearly.rs"
+    "proof::yearly::between_listed_changes": "rust/crates/value/src/zone/yearly.rs",
+    "proof::offsets::in_force": "rust/crates/value/src/zone/offsets.rs",
+    "proof::offsets::chosen": "rust/crates/value/src/zone/offsets.rs",
+    "proof::offsets::taken_by": "rust/crates/value/src/zone/offsets.rs",
+    "proof::offsets::moved": "rust/crates/value/src/zone/offsets.rs",
+    "proof::offsets::end_of": "rust/crates/value/src/zone/offsets.rs",
+    "proof::offsets::located": "rust/crates/value/src/zone/offsets.rs"
   },
   "controls": {
     "a_month_too_short_keeps_the_day": {
@@ -903,6 +909,108 @@
         {
           "file": "rust/crates/value/src/zone/yearly.rs",
           "function": "between_listed_changes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "earliest_transition_wins": {
+      "defect": "The first applicable transition masks all later changes.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/zone/offsets.rs",
+          "find": "Some(transitions[low - 1].1)",
+          "replace": "Some(transitions[0].1)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/zone/offsets.rs",
+          "function": "in_force",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unshown_offset_wins": {
+      "defect": "The later offset wins even when neither candidate shows the requested reading.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/zone/offsets.rs",
+          "find": "if after_shows && (!before_shows || asked) { after } else { before }",
+          "replace": "if (!before_shows || asked) { after } else { before }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/zone/offsets.rs",
+          "function": "chosen",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "candidate_checks_are_swapped": {
+      "defect": "The zone uses the earlier candidate’s validity to select the later offset.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/zone/offsets.rs",
+          "find": "chosen(before, after, shown, shown_after, asked)",
+          "replace": "chosen(before, after, shown_after, shown, asked)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/zone/offsets.rs",
+          "function": "taken_by",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "calendar_move_returns_local_time": {
+      "defect": "The calendar move returns the local reading without removing the destination offset.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/zone/offsets.rs",
+          "find": "Ok(taken) => Ok(reading - taken as i64)",
+          "replace": "Ok(_) => Ok(reading)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/zone/offsets.rs",
+          "function": "moved",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "transition_boundary_is_late": {
+      "defect": "The offset change is reported one second after the first changed second.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/zone/offsets.rs",
+          "find": "    Ok(ended)\n",
+          "replace": "    Ok(ended + 1)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/zone/offsets.rs",
+          "function": "end_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "valid_reading_reports_gap": {
+      "defect": "A reading that occurs in the zone is marked as skipped at the local second.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/zone/offsets.rs",
+          "find": "if shown { return Ok((offset, None)); }",
+          "replace": "if shown { return Ok((offset, Some(local))); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/zone/offsets.rs",
+          "function": "located",
           "category": "postcondition not satisfied"
         }
       ]

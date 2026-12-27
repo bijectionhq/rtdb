@@ -58,6 +58,8 @@ use sum_step::SpecialText;
 use std::borrow::Cow;
 
 use num_bigint::BigUint;
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::verus_spec;
 
 /// Limbs for [`DecimalSum`]: 384 signed two's-complement bits hold every sum of
 /// up to 2^63 38-digit decimals aligned to fixed scale 38 (`< 2^316`) with 67
@@ -211,7 +213,7 @@ impl DecimalSum {
 
 #[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 impl DecimalSum {
-    #[cfg_attr(verus_keep_ghost, vstd::prelude::verus_spec(out =>
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures out.contributors == 0, out.total.stands(0),
     ))]
     fn empty() -> Self { Self { contributors: 0, total: CoefficientSum::zero() } }

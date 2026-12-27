@@ -31,7 +31,8 @@
     "proof::decimal_sum::DecimalGroup::change_widening": "rust/crates/typed-model/src/maintained/decimal_sum.rs",
     "proof::laws::two_changes_in_either_order": "verification/verus/decimal_sum/laws.rs",
     "proof::laws::a_row_that_leaves_leaves_nothing": "verification/verus/decimal_sum/laws.rs",
-    "proof::laws::taken_back": "verification/verus/decimal_sum/laws.rs"
+    "proof::laws::taken_back": "verification/verus/decimal_sum/laws.rs",
+    "proof::exact_sum::DecimalSum::empty": "rust/crates/value/src/exact_sum.rs"
   },
   "controls": {
     "a_sum_forgets_its_rows": {
@@ -261,6 +262,23 @@
         {
           "file": "rust/crates/typed-model/src/maintained/decimal_sum.rs",
           "function": "total",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "empty_sum_counts_a_row": {
+      "defect": "A fresh decimal sum counts a contributor before the first row.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_sum.rs",
+          "find": "contributors: 0, total: CoefficientSum::zero()",
+          "replace": "contributors: 1, total: CoefficientSum::zero()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_sum.rs",
+          "function": "empty",
           "category": "postcondition not satisfied"
         }
       ]
