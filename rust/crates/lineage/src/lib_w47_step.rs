@@ -59,6 +59,7 @@ pub(super) open spec fn retry(database_matches: bool, birth_matches: bool, throu
 
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Birth {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == fork_birth(at, as_of, valid_time)))]
     pub const fn fork(at: u64, as_of: Option<i64>, valid_time: Option<i64>) -> Self {

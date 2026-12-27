@@ -73352,6 +73352,10 @@
         "rtdb_pg_codec::arrays::arrays_w47_step::accepts_element": "rust/crates/pg-codec/src/arrays_w47_step.rs",
         "rtdb_pg_codec::arrays::arrays_w47_step::allows_nulls": "rust/crates/pg-codec/src/arrays_w47_step.rs",
         "rtdb_pg_codec::arrays::arrays_w47_step::count_matches": "rust/crates/pg-codec/src/arrays_w47_step.rs",
+        "rtdb_pg_codec::arrays::float_array_step::bounds_hold": "rust/crates/pg-codec/src/float_array_step.rs",
+        "rtdb_pg_codec::arrays::float_array_step::has_trailing": "rust/crates/pg-codec/src/float_array_step.rs",
+        "rtdb_pg_codec::arrays::float_array_step::header": "rust/crates/pg-codec/src/float_array_step.rs",
+        "rtdb_pg_codec::arrays::float_array_step::is_null": "rust/crates/pg-codec/src/float_array_step.rs",
         "rtdb_pg_codec::binary::binary_step::count_word": "rust/crates/pg-codec/src/binary_step.rs",
         "rtdb_pg_codec::binary::binary_step::digits_truncated": "rust/crates/pg-codec/src/binary_step.rs",
         "rtdb_pg_codec::binary::binary_step::exponent": "rust/crates/pg-codec/src/binary_step.rs",
@@ -73398,10 +73402,6 @@
         "rtdb_pg_codec::errors::errors_step::size_error": "rust/crates/pg-codec/src/errors_step.rs",
         "rtdb_pg_codec::errors::errors_step::temporal_class": "rust/crates/pg-codec/src/errors_step.rs",
         "rtdb_pg_codec::errors::errors_step::temporal_overflow": "rust/crates/pg-codec/src/errors_step.rs",
-        "rtdb_pg_codec::float_array::float_array_step::bounds_hold": "rust/crates/pg-codec/src/float_array_step.rs",
-        "rtdb_pg_codec::float_array::float_array_step::has_trailing": "rust/crates/pg-codec/src/float_array_step.rs",
-        "rtdb_pg_codec::float_array::float_array_step::header": "rust/crates/pg-codec/src/float_array_step.rs",
-        "rtdb_pg_codec::float_array::float_array_step::is_null": "rust/crates/pg-codec/src/float_array_step.rs",
         "rtdb_pg_codec::output::arrow::arrow_step::admits_depth": "rust/crates/pg-codec/src/output/arrow/arrow_step.rs",
         "rtdb_pg_codec::output::arrow::arrow_step::array_bytes": "rust/crates/pg-codec/src/output/arrow/arrow_step.rs",
         "rtdb_pg_codec::output::arrow::arrow_step::coefficient_start": "rust/crates/pg-codec/src/output/arrow/arrow_step.rs",
@@ -74101,28 +74101,28 @@
           "defect": "An array of texts is laid out as a column of its declared type."
         },
         "w36_c06_float_array_bounds_hold": {
-          "function": "rtdb_pg_codec::float_array::float_array_step::bounds_hold",
+          "function": "rtdb_pg_codec::arrays::float_array_step::bounds_hold",
           "file": "rust/crates/pg-codec/src/float_array_step.rs",
           "find": "{ lower <= i32::MAX - count }",
           "replace": "{ lower < i32::MAX - count }",
           "defect": "An array that ends at the last bound of the wire is refused."
         },
         "w36_c06_float_array_has_trailing": {
-          "function": "rtdb_pg_codec::float_array::float_array_step::has_trailing",
+          "function": "rtdb_pg_codec::arrays::float_array_step::has_trailing",
           "file": "rust/crates/pg-codec/src/float_array_step.rs",
           "find": "    unread > 0\n",
           "replace": "    unread > 1\n",
           "defect": "One byte after the last element is dropped in silence."
         },
         "w36_c06_float_array_header": {
-          "function": "rtdb_pg_codec::float_array::float_array_step::header",
+          "function": "rtdb_pg_codec::arrays::float_array_step::header",
           "file": "rust/crates/pg-codec/src/float_array_step.rs",
           "find": "} else if flags != 0 && flags != 1 {",
           "replace": "} else if flags != 0 {",
           "defect": "An array whose elements may be null is refused."
         },
         "w36_c06_float_array_is_null": {
-          "function": "rtdb_pg_codec::float_array::float_array_step::is_null",
+          "function": "rtdb_pg_codec::arrays::float_array_step::is_null",
           "file": "rust/crates/pg-codec/src/float_array_step.rs",
           "find": "    length == -1\n",
           "replace": "    length < 0\n",
