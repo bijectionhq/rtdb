@@ -12090,3 +12090,8 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
 - feat(telemetry): publish alert groups and expressions (unverified)
   Run `python3 -I -B dev/lint-telemetry-contract.py --selftest` and `python3 -I -B dev/lint-telemetry-contract.py`.
   Confirm the downstream assumption gate can bind names and label matchers using the contract alone, including multiline expressions.
+
+- feat(embedded): expose read-only directory scrubbing (unverified)
+  Run `cargo test --locked -p rtdb-embedded scrub::`.
+  Check the structural probes against the pinned Logkeeper layouts and confirm that inspection on a read-only volume takes no lock and creates no scratch files.
+  A clean unkeyed report leaves authentication of sealed contents and replay to the keyed owner.

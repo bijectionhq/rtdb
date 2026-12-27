@@ -1,11 +1,14 @@
 //! Offline integrity checks for a quiescent directory.
-//! Use the normal authenticated readers on an isolated copy. Even takeover,
+//! The unkeyed inspection in `offline` only reads the directory.
+//! Keyed checks use the normal authenticated readers on an isolated copy. Even takeover,
 //! removal receipts and interrupted retirement can only touch the copy.
 use std::{fs, io, path::Path};
 
 use rtdb_value::coord::TimedCut;
 
 use crate::{EmbeddedConfig, EmbeddedDatabase, HostProjection, Linked, Registered, RegisteredOpening, Standalone, WhenAbsent};
+
+pub(crate) mod offline;
 
 fn copy_tree(source: &Path, target: &Path) -> io::Result<()> {
     for entry in fs::read_dir(source)? {
