@@ -3,12 +3,15 @@
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
+use crate::index_key::ordered_spec;
+#[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
 #[cfg(verus_keep_ghost)]
 verus! {
+// lean-link: change_posting = RTDB.Core.ChangePosting.rowKey
 pub open spec fn row_key_spec(place: Seq<u8>, id: Seq<u8>) -> Seq<u8> {
-    crate::index_key::ordered_spec(place) + id
+    ordered_spec(place) + id
 }
 
 /// The key of some row at `place`.

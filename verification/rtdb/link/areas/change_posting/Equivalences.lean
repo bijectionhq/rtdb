@@ -34,27 +34,17 @@ theorem link_published_spec {Table : Type} [Nonempty Table] (changes : Table) (p
       published changes place position id storage index posted row atPlace := by
   simp only [published_spec, published_iff, link_changes_key_spec, and_assoc]
 
-/-! ### The rows of a batch (`typed/src/seek/posting.rs`) -/
+/-! ### The rows of a batch (`typed-model/src/seek/posting.rs`) -/
 
 theorem link_row_key_spec (place id : Bytes) : row_key_spec place id = rowKey place id := by
-  have small : width place ≤ 65535 := by unfold width; split <;> omega
-  have high : clipUnsigned 8 ((width place / 256 : Nat) : Int) = width place / 256 :=
-    clipUnsigned_nat 8 _ (by omega)
-  have low : clipUnsigned 8 ((width place % 256 : Nat) : Int) = width place % 256 :=
-    clipUnsigned_nat 8 _ (by omega)
-  have length : (if place.length < 65535 then place.length else 65535) = width place := by
-    unfold width
-    split <;> rfl
-  simp only [row_key_spec, rowKey]
-  rw [length, high, low]
+  rw [row_key_spec, link_ordered_spec, rowKey]
 
 theorem link_is_at (stored place : Bytes) : is_at stored place ↔ IsAt stored place := by
   simp only [is_at, IsAt, link_row_key_spec]
 
-theorem a_place_range_selects_exactly_its_rows {place other id : Bytes}
-    (fits : place.length ≤ 65535) (also : other.length ≤ 65535) :
+theorem a_place_range_selects_exactly_its_rows {place other id : Bytes} :
     is_at (row_key_spec other id) place ↔ place = other := by
-  rw [link_is_at, link_row_key_spec, isAt_rowKey_iff fits also]
+  rw [link_is_at, link_row_key_spec, isAt_rowKey_iff]
 
 theorem link_change_of (stored : Bytes) (position : Nat) (posted : Bytes) :
     change_of stored position posted ↔ ChangeOf stored position posted := by

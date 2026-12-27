@@ -507,11 +507,10 @@ inductive Key where
   | other (key : Nat)
   deriving DecidableEq
 
-/-- The address of a row. Its place fits the two bytes that a storage key has for its length. -/
+/-- A row is addressed by its place and id. -/
 structure Address where
   place : Bytes
   id : Bytes
-  fits : place.length ≤ 65535
 
 def rowOf (address : Address) : Key := .row (rowKey address.place address.id)
 
@@ -532,9 +531,9 @@ theorem a_batch_posts {means : Meaning Rec Key V} {record : Rec} {p : Nat} {rows
       ∃ posted, posted ∈ means.rows record ∧ posted.key = entryOf address p := by
     intro address member
     obtain ⟨i, _, at_⟩ := List.getElem_of_mem member
-    obtain ⟨j, posted, _, found, place, id, fits, same, key⟩ :=
+    obtain ⟨j, posted, _, found, place, id, same, key⟩ :=
       contract i (rowKey address.place address.id) (List.getElem?_eq_some_iff.mpr ⟨_, at_⟩)
-    obtain ⟨samePlace, sameId⟩ := row_key_names_one_row address.fits fits same
+    obtain ⟨samePlace, sameId⟩ := row_key_names_one_row same
     obtain ⟨write, inside, is⟩ := written posted _ (List.mem_of_getElem? found)
     refine ⟨write, inside, ?_⟩
     show write.key = Key.change (RTDB.Core.ChangePosting.key address.place p address.id)

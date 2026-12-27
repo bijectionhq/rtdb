@@ -35,10 +35,17 @@
     "theorem": "link_is_at"
   },
   {
-    "name": "a_key_names_two_rows",
+    "name": "a_posting_uses_the_place_as_its_id",
     "file": "rust/crates/typed-model/src/seek/posting.rs",
-    "find": "place.len() <= 65535 && key ==",
-    "replace": "key ==",
+    "find": "posted == changes_key_spec(place, position, id)",
+    "replace": "posted == changes_key_spec(place, position, place)",
     "theorem": "link_change_of"
+  },
+  {
+    "name": "row_key_loses_its_terminator",
+    "file": "rust/crates/value/src/place/key.rs",
+    "find": "ordered_spec(place) + id",
+    "replace": "place + id",
+    "theorem": "link_row_key_spec"
   }
 ]
