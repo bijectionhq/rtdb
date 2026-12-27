@@ -29634,6 +29634,7 @@
     "rust/crates/database": {
       "required": {
         "rtdb_database::adapter::adapter_step::answers_ordinal": "rust/crates/database/src/adapter/adapter_step.rs",
+        "rtdb_database::adapter::adapter_step::collection_due": "rust/crates/database/src/adapter/adapter_step.rs",
         "rtdb_database::adapter::adapter_step::is_recorded": "rust/crates/database/src/adapter/adapter_step.rs",
         "rtdb_database::adapter::adapter_step::teller": "rust/crates/database/src/adapter/adapter_step.rs",
         "rtdb_database::attached::catalog_step::finds": "rust/crates/database/src/attached/catalog_step.rs",
@@ -30371,6 +30372,13 @@
           "file": "rust/crates/database/src/head_choice.rs",
           "find": "    equal\n}",
           "replace": "    !equal\n}"
+        },
+        "database_collection_due": {
+          "function": "rtdb_database::adapter::adapter_step::collection_due",
+          "file": "rust/crates/database/src/adapter/adapter_step.rs",
+          "find": "    if !purged || issuer != local { None } else { dues }",
+          "replace": "    if !purged { None } else { dues }",
+          "defect": "Arms local collection for a purged ancestor."
         },
         "db_page_hidden_batch_advances": {
           "function": "rtdb_database::feeds::page_end::group_step",

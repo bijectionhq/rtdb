@@ -273,9 +273,8 @@ impl DatabaseHandle {
         backups: impl FnOnce(Timestamp) -> u64,
     ) -> Result<rtdb_typed::purge::ErasureState> {
         let issuer = rtdb_value::coord::DatabaseId(erased.database_id()).uuid();
-        let Some(committed) = records.committed(erased.position()).await? else {
-            return Err(Anomaly::from_code(crate::errors::UNKNOWN_ERASURE, "No erase is published at this position"));
-        };
+        let committed = records.committed(erased.position()).await?.ok_or_else(||
+            Anomaly::from_code(crate::errors::UNKNOWN_ERASURE, "No erase is published at this position"))?;
         let dues = site.erase_dues();
         let state = match records.published(&committed).await? {
             Some(purged) => purged,
@@ -296,11 +295,20 @@ impl DatabaseHandle {
                 }).await?
             }
         };
-        if let (rtdb_typed::purge::ErasureState::Purged { .. }, Some(dues)) = (&state, dues) && issuer == site.database {
+        Self::collect_purged(site, issuer, &state).await?;
+        Ok(state)
+    }
+
+    async fn collect_purged(
+        site: &rtdb_writer::EraseSite, issuer: uuid::Uuid, state: &rtdb_typed::purge::ErasureState,
+    ) -> Result<()> {
+        let dues = site.erase_dues();
+        let purged = matches!(state, rtdb_typed::purge::ErasureState::Purged { .. });
+        if let Some(dues) = adapter_step::collection_due(dues, purged, issuer.as_u128(), site.database.as_u128()) {
             // Ordered ledger removal has its own invitation, independent of exact review. The disposal of an ended issuer needs none.
             dues.arm_erase_collection(site.database).await?;
         }
-        Ok(state)
+        Ok(())
     }
 }
 

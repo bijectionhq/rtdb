@@ -52,3 +52,20 @@ pub(super) fn teller(retired: bool, unknown: bool, position: u64) -> Teller {
         Teller::Nobody
     }
 }
+
+/// Collection belongs to the live issuer only, even when the status came from a published receipt.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if purged && issuer == local { dues } else { None },
+))]
+pub(super) fn collection_due<D>(dues: Option<D>, purged: bool, issuer: u128, local: u128) -> Option<D> {
+    if !purged || issuer != local { None } else { dues }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn collection_requires_a_purged_local_erase_and_a_reporter() {
+    assert_eq!(collection_due(Some(7), true, 4, 4), Some(7));
+    assert_eq!(collection_due(Some(7), false, 4, 4), None);
+    assert_eq!(collection_due(Some(7), true, 3, 4), None);
+    assert_eq!(collection_due(None::<u8>, true, 4, 4), None);
+}
