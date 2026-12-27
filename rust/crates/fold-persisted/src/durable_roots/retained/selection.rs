@@ -4,21 +4,21 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_log::physical::{SealedCut, digest_eq};
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg(not(all(verus_keep_ghost, fold_area)))]
 use rtdb_reclaim_ledger::collection::{PublishedRoot, RegisteredRoot};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, fold_area))]
 use crate::register::{PublishedRoot, RegisteredRoot};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, fold_area))]
 use vstd::prelude::*;
 
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug))]
+#[cfg_attr(not(all(verus_keep_ghost, fold_area)), derive(Clone, Debug))]
 pub(super) enum Selection<R> {
     Catalog,
     Object([u8; 32]),
     Cut(R),
 }
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, fold_area))]
 verus! {
 pub(super) type Projection<R> = spec_fn(R) -> [u8; 32];
 /// The position, the chain and the root digest of a cut.
@@ -114,9 +114,9 @@ pub(super) proof fn recheck<R>(items: Seq<Selection<R>>, key: Projection<R>, r: 
 }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, fold_area), verus_verify)]
 impl Selection<SealedCut> {
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+    #[cfg_attr(all(verus_keep_ghost, fold_area), verus_spec(out => ensures
         out.0 == entry.key(),
         out.1 == match entry.constraint() { Some(d) => Self::Object(d), None => Self::Catalog },
     ))]
@@ -130,7 +130,7 @@ impl Selection<SealedCut> {
 
     /// Preserve the position and the chain even when two cuts carry the
     /// same whole-image digest.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, fold_area), verus_spec(out =>
         ensures answer(out) == intersection(observed(self), observed(other), |k: Key| k.2),
     ))]
     pub(super) fn meet(self, other: Self) -> Option<Self> {

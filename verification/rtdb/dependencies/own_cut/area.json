@@ -1,6 +1,8 @@
 {
   "summary": "Prove both cuts through catalog encoding, register placement, canonical physical children, re-admission, exact family lookup and Logkeeper seal recovery with an independently selected local clock. A separate captured read head keeps exactly the applied version, presence of the journal observation and optional signed data time. Compare all interleavings of physical replacements, advances, captures and inherited reads to a reference retaining the complete native cut. The exact alphabet size across n supplied versions is n times (2^64 + 2). The committed register retains the full evidence and is outside this read quotient.",
   "flags": [
+    "--cfg",
+    "fold_area",
     "--edition",
     "2024",
     "--no-external-by-default",
