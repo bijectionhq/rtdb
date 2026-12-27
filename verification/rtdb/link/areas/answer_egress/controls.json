@@ -47,5 +47,19 @@
     "find": "inspection == Some(true)",
     "replace": "inspection != Some(false)",
     "theorem": "link_frame_allowed"
+  },
+  {
+    "name": "poison_leaves_stream_open",
+    "file": "rust/crates/delivery/src/egress/gate.rs",
+    "find": "poisoned || closed",
+    "replace": "closed",
+    "theorem": "link_closed_after_lock_spec"
+  },
+  {
+    "name": "incoming_discards_earlier_cutoff",
+    "file": "rust/crates/delivery/src/egress/gate.rs",
+    "find": "Some(bound) => bound",
+    "replace": "Some(bound) => incoming",
+    "theorem": "link_installed_cutoff_spec"
   }
 ]

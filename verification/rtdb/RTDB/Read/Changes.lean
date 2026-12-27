@@ -505,8 +505,9 @@ theorem keptRead_cannot_tell (kept : Nat) (hit : α) :
 
 An answer stream may carry several delivery cutoffs (the relay's, each release's window, each grant's transport
 deadline). It emits a byte only while it is open, before every cutoff and with every grant live. The stream keeps only
-the earliest cutoff (`database/src/delivery/egress.rs` `EgressState::install`) and its gate compares the time with that
-one (`delivery/egress/gate.rs` `admits_egress`, Verus area `retained_store_delivery`): keeping the earliest is exact. -/
+the earliest cutoff (`delivery/src/egress.rs` `EgressState::install`) and its gate compares the time with that
+one (`delivery/src/egress/gate.rs` `admits_egress`, Verus area `retained_store_delivery`).
+Keeping the earliest is exact. -/
 
 /-- The cutoff a stream holds after installing `cutoffs`: the earliest, or none. -/
 def heldCutoff : List Nat → Option Nat

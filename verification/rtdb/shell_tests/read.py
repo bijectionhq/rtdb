@@ -42,7 +42,12 @@ class ReadShellTests(ShellCase):
             (grants, "cleared_step::joined(self.grants, other.grants)", "self.grants"),
             (grants, "Some(a.earlier(&b))", "Some(b)"),
             (grants, "cleared_step::transpose(self.value, self.grants)", "cleared_step::transpose(self.value, Vec::new())"),
-            (poison, "let mut state = poisoned.into_inner();\n            state.closed = true;", "let state = poisoned.into_inner();"),
+            (poison, "let poisoned = locked.is_err();", "let poisoned = false;"),
+            (poison, "gate::closed_after_lock(state.closed, poisoned)", "state.closed"),
+            (poison, "self.grants.iter().all(|grant| grant.check().is_ok())", "true"),
+            ("the stream holds a checked grant before waking the body", "grant.check()?;", ""),
+            ("the body registers before sampling the live cutoff", "self.body.register(cx.waker());", ""),
+            ("the body registers before sampling the live cutoff", "egress_step::while_live(state.is_live(),", "egress_step::while_live(true,"),
             (poison, "gate::admits_egress(self.closed, cutoff_live", "gate::admits_egress(false, cutoff_live"),
             (poison, "gate::admits_cutoff(self.closed, cutoff.is_live()", "gate::admits_cutoff(false, cutoff.is_live()"),
         ):

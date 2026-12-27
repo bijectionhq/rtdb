@@ -10,10 +10,12 @@
     },
     {
       "paths": [
-        "rust/crates/database/src/delivery/egress.rs"
+        "rust/crates/delivery/src/egress.rs"
       ],
       "require": {
-        "a poisoned stream lock closes both frame and cutoff admission": "(?s)self\\.state\\.lock\\(\\)\\.unwrap_or_else\\(\\|poisoned\\| \\{\\s*let mut state = poisoned\\.into_inner\\(\\);\\s*state\\.closed = true;\\s*state\\s*\\}\\).*?gate::admits_egress\\(self\\.closed, cutoff_live, grants_live\\).*?if !gate::admits_cutoff\\(self\\.closed, cutoff\\.is_live\\(\\), prior_live\\) \\{\\s*return Err\\(expired\\(\\)\\);"
+        "a poisoned stream lock closes both frame and cutoff admission": "(?s)let locked = self\\.state\\.lock\\(\\);\\s*let poisoned = locked\\.is_err\\(\\);\\s*let mut state = locked\\.unwrap_or_else\\(std::sync::PoisonError::into_inner\\);\\s*state\\.closed = gate::closed_after_lock\\(state\\.closed, poisoned\\);\\s*state\\s*\\}.*?let cutoff_live = egress_step::stands\\(self\\.cutoff\\.as_ref\\(\\)\\.map\\(DeliveryDeadline::is_live\\)\\);\\s*let grants_live = self\\.grants\\.iter\\(\\)\\.all\\(\\|grant\\| grant\\.check\\(\\)\\.is_ok\\(\\)\\);\\s*gate::admits_egress\\(self\\.closed, cutoff_live, grants_live\\).*?if !gate::admits_cutoff\\(self\\.closed, cutoff\\.is_live\\(\\), prior_live\\) \\{\\s*return Err\\(expired\\(\\)\\);",
+        "the stream holds a checked grant before waking the body": "pub fn hold\\(\\&self, grant: PlaintextDelivery, cutoff: DeliveryDeadline\\) -> Result<\\(\\)> \\{\\s*let mut state = self\\.state\\(\\);\\s*state\\.install\\(cutoff\\)\\.map_err\\(transport\\)\\?;\\s*grant\\.check\\(\\)\\?;\\s*state\\.grants\\.push\\(grant\\);\\s*drop\\(state\\);\\s*self\\.body\\.wake\\(\\);",
+        "the body registers before sampling the live cutoff": "self\\.body\\.register\\(cx\\.waker\\(\\)\\);\\s*let state = self\\.state\\(\\);\\s*egress_step::while_live\\(state\\.is_live\\(\\), state\\.cutoff\\.clone\\(\\)\\)\\.ok_or_else\\(expired\\)"
       }
     },
     {
@@ -84,7 +86,7 @@
       ],
       "require": {
         "a grant delivers a page only by consuming its release": "pub async fn deliver<T>\\(\\s*&self,\\s*release: AnswerRelease,[\\s\\S]+?let release = self\\.release_deadline\\(release\\)\\?;\\s*self\\.0\\.deliver\\(release, &handoff\\.0, work\\)\\.await",
-        "a stream's egress admits a page only by consuming its release": "pub fn admit\\(&self, grant: DeliveryGrant, release: AnswerRelease, relay: Option<DeliveryCutoff>\\) -> Result<\\(\\)> \\{\\s*let relay = match egress_step::meeting\\(relay, grant\\.release_cutoff\\(release\\)\\?\\) \\{\\s*Meet::Unbounded => None,\\s*Meet::One\\(cutoff\\) => Some\\(cutoff\\),\\s*Meet::Both\\(relay, release\\) => Some\\(relay\\.earlier\\(&release\\)\\),\\s*\\};\\s*grant\\.check\\(\\)\\?;\\s*let custody = grant\\.transport_deadline\\(\\);\\s*let covers = custody\\.as_ref\\(\\)\\.zip\\(relay\\.as_ref\\(\\)\\)\\.map\\(\\|\\(custody, relay\\)\\| custody\\.covers\\(relay\\)\\);\\s*if egress_step::falls_short\\(covers\\) \\{\\s*return Err\\(transport\\(expired\\(\\)\\)\\);\\s*\\}\\s*match egress_step::either\\(relay, custody\\) \\{\\s*Some\\(cutoff\\) => self\\.hold\\(grant, cutoff\\),\\s*None => Ok\\(\\(\\)\\),"
+        "a stream's egress admits a page only by consuming its release": "fn admit\\(&self, grant: DeliveryGrant, release: AnswerRelease, relay: Option<DeliveryCutoff>\\) -> Result<\\(\\)> \\{\\s*let relay = match egress_step::meeting\\(relay, grant\\.release_cutoff\\(release\\)\\?\\) \\{\\s*Meet::Unbounded => None,\\s*Meet::One\\(cutoff\\) => Some\\(cutoff\\),\\s*Meet::Both\\(relay, release\\) => Some\\(relay\\.earlier\\(&release\\)\\),\\s*\\};\\s*grant\\.check\\(\\)\\?;\\s*let custody = grant\\.transport_deadline\\(\\);\\s*let covers = custody\\.as_ref\\(\\)\\.zip\\(relay\\.as_ref\\(\\)\\)\\.map\\(\\|\\(custody, relay\\)\\| custody\\.covers\\(relay\\)\\);\\s*if egress_step::falls_short\\(covers\\) \\{\\s*return Err\\(expired\\(\\)\\);\\s*\\}\\s*match egress_step::either\\(relay, custody\\) \\{\\s*Some\\(cutoff\\) => self\\.hold\\(grant\\.0, cutoff\\.0\\),\\s*None => Ok\\(\\(\\)\\),"
       }
     },
     {
@@ -217,11 +219,13 @@
     },
     {
       "paths": [
-        "rust/crates/database/src/delivery/egress.rs"
+        "rust/crates/database/src/delivery/egress.rs",
+        "rust/crates/delivery/src/egress.rs"
       ],
       "require": {
-        "a stream's body hands a frame on only through its gate, which closes the stream's egress when dropped": "pub fn check\\(&mut self, cx: &mut Context<'_>\\) -> io::Result<\\(\\)> \\{\\s*if let Some\\(cutoff\\) = self\\.egress\\.cutoff\\(cx\\)\\? \\{[\\s\\S]*?if timer\\.as_mut\\(\\)\\.poll\\(cx\\)\\.is_ready\\(\\) \\{\\s*return Err\\(expired\\(\\)\\);\\s*\\}\\s*\\}\\s*Ok\\(\\(\\)\\)\\s*\\}\\s*\\}\\s*impl Drop for EgressGate \\{\\s*fn drop\\(&mut self\\) \\{\\s*self\\.egress\\.close\\(\\);",
-        "the stream spends a bounded release before admitting a remote cutoff": "(?s)pub fn admit_relay\\(&self, release: AnswerRelease, cutoff: DeliveryCutoff\\) -> Result<DeliveryCutoff> \\{\\s*let cutoff = gate::bounded_relay\\(release\\.windows\\(\\)\\.len\\(\\), cutoff\\.bounded_by\\(&release\\)\\)\\s*\\.ok_or_else\\(\\|\\| transport\\(expired\\(\\)\\)\\)\\?;\\s*let admitted = self\\.state\\(\\)\\.install\\(cutoff\\)\\.map_err\\(transport\\)\\?;\\s*self\\.body\\.wake\\(\\);\\s*Ok\\(admitted\\).*?fn install\\(&mut self, cutoff: DeliveryCutoff\\) -> io::Result<DeliveryCutoff> \\{\\s*let prior_live = egress_step::stands\\(self\\.cutoff\\.as_ref\\(\\)\\.map\\(DeliveryCutoff::is_live\\)\\);\\s*if !gate::admits_cutoff\\(self\\.closed, cutoff\\.is_live\\(\\), prior_live\\) \\{\\s*return Err\\(expired\\(\\)\\);\\s*\\}\\s*let earliest = self\\.cutoff\\.take\\(\\)\\.map_or_else\\(\\|\\| cutoff\\.clone\\(\\), \\|prior\\| prior\\.earlier\\(&cutoff\\)\\);\\s*self\\.cutoff = Some\\(earliest\\.clone\\(\\)\\);\\s*egress_step::while_live\\(earliest\\.is_live\\(\\), earliest\\)\\.ok_or_else\\(expired\\)"
+        "a stream's body hands a frame on only through its gate, which closes the stream's egress when dropped": "pub fn check\\(&mut self, cx: &mut Context<'_>\\) -> io::Result<\\(\\)> \\{\\s*if let Some\\(cutoff\\) = self\\.egress\\.cutoff\\(cx\\)\\? \\{[\\s\\S]*?if self\\.timer\\.as_mut\\(\\)\\.is_some_and\\(\\|\\(_, timer\\)\\| timer\\.as_mut\\(\\)\\.poll\\(cx\\)\\.is_ready\\(\\)\\) \\{\\s*return Err\\(expired\\(\\)\\);\\s*\\}\\s*\\}\\s*Ok\\(\\(\\)\\)\\s*\\}\\s*\\}\\s*impl Drop for EgressGate \\{\\s*fn drop\\(&mut self\\) \\{\\s*self\\.egress\\.close\\(\\);",
+        "the stream spends a bounded release before admitting a remote cutoff": "fn admit_relay\\(\\&self, release: AnswerRelease, cutoff: DeliveryCutoff\\) -> Result<DeliveryCutoff> \\{\\s*let cutoff = gate::bounded_relay\\(release\\.windows\\(\\)\\.len\\(\\), cutoff\\.bounded_by\\(\\&release\\)\\)\\s*\\.ok_or_else\\(expired\\)\\?;\\s*self\\.limit\\(cutoff\\.0\\)\\.map\\(DeliveryCutoff::from\\)\\s*\\}",
+        "the stream installs the intersection and rechecks it before returning the cutoff": "(?s)pub fn limit\\(\\&self, cutoff: DeliveryDeadline\\) -> Result<DeliveryDeadline> \\{\\s*let admitted = self\\.state\\(\\)\\.install\\(cutoff\\)\\.map_err\\(transport\\)\\?;\\s*self\\.body\\.wake\\(\\);\\s*Ok\\(admitted\\)\\s*\\}.*?fn install\\(\\&mut self, cutoff: DeliveryDeadline\\) -> io::Result<DeliveryDeadline> \\{\\s*let prior_live = egress_step::stands\\(self\\.cutoff\\.as_ref\\(\\)\\.map\\(DeliveryDeadline::is_live\\)\\);\\s*if !gate::admits_cutoff\\(self\\.closed, cutoff\\.is_live\\(\\), prior_live\\) \\{\\s*return Err\\(expired\\(\\)\\);\\s*\\}\\s*let intersection = self\\.cutoff\\.as_ref\\(\\)\\.map\\(\\|prior\\| prior\\.earlier\\(\\&cutoff\\)\\);\\s*let earliest = gate::installed_cutoff\\(cutoff, intersection\\);\\s*self\\.cutoff = Some\\(earliest\\.clone\\(\\)\\);\\s*egress_step::while_live\\(earliest\\.is_live\\(\\), earliest\\)\\.ok_or_else\\(expired\\)\\s*\\}"
       },
       "forbid": {
         "a raw cutoff cannot enter stream egress": "\\bfn\\s+restrict\\s*\\("

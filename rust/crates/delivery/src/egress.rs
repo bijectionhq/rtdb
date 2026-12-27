@@ -35,13 +35,13 @@ struct EgressState {
 }
 
 impl StreamEgress {
-    /// A panic under the lock may have lost the cutoff, so it closes the stream.
+    /// A panic may have interrupted admission, so a poisoned lock closes the stream.
     fn state(&self) -> MutexGuard<'_, EgressState> {
-        self.state.lock().unwrap_or_else(|poisoned| {
-            let mut state = poisoned.into_inner();
-            state.closed = true;
-            state
-        })
+        let locked = self.state.lock();
+        let poisoned = locked.is_err();
+        let mut state = locked.unwrap_or_else(std::sync::PoisonError::into_inner);
+        state.closed = gate::closed_after_lock(state.closed, poisoned);
+        state
     }
 
     /// Installs the cutoff of an answer and keeps its grant until the stream ends.
@@ -95,7 +95,8 @@ impl EgressState {
         if !gate::admits_cutoff(self.closed, cutoff.is_live(), prior_live) {
             return Err(expired());
         }
-        let earliest = self.cutoff.take().map_or_else(|| cutoff.clone(), |prior| prior.earlier(&cutoff));
+        let intersection = self.cutoff.as_ref().map(|prior| prior.earlier(&cutoff));
+        let earliest = gate::installed_cutoff(cutoff, intersection);
         self.cutoff = Some(earliest.clone());
         egress_step::while_live(earliest.is_live(), earliest).ok_or_else(expired)
     }
@@ -145,5 +146,46 @@ impl EgressGate {
 impl Drop for EgressGate {
     fn drop(&mut self) {
         self.egress.close();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
+
+    use super::*;
+
+    #[test]
+    fn recovering_a_poisoned_stream_latches_closure() {
+        let stream = StreamEgress::default();
+        assert!(!stream.has_lapsed());
+        let interrupted = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _guard = stream.state();
+            panic!("interrupted admission");
+        }));
+        assert!(interrupted.is_err());
+        assert!(stream.has_lapsed());
+        stream.state.clear_poison();
+        assert!(stream.has_lapsed());
+    }
+
+    #[test]
+    fn a_later_limit_cannot_extend_the_first_cutoff() {
+        let det = DeterministicEffects::new(Seed(1), FaultPlan::empty()).unwrap();
+        let clock = Arc::clone(det.effects().monotonic());
+        det.block_on(async move {
+            let stream = StreamEgress::default();
+            let limit = |secs| DeliveryDeadline::from_suspend_sample(
+                clock.now(), clock.through_suspend().unwrap(), Duration::from_secs(secs), Arc::clone(&clock),
+            ).unwrap();
+            let first = stream.limit(limit(1)).unwrap();
+            let second = stream.limit(limit(2)).unwrap();
+            assert_eq!(second.instant(), first.instant());
+            clock.sleep_until(first.instant()).await;
+            assert!(stream.has_lapsed());
+            assert!(stream.limit(limit(3)).is_err());
+        });
     }
 }

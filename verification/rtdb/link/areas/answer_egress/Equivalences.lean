@@ -31,6 +31,21 @@ theorem a_combined_reply_keeps_every_grant {T E G : Type} [Nonempty T] [Nonempty
 #print axioms a_combined_reply_keeps_every_grant
 #print axioms RTDB.Read.Changes.a_combined_answer_needs_both_grant_sets
 
+theorem link_closed_after_lock_spec (closed poisoned : Bool) (cutoffs : List Nat)
+    (grantsLive : Bool) (now : Nat) :
+    (¬ closed_after_lock_spec closed poisoned ∧ heldAdmits false (heldCutoff cutoffs) grantsLive now) ↔
+      poisoned = false ∧ egressAllowed closed cutoffs grantsLive now := by
+  rw [held_cutoff_exact]
+  cases closed <;> cases poisoned <;> simp [closed_after_lock_spec, egressAllowed]
+
+theorem link_installed_cutoff_spec (prior : Option Nat) (incoming : Nat) :
+    some (installed_cutoff_spec incoming (prior.map (fun bound => min bound incoming))) =
+      heldCutoff (prior.toList ++ [incoming]) := by
+  cases prior <;> rfl
+
+#print axioms link_closed_after_lock_spec
+#print axioms link_installed_cutoff_spec
+
 theorem link_admits_egress_spec (closed : Bool) (held : Option Nat) (grantsLive : Bool) (now : Nat) :
     admits_egress_spec closed (held.all (fun cutoff => decide (now < cutoff))) grantsLive ↔
       heldAdmits closed held grantsLive now := by

@@ -32114,6 +32114,8 @@
         "rtdb_delivery::egress::gate::admits_egress": "rust/crates/delivery/src/egress/gate.rs",
         "rtdb_delivery::egress::gate::bounded_relay": "rust/crates/delivery/src/egress/gate.rs",
         "rtdb_delivery::egress::gate::checked_frame": "rust/crates/delivery/src/egress/gate.rs",
+        "rtdb_delivery::egress::gate::closed_after_lock": "rust/crates/delivery/src/egress/gate.rs",
+        "rtdb_delivery::egress::gate::installed_cutoff": "rust/crates/delivery/src/egress/gate.rs",
         "rtdb_delivery::window_step::Span::closed": "rust/crates/delivery/src/window_step.rs",
         "rtdb_delivery::window_step::Span::left": "rust/crates/delivery/src/window_step.rs",
         "rtdb_delivery::window_step::Span::overlap": "rust/crates/delivery/src/window_step.rs",
@@ -32139,6 +32141,13 @@
           "find": "if windows == 0 { return None; }",
           "replace": "if windows <= 1 { return None; }"
         },
+        "egress_incoming_discards_earlier_cutoff": {
+          "function": "rtdb_delivery::egress::gate::installed_cutoff",
+          "file": "rust/crates/delivery/src/egress/gate.rs",
+          "find": "Some(earlier) => earlier,",
+          "replace": "Some(_) => incoming,",
+          "defect": "A later cutoff replaces a tighter bound already held by the stream."
+        },
         "egress_lapsed_batch_emits": {
           "function": "rtdb_delivery::egress::gate::checked_frame",
           "file": "rust/crates/delivery/src/egress/gate.rs",
@@ -32150,6 +32159,13 @@
           "file": "rust/crates/delivery/src/egress/gate.rs",
           "find": "    !closed && cutoff_live && grants_live",
           "replace": "    !closed && cutoff_live"
+        },
+        "egress_poison_leaves_stream_open": {
+          "function": "rtdb_delivery::egress::gate::closed_after_lock",
+          "file": "rust/crates/delivery/src/egress/gate.rs",
+          "find": "    closed || poisoned",
+          "replace": "    closed",
+          "defect": "A poisoned lock leaves an open stream available for admission."
         },
         "handoff_check_ignores_active_expiry": {
           "function": "rtdb_delivery::delivery_step::handoff_check_ok",
