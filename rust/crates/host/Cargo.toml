@@ -47,7 +47,6 @@ test-fixtures = [
 ]
 verus = [
     "rtdb-reclaim/verus",
-    "rtdb-cell-bridge/verus",
     "logkeeper-contract/verus",
     "logkeeper-effects/verus",
     "rtdb-adapter-api?/verus",
@@ -97,11 +96,8 @@ verus = [
 ]
 
 [dependencies]
-rtdb-adapter-feeds.workspace = true
-rtdb-cell-records.workspace = true
 rtdb-reclaim.workspace = true
 rtdb-schema-vocab.workspace = true
-rtdb-cell-bridge.workspace = true
 rtdb-telemetry.workspace = true
 rtdb-attachment.workspace = true
 logkeeper-effects.workspace = true
@@ -188,6 +184,8 @@ tracing.workspace = true
 rtdb-crypto.workspace = true
 
 [dev-dependencies]
+rtdb-cell-bridge.workspace = true
+rtdb-cell-records.workspace = true
 rtdb-index-witness.workspace = true
 rtdb-adapter-feeds = { workspace = true, features = ["test-support"] }
 rtdb-guidance.workspace = true

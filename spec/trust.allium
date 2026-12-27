@@ -3,6 +3,7 @@
 -- A prospective receipt namespace grants no authority.
 -- Symmetric primitives consume caller-provided keys and nonces.
 -- Their callers own entropy selection and draw failures.
+-- Process signing key generation reports rtdb.crypto/key-entropy if a draw fails or four draws yield no valid key.
 -- The trust subsystem owns credential validation, principal rights, capability proofs, and signing custody scoping.
 -- Contains no consumer-specific issuer topology and no Store-writer fence grant.
 -- Control may create one immutable terminal revocation for an authenticated Submit principal in its cell.

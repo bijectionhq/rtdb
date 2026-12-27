@@ -4490,7 +4490,6 @@ name = "rtdb-dues"
 version = "0.1.0"
 dependencies = [
  "rtdb-attachment",
- "rtdb-budget",
  "rtdb-domain",
  "rtdb-index",
  "rtdb-reclaim",

@@ -778,4 +778,4 @@ if __name__ == '__main__':
         meta_path = sys.argv[2]
         meta = json.load(sys.stdin) if meta_path == '-' else json.loads(Path(meta_path).read_text())
         sys.exit(check_main(meta))
-    report(sys.argv[1])
+    sys.exit('usage: ideal.py [--check | --meta FILE | --self-test]')

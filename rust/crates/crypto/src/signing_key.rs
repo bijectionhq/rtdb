@@ -29,7 +29,7 @@ impl SigningKey {
         let mut bytes = zeroize::Zeroizing::new([0u8; 32]);
         // Reject values outside the scalar range. Bound retries if the entropy source is faulty.
         for _ in 0..4 {
-            entropy.fill_bytes(&mut *bytes).map_err(|_| rtdb_value::errors::entropy_failed())?;
+            entropy.fill_bytes(&mut *bytes).map_err(|_| Anomaly::from_code(crate::errors::KEY_ENTROPY, "Could not draw a process signing key"))?;
             if let Ok(key) = p256::SecretKey::from_slice(bytes.as_slice()) {
                 let der = key.to_pkcs8_der().map_err(|_| {
                     Anomaly::from_code(crate::errors::SIGNATURE, "Could not encode the P-256 process key")
@@ -37,7 +37,7 @@ impl SigningKey {
                 return Ok(zeroize::Zeroizing::new(der.as_bytes().to_vec()));
             }
         }
-        Err(rtdb_value::errors::entropy_failed())
+        Err(Anomaly::from_code(crate::errors::KEY_ENTROPY, "Could not draw a process signing key"))
     }
 
 
@@ -104,5 +104,20 @@ mod tests {
             assert!(!key.public_key().verify_cose_signature(b"other", &cose));
         }
         assert!(SigningKey::from_pkcs8(b"not a key").is_err());
+    }
+}
+
+#[test]
+fn failed_and_exhausted_draws_report_key_entropy() {
+    struct Draw(bool);
+    impl logkeeper_effects::Entropy for Draw {
+        fn fill_bytes(&self, bytes: &mut [u8]) -> std::result::Result<(), logkeeper_effects::EntropyFailed> {
+            if self.0 { return Err(logkeeper_effects::EntropyFailed); }
+            bytes.fill(0);
+            Ok(())
+        }
+    }
+    for draw in [Draw(true), Draw(false)] {
+        assert_eq!(SigningKey::generate_p256_pkcs8(&draw).unwrap_err().code, crate::errors::KEY_ENTROPY);
     }
 }

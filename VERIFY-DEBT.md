@@ -896,6 +896,8 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- fix(graph): fix gate inputs and local key failures (unverified) — Run `cargo test --locked -p rtdb-crypto signing_key`, `cargo test --locked -p rtdb-sql --test set_equality`, `cargo check --locked -p rtdb-host -p rtdb-dues --tests` and `dev/check-static.sh`.
+
 - **refactor(cell): move lifecycle, routing and grant roots to their owning services (unverified)** Cut #55 leaves 13 Cell calls, seven PeerPort calls including Mark, seven Admin calls plus RegionAdmin.FailoverRegion and 13 Operator calls.
   Source review only. All compilation, generated descriptors, tests, static checks and proofs are outstanding.
   From the Cargo workspace run `cargo build --locked --all-targets -p rtdb-wire -p rtdb-adapter-api -p rtdb-adapter-server -p rtdb-cell -p rtdb-client -p rtdb-conformance -p rtdb-grpc -p rtdb-host -p rtdb-trust` and `cargo test --locked -p rtdb-wire -p rtdb-adapter-api -p rtdb-adapter-server -p rtdb-cell -p rtdb-client -p rtdb-conformance -p rtdb-grpc -p rtdb-host -p rtdb-trust`.
