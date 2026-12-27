@@ -67,7 +67,8 @@
     "proof::laws::a_submitted_statement_cannot_be_stopped": "verification/verus/w19_c09_steps/laws.rs",
     "proof::laws::a_second_stop_changes_nothing": "verification/verus/w19_c09_steps/laws.rs",
     "proof::laws::a_new_statement_was_not_stopped": "verification/verus/w19_c09_steps/laws.rs",
-    "proof::laws::minutes_follow_the_time": "verification/verus/w19_c09_steps/laws.rs"
+    "proof::laws::minutes_follow_the_time": "verification/verus/w19_c09_steps/laws.rs",
+    "proof::firing_step::warns": "rust/crates/cell-due/src/due_runner/firing/firing_step.rs"
   },
   "controls": {
     "w19_c09_query_outer": {
@@ -634,6 +635,23 @@
         {
           "file": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
           "function": "series_direction",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "require_both_warnings": {
+      "defect": "Suppresses the warning unless the item is both escalated and overdue.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/firing/firing_step.rs",
+          "find": "escalated || overdue",
+          "replace": "escalated && overdue"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/firing/firing_step.rs",
+          "function": "warns",
           "category": "postcondition not satisfied"
         }
       ]

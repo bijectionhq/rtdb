@@ -94,7 +94,10 @@
     "proof::laws::a_further_byte_never_lowers_the_tags": "verification/verus/w14_c04_steps/laws.rs",
     "proof::laws::an_attach_is_no_other_intent": "verification/verus/w14_c04_steps/laws.rs",
     "proof::laws::sixteen_zero_bytes_name_no_event": "verification/verus/w14_c04_steps/laws.rs",
-    "proof::generator_step::right_side": "rust/crates/geometry/src/generator/generator_step.rs"
+    "proof::generator_step::right_side": "rust/crates/geometry/src/generator/generator_step.rs",
+    "proof::row_deadlines_step::review_complete": "rust/crates/cell-due/src/due_runner/row_deadlines/row_deadlines_step.rs",
+    "proof::row_deadlines_step::review_append": "rust/crates/cell-due/src/due_runner/row_deadlines/row_deadlines_step.rs",
+    "proof::row_deadlines_step::fire_site": "rust/crates/cell-due/src/due_runner/row_deadlines/row_deadlines_step.rs"
   },
   "controls": {
     "hold_capture_pending_edit_is_stable": {
@@ -1198,6 +1201,57 @@
         {
           "file": "rust/crates/geometry/src/generator/generator_step.rs",
           "function": "right_side",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "finish_uncleared_review": {
+      "defect": "Finishes review on the last page even if the deadline remains uncleared.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/row_deadlines/row_deadlines_step.rs",
+          "find": "cleared && !more_pages",
+          "replace": "!more_pages"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/row_deadlines/row_deadlines_step.rs",
+          "function": "review_complete",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "inspect_pending_append": {
+      "defect": "Inspects a pending append instead of keeping or settling it.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/row_deadlines/row_deadlines_step.rs",
+          "find": "if !pending { AppendReview::Inspect } else if ended { AppendReview::Keep } else { AppendReview::Settle }",
+          "replace": "if pending { AppendReview::Inspect } else if ended { AppendReview::Keep } else { AppendReview::Settle }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/row_deadlines/row_deadlines_step.rs",
+          "function": "review_append",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reverse_fire_locality": {
+      "defect": "Checks the route for a local deadline and fires a live remote deadline here.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/row_deadlines/row_deadlines_step.rs",
+          "find": "if !local { FireSite::CheckRoute } else if ended { FireSite::Ended } else { FireSite::Here }",
+          "replace": "if local { FireSite::CheckRoute } else if ended { FireSite::Ended } else { FireSite::Here }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/row_deadlines/row_deadlines_step.rs",
+          "function": "fire_site",
           "category": "postcondition not satisfied"
         }
       ]

@@ -12,7 +12,10 @@
   "required_functions": {
     "proof::exclusive::every_turn_keeps_the_invariant": "rust/crates/effects/src/actor/exclusive.rs",
     "proof::tenure::Tenure::turn": "rust/crates/cell-due/src/due_runner/tenure.rs",
-    "proof::laws::no_sweep_works_on_the_queue": "verification/verus/due_tenure/laws.rs"
+    "proof::laws::no_sweep_works_on_the_queue": "verification/verus/due_tenure/laws.rs",
+    "proof::tenure::Tenure::batch_news": "rust/crates/cell-due/src/due_runner/tenure.rs",
+    "proof::tenure::Tenure::priority": "rust/crates/cell-due/src/due_runner/tenure.rs",
+    "proof::tenure::Tenure::phase_action": "rust/crates/cell-due/src/due_runner/tenure.rs"
   },
   "controls": {
     "an_actor_begins_in_any_state": {
@@ -215,6 +218,57 @@
         {
           "file": "rust/crates/cell-due/src/due_runner/tenure.rs",
           "function": "settling",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "continue_completed_batch": {
+      "defect": "Starts another turn when the batch has no remaining rank.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/tenure.rs",
+          "find": "None => TenureNews::BatchDone { empty },",
+          "replace": "None => TenureNews::Next,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/tenure.rs",
+          "function": "batch_news",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "demote_stop": {
+      "defect": "Gives a stop the same rank as a batch.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/tenure.rs",
+          "find": "(Phase::Waiting | Phase::Merging | Phase::Splitting | Phase::Batch | Phase::Paging, TenureSource::Stop) => Some(0),",
+          "replace": "(Phase::Waiting | Phase::Merging | Phase::Splitting | Phase::Batch | Phase::Paging, TenureSource::Stop) => Some(1),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/tenure.rs",
+          "function": "priority",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "merge_while_waiting": {
+      "defect": "Requests a merge while waiting or processing a batch.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/tenure.rs",
+          "find": "Phase::Waiting | Phase::Batch => Posture::Resting,",
+          "replace": "Phase::Waiting | Phase::Batch => Posture::Acting(TenureAct::Merge),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/tenure.rs",
+          "function": "phase_action",
           "category": "postcondition not satisfied"
         }
       ]

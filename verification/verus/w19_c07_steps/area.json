@@ -98,7 +98,9 @@
     "proof::laws::an_ordered_aggregate_takes_no_quantifier": "verification/verus/w19_c07_steps/laws.rs",
     "proof::laws::sum_widening_is_order_independent": "verification/verus/w19_c07_steps/laws.rs",
     "proof::laws::an_interval_grows_with_the_head": "verification/verus/w19_c07_steps/laws.rs",
-    "proof::laws::a_drop_is_later_than_all_before": "verification/verus/w19_c07_steps/laws.rs"
+    "proof::laws::a_drop_is_later_than_all_before": "verification/verus/w19_c07_steps/laws.rs",
+    "proof::ranges_step::review_intervals": "rust/crates/cell-due/src/due_runner/ranges/ranges_step.rs",
+    "proof::ranges_step::after_acquisition": "rust/crates/cell-due/src/due_runner/ranges/ranges_step.rs"
   },
   "controls": {
     "plan_selection_charges_existing_twice": {
@@ -1086,6 +1088,40 @@
         {
           "file": "rust/crates/adapter-server/src/protocol/status/write/write_step.rs",
           "function": "leaves_open",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reset_saturated_interval": {
+      "defect": "Resets a saturated review interval to zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/ranges/ranges_step.rs",
+          "find": "if extra == u32::MAX { extra } else { extra + 1 }",
+          "replace": "if extra == u32::MAX { 0 } else { extra + 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/ranges/ranges_step.rs",
+          "function": "review_intervals",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "skip_sweep_increment": {
+      "defect": "Leaves the review interval unchanged after a sweep without a scan.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/ranges/ranges_step.rs",
+          "find": "else if swept { review_intervals(extra) } else { extra }",
+          "replace": "else { extra }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/ranges/ranges_step.rs",
+          "function": "after_acquisition",
           "category": "postcondition not satisfied"
         }
       ]
