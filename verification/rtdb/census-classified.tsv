@@ -34390,6 +34390,10 @@ rust/crates/tx/src/follower.rs	set_recorded_cut	shell	Forwards the recorded cut 
 rust/crates/tx/src/hold_copies.rs	hold_copy_namespace	shell	Hashes the fixed hold-copy receipt domain with SHA-256
 rust/crates/tx/src/index_derive.rs	add_uncounted	shell	keeps_held and term_bytes of the verified derive_step decide
 rust/crates/tx/src/index_derive.rs	beside	shell	gives an erase no room and any other record the bound
+rust/crates/tx/src/index_derive.rs	clear_erased_epochs	shell	Consult correction coverage and the snapshot placement before dispatching home or maintained SQL epoch cleanup.
+rust/crates/tx/src/index_derive.rs	clear_history_epochs	shell	Use is_named to select exact versions and derive each put's canonical SQL locality before clearing.
+rust/crates/tx/src/index_derive.rs	clear_local_epochs	shell	Supply correction coverage and the presence of shared partials to clear_local before clearing the locality.
+rust/crates/tx/src/index_derive.rs	clear_placed_epochs	shell	Select the entity locality or read the stored history for the erased iid and selected versions.
 rust/crates/tx/src/index_derive.rs	counted_times	shell	begins_later of the verified derive_step decides
 rust/crates/tx/src/index_derive.rs	counts_held	shell	asks for a checkpoint or a partial of a place
 rust/crates/tx/src/index_derive.rs	counts_whole_table	shell	passes the held counts to needs_every_row of the verified text_place_step
@@ -34401,6 +34405,7 @@ rust/crates/tx/src/index_derive.rs	is_retiring	shell	asks the evidence of the er
 rust/crates/tx/src/index_derive.rs	join_erase	shell	puts the changes in the erase of the same place
 rust/crates/tx/src/index_derive.rs	keep_largest	shell	is_larger of the verified derive_step decides
 rust/crates/tx/src/index_derive.rs	largest_later_counts	shell	begins_later of the verified derive_step decides for each row; keep_largest compares
+rust/crates/tx/src/index_derive.rs	maintains_search	shell	Look up the maintained SQL search index declaration for this table.
 rust/crates/tx/src/index_derive.rs	needs_epoch_rows	shell	rows_to_read of the verified text_place_step decides for each index
 rust/crates/tx/src/index_derive.rs	publish_sql_edit	shell	fits of the verified text_place_step decides; installs one edit
 rust/crates/tx/src/index_derive.rs	rebuild_partitions	shell	gathers the counts of the asked places over each row

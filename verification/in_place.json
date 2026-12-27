@@ -104896,6 +104896,7 @@
         "rtdb_tx::index_derive::due_room::DueRoom::of": "rust/crates/tx/src/index_derive/due_room.rs",
         "rtdb_tx::index_derive::due_room::DueRoom::take": "rust/crates/tx/src/index_derive/due_room.rs",
         "rtdb_tx::index_derive::due_room::DueRoom::unbounded": "rust/crates/tx/src/index_derive/due_room.rs",
+        "rtdb_tx::index_derive::index_derive_w41_step::clear_local": "rust/crates/tx/src/index_derive/index_derive_w41_step.rs",
         "rtdb_tx::index_derive::index_derive_w41_step::is_named": "rust/crates/tx/src/index_derive/index_derive_w41_step.rs",
         "rtdb_tx::index_derive::index_derive_w41_step::serves": "rust/crates/tx/src/index_derive/index_derive_w41_step.rs",
         "rtdb_tx::index_settlement::index_settlement_step::changes_indexes": "rust/crates/tx/src/index_settlement_step.rs",
@@ -105906,6 +105907,12 @@
         "rtdb_tx::unexplained::unexplained_step::tally": "rust/crates/tx/src/unexplained_step.rs"
       },
       "controls": {
+        "tx_clear_local": {
+          "function": "rtdb_tx::index_derive::index_derive_w41_step::clear_local",
+          "file": "rust/crates/tx/src/index_derive/index_derive_w41_step.rs",
+          "find": "    !covered && !shared\n",
+          "replace": "    !covered\n"
+        },
         "tx_staged_carrier": {
           "function": "rtdb_tx::replay::replay_step::staged_carrier",
           "file": "rust/crates/tx/src/replay/replay_step.rs",

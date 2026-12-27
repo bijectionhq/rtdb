@@ -540,49 +540,72 @@ pub(crate) fn clear_erased_epochs(
         return Ok(());
     }
     let class = snapshot.placement(table);
-    // An erase never clears a shared place's partials or its published history, and nothing recounts it here: the erased
-    // rows' contributions leave the partial of the owner of their cells (SHARD-v2 R57 §3.1, R51).
-    let shared = |meta: &DbHead, place: &[u8]| meta.holds_text_place_partials(table, place);
     if class.is_home() {
         if !corrected.is_some_and(|evidence| evidence.covers_place(table, HOME)) {
             meta.clear_text_place_epochs(table, HOME);
         }
         return Ok(());
     }
-    if !meta.table(table).is_some_and(|definition| {
-        definition.maintained_sql_indexes(i64::MIN).any(|declaration| declaration.kind == rtdb_schema_vocab::index_declaration::SEARCH_KIND)
-    }) {
-        return Ok(());
+    if maintains_search(meta, table) {
+        clear_placed_epochs(table, effect, class, histories, meta, corrected)?;
     }
+    Ok(())
+}
+
+fn maintains_search(meta: &DbHead, table: &TableRef) -> bool {
+    meta.table(table).is_some_and(|definition| {
+        definition.maintained_sql_indexes(i64::MIN).any(|declaration| declaration.kind == rtdb_schema_vocab::index_declaration::SEARCH_KIND)
+    })
+}
+
+fn clear_placed_epochs(
+    table: &TableRef, effect: &Effect, class: &PlacementClass, histories: &dyn RowHistories, meta: &mut DbHead,
+    corrected: Option<&rtdb_fold_persisted::sections::TextEraseCorrections>,
+) -> Result<()> {
     let (id, iid, erased) = match effect {
         Effect::Erase { id, .. } => (id, None, None),
         Effect::EraseIid { id, iid, .. } => (id, Some(*iid), None),
-        Effect::EraseVersions { id, iid, versions, .. } => (id, Some(*iid), Some(versions)),
+        Effect::EraseVersions { id, iid, versions, .. } => (id, Some(*iid), Some(versions.as_slice())),
         _ => return Ok(()),
     };
     if class.column() == Some("_id") {
         let place = rtdb_fold_persisted::live::sql_place_key(table, class, id, None)?;
-        if !corrected.is_some_and(|evidence| evidence.covers_place(table, &place)) && !shared(&*meta, &place) {
-            meta.clear_text_place_epochs(table, &place);
-        }
+        clear_local_epochs(meta, table, &place, corrected);
     } else if let Some(iid) = iid {
-        for event in histories.history(table, iid)? {
-            if erased.is_some_and(|versions| !versions.iter().any(|version| {
-                index_derive_w41_step::is_named(
-                    (version.time.0, version.ordinal), (event.system_from.0, event.header().ordinal()),
-                )
-            })) {
-                continue;
-            }
-            if let StoredOperation::Put(cells) = &event.operation {
-                let place = sql::put_place(table, class, cells)?;
-                if !corrected.is_some_and(|evidence| evidence.covers_place(table, &place)) && !shared(&*meta, &place) {
-                    meta.clear_text_place_epochs(table, &place);
-                }
-            }
+        clear_history_epochs(table, class, histories.history(table, iid)?, erased, meta, corrected)?;
+    }
+    Ok(())
+}
+
+fn clear_history_epochs(
+    table: &TableRef, class: &PlacementClass, history: &[StoredEvent], erased: Option<&[rtdb_fold_core::erasure::EraseMark]>,
+    meta: &mut DbHead, corrected: Option<&rtdb_fold_persisted::sections::TextEraseCorrections>,
+) -> Result<()> {
+    for event in history {
+        if erased.is_some_and(|versions| !versions.iter().any(|version| {
+            index_derive_w41_step::is_named(
+                (version.time.0, version.ordinal), (event.system_from.0, event.header().ordinal()),
+            )
+        })) {
+            continue;
+        }
+        if let StoredOperation::Put(cells) = &event.operation {
+            let place = sql::put_place(table, class, cells)?;
+            clear_local_epochs(meta, table, &place, corrected);
         }
     }
     Ok(())
+}
+
+/// A shared place retains its partials and published history (SHARD-v2 R57 §3.1, R51).
+fn clear_local_epochs(
+    meta: &mut DbHead, table: &TableRef, place: &[u8], corrected: Option<&rtdb_fold_persisted::sections::TextEraseCorrections>,
+) {
+    let covered = corrected.is_some_and(|evidence| evidence.covers_place(table, place));
+    let shared = !covered && meta.holds_text_place_partials(table, place);
+    if index_derive_w41_step::clear_local(covered, shared) {
+        meta.clear_text_place_epochs(table, place);
+    }
 }
 
 fn sql_source_deltas(
