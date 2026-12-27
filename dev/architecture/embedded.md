@@ -51,6 +51,9 @@ The database and log coordinate these parts.
 
 A missing session lock cannot let a successor take over during delivery. Keep the image lock file in place and use a filesystem that honors shared and exclusive locks.
 An existing directory without its log or its images never opens as an empty database.
+Only the creator calls `LocalLog::create`. Reopen requires the recorded keeper incarnation and a Hot head.
+The [image codec](../../rust/crates/embedded/src/images.rs) authenticates the database, that incarnation and the birth or checkpoint purpose in both the root and image.
+This binds even the first image, whose empty predecessor has no root digest.
 The creator syncs `creating.<kind>` before clearing any unfinished payload, then renames it to `ready.<kind>` and syncs the directory after the first image is durable.
 Only the same kind can restart an interrupted creation. The kinds are standalone, family, installation and attachment.
 Installation and attachment keep the exclusive cache lock for the session. A family opening shares it through the directory barrier and leaves takeover to Logkeeper.
@@ -58,6 +61,7 @@ Installation and attachment keep the exclusive cache lock for the session. A fam
 An unmarked store, mixed layout, conflicting markers or foreign contents cannot be opened or cleared. Recreate older stores in a fresh directory.
 The simulator stores creation markers, images and roots on the keeper's simulated disk in a separate namespace.
 RTDB chooses their names and publication order. The disk owns staging, recovery of unfinished publications, faults and crashes.
+Only a matching unfinished creation under the host lock lets Logkeeper discard simulated keeper state. A standalone log already on the disk blocks creation.
 Local keeper stores and RTDB's image directory both require full sync on Apple platforms.
 
 ## Composition and admission
@@ -65,7 +69,9 @@ Local keeper stores and RTDB's image directory both require full sync on Apple p
 The composition crate joins the typed writer to the [local keeper](https://github.com/bijectionhq/logkeeper/blob/main/docs/endgame/LOCAL.md).
 Use the same database identity, logical judge and recovery fold on local disk and on a simulated disk.
 The composition owns the host calls for opening, waiting for barriers, settling uncertain appends, checkpointing and retirement.
-Directory keepers run background tasks and blocking work on the embedded worker while using the supplied clock and entropy. Simulation keeps its own scheduler.
+Directory keepers run background tasks and blocking work on the embedded worker while using the supplied clock and entropy.
+Simulation keeps its own scheduler. A host runtime port binds to the worker before use, even if the caller's runtime has ended.
+Append observation uses the same timeline for its ten-second timeout. A ready reply wins at the deadline.
 The standalone log uses Logkeeper's default quiet window and waits the full `fence_retry_after` delay before another seal attempt.
 The passive typed database emits a complete decided record on the caller's task.
 Before appending, the writer counts the next full checkpoint through the native snapshot codecs, including indexes, retained answers, outstanding claims, reserved erase publication slots and the checkpoint envelope.

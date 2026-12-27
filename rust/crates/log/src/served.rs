@@ -44,7 +44,7 @@ use std::time::Duration;
 use logkeeper::served_log::{ServedLog, ServedLogError};
 use bijection_effects::Monotonic;
 use logkeeper_contract::{
-    BoxFuture, DbId, DbRef, Head, HeadReads, Heads, EvidenceVerifier, Lsn, MAX_LINEAGE_WALK, Member, RevocationIncident, SegmentId, SegmentReads,
+    BoxFuture, ClockBounds, DbId, DbRef, Head, HeadReads, Heads, EvidenceVerifier, Lsn, MAX_LINEAGE_WALK, Member, RevocationIncident, SegmentId, SegmentReads,
     ServedClaim, ServedLedger, ServedRecord, TailEnd,
 };
 use parking_lot::Mutex;
@@ -62,8 +62,8 @@ pub(crate) mod settle_step;
 
 /// Logkeeper owns the quiet window and clock margin. If the full delay
 /// cannot fit, return the original refusal without an early retry.
-pub(crate) fn fence_wait(spent: &mut Duration, remaining_ms: u64) -> Option<Duration> {
-    let wait = logkeeper_contract::fence_retry_after(remaining_ms);
+pub(crate) fn fence_wait(spent: &mut Duration, remaining_ms: u64, bounds: ClockBounds) -> Option<Duration> {
+    let wait = logkeeper_contract::fence_retry_after_with_rate(remaining_ms, bounds.max_rate_ppm);
     if !served_step::fits_wait_budget(spent.as_micros(), wait.as_micros()) { return None; }
     *spent += wait;
     Some(wait)
@@ -166,6 +166,8 @@ struct Opener {
     reads: Arc<dyn HeadReads>,
     db: DbRef,
     verifier: Arc<dyn EvidenceVerifier>,
+    monotonic: Arc<dyn Monotonic>,
+    bounds: ClockBounds,
 }
 
 /// A walk still owed: the served segment's end lies at or before `at` on its database's lineage.
@@ -259,9 +261,12 @@ pub struct Revocations {
 impl Revocations {
     /// Open the served log on first use. Check each append with the same
     /// keeper identities as the log whose readers issue these claims.
-    pub fn over(heads: Arc<dyn Heads>, reads: Arc<dyn HeadReads>, db: DbRef, verifier: Arc<dyn EvidenceVerifier>) -> Self {
+    pub fn over(
+        heads: Arc<dyn Heads>, reads: Arc<dyn HeadReads>, db: DbRef, verifier: Arc<dyn EvidenceVerifier>,
+        monotonic: Arc<dyn Monotonic>, bounds: ClockBounds,
+    ) -> Self {
         Self {
-            opener: Opener { heads, reads, db, verifier },
+            opener: Opener { heads, reads, db, verifier, monotonic, bounds },
             log: AsyncMutex::new(None),
             ledger: Mutex::new(ServedLedger::default()),
             owed: Mutex::default(),
@@ -355,11 +360,11 @@ impl Revocations {
                     Err(error @ ServedLogError::Write(logkeeper_contract::WriteError::Definite(
                         logkeeper_contract::Refusal::NotSilent { remaining_ms },
                     ))) if served_step::waits_again(attempt) => {
-                        let Some(wait) = fence_wait(&mut spent, remaining_ms) else {
+                        let Some(wait) = fence_wait(&mut spent, remaining_ms, self.opener.bounds) else {
                             return Err(opening.failed(served_log_error(error)));
                         };
                         attempt += 1;
-                        tokio::time::sleep(wait).await;
+                        self.opener.monotonic.sleep(wait).await;
                     }
                     Err(error) => return Err(opening.failed(served_log_error(error))),
                 }
@@ -635,17 +640,42 @@ mod tests {
         for remaining in [0, 900, 6_000] {
             let before = spent;
             let required = logkeeper_contract::fence_retry_after(remaining);
-            assert_eq!(fence_wait(&mut spent, remaining), Some(required));
+            assert_eq!(fence_wait(&mut spent, remaining, ClockBounds::DEFAULT), Some(required));
             assert_eq!(spent, before + required);
         }
         let before = spent;
-        assert_eq!(fence_wait(&mut spent, 14_000), None);
-        assert_eq!(fence_wait(&mut spent, u64::MAX), None);
+        assert_eq!(fence_wait(&mut spent, 14_000, ClockBounds::DEFAULT), None);
+        assert_eq!(fence_wait(&mut spent, u64::MAX, ClockBounds::DEFAULT), None);
         assert_eq!(spent, before);
         let mut exact = Duration::from_secs(20) - logkeeper_contract::fence_retry_after(1);
-        assert!(fence_wait(&mut exact, 1).is_some());
+        assert!(fence_wait(&mut exact, 1, ClockBounds::DEFAULT).is_some());
         assert_eq!(exact, Duration::from_secs(20));
-        assert_eq!(fence_wait(&mut exact, 0), None);
+        assert_eq!(fence_wait(&mut exact, 0, ClockBounds::DEFAULT), None);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_served_log_fence_waits_on_the_injected_port_at_the_cells_rate() {
+        use bijection_effects::{Pause, Tick};
+        struct Clock(Tick, Mutex<Vec<Duration>>);
+        impl Monotonic for Clock {
+            fn now(&self) -> Tick { self.0 }
+            fn sleep_until(&self, deadline: Tick) -> Pause<'_> {
+                Box::pin(async move { self.1.lock().push(deadline - self.0); })
+            }
+            fn yield_now(&self) -> Pause<'_> { unreachable!() }
+            fn cooperate(&self) -> Pause<'_> { unreachable!() }
+        }
+
+        let world = world();
+        let (mut claims, faults, _) = faulty(&world);
+        let clock = Arc::new(Clock(rtdb_effects::system::monotonic().now(), Mutex::default()));
+        claims.opener.monotonic = clock.clone();
+        claims.opener.bounds = ClockBounds { max_rate_ppm: 3_000, ..ClockBounds::DEFAULT };
+        faults.inject(logkeeper_testkit::LogCall::Seal, logkeeper_contract::Refusal::NotSilent { remaining_ms: 900 }.into());
+        claims.open().await.unwrap();
+        let required = logkeeper_contract::fence_retry_after_with_rate(900, 3_000);
+        assert!(required > logkeeper_contract::fence_retry_after(900));
+        assert_eq!(clock.1.lock().as_slice(), &[required]);
     }
 
     /// The served database `id` as its log names it.
@@ -688,7 +718,9 @@ mod tests {
         let log = Arc::new(MemoryLog::handle(world, [1; 32], NodeId(1), cell.clone(), pool.clone(), Arc::new(NoRoots)));
         let served = node_served_log(cell, pool, logkeeper_contract::LogNode::log_node(&log));
         let verifier = world.lock().unwrap().identities();
-        (Revocations::over(Arc::clone(&log) as Arc<dyn Heads>, Arc::clone(&log) as Arc<dyn HeadReads>, served, verifier), log)
+        (Revocations::over(
+            log.clone(), log.clone(), served, verifier, rtdb_effects::system::monotonic(), ClockBounds::DEFAULT,
+        ), log)
     }
 
     /// A database lost on segment 5 before its first checkpoint: the frontier is 0.
@@ -770,7 +802,9 @@ mod tests {
         let heads = Arc::new(crate::node_heads::NodeHeads::ended(log.clone(), cell, pool, NodeId(1)));
         let served = heads.served().clone();
         let verifier = world.lock().unwrap().identities();
-        let settler = Revocations::over(heads.clone(), log.clone(), served.clone(), verifier);
+        let settler = Revocations::over(
+            heads.clone(), log.clone(), served.clone(), verifier, rtdb_effects::system::monotonic(), ClockBounds::DEFAULT,
+        );
         assert_eq!(settler.open().await.unwrap(), vec![DB]);
         assert!(settler.replayed_head().await.unwrap().1, "the claim is open, so the log can't end");
 
@@ -970,7 +1004,7 @@ mod tests {
             Arc::clone(&faults) as Arc<dyn Heads>,
             Arc::clone(&faults) as Arc<dyn HeadReads>,
             served,
-            world.lock().unwrap().identities(),
+            world.lock().unwrap().identities(), rtdb_effects::system::monotonic(), ClockBounds::DEFAULT,
         );
         revocations.serve(DB, SegmentId(5), Lsn(1), claim(1)).await.unwrap();
         // Inject a definite `Refusal::Expired` on the next served-log append, matching segment
@@ -1005,7 +1039,7 @@ mod tests {
         let served = node_served_log(cell.clone(), pool.clone(), logkeeper_contract::LogNode::log_node(&faults));
         let revocations = Revocations::over(
             Arc::clone(&faults) as Arc<dyn Heads>, Arc::clone(&faults) as Arc<dyn HeadReads>, served,
-            world.lock().unwrap().identities(),
+            world.lock().unwrap().identities(), rtdb_effects::system::monotonic(), ClockBounds::DEFAULT,
         );
         (revocations, faults, Arc::new(handle()))
     }

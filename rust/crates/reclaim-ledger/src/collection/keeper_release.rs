@@ -583,13 +583,47 @@ impl CollectionRecords<'_> {
     /// Node logs have no database disposal. Their owner keeps the node record until the pool's
     /// release worker has cleared the last index. Only an ended served or probe log takes this path.
     pub async fn release_own_log(&self, log: &DatabaseLog, node: logkeeper_contract::NodeId) -> Result<bool> {
+        use super::{COLLECTION_FORMAT, KeySweepCursor, KeySweepScope};
+        use rtdb_log::database_scope::NodeKeySweep;
+
         let ended = log.ended_own_log(node).await?;
         let database = log.database();
-        let ended = self.take_over_installed(log, ended).await?;
-        if !log.retire_remaining_keys(&ended).await? || self.owes_keeper_releases(database).await? {
-            return Ok(false);
+        let observed = self.key_sweep_cursor(database).await?;
+        let tag = observed.as_ref().map(|(_, tag)| tag);
+        // A restart after sealing may still owe journal cleanup. Never restart
+        // a long traversal of one log while waiting for the other log to end.
+        if self.register_keeper_journal(database).await? == Registration::Open {
+            let ended = self.take_over_installed(log, ended).await?;
+            let scope = KeySweepScope::EndedNode { node: Uuid::from_u128(node.0) };
+            let saved = observed.as_ref().map(|(cursor, _)| cursor).filter(|cursor| cursor.scope == scope);
+            let after = saved.and_then(|cursor| cursor.after).map(|id| SegmentId(id.as_u128()));
+            let prior_work = saved.is_some_and(|cursor| cursor.saw_work);
+            let mut attempted = after;
+            let progress = log.retire_remaining_keys(&ended, &mut attempted, prior_work).await;
+            let cursor = |after: SegmentId, saw_work| KeySweepCursor {
+                format: COLLECTION_FORMAT, scope, after: Some(Uuid::from_u128(after.0)), saw_work,
+            };
+            match progress {
+                Err(error) => {
+                    if let Some(id) = attempted.filter(|id| Some(*id) != after) {
+                        self.save_key_sweep_cursor(database, tag, cursor(id, true)).await?;
+                    }
+                    return Err(error);
+                }
+                Ok(NodeKeySweep::Continue { after, saw_work }) => {
+                    self.save_key_sweep_cursor(database, tag, cursor(after, saw_work)).await?;
+                    return Ok(false);
+                }
+                Ok(NodeKeySweep::Restart) => {
+                    self.clear_key_sweep_cursor(database, tag).await?;
+                    return Ok(false);
+                }
+                Ok(NodeKeySweep::Clean) => {}
+            }
         }
+        if self.owes_keeper_releases(database).await? { return Ok(false); }
         self.sweep_keeper_journal(database).await?;
+        self.clear_key_sweep_cursor(database, tag).await?;
         Ok(true)
     }
 

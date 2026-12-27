@@ -107,9 +107,9 @@ fn residency_step_invariants_hold(limit: usize, current_occupied: usize, request
 }
 
 /// Seat selection restricts suspended standings to erasure seats, floors ended
-/// standings at `u64::MAX`, preserves maximum retry waits, and releases seats
+/// standings at `u64::MAX`, and releases seats
 /// whenever occupancy ends or quarantine arrives.
-fn seats_step_invariants_hold(retired: u64, base_ms: u64, rated_ms: u64) {
+fn seats_step_invariants_hold(retired: u64) {
     let sk_susp = seats_step::seat_kind_for_standing(true);
     let sk_serv = seats_step::seat_kind_for_standing(false);
     assert(sk_susp is Erasure && sk_serv is Serving);
@@ -126,9 +126,8 @@ fn seats_step_invariants_hold(retired: u64, base_ms: u64, rated_ms: u64) {
     let d_serv = seats_step::derive_disposition_action(seats_step::DeriveDispositionTag::ServingOrParked);
     let r_silent = seats_step::seat_refusal_class(seats_step::LogRefusalTag::NotSilent);
     let r_fenced = seats_step::seat_refusal_class(seats_step::LogRefusalTag::NotWriterOrFenced);
-    let wait = seats_step::effective_retry_after_ms(base_ms, rated_ms);
     assert(!zero_cut && pos_cut && d_moved is Empty && d_drop is DisposeAtZero && d_serv is ReadState);
-    assert(r_silent is NotSilent && r_fenced is NotHeld && wait >= base_ms && wait >= rated_ms);
+    assert(r_silent is NotSilent && r_fenced is NotHeld);
     let serv_q = seats_step::serves_admitted(true, true);
     let hot_q = seats_step::quarantined_hot_head(false, true);
     let hyg_keep = seats_step::hygiene_releases_seat(false, true, true, false);

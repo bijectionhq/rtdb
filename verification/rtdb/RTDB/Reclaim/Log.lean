@@ -1586,9 +1586,8 @@ theorem joint_retirement_progress {run : Run} {p healed : Nat}
     exact openAt (send+1) (by omega)
       ((applyCopy copy unchanged).trans (primary read (by omega)))
 
-/-- One ready_chunks poll after the probe loop and any rotation return.
-The first cut includes buffered probes. Later cuts contain only newly
-returned follows. Stop at Pending or end, even if other calls never wake.
+/-- One cut of independent handovers after a direct probe or a follow.
+Stop at Pending or end, even if other calls never wake.
 A failed read contributes no sample. A pending call is absent from ready. -/
 def readyBatch (runs : Nat → Address → Run) (db home : Nat)
     (ready : List Nat) (samples : Nat → Option (Nat × Nat)) : List Nat :=
@@ -1608,15 +1607,14 @@ theorem readyBatch_mem (runs : Nat → Address → Run) (db home : Nat)
   rw [List.take_of_length_le fits]
   exact List.mem_filter
 
-/-- Only the first batch can draw on the probe buffer. Each further
-nonempty emission consumes at least one of the remaining follow results.
+/-- Every nonempty emission consumes at least one registered name.
+Include the single prefix rotation in the comparison budget.
 A finite prefix suffices even if the stream never terminates. -/
-theorem drain_work (eligible : Nat → Bool) (row : List Nat) (later : List (List Nat))
+theorem drain_work (row : List Nat) (later : List (List Nat)) (capacity : row.length ≤ 64)
     (emitted : ∀ batch ∈ later, batch ≠ [])
-    (once : later.flatten.Nodup) (returned : later.flatten ⊆ firstPolls eligible row 16) :
-    1 + later.length ≤ 17 ∧ 8 * (2 + later.length) ≤ 144 := by
+    (once : later.flatten.Nodup) (returned : later.flatten ⊆ row) :
+    later.length ≤ 64 ∧ 8 * (1 + later.length) ≤ 520 := by
   have charged := once.length_le_of_subset returned
-  rw [firstPolls_eq, List.length_take] at charged
   have bound : later.length ≤ later.flatten.length := by
     clear charged once returned
     induction later with

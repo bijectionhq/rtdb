@@ -63,15 +63,22 @@ pub(crate) struct Images {
     files: Arc<dyn Files>,
     key: Key32,
     id: [u8; 16],
+    store: [u8; 16],
     entropy: Arc<dyn Entropy>,
 }
 
 impl Images {
-    pub(crate) fn new(files: Arc<dyn Files>, key: &[u8; 32], id: [u8; 16], entropy: Arc<dyn Entropy>) -> Self {
-        Self { files, key: derived(b"rtdb/embedded/root-key/v1\0", key, &id), id, entropy }
+    pub(crate) fn new(
+        files: Arc<dyn Files>, key: &[u8; 32], id: [u8; 16], store: [u8; 16], entropy: Arc<dyn Entropy>,
+    ) -> Self {
+        Self { files, key: derived(b"rtdb/embedded/root-key/v1\0", key, &id), id, store, entropy }
     }
 
-    fn bound(&self, domain: &[u8]) -> Vec<u8> { [domain, &self.id].concat() }
+    // The first segment starts at Empty. Its predecessor carries no digest
+    // of the birth root, so even that root must name this particular store.
+    fn bound(&self, domain: &[u8], birth: bool) -> Vec<u8> {
+        [domain, &self.id, &self.store, &[u8::from(birth)]].concat()
+    }
 
     /// Replacing the root must carry the birth even when it erases the
     /// last remaining copy of the initial image and all earlier segments.
@@ -90,14 +97,14 @@ impl Images {
 
     fn write_as(&self, name: Option<&str>, incarnation: [u8; 16], tip: Tip, image: &[u8]) -> io::Result<Root> {
         let key = Key32::draw(self.entropy.as_ref()).map_err(|error| io::Error::other(format!("{error:?}")))?;
-        let sealed = keyhome::seal(&key, &self.bound(b"rtdb/embedded/image/v1\0"), image, self.entropy.as_ref()).map_err(sealing)?;
+        let context = self.bound(b"rtdb/embedded/image/v2\0", name.is_some());
+        let sealed = keyhome::seal(&key, &context, image, self.entropy.as_ref()).map_err(sealing)?;
         let plain = Zeroizing::new(images_step::manifest_bytes(
             &incarnation, &tip.sequence.to_be_bytes(), &tip.version.0.to_be_bytes(), &tip.ordinal.to_be_bytes(),
             &Sha256::digest(&sealed).into(), key.as_bytes(),
         ));
-        let bytes = Bytes::from(
-            keyhome::seal(&self.key, &self.bound(b"rtdb/embedded/root/v2\0"), &plain, self.entropy.as_ref()).map_err(sealing)?,
-        );
+        let context = self.bound(b"rtdb/embedded/root/v3\0", name.is_some());
+        let bytes = Bytes::from(keyhome::seal(&self.key, &context, &plain, self.entropy.as_ref()).map_err(sealing)?);
         let name = name.map_or_else(|| named(&bytes), str::to_owned);
         self.files.put(&format!("{name}{IMAGE}"), &sealed)?;
         self.files.put(&format!("{name}{ROOT}"), &bytes)?;
@@ -117,9 +124,8 @@ impl Images {
         if !images_step::root_stands(checkpoint.map(|checkpoint| root_digest(&bytes) == checkpoint.root)) {
             return Err(invalid("the checkpoint signs another root"));
         }
-        let plain = Zeroizing::new(
-            keyhome::open(&self.key, &self.bound(b"rtdb/embedded/root/v2\0"), &bytes).map_err(sealing)?,
-        );
+        let context = self.bound(b"rtdb/embedded/root/v3\0", name == BIRTH);
+        let plain = Zeroizing::new(keyhome::open(&self.key, &context, &bytes).map_err(sealing)?);
         let manifest = Manifest::read(&plain).ok_or_else(|| invalid("invalid image root"))?;
         Ok((bytes, manifest))
     }
@@ -127,7 +133,8 @@ impl Images {
     fn open_image(&self, name: &str, manifest: &Manifest) -> io::Result<Vec<u8>> {
         let sealed = self.files.get(&format!("{name}{IMAGE}"))?;
         if <[u8; 32]>::from(Sha256::digest(&sealed)) != manifest.digest { return Err(invalid("the root names another image")); }
-        keyhome::open(&manifest.key, &self.bound(b"rtdb/embedded/image/v1\0"), &sealed).map_err(sealing)
+        let context = self.bound(b"rtdb/embedded/image/v2\0", name == BIRTH);
+        keyhome::open(&manifest.key, &context, &sealed).map_err(sealing)
     }
 
     pub(crate) fn lock(&self) -> io::Result<Session> { self.files.lock_images() }
@@ -229,7 +236,7 @@ mod tests {
     #[test]
     fn an_image_opens_through_its_own_root_only() {
         let shelf = Arc::new(Shelf::default());
-        let images = |key: u8, id: u8| Images::new(shelf.clone(), &[key; 32], [id; 16], NodePorts::host().entropy);
+        let images = |key: u8, id: u8| Images::new(shelf.clone(), &[key; 32], [id; 16], [3; 16], NodePorts::host().entropy);
         let ours = images(1, 1);
         let tip = Tip { sequence: 9, version: Version(4), ordinal: 2 };
         let birth = ours.write_birth(tip, b"the image").unwrap();
@@ -239,12 +246,17 @@ mod tests {
         assert!(images(1, 2).read(None).is_err());
 
         assert_eq!(root.incarnation, birth.incarnation);
-        let another = Images::new(Arc::new(Shelf::default()), &[1; 32], [1; 16], NodePorts::host().entropy);
+        let another = Images::new(Arc::new(Shelf::default()), &[1; 32], [1; 16], [4; 16], NodePorts::host().entropy);
         assert_ne!(another.write_birth(tip, b"the image").unwrap().incarnation, root.incarnation);
         let next = ours.write(&root, tip, b"the next image").unwrap();
         assert_eq!(next.incarnation, birth.incarnation);
-        let plain = keyhome::open(&ours.key, &ours.bound(b"rtdb/embedded/root/v2\0"), &next.bytes).unwrap();
+        let plain = keyhome::open(&ours.key, &ours.bound(b"rtdb/embedded/root/v3\0", false), &next.bytes).unwrap();
         assert_eq!(Manifest::read(&plain).unwrap().incarnation, birth.incarnation);
+        for suffix in [ROOT, IMAGE] {
+            let staged = shelf.get(&format!("{}{suffix}", next.name)).unwrap();
+            shelf.put(&format!("{BIRTH}{suffix}"), &staged).unwrap();
+        }
+        assert!(ours.read(None).is_err());
         let turn = ours.lock().unwrap();
         let retirement = ours.retirement(&next, &turn).unwrap();
         assert!(retirement.pending());
@@ -258,7 +270,7 @@ mod tests {
     #[test]
     fn retirement_never_discovers_a_later_image_or_deletes_foreign_files() {
         let shelf = Arc::new(Shelf::default());
-        let images = Images::new(shelf.clone(), &[1; 32], [2; 16], NodePorts::host().entropy);
+        let images = Images::new(shelf.clone(), &[1; 32], [2; 16], [3; 16], NodePorts::host().entropy);
         let tip = Tip::birth(Version(0));
         let turn = images.lock().unwrap();
         let birth = images.write_birth(tip, b"birth").unwrap();

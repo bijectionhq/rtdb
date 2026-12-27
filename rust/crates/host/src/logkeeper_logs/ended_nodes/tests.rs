@@ -7,12 +7,11 @@ use logkeeper_contract::{Ending, LossEvidence, Lsn, Next, RootBasis, ServedClaim
 use rtdb_cell::PoolLogs as _;
 use rtdb_cell_membership::membership::PoolView;
 use rtdb_cell_records::records::{MemberRecord, MemberRole};
-use rtdb_log::database_scope::SegmentKeyReconciliation as _;
+use logkeeper_contract::RetirementInventory as _;
 use rtdb_log::lost_end::{LostSegment, Survivor};
 use rtdb_store::register::RegisterStore;
 
 use super::*;
-use crate::logkeeper_logs::SegmentKeyHome;
 use crate::logkeeper_logs::tests::{LIMITS, Moved, node_of, two_nodes, wake_as};
 
 const DB: Uuid = Uuid::from_u128(7);
@@ -92,6 +91,12 @@ async fn a_loss_after_a_node_ended_is_told_before_its_logs_and_its_row_go() {
     };
     let logs = stays.ended_node_logs(&node).unwrap();
     let databases = [NodeLog::Served, NodeLog::Probe].map(|log| logs.database(log).db);
+    // The entire first raw page is already retired. The live key beyond
+    // it must still be found, then a second traversal must finish cleanly.
+    for id in 0..rtdb_log::MAX_KEY_DISCOVERY_PAGE {
+        let path = keyhome::seg_path(databases[0], logkeeper_contract::SegmentId(id as u128));
+        home.commit(&path, keyhome::Change::Retire).await.unwrap();
+    }
 
     let mut seen = BTreeMap::new();
     job.pass(&mut seen).await.unwrap();
@@ -142,14 +147,21 @@ async fn a_loss_after_a_node_ended_is_told_before_its_logs_and_its_row_go() {
     assert!(owed >= 2, "the release worker saw both logs before the node was forgotten");
     assert!(records.served_log_nodes(&pool).await.unwrap().is_empty(), "the row went last");
     let ledger = CollectionRecords::new(job.store.as_ref());
-    let keys = SegmentKeyHome(home.segment_retirements(&job.own_log.scope.pool.domain).unwrap());
+    let keys = home.segment_inventory(&job.own_log.scope.pool.domain).unwrap();
     for (log, db) in [NodeLog::Served, NodeLog::Probe].into_iter().zip(databases) {
         assert_eq!(logs.standing(log).await.unwrap(), Standing::Ended);
         let database = Uuid::from_u128(db.0);
         assert!(!ledger.owes_keeper_releases(database).await.unwrap());
+        assert!(ledger.key_sweep_cursor(database).await.unwrap().is_none());
         let journal = rtdb_unit_store::collection_kind::CollectionKind::KeeperJournal.of(database).unwrap().into_key();
         assert!(job.store.list(Some(&journal)).await.unwrap().is_empty());
-        assert!(keys.unretired(db).await.unwrap().is_empty(), "no key of {log:?} is left");
+        let mut after = None;
+        loop {
+            let page = keys.unretired_page(db, after, 16).await.unwrap();
+            assert!(page.segments.is_empty(), "no key of {log:?} is left");
+            let Some(next) = page.next_after else { break };
+            after = Some(next);
+        }
     }
 }
 

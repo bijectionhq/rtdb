@@ -90,7 +90,6 @@
     "proof::logkeeper_logs_step::route_taken": "rust/crates/host/src/logkeeper_logs/logkeeper_logs_step.rs",
     "proof::logkeeper_logs_step::hull_ends": "rust/crates/host/src/logkeeper_logs/logkeeper_logs_step.rs",
     "proof::logkeeper_logs_step::range_continues": "rust/crates/host/src/logkeeper_logs/logkeeper_logs_step.rs",
-    "proof::logkeeper_logs_step::key_refusal": "rust/crates/host/src/logkeeper_logs/logkeeper_logs_step.rs",
     "proof::logkeeper_logs_step::settling_pause": "rust/crates/host/src/logkeeper_logs/logkeeper_logs_step.rs",
     "proof::logkeeper_logs_step::owner_name": "rust/crates/host/src/logkeeper_logs/logkeeper_logs_step.rs",
     "proof::family_subjects_step::unscoped_head": "rust/crates/adapter-server/src/data/service/family_subjects/family_subjects_step.rs",
@@ -1359,23 +1358,6 @@
         {
           "file": "rust/crates/host/src/logkeeper_logs/logkeeper_logs_step.rs",
           "function": "range_continues",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w14_c05_logkeeper_logs_key_refusal": {
-      "defect": "Tells a corrupt key record as an unreachable one.",
-      "mutate": [
-        {
-          "file": "rust/crates/host/src/logkeeper_logs/logkeeper_logs_step.rs",
-          "find": "KeyFault::Diverged => KeyRefusal::Corrupted,",
-          "replace": "KeyFault::Diverged => KeyRefusal::Unreachable,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/host/src/logkeeper_logs/logkeeper_logs_step.rs",
-          "function": "key_refusal",
           "category": "postcondition not satisfied"
         }
       ]

@@ -333,7 +333,7 @@ pub(crate) fn create(path: &Path) -> io::Result<Site> {
 pub(crate) fn open(path: &Path) -> io::Result<Site> {
     let path = path.canonicalize()?;
     require_ready(&path, Profile::Standalone)?;
-    // Logkeeper makes a log where there is none. A database that lost its log must not get a new one.
+    // The host checks both parts of the site. Logkeeper validates the log's contents.
     if let Some(part) = site_step::missing_part(path.join(LOG).is_dir(), path.join(IMAGES).is_dir()) {
         let name = match part { Part::Log => LOG, Part::Images => IMAGES };
         return Err(io::Error::new(io::ErrorKind::NotFound, format!("the database has no {name} directory")));

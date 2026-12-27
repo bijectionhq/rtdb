@@ -25,6 +25,10 @@ The seat still needs authenticated packet settlement against the sending segment
 It reads each settlement and leaves the decision to `seat/settlement.rs` `judge`, which Verus area `append_settlement` checks.
 A live resumption has a separately observed frontier and must check coverage again.
 An inaccessible packet leaves the opening unresolved, even if a replacement already covers its position.
+The [seat](../../rust/crates/log/src/seat.rs) reports a failed settlement read separately from a failed write.
+The writer preserves the refusal and the original uncertainty.
+An unrecorded end permanently closes this path through retained history and withdraws the seat.
+Storage denial stops automatic recovery and names the operation and object. Evidence of equivocation goes to quarantine.
 The passive seat records each installed successor under the exclusive capability guard before any packet, authority or registration await.
 A cancelled roll can leave the original stand without a capability.
 A retry compares the observed genesis with the retained tip and accepts only that tip or its direct continuation.
@@ -110,6 +114,10 @@ A matching advance follows a bounded turn for the discovered database or an empt
 Repeated loss before installation can still starve later databases, and a timed-out turn can leave all key work outstanding.
 A segment retirement follows the original primary tombstone even after a split.
 The host cannot start a live deletion through this operation.
+The [database log](../../rust/crates/log/src/database_scope.rs) takes bounded two-region inventory from the same domain-bound segment keys that delete, observe and follow.
+An unavailable inventory cannot certify a sweep. A page containing only retired keys can still have a continuation.
+Logkeeper checks both regions before initiating a retirement, including at a missing name.
+This keeps a secondary-only tombstone visible as divergence and lets a primary-only tombstone resume with its own failure cause.
 The database log reobserves both buckets before handing the acknowledgement to reclamation.
 One head at `head/<domain>/<hh>/<db:032x>` holds the authoritative pool and writer.
 A destination node pulls a move with one conditional swap.
@@ -160,7 +168,9 @@ An HTTP 403 is a typed storage denial, including when a client reads an unprovis
 RTDB reports Logkeeper's `StorageDenied` with the same `rtdb.storage/permission-denied` code as its own store's denial, carrying the operation and object; it is never retried.
 The feed-key lookup and cut certification hand an RTDB store denial back to Logkeeper as `RegisterError::Denied`, so it never folds into a retried `Unreachable`.
 Observing a segment key and following its retirement preserve the same error categories. A failed secondary follow leaves the retirement pending, even when the error requires operator action.
-When reopening served logs or recording an ended node, RTDB budgets four waits and 20 seconds of total sleep. Each retry waits Logkeeper's full `fence_retry_after` delay. If it cannot fit, RTDB returns the refusal.
+When reopening served logs or recording an ended node, RTDB budgets four waits and 20 seconds of total sleep on the supplied clock.
+Logkeeper's `fence_retry_after_with_rate` includes the configured clock rate and its own lease floor.
+If the full delay cannot fit, RTDB returns the refusal.
 The fence verifier counts only replies whose certified zone matches the corresponding genesis member.
 Legacy AZ-name rosters cannot be opened as hosted segments or validated from archived fence replies.
 An ambiguous scoped head write is accepted on exact readback of its stored bytes, including RTDB's annex and operation metadata.

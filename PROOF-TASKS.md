@@ -1161,8 +1161,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 ## P6-10-ended-log-keys A complete key listing closes an ended log that the chain cannot name
 
 - status: todo (implementation only, Phase 6 lane 10; nothing proved, model-checked or run).
-- files: `rust/crates/log/src/database_scope.rs` (`SegmentKeyReconciliation::unretired`, `retire_remaining_keys`), `rust/crates/log/src/database_scope/terminal_segments.rs` (`EndedLog`, `undescribed`), `rust/crates/host/src/logkeeper_logs.rs` (`SegmentKeyHome::unretired`), `rust/crates/reclaim-ledger/src/collection.rs` (`LogKeysRetired`, `ended_log_deadline`, `retire_local_segments`).
-- depends on: Logkeeper `KEY-PREFIX-RETIRED` (`KeyHome::unretired`, Logkeeper `034ab6d9`).
+- files: `rust/crates/log/src/database_scope.rs` (`retirement_inventory`, `retire_remaining_keys_page`), `rust/crates/log/src/database_scope/terminal_segments.rs` (`EndedLog`, `undescribed`), `rust/crates/reclaim-ledger/src/collection.rs` (`LogKeysRetired`, `ended_log_deadline`, `retire_local_segments`).
+- depends on: Logkeeper `KEY-PREFIX-RETIRED` (`RetirementInventory::unretired_page`).
 - propositions:
   1. Sound record. If `LogKeysRetired { end, lease_deadline }` is stored for `d`, then the head of `d` is a final `End` at `end`, and for every segment `S` ever installed for `d`, `K_S` is tombstoned in both regions and every lease on it is past by `lease_deadline`.
   2. Authority. No key is deleted through the listing before the disposal or the loss release of `d` is admitted, so no live reader claim rests on `d`'s log.

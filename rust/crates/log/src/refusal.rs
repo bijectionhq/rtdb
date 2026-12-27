@@ -275,7 +275,10 @@ fn error_row(error: Refusal) -> Anomaly {
         | Refusal::ForkParent | Refusal::Equivocated { .. } => crate::errors::REFUSED_FAULT,
         Refusal::Exhausted => crate::errors::LOG_EXHAUSTED,
         // The end of the claim's segment is gone from the installed history. Nobody can say whether the append was admitted.
-        Refusal::EndUnrecorded => crate::errors::LOG_UNKNOWN,
+        Refusal::EndUnrecorded => return Anomaly::from_code(
+            crate::errors::LOG_END_UNRECORDED,
+            "The installed history no longer records the segment end. Resolve the append from its application receipt",
+        ).with_prior_use_unknown(),
         // The writer sent nothing and keeps its segment. `Writer::ready` asks the key home again.
         Refusal::KeyUnavailable => crate::errors::REFUSED_UNAVAILABLE,
         Refusal::Unreachable | Refusal::Uncommitted { .. } | Refusal::RootUnavailable | Refusal::Lapsed => crate::errors::REFUSED_UNAVAILABLE,

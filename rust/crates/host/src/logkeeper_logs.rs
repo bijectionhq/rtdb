@@ -25,7 +25,7 @@ use rtdb_effects::Effects;
 use rtdb_effects::actor::{Desk, Sources, drive_exclusive};
 use rtdb_log::{CellLimits, PoolLog, head_annex::ControlKind};
 use rtdb_log::append_capacity::AppendCapacity;
-use rtdb_log::database_scope::{CellWriteFence, KeyTombstone, SegmentKeyReconciliation, UnretiredSegmentPage};
+use rtdb_log::database_scope::{CellWriteFence, retirement_error};
 use rtdb_log::keeper::{KeeperBoundary, LogTier, Scale};
 use rtdb_log::probe::{NodeProbe, ProbeLog};
 use rtdb_log::recovery_history::{RecoveryHistory, SegmentShipper};
@@ -34,7 +34,7 @@ use rtdb_log::served::{ClaimKeeper, PoolClaims, Revocations};
 use rtdb_value::error::{Anomaly, Result};
 use futures::{FutureExt, future::BoxFuture};
 
-use logkeeper_logs_step::{self as step, ClaimPlan, KeyFault, KeyRefusal, RecoveryPlan};
+use logkeeper_logs_step::{self as step, ClaimPlan, RecoveryPlan};
 use settling::{Settling, SettlingAct, SettlingNews, SettlingSource};
 
 mod advance_reads;
@@ -162,55 +162,6 @@ impl KeeperWrites {
     }
 }
 
-struct SegmentKeyHome(keyhome::SegmentRetirements);
-
-impl SegmentKeyReconciliation for SegmentKeyHome {
-    fn reconcile(
-        &self, db: logkeeper_contract::DbId, segment: logkeeper_contract::SegmentId,
-    ) -> logkeeper_contract::BoxFuture<'_, Result<KeyTombstone>> {
-        Box::pin(async move { KeyTombstone::from_follow(self.0.follow(db, segment).await) })
-    }
-
-    fn unretired(
-        &self, db: logkeeper_contract::DbId,
-    ) -> logkeeper_contract::BoxFuture<'_, Result<Vec<logkeeper_contract::SegmentId>>> {
-        Box::pin(async move {
-            self.0.unretired(db).await.map_err(|error| rtdb_log::log_error(page_refusal(error)))
-        })
-    }
-
-    fn unretired_page(
-        &self,
-        db: logkeeper_contract::DbId,
-        after: Option<logkeeper_contract::SegmentId>,
-        limit: usize,
-    ) -> logkeeper_contract::BoxFuture<'_, Result<UnretiredSegmentPage>> {
-        Box::pin(async move {
-            let (segments, next_after) = self.0.unretired_page(db, after, limit)
-                .await
-                .map_err(|error| rtdb_log::log_error(page_refusal(error)))?;
-            Ok(UnretiredSegmentPage { segments, next_after })
-        })
-    }
-}
-
-/// What a caller of the log hears when the key home gives no page.
-fn page_refusal(error: keyhome::Error) -> Refusal {
-    let fault = match &error {
-        keyhome::Error::Denied { .. } => KeyFault::Denied,
-        keyhome::Error::Invalid(_) => KeyFault::Invalid,
-        keyhome::Error::Corrupt(_) => KeyFault::Corrupt,
-        keyhome::Error::Diverged(_) => KeyFault::Diverged,
-        _ => KeyFault::Other,
-    };
-    match (step::key_refusal(fault), error) {
-        (KeyRefusal::Denied, keyhome::Error::Denied { operation, object }) => Refusal::StorageDenied { operation, object },
-        (KeyRefusal::InvalidBasis, _) => Refusal::InvalidBasis,
-        (KeyRefusal::Corrupted, _) => Refusal::Corrupted,
-        (KeyRefusal::Denied | KeyRefusal::Unreachable, _) => Refusal::Unreachable,
-    }
-}
-
 /// The production log tier, through Logkeeper: heads in the node's registers store, segments on the cell's keepers over
 /// mTLS with the node's certificate, written under the cell's limits.
 ///
@@ -225,7 +176,6 @@ pub(crate) struct LogkeeperLogs {
     cell_id: CellId,
     limits: CellLimits,
     verifier: Arc<dyn EvidenceVerifier>,
-    segment_key_reconciliation: Arc<dyn SegmentKeyReconciliation>,
     /// Every pool log's `RootFetch`: the domain's root objects once its opened databases give it their store
     /// (`rtdb_writer::OpenerParts::parent_roots`), and a database's current head for a root not yet written as an object.
     parent_roots: Arc<ParentRoots>,
@@ -351,7 +301,7 @@ impl LogkeeperLogs {
         self.writes.member()?;
         rtdb_log::ended_node::EndedNodeLogs::of(
             self.client()?, &self.tier.scoped_heads(), Arc::clone(&self.verifier), self.cell_id.clone(), self.own.clone(),
-            ended_nodes::log_node(node)?,
+            ended_nodes::log_node(node)?, self.limits.clock_bounds,
         )
     }
 
@@ -456,7 +406,6 @@ impl LogkeeperLogs {
         scale: Scale,
         verifier: Arc<dyn EvidenceVerifier>,
         segment_keys: Arc<dyn SegmentKeys>,
-        key_home: Arc<keyhome::KeyHome>,
         recovery_history: Option<RecoveryHistory>,
         cell_write_fence: Option<Arc<dyn CellWriteFence>>,
         frame_facts: &'static dyn rtdb_history::frame_facts::FrameFacts,
@@ -467,8 +416,10 @@ impl LogkeeperLogs {
             return Err(Anomaly::from_code(crate::errors::WRITER_KEY_MISMATCH, "The keepers' transport presents a key digest other than the node certificate's"));
         }
         let (cell, own) = placement(identity, storage_domain)?;
-        let retirements = key_home.segment_retirements(&own.domain)
-            .map_err(|error| rtdb_log::log_error(page_refusal(error)))?;
+        // A serving tier must support discovery in both regions on its exact key authority.
+        if segment_keys.retirement_inventory(&own.domain).map_err(retirement_error)?.is_none() {
+            return Err(rtdb_log::log_error(Refusal::InvalidSegmentKey));
+        }
         let (writes, keepers, heads) = KeeperWrites::bound(identity, keepers, heads);
         let recovery = segment_shipper(recovery_history, &keepers)?;
         let verifier = keepers.verifier(verifier);
@@ -490,7 +441,7 @@ impl LogkeeperLogs {
         let tier = Arc::new(tier);
         let _ = built.set(Arc::downgrade(&tier));
         let (claims, keeper_probe) = claim_keeper(&writes, readers, || {
-            served_claims(&tier, identity, &feed_keys, &cell, &own, &verifier, effects)
+            served_claims(&tier, identity, &feed_keys, &cell, &own, &verifier, limits.clock_bounds)
         })?;
         let served_watch = claims.own().map(|own| Arc::new(ServedLogWatch::new(
             identity.node().to_string(), Arc::clone(own), Arc::clone(effects.monotonic()),
@@ -501,7 +452,6 @@ impl LogkeeperLogs {
             cell_id: cell,
             limits,
             verifier,
-            segment_key_reconciliation: Arc::new(SegmentKeyHome(retirements)),
             parent_roots,
             #[cfg(test)]
             head_objects: heads,
@@ -576,9 +526,10 @@ fn claim_keeper(
 /// is another one, and a row names the node before either is born.
 fn served_claims(
     tier: &LogTier, identity: &NodeIdentity, records: &rtdb_cell_records::records::ControlRecords, cell: &CellId, own: &PoolId,
-    verifier: &Arc<dyn EvidenceVerifier>, effects: &Effects,
+    verifier: &Arc<dyn EvidenceVerifier>, bounds: logkeeper_contract::ClockBounds,
 ) -> Result<Claims> {
     let roles = tier.log().map_err(tier_error)?;
+    let monotonic = Arc::clone(roles.monotonic());
     let node = logkeeper_contract::NodeId(identity.node().as_uuid().as_u128());
     let served = tier.scoped_heads().served_database(&roles, node).map_err(rtdb_log::log_error)?;
     let row = leaving::NodeRow {
@@ -589,8 +540,9 @@ fn served_claims(
     let probe = ProbeLog::of(Arc::clone(&heads), Arc::clone(&roles) as Arc<dyn logkeeper_contract::HeadReads>);
     let revocations = Arc::new(Revocations::over(
         heads, roles as Arc<dyn logkeeper_contract::HeadReads>, served, Arc::clone(verifier),
+        Arc::clone(&monotonic), bounds,
     ));
-    let probe = NodeProbe::new(probe, Arc::clone(&revocations), Arc::clone(effects.monotonic()));
+    let probe = NodeProbe::new(probe, Arc::clone(&revocations), monotonic);
     Ok((ClaimKeeper::Own(revocations), Some(Arc::new(probe))))
 }
 
@@ -612,7 +564,6 @@ impl PoolLogs for LogkeeperLogs {
             &self.tier, Arc::clone(&self.verifier), self.limits, Scope { cell: self.cell_id.clone(), pool }, self.claims.clone(),
         )
             .map_err(tier_error)?
-            .with_segment_key_reconciliation(Arc::clone(&self.segment_key_reconciliation))
             .with_wall_gap(Arc::clone(&self.wall_gap));
         let log = match &self.recovery {
             Some(shipper) => log.with_recovery_history(shipper.clone()),

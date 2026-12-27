@@ -322,6 +322,8 @@ entity KeeperRelease {
     -- A missing registration requires a successful conditional create or a fresh read of the winner.
     -- The open register can only become sealed. The seal remains after the last journal entry goes.
     -- The same rule applies to an ended node's own logs before its served-log record goes.
+    -- For each served or probe log persist the node, regional continuation and whether the traversal saw work, even over fully filtered pages.
+    -- An attempted key whose retirement failed leaves work outstanding. Only a complete clean traversal can allow journal closure.
     -- A bounded journal scan cleans late creates after the seal, even if a crash left no index.
     -- RTDB owns retries from this durable row. Each pool node waits KEEPER_RELEASE_RETRY before a pass.
     -- Each pool worker lists one page under keeper-work/<pool> and follows the provider continuation until the end.
@@ -656,14 +658,16 @@ rule EraseFrameDestruction {
     -- The ordered pending array admits distinct new registrations at its tail and keeps a retried name in place.
     -- First-poll each of the first 16 Unsettled reconciliations inline in probe order, without waiting for earlier follows to return.
     -- After the sixteenth first poll with names left to scan, rotate through the last attempted name only if that exact prefix still heads the CAS row.
-    -- After every probe and any rotation return, drain buffered confirmations and ready follow results through the first Pending or end.
+    -- Probe all registered names concurrently on the caller's task and use only the contiguous scanned prefix for follow dispatch.
+    -- Each positive observation has an independent keeper handover, including those beyond a waiting probe.
     -- Publish each nonempty batch with its own subsequent witnessed deadline before waiting for another result.
     -- Only a fresh two-region confirmation can enter a batch, including a reread after a successful follow.
     -- A stalled sibling can prevent the final return without withholding this batch.
-    -- A stalled later probe, failed rotation, unavailable clock or interrupted row update can still prevent publication.
-    -- At most one initial batch plus 16 distinct follow completions and one rotation cost at most 144 tagged comparison attempts.
-    -- Rotation neither removes a hold nor witnesses a lease and precedes any deadline request.
-    -- With fresh continuously Unsettled observations and a polled reconciliation port, each committed bypass moves at least 16 predecessors behind the target.
+    -- A stalled row write, unavailable clock or interrupted publication can still prevent a deadline.
+    -- Prefer a permanent refusal to a transient sibling error, and retain every unconfirmed registration.
+    -- At most 64 distinct batches and one rotation cost at most 520 tagged comparison attempts.
+    -- Rotation removes no hold and witnesses no lease. Subtract earlier successful batches from the exact prefix before rotating it.
+    -- With fresh continuously Unsettled observations and a polled follower, each committed bypass moves at least 16 predecessors behind the target.
     -- At most three such bypasses precede dispatch in the next serviced scan, even with tail arrivals and removals.
     -- Failed writes, stale prefix mismatches and interruption before dispatch or rotation offer no such service credit.
     -- A landed rotation survives a lost answer and counts once in storage order.
@@ -739,7 +743,7 @@ rule EraseFrameDestruction {
     -- An unrelated arrival may block aggregate release while the original request's names are individually confirmed.
     -- The hosted observer needs the unbounded wait, every requested pair with pending false, a matching seat recheck and actual delivery.
     -- Behind a positively regionally tombstoned and keeper-purged barrier whose predecessor prefix is untiled in the drop journal, a seated writer may retire strictly pre-barrier keys only through a sealed `PreBarrierAuthorization` binding a verified covering published root, active `drop_limit`, purged barrier probe, fresh `Hot` head ownership (excluding `Cold`, `End`, and declared `LostEnd`), Logkeeper's own admission of the keys older than the chain needed above `drop_limit`, and automatic birth, restore, checkpoint, and held protections.
-    -- Pre-barrier key retirement re-checks fresh installed head ownership after discovery and before any delete (`rtdb/no-writer` on interleaving head change), bounds discovery pages (`<= 64`) and deletes (`<= 16`) with a durable restartable `KeySweepCursor` (`collection/key-sweep/<db>`), settles primary-only partial tombstones via `reconcile` (`KeyHome::follow_retirement`), fails closed on secondary-only tombstones (`Diverged`) and absent reconciliation ports, and records an `Unbounded` `L_KEY` deadline in `RetiredKeyLeases` for any unjournalled pre-barrier key retired.
+    -- Pre-barrier key retirement re-checks fresh installed head ownership after discovery and before any delete (`rtdb/no-writer` on interleaving head change), bounds discovery pages (`<= 64`) and deletes (`<= 16`) with a durable restartable `KeySweepCursor` (`collection/key-sweep/<db>`), settles primary-only partial tombstones via `SegmentKeys::follow_retirement`, fails closed on secondary-only tombstones (`Diverged`) and missing regional inventory, and records an `Unbounded` `L_KEY` deadline in `RetiredKeyLeases` for any unjournalled pre-barrier key retired.
     -- Both `frames_through` and `certify_history_collection` respect `RetiredKeyLeases::holds_unbounded(now)` and keep an honest hold whenever an unrecoverable missing extent behind an externally purged barrier prevents tiling; terminal `LogKeysRetired` finality applies only to a `Head::End` log and never discharges a live database.
     -- `finish_segment_drops` streams `collection/segment-drops/<db>` in bounded pages, selects at most 16 pending rows cyclically after the stored (base, end, segment) while tracking the earliest omitted position and withdrawn span, and preserves the exact total pending count so collection dues remain armed under backlog.
     -- Each window runs oldest first, withholding live retry authority behind any omitted predecessor or unreadable row.
@@ -769,7 +773,7 @@ rule EraseFrameDestruction {
     -- A dirty prefix prevents a clean suffix from certifying the namespace and forces a new round from the start.
     -- A terminal sweep with an unresolved residual identity restarts discovery and withholds whole-log evidence even if both regional listings are empty.
     -- `LogKeysRetired` is recorded with a keeper-witnessed `L_KEY` lease deadline read after an uninterrupted clean two-region sweep from the start of the namespace to the end observes zero unretired keys, and `sweep_segment_journals` removes `KeySweepCursor` alongside `LogKeysRetired` on disposal while retaining the sealed lease row.
-    -- A region that does not answer, a secondary-only tombstone (`Diverged`), or an absent reconciliation port records nothing and fails closed.
+    -- A region that does not answer, a secondary-only tombstone (`Diverged`), or a missing regional inventory records nothing and fails closed.
     -- Object versions and backups of either key-home bucket and of the keepers outlive the tombstone and are outside this evidence.
     when: EraseFrameReview(erase, member, frames_through, destroyed_through)
 

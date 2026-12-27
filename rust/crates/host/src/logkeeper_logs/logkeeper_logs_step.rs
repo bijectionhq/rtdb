@@ -24,25 +24,6 @@ pub(crate) enum RecoveryPlan {
     Refused,
 }
 
-/// Why the key home gave no page.
-#[derive(Clone, Copy)]
-pub(crate) enum KeyFault {
-    Denied,
-    Invalid,
-    Corrupt,
-    Diverged,
-    Other,
-}
-
-/// What a caller of the log hears of it.
-#[derive(Clone, Copy)]
-pub(crate) enum KeyRefusal {
-    Denied,
-    InvalidBasis,
-    Corrupted,
-    Unreachable,
-}
-
 #[cfg(verus_keep_ghost)]
 verus! {
 pub(crate) open spec fn newest(held: Option<u64>, seen: u64) -> u64 {
@@ -112,21 +93,6 @@ pub(crate) fn hull_ends(left: bool, right: bool) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (successors == 0)))]
 pub(crate) fn range_continues(successors: usize) -> bool {
     successors == 0
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is Denied <==> fault is Denied,
-    out is InvalidBasis <==> fault is Invalid,
-    out is Corrupted <==> fault is Corrupt || fault is Diverged,
-    out is Unreachable <==> fault is Other,
-))]
-pub(crate) fn key_refusal(fault: KeyFault) -> KeyRefusal {
-    match fault {
-        KeyFault::Denied => KeyRefusal::Denied,
-        KeyFault::Invalid => KeyRefusal::InvalidBasis,
-        KeyFault::Corrupt | KeyFault::Diverged => KeyRefusal::Corrupted,
-        KeyFault::Other => KeyRefusal::Unreachable,
-    }
 }
 
 /// The seconds between two passes of the served-log settler.

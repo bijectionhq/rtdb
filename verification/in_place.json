@@ -13328,7 +13328,6 @@
         "rtdb_cell::lifecycle::seats::restore::restore_step::source": "rust/crates/cell/src/lifecycle/seats/restore/restore_step.rs",
         "rtdb_cell::lifecycle::seats::seats_step::cut_time_version_nonzero": "rust/crates/cell/src/lifecycle/seats/seats_step.rs",
         "rtdb_cell::lifecycle::seats::seats_step::derive_disposition_action": "rust/crates/cell/src/lifecycle/seats/seats_step.rs",
-        "rtdb_cell::lifecycle::seats::seats_step::effective_retry_after_ms": "rust/crates/cell/src/lifecycle/seats/seats_step.rs",
         "rtdb_cell::lifecycle::seats::seats_step::erase_only_grant_has_scope": "rust/crates/cell/src/lifecycle/seats/seats_step.rs",
         "rtdb_cell::lifecycle::seats::seats_step::hygiene_releases_seat": "rust/crates/cell/src/lifecycle/seats/seats_step.rs",
         "rtdb_cell::lifecycle::seats::seats_step::keep_parked_fence_applicable": "rust/crates/cell/src/lifecycle/seats/seats_step.rs",
@@ -14828,12 +14827,6 @@
           "file": "rust/crates/cell/src/lifecycle/seats/seats_step.rs",
           "find": "        LogRefusalTag::NotSilent => SeatRefusalClass::NotSilent,",
           "replace": "        LogRefusalTag::NotSilent => SeatRefusalClass::LogError,"
-        },
-        "w11_seats_retry_ignores_rated": {
-          "function": "rtdb_cell::lifecycle::seats::seats_step::effective_retry_after_ms",
-          "file": "rust/crates/cell/src/lifecycle/seats/seats_step.rs",
-          "find": "    if base_ms >= rated_ms {\n        base_ms\n    } else {\n        rated_ms\n    }",
-          "replace": "    if base_ms >= rated_ms {\n        base_ms\n    } else {\n        base_ms\n    }"
         },
         "w11_seats_sealed_park_allows_empty": {
           "function": "rtdb_cell::lifecycle::seats::seats_step::sealed_at_park_admitted",
@@ -62027,7 +62020,6 @@
         "rtdb_host::logkeeper_logs::logkeeper_logs_step::claim_plan": "rust/crates/host/src/logkeeper_logs/logkeeper_logs_step.rs",
         "rtdb_host::logkeeper_logs::logkeeper_logs_step::hull_ends": "rust/crates/host/src/logkeeper_logs/logkeeper_logs_step.rs",
         "rtdb_host::logkeeper_logs::logkeeper_logs_step::issued": "rust/crates/host/src/logkeeper_logs/logkeeper_logs_step.rs",
-        "rtdb_host::logkeeper_logs::logkeeper_logs_step::key_refusal": "rust/crates/host/src/logkeeper_logs/logkeeper_logs_step.rs",
         "rtdb_host::logkeeper_logs::logkeeper_logs_step::later_sequence": "rust/crates/host/src/logkeeper_logs/logkeeper_logs_step.rs",
         "rtdb_host::logkeeper_logs::logkeeper_logs_step::owner_name": "rust/crates/host/src/logkeeper_logs/logkeeper_logs_step.rs",
         "rtdb_host::logkeeper_logs::logkeeper_logs_step::range_continues": "rust/crates/host/src/logkeeper_logs/logkeeper_logs_step.rs",
@@ -62635,12 +62627,6 @@
           "file": "rust/crates/host/src/logkeeper_logs/logkeeper_logs_step.rs",
           "find": "    sequence != 0",
           "replace": "    sequence != 1"
-        },
-        "w14_c05_logkeeper_logs_key_refusal": {
-          "function": "rtdb_host::logkeeper_logs::logkeeper_logs_step::key_refusal",
-          "file": "rust/crates/host/src/logkeeper_logs/logkeeper_logs_step.rs",
-          "find": "KeyFault::Diverged => KeyRefusal::Corrupted,",
-          "replace": "KeyFault::Diverged => KeyRefusal::Unreachable,"
         },
         "w14_c05_logkeeper_logs_later_sequence": {
           "function": "rtdb_host::logkeeper_logs::logkeeper_logs_step::later_sequence",

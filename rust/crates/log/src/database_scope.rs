@@ -10,7 +10,7 @@ use logkeeper_contract::{
 };
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_value::coord::{Version, WriterEpoch};
-use rtdb_value::page::{Page, PageSize};
+use logkeeper_contract::{RetirementInventory, UnretiredSegmentPage};
 use rtdb_value::counter::next_u64;
 use rtdb_value::tighter_limit::tighter_limit;
 use uuid::Uuid;
@@ -352,9 +352,16 @@ pub struct TerminalKeySweepPage {
     pub next_after: Option<SegmentId>,
     /// Whether any retirement or remaining unretired key was observed on this page.
     pub saw_work: bool,
-    /// True ONLY when a two-region reconciliation port verified this page (`false` whenever
-    /// `segment_key_reconciliation` is `None`).
+    /// True only when the key authority checked both regions for this page.
     pub reconciliation_complete: bool,
+}
+
+/// Progress of one bounded pass through an ended node's own log.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NodeKeySweep {
+    Clean,
+    Restart,
+    Continue { after: SegmentId, saw_work: bool },
 }
 
 impl TerminalKeySweepPage {
@@ -517,49 +524,6 @@ fn checkpoint_named(predecessor: &logkeeper_contract::Predecessor) -> Option<&Ch
     }
 }
 
-/// One bounded lexicographic page of segment keys not retired in both key-home regions.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct UnretiredSegmentPage {
-    pub segments: Vec<SegmentId>,
-    pub next_after: Option<SegmentId>,
-}
-
-/// Judges segment keys by what both regions hold of them, never by whether a keeper answers for the segment.
-pub trait SegmentKeyReconciliation: Send + Sync {
-    /// Follows only a tombstone already present at the exact segment-key object.
-    /// An unanswered follow preserves the debt and reports the cause.
-    fn reconcile(&self, db: logkeeper_contract::DbId, segment: SegmentId) -> logkeeper_contract::BoxFuture<'_, Result<KeyTombstone>>;
-
-    /// Every segment key of `db` that is not tombstoned in both regions, an unreadable one included. It fails unless
-    /// both regions answer, so an empty answer proves that neither opens a segment of `db`.
-    fn unretired(&self, db: logkeeper_contract::DbId) -> logkeeper_contract::BoxFuture<'_, Result<Vec<SegmentId>>>;
-
-    /// One bounded lexicographic page of segment keys of `db` strictly after `after` that are not
-    /// tombstoned in both regions. Default slices [`Self::unretired`]; production key homes override
-    /// with bounded two-bucket pagination.
-    fn unretired_page(
-        &self,
-        db: logkeeper_contract::DbId,
-        after: Option<SegmentId>,
-        limit: usize,
-    ) -> logkeeper_contract::BoxFuture<'_, Result<UnretiredSegmentPage>> {
-        Box::pin(async move {
-            if limit == 0 {
-                return Err(crate::log_error(Refusal::InvalidBasis));
-            }
-            let mut all = self.unretired(db).await?;
-            all.sort_unstable();
-            all.dedup();
-            let size = PageSize(limit);
-            let page = Page::cut(
-                all.into_iter().filter(|seg| after.is_none_or(|cursor| *seg > cursor)).take(size.ask()).collect(), size,
-            );
-            let next_after = page.resume().copied();
-            Ok(UnretiredSegmentPage { segments: page.into_items(), next_after })
-        })
-    }
-}
-
 /// What the newest certified cut of an enrolled cell covers of one database, as its node last observed it. A later cut
 /// covers more, so an old observation overstates what a loss costs and never understates it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -610,22 +574,6 @@ fn require_region(fence: Option<&dyn CellWriteFence>) -> Result<RegionServed> {
             crate::errors::REGION_UNWITNESSED, "The recovery witness did not answer in time, so this cell may have been replaced",
         ),
     })
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum KeyTombstone {
-    Pending,
-    Retired,
-}
-
-impl KeyTombstone {
-    pub fn from_follow(answer: std::result::Result<bool, SegmentKeyObservationError>) -> Result<Self> {
-        match answer {
-            Ok(true) => Ok(Self::Retired),
-            Ok(false) => Ok(Self::Pending),
-            Err(error) => Err(crate::log_error(retirement_refusal(error))),
-        }
-    }
 }
 
 /// Regional acknowledgement for one exact segment key.
@@ -705,7 +653,6 @@ struct LogView {
 pub struct PoolLog {
     view: LogView,
     pub(crate) segment_keys: Arc<dyn SegmentKeys>,
-    segment_key_reconciliation: Option<Arc<dyn SegmentKeyReconciliation>>,
     pub(crate) monotonic: Arc<dyn bijection_effects::Monotonic>,
     pub clock: Arc<dyn Clock>,
     pub verifier: Arc<dyn EvidenceVerifier>,
@@ -775,6 +722,7 @@ impl PoolLog {
         let served = crate::served::node_served_log(scope.cell.clone(), scope.pool.clone(), log.log_node());
         let claims = ClaimKeeper::Own(Arc::new(crate::served::Revocations::over(
             Arc::clone(&log) as Arc<dyn Heads>, Arc::clone(&log) as Arc<dyn HeadReads>, served, Arc::clone(&verifier),
+            Arc::clone(&monotonic), limits.clock_bounds,
         )));
         Self::assemble(monotonic, log, segment_keys, verifier, limits, scope, claims, HeadAuthority::UnregisteredFixture)
     }
@@ -836,7 +784,6 @@ impl PoolLog {
                 restore: None,
             },
             segment_keys,
-            segment_key_reconciliation: None,
             monotonic,
             clock: log as Arc<dyn Clock>,
             verifier,
@@ -905,11 +852,6 @@ impl PoolLog {
 
     /// Whether this node may answer a read of the pool's databases ([`require_region`]).
     pub fn require_region(&self) -> Result<RegionServed> { require_region(self.cell_write_fence.as_deref()) }
-
-    pub fn with_segment_key_reconciliation(mut self, port: Arc<dyn SegmentKeyReconciliation>) -> Self {
-        self.segment_key_reconciliation = Some(port);
-        self
-    }
 
     pub fn with_wall_gap(mut self, gap: Arc<crate::wall_gap::WallGap>) -> Self {
         self.wall_gap = Some(gap);
@@ -1000,7 +942,6 @@ impl PoolLog {
         DatabaseLog {
             view: self.view.clone(),
             segment_keys: Arc::clone(&self.segment_keys),
-            segment_key_reconciliation: self.segment_key_reconciliation.clone(),
             monotonic: Arc::clone(&self.monotonic),
             clock: Arc::clone(&self.clock),
             verifier: Arc::clone(&self.verifier),
@@ -1041,7 +982,6 @@ impl PoolLog {
 pub struct DatabaseLog {
     view: LogView,
     pub(crate) segment_keys: Arc<dyn SegmentKeys>,
-    segment_key_reconciliation: Option<Arc<dyn SegmentKeyReconciliation>>,
     pub(crate) monotonic: Arc<dyn bijection_effects::Monotonic>,
     pub clock: Arc<dyn Clock>,
     pub verifier: Arc<dyn EvidenceVerifier>,
@@ -1335,7 +1275,6 @@ impl DatabaseLog {
         PoolLog {
             view: self.view.clone(),
             segment_keys: Arc::clone(&self.segment_keys),
-            segment_key_reconciliation: self.segment_key_reconciliation.clone(),
             monotonic: Arc::clone(&self.monotonic),
             clock: Arc::clone(&self.clock),
             verifier: Arc::clone(&self.verifier),
@@ -1445,31 +1384,29 @@ impl DatabaseLog {
         Ok(self.regional_segment_drop(segment.id))
     }
 
-    /// Follows an existing key tombstone to both regions.
-    /// Neither a failed follow nor a failed independent observation settles the debt.
-    pub async fn reconcile_segment_drop(&self, segment: SegmentId) -> Result<Option<RegionalSegmentDrop>> {
-        let Some(port) = &self.segment_key_reconciliation else { return Ok(None); };
-        if port.reconcile(self.db.db, segment).await? == KeyTombstone::Pending { return Ok(None); }
-        let key = self.segment_key_state(&self.db, segment).await;
-        self.observed_drop(segment, key, key_step::Port::Retired)
+    fn retirement_inventory(&self) -> Result<Option<Box<dyn RetirementInventory + '_>>> {
+        self.segment_keys.retirement_inventory(&self.db.pool.domain).map_err(retirement_error)
     }
 
-    /// Confirms positive two-region tombstone retirement (`SegmentKeyState::Tombstoned`) via
-    /// domain-scoped `observe_retirement` (and `segment_key_reconciliation` when configured) and
-    /// mints a [`RegionalSegmentDrop`] capability token.
-    ///
-    /// Returns `Ok(None)` when the key is `Live`, `Missing`, or `Unsettled` (one-region partial
-    /// tombstone), and propagates `Inaccessible(refusal)` fail-closed.
+    async fn follow_retirement(&self, segment: SegmentId) -> Result<key_step::Port> {
+        let followed = self.segment_keys.follow_retirement(&self.db.pool.domain, self.db.db, segment)
+            .await.map_err(retirement_error)?;
+        Ok(if followed { key_step::Port::Retired } else { key_step::Port::Pending })
+    }
+
+    /// Follow only an existing primary marker. Neither a failed follow nor a
+    /// failed independent observation settles the debt.
+    pub async fn reconcile_segment_drop(&self, segment: SegmentId) -> Result<Option<RegionalSegmentDrop>> {
+        let port = self.follow_retirement(segment).await?;
+        if matches!(port, key_step::Port::Pending) { return Ok(None); }
+        let key = self.segment_key_state(&self.db, segment).await;
+        self.observed_drop(segment, key, port)
+    }
+
+    /// Read both regions without issuing a write or following a partial tombstone.
     pub async fn confirm_tombstoned_segment_drop(&self, segment: SegmentId) -> Result<Option<RegionalSegmentDrop>> {
         let key = self.segment_key_state(&self.db, segment).await;
-        let port = match &self.segment_key_reconciliation {
-            Some(port) if key.is_tombstoned() => match port.reconcile(self.db.db, segment).await? {
-                KeyTombstone::Retired => key_step::Port::Retired,
-                KeyTombstone::Pending => key_step::Port::Pending,
-            },
-            _ => key_step::Port::NotAsked,
-        };
-        self.observed_drop(segment, key, port)
+        self.observed_drop(segment, key, key_step::Port::NotAsked)
     }
 
     fn observed_drop(&self, segment: SegmentId, key: SegmentKeyState, port: key_step::Port) -> Result<Option<RegionalSegmentDrop>> {
@@ -1508,8 +1445,8 @@ impl DatabaseLog {
             return Err(crate::log_error(Refusal::InvalidBasis));
         }
         let id = segment.id();
-        // A lost delete acknowledgement can leave the journal pending. Reopen
-        // both regions before resending, and never settle on a local success.
+        // A lost acknowledgement can leave the journal pending after both
+        // regions settled. Recover that receipt without sending a new delete.
         if let Some(ack) = self.confirm_tombstoned_segment_drop(id).await? {
             return Ok(ack);
         }
@@ -1556,7 +1493,8 @@ impl DatabaseLog {
     ) -> Result<TerminalKeySweepPage> {
         let ended = inventory.ended();
         let after = *attempted;
-        let port = match (crate::scope_step::terminal_sweep_gate(ended.db().same_database(&self.db), self.segment_key_reconciliation.is_some()), &self.segment_key_reconciliation) {
+        let inventory = self.retirement_inventory()?;
+        let port = match (crate::scope_step::terminal_sweep_gate(ended.db().same_database(&self.db), inventory.is_some()), inventory) {
             (crate::scope_step::TerminalSweepGate::ForeignDb, _) => return Err(crate::log_error(Refusal::InvalidBasis)),
             (crate::scope_step::TerminalSweepGate::NoPort, _) | (_, None) => {
                 return Ok(TerminalKeySweepPage { retired: Vec::new(), next_after: after, saw_work: true, reconciliation_complete: false });
@@ -1564,7 +1502,7 @@ impl DatabaseLog {
             (crate::scope_step::TerminalSweepGate::Proceed, Some(port)) => port,
         };
         let limits = crate::scope_step::sweep_limits(page_limit, max_deletes, MAX_KEY_DISCOVERY_PAGE, MAX_TERMINAL_KEY_DELETES_PER_PASS);
-        let page = port.unretired_page(self.db.db, after, limits.page_limit).await?;
+        let page = port.unretired_page(self.db.db, after, limits.page_limit).await.map_err(retirement_error)?;
         match crate::scope_step::terminal_page_action(page.segments.is_empty(), limits.budget) {
             crate::scope_step::TerminalPageAction::Empty => {
                 Ok(TerminalKeySweepPage { retired: Vec::new(), next_after: page.next_after, saw_work: false, reconciliation_complete: true })
@@ -1578,27 +1516,33 @@ impl DatabaseLog {
         }
     }
 
-    /// Convenience single-pass bounded terminal key sweep for [`EndedLog`]. Returns `Ok(true)` ONLY
-    /// when a bounded sweep reaches the end of the namespace with zero unretired keys left in either
-    /// region; otherwise returns `Ok(false)`.
-    pub async fn retire_remaining_keys(&self, inventory: &crate::JournaledEnd<EndedLog>) -> Result<bool> {
-        let first = self
-            .retire_remaining_keys_page(
-                inventory,
-                &mut None,
-                MAX_KEY_DISCOVERY_PAGE,
-                MAX_TERMINAL_KEY_DELETES_PER_PASS,
-            )
-            .await?;
-        match change_step::swept(first.pass()) {
-            change_step::Swept::Left => return Ok(false),
-            change_step::Swept::Done => return Ok(true),
-            change_step::Swept::Look => {}
+    /// One bounded pass through an ended node's keys. Permanent tombstones
+    /// consume raw page slots even on a clean traversal. Any deletion in a
+    /// prior page requires a fresh traversal before the node can be forgotten.
+    pub async fn retire_remaining_keys(
+        &self, inventory: &crate::JournaledEnd<EndedLog>, attempted: &mut Option<SegmentId>, prior_work: bool,
+    ) -> Result<NodeKeySweep> {
+        let first = attempted.is_none();
+        let page = self.retire_remaining_keys_page(
+            inventory, attempted, MAX_KEY_DISCOVERY_PAGE, MAX_TERMINAL_KEY_DELETES_PER_PASS,
+        ).await?;
+        if !page.reconciliation_complete { return Ok(NodeKeySweep::Restart); }
+        if let Some(after) = page.next_after {
+            return Ok(NodeKeySweep::Continue { after, saw_work: prior_work || page.saw_work });
         }
-        let verify = self
-            .retire_remaining_keys_page(inventory, &mut None, MAX_KEY_DISCOVERY_PAGE, 0)
-            .await?;
-        Ok(matches!(change_step::swept(verify.pass()), change_step::Swept::Done))
+        if prior_work { return Ok(NodeKeySweep::Restart); }
+        match change_step::swept(page.pass()) {
+            change_step::Swept::Done => Ok(NodeKeySweep::Clean),
+            change_step::Swept::Look if first => {
+                let verify = self.retire_remaining_keys_page(inventory, &mut None, MAX_KEY_DISCOVERY_PAGE, 0).await?;
+                Ok(if matches!(change_step::swept(verify.pass()), change_step::Swept::Done) {
+                    NodeKeySweep::Clean
+                } else {
+                    NodeKeySweep::Restart
+                })
+            }
+            change_step::Swept::Look | change_step::Swept::Left => Ok(NodeKeySweep::Restart),
+        }
     }
 
     /// Authorizes one bounded live pre-barrier key-retirement pass, constructing the sealed
@@ -1739,8 +1683,8 @@ impl DatabaseLog {
         let listed_page = self.segment_keys
             .list_page(self.db.db, after, page_limit, KEY_DISCOVERY_BUDGET)
             .await.map_err(segment_key_error_to_anomaly)?;
-        let (unretired_page, has_port) = match &self.segment_key_reconciliation {
-            Some(port) => (Some(port.unretired_page(self.db.db, after, page_limit).await?), true),
+        let (unretired_page, has_port) = match self.retirement_inventory()? {
+            Some(port) => (Some(port.unretired_page(self.db.db, after, page_limit).await.map_err(retirement_error)?), true),
             None => (None, false),
         };
         let page_cutoff = tighter_limit(listed_page.next_after, unretired_page.as_ref().and_then(|page| page.next_after));
@@ -1775,8 +1719,7 @@ impl DatabaseLog {
         }
         *attempts += 1;
         self.register_pre_barrier_key(auth, register, segment).await?;
-        let Some(port) = &self.segment_key_reconciliation else { return Ok(Some(false)); };
-        if port.reconcile(self.db.db, segment).await? == KeyTombstone::Pending { return Ok(Some(false)); }
+        if matches!(self.follow_retirement(segment).await?, key_step::Port::Pending) { return Ok(Some(false)); }
         Ok(None)
     }
 
@@ -3179,6 +3122,11 @@ impl DatabaseLog {
     }
 }
 
+/// Use the same typed refusal for opening the inventory, paging, following and observing.
+pub fn retirement_error(error: SegmentKeyObservationError) -> Anomaly {
+    crate::log_error(retirement_refusal(error))
+}
+
 // Keep retirement conflicts and malformed requests distinct from throttling and scope misses.
 fn retirement_refusal(error: SegmentKeyObservationError) -> Refusal {
     match error {
@@ -3577,23 +3525,6 @@ mod history_holding_tests {
 
         // Seal a realistic multi-version chain so `observe_head` matches `hot_head.version` (= 60)
         // while pre-barrier keys have `expected < walked_expected < head_version`.
-        struct TestReconciler {
-            keys: Arc<MemorySegmentKeys>,
-            db_ref: DbRef,
-        }
-        impl SegmentKeyReconciliation for TestReconciler {
-            fn reconcile(&self, db: DbId, segment: SegmentId) -> logkeeper_contract::BoxFuture<'_, Result<KeyTombstone>> {
-                let keys = Arc::clone(&self.keys);
-                let db_ref = self.db_ref.clone();
-                Box::pin(async move {
-                    KeyTombstone::from_follow(keys.follow_retirement(&db_ref.pool.domain, db, segment).await)
-                })
-            }
-            fn unretired(&self, db: DbId) -> logkeeper_contract::BoxFuture<'_, Result<Vec<SegmentId>>> {
-                Box::pin(async move { Ok(self.keys.unretired(db)) })
-            }
-        }
-
         let mut current = hot.clone();
         let mut writer = w2;
         while current.version.0 < 30 {
@@ -3619,19 +3550,13 @@ mod history_holding_tests {
         custom_keys.create(&db_log.db, active_head_seg.id, HeadVersion(29), &key_mat).await.unwrap();
         custom_keys.create(&db_log.db, newer_rival, HeadVersion(29), &key_mat).await.unwrap();
 
-        let reconciler = Arc::new(TestReconciler {
-            keys: Arc::clone(&custom_keys),
-            db_ref: db_p.clone(),
-        });
         let counted_keys = logkeeper_testkit::CountingSegmentKeys::new(Arc::clone(&custom_keys) as Arc<dyn SegmentKeys>);
         let bounded_log_no_port = DatabaseLog {
-            segment_keys: Arc::clone(&counted_keys) as Arc<dyn SegmentKeys>,
-            segment_key_reconciliation: None,
+            segment_keys: logkeeper_testkit::CountingSegmentKeys::without_inventory(counted_keys.clone()),
             ..db_log.clone()
         };
         let bounded_log = DatabaseLog {
             segment_keys: Arc::clone(&counted_keys) as Arc<dyn SegmentKeys>,
-            segment_key_reconciliation: Some(Arc::clone(&reconciler) as Arc<dyn SegmentKeyReconciliation>),
             ..db_log.clone()
         };
         let bounded_reach = LiveSegmentReachability::from_walked(
@@ -3751,8 +3676,8 @@ mod history_holding_tests {
 
         // Secondary-only partial tombstone (`Diverged`) fails closed with `Refusal::Corrupted`.
         let diverged_seg = SegmentId(1099);
-        // Keep a physical partial row discoverable while the observation reports divergence.
-        custom_keys.mark_unsettled_retirement(&db_p, diverged_seg);
+        // A primary live listing gives no permission to overwrite evidence of divergence.
+        custom_keys.create(&db_p, diverged_seg, HeadVersion(1), &key_mat).await.unwrap();
         custom_keys.set_observe_override(
             db_log.db.db,
             diverged_seg,
@@ -3767,6 +3692,7 @@ mod history_holding_tests {
             .unwrap_err();
         assert_eq!(div_err.code, crate::errors::REFUSED_FAULT);
         assert_eq!(failed_at, Some(diverged_seg));
+        assert!(custom_keys.has_live(diverged_seg));
         assert!(!custom_keys.is_deleted(later));
         let suffix = bounded_log.retire_pre_barrier_keys(
             &auth, register, &mut failed_at, MAX_KEY_DISCOVERY_PAGE, 1,
@@ -3791,21 +3717,7 @@ mod history_holding_tests {
 
     #[tokio::test]
     async fn retire_remaining_keys_bounds_deletes_and_fails_closed_without_reconciliation_port() {
-        use logkeeper_contract::{DbId, Key32};
-
-        struct ListingReconciler(Arc<logkeeper_testkit::MemorySegmentKeys>);
-        impl SegmentKeyReconciliation for ListingReconciler {
-            fn reconcile(&self, db: DbId, segment: SegmentId) -> logkeeper_contract::BoxFuture<'_, Result<KeyTombstone>> {
-                Box::pin(async move {
-                    let domain = DomainId::new(logkeeper_testkit::TEST_DOMAIN).unwrap();
-                    KeyTombstone::from_follow(self.0.observe_retirement(&domain, db, segment).await
-                        .map(|state| state == SegmentKeyRetirement::Retired))
-                })
-            }
-            fn unretired(&self, db: DbId) -> logkeeper_contract::BoxFuture<'_, Result<Vec<SegmentId>>> {
-                Box::pin(async move { Ok(self.0.unretired(db)) })
-            }
-        }
+        use logkeeper_contract::Key32;
 
         let db = Uuid::from_u128(907);
         let world = MemoryLog::world(Duration::from_millis(50));
@@ -3817,12 +3729,13 @@ mod history_holding_tests {
         ));
         let log_no_port = PoolLog::over(
             rtdb_effects::system::monotonic(),
-            Arc::clone(&handle), keys.clone(), verifier.clone(), CellLimits::TEST_DEFAULT, scope.clone(),
+            Arc::clone(&handle), logkeeper_testkit::CountingSegmentKeys::without_inventory(keys.clone()),
+            verifier.clone(), CellLimits::TEST_DEFAULT, scope.clone(),
         ).database(db);
         let log_with_port = PoolLog::over(
             rtdb_effects::system::monotonic(),
             handle, keys.clone(), verifier, CellLimits::TEST_DEFAULT, scope,
-        ).with_segment_key_reconciliation(Arc::new(ListingReconciler(Arc::clone(&keys)))).database(db);
+        ).database(db);
 
         let cold = log_no_port.heads().birth(
             &log_no_port.db, Birth::empty(log_no_port.db.db, Bytes::from_static(b"root0")),
@@ -3849,13 +3762,22 @@ mod history_holding_tests {
         for i in 1..=total {
             keys.create(&log_no_port.db, SegmentId(2000 + i as u128), HeadVersion(1), &key_mat).await.unwrap();
         }
-        assert!(!log_no_port.retire_remaining_keys(&ended).await.unwrap());
+        assert_eq!(log_no_port.retire_remaining_keys(&ended, &mut None, false).await.unwrap(), NodeKeySweep::Restart);
         let no_port_page = log_no_port
             .retire_remaining_keys_page(&ended, &mut None, 16, 16)
             .await
             .unwrap();
         assert!(!no_port_page.reconciliation_complete);
         assert!(no_port_page.saw_work);
+
+        let diverged = SegmentId(2001);
+        keys.set_observe_override(log_with_port.db.db, diverged,
+            Some(Err(SegmentKeyObservationError::Diverged("secondary tombstone".into()))));
+        let error = log_with_port.retire_remaining_keys_page(&ended, &mut Some(SegmentId(2000)), 1, 1)
+            .await.unwrap_err();
+        assert_eq!(error.code, crate::errors::REFUSED_FAULT);
+        assert!(keys.has_live(diverged));
+        keys.set_observe_override(log_with_port.db.db, diverged, None);
 
         // Multi-page restartable terminal cursor retires all keys cleanly across bounded pages.
         let mut cursor = None;
@@ -3878,7 +3800,11 @@ mod history_holding_tests {
             }
         }
         assert!(pages >= 5);
-        assert!(log_with_port.retire_remaining_keys(&ended).await.unwrap());
+        let NodeKeySweep::Continue { after, saw_work: false } =
+            log_with_port.retire_remaining_keys(&ended, &mut None, false).await.unwrap()
+        else { panic!("a filtered first page does not finish a two-page traversal") };
+        assert_eq!(log_with_port.retire_remaining_keys(&ended, &mut Some(after), true).await.unwrap(), NodeKeySweep::Restart);
+        assert_eq!(log_with_port.retire_remaining_keys(&ended, &mut Some(after), false).await.unwrap(), NodeKeySweep::Clean);
     }
 
     #[tokio::test]

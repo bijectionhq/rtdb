@@ -1465,7 +1465,11 @@ class LogShellTests(ShellCase):
              "self.store.create(&key, bytes).await?, CreateOutcome::Created(_)),\n            };\n            if installed {"),
             (resume, "if extent.base > extent.end { self.take_over_listed(log, segment).await?; }", ""),
             ("a residual partial requires follow and a subsequent witnessed deadline",
-             "self.take_over_listed(log, SegmentId(id.as_u128())).await?;", ""),
+             "if log.reconcile_segment_drop(segment).await?.is_none() { return Ok(None); }", ""),
+            ("a residual partial requires follow and a subsequent witnessed deadline",
+             "self.take_over_listed(log, segment).await?;\n                    Ok(Some(id))", "Ok(Some(id))"),
+            ("duplicate registration keeps position and a first-polled budget rotates only its current prefix",
+             "next.rotate_served_prefix(&served);", "next.rotate_served_prefix(prefix);"),
             (resume, "DropEdit::Settle(extent, until)", "DropEdit::Settle(other_extent, until)"),
             ("live registration needs a positive lease observation or a successful open creation",
              "LeaseRow::Sealed => Ok(false),", "LeaseRow::Sealed => Ok(true),"),
@@ -1559,11 +1563,11 @@ class LogShellTests(ShellCase):
             ("only settled extents can prepare a whole-log disposal receipt",
              "terminal.as_u128(), end, retirements,", "terminal.as_u128(), end, &[],"),
             ("reconciliation follows only an exact observed tombstone to both regions",
-             "Ok(false) | Err(_) => KeyTombstone::Pending,", "Ok(false) | Err(_) => KeyTombstone::Retired,"),
+             "if followed { key_step::Port::Retired } else { key_step::Port::Pending }", "key_step::Port::Retired"),
             ("reconciliation follows only an exact observed tombstone to both regions",
-             "match self.0.follow_retirement(&path).await {", "match self.0.retire(&path).await {"),
+             "self.segment_keys.follow_retirement(&self.db.pool.domain, self.db.db, segment)", "self.segment_keys.delete(segment)"),
             ("reconciliation follows only an exact observed tombstone to both regions",
-             "Ok(true) => KeyTombstone::Retired,", "Ok(_) => KeyTombstone::Retired,"),
+             ".await.map_err(retirement_error)?;\n        Ok(if followed", ".await.unwrap_or(true);\n        Ok(if followed"),
             ("the writer propagates the pending retry disposition", "drop_gate::gate(prepared, basis.covers(&log.db, end), oldest)",
              "drop_gate::gate(prepared, true, oldest)"),
             ("the writer propagates the pending retry disposition",
@@ -1999,10 +2003,10 @@ class LogShellTests(ShellCase):
             )
 
     def test_roll_checks_the_fence_signal_after_draining(self):
-        guard = "Standing::Fenced => return Err(WriteError::Definite(Refusal::Fenced)),"
+        guard = "match stand.standing(false) {\n            Standing::Open => {}\n            Standing::Fenced => return Err(Refusal::Fenced.into()),"
         self.check_rejected_replacements(
             "seat-roll", "roll takes the exclusive capability and reseals before using the fresh segment",
-            guard, ("Standing::Fenced => {}",),
+            guard, (guard.replace("return Err(Refusal::Fenced.into())", "{}"),),
         )
 
     def test_a_lost_roll_cannot_keep_rolling_in_place(self):

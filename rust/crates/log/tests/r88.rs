@@ -120,7 +120,9 @@ async fn a_returning_quorum_cannot_serve_above_a_recorded_loss_after_restart() {
     let reopen = || {
         let log = Arc::new(journal.node(2));
         let served = node_served_log(journal.cell.clone(), journal.pool.clone(), log.node());
-        Revocations::over(log.clone(), log, served, journal.verifier())
+        Revocations::over(
+            log.clone(), log.clone(), served, journal.verifier(), log.monotonic().clone(), logkeeper_contract::ClockBounds::DEFAULT,
+        )
     };
     let process = reopen();
     let claim = ServedClaim { position: Lsn(1) };

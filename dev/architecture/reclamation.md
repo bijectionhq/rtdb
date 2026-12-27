@@ -207,6 +207,9 @@ Root collection grants keys through the ranking of the [root retention model](..
   Every live node also scans its own served log and probe log. Neither has a route. Each runs independently with one cursor and up to 32 names per pass.
   The node takes both addresses from the register bound to its client. A missing or terminal head stops that scan without creating or ending a log.
   Only the ended-node worker follows the durable node inventory to settle a departed peer.
+  Each ended served or probe log persists its own regional key cursor and whether the traversal saw work.
+  A page of tombstones can advance the cursor without returning a key.
+  An attempted deletion that fails leaves a fresh full sweep due before the journal can close.
   A changed head tag or a retry interval schedules preparations and outstanding public swaps. Time grants no retirement authority.
   After journaling, a worker can withdraw an unadmitted reservation or fence a delayed public swap by advancing the physical head revision.
   Current Hot winners stay named until protected. Before exposing a private Park, RTDB protects the selected chain back to its Cold base.
@@ -756,18 +759,20 @@ The pending UUID array carries queue order across restarts without a second curs
 The same 17 debts before and after 16 failed calls need different next choices, which sorting by UUID loses.
 Registration appends once, duplicate registration keeps position and settlement filters in place.
 Poll each eligible follow inline before spending its slot.
-Keep at most 16 pending futures on the caller’s task and drive them while waiting for later probes.
-On the sixteenth first poll with a remaining suffix, rotate the scanned prefix behind the current suffix before draining outstanding follows.
+Probe the bounded row concurrently on the caller's task, with one operation per name and at most 16 follows.
+Dispatch follows from the contiguous scanned prefix in row order.
+On the sixteenth first poll with a remaining suffix, rotate the scanned prefix behind the current suffix after subtracting names already published by this pass.
 If the first follow hangs, a restart after that write can reach name 17 while a restart before it can repeat the same prefix.
 A stuck probe, exhausted I/O capacity or an unavailable row store can still prevent the write.
-After all probes and any rotation return, drain buffered confirmations followed by ready results up to the first Pending or end.
-The 64-name row fits one ready chunk, and only a newly returned follow can supply another chunk.
+Each confirmed name proceeds independently through keeper handover, including names beyond a stalled probe.
+Drain ready answers in batches until all names finish or the caller cancels.
 The row decoder rejects duplicates and oversize inputs, and a probe contributes either its own tombstone or a follow result, never both.
 Each nonempty chunk requests a fresh upper bound and publishes its own tagged merge before waiting again.
 Thus a stalled first follow can leave 1 pending while 18 already has a deadline, even if cancellation prevents the caller from seeing success.
-A blocked probe after 18, a missing rotation reply or an unavailable clock can still prevent that merge.
-At most 17 batches plus one rotation each use at most eight comparison attempts.
-An error stops the invocation without undoing earlier writes or turning absent observations into permission.
+A missing rotation reply or an unavailable clock can still prevent that merge.
+At most 64 batches plus one rotation each use at most eight comparison attempts.
+Save the first permanent refusal in preference to a transient outage and report it after processing siblings.
+A failed deadline or publication stops the pass with all earlier writes intact.
 No extra durable cursor, completion bit or scheduler task is needed.
 Each CAS retry compares that entire prefix again, so a delayed pass cannot apply its offset to a different queue.
 A matching prefix after a complete circuit still represents those same calls by immutable identity.

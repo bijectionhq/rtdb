@@ -17,7 +17,7 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use logkeeper_contract::{
-    CellId, DbRef, Ending, EvidenceVerifier, FeedKey, Head, HeadReads, Heads, Lsn, Next, NodeId, PoolId, Refusal, RetireUnborn,
+    CellId, ClockBounds, DbRef, Ending, EvidenceVerifier, FeedKey, Head, HeadReads, Heads, Lsn, Next, NodeId, PoolId, Refusal, RetireUnborn,
     RetireUnbornOutcome, SealEnvelope, WriteError,
 };
 use rtdb_value::error::{Anomaly, Result};
@@ -66,6 +66,7 @@ pub enum Claims {
 pub struct EndedNodeLogs {
     client: Arc<logkeeper::Log>,
     heads: Arc<NodeHeads>,
+    bounds: ClockBounds,
     /// Kept evidence: the served log of an ended node was written before now, and maybe under a CA that has retired since.
     verifier: Arc<dyn EvidenceVerifier>,
 }
@@ -75,14 +76,14 @@ impl EndedNodeLogs {
     /// the node was in.
     pub fn of(
         client: Arc<logkeeper::Log>, registers: &ScopedHeadRegisters, verifier: Arc<dyn EvidenceVerifier>,
-        cell: CellId, pool: PoolId, node: NodeId,
+        cell: CellId, pool: PoolId, node: NodeId, bounds: ClockBounds,
     ) -> Result<Self> {
         if !ended_node_step::can_take_over(client.node().0, node.0) {
             return Err(crate::log_error(Refusal::InvalidBasis));
         }
         let heads = Arc::new(NodeHeads::ended(client.clone(), cell, pool, node));
         registers.settle_ended_node(heads.served(), heads.probe());
-        Ok(Self { client, heads, verifier })
+        Ok(Self { client, heads, verifier, bounds })
     }
 
     pub fn database(&self, log: NodeLog) -> &DbRef {
@@ -117,6 +118,7 @@ impl EndedNodeLogs {
     pub fn claims(&self) -> Revocations {
         Revocations::over(
             self.heads.clone(), Arc::clone(&self.client) as Arc<dyn HeadReads>, self.heads.served().clone(), Arc::clone(&self.verifier),
+            self.client.monotonic().clone(), self.bounds,
         )
     }
 
@@ -203,9 +205,9 @@ impl EndedNodeLogs {
             match self.heads.seal(SealEnvelope::new(db, version, ending)).await {
                 Ok(_) => return Ok(()),
                 Err(error @ WriteError::Definite(Refusal::NotSilent { remaining_ms })) if served_step::waits_again(waits) => {
-                    let Some(wait) = fence_wait(&mut spent, remaining_ms) else { return Err(crate::write_error(error)); };
+                    let Some(wait) = fence_wait(&mut spent, remaining_ms, self.bounds) else { return Err(crate::write_error(error)); };
                     waits = ended_node_step::waited_once(waits);
-                    tokio::time::sleep(wait).await;
+                    self.client.monotonic().sleep(wait).await;
                 }
                 Err(error) => return Err(crate::write_error(error)),
             }

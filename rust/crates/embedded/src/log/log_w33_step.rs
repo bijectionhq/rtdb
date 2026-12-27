@@ -71,6 +71,8 @@ pub(super) enum Delivery {
 #[cfg(verus_keep_ghost)]
 verus! {
 
+pub open spec fn full_handover(through: u64, end: u64) -> bool { through == end }
+
 /// The position `count` records after `at`, if the log has one.
 pub open spec fn next_at(at: int, count: int) -> Option<u64> {
     if at + count <= u64::MAX { Some((at + count) as u64) } else { None }
@@ -137,6 +139,12 @@ pub(super) fn tail_sequence(opens: u64, base: u64, last: u64) -> Option<u64> {
     }
     let behind = last - base;
     if behind <= u64::MAX - opens { Some(opens + behind) } else { None }
+}
+
+/// A checkpoint can replace its predecessor only at the exact signed end.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == full_handover(through, end)))]
+pub(super) fn covers_end(through: u64, end: u64) -> bool {
+    through == end
 }
 
 /// The first position that no root covers. The image that the log was created over covers position zero.

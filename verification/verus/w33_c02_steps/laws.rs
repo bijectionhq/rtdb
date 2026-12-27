@@ -55,6 +55,13 @@ proof fn more_bytes_fit_no_better(full: bool, bytes: usize, more: usize, most: u
 {
 }
 
+/// A handover can neither skip a tail nor cover a record of the successor.
+proof fn a_handover_of_a_part_is_no_root(through: u64, end: u64)
+    requires log::full_handover(through, end),
+    ensures through == end, log::next_at(through as int, 1) == log::next_at(end as int, 1),
+{
+}
+
 /// The first position that no root covers is the one behind the root.
 proof fn a_segment_behind_its_root_leaves_no_hole(through: u64, base: u64)
     requires log::next_at(through as int, 1) == Some(base),

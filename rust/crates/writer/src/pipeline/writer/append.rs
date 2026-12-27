@@ -2031,7 +2031,7 @@ mod tests {
         assert!(seat.stand().unknown_seen());
         assert_eq!(
             seat.writer.roll(seat.segment().id, None).await,
-            Err(WriteError::unknown(UnknownCause::Append)),
+            Err(WriteError::unknown(UnknownCause::Append).into()),
         );
     }
 

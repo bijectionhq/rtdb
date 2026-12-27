@@ -1,7 +1,6 @@
 {
-  "summary": "Pure decisions for the segments, appends and barriers of the embedded log, and for the births, routes and copies of a family image.",
+  "summary": "Pure decisions for births, routes and copies of a family image.",
   "caller_sources": [
-    "rust/crates/embedded/src/log.rs",
     "rust/crates/typed-memory/src/memory/family/image.rs"
   ],
   "flags": [
@@ -12,24 +11,6 @@
     "silent"
   ],
   "required_functions": {
-    "proof::log_step::position_before": "rust/crates/embedded/src/log/log_step.rs",
-    "proof::log_step::position_after": "rust/crates/embedded/src/log/log_step.rs",
-    "proof::log_step::tail_sequence": "rust/crates/embedded/src/log/log_step.rs",
-    "proof::log_step::first_uncovered": "rust/crates/embedded/src/log/log_step.rs",
-    "proof::log_step::stands_at": "rust/crates/embedded/src/log/log_step.rs",
-    "proof::log_step::reach": "rust/crates/embedded/src/log/log_step.rs",
-    "proof::log_step::below": "rust/crates/embedded/src/log/log_step.rs",
-    "proof::log_step::silence_ms": "rust/crates/embedded/src/log/log_step.rs",
-    "proof::log_step::unsent": "rust/crates/embedded/src/log/log_step.rs",
-    "proof::log_step::failure": "rust/crates/embedded/src/log/log_step.rs",
-    "proof::log_step::buffered": "rust/crates/embedded/src/log/log_step.rs",
-    "proof::log_step::admission": "rust/crates/embedded/src/log/log_step.rs",
-    "proof::log_step::barrier": "rust/crates/embedded/src/log/log_step.rs",
-    "proof::log_step::grown": "rust/crates/embedded/src/log/log_step.rs",
-    "proof::log_step::delivery": "rust/crates/embedded/src/log/log_step.rs",
-    "proof::log_step::still_writes": "rust/crates/embedded/src/log/log_step.rs",
-    "proof::log_step::past_root": "rust/crates/embedded/src/log/log_step.rs",
-    "proof::log_step::compacts": "rust/crates/embedded/src/log/log_step.rs",
     "proof::image_w32_step::root_follows": "rust/crates/typed-memory/src/memory/family/image_w32_step.rs",
     "proof::image_w32_step::inherits": "rust/crates/typed-memory/src/memory/family/image_w32_step.rs",
     "proof::image_w32_step::is_journaled": "rust/crates/typed-memory/src/memory/family/image_w32_step.rs",
@@ -39,14 +20,6 @@
     "proof::image_w32_step::target_stands": "rust/crates/typed-memory/src/memory/family/image_w32_step.rs",
     "proof::image_w32_step::copy_stands": "rust/crates/typed-memory/src/memory/family/image_w32_step.rs",
     "proof::image_w32_step::copy_timed": "rust/crates/typed-memory/src/memory/family/image_w32_step.rs",
-    "proof::laws::an_opening_alone_moves_no_tip": "verification/verus/w32_c02_steps/laws.rs",
-    "proof::laws::one_more_record_is_one_more_decision": "verification/verus/w32_c02_steps/laws.rs",
-    "proof::laws::a_segment_reaches_the_next_one": "verification/verus/w32_c02_steps/laws.rs",
-    "proof::laws::a_segment_opens_once": "verification/verus/w32_c02_steps/laws.rs",
-    "proof::laws::nothing_is_delivered_at_the_end": "verification/verus/w32_c02_steps/laws.rs",
-    "proof::laws::a_handover_of_a_part_is_no_root": "verification/verus/w32_c02_steps/laws.rs",
-    "proof::laws::a_stopped_sum_passes_no_limit": "verification/verus/w32_c02_steps/laws.rs",
-    "proof::laws::more_bytes_fit_no_better": "verification/verus/w32_c02_steps/laws.rs",
     "proof::laws::a_kept_root_names_one_position": "verification/verus/w32_c02_steps/laws.rs",
     "proof::laws::a_history_that_is_gone_refuses_nothing": "verification/verus/w32_c02_steps/laws.rs"
   },

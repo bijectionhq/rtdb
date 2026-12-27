@@ -10702,3 +10702,7 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
 - **fix(storage): serialize creation and preserve keeper runtime, timing and retirement contracts (unverified)**
   Owes `cargo test --locked -p rtdb-embedded --features sim,test-support --lib --test database --test power_loss` and the library tests of `rtdb-log`, `rtdb-host`, `rtdb-reclaim-ledger` and `rtdb-typed-memory`.
   Source review only. Revisit the fence budget and embedded controls in W14-C06, W33-C02 and W33-C08. Physical power loss remains unqualified.
+- **fix(storage): bind keeper identity, settlement and regional retirement (unverified)**
+  Owes builds of the hosted and embedded consumers and tests of `rtdb-embedded` with sim and test-support, `rtdb-cell`, `rtdb-log`, `rtdb-host`, `rtdb-writer` and `rtdb-reclaim-ledger`.
+  Source review only. Exercise mixed images, crash ownership, runtime shutdown, typed settlement, fence timing, divergent keys, stalled recovery probes and filtered ended-node pages.
+  Revisit the affected shell controls, W11-CCHB, W14-C05, W32-C02, W33-C02 and Reclaim.Log. Physical power loss remains unqualified.

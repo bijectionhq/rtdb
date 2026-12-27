@@ -61,7 +61,6 @@
     "proof::seats_step::cut_time_version_nonzero": "rust/crates/cell/src/lifecycle/seats/seats_step.rs",
     "proof::seats_step::derive_disposition_action": "rust/crates/cell/src/lifecycle/seats/seats_step.rs",
     "proof::seats_step::seat_refusal_class": "rust/crates/cell/src/lifecycle/seats/seats_step.rs",
-    "proof::seats_step::effective_retry_after_ms": "rust/crates/cell/src/lifecycle/seats/seats_step.rs",
     "proof::seats_step::serves_admitted": "rust/crates/cell/src/lifecycle/seats/seats_step.rs",
     "proof::seats_step::quarantined_hot_head": "rust/crates/cell/src/lifecycle/seats/seats_step.rs",
     "proof::seats_step::hygiene_releases_seat": "rust/crates/cell/src/lifecycle/seats/seats_step.rs",
@@ -881,23 +880,6 @@
         {
           "file": "rust/crates/cell/src/lifecycle/seats/seats_step.rs",
           "function": "seat_refusal_class",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w11_seats_retry_ignores_rated": {
-      "defect": "Ignores rated_ms when greater than base_ms.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/seats/seats_step.rs",
-          "find": "    if base_ms >= rated_ms {\n        base_ms\n    } else {\n        rated_ms\n    }",
-          "replace": "    if base_ms >= rated_ms {\n        base_ms\n    } else {\n        base_ms\n    }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/seats/seats_step.rs",
-          "function": "effective_retry_after_ms",
           "category": "postcondition not satisfied"
         }
       ]

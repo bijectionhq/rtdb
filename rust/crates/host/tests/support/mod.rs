@@ -47,7 +47,38 @@ impl FaultySegmentKeys {
     }
 }
 
+struct FaultyInventory<'a> {
+    keys: &'a FaultySegmentKeys,
+    inner: Box<dyn logkeeper_contract::RetirementInventory + 'a>,
+}
+
+impl logkeeper_contract::RetirementInventory for FaultyInventory<'_> {
+    fn unretired_page(
+        &self, db: logkeeper_contract::DbId, after: Option<SegmentId>, limit: usize,
+    ) -> BoxFuture<'_, std::result::Result<logkeeper_contract::UnretiredSegmentPage, SegmentKeyObservationError>> {
+        Box::pin(async move {
+            let site = CallSite::new("segment-keys", "unretired_page", db.0.to_string());
+            let lose_ack = self.keys.consultation.consult_call_async(&self.keys.process, &site).await
+                .map_err(|error| SegmentKeyObservationError::Unavailable(error.to_string()))?;
+            let result = self.inner.unretired_page(db, after, limit).await?;
+            if lose_ack {
+                return Err(SegmentKeyObservationError::Unavailable(
+                    "rtdb.segment-keys/ack-lost: deterministic fault lost unretired_page ack".into(),
+                ));
+            }
+            Ok(result)
+        })
+    }
+}
+
 impl SegmentKeys for FaultySegmentKeys {
+    fn retirement_inventory<'a>(
+        &'a self, domain: &'a logkeeper_contract::DomainId,
+    ) -> std::result::Result<Option<Box<dyn logkeeper_contract::RetirementInventory + 'a>>, SegmentKeyObservationError> {
+        let Some(inner) = self.inner.retirement_inventory(domain)? else { return Ok(None) };
+        Ok(Some(Box::new(FaultyInventory { keys: self, inner })))
+    }
+
     fn create<'a>(
         &'a self,
         db: &'a DbRef,

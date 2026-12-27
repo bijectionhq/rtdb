@@ -842,7 +842,7 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders,
         None
     };
     let logs = LogkeeperLogs::over(&identity, &domain.storage.domain, log, heads, records, limits, scale, keeper_verifier, segment_keys,
-        Arc::clone(&domain.storage.key_home.home), domain.storage.recovery_history.clone(),
+        domain.storage.recovery_history.clone(),
         Some(admission.clone() as Arc<dyn rtdb_log::database_scope::CellWriteFence>),
         runtime.frame_facts(), &effects, readers.clone().map(|readers| readers as Arc<dyn rtdb_log::served::PoolClaims>))?;
     if let Err(error) = logs.refresh_keepers().await {

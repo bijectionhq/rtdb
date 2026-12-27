@@ -80,7 +80,7 @@ async fn segment_key_reconciliation_waits_for_the_recovery_tombstone() {
     });
     let home = Arc::new(KeyHome::open(logkeeper_testkit::TEST_DOMAIN, serving.clone(), recovery.clone(), keyhome::KeyRuntime::host()).await.unwrap());
     let kms = Arc::new(MemoryKms::new(Key32::new([1; 32]), rtdb_effects::system::entropy()));
-    let keys = keyhome::SegmentKeys::new(home.clone(), kms);
+    let keys = keyhome::SegmentKeys::new(home.clone(), kms.clone());
     let db = DbRef { cell: CellId::new("cell").unwrap(), pool: logkeeper_testkit::test_pool("old"), db: DbId(1) };
     let segment = SegmentId(2);
     keys.create(&db, segment, HeadVersion(1), &Key32::new([2; 32])).await.unwrap();
@@ -91,10 +91,10 @@ async fn segment_key_reconciliation_waits_for_the_recovery_tombstone() {
     recovery.faults.lock().insert(stored.clone(), Default::default());
     assert!(matches!(home.commit(&path, Change::Retire).await, Err(keyhome::Error::Unsettled(_))));
     assert!(matches!(home.read(&path).await, Err(keyhome::Error::Punctured)));
-    let port = SegmentKeyHome(home.segment_retirements(&db.pool.domain).unwrap());
-    assert_eq!(port.reconcile(db.db, segment).await.unwrap_err().code, rtdb_log::log_error(Refusal::Busy).code);
-    assert_eq!(port.unretired(db.db).await.unwrap(), vec![segment]);
-    assert_eq!(port.unretired_page(db.db, None, 1).await.unwrap().segments, vec![segment]);
+    let inventory = keys.retirement_inventory(&db.pool.domain).unwrap().unwrap();
+    let error = keys.follow_retirement(&db.pool.domain, db.db, segment).await.unwrap_err();
+    assert_eq!(retirement_error(error), rtdb_log::log_error(Refusal::Busy));
+    assert_eq!(inventory.unretired_page(db.db, None, 1).await.unwrap().segments, vec![segment]);
     assert_eq!(recovery.get(&stored).await.unwrap().unwrap().0, live);
 
     let (lose, mut lost) = tokio::sync::oneshot::channel();
@@ -105,8 +105,8 @@ async fn segment_key_reconciliation_waits_for_the_recovery_tombstone() {
         writes.lose_reply = Some(lose);
         writes.available = true;
     }
-    assert_eq!(port.reconcile(db.db, segment).await.unwrap(), KeyTombstone::Retired);
-    assert!(port.unretired(db.db).await.unwrap().is_empty());
+    assert!(keys.follow_retirement(&db.pool.domain, db.db, segment).await.unwrap());
+    assert!(inventory.unretired_page(db.db, None, 1).await.unwrap().segments.is_empty());
     lost.try_recv().unwrap();
     assert_eq!(recovery.faults.lock()[&stored].stored, 1);
     assert_ne!(recovery.get(&stored).await.unwrap().unwrap().0, live);
@@ -114,11 +114,11 @@ async fn segment_key_reconciliation_waits_for_the_recovery_tombstone() {
     // Lose the answer before the journal CAS. A new process has neither
     // a local puncture nor the original wrapping pool in its request.
     let restarted = Arc::new(KeyHome::open(logkeeper_testkit::TEST_DOMAIN, serving, recovery.clone(), keyhome::KeyRuntime::host()).await.unwrap());
-    let retry = SegmentKeyHome(restarted.segment_retirements(&db.pool.domain).unwrap());
+    let retry = keyhome::SegmentKeys::new(restarted, kms);
     recovery.faults.lock().insert(stored.clone(), Default::default());
-    assert_eq!(retry.reconcile(DbId(99), segment).await.unwrap(), KeyTombstone::Pending);
-    assert_eq!(retry.reconcile(db.db, SegmentId(3)).await.unwrap(), KeyTombstone::Pending);
-    assert_eq!(retry.reconcile(db.db, segment).await.unwrap(), KeyTombstone::Retired);
+    assert!(!retry.follow_retirement(&db.pool.domain, DbId(99), segment).await.unwrap());
+    assert!(!retry.follow_retirement(&db.pool.domain, db.db, SegmentId(3)).await.unwrap());
+    assert!(retry.follow_retirement(&db.pool.domain, db.db, segment).await.unwrap());
 }
 
 #[tokio::test]
@@ -139,10 +139,10 @@ async fn segment_key_reconciliation_requires_the_exact_tombstone_even_when_the_k
     assert!(matches!(reopened.get(&db, segment).await,
         Err(SegmentKeyError::Corrupt(message)) if message.contains("missing pool KEK")));
 
-    let port = SegmentKeyHome(home.segment_retirements(&db.pool.domain).unwrap());
-    assert_eq!(port.reconcile(db.db, segment).await.unwrap(), KeyTombstone::Pending);
-    assert_eq!(port.reconcile(db.db, SegmentId(3)).await.unwrap(), KeyTombstone::Pending);
-    assert_eq!(port.unretired(db.db).await.unwrap(), vec![segment]);
+    let inventory = keys.retirement_inventory(&db.pool.domain).unwrap().unwrap();
+    assert!(!reopened.follow_retirement(&db.pool.domain, db.db, segment).await.unwrap());
+    assert!(!reopened.follow_retirement(&db.pool.domain, db.db, SegmentId(3)).await.unwrap());
+    assert_eq!(inventory.unretired_page(db.db, None, 1).await.unwrap().segments, vec![segment]);
 }
 
 pub(super) async fn test_key_home() -> Arc<keyhome::KeyHome> {
@@ -313,7 +313,7 @@ async fn logs_for_pool_with_port(
     port: impl FnOnce(KeyDigest, LogNode, CellId, PoolId) -> Arc<dyn logkeeper::KeeperPort>,
 ) -> (Arc<super::LogkeeperLogs>, KeyDigest) {
     let records = rtdb_cell_records::records::ControlRecords::on(RegisterStore::in_memory());
-    logs_of_node(keepers, store, pool, keys, test_key_home().await, records, port).await
+    logs_of_node(keepers, store, pool, keys, records, port).await
 }
 
 /// Two nodes of the pool `pool` over the same head registers, keepers, control records and key home.
@@ -324,7 +324,7 @@ pub(super) async fn two_nodes(
     let kms = Arc::new(keyhome::MemoryKms::new(keyhome::Key32::new([1; 32]), rtdb_effects::system::entropy()));
     let keys: Arc<dyn SegmentKeys> = Arc::new(keyhome::SegmentKeys::new(Arc::clone(home), kms));
     let node = || async {
-        logs_of_node(keepers, &store, "pool", Arc::clone(&keys), Arc::clone(home), records.clone(), |key, node, cell, pool| {
+        logs_of_node(keepers, &store, "pool", Arc::clone(&keys), records.clone(), |key, node, cell, pool| {
             keepers.port(key, node, cell, pool)
         }).await.0
     };
@@ -336,7 +336,6 @@ async fn logs_of_node(
     store: &Arc<logkeeper::MemoryRegisters>,
     pool: &str,
     keys: Arc<dyn SegmentKeys>,
-    home: Arc<keyhome::KeyHome>,
     records: rtdb_cell_records::records::ControlRecords,
     port: impl FnOnce(KeyDigest, LogNode, CellId, PoolId) -> Arc<dyn logkeeper::KeeperPort>,
 ) -> (Arc<super::LogkeeperLogs>, KeyDigest) {
@@ -358,7 +357,7 @@ async fn logs_of_node(
     let directory = directory_over(hints, members.iter().map(|member| member.zone.as_str().to_owned()));
     let keepers_boundary = rtdb_log::keeper::KeeperBoundary::standard(port, rtdb_log::keeper::Placement::Hints(directory));
     let logs = super::LogkeeperLogs::over(&identity, &rtdb_keys::StorageDomain::new(logkeeper_testkit::TEST_DOMAIN).unwrap(), keepers_boundary, store.clone(), records, LIMITS,
-        rtdb_log::keeper::Scale::default(), keepers.identities(), keys, home, None, None, &rtdb_history::frame_facts::AlignedFacts,
+        rtdb_log::keeper::Scale::default(), keepers.identities(), keys, None, None, &rtdb_history::frame_facts::AlignedFacts,
         &rtdb_effects::system::effects(), None).unwrap();
     assert_eq!(logs.refresh_keepers().await.unwrap(), 6);
     (logs, me)
@@ -520,7 +519,7 @@ async fn a_node_whose_keeper_transport_names_another_key_is_refused_at_startup()
     let directory = directory_over(Arc::new(logkeeper::MemoryRegisters::new()), ["euw1-az1", "euw1-az2", "euw1-az3"].map(str::to_owned));
     let boundary = rtdb_log::keeper::KeeperBoundary::standard(port, rtdb_log::keeper::Placement::Hints(directory));
     let refused = super::LogkeeperLogs::over(&identity, &rtdb_keys::StorageDomain::new(logkeeper_testkit::TEST_DOMAIN).unwrap(), boundary, Arc::new(logkeeper::MemoryRegisters::new()), rtdb_cell_records::records::ControlRecords::on(RegisterStore::in_memory()), LIMITS, rtdb_log::keeper::Scale::default(), keepers.identities(),
-        Arc::new(logkeeper_testkit::MemorySegmentKeys::new()), test_key_home().await, None, None, &rtdb_history::frame_facts::AlignedFacts,
+        Arc::new(logkeeper_testkit::MemorySegmentKeys::new()), None, None, &rtdb_history::frame_facts::AlignedFacts,
         &rtdb_effects::system::effects(), None).err().unwrap();
     assert_eq!(refused.code, crate::errors::WRITER_KEY_MISMATCH);
 }

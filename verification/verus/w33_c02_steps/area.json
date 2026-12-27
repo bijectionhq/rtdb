@@ -17,6 +17,7 @@
     "proof::log_w33_step::position_before": "rust/crates/embedded/src/log/log_w33_step.rs",
     "proof::log_w33_step::position_after": "rust/crates/embedded/src/log/log_w33_step.rs",
     "proof::log_w33_step::tail_sequence": "rust/crates/embedded/src/log/log_w33_step.rs",
+    "proof::log_w33_step::covers_end": "rust/crates/embedded/src/log/log_w33_step.rs",
     "proof::log_w33_step::first_uncovered": "rust/crates/embedded/src/log/log_w33_step.rs",
     "proof::log_w33_step::reach": "rust/crates/embedded/src/log/log_w33_step.rs",
     "proof::log_w33_step::another_seal": "rust/crates/embedded/src/log/log_w33_step.rs",
@@ -43,11 +44,29 @@
     "proof::laws::nothing_is_delivered_at_the_end": "verification/verus/w33_c02_steps/laws.rs",
     "proof::laws::a_stopped_sum_passes_no_limit": "verification/verus/w33_c02_steps/laws.rs",
     "proof::laws::more_bytes_fit_no_better": "verification/verus/w33_c02_steps/laws.rs",
+    "proof::laws::a_handover_of_a_part_is_no_root": "verification/verus/w33_c02_steps/laws.rs",
     "proof::laws::a_segment_behind_its_root_leaves_no_hole": "verification/verus/w33_c02_steps/laws.rs",
     "proof::laws::two_instants_have_one_first": "verification/verus/w33_c02_steps/laws.rs",
     "proof::laws::the_next_instant_misses_no_cause": "verification/verus/w33_c02_steps/laws.rs"
   },
   "controls": {
+    "w33_c02_log_covers_end": {
+      "defect": "Skips the uncovered tail of the predecessor on replay.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/log/log_w33_step.rs",
+          "find": "    through == end\n",
+          "replace": "    through <= end\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/log/log_w33_step.rs",
+          "function": "covers_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w33_c02_log_position_before": {
       "defect": "Names a position as the one before itself.",
       "mutate": [

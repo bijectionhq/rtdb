@@ -16,6 +16,7 @@ mod recovery_step;
 pub(in crate::pipeline) use cursor::Serving;
 
 use logkeeper_contract::{BatchSeal, Refusal, Unknown, UnknownCause, WriteError};
+use rtdb_log::seat::RecoveryError;
 
 use super::*;
 use super::super::quarantine::WriterEquivocation;
@@ -471,6 +472,29 @@ impl Writes<'_> {
         self.database.note_recovery_began(None);
     }
 
+    /// The packet remains in custody even if the read failed definitively.
+    /// No later read of this history can recover a missing end. Give up the
+    /// writer so its next owner can resolve requests by application receipt.
+    pub(in crate::pipeline) async fn settlement_refused(&mut self, refusal: Refusal) -> Anomaly {
+        if let Refusal::Equivocated { held, sent } = refusal {
+            return self.equivocated(held.map(|seal| *seal), *sent).await.with_prior_use_unknown();
+        }
+        let stop = rtdb_log::seat::settlement_stops_writer(&refusal);
+        let cause = rtdb_log::log_error(refusal).with_prior_use_unknown();
+        if stop {
+            let database = self.database.options.database;
+            self.withdraw_writer();
+            self.database.options.incidents.record(rtdb_observe::Incident::new(
+                crate::incidents::RECOVERY_REFUSED_TOTAL, crate::errors::RECOVERY_REFUSED.name,
+                format!("{}. The writer withdrew with an unsettled append. Resolve it by application receipt", cause.code.name),
+            ).with_database(database.to_string()));
+            tracing::warn!(%database, code = %cause.code.name, "The writer withdrew with an unsettled append");
+        } else if !self.database.seat.phase.recovering() {
+            self.recover_unsettled();
+        }
+        cause
+    }
+
     /// Recovers a writer that a failed write left recovering. The failed write keeps its own error. A recovery that
     /// does not finish leaves the writer recovering, or withdraws it, so background recovery and the next write retry it.
     pub(in crate::pipeline) async fn recover_after_failure(&mut self) {
@@ -527,7 +551,8 @@ impl Writes<'_> {
                     let from = from.ok_or_else(no_writer)?;
                     let recovered = match seat.writer.recover_append(&seat.log, from, writer_epoch.epoch.0).await {
                         Ok(recovered) => recovered.ok_or_else(no_writer)?,
-                        Err(error) => {
+                        Err(RecoveryError::Settlement(refusal)) => return Err(self.settlement_refused(refusal).await),
+                        Err(RecoveryError::Write(error)) => {
                             let error = match equivocation(error) {
                                 Ok((held, sent)) => return Err(self.equivocated(held, sent).await),
                                 Err(error) => error,
@@ -577,7 +602,8 @@ impl Writes<'_> {
                     ).await?;
                     let outcome = match seat.writer.roll(from, published.map(|published| published.into_checkpoint())).await {
                         Ok(_) => RollOutcome::Rolled,
-                        Err(error) => {
+                        Err(RecoveryError::Settlement(refusal)) => return Err(self.settlement_refused(refusal).await),
+                        Err(RecoveryError::Write(error)) => {
                             let error = match equivocation(error) {
                                 Ok((held, sent)) => return Err(self.equivocated(held, sent).await),
                                 Err(error) => error,
@@ -1153,6 +1179,36 @@ mod tests {
 
         let after = db.apply_transaction(&put(3, 3, "after")).await.unwrap();
         assert_eq!(after.basis.position(), seed_pos + 2);
+    }
+
+    #[tokio::test]
+    async fn settlement_refusals_carry_the_prior_doubt_and_distinguish_an_unrecorded_end() {
+        use crate::test_support::{Cell, DATABASE};
+
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut db = cell.writer(DATABASE, 1).await;
+        let denied = db.writes().settlement_refused(Refusal::StorageDenied {
+            operation: logkeeper_contract::ObjectOperation::Get, object: "packet".into(),
+        }).await;
+        assert_eq!(denied.code, rtdb_blob::error::PERMISSION_DENIED);
+        assert_eq!(denied.context["object"], "packet");
+        assert!(denied.prior_use_unknown());
+        assert_eq!(denied.effect(), OutcomeEffect::MayHaveApplied);
+        assert!(db.seat.phase.writer().is_none());
+        let incidents = cell.incidents.take();
+        assert!(incidents.iter().any(|incident| incident.detail.starts_with(denied.code.name)));
+
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut db = cell.writer(DATABASE, 1).await;
+        let busy = db.writes().settlement_refused(Refusal::Busy).await;
+        assert!(busy.prior_use_unknown());
+        assert!(db.seat.phase.recovering());
+        let missing = db.writes().settlement_refused(Refusal::EndUnrecorded).await;
+        assert_eq!(missing.code, rtdb_log::errors::LOG_END_UNRECORDED);
+        assert_eq!(missing.effect(), OutcomeEffect::MayHaveApplied);
+        assert!(db.seat.phase.writer().is_none());
     }
 
     #[tokio::test]

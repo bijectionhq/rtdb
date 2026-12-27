@@ -6876,7 +6876,6 @@ rust/crates/cell/src/lifecycle/seats.rs	names_tenure	shell	thin wrapper delegati
 rust/crates/cell/src/lifecycle/seats.rs	new	shell	thin wrapper delegating pure decisions to verified seats_step and domain helpers (score 0 <= 8)
 rust/crates/cell/src/lifecycle/seats.rs	no_reopening	shell	thin wrapper delegating pure decisions to verified seats_step and domain helpers (score 0 <= 8)
 rust/crates/cell/src/lifecycle/seats.rs	not_held	shell	thin wrapper delegating pure decisions to verified seats_step and domain helpers (score 0 <= 8)
-rust/crates/cell/src/lifecycle/seats.rs	not_silent_retry_after	shell	thin wrapper delegating pure decisions to verified seats_step and domain helpers (score 6 <= 8)
 rust/crates/cell/src/lifecycle/seats.rs	observe	shell	thin wrapper delegating pure decisions to verified seats_step and domain helpers (score 2 <= 8)
 rust/crates/cell/src/lifecycle/seats.rs	observed_seat	shell	thin wrapper delegating pure decisions to verified seats_step and domain helpers (score 6 <= 8)
 rust/crates/cell/src/lifecycle/seats.rs	quarantined_hot	shell	thin wrapper delegating pure decisions to verified seats_step and domain helpers (score 3 <= 8)
@@ -10603,9 +10602,9 @@ rust/crates/embedded/src/log.rs	require_current	shell	compares the segment of th
 rust/crates/embedded/src/log.rs	resume_retirement	shell	finishes a retirement that has files left
 rust/crates/embedded/src/log.rs	retire	shell	has the keeper confirm a checkpoint and erase what it covers
 rust/crates/embedded/src/log.rs	roll	shell	reseals the segment and begins the next one
-rust/crates/embedded/src/log.rs	root_below	shell	maps the predecessor that a segment signs to the root it starts from; a checkpoint counts only where it covers the whole segment
+rust/crates/embedded/src/log.rs	root_below	shell	maps the signed predecessor to a root after log_w33_step::covers_end checks its coverage
 rust/crates/embedded/src/log.rs	said	shell	maps an error of the log to the four answers that log_w33_step knows
-rust/crates/embedded/src/log.rs	send	shell	awaits one acknowledgement for a bounded time; log_w33_step::failure judges a failed one
+rust/crates/embedded/src/log.rs	send	shell	awaits the reply through bijection_effects::within and sends failures to log_w33_step::failure
 rust/crates/embedded/src/log.rs	settle	shell	maps the settlement of the log; Claim::admitted_tip judges the batch
 rust/crates/embedded/src/log.rs	settle_append	shell	maps the outcome of one send; log_w33_step::grown counts the bytes
 rust/crates/embedded/src/log.rs	spans_below	shell	log_w33_step::reach decides for each segment, and first_uncovered where the oldest one begins
@@ -19677,14 +19676,12 @@ rust/crates/host/src/logkeeper_logs.rs	over	shell	puts the tier together; placem
 rust/crates/host/src/logkeeper_logs.rs	own_claims	shell	gives the served log of a member, or refuses
 rust/crates/host/src/logkeeper_logs.rs	owner_page	shell	asks the owner of the stream for one page; a cursor below its floor is told the floor
 rust/crates/host/src/logkeeper_logs.rs	page_end	shell	range_continues decides whether the owner goes on or its successors begin
-rust/crates/host/src/logkeeper_logs.rs	page_refusal	shell	key_refusal decides; a denial keeps its operation and object
 rust/crates/host/src/logkeeper_logs.rs	placement	shell	the names of the certificate decide; each bad one keeps its own error
 rust/crates/host/src/logkeeper_logs.rs	pool_feed	shell	puts a feed over this tier
 rust/crates/host/src/logkeeper_logs.rs	put_if	shell	test support: counts the calls of a watched path, and loses one reply when the test asks for it
 rust/crates/host/src/logkeeper_logs.rs	put_retired	shell	passes the call to the inner bucket
 rust/crates/host/src/logkeeper_logs.rs	range_from	shell	puts a range and the cursor at its start together
 rust/crates/host/src/logkeeper_logs.rs	read	shell	reads one page through owner_page, keeper_advance and page_end
-rust/crates/host/src/logkeeper_logs.rs	reconcile	shell	KeyHome::follow_retirement decides; no answer leaves the tombstone pending
 rust/crates/host/src/logkeeper_logs.rs	recover_served	shell	opens the revocations of its own claims and settles the open ones; open callees: own_claims (this file), settle_open_claims (this file)
 rust/crates/host/src/logkeeper_logs.rs	refresh_keepers	shell	passes the call to the tier
 rust/crates/host/src/logkeeper_logs.rs	register_append_metrics	shell	gives the registry the last coherent totals of the capacity
@@ -19696,8 +19693,6 @@ rust/crates/host/src/logkeeper_logs.rs	sources	shell	settling_pause decides how 
 rust/crates/host/src/logkeeper_logs.rs	start_retirements	shell	starts the retirements of the tier after writes.member, which decides whether it may; open callees: member (this file)
 rust/crates/host/src/logkeeper_logs.rs	stream_interval	shell	copies both ends of the range
 rust/crates/host/src/logkeeper_logs.rs	tier_error	shell	tells an input error of the tier from any other
-rust/crates/host/src/logkeeper_logs.rs	unretired	shell	asks the key home and parses each name that it gives
-rust/crates/host/src/logkeeper_logs.rs	unretired_page	shell	asks the key home for one page and parses each name; page_refusal decides what a refusal tells
 rust/crates/host/src/logkeeper_logs.rs	versioning	shell	passes the call to the inner bucket
 rust/crates/host/src/logkeeper_logs/advance_reads.rs	current_route	shell	reads the routes of a range and takes the one of the stream
 rust/crates/host/src/logkeeper_logs/advance_reads.rs	drop	shell	takes the read out of the map where `lands` says that it is its own
@@ -22763,6 +22758,7 @@ rust/crates/log/src/database_scope.rs	finish_pre_barrier_reconcile	shell	scope_s
 rust/crates/log/src/database_scope.rs	first_frame_line	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/database_scope.rs	for_node	shell	thin adapter delegating to log contract or runtime primitives
 rust/crates/log/src/database_scope.rs	for_restore	shell	thin log engine shell
+rust/crates/log/src/database_scope.rs	follow_retirement	shell	asks the log's domain-bound key store to finish an existing tombstone
 rust/crates/log/src/database_scope.rs	fork_child	shell	thin adapter delegating to log contract or runtime primitives
 rust/crates/log/src/database_scope.rs	from_walked	shell	thin structural dispatch over log state and verified helpers
 rust/crates/log/src/database_scope.rs	gone_below_extent	shell	scope_step::gone_asks_coverage, history_step::below decides; thin structural adapter
@@ -22856,6 +22852,8 @@ rust/crates/log/src/database_scope.rs	retire_remaining_keys_page	shell	scope_ste
 rust/crates/log/src/database_scope.rs	retire_segment_recovery	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/database_scope.rs	retire_terminal_segment_batch	shell	key_step::resumes_after, scope_step::terminal_sweep_gate, scope_step::sweep_limits decides; thin async I/O shell over log ports
 rust/crates/log/src/database_scope.rs	retired	shell	key_step::after, key_step::probed decides; thin structural adapter
+rust/crates/log/src/database_scope.rs	retirement_error	shell	renders a typed segment retirement refusal as a log anomaly
+rust/crates/log/src/database_scope.rs	retirement_inventory	shell	binds discovery to the log's key authority and exact storage domain
 rust/crates/log/src/database_scope.rs	revise_move	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/database_scope.rs	root_basis_checkpoint	shell	thin structural dispatch over log state and verified helpers
 rust/crates/log/src/database_scope.rs	routed_to	shell	rerouted decides; a move drops the keepers and the append capacity of the old pool
@@ -22904,7 +22902,6 @@ rust/crates/log/src/database_scope.rs	trimmed_release	shell	thin structural disp
 rust/crates/log/src/database_scope.rs	try_mark_lineage_stamp_once	shell	end_step::takes, scope_step::lineage_stamp_admitted, end_step::form decides; thin async I/O shell over log ports
 rust/crates/log/src/database_scope.rs	under	shell	thin log engine shell
 rust/crates/log/src/database_scope.rs	unresolved_refusal	shell	key_step::unresolved decides; thin structural adapter
-rust/crates/log/src/database_scope.rs	unretired_page	shell	thin structural dispatch over log state and verified helpers
 rust/crates/log/src/database_scope.rs	update_annex	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/database_scope.rs	wake_retirements	shell	thin structural dispatch over log state and verified helpers
 rust/crates/log/src/database_scope.rs	walk_predecessor_place	shell	scope_step::complete_walk_entry_valid decides; thin structural adapter

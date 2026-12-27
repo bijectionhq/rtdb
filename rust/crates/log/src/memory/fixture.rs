@@ -320,7 +320,9 @@ impl KeeperCell {
         self.shared.claims.lock().entry(node).or_insert_with(|| {
             let log = Arc::new(self.handle(u8::try_from(node.0).expect("a cell's nodes are numbered in a byte"), roots));
             let served = crate::served::node_served_log(self.shared.scope.cell.clone(), self.shared.scope.pool.clone(), node);
-            crate::served::ClaimKeeper::Own(Arc::new(crate::served::Revocations::over(log.clone(), log, served, self.verifier())))
+            crate::served::ClaimKeeper::Own(Arc::new(crate::served::Revocations::over(
+                log.clone(), log.clone(), served, self.verifier(), log.monotonic().clone(), logkeeper_contract::ClockBounds::DEFAULT,
+            )))
         }).clone()
     }
 

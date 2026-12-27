@@ -9,7 +9,7 @@ use logkeeper_proto::{Bucket, Condition, RegisterError, SegReply, SegRequest, Se
 use logkeeper_testkit::{MemorySegmentKeys, TestIdentities};
 use uuid::Uuid;
 
-use crate::{CellLimits, PoolLog, database_scope::{KeyTombstone, SegmentKeyReconciliation}, memory::KeeperCell};
+use crate::{CellLimits, PoolLog, memory::KeeperCell};
 
 use super::*;
 
@@ -79,23 +79,6 @@ impl Bucket for Archive {
 
     fn list<'a>(&'a self, _: &'a str) -> BoxFuture<'a, std::result::Result<Vec<String>, RegisterError>> {
         panic!("segment shipping opens exact names")
-    }
-}
-
-struct AcknowledgedKey {
-    db: DbId,
-    segment: SegmentId,
-}
-
-impl SegmentKeyReconciliation for AcknowledgedKey {
-    fn reconcile(&self, db: DbId, segment: SegmentId) -> BoxFuture<'_, rtdb_value::error::Result<KeyTombstone>> {
-        Box::pin(async move {
-            Ok(if db == self.db && segment == self.segment { KeyTombstone::Retired } else { KeyTombstone::Pending })
-        })
-    }
-
-    fn unretired(&self, _: DbId) -> BoxFuture<'_, rtdb_value::error::Result<Vec<SegmentId>>> {
-        panic!("shipping a segment lists no keys")
     }
 }
 
@@ -323,8 +306,7 @@ async fn recovery_slots_retire_only_for_the_acknowledged_segment_and_database() 
     shipper.ship_predecessor(&fixture.segment, &fixture.successor, &fixture.identities).await.unwrap();
     let segment = fixture.segment.id;
     let pool = PoolLog::new(Arc::new(keeper.handle(1, Arc::new(NoRoots))), keeper.verifier(), CellLimits::TEST_DEFAULT, keeper.scope())
-        .with_recovery_history(shipper)
-        .with_segment_key_reconciliation(Arc::new(AcknowledgedKey { db: fixture.segment.db().db, segment }));
+        .with_recovery_history(shipper);
     let log = pool.database(Uuid::from_u128(fixture.segment.db().db.0));
     let other = pool.database(Uuid::from_u128(2));
     let base = fixture.segment.genesis.base;
@@ -336,8 +318,7 @@ async fn recovery_slots_retire_only_for_the_acknowledged_segment_and_database() 
     assert!(other.reconcile_segment_drop(segment).await.unwrap().is_none());
     assert!(log.reconcile_segment_drop(segment).await.unwrap().is_none());
     home.mark_unsettled_retirement(&log.db, segment);
-    assert!(log.reconcile_segment_drop(segment).await.unwrap().is_none());
-    logkeeper_contract::SegmentKeys::delete(home.as_ref(), &logkeeper_testkit::dead_key(&log.db, segment)).await.unwrap();
+    assert!(log.confirm_tombstoned_segment_drop(segment).await.unwrap().is_none());
     let denied = logkeeper_contract::SegmentKeyObservationError::Denied {
         operation: logkeeper_contract::ObjectOperation::Get,
         object: "secondary".into(),

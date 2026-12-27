@@ -58,6 +58,9 @@ pub const LOG_RECORD_COMPRESSION: Code = Code::new("rtdb/log-record-compression"
 /// rewinds, so nothing here repairs it: the caller withdraws its writer and
 /// refuses until an operator investigates.
 pub const LOG_REGRESSED: Code = Code::new("rtdb/log-regressed", Kind::Fault(FaultKind::Regressed));
+/// The installed history no longer records the packet's origin end. Only
+/// application evidence can now resolve the original write.
+pub const LOG_END_UNRECORDED: Code = Code::new("rtdb/log-end-unrecorded", Kind::NotFound(NotFoundKind::NotRetained));
 pub const LOG_SCOPE: Code = Code::new("rtdb/log-scope", Kind::Forbidden(ForbiddenKind::PermissionDenied));
 pub const LOG_UNAVAILABLE: Code = Code::new("rtdb/log-unavailable", Kind::Unavailable(UnavailableKind::LogUnavailable));
 /// The code of a write whose outcome Logkeeper could not settle: it may or may not have taken effect.

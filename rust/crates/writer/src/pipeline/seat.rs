@@ -11,7 +11,7 @@ use logkeeper_contract::{
     Head, HeadVersion, Lsn, Predecessor, Refusal, RootBasis, TenureEvidence, TenureSigner, Unknown,
     UnknownCause, Versioned, WriteError,
 };
-use rtdb_log::{DatabaseLog, checked_head, log_anomaly, write_anomaly, seat::Seat, segment_log::SeatedLog};
+use rtdb_log::{DatabaseLog, checked_head, log_anomaly, write_anomaly, seat::{RecoveryError, Seat}, segment_log::SeatedLog};
 use rtdb_value::{error::{Anomaly, Result}, coord::{Version, WriterEpoch}};
 use rtdb_value::timestamp::Timestamp;
 use uuid::Uuid;
@@ -1210,12 +1210,11 @@ impl SeatLifecycle<'_> {
     pub(super) async fn roll_past_cut(&mut self) -> Result<Roll> { self.roll_for(RollCause::Raise).await }
 
     async fn settle_roll_onward_error(
-        seat: &SeatedLog, segment_id: logkeeper_contract::SegmentId, error: WriteError,
-    ) -> std::result::Result<Option<rtdb_log::seat::Recovered>, WriteError> {
+        seat: &SeatedLog, segment_id: logkeeper_contract::SegmentId, error: RecoveryError,
+    ) -> std::result::Result<Option<rtdb_log::seat::Recovered>, RecoveryError> {
         match error {
-            error @ (WriteError::Definite(Refusal::Equivocated { .. })
-                | WriteError::Unknown(Unknown { cause: UnknownCause::Equivocated { .. } })) => Err(error),
-            WriteError::Unknown(_) if seat.stand().unknown_seen() => {
+            error @ RecoveryError::Write(WriteError::Unknown(Unknown { cause: UnknownCause::Equivocated { .. } })) => Err(error),
+            RecoveryError::Write(WriteError::Unknown(_)) if seat.stand().unknown_seen() => {
                 seat.writer.recover_append(&seat.log, segment_id, seat.epoch.0).await
             }
             error => Err(error),
@@ -1252,7 +1251,7 @@ impl SeatLifecycle<'_> {
         writer_epoch: AppendAuthority,
         seat: &SeatedLog,
         segment: &logkeeper_contract::SegmentRef,
-        rolled: std::result::Result<Option<rtdb_log::seat::Recovered>, WriteError>,
+        rolled: std::result::Result<Option<rtdb_log::seat::Recovered>, RecoveryError>,
     ) -> Result<Roll> {
         match rolled {
             Ok(Some(rtdb_log::seat::Recovered::Resumed { through })) => {
@@ -1263,7 +1262,8 @@ impl SeatLifecycle<'_> {
                 self.finish_rolled_in_place(cause, writer_epoch, seat, segment, Lsn(end.end())).await
             }
             Ok(None) => Ok(Roll::NotDue),
-            Err(error) => self.handle_roll_error(seat, error).await,
+            Err(RecoveryError::Settlement(refusal)) => Err(self.database.writes().settlement_refused(refusal).await),
+            Err(RecoveryError::Write(error)) => self.handle_roll_error(seat, error).await,
         }
     }
 

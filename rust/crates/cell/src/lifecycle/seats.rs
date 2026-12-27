@@ -262,15 +262,6 @@ fn log_refusal_tag(refusal: &Refusal) -> seats_step::LogRefusalTag {
     }
 }
 
-fn not_silent_retry_after(remaining_ms: u64, max_rate_ppm: u32) -> Duration {
-    let base = logkeeper_contract::fence_retry_after(remaining_ms);
-    let rated = logkeeper_contract::fence_retry_after_with_rate(remaining_ms, max_rate_ppm);
-    let base_ms = match u64::try_from(base.as_millis()) { Ok(v) => v, Err(_) => u64::MAX };
-    let rated_ms = match u64::try_from(rated.as_millis()) { Ok(v) => v, Err(_) => u64::MAX };
-    let wait_ms = seats_step::effective_retry_after_ms(base_ms, rated_ms);
-    Duration::from_millis(wait_ms).max(base).max(rated)
-}
-
 /// Rate-parameterized counterpart of [`seat_refused`], sizing the `NotSilent`
 /// `retry_after` wait with the pool's actual `ClockBounds::max_rate_ppm` (never
 /// shorter than Logkeeper's baseline [`logkeeper_contract::fence_retry_after`]).
@@ -283,7 +274,7 @@ pub fn seat_refused_with_rate(db: Db, refusal: Refusal, max_rate_ppm: u32) -> An
         (seats_step::SeatRefusalClass::NotSilent, Refusal::NotSilent { remaining_ms }) => {
             Anomaly::from_code(rtdb_cell_records::errors::WRITER_NOT_SILENT,
                 format!("{db}: the keepers heard its segment's writer within q; a fence lands in {remaining_ms} ms at the earliest"))
-                .with_retry_after(not_silent_retry_after(remaining_ms, max_rate_ppm))
+                .with_retry_after(logkeeper_contract::fence_retry_after_with_rate(remaining_ms, max_rate_ppm))
         }
         (seats_step::SeatRefusalClass::NotHeld, _) => not_held(db),
         (_, refusal) => log_error(refusal),

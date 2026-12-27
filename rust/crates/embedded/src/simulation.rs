@@ -29,28 +29,26 @@ impl Simulation {
         Ok(simulation_step::is_published(names.len(), names.iter().any(|name| name == CREATING)))
     }
 
-    pub(crate) fn created(&self) -> io::Result<()> { self.0.disk().remove_host_file(CREATING) }
+    pub(crate) fn created(&self) -> io::Result<()> { self.0.finish_creation() }
 
     pub(crate) fn create(&self) -> io::Result<Site> {
         let disk = self.0.disk();
         let session = disk.try_lock_host().ok_or(AlreadyOpen)?;
-        disk.recover_host_files(&session)?;
-        if self.present()? { return Err(io::ErrorKind::AlreadyExists.into()); }
-        let interrupted = disk.host_files()?.iter().any(|name| name == CREATING);
-        disk.put_host_file(CREATING, &[])?;
-        if interrupted {
-            self.0.discard_unpublished_log(&session)?;
-            for name in self.names()? { self.remove(&name)?; }
+        let names = disk.host_files()?;
+        if names.iter().any(|name| name != IMAGES && name != CREATING && !name.starts_with(IMAGE_PREFIX)) {
+            return Err(io::ErrorKind::AlreadyExists.into());
         }
+        let creator = Self(self.0.begin_creation(&session, CREATING)?);
+        for name in self.names()? { self.remove(&name)?; }
         disk.put_host_file(IMAGES, &[])?;
-        Ok(self.site(session))
+        Ok(creator.site(session))
     }
 
     pub(crate) fn open(&self) -> io::Result<Site> {
         let disk = self.0.disk();
         let session = disk.try_lock_host().ok_or(AlreadyOpen)?;
-        disk.recover_host_files(&session)?;
-        if !self.present()? || !disk.host_files()?.iter().any(|name| name == IMAGES) {
+        self.0.recover_publication(&session, CREATING)?;
+        if !disk.host_files()?.iter().any(|name| name == IMAGES) {
             return Err(io::ErrorKind::NotFound.into());
         }
         Ok(self.site(session))

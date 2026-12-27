@@ -71,7 +71,7 @@ pub use database_scope::{
     LiveSegmentReachability, LostRestore, MAX_KEY_DISCOVERY_PAGE, MAX_RESIDUAL_ORPHAN_DELETES_PER_PASS,
     MAX_TERMINAL_KEY_DELETES_PER_PASS, PoolLog, PreBarrierAuthorization, PreBarrierRetirement,
     PurgedBarrier, QuorumFenced, RestoreFence, SegmentKeyState, SegmentRetirementProbe, TerminalKeySweepPage,
-    UnretiredSegmentPage, fenced_end, fork_child,
+    fenced_end, fork_child,
 };
 pub use segment_log::{AppliedWatch, SegmentLogError, SegmentLogResult, QuorumHead};
 pub use limits::{CellLimits, ROLL_LEAD, backstop, roll_lead, roll_bytes};

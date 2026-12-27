@@ -75,7 +75,11 @@
 -- A standalone database opens one exclusive RTDB cache over one Logkeeper installation.
 -- Every on-disk creator holds the same exclusive directory lock through publication of its storage kind.
 -- Only that kind may clear its unfinished payload after syncing the creation marker. A missing marker over data, mixed kinds or unrelated contents block both creation and opening.
--- A standalone directory uses the embedded worker for keeper tasks and offloads. The caller supplies time and entropy. Simulation also supplies scheduling.
+-- The exclusive creator creates a fresh keeper. Reopen requires its recorded incarnation, intact store and installed Hot head.
+-- The birth and checkpoint roots and their images authenticate that keeper incarnation, database identity and distinct purpose before takeover.
+-- Only a matching unpublished creation claim under the simulated host lock permits discarding a keeper after power loss.
+-- A standalone directory uses the embedded worker for keeper tasks and offloads. A simulated disk rebinds the default host executor there and preserves an injected simulation scheduler.
+-- The caller supplies time and entropy. Append observation waits ten seconds on that timeline. A ready reply wins at equality and a timeout leaves the append unknown.
 -- A session lock refuses a second opening at once. The head register alone decides which opening may write, and every live answer asks it first.
 -- Every standalone live reply takes shared image ownership before head validation through delivery, including a refusal, cached retry, settlement or stationary maintenance result.
 -- Exclusive turns reacquire the guard before changing caller-owned cursor state or returning an answer.

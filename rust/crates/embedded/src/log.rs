@@ -12,7 +12,7 @@ use bijection_effects::Entropy;
 use logkeeper::NodePorts;
 use logkeeper_contract::{
     AppendExpectation, AppendSettlement, Birth, Checkpoint, DbId, DbRef, Head, HeadReads as _, HeadVersion, Heads as _, Lsn,
-    MAX_APPEND_BYTES, MAX_APPEND_RECORDS, NamedCheckpoint, Next, Pending, Predecessor, Record, Refusal as LogRefusal, RootBasis,
+    MAX_APPEND_BYTES, MAX_APPEND_RECORDS, NamedCheckpoint, Next, Pending, Predecessor, Record, Refusal as LogRefusal,
     SealEnvelope, SegmentReads as _, SegmentRef, WriteError, Writer, root_digest,
 };
 use logkeeper_local::{InstallationId, LocalLog};
@@ -23,7 +23,7 @@ use rtdb_history::{
 };
 
 use crate::{
-    client::Client,
+    client::{Client, Opening},
     images::{Images, Root, Roots, derived},
     record::{self, Frame, OVERHEAD},
     site::{Session, Site},
@@ -120,20 +120,16 @@ pub(crate) struct Opened {
 pub(crate) fn create(
     site: Site, id: [u8; 16], key: &[u8; 32], installation: InstallationId, effects: NodePorts, tip: Tip, image: &[u8],
 ) -> io::Result<Opened> {
-    let images = Images::new(site.files.clone(), key, id, effects.entropy.clone());
-    let root = images.write_birth(tip, image)?;
     let roots = Arc::new(Roots::default());
-    let client = connect(&site, id, key, installation, effects.clone(), roots.clone())?;
-    let bytes = root.bytes.clone();
-    client.run(move |log| async move {
+    let client = connect(&site, id, key, installation, effects.clone(), roots.clone(), Opening::Create)?;
+    let images = Images::new(site.files.clone(), key, id, client.log.incarnation(), effects.entropy.clone());
+    let bytes = images.write_birth(tip, image)?.bytes;
+    let born = client.run(move |log| async move {
         let db = db_ref(&log, id);
-        // Another attempt can have come this far.
-        if log.head(&db).await?.is_none() {
-            log.birth(&db, Birth::empty(db.db, bytes)).await.map_err(refusal)?;
-        }
-        Ok::<_, LogRefusal>(())
+        log.birth(&db, Birth::empty(db.db, bytes)).await
     })?.map_err(io::Error::other)?;
-    let opened = EmbeddedLog::start(client, images, roots, id, effects.entropy, &site)?;
+    let found = Found { version: born.version, segments: Vec::new(), root: None };
+    let opened = EmbeddedLog::start(client, images, roots, id, effects.entropy, &site, found)?;
     if opened.log.tip != tip { return Err(invalid("the new log is not empty")); }
     site.created()?;
     Ok(opened)
@@ -142,45 +138,31 @@ pub(crate) fn create(
 pub(crate) fn open(
     site: Site, id: [u8; 16], key: &[u8; 32], installation: InstallationId, effects: NodePorts,
 ) -> io::Result<Opened> {
-    let images = Images::new(site.files.clone(), key, id, effects.entropy.clone());
     let roots = Arc::new(Roots::default());
-    let client = connect(&site, id, key, installation, effects.clone(), roots.clone())?;
-    EmbeddedLog::start(client, images, roots, id, effects.entropy, &site)
+    let client = connect(&site, id, key, installation, effects.clone(), roots.clone(), Opening::Existing)?;
+    let images = Images::new(site.files.clone(), key, id, client.log.incarnation(), effects.entropy.clone());
+    let db = db_ref(&client.log, id);
+    let found = client.run(move |log| async move { survey(&log, &db).await })??;
+    EmbeddedLog::start(client, images, roots, id, effects.entropy, &site, found)
 }
 
 fn connect(
     site: &Site, id: [u8; 16], key: &[u8; 32], installation: InstallationId, effects: NodePorts, roots: Arc<Roots>,
+    opening: Opening,
 ) -> io::Result<Client> {
-    Client::open(&site.medium, derived(b"rtdb/embedded/log-key/v1\0", key, &id), installation, roots, effects)
+    Client::open(&site.medium, derived(b"rtdb/embedded/log-key/v1\0", key, &id), installation, roots, effects, opening)
 }
 
 fn db_ref(log: &LocalLog, id: [u8; 16]) -> DbRef { log.db_ref(DbId(u128::from_be_bytes(id))) }
 
-/// The refusal in a write that is asked again after an unknown outcome.
-fn refusal(error: WriteError) -> LogRefusal {
-    match error {
-        WriteError::Definite(refusal) => refusal,
-        WriteError::Unknown(_) => LogRefusal::Unreachable,
-    }
-}
-
 fn gap() -> io::Error { invalid("the log has a gap below its oldest segment") }
-
-/// The segment that the head names. `None` for a log that has had none yet.
-fn newest_segment(head: &Head) -> io::Result<Option<SegmentRef>> {
-    match head {
-        Head::Hot { .. } => head.segment().ok_or_else(gap).map(Some),
-        Head::Cold(image) if matches!(image.basis, RootBasis::Empty) => Ok(None),
-        _ => Err(invalid("the log is parked or ended")),
-    }
-}
 
 /// The root that `segment` starts from: `None` where it goes on from the segment before it, and `Some(None)` for the image that
 /// the log was created over.
 fn root_below(segment: &SegmentRef) -> io::Result<Option<Option<Checkpoint>>> {
     match &segment.genesis.predecessor {
         Predecessor::Empty => Ok(Some(None)),
-        Predecessor::Segment { checkpoint: Some(checkpoint), end, .. } if checkpoint.through == *end => {
+        Predecessor::Segment { checkpoint: Some(checkpoint), end, .. } if step::covers_end(checkpoint.through.0, end.0) => {
             Ok(Some(Some(Checkpoint::clone(checkpoint))))
         }
         Predecessor::Segment { checkpoint: None, .. } => Ok(None),
@@ -193,7 +175,9 @@ async fn survey(log: &LocalLog, db: &DbRef) -> io::Result<Found> {
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "the log has no such database"))?;
     let version = head.version;
     let mut segments = Vec::new();
-    let Some(mut segment) = newest_segment(&head.value)? else { return Ok(Found { version, segments, root: None }) };
+    // Creation publishes only after installing the first writer. Only
+    // that creator may seal from the version returned by birth.
+    let mut segment = head.value.segment().ok_or_else(|| invalid("a published log must be hot"))?;
     loop {
         let root = root_below(&segment)?;
         let below = if root.is_none() { log.predecessor(&segment).await.map_err(io::Error::other)? } else { None };
@@ -270,8 +254,8 @@ async fn send(log: &LocalLog, writer: &dyn Writer, expected: &AppendExpectation,
         Ok(pending) => pending,
         Err(refusal) => return Sent::Refused(refusal),
     };
-    let answer = tokio::time::timeout(ANSWER, pending.resolve_verified(&segment, expected, log.verifier().as_ref())).await;
-    // A keeper that says nothing leaves the outcome unknown.
+    let reply = pending.resolve_verified(&segment, expected, log.verifier().as_ref());
+    let answer = bijection_effects::within(log.log().monotonic().as_ref(), ANSWER, reply).await;
     answer.map_or(Sent::Unknown, |settled| settled.map_or_else(|error| failed(&error.outcome()), |_| Sent::Held))
 }
 
@@ -327,17 +311,16 @@ fn hand_on(frame: &Frame, tip: &mut Tip, each: &mut Replay<'_>) -> io::Result<()
 impl EmbeddedLog {
     fn start(
         client: Client, images: Images, roots: Arc<Roots>, id: [u8; 16], entropy: Arc<dyn Entropy>, site: &Site,
+        found: Found,
     ) -> io::Result<Opened> {
         let db = db_ref(&client.log, id);
-        let (wanted, monotonic) = (db.clone(), client.monotonic());
-        let (found, writer) = client.run(move |log| async move {
-            let found = survey(&log, &wanted).await?;
-            let writer = take_over(&log, &wanted, found.version, monotonic.as_ref()).await?;
-            Ok::<_, io::Error>((found, writer))
+        let (root, root_tip, image) = images.read(found.root.as_ref())?;
+        let (wanted, monotonic, version) = (db.clone(), client.monotonic(), found.version);
+        let writer = client.run(move |log| async move {
+            take_over(&log, &wanted, version, monotonic.as_ref()).await
         })??;
         let base = writer.segment().genesis.base;
         let spans = spans_below(base, found.segments, found.root.as_ref())?;
-        let (root, root_tip, image) = images.read(found.root.as_ref())?;
         if let Some(checkpoint) = &found.root { roots.hold(&root, checkpoint); }
         let tip = spans.last().map_or(Ok(root_tip), |span| tip_of(&client, span))?;
         let mut log = Self {
@@ -636,6 +619,35 @@ mod tests {
 
     fn reopen(path: &std::path::Path) -> io::Result<EmbeddedLog> {
         Ok(open(site::open(path)?, ID, &KEY, own_installation(&ID)?, NodePorts::host())?.log)
+    }
+
+    #[test]
+    fn a_published_site_with_an_empty_log_stays_empty() -> io::Result<()> {
+        let parent = tempfile::tempdir()?;
+        let path = parent.path().join("db");
+        drop(new_log(&path)?);
+        std::fs::rename(path.join("log"), parent.path().join("original"))?;
+        std::fs::create_dir(path.join("log"))?;
+        assert!(reopen(&path).is_err());
+        assert_eq!(std::fs::read_dir(path.join("log"))?.count(), 0);
+        Ok(())
+    }
+
+    #[test]
+    fn another_store_cannot_supply_the_birth_of_a_hot_log() -> io::Result<()> {
+        let parent = tempfile::tempdir()?;
+        let first = parent.path().join("first");
+        let other = parent.path().join("other");
+        let incarnation = new_log(&first)?.root.incarnation;
+        let foreign = new_log(&other)?.root.incarnation;
+        assert_ne!(incarnation, foreign);
+        std::fs::rename(first.join("images"), parent.path().join("original"))?;
+        std::fs::rename(other.join("images"), first.join("images"))?;
+        assert!(reopen(&first).is_err());
+        std::fs::rename(first.join("images"), other.join("images"))?;
+        std::fs::rename(parent.path().join("original"), first.join("images"))?;
+        assert_eq!(reopen(&first)?.root.incarnation, incarnation);
+        Ok(())
     }
 
     #[test]

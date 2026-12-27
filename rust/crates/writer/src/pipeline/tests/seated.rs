@@ -10,7 +10,7 @@ use logkeeper_contract::{
     SegmentRef, UnknownCause, Versioned, WriteError, Writer, root_digest,
 };
 use logkeeper_testkit::{FaultLog, LogCall, MemoryLog, MemoryLogWorld, TestIdentities};
-use rtdb_log::{DatabaseLog, database_scope::{KeyTombstone, SegmentKeyReconciliation}};
+use rtdb_log::DatabaseLog;
 use rtdb_log::log_address::db_ref;
 
 use rtdb_value::error::{AnomalyCategory, Kind};
@@ -69,21 +69,6 @@ fn assert_same_batch_seal(
 #[derive(Clone)]
 struct Mem(Arc<std::sync::Mutex<MemoryLogWorld>>, Arc<std::sync::Mutex<std::collections::BTreeMap<KeyDigest, rtdb_log::served::ClaimKeeper>>>);
 
-struct MemoryKeyTombstones(Arc<logkeeper_testkit::MemorySegmentKeys>);
-
-impl SegmentKeyReconciliation for MemoryKeyTombstones {
-    fn reconcile(&self, db: logkeeper_contract::DbId, segment: SegmentId) -> BoxFuture<'_, Result<KeyTombstone>> {
-        Box::pin(async move {
-            use logkeeper_contract::SegmentKeys;
-            KeyTombstone::from_follow(self.0.follow_retirement(&scope().pool.domain, db, segment).await)
-        })
-    }
-
-    fn unretired(&self, db: logkeeper_contract::DbId) -> BoxFuture<'_, Result<Vec<SegmentId>>> {
-        Box::pin(async move { Ok(self.0.unretired(db)) })
-    }
-}
-
 impl Mem {
     fn new() -> Self {
         let mem = Self(MemoryLog::world(Q), Arc::default());
@@ -113,13 +98,16 @@ impl Mem {
         clock_bounds: logkeeper_contract::ClockBounds,
     ) -> DatabaseLog {
         let (keys, verifier) = self.roles();
+        let monotonic = rtdb_effects::system::monotonic();
         let claims = self.1.lock().unwrap().entry(key).or_insert_with(|| {
             let log = Arc::new(self.handle(cell, key));
             let served = rtdb_log::served::node_served_log(scope().cell, scope().pool, NodeId(u128::from(key[0])));
-            rtdb_log::served::ClaimKeeper::Own(Arc::new(rtdb_log::served::Revocations::over(log.clone(), log, served, verifier.clone())))
+            rtdb_log::served::ClaimKeeper::Own(Arc::new(rtdb_log::served::Revocations::over(
+                log.clone(), log, served, verifier.clone(), monotonic.clone(), clock_bounds,
+            )))
         }).clone();
         rtdb_log::PoolLog::over(
-            rtdb_effects::system::monotonic(),
+            monotonic,
             Arc::new(self.handle(cell, key)),
             keys.clone(),
             verifier,
@@ -127,7 +115,6 @@ impl Mem {
             scope(),
         )
         .with_claims(claims)
-        .with_segment_key_reconciliation(Arc::new(MemoryKeyTombstones(keys)))
         .database(db)
     }
 
@@ -993,7 +980,9 @@ async fn sealed_read_racing_a_parked_delete_needs_the_secondary() {
             assert_eq!(result, Err(Refusal::Unreachable));
             assert_eq!(handle.segment_key_state(&cp.db, id).await, SegmentKeyState::Unsettled);
             assert!(handle.confirm_tombstoned_segment_drop(id).await.unwrap().is_none());
-            assert!(MemoryKeyTombstones(keys.clone()).unretired(cp.db.db).await.unwrap().contains(&id));
+            let inventory = logkeeper_contract::SegmentKeys::retirement_inventory(keys.as_ref(), &cp.db.pool.domain)
+                .unwrap().unwrap();
+            assert!(inventory.unretired_page(cp.db.db, None, 16).await.unwrap().segments.contains(&id));
             logkeeper_contract::SegmentKeys::delete(keys.as_ref(), &logkeeper_testkit::dead_key(&cp.db, id)).await.unwrap();
             assert!(matches!(probe.probe_parked_retirement(cp, cell.storage.parent_roots().as_ref()).await,
                 Ok(Some(SegmentRetirementProbe::Tombstoned { opened: Some(s) })) if s.id == id));
@@ -2047,14 +2036,31 @@ async fn collection_resumes_a_segment_drop_after_keeper_bytes_are_already_gone()
 async fn sixteen_failed_secondary_follows_cannot_starve_the_seventeenth_after_restart() {
     use rtdb_reclaim_ledger::collection::{CollectionRecords, LeaseScope};
 
+    use logkeeper_contract::{DbId, DomainId, SegmentKeyError, SegmentKeyObservationError, SegmentKeys};
+    use std::result::Result as KeyResult;
+
     struct PartialOutage {
-        home: MemoryKeyTombstones,
+        home: Arc<logkeeper_testkit::MemorySegmentKeys>,
+        stalled: std::sync::atomic::AtomicBool,
         interrupted: tokio::sync::Notify,
         attempts: std::sync::Mutex<Vec<SegmentId>>,
     }
 
-    impl SegmentKeyReconciliation for PartialOutage {
-        fn reconcile(&self, db: logkeeper_contract::DbId, id: SegmentId) -> BoxFuture<'_, Result<KeyTombstone>> {
+    impl SegmentKeys for PartialOutage {
+        fn observe_retirement<'a>(
+            &'a self, domain: &'a DomainId, db: DbId, id: SegmentId,
+        ) -> BoxFuture<'a, KeyResult<logkeeper_contract::SegmentKeyRetirement, SegmentKeyObservationError>> {
+            Box::pin(async move {
+                if id == SegmentId(19) && !self.stalled.swap(true, std::sync::atomic::Ordering::SeqCst) {
+                    std::future::pending::<()>().await;
+                }
+                self.home.observe_retirement(domain, db, id).await
+            })
+        }
+
+        fn follow_retirement<'a>(
+            &'a self, domain: &'a DomainId, db: DbId, id: SegmentId,
+        ) -> BoxFuture<'a, KeyResult<bool, SegmentKeyObservationError>> {
             Box::pin(async move {
                 let count = {
                     let mut attempts = self.attempts.lock().unwrap();
@@ -2066,23 +2072,36 @@ async fn sixteen_failed_secondary_follows_cannot_starve_the_seventeenth_after_re
                     std::future::pending::<()>().await;
                 }
                 if id.0 <= 16 {
-                    Ok(KeyTombstone::Pending)
+                    Ok(false)
                 } else if id == SegmentId(17) {
                     tokio::task::yield_now().await;
-                    assert_eq!(self.home.reconcile(db, id).await?, KeyTombstone::Retired);
-                    KeyTombstone::from_follow(Err(logkeeper_contract::SegmentKeyObservationError::Denied {
+                    assert!(self.home.follow_retirement(domain, db, id).await?);
+                    Err(SegmentKeyObservationError::Denied {
                         operation: logkeeper_contract::ObjectOperation::Get,
                         object: "secondary".into(),
-                    }))
+                    })
                 } else {
-                    self.home.reconcile(db, id).await
+                    self.home.follow_retirement(domain, db, id).await
                 }
             })
         }
 
-        fn unretired(&self, _: logkeeper_contract::DbId) -> BoxFuture<'_, Result<Vec<SegmentId>>> {
-            panic!("registered leases must not require rediscovery")
-        }
+        fn retirement_database<'a>(&'a self, _: &'a DomainId, _: Option<DbId>)
+            -> BoxFuture<'a, KeyResult<Option<DbId>, SegmentKeyObservationError>> { panic!("rediscovered database") }
+        fn retirement_candidates<'a>(&'a self, _: &'a DomainId, _: DbId, _: Option<SegmentId>, _: usize)
+            -> BoxFuture<'a, KeyResult<(Vec<SegmentId>, Option<SegmentId>), SegmentKeyObservationError>> { panic!("rediscovered segment") }
+        fn create<'a>(&'a self, _: &'a DbRef, _: SegmentId, _: HeadVersion, _: &'a logkeeper_contract::Key32)
+            -> BoxFuture<'a, KeyResult<(), SegmentKeyError>> { panic!("created a key") }
+        fn get<'a>(&'a self, _: &'a DbRef, _: SegmentId)
+            -> BoxFuture<'a, KeyResult<logkeeper_contract::SegmentKey, SegmentKeyError>> { panic!("renewed a lease") }
+        fn delete<'a>(&'a self, _: &'a logkeeper_contract::DeadKey)
+            -> BoxFuture<'a, KeyResult<(), SegmentKeyError>> { panic!("deleted a key") }
+        fn list<'a>(&'a self, _: DbId)
+            -> BoxFuture<'a, KeyResult<Vec<logkeeper_contract::ListedSegmentKey>, SegmentKeyError>> { panic!("listed keys") }
+        fn list_page<'a>(&'a self, _: DbId, _: Option<SegmentId>, _: usize, _: Duration)
+            -> BoxFuture<'a, KeyResult<logkeeper_contract::ListedSegmentKeyPage, SegmentKeyError>> { panic!("listed keys") }
+        fn inspect_live<'a>(&'a self, _: DbId, _: SegmentId)
+            -> BoxFuture<'a, KeyResult<Option<logkeeper_contract::ListedSegmentKey>, SegmentKeyError>> { panic!("opened a key") }
     }
 
     let cell = Cell::new();
@@ -2090,22 +2109,25 @@ async fn sixteen_failed_secondary_follows_cannot_starve_the_seventeenth_after_re
     let _ = born(&cell, &world).await;
     let (keys, verifier) = world.roles();
     let port = Arc::new(PartialOutage {
-        home: MemoryKeyTombstones(keys.clone()),
+        home: keys.clone(),
+        stalled: std::sync::atomic::AtomicBool::new(false),
         interrupted: tokio::sync::Notify::new(),
         attempts: std::sync::Mutex::new(Vec::new()),
     });
     let reopen = || rtdb_log::PoolLog::over(
         rtdb_effects::system::monotonic(), Arc::new(world.handle(&cell, KEY)),
-        keys.clone(), verifier.clone(), rtdb_log::CellLimits::TEST_DEFAULT, scope(),
-    ).with_segment_key_reconciliation(port.clone()).database(DATABASE);
+        port.clone(), verifier.clone(), rtdb_log::CellLimits::TEST_DEFAULT, scope(),
+    ).database(DATABASE);
     let log = reopen();
     let records = CollectionRecords::new(cell.store.as_ref());
     records.recover_segment_leases(&log).await.unwrap();
-    for id in (1..=18).map(SegmentId) {
+    for id in (1..=19).map(SegmentId) {
         records.register_segment_lease(DATABASE, id, Lsn(3), Lsn(5)).await.unwrap();
         keys.mark_unsettled_retirement(&log.db, id);
     }
-    assert_eq!(port.home.reconcile(log.db.db, SegmentId(18)).await.unwrap(), KeyTombstone::Retired);
+    for id in [SegmentId(18), SegmentId(19)] {
+        assert!(keys.follow_retirement(&log.db.pool.domain, log.db.db, id).await.unwrap());
+    }
     tokio::select! {
         _ = tokio::time::sleep(std::time::Duration::from_secs(10)) => panic!("pending follow blocked confirmed sibling"),
         _ = async {
@@ -2118,7 +2140,9 @@ async fn sixteen_failed_secondary_follows_cannot_starve_the_seventeenth_after_re
     }
     assert_eq!(*port.attempts.lock().unwrap(), (1..=16).map(SegmentId).collect::<Vec<_>>());
     let due = records.retired_key_leases(DATABASE).await.unwrap();
-    assert_eq!(due.pending_segments.len(), 17);
+    assert!(port.stalled.load(std::sync::atomic::Ordering::SeqCst));
+    assert_eq!(due.pending_segments.len(), 18);
+    assert!(due.pending_segments.contains(&Uuid::from_u128(19)));
     assert_eq!(due.pending_segments[0], Uuid::from_u128(17));
     assert_eq!(due.entries.len(), 1);
     assert_eq!(due.entries[0].scope, LeaseScope::Unbounded);
@@ -2135,6 +2159,7 @@ async fn sixteen_failed_secondary_follows_cannot_starve_the_seventeenth_after_re
     assert!(keys.is_deleted(SegmentId(17)));
     assert!(interrupted.pending_segments.contains(&Uuid::from_u128(17)));
     assert!(!interrupted.pending_segments.contains(&Uuid::from_u128(18)));
+    assert!(!interrupted.pending_segments.contains(&Uuid::from_u128(19)));
     assert_eq!(port.attempts.lock().unwrap().len(), 32);
 
     restarted.recover_segment_leases(&reopen()).await.unwrap();
@@ -2398,7 +2423,6 @@ async fn a_covered_resume_refused_as_not_found_keeps_a_live_segment_pending() {
     let faults = Arc::new(FaultLog::new(world.handle(&cell, KEY)));
     let (keys, verifier) = world.roles();
     let log = rtdb_log::PoolLog::over(rtdb_effects::system::monotonic(), faults.clone(), keys.clone(), verifier, rtdb_log::CellLimits::TEST_DEFAULT, scope())
-        .with_segment_key_reconciliation(Arc::new(MemoryKeyTombstones(keys)))
         .database(DATABASE);
     let mut writer = wake(&cell, &log, cold).await;
     writer.apply_transaction(&put(1, 1, "still readable")).await.unwrap();

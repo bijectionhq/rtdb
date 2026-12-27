@@ -111,6 +111,14 @@ pub fn malformed_retirement() -> Anomaly {
     Anomaly::from_code(crate::errors::RETIREMENT_RECORD, "A retirement record is malformed")
 }
 
+/// Keep the first permanent refusal even when a transient sibling answered earlier.
+fn record_recovery_error(failure: &mut Option<Anomaly>, error: Anomaly) {
+    use rtdb_value::error::Retry;
+    if failure.as_ref().is_none_or(|first| first.retry() != Retry::Never && error.retry() == Retry::Never) {
+        *failure = Some(error);
+    }
+}
+
 /// Typed key codec for the unified plaintext `collection/` family.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CollectionKey {
@@ -2276,83 +2284,98 @@ impl<'a> CollectionRecords<'a> {
 
     /// Probe by name even if a completed delete removed the key from both listings.
     pub async fn recover_segment_leases(&self, log: &DatabaseLog) -> Result<()> {
+        use futures::{FutureExt, StreamExt, future::BoxFuture, stream::FuturesUnordered};
+        use rtdb_log::SegmentKeyState;
+
+        enum Event {
+            Probed(usize, SegmentKeyState),
+            HandedOver(Result<Option<Uuid>>),
+        }
+
         let database = log.database();
         let pending = self.retired_key_leases(database).await?.pending_segments;
-        use futures::{FutureExt, StreamExt, stream::FuturesUnordered};
-        use rtdb_log::SegmentKeyState;
-        let mut in_flight = FuturesUnordered::new();
-        let mut completed = Vec::new();
-        let mut follows = 0;
+        // The row decoder bounds the whole pass. One child per name, including
+        // handover, so that no probe or keeper read gates a sibling's evidence.
+        let mut work: FuturesUnordered<BoxFuture<'_, Event>> = FuturesUnordered::new();
         for (index, &id) in pending.iter().enumerate() {
-            let segment = SegmentId(id.as_u128());
-            let probe = log.segment_key_state(&log.db, segment).fuse();
-            futures::pin_mut!(probe);
-            // Keep earlier follows moving while a later probe waits for I/O.
-            let state = loop {
-                if in_flight.is_empty() {
-                    break probe.await;
-                }
-                futures::select_biased! {
-                    state = probe => break state,
-                    result = in_flight.next() => {
-                        if let Some(result) = result {
-                            completed.push(result);
+            work.push(Box::pin(async move {
+                Event::Probed(index, log.segment_key_state(&log.db, SegmentId(id.as_u128())).await)
+            }));
+        }
+        let mut scanned = BTreeMap::new();
+        let mut cursor = 0;
+        let mut follows = 0;
+        let mut published = Vec::new();
+        let mut failure = None;
+        while !work.is_empty() {
+            let Some(events) = work.by_ref().ready_chunks(rtdb_log::MAX_KEY_DISCOVERY_PAGE).next().await else { break };
+            let mut batch = Vec::new();
+            for event in events {
+                match event {
+                    Event::Probed(index, state) => {
+                        let id = *pending.get(index).ok_or_else(malformed_retirement)?;
+                        scanned.insert(index, matches!(state, SegmentKeyState::Unsettled));
+                        match state {
+                            SegmentKeyState::Tombstoned => work.push(Box::pin(async move {
+                                Event::HandedOver(self.take_over_listed(log, SegmentId(id.as_u128())).await.map(|()| Some(id)))
+                            })),
+                            SegmentKeyState::Inaccessible(refusal) => {
+                                record_recovery_error(&mut failure, rtdb_log::log_error(refusal));
+                            }
+                            SegmentKeyState::Live | SegmentKeyState::Missing | SegmentKeyState::Unsettled => {}
                         }
                     }
+                    Event::HandedOver(Ok(Some(id))) => batch.push(id),
+                    Event::HandedOver(Ok(None)) => {}
+                    Event::HandedOver(Err(error)) => record_recovery_error(&mut failure, error),
                 }
-            };
-            match state {
-                SegmentKeyState::Tombstoned => completed.push(Ok(Some(id))),
-                SegmentKeyState::Unsettled => {
-                    // Poll in row order. A pending follow owns its slot but cannot
-                    // withhold the remaining slots or the rotation from this pass.
-                    if follows == rtdb_log::MAX_RESIDUAL_ORPHAN_DELETES_PER_PASS {
-                        continue;
-                    }
-                    let mut follow = Box::pin(async move {
-                        log.reconcile_segment_drop(segment).await.map(|drop| drop.map(|_| id))
-                    });
-                    match futures::poll!(&mut follow) {
-                        std::task::Poll::Ready(result) => completed.push(result),
-                        std::task::Poll::Pending => in_flight.push(follow),
-                    }
-                    follows += 1;
-                    if follows == rtdb_log::MAX_RESIDUAL_ORPHAN_DELETES_PER_PASS && index + 1 < pending.len() {
-                        let served = pending.get(..=index).unwrap_or_default();
-                        self.update_key_leases(database, |next| {
-                            next.rotate_served_prefix(served);
-                            Ok(())
-                        }).await?;
-                    }
-                }
-                SegmentKeyState::Inaccessible(refusal) => completed.push(Err(rtdb_log::log_error(refusal))),
-                SegmentKeyState::Live | SegmentKeyState::Missing => {}
             }
-        }
-        // A pending sibling can delay the caller, but cannot veto an
-        // independently confirmed batch. Never reuse an earlier upper bound.
-        let mut failure = None;
-        let mut batches = futures::stream::iter(completed)
-            .chain(in_flight)
-            .ready_chunks(rtdb_log::MAX_KEY_DISCOVERY_PAGE);
-        while let Some(results) = batches.next().await {
-            let batch: Vec<_> = results.into_iter().filter_map(|result| match result {
-                Ok(id) => id,
-                Err(error) => {
-                    failure.get_or_insert(error);
-                    None
+
+            // Only dispatch depends on the scanned prefix. First poll each
+            // follow in durable row order even when probes finished out of order.
+            while let Some(unsettled) = scanned.remove(&cursor) {
+                let id = *pending.get(cursor).ok_or_else(malformed_retirement)?;
+                cursor += 1;
+                if !unsettled || follows == rtdb_log::MAX_RESIDUAL_ORPHAN_DELETES_PER_PASS { continue; }
+                let mut follow = Box::pin(async move {
+                    let segment = SegmentId(id.as_u128());
+                    if log.reconcile_segment_drop(segment).await?.is_none() { return Ok(None); }
+                    self.take_over_listed(log, segment).await?;
+                    Ok(Some(id))
+                });
+                match futures::poll!(&mut follow) {
+                    std::task::Poll::Pending => work.push(Box::pin(follow.map(Event::HandedOver))),
+                    std::task::Poll::Ready(Ok(Some(id))) => batch.push(id),
+                    std::task::Poll::Ready(Ok(None)) => {}
+                    std::task::Poll::Ready(Err(error)) => record_recovery_error(&mut failure, error),
                 }
-            }).collect();
+                follows += 1;
+                if follows == rtdb_log::MAX_RESIDUAL_ORPHAN_DELETES_PER_PASS && cursor < pending.len() {
+                    let prefix = pending.get(..cursor).ok_or_else(malformed_retirement)?;
+                    let served = key_sweep::unconfirmed(prefix, &published, |id| id.as_u128());
+                    if let Err(error) = self.update_key_leases(database, |next| {
+                        next.rotate_served_prefix(&served);
+                        Ok(())
+                    }).await {
+                        record_recovery_error(&mut failure, error);
+                    }
+                }
+            }
             if batch.is_empty() { continue; }
-            for id in &batch {
-                self.take_over_listed(log, SegmentId(id.as_u128())).await?;
+            // Never reuse a witness from before this batch's last confirmation.
+            let publication = async {
+                let lease_deadline = log.segment_key_lease_deadline().await?;
+                self.update_key_leases(database, |next| {
+                    next.pending_segments = key_sweep::unconfirmed(&next.pending_segments, &batch, |id| id.as_u128());
+                    next.merge(&[RetiredKeyLease { scope: LeaseScope::Unbounded, lease_deadline }], None);
+                    Ok(())
+                }).await
+            }.await;
+            if let Err(error) = publication {
+                record_recovery_error(&mut failure, error);
+                break;
             }
-            let lease_deadline = log.segment_key_lease_deadline().await?;
-            self.update_key_leases(database, |next| {
-                next.pending_segments = key_sweep::unconfirmed(&next.pending_segments, &batch, |id| id.as_u128());
-                next.merge(&[RetiredKeyLease { scope: LeaseScope::Unbounded, lease_deadline }], None);
-                Ok(())
-            }).await?;
+            published.extend(batch);
         }
         failure.map_or(Ok(()), Err)
     }
@@ -2909,6 +2932,7 @@ const MAX_KEY_SWEEP_CAS_ATTEMPTS: usize = 8;
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum KeySweepScope {
+    EndedNode { node: Uuid },
     LivePreBarrier {
         barrier: Uuid,
         head_segment: Uuid,
@@ -3240,27 +3264,8 @@ mod tests {
 
     #[tokio::test]
     async fn finish_segment_drops_bounds_retries_per_pass_and_preserves_pending_backlog() {
-        use std::sync::atomic::{AtomicUsize, Ordering};
-        use logkeeper_contract::{CellId, ClockBounds, DbId, DomainId, PoolId, PoolName, Scope, SegmentId};
-        use rtdb_log::{
-            CellLimits, PoolLog,
-            database_scope::{KeyTombstone, SegmentKeyReconciliation},
-        };
-
-        struct CountingPendingReconciler {
-            calls: AtomicUsize,
-            seen: std::sync::Mutex<Vec<SegmentId>>,
-        }
-        impl SegmentKeyReconciliation for CountingPendingReconciler {
-            fn reconcile(&self, _db: DbId, segment: SegmentId) -> logkeeper_contract::BoxFuture<'_, Result<KeyTombstone>> {
-                self.calls.fetch_add(1, Ordering::SeqCst);
-                self.seen.lock().unwrap().push(segment);
-                Box::pin(async { Ok(KeyTombstone::Pending) })
-            }
-            fn unretired(&self, _db: DbId) -> logkeeper_contract::BoxFuture<'_, Result<Vec<SegmentId>>> {
-                Box::pin(async { Ok(Vec::new()) })
-            }
-        }
+        use logkeeper_contract::{CellId, ClockBounds, DomainId, PoolId, PoolName, Scope, SegmentId};
+        use rtdb_log::{CellLimits, PoolLog};
 
         let db = Uuid::from_u128(906);
         let clock = Arc::new(AuthenticTestClock::new(ClockBounds::DEFAULT));
@@ -3268,10 +3273,6 @@ mod tests {
             cell: CellId::new("test").unwrap(),
             pool: PoolId::new(DomainId::new("dom").unwrap(), PoolName::new("pool").unwrap()),
         };
-        let reconciler = Arc::new(CountingPendingReconciler {
-            calls: AtomicUsize::new(0),
-            seen: std::sync::Mutex::new(Vec::new()),
-        });
         let log = PoolLog::over(
             std::sync::Arc::new(bijection_effects::Host::new()),
             Arc::clone(&clock),
@@ -3280,7 +3281,6 @@ mod tests {
             CellLimits::TEST_DEFAULT,
             scope,
         )
-        .with_segment_key_reconciliation(Arc::clone(&reconciler) as Arc<dyn SegmentKeyReconciliation>)
         .database(db);
 
         let store = rtdb_unit_store::memory::units();
@@ -3298,18 +3298,18 @@ mod tests {
         let pending = records.reconcile_segment_drops(&log).await.unwrap();
         assert_eq!(pending, total, "every unsettled row beyond the per-pass retry cap stays counted");
         assert_eq!(
-            reconciler.calls.load(Ordering::SeqCst),
+            clock.followed.lock().unwrap().len(),
             MAX_SEGMENT_DROP_RETRIES_PER_PASS,
             "one pass retries at most MAX_SEGMENT_DROP_RETRIES_PER_PASS rows",
         );
         let expected_order: Vec<_> = (1..=MAX_SEGMENT_DROP_RETRIES_PER_PASS)
             .map(|i| SegmentId(i as u128))
             .collect();
-        assert_eq!(*reconciler.seen.lock().unwrap(), expected_order, "oldest-first order preserved");
-        reconciler.seen.lock().unwrap().clear();
+        assert_eq!(*clock.followed.lock().unwrap(), expected_order, "oldest-first order preserved");
+        clock.followed.lock().unwrap().clear();
         let reopened = CollectionRecords::new(&store);
         assert_eq!(reopened.reconcile_segment_drops(&log).await.unwrap(), total);
-        let seen = reconciler.seen.lock().unwrap();
+        let seen = clock.followed.lock().unwrap();
         assert_eq!(seen.len(), MAX_SEGMENT_DROP_RETRIES_PER_PASS);
         for i in MAX_SEGMENT_DROP_RETRIES_PER_PASS + 1..=total {
             assert!(seen.contains(&SegmentId(i as u128)));
@@ -4725,6 +4725,7 @@ mod tests {
     /// so tests exercise the real production verification pipeline with zero legacy
     /// `Witnessed` constructors or visibility overrides (F14-07).
     struct AuthenticTestClock {
+        followed: std::sync::Mutex<Vec<logkeeper_contract::SegmentId>>,
         keepers: [(logkeeper_contract::KeeperId, logkeeper_contract::Zone, logkeeper_contract::Signer); 3],
         clock_bounds: logkeeper_contract::ClockBounds,
         raw_at_us: std::sync::atomic::AtomicI64,
@@ -4768,6 +4769,7 @@ mod tests {
                 raw_at_us: std::sync::atomic::AtomicI64::new(0),
                 next_nonce: std::sync::atomic::AtomicU64::new(1),
                 refuse_round: None,
+                followed: Default::default(),
             }
         }
 
@@ -5011,9 +5013,10 @@ mod tests {
             -> logkeeper_contract::BoxFuture<'a, std::result::Result<(), logkeeper_contract::SegmentKeyError>> {
             unimplemented!("clock-only witness test harness")
         }
-        fn follow_retirement<'a>(&'a self, _: &'a logkeeper_contract::DomainId, _: logkeeper_contract::DbId, _: logkeeper_contract::SegmentId)
+        fn follow_retirement<'a>(&'a self, _: &'a logkeeper_contract::DomainId, _: logkeeper_contract::DbId, id: logkeeper_contract::SegmentId)
             -> logkeeper_contract::BoxFuture<'a, std::result::Result<bool, logkeeper_contract::SegmentKeyObservationError>> {
-            unimplemented!("clock-only witness test harness")
+            self.followed.lock().unwrap().push(id);
+            Box::pin(async { Ok(false) })
         }
 
         fn observe_retirement<'a>(&'a self, _: &'a logkeeper_contract::DomainId, _: logkeeper_contract::DbId, _: logkeeper_contract::SegmentId)
@@ -5458,6 +5461,19 @@ mod tests {
         assert!(!clean(true, true, false));
         assert!(!clean(true, false, true));
         assert_eq!(after_page(true, false, Some(false), false, false, false), Swept::Clean);
+    }
+
+    #[test]
+    fn a_recovery_outage_cannot_hide_a_permanent_refusal() {
+        let denied = rtdb_log::log_error(Refusal::StorageDenied {
+            operation: logkeeper_contract::ObjectOperation::Get, object: "secondary".into(),
+        });
+        for first in [Refusal::Unreachable, Refusal::Busy] {
+            let mut failure = Some(rtdb_log::log_error(first));
+            record_recovery_error(&mut failure, denied.clone());
+            record_recovery_error(&mut failure, rtdb_log::log_error(Refusal::Unreachable));
+            assert_eq!(failure, Some(denied.clone()));
+        }
     }
 
     #[test]

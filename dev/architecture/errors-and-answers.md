@@ -8,7 +8,7 @@ The rule below keeps the table complete for four forms. No tool does it for the 
 ## The rule
 
 - When a "no" allows a deletion, the question returns three values, so that "unknown" cannot be written as "no".
-  Examples are `LossRead`, `SegmentKeyState`, `KeyTombstone`, `OrderedHolds` and `Walked`.
+  Examples are `LossRead`, `SegmentKeyState`, `OrderedHolds` and `Walked`.
 - `Refusal::NotFound` says only that a log refused.
   `DatabaseLog::head` and `observe_head` give it for one reason, a register that was read and is empty, and `rtdb_log::no_head` carries that answer on.
 - An error may stand for an answer only where that answer does less: it keeps the data, waits, refuses, or leaves something out of a reply.

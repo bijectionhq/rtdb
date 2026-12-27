@@ -1111,6 +1111,12 @@ struct CreatedKeys {
 }
 
 impl SegmentKeys for CreatedKeys {
+    fn retirement_inventory<'a>(
+        &'a self, domain: &'a logkeeper_contract::DomainId,
+    ) -> std::result::Result<Option<Box<dyn logkeeper_contract::RetirementInventory + 'a>>, logkeeper_contract::SegmentKeyObservationError> {
+        self.home.retirement_inventory(domain)
+    }
+
     fn create<'a>(&'a self, db: &'a DbRef, segment: SegmentId, expected: HeadVersion, key: &'a Key32) -> BoxFuture<'a, std::result::Result<(), SegmentKeyError>> {
         self.created.lock().unwrap().push((segment, *key.as_bytes()));
         self.home.create(db, segment, expected, key)

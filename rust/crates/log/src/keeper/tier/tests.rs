@@ -282,7 +282,9 @@ async fn head_publication_keeps_the_fenced_predecessors_exact_cut() {
     let tier = open(1, &pool);
     let log = tier.log().unwrap();
     let served = tier.scoped_heads().served_database(&log, NodeId(1)).unwrap();
-    let ledger = || crate::served::Revocations::over(log.clone(), log.clone(), served.clone(), keepers.identities());
+    let ledger = || crate::served::Revocations::over(
+        log.clone(), log.clone(), served.clone(), keepers.identities(), log.monotonic().clone(), logkeeper_contract::ClockBounds::DEFAULT,
+    );
     let claim = uuid::Uuid::from_u128(52);
     ledger().serve(claim, logkeeper_contract::SegmentId(5), Lsn(1), logkeeper_contract::ServedClaim { position: Lsn(3) })
         .await.unwrap();
@@ -354,7 +356,9 @@ async fn a_boundary_without_a_member_certificate_writes_nothing() {
     let reader = open(true);
     let log = reader.log().unwrap();
     let served = reader.scoped_heads().served_database(&log, NodeId(1)).unwrap();
-    let ledger = crate::served::Revocations::over(log.clone(), log.clone(), served.clone(), keepers.identities());
+    let ledger = crate::served::Revocations::over(
+        log.clone(), log.clone(), served.clone(), keepers.identities(), log.monotonic().clone(), logkeeper_contract::ClockBounds::DEFAULT,
+    );
     assert!(ledger.serve(uuid::Uuid::from_u128(52), SegmentId(5), Lsn(1), ServedClaim { position: Lsn(3) }).await.is_err());
     assert!(registers.get(&head_key(&served)).await.unwrap().is_none());
 

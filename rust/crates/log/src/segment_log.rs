@@ -3733,7 +3733,7 @@ mod tests {
         let other_epoch = SeatedLog { epoch: WriterEpoch(2), ..seat.clone() };
         assert_eq!(other_epoch.require_settlement(&observed.packets), Err(SegmentLogError::Unavailable));
         assert_eq!(other_epoch.writer.recover_append(&other_epoch.log, s1.id, 2).await,
-            Err(WriteError::Definite(Refusal::Fenced)));
+            Err(Refusal::Fenced.into()));
         assert!(matches!(other_epoch.send_group(
             SealedGroup::raw(&[(seat.segment().genesis.base, KeeperRecord::plain(Bytes::from_static(b"stale"), [2; 32]))]),
             AppendKind::Other, None,

@@ -95,9 +95,12 @@ pub(crate) struct Client {
     worker: Arc<Worker>,
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum Opening { Create, Existing }
+
 impl Client {
     pub(crate) fn open(
-        medium: &Medium, key: Key32, installation: InstallationId, roots: Arc<Roots>, effects: NodePorts,
+        medium: &Medium, key: Key32, installation: InstallationId, roots: Arc<Roots>, effects: NodePorts, opening: Opening,
     ) -> io::Result<Self> {
         let worker = Arc::new(Worker::start()?);
         let mut config = LocalConfig::new(key, installation, scope()?);
@@ -111,14 +114,27 @@ impl Client {
                         timeline: config.ports.monotonic, executor: Host::new(),
                     });
                     let clock = config.ports.monotonic.clone();
-                    (LocalLog::open(&path, config).await, clock)
+                    let log = match opening {
+                        Opening::Create => LocalLog::create(&path, config).await,
+                        Opening::Existing => LocalLog::open(&path, config).await,
+                    };
+                    (log, clock)
                 })?
             }
             #[cfg(feature = "sim")]
             Medium::Memory(memory) => {
                 let memory = memory.clone();
-                let clock = config.ports.monotonic.clone();
-                (worker.run(move || async move { LocalLog::open_memory(&memory, config).await })?, clock)
+                worker.run(move || async move {
+                    if let Some(bound) = config.ports.monotonic.on_current_runtime() {
+                        config.ports.monotonic = bound;
+                    }
+                    let clock = config.ports.monotonic.clone();
+                    let log = match opening {
+                        Opening::Create => LocalLog::create_memory(&memory, config).await,
+                        Opening::Existing => LocalLog::open_memory(&memory, config).await,
+                    };
+                    (log, clock)
+                })?
             }
         };
         Ok(Self { worker, log: log.map_err(io::Error::other)?, monotonic })
@@ -208,6 +224,22 @@ mod tests {
         let cut = database.cut().unwrap();
         drop(database);
         let reopened = crate::EmbeddedDatabase::open_local(&path, config).unwrap();
+        assert_eq!(reopened.cut().unwrap(), cut);
+    }
+
+    #[cfg(feature = "sim")]
+    #[test]
+    fn simulated_keeper_outlives_the_runtime_that_created_the_config() {
+        let simulation = crate::Simulation::over(crate::LocalMemory::new(1, logkeeper_keeper::SimDiskFaults::calm()));
+        let outer = Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
+        let config = outer.block_on(async { crate::EmbeddedConfig::new([1; 16], [2; 32]) });
+        assert!(config.effects.monotonic.parallel());
+        drop(outer);
+        let mut database = crate::EmbeddedDatabase::open_memory(&simulation, config.clone()).unwrap();
+        database.checkpoint().unwrap();
+        let cut = database.cut().unwrap();
+        drop(database);
+        let reopened = crate::EmbeddedDatabase::open_memory(&simulation, config).unwrap();
         assert_eq!(reopened.cut().unwrap(), cut);
     }
 

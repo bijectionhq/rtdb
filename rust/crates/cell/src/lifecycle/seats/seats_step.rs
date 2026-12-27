@@ -138,21 +138,6 @@ pub fn seat_refusal_class(kind: LogRefusalTag) -> SeatRefusalClass {
     }
 }
 
-/// Effective `NotSilent` retry wait: never shorter than either the baseline or rate-adjusted bound.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out >= base_ms && out >= rated_ms,
-        base_ms >= rated_ms ==> out == base_ms,
-        base_ms < rated_ms ==> out == rated_ms,
-))]
-pub fn effective_retry_after_ms(base_ms: u64, rated_ms: u64) -> u64 {
-    if base_ms >= rated_ms {
-        base_ms
-    } else {
-        rated_ms
-    }
-}
-
 /// Whether a held writer may continue serving an observed head (active tenure and unquarantined).
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (has_serving && !is_quarantined),

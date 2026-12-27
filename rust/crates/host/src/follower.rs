@@ -164,7 +164,7 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
     let claims = served_by_pool(&network, &identity, &effects, records.clone(), &cell, &pool)?;
     let opened_media = storage.opened.clone();
     let logs = LogkeeperLogs::over(&identity, &storage.domain, log, heads, records, limits, scale, keeper_verifier,
-        segment_keys, Arc::clone(&storage.key_home.home), None, None, runtime.frame_facts(), &effects, Some(claims.clone()))?;
+        segment_keys, None, None, runtime.frame_facts(), &effects, Some(claims.clone()))?;
     if let Err(error) = logs.refresh_keepers().await {
         tracing::warn!(code = %error.code.name, "The keeper hints could not be read at startup; the follower retries");
     }
