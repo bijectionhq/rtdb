@@ -5,6 +5,8 @@
     "rust/crates/cell/src/lifecycle/placement.rs"
   ],
   "flags": [
+    "--cfg",
+    "cell_model",
     "--no-external-by-default",
     "--triggers-mode",
     "silent"

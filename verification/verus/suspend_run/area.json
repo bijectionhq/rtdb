@@ -1,6 +1,8 @@
 {
   "summary": "A Suspend. The caller is told a fence only after a read shows the head under the suspension of its order. A late park freezes only the head that was read. A failure is told as it came, after the writer that this act seated for the birth record is let go, and a writer of another act is left alone.",
   "flags": [
+    "--cfg",
+    "cell_model",
     "--edition",
     "2024",
     "--no-external-by-default",

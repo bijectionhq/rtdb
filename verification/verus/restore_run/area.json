@@ -1,6 +1,8 @@
 {
   "summary": "What a restore order does from its arrival to the writer. What another caller left pending ends first, and an order whose receipt stands is answered from it, so a repeat starts no second restore. Only an order that was admitted over the head goes to the writer, to a cut that the head holds, and after the state it undoes was forked where that was asked. A lasting refusal is recorded under the key before it is told.",
   "flags": [
+    "--cfg",
+    "cell_model",
     "--edition",
     "2024",
     "--no-external-by-default",

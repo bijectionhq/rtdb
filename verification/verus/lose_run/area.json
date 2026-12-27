@@ -1,6 +1,8 @@
 {
   "summary": "The seal that ends a lost head. It is sent only for a case that was judged over the same version, after the segments are held in the pool, and after every member of the segment before the lost one was asked again if that one is given up too. A caller is told the loss only once the End is certified, the seat is given back and the collection is armed that puts the legal holds of the lost database on record before it frees them. An unknown answer ends the run without another act. From the End to the freed slot an undecided legal hold is in the slot or on the record, and gates its units, whichever run took the steps and wherever one stopped.",
   "flags": [
+    "--cfg",
+    "cell_model",
     "--edition",
     "2024",
     "--no-external-by-default",

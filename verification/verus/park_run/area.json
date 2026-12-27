@@ -1,6 +1,8 @@
 {
   "summary": "The acts of one park. A root is sealed only by the writer that cut it under its fence. A writer whose fence can have been sent gives its seat up before anybody hears how the park ended, and the segment that it left is dropped only after its end is on record. A seal is repeated only for a root that nobody could cut again, and only so often.",
   "flags": [
+    "--cfg",
+    "cell_model",
     "--edition",
     "2024",
     "--no-external-by-default",

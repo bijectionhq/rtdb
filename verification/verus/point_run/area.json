@@ -1,6 +1,8 @@
 {
   "summary": "The point that survives a declared loss. It reaches the hot segment, whose records alone are given up. Or it reaches the segment before that one, after the keepers of that segment gave a recovery nothing, and the hot segment records its end. No older segment is ever given up, and an answer that is no such silence ends the search with nothing given up.",
   "flags": [
+    "--cfg",
+    "cell_model",
     "--edition",
     "2024",
     "--no-external-by-default",

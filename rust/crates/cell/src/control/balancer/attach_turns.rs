@@ -12,9 +12,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_effects::actor::contract::ActorCore;
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, cell_model))]
 use rtdb_effects::actor::contract::Law;
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, cell_model))]
 use vstd::{
     laws_cmp::{obeys_cmp, obeys_cmp_ord, obeys_cmp_partial_ord, obeys_partial_cmp_spec_properties},
     laws_eq::obeys_eq_spec_properties,
@@ -45,7 +45,7 @@ pub(super) struct StartScan<K, S> {
     pub(super) scan: S,
 }
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, cell_model))]
 verus! {
     /// Two pool names compare equal under the key order.
     pub(super) open spec fn same<K: Ord>(a: K, b: K) -> bool { a.cmp_spec(&b) is Equal }
@@ -327,17 +327,17 @@ verus! {
     }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, cell_model), verus_verify)]
 impl<K: Ord + Clone, S: Default> AttachTurns<K, S> {
     /// No pool is known yet.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures named::<K>() ==> out.holds(Multiset::empty())))]
+    #[cfg_attr(all(verus_keep_ghost, cell_model), verus_spec(out => ensures named::<K>() ==> out.holds(Multiset::empty())))]
     pub(super) fn new() -> Self {
         Self { idle: BTreeMap::new(), busy: BTreeSet::new() }
     }
 
     /// Every present pool is busy afterwards, and the scans that start are those of the present pools that were not. Each
     /// goes on from where the last one of its pool stood.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, cell_model), verus_spec(out =>
         ensures
             ordered(&self.idle, &self.busy) ==> {
                 &&& ordered(&out.0.idle, &out.0.busy)
@@ -350,11 +350,11 @@ impl<K: Ord + Clone, S: Default> AttachTurns<K, S> {
         let Self { mut idle, mut busy } = self;
         let mut present = present;
         let mut started = Vec::new();
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(all(verus_keep_ghost, cell_model))]
         proof_decl! { let ghost all = present@; let ghost were = busy@; let ghost stood = idle@; let ghost sound = ordered(&idle, &busy); }
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(all(verus_keep_ghost, cell_model))]
         proof! { if sound { assert(obeys_cmp::<&K>()); } }
-        #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+        #[cfg_attr(all(verus_keep_ghost, cell_model), verus_spec(
             invariant
                 sound ==> ordered(&idle, &busy),
                 sound ==> forall|k: K| #[trigger] has_map(stood, k) && !has_set(busy@, k)
@@ -367,12 +367,12 @@ impl<K: Ord + Clone, S: Default> AttachTurns<K, S> {
             decreases present.len(),
         ))]
         while !present.is_empty() {
-            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+            #[cfg(all(verus_keep_ghost, cell_model))]
             proof_decl! { let ghost listed = present@; let ghost ran = busy; let ghost before_idle = idle; let ghost begun = started@; }
             let pool = present.pop().unwrap();
-            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+            #[cfg(all(verus_keep_ghost, cell_model))]
             proof_decl! { let ghost taken = pool; }
-            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+            #[cfg(all(verus_keep_ghost, cell_model))]
             proof! {
                 if sound { assert(obeys_cmp::<&K>()); }
                 assert(listed =~= present@.push(taken));
@@ -392,11 +392,11 @@ impl<K: Ord + Clone, S: Default> AttachTurns<K, S> {
             if !busy.contains(&pool) {
                 let scan = idle.remove(&pool).unwrap_or_default();
                 let name = pool.clone();
-                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                #[cfg(all(verus_keep_ghost, cell_model))]
                 proof! { if sound { assert(cloned(taken, name)); assert(same(taken, name)); } }
                 busy.insert(name);
                 started.push(StartScan { pool, scan });
-                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                #[cfg(all(verus_keep_ghost, cell_model))]
                 proof! {
                     if sound {
                         assert(!has_set(ran@, taken));
@@ -474,7 +474,7 @@ impl<K: Ord + Clone, S: Default> AttachTurns<K, S> {
                     }
                 }
             } else {
-                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                #[cfg(all(verus_keep_ghost, cell_model))]
                 proof! {
                     if sound {
                         assert forall|k: K| #[trigger] in_seq(all, k) implies in_seq(present@, k) || has_set(busy@, k) by {
@@ -488,7 +488,7 @@ impl<K: Ord + Clone, S: Default> AttachTurns<K, S> {
                 }
             }
         }
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(all(verus_keep_ghost, cell_model))]
         proof! {
             if sound {
                 let taken = |k: K| has_set(busy@, k) && in_seq(all, k);
@@ -504,13 +504,13 @@ impl<K: Ord + Clone, S: Default> AttachTurns<K, S> {
     }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, cell_model), verus_verify)]
 impl<K: Ord + Clone, S: Default> ActorCore<PoolNews<K, S>, StartScan<K, S>> for AttachTurns<K, S> {
     fn step(self, message: PoolNews<K, S>) -> (Self, Vec<StartScan<K, S>>) {
         match message {
             PoolNews::Review(present) => {
                 let out = self.review(present);
-                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                #[cfg(all(verus_keep_ghost, cell_model))]
                 proof! {
                     assert forall|running: Multiset<StartScan<K, S>>| #[trigger] self.holds(running)
                         implies out.0.holds(running.add(out.1@.to_multiset())) by {
@@ -521,15 +521,15 @@ impl<K: Ord + Clone, S: Default> ActorCore<PoolNews<K, S>, StartScan<K, S>> for 
             }
             PoolNews::Scanned { pool, scan } => {
                 let Self { mut idle, mut busy } = self;
-                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                #[cfg(all(verus_keep_ghost, cell_model))]
                 proof_decl! { let ghost before_busy = busy; let ghost before_idle = idle; let ghost given = pool; }
-                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                #[cfg(all(verus_keep_ghost, cell_model))]
                 proof! { if named::<K>() { assert(obeys_cmp::<&K>()); } }
                 if busy.remove(&pool) {
                     idle.insert(pool, scan);
                 }
                 let out = (Self { idle, busy }, Vec::new());
-                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                #[cfg(all(verus_keep_ghost, cell_model))]
                 proof! {
                     assert forall|running: Multiset<StartScan<K, S>>, done: StartScan<K, S>|
                         #[trigger] self.holds(running) && running.count(done) > 0 && #[trigger] Self::answers(done, message)

@@ -1,6 +1,8 @@
 {
   "summary": "The acts of one seat. It sends one seal, and only over the head that it was decided on, with the standing that its grant was judged from, no lost ledger entry, its root kept, and what a writer opens from read below it, while this node holds no writer. A writer whose replay met an equivocation, or that the head does not find, is closed and never seated.",
   "flags": [
+    "--cfg",
+    "cell_model",
     "--edition",
     "2024",
     "--no-external-by-default",

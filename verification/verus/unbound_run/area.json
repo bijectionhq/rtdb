@@ -1,6 +1,8 @@
 {
   "summary": "The timer that ends a database nobody was told of. It asks for the fence of an unborn id or for the End of a born one only after it heard that no name, attach, discard, other pool or loss of another database has the id, and that the caller for whom the id is kept had its time by the keepers' clocks. A birth that wins against the fence keeps its slot and is judged from the start. An id under which nothing was written stays free.",
   "flags": [
+    "--cfg",
+    "cell_model",
     "--edition",
     "2024",
     "--no-external-by-default",

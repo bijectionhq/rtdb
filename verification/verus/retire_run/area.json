@@ -1,6 +1,8 @@
 {
   "summary": "The last step of a Move at its source. The source's copies go only over a head that the destination adopted, and the Move is taken off the head only after they are gone. The source is marked only once no head selects the Move. A release without an answer is read for, and a repeat after it removes nothing.",
   "flags": [
+    "--cfg",
+    "cell_model",
     "--edition",
     "2024",
     "--no-external-by-default",

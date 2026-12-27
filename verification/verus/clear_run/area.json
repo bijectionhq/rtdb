@@ -1,6 +1,8 @@
 {
   "summary": "The clearance of a quarantine. The mark goes only off the head that was read again after the exact successor of the held batch stood, and only with the bound that the keepers verified. A late clearance takes no other incident's mark. Nothing follows a write without an answer, and a repeat goes on from the head that stands.",
   "flags": [
+    "--cfg",
+    "cell_model",
     "--edition",
     "2024",
     "--no-external-by-default",

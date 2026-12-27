@@ -1,6 +1,8 @@
 {
   "summary": "The settlement of an End seal, for drops, terminal seals, splits and declared losses. A caller is told an End only if it selects the envelope of this act, and a refusal only if the act ends nothing, now or later. After a send without an answer the head is read, and a head that did not move takes the same envelope again a bounded number of times. Where nothing settles it the caller hears that the outcome is open. A late or repeated send never ends the head twice.",
   "flags": [
+    "--cfg",
+    "cell_model",
     "--edition",
     "2024",
     "--no-external-by-default",

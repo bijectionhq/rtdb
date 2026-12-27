@@ -1,6 +1,8 @@
 {
   "summary": "The Hot seal of a takeover. This node holds a writer only when the log answered its seal. A send without an answer is read for before the next one, a head at another version ends the takeover, and a handoff seals no version but the one that was handed over.",
   "flags": [
+    "--cfg",
+    "cell_model",
     "--edition",
     "2024",
     "--no-external-by-default",
@@ -45,8 +47,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/seats/hot_run.rs",
-          "find": "    Next::Ask(act, HotRun { more, pinned, stage })\n}\n\n#[cfg_attr(all(verus_keep_ghost, not(feature = \"verus\")), verus_spec(out => ensures out == again",
-          "replace": "    Next::Ask(act, HotRun { more, pinned: false, stage })\n}\n\n#[cfg_attr(all(verus_keep_ghost, not(feature = \"verus\")), verus_spec(out => ensures out == again"
+          "find": "    Next::Ask(act, HotRun { more, pinned, stage })\n}\n\n#[cfg_attr(all(verus_keep_ghost, cell_model), verus_spec(out => ensures out == again",
+          "replace": "    Next::Ask(act, HotRun { more, pinned: false, stage })\n}\n\n#[cfg_attr(all(verus_keep_ghost, cell_model), verus_spec(out => ensures out == again"
         }
       ],
       "expect": [

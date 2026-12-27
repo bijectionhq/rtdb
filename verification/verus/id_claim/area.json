@@ -1,6 +1,8 @@
 {
   "summary": "A birth and an import from a lost region that want one id. The birth writes its record and then looks at the route, the import reserves the route and then looks for a record, so at most one of them writes in storage. Whoever fences the id takes it like a birth, so no import is fenced off. All take the steps of production, over every order of their acts.",
   "flags": [
+    "--cfg",
+    "cell_model",
     "--edition",
     "2024",
     "--no-external-by-default",

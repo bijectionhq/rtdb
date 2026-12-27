@@ -1,6 +1,8 @@
 {
   "summary": "Where a Drop ends a database. A parked head ends at the position that it records. A Hot head ends only after a fence of its segment: at the batch that the fence shows, if nothing was committed after the order, or at a batch of a disputed segment that the head itself admits. A corroborated held batch goes first. The next place is tried only after the head refused the one before, never after silence.",
   "flags": [
+    "--cfg",
+    "cell_model",
     "--edition",
     "2024",
     "--no-external-by-default",

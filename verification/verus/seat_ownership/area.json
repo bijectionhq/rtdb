@@ -8,6 +8,8 @@
     "rust/crates/cell/src/decide/quiet_window.rs"
   ],
   "flags": [
+    "--cfg",
+    "cell_model",
     "--no-external-by-default",
     "--triggers-mode",
     "silent",

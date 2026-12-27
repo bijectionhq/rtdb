@@ -1,6 +1,8 @@
 {
   "summary": "How the desk takes an open attach of a prepared fork to its end. The attach is read again after its reservation, and one whose fork ended gives up what was reserved before its caller hears of it. The head moves before the route is published, the source is marked before the attach is recorded as ended, and only a recorded attach is told as done.",
   "flags": [
+    "--cfg",
+    "cell_model",
     "--edition",
     "2024",
     "--no-external-by-default",

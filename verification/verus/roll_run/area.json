@@ -1,6 +1,8 @@
 {
   "summary": "The acts of a due roll. The segment is sealed onto fresh members, and a fresh writer opens above it, only after this node gave up the seat of the old writer. A fresh writer is seated only once the head was found to name it, and is closed otherwise. A roll that ends well leaves a seated writer whose segment is not fenced, or says that this node holds none.",
   "flags": [
+    "--cfg",
+    "cell_model",
     "--edition",
     "2024",
     "--no-external-by-default",

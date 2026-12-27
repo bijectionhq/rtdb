@@ -1,6 +1,8 @@
 {
   "summary": "An attempt to bear a database under its turn. Its timer stands before anything else, a fresh id is looked up in storage before its record is written, and nothing of the database is in storage before the record has the id. A birth that takes a name is told only once it is published, and only then is its timer cleared.",
   "flags": [
+    "--cfg",
+    "cell_model",
     "--edition",
     "2024",
     "--no-external-by-default",

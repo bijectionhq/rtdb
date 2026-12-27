@@ -1,6 +1,8 @@
 {
   "summary": "What the repeat of a restore order is told. A rewind is answered only with the timers of its head in step, where this pool keeps them, and that there is no such restore is said only when both kinds of record were read. That the head shows what the records name stays with the callers.",
   "flags": [
+    "--cfg",
+    "cell_model",
     "--edition",
     "2024",
     "--no-external-by-default",

@@ -1,6 +1,8 @@
 {
   "summary": "How an attempt bears a database behind its edge on the parent. The edge is open before the image is written, and closes only over a head that stands or an attempt that was given up. A prepared fork has its timer before its pool is read as open, its parent is judged again behind the edge, and its record takes the id before anything of it is stored.",
   "flags": [
+    "--cfg",
+    "cell_model",
     "--edition",
     "2024",
     "--no-external-by-default",

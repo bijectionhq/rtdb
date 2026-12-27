@@ -1,6 +1,8 @@
 {
   "summary": "The publication of a birth. A database is born with a mark on its head that nobody was told of it. After the name is bound, one compare on the head takes the mark away, and only then does a caller hear \"born\". The timer ends only a head that has the mark, by the same compare. So whoever was told \"born\" has a database that this timer never ends, in every order of the timer, two attempts and other writers of the head, with a stop after each step. A restore goes on only after the fork that keeps its history was born.",
   "flags": [
+    "--cfg",
+    "cell_model",
     "--edition",
     "2024",
     "--no-external-by-default",

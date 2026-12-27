@@ -1,6 +1,8 @@
 {
   "summary": "The acts by which an import bears its replacement. The replacement's root is published only after the source's open erases are on record, and its head stands only on such a root. A publication without an answer is settled by a look, and a replacement that is disposed is never born again.",
   "flags": [
+    "--cfg",
+    "cell_model",
     "--edition",
     "2024",
     "--no-external-by-default",

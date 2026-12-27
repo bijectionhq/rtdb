@@ -1,6 +1,8 @@
 {
   "summary": "How a restore ends on the parked head that a node holds. A new one goes to the writer only over the head that its order was judged on: the same version, parked, under the suspension that the order names, with no commit that it did not see and none that the kept copy of the undone state lacks. One that another caller left is decided by the writer. Either is told as done only when a restored head has its timers.",
   "flags": [
+    "--cfg",
+    "cell_model",
     "--edition",
     "2024",
     "--no-external-by-default",

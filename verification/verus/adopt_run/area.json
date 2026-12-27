@@ -1,6 +1,8 @@
 {
   "summary": "The adoption of a parked database by the destination of its Move. The seal is sent only over a checked cut. Whatever it answered, the head read back decides. The route is published only over an adopted head whose dues are armed, and the Move counts as lost only where another seal stands right after the cut. A repeat hands over the same head.",
   "flags": [
+    "--cfg",
+    "cell_model",
     "--edition",
     "2024",
     "--no-external-by-default",

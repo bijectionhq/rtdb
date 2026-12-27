@@ -1,6 +1,8 @@
 {
   "summary": "A Drop under the turn of its database. The End is sent only over a head that was read after everything that another caller left was finished, or over a head under a restore that nobody can finish. The order was made over the standing of that head, and the holds of the database were listed. A repeat is told the Drop that ended the database. A failure is told as it came.",
   "flags": [
+    "--cfg",
+    "cell_model",
     "--edition",
     "2024",
     "--no-external-by-default",

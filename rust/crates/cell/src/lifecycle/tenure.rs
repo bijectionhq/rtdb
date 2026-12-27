@@ -11,7 +11,7 @@
 
 #![allow(unexpected_cfgs)]
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, cell_model))]
 use crate::ownership::Named;
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 use rtdb_log::scoped_head::Named;
@@ -247,7 +247,7 @@ impl Serving {
 }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, cell_model), verus_spec(out =>
     ensures out == match named { Some(named) => Some(named.at()), None => None },
 ))]
 fn epoch_of(named: Option<Named>) -> Option<u64> {
@@ -258,7 +258,7 @@ fn epoch_of(named: Option<Named>) -> Option<u64> {
 }
 
 /// Whether the head that `named` a pre-warmed target begins a tenure above the predecessor it was staged on.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, cell_model), verus_spec(out =>
     ensures out == (named is Some && predecessor < named->Some_0.at()),
 ))]
 pub fn begins_after(predecessor: u64, named: Option<Named>) -> bool {
@@ -266,10 +266,10 @@ pub fn begins_after(predecessor: u64, named: Option<Named>) -> bool {
 }
 
 // The areas state what a head names. The crate's own Verus build has no contract for it, and does not read this block.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, cell_model), verus_verify)]
 impl Serving {
     /// Joins the epoch of the writer that occupies a seat with the evidence that one head names it.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, cell_model), verus_spec(out =>
         ensures
             out is Some == (occupied is Some && named is Some && occupied->Some_0 == named->Some_0.at()),
             out matches Some(serving) ==> occupied == Some(serving.at()),

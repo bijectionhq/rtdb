@@ -1,6 +1,8 @@
 {
   "summary": "The discard of a reserved fork. Its claim stands in the disposition, over a birth record that names exactly its fork, before it fences the id or ends what was born under it. The caller hears only of an end that this discard made and that is recorded. A fork that an attach has is refused, and one that expired gets no birth record. A retry goes on from the claim or the record.",
   "flags": [
+    "--cfg",
+    "cell_model",
     "--edition",
     "2024",
     "--no-external-by-default",

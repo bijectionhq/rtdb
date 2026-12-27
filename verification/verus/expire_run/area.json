@@ -1,6 +1,8 @@
 {
   "summary": "The expiry of a reserved fork. The timer, an attach and a discard compete for the disposition of the fork, and the timer asks for an End only after the disposition says that the fork expired. So whoever was told \"attached\" has a fork that no expiry ends, and whoever was refused has one that was given up or has ended, in every order of the timer, two attempts at the attach and a discard, with a stop after each step. An attach that goes on is ended only where it cannot place its fork any more. The model follows the shipped `may_follow` and `attach_step`.",
   "flags": [
+    "--cfg",
+    "cell_model",
     "--edition",
     "2024",
     "--no-external-by-default",

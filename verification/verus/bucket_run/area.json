@@ -1,6 +1,8 @@
 {
   "summary": "The acts by which a recovery bucket ends. Its keys are destroyed only once a round of the keepers' clock says for certain that its expiry has passed, and it is closed only once both regions answered that the keys are gone. An answer that is not known keeps the bucket.",
   "flags": [
+    "--cfg",
+    "cell_model",
     "--edition",
     "2024",
     "--no-external-by-default",

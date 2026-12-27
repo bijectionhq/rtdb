@@ -1,6 +1,8 @@
 {
   "summary": "The acts that bind one source of a lost region to its one replacement. The source's record is created only for an id that was free under its reserved route and that the claim vouches for. An id that is used is given back, and the source stays free for another one.",
   "flags": [
+    "--cfg",
+    "cell_model",
     "--edition",
     "2024",
     "--no-external-by-default",

@@ -1,6 +1,8 @@
 {
   "summary": "What a replay of a fork hears of its child. The birth is read before the end, and the end before anything that speaks of the id, so an ended child is never told as a spent id. A caller that names the parent hears of an end without a birth, or of a spent id, only if no record of the child names another origin. It hears of no such fork only after the birth record, the disposition and the lineage registers were read.",
   "flags": [
+    "--cfg",
+    "cell_model",
     "--edition",
     "2024",
     "--no-external-by-default",

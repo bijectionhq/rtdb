@@ -10,7 +10,7 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_effects::plan::{Next, Plan};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, cell_model))]
 use {rtdb_effects::plan::contract::{Law, fewer, leads}, vstd::prelude::*};
 
 /// How often a publisher reads the head again after another writer moved it.
@@ -75,7 +75,7 @@ pub struct BindRun {
 
 pub type Turn<S, L, F> = Next<Act<S, L>, BindRun, Result<(), Unborn<F>>>;
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, cell_model))]
 verus! {
 
 // The facts about the database. They have no definition, so whatever is proved holds for every history.
@@ -157,7 +157,7 @@ impl<S, L, F> Law<Act<S, L>, Told<S, L, F>, Result<(), Unborn<F>>> for BindRun {
 }
 
 /// Publishes the born database. `named` says that its name leads to it already.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, cell_model), verus_spec(out =>
     ensures
         (named ==> bound()) ==> leads::<Act<S, L>, Told<S, L, F>, Result<(), Unborn<F>>, BindRun>(out, ()),
         out == if named { next::<S, L, F>(Act::Look, Stage::Looking, READS_AGAIN) }
@@ -171,10 +171,10 @@ pub fn begin<S, L, F>(named: bool) -> Turn<S, L, F> {
     }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, cell_model), verus_verify)]
 impl BindRun {
     /// The next act after `told`, or the end.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, cell_model), verus_spec(out =>
         ensures
             forall|act: Act<S, L>| #[trigger] self.asks(act) && #[trigger] answered(act, told)
                 ==> leads::<Act<S, L>, Told<S, L, F>, Result<(), Unborn<F>>, BindRun>(out, ()),
@@ -218,7 +218,7 @@ impl BindRun {
     }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, cell_model), verus_verify)]
 impl<S, L, F> Plan<Act<S, L>, Told<S, L, F>, Result<(), Unborn<F>>> for BindRun {
     fn step(self, answer: Told<S, L, F>) -> Turn<S, L, F> {
         self.on(answer)

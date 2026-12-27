@@ -1,6 +1,8 @@
 {
   "summary": "The acts of a wake. It keeps the writer that this node holds, or seats one only over a head that it has just read, that its basis reaches and whose standing it read after it with no Resume pending. A head that moved is read again first, at most as often as the wake may. A writer whose report failed is released before the wake answers, and one that equivocated ends the wake with the incident on record.",
   "flags": [
+    "--cfg",
+    "cell_model",
     "--edition",
     "2024",
     "--no-external-by-default",
