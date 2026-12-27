@@ -18,6 +18,7 @@ mod interests;
 mod pending_due;
 mod relational_reads;
 mod snapshot_edits;
+mod spatial_filters;
 mod spatial_fusion;
 mod spatial_replay;
 mod stepped_pages;
@@ -10646,6 +10647,9 @@ fn each_page_operator_reaches_a_row_at_a_place_that_no_request_names() {
         let Mutation::Put { table, mut row } = put(id, "fox", operator_cases::UNIT) else { unreachable!() };
         row.place = place.to_vec();
         row.expires = Some(Instant::At(expires));
+        row.columns.insert("point".into(), Term::Value(Value::Point {
+            lon: rtdb_typed::model::F64(f64::from(id)), lat: rtdb_typed::model::F64(0.0),
+        }));
         for column in ["n", "unindexed"] { row.columns.insert(column.into(), Term::Value(Value::Int64(i64::from(id)))); }
         Mutation::Put { table, row }
     };

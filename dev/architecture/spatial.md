@@ -208,6 +208,29 @@ The cursor digest binds both selections, indexes, projections and overlays, the 
 A within-page position also binds the left fact's place, id, valid interval, origin and score.
 An adapter exposing a continuation to an untrusted caller must authenticate the complete cursor.
 
+## Typed spatial filters
+
+`Filter::Spatial` names a point or geometry column and a `SpatialArea`.
+The public filter and ranked query share the area messages in `data/types.proto`.
+Both use the same WGS84 scorer for closed boxes, point and geometry radii, intersections and unbounded nearest queries.
+A filter asks whether the scorer returns a hit, so `Knn` admits every scoreable location without changing row order.
+Null stays unknown through negation.
+An empty geometry has no hit.
+
+For Count, Aggregate and Rows, the reader looks through conjunctions for a spatial leaf whose column has a declared spatial index.
+A disjunction or negation alone gives no such guarantee.
+The probe seeks the complete area, including reaching ancestor cells and the outermost radius.
+Each posting must meet the cover and pass the other covered conjuncts before it nominates a row version.
+The reader records every sought range, including misses, and resolves each key once at the captured cut.
+It keeps the visible valid pieces of nominated versions, suppresses edited keys and merges admitted staged images.
+Prepared scorers check the full predicate before counting, grouping or applying the requested row order and keyset.
+Without a usable index the reader checks the selected rows directly.
+A projection that includes expired rows uses the primary reader because spatial postings only expose live versions.
+
+Change interests retain the geofence column even if the caller projects it away.
+Selection evaluates each visible image before projection, so entry, update and exit use the same predicate as a read.
+A keys-only deletion with no readable predecessor remains a possible match.
+
 ## Remaining adapter requirements
 
 A typed read's adapter supplies a `SpatialArea` and may filter on any subset of declared `filter_fields` (equality, membership or covered predicates).

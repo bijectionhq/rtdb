@@ -94,6 +94,7 @@ pub mod filter {
         Not(Box<Filter>),
         PlaceSet { membership: IndexedMembership, residual: Option<Box<Filter>> },
         PlaceSetUnion { union: PlaceSetUnion, residual: Option<Box<Filter>> },
+        Spatial { column: u64, area: u64 },
     }
     }
 }

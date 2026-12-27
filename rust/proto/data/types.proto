@@ -417,6 +417,54 @@ enum KeysetSide {
 // One value per order key, then the row's _id.
 message Keyset { repeated TypedValue values = 1; }
 
+// A closed WGS84 box. It crosses the antimeridian when west exceeds east.
+// Longitudes 180 and -180 name one meridian, and a box that reaches a pole holds it.
+message Within {
+  optional double west = 1;
+  optional double south = 2;
+  optional double east = 3;
+  optional double north = 4;
+}
+// Hits rank by geodesic distance on the WGS84 ellipsoid, within radius_m metres.
+message Near {
+  optional double lon = 1;
+  optional double lat = 2;
+  optional double radius_m = 3;
+}
+// Hits rank by geodesic distance on the WGS84 ellipsoid from a WGS84 XY geometry's nearest part.
+// Omit radius_m for unbounded nearest neighbours.
+message NearGeometry {
+  bytes wkb = 1;
+  optional double radius_m = 2;
+}
+// The stored geometry is the first operand.
+// Empty geometries never match.
+enum SpatialRelation {
+  SPATIAL_RELATION_INTERSECTS = 0;
+  SPATIAL_RELATION_WITHIN = 1;
+  SPATIAL_RELATION_COVERED_BY = 2;
+  SPATIAL_RELATION_CONTAINS = 3;
+  SPATIAL_RELATION_COVERS = 4;
+  SPATIAL_RELATION_TOUCHES = 5;
+  SPATIAL_RELATION_CROSSES = 6;
+  SPATIAL_RELATION_OVERLAPS = 7;
+  SPATIAL_RELATION_EQUALS = 8;
+}
+message Intersects {
+  // ISO XY WKB in WGS84 longitude and latitude. Edges are great elliptic arcs,
+  // and a polygon's interior lies to the left of its rings.
+  bytes wkb = 1;
+  // Only Intersects may admit geometries within a closed geodesic distance in metres.
+  optional double distance_m = 2;
+  // Defaults to Intersects.
+  optional SpatialRelation relation = 3;
+}
+// Every point, ranked by geodesic distance on the WGS84 ellipsoid.
+message Knn {
+  optional double lon = 1;
+  optional double lat = 2;
+}
+
 message Filter {
   message Compare {
     Column column = 1;
@@ -489,6 +537,18 @@ message Filter {
     repeated Selector selectors = 1;
     Filter residual = 2;
   }
+  // Exact membership in an area, without ranking. A null field is unknown.
+  message Spatial {
+    string column = 1;
+    oneof area {
+      Within within = 2;
+      Near near = 3;
+      Intersects intersects = 4;
+      Knn knn = 5;
+      NearGeometry near_geometry = 6;
+      Within covered_by_box = 7;
+    }
+  }
   reserved 12;
   reserved "cleared";
   oneof filter {
@@ -503,6 +563,7 @@ message Filter {
     Filter not = 9;
     PlaceSet place_set = 10;
     PlaceSetUnion place_set_union = 11;
+    Spatial spatial = 13;
   }
 }
 

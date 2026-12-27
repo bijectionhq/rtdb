@@ -22,7 +22,7 @@ impl fmt::Display for MistypedOperand {
         match self.fault {
             Fault::Operand { wants, given } => write!(f, "The operand for column {column} must be {wants:?}, and it is {given:?}"),
             Fault::Item { wants, given } => write!(f, "The operand for an item of column {column} must be {wants:?}, and it is {given:?}"),
-            fault @ (Fault::NoList(kind) | Fault::NoPrefix(kind) | Fault::NoOrder(kind)) =>
+            fault @ (Fault::NoList(kind) | Fault::NoPrefix(kind) | Fault::NoOrder(kind) | Fault::NoSpatial(kind)) =>
                 write!(f, "Column {column} is {kind:?}, and {}", test_requirement(fault)),
             Fault::Length { wants, given } => write!(f, "The operand for column {column} must be a vector of {wants} components, and it has {given}"),
             fault @ (Fault::UnknownField | Fault::MissingField | Fault::NullWithin | Fault::NotCanonical) =>
@@ -33,6 +33,7 @@ impl fmt::Display for MistypedOperand {
 
 fn test_requirement(fault: Fault) -> &'static str {
     match fault {
+        Fault::NoSpatial(_) => "a spatial test needs a point or geometry",
         Fault::NoList(_) => "a containment test needs a list",
         Fault::NoPrefix(_) => "a prefix test needs text, bytes or an id",
         _ => "a range test needs a column with an order",
@@ -182,6 +183,12 @@ impl Filter {
             }
             Self::Contains { column, value } => (column, contained(column.shown(def)?.as_ref(), value)),
             Self::Prefix { column, prefix } => (column, kind::begun(Kind::of_type(column.shown(def)?.as_ref()), Kind::of_value(prefix))),
+            Self::Spatial { column, .. } => {
+                let ty = def.readable_type(column)?;
+                return (!matches!(ty, ColumnType::Point | ColumnType::Geometry)).then(|| MistypedOperand {
+                    column: Column::Field(column.clone()), fault: Fault::NoSpatial(Kind::of_type(ty)),
+                });
+            }
             Self::IsNull(_) | Self::PlaceSet { .. } | Self::PlaceSetUnion { .. } => return None,
             Self::And(_) | Self::Or(_) | Self::Not(_) | Self::Keyset { .. } => return self.nested_operand(def),
         };

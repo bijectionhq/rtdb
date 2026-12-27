@@ -56,7 +56,9 @@ use vstd::prelude::*;
 /// Encoder 22 wrote series blocks of the form `RTDBTS03`, which had room for null cells and for a mask of their own.
 /// Encoder 23 kept coordinates of declared columns beside the signed address of a row.
 /// Encoder 24 keyed typed spatial postings by a partition tuple instead of storing filter fields in the payload.
-pub const FOLD_ENCODER: u64 = 26;
+/// Encoder 25 encoded SQL spatial indexes as partition-keyed postings instead of inline payload filter fields.
+/// Encoder 26 persisted typed transaction filters without spatial predicates in `outcome.proto`.
+pub const FOLD_ENCODER: u64 = 27;
 
 /// Gives a build that folds with `own` the body of a base that names encoder `named`. The error is the foreign encoder.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

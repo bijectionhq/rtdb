@@ -4,7 +4,7 @@
 //! Every-place reads and feeds require the current writer epoch or unrestricted Read over the database.
 //! An epoch-free Submit using an every-place guard also needs Write and an explicit SPAN grant.
 //!
-//! Evaluation follows SQL: a comparison, membership, prefix or containment test with a `Null` side is unknown, `Not`
+//! Evaluation follows SQL: a comparison, membership, prefix, containment or spatial test with a `Null` side is unknown, `Not`
 //! keeps it unknown, and a row is selected only when the whole predicate is true. `IsNull` is the only test that asks
 //! for a `Null`. A guard is judged with exactly this meaning.
 
@@ -48,7 +48,7 @@ pub(crate) mod places;
 mod unmet;
 mod valid;
 
-pub(crate) use {cells::Page, mask::masked};
+pub(crate) use {cells::Page, leaf::SpatialTests, mask::masked};
 use meaning::{Address, may_hold};
 pub use named::{NamedPlaces, Names};
 pub use shape::Asked;
@@ -259,6 +259,8 @@ pub enum Filter {
     PlaceSet { membership: IndexedMembership, residual: Option<Box<Filter>> },
     /// Resolve the union of independently selected membership intervals at the read cut.
     PlaceSetUnion { union: PlaceSetUnion, residual: Option<Box<Filter>> },
+    /// The field meets the same WGS84 area as a spatial page, independent of rank.
+    Spatial { column: String, area: crate::query::SpatialArea },
 }
 
 fn collect_column_field(column: &Column, out: &mut BTreeSet<String>) {
@@ -282,6 +284,7 @@ pub fn collect_filter_fields(filter: &Filter, out: &mut BTreeSet<String>) {
         | Filter::Prefix { column, .. }
         | Filter::IsNull(column)
         | Filter::Contains { column, .. } => collect_column_field(column, out),
+        Filter::Spatial { column, .. } => { out.insert(column.clone()); }
         Filter::Keyset { order, .. } => order.iter().for_each(|key| collect_column_field(&key.column, out)),
         Filter::And(terms) | Filter::Or(terms) => collect_filter_terms(terms, out),
         Filter::Not(inner) => collect_filter_fields(inner, out),
@@ -445,6 +448,7 @@ impl Filter {
         match self {
             Self::Compare { column, .. } | Self::In { column, .. } | Self::Prefix { column, .. }
             | Self::IsNull(column) | Self::Contains { column, .. } => admits(column),
+            Self::Spatial { column, .. } => admits(&Column::Field(column.clone())),
             Self::Keyset { order, .. } => admits(&Column::Id) && order.iter().all(|key| admits(&key.column)),
             Self::And(terms) | Self::Or(terms) => terms.iter().all(|term| term.references_only(admits)),
             Self::Not(term) => term.references_only(admits),
@@ -488,6 +492,10 @@ impl Filter {
             Self::Compare { column, .. } | Self::Prefix { column, .. } | Self::IsNull(column) | Self::Contains { column, .. } => {
                 column.check(def).map(drop)
             }
+            Self::Spatial { column, area } => {
+                Column::Field(column.clone()).check(def)?;
+                area.check_predicate()
+            }
             Self::In { column, values } => Self::check_in(column, values.len(), def),
             Self::Keyset { order, key, .. } => Self::check_keyset(order, key.0.len(), def),
             Self::And(nested) | Self::Or(nested) => Self::check_compound(nested, def, terms),
@@ -515,6 +523,18 @@ impl Filter {
             return Err("A conjunction or disjunction holds at least one term".to_owned());
         }
         nested.iter().try_for_each(|term| term.check_within(def, terms))
+    }
+
+    /// A spatial leaf requires the exact geometry evaluator, even below a disjunction or negation.
+    pub fn has_spatial(&self) -> bool {
+        match self {
+            Self::Spatial { .. } => true,
+            Self::And(terms) | Self::Or(terms) => terms.iter().any(Self::has_spatial),
+            Self::Not(term) => term.has_spatial(),
+            Self::PlaceSet { residual, .. } | Self::PlaceSetUnion { residual, .. } =>
+                residual.as_deref().is_some_and(Self::has_spatial),
+            _ => false,
+        }
     }
 
     /// Whether some part of the filter selects places, which no row test decides.
@@ -1369,5 +1389,62 @@ mod witness_tests {
         let mut previous_layout = encoded;
         previous_layout[12] = 6;
         assert!(WitnessEvidence::<WitnessSelection, SummaryWitness>::decode(&previous_layout).is_err());
+    }
+}
+
+#[cfg(test)]
+mod spatial_tests {
+    use super::*;
+    use crate::{model::{ColumnDef, F64}, query::{SpatialArea, SpatialRowScorer}};
+
+    #[test]
+    fn spatial_truth_tracks_the_scorer_and_preserves_unknown_under_negation() {
+        let field = Column::Field("location".into());
+        let area = SpatialArea::Within { west: F64(170.0), south: F64(-5.0), east: F64(-170.0), north: F64(5.0) };
+        let scorer = SpatialRowScorer::new(&area, "location").unwrap();
+        let filter = Filter::Spatial { column: "location".into(), area };
+        let negated = Filter::Not(Box::new(filter.clone()));
+        let mut fields = BTreeSet::new();
+        collect_filter_fields(&negated, &mut fields);
+        assert_eq!(fields, BTreeSet::from(["location".to_owned()]));
+        assert!(filter.references_only(&|column| column == &field));
+        assert!(!filter.references_only(&|column| column == &Column::Id));
+        assert!(filter.may_match_id(b"any"));
+        assert!(!filter.tests_id());
+        assert_eq!(bincode::deserialize::<Filter>(&bincode::serialize(&filter).unwrap()).unwrap(), filter);
+        for lon in [-180.0, -170.0, 0.0, 169.99, 170.0, 180.0] {
+            let value = Value::Point { lon: F64(lon), lat: F64(5.0) };
+            let hit = scorer.score_value(&value).unwrap().is_some();
+            assert_eq!(filter.matches_columns(&|column| { assert_eq!(column, &field); &value }), hit);
+            assert_eq!(negated.matches_columns(&|_| &value), !hit);
+        }
+        assert!(!filter.matches_columns(&|_| Value::Null));
+        assert!(!negated.matches_columns(&|_| Value::Null));
+        assert!(Filter::Or(vec![filter, Filter::IsNull(field)]).matches_columns(&|_| Value::Null));
+    }
+
+    #[test]
+    fn spatial_admission_checks_the_declared_type_and_prepares_every_area() {
+        let mut def = TableDef {
+            table: TableName::new("app", "places").unwrap(),
+            columns: vec![ColumnDef { name: "location".into(), ty: ColumnType::Int64, nullable: true, backfill: None }],
+            indexes: vec![], valid_mode: false.into(), expires: false, place_by: None,
+        };
+        let test = |area| Filter::Spatial { column: "location".into(), area };
+        let near = test(SpatialArea::Near { lon: F64(0.0), lat: F64(0.0), radius_m: F64(10.0) });
+        assert!(near.check(&def).is_err());
+        for ty in [ColumnType::Point, ColumnType::Geometry] {
+            def.columns[0].ty = ty;
+            near.check(&def).unwrap();
+            for area in [
+                SpatialArea::Near { lon: F64(0.0), lat: F64(0.0), radius_m: F64(-1.0) },
+                SpatialArea::Within { west: F64(0.0), south: F64(5.0), east: F64(0.0), north: F64(1.0) },
+                SpatialArea::Intersects { wkb: vec![1], relation: crate::query::SpatialRelation::Intersects, distance_m: None },
+            ] {
+                assert!(Filter::Not(Box::new(test(area))).check(&def).is_err());
+            }
+        }
+        def.columns.clear();
+        assert!(near.check(&def).is_err());
     }
 }

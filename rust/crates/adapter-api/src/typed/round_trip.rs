@@ -453,7 +453,7 @@ fn codec_round_trips_every_typed_query_shape() {
                 proto::query::Spatial { project: Some(Default::default()), ..probe.clone() },
                 proto::query::Spatial { after: fuse.after.clone(), ..probe.clone() },
                 proto::query::Spatial { area: None, ..probe.clone() },
-                proto::query::Spatial { area: Some(Area::Within(proto::query::Within {
+                proto::query::Spatial { area: Some(Area::Within(proto::Within {
                     west: Some(0.0), south: Some(0.0), east: Some(1.0), north: Some(1.0),
                 })), ..probe.clone() },
             ] {
@@ -517,11 +517,11 @@ fn spatial_queries_and_joins_preserve_independent_relations_and_optional_radii()
     let Some(proto::query::Shape::SpatialJoin(probe)) = wire.shape.as_mut() else { unreachable!() };
     probe.relation = None;
     assert_eq!(query(&wire).unwrap().query.shape, join(left, Intersects));
-    let mut area = proto::query::Intersects { wkb: wkb.clone().into(), ..Default::default() };
+    let mut area = proto::Intersects { wkb: wkb.clone().into(), ..Default::default() };
     assert_eq!(super::intersects(&area).unwrap(), SpatialArea::Intersects { wkb, relation: Intersects, distance_m: None });
     area.relation = Some(99);
     assert!(super::intersects(&area).is_err());
-    area.relation = Some(proto::query::SpatialRelation::Touches as i32);
+    area.relation = Some(proto::SpatialRelation::Touches as i32);
     area.distance_m = Some(0.0);
     assert!(super::intersects(&area).is_err());
 }
@@ -1379,4 +1379,38 @@ fn a_lost_number_of_a_request_is_refused_and_never_read_as_zero() {
     let column = Some(proto::Column { column: Some(proto::column::Column::Id(proto::Empty {})) });
     let refused = super::order(&[proto::OrderKey { column, descending: None }]).unwrap_err();
     assert_eq!(refused.message(), "order.descending is missing");
+}
+
+#[test]
+fn spatial_filter_areas_round_trip_and_require_coordinates_and_bounded_wkb() {
+    use proto::filter::{Filter as Wire, Spatial, spatial::Area};
+    for area in [
+        SpatialArea::Within { west: F64(175.0), south: F64(-5.0), east: F64(-175.0), north: F64(5.0) },
+        SpatialArea::CoveredByBox { west: F64(175.0), south: F64(-5.0), east: F64(-175.0), north: F64(5.0) },
+        SpatialArea::Near { lon: F64(1.0), lat: F64(2.0), radius_m: F64(20.0) },
+        SpatialArea::NearGeometry { wkb: vec![1, 7, 0, 0, 0, 0, 0, 0, 0], radius_m: Some(F64(2.0)) },
+        SpatialArea::NearGeometry { wkb: vec![1, 7, 0, 0, 0, 0, 0, 0, 0], radius_m: None },
+        SpatialArea::Intersects {
+            wkb: vec![1, 7, 0, 0, 0, 0, 0, 0, 0], relation: SpatialRelation::Intersects, distance_m: Some(F64(0.0)),
+        },
+        SpatialArea::Intersects {
+            wkb: vec![1, 7, 0, 0, 0, 0, 0, 0, 0], relation: SpatialRelation::CoveredBy, distance_m: None,
+        },
+        SpatialArea::Knn { lon: F64(-0.0), lat: F64(45.0) },
+    ] {
+        let term = Filter::Not(Box::new(Filter::Spatial { column: "point".into(), area }));
+        assert_eq!(filter(&protobuf(filter_to_wire(&term))).unwrap(), term);
+    }
+    for area in [
+        None, Some(Area::Within(proto::Within::default())),
+        Some(Area::CoveredByBox(proto::Within::default())),
+        Some(Area::Intersects(proto::Intersects { wkb: vec![0; MAX_WKB_BYTES + 1].into(), distance_m: None, relation: None })),
+        Some(Area::Intersects(proto::Intersects {
+            wkb: vec![1, 7, 0, 0, 0, 0, 0, 0, 0].into(),
+            distance_m: Some(0.0), relation: Some(proto::SpatialRelation::Within as i32),
+        })),
+    ] {
+        let wire = proto::Filter { filter: Some(Wire::Spatial(Spatial { column: "point".into(), area })) };
+        assert!(filter(&wire).is_err());
+    }
 }

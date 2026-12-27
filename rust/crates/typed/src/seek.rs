@@ -356,6 +356,17 @@ pub fn expiry_range(filter: &Filter) -> Option<(Option<i64>, i64)> {
     term::expiry_window(&terms)
 }
 
+/// Only a positive conjunct is necessary for every selected row.
+pub(crate) fn spatial_filter<'a>(def: &'a TableDef, predicate: &'a Predicate) -> Option<(&'a str, &'a crate::query::SpatialArea)> {
+    conjuncts(predicate.row_filter()?).into_iter().find_map(|term| {
+        let Filter::Spatial { column, area } = term else { return None };
+        def.indexes.iter().find_map(|index| match &index.kind {
+            IndexKind::Spatial { column: field, .. } if field == column => Some((index.name.as_str(), area)),
+            _ => None,
+        })
+    })
+}
+
 /// The declared ordered indexes of `def`, by name and columns.
 pub fn ordered_indexes(def: &TableDef) -> impl Iterator<Item = (&str, &[String])> {
     def.indexes.iter().filter_map(|index| match &index.kind {

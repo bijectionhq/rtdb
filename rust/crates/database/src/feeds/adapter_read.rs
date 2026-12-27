@@ -3161,6 +3161,7 @@ fn filter_all_referenced_columns(filter: &rtdb_typed::filter::Filter, out: &mut 
         | Filter::Prefix { column, .. }
         | Filter::IsNull(column)
         | Filter::Contains { column, .. } => record_filter_column(column, out),
+        Filter::Spatial { column, .. } => { out.insert(column.clone()); }
         Filter::Keyset { order, .. } => order.iter().for_each(|key| record_filter_column(&key.column, out)),
         Filter::And(terms) | Filter::Or(terms) => terms.iter().for_each(|term| filter_all_referenced_columns(term, out)),
         Filter::Not(inner) => filter_all_referenced_columns(inner, out),
@@ -3359,6 +3360,8 @@ fn plan_typed_covering_query(
         seek::{self, ReadSeek},
     };
 
+    // Spatial predicates use the shared typed reader's cover and exact residual.
+    if query.predicate.row_filter().is_some_and(rtdb_typed::filter::Filter::has_spatial) { return None; }
     if !adapter_read_w30_step::may_cover(
         query.predicate.closed_places().is_some(), query.section_after.is_some(), matches!(query.shape, Shape::Rows { .. }),
         !query.staged.is_empty(), read::query_posting(query).is_some(), access == RowAccess::Hidden,

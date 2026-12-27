@@ -11,11 +11,17 @@ use crate::value_order::compare_values;
 
 verus! {
 
+/// The geometry kernel supplies the decision for each area and stored value.
+pub uninterp spec fn spatial_truth(area: u64, value: Value) -> Option<bool>;
+
 pub trait Cell: Sized {
     spec fn held(&self) -> Value;
 
     fn value(&self) -> (out: &Value)
         ensures *out == self.held();
+
+    fn spatial(&self, area: &u64) -> (out: Option<bool>)
+        ensures out == spatial_truth(*area, self.held());
 }
 
 /// Without it no reader would exist, and the contracts would speak of nothing.
@@ -23,6 +29,9 @@ impl Cell for Value {
     open spec fn held(&self) -> Value { *self }
 
     fn value(&self) -> (out: &Value) { self }
+
+    #[verifier::external_body]
+    fn spatial(&self, area: &u64) -> (out: Option<bool>) { unimplemented!() }
 }
 
 /// A null ties with a null alone, and two ids tie only where their bytes are the same.

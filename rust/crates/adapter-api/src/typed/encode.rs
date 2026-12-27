@@ -72,6 +72,29 @@ pub fn filter_to_wire(filter: &Filter) -> proto::Filter {
             value: Some(value_to_wire(value)),
         }),
         Filter::IsNull(column) => Wire::IsNull(column_to_wire(column)),
+        Filter::Spatial { column, area } => {
+            use proto::filter::spatial::Area;
+            let area = match area {
+                SpatialArea::Within { west, south, east, north } => Area::Within(proto::Within {
+                    west: Some(west.0), south: Some(south.0), east: Some(east.0), north: Some(north.0),
+                }),
+                SpatialArea::CoveredByBox { west, south, east, north } => Area::CoveredByBox(proto::Within {
+                    west: Some(west.0), south: Some(south.0), east: Some(east.0), north: Some(north.0),
+                }),
+                SpatialArea::Near { lon, lat, radius_m } => Area::Near(proto::Near {
+                    lon: Some(lon.0), lat: Some(lat.0), radius_m: Some(radius_m.0),
+                }),
+                SpatialArea::NearGeometry { wkb, radius_m } => Area::NearGeometry(proto::NearGeometry {
+                    wkb: Bytes::copy_from_slice(wkb), radius_m: radius_m.map(|radius| radius.0),
+                }),
+                SpatialArea::Intersects { wkb, relation, distance_m } => Area::Intersects(proto::Intersects {
+                    relation: Some(spatial_relation_code(*relation)),
+                    wkb: Bytes::copy_from_slice(wkb), distance_m: distance_m.map(|distance| distance.0),
+                }),
+                SpatialArea::Knn { lon, lat } => Area::Knn(proto::Knn { lon: Some(lon.0), lat: Some(lat.0) }),
+            };
+            Wire::Spatial(proto::filter::Spatial { column: column.clone(), area: Some(area) })
+        }
         Filter::Keyset { order, key, side } => Wire::Keyset(KeysetBound {
             order: order_to_wire(order),
             key: Some(keyset_to_wire(key)),
@@ -338,10 +361,9 @@ fn aggregate_to_wire(group_by: &[String], measures: &[Measure]) -> proto::query:
     proto::query::Aggregate { group_by: group_by.to_vec(), measures: measures.iter().map(measure_to_wire).collect() }
 }
 
-fn spatial_relation_to_wire(relation: SpatialRelation, distance_m: Option<super::F64>) -> Result<i32, Status> {
-    use proto::query::SpatialRelation as Wire;
-    relation.check_distance(distance_m).map_err(invalid)?;
-    Ok(match relation {
+fn spatial_relation_code(relation: SpatialRelation) -> i32 {
+    use proto::SpatialRelation as Wire;
+    match relation {
         SpatialRelation::Intersects => Wire::Intersects as i32,
         SpatialRelation::Within => Wire::Within as i32,
         SpatialRelation::CoveredBy => Wire::CoveredBy as i32,
@@ -351,25 +373,30 @@ fn spatial_relation_to_wire(relation: SpatialRelation, distance_m: Option<super:
         SpatialRelation::Crosses => Wire::Crosses as i32,
         SpatialRelation::Overlaps => Wire::Overlaps as i32,
         SpatialRelation::Equals => Wire::Equals as i32,
-    })
+    }
+}
+
+fn spatial_relation_to_wire(relation: SpatialRelation, distance_m: Option<super::F64>) -> Result<i32, Status> {
+    relation.check_distance(distance_m).map_err(invalid)?;
+    Ok(spatial_relation_code(relation))
 }
 
 fn area_to_wire(area: &SpatialArea) -> Result<proto::query::spatial::Area, Status> {
-    use proto::query::{self as q, spatial::Area};
+    use proto::query::spatial::Area;
     Ok(match area {
         SpatialArea::Within { west, south, east, north } =>
-            Area::Within(q::Within { west: Some(west.0), south: Some(south.0), east: Some(east.0), north: Some(north.0) }),
+            Area::Within(proto::Within { west: Some(west.0), south: Some(south.0), east: Some(east.0), north: Some(north.0) }),
         SpatialArea::CoveredByBox { west, south, east, north } =>
-            Area::CoveredByBox(q::Within { west: Some(west.0), south: Some(south.0), east: Some(east.0), north: Some(north.0) }),
+            Area::CoveredByBox(proto::Within { west: Some(west.0), south: Some(south.0), east: Some(east.0), north: Some(north.0) }),
         SpatialArea::Near { lon, lat, radius_m } =>
-            Area::Near(q::Near { lon: Some(lon.0), lat: Some(lat.0), radius_m: Some(radius_m.0) }),
+            Area::Near(proto::Near { lon: Some(lon.0), lat: Some(lat.0), radius_m: Some(radius_m.0) }),
         SpatialArea::NearGeometry { wkb, radius_m } =>
-            Area::NearGeometry(q::NearGeometry { wkb: Bytes::copy_from_slice(wkb), radius_m: radius_m.map(|radius| radius.0) }),
-        SpatialArea::Intersects { wkb, relation, distance_m } => Area::Intersects(q::Intersects {
+            Area::NearGeometry(proto::NearGeometry { wkb: Bytes::copy_from_slice(wkb), radius_m: radius_m.map(|radius| radius.0) }),
+        SpatialArea::Intersects { wkb, relation, distance_m } => Area::Intersects(proto::Intersects {
             relation: Some(spatial_relation_to_wire(*relation, *distance_m)?),
             wkb: Bytes::copy_from_slice(wkb), distance_m: distance_m.map(|distance| distance.0),
         }),
-        SpatialArea::Knn { lon, lat } => Area::Knn(q::Knn { lon: Some(lon.0), lat: Some(lat.0) }),
+        SpatialArea::Knn { lon, lat } => Area::Knn(proto::Knn { lon: Some(lon.0), lat: Some(lat.0) }),
     })
 }
 

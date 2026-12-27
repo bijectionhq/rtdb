@@ -1,0 +1,252 @@
+use super::*;
+use rtdb_geometry::{Coords, Geometry, GeometrySpace, Kind};
+use rtdb_typed::{
+    filter::{Column, Compare, Filter, OrderKey},
+    model::{F64, Row, ValidTime},
+    query::{Group, Measure, SpatialArea, Staged},
+    read::AccessPath,
+};
+
+fn definition_with_locations(indexed: bool) -> TableDef {
+    let Mutation::Define(mut def) = definition() else { unreachable!() };
+    def.columns.extend([
+        ColumnDef { name: "location".into(), ty: ColumnType::Point, nullable: true, backfill: None },
+        ColumnDef { name: "amount".into(), ty: ColumnType::Int64, nullable: false, backfill: None },
+        ColumnDef { name: "label".into(), ty: ColumnType::Binary, nullable: false, backfill: None },
+    ]);
+    def.indexes.clear();
+    if indexed {
+        def.indexes.push(IndexDef {
+            name: "geo".into(), kind: IndexKind::Spatial { column: "location".into(), filter_fields: vec!["body".into()] },
+        });
+    }
+    def
+}
+
+fn location(id: u8, lon: f64, body: &str, amount: i64, label: &[u8]) -> Row {
+    Row {
+        id: vec![id], place: b"one".to_vec(), valid: ValidTime::ALWAYS, expires: None,
+        units: [b"unit/subject".to_vec()].into(),
+        columns: BTreeMap::from([
+            ("location".into(), Value::Point { lon: F64(lon), lat: F64(0.0) }),
+            ("body".into(), Value::Utf8(body.into())),
+            ("amount".into(), Value::Int64(amount)),
+            ("label".into(), Value::Binary(label.to_vec())),
+        ]),
+    }
+}
+
+fn inside() -> Filter {
+    Filter::Spatial {
+        column: "location".into(),
+        area: SpatialArea::Within { west: F64(-1.0), south: F64(-1.0), east: F64(1.0), north: F64(1.0) },
+    }
+}
+
+fn query(filter: Filter, shape: Shape) -> Query {
+    let mut query = Query { shape, ..text() };
+    query.predicate.filter = Some(filter);
+    query
+}
+
+fn read(db: &MemoryDatabase, query: Query, scope: &ScopeFilter) -> MemoryRead {
+    complete(db.read(&[query], None, scope, 1 << 24, Timestamp(20), Some(&std::time::Instant::now))).unwrap()
+}
+
+#[test]
+fn spatial_count_narrows_by_cover_and_inline_fields_and_applies_the_visible_overlay() {
+    for indexed in [false, true] {
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        apply(&mut db, 1, vec![Mutation::DefineGoverned {
+            def: definition_with_locations(indexed), visibility: ScopeTagColumn { column: "label".into() },
+        }]);
+        apply(&mut db, 2, vec![
+            location(1, 0.1, "open", 10, b"a"),
+            location(2, 0.1, "closed", 20, b"a"),
+            location(3, 110.0, "open", 30, b"a"),
+            location(4, -1.0, "open", 40, b"b"),
+        ].into_iter().map(put_scoped_vector).collect());
+        let open = Filter::Compare { column: Column::Field("body".into()), op: Compare::Eq, value: Value::Utf8("open".into()) };
+        let mut count = query(Filter::And(vec![Filter::And(vec![inside(), open])]), Shape::Count);
+        let all = read(&db, count.clone(), &ScopeFilter::Unrestricted);
+        assert_eq!(all.result.answers[0].answer, Answer::Count(2));
+        let work = &all.result.work[0];
+        if indexed {
+            assert_eq!((work.access, work.index.as_deref(), work.rows_examined), (AccessPath::Spatial, Some("geo"), 2));
+            assert!(all.result.answers[0].read_footprint().unwrap().derived.is_some());
+        } else {
+            assert_eq!((work.access, work.rows_examined), (AccessPath::PlaceSeek, 4));
+        }
+        let scope = ScopeFilter::scoped(ScopeGrant { read: [b"a".to_vec()].into(), ..Default::default() });
+        assert_eq!(read(&db, count.clone(), &scope).result.answers[0].answer, Answer::Count(1));
+        count.staged = Staged::new(vec![
+            location(1, 90.0, "open", 10, b"a"),
+            location(3, 0.0, "open", 30, b"a"),
+            location(5, 0.0, "open", 50, b"b"),
+            location(6, 1.0, "open", 60, b"a"),
+        ], vec![(b"one".to_vec(), vec![4])]).unwrap();
+        assert_eq!(read(&db, count.clone(), &scope).result.answers[0].answer, Answer::Count(2));
+        assert_eq!(read(&db, count, &ScopeFilter::Unrestricted).result.answers[0].answer, Answer::Count(3));
+    }
+}
+
+#[test]
+fn same_leaf_neighbours_still_need_exact_distance_and_erased_hits_disappear() {
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    apply(&mut db, 1, vec![Mutation::Define(definition_with_locations(true))]);
+    let lon = 1.0;
+    let nearby = lon + 1e-10;
+    assert_eq!(rtdb_geometry::cells::leaf_of([lon, 0.0]), rtdb_geometry::cells::leaf_of([nearby, 0.0]));
+    let mut neighbour = location(2, nearby, "x", 1, b"a");
+    neighbour.units = [b"unit/other".to_vec()].into();
+    apply(&mut db, 2, vec![put_scoped_vector(location(1, lon, "x", 1, b"a")), put_scoped_vector(neighbour)]);
+    let count = query(Filter::Spatial {
+        column: "location".into(), area: SpatialArea::Near { lon: F64(lon), lat: F64(0.0), radius_m: F64(0.0) },
+    }, Shape::Count);
+    let result = read(&db, count.clone(), &ScopeFilter::Unrestricted);
+    assert_eq!(result.result.work[0].rows_examined, 2);
+    assert_eq!(result.result.answers[0].answer, Answer::Count(1));
+    apply(&mut db, 3, vec![erase_unit(b"unit/subject")]);
+    assert_eq!(read(&db, count, &ScopeFilter::Unrestricted).result.answers[0].answer, Answer::Count(0));
+}
+
+#[test]
+fn an_empty_spatial_count_watches_the_sought_ranges_for_the_first_hit() {
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    apply(&mut db, 1, vec![Mutation::Define(definition_with_locations(true))]);
+    let scope = ScopeFilter::Unrestricted;
+    let empty = read(&db, query(inside(), Shape::Count), &scope);
+    assert_eq!(empty.result.answers[0].answer, Answer::Count(0));
+    let watch = db.register_witness(empty.witnesses[0].as_deref().unwrap(), &scope).unwrap();
+    apply(&mut db, 2, vec![put_scoped_vector(location(1, 120.0, "x", 1, b"a"))]);
+    assert_eq!(db.witness_changes(&watch, &scope, Timestamp(20)).unwrap(), None);
+    apply(&mut db, 3, vec![put_scoped_vector(location(1, 0.0, "x", 1, b"a"))]);
+    assert_eq!(db.witness_changes(&watch, &scope, Timestamp(20)).unwrap(), Some(Version(3)));
+}
+
+#[test]
+fn spatial_groups_and_keyset_pages_use_the_whole_region_and_the_requested_order() {
+    for indexed in [false, true] {
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        apply(&mut db, 1, vec![Mutation::Define(definition_with_locations(indexed))]);
+        apply(&mut db, 2, vec![
+            location(1, 0.8, "a", 30, b"a"),
+            location(2, 0.1, "b", 50, b"a"),
+            location(3, -0.5, "a", 30, b"a"),
+            location(4, 75.0, "a", 90, b"a"),
+        ].into_iter().map(put_scoped_vector).collect());
+        let run = |shape| read(&db, query(inside(), shape), &ScopeFilter::Unrestricted);
+        let groups = run(Shape::Aggregate {
+            group_by: vec!["body".into()], measures: vec![Measure::Count, Measure::Sum("amount".into())],
+        });
+        assert_eq!(groups.result.answers[0].answer, Answer::Groups(vec![
+            Group { key: vec![Value::Utf8("a".into())], measures: vec![Value::Int64(2), Value::Int64(60)] },
+            Group { key: vec![Value::Utf8("b".into())], measures: vec![Value::Int64(1), Value::Int64(50)] },
+        ]));
+        let page = |after| run(Shape::Rows {
+            order: vec![OrderKey { column: Column::Field("amount".into()), descending: true }],
+            project: Projection::Columns(["body".into()].into()), limit: 2, after,
+        });
+        let first = page(None);
+        for answer in [&groups, &first] {
+            assert_eq!(answer.result.work[0].access == AccessPath::Spatial, indexed);
+        }
+        let Answer::Rows { rows, resume: Some(next) } = &first.result.answers[0].answer else { panic!("first page") };
+        assert_eq!(rows.iter().map(|(r, _)| r.id[0]).collect::<Vec<_>>(), [2, 1]);
+        assert!(rows.iter().all(|(r, _)| r.columns.len() == 1 && r.columns.contains_key("body")));
+        let last = page(Some(next.clone()));
+        let Answer::Rows { rows, resume: None } = &last.result.answers[0].answer else { panic!("last page") };
+        assert_eq!(rows.iter().map(|(r, _)| r.id[0]).collect::<Vec<_>>(), [3]);
+    }
+}
+
+#[test]
+fn spatial_count_preserves_split_valid_slices_and_does_not_seek_under_or_or_not() {
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    let mut def = definition_with_locations(true);
+    def.valid_mode = true.into();
+    apply(&mut db, 1, vec![Mutation::Define(def)]);
+    let timed = |lon, from, to| {
+        let Mutation::Put { table, mut row } = put_scoped_vector(location(1, lon, "x", 1, b"a")) else { unreachable!() };
+        row.valid_from = Some(Instant::At(from));
+        row.valid_to = Some(Instant::At(to));
+        Mutation::Put { table, row }
+    };
+    apply(&mut db, 2, vec![timed(0.2, 0, 30)]);
+    apply(&mut db, 3, vec![timed(80.0, 10, 20)]);
+    let near = Filter::Spatial {
+        column: "location".into(), area: SpatialArea::Near { lon: F64(0.0), lat: F64(0.0), radius_m: F64(30_000.0) },
+    };
+    let run = |filter, valid| {
+        let mut count = query(filter, Shape::Count);
+        count.predicate.valid = valid;
+        read(&db, count, &ScopeFilter::Unrestricted)
+    };
+    for (valid, expected) in [(ValidSelect::All, 2), (ValidSelect::At(10), 0), (ValidSelect::At(20), 1)] {
+        let result = run(near.clone(), valid);
+        assert_eq!(result.result.work[0].access, AccessPath::Spatial);
+        assert_eq!(result.result.answers[0].answer, Answer::Count(expected));
+    }
+    let outside = Filter::Not(Box::new(near));
+    assert_eq!(run(outside.clone(), ValidSelect::All).result.answers[0].answer, Answer::Count(1));
+    let either = run(Filter::Or(vec![inside(), outside]), ValidSelect::All);
+    assert_eq!(either.result.answers[0].answer, Answer::Count(3));
+    assert_ne!(either.result.work[0].access, AccessPath::Spatial);
+}
+
+#[test]
+fn spatial_geometry_count_meets_a_crossing_line_once_and_excludes_empty_shapes() {
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    let mut def = definition_with_locations(true);
+    def.columns.iter_mut().find(|c| c.name == "location").unwrap().ty = ColumnType::Geometry;
+    apply(&mut db, 1, vec![Mutation::Define(def)]);
+    let line = |id, coords| {
+        let mut row = location(id, 0.0, "x", 1, b"a");
+        let shape = Geometry::new(Kind::LineString, coords, GeometrySpace::wgs84_xy());
+        row.columns.insert("location".into(), Value::Geometry(shape.wkb()));
+        put_scoped_vector(row)
+    };
+    apply(&mut db, 2, vec![
+        line(1, Coords::Points(vec![[-20.0, 0.0], [20.0, 0.0]])),
+        line(2, Coords::Points(vec![[-20.0, 5.0], [20.0, 5.0]])),
+        line(3, Coords::Empty),
+    ]);
+    let result = read(&db, query(inside(), Shape::Count), &ScopeFilter::Unrestricted);
+    assert_eq!(result.result.answers[0].answer, Answer::Count(1));
+    assert_eq!(result.result.work[0].access, AccessPath::Spatial);
+}
+
+#[test]
+fn geofenced_interest_delivers_entry_update_and_exit_before_projecting() {
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    let def = definition_with_locations(false);
+    let selection = Selection {
+        table: table(), places: [b"one".to_vec()].into(), families: BTreeSet::new(), filter: Some(inside()),
+        projection: ChangeProjection::Columns(["body".into()].into()),
+    };
+    selection.check_projection(&def).unwrap();
+    let mut fields = Some(BTreeSet::new());
+    selection.include_fields(&mut fields);
+    assert_eq!(fields, Some(["body".into(), "location".into()].into()));
+    apply(&mut db, 1, vec![Mutation::Define(def)]);
+    for (at, lon, body) in [(2, 70.0, "outside"), (3, 0.2, "enter"), (4, 1.0, "update"), (5, 1.1, "exit"), (6, 75.0, "away")] {
+        let row = location(1, lon, body, 1, b"a");
+        assert_eq!(selection.matches(&row), at == 3 || at == 4);
+        apply(&mut db, at, vec![put_scoped_vector(row)]);
+    }
+    let Changes::Page { groups, .. } = db.changes(
+        ChangeCursor::Commit(Version(1)), None, ChangeLimits::default(), &selection, &ScopeFilter::Unrestricted,
+    ).unwrap() else { panic!("change page") };
+    assert_eq!(groups.iter().map(|g| g.at.0).collect::<Vec<_>>(), [3, 4, 5]);
+    let entry = &groups[0].events[0].change;
+    assert!(entry.before.is_empty());
+    let ChangeAction::Put(entered) = &entry.action else { panic!("entry") };
+    assert_eq!(entered.columns, BTreeMap::from([("body".into(), Value::Utf8("enter".into()))]));
+    let update = &groups[1].events[0].change;
+    assert_eq!(update.before, [entered.clone()]);
+    let ChangeAction::Put(updated) = &update.action else { panic!("update") };
+    assert_eq!(updated.columns, BTreeMap::from([("body".into(), Value::Utf8("update".into()))]));
+    let exit = &groups[2].events[0].change;
+    assert_eq!(exit.before, [updated.clone()]);
+    assert_eq!(exit.action, ChangeAction::Delete);
+}

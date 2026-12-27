@@ -44,7 +44,7 @@ pub const MAX_SPATIAL_CANDIDATES: usize = 1 << 16;
 
 /// The stored geometry is the first operand and the query region is the second.
 /// Every supported relation implies contact for nonempty geometries.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum SpatialRelation {
     #[default]
     Intersects,
@@ -84,7 +84,7 @@ impl SpatialRelation {
 
 /// Region hits score zero and keep leaf order.
 /// Distance hits rank by geodesic distance in metres.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum SpatialArea {
     /// Meets a closed longitude and latitude box, crossing the antimeridian where west > east.
     Within { west: F64, south: F64, east: F64, north: F64 },
@@ -116,6 +116,10 @@ pub(super) struct SpatialPremise<'a> {
 impl<'a> SpatialPremise<'a> {
     pub(super) fn of(def: &'a TableDef, query: &'a Query) -> Result<Self, String> {
         let Shape::Spatial { index, area, .. } = &query.shape else { return Err(super::OTHER_SHAPE.into()) };
+        Self::at(def, query, index, area)
+    }
+
+    fn at(def: &'a TableDef, query: &'a Query, index: &str, area: &SpatialArea) -> Result<Self, String> {
         let index = def.index(index).ok_or("No spatial projection")?;
         let IndexKind::Spatial { column, filter_fields } = &index.kind else { return Err("No spatial projection".into()) };
         projection(def, index, &[]).ok_or("No spatial projection")?;
@@ -168,11 +172,23 @@ pub(crate) enum Met {
 
 impl<'a> SpatialProbe<'a> {
     pub fn new(def: &'a TableDef, query: &'a Query) -> Result<Self, String> {
-        let SpatialPremise { column, area, filter, shapes } = SpatialPremise::of(def, query)?;
-        Ok(Self {
+        Ok(Self::from_premise(query, SpatialPremise::of(def, query)?))
+    }
+
+    /// A predicate seeks its complete cover, including the outermost radius, in one pass.
+    /// No ranking cursor or lookahead can remove a candidate.
+    pub(crate) fn for_filter(def: &'a TableDef, query: &'a Query, index: &str, area: &SpatialArea) -> Result<Self, String> {
+        let mut probe = Self::from_premise(query, SpatialPremise::at(def, query, index, area)?);
+        probe.leaves = probe.area.leaves(None);
+        Ok(probe)
+    }
+
+    fn from_premise(query: &'a Query, premise: SpatialPremise<'a>) -> Self {
+        let SpatialPremise { column, area, filter, shapes } = premise;
+        Self {
             query, column, area, filter, work: Fuel::new(MAX_SPATIAL_CANDIDATES as u64),
             leaves: Vec::new(), sought: Vec::new(), envelope: None, reach: None, shapes, full: Vec::new(),
-        })
+        }
     }
 
     /// Whether the read is a region, whose hits score zero and rank by leaf cell.
@@ -573,6 +589,16 @@ fn prepare_within(west: F64, south: F64, east: F64, north: F64, relation: BoxRel
 }
 
 impl SpatialArea {
+    pub(crate) fn check_predicate(&self) -> Result<(), String> { self.prepare().map(drop) }
+
+    /// Compute a cover for a single image only when its geometry needs one.
+    /// A refusal establishes neither truth under negation.
+    pub(crate) fn matches_value(&self, value: &Value) -> Option<bool> {
+        let area = self.prepare().ok()?;
+        let cover = if area.is_region() && matches!(value, Value::Geometry(_)) { area.leaves(None) } else { Vec::new() };
+        score_geometry_value(&area, &cover, value, None).ok().map(|rank| rank.is_some())
+    }
+
     pub(super) fn prepare(&self) -> Result<Area, String> {
         match self {
             Self::Within { west, south, east, north } => prepare_within(*west, *south, *east, *north, BoxRelation::Intersects),

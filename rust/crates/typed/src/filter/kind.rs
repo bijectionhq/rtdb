@@ -43,6 +43,7 @@ pub enum Fault {
     NoPrefix(Kind),
     /// A range test over a column whose values have no order of their own.
     NoOrder(Kind),
+    NoSpatial(Kind),
     /// A vector of another length than the column's.
     Length { wants: u16, given: usize },
     /// A struct with a field that its type does not declare.

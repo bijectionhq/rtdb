@@ -608,6 +608,7 @@ fn filter_bytes(filter: &Filter) -> Result<u64, RefillReason> {
         | Filter::Prefix { column, prefix: value } =>
             sum_bytes(&[column_bytes(column), value.held_bytes() as u64])?,
         Filter::IsNull(column) => column_bytes(column),
+        Filter::Spatial { column, area } => sum_bytes(&[column.len() as u64, area_bytes(area)])?,
         Filter::In { column, values } => values.iter().try_fold(column_bytes(column),
             |n, v| sum_bytes(&[n, v.held_bytes() as u64]))?,
         Filter::Keyset { order, key, .. } => sum_bytes(&[order_bytes(order)?, keyset_held_bytes(key)?])?,
@@ -646,12 +647,15 @@ fn partner_bytes(partner: &JoinedPartnerSpec) -> Result<u64, RefillReason> {
         partner.right_index.as_ref().map_or(0, String::len) as u64])
 }
 
-fn spatial_bytes(leg: &SpatialLegSpec) -> Result<u64, RefillReason> {
-    let geometry = match &leg.area {
+fn area_bytes(area: &SpatialArea) -> u64 {
+    match area {
         SpatialArea::Intersects { wkb, .. } | SpatialArea::NearGeometry { wkb, .. } => wkb.len() as u64,
         SpatialArea::Within { .. } | SpatialArea::CoveredByBox { .. } | SpatialArea::Near { .. } | SpatialArea::Knn { .. } => 0,
-    };
-    sum_bytes(&[predicate_bytes(&leg.predicate)?, leg.index.len() as u64, leg.column.len() as u64, geometry])
+    }
+}
+
+fn spatial_bytes(leg: &SpatialLegSpec) -> Result<u64, RefillReason> {
+    sum_bytes(&[predicate_bytes(&leg.predicate)?, leg.index.len() as u64, leg.column.len() as u64, area_bytes(&leg.area)])
 }
 
 fn vector_bytes(leg: &VectorLegSpec) -> Result<u64, RefillReason> {

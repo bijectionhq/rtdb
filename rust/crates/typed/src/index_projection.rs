@@ -295,16 +295,18 @@ pub(crate) struct CoveredFilter<'a> {
 impl<'a> CoveredFilter<'a> {
     pub(crate) fn new(fields: &'a [String], filter: Option<&'a super::filter::Filter>) -> Self {
         use super::filter::{Column, Filter};
-        let terms = match filter {
-            Some(Filter::And(terms)) => terms.as_slice(),
-            Some(filter) => std::slice::from_ref(filter),
-            None => &[],
-        };
         let covered = |column: &Column| projection_step::covered_column(
             matches!(column, Column::Id),
             matches!(column, Column::Field(name) if fields.contains(name)),
         );
-        Self { fields, terms: terms.iter().filter(|term| term.references_only(&covered)).collect() }
+        let terms = match filter {
+            Some(filter) if filter.has_spatial() => crate::seek::conjuncts(filter).into_iter()
+                .filter(|term| !term.has_spatial() && term.references_only(&covered)).collect(),
+            Some(Filter::And(terms)) => terms.iter().filter(|term| term.references_only(&covered)).collect(),
+            Some(filter) if filter.references_only(&covered) => vec![filter],
+            _ => Vec::new(),
+        };
+        Self { fields, terms }
     }
 
     pub(crate) fn matches_row(&self, row: &Row) -> bool {

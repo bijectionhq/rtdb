@@ -104,6 +104,10 @@ pub open spec fn truth(filter: Filter, row: spec_fn(Column) -> Value) -> Option<
         Filter::Prefix { column, prefix } =>
             if null(row(column)) || null(prefix) { None } else { Some(prefixed(row(column), prefix)) },
         Filter::IsNull(column) => Some(null(row(column))),
+        Filter::Spatial { column, area } => {
+            let value = row(Column::Field(column));
+            if null(value) { None } else { leaf::spatial_truth(area, value) }
+        },
         Filter::Contains { column, value } => contained(row(column), value),
         Filter::Keyset { order, key, side } => Some(match side {
             KeysetSide::After => placed(order@, key, row) == Ordering::Greater,
@@ -657,6 +661,10 @@ pub(super) fn decided<V: Cell, R: Fn(&Column) -> V>(filter: &Filter, read: &R, w
             let cell = shown(read, column);
             is_null(cell.value()) == want
         }
+        Filter::Spatial { column, area } => {
+            let cell = shown(read, &Column::Field(column.clone()));
+            !is_null(cell.value()) && cell.spatial(area) == Some(want)
+        }
         Filter::Contains { column, value } => {
             let cell = shown(read, column);
             match cell.value() {
@@ -795,6 +803,6 @@ pub(super) fn may_select(filter: &Filter, held: &Value) -> bool {
         }
         // A term that may be true does not disprove its negation, and the id decides no other test.
         Filter::Not(_) | Filter::Compare { .. } | Filter::In { .. } | Filter::Prefix { .. } | Filter::IsNull(_)
-        | Filter::Contains { .. } | Filter::Keyset { .. } | Filter::PlaceSet { .. } | Filter::PlaceSetUnion { .. } => true,
+        | Filter::Contains { .. } | Filter::Spatial { .. } | Filter::Keyset { .. } | Filter::PlaceSet { .. } | Filter::PlaceSetUnion { .. } => true,
     }
 }

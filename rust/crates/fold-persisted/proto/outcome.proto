@@ -1095,6 +1095,53 @@ message Filter {
     repeated Selector selectors = 1;
     optional Filter residual = 2;
   }
+  // Exact membership in an area, without ranking. A null field is unknown.
+  message Spatial {
+    message Within {
+      optional double west = 1;
+      optional double south = 2;
+      optional double east = 3;
+      optional double north = 4;
+    }
+    message Near {
+      optional double lon = 1;
+      optional double lat = 2;
+      optional double radius_m = 3;
+    }
+    message NearGeometry {
+      bytes wkb = 1;
+      optional double radius_m = 2;
+    }
+    enum SpatialRelation {
+      SPATIAL_RELATION_INTERSECTS = 0;
+      SPATIAL_RELATION_WITHIN = 1;
+      SPATIAL_RELATION_COVERED_BY = 2;
+      SPATIAL_RELATION_CONTAINS = 3;
+      SPATIAL_RELATION_COVERS = 4;
+      SPATIAL_RELATION_TOUCHES = 5;
+      SPATIAL_RELATION_CROSSES = 6;
+      SPATIAL_RELATION_OVERLAPS = 7;
+      SPATIAL_RELATION_EQUALS = 8;
+    }
+    message Intersects {
+      bytes wkb = 1;
+      optional double distance_m = 2;
+      optional SpatialRelation relation = 3;
+    }
+    message Knn {
+      optional double lon = 1;
+      optional double lat = 2;
+    }
+    optional string column = 1;
+    oneof area {
+      Within within = 2;
+      Near near = 3;
+      Intersects intersects = 4;
+      Knn knn = 5;
+      NearGeometry near_geometry = 6;
+      Within covered_by_box = 7;
+    }
+  }
   reserved 12;
   reserved "cleared";
   oneof kind {
@@ -1109,6 +1156,7 @@ message Filter {
     Filter not = 9;
     PlaceSet place_set = 10;
     PlaceSetUnion place_set_union = 11;
+    Spatial spatial = 13;
   }
 }
 

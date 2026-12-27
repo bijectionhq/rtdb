@@ -47,6 +47,13 @@ cases! {
     PageOperator::PrimaryRows => [(None, Shape::PrimaryRows {
         project: Projection::All, limit: step::page_limit(), after: None, include_system_from: false,
     })],
+    PageOperator::SpatialFilter => [(
+        Some(Filter::Spatial {
+            column: "point".into(),
+            area: crate::query::SpatialArea::Knn { lon: crate::model::F64(0.0), lat: crate::model::F64(0.0) },
+        }),
+        Shape::Count
+    )],
     PageOperator::Units(_) => [(
         Some(Filter::Contains { column: Column::Units, value: Value::Binary(UNIT.to_vec()) }),
         Shape::UnitRows { project: Projection::All, limit: step::page_limit(), after: None }
@@ -87,8 +94,12 @@ pub fn definition(table: TableName) -> TableDef {
     let index = |name: &str, kind| IndexDef { name: name.into(), kind };
     TableDef {
         table,
-        columns: vec![column(Field::Body), column(Field::Number), column(Field::Unindexed)],
+        columns: vec![
+            column(Field::Body), column(Field::Number), column(Field::Unindexed),
+            ColumnDef { name: "point".into(), ty: ColumnType::Point, nullable: false, backfill: None },
+        ],
         indexes: vec![
+            index("by_point", IndexKind::Spatial { column: "point".into(), filter_fields: Vec::new() }),
             index("text", IndexKind::Text { column: column_name(step::index_column(Index::Text)), analyzer: Default::default(), filter_fields: Vec::new() }),
             index("by_n", IndexKind::Ordered { columns: vec![column_name(step::index_column(Index::Ordered))] }),
             index("total", IndexKind::Total {

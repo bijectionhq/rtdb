@@ -100,6 +100,9 @@ impl<'a> Page<'a> {
         &'s self, query: &'s Query, after: Option<&SealedSectionCursor>, wire: &'s proto::Answer,
     ) -> Result<Slot<'s>, Status> {
         let def = self.tables.get(&query.predicate.table).ok_or_else(|| invalid("missing definition for answer"))?;
+        if let Some(filter) = query.predicate.row_filter().filter(|filter| filter.has_spatial()) {
+            filter.check(def).map_err(|_| invalid("invalid filter for the returned definition"))?;
+        }
         if !wire.agrees_on_witness(self.unwitnessed) {
             return Err(invalid("RTDB answered with a witness that the read did not ask for, or without the one that it did"));
         }

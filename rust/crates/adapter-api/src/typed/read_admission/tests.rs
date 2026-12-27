@@ -140,3 +140,20 @@ fn split_fusion_checks_spatial_reports_and_recording() {
     page.answers[0].answer = Some(Wire::Fused(fused));
     assert!(admit(&query, &page, true, None).is_err());
 }
+
+#[test]
+fn spatial_count_requires_a_spatial_field_in_the_answer_definition() {
+    use rtdb_typed::{filter::Filter, model::F64, query::SpatialArea};
+    let (mut query, mut page) = count();
+    query.predicate.filter = Some(Filter::Spatial {
+        column: "text".into(), area: SpatialArea::Near { lon: F64(1.0), lat: F64(2.0), radius_m: F64(3.0) },
+    });
+    assert!(admit(&query, &page, false, None).is_err());
+    let def = TableDef {
+        table: query.predicate.table.clone(),
+        columns: vec![ColumnDef { name: "text".into(), ty: ColumnType::Point, nullable: false, backfill: None }],
+        indexes: vec![], valid_mode: ValidMode::None, expires: false, place_by: None,
+    };
+    page.definitions = vec![crate::typed::definition_to_wire(&def, None)];
+    admit(&query, &page, false, None).unwrap();
+}

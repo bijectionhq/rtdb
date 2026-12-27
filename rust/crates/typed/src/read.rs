@@ -120,6 +120,7 @@ mod row_page;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod select_step;
 pub mod series;
+mod spatial_filter;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod walk_ranges;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -1693,7 +1694,7 @@ async fn answer_at<S: SectionSource>(
                 match &query.shape {
                     Shape::Rows { .. } | Shape::UnitRows { .. } | Shape::PrimaryRows { .. } => {
                         section_answers[number] = Some((Answer::Rows { rows: Vec::new(), resume: None }, None));
-                        if matches!(operators[number], PageOperator::PrimaryRows | PageOperator::Ordered(OrderedQuery::Rows(_))) {
+                        if matches!(operators[number], PageOperator::PrimaryRows | PageOperator::SpatialFilter | PageOperator::Ordered(OrderedQuery::Rows(_))) {
                             row_erasures[number] = Some(RowEvidence::default());
                         }
                     }
@@ -1724,7 +1725,8 @@ async fn answer_at<S: SectionSource>(
             continue;
         }
         let families: BTreeSet<Vec<u8>> = selected.iter()
-            .filter(|(number, _)| !units.contains_key(number) && indexed[*number].is_none())
+            .filter(|(number, _)| indexed[*number].is_none()
+                && (!units.contains_key(number) || matches!(operators[*number], PageOperator::SpatialFilter)))
             .filter(|(number, _)| !matches!(operators[*number], PageOperator::PrimaryRows | PageOperator::FirstExpiry { .. }))
             .flat_map(|(_, query)| query.predicate.families.iter().cloned()).collect();
         let all_section_places = selected.iter().any(|(number, query)| {
@@ -1765,6 +1767,25 @@ async fn answer_at<S: SectionSource>(
                     telemetry.elapsed(clock, started);
                 }
                 section_answers[number] = Some((Answer::FirstExpiry(result?), Some(ReadFootprint::from(&query.predicate))));
+                continue;
+            }
+            if matches!(operators[number], PageOperator::SpatialFilter) {
+                let started = clock.map(|now| now());
+                let destinations = indexed[number].as_ref().map(|(places, _)| places);
+                let places = section_places(&query.predicate, destinations.unwrap_or(&members));
+                let (places, _) = RankedAccess::scope(places, visibility, access);
+                let mut telemetry = work.get_mut(number);
+                let result = spatial_filter::answer(
+                    captured, defined, query, &places, cut.system_time, &staged_additions[number],
+                    admission, telemetry.as_deref_mut(), max_page_bytes,
+                ).await;
+                if let Some(((clock, started), telemetry)) = clock.zip(started).zip(telemetry) {
+                    telemetry.elapsed(clock, started);
+                }
+                let (answer, footprint, evidence, expiry) = result?;
+                section_answers[number] = Some((answer, footprint));
+                row_erasures[number] = evidence;
+                if destinations.is_some() { unit_expiries.insert(number, expiry); }
                 continue;
             }
             if matches!(operators[number], PageOperator::PrimaryRows) {
@@ -2284,6 +2305,7 @@ enum OrderedQuery<'a> {
 enum PageOperator<'a> {
     Describe,
     PrimaryRows,
+    SpatialFilter,
     Units(&'a Posting),
     FirstExpiry { after: i64, through: Option<i64> },
     Ordered(OrderedQuery<'a>),
@@ -2295,6 +2317,12 @@ impl<'a> PageOperator<'a> {
     fn select(
         query: &Query, def: &'a TableDef, visibility: Option<&str>, access: RowAccess<'_>, unit: Option<&'a Posting>,
     ) -> Result<Self> {
+        if matches!(query.shape, Shape::Rows { .. } | Shape::Count | Shape::Aggregate { .. })
+            && !query.reads_expiry()
+            && query.predicate.row_filter().is_some_and(Filter::has_spatial)
+        {
+            return Ok(Self::SpatialFilter);
+        }
         // An expiry projection reads expired rows, which only the primary row plan holds.
         if answer_step::may_order(unit.is_some(), query.staged.is_empty(), query.reads_expiry())
             && let Some(ordered) = Self::ordered(query, def, visibility, access)
@@ -2326,7 +2354,7 @@ impl<'a> PageOperator<'a> {
     /// `operator_cases` holds a read of each operator, and a store tests that it reaches a row at each place.
     fn opens_found_places(&self) -> bool {
         match self {
-            Self::Section | Self::Ordered(OrderedQuery::Rows(_)) => true,
+            Self::Section | Self::SpatialFilter | Self::Ordered(OrderedQuery::Rows(_)) => true,
             Self::Ordered(OrderedQuery::Aggregate(plan)) => !opens_whole_section(plan),
             Self::Describe | Self::PrimaryRows | Self::Units(_) | Self::FirstExpiry { .. } | Self::Scalar => false,
         }
@@ -2511,7 +2539,7 @@ impl<'a> RankedAccess<'a> {
 pub(crate) fn ordered_row_plan(
     def: &TableDef, query: &Query, order: &[crate::filter::OrderKey], after: Option<&Keyset>,
 ) -> Option<index::OrderedPage> {
-    if primary_order(&query.predicate, order) { return None; }
+    if primary_order(&query.predicate, order) || query.predicate.row_filter().is_some_and(Filter::has_spatial) { return None; }
     let mut plan = index::ordered_page(def, &query.predicate, order, after)?;
     if let Some(SectionCursor { position: SectionPosition::Rows { suffix, place }, .. }) = &query.section_after {
         plan.after_candidate(suffix.clone(), place.clone());
@@ -4397,8 +4425,9 @@ fn row_answer_bounded<'r, R: Clone + 'r>(
     query: &Query, def: &TableDef, include_place: bool, visible: impl Iterator<Item = (&'r Row, &'r R)>,
     budget: &mut impl Admission, max_page_bytes: Option<u64>,
 ) -> Result<Answer<(Row, R)>> {
-    let selected = visible.filter(|(row, _)| query.predicate.matches(row));
-    Ok(match &query.shape {
+    let tests = crate::filter::SpatialTests::new(&query.predicate).map_err(invalid_predicate)?;
+    let selected = visible.filter(|(row, _)| tests.matches(row));
+    let answer = match &query.shape {
         Shape::Rows { project, limit, after, .. } | Shape::PrimaryRows { project, limit, after, .. } => {
             let (order, primary) = page_order(query);
             row_page(selected, order, primary, include_place, def.valid_time(), project, effective_limit(*limit), after.as_ref(), budget, max_page_bytes)?
@@ -4416,7 +4445,9 @@ fn row_answer_bounded<'r, R: Clone + 'r>(
         | Shape::InstantSeries { .. } | Shape::EmptyRange { .. } | Shape::FirstExpiry { .. } | Shape::StrictScan { .. }
         | Shape::SpatialJoin { .. } | Shape::NearestJoin { .. } =>
             return Err(crate::query::other_shape()),
-    })
+    };
+    tests.finish()?;
+    Ok(answer)
 }
 
 #[cfg(test)]

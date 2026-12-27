@@ -756,6 +756,18 @@ pub fn filter(filter: &proto::Filter) -> Result<Filter, Status> {
         Wire::IsNull(null) => Filter::IsNull(column(Some(null))?),
         Wire::Contains(contains) => Filter::Contains { column: column(contains.column.as_ref())?, value: value(contains.value.as_ref())? },
         Wire::Keyset(bound) => decode_keyset_filter(bound)?,
+        Wire::Spatial(spatial) => {
+            use proto::filter::spatial::Area;
+            let area = match spatial.area.as_ref().ok_or_else(|| invalid("missing spatial area"))? {
+                Area::Within(area) => within(area)?,
+                Area::CoveredByBox(area) => covered_by_box(area)?,
+                Area::Near(area) => near(area)?,
+                Area::NearGeometry(area) => near_geometry(area)?,
+                Area::Intersects(area) => intersects(area)?,
+                Area::Knn(area) => knn(area)?,
+            };
+            Filter::Spatial { column: spatial.column.clone(), area }
+        }
         other => decode_compound_filter(other)?,
     })
 }
@@ -1343,33 +1355,33 @@ fn said(field: &'static str, wire: Option<f64>) -> Result<F64, Status> {
     present(field, wire).map(F64).map_err(field_refused)
 }
 
-fn within(area: &proto::query::Within) -> Result<SpatialArea, Status> {
+fn within(area: &proto::Within) -> Result<SpatialArea, Status> {
     Ok(SpatialArea::Within {
         west: said("within.west", area.west)?, south: said("within.south", area.south)?,
         east: said("within.east", area.east)?, north: said("within.north", area.north)?,
     })
 }
 
-fn covered_by_box(area: &proto::query::Within) -> Result<SpatialArea, Status> {
+fn covered_by_box(area: &proto::Within) -> Result<SpatialArea, Status> {
     Ok(SpatialArea::CoveredByBox {
         west: said("covered_by_box.west", area.west)?, south: said("covered_by_box.south", area.south)?,
         east: said("covered_by_box.east", area.east)?, north: said("covered_by_box.north", area.north)?,
     })
 }
 
-fn near(area: &proto::query::Near) -> Result<SpatialArea, Status> {
+fn near(area: &proto::Near) -> Result<SpatialArea, Status> {
     Ok(SpatialArea::Near {
         lon: said("near.lon", area.lon)?, lat: said("near.lat", area.lat)?, radius_m: said("near.radius_m", area.radius_m)?,
     })
 }
 
-fn near_geometry(area: &proto::query::NearGeometry) -> Result<SpatialArea, Status> {
+fn near_geometry(area: &proto::NearGeometry) -> Result<SpatialArea, Status> {
     if !step::wkb_within_limit(area.wkb.len(), MAX_WKB_BYTES) { return Err(invalid("spatial WKB exceeds 1 MiB")); }
     Ok(SpatialArea::NearGeometry { wkb: area.wkb.to_vec(), radius_m: area.radius_m.map(F64) })
 }
 
 fn spatial_relation(raw: Option<i32>, distance_m: Option<f64>) -> Result<SpatialRelation, Status> {
-    use proto::query::SpatialRelation as Wire;
+    use proto::SpatialRelation as Wire;
     let relation = match Wire::try_from(raw.unwrap_or_default()).map_err(|_| invalid("unknown spatial relation"))? {
         Wire::Intersects => SpatialRelation::Intersects,
         Wire::Within => SpatialRelation::Within,
@@ -1385,7 +1397,7 @@ fn spatial_relation(raw: Option<i32>, distance_m: Option<f64>) -> Result<Spatial
     Ok(relation)
 }
 
-fn intersects(area: &proto::query::Intersects) -> Result<SpatialArea, Status> {
+fn intersects(area: &proto::Intersects) -> Result<SpatialArea, Status> {
     if !step::wkb_within_limit(area.wkb.len(), MAX_WKB_BYTES) { return Err(invalid("spatial WKB exceeds 1 MiB")); }
     Ok(SpatialArea::Intersects {
         relation: spatial_relation(area.relation, area.distance_m)?,
@@ -1393,7 +1405,7 @@ fn intersects(area: &proto::query::Intersects) -> Result<SpatialArea, Status> {
     })
 }
 
-fn knn(area: &proto::query::Knn) -> Result<SpatialArea, Status> {
+fn knn(area: &proto::Knn) -> Result<SpatialArea, Status> {
     Ok(SpatialArea::Knn { lon: said("knn.lon", area.lon)?, lat: said("knn.lat", area.lat)? })
 }
 

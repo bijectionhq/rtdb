@@ -42475,3 +42475,21 @@ rust/crates/xtql/src/literal.rs	utc_instant	shell	complete abbreviated UTC dates
 rust/crates/xtql/src/literal.rs	value	shell	dispatch scalar EDN forms and tagged values
 rust/crates/xtql/src/literal.rs	within_limit	shell	thin XTQL EDN/literal/cast shell delegating pure validation and variant decisions to verified xtql_step
 rust/crates/xtql/src/literal.rs	zoned_instant	shell	select the requested zone representation after parsing
+rust/crates/adapter-api/src/typed/encode.rs	spatial_relation_code	shell	one wire enum code for each spatial relation
+rust/crates/tx/src/family/typed.rs	spatial_filter	shell	thin typed wire-codec shell delegating pure validation and classification to verified family_typed_step
+rust/crates/tx/src/family/typed.rs	spatial_filter_of	shell	thin typed wire-codec shell delegating pure validation and classification to verified family_typed_step
+rust/crates/typed/src/filter.rs	has_spatial	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
+rust/crates/typed/src/filter/leaf.rs	finish	shell	returns the first spatial geometry refusal recorded while evaluating rows
+rust/crates/typed/src/filter/leaf.rs	matches	shell	evaluates a row against prepared spatial scorers through verified filter meaning
+rust/crates/typed/src/filter/leaf.rs	new	shell	prepares every spatial filter leaf on a predicate once before row evaluation
+rust/crates/typed/src/filter/leaf.rs	prepare	shell	walks a filter tree and prepares each SpatialRowScorer
+rust/crates/typed/src/filter/leaf.rs	spatial	shell	evaluates a cell value against a spatial area or prepared scorer
+rust/crates/typed/src/maintained/ranked_state.rs	area_bytes	shell	thin projection, arithmetic or adapter shell within ceiling 8
+rust/crates/typed/src/query/spatial.rs	at	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
+rust/crates/typed/src/query/spatial.rs	check_predicate	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
+rust/crates/typed/src/query/spatial.rs	for_filter	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
+rust/crates/typed/src/query/spatial.rs	from_premise	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
+rust/crates/typed/src/query/spatial.rs	matches_value	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
+rust/crates/typed/src/read/spatial_filter.rs	answer	shell	resolves spatial-filter candidates, applies staged and visibility rules, and feeds row_answer_bounded
+rust/crates/typed/src/read/spatial_filter.rs	candidates	shell	seeks a covering spatial index for a filter conjunct or falls back to place rows
+rust/crates/typed/src/seek.rs	spatial_filter	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step

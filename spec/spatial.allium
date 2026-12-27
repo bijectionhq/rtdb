@@ -151,7 +151,7 @@ rule TypedPointCoverSeeksEveryRankedMatch {
 
 rule TypedSpatialFusionRanksByDistance {
     -- A spatial fusion component admits Near, NearGeometry and Knn.
-    -- Within and Intersects rank by leaf cell with a constant score and are refused even at zero weight.
+    -- Within, CoveredByBox and Intersects rank by leaf cell with a constant score and are refused even at zero weight.
     -- The component reads its own selection and staged overlay at the common cut under ordinary spatial visibility, erasure and work limits.
     -- Its closed radius, if present, limits that component alone.
     -- Its first 128 hits supply one-based ranks, and a further hit sets its truncation flag.
@@ -164,6 +164,32 @@ rule TypedSpatialFusionRanksByDistance {
     ensures:
         spatial_cut = answer_cut
         window_size <= 128
+}
+
+rule TypedSpatialFiltersPreserveExactSelection {
+    -- A spatial predicate accepts a point or geometry column and the same WGS84 area as a typed spatial page.
+    -- A null operand is unknown under either polarity and an empty geometry scores no hit.
+    -- The unbounded nearest area accepts every position it can score and imposes no order.
+    -- For a count, grouped aggregate or ordered row page, a positive conjunct on an indexed column seeks the full area at each admitted place.
+    -- Include reaching ancestors, seek out to the full distance limit and retain every sought range in the footprint even on a miss.
+    -- Covered conjuncts may reject postings before lookup.
+    -- Resolve each nominated key once, keep each visible valid piece of a nominated version and apply staged replacements and erasure at the same cut.
+    -- Evaluate the entire predicate on each surviving image before grouping, ordering, continuing or projecting.
+    -- With no usable conjunct or when reading expired rows, evaluate the predicate on the selected rows directly.
+    when: TypedSpatialFilterEvaluated(selected_pieces, exact_visible_matches)
+
+    ensures:
+        selected_pieces = exact_visible_matches
+}
+
+rule TypedSpatialInterestsMatchBothImages {
+    -- Retain the location field for selection even when the change projection omits it.
+    -- Apply the geofence separately to each visible before and after image before projecting either.
+    -- An entry delivers a put, an update retains its matching predecessor and an exit delivers a delete.
+    when: TypedSpatialChangeSelected(before_matches, after_matches, delivered)
+
+    ensures:
+        delivered = (before_matches or after_matches)
 }
 
 rule TypedSpatialJoinPairsEachLeftFactWithItsRightMatches {
