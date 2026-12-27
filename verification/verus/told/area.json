@@ -3265,6 +3265,40 @@
         }
       ]
     },
+    "a_file_loses_its_earliest_start_on_read": {
+      "defect": "The reader discards a present lower bound on valid starts.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/row_times.rs",
+          "find": "valid_from: Extremes { least: *min_valid_from,",
+          "replace": "valid_from: Extremes { least: None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/row_times.rs",
+          "function": "row_times",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_file_loses_its_latest_end_on_write": {
+      "defect": "The writer omits the upper bound on valid ends.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/row_times.rs",
+          "find": "max_valid_to: valid_to.most,",
+          "replace": "max_valid_to: None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/row_times.rs",
+          "function": "row_times_message",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_partial_upper_bound_disappears": {
       "defect": "A lone upper endpoint disappears during the merge.",
       "mutate": [
