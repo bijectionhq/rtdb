@@ -17,10 +17,10 @@ use crate::{
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod decision;
-mod reaction;
+mod recorded_write;
 
-pub use reaction::{
-    ReactionAuthority, ReactionObservation, ReactionTarget, RecordedWriteCoverage, authorize_keyed_reaction,
+pub use recorded_write::{
+    AuthorityObservation, RecordedAuthority, RecordedUse, RecordedWriteCoverage, authorize_recorded_write,
 };
 
 /// Exact database scope and requested rights of an admitted capability use.

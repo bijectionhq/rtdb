@@ -1,4 +1,4 @@
-use crate::production::{ReactionDecision, allows, covers, reaction_decision, write_admission};
+use crate::production::{RecordedWriteDecision, allows, covers, recorded_write_decision, write_admission};
 use vstd::prelude::*;
 
 verus! {
@@ -38,40 +38,40 @@ verus! {
     {}
 
     fn reaction_refuses_each_terminal_tombstone_at_the_accepted_position(position: u64) {
-        let actor = reaction_decision(true, true, true, position, position, true, false, false);
-        let grant = reaction_decision(true, true, true, position, position, false, true, false);
-        assert(actor == ReactionDecision::Revoked && grant == ReactionDecision::Revoked);
+        let actor = recorded_write_decision(true, true, true, position, position, true, false, false);
+        let grant = recorded_write_decision(true, true, true, position, position, false, true, false);
+        assert(actor == RecordedWriteDecision::Revoked && grant == RecordedWriteDecision::Revoked);
     }
 
     fn reaction_needs_the_same_exact_event_and_current_authority() {
-        let different_event = reaction_decision(false, true, true, 2, 3, false, false, false);
-        let different_realm = reaction_decision(true, false, true, 2, 3, false, false, false);
-        let different_authority = reaction_decision(true, true, false, 2, 3, false, false, false);
-        assert(different_event == ReactionDecision::Anomalous);
-        assert(different_realm == ReactionDecision::Anomalous);
-        assert(different_authority == ReactionDecision::Anomalous);
+        let different_event = recorded_write_decision(false, true, true, 2, 3, false, false, false);
+        let different_realm = recorded_write_decision(true, false, true, 2, 3, false, false, false);
+        let different_authority = recorded_write_decision(true, true, false, 2, 3, false, false, false);
+        assert(different_event == RecordedWriteDecision::Anomalous);
+        assert(different_realm == RecordedWriteDecision::Anomalous);
+        assert(different_authority == RecordedWriteDecision::Anomalous);
     }
 
     fn reaction_waits_for_a_lagging_observation_and_fails_other_authority(admitted: u64, accepted: u64)
         requires accepted < admitted,
     {
-        let lagging = reaction_decision(true, true, true, admitted, accepted, true, true, true);
-        let foreign = reaction_decision(true, true, false, admitted, admitted, true, true, true);
-        assert(lagging == ReactionDecision::Lagging && foreign == ReactionDecision::Anomalous);
+        let lagging = recorded_write_decision(true, true, true, admitted, accepted, true, true, true);
+        let foreign = recorded_write_decision(true, true, false, admitted, admitted, true, true, true);
+        assert(lagging == RecordedWriteDecision::Lagging && foreign == RecordedWriteDecision::Anomalous);
     }
 
     fn a_definite_revocation_requires_the_current_matching_observation(admitted: u64, accepted: u64)
         requires accepted < admitted,
     {
-        let stale = reaction_decision(true, true, true, admitted, accepted, true, true, false);
-        let foreign = reaction_decision(true, true, false, admitted, admitted, true, true, false);
-        assert(stale != ReactionDecision::Revoked && foreign != ReactionDecision::Revoked);
+        let stale = recorded_write_decision(true, true, true, admitted, accepted, true, true, false);
+        let foreign = recorded_write_decision(true, true, false, admitted, admitted, true, true, false);
+        assert(stale != RecordedWriteDecision::Revoked && foreign != RecordedWriteDecision::Revoked);
     }
 
     fn a_recorded_withdrawal_revokes_a_configured_source(position: u64) {
-        let withdrawn = reaction_decision(true, true, true, position, position, false, false, true);
-        let covered = reaction_decision(true, true, true, position, position, false, false, false);
-        assert(withdrawn == ReactionDecision::Revoked && covered == ReactionDecision::Admitted);
+        let withdrawn = recorded_write_decision(true, true, true, position, position, false, false, true);
+        let covered = recorded_write_decision(true, true, true, position, position, false, false, false);
+        assert(withdrawn == RecordedWriteDecision::Revoked && covered == RecordedWriteDecision::Admitted);
     }
 
     fn write_provenance_needs_a_write_permit_its_exact_actor_and_observed_position(position: u64, other: u64)

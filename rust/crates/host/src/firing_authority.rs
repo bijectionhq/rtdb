@@ -1,6 +1,6 @@
 //! The cell node's firing authority: the one grant-root observation a writer's firing gate re-authorizes every recorded
 //! source of a gated reaction arm against (G2). One call takes one observation; every recorded source of the call is
-//! decided by `authorize_keyed_reaction` under it.
+//! decided by `authorize_recorded_write` under it.
 
 #[path = "firing_authority_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -17,7 +17,7 @@ use rtdb_domain::{
 use rtdb_fold_persisted::history::{RecordedRevision, RetirementObservation};
 use rtdb_store::register::{Cell, Db};
 use rtdb_trust::{
-    authorization::{ReactionAuthority, ReactionObservation, ReactionTarget, RecordedWriteCoverage, authorize_keyed_reaction},
+    authorization::{AuthorityObservation, RecordedAuthority, RecordedUse, RecordedWriteCoverage, authorize_recorded_write},
     capability::PoolRoots,
     receipt_namespace::ExactBirth,
     trust_roots::{TrustRootFreshness, unavailable},
@@ -106,21 +106,21 @@ impl FiringAuthority for CellFiringAuthority {
                 }
             }
         };
-        let observation = ReactionObservation {
+        let observation = AuthorityObservation {
             current,
             revocations: &revocations,
             policy: policy.as_ref().map(|(policy, _)| policy as &dyn RecordedWriteCoverage),
         };
         let birth = || ExactBirth { cell: &self.realm, pool: &self.pool, database: target.database, key: &birth_key };
         let classes = sources.iter().zip(&admissions).map(|(source, admission)| {
-            let requested = ReactionTarget {
+            let requested = RecordedUse {
                 cell: self.realm.clone(), pool: self.pool.clone(), database: target.database, birth_key: birth_key.clone(),
-                event: source.event, enrollment: source.enrollment, firing: source.firing, effect: target.effect,
+                event: source.event, consumer: source.enrollment, attempt: source.firing, effect: target.effect,
             };
-            Ok(match authorize_keyed_reaction(requested, birth(), source.event, &admission.provenance, source.labels, &observation)? {
-                ReactionAuthority::Admitted(_) => SourceClass::Live,
-                ReactionAuthority::Revoked => SourceClass::Retire,
-                ReactionAuthority::Lagging => SourceClass::Withhold,
+            Ok(match authorize_recorded_write(requested, birth(), source.event, &admission.provenance, source.labels, &observation)? {
+                RecordedAuthority::Admitted(_) => SourceClass::Live,
+                RecordedAuthority::Revoked => SourceClass::Retire,
+                RecordedAuthority::Lagging => SourceClass::Withhold,
             })
         }).collect::<Result<Vec<_>>>()?;
         Ok(Observed::Decided {

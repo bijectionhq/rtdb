@@ -544,11 +544,11 @@ class TrustShellTests(ShellCase):
             ("only the recorded policy preimage withdraws a configured or development grant",
              "PermitOrigin::Capability { .. } => false,", "PermitOrigin::Capability { .. } => observation.policy.is_some(),"),
             ("each decision class keeps its answer: revoked and lagging are classes, anomalous is an error",
-             "decision::ReactionDecision::Lagging => Ok(ReactionAuthority::Lagging),",
-             "decision::ReactionDecision::Lagging => Ok(ReactionAuthority::Revoked),"),
+             "decision::RecordedWriteDecision::Lagging => Ok(RecordedAuthority::Lagging),",
+             "decision::RecordedWriteDecision::Lagging => Ok(RecordedAuthority::Revoked),"),
             ("each decision class keeps its answer: revoked and lagging are classes, anomalous is an error",
-             "decision::ReactionDecision::Anomalous => Err(super::invalid_grant()),",
-             "decision::ReactionDecision::Anomalous => Ok(ReactionAuthority::Lagging),"),
+             "decision::RecordedWriteDecision::Anomalous => Err(super::invalid_grant()),",
+             "decision::RecordedWriteDecision::Anomalous => Ok(RecordedAuthority::Lagging),"),
         ):
             self.check_rejected_replacements("authz-reaction-authority", law, original, (mutant,))
         for law, original, mutant in (
@@ -808,9 +808,9 @@ class TrustShellTests(ShellCase):
              "Err(drift) if drift.code == rtdb_trust::errors::CONFIGURATION_DRIFT => return Ok(Observed::Drift(drift)),",
              "Err(drift) if drift.code == rtdb_trust::errors::CONFIGURATION_DRIFT => return Ok(Observed::Withhold),"),
             ("each authority class keeps its gate class",
-             "ReactionAuthority::Lagging => SourceClass::Withhold,", "ReactionAuthority::Lagging => SourceClass::Retire,"),
+             "RecordedAuthority::Lagging => SourceClass::Withhold,", "RecordedAuthority::Lagging => SourceClass::Retire,"),
             ("each authority class keeps its gate class",
-             "ReactionAuthority::Revoked => SourceClass::Retire,", "ReactionAuthority::Revoked => SourceClass::Live,"),
+             "RecordedAuthority::Revoked => SourceClass::Retire,", "RecordedAuthority::Revoked => SourceClass::Live,"),
         ):
             self.check_rejected_replacements("authz-firing-gate", law, original, (mutant,))
 

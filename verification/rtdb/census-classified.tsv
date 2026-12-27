@@ -31952,11 +31952,11 @@ rust/crates/trust/src/authorization.rs	into_answer_release	shell	checks permit R
 rust/crates/trust/src/authorization.rs	into_write_admission	shell	projects actor membership and delegates to verified decision::write_admission
 rust/crates/trust/src/authorization.rs	record_copy_export	shell	verifies recorded stream version matches cell position and builds PermitProvenance
 rust/crates/trust/src/authorization.rs	window	shell	computes ThroughSuspend ReleaseWindow from HeldSince monotonic sample
-rust/crates/trust/src/authorization/reaction.rs	authorize_keyed_reaction	shell	gathers event/authority/tombstone facts and delegates to verified decision::reaction_decision
-rust/crates/trust/src/authorization/reaction.rs	exact_birth_and_realm	shell	checks realm and exact birth coordinates plus verified decision::valid_reaction_target
-rust/crates/trust/src/authorization/reaction.rs	origin_actor	shell	extracts TenantSelector from PermitOrigin variant
-rust/crates/trust/src/authorization/reaction.rs	origin_withdrawn	shell	checks RecordedWriteCoverage for Configured/Development origins
-rust/crates/trust/src/authorization/reaction.rs	same_authority_cut	shell	compares epoch, source, incarnation, and tombstone cell against requested event
+rust/crates/trust/src/authorization/recorded_write.rs	authorize_recorded_write	shell	gathers event/authority/tombstone facts and delegates to verified decision::recorded_write_decision
+rust/crates/trust/src/authorization/recorded_write.rs	exact_birth_and_realm	shell	checks realm and exact birth coordinates plus verified decision::valid_recorded_use
+rust/crates/trust/src/authorization/recorded_write.rs	origin_actor	shell	extracts TenantSelector from PermitOrigin variant
+rust/crates/trust/src/authorization/recorded_write.rs	origin_withdrawn	shell	checks RecordedWriteCoverage for Configured/Development origins
+rust/crates/trust/src/authorization/recorded_write.rs	same_authority_cut	shell	compares epoch, source, incarnation, and tombstone cell against requested event
 rust/crates/trust/src/capability.rs	admits	shell	delegates admission to verified narrowing::covers and chain_step helpers
 rust/crates/trust/src/capability.rs	admits_pool_retirement	shell	delegates pool retirement check to verified LeafRights::retires_pool
 rust/crates/trust/src/capability.rs	after	shell	delegates signer activation ordering to verified root_change::may_sign_next

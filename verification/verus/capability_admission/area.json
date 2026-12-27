@@ -19,14 +19,14 @@
     "proof::laws::unsigned_pool_refuses": "verification/verus/capability_admission/laws.rs",
     "proof::laws::reaction_refuses_each_terminal_tombstone_at_the_accepted_position": "verification/verus/capability_admission/laws.rs",
     "proof::laws::reaction_needs_the_same_exact_event_and_current_authority": "verification/verus/capability_admission/laws.rs",
-    "proof::production::reaction_decision": "rust/crates/trust/src/authorization/decision.rs",
+    "proof::production::recorded_write_decision": "rust/crates/trust/src/authorization/decision.rs",
     "proof::laws::a_definite_revocation_requires_the_current_matching_observation": "verification/verus/capability_admission/laws.rs",
     "proof::production::write_admission": "rust/crates/trust/src/authorization/decision.rs",
     "proof::laws::write_provenance_needs_a_write_permit_its_exact_actor_and_observed_position": "verification/verus/capability_admission/laws.rs",
     "proof::laws::reaction_waits_for_a_lagging_observation_and_fails_other_authority": "verification/verus/capability_admission/laws.rs",
     "proof::laws::a_recorded_withdrawal_revokes_a_configured_source": "verification/verus/capability_admission/laws.rs",
     "proof::production::is_nonzero": "rust/crates/trust/src/authorization/decision.rs",
-    "proof::production::valid_reaction_target": "rust/crates/trust/src/authorization/decision.rs",
+    "proof::production::valid_recorded_use": "rust/crates/trust/src/authorization/decision.rs",
     "proof::production::export_admitted": "rust/crates/trust/src/authorization/decision.rs",
     "proof::production::copy_actor_bound": "rust/crates/trust/src/authorization/decision.rs",
     "proof::production::member_page_admitted": "rust/crates/trust/src/authorization/decision.rs"
@@ -231,7 +231,7 @@
       "expect": [
         {
           "file": "rust/crates/trust/src/authorization/decision.rs",
-          "function": "reaction_decision",
+          "function": "recorded_write_decision",
           "category": "postcondition not satisfied"
         }
       ]
@@ -248,7 +248,7 @@
       "expect": [
         {
           "file": "rust/crates/trust/src/authorization/decision.rs",
-          "function": "reaction_decision",
+          "function": "recorded_write_decision",
           "category": "postcondition not satisfied"
         }
       ]
@@ -265,7 +265,7 @@
       "expect": [
         {
           "file": "rust/crates/trust/src/authorization/decision.rs",
-          "function": "reaction_decision",
+          "function": "recorded_write_decision",
           "category": "postcondition not satisfied"
         }
       ]
@@ -275,14 +275,14 @@
       "mutate": [
         {
           "file": "rust/crates/trust/src/authorization/decision.rs",
-          "find": "    if !exact_event || !realm_matches || !same_authority {\n        ReactionDecision::Anomalous\n",
-          "replace": "    if !exact_event || !realm_matches {\n        ReactionDecision::Anomalous\n    } else if !same_authority {\n        ReactionDecision::Lagging\n"
+          "find": "    if !exact_event || !realm_matches || !same_authority {\n        RecordedWriteDecision::Anomalous\n",
+          "replace": "    if !exact_event || !realm_matches {\n        RecordedWriteDecision::Anomalous\n    } else if !same_authority {\n        RecordedWriteDecision::Lagging\n"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/trust/src/authorization/decision.rs",
-          "function": "reaction_decision",
+          "function": "recorded_write_decision",
           "category": "postcondition not satisfied"
         }
       ]
@@ -299,7 +299,7 @@
       "expect": [
         {
           "file": "rust/crates/trust/src/authorization/decision.rs",
-          "function": "reaction_decision",
+          "function": "recorded_write_decision",
           "category": "postcondition not satisfied"
         }
       ]
@@ -309,14 +309,14 @@
       "mutate": [
         {
           "file": "rust/crates/trust/src/authorization/decision.rs",
-          "find": "    } else if lagging {\n        ReactionDecision::Lagging\n",
-          "replace": "    } else if lagging {\n        ReactionDecision::Revoked\n"
+          "find": "    } else if lagging {\n        RecordedWriteDecision::Lagging\n",
+          "replace": "    } else if lagging {\n        RecordedWriteDecision::Revoked\n"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/trust/src/authorization/decision.rs",
-          "function": "reaction_decision",
+          "function": "recorded_write_decision",
           "category": "postcondition not satisfied"
         }
       ]
@@ -333,7 +333,7 @@
       "expect": [
         {
           "file": "rust/crates/trust/src/authorization/decision.rs",
-          "function": "reaction_decision",
+          "function": "recorded_write_decision",
           "category": "postcondition not satisfied"
         }
       ]
@@ -350,7 +350,7 @@
       "expect": [
         {
           "file": "rust/crates/trust/src/authorization/decision.rs",
-          "function": "reaction_decision",
+          "function": "recorded_write_decision",
           "category": "postcondition not satisfied"
         }
       ]
@@ -367,7 +367,7 @@
       "expect": [
         {
           "file": "rust/crates/trust/src/authorization/decision.rs",
-          "function": "reaction_decision",
+          "function": "recorded_write_decision",
           "category": "postcondition not satisfied"
         }
       ]
@@ -377,14 +377,14 @@
       "mutate": [
         {
           "file": "rust/crates/trust/src/authorization/decision.rs",
-          "find": "    if !exact_event || !realm_matches || !same_authority {\n        ReactionDecision::Anomalous\n",
-          "replace": "    if !exact_event || !realm_matches || !same_authority {\n        if withdrawn { ReactionDecision::Revoked } else { ReactionDecision::Anomalous }\n"
+          "find": "    if !exact_event || !realm_matches || !same_authority {\n        RecordedWriteDecision::Anomalous\n",
+          "replace": "    if !exact_event || !realm_matches || !same_authority {\n        if withdrawn { RecordedWriteDecision::Revoked } else { RecordedWriteDecision::Anomalous }\n"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/trust/src/authorization/decision.rs",
-          "function": "reaction_decision",
+          "function": "recorded_write_decision",
           "category": "postcondition not satisfied"
         }
       ]
@@ -462,14 +462,14 @@
       "mutate": [
         {
           "file": "rust/crates/trust/src/authorization/decision.rs",
-          "find": "    tx > 0 && is_nonzero(enrollment) && is_nonzero(firing) && is_nonzero(effect)\n}",
-          "replace": "    is_nonzero(enrollment) && is_nonzero(firing) && is_nonzero(effect)\n}"
+          "find": "    tx > 0 && is_nonzero(consumer) && is_nonzero(attempt) && is_nonzero(effect)\n}",
+          "replace": "    is_nonzero(consumer) && is_nonzero(attempt) && is_nonzero(effect)\n}"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/trust/src/authorization/decision.rs",
-          "function": "valid_reaction_target",
+          "function": "valid_recorded_use",
           "category": "postcondition not satisfied"
         }
       ]

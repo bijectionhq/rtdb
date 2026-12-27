@@ -1321,7 +1321,7 @@ The shell checks are source bindings and do not establish codec or Rust refineme
 | Classification | Law and control | Binding |
 | --- | --- | --- |
 | REBOUND | Append, replay and retained feed release verify the complete typed body after checking canonical encoding. The controls omit canonical encoding, substitute the local account incarnation, drop the optional tag or replace its wire version. The retained-byte regression distinguishes a duplicated singular tag from its merged protobuf value. | `authz-feed-admission` and `authz-write-admission-evidence` on `decode_write_admission` |
-| NEW | The typed body does not authorize use in a foreign realm. The controls bypass the realm check at exact open or reaction re-authorization. | `authz-write-admission-evidence` and `authz-reaction-authority` on `open_write_admission` and `authorize_keyed_reaction` |
+| NEW | The typed body does not authorize use in a foreign realm. The controls bypass the realm check at exact open or reaction re-authorization. | `authz-write-admission-evidence` and `authz-reaction-authority` on `open_write_admission` and `authorize_recorded_write` |
 
 ## C cursor egress
 
@@ -2590,7 +2590,7 @@ The behaviour is unchanged: `stable_actor` is exactly `TenantSelector::from_memb
 | `authz-reaction-authority` · each decision class keeps its answer: revoked and lagging are classes, anomalous is an error | **ADDED** | Answering Lagging as Revoked, or an anomaly as Lagging, fails. |
 | `authz-reaction-authority` · only the recorded policy preimage decides configured write coverage | **ADDED** | Skipping the recorded-digest comparison fails. |
 | `authz-reaction-authority` · configured write coverage needs Write and every written label | **ADDED** | Dropping the Write right or the per-label check fails. |
-| Verus `capability_admission` · `reaction_decision` | **REBOUND** | The pure decision splits `Unverified` into `Anomalous` (other event, realm, or authority) and `Lagging` (an observation below the admitted position), and adds `grant_withdrawn`. Controls: `fire_other_event`, `fire_other_realm`, `fire_other_authority`, `wait_for_other_authority`, `fire_after_rollback`, `revoke_on_lagging_observation`, `fire_after_actor_revoke`, `fire_after_grant_revoke`, `fire_after_grant_withdrawn`, `attribute_revocation_to_unverified_authority`. |
+| Verus `capability_admission` · `recorded_write_decision` | **REBOUND** | The pure decision splits `Unverified` into `Anomalous` (other event, realm, or authority) and `Lagging` (an observation below the admitted position), and adds `grant_withdrawn`. Controls: `fire_other_event`, `fire_other_realm`, `fire_other_authority`, `wait_for_other_authority`, `fire_after_rollback`, `revoke_on_lagging_observation`, `fire_after_actor_revoke`, `fire_after_grant_revoke`, `fire_after_grant_withdrawn`, `attribute_revocation_to_unverified_authority`. |
 
 ## Operator fence rebuild, frozen lineage census and disposal receipts (lane fence-rebuild)
 
