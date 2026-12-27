@@ -3689,6 +3689,9 @@ rule FeedSubscriptionCancellationWins {
 }
 
 entity ClientFront {
+    -- The process document can be parsed without constructing providers.
+    -- The host resolves secret references before opening services.
+    -- The filesystem observer checks the local node's paths and explicit environment references without loading file secrets.
     -- Wave 46 P4: a hosted node selects pgwire with the typed `process.node.pgwire` switch, served or off.
     -- The engine binds no socket: the front, the peer relay, the cell ingress and a local deployment's developer listener hand its pgwire and gRPC services their connections.
     -- Flight SQL is mounted beside the other gRPC services unless the engine's `flightSql` is null.

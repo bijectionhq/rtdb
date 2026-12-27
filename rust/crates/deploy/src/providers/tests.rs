@@ -2,7 +2,7 @@ use {rtdb_value::coord::SpaceId, rtdb_keys::names::KeyName};
 use rtdb_keys::GenerationState;
 
 use super::*;
-use crate::deployment::{FileKeyHome, Keepers, Local};
+use rtdb_deploy_config::{FileKeyHome, Keepers, Local};
 
 fn local(directory: &Path) -> Deployment {
     let file = |name: &str| directory.join(name);
@@ -89,7 +89,7 @@ async fn a_document_that_names_other_media_opens_none_of_them() {
 
 #[test]
 fn a_binding_names_each_medium_that_can_be_empty() {
-    let config = crate::config::Config::decode(crate::config::tests::CLOUD).unwrap();
+    let config = crate::config::ResolvedConfig::decode(crate::config::tests::CLOUD).unwrap();
     let Deployment::Cloud(cloud) = &config.deployment else { panic!("a cloud document") };
     let bound = config.deployment.binding().unwrap();
     let changed = |change: fn(&mut crate::deployment::Cloud)| {
@@ -135,7 +135,7 @@ fn one_medium_has_one_name_however_the_document_spells_it() {
     named.keys.directory = place.path().join("keys");
     assert_ne!(elsewhere.binding().unwrap(), bound);
 
-    let config = crate::config::Config::decode(crate::config::tests::CLOUD).unwrap();
+    let config = crate::config::ResolvedConfig::decode(crate::config::tests::CLOUD).unwrap();
     let Deployment::Cloud(cloud) = &config.deployment else { panic!("a cloud document") };
     let of = |objects| { let mut cloud = cloud.clone(); cloud.objects = objects; Deployment::Cloud(cloud) };
     let s3 = |prefix: Option<&str>| of(crate::deployment::CloudObjects::S3(crate::deployment::S3Location {
@@ -156,7 +156,7 @@ fn one_medium_has_one_name_however_the_document_spells_it() {
 
 #[tokio::test]
 async fn a_cloud_deployment_without_an_aws_credential_selection_refuses_to_bind() {
-    let config = crate::config::Config::decode(crate::config::tests::CLOUD).unwrap();
+    let config = crate::config::ResolvedConfig::decode(crate::config::tests::CLOUD).unwrap();
     let error = Bound::open(&config.deployment, rtdb_effects::system::effects()).await.err().unwrap();
     assert_eq!(error.code, rtdb_identity_aws::errors::AWS_CREDENTIALS);
 }
@@ -166,6 +166,6 @@ fn a_cloud_document_decodes_its_aws_settings_from_the_root_environment_only() {
     let environment = crate::secret::Environment::from_map([
         ("RTDB_AWS_CREDENTIALS".to_owned(), "process".to_owned()),
     ].into());
-    let error = crate::config::Config::decode_with_environment(crate::config::tests::CLOUD, &environment).unwrap_err();
+    let error = crate::config::ResolvedConfig::decode_with_environment(crate::config::tests::CLOUD, &environment).unwrap_err();
     assert_eq!(error.code, rtdb_identity_aws::errors::AWS_CREDENTIALS);
 }

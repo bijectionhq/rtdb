@@ -6,6 +6,7 @@
 
 use std::net::SocketAddr;
 use std::num::NonZeroUsize;
+#[cfg(test)]
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
 
@@ -14,294 +15,70 @@ use rtdb_cell::lifecycle::desk::GenesisDatabase;
 use rtdb_cell::edge::ingress::IngressOptions;
 use rtdb_telemetry::settings::ModuleSettings;
 use rtdb_host::config::NodeConfiguration;
-use rtdb_host::config::yaml::Yaml;
+#[cfg(test)]
+use serde_yaml::Value as Yaml;
 use rtdb_host::spec::{ControlSections, FollowerSections, IngressSections, NodeSections, ProcessSpec, Role, WorkerSections};
 use rtdb_log::CellLimits;
 use rtdb_log::keeper::Scale;
 use rtdb_store::register::Cell;
 use rtdb_trust::access::AssignmentRoot;
 use rtdb_value::error::{Anomaly, Result};
-use serde::Deserialize;
 
-use crate::deployment::{CertificateFiles, Deployment};
-use crate::secret::{Environment, resolve_authn, resolve_engine_secrets};
+use crate::deployment::{Deployment, KeeperBounds};
+use crate::secret::Environment;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod config_step;
 use config_step::{CombinedStand, LocalStand, PgwireStand, chosen};
 
-/// The document a process runs from.
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct Config {
-    #[serde(with = "serde_yaml::with::singleton_map")]
+use rtdb_deploy_config::{
+    Config, ControlProcess, Fields, FollowerProcess, IngressProcess, LocalProcess, NodeProcess, Pgwire,
+    Process, WorkerProcess, secret::{visit_authn, visit_engine_secrets},
+};
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Runtime;
+
+impl Fields for Runtime {
+    type Deployment = Deployment;
+    type PoolClass = rtdb_cell_records::pool_class::PoolClass;
+    type AccountId = rtdb_domain::cell_account::AccountId;
+    type AssignmentRoot = AssignmentRoot;
+    type GenesisDatabase = GenesisDatabase;
+}
+
+/// A document after provider settings, network constraints and secrets have been checked.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ResolvedConfig {
     pub deployment: Deployment,
-    #[serde(with = "serde_yaml::with::singleton_map")]
-    pub process: Process,
+    pub process: Process<Runtime>,
 }
 
-/// The process a document runs, and its own sections.
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub enum Process {
-    Node(NodeProcess),
-    Worker(WorkerProcess),
-    Follower(FollowerProcess),
-    Ingress(IngressProcess),
-    Control(ControlProcess),
-    Local(LocalProcess),
-}
-
-/// One local process running Control and a node under separate identities.
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct LocalProcess {
-    /// Optional address for this process's public HTTP probes.
-    #[serde(default)]
-    pub probe: Option<SocketAddr>,
-    /// Control's certificate under the deployment's trust anchors. The deployment's identity belongs to the node.
-    pub control_identity: CertificateFiles,
-    pub control: ControlProcess,
-    pub node: NodeProcess,
-}
-
-/// A node: the agent, the relay and the serving engine.
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct NodeProcess {
-    /// Optional address for this process's public HTTP probes.
-    #[serde(default)]
-    pub probe: Option<SocketAddr>,
-    /// Where the node accepts verified peers.
-    pub peer: SocketAddr,
-    /// The address peers use when the peer listener binds on all interfaces.
-    #[serde(default)]
-    pub advertise_host: Option<String>,
-    /// The port the node's client front terminates client TLS on, on the peer listener's IP; `NODE_CLIENT_PORT` when
-    /// absent. The node advertises the address it bound in its member record, and the edge dials exactly that.
-    #[serde(default)]
-    pub client_port: Option<u16>,
-    /// The node's zone; the agent's default when absent.
-    #[serde(default)]
-    pub zone: Option<String>,
-    /// The node's disk cache directory.
-    pub cache: PathBuf,
-    /// Bounds on per-database retained bytes and on one record's size.
-    pub quota_bytes: u64,
-    pub max_record_bytes: usize,
-    /// The class used by hosted database placement. Standalone pools can omit it.
-    #[serde(default)]
-    pub pool_class: Option<rtdb_cell_records::pool_class::PoolClass>,
-    /// The most nodes the node's pool scales to (its pool root's node service maximum), published in the pool's
-    /// envelope; absent in a cell that bounds none.
-    #[serde(default)]
-    pub max_nodes: Option<std::num::NonZeroU32>,
-    /// The pool class's reads per second per follower.
-    #[serde(default)]
-    pub follower_read_target: Option<std::num::NonZeroU32>,
-    /// Whether the node serves pgwire.
-    #[serde(default)]
-    pub pgwire: Pgwire,
-    /// A local deployment node's loopback developer listener; refused in any other deployment.
-    #[serde(default)]
-    pub local: Option<LocalListener>,
-    /// How many hint leaves the node reads per keeper zone; Logkeeper's default when absent.
-    #[serde(default)]
-    pub node_buckets: Option<usize>,
-    /// How many appends each of the node's writers keeps in flight (Logkeeper API-v1 §5.4), from 1 to 1024;
-    /// Logkeeper's default (16) when absent.
-    #[serde(default)]
-    pub pipeline_depth: Option<usize>,
-    /// How many writes a single-owner writer can hold in a burst. Defaults to 64.
-    #[serde(default)]
-    pub burst_capacity: Option<usize>,
-    #[serde(default)]
-    pub member_ttl_secs: Option<u64>,
-    #[serde(default)]
-    pub max_holdings: Option<usize>,
-    #[serde(default)]
-    pub activations: Option<usize>,
-    #[serde(default)]
-    pub drain_per_second: Option<u32>,
-    /// Whether this node's writers compact their own databases; off when the pool has workers.
-    #[serde(default = "enabled")]
-    pub local_compaction: bool,
-    /// The node's allocation limit; unbounded when absent.
-    #[serde(default)]
-    pub memory_limit_bytes: Option<usize>,
-    /// The serving engine's settings.
-    #[serde(default)]
-    pub engine: Yaml,
-}
-
-/// Whether a node serves pgwire (wave 46 P4: pgwire is optional, and off for a pool reached only by typed gRPC).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum Pgwire {
-    /// The node runs its pgwire service, under the engine's `pgwire` settings, and its client front accepts ALPN
-    /// `postgresql`.
-    #[default]
-    Served,
-    /// The node runs no pgwire service, and its engine names no `pgwire` section.
-    Off,
-}
-
-/// `process.node.local`: the plaintext loopback addresses a local deployment's node serves developer clients on,
-/// beside its client front.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct LocalListener {
-    /// Where the node serves pgwire; requires `pgwire: served`.
-    #[serde(default)]
-    pub pgwire: Option<SocketAddr>,
-    /// Where the node serves its gRPC services, Flight SQL among them unless the engine unmounts it.
-    #[serde(default)]
-    pub grpc: Option<SocketAddr>,
-}
-
-/// A worker: compaction jobs from its pool's nodes.
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct WorkerProcess {
-    /// Optional address for this process's public HTTP probes.
-    #[serde(default)]
-    pub probe: Option<SocketAddr>,
-    /// The worker's peer listener: its pool's nodes dispatch jobs to it, and its zone reads its peer cache from it.
-    pub peer: SocketAddr,
-    #[serde(default)]
-    pub advertise_host: Option<String>,
-    #[serde(default)]
-    pub zone: Option<String>,
-    /// The worker's disk cache, when the engine settings name none.
-    #[serde(default)]
-    pub cache: Option<PathBuf>,
-    #[serde(default)]
-    pub memory_limit_bytes: Option<usize>,
-    #[serde(default)]
-    pub engine: Yaml,
-}
-
-/// A read follower: it serves the pool reads its pool's nodes relay to it, and writes no database.
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct FollowerProcess {
-    /// Optional address for this process's public HTTP probes.
-    #[serde(default)]
-    pub probe: Option<SocketAddr>,
-    /// Where the follower accepts its pool's nodes' relayed reads.
-    pub peer: SocketAddr,
-    /// The address peers use when the peer listener binds on all interfaces.
-    #[serde(default)]
-    pub advertise_host: Option<String>,
-    /// The follower's zone; the agent's default when absent.
-    #[serde(default)]
-    pub zone: Option<String>,
-    /// The follower's disk cache directory.
-    pub cache: PathBuf,
-    /// How many hint leaves the follower reads per keeper zone; Logkeeper's default when absent.
-    #[serde(default)]
-    pub node_buckets: Option<usize>,
-    #[serde(default)]
-    pub member_ttl_secs: Option<u64>,
-    /// How many databases the follower follows at once; sized from its memory when absent.
-    #[serde(default)]
-    pub max_followed: Option<usize>,
-    /// The follower's allocation limit; unbounded when absent.
-    #[serde(default)]
-    pub memory_limit_bytes: Option<usize>,
-    /// The serving engine's settings.
-    #[serde(default)]
-    pub engine: Yaml,
-}
-
-/// The cell's single TLS listener for spliced pgwire and routed HTTP/2.
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct IngressProcess {
-    /// Dedicated TCP reactors. Omit to use the process runtime.
-    #[serde(default)]
-    pub ingress_workers: Option<std::num::NonZeroUsize>,
-    /// Optional address for this process's public HTTP probes.
-    #[serde(default)]
-    pub probe: Option<SocketAddr>,
-    /// The cell the edge routes into.
-    pub cell: String,
-    pub listen: SocketAddr,
-    /// CA anchors for pool grants in HTTP/2 client certificates. Defaults to the cell's CA anchors.
-    #[serde(default)]
-    pub client_ca_pem: Option<String>,
-    #[serde(default)]
-    pub k: Option<usize>,
-    #[serde(default)]
-    pub max_connections: Option<usize>,
-    #[serde(default)]
-    pub max_connections_per_pool: Option<usize>,
-    /// How long the edge lets its clients finish when it stops. With 9 seconds for the rest it has to fit the stop limit of the
-    /// container, which is 30 seconds in the Terraform module.
-    #[serde(default)]
-    pub shutdown_grace_secs: Option<u64>,
-}
-
-/// The control process: the admin API and `route/`.
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct ControlProcess {
-    /// Optional address for this process's public HTTP probes.
-    #[serde(default)]
-    pub probe: Option<SocketAddr>,
-    pub peer: SocketAddr,
-    pub operator: SocketAddr,
-    #[serde(default)]
-    pub home_account: Option<rtdb_domain::cell_account::AccountId>,
-    #[serde(default)]
-    pub advertise_host: Option<String>,
-    /// The public half of the cell's KMS assignment key, base64 DER SubjectPublicKeyInfo, which the process registers
-    /// as the cell's first grant root when the cell has published none (round 28 items 6 and 8). Absent for a cell
-    /// with no assignment key.
-    #[serde(default)]
-    pub assignment_root: Option<AssignmentRoot>,
-    #[serde(default)]
-    pub genesis_databases: Vec<GenesisDatabase>,
-    /// `domainStorage.legalErasureBound` as an ISO-8601 duration, the same text the deployment gives every node: the
-    /// bound every database drop the control process admits states its deadline under (K11). Required, with no
-    /// default, so a cell never inherits a legal bound silently: a control process without it refuses to start.
-    pub legal_erasure_bound: String,
-    /// The cell's configured access policy in the exact shape of the node engine `authn` section, whose digest the
-    /// control process records as the cell's configured policy revision. A node whose own `authn` grants differ refuses
-    /// every configured-grant access. Omission is the default engine `authn`, which configures no account.
-    #[serde(default)]
-    pub configured_access: Option<Yaml>,
-    /// Only `modules`, in the shape of the node engine's: where the process sends its metrics.
-    #[serde(default)]
-    pub engine: Yaml,
-}
-
-fn enabled() -> bool { true }
-
-
-impl Config {
+impl ResolvedConfig {
     /// Decodes and checks a document against an empty environment map (no `SecretRef::Env` lookups succeed).
     pub fn decode(text: &str) -> Result<Self> {
         Self::decode_with_environment(text, &Environment::empty())
     }
 
-    /// Decodes and checks a document, resolving [`SecretRef`](crate::secret::SecretRef) values on secret engine fields
+    /// Decodes and checks a document, resolving [`SecretRef`](rtdb_deploy_config::secret::SecretRef) values on secret engine fields
     /// against `environment` and refusing environment references everywhere else (Pass O §3.3, N18).
     pub fn decode_with_environment(text: &str, environment: &Environment) -> Result<Self> {
-        let mut config: Self = serde_yaml::from_str(text).map_err(|error| invalid(format!("Invalid configuration: {error}")))?;
+        let Config { deployment, process } = Config::<Runtime>::parse(text)
+            .map_err(|error| invalid(format!("Invalid configuration: {error}")))?;
+        let mut config = Self { deployment, process };
         if let Deployment::Cloud(cloud) = &mut config.deployment {
             cloud.aws = rtdb_identity_aws::network::AwsSettings::decode(|name| environment.get(name).map(str::to_owned))?;
         }
         config.deployment.validate()?;
         config.process.validate_network(config.is_local())?;
         match &mut config.process {
-            Process::Node(node) => resolve_engine_secrets(&mut node.engine, environment)?,
-            Process::Worker(worker) => resolve_engine_secrets(&mut worker.engine, environment)?,
-            Process::Follower(follower) => resolve_engine_secrets(&mut follower.engine, environment)?,
+            Process::Node(node) => visit_engine_secrets(&mut node.engine, environment)?,
+            Process::Worker(worker) => visit_engine_secrets(&mut worker.engine, environment)?,
+            Process::Follower(follower) => visit_engine_secrets(&mut follower.engine, environment)?,
             Process::Control(control) => control.resolve_secrets(environment)?,
             Process::Local(local) => {
                 local.control.resolve_secrets(environment)?;
-                resolve_engine_secrets(&mut local.node.engine, environment)?;
+                visit_engine_secrets(&mut local.node.engine, environment)?;
             }
             Process::Ingress(_) => {}
         }
@@ -324,7 +101,12 @@ impl Config {
     }
 }
 
-impl Process {
+trait NetworkConfig {
+    fn probe(&self) -> Result<Option<SocketAddr>>;
+    fn validate_network(&self, local: bool) -> Result<()>;
+}
+
+impl NetworkConfig for Process<Runtime> {
     fn probe(&self) -> Result<Option<SocketAddr>> {
         Ok(match self {
             Self::Node(node) => node.probe,
@@ -373,7 +155,13 @@ fn positive(name: &str, count: Option<usize>) -> Result<Option<NonZeroUsize>> {
     Ok(count.and_then(NonZeroUsize::new))
 }
 
-impl LocalProcess {
+pub trait LocalSpec {
+    fn validate_listeners(&self, local: bool) -> Result<()>;
+    fn probe_address(&self) -> Result<Option<SocketAddr>>;
+    fn specs(&self, deployment: &Deployment, wall: SystemTime) -> Result<(ProcessSpec, ProcessSpec)>;
+}
+
+impl LocalSpec for LocalProcess<Runtime> {
     fn validate_listeners(&self, local: bool) -> Result<()> {
         let identity = &self.control_identity;
         match config_step::combined(local, identity.certificate.is_absolute(), identity.private_key.is_absolute()) {
@@ -394,7 +182,7 @@ impl LocalProcess {
     }
 
     /// The Control and Node specs, in that order.
-    pub fn specs(&self, deployment: &Deployment, wall: SystemTime) -> Result<(ProcessSpec, ProcessSpec)> {
+    fn specs(&self, deployment: &Deployment, wall: SystemTime) -> Result<(ProcessSpec, ProcessSpec)> {
         if !matches!(deployment, Deployment::Local(_)) {
             return Err(invalid("process.local requires deployment.local"));
         }
@@ -404,9 +192,17 @@ impl LocalProcess {
     }
 }
 
-impl NodeProcess {
+pub(crate) trait NodeSpec {
+    fn scale(&self) -> Result<Scale>;
+    fn settle_pgwire(&self, configuration: &mut NodeConfiguration) -> Result<()>;
+    fn local_listener(&self, local: bool) -> Result<Option<rtdb_host::spec::LocalListener>>;
+    fn agent(&self, memory: u64, job_every: Duration) -> AgentOptions;
+    fn spec(&self, deployment: &Deployment, wall: SystemTime) -> Result<ProcessSpec>;
+}
+
+impl NodeSpec for NodeProcess<Runtime> {
     /// The keepers' sizing this node reads hints at.
-    pub fn scale(&self) -> Result<Scale> {
+    fn scale(&self) -> Result<Scale> {
         let defaults = Scale::default();
         let node_buckets = positive("nodeBuckets", self.node_buckets)?;
         let pipeline_depth = positive("pipelineDepth", self.pipeline_depth)?;
@@ -458,7 +254,7 @@ impl NodeProcess {
     }
 
     /// The node's process spec, under `deployment`'s keepers.
-    pub fn spec(&self, deployment: &Deployment, wall: SystemTime) -> Result<ProcessSpec> {
+    fn spec(&self, deployment: &Deployment, wall: SystemTime) -> Result<ProcessSpec> {
         let local = matches!(deployment, Deployment::Local(_));
         let mut configuration = NodeConfiguration::from_engine(self.engine.clone(), wall)?;
         self.settle_pgwire(&mut configuration)?;
@@ -498,9 +294,14 @@ fn configure_metrics(configuration: &mut NodeConfiguration, deployment: &Deploym
     }
 }
 
-impl FollowerProcess {
+pub(crate) trait FollowerSpec {
+    fn scale(&self) -> Result<Scale>;
+    fn spec(&self, deployment: &Deployment, wall: SystemTime) -> Result<ProcessSpec>;
+}
+
+impl FollowerSpec for FollowerProcess {
     /// The keepers' sizing this follower reads hints at.
-    pub fn scale(&self) -> Result<Scale> {
+    fn scale(&self) -> Result<Scale> {
         let defaults = Scale::default();
         Ok(Scale {
             node_buckets: chosen(positive("nodeBuckets", self.node_buckets)?, defaults.node_buckets),
@@ -511,7 +312,7 @@ impl FollowerProcess {
 
     /// The follower's process spec, under `deployment`'s keepers. It writes nothing, so its log limits bound no quota
     /// of its own.
-    pub fn spec(&self, deployment: &Deployment, wall: SystemTime) -> Result<ProcessSpec> {
+    fn spec(&self, deployment: &Deployment, wall: SystemTime) -> Result<ProcessSpec> {
         let mut configuration = NodeConfiguration::from_engine(self.engine.clone(), wall)?;
         configure_metrics(&mut configuration, deployment);
         let allocation_limit_bytes = chosen(self.memory_limit_bytes, usize::MAX);
@@ -534,9 +335,14 @@ impl FollowerProcess {
     }
 }
 
-impl WorkerProcess {
+pub(crate) trait WorkerSpec {
+    fn configuration(&self, wall: SystemTime) -> Result<NodeConfiguration>;
+    fn spec(&self, deployment: &Deployment, wall: SystemTime) -> Result<ProcessSpec>;
+}
+
+impl WorkerSpec for WorkerProcess {
     /// The worker's engine settings, with its disk cache.
-    pub fn configuration(&self, wall: SystemTime) -> Result<NodeConfiguration> {
+    fn configuration(&self, wall: SystemTime) -> Result<NodeConfiguration> {
         let mut configuration = NodeConfiguration::from_engine(self.engine.clone(), wall)?;
         if config_step::takes_cache(configuration.disk_cache.is_some(), self.cache.is_some()) && let Some(path) = &self.cache {
             configuration.disk_cache = Some(rtdb_host::config::DiskCacheSettings {
@@ -547,7 +353,7 @@ impl WorkerProcess {
     }
 
     /// The worker's process spec.
-    pub fn spec(&self, deployment: &Deployment, wall: SystemTime) -> Result<ProcessSpec> {
+    fn spec(&self, deployment: &Deployment, wall: SystemTime) -> Result<ProcessSpec> {
         let mut configuration = self.configuration(wall)?;
         configure_metrics(&mut configuration, deployment);
         let memory = configuration.execution_memory(chosen(self.memory_limit_bytes, usize::MAX))?;
@@ -572,8 +378,13 @@ pub const WORKER_CACHE_BYTES: u64 = 1 << 30;
 /// The node client front's port when `clientPort` is absent, so network rules can name it; the edge never assumes it.
 pub const NODE_CLIENT_PORT: u16 = 6432;
 
-impl IngressProcess {
-    pub fn options(&self) -> IngressOptions {
+pub(crate) trait IngressSpec {
+    fn options(&self) -> IngressOptions;
+    fn spec(&self) -> ProcessSpec;
+}
+
+impl IngressSpec for IngressProcess {
+    fn options(&self) -> IngressOptions {
         let defaults = IngressOptions::default();
         IngressOptions {
             topology: self.ingress_workers.map_or(defaults.topology, rtdb_cell::edge::ingress::IngressTopology::ThreadPerCore),
@@ -586,7 +397,7 @@ impl IngressProcess {
     }
 
     /// The edge's process spec.
-    pub fn spec(&self) -> ProcessSpec {
+    fn spec(&self) -> ProcessSpec {
         ProcessSpec {
             probe: self.probe,
             role: Role::Ingress(IngressSections {
@@ -598,7 +409,13 @@ impl IngressProcess {
     }
 }
 
-impl ControlProcess {
+trait ControlSpec {
+    fn validate_listeners(&self, local: bool) -> Result<()>;
+    fn resolve_secrets(&mut self, environment: &Environment) -> Result<()>;
+    fn spec(&self, deployment: &Deployment) -> Result<ProcessSpec>;
+}
+
+impl ControlSpec for ControlProcess<Runtime> {
     fn validate_listeners(&self, local: bool) -> Result<()> {
         validate_listener(self.peer, self.advertise_host.as_deref(), local)?;
         validate_listener(self.operator, None, local)?;
@@ -610,13 +427,13 @@ impl ControlProcess {
 
     fn resolve_secrets(&mut self, environment: &Environment) -> Result<()> {
         if let Some(access) = &mut self.configured_access {
-            resolve_authn(access, environment)?;
+            visit_authn(access, environment)?;
         }
-        resolve_engine_secrets(&mut self.engine, environment)
+        visit_engine_secrets(&mut self.engine, environment)
     }
 
     /// The control process's spec.
-    pub fn spec(&self, deployment: &Deployment) -> Result<ProcessSpec> {
+    fn spec(&self, deployment: &Deployment) -> Result<ProcessSpec> {
         let legal_erasure_bound = rtdb_host::config::parse_duration(&self.legal_erasure_bound)
             .map_err(|error| invalid(format!("Invalid control legalErasureBound: {}", error.message.unwrap_or_default())))?;
         if legal_erasure_bound.is_zero() {

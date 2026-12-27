@@ -625,11 +625,13 @@ The host registers those measurements with the telemetry provider.
 
 ## 14. Assembly
 
-**Crates.** `rtdb-deploy`, `rtdb-engine`, `rtdb-engine-memory`, `rtdb-host`, `rtdb-iam`.
+**Crates.** `rtdb-deploy-config`, `rtdb-deploy`, `rtdb-engine`, `rtdb-engine-memory`, `rtdb-host`, `rtdb-iam`.
 
 **Owns.** The libraries that select concrete implementations and assemble a process from them.
 
-- `rtdb-deploy` owns the configuration document `Config { deployment, process }` and the sealed `Deployment::{Cloud, Local}`.
+- `rtdb-deploy-config` owns the process document, local media schema and secret reference traversal.
+  It depends on value and Serde only.
+- `rtdb-deploy` binds the document to runtime types, resolves secrets and validates the sealed `Deployment::{Cloud, Local}`.
   It opens S3 and filesystem storage providers over the process's bound AWS composition (`providers::Bound`).
   `rtdb-host` uses the filesystem provider's `AppleSync` setting in process configuration.
   `rtdb_deploy::operator` owns what an operator does to a cell: the calls to Control, the statements that go into the registers, and the look at one head.
@@ -654,7 +656,7 @@ The host registers those measurements with the telemetry provider.
 
 **Forbidden knowledge.** Keep database policy and reusable service implementations with their owning libraries, outside process assembly.
 
-**Allowed dependencies.** Every lower band, including Provider leaves, plus `rtdb-deploy -> rtdb-host`, `rtdb-deploy -> rtdb-iam` for a test, `rtdb-host -> rtdb-engine` and `rtdb-engine-memory -> rtdb-engine`.
+**Allowed dependencies.** Every lower band, including Provider leaves, plus `rtdb-deploy -> rtdb-deploy-config`, `rtdb-deploy -> rtdb-host`, `rtdb-deploy -> rtdb-iam` for a test, `rtdb-host -> rtdb-engine` and `rtdb-engine-memory -> rtdb-engine`.
 
 ## 15. Artifacts
 
@@ -676,9 +678,10 @@ The host registers those measurements with the telemetry provider.
 
 **Allowed dependencies.** Every band below Assembly, plus these named edges.
 
-- `rtdb-cli`, `rtdb-deploy` and the bench workspace's `rtdb-filesystem-observer` may use `rtdb-host` for shared process startup and teardown, and so may the tests of `rtdb-sim`.
+- The bench workspace’s `rtdb-filesystem-observer` uses `rtdb-deploy-config` to read the locations of local media.
+- `rtdb-cli` and `rtdb-deploy` may use `rtdb-host` for shared process startup and teardown, and so may the tests of `rtdb-sim`.
 - `rtdb-sim` takes only `rtdb-client-api`, `rtdb-domain`, `rtdb-effects`, `rtdb-embedded`, `rtdb-typed` and `rtdb-value`, and Logkeeper's simulated disk.
-- `rtdb-cli` takes only `rtdb-adapter-api`, `rtdb-cell-evidence`, `rtdb-deploy`, `rtdb-effects`, `rtdb-host`, `rtdb-iam` and `rtdb-value`.
+- `rtdb-cli` takes only `rtdb-adapter-api`, `rtdb-cell-evidence`, `rtdb-deploy`, `rtdb-deploy-config`, `rtdb-effects`, `rtdb-host`, `rtdb-iam` and `rtdb-value`.
   It constructs the destruction record locally and reaches the cell through `rtdb_deploy::operator`.
 - `rtdb-host` and `rtdb-ffi` may use `rtdb-engine`, and `rtdb-ffi` alone `rtdb-engine-memory`.
 - `rtdb-ffi` takes above Foundation only `rtdb-embedded`, `rtdb-adapter-api` and `rtdb-typed-memory` for its durable database, and `rtdb-engine`, `rtdb-engine-memory`, `rtdb-trust` and `rtdb-session` for its ephemeral one.

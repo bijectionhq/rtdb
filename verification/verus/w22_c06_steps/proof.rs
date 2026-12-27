@@ -20,7 +20,7 @@ mod moved;
 
 #[path = "../../../rust/crates/typed/src/submit/envelope_step.rs"]
 mod envelope_step;
-#[path = "../../../rust/crates/deploy/src/secret_step.rs"]
+#[path = "../../../rust/crates/deploy-config/src/secret_step.rs"]
 mod secret_step;
 #[path = "../../../rust/crates/geometry/src/float.rs"]
 mod float;

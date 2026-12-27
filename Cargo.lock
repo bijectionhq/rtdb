@@ -4040,6 +4040,7 @@ dependencies = [
  "rtdb-adapter-api",
  "rtdb-cell-evidence",
  "rtdb-deploy",
+ "rtdb-deploy-config",
  "rtdb-effects",
  "rtdb-host",
  "rtdb-iam",
@@ -4296,6 +4297,7 @@ dependencies = [
  "rtdb-cell",
  "rtdb-cell-evidence",
  "rtdb-cell-records",
+ "rtdb-deploy-config",
  "rtdb-domain",
  "rtdb-dr-recovery",
  "rtdb-effects",
@@ -4338,6 +4340,15 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
+]
+
+[[package]]
+name = "rtdb-deploy-config"
+version = "0.1.0"
+dependencies = [
+ "rtdb-value",
+ "serde",
+ "serde_yaml",
 ]
 
 [[package]]

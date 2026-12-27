@@ -12,6 +12,7 @@ verify = true
 
 [features]
 verus = [
+    "rtdb-deploy-config/verus",
     "logkeeper-contract/verus",
     "logkeeper-effects/verus",
     "rtdb-adapter-server/verus",
@@ -37,6 +38,7 @@ verus = [
 ]
 
 [dependencies]
+rtdb-deploy-config.workspace = true
 rtdb-cell-evidence.workspace = true
 rtdb-aws-dr.workspace = true
 rtdb-telemetry.workspace = true

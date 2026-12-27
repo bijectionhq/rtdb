@@ -11,9 +11,8 @@ deployment:
     keepers: {{zones: [euw1-az1], quietMs: 1000}}
     domain: measured
     keys: {{directory: /runtime/keys}}
-    clientTls: {{certificate: /runtime/client.pem, privateKey: /runtime/client.key}}
 process:
-  node: {{peer: '127.0.0.1:3001', cache: '{cache}', quotaBytes: 1024, maxRecordBytes: 64}}
+  node: {{peer: '[::1]:3001', cache: '{cache}', quotaBytes: 1024, maxRecordBytes: 64}}
 ")
 }
 

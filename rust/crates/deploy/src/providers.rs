@@ -19,8 +19,9 @@ use rtdb_net::{MemberNetwork, Network, TcpNetwork};
 use rtdb_value::error::{Anomaly, Result};
 use tokio::sync::watch;
 
-use crate::config::{FollowerProcess, LocalProcess, Process};
-use crate::deployment::{CertificateFiles, CloudObjects, Deployment, IdentitySource};
+use crate::config::{FollowerSpec, NodeSpec, Runtime};
+use rtdb_deploy_config::{CertificateFiles, FollowerProcess, IngressProcess, LocalProcess, Process};
+use crate::deployment::{CloudObjects, Deployment, IdentitySource};
 use crate::secret::Environment;
 use standing_step::{Phase, hand_off_at, next_change, phase};
 
@@ -91,7 +92,7 @@ async fn bind_aws(settings: &AwsSettings, effects: &Effects) -> Result<Aws> {
 /// domain with key retirement and client TLS; a worker opens storage with a shared key service and no retirement; a
 /// read follower opens keepers and storage with a shared key service and no retirement; the ingress opens its dedicated identity, client trust and registers; control opens a control-pool identity and registers.
 /// The deployment's cloud uses are bound once, here, for every provider of the process.
-pub async fn providers(deployment: &Deployment, process: &Process, effects: Effects) -> Result<Providers> {
+pub async fn providers(deployment: &Deployment, process: &Process<Runtime>, effects: Effects) -> Result<Providers> {
     let bound = Bound::open(deployment, effects).await?;
     match process {
         Process::Node(node) => Ok(Providers::Node(node_providers(&bound, node.scale()?, identity(&bound).await?).await?)),
@@ -105,7 +106,7 @@ pub async fn providers(deployment: &Deployment, process: &Process, effects: Effe
 
 /// Opens the Control and Node providers for one local cell, in that order.
 pub async fn local_providers(
-    deployment: &Deployment, process: &LocalProcess, effects: Effects,
+    deployment: &Deployment, process: &LocalProcess<Runtime>, effects: Effects,
 ) -> Result<(Providers, Providers)> {
     let Deployment::Local(local) = deployment else {
         return Err(crate::config::invalid("process.local requires deployment.local"));
@@ -236,7 +237,7 @@ async fn follower_providers(bound: &Bound<'_>, follower: &FollowerProcess) -> Re
 }
 
 /// The ingress reads membership and holds its own certificate and the client trust anchors.
-async fn ingress_providers(bound: &Bound<'_>, ingress: &crate::config::IngressProcess) -> Result<Providers> {
+async fn ingress_providers(bound: &Bound<'_>, ingress: &IngressProcess) -> Result<Providers> {
     let deployment = bound.deployment();
     let effects = bound.effects().clone();
     let cell = rtdb_domain::names::CellName::try_from(ingress.cell.clone())?;

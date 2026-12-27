@@ -1,7 +1,7 @@
 //! Deployment assembly between `rtdb-host` and the process roots (Pass O §2, §3.3).
 //!
 //! Only the roots depend on this crate, and only this crate names provider leaves.
-//! It owns the one configuration document ([`config::Config`]), the sealed [`deployment::Deployment`] a process runs
+//! It owns the one configuration document ([`config::ResolvedConfig`]), the sealed [`deployment::Deployment`] a process runs
 //! on, the real providers each deployment opens ([`providers::providers`]), and what an operator does to a cell ([`operator`]).
 //! The IAM policies of a cell are values of `rtdb-iam`, which needs no provider.
 #![allow(unexpected_cfgs)]

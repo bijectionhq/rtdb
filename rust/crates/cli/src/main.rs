@@ -22,7 +22,8 @@ use std::path::Path;
 use std::time::{Duration, SystemTime};
 
 use arguments::{Arguments, help, io, usage};
-use rtdb_deploy::config::{Config, LocalProcess, Process};
+use rtdb_deploy::config::{LocalSpec, ResolvedConfig, Runtime};
+use rtdb_deploy_config::{LocalProcess, Process};
 use rtdb_deploy::deployment::Deployment;
 use rtdb_deploy::operator::{self, OperatorDialer, parse_db_id};
 use rtdb_deploy::providers;
@@ -288,7 +289,7 @@ async fn run_process(arguments: &Arguments, effects: rtdb_effects::Effects) -> R
 
 /// Supervises the two local hosts for the lifetime of the CLI invocation.
 async fn run_local(
-    deployment: &Deployment, process: &LocalProcess, effects: rtdb_effects::Effects,
+    deployment: &Deployment, process: &LocalProcess<Runtime>, effects: rtdb_effects::Effects,
     ready: Option<&Path>, cancellation: CancellationToken,
 ) -> Result<()> {
     let wall = std::sync::Arc::clone(effects.wall());
@@ -350,7 +351,7 @@ fn driver_result(finished: std::result::Result<Result<()>, tokio::task::JoinErro
 
 /// Every role logs through one `tracing` subscriber: a local cell's processes write to stderr, beside the
 /// supervisor's ready-file handshake, and a cloud process writes to stdout for its log collector.
-fn install_process_logging(config: &Config) -> Result<()> {
+fn install_process_logging(config: &ResolvedConfig) -> Result<()> {
     use rtdb_cli::cli_step::{LogDestination, process_log_destination};
     use rtdb_host::host_effects::{log_to_stderr, log_to_stdout};
     match process_log_destination(config.is_local()) {
@@ -420,7 +421,7 @@ async fn ended_node_logs(arguments: &Arguments, effects: &rtdb_effects::Effects)
 }
 
 /// `--ready-file`, an absolute path, for a local cell's process only.
-fn local_ready_file<'a>(arguments: &'a Arguments, config: &Config) -> Result<Option<&'a Path>> {
+fn local_ready_file<'a>(arguments: &'a Arguments, config: &ResolvedConfig) -> Result<Option<&'a Path>> {
     use rtdb_cli::cli_step::{LocalReadyDecision, local_ready_decision};
     let ready_raw = arguments.optional("ready-file");
     let ready_is_absolute = match ready_raw {

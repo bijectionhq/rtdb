@@ -7,9 +7,6 @@ pub const CELL: Code = Code::new("rtdb.deploy/cell", Kind::Incorrect(IncorrectKi
 pub const INVALID_CONFIG: Code = Code::new("rtdb.deploy/invalid-config", Kind::Incorrect(IncorrectKind::Invalid));
 /// A deployment whose fields do not fit together.
 pub const INVALID_DEPLOYMENT: Code = Code::new("rtdb.deploy/invalid-deployment", Kind::Incorrect(IncorrectKind::Invalid));
-/// A secret reference is malformed, missing, or placed on a non-secret configuration field.
-pub const INVALID_SECRET_REF: Code = Code::new("rtdb.deploy/secret-ref", Kind::Incorrect(IncorrectKind::Invalid));
-/// A secret reference is malformed, missing, or placed on a non-secret configuration field.
 /// A secret file named by a reference cannot be read.
 pub const SECRET_FILE_UNREADABLE: Code = Code::new("rtdb.deploy/secret-ref", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const IO: Code = Code::new("rtdb.deploy/io", Kind::Unavailable(UnavailableKind::Unavailable));

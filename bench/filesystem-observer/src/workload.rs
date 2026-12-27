@@ -58,7 +58,12 @@ pub fn validate_workload(bytes: &[u8]) -> Result<Value, Box<dyn std::error::Erro
         }
         let wire = &selected.sql;
         let _scratch = memory.reserve(wire.len() * 256 + 1024 * 1024)?;
-        let controls = rtdb_sql::parse_control_in(wire, &PrepareOptions::default(), &memory)?;
+        let controls = rtdb_sql::parse_control_in(wire, &PrepareOptions {
+            search_path: vec!["public".into()],
+            parameter_types: Default::default(),
+            default_timezone: "UTC".into(),
+            generate_series_end_exclusive: false,
+        }, &memory)?;
         let accepted = match controls {
             Some(ControlStatement::Begin(_)) => {
                 selected.kind == "begin" || selected.kind == "generated"

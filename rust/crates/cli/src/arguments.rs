@@ -1,11 +1,12 @@
 //! One parsed invocation of `rtdb` (Pass O §2 `rtdb` CLI command, §3.3): the verb and its flags. A process's
-//! configuration is its document (`rtdb_deploy::config::Config`); flags name only that document, the ready-file
+//! configuration is its document (`rtdb_deploy::config::ResolvedConfig`); flags name only that document, the ready-file
 //! handshake of a local process, and an operator's own request.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use rtdb_deploy::deployment::{CertificateFiles, IdentitySource};
+use rtdb_deploy::deployment::IdentitySource;
+use rtdb_deploy_config::CertificateFiles;
 use rtdb_value::error::{Anomaly, Result};
 
 pub(crate) const HELP: &str = "RTDB cell processes\n\n\
@@ -298,13 +299,13 @@ impl Arguments {
 
 
     /// The configuration document `--config` names, resolving `SecretRef::Env` fields against the process environment.
-    pub(crate) fn config(&self) -> Result<rtdb_deploy::config::Config> { self.document("config") }
+    pub(crate) fn config(&self) -> Result<rtdb_deploy::config::ResolvedConfig> { self.document("config") }
 
     /// The configuration document that `flag` names.
-    pub(crate) fn document(&self, flag: &str) -> Result<rtdb_deploy::config::Config> {
+    pub(crate) fn document(&self, flag: &str) -> Result<rtdb_deploy::config::ResolvedConfig> {
         let path = self.required(flag)?;
         let environment = rtdb_deploy::secret::Environment::from_process();
-        rtdb_deploy::config::Config::decode_with_environment(&std::fs::read_to_string(path).map_err(io)?, &environment)
+        rtdb_deploy::config::ResolvedConfig::decode_with_environment(&std::fs::read_to_string(path).map_err(io)?, &environment)
     }
 
     /// An operator's trust anchors and identity: `--trust`, and `--identity-url` or `--certificate` with

@@ -32,6 +32,7 @@ default-members = [
     "rust/crates/database",
     "rust/crates/delivery",
     "rust/crates/deploy",
+    "rust/crates/deploy-config",
     "rust/crates/derivation",
     "rust/crates/domain",
     "rust/crates/dr-recovery",
@@ -273,6 +274,7 @@ rtdb-sim = { path = "rust/crates/sim" }
 rtdb-derivation = { path = "rust/crates/derivation" }
 rtdb-typed-memory = { path = "rust/crates/typed-memory" }
 rtdb-deploy = { path = "rust/crates/deploy" }
+rtdb-deploy-config = { path = "rust/crates/deploy-config" }
 rtdb-telemetry = { path = "rust/crates/telemetry" }
 rtdb-text = { path = "rust/crates/text" }
 arrow-array = "=58.4.1"

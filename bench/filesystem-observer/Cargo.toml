@@ -12,8 +12,9 @@ rtdb-value = { path = "../../rust/crates/value" }
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = { version = "1", features = ["float_roundtrip", "preserve_order", "raw_value"] }
 sha2 = "0.10"
-rtdb-deploy = { path = "../../rust/crates/deploy" }
-rtdb-sql = { path = "../../rust/crates/sql", features = ["test-support"] }
+rtdb-deploy-config = { path = "../../rust/crates/deploy-config" }
+serde_yaml = "=0.9.34"
+rtdb-sql = { path = "../../rust/crates/sql" }
 rtdb-plan = { path = "../../rust/crates/plan" }
 rtdb-xtql = { path = "../../rust/crates/xtql" }
 

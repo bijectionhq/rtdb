@@ -969,6 +969,8 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 - build: include restore-plan and trim unused production edges (unverified) — Run `python3 tools/crate-graph/production_features.py`, `cargo test --locked -p rtdb-adapter-api` and `cargo check --locked -p rtdb-tx -p rtdb-typed -p rtdb-plan --all-targets`.
 
+- refactor(deploy): share process YAML with the filesystem observer (unverified) — Run targeted deploy config, probe, CLI and bench observer config and SQL workload tests. Check both lockfiles, secret reference Verus mounts, production features, graph classification for deploy-config and the observer dependency tree.
+
 - refactor(tx-contract): own outcome descriptors and typed transaction batches (unverified) — Run targeted tx-contract, fold-persisted rows, snapshots, dependencies, transaction receipt, trust and replay tests. Check generated descriptors and identities, production graph ownership, shell gates, and affected Verus and Lean proofs.
 
 - fix(protocols): propagate traffic lanes into statement scans (unverified) — Run targeted grpc lane, adapter-server relay, Flight SQL, native query, session setting and query scan admission tests. Check data_call_step proofs.

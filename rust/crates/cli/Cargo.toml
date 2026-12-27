@@ -18,6 +18,7 @@ path = "src/main.rs"
 # The release image uses this feature to publish cloud nodes' metrics, including the read demand that scales followers.
 cloudwatch = ["rtdb-host/cloudwatch"]
 verus = [
+    "rtdb-deploy-config/verus",
     "rtdb-adapter-api/verus",
     "rtdb-deploy/verus",
     "rtdb-effects/verus",
@@ -27,6 +28,7 @@ verus = [
 ]
 
 [dependencies]
+rtdb-deploy-config.workspace = true
 rtdb-cell-evidence.workspace = true
 rtdb-adapter-api = { workspace = true, features = ["grpc"] }
 rtdb-effects.workspace = true

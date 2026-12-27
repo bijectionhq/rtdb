@@ -12,6 +12,7 @@ use rtdb_identity::{Trust, UrnSubjectCodec, issuer_records::{MediaNames, Storage
 use rtdb_log::keeper::Zones;
 use rtdb_value::error::{Anomaly, Result};
 use serde::Deserialize;
+use rtdb_deploy_config::{CertificateFiles, ClockBoundsConfig, Keepers, Local};
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -240,22 +241,6 @@ impl MetricNamespace {
     }
 }
 
-/// A cell on one machine's disk: registers, objects and keys under absolute local directories, and a pre-issued
-/// identity.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct Local {
-    /// The cell's registers under `registers/`, Logkeeper's under `logkeeper/`, and the storage domain's objects under
-    /// `objects/<domain>/`.
-    pub directory: PathBuf,
-    /// The cell CA's anchors, PEM.
-    pub trust: PathBuf,
-    pub identity: CertificateFiles,
-    pub keepers: Keepers,
-    pub domain: String,
-    pub keys: FileKeyHome,
-}
-
 /// How a process, or an operator, obtains its node certificate. A node presents that identity to its clients too
 /// (`NodeIdentity::client_listener_config`): a data pool's certificate names the pool's client hostname, so no
 /// deployment carries a separate client certificate or key.
@@ -266,14 +251,6 @@ pub enum IdentitySource {
     Issued { url: String, #[serde(rename = "caCertificate")] ca_certificate: String },
     /// A certificate that is never renewed: its standing turns `Expiring` one lead before `not_after`.
     Certificate(CertificateFiles),
-}
-
-/// A PEM certificate and its PKCS#8 DER private key: a node identity that is never renewed.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct CertificateFiles {
-    pub certificate: PathBuf,
-    pub private_key: PathBuf,
 }
 
 /// Logkeeper's own media. The keepers hold rights on these buckets, and RTDB keeps nothing of its own in them.
@@ -302,17 +279,12 @@ pub struct S3Location {
     pub prefix: Option<String>,
 }
 
-/// Optional X-7 clock uncertainty envelope configured for the cell's keepers.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct ClockBoundsConfig {
-    pub max_behind_us: u64,
-    pub max_ahead_us: u64,
-    pub max_rate_ppm: u32,
+trait ClockBounds {
+    fn to_bounds(self) -> Result<logkeeper_contract::ClockBounds>;
 }
 
-impl ClockBoundsConfig {
-    pub fn to_bounds(self) -> Result<logkeeper_contract::ClockBounds> {
+impl ClockBounds for ClockBoundsConfig {
+    fn to_bounds(self) -> Result<logkeeper_contract::ClockBounds> {
         logkeeper_contract::ClockBounds::new(self.max_behind_us, self.max_ahead_us, self.max_rate_ppm)
             .ok_or_else(|| {
                 invalid(
@@ -323,20 +295,13 @@ impl ClockBoundsConfig {
     }
 }
 
-/// The cell's keepers: the zones whose hints a node reads, their writer silence `q` (every segment that a node
-/// starts names it, and a keeper with a shorter `quiet_ms` refuses the segment), and optional X-7 clock uncertainty bounds floor.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct Keepers {
-    pub zones: Vec<String>,
-    pub quiet_ms: u64,
-    #[serde(default)]
-    pub clock_bounds: Option<ClockBoundsConfig>,
+pub(crate) trait KeeperBounds {
+    fn resolved_clock_bounds(&self) -> Result<logkeeper_contract::ClockBounds>;
 }
 
-impl Keepers {
+impl KeeperBounds for Keepers {
     /// Resolved X-7 clock bounds floor (defaulting to [`logkeeper_contract::ClockBounds::DEFAULT`]).
-    pub fn resolved_clock_bounds(&self) -> Result<logkeeper_contract::ClockBounds> {
+    fn resolved_clock_bounds(&self) -> Result<logkeeper_contract::ClockBounds> {
         match self.clock_bounds {
             Some(cfg) => cfg.to_bounds(),
             None => Ok(logkeeper_contract::ClockBounds::DEFAULT),
@@ -364,15 +329,6 @@ pub struct KmsKeyHome {
     pub replica_bucket: String,
     pub kms_key_arn: KmsKeyArn,
     pub replica_kms_key_arn: KmsKeyArn,
-}
-
-/// A local key home: both key media and the file KMS in directories under one absolute path, and those of the log under
-/// `log/` in it, durable on that one disk only. A destroyed key may still be readable on that disk, so an erasure settled in a local cell is no evidence of
-/// physical erasure (premise X-9).
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct FileKeyHome {
-    pub directory: PathBuf,
 }
 
 /// A KMS key ARN, `arn:<partition>:kms:<region>:<account>:key/<id>`, with its region parsed out.
@@ -507,30 +463,13 @@ impl Cloud {
     }
 }
 
-impl Local {
-    fn validate(&self) -> Result<()> {
-        for (field, path) in [
-            ("deployment.local.directory", &self.directory),
-            ("deployment.local.keys.directory", &self.keys.directory),
-            ("deployment.local.trust", &self.trust),
-            ("deployment.local.identity.certificate", &self.identity.certificate),
-            ("deployment.local.identity.privateKey", &self.identity.private_key),
-        ] {
-            if !path.is_absolute() {
-                return Err(invalid(format!("{field} must be an absolute path")));
-            }
-        }
-        Ok(())
-    }
-}
-
 impl Deployment {
     /// The checks the field types cannot carry: a local deployment's directories are absolute, a cloud key home is not
     /// its objects' bucket, and keepers have a positive `q` and enough distinct zones for the deployment.
     pub fn validate(&self) -> Result<()> {
         match self {
             Self::Cloud(cloud) => cloud.validate()?,
-            Self::Local(local) => local.validate()?,
+            Self::Local(local) => local.validate_paths().map_err(invalid)?,
         }
         self.keeper_topology().map(|_| ())
     }

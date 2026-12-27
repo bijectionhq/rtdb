@@ -65,7 +65,9 @@ bench/target/release/rtdb-filesystem-observer validate-workload workload.json
 bench/target/release/rtdb-filesystem-observer run observer.json
 ----
 
-`validate-config` accepts `configuration` (path of the node's `rtdb-deploy` configuration document), `environment` (the explicit container string map, which resolves only secret references) and `database` (the measured database's name).
+`validate-config` accepts `configuration` (path to the node document), `environment` (the explicit container string map) and `database` (the measured database's name).
+It decodes the shared `rtdb-deploy-config` schema, checks environment references and leaves file secrets unopened.
+The running node checks provider settings and keeper topology.
 The request is bounded to 2 MiB and the document to 1 MiB.
 The document must be a local deployment running a node: the cell directory (registers under `registers/`, the storage domain's objects under `objects/<domain>/`) must lie beneath `/measured-objects`, and the node's disk cache outside it; the node's log is its keepers', in their own processes.
 Cloud deployments and other process roles are rejected.
