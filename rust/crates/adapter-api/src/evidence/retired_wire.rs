@@ -154,6 +154,14 @@ mod tests {
     }
 
     #[test]
+    fn changes_refuses_retired_delivery_evidence() {
+        let mut bytes = Vec::new();
+        encode(102, &Vec::new(), &mut bytes);
+        let status = check_reply_fields::<data::ChangesReply>(&bytes).unwrap_err();
+        assert_unread(status, "rtdb.data.v1.ChangesReply", 102, data::RefusalEffect::MayHaveApplied);
+    }
+
+    #[test]
     fn unread_error_metadata_is_never_an_unapplied_request() {
         type Error = rtdb_wire::error::v1::Error;
         let mut bytes = Error::default().encode_to_vec();

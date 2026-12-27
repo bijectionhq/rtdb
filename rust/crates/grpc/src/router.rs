@@ -72,7 +72,7 @@ impl GrpcPathRouter {
         B: tonic::codegen::Body<Data = tonic::codegen::Bytes> + Send + 'static,
         B::Error: Into<tonic::codegen::StdError>,
     {
-        let ingress = request.extensions_mut().remove::<CellIngressConnection>();
+        let ingress = request.extensions().get::<CellIngressConnection>().cloned();
         if ingress_only_path(request.uri().path()) && ingress.is_none() {
             return Box::pin(async { Ok(routed_origin_refused().into_http()) });
         }

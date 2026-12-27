@@ -54,7 +54,7 @@ impl DataService {
     /// command: its interests are in the range, under the authority of the stream.
     pub(super) fn sealed_feed(
         &self, admitted: Admitted, open: proto::ChangesOpen, range: proto::SealedRange, deadline: Option<Tick>,
-    ) -> Result<Replies<proto::ChangesReply>, Status> {
+    ) -> Result<Replies<Delivery>, Status> {
         read_right(&admitted)?;
         let DataRoutes::Pool(routes) = &self.0.routes else {
             return Err(unsupported_status("data.directory", "Sealed ranges are not served on this listener"));

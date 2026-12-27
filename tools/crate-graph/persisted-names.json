@@ -3735,7 +3735,6 @@
    "rtdb.data.v1.ChangesReply.refusal=2",
    "rtdb.data.v1.ChangesReply.registered=4",
    "rtdb.data.v1.ChangesReply.registry_changed=21",
-   "rtdb.data.v1.ChangesReply.relay_witness=102",
    "rtdb.data.v1.ChangesReply.restored=3",
    "rtdb.data.v1.ChangesReply.retained_floor_advanced=10",
    "rtdb.data.v1.ChangesReply.unregistered=6",
@@ -4924,9 +4923,6 @@
    "rtdb.data.v1.RegisterAuthority.handle=1",
    "rtdb.data.v1.RegisterInterest.authority_handle=3",
    "rtdb.data.v1.RegisterInterest.interest=1",
-   "rtdb.data.v1.RelayWitness.ceiling_us=2",
-   "rtdb.data.v1.RelayWitness.deadline_us=3",
-   "rtdb.data.v1.RelayWitness.floor_us=1",
    "rtdb.data.v1.ReleaseFeedPinReply.database_id=100",
    "rtdb.data.v1.ReleaseFeedPinReply.refusal=2",
    "rtdb.data.v1.ReleaseFeedPinReply.released=1",
@@ -8160,7 +8156,6 @@
    "rtdb.data.v1.Refusal.ZeroVector",
    "rtdb.data.v1.RegisterAuthority",
    "rtdb.data.v1.RegisterInterest",
-   "rtdb.data.v1.RelayWitness",
    "rtdb.data.v1.ReleaseFeedPinReply",
    "rtdb.data.v1.ReleaseFeedPinRequest",
    "rtdb.data.v1.RenewAuthority",
@@ -21419,6 +21414,16 @@
     "serde.variant SummaryWitness::Minimum"
    ],
    "reason": "Indexed row pages replace the three scheduling queries and their dedicated answers and summary witnesses"
+  },
+  {
+   "names": [
+    "proto.field rtdb.data.v1.ChangesReply.relay_witness=102",
+    "proto.field rtdb.data.v1.RelayWitness.ceiling_us=2",
+    "proto.field rtdb.data.v1.RelayWitness.deadline_us=3",
+    "proto.field rtdb.data.v1.RelayWitness.floor_us=1",
+    "proto.message rtdb.data.v1.RelayWitness"
+   ],
+   "reason": "Only authenticated peer connections carry per-frame delivery evidence."
   }
  ]
 }

@@ -11772,3 +11772,8 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   Run `cargo test --locked -p rtdb-history proof`, `cargo test --locked -p rtdb-adapter-api evidence`, `cargo test --locked -p rtdb-adapter-services seal_evidence`, `cargo test --locked -p rtdb-adapter-services heads`, `cargo test --locked -p rtdb-client evidence`, `cargo test --locked -p rtdb-client-api receipt`, `cargo test --locked -p rtdb-embedded --test session commit_proof`, `cargo test --locked -p rtdb-host --test sealed_changes` and `dev/check-static.sh`.
   Requalify the descriptor inventory, conformance replay and Verus areas w8_acs_steps, w12_ta_steps and w21_c18_steps after removing the cached genesis path.
   Exercise strict replay with missing, malformed and genuine votes, imported version offsets and offline proof checks across authority changes.
+
+- refactor(changes): keep delivery witnesses on private peer connections (unverified)
+  Run `cargo test --locked -p rtdb-adapter-api changes_refuses_retired_delivery_evidence`, `cargo test --locked -p rtdb-adapter-services feed_codec`, `cargo test --locked -p rtdb-adapter-services relayed_frames`, `cargo test --locked -p rtdb-grpc router`, `cargo test --locked -p rtdb-host --test sealed_changes` and `dev/check-static.sh`.
+  Requalify the descriptor inventory, authz-read-release shell and cell_idx_engine_steps proofs.
+  Exercise direct, owner, sealed and multi-hop feeds with forged headers, missing or late frames, interrupted commands and pin failures.

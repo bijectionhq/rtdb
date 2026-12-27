@@ -568,8 +568,7 @@ message ChangeRangeCompleteness {
 }
 
 message ChangesReply {
-  // The origin's keeper witness for this frame on a routed hop only; a routed frame without one is refused.
-  RelayWitness relay_witness = 102;
+  reserved 102;
   reserved 101;
   reserved "answer_deadline_nanos";
   reserved 7;

@@ -1773,7 +1773,9 @@ A stream's admitted cutoff only moves earlier, so a long-lived stream releases e
   A retained-floor catch-up names only the newly registered interest and consumes only its authority's footprint release.
   If no eligible authority admits the observation or sealing fails, the feed sends no advance.
 - The data service's `released_feed` turns each batch into `ReleasedFrames`, bounded by the release's earliest window and one answer window from the release, so a configured reader's batch is bounded too.
-- A routed feed carries `ChangesReply.relay_witness` on every frame because a single response header cannot express successive batch witnesses.
+- Only authenticated writer and ingress connections carry a private delivery prefix on each Changes frame.
+  The peer codec consumes the prefix before checking the public reply against its descriptor.
+  Public Changes replies carry no delivery evidence, even when a client supplies a delegation header.
   The source takes a fresh keeper round of its database for each batch, capped from its floor by the batch's cutoff, or by one answer window for a control.
   Both the writer relay and cell ingress use `relayed_feed`, anchored when the feed opened, to judge the meet of the witnesses received so far (`RelayWitness::meet`: the first ceiling, the latest floor) and spend a new proof through `ReleasedFrames` for each incoming frame.
   A missing or past witness ends the stream, and only a forwarding hop receives the origin's witness, unchanged.

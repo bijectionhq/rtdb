@@ -9,7 +9,7 @@ use hyper_util::rt::{TokioExecutor, TokioIo};
 use rtdb_cell::{edge::pool_connections::{PoolConnection, PoolConnections, PoolRouter}, peer::Dialer};
 use rtdb_delivery::egress::StreamEgress;
 use rtdb_identity::network_caps::RelaySession;
-use crate::data::service::{MAX_MESSAGE_BYTES, RelayAnswer, deadline_exceeded_status, forwarded_commands, relayed_feed};
+use crate::data::service::{MAX_MESSAGE_BYTES, RelayAnswer, deadline_exceeded_status, feed_codec::{Delivery, peer_changes}, forwarded_commands, relayed_feed};
 use logkeeper_effects::RelayAnchor;
 use rtdb_effects::Effects;
 use rtdb_grpc::origin::{DELEGATION_HEADER, set_routed_client};
@@ -156,7 +156,7 @@ impl RoutedIngress {
             let mut channel = match route {
                 Forward::Changes => {
                     let channel = Arc::clone(&self).channel(pool, hint, watch).await?;
-                    return Ok(self.forward_changes(request, channel, report_deadline).await);
+                    return Ok(self.forward_changes(request, channel).await);
                 }
                 Forward::Direct => Arc::clone(&self).channel(pool, hint, watch).await?,
             };
@@ -185,7 +185,7 @@ impl RoutedIngress {
     }
 
     async fn forward_changes(
-        &self, request: http::Request<Body>, upstream: PoolChannel, report_deadline: bool,
+        &self, request: http::Request<Body>, upstream: PoolChannel,
     ) -> http::Response<Body> {
         use crate::protocol::{change_feed::pin_asked, decode::data::checked_codec, proto};
         use futures::StreamExt as _;
@@ -202,11 +202,9 @@ impl RoutedIngress {
                 }
             });
             let pin = move || ingress_call_step::feed_claim(asks.load(Ordering::SeqCst), FeedPin::Asked, FeedPin::Unasked);
-            let mut client = rtdb_adapter_api::DataClient::new(upstream.channel)
-                .max_decoding_message_size(MAX_MESSAGE_BYTES).max_encoding_message_size(MAX_MESSAGE_BYTES);
             let request = tonic::Request::from_parts(metadata, Default::default(), forwarded);
             let anchor = RelayAnchor::sample(&monotonic);
-            let response = client.changes(request).await.map_err(|error| lost_open(pin(), error))?;
+            let response = peer_changes(upstream.channel, request).await.map_err(|error| lost_open(pin(), error))?;
             let (mut metadata, mut replies, extensions) = response.into_parts();
             metadata.remove(DELEGATION_HEADER);
             let stream = async_stream::try_stream! {
@@ -215,8 +213,8 @@ impl RoutedIngress {
                 }
                 ingress_call_step::feed_end(failed.try_recv())?;
             };
-            let released = relayed_feed(Box::pin(stream), upstream.peer, anchor, monotonic, wall, report_deadline)
-                .map(move |reply| reply.map_err(|error| feed_status(pin(), error)));
+            let released = relayed_feed(Box::pin(stream), upstream.peer, anchor, monotonic, wall, false)
+                .map(move |reply| reply.and_then(Delivery::public).map_err(|error| feed_status(pin(), error)));
             Ok::<_, Status>(tonic::Response::from_parts(metadata, released, extensions))
         };
         rtdb_adapter_server::dispatch::grpc(checked_codec(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES))
