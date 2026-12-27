@@ -334,6 +334,15 @@
 -- These projections leave the original evidence and any other attempt intact. A reason about the key itself stays open.
 -- A NOT_APPLIED refusal without a recorded cut speaks up to its decision only, because an earlier attempt still in flight may be ordered later.
 -- When every attempt was answered NOT_APPLIED, no later log holds the write, and the caller can repeat it under a new key (RTDB.System.NotTaken.key_stays_undecided, one_payment).
+-- A hosted Submit for one request admits at most one Decided notice followed by one terminal answer and clean end.
+-- Decided names the database, advances the request floor and preserves a supplied speculative generation.
+-- After Decided a terminal write names the announced position. Validation cannot follow Decided.
+-- Only definitive withdrawal or generation end can interrupt Decided without a recorded cut and give a refusal.
+-- A recorded refusal names a positive timed position of the requested database, a recordable class and a definite effect.
+-- A closing late refusal also carries the recorded evidence and a time at or beyond this request's exclusive upper bound.
+-- A replay checks its original assigned time and original request window. A refusal recorded by an in-process caller
+-- without a signed commitment cannot settle the request over the wire.
+-- Missing, contradictory and extra replies leave the outcome unknown (RTDB.Transaction.Submission.excluded_has_local_final_decision).
 -- Only a refusal recorded under the key closes it for a caller that has an unanswered attempt (RTDB.System.NotTaken.refused_stays_refused).
 -- A process that repeats a durable key cannot know whether an earlier process has one, so it reads an unrecorded refusal the same way.
 -- It closes the key with a closing request: another body under the same key and principal whose window ends before any recorded time.

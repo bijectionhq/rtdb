@@ -268,6 +268,17 @@ The hosted reader merges the signed positions into each table's positioned Chang
 A marker carries only its writer receipt and table, and a governed table admits the marker only under unrestricted visibility.
 With only table membership available, the marker matches an every-place interest with no row filter.
 In-place restores chain via `RestoreLink` back to genesis or `restorable_floor`; cuts strictly inside `(cap, marker)` are refused with typed `Undone{marker, cap}`.
+
+The client [retained history walk](../../rust/crates/history/src/lineage/retained.rs) starts with the authenticated head marker.
+Its caller chooses trust roots, checks the evidence of each entry and supplies pages.
+[ChainPage](../../rust/crates/history/src/lineage/chain_page.rs) checks the authenticated entries for the client and the serving adapter.
+Only the next marker travels in a request.
+The local continuation also binds the database, exclusive physical and commit bounds and every newer surviving cap that could fall in an older rollback.
+Only an exhausted birth or an authenticated floor above the missing predecessor closes the path.
+Rechecking retained entries uses this same verifier from the authenticated tip.
+An inventory with linked targets keeps its listed incarnation floor even for a retired cap below the database floor.
+The same history owner checks a child’s [fork opening](../../rust/crates/history/src/lineage.rs) against both the caller’s selection and the signed birth commitment.
+
 The authenticated head section commits to the cut and both length-delimited lineage and erasure payloads.
 Restore compares those bytes before accepting even an individually valid empty erase register.
 The last exact, compacted or closed erase position must fit within the restored head.

@@ -8,7 +8,7 @@ RESTORE-CHAIN: the client's walk of an authenticated restore chain page (374e2d8
 Production correspondence (`shells/restore-chain.json`):
 `rust/crates/adapter-server/src/protocol/seal_evidence.rs` `verify_restore_chain_page` (`Start.expected`),
 `verify_restore_chain_reply` (`Expected.unanchored`), and `ChainPage::{open, read, finish}` in
-`seal_evidence/chain_page.rs` (`verify`, with `accepts`, `follow` and `finish` for its loop and its typed end).
+`history/src/lineage/chain_page.rs` (`verify`, with `accepts`, `follow` and `finish` for its loop and its typed end).
 
 The name and page-end projection uses the authenticated `marker_version` and `previous_marker`.
 It models equality to a supplied head at those coordinates. Production compares every signed field.
@@ -681,6 +681,19 @@ theorem compact_reads (c : Cursor) (future : List Entry) :
   | nil => exact Iff.rfl
   | cons e rest ih =>
     rw [Checked, Reads, ih, congruent _ _ (compact_same _) rest]
+
+/-- At each page boundary the verifier keeps the entire compacted state.
+The same records rechecked as one retained history have the same verdict. -/
+theorem retained_after_page (c : Cursor) (page older : List Entry) :
+    Reads c (page ++ older) ↔ Checked c page ∧
+      Checked (page.foldl (fun state e => compact (append state e)) c) older := by
+  rw [← compact_reads]
+  induction page generalizing c with
+  | nil => simp [Checked]
+  | cons e rest ih =>
+    rw [List.cons_append, List.foldl_cons, Checked, Checked, ih, and_assoc]
+
+#print axioms retained_after_page
 
 private def needle (q : Nat) : Entry := ⟨q + 1, q - 1, 0, 1, 1⟩
 

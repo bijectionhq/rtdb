@@ -21,16 +21,23 @@ mod hedge_step;
 mod pipeline;
 mod retry;
 mod session;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod window_step;
+mod window;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub mod watch;
 mod sketch;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod submission_step;
 #[cfg(test)]
 mod test_clock;
 
-pub use connections::{Connections, Effects, Origin};
+pub use connections::{Channels, Connections, Effects, Origin};
 pub use credentials::{Chain, Credentials, FixedCredentials};
 pub use database::{HostedConfig, HostedDatabase};
 pub use session::DatabaseSession;
+pub use window::{FeedRecovery, FeedWindow};
+pub use window_step::{PageStep, Registration};
 pub use footprint::Footprint as SubmissionFootprint;
 pub use pipeline::{Pipeline as SubmissionQueue, Place as SubmissionTurn};
 pub use hedge::{HedgeEvent, Hedges as ExactReads};

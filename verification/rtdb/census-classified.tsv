@@ -416,6 +416,9 @@ rust/crates/adapter-api/src/status/verdict.rs	reports_fork_state	shell	Names the
 rust/crates/adapter-api/src/typed.rs	at_least	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	bound_group	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	bound_group_to_wire	shell	thin wire-codec wrapper delegating pure validation to typed_step
+rust/crates/adapter-api/src/typed.rs	fork_inheritance_to_wire	shell	Encodes the admitted filter with ForkScopeFilter::encode_entries or the explicit whole-database choice.
+rust/crates/adapter-api/src/typed.rs	place_selector	shell	Projects an admitted family or list of places into the selector oneof.
+rust/crates/adapter-api/src/typed.rs	table_reference	shell	Projects the two table name fields.
 rust/crates/adapter-api/src/typed.rs	census_register_to_wire	shell	Projects the validated census declaration into ordered protobuf groups, selector oneofs and exact counter keys.
 rust/crates/adapter-api/src/typed.rs	change_projection	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	change_selection	shell	thin wire-codec wrapper delegating pure validation to typed_step
@@ -19330,6 +19333,7 @@ rust/crates/history/src/fork_filter.rs	split_bytes	shell	serde JSON and slice/it
 rust/crates/history/src/fork_filter.rs	try_from	shell	check decides; open callees: check (this file)
 rust/crates/history/src/fork_scope.rs	build	shell	hands the selection to ForkFilterEntry::new and ForkScopeFilter::new, whose contracted checks decide
 rust/crates/history/src/fork_scope.rs	builder	shell	hands the selection to ForkFilterEntry::new and ForkScopeFilter::new, whose contracted checks decide
+rust/crates/history/src/fork_scope.rs	encode_entries	shell	Maps the admitted canonical entries to an encoding in their signed order.
 rust/crates/history/src/fork_scope.rs	select	shell	hands the selection to ForkFilterEntry::new and ForkScopeFilter::new, whose contracted checks decide
 rust/crates/history/src/fork_scope.rs	select_ids	shell	hands the selection to ForkFilterEntry::new and ForkScopeFilter::new, whose contracted checks decide
 rust/crates/history/src/fork_scope.rs	with	shell	hands the selection to ForkFilterEntry::new and ForkScopeFilter::new, whose contracted checks decide
@@ -19456,6 +19460,7 @@ rust/crates/history/src/history_pin.rs	settling_key	shell	Anomaly formatting, SH
 rust/crates/history/src/history_pin.rs	starting	shell	Anomaly formatting, SHA-256 naming, and collection adapter delegating pin rules to pin_charge and contracted history_pin steps
 rust/crates/history/src/history_pin.rs	starting_for	shell	Anomaly formatting, SHA-256 naming, and collection adapter delegating pin rules to pin_charge and contracted history_pin steps
 rust/crates/history/src/history_pin.rs	window_refusal	shell	Anomaly formatting, SHA-256 naming, and collection adapter delegating pin rules to pin_charge and contracted history_pin steps
+rust/crates/history/src/lineage.rs	admit_inheritance	shell	Matches the requested parsed filter and verifies the signed commitment with ForkBirthProof.
 rust/crates/history/src/lineage.rs	canonical_filter	shell	Schema trait and SHA-256 adapter delegating record layout and genesis checks to lineage::{birth,birth_image,fork_wire,fork_genesis} and commitment
 rust/crates/history/src/lineage.rs	decode	shell	Schema trait and SHA-256 adapter delegating record layout and genesis checks to lineage::{birth,birth_image,fork_wire,fork_genesis} and commitment
 rust/crates/history/src/lineage.rs	digest	shell	Schema trait and SHA-256 adapter delegating record layout and genesis checks to lineage::{birth,birth_image,fork_wire,fork_genesis} and commitment
@@ -19489,6 +19494,17 @@ rust/crates/history/src/lineage/fork_pins.rs	fork_pin	shell	imbl::OrdMap persist
 rust/crates/history/src/lineage/fork_pins.rs	fork_pins	shell	imbl::OrdMap persistent fork-pin map wrapper enforcing idempotent pin or conflict fault
 rust/crates/history/src/lineage/fork_pins.rs	pin_fork	shell	imbl::OrdMap persistent fork-pin map wrapper enforcing idempotent pin or conflict fault
 rust/crates/history/src/lineage/fork_pins.rs	release_fork	shell	imbl::OrdMap persistent fork-pin map wrapper enforcing idempotent pin or conflict fault
+rust/crates/history/src/lineage/retained.rs	admits	shell	Projects the signed birth and marker coordinates to retained_step.
+rust/crates/history/src/lineage/retained.rs	coverage	shell	Reads the floor selected by retained_step::covering_floor.
+rust/crates/history/src/lineage/retained.rs	discontinuous	shell	Returns the typed invalid-restore anomaly after a failed ChainPage operation.
+rust/crates/history/src/lineage/retained.rs	expired	shell	Projects retirement and promotable targets to retained_step::floor_expired.
+rust/crates/history/src/lineage/retained.rs	keeps_floor	shell	Projects the observed and authenticated floor to retained_step::keeps_floor.
+rust/crates/history/src/lineage/retained.rs	retained	shell	Projects the marker and observed floor to retained_step::above_floor.
+rust/crates/history/src/lineage/retained.rs	terminal	shell	Names the claim carried by the authenticated end. ChainPage::finish admits it.
+rust/crates/history/src/lineage/retained.rs	tip	shell	Projects the current head and frame to retained_step::marker_observed and tip_agrees.
+rust/crates/history/src/lineage/retained.rs	verify_page	shell	Forwards authentication and maps the error and end from ChainPage.
+rust/crates/history/src/lineage/retained.rs	verify_retained	shell	Supplies nonempty retained evidence to ChainPage under a verified tip.
+rust/crates/history/src/lineage/retained.rs	walk	shell	Awaits pages and supplies authenticated evidence to ChainPage with the issued continuation.
 rust/crates/history/src/lineage/restore.rs	both_stated	shell	Words the refusal of the field that both finds absent.
 rust/crates/history/src/lineage/restore.rs	decode_exact	shell	Hands digest, seal and frame of an exact cut to exact_cut.
 rust/crates/history/src/lineage/restore.rs	decode_kept	shell	Takes child and name of a kept fork through both_stated.

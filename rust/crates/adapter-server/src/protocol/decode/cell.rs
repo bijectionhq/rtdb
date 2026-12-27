@@ -1590,6 +1590,16 @@ mod tests {
         assert_eq!(born(whole, None).unwrap_err().message(), "fork.inherits is missing", "a lost filter is not the whole database");
         assert_eq!(born(request.purpose, None).unwrap_err().message(), "fork.inherits is missing");
         let family = rtdb_history::fork_scope::ForkScopeFilter::family(rtdb_value::id::TableRef::new("app", "rows"), b"p").unwrap();
+        let wire = rtdb_adapter_api::typed::fork_inheritance_to_wire(decoded.filter.as_ref()).unwrap();
+        assert_eq!(request.inherits.as_ref(), Some(&wire));
+        assert_eq!(every_row(), Some(rtdb_adapter_api::typed::fork_inheritance_to_wire(None).unwrap()));
+        let intervals = rtdb_history::fork_scope::ForkScopeFilter::builder()
+            .select_ids(rtdb_value::id::TableRef::new("app", "rows"), rtdb_value::place::Selector::Family(b"p".to_vec()),
+                b"x".to_vec(), None).unwrap()
+            .select_ids(rtdb_value::id::TableRef::new("app", "rows"), rtdb_value::place::Selector::Family(b"p".to_vec()),
+                b"a".to_vec(), Some(b"b".to_vec())).unwrap().build().unwrap();
+        let wire = rtdb_adapter_api::typed::fork_inheritance_to_wire(Some(&intervals)).unwrap();
+        assert_eq!(born(request.purpose, Some(wire)).unwrap().filter, Some(intervals));
         assert_eq!(decoded.filter, Some(family));
         let seal = decoded.evidence;
         assert_eq!(rtdb_log::writer_seal::WriterSeal::decode(&seal).unwrap().seal, Some(batch));

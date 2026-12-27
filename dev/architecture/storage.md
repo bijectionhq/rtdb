@@ -20,6 +20,15 @@ A missing or invalid held object stops recovery, and a partial staging write is 
 An uncertain append or replacement requires reopening.
 The local keeper limits each stored object, including framing, to 256 MiB.
 
+## Registered maintenance
+
+The [maintenance driver](../../rust/crates/embedded/src/maintenance.rs) takes a single turn on the caller's task.
+It tries a due rotation first. Otherwise a pending erase can ask retention to move and the driver checks once more.
+A capacity failure remembers the sequence of the journal. Until that changes, a probe can collect but cannot repeat the same capture.
+A stationary decision can change the sequence without moving the cut.
+The registered writer reports whether the worker is still needed under the host's scheduling lock.
+The host supplies the retention policy, clock, executor, cancellation and projection bytes.
+
 ## Scope and invariants
 
 `rtdb-blob` defines the provider-neutral `BlobStore`, `BlobRetirement`, `ProviderProfile`, and disjoint `UnitSpace`/`ImmutableSpace`/`RegisterSpace`/`LeaseSpace`/`RetirementHandle` spaces.

@@ -1,5 +1,5 @@
 {
-  "summary": "What an event proves of the row that a ranked watch held before. A touch at a covered place always asks for a refill. A prior row is known only from the one image of its own address. Every change of the catalog, of a watched table's schema and every erasure ends the watch. A joined watch recomputes its pairs exactly where a side changed, and asks for a refill where its left side changed and it lacks partners.",
+  "summary": "What an event proves of the row that a ranked watch held before. A touch at a covered place always asks for a refill. A prior row is known only from the one image of its own address. Every change of a declared dependency, of a watched table's schema and every erasure ends the watch. A joined watch recomputes its pairs exactly where a side changed, and asks for a refill where its left side changed and it lacks partners.",
   "caller_sources": [
     "rust/crates/typed/src/maintained/ranked_state.rs",
     "rust/crates/typed/src/maintained.rs"
@@ -81,13 +81,13 @@
         }
       ]
     },
-    "a_catalog_row_is_ignored": {
-      "defect": "Keep a watch across a change of a catalog row, which can redefine its index.",
+    "a_dependency_change_is_ignored": {
+      "defect": "Keep a watch across a change of a declared dependency, which can redefine its index.",
       "mutate": [
         {
           "file": "rust/crates/typed/src/maintained/prior.rs",
-          "find": "if catalog { Some(Void::Redefined) } else { None }",
-          "replace": "{ let _ = catalog; None }"
+          "find": "Notice::DependencyChanged => Some(Void::Redefined),",
+          "replace": "Notice::DependencyChanged => None,"
         }
       ],
       "expect": [

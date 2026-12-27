@@ -1,5 +1,89 @@
 [
   {
+    "name": "exclusive_upper_bound_is_too_late",
+    "file": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
+    "find": "late_time_spec(upper: i64, assigned: i64) -> bool {\n    upper <= assigned",
+    "replace": "late_time_spec(upper: i64, assigned: i64) -> bool {\n    upper < assigned",
+    "theorem": "link_late_time_spec"
+  },
+  {
+    "name": "progress_without_basis_skips_the_first_position",
+    "file": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
+    "find": "progress_floor_spec(basis: Option<u64>) -> u64 {\n    match basis { Some(at) => at, None => 0 }",
+    "replace": "progress_floor_spec(basis: Option<u64>) -> u64 {\n    match basis { Some(at) => at, None => 1 }",
+    "theorem": "link_progress_floor_spec"
+  },
+  {
+    "name": "progress_repeats_a_decision",
+    "file": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
+    "find": "if previous.is_none() && !refusal_site && progress_floor_spec(floor) < position",
+    "replace": "if !refusal_site && progress_floor_spec(floor) < position",
+    "theorem": "link_progress_decision_spec"
+  },
+  {
+    "name": "progress_accepts_the_old_incarnation",
+    "file": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
+    "find": "basis.is_none() || basis == Some((true, generation))",
+    "replace": "basis.is_none() || basis == Some((false, generation))",
+    "theorem": "link_progress_decision_spec"
+  },
+  {
+    "name": "terminal_cut_may_be_absent",
+    "file": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
+    "find": "position_matches_spec(decided: u64, cut: Option<u64>) -> bool {\n    match cut { Some(at) => at == decided, None => false }",
+    "replace": "position_matches_spec(decided: u64, cut: Option<u64>) -> bool {\n    match cut { Some(at) => at == decided, None => true }",
+    "theorem": "link_position_matches_spec"
+  },
+  {
+    "name": "terminal_ignores_progress",
+    "file": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
+    "find": "Some(at) => position_matches_spec(at, cut),",
+    "replace": "Some(at) => true,",
+    "theorem": "link_terminal_consistent_spec"
+  },
+  {
+    "name": "progress_can_become_a_validation",
+    "file": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
+    "find": "can_validate_spec(decided: Option<u64>) -> bool {\n    match decided { None => true, Some(_) => false }",
+    "replace": "can_validate_spec(decided: Option<u64>) -> bool {\n    match decided { None => true, Some(_) => true }",
+    "theorem": "link_can_validate_spec"
+  },
+  {
+    "name": "withdrawal_cannot_conclude_a_status",
+    "file": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
+    "find": "exceptional_refusal_spec(generation_ended: bool, withdrawn: bool) -> bool {\n    generation_ended || withdrawn",
+    "replace": "exceptional_refusal_spec(generation_ended: bool, withdrawn: bool) -> bool {\n    generation_ended",
+    "theorem": "link_exceptional_refusal_spec"
+  },
+  {
+    "name": "progress_refusal_names_a_foreign_cut",
+    "file": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
+    "find": "cut == Some(decided) || ended || withdrawn",
+    "replace": "cut.is_some() || ended || withdrawn",
+    "theorem": "link_recorded_refusal_spec"
+  },
+  {
+    "name": "status_drops_post_decision_evidence",
+    "file": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
+    "find": "requires_status_evidence_spec(position: Option<u64>) -> bool {\n    match position { Some(_) => true, None => false }",
+    "replace": "requires_status_evidence_spec(position: Option<u64>) -> bool {\n    match position { Some(_) => false, None => false }",
+    "theorem": "link_requires_status_evidence_spec"
+  },
+  {
+    "name": "submit_accepts_a_second_terminal",
+    "file": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
+    "find": "single_reply_complete_spec(extra: bool) -> bool {\n    !extra",
+    "replace": "single_reply_complete_spec(extra: bool) -> bool {\n    true",
+    "theorem": "link_single_reply_complete_spec"
+  },
+  {
+    "name": "foreign_recorded_refusal",
+    "file": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
+    "find": "recorded_cut_spec(same_database: bool, position: u64, timed: bool, definite: bool, bound: bool) -> bool {\n    same_database && position > 0 && timed && definite && bound",
+    "replace": "recorded_cut_spec(same_database: bool, position: u64, timed: bool, definite: bool, bound: bool) -> bool {\n    position > 0 && timed && definite && bound",
+    "theorem": "link_recorded_cut_spec"
+  },
+  {
     "name": "deny_exact_endpoint_sum",
     "file": "rust/crates/typed/src/judge/bounds/shifts.rs",
     "find": "lower <= held + delta && held + delta <= upper",

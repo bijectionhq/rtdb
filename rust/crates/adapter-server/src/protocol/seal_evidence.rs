@@ -13,14 +13,11 @@ use rtdb_log::{fence_backed::FenceBacked, writer_seal::WriterSeal};
 
 use crate::protocol::proto;
 
-#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod chain_page;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod seal_evidence_step;
 pub(crate) use seal_evidence_step::{FloorProof, write_floor};
-pub use chain_page::{RestoreChainStart, RestoreContinuation, VerifiedChainEnd};
-use chain_page::{ChainPage, ClaimedEnd, Refused};
+pub use rtdb_history::lineage::chain_page::{RestoreChainStart, RestoreContinuation, VerifiedChainEnd};
+use rtdb_history::lineage::chain_page::{ChainPage, ClaimedEnd, Refused};
 
 /// `genesis`'s segment and the writer's seal of one of its batch ends, of `kind`, in the form every reply carries them.
 pub fn seal_evidence(genesis: &SegmentGenesis, seal: Option<&BatchSeal>, kind: proto::SealKind) -> proto::SealEvidence {

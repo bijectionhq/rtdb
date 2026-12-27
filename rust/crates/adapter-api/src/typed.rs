@@ -34,10 +34,14 @@ pub mod purge;
 pub mod work;
 mod retention;
 mod answer;
+pub mod read_admission;
 mod encode;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod total_frame;
 mod submit;
+pub mod submit_stream;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod submit_stream_step;
 mod reply_bytes;
 mod wire_ipc;
 pub use answer::{
@@ -131,25 +135,54 @@ pub fn table_to_wire(table: &TableName) -> proto::Table {
     proto::Table { schema: table.schema.clone(), name: table.name.clone() }
 }
 
+fn table_reference(table: &rtdb_value::id::TableRef) -> proto::Table {
+    proto::Table { schema: table.schema.clone(), name: table.table.clone() }
+}
+
+fn place_selector(selector: &rtdb_value::place::Selector) -> crate::cell::v1::Selector {
+    use crate::cell::v1::{Selector, selector::{Kind, Places}};
+    use rtdb_value::place::Selector as ValueSelector;
+    let kind = match selector {
+        ValueSelector::Places(places) => Kind::Places(Places {
+            places: places.iter().map(|place| Bytes::copy_from_slice(place)).collect(),
+        }),
+        ValueSelector::Family(family) => Kind::Family(Bytes::copy_from_slice(family)),
+    };
+    Selector { kind: Some(kind) }
+}
+
+/// The fork request carries exactly the filter admitted for the child's birth.
+pub fn fork_inheritance_to_wire(
+    filter: Option<&rtdb_history::fork_scope::ForkScopeFilter>,
+) -> rtdb_value::error::Result<crate::cell::v1::fork_request::Inherits> {
+    use crate::cell::v1::{ForkFilter, ForkFilterEntry, IdRange, fork_filter_entry::Ids, fork_request::Inherits, id_range::End};
+    let Some(filter) = filter else { return Ok(Inherits::EveryRow(proto::Empty {})) };
+    let entries = filter.encode_entries(|table, selector, ids| ForkFilterEntry {
+        table: Some(table_reference(table)),
+        selector: Some(place_selector(selector)),
+        ids: Some(match ids {
+            None => Ids::EveryId(proto::Empty {}),
+            Some((start, end)) => Ids::Range(IdRange {
+                start: Some(Bytes::copy_from_slice(start)),
+                end: Some(match end {
+                    Some(end) => End::Before(Bytes::copy_from_slice(end)),
+                    None => End::Unbounded(proto::Empty {}),
+                }),
+            }),
+        }),
+    })?;
+    Ok(Inherits::Filter(ForkFilter { entries }))
+}
+
 /// Encode the same validated, canonical declaration that supplies the register digest.
 pub fn census_register_to_wire(register: &rtdb_value::census::CensusRegister) -> crate::cell::v1::CensusRegister {
-    use crate::cell::v1::{CensusCounter, CensusGroup, CensusRegister, Selector, selector::{Kind, Places}};
-    use rtdb_value::{id::TableRef, place::Selector as ValueSelector};
+    use crate::cell::v1::{CensusCounter, CensusGroup, CensusRegister};
 
-    let table = |table: &TableRef| proto::Table { schema: table.schema.clone(), name: table.table.clone() };
-    let groups = register.groups().iter().map(|group| {
-        let kind = match &group.selector {
-            ValueSelector::Places(places) => Kind::Places(Places {
-                places: places.iter().map(|place| Bytes::copy_from_slice(place)).collect(),
-            }),
-            ValueSelector::Family(family) => Kind::Family(Bytes::copy_from_slice(family)),
-        };
-        CensusGroup {
-            name: group.name.clone(), table: Some(table(&group.table)), selector: Some(Selector { kind: Some(kind) }),
-        }
+    let groups = register.groups().iter().map(|group| CensusGroup {
+        name: group.name.clone(), table: Some(table_reference(&group.table)), selector: Some(place_selector(&group.selector)),
     }).collect();
     let counters = register.counters().iter().map(|counter| CensusCounter {
-        name: counter.name.clone(), table: Some(table(&counter.table)),
+        name: counter.name.clone(), table: Some(table_reference(&counter.table)),
         key: Bytes::copy_from_slice(&counter.key), field: counter.field.clone(),
     }).collect();
     CensusRegister { version: register.version(), groups, counters }

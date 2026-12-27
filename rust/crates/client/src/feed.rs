@@ -11,7 +11,7 @@ use rtdb_typed::changes::{ChangeGroup, LeftOut, page::{Admitted, InvalidPage, Wi
 use rtdb_value::{coord::{DatabaseId, Version}, error::{Anomaly, Kind, UnavailableKind}};
 use tonic::{Request, Streaming, transport::Channel};
 
-use crate::{answers::{self, malformed}, credentials::{self, Chain}, retry::may_repeat};
+use crate::{FeedWindow, Registration, answers::{self, malformed}, credentials::{self, Chain}, retry::may_repeat};
 
 mod feed_step;
 use feed_step::{self as step, Act, Loss, Reply, Shown};
@@ -35,7 +35,7 @@ pub(crate) enum Heard {
 struct Cursor {
     id: DatabaseId,
     follow: Follow,
-    registered: bool,
+    window: FeedWindow,
 }
 
 pub(crate) struct LiveFeed {
@@ -54,11 +54,11 @@ impl LiveFeed {
         credentials::admit(&mut request, chain.as_ref());
         address(&mut request);
         let replies = client.changes(request).await.map_err(answers::failed)?.into_inner();
-        Ok(Self { cursor: Cursor { id, follow: follow.clone(), registered: false }, replies })
+        Ok(Self { cursor: Cursor { id, follow: follow.clone(), window: FeedWindow::new(follow.after.0, std::num::NonZeroUsize::MIN) }, replies })
     }
 
     /// Whether the feed goes on where `follow` does.
-    pub(crate) fn serves(&self, follow: &Follow) -> bool { step::serves(self.cursor.registered, self.cursor.follow == *follow) }
+    pub(crate) fn serves(&self, follow: &Follow) -> bool { step::serves(self.cursor.window.ready(), self.cursor.follow == *follow) }
 
     /// Waits for one reply. Dropping the wait loses none.
     pub(crate) async fn hear(&mut self) -> Heard {
@@ -129,7 +129,7 @@ impl Cursor {
     fn hear(&mut self, reply: proto::ChangesReply) -> Heard {
         if let Err(foreign) = answers::from_database(self.id, &reply.database_id) { return Heard::Failed(foreign); }
         let Some(outcome) = reply.outcome else { return Heard::Failed(malformed()) };
-        self.apply(step::act(reply_of(outcome), ONLY, self.follow.after.0, self.registered))
+        self.apply(step::act(reply_of(outcome), ONLY, self.follow.after.0, self.window.ready()))
     }
 
     fn apply(&mut self, act: Act<proto::RowChangePage, proto::ChangesRestored, proto::Refusal>) -> Heard {
@@ -145,8 +145,10 @@ impl Cursor {
     }
 
     fn register(&mut self) -> Heard {
-        self.registered = true;
-        Heard::Registered
+        match self.window.register(ONLY, self.follow.after.0) {
+            Registration::Take => Heard::Registered,
+            Registration::Reopen | Registration::Foreign => Heard::Failed(malformed()),
+        }
     }
 
     fn end(&self, refusal: Option<proto::Refusal>) -> Heard {
@@ -217,7 +219,7 @@ mod tests {
             table: TableName::new("app", "notes").unwrap(), places: Default::default(), families: Default::default(), filter: None,
             projection: ChangeProjection::Full,
         };
-        Cursor { id: ID, follow: Follow { selection, after: Version(after), limit_commits: 0 }, registered: false }
+        Cursor { id: ID, follow: Follow { selection, after: Version(after), limit_commits: 0 }, window: FeedWindow::new(after, std::num::NonZeroUsize::MIN) }
     }
 
     fn reply(outcome: Outcome) -> proto::ChangesReply {
@@ -253,6 +255,14 @@ mod tests {
         assert_eq!(through(cursor.hear(page(3, 5, whole()))), 5);
         assert_eq!(through(cursor.hear(page(5, 9, whole()))), 9);
         assert_eq!(cursor.follow.after, Version(9));
+    }
+
+    #[test]
+    fn a_duplicate_registration_cannot_restart_a_live_cursor() {
+        let mut cursor = cursor(3);
+        assert_eq!(cursor.hear(registered(3)), Heard::Registered);
+        assert!(matches!(cursor.hear(registered(3)), Heard::Failed(_)));
+        assert_eq!(cursor.follow.after, Version(3));
     }
 
     #[test]

@@ -20,11 +20,9 @@ use tonic::{Request, Streaming, metadata::MetadataValue};
 
 use crate::{
     DatabaseSession, answers::{self, malformed}, connections::{Connections, Lane}, credentials::{self, Credentials}, feed::{Heard, LiveFeed},
-    footprint::Footprint, hedge::Copied, pipeline::Pipeline, retry::{self, Next, Sends, Told},
+    footprint::Footprint, hedge::Copied, retry::{self, Next, Sends, Told},
 };
 
-/// A feed that stayed open for this long was no failed attempt.
-const FEED_STOOD: Duration = Duration::from_secs(10);
 /// Feeds between two calls of their followers.
 const IDLE_FEEDS: usize = 16;
 
@@ -45,7 +43,6 @@ pub struct HostedDatabase {
     connections: Arc<Connections>,
     config: HostedConfig,
     session: DatabaseSession,
-    pipeline: Pipeline,
     idle: IdleFeeds,
 }
 
@@ -80,7 +77,7 @@ impl Drop for Followed<'_> {
 
 impl HostedDatabase {
     pub fn new(connections: Arc<Connections>, config: HostedConfig) -> Self {
-        Self { session: DatabaseSession::new(config.id), connections, config, pipeline: Pipeline::new(), idle: IdleFeeds(Mutex::default()) }
+        Self { session: DatabaseSession::new(config.id), connections, config, idle: IdleFeeds(Mutex::default()) }
     }
 
     fn id_bytes(&self) -> Bytes { Bytes::copy_from_slice(&self.config.id.0) }
@@ -144,22 +141,23 @@ impl HostedDatabase {
             let reply = only(&mut replies).await?;
             answers::from_database(self.config.id, &reply.database_id)?;
             match reply.outcome.ok_or_else(malformed)? {
-                proto::read_reply::Outcome::Page(page) => answers::page(self.config.id, asked, &page),
+                proto::read_reply::Outcome::Page(page) => answers::page(self.config.id, asked, message, &page),
                 proto::read_reply::Outcome::Refusal(refusal) => Err(status::refused(&refusal)),
             }
         }).await
     }
 
     async fn submit_once(&self, message: &proto::SubmitRequest) -> Result<Decision, SubmitError> {
+        use typed::submit_stream::{Exchange, Failure};
+        let exchange = Exchange::new(message, None).map_err(|_| SubmitError::NotApplied(malformed()))?;
         let request = self.admitted(stream::iter([message.clone()])).await.map_err(SubmitError::NotApplied)?;
         let decided = self.in_time(async {
             let mut client = self.connections.call(self.connections.turn());
             let mut replies = client.submit(request).await.map_err(answers::failed)?.into_inner();
-            loop {
-                let reply = replies.message().await.map_err(answers::failed)?.ok_or_else(malformed)?;
-                // The head has the decision, and the log does not have it yet.
-                if matches!(reply.outcome, Some(proto::submit_reply::Outcome::Decided(_))) { continue; }
-                return Ok(answers::decision(self.config.id, &reply));
+            match exchange.receive(async || replies.message().await, |_, _| {}).await {
+                Ok(terminal) => Ok(answers::decision(self.config.id, terminal)),
+                Err(Failure::Malformed) => Err(malformed()),
+                Err(Failure::Interrupted(status)) => Err(answers::failed(status)),
             }
         }).await;
         match decided {
@@ -233,7 +231,7 @@ impl Database for HostedDatabase {
         let message = typed::submit_to_wire(request, self.config.id, &self.config.name, None, None).map_err(|status| {
             SubmitError::NotApplied(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), status.message()))
         })?;
-        let _place = self.pipeline.turn(Footprint::of(request)).await;
+        let _place = self.session.turn(Footprint::of(request)).await;
         let (mut sends, mut told) = (Sends::new(), Told::default());
         loop {
             let error = match told.hear(self.submit_once(&message).await) {
@@ -275,29 +273,29 @@ impl Database for HostedDatabase {
     }
 
     async fn changes(&self, follow: &Follow) -> Result<Feed, Anomaly> {
-        let mut sends = Sends::new();
+        let mut recovery = self.session.feed_recovery();
         let mut idle = self.idle.take(follow);
         loop {
             let opened = match idle.take() {
                 Some(feed) => Ok(feed),
                 None => self.open_feed(follow).await,
             };
-            let told = match opened {
+            let (told, standing) = match opened {
                 Ok(feed) => {
                     let started = self.now();
                     let told = self.hear(feed).await;
-                    if self.now().saturating_duration_since(started) >= FEED_STOOD { sends = Sends::new(); }
-                    told
+                    (told, self.now().saturating_duration_since(started))
                 }
-                Err(told) => told,
+                Err(told) => (told, Duration::ZERO),
             };
             let anomaly = match told {
                 Ok(feed) => return Ok(feed),
                 Err(Ended::Failed(anomaly)) => return Err(anomaly),
                 Err(Ended::Broken(anomaly)) => anomaly,
             };
-            self.session.learn(&anomaly);
-            self.pause(&mut sends, anomaly).await?;
+            let effects = &self.connections.effects;
+            let Some(pause) = recovery.broken(&anomaly, standing, &*effects.entropy) else { return Err(anomaly) };
+            effects.clock.sleep(pause).await;
         }
     }
 

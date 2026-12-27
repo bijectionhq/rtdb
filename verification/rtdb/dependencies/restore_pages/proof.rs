@@ -59,8 +59,11 @@ mod chain;
 #[path = "../../../../verification/verus/restore_spans/pages.rs"]
 mod pages;
 
-#[path = "../../../../rust/crates/adapter-server/src/protocol/seal_evidence/chain_page.rs"]
+#[path = "../../../../rust/crates/history/src/lineage/chain_page.rs"]
 mod chain_page;
+
+#[path = "../../../../rust/crates/history/src/lineage/retained_step.rs"]
+mod retained_step;
 
 mod served;
 mod walk;

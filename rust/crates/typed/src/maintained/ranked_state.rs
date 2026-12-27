@@ -1894,6 +1894,9 @@ impl RepairShape<'_> {
 /// One admitted typed change event delivered to [`MaintainedRankedState::step_page`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RankedChangeEvent {
+    /// An opaque dependency of the interpretation of this watch changed.
+    /// The caller projects its own domain changes into the ordered group.
+    DependencyChanged,
     Put {
         table: TableName,
         after: RankedEntry<Row>,
@@ -2274,9 +2277,10 @@ impl RankedInner {
             let notice = match event {
                 RankedChangeEvent::Erased { .. } => Notice::Erased,
                 RankedChangeEvent::Schema { table } =>
-                    Notice::Schema { catalog: is_sys_catalog(table), watched: self.watches_table(table) },
-                RankedChangeEvent::Put { table, .. } | RankedChangeEvent::Delete { table, .. }
-                | RankedChangeEvent::Touched { table, .. } => Notice::Row { catalog: is_sys_catalog(table) },
+                    Notice::Schema { watched: self.watches_table(table) },
+                RankedChangeEvent::DependencyChanged => Notice::DependencyChanged,
+                RankedChangeEvent::Put { .. } | RankedChangeEvent::Delete { .. }
+                | RankedChangeEvent::Touched { .. } => Notice::Row,
             };
             match voided(notice) {
                 None => {}
@@ -2292,7 +2296,7 @@ impl RankedInner {
         match event {
             RankedChangeEvent::Put { table, .. } | RankedChangeEvent::Delete { table, .. }
             | RankedChangeEvent::Touched { table, .. } => self.watches_table(table),
-            RankedChangeEvent::Schema { .. } | RankedChangeEvent::Erased { .. } => false,
+            RankedChangeEvent::DependencyChanged | RankedChangeEvent::Schema { .. } | RankedChangeEvent::Erased { .. } => false,
         }
     }
 
@@ -3906,10 +3910,6 @@ fn check_clear_row(row: &Row) -> Result<(), RefillReason> {
     }
 }
 
-fn is_sys_catalog(table: &TableName) -> bool {
-    table.schema == "sys" && table.name == "catalog"
-}
-
 fn ranked_entry_row_bytes<S>(key: &RankedRowKey, _: &S, entry: &RankedEntry<Row>) -> u64 {
     let key_bytes = ranked_seed_step::ranked_key_bytes(key.0.len(), key.1.len());
     ranked_seed_step::entry_bytes(key_bytes, entry.held_bytes())
@@ -4082,7 +4082,7 @@ fn seen<'e>(
             let same = is_own_image(&images, place, id);
             (Seen::Delete { at: RankedRowAt { id, place }, covered, images: images.len(), same }, images)
         }
-        RankedChangeEvent::Schema { .. } | RankedChangeEvent::Erased { .. } => return Ok(None),
+        RankedChangeEvent::DependencyChanged | RankedChangeEvent::Schema { .. } | RankedChangeEvent::Erased { .. } => return Ok(None),
     };
     images.iter().try_for_each(|prior| check_clear_row(prior))?;
     Ok(Some((seen, images)))
@@ -4895,7 +4895,7 @@ mod tests {
     }
 
     #[test]
-    fn joined_partner_only_mutation_index_version_drift_and_sys_catalog_invalidate() {
+    fn joined_partner_only_mutation_index_version_drift_and_dependency_change_invalidate() {
         let left_leg = VectorLegSpec {
             predicate: pred("chunks", &["p1"], None),
             index: "emb_idx".into(),
@@ -5014,7 +5014,7 @@ mod tests {
             RankedStateStep::NeedsRefill(RefillReason::PartnerMutation),
         );
 
-        // Index version drift & sys.catalog write both force IndexVersionChanged.
+        // Index version drift and dependency change both force IndexVersionChanged.
         let partner_id = partner_table_identity(&partner_def, None).unwrap();
         let mut session2 = RankedSeedSession::new(state.spec().clone(), 1 << 20).unwrap();
         session2
@@ -5059,9 +5059,7 @@ mod tests {
             ])
             .is_ok());
         assert_eq!(
-            state2.step_page(&clear_page(vec![RankedChangeEvent::Touched {
-                table: TableName::new("sys", "catalog").unwrap(), place: b"sys".to_vec(),
-            }])),
+            state2.step_page(&clear_page(vec![RankedChangeEvent::DependencyChanged])),
             RankedStateStep::NeedsRefill(RefillReason::IndexVersionChanged),
         );
         assert!(state2.is_poisoned());

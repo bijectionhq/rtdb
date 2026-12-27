@@ -99,4 +99,61 @@ theorem link_binds_later (primary alternative conditional binds : Bool) :
 #print axioms Submission.maintenance_page
 #print axioms Submission.no_disclosed_rows
 
+open RTDB.Transaction.Submission
+
+theorem link_progress_floor_spec (basis : Option Nat) :
+    progress_floor_spec basis = progressFloor basis := by
+  cases basis <;> rfl
+
+theorem link_progress_decision_spec (previous : Option Nat) (refusalSite : Bool) (position : Nat)
+    (floor : Option Nat) (generation : Nat) (basis : Option (Bool × Nat)) :
+    progress_decision_spec previous refusalSite position floor generation basis =
+      progressDecision previous refusalSite position floor generation basis := by
+  cases previous <;> cases refusalSite <;> cases basis <;>
+    simp [progress_decision_spec, progressDecision, optionNone, link_progress_floor_spec, and_assoc]
+
+theorem link_position_matches_spec (position : Nat) (cut : Option Nat) :
+    position_matches_spec position cut ↔ recordedAt position cut := by
+  cases cut <;> simp [position_matches_spec, recordedAt]
+
+theorem link_terminal_consistent_spec (decided cut : Option Nat) :
+    terminal_consistent_spec decided cut ↔ terminalCut decided cut := by
+  cases decided <;> simp [terminal_consistent_spec, terminalCut, link_position_matches_spec]
+
+theorem link_can_validate_spec (decided : Option Nat) :
+    can_validate_spec decided ↔ canValidate decided := by
+  cases decided <;> simp [can_validate_spec, canValidate]
+
+theorem link_exceptional_refusal_spec (ended withdrawn : Bool) :
+    exceptional_refusal_spec ended withdrawn ↔ exceptionalRefusal ended withdrawn := by
+  simp [exceptional_refusal_spec, exceptionalRefusal]
+
+theorem link_recorded_refusal_spec (decided : Nat) (cut : Option Nat) (ended withdrawn : Bool) :
+    recorded_refusal_spec decided cut ended withdrawn ↔ recordedRefusal decided cut ended withdrawn := by
+  simp [recorded_refusal_spec, recordedRefusal, recordedAt, exceptionalRefusal, or_assoc]
+
+theorem link_requires_status_evidence_spec (position : Option Nat) :
+    requires_status_evidence_spec position ↔ requiresStatusEvidence position := by
+  cases position <;> simp [requires_status_evidence_spec, requiresStatusEvidence]
+
+theorem link_single_reply_complete_spec (extra : Bool) :
+    single_reply_complete_spec extra ↔ singleReply extra := by
+  cases extra <;> simp [single_reply_complete_spec, singleReply]
+
+theorem link_late_time_spec (upper assigned : Int) :
+    late_time_spec upper assigned ↔ outsideLate upper assigned := by
+  simp [late_time_spec, outsideLate]
+
+theorem link_recorded_cut_spec (localDb : Bool) (atPos : Nat) (timed definite bound : Bool) :
+    recorded_cut_spec localDb atPos timed definite bound ↔
+      recordedCut localDb atPos timed definite bound := by
+  simp [recorded_cut_spec, recordedCut, and_assoc]
+
+#print axioms link_late_time_spec
+#print axioms link_recorded_cut_spec
+#print axioms link_progress_decision_spec
+#print axioms link_terminal_consistent_spec
+#print axioms Submission.after_progress
+#print axioms Submission.excluded_has_local_final_decision
+
 end RTDB.Link.submit_order

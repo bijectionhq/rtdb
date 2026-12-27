@@ -1,4 +1,7 @@
 -- allium: 3
+-- Every issued interest of a change window must register at the requested cursor before the window can answer.
+-- Late registration and broken streams reopen at the unchanged cursor under one retry budget.
+-- A moving registration can use its previously admitted stream until its replacement stands.
 -- A hosted session retains the greatest move generation it has heard for its own database across read copies and repeats.
 -- Only a transient unobserved refusal permits another attempt under the read budget.
 -- A recorded answer, authority decision or custody dependency ends that read.
@@ -44,6 +47,11 @@
 -- All retained input pages, joined tuples and aggregate groups share a statement account.
 -- Exhaustion or an incomplete traversal returns no prefix as a complete answer.
 -- Group fragments preserve integer sums across pages and allow the caller to choose overflow presentation.
+-- A typed read reply belongs to one request. The database, selector, speculative basis, order clock,
+-- first-use definition order and answer width agree before any slot is delivered. A slot answers its
+-- own shape and selection. Its input and output continuations stay at that cut, including section time.
+-- Reusable answers pair a nonempty token and recipe. No pair is accepted outside recording mode.
+-- A stopped primary page may lack a replayable bound. A split fusion records its component selections.
 -- The same instant-series selector governs execution and admission of the delivered page.
 -- A continuation has one digest, place, series id and instant and agrees with any incoming digest and the final returned sample.
 -- The last representable sample has no finite upper endpoint.
@@ -3052,7 +3060,8 @@ entity ReadWithEpoch {
 -- The deltas of a batch that restores the answer start from the groups published before the overflow, so they may be empty.
 -- A failed state refuses every later batch and read, and only a new baseline replaces it.
 -- A maintained ranked step is quiet when the answers at the two ends of its page have equal digests, so only a page of one commit group names the commit that changed the answer.
--- Any event on a row of the catalog, a touch without images included, asks a maintained ranked state for a refill, as it can redefine an index.
+-- A caller projects changes to its interpretation dependencies as DependencyChanged in the same commit group.
+-- Any such event requires a refill, independently of table names. A schema edit only invalidates a watched table.
 -- That digest is of the snapshot itself, every field of it: the text statistics, the fused hits that require_all drops, and the left hits without a pair.
 -- Equal digests are of snapshots that show the same, where SHA-256 separates their encodings, but for the origins that the projection excludes (READ-PAGE-13, Verus ranked_answer).
 -- The snapshot carries an excluded origin all the same, so one kept over a quiet step can name an earlier version of a row than the version that shows the same now.

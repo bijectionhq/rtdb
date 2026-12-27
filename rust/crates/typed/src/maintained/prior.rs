@@ -86,14 +86,15 @@ pub(super) fn told<A, D>(seen: Seen<A, D>) -> Told<A, D> {
     }
 }
 
-/// An event beside what a watch depends on whole. A definition lies in the catalog, so any row of it can redefine an index.
+/// A watch depends on its table definitions and any interpretation dependency its caller declares.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Notice {
     Erased,
-    Schema { catalog: bool, watched: bool },
+    Schema { watched: bool },
+    DependencyChanged,
     /// A put, a delete or a touch.
-    Row { catalog: bool },
+    Row,
 }
 
 /// Why a watch keeps nothing across an event.
@@ -109,15 +110,17 @@ pub(super) enum Void {
         out == Some(Void::Erased) <==> notice is Erased,
         out == Some(Void::Redefined) <==> match notice {
             Notice::Erased => false,
-            Notice::Schema { catalog, watched } => catalog || watched,
-            Notice::Row { catalog } => catalog,
+            Notice::Schema { watched } => watched,
+            Notice::DependencyChanged => true,
+            Notice::Row => false,
         },
 ))]
 pub(super) fn voided(notice: Notice) -> Option<Void> {
     match notice {
         Notice::Erased => Some(Void::Erased),
-        Notice::Schema { catalog, watched } => if catalog || watched { Some(Void::Redefined) } else { None },
-        Notice::Row { catalog } => if catalog { Some(Void::Redefined) } else { None },
+        Notice::Schema { watched } => if watched { Some(Void::Redefined) } else { None },
+        Notice::DependencyChanged => Some(Void::Redefined),
+        Notice::Row => None,
     }
 }
 
@@ -158,10 +161,10 @@ mod tests {
     fn delete(covered: bool, images: usize, same: bool) -> Told<(), ()> { told(Seen::Delete { at: (), covered, images, same }) }
 
     #[test]
-    fn every_change_of_the_catalog_voids_a_watch() {
-        assert_eq!(voided(Notice::Row { catalog: true }), Some(Void::Redefined));
-        assert_eq!(voided(Notice::Row { catalog: false }), None);
-        assert_eq!(voided(Notice::Schema { catalog: false, watched: false }), None);
+    fn a_declared_dependency_change_voids_a_watch() {
+        assert_eq!(voided(Notice::DependencyChanged), Some(Void::Redefined));
+        assert_eq!(voided(Notice::Row), None);
+        assert_eq!(voided(Notice::Schema { watched: false }), None);
         assert_eq!(voided(Notice::Erased), Some(Void::Erased));
     }
 

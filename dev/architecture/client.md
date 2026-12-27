@@ -98,7 +98,7 @@ All others are in flight together, up to 64.
 A guard counts as a write, and an operation that names no row, such as an erase, meets everything.
 A footprint can be wider than the truth, which costs time, and is never narrower.
 
-An adapter can use the same `SubmissionQueue` before encoding an order by projecting its `SubmissionFootprint`.
+The database session holds one submission queue. An adapter enters it before encoding an order by projecting its `SubmissionFootprint`.
 It holds a `SubmissionTurn` through the answer. Cancelling a queued or active turn
 releases its place. The queue controls local dispatch only. The database still decides admission and deduplication.
 
@@ -110,6 +110,20 @@ takes the smaller indivisible envelope. The meter also checks erases across both
 against that envelope and charges the reserved lease and framing before the first send.
 
 Every handle and every adapter sends a batch as one `Submit`. No call stages a part of one.
+
+For one hosted request, [`typed::submit_stream::Exchange`](../../rust/crates/adapter-api/src/typed/submit_stream.rs) admits at most one advisory decision and exactly one terminal reply.
+It waits for a clean end before exposing that reply.
+A progress notice must advance the supplied floor in the requested generation.
+The terminal position must agree, except for a definite withdrawal or end of generation.
+A refusal can settle a prior send only with a positive, timed cut of the same database, a recordable reason and the evidence envelope.
+The [retry fingerprint](../../rust/crates/tx/src/adapter/fingerprint.rs) binds the window, so a replay compares its recorded time with the original request bounds, even long after that window has closed.
+A recorded late refusal must be at or beyond the exclusive upper bound.
+An in-process caller can leave a refusal without a signed commitment.
+If a hosted reply carries that refusal, the missing opening leaves the hosted outcome unknown.
+A missing commit field alone is permitted because an empty commit proof uses the seal itself.
+Uncertain transport, malformed evidence and a second reply leave a lost send unresolved.
+These are protocol checks under the authenticated server assumption.
+A caller requiring independent writer evidence must also use `ReplyVerifier` with its admitted writers and original request.
 
 ### Pools
 
@@ -134,6 +148,13 @@ It never settles a key on its own, because `settle` closes it for good.
 
 ### Feeds
 
+A [registration window](../../rust/crates/client/src/window.rs) tracks each issued interest at the original cursor.
+Only a complete set admits a page. A late registration requires another opening.
+A broken feed can reuse its cursor under the same bounded pause policy as a call.
+Ten seconds of continuous service reset that budget. A finite window keeps its original deadline across attempts.
+The [watch rules](../../rust/crates/client/src/watch.rs) decide which registrations a shared stream may keep, replace or resume.
+A host that multiplexes credentials supplies its own authenticated streams and active tasks.
+
 The client keeps up to 16 open feeds between two calls of their followers, each at the cursor that it reached.
 A call goes on with the feed that stands at its cursor, or opens one.
 A page that does not start at the cursor is a gap. The feed is dropped and another one is opened at the cursor, so the caller sees neither a gap nor a page twice.
@@ -154,5 +175,6 @@ Both still reach `h2` and `rustls` through Logkeeper's network client.
 
 ## What is still open
 
-- Bijection has its own hosted client and does not use this one yet.
+- The installation adapter uses the shared channels, database session, queue, feed windows and reply decoders.
+  It supplies the authority and signature policy, runs the multiplexed watch tasks and owns the tenant-specific operations beyond `Database`.
 - No test runs both implementations through one suite against a cell. The hosted one is tested only in its parts.

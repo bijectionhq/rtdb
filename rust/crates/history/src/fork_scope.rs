@@ -51,6 +51,18 @@ impl ForkScopeFilterBuilder {
 
 impl ForkScopeFilter {
     pub fn builder() -> ForkScopeFilterBuilder { ForkScopeFilterBuilder::default() }
+
+    /// Encode a request from the admitted selection itself. The caller cannot
+    /// replace one of the canonical entries with a parallel list of descriptors.
+    pub fn encode_entries<T>(
+        &self, encode: impl Fn(&TableRef, &Selector, Option<(&[u8], Option<&[u8]>)>) -> T,
+    ) -> Result<Vec<T>> {
+        admit_fork_filter(self)?;
+        Ok(self.entries().iter().map(|entry| {
+            let ids = entry.ids.as_ref().map(|ids| (ids.start.as_slice(), ids.end.as_deref()));
+            encode(&entry.table, &entry.selector, ids)
+        }).collect())
+    }
 }
 
 #[cfg(test)]

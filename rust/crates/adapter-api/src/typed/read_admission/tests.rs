@@ -1,0 +1,93 @@
+use super::*;
+use bytes::Bytes;
+use rtdb_typed::{filter::ValidSelect, model::{ColumnDef, ColumnType, ValidMode}};
+
+const DB: DatabaseId = DatabaseId([7; 16]);
+
+fn count() -> (Query, proto::ReadPage) {
+    let table = TableName::new("app", "docs").unwrap();
+    let def = TableDef {
+        table: table.clone(),
+        columns: vec![ColumnDef { name: "text".into(), ty: ColumnType::Utf8, nullable: false, backfill: None }],
+        indexes: vec![], valid_mode: ValidMode::None, expires: false, place_by: None, domain: None,
+    };
+    let answer = proto::Answer {
+        answer: Some(Wire::Count(2)),
+        summary_footprint: Some(proto::ReadFootprint {
+            text_statistics_partition_limit: Some(false),
+            text_scores_may_be_sampled: Some(false),
+            table: Some(crate::typed::table_to_wire(&table)), places: vec![Bytes::from_static(b"market")],
+            dependency: Some(proto::read_footprint::Dependency::PlaceWide(proto::Empty {})),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let predicate = Predicate {
+        table, places: [b"market".to_vec()].into(), families: Default::default(), valid: ValidSelect::All, filter: None,
+    };
+    (Query { predicate, shape: Shape::Count, staged: Default::default(), section_after: None }, proto::ReadPage {
+        cut: Some(proto::Cut { database_id: Bytes::from_static(&[7; 16]), position: Some(4), time_micros: Some(5) }),
+        order_time_micros: Some(5), complete: true, answers: vec![answer],
+        definitions: vec![crate::typed::definition_to_wire(&def, None)], ..Default::default()
+    })
+}
+
+fn admit(query: &Query, page: &proto::ReadPage, record: bool, after: Option<&SealedSectionCursor>) -> Result<(), Status> {
+    let header = Page::admit(DB, ReadAt::Exact(4), [&query.predicate.table].into_iter(), record, false, page)?;
+    header.answer(query, after, &page.answers[0])?.decode()?;
+    Ok(())
+}
+
+#[test]
+fn count_requires_one_definition_matching_shape_cut_and_selection() {
+    let (query, page) = count();
+    admit(&query, &page, false, None).unwrap();
+    let mut stale = page.clone();
+    stale.cut.as_mut().unwrap().position = Some(3);
+    let mut behind = page.clone();
+    behind.order_time_micros = Some(4);
+    let mut extra = page.clone();
+    extra.definitions.push(page.definitions[0].clone());
+    let mut missing = page.clone();
+    missing.answers.clear();
+    let mut replacement = page.clone();
+    replacement.answers[0].answer = Some(Wire::Groups(Default::default()));
+    let mut other = page;
+    other.answers[0].summary_footprint.as_mut().unwrap().places.clear();
+    for invalid in [stale, behind, extra, missing, replacement, other] {
+        assert!(admit(&query, &invalid, false, None).is_err());
+    }
+}
+
+#[test]
+fn a_replayable_count_carries_both_handles_exactly_when_requested() {
+    let (query, mut page) = count();
+    assert!(admit(&query, &page, true, None).is_err());
+    page.answers[0].recorded_answer = Bytes::from_static(b"held");
+    assert!(admit(&query, &page, true, None).is_err());
+    page.answers[0].answer_recipe = Bytes::from_static(b"operand");
+    admit(&query, &page, true, None).unwrap();
+    assert!(admit(&query, &page, false, None).is_err());
+    let header = Page::admit(DB, ReadAt::Head, [&query.predicate.table].into_iter(), false, true, &page).unwrap();
+    assert!(header.answer(&query, None, &page.answers[0]).is_err());
+}
+
+#[test]
+fn both_ends_of_a_section_must_share_the_cut_and_progress() {
+    let (query, mut page) = count();
+    let mut prior = proto::SectionCursor { cut: page.cut.clone(), token: Bytes::from_static(b"prior") };
+    let supplied = SealedSectionCursor::from_wire(&prior).unwrap();
+    let next = proto::SectionCursor { token: Bytes::from_static(b"next"), ..prior.clone() };
+    let fragment = |cursor| Wire::SectionPage(proto::answer::SectionPage {
+        fragment: Some(Fragment::Count(1)), resume: Some(cursor),
+    });
+    page.answers[0].answer = Some(fragment(next));
+    admit(&query, &page, false, Some(&supplied)).unwrap();
+    page.answers[0].answer = Some(fragment(prior.clone()));
+    assert!(admit(&query, &page, false, Some(&supplied)).is_err());
+    prior.cut.as_mut().unwrap().time_micros = Some(6);
+    let other = SealedSectionCursor::from_wire(&prior).unwrap();
+    assert!(admit(&query, &page, false, Some(&other)).is_err());
+    page.answers[0].answer = Some(fragment(prior));
+    assert!(admit(&query, &page, false, None).is_err());
+}

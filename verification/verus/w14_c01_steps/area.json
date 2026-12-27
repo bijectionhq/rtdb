@@ -6,6 +6,7 @@
     "rust/crates/fold-persisted/src/census/fold.rs",
     "rust/crates/erasure/src/passes/erasure/images.rs",
     "rust/crates/cell/src/agent/mover.rs",
+    "rust/crates/adapter-api/src/typed/read_admission.rs",
     "rust/crates/adapter-api/src/typed/answer.rs",
     "rust/crates/typed/src/query/row_admission.rs",
     "rust/crates/typed/src/query/ranked.rs",
@@ -20,6 +21,8 @@
     "silent"
   ],
   "required_functions": {
+    "proof::read_admission_step::selector": "rust/crates/adapter-api/src/typed/read_admission/step.rs",
+    "proof::read_admission_step::record": "rust/crates/adapter-api/src/typed/read_admission/step.rs",
     "proof::answer_step::fused_columns": "rust/crates/adapter-api/src/typed/answer_step.rs",
     "proof::laws::all_fused_slots_cross": "verification/verus/w14_c01_steps/laws.rs",
     "proof::answer_step::local_evidence": "rust/crates/adapter-api/src/typed/answer_step.rs",
@@ -133,6 +136,40 @@
     "proof::answer_admission::spatial_join_page_bounds": "rust/crates/typed/src/query/answer_admission.rs"
   },
   "controls": {
+    "w14_c01_read_selector": {
+      "defect": "Accept a later exact cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/read_admission/step.rs",
+          "find": "Some(at) => at == position",
+          "replace": "Some(at) => at <= position"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/read_admission/step.rs",
+          "function": "selector",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c01_read_record": {
+      "defect": "Accept a reusable pair outside recording mode.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/read_admission/step.rs",
+          "find": "token == recipe &&",
+          "replace": "token == recipe ||"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/read_admission/step.rs",
+          "function": "record",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w14_c01_fused_width": {
       "defect": "Zip a fused page after checking only its report count, silently dropping unmatched truncation flags.",
       "mutate": [

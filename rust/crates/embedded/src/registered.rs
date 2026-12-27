@@ -137,6 +137,16 @@ impl EmbeddedDatabase<Registered> {
     pub fn advance_retention(&mut self, policy: RetentionPolicy, lower: Option<WitnessedLower>) -> io::Result<()> {
         self.owner.session.advance_retention(policy, lower)
     }
+    /// A retained key can require another poll even when recopying the
+    /// current image would discharge no obligations.
+    pub fn needs_maintenance(&self, limit: NonZeroU64) -> bool {
+        !self.stopped() && (self.newest_outstanding_erase().is_some() || self.since_checkpoint() >= limit.get())
+    }
+
+    pub fn needs_collection(&self, probe: crate::maintenance::Probe) -> bool {
+        !self.stopped() && (probe == crate::maintenance::Probe::Capacity || self.newest_outstanding_erase().is_some())
+    }
+
     pub fn checkpoint_due(&self, limit: NonZeroU64) -> io::Result<bool> { self.owner.session.checkpoint_due(limit) }
     pub fn prepare_rotation(&mut self) -> io::Result<Rotation> { self.owner.session.prepare_rotation() }
     pub fn finish_rotation(&mut self, rotation: Rotation) -> Result<Option<Expectation>, RotationError> {

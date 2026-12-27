@@ -1,5 +1,6 @@
 use rtdb_log::physical::Lsn;
 use rtdb_cell_records::seal_history::{HistoryError, HistoryStart};
+use rtdb_history::lineage::retained::PAGE_RESTORES;
 use rtdb_log::feed_key;
 use rtdb_value::coord::TerminalCut;
 
@@ -11,7 +12,6 @@ use super::*;
 use crate::protocol::seal_evidence::exact_evidence;
 
 const PAGE_SEALS: usize = 32;
-const PAGE_RESTORES: usize = 32;
 
 impl BoundHeads {
     /// The proof, the pool and the birth key of `id`, once its audience and the caller's capability admit a read of all its

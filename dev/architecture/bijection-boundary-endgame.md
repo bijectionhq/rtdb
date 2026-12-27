@@ -136,7 +136,7 @@ What is left:
 
 - **The writer still holds the staging directory**, and nothing outside its own tests fills it: `rtdb_writer::publication`, `rtdb_tx::publication`, the staging root and payloads of `rtdb-fold-persisted`, their entry in the reclaim ledger, and the refusals `PublicationMoved`, `PublicationAbandoned`, `StagedErased` and `StagedRestored`. It is stored in heads, checkpoints and log frames, so it leaves in a cut of its own that resets the databases.
 - **A batch above `SUBMIT_BATCH` has to become two.** Only the staging stock and the log record limited the parts of a publication together.
-- **`rtdb-client` sends a batch as it is** ([client.md](client.md)). It is built and unverified, and no caller uses it yet.
+- **`rtdb-client` sends a batch as it is** ([client.md](client.md)). The hosted adapter shares the session, queue and reply admission with it. These paths are unverified.
 
 ## What the names hide
 
@@ -184,27 +184,14 @@ Each step is a hard cutover that lands alone, and none leaves an alias.
    `rtdb_typed::wakeup` composes a row, a payload row and a deadline from public types.
    Bijection's store port already declares its own table for it, and can own the rest, with its proofs.
 
-## What Bijection has to change
+## What crosses the boundary
 
-For `Submit`, `store_hosted` sends every batch that `AppendMeter::inline` admits, which now measures against the batch limit, and deletes `client/publication.rs` with its modules `plan`, `cleanup`, `inquiry`, `leases` and `policy`.
-It sends a `Repartition` in a `Submit` as well.
-At the RTDB revision it pins, `afa759960d`, it still calls the four staging calls and uses `StagedPart` and `StagingTranscript` of `rtdb_adapter_api::evidence::publication`.
-Both are gone, so this is part of moving that pin.
-A Publish that is unanswered then has to be settled first, or its database reset.
+The hosted adapter sends a single Submit and shares [RTDB client decisions](client.md) for admission, ordering, stream settlement and read replies.
+A retained request keeps both its arms in the original order, including erases.
+The installation controls the credentials and independently checks signed evidence when required.
 
-For step 1:
-
-Bijection pins an RTDB revision, so nothing breaks until it moves the pin.
-Then the `duty` module of its store port takes `rtdb_typed::wakeup::{self, WakeupAddress}`.
-Its `DEADLINE_ROLE` follows `wakeup::PURPOSE`, whose stored value changed from `duty` to `wakeup`: a deadline armed before is not found under the new purpose, so its databases are reset.
-
-For step 2, a client that names its databases by id drops its route feed, its pool envelope and its pool hint.
-It keeps the highest `route_generation` that a `Moved` told it and sends it with each later call.
-
-For the names of steps 4 and 5, when it moves the pin:
-
-- The purpose of a lane's deadline is `wakeup-lane` and was `reaction`. A caller that selects fired deadlines by purpose takes `rtdb_history::row_deadline::WAKEUP_PURPOSE`.
-- The Rust names follow: `Mutation::Wakeup`, `WakeupMutation`, `WakeupInterest`, `WakeupLaneAddress`, `OwedWakeup`, `WakeupDebt` and the modules `submit::wakeup_lane` and `wakeup_debt`.
-- `matches_legal_hold_table` is `matches_retention_hold_table`, and the other `legal_hold` identifiers follow it.
-- The label of the due kind in the metrics is `wakeup_conversion` and was `reaction_conversion`.
-- The databases are reset. The stored purpose, the stored names of the due kind and of the indexed slot, and the hash domains of a held image have changed.
+The adapter uses the database session for ordinary exact reads.
+It keeps its restricted pool for signer-bound operations and still needs the operator roster and placement envelope.
+A caller that selects fired deadlines by purpose takes `rtdb_history::row_deadline::WAKEUP_PURPOSE`.
+An installation names its own ranked dependencies and projects a change of interpretation onto the watch.
+The storage engine has no reserved name for an installation's catalog.

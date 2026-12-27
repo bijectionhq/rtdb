@@ -42,13 +42,13 @@ impl Origin {
     pub fn tls(uri: String, tls: ClientTlsConfig) -> Result<Self, Anomaly> {
         let endpoint = Endpoint::from_shared(uri).map_err(|error| refused(&error.to_string()))?;
         if !step::is_https(endpoint.uri().scheme_str().map(str::as_bytes)) { return Err(refused("A cell is reached over https")); }
-        endpoint.tls_config(tls).map(|endpoint| Self(tuned(endpoint))).map_err(|error| refused(&error.to_string()))
+        endpoint.tls_config(tls).map(Self).map_err(|error| refused(&error.to_string()))
     }
 
     /// A cell of this machine without TLS, for development and tests.
     pub fn loopback(address: SocketAddr) -> Result<Self, Anomaly> {
         if !address.ip().is_loopback() { return Err(refused("Only a loopback address is reached without TLS")); }
-        Endpoint::from_shared(format!("http://{address}")).map(|endpoint| Self(tuned(endpoint))).map_err(|error| refused(&error.to_string()))
+        Endpoint::from_shared(format!("http://{address}")).map(Self).map_err(|error| refused(&error.to_string()))
     }
 }
 
@@ -83,16 +83,33 @@ impl Lanes {
 
     fn turn(&self) -> Lane { Lane(self.next.fetch_add(1, Ordering::Relaxed)) }
 
-    fn client(&self, lane: Lane) -> DataClient<Channel> {
-        let channel = step::place(lane.0, self.rest.len()).and_then(|at| self.rest.get(at)).unwrap_or(&self.first);
-        DataClient::new(channel.clone()).max_decoding_message_size(MAX_ANSWER_BYTES)
+    fn channel(&self, lane: Lane) -> Channel {
+        step::place(lane.0, self.rest.len()).and_then(|at| self.rest.get(at)).unwrap_or(&self.first).clone()
     }
+}
+
+/// Shared HTTP/2 channels for one admitted endpoint. Its owner supplies
+/// the endpoint, client credentials, runtime and lifetime. Long-lived
+/// watches never occupy the pool used for ordinary calls.
+pub struct Channels {
+    calls: Lanes,
+    feeds: Lanes,
+}
+
+impl Channels {
+    pub fn open(endpoint: Endpoint) -> Self {
+        let endpoint = tuned(endpoint);
+        Self { calls: Lanes::open(&endpoint, CALL_CONNECTIONS), feeds: Lanes::open(&endpoint, FEED_CONNECTIONS) }
+    }
+
+    pub fn call(&self) -> Channel { self.calls.channel(self.calls.turn()) }
+
+    pub fn feed(&self) -> Channel { self.feeds.channel(self.feeds.turn()) }
 }
 
 /// The connections of a process to one cell. All its databases there share them and the budget of second copies.
 pub struct Connections {
-    calls: Lanes,
-    feeds: Lanes,
+    channels: Channels,
     pub(crate) hedges: Hedges,
     pub(crate) effects: Effects,
 }
@@ -101,15 +118,15 @@ impl Connections {
     /// Connects to nothing yet. Call it inside a Tokio runtime, which then drives the connections.
     pub fn new(origin: &Origin, effects: Effects) -> Self {
         Self {
-            calls: Lanes::open(&origin.0, CALL_CONNECTIONS), feeds: Lanes::open(&origin.0, FEED_CONNECTIONS), hedges: Hedges::new(), effects,
+            channels: Channels::open(origin.0.clone()), hedges: Hedges::new(), effects,
         }
     }
 
-    pub(crate) fn turn(&self) -> Lane { self.calls.turn() }
+    pub(crate) fn turn(&self) -> Lane { self.channels.calls.turn() }
 
-    pub(crate) fn call(&self, lane: Lane) -> DataClient<Channel> { self.calls.client(lane) }
+    pub(crate) fn call(&self, lane: Lane) -> DataClient<Channel> { DataClient::new(self.channels.calls.channel(lane)).max_decoding_message_size(MAX_ANSWER_BYTES) }
 
-    pub(crate) fn feed(&self) -> DataClient<Channel> { self.feeds.client(self.feeds.turn()) }
+    pub(crate) fn feed(&self) -> DataClient<Channel> { DataClient::new(self.channels.feed()).max_decoding_message_size(MAX_ANSWER_BYTES) }
 }
 
 #[cfg(test)]

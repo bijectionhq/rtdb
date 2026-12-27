@@ -6,10 +6,10 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_history::basis::{RestoreBoundary, RestoreStep};
-use rtdb_history::frame_header::RestoredControlFields;
+use crate::basis::{RestoreBoundary, RestoreStep};
+use crate::frame_header::RestoredControlFields;
 #[cfg(verus_keep_ghost)]
-use rtdb_history::frame_header::restored::{caps, decided, edge, extend, linked, linked_prefix, remains};
+use crate::frame_header::restored::{caps, decided, edge, extend, linked, linked_prefix, remains};
 use rtdb_value::coord::DatabaseId;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
@@ -243,7 +243,7 @@ impl<'a> ChainPage<'a> {
                 }
             },
     ))]
-    pub(super) fn open(
+    pub fn open(
         database: DatabaseId, start: RestoreChainStart<'a>,
     ) -> Option<Self> {
         let expected = match start {
@@ -279,7 +279,7 @@ impl<'a> ChainPage<'a> {
             page.owner() == database,
             page.read_so_far().len() == 0,
     ))]
-    pub(super) fn unanchored(database: DatabaseId) -> Self {
+    pub fn unanchored(database: DatabaseId) -> Self {
         Self { database, expected: ExpectedLink::UnanchoredFirst, entries: Vec::new() }
     }
 
@@ -433,7 +433,7 @@ impl<'a> ChainPage<'a> {
                     }
                 },
     ))]
-    pub(super) fn read<R, E, Open: Fn(&R) -> Result<RestoredControlFields, E>>(
+    pub fn read<R, E, Open: Fn(&R) -> Result<RestoredControlFields, E>>(
         self, records: &[R], open: Open,
     ) -> Result<Self, Refused<E>> {
         #[cfg(verus_keep_ghost)]
@@ -571,7 +571,7 @@ impl<'a> ChainPage<'a> {
                 }
             },
     ))]
-    pub(super) fn finish(
+    pub fn finish(
         self, claimed: ClaimedEnd,
         #[cfg(all(verus_keep_ghost, not(feature = "verus")))] origin: Ghost<Origin>,
         #[cfg(all(verus_keep_ghost, not(feature = "verus")))] before: Ghost<Seq<Fields>>,

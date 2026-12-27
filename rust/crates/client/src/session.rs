@@ -6,17 +6,24 @@ use parking_lot::Mutex;
 use rtdb_value::{coord::DatabaseId, error::Anomaly};
 use rtdb_wire::grpc::pool::DatabaseTarget;
 
-use crate::retry::{Sends, may_repeat};
+use crate::{SubmissionFootprint, SubmissionQueue, SubmissionTurn, retry::{Sends, may_repeat}};
 
 /// Passive state of one database session. A move can raise the lower bound on
 /// routing, never change the database or grant authority in another pool.
 pub struct DatabaseSession {
     database: DatabaseId,
     told: Mutex<Option<u64>>,
+    submissions: SubmissionQueue,
 }
 
 impl DatabaseSession {
-    pub fn new(database: DatabaseId) -> Self { Self { database, told: Mutex::default() } }
+    pub fn new(database: DatabaseId) -> Self { Self { database, told: Mutex::default(), submissions: SubmissionQueue::new() } }
+
+    /// All sends of one handle join the same queue, including those
+    /// submitted by an adapter on behalf of the authority of this session.
+    pub async fn turn(&self, footprint: SubmissionFootprint) -> SubmissionTurn<'_> {
+        self.submissions.turn(footprint).await
+    }
 
     /// Take a fresh destination for each send, including further copies.
     pub fn target(&self) -> DatabaseTarget {
@@ -65,6 +72,20 @@ mod tests {
     struct NoDraw;
     impl Entropy for NoDraw {
         fn fill_bytes(&self, _: &mut [u8]) -> Result<(), EntropyFailed> { Err(EntropyFailed) }
+    }
+
+    #[test]
+    fn feed_recovery_bounds_a_gap_and_carries_only_the_highest_move() {
+        let session = DatabaseSession::new(DatabaseId([4; 16]));
+        let mut budget = session.feed_recovery();
+        let moved = |generation| Anomaly::moved("home", generation);
+        assert!(budget.broken(&moved(12), Duration::ZERO, &NoDraw).is_some());
+        assert!(budget.gap(&NoDraw).is_some());
+        assert!(budget.broken(&moved(7), Duration::ZERO, &NoDraw).is_some());
+        assert!(budget.gap(&NoDraw).is_none());
+        assert_eq!(session.target().told, Some(12));
+        assert!(budget.broken(&moved(15), Duration::from_secs(10), &NoDraw).is_some());
+        assert_eq!(session.target().told, Some(15));
     }
 
     #[tokio::test]

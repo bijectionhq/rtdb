@@ -744,6 +744,8 @@ entity IncarnationFloor {
     -- An incarnation the chain does not list was retired by a restore whose marker lies below the database's floor, and lies wholly below it.
     -- Every floor is lowered to the lowest birth cut among the database's linked fork children, each of which a restore may promote in its place; an unlinked (disposed) child is not a target.
     database: DatabaseId
+    -- Only a retired incarnation whose cap lies strictly below the database floor and whose inventory
+    -- has no promotable target is expired. Only then does the database floor replace its listed coverage.
     -- The home log position of the restore that opened it, or null for the birth incarnation.
     opened_by: LogPosition?
     -- The restore that retired it; null for the live incarnation.
@@ -1351,6 +1353,9 @@ rule RecordInPlaceRestore {
     -- A page's signed entries, continuation and end are checked against that admitted chain start.
     -- A reverse walk compares every opened record with the next named version and the exclusive newer physical and commit bounds.
     -- No older open rollback interval may hide a cap from any newer page.
+    -- Client and server use the same reverse page verifier. The client starts with the authenticated head marker itself.
+    -- A retained path presented again passes the same check as the path delivered page by page.
+    -- A transport refusal releases no partial path. No unanchored page starts a client walk.
     -- At the next marker m, retain only distinct newer caps strictly above zero and below m.
     -- A continuation carries this state and the database through the page break.
     -- Its marker alone starts a fresh lookup and cannot establish continuity with a preceding page.
@@ -1853,6 +1858,8 @@ rule RootImageRecordsTheHeadsRegisterSnapshots {
 rule DerivedSaltOpeningNeverRevealsRecordSalt {
     -- Restore and fork-filter openings use domain-separated derived sub-salts (salt_r and salt_f), never the raw record salt.
     -- A fork-filter digest is SHA-256("rtdb/fork-filter/v3\0" || salt_f || canonical typed filter): sorted (table, place selector, optional id range) entries.
+    -- A selected inheritance matches only when the canonical opening equals the selected filter
+    -- and its commitment equals the one in the authenticated birth. An unfiltered birth cannot match.
     when: OpeningVerified(opening, record_salt)
     requires: opening.derived_salt != record_salt
 

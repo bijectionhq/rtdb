@@ -425,4 +425,25 @@ theorem exact_iff (position : Option Nat) (birth terminal restores dues : Bool) 
 
 end Pending
 
+/-- The projections used by typed read admission. Eligibility already includes request mode.
+An early page can stop before its replay bound can be expressed. -/
+def recordPair (eligible early token recipe : Bool) : Prop :=
+  token = recipe ∧ (token = true → eligible = true) ∧
+  (eligible = true → early = false → token = true)
+
+theorem complete_pair (eligible token recipe : Bool) :
+    recordPair eligible false token recipe ↔ token = eligible ∧ recipe = eligible := by
+  cases eligible <;> cases token <;> cases recipe <;> simp [recordPair]
+
+def selected (same : Bool) (exact least : Option Nat) (position : Nat) : Prop :=
+  same = true ∧ (∀ p, exact = some p → p = position) ∧
+    (∀ p, least = some p → p ≤ position)
+
+theorem exact_pins (same : Bool) (p q : Nat) :
+    selected same (some p) none q ↔ same = true ∧ p = q := by
+  simp [selected]
+
+#print axioms complete_pair
+#print axioms exact_pins
+
 end RTDB.Read.WireEvidence

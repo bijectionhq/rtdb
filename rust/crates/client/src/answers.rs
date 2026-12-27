@@ -1,8 +1,6 @@
 //! What the replies of `rtdb.data.v1` say, and what is made of one that cannot be read.
 mod answers_step;
 
-use std::sync::Arc;
-
 use bytes::Bytes;
 use prost::Message;
 use rtdb_adapter_api::{
@@ -11,7 +9,7 @@ use rtdb_adapter_api::{
     typed::{self, SealedSectionCursor},
 };
 use rtdb_client_api::{Answered, Applied, Ask, Continuation, Decision, ReadAt, ReadPage, ReadRequest, Rebuild, SubmitError};
-use rtdb_typed::{changes::LastRestore, model::TableDef, recorded_answer::AnswerObservation, submit::{Branch, Evidence, Head, Refusal}};
+use rtdb_typed::{changes::LastRestore, recorded_answer::AnswerObservation, submit::{Branch, Evidence, Head, Refusal}};
 use rtdb_value::{
     coord::{DatabaseId, LogCut, LogId, TimedCut, Version},
     error::{Anomaly, BusyKind, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind, Kind, OutcomeEffect, UnavailableKind, UnsupportedKind},
@@ -91,31 +89,42 @@ fn asked_at(at: ReadAt) -> Asked {
     }
 }
 
-/// Reads the one page of a read.
-pub(crate) fn page(id: DatabaseId, asked: &ReadRequest, page: &proto::ReadPage) -> Result<ReadPage, Anomaly> {
-    let cut = cut(id, page.cut.as_ref().ok_or_else(malformed)?)?;
-    if !step::fits(asked_at(asked.at), cut.basis.version().0) || !step::is_whole(page.complete, page.answers.len(), asked.asks.len()) {
+/// No result escapes until every slot answers the request at this cut.
+pub(crate) fn page(
+    id: DatabaseId, asked: &ReadRequest, sent: &proto::ReadRequest, page: &proto::ReadPage,
+) -> Result<ReadPage, Anomaly> {
+    let at = match asked.at {
+        ReadAt::Head => typed::ReadAt::Head,
+        ReadAt::Exact(version) => typed::ReadAt::Exact(version.0),
+        ReadAt::AtLeast(version) => typed::ReadAt::AtLeast(version.0),
+    };
+    if !step::is_whole(page.complete, page.answers.len(), asked.asks.len()) || page.epochs.is_some() || !page.work.is_empty() || sent.queries.len() != asked.asks.len() {
         return Err(malformed());
     }
-    let definitions = page.definitions.iter().map(|definition| typed::definition(definition).map(|decoded| Arc::new(decoded.def)))
-        .collect::<Result<Vec<_>, _>>().map_err(unreadable)?;
-    let answers = asked.asks.iter().zip(&page.answers).map(|(ask, wire)| answered(&definitions, ask, wire, asked.record))
-        .collect::<Result<_, Anomaly>>()?;
+    page.admitted_edep().map_err(|_| malformed())?;
+    let admitted = typed::read_admission::Page::admit(
+        id, at, asked.asks.iter().map(|ask| &ask.query.predicate.table),
+        asked.record, !asked.record, page,
+    ).map_err(unreadable)?;
+    let cut = admitted.cut();
+    if !step::fits(asked_at(asked.at), cut.basis.version().0) { return Err(malformed()); }
+    let answers = asked.asks.iter().zip(&sent.queries).zip(&page.answers).map(|((ask, query), wire)| {
+        let after = query.section_after.as_ref().map(SealedSectionCursor::from_wire).transpose().map_err(unreadable)?;
+        let slot = admitted.answer(&ask.query, after.as_ref(), wire).map_err(unreadable)?;
+        let def = slot.definition();
+        let decoded = slot.decode().map_err(unreadable)?;
+        let observation = step::observed(asked.record, decoded.recorded_answer).map(|sealed| AnswerObservation {
+            sealed: sealed.to_vec(), recipe: decoded.answer_recipe.to_vec(),
+        });
+        let carried = |cursor: SealedSectionCursor| Ok::<_, Anomaly>(Continuation::from_bytes(cursor.to_wire().encode_to_vec()));
+        Ok(Answered { def: def.clone(), answer: decoded.answer.carry(carried, |_| ())?, observation })
+    }).collect::<Result<_, Anomaly>>()?;
     Ok(ReadPage { cut, order_time: page.order_time_micros.map(Timestamp), answers })
 }
 
-/// Reads the answer to one ask. `record` says that the caller wants to guard a submission by it.
-fn answered(definitions: &[Arc<TableDef>], ask: &Ask, wire: &proto::Answer, record: bool) -> Result<Answered, Anomaly> {
-    let def = definitions.iter().find(|def| def.table == ask.query.predicate.table).ok_or_else(malformed)?;
-    let decoded = typed::answer(def, wire).map_err(unreadable)?;
-    let observation = step::observed(record, decoded.recorded_answer)
-        .map(|sealed| AnswerObservation { sealed: sealed.to_vec(), recipe: decoded.answer_recipe.to_vec() });
-    let carried = |cursor: SealedSectionCursor| Ok::<_, Anomaly>(Continuation::from_bytes(cursor.to_wire().encode_to_vec()));
-    Ok(Answered { def: def.clone(), answer: decoded.answer.carry(carried, |_| ())?, observation })
-}
-
 /// Reads the last reply to a submission. Everything that cannot be read leaves its outcome unknown.
-pub(crate) fn decision(id: DatabaseId, reply: &proto::SubmitReply) -> Result<Decision, SubmitError> {
+pub(crate) fn decision(id: DatabaseId, terminal: typed::submit_stream::Terminal) -> Result<Decision, SubmitError> {
+    let reply = terminal.into_reply();
     use proto::submit_reply::Outcome;
     let unknown = SubmitError::Unknown;
     from_database(id, &reply.database_id).map_err(unknown)?;
@@ -221,8 +230,26 @@ mod tests {
         proto::Cut { database_id: ID.0.to_vec().into(), position: Some(position), time_micros: Some(9) }
     }
 
+    fn receive(reply: proto::SubmitReply) -> Result<Decision, SubmitError> {
+        let request = proto::SubmitRequest {
+            database_id: ID.0.to_vec().into(), within: Some(proto::HistoryWindow::between(None, Some(0))), ..Default::default()
+        };
+        let exchange = typed::submit_stream::Exchange::new(&request, None).unwrap();
+        let mut replies = std::iter::once(reply);
+        let terminal = futures::executor::block_on(exchange.receive(async || Ok(replies.next()), |_, _| {}))
+            .map_err(|_| SubmitError::Unknown(malformed()))?;
+        decision(ID, terminal)
+    }
+
     fn told(outcome: Outcome) -> Result<Decision, SubmitError> {
-        decision(ID, &proto::SubmitReply { database_id: ID.0.to_vec().into(), outcome: Some(outcome), ..Default::default() })
+        let recorded = matches!(&outcome, Outcome::Refusal(detail) if detail.recorded_cut.is_some());
+        let refusal_evidence = recorded.then(|| proto::RecordedRefusalEvidence {
+            sealed: Some(Default::default()), frame: Some(Default::default()),
+            decision: Some(proto::DecisionEvidence { salt: vec![6; 32].into() }), ..Default::default()
+        });
+        receive(proto::SubmitReply {
+            database_id: ID.0.to_vec().into(), outcome: Some(outcome), refusal_evidence, ..Default::default()
+        })
     }
 
     fn late() -> Reason { Reason::OutsideWindow(refusal::OutsideWindow { side: refusal::outside_window::Side::Late.into() }) }
@@ -236,6 +263,23 @@ mod tests {
         );
         let unrecorded = proto::Refusal::new(late(), RefusalEffect::NotApplied);
         assert_eq!(told(Outcome::Refusal(unrecorded)), Ok(Decision::Refused { refusal, recorded: false }));
+    }
+
+    #[test]
+    fn only_a_local_timed_late_decision_can_exclude_a_lost_submission() {
+        let closed = |cut| told(Outcome::Refusal(proto::Refusal::recorded(cut, late())));
+        for cut in [
+            proto::Cut { database_id: vec![8; 16].into(), ..at(4) }, at(0),
+            proto::Cut { position: None, ..at(4) }, proto::Cut { time_micros: None, ..at(4) },
+            proto::Cut { time_micros: Some(-1), ..at(4) },
+        ] {
+            assert!(matches!(closed(cut), Err(SubmitError::Unknown(_))));
+        }
+        let mut uncertain = proto::Refusal::recorded(at(4), late());
+        uncertain.effect = refusal::Effect::MayHaveApplied as i32;
+        assert!(matches!(told(Outcome::Refusal(uncertain)), Err(SubmitError::Unknown(_))));
+        let invalid = proto::Refusal::recorded(at(4), Reason::KeyConflict(proto::Empty {}));
+        assert!(matches!(told(Outcome::Refusal(invalid)), Err(SubmitError::Unknown(_))));
     }
 
     #[test]
@@ -253,7 +297,7 @@ mod tests {
         let foreign = proto::SubmitReply {
             database_id: vec![8; 16].into(), outcome: Some(Outcome::Refusal(proto::Refusal::recorded(at(4), late()))), ..Default::default()
         };
-        assert!(matches!(decision(ID, &foreign), Err(SubmitError::Unknown(_))));
+        assert!(matches!(receive(foreign), Err(SubmitError::Unknown(_))));
         for outcome in [
             Outcome::Applied(proto::Applied::default()), Outcome::Validated(proto::Validated { cut: Some(at(3)), took_alternative: None }),
             Outcome::Refusal(proto::Refusal::default()), Outcome::ErasedLate(proto::ErasedLate::default()),

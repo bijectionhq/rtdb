@@ -23,6 +23,7 @@ mod images;
 mod inline;
 mod journal;
 mod log;
+pub mod maintenance;
 mod record;
 mod registered;
 pub mod replica;

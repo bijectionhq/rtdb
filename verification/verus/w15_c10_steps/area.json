@@ -5,6 +5,7 @@
     "rust/crates/value/src/scope.rs",
     "rust/crates/value/src/id.rs",
     "rust/crates/adapter-api/src/typed/submit.rs",
+    "rust/crates/adapter-api/src/typed/submit_stream.rs",
     "rust/crates/tx/src/values.rs",
     "rust/crates/typed-memory/src/memory/stats.rs"
   ],
@@ -43,6 +44,22 @@
     "proof::id_step::low_word": "rust/crates/value/src/id/id_step.rs",
     "proof::id_step::keys_alike": "rust/crates/value/src/id/id_step.rs",
     "proof::id_step::uuid_bytes": "rust/crates/value/src/id/id_step.rs",
+    "proof::submit_stream_step::can_validate": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
+    "proof::submit_stream_step::decision": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
+    "proof::submit_stream_step::exceptional_refusal": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
+    "proof::submit_stream_step::late_time": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
+    "proof::submit_stream_step::position_matches": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
+    "proof::submit_stream_step::progress_advances": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
+    "proof::submit_stream_step::progress_decision": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
+    "proof::submit_stream_step::progress_floor": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
+    "proof::submit_stream_step::progress_header": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
+    "proof::submit_stream_step::recorded_cut": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
+    "proof::submit_stream_step::recorded_refusal": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
+    "proof::submit_stream_step::refusal_permitted": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
+    "proof::submit_stream_step::requires_status_evidence": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
+    "proof::submit_stream_step::same_generation": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
+    "proof::submit_stream_step::single_reply_complete": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
+    "proof::submit_stream_step::terminal_consistent": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
     "proof::submit_step::same_log": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
     "proof::submit_step::ticket_fields": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
     "proof::submit_step::open_ticket": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
@@ -98,6 +115,23 @@
     "proof::laws::disclosed_tables_are_unrestricted": "verification/verus/w15_c10_steps/laws.rs"
   },
   "controls": {
+    "submission_requires_timed_evidence": {
+      "defect": "A late refusal without a time settles a live key.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
+          "find": "fn recorded_cut(same_database: bool, position: u64, timed: bool, definite: bool, bound: bool) -> bool {\n    same_database && position > 0 && timed && definite && bound",
+          "replace": "fn recorded_cut(same_database: bool, position: u64, timed: bool, definite: bool, bound: bool) -> bool {\n    same_database && position > 0 && definite && bound"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
+          "function": "recorded_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w15_c10_tokens_step_wrapped_fits": {
       "defect": "Admits an empty wrapped key.",
       "mutate": [

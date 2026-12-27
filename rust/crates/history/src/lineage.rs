@@ -5,6 +5,12 @@ use vstd::prelude::*;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod birth;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub mod chain_page;
+pub mod retained;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod retained_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod birth_image;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -90,6 +96,17 @@ impl ForkBirthProof {
     /// The proof that [`Self::canonical_filter`] and [`Self::salt`] were taken from. Refuses any other form of the filter.
     pub fn from_canonical(filter: &[u8], salt: [u8; 32]) -> Result<Self> {
         Ok(Self { filter: ForkScopeFilter::from_split_bytes(filter)?, salt })
+    }
+
+    /// Match the exact admitted selection and its signed commitment together.
+    /// No opening or digest stands in for an unfiltered birth.
+    pub fn admit_inheritance(
+        selected: Option<&ForkScopeFilter>, signed: Option<FilterDigest>, canonical: &[u8], salt: [u8; 32],
+    ) -> Result<FilterDigest> {
+        let digest = signed.ok_or_else(unopened_filter)?;
+        let proof = Self::from_canonical(canonical, salt)?;
+        if Some(proof.filter()) != selected || !proof.verifies(digest)? { return Err(unopened_filter()); }
+        Ok(digest)
     }
 
     pub fn filter(&self) -> &ForkScopeFilter { &self.filter }
@@ -377,6 +394,20 @@ mod tests {
 
     fn terms() -> BirthTerms {
         BirthTerms { statement: BirthStatement::new([0x5a; 32]).unwrap(), audience: AudienceDigest::new([0x5c; 32]) }
+    }
+
+    #[test]
+    fn inheritance_needs_the_selection_and_the_signed_commitment() {
+        let rows = |family: &[u8]| ForkScopeFilter::family(rtdb_value::id::TableRef::new("app", "rows"), family).unwrap();
+        let proof = ForkBirthProof::new(rows(b"orders/"), [1; 32]);
+        let bytes = proof.canonical_filter().unwrap();
+        let signed = proof.digest().unwrap();
+        let admit = |filter: Option<&ForkScopeFilter>, digest, salt| ForkBirthProof::admit_inheritance(filter, digest, &bytes, salt);
+        assert_eq!(admit(Some(proof.filter()), Some(signed), [1; 32]).unwrap(), signed);
+        assert!(admit(Some(&rows(b"other/")), Some(signed), [1; 32]).is_err());
+        assert!(admit(None, Some(signed), [1; 32]).is_err());
+        assert!(admit(Some(proof.filter()), None, [1; 32]).is_err());
+        assert!(admit(Some(proof.filter()), Some(signed), [2; 32]).is_err());
     }
 
     #[test]

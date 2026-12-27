@@ -1,5 +1,12 @@
 # Read subsystem
 
+The typed adapter binds each page to its request in `typed::read_admission::Page`.
+The reader supplies the resolved selector, table order and witness mode, then binds every answer to its query and supplied continuation before releasing the batch.
+A checked slot can decode native rows or leave the original buffers to a columnar reader.
+The columnar reader must still apply the typed row and page rules as it consumes the stream.
+Only the issuer can open sealed tokens. Matching the public cut and selection does not authenticate their opaque contents.
+The reader still owns transport completeness, certificate and scan coverage, resource limits and evidence custody.
+
 The R103 evidence on a single-owner Read or Changes page is the maximum of the owner register at the delivered cut and the captured family mask's stamp contribution.
 The same evidence accompanies derived witnesses and live witness invalidations at their observed cut.
 The owner register is coarse across the owner's places, and a captured family mask contributes its committed stamp maximum in this single-owner tier.
@@ -102,6 +109,10 @@ A consumer holds that value with the opaque transport cursor for the lifetime of
 It checks the returned rows against its own projection and disclosure rules before publishing the next hold.
 
 ## Admission of ranked answers
+
+A maintained watch receives an explicit `RankedChangeEvent::DependencyChanged` in the commit group where its interpretation changed.
+The caller selects the dependencies. The [ranked state](../../rust/crates/typed/src/maintained/ranked_state.rs) requests a refill for this event independently of the physical name of a table.
+A schema edit of a watched table and an erasure retain their own invalidation rules.
 
 The [native answer rules](../../rust/crates/typed/src/query/answer_admission.rs) govern vector coverage, fused ranks and join continuation.
 A scorer can report coverage without a physical observation.

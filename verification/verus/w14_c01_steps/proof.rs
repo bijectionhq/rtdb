@@ -10,6 +10,8 @@ mod fold_step;
 mod images_step;
 #[path = "../../../rust/crates/cell/src/agent/mover_step.rs"]
 mod mover_step;
+#[path = "../../../rust/crates/adapter-api/src/typed/read_admission/step.rs"]
+mod read_admission_step;
 #[path = "../../../rust/crates/adapter-api/src/typed/answer_step.rs"]
 mod answer_step;
 #[path = "../../../rust/crates/typed/src/query/answer_admission.rs"]

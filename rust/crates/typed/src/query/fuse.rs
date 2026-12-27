@@ -281,7 +281,7 @@ impl Query {
         Ok(())
     }
 
-    pub(crate) fn shares_fuse_selection(&self) -> bool {
+    pub fn shares_fuse_selection(&self) -> bool {
         let Shape::Fuse { components, .. } = &self.shape else { return false };
         components.first().is_some_and(|first| components.iter().all(|component|
             step::same_selection(component.predicate == self.predicate, component.staged == first.staged)))

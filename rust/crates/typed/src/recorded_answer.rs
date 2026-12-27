@@ -354,6 +354,12 @@ impl RecordedAnswer {
         recordable(Asked { stamped: false, ..facts(query, query.predicate.has_membership()) }, false)
     }
 
+    /// Which answers can carry a record on the wire. The enclosing read decides
+    /// whether to capture it. An early storage-key page can lack a replayable bound.
+    pub fn recordable_page(query: &Query, aggregate_page: bool) -> bool {
+        Self::holds(query, query.predicate.has_membership(), aggregate_page)
+    }
+
     /// Whether an answer to `query` is held. `aggregate_page` says that it is a page of an aggregate.
     fn holds(query: &Query, indexed: bool, aggregate_page: bool) -> bool { recordable(facts(query, indexed), aggregate_page) }
 
@@ -482,10 +488,9 @@ impl RecordedAnswer {
         if !Self::can_record(query) { return Ok(None); }
         let Some((bounded, footprint)) = Self::capture_prepare(query, answer) else { return Ok(None); };
         let (query, early) = match &bounded { Some(q) => (q, true), None => (query, false) };
-        let indexed = query.predicate.has_membership();
         if !Self::admits_dependency(query, &footprint, cut.system_time) { return Ok(None); }
         let aggregate_page = matches!(answer.answer, Answer::SectionAggregate { .. });
-        if !Self::holds(query, indexed, aggregate_page) || aggregate_page && footprint.is_place_selection() { return Ok(None); }
+        if !Self::recordable_page(query, aggregate_page) || aggregate_page && footprint.is_place_selection() { return Ok(None); }
         Self::capture_finalize(cut, incarnation, scope, query, answer, footprint, early, aggregate_page)
     }
 
