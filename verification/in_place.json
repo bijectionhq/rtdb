@@ -20502,19 +20502,23 @@
         "rtdb_cell_due::due_queue::due_queue_w34_step::marks_claim": "rust/crates/cell-due/src/due_queue/due_queue_w34_step.rs",
         "rtdb_cell_due::due_queue::due_queue_w34_step::names_position": "rust/crates/cell-due/src/due_queue/due_queue_w34_step.rs",
         "rtdb_cell_due::due_queue::due_queue_w41_step::rescheduled": "rust/crates/cell-due/src/due_queue/due_queue_w41_step.rs",
+        "rtdb_cell_due::due_queue::due_step::advances_archive_turn": "rust/crates/cell-due/src/due_queue/due_step.rs",
         "rtdb_cell_due::due_queue::due_step::armed_is_named_match": "rust/crates/cell-due/src/due_queue/due_step.rs",
         "rtdb_cell_due::due_queue::due_step::bucket_digit_valid": "rust/crates/cell-due/src/due_queue/due_step.rs",
         "rtdb_cell_due::due_queue::due_step::claimed_job_matches": "rust/crates/cell-due/src/due_queue/due_step.rs",
         "rtdb_cell_due::due_queue::due_step::clear_refreshes_summary": "rust/crates/cell-due/src/due_queue/due_step.rs",
+        "rtdb_cell_due::due_queue::due_step::current_deadline": "rust/crates/cell-due/src/due_queue/due_step.rs",
         "rtdb_cell_due::due_queue::due_step::due_entry_past_until": "rust/crates/cell-due/src/due_queue/due_step.rs",
         "rtdb_cell_due::due_queue::due_step::due_time_non_negative": "rust/crates/cell-due/src/due_queue/due_step.rs",
         "rtdb_cell_due::due_queue::due_step::effective_wait": "rust/crates/cell-due/src/due_queue/due_step.rs",
         "rtdb_cell_due::due_queue::due_step::later_expiry_replaces": "rust/crates/cell-due/src/due_queue/due_step.rs",
         "rtdb_cell_due::due_queue::due_step::marker_kind_valid": "rust/crates/cell-due/src/due_queue/due_step.rs",
         "rtdb_cell_due::due_queue::due_step::marker_waits_idle": "rust/crates/cell-due/src/due_queue/due_step.rs",
+        "rtdb_cell_due::due_queue::due_step::may_publish_minimum": "rust/crates/cell-due/src/due_queue/due_step.rs",
         "rtdb_cell_due::due_queue::due_step::merge_child_blocked": "rust/crates/cell-due/src/due_queue/due_step.rs",
         "rtdb_cell_due::due_queue::due_step::retime_target_instant": "rust/crates/cell-due/src/due_queue/due_step.rs",
         "rtdb_cell_due::due_queue::due_step::retime_updates_deadline": "rust/crates/cell-due/src/due_queue/due_step.rs",
+        "rtdb_cell_due::due_queue::due_step::signals_owed_work": "rust/crates/cell-due/src/due_queue/due_step.rs",
         "rtdb_cell_due::due_queue::due_step::split_precheck": "rust/crates/cell-due/src/due_queue/due_step.rs",
         "rtdb_cell_due::due_queue::due_step::summary_is_empty": "rust/crates/cell-due/src/due_queue/due_step.rs",
         "rtdb_cell_due::due_queue::due_step::summary_refresh_stops": "rust/crates/cell-due/src/due_queue/due_step.rs",
@@ -20525,6 +20529,7 @@
         "rtdb_cell_due::due_queue::unindex_run::begin": "rust/crates/cell-due/src/due_queue/unindex_run.rs",
         "rtdb_cell_due::due_runner::claim_step::asks_place": "rust/crates/cell-due/src/due_runner/claim_step.rs",
         "rtdb_cell_due::due_runner::claim_step::claim_end": "rust/crates/cell-due/src/due_runner/claim_step.rs",
+        "rtdb_cell_due::due_runner::claim_step::waits_after_fire": "rust/crates/cell-due/src/due_runner/claim_step.rs",
         "rtdb_cell_due::due_runner::claims::claims_step::may_claim": "rust/crates/cell-due/src/due_runner/claims/claims_step.rs",
         "rtdb_cell_due::due_runner::director::Director::new": "rust/crates/cell-due/src/due_runner/director.rs",
         "rtdb_cell_due::due_runner::director::Director::step": "rust/crates/cell-due/src/due_runner/director.rs",
@@ -20533,6 +20538,7 @@
         "rtdb_cell_due::due_runner::firing::firing_step::clocks_apart": "rust/crates/cell-due/src/due_runner/firing/firing_step.rs",
         "rtdb_cell_due::due_runner::firing::firing_step::is_spent": "rust/crates/cell-due/src/due_runner/firing/firing_step.rs",
         "rtdb_cell_due::due_runner::firing::firing_step::micros_held": "rust/crates/cell-due/src/due_runner/firing/firing_step.rs",
+        "rtdb_cell_due::due_runner::firing::firing_step::next_fire_at": "rust/crates/cell-due/src/due_runner/firing/firing_step.rs",
         "rtdb_cell_due::due_runner::firing::firing_step::owes_rest": "rust/crates/cell-due/src/due_runner/firing/firing_step.rs",
         "rtdb_cell_due::due_runner::firing::firing_step::refused_as": "rust/crates/cell-due/src/due_runner/firing/firing_step.rs",
         "rtdb_cell_due::due_runner::firing::firing_step::still_counts": "rust/crates/cell-due/src/due_runner/firing/firing_step.rs",
@@ -20564,17 +20570,20 @@
         "rtdb_cell_due::due_runner::limits::limits_step::step_ms": "rust/crates/cell-due/src/due_runner/limits_step.rs",
         "rtdb_cell_due::due_runner::limits::limits_step::stopped_short": "rust/crates/cell-due/src/due_runner/limits_step.rs",
         "rtdb_cell_due::due_runner::limits::limits_step::whole_ms": "rust/crates/cell-due/src/due_runner/limits_step.rs",
+        "rtdb_cell_due::due_runner::ranges::ranges_step::after_acquisition": "rust/crates/cell-due/src/due_runner/ranges/ranges_step.rs",
         "rtdb_cell_due::due_runner::ranges::ranges_step::earlier": "rust/crates/cell-due/src/due_runner/ranges/ranges_step.rs",
         "rtdb_cell_due::due_runner::ranges::ranges_step::is_due": "rust/crates/cell-due/src/due_runner/ranges/ranges_step.rs",
         "rtdb_cell_due::due_runner::ranges::ranges_step::learns": "rust/crates/cell-due/src/due_runner/ranges/ranges_step.rs",
         "rtdb_cell_due::due_runner::ranges::ranges_step::looks_ahead": "rust/crates/cell-due/src/due_runner/ranges/ranges_step.rs",
         "rtdb_cell_due::due_runner::ranges::ranges_step::may_be_tried": "rust/crates/cell-due/src/due_runner/ranges/ranges_step.rs",
         "rtdb_cell_due::due_runner::ranges::ranges_step::more_may_follow": "rust/crates/cell-due/src/due_runner/ranges/ranges_step.rs",
+        "rtdb_cell_due::due_runner::ranges::ranges_step::review_intervals": "rust/crates/cell-due/src/due_runner/ranges/ranges_step.rs",
         "rtdb_cell_due::due_runner::ranges::ranges_step::stays_ahead": "rust/crates/cell-due/src/due_runner/ranges/ranges_step.rs",
         "rtdb_cell_due::due_runner::ranges::ranges_step::tried_until": "rust/crates/cell-due/src/due_runner/ranges/ranges_step.rs",
         "rtdb_cell_due::due_runner::ranges::ranges_step::wakes_at": "rust/crates/cell-due/src/due_runner/ranges/ranges_step.rs",
         "rtdb_cell_due::due_runner::row_deadlines::row_deadlines_step::all_gone": "rust/crates/cell-due/src/due_runner/row_deadlines/row_deadlines_step.rs",
         "rtdb_cell_due::due_runner::row_deadlines::row_deadlines_step::names_nothing": "rust/crates/cell-due/src/due_runner/row_deadlines/row_deadlines_step.rs",
+        "rtdb_cell_due::due_runner::row_deadlines::row_deadlines_step::review_complete": "rust/crates/cell-due/src/due_runner/row_deadlines/row_deadlines_step.rs",
         "rtdb_cell_due::due_runner::row_deadlines::row_deadlines_w29_step::listing_void": "rust/crates/cell-due/src/due_runner/row_deadlines/row_deadlines_w29_step.rs",
         "rtdb_cell_due::due_runner::row_deadlines::row_deadlines_w31_step::owes_arming": "rust/crates/cell-due/src/due_runner/row_deadlines/row_deadlines_w31_step.rs",
         "rtdb_cell_due::due_runner::row_step::clearing": "rust/crates/cell-due/src/due_runner/row_step.rs",
@@ -20598,6 +20607,8 @@
         "rtdb_cell_due::due_runner::runner_step::until_wall_should_sleep": "rust/crates/cell-due/src/due_runner/runner_step.rs",
         "rtdb_cell_due::due_runner::runner_step::wall_clock_went_backwards": "rust/crates/cell-due/src/due_runner/runner_step.rs",
         "rtdb_cell_due::due_runner::tenure::Tenure::new": "rust/crates/cell-due/src/due_runner/tenure.rs",
+        "rtdb_cell_due::due_runner::tenure::Tenure::posture": "rust/crates/cell-due/src/due_runner/tenure.rs",
+        "rtdb_cell_due::due_runner::tenure::Tenure::rank": "rust/crates/cell-due/src/due_runner/tenure.rs",
         "rtdb_cell_due::due_runner::tenure::Tenure::relisting": "rust/crates/cell-due/src/due_runner/tenure.rs",
         "rtdb_cell_due::due_runner::tenure::Tenure::repair_at": "rust/crates/cell-due/src/due_runner/tenure.rs",
         "rtdb_cell_due::due_runner::tenure::Tenure::scanned": "rust/crates/cell-due/src/due_runner/tenure.rs",
@@ -20726,6 +20737,83 @@
           "file": "rust/crates/cell-due/src/scan_step.rs",
           "find": "    if left < page { left } else { page }\n",
           "replace": "    page\n"
+        },
+        "cell_due_advances_archive_turn": {
+          "function": "rtdb_cell_due::due_queue::due_step::advances_archive_turn",
+          "file": "rust/crates/cell-due/src/due_queue/due_step.rs",
+          "find": "    claim && after_erase && archive\n",
+          "replace": "    after_erase && archive\n",
+          "defect": "Advances an archive review on renewal."
+        },
+        "cell_due_after_acquisition": {
+          "function": "rtdb_cell_due::due_runner::ranges::ranges_step::after_acquisition",
+          "file": "rust/crates/cell-due/src/due_runner/ranges/ranges_step.rs",
+          "find": "if scanned { 0 } else if swept",
+          "replace": "if scanned { extra } else if swept",
+          "defect": "Keeps the extended pressure budget after a successful scan."
+        },
+        "cell_due_current_deadline": {
+          "function": "rtdb_cell_due::due_queue::due_step::current_deadline",
+          "file": "rust/crates/cell-due/src/due_queue/due_step.rs",
+          "find": "    same_generation && same_shard\n",
+          "replace": "    same_generation\n",
+          "defect": "Lists the old shard after relocation."
+        },
+        "cell_due_may_publish_minimum": {
+          "function": "rtdb_cell_due::due_queue::due_step::may_publish_minimum",
+          "file": "rust/crates/cell-due/src/due_queue/due_step.rs",
+          "find": "    same_revision && publishing == 0\n",
+          "replace": "    same_revision\n",
+          "defect": "Overwrites the minimum while an announcement is in flight."
+        },
+        "cell_due_next_fire_at": {
+          "function": "rtdb_cell_due::due_runner::firing::firing_step::next_fire_at",
+          "file": "rust/crates/cell-due/src/due_runner/firing/firing_step.rs",
+          "find": "    if requested < now { now } else { requested }\n",
+          "replace": "    requested\n",
+          "defect": "Reschedules a deferred act in the past."
+        },
+        "cell_due_posture": {
+          "function": "rtdb_cell_due::due_runner::tenure::Tenure::posture",
+          "file": "rust/crates/cell-due/src/due_runner/tenure.rs",
+          "find": "Phase::Paging => Posture::Acting(TenureAct::ReadPage { acquire: self.acquire }),",
+          "replace": "Phase::Paging => Posture::Acting(TenureAct::ReadPage { acquire: false }),",
+          "defect": "Skips acquisition on the first listing."
+        },
+        "cell_due_rank": {
+          "function": "rtdb_cell_due::due_runner::tenure::Tenure::rank",
+          "file": "rust/crates/cell-due/src/due_runner/tenure.rs",
+          "find": "(Phase::Waiting, TenureSource::Sweep) if self.sweeping => Some(4),",
+          "replace": "(Phase::Waiting, TenureSource::Sweep) if self.sweeping => None,",
+          "defect": "Silences the sweep under pressure."
+        },
+        "cell_due_review_complete": {
+          "function": "rtdb_cell_due::due_runner::row_deadlines::row_deadlines_step::review_complete",
+          "file": "rust/crates/cell-due/src/due_runner/row_deadlines/row_deadlines_step.rs",
+          "find": "    cleared && !more_pages\n",
+          "replace": "    cleared\n",
+          "defect": "Finishes review with unreached pages left."
+        },
+        "cell_due_review_intervals": {
+          "function": "rtdb_cell_due::due_runner::ranges::ranges_step::review_intervals",
+          "file": "rust/crates/cell-due/src/due_runner/ranges/ranges_step.rs",
+          "find": "    if extra == u32::MAX { extra } else { extra + 1 }\n",
+          "replace": "    extra\n",
+          "defect": "Omits the initial interval before reporting pressure."
+        },
+        "cell_due_signals_owed_work": {
+          "function": "rtdb_cell_due::due_queue::due_step::signals_owed_work",
+          "file": "rust/crates/cell-due/src/due_queue/due_step.rs",
+          "find": "    (at == 0 || delayed) && pays_all\n",
+          "replace": "    at == 0 && pays_all\n",
+          "defect": "Misses work signalled by a delayed arm."
+        },
+        "cell_due_waits_after_fire": {
+          "function": "rtdb_cell_due::due_runner::claim_step::waits_after_fire",
+          "file": "rust/crates/cell-due/src/due_runner/claim_step.rs",
+          "find": "    matches!(fired, Fired::NotYet) || matches!(after, PlaceAfter::Away)\n",
+          "replace": "    matches!(fired, Fired::NotYet)\n",
+          "defect": "Counts a due that moved away as late."
         },
         "due_step_armed_named_ignores_id": {
           "function": "rtdb_cell_due::due_queue::due_step::armed_is_named_match",

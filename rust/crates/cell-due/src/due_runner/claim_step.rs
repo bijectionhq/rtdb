@@ -81,3 +81,8 @@ pub(super) fn claim_end(fired: Fired, after: PlaceAfter) -> ClaimEnd {
         (Fired::Rerouted, PlaceAfter::Here) => ClaimEnd::AfterReview,
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> fired is NotYet || after is Away))]
+pub(super) fn waits_after_fire(fired: Fired, after: PlaceAfter) -> bool {
+    matches!(fired, Fired::NotYet) || matches!(after, PlaceAfter::Away)
+}

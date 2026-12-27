@@ -763,7 +763,7 @@ fn armed_occurrence(index: &MarkerIndex, marker: &DueMarker, item: &str, body: &
             let named = matches!(marker.kind, DueKind::ForkStaging | DueKind::ForkEdge | DueKind::LateBirth | DueKind::AfterErase | DueKind::ScopeJob | DueKind::Maintenance | DueKind::IndexExpiry | DueKind::RowExpiry);
             armed.kind == marker.kind && answers(
                 named && armed.id == marker.id, untokened, entry.body.deadline == body.deadline,
-                (marker.at == 0 || body.waits.is_some()) && marker.kind.pays_all_owed(), armed.id != armed.subject(),
+                due_step::signals_owed_work(marker.at, body.waits.is_some(), marker.kind.pays_all_owed()), armed.id != armed.subject(),
             )
         })
         .map(|(key, entry, armed)| (key.clone(), armed, entry.clone()))
@@ -947,7 +947,7 @@ impl DueRegisters<'_> {
                 // A claimed, waiting or failing item is indexed later than its deadline, and its own turn comes soon.
                 // A delayed arm (`DatabaseDue::after`, carrying `body.waits`) also signals new owed work and must
                 // bring forward a pass that a prior succeeded act postponed (e.g. for a distant receipt horizon).
-                let owes_now = (marker.at == 0 || body.waits.is_some()) && marker.kind.pays_all_owed();
+                let owes_now = due_step::signals_owed_work(marker.at, body.waits.is_some(), marker.kind.pays_all_owed());
                 let as_asked = entry.body.deadline == armed.at;
                 let forward = brings_forward(schedule == ArmSchedule::Advance, owes_now, as_asked, entry.body.claim.is_some(), marker.at < armed.at);
                 let unbound = marker.kind == DueKind::Unbound;
@@ -1257,7 +1257,7 @@ impl DueRegisters<'_> {
         let through = next.map(|continuation| DueRepairCursor { continuation, revision, earliest: first });
         if writes_minimum(through.is_none(), revision != value.revision, value.next_due, first) {
             if let Err(error) = self.change_summary(pool, shard, |summary| {
-                if summary.revision != revision || !summary.publishing.is_empty() { return false; }
+                if !due_step::may_publish_minimum(summary.revision == revision, summary.publishing.len()) { return false; }
                 summary.next_due = first;
                 true
             }).await {
@@ -1553,7 +1553,7 @@ impl DueRegisters<'_> {
                         entry => entry?,
                     };
                     let Some(entry) = entry else { continue };
-                    if entry.generation != work.generation || entry.shard != work.shard { continue; }
+                    if !due_step::current_deadline(entry.generation == work.generation, entry.shard == work.shard) { continue; }
                     // A deadline that stands and does not say its timer is left out by name.
                     let timer = entry.body.name.and_then(|payload| serde_json::from_str::<EventTimer>(&payload).ok());
                     let Some(timer) = timer.filter(|timer| timer.id == id) else {
@@ -1699,7 +1699,9 @@ impl DueRegisters<'_> {
             }
             // The winning CAS advances the visit before any slow work. Renewals,
             // re-arms, moves and backoff carry that same turn with the occurrence.
-            if matches!(attempt, Attempt::Claim { .. }) && work.marker.kind == DueKind::AfterErase && work.marker.id.ends_with("-a") {
+            if due_step::advances_archive_turn(
+                matches!(attempt, Attempt::Claim { .. }), work.marker.kind == DueKind::AfterErase, work.marker.id.ends_with("-a"),
+            ) {
                 let invalid = || invalid_key(&work.key());
                 let mut after: crate::due::AfterErase = serde_json::from_str(body.name.as_deref().ok_or_else(invalid)?)
                     .map_err(|_| invalid())?;

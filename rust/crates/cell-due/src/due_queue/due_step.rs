@@ -251,3 +251,23 @@ pub fn unindex_store_action(index_empty: bool) -> UnindexStoreAction {
         UnindexStoreAction::CasUpdate
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> pays_all && (delayed || at == 0)))]
+pub(super) fn signals_owed_work(at: i64, delayed: bool, pays_all: bool) -> bool {
+    (at == 0 || delayed) && pays_all
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> !same_revision || publishing > 0))]
+pub(super) fn may_publish_minimum(same_revision: bool, publishing: usize) -> bool {
+    same_revision && publishing == 0
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> !same_generation || !same_shard))]
+pub(super) fn current_deadline(same_generation: bool, same_shard: bool) -> bool {
+    same_generation && same_shard
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> archive && after_erase && claim))]
+pub(super) fn advances_archive_turn(claim: bool, after_erase: bool, archive: bool) -> bool {
+    claim && after_erase && archive
+}

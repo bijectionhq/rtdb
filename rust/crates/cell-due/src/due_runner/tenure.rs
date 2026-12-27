@@ -328,6 +328,15 @@ impl<T> ExclusiveCore for Tenure<T> {
         self.turn(message)
     }
 
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match self.phase {
+        Phase::Waiting | Phase::Batch => out is Resting,
+        Phase::Merging => out == Posture::Acting(TenureAct::Merge),
+        Phase::Splitting => out == Posture::Acting(TenureAct::Split),
+        Phase::Firing => out == Posture::Acting(TenureAct::Fire { split: self.split }),
+        Phase::Paging => out == Posture::Acting(TenureAct::ReadPage { acquire: self.acquire }),
+        Phase::Closing { prune } => out == Posture::Acting(TenureAct::CloseListing { prune }),
+        Phase::Ended => out is Ended,
+    }))]
     fn posture(&self) -> Posture<TenureAct> {
         match self.phase {
             Phase::Waiting | Phase::Batch => Posture::Resting,
@@ -340,6 +349,19 @@ impl<T> ExclusiveCore for Tenure<T> {
         }
     }
 
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == match source {
+        TenureSource::Stop => if self.hears_a_stop() { Some(0u8) } else { None },
+        TenureSource::Batch => if self.phase is Batch { Some(1u8) } else { None },
+        TenureSource::Child => if self.waits() { Some(3u8) } else { None },
+        TenureSource::Sweep => if self.waits() && self.sweeps() { Some(4u8) } else { None },
+        TenureSource::Pressure => if self.hears_a_stop() && !(self.phase is Batch) && !self.sweeps() { Some(1u8) } else { None },
+        TenureSource::Repair => if self.waits() && !self.sweeps() && self.owes_a_page() {
+            Some(if self.puts_the_page_first() { 2u8 } else { 7u8 })
+        } else { None },
+        TenureSource::Dues => if self.waits() && !self.sweeps() { Some(4u8) } else { None },
+        TenureSource::Ranges => if self.waits() && !self.sweeps() { Some(5u8) } else { None },
+        TenureSource::Invitations => if self.waits() && !self.sweeps() { Some(6u8) } else { None },
+    }))]
     fn rank(&self, source: TenureSource) -> Option<u8> {
         match (self.phase, source) {
             (Phase::Waiting | Phase::Merging | Phase::Splitting | Phase::Batch | Phase::Paging, TenureSource::Stop) => Some(0),

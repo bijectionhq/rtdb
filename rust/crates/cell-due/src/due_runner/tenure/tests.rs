@@ -29,6 +29,9 @@ fn an_owed_page_goes_first_after_another_turn_and_last_after_a_page() {
 #[test]
 fn a_tenure_under_pressure_only_fires_what_is_due() {
     let mut tenure = settled(false).step(TenureNews::Pressure);
+    assert_eq!(tenure.rank(TenureSource::Sweep), Some(4));
+    assert!(goes_first(&tenure, TenureSource::Stop, TenureSource::Child));
+    assert!(goes_first(&tenure, TenureSource::Child, TenureSource::Sweep));
     for source in [TenureSource::Pressure, TenureSource::Repair, TenureSource::Dues, TenureSource::Ranges, TenureSource::Invitations] {
         assert_eq!(tenure.rank(source), None);
     }

@@ -36,7 +36,7 @@ impl DueRunner {
         burst.as_mut().enable();
         let full = || self.capacity.available_permits() == 0 || self.promotions.available_permits() == 0;
         let initially_full = full();
-        tokio::time::sleep(BUCKET_REVIEW_EVERY * extra_intervals.saturating_add(1)).await;
+        tokio::time::sleep(BUCKET_REVIEW_EVERY * ranges_step::review_intervals(extra_intervals)).await;
         // A reservation can exhaust capacity before its recipient is polled.
         while !initially_full && !full() {
             tokio::select! {
@@ -96,11 +96,7 @@ impl DueRunner {
         let tenure = drive_exclusive(Tenure::new(split), &mut desk, &mut interrupts).await;
         // A fixed timeout can starve even a returning first scan. Budget
         // another interval on each interrupted acquisition of this prefix.
-        if tenure.scanned() {
-            *extra_intervals = 0;
-        } else if tenure.swept() {
-            *extra_intervals = extra_intervals.saturating_add(1);
-        }
+        *extra_intervals = ranges_step::after_acquisition(*extra_intervals, tenure.scanned(), tenure.swept());
     }
 }
 
@@ -487,4 +483,16 @@ impl ShardDesk<'_> {
         self.walk = rtdb_blob::ListingWalk::begin();
         self.listed.clear();
     }
+}
+
+#[test]
+fn pressure_extends_only_an_interrupted_first_scan() {
+    use ranges_step::{after_acquisition, review_intervals};
+
+    assert_eq!(review_intervals(0), 1);
+    assert_eq!(after_acquisition(2, false, false), 2);
+    assert_eq!(after_acquisition(2, false, true), 3);
+    assert_eq!(after_acquisition(2, true, true), 0);
+    assert_eq!(after_acquisition(u32::MAX, false, true), u32::MAX);
+    assert_eq!(review_intervals(u32::MAX), u32::MAX);
 }

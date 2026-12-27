@@ -501,7 +501,8 @@ async fn clear_copies(
         damaged.extend(left.damaged);
         from = left.next;
         // One armed, claimed or recorded since the listing is judged again. Each round deletes a bounded number of pages.
-        if !clear_unnamed(registers, &unnamed, &unfired).await? || from.is_some() { head = moved; continue; }
+        let cleared = clear_unnamed(registers, &unnamed, &unfired).await?;
+        if !row_deadlines_step::review_complete(cleared, from.is_some()) { head = moved; continue; }
         let retained = RowDeadlineRoots { slots: annex.retained_deadline_slots, fired: None };
         return named_or_cleared(&index, [roots, retained], places).await;
     }

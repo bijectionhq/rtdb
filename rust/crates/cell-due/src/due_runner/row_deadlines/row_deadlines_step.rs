@@ -21,3 +21,8 @@ pub(super) fn names_nothing(armed: usize, pending: usize) -> bool {
 pub(super) fn all_gone(before: bool, cleared: bool) -> bool {
     before && cleared
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> more_pages || !cleared))]
+pub(super) fn review_complete(cleared: bool, more_pages: bool) -> bool {
+    cleared && !more_pages
+}

@@ -217,7 +217,7 @@ impl DueRunner {
         let (fired, again_at, error) = match outcome {
             FireOutcome::Done | FireOutcome::Superseded => (Fired::Done, now, String::new()),
             FireOutcome::HandedOver => (Fired::HandedOver, now, String::new()),
-            FireOutcome::Later { at } => (Fired::Later, at.max(now), String::new()),
+            FireOutcome::Later { at } => (Fired::Later, firing_step::next_fire_at(at, now), String::new()),
             FireOutcome::NotYet | FireOutcome::Deferred => (Fired::NotYet, now, String::new()),
             FireOutcome::GivenBack => (Fired::GivenBack, now, String::new()),
             FireOutcome::Rerouted => (Fired::Rerouted, now, String::new()),
@@ -270,7 +270,7 @@ impl DueRunner {
         match claim_end(fired, after) {
             ClaimEnd::Discharge | ClaimEnd::AtTime => self.late.ended(&work.marker),
             _ => {
-                let waits = matches!(fired, Fired::NotYet) || matches!(after, PlaceAfter::Away);
+                let waits = claim_step::waits_after_fire(fired, after);
                 self.late.stands(&work.marker, &claim, Some(waits), now, now.saturating_add(millis(ceiling)), &error);
             }
         }

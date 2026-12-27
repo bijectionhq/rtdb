@@ -98,3 +98,17 @@ pub(super) fn earlier(held: Option<i64>, at: i64) -> Option<i64> {
         None => Some(at),
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == if extra == u32::MAX { u32::MAX as int } else { extra + 1 }))]
+pub(super) fn review_intervals(extra: u32) -> u32 {
+    if extra == u32::MAX { extra } else { extra + 1 }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    scanned ==> out == 0,
+    !scanned && (!swept || extra == u32::MAX) ==> out == extra,
+    !scanned && swept && extra < u32::MAX ==> out == extra + 1,
+))]
+pub(super) fn after_acquisition(extra: u32, scanned: bool, swept: bool) -> u32 {
+    if scanned { 0 } else if swept { review_intervals(extra) } else { extra }
+}
