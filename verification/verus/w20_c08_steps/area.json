@@ -87,7 +87,8 @@
     "proof::laws::own_conflicts_name_no_successor": "verification/verus/w20_c08_steps/laws.rs",
     "proof::laws::an_erase_shows_in_its_bounds": "verification/verus/w20_c08_steps/laws.rs",
     "proof::laws::the_ids_of_one_row_hold_it_alone": "verification/verus/w20_c08_steps/laws.rs",
-    "proof::laws::an_outer_unnest_keeps_what_an_inner_one_drops": "verification/verus/w20_c08_steps/laws.rs"
+    "proof::laws::an_outer_unnest_keeps_what_an_inner_one_drops": "verification/verus/w20_c08_steps/laws.rs",
+    "proof::turns_step::current_conflict": "rust/crates/writer/src/pipeline/turns/turns_step.rs"
   },
   "controls": {
     "w20_c08_control_members_standing_place": {
@@ -1065,6 +1066,23 @@
         {
           "file": "verification/verus/w20_c08_steps/laws.rs",
           "function": "published_version_round_trip",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ignore_named_conflict": {
+      "defect": "Accepts a stale conflict name when the predecessor is current.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/turns/turns_step.rs",
+          "find": "named == current && predecessor == current\n}",
+          "replace": "predecessor == current\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/turns/turns_step.rs",
+          "function": "current_conflict",
           "category": "postcondition not satisfied"
         }
       ]

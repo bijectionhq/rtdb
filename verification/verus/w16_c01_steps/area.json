@@ -63,7 +63,8 @@
     "proof::laws::a_part_that_stands_has_its_own_prefixes": "verification/verus/w16_c01_steps/laws.rs",
     "proof::laws::a_tip_never_passes_its_commit": "verification/verus/w16_c01_steps/laws.rs",
     "proof::laws::a_smaller_batch_never_reaches_further": "verification/verus/w16_c01_steps/laws.rs",
-    "proof::laws::a_held_slot_counts_in_its_class_alone": "verification/verus/w16_c01_steps/laws.rs"
+    "proof::laws::a_held_slot_counts_in_its_class_alone": "verification/verus/w16_c01_steps/laws.rs",
+    "proof::evidence_step::settled_root": "rust/crates/writer/src/pipeline/replay/evidence_step.rs"
   },
   "controls": {
     "w16_c01_pin_slot_class_slots": {
@@ -827,6 +828,23 @@
         {
           "file": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
           "function": "check_seal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "settle_unready_root": {
+      "defect": "Settles an unseated root before it is ready.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/replay/evidence_step.rs",
+          "find": "!seated && ready\n}",
+          "replace": "!seated\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/replay/evidence_step.rs",
+          "function": "settled_root",
           "category": "postcondition not satisfied"
         }
       ]

@@ -86,7 +86,9 @@
     "proof::laws::row_suffix": "verification/verus/w13_c08_steps/laws.rs",
     "proof::laws::sealed_tail": "verification/verus/w13_c08_steps/laws.rs",
     "proof::laws::follow_up_owner": "verification/verus/w13_c08_steps/laws.rs",
-    "proof::laws::redaction_is_occupied": "verification/verus/w13_c08_steps/laws.rs"
+    "proof::laws::redaction_is_occupied": "verification/verus/w13_c08_steps/laws.rs",
+    "proof::append_step::durable_publication": "rust/crates/writer/src/pipeline/writer/append/append_step.rs",
+    "proof::append_step::anchored_rows": "rust/crates/writer/src/pipeline/writer/append/append_step.rs"
   },
   "controls": {
     "tx_payload_start": {
@@ -1105,6 +1107,40 @@
         {
           "file": "rust/crates/attachment/src/due/due_step.rs",
           "function": "seal_position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "publish_without_progress": {
+      "defect": "Publishes a covered witness without advancing.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/append/append_step.rs",
+          "find": "forward && covers_witness\n}",
+          "replace": "covers_witness\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/append/append_step.rs",
+          "function": "durable_publication",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "drop_held_rows_after_cut_change": {
+      "defect": "Reports missing rows when a different cut still holds them.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/append/append_step.rs",
+          "find": "else if holds_rows { AnchoredRows::Retain }",
+          "replace": "else if holds_rows { AnchoredRows::Missing }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/append/append_step.rs",
+          "function": "anchored_rows",
           "category": "postcondition not satisfied"
         }
       ]

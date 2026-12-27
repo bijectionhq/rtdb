@@ -57,7 +57,8 @@
     "proof::laws::routers_are_read_where_they_are_needed": "verification/verus/w21_c01_steps/laws.rs",
     "proof::laws::fewer_rows_need_no_more_room": "verification/verus/w21_c01_steps/laws.rs",
     "proof::laws::a_root_masks_nothing_above_its_end": "verification/verus/w21_c01_steps/laws.rs",
-    "proof::laws::the_text_of_a_byte_names_it": "verification/verus/w21_c01_steps/laws.rs"
+    "proof::laws::the_text_of_a_byte_names_it": "verification/verus/w21_c01_steps/laws.rs",
+    "proof::park_step::fenced_at_root": "rust/crates/writer/src/pipeline/park_step.rs"
   },
   "controls": {
     "failed_check_becomes_mismatch": {
@@ -576,6 +577,23 @@
         {
           "file": "rust/crates/writer/src/record_protection_step.rs",
           "function": "hex_pair",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fence_different_root": {
+      "defect": "Treats recovery at a different root as fenced.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/park_step.rs",
+          "find": "recovered == root",
+          "replace": "recovered != root"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/park_step.rs",
+          "function": "fenced_at_root",
           "category": "postcondition not satisfied"
         }
       ]

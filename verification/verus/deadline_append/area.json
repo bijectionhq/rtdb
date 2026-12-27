@@ -13,7 +13,8 @@
     "proof::laws::a_sent_group_is_never_sent_again": "verification/verus/deadline_append/laws.rs",
     "proof::laws::a_group_that_a_keeper_may_hold_stays_unknown": "verification/verus/deadline_append/laws.rs",
     "proof::laws::a_position_is_free_only_after_a_definite_refusal": "verification/verus/deadline_append/laws.rs",
-    "proof::laws::an_acknowledged_append_is_settled_only_by_the_head": "verification/verus/deadline_append/laws.rs"
+    "proof::laws::an_acknowledged_append_is_settled_only_by_the_head": "verification/verus/deadline_append/laws.rs",
+    "proof::append_step::group_failure": "rust/crates/writer/src/pipeline/writer/row_deadlines/append_step.rs"
   },
   "controls": {
     "a_refused_group_loops": {
@@ -85,6 +86,23 @@
         {
           "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/append_step.rs",
           "function": "frees_position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lose_partial_group": {
+      "defect": "Reports a failure after successful appends as a first failure.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/append_step.rs",
+          "find": "if empty { GroupFailure::First(error) } else { GroupFailure::Partial(error) }",
+          "replace": "GroupFailure::First(error)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/append_step.rs",
+          "function": "group_failure",
           "category": "postcondition not satisfied"
         }
       ]

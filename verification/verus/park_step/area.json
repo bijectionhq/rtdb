@@ -11,7 +11,8 @@
     "proof::park_step::next_round": "rust/crates/writer/src/pipeline/writer/park_step.rs",
     "proof::laws::a_wait_ends_by_the_callers_deadline": "verification/verus/park_step/laws.rs",
     "proof::laws::a_later_look_leaves_no_more_time": "verification/verus/park_step/laws.rs",
-    "proof::laws::probes_end": "verification/verus/park_step/laws.rs"
+    "proof::laws::probes_end": "verification/verus/park_step/laws.rs",
+    "proof::park_step::refusal_action": "rust/crates/writer/src/pipeline/writer/park_step.rs"
   },
   "controls": {
     "a_wait_passes_the_callers_end": {
@@ -61,6 +62,23 @@
         {
           "file": "rust/crates/writer/src/pipeline/writer/park_step.rs",
           "function": "next_round",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "answer_without_lookup": {
+      "defect": "Answers a refusal before looking up missing answers.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/park_step.rs",
+          "find": "else if lacks_answers { RefusalAction::Lookup }",
+          "replace": "else if lacks_answers { RefusalAction::Answer }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/park_step.rs",
+          "function": "refusal_action",
           "category": "postcondition not satisfied"
         }
       ]

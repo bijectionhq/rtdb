@@ -25,7 +25,10 @@
     "proof::laws::a_lower_bound_takes_a_round": "verification/verus/group_member/laws.rs",
     "proof::laws::unchanged_reads_belong_to_the_head": "verification/verus/group_member/laws.rs",
     "proof::laws::every_try_is_smaller": "verification/verus/group_member/laws.rs",
-    "proof::member_step::append_floor": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs"
+    "proof::member_step::append_floor": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
+    "proof::member_step::reusable_epoch": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
+    "proof::member_step::provisional_fits": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
+    "proof::member_step::reservation_expired": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs"
   },
   "controls": {
     "group_stale_opening": {
@@ -245,6 +248,57 @@
         {
           "file": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
           "function": "append_floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reject_uncached_epoch": {
+      "defect": "Rejects reuse when no cached epoch restricts it.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
+          "find": "match cached { None => true, Some(epoch) => epoch == current }",
+          "replace": "match cached { None => false, Some(epoch) => epoch == current }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
+          "function": "reusable_epoch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "admit_unassigned_member": {
+      "defect": "Admits a member inside the interval without an assignment.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
+          "find": "assigned && inside\n}",
+          "replace": "inside\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
+          "function": "provisional_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "expire_open_reservation": {
+      "defect": "Expires a reservation without a lapse time.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
+          "find": "match lapse { Some(end) => at >= end, None => false }",
+          "replace": "match lapse { Some(end) => at >= end, None => true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
+          "function": "reservation_expired",
           "category": "postcondition not satisfied"
         }
       ]
