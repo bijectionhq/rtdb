@@ -2101,7 +2101,7 @@ impl<'a> CollectionRecords<'a> {
             let receipt = if settled.contains(&id) {
                 None
             } else {
-                Some(self.require_keeper_journal(candidate.keepers()).await?)
+                Some(self.require_keeper_journal(candidate.keepers().map_err(rtdb_log::log_error)?).await?)
             };
             // Even a named-only predecessor has a checked range. The
             // tagged decision retains any earlier authenticated ancestry.

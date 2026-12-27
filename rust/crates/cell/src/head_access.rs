@@ -551,9 +551,9 @@ impl HeadAccess {
     async fn require_unquarantined(&self, pool: &Pool, db: Db) -> Result<()> {
         let Err(quarantined) = self.registers.control_records().require_clear_quarantine(&self.cell, db).await else { return Ok(()) };
         let Ok(logs) = self.logs.of(pool).await else { return Err(quarantined) };
-        let head = logs.database(db.0).head().await;
-        // An End that cannot be read excuses nothing.
-        let end = head.ok().and_then(|head| head_evidence::feed_end(&head).ok().flatten());
+        // A head or an End that cannot be read excuses nothing.
+        let Ok(head) = logs.database(db.0).head().await else { return Err(quarantined) };
+        let Ok(end) = head_evidence::feed_end(&head) else { return Err(quarantined) };
         let is_lost = matches!(end, Some(HeadEnd::Lost { .. }));
         let is_drop = matches!(end, Some(HeadEnd::Dropped));
         if head_access_step::quarantine_end_excuses(is_lost, is_drop) {
