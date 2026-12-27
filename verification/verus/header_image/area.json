@@ -16,6 +16,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::carried::Anomaly::from_code": "verification/verus/header_image/proof.rs",
     "proof::refusal::unaligned_cut": "rust/crates/frame-evidence/src/frame_header/refusal.rs",
     "proof::refusal::malformed": "rust/crates/frame-evidence/src/frame_header/refusal.rs",
     "proof::refusal::misaligned": "rust/crates/frame-evidence/src/frame_header/refusal.rs",
@@ -57,6 +58,23 @@
     "proof::laws::an_opening_gives_back_its_leaf": "verification/verus/header_image/laws.rs"
   },
   "controls": {
+    "a_header_refusal_loses_its_code": {
+      "defect": "The image model forgets which error the header reader selected.",
+      "mutate": [
+        {
+          "file": "verification/verus/header_image/proof.rs",
+          "find": "Self(Some(code))",
+          "replace": "Self(None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/header_image/proof.rs",
+          "function": "from_code",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_cut_past_the_range_is_a_malformed_header": {
       "defect": "A cut past the range is a malformed header.",
       "mutate": [
