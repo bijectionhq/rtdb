@@ -4,6 +4,8 @@
     "rust/crates/fold-persisted/src/history/reservation.rs"
   ],
   "flags": [
+    "--cfg",
+    "fold_area",
     "--no-external-by-default"
   ],
   "required_functions": {

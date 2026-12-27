@@ -7,6 +7,8 @@
     "rust/crates/fold-persisted/src/census/change.rs"
   ],
   "flags": [
+    "--cfg",
+    "fold_area",
     "--no-external-by-default"
   ],
   "required_functions": {

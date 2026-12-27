@@ -10,18 +10,18 @@
 
 #![allow(unexpected_cfgs)]
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, fold_area))]
 use rtdb_value::keyed::{Contained, Tables};
 use rtdb_value::{keyed::{Members, Rows}, timestamp::Timestamp};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, fold_area))]
 use vstd::prelude::*;
 
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg(not(all(verus_keep_ghost, fold_area)))]
 pub(crate) trait ShownRow {}
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg(not(all(verus_keep_ghost, fold_area)))]
 impl<R> ShownRow for R {}
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, fold_area))]
 verus! {
 
 pub(crate) trait ShownRow {
@@ -51,7 +51,7 @@ pub(crate) open spec fn kept<R: ShownRow>(row: R, counts: bool) -> Option<R> {
 }
 
 /// Enters `id` at the time when the row next counts otherwise, if it ever does.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(ensures
+#[cfg_attr(all(verus_keep_ghost, fold_area), verus_spec(ensures
     forall|time: Timestamp, other: K| #[trigger] final(times).has((time, other))
         == (old(times).has((time, other)) || other == id && next == Some(time)),
 ))]
@@ -60,7 +60,7 @@ pub(super) fn schedule<K: Copy, Times: Members<(Timestamp, K)>>(times: &mut Time
 }
 
 /// Forgets the row `id` and its time.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+#[cfg_attr(all(verus_keep_ghost, fold_area), verus_spec(
     requires in_step(*old(rows), *old(times)), reads_next(next_change),
     ensures
         in_step(*final(rows), *final(times)),
@@ -73,7 +73,7 @@ pub(super) fn forget<K: Copy, R: ShownRow, Held: Rows<K, R>, Times: Members<(Tim
         Some(row) => next_change(row),
         None => None,
     };
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, fold_area))]
     proof! { assert(next == next_of(rows.held(id))); }
     if let Some(time) = next { times.leave(&(time, id)); }
     rows.take(&id);
@@ -81,7 +81,7 @@ pub(super) fn forget<K: Copy, R: ShownRow, Held: Rows<K, R>, Times: Members<(Tim
 
 /// Holds `row` as the row `id` in place of what was held there, and names it in the calendar. A row that counts neither now
 /// nor later is let go.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+#[cfg_attr(all(verus_keep_ghost, fold_area), verus_spec(
     requires in_step(*old(rows), *old(times)), reads_next(next_change),
     ensures
         in_step(*final(rows), *final(times)),
@@ -94,7 +94,7 @@ pub(super) fn hold<K: Copy, R: ShownRow, Held: Rows<K, R>, Times: Members<(Times
         Some(held) => next_change(held),
         None => None,
     };
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, fold_area))]
     proof! { assert(next == next_of(rows.held(id))); }
     if let Some(time) = next { times.leave(&(time, id)); }
     let row_next = next_change(&row);
