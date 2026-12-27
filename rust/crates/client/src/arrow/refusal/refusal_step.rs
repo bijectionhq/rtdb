@@ -33,6 +33,7 @@ pub enum ReadError {
 }
 
 /// The fields a PrimaryRows reader consumes after checking the refusal envelope.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Cause {
     BasisRetired,
     HistoryTruncated,
@@ -84,31 +85,37 @@ pub(super) fn read_limit<E>(bound: Result<Option<(i32, Option<u64>)>, E>) -> Cau
 /// A lost selection cannot become a transient retry. Only ordinary limits retain a page bound.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out is SelectionUnavailable <==> (cause is BasisRetired || cause is HistoryTruncated
-            || cause is IncompleteHistory || cause is Gone || cause is UnknownTable
-            || cause is CutRetired || cause is CutUnsealable || cause is Undone),
-        out is ErasedSinceBasis <==> (cause is ReadOvertaken
-            || (cause matches Cause::Busy(code) && encode_utf8(code@) == erased@)),
-        out is LimitExceeded <==> cause is OrdinaryLimit,
-        out is RowPageUnbounded <==> cause is RowPageUnbounded,
-        out matches ReadError::LimitExceeded { kind, limit } ==> cause == Cause::OrdinaryLimit(kind, limit),
-        out is Other <==> cause is Other,
-        cause is Unauthorized ==> out == ReadError::Unauthorized("unauthorized"),
-        cause is Forbidden ==> out == ReadError::Unauthorized("forbidden"),
-        cause matches Cause::InvalidPredicate(code, detail) ==> out == (ReadError::InvalidPredicate { code, detail }),
-        cause matches Cause::Unsupported(feature) ==> out == ReadError::Unsupported(feature),
-        cause matches Cause::OrdinaryLimit(kind, limit) ==> out == (ReadError::LimitExceeded { kind, limit }),
-        cause is DeliveryLimit ==> out == ReadError::Protocol("feed item bound on a PrimaryRows read"),
-        cause is MalformedLimit ==> out == ReadError::Protocol("invalid Data.Read limit"),
-        cause is Unavailable ==> out == ReadError::Transient("unavailable"),
-        cause is Overloaded ==> out == ReadError::Transient("overloaded"),
-        cause matches Cause::Busy(code) ==> out == (if encode_utf8(code@) == erased@ {
-            ReadError::ErasedSinceBasis
-        } else {
-            ReadError::Busy(code)
-        }),
+        match reason {
+            None => out == ReadError::Protocol("missing Data.Read refusal reason"),
+            Some(cause) => {
+                &&& (out is SelectionUnavailable <==> (cause is BasisRetired || cause is HistoryTruncated
+                        || cause is IncompleteHistory || cause is Gone || cause is UnknownTable
+                        || cause is CutRetired || cause is CutUnsealable || cause is Undone))
+                &&& (out is ErasedSinceBasis <==> (cause is ReadOvertaken
+                        || (cause matches Cause::Busy(code) && encode_utf8(code@) == erased@)))
+                &&& (out is LimitExceeded <==> cause is OrdinaryLimit)
+                &&& (out is RowPageUnbounded <==> cause is RowPageUnbounded)
+                &&& (out matches ReadError::LimitExceeded { kind, limit } ==> cause == Cause::OrdinaryLimit(kind, limit))
+                &&& (out is Other <==> cause is Other)
+                &&& (cause is Unauthorized ==> out == ReadError::Unauthorized("unauthorized"))
+                &&& (cause is Forbidden ==> out == ReadError::Unauthorized("forbidden"))
+                &&& (cause matches Cause::InvalidPredicate(code, detail) ==> out == (ReadError::InvalidPredicate { code, detail }))
+                &&& (cause matches Cause::Unsupported(feature) ==> out == ReadError::Unsupported(feature))
+                &&& (cause matches Cause::OrdinaryLimit(kind, limit) ==> out == (ReadError::LimitExceeded { kind, limit }))
+                &&& (cause is DeliveryLimit ==> out == ReadError::Protocol("feed item bound on a PrimaryRows read"))
+                &&& (cause is MalformedLimit ==> out == ReadError::Protocol("invalid Data.Read limit"))
+                &&& (cause is Unavailable ==> out == ReadError::Transient("unavailable"))
+                &&& (cause is Overloaded ==> out == ReadError::Transient("overloaded"))
+                &&& (cause matches Cause::Busy(code) ==> out == (if encode_utf8(code@) == erased@ {
+                        ReadError::ErasedSinceBasis
+                    } else {
+                        ReadError::Busy(code)
+                    }))
+            },
+        },
 ))]
-pub(super) fn diagnose(cause: Cause, erased: &[u8]) -> ReadError {
+pub(super) fn diagnose(reason: Option<Cause>, erased: &[u8]) -> ReadError {
+    let Some(cause) = reason else { return ReadError::Protocol("missing Data.Read refusal reason") };
     match cause {
         Cause::BasisRetired | Cause::HistoryTruncated | Cause::IncompleteHistory | Cause::Gone
         | Cause::UnknownTable | Cause::CutRetired | Cause::CutUnsealable | Cause::Undone => ReadError::SelectionUnavailable,
@@ -205,6 +212,7 @@ fn erased_since_basis(code: Option<&[u8]>, erased: &[u8]) -> bool {
 }
 
 #[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 // lean-link: wire_evidence
 pub(super) enum Status {
     RowPageUnbounded,

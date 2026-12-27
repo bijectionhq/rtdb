@@ -1372,7 +1372,10 @@ class SystemShellTests(ShellCase):
              "refusal_step::Status::RowPageUnbounded => Ok(Self::RowPageUnbounded),",
              "refusal_step::Status::RowPageUnbounded => Ok(Self::MessageSize),"),
             ("edep-wire-cutover", "D5 PrimaryRows validates refusal evidence before interpreting the reason",
-             "refusal_step::read_dependency(sent(refusal.edep_evidence.as_ref()))", "refusal_step::read_dependency(sent(None))"),
+             "refusal_step::read_envelope(refusal.effect, refusal.recorded_cut.is_some(), refusal.work.len())",
+             "refusal_step::read_envelope(refusal.effect, false, refusal.work.len())"),
+            ("edep-wire-cutover", "D5 PrimaryRows validates refusal evidence before interpreting the reason",
+             "let cause = refusal.reason().map(selection_cause);", "let cause = Some(Cause::Other);"),
             ("edep-wire-cutover", "D5 refuses reuse of floor refusal",
              'reserved "edep_floor_unwitnessed";', ""),
         ):

@@ -74,9 +74,7 @@ impl From<wire::Refusal> for ReadError {
         if !refusal_step::read_envelope(refusal.effect, refusal.recorded_cut.is_some(), refusal.work.len()) {
             return Self::Protocol("invalid Data.Read refusal envelope");
         }
-        // A refusal may precede the read.
-        let Some(reason) = refusal.reason() else { return Self::Protocol("missing Data.Read refusal reason") };
-        let cause = selection_cause(reason);
+        let cause = refusal.reason().map(selection_cause);
         refusal_step::diagnose(cause, ERASED_SINCE_BASIS.as_bytes())
     }
 }

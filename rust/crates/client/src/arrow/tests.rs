@@ -234,6 +234,19 @@ fn primary_rows_preserves_selection_and_route_diagnostics() {
 }
 
 #[test]
+fn primary_rows_rejects_missing_or_inconsistent_evidence_after_the_envelope() {
+    use wire::refusal::Effect;
+
+    let mut refusal = wire::Refusal::from_reason(Reason::UnknownTable(Default::default()), Effect::NotApplied as i32);
+    refusal.error.as_mut().unwrap().kind = rtdb_wire::error::v1::ErrorKind::Unavailable as i32;
+    assert_eq!(ReadError::from(refusal.clone()), ReadError::Protocol("missing Data.Read refusal reason"));
+    refusal.error = None;
+    assert_eq!(ReadError::from(refusal.clone()), ReadError::Protocol("missing Data.Read refusal reason"));
+    refusal.effect = Effect::MayHaveApplied as i32;
+    assert_eq!(ReadError::from(refusal), ReadError::Protocol("invalid Data.Read refusal envelope"));
+}
+
+#[test]
 fn only_an_admitted_refusal_can_reduce_the_page_size() {
     use wire::refusal::{Effect, LimitExceeded};
 

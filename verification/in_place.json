@@ -19913,6 +19913,13 @@
           "find": "Ok(None) => Cause::DeliveryLimit,",
           "replace": "Ok(None) => Cause::OrdinaryLimit(PAGE_BYTES, None),"
         },
+        "primary_rows_missing_reason_as_other": {
+          "function": "rtdb_client::arrow::refusal::refusal_step::diagnose",
+          "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
+          "find": "let Some(cause) = reason else { return ReadError::Protocol(\"missing Data.Read refusal reason\") };",
+          "replace": "let Some(cause) = reason else { return ReadError::Other };",
+          "defect": "Accept a refusal with missing or contradictory evidence as an ordinary diagnostic."
+        },
         "primary_rows_retries_lost_selection": {
           "function": "rtdb_client::arrow::refusal::refusal_step::diagnose",
           "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",

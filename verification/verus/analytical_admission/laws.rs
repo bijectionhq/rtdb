@@ -11,7 +11,7 @@ verus! {
 fn busy_transports_agree(code: String, erased: &[u8]) {
     let kind = Kind::Busy(BusyKind::Busy);
     let proxied = status(&kind, None, Some(code.as_str().as_bytes()), erased);
-    let direct = diagnose(Cause::Busy(code), erased);
+    let direct = diagnose(Some(Cause::Busy(code)), erased);
     let shrink = direct.page_size_exceeded();
     assert(proxied is Erased <==> direct is ErasedSinceBasis);
     assert(proxied is Other <==> direct == ReadError::Busy(code));
@@ -24,8 +24,8 @@ fn storage_work_is_not_a_byte_ceiling(name: &[u8], limit: Option<u64>) {
     let size = Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::MessageSize));
     let work_status = status(&work, None, Some(name), name);
     let size_status = status(&size, None, Some(name), name);
-    let work_refusal = diagnose(Cause::RowPageUnbounded, name);
-    let size_refusal = diagnose(Cause::OrdinaryLimit(MESSAGE_SIZE, limit), name);
+    let work_refusal = diagnose(Some(Cause::RowPageUnbounded), name);
+    let size_refusal = diagnose(Some(Cause::OrdinaryLimit(MESSAGE_SIZE, limit)), name);
     let retry_work = work_refusal.page_size_exceeded();
     let retry_size = size_refusal.page_size_exceeded();
     assert(work_status is RowPageUnbounded && work_refusal is RowPageUnbounded && !retry_work);
@@ -45,14 +45,14 @@ fn admitted_children(
     assert(accepted ==> prior.memory as int + child.memory <= 134217728);
 }
 
-/// A feed delivery coordinate, a transient route or a malformed bound can never shrink a page.
-fn retry_keeps_the_ordinary_bound(cause: Cause, erased: &[u8]) {
+/// Only a decoded ordinary byte limit permits a smaller page.
+fn retry_keeps_the_ordinary_bound(cause: Option<Cause>, erased: &[u8]) {
     let error = diagnose(cause, erased);
     let shrink = error.page_size_exceeded();
-    assert(shrink <==> (cause matches Cause::OrdinaryLimit(kind, limit)
+    assert(shrink <==> (cause matches Some(Cause::OrdinaryLimit(kind, limit))
         && (kind == PAGE_BYTES || kind == MESSAGE_SIZE)));
     if let ReadError::LimitExceeded { kind, limit } = error {
-        assert(cause == Cause::OrdinaryLimit(kind, limit));
+        assert(cause == Some(Cause::OrdinaryLimit(kind, limit)));
         assert(shrink <==> kind == PAGE_BYTES || kind == MESSAGE_SIZE);
     }
 }
