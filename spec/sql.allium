@@ -16,6 +16,12 @@
 -- A query takes one row of arguments and refuses more.
 -- Row and Arrow execution resolve statement settings from the bound plan and argument row before constructing the execution context.
 -- Splitting an ordered input into Arrow batches preserves the arrival order of tied Top-K survivors and the multiplicity and order of primitive join matches.
+-- ST_Distance and two-argument spatial_distance measure symmetric WGS84 distance in metres.
+-- ST_Length measures linear support in metres and ST_Area measures polygonal support in square metres.
+-- These measurements return null for absent or empty geometry and zero for nonempty support of insufficient dimension.
+-- ST_Centroid and ST_Envelope return tagged geometry in the input space.
+-- ST_GeomFromWKB admits ISO WKB as WGS84 XY and ST_AsWKB exports canonical geometry bytes without position metadata.
+-- A bounded sort may request ordered candidates through a filter, but a filter removes permission to stop at a posting count.
 -- Top-K reuses vacated source slots and charges survivor gathering during compaction and fallback.
 -- A sort that preserves semantic page boundaries reads to the end of its input before emitting its limited prefix, even when a remaining-order bound would let an ordinary Top-K heap stop early.
 -- Primitive joins link null build rows in the reserved ordinal array and follow them only under the join's null equality rule.

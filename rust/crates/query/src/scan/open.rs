@@ -4,16 +4,16 @@ mod open_step;
 use std::{collections::{BTreeSet, VecDeque}, sync::Arc};
 
 use async_trait::async_trait;
-use futures::StreamExt;
+use futures::{StreamExt, TryStreamExt};
 use rtdb_fold_persisted::{read::Partition, snapshot::Snapshot};
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_plan::{ClaimShape, Expr, ScalarId, Scan, ScanPath};
+use rtdb_plan::{ClaimShape, Expr, ScalarId, Scan, ScanPath, Schema, UnaryOp};
 use rtdb_columnar::{BatchCursor, ColumnBatch};
-use rtdb_query_operators::join_filters::Pushdowns;
+use rtdb_query_operators::{Predicates, expressions::BatchFilter, join_filters::Pushdowns};
 use rtdb_query_scan::{BoundMerge, CandidateIids, JoinFilterBuild, JoinFilterObservation, OrderedHeadSource, PartitionRead, PartitionScan, ScanFragment, ScanObservation, ScanPart, ScanParts, basis::bounds_at};
-use rtdb_value::{error::Result, id::Iid, order::{Direction, OrderBound}, time::TemporalBounds};
+use rtdb_value::{error::Result, id::Iid, order::{Direction, OrderBound, OrderKey}, time::TemporalBounds};
 
-use rtdb_query_scan::side_index::{IndexAnswer, IndexPopulation, OrderedEntry, OrderedStream, PartitionCapture, PartitionReadContext};
+use rtdb_query_scan::side_index::{IndexAnswer, IndexPopulation, OrderedStep, OrderedSteps, PartitionCapture, PartitionReadContext};
 
 use crate::{
     point_read::{
@@ -144,29 +144,12 @@ impl ScanCursor {
                     cancellation: &execution.context.cancellation,
                     text_scorer: ordered_text_scorer(claim, &execution)?,
                 };
-                match reader.read(claim, &declaration, &read_context).await? {
-                    IndexAnswer::Ordered(stream) if matches!(claim.shape, ClaimShape::Ordered { .. }) => {
-                        if let Some(analysis) = &execution.analysis {
-                            analysis.record_scan_path(ScanPath::Claimed)?;
-                        }
-                        ordered_heads.push(Box::new(OrderedPartitionHead {
-                            stream,
-                            buffered: None,
-                            stream_exhausted: false,
-                            pending: None,
-                            snapshot: snapshot.clone(),
-                            storage: Arc::clone(storage),
-                            scan: scan.clone(),
-                            execution: execution.clone(),
-                            bounds,
-                            confined,
-                            observation: Arc::clone(&observation),
-                            join_filter: join_filter.clone(),
-                            pushdowns: pushdowns.clone(),
-                            canonical_entity_iids,
-                        }));
-                        continue;
-                    }
+                let (stream, sparse) = match reader.read(claim, &declaration, &read_context).await? {
+                    IndexAnswer::Ordered(stream) if matches!(claim.shape, ClaimShape::Ordered { .. }) =>
+                        (stream.map_ok(OrderedStep::Entry).boxed(), None),
+                    IndexAnswer::OrderedNonNull { stream, column }
+                        if matches!(claim.shape, ClaimShape::Ordered { descending: false, nulls_first: false, .. }) =>
+                            (stream, Some(column)),
                     IndexAnswer::Candidates(candidates) => {
                         if let Some(analysis) = &execution.analysis {
                             analysis.record_scan_path(ScanPath::Claimed)?;
@@ -192,10 +175,46 @@ impl ScanCursor {
                         }
                         continue;
                     }
-                    IndexAnswer::Ordered(_) => {
-                        return Err(invalid(crate::errors::KIND_MISMATCH, "A narrow claim returned ordered bounds"));
+                    IndexAnswer::Ordered(_) | IndexAnswer::OrderedNonNull { .. } => {
+                        return Err(invalid(crate::errors::KIND_MISMATCH, "Index bounds do not match the scan order"));
                     }
+                };
+                if let Some(analysis) = &execution.analysis {
+                    analysis.record_scan_path(ScanPath::Claimed)?;
                 }
+                let present = if let Some(column) = sparse {
+                    // One IID can have both NULL and present occurrences in a temporal scan.
+                    // Split after resolution, leaving the original predicates above both heads.
+                    let field = scan.columns.iter().find(|field| field.id == column)
+                        .ok_or_else(|| invalid(crate::errors::KIND_MISMATCH, "Missing sparse order column"))?;
+                    let schema = Arc::new(Schema::new(scan.columns.clone())?);
+                    let mut read = partition_read(scan.clone(), &execution, snapshot, storage, bounds,
+                        pushdowns.clone(), canonical_entity_iids)?;
+                    read.confined = confined;
+                    let primary = PartitionScan::projected(read, Arc::clone(&observation), None, join_filter.clone());
+                    let nulls = BatchFilter::new(Box::new(primary), (*schema).clone(),
+                        Expr::unary(UnaryOp::IsNull, field.expression()), execution.expressions())?;
+                    ordered_heads.push(Box::new(NullSuffix(Some(nulls))));
+                    Some(Predicates::new(schema, vec![Expr::unary(UnaryOp::IsNotNull, field.expression())].into())?)
+                } else { None };
+                ordered_heads.push(Box::new(OrderedPartitionHead {
+                    stream,
+                    present,
+                    buffered: None,
+                    stream_exhausted: false,
+                    pending: None,
+                    snapshot: snapshot.clone(),
+                    storage: Arc::clone(storage),
+                    scan: scan.clone(),
+                    execution: execution.clone(),
+                    bounds,
+                    confined,
+                    observation: Arc::clone(&observation),
+                    join_filter: join_filter.clone(),
+                    pushdowns: pushdowns.clone(),
+                    canonical_entity_iids,
+                }));
+                continue;
             }
             let (path, opened) = if accelerate {
                 let selector = AccessPathSelection { gatherer, database };
@@ -302,9 +321,29 @@ fn plan_bound_parameters(
     rtdb_plan::BoundParameters::bind(&[], values)
 }
 
+/// A sparse order's primary scan is never polled if a finite cutoff wins.
+struct NullSuffix(Option<BatchFilter>);
+
+#[async_trait]
+impl OrderedHeadSource for NullSuffix {
+    async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
+        let Some(filter) = self.0.as_mut() else { return Ok(None); };
+        let batch = filter.next_batch().await?;
+        if batch.is_none() { self.0 = None; }
+        Ok(batch)
+    }
+
+    fn remaining(&self) -> Option<OrderBound> {
+        self.0.as_ref().map(|_| OrderBound::new(OrderKey::Null, None, Direction::ASC_NULLS_LAST))
+    }
+
+    fn is_exhausted(&self) -> bool { self.0.is_none() }
+}
+
 struct OrderedPartitionHead {
-    stream: OrderedStream,
-    buffered: Option<OrderedEntry>,
+    stream: OrderedSteps,
+    present: Option<Predicates>,
+    buffered: Option<OrderedStep>,
     stream_exhausted: bool,
     pending: Option<(OrderBound, std::vec::IntoIter<ColumnBatch>)>,
     snapshot: Snapshot,
@@ -344,6 +383,10 @@ impl OrderedPartitionHead {
         let mut part = PartitionScan::projected(
             read, Arc::clone(&self.observation), Some(candidates), self.join_filter.clone(),
         );
+        if let Some(present) = &self.present {
+            let mut filtered = BatchFilter::admitted(Box::new(part), present, self.execution.expressions());
+            return resolve_window(&mut filtered).await;
+        }
         resolve_window(&mut part).await
     }
 
@@ -355,12 +398,21 @@ impl OrderedPartitionHead {
                 Some(entry) => Some(entry),
                 None => self.stream.next().await.transpose()?,
             };
-            let Some(entry) = next else {
-                self.stream_exhausted = true;
-                break;
+            match next {
+                None => {
+                    self.stream_exhausted = true;
+                    break;
+                }
+                Some(OrderedStep::Entry(entry)) => {
+                    window_bound.get_or_insert(entry.bound);
+                    window.insert(entry.iid);
+                }
+                Some(OrderedStep::Frontier(bound)) if !window.is_empty() => {
+                    self.buffered = Some(OrderedStep::Frontier(bound));
+                    break;
+                }
+                Some(OrderedStep::Frontier(_)) => continue,
             };
-            window_bound.get_or_insert(entry.bound);
-            window.insert(entry.iid);
         }
         if open_step::prefetch(self.stream_exhausted, self.buffered.is_some()) {
             match self.stream.next().await.transpose()? {
@@ -394,7 +446,10 @@ impl OrderedHeadSource for OrderedPartitionHead {
     fn remaining(&self) -> Option<OrderBound> {
         match &self.pending {
             Some((bound, _)) => Some(bound.clone()),
-            None => self.buffered.as_ref().map(|entry| entry.bound.clone()),
+            None => self.buffered.as_ref().map(|step| match step {
+                OrderedStep::Entry(entry) => entry.bound.clone(),
+                OrderedStep::Frontier(bound) => bound.clone(),
+            }),
         }
     }
 

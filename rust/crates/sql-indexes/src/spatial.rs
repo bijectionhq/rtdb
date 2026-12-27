@@ -17,12 +17,13 @@ use rtdb_value::{
 
 use crate::common::{
     Candidates, capture, check_cancellation, claim, declarations, decode_fixed, encode_fixed,
-    conjuncts, fixed_operand, invalid_claim, place_entries, posting_key, read_array, read_bytes,
+    conjuncts, fixed_operand, invalid_claim, ordered_shape, place_entries, posting_key, read_array, read_bytes,
     read_text, write_bytes,
 };
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod spatial_step;
+mod nearest;
 use spatial_step::{LiteralKind, OptionVerdict, PostingKind};
 
 /// Passive registry of named geometry encodings; `tagged-wkb-v1` is built in and application encodings register via Pass A.
@@ -269,25 +270,40 @@ impl SpatialClaimPayload {
         Ok(Self { region, operation, radius, filters })
     }
 
-    /// A spatial_match conjunct and the filter operands available on its scan.
     fn of(expr: &Expr, declaration: &IndexDeclaration, context: &ClaimContext<'_>) -> Option<Self> {
         let Expr::Call { dispatch, args, .. } = expr else { return None; };
-        if dispatch.scalar_id() != ScalarId::SpatialMatch {
-            return None;
-        }
-        let names_radius = spatial_step::names_radius(args.len())?;
-        let [Expr::Column { id, .. }, region, operation, rest @ ..] = args.as_slice() else { return None; };
-        if context.column_name(*id)? != declaration.columns.first()?.as_str() {
-            return None;
-        }
-        Some(Self {
-            region: operand(region)?,
-            operation: operand(operation)?,
-            radius: if names_radius { Some(operand(rest.first()?)?) } else { None },
-            filters: declaration.partition_columns.iter().map(|name| {
-                conjuncts(context.predicates).find_map(|expr| alternatives(expr, name, context)).unwrap_or_default()
-            }).collect(),
-        })
+        let scalar = dispatch.scalar_id();
+        let column = declaration.columns.first()?;
+        let (region, operation, radius) = if scalar == ScalarId::SpatialMatch {
+            let names_radius = spatial_step::names_radius(args.len())?;
+            let [Expr::Column { id, .. }, region, operation, rest @ ..] = args.as_slice() else { return None; };
+            if context.column_name(*id)? != column { return None; }
+            (operand(region)?, operand(operation)?, if names_radius { Some(operand(rest.first()?)?) } else { None })
+        } else {
+            let [left, right, rest @ ..] = args.as_slice() else { return None; };
+            let (id, region, reversed) = indexed_pair(left, right)?;
+            if context.column_name(id)? != column { return None; }
+            let name = match (scalar, reversed) {
+                (ScalarId::StContains, false) | (ScalarId::StWithin, true) => "contains",
+                (ScalarId::StWithin, false) | (ScalarId::StContains, true) => "within",
+                (ScalarId::StCovers, false) | (ScalarId::StCoveredBy, true) => "covers",
+                (ScalarId::StCoveredBy, false) | (ScalarId::StCovers, true) => "covered_by",
+                (ScalarId::StIntersects, _) => "intersects",
+                (ScalarId::StTouches, _) => "touches",
+                (ScalarId::StCrosses, _) => "crosses",
+                (ScalarId::StOverlaps, _) => "overlaps",
+                (ScalarId::StEquals, _) => "equals",
+                (ScalarId::StDWithin, _) => "within_distance",
+                _ => return None,
+            };
+            let radius = match (scalar == ScalarId::StDWithin, rest) {
+                (true, [distance]) => Some(operand(distance)?),
+                (false, []) => None,
+                _ => return None,
+            };
+            (operand(region)?, Fixed::Literal(SpatialLiteral::Text(name.into())), radius)
+        };
+        Some(Self { region, operation, radius, filters: inline_filters(declaration, context) })
     }
 
     fn bind_filters<'a>(&'a self, parameters: &'a BoundParameters) -> Result<Vec<Vec<AtomRef<'a>>>> {
@@ -300,6 +316,47 @@ impl SpatialClaimPayload {
     }
 }
 
+fn indexed_pair<'a>(left: &'a Expr, right: &'a Expr) -> Option<(rtdb_plan::ColumnId, &'a Expr, bool)> {
+    match (left, right) {
+        (Expr::Column { id, .. }, probe) => Some((*id, probe, false)),
+        (probe, Expr::Column { id, .. }) => Some((*id, probe, true)),
+        _ => None,
+    }
+}
+
+fn inline_filters(declaration: &IndexDeclaration, context: &ClaimContext<'_>) -> Vec<Vec<Fixed<Atom>>> {
+    declaration.partition_columns.iter().map(|name| {
+        conjuncts(context.predicates).find_map(|expr| alternatives(expr, name, context)).unwrap_or_default()
+    }).collect()
+}
+
+fn distance_probe(expr: &Expr) -> Option<(rtdb_plan::ColumnId, &Expr)> {
+    let Expr::Call { dispatch, args, .. } = expr else { return None; };
+    let [a, b, rest @ ..] = args.as_slice() else { return None; };
+    let (id, probe, reversed) = indexed_pair(a, b)?;
+    match (dispatch.scalar_id(), rest) {
+        (ScalarId::StDistance | ScalarId::SpatialDistance, []) => {}
+        (ScalarId::SpatialDistance, [Expr::Literal(Value::Utf8(metric))])
+            if !reversed && matches!(metric.as_str(), "wgs84_geometry_m" | "wgs84_reported_center_m") => {}
+        _ => return None,
+    }
+    matches!(probe, Expr::Literal(Value::Binary(_)) | Expr::Parameter { .. }).then_some((id, probe))
+}
+
+fn order_claim(context: &ClaimContext<'_>, declaration: &IndexDeclaration) -> Option<AccessClaim> {
+    let first = context.order_by?.first()?;
+    if first.descending || first.nulls_first || !context.bounded_sort { return None; }
+    let (id, probe) = distance_probe(&first.expr)?;
+    if context.column_name(id)? != declaration.columns.first()? { return None; }
+    let payload = SpatialClaimPayload {
+        region: operand(probe)?,
+        operation: Fixed::Literal(SpatialLiteral::Text("nearest".into())),
+        radius: None,
+        filters: inline_filters(declaration, context),
+    };
+    Some(claim(declaration, ordered_shape(first), 15, payload.encode()))
+}
+
 pub struct SpatialClaimProvider;
 
 impl ClaimProvider for SpatialClaimProvider {
@@ -308,6 +365,7 @@ impl ClaimProvider for SpatialClaimProvider {
     fn propose(&self, context: &ClaimContext<'_>) -> Vec<AccessClaim> {
         let mut claims = Vec::new();
         for declaration in declarations(context, SPATIAL_KIND) {
+            claims.extend(order_claim(context, declaration));
             if let Some(payload) = conjuncts(context.predicates).find_map(|expr| SpatialClaimPayload::of(expr, declaration, context)) {
                 claims.push(claim(declaration, ClaimShape::Narrow, 25, payload.encode()));
             }
@@ -443,11 +501,14 @@ impl IndexReader for SpatialReader {
         declaration: &IndexDeclaration,
         partition: &PartitionReadContext<'_>,
     ) -> Result<IndexAnswer> {
-        if !matches!(claim.shape, ClaimShape::Narrow) {
-            return Err(Anomaly::from_code(crate::errors::INVALID_CLAIM, "Spatial claims only narrow candidates"));
-        }
-        let payload = SpatialClaimPayload::decode(&claim.payload, declaration.partition_columns.len())?;
         check_cancellation(partition)?;
+        let payload = SpatialClaimPayload::decode(&claim.payload, declaration.partition_columns.len())?;
+        match &claim.shape {
+            ClaimShape::Ordered { order_key, descending: false, nulls_first: false } =>
+                return nearest::read(order_key, &payload, declaration, partition).await,
+            ClaimShape::Ordered { .. } => return Err(invalid_claim()),
+            ClaimShape::Narrow => {}
+        }
         let cover = cover(&payload, partition.parameters, partition.memory)?;
         let filters = payload.bind_filters(partition.parameters)?;
         let home_range = home_range(cover.as_deref());
@@ -607,7 +668,7 @@ mod tests {
                 columns[0].expression(), Expr::Literal(region.clone()), Expr::Literal(Value::Utf8(operation.into())),
             ]).unwrap());
             let claims = SpatialClaimProvider.propose(&ClaimContext {
-                table: &table, columns: &columns, predicates: &predicates, order_by: None, top_k: None,
+                table: &table, columns: &columns, predicates: &predicates, order_by: None, bounded_sort: false, top_k: None,
                 declarations: std::slice::from_ref(&declaration),
             });
             let [claim] = claims.as_slice() else { panic!("expected one spatial claim") };
@@ -644,6 +705,91 @@ mod tests {
         assert_eq!(scan(&empty, "equals", vec![zone.clone()]), (vec![4, 5], vec![4, 5]));
         assert_eq!(scan(&empty, "intersects", vec![]), (vec![4], vec![4]));
         assert_eq!(scan(&east, "disjoint", vec![zone]), (vec![1, 2, 3, 4, 5], vec![1, 3, 4, 5]));
+    }
+
+    #[test]
+    fn standard_calls_claim_only_positive_conjuncts_and_preserve_operands_and_filters() {
+        use rtdb_plan::{ColumnId, Field, QualifiedTable, SortExpr, TableBinding, UnaryOp};
+        use rtdb_value::{logical::{LogicalType, ScalarType}, ordered::StructFields};
+
+        let declaration = IndexDeclaration {
+            table: TableRef::new("public", "places"), name: "geo".into(), kind: SPATIAL_KIND,
+            columns: vec!["geometry".into()], partition_columns: vec!["zone".into()],
+            generation: 1, spec: SpatialSpec { encoding: TAGGED_WKB_V1.into() }.encode().unwrap(),
+        };
+        let field = |id, name: &str, ty| Field {
+            id: ColumnId(id), name: name.into(), data_type: LogicalType::Scalar(ty).maybe(),
+            qualifier: None, qualified_only: false, unnamed: false,
+        };
+        let columns = [field(0, "geometry", ScalarType::Binary), field(1, "zone", ScalarType::I64)];
+        let table = TableBinding::new(
+            QualifiedTable { database: "rtdb".into(), table: declaration.table.clone() }, None,
+            columns.iter().map(|field| (field.name.clone(), field.data_type.clone())).collect::<StructFields<_>>(),
+        );
+        let claims = |predicates: &[Expr], order_by: Option<&[SortExpr]>, bounded_sort| {
+            SpatialClaimProvider.propose(&ClaimContext {
+                table: &table, columns: &columns, predicates, order_by, bounded_sort,
+                top_k: if bounded_sort && predicates.is_empty() { Some(3) } else { None },
+                declarations: std::slice::from_ref(&declaration),
+            })
+        };
+        let parameter = |index, ty| Expr::Parameter { index, data_type: LogicalType::Scalar(ty) };
+        let column = columns[0].expression();
+        let probe = parameter(0, ScalarType::Binary);
+        let zone = Expr::binary(BinaryOp::Eq, columns[1].expression(), parameter(1, ScalarType::I64));
+        let filters = vec![vec![Fixed::Parameter(ParameterIndex(1))]];
+        for (scalar, forward, reverse) in [
+            (ScalarId::StContains, "contains", "within"),
+            (ScalarId::StWithin, "within", "contains"),
+            (ScalarId::StCovers, "covers", "covered_by"),
+            (ScalarId::StCoveredBy, "covered_by", "covers"),
+            (ScalarId::StIntersects, "intersects", "intersects"),
+            (ScalarId::StTouches, "touches", "touches"),
+            (ScalarId::StCrosses, "crosses", "crosses"),
+            (ScalarId::StOverlaps, "overlaps", "overlaps"),
+            (ScalarId::StEquals, "equals", "equals"),
+            (ScalarId::StDWithin, "within_distance", "within_distance"),
+        ] {
+            for (a, b, name) in [(&column, &probe, forward), (&probe, &column, reverse)] {
+                let mut args = vec![a.clone(), b.clone()];
+                let within = scalar == ScalarId::StDWithin;
+                if within { args.push(parameter(2, ScalarType::F64)); }
+                let call = Expr::call(scalar, args).unwrap();
+                let both = Expr::binary(BinaryOp::And, zone.clone(), call.clone());
+                let proposed = claims(&[both], None, false);
+                let [claim] = proposed.as_slice() else { panic!("no claim for {scalar:?}") };
+                assert_eq!(claim.shape, ClaimShape::Narrow);
+                let payload = SpatialClaimPayload::decode(&claim.payload, 1).unwrap();
+                assert_eq!(payload.region, Fixed::Parameter(ParameterIndex(0)));
+                assert_eq!(payload.operation, Fixed::Literal(SpatialLiteral::Text(name.into())));
+                assert_eq!(payload.radius, within.then_some(Fixed::Parameter(ParameterIndex(2))));
+                assert_eq!(payload.filters, filters);
+                assert!(claims(&[Expr::unary(UnaryOp::Not, call.clone())], None, false).is_empty());
+                assert!(claims(&[Expr::binary(BinaryOp::Or, call, zone.clone())], None, false).is_empty());
+            }
+        }
+        for scalar in [ScalarId::StDistance, ScalarId::SpatialDistance] {
+            for target in [probe.clone(), Expr::Literal(Value::Binary(vec![0, 1, 3, 0, 0, 0, 0, 0, 0, 0]))] {
+                for args in [vec![column.clone(), target.clone()], vec![target.clone(), column.clone()]] {
+                    let expr = Expr::call(scalar, args).unwrap();
+                    let order = |descending, nulls_first| [SortExpr { expr: expr.clone(), descending, nulls_first }];
+                    for predicates in [vec![], vec![zone.clone()]] {
+                        let proposed = claims(&predicates, Some(&order(false, false)), true);
+                        let [claim] = proposed.as_slice() else { panic!("no ordered claim") };
+                        assert_eq!(claim.shape, ordered_shape(&order(false, false)[0]));
+                        let payload = SpatialClaimPayload::decode(&claim.payload, 1).unwrap();
+                        assert_eq!(payload.filters[0].is_empty(), predicates.is_empty());
+                        assert_eq!(Some(payload.region), operand(&target));
+                        assert!(claims(&predicates, Some(&order(false, false)), false).is_empty());
+                        assert!(claims(&predicates, Some(&order(true, false)), true).is_empty());
+                        assert!(claims(&predicates, Some(&order(false, true)), true).is_empty());
+                    }
+                }
+            }
+            let varying = Expr::call(scalar, vec![column.clone(), column.clone()]).unwrap();
+            let order = [SortExpr { expr: varying, descending: false, nulls_first: false }];
+            assert!(claims(&[], Some(&order), true).is_empty());
+        }
     }
 
     #[test]

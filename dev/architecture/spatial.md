@@ -12,7 +12,9 @@ The same kernel owns the spatial operation grammar, typed operand evaluation, ra
 Native value and WKB inputs share admission through borrowed views.
 Cube-face cell covers supply both index keys and geometry generator covers.
 `rtdb-sql-indexes` claims a `spatial_match(column, region, operation[, radius])` conjunct whose operands are literals or bound parameters as a narrow access.
-Every SQL spatial claim with a usable cover seeks its half-open posting ranges and the residual prefix at each owned place.
+The same path handles positive conjuncts using `ST_Intersects`, `ST_Contains`, `ST_Within`, `ST_Covers`, `ST_CoveredBy`, `ST_Touches`, `ST_Crosses`, `ST_Overlaps`, `ST_Equals` and `ST_DWithin`.
+A stored right operand reverses containment or coverage for the cover while SQL evaluates the original call.
+Every narrowing SQL spatial claim with a usable cover seeks its half-open posting ranges and the residual prefix at each owned place.
 The section fetch for the home place spans the envelope of those ranges, while the posting iterator skips the gaps.
 The catalog's `partition_columns` populate `Projection.filters` in declaration order.
 Both covering and residual postings carry their SQL atoms before the expiry trailer.
@@ -42,6 +44,22 @@ A miss followed by a seam hit must still nominate the IID, while two hits need o
 Success requires every planned read slot, including when the residual rejects every row.
 The scan still visits the posting ranges, with at most one candidate set entry per in-scope IID.
 Signed sections use the shared file repair and erasure path.
+
+### SQL distance ordering and geometry values
+
+`ST_Distance` and two-argument `spatial_distance` measure either operand order on WGS84.
+A literal limit and an ascending first distance key with nulls last permit an ordered claim for a literal or bound target.
+A filter preserves that opportunity while clearing the posting count cutoff.
+The reader holds the captured sections and seeks fresh class and cell intervals in expanding rings, starting at 100 metres and growing fourfold.
+The first ring includes residual postings and every ring tests inline filters before admitting a distinct IID.
+The preceding closed radius bounds the next nominations, with IID ordering within a ring.
+Exhausting the cover budget or reaching the global distance bound drains all remaining keys, including empties.
+The executor filters indexed windows to present occurrences and merges a lazy null-only primary scan, so historical occurrences of one IID stay disjoint.
+The final SQL sort evaluates exact distances, ties, offset and fetch.
+
+`ST_Area` and `ST_Length` measure square metres and metres respectively and share the null-on-empty distance rule.
+`ST_Centroid` computes the centre of the highest-dimensional support and `ST_Envelope` bounds stored longitude and latitude coordinates.
+`ST_GeomFromWKB` admits ISO WKB as WGS84 XY and `ST_AsWKB` returns canonical bytes, dropping observation metadata.
 
 `SpatialImage::Tagged` posts a dedicated empty key, unlike null, which has no SQL posting.
 The exact topology owner `relation::empty_pair` accepts two empty geometries for equality.

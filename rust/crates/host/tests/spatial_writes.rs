@@ -191,6 +191,15 @@ async fn spatial_reads_seek_compacted_and_live_postings_with_any_subset_of_decla
     let filtered = "SELECT _id FROM areas WHERE SPATIAL_MATCH(shape, ?, 'intersects') AND district = ? AND band IN (1, ?)";
     let args = || vec![Value::Binary(polygon(&INSIDE)), Value::Utf8("a".into()), Value::I64(2)];
     assert_eq!(ids(session.query_sql(filtered, args()).await.unwrap()).await, [1]);
+    for relation in [
+        "ST_Contains(shape, ?)", "ST_Within(?, shape)", "ST_Covers(shape, ?)", "ST_CoveredBy(?, shape)",
+        "ST_Intersects(?, shape)",
+    ] {
+        let sql = format!("SELECT _id FROM areas WHERE {relation} AND district = ? AND band IN (1, ?)");
+        assert_eq!(ids(session.query_sql(&sql, args()).await.unwrap()).await, [1], "{relation}");
+    }
+    let converse = "SELECT _id FROM areas WHERE ST_Contains(?, shape) AND district = ? AND band IN (1, ?)";
+    assert!(ids(session.query_sql(converse, args()).await.unwrap()).await.is_empty());
     let equals = "SELECT _id FROM areas WHERE SPATIAL_MATCH(shape, ?, 'equals') AND band = 2";
     assert_eq!(ids(session.query_sql(equals, vec![empty.clone()]).await.unwrap()).await, [4]);
     let intersects = "SELECT _id FROM areas WHERE SPATIAL_MATCH(shape, ?, 'intersects')";
@@ -240,6 +249,89 @@ async fn spatial_reads_seek_compacted_and_live_postings_with_any_subset_of_decla
         },
     };
     assert_eq!(error.code, rtdb_value::errors::INVALID_GEOMETRY);
+    drop(session);
+    placed.stop().await;
+}
+
+#[tokio::test]
+async fn sql_spatial_orders_resolved_distances_then_nulls_and_rechecks_inline_filters() {
+    let placed = Placed::start(local()).await;
+    let declared = placed.transact("rtdb", [CatalogEffect::Declare {
+        table: TableRef::new("public", "places"),
+        change: Declaration::SideIndex(SideIndexDeclaration {
+            prepare: None, name: "places_shape".into(), kind: SPATIAL_KIND, columns: vec!["shape".into()],
+            partition_columns: vec!["district".into()],
+            spec: SpatialSpec { encoding: TAGGED_WKB_V1.into() }.encode().unwrap(),
+        }),
+    }]).await;
+    assert!(matches!(declared.outcome, rtdb_tx_contract::transaction_api::settlement::Outcome::Then));
+    let point = |x: f64| {
+        let mut bytes = vec![0, 1, 1, 0, 0, 0];
+        bytes.extend_from_slice(&x.to_le_bytes());
+        bytes.extend_from_slice(&0f64.to_le_bytes());
+        Value::Binary(bytes)
+    };
+    let row = |id, district, shape| StructFields::from([
+        ("_id".into(), Value::I64(id)), ("district".into(), Value::I64(district)), ("shape".into(), shape),
+    ]);
+    let empty = Value::Binary(vec![0, 1, 3, 0, 0, 0, 0, 0, 0, 0]);
+    placed.put("rtdb", "places", vec![
+        row(1, 1, Value::Null), row(2, 1, point(10.)), row(3, 1, empty.clone()),
+        row(4, 2, point(0.)), row(5, 1, point(0.01)),
+    ]).await;
+    placed.flush("rtdb").await;
+    placed.compact_all("rtdb").await;
+    placed.put("rtdb", "places", vec![row(6, 1, point(0.01))]).await;
+    let mut session = placed.node.session("rtdb", placed::eraser().await).unwrap();
+    async fn ordered(mut cursor: QueryCursor) -> Vec<i64> {
+        let mut out = vec![];
+        while let Some(batch) = cursor.next_batch().await.unwrap() {
+            let batch = batch.as_record_batch();
+            for row in 0..batch.num_rows() {
+                let Value::I64(id) = read_value(batch.schema().field(0), batch.column(0).as_ref(), row).unwrap()
+                    else { panic!("expected an integer id") };
+                out.push(id);
+            }
+        }
+        out
+    }
+    for distance in ["ST_Distance(shape, ?)", "ST_Distance(?, shape)", "spatial_distance(shape, ?)", "spatial_distance(?, shape)"] {
+        let all = format!("SELECT _id FROM places ORDER BY {distance} ASC NULLS LAST, _id LIMIT 8");
+        assert_eq!(ordered(session.query_sql(&all, vec![point(0.)]).await.unwrap()).await, [4, 5, 6, 2, 1, 3]);
+        let filtered = format!("SELECT _id FROM places WHERE district = ? ORDER BY {distance}, _id LIMIT 2");
+        let args = || vec![Value::I64(1), point(0.)];
+        assert_eq!(ordered(session.query_sql(&filtered, args()).await.unwrap()).await, [5, 6]);
+        let mut explain = session.query_sql(&format!("EXPLAIN ANALYZE {filtered}"), args()).await.unwrap();
+        let mut claimed = false;
+        while let Some(batch) = explain.next_batch().await.unwrap() {
+            let batch = batch.as_record_batch();
+            for row in 0..batch.num_rows() {
+                if let Value::Struct(scan) = read_value(batch.schema().field(2), batch.column(2).as_ref(), row).unwrap() {
+                    claimed |= scan.get("scan_access_path") == Some(&Value::Utf8("side-index".into()));
+                }
+            }
+        }
+        assert!(claimed, "{filtered}");
+    }
+    for (order, expected) in [
+        ("ASC NULLS FIRST", vec![1, 3]), ("DESC NULLS LAST", vec![2, 5]), ("ASC NULLS LAST", vec![4, 5]),
+    ] {
+        let sql = format!("SELECT _id FROM places ORDER BY ST_Distance(shape, ?) {order}, _id LIMIT 2");
+        assert_eq!(ordered(session.query_sql(&sql, vec![point(0.)]).await.unwrap()).await, expected);
+    }
+    let all_null = "SELECT _id FROM places ORDER BY ST_Distance(shape, ?), _id LIMIT 3 OFFSET 1";
+    assert_eq!(ordered(session.query_sql(all_null, vec![empty.clone()]).await.unwrap()).await, [2, 3, 4]);
+    let near = "SELECT _id FROM places WHERE ST_DWithin(?, shape, ?) AND district = 1";
+    assert_eq!(ids(session.query_sql(near, vec![point(0.), Value::F64(1200.)]).await.unwrap()).await, [5, 6]);
+    let equals = "SELECT _id FROM places WHERE ST_Equals(?, shape)";
+    assert_eq!(ids(session.query_sql(equals, vec![empty]).await.unwrap()).await, [3]);
+    let negated = "SELECT _id FROM places WHERE NOT ST_Intersects(shape, ?) OR shape IS NULL";
+    assert_eq!(ids(session.query_sql(negated, vec![point(0.)]).await.unwrap()).await, [1, 2, 3, 5, 6]);
+    placed.put("rtdb", "places", vec![row(4, 1, Value::Null)]).await;
+    let history = "SELECT _id, ST_Distance(shape, ?) AS d FROM places FOR ALL SYSTEM_TIME ORDER BY d, _id LIMIT 10";
+    assert_eq!(ordered(session.query_sql(history, vec![point(0.)]).await.unwrap()).await, [4, 5, 6, 2, 1, 3, 4]);
+    let current = "SELECT _id FROM places WHERE district = 1 ORDER BY spatial_distance(shape, ?), _id LIMIT 10";
+    assert_eq!(ordered(session.query_sql(current, vec![point(0.)]).await.unwrap()).await, [5, 6, 2, 1, 3, 4]);
     drop(session);
     placed.stop().await;
 }

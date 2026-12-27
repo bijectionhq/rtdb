@@ -2,7 +2,6 @@ use std::sync::Arc;
 
 #[cfg(test)]
 use std::collections::BTreeMap;
-#[cfg(test)]
 use rtdb_plan::RelationNode;
 use rtdb_value::numeric::integer;
 use rtdb_columnar::BoxBatchCursor;
@@ -254,6 +253,25 @@ async fn open_filter(
     Ok(Some(retain_batch_state(filter, charge)))
 }
 
+fn distance_key(expr: &Expr) -> bool {
+    matches!(expr, Expr::Call { dispatch, .. }
+        if matches!(dispatch.scalar_id(), rtdb_plan::ScalarId::StDistance | rtdb_plan::ScalarId::SpatialDistance))
+}
+
+/// Claim attachment has already substituted these projections into the sort key.
+/// Stop at the same barriers so a bound cannot escape into a different sort.
+fn projects_distance(mut relation: &Relation) -> bool {
+    loop {
+        match relation.node() {
+            RelationNode::Project { input, .. } | RelationNode::Extend { input, .. }
+            | RelationNode::Rename { input, .. } | RelationNode::Filter { input, .. } => relation = input,
+            RelationNode::Scan(scan) => return matches!(scan.access.claim().map(|claim| &claim.shape),
+                Some(rtdb_plan::ClaimShape::Ordered { order_key, .. }) if distance_key(order_key)),
+            _ => return false,
+        }
+    }
+}
+
 async fn open_projection(runtime: Arc<EmittedRelation>, execution: Execution, pushdowns: Option<Arc<Pushdowns>>) -> Opened {
     let template = runtime.operators().template(|| operator_template(&runtime))?;
     let OperatorTemplate::Project { positions, expressions: projections } = template.as_ref() else { return Err(template_mismatch()); };
@@ -262,7 +280,8 @@ async fn open_projection(runtime: Arc<EmittedRelation>, execution: Execution, pu
         Some(positions) => Box::new(BatchProject::shared(batches, Arc::clone(positions), Arc::clone(&execution.context.memory))
             .preserving_remaining(!positions.is_empty())),
         None => Box::new(BatchExpressions::admitted(batches, projections, execution.expressions())
-            .observing(execution.operator_observation())),
+            .observing(execution.operator_observation())
+            .preserving_remaining(projects_distance(runtime.relation()))),
     };
     Ok(Some(batches))
 }
@@ -275,7 +294,7 @@ async fn open_extension(
     let Some(batches) = open_child(&runtime, 0, &execution, pushdowns.as_ref()).await? else { return Ok(None); };
     let extended = BatchExpressions::admitted(batches, projections, execution.expressions())
         .observing(execution.operator_observation())
-        .preserving_remaining(expressions.iter().all(NamedExpr::is_positional));
+        .preserving_remaining(expressions.iter().all(NamedExpr::is_positional) || projects_distance(runtime.relation()));
     Ok(Some(Box::new(extended)))
 }
 
@@ -882,7 +901,9 @@ fn project_sort_keys(
         columns.push(key.expr.clone());
     }
     let output = Schema::new(fields)?;
-    let input = Box::new(BatchExpressions::new(input, schema, columns, execution.expressions())?.validating_input(true));
+    let input = Box::new(BatchExpressions::new(input, schema, columns, execution.expressions())?
+        .validating_input(true)
+        .preserving_remaining(order_by.first().is_some_and(|key| distance_key(&key.expr))));
     Ok((BatchInput::projected(input), output, order))
 }
 

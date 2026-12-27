@@ -243,7 +243,7 @@ fn a_call_with_more_arguments_than_its_function_reads_is_refused() {
     use rtdb_plan::ScalarId as S;
 
     for (id, least, most) in [
-        (S::SpatialMatch, 3, 4), (S::SpatialDistance, 3, 5), (S::StringToArray, 2, 3), (S::Match, 2, 3),
+        (S::SpatialMatch, 3, 4), (S::SpatialDistance, 2, 5), (S::StringToArray, 2, 3), (S::Match, 2, 3),
         (S::SearchLength, 1, 2), (S::SearchTokenCount, 1, 2), (S::SearchTerms, 1, 2), (S::SearchTermMatches, 2, 3),
         (S::PgGetExpr, 2, 3), (S::PgGetIndexdef, 1, 3), (S::HasTablePrivilege, 2, 3), (S::HasSchemaPrivilege, 2, 3),
         (S::HasAnyColumnPrivilege, 2, 3),

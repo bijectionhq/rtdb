@@ -32,7 +32,11 @@ entity SpatialPostings {
 }
 
 value SpatialClaimOperands {
-    -- The region, operation and radius of the claimed spatial_match conjunct are resolved at the read.
+    -- The region, operation and radius of a spatial_match or positive ST predicate conjunct are resolved at the read.
+    -- A stored right operand exchanges Contains with Within and Covers with CoveredBy.
+    -- Intersects, Touches, Crosses, Overlaps, Equals and DWithin retain their operation in either order.
+    -- Null operands propagate null and empty geometries follow the exact topology rules.
+    -- DWithin includes the boundary of a finite nonnegative radius in metres and returns false for an empty geometry.
     -- Only spatial_distance takes an exclusive lower bound after the radius; spatial_match with a fifth argument is refused.
     has_cover: Boolean
 }
@@ -69,6 +73,13 @@ rule SpatialCandidatesNarrowExactResolution {
     -- A non-null location without a derivable cover contributes a residual posting subject to the same inline tests.
     -- An operation without a usable cover visits every indexed non-null location.
     -- Exact refinement rechecks all SQL predicates on the resolved rows at the same cut.
+    -- A bounded ascending distance sort with nulls last may seek expanding covers around a fixed geometry.
+    -- Each ring seeks the intervals outside all previous covers and the first ring also seeks residuals.
+    -- The previous successful radius bounds unseen distances from below, including when preparation fails and the reader drains the remaining keys.
+    -- An empty geometry has a posting and a null score.
+    -- A null column has no posting, so a separate primary scan supplies only null occurrences at the same cut.
+    -- The indexed stream supplies only present occurrences, even when both kinds share an IID.
+    -- Only the final sort can stop the stream after exact evaluation, residual filtering and tie comparison.
     when: SpatialScanExecuted(postings, snapshot, candidates, visible_matches)
     -- A missing or damaged file section is rebuilt from the captured history or the scan refuses.
     -- The geometry premise concerns intersecting keys, independent of signed visibility or IID nomination.

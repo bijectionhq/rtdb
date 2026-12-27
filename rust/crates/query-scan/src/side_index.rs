@@ -33,6 +33,14 @@ pub struct OrderedEntry {
 
 pub type OrderedStream = BoxStream<'static, Result<OrderedEntry>>;
 
+/// A producer can certify the next bound before doing the work to find another IID.
+pub enum OrderedStep {
+    Entry(OrderedEntry),
+    Frontier(OrderBound),
+}
+
+pub type OrderedSteps = BoxStream<'static, Result<OrderedStep>>;
+
 /// Exact SQL access only. A recall-only probe cannot supply either answer.
 /// Visibility and residual evaluation stay with the scan.
 pub enum IndexAnswer {
@@ -40,6 +48,9 @@ pub enum IndexAnswer {
     Candidates(CandidateIids),
     /// One nomination per IID across windows, with sound remaining bounds for the requested order.
     Ordered(OrderedStream),
+    /// The order expression is NULL on a missing or NULL column, which has no posting.
+    /// Resolve non-null occurrences from the stream and merge a separate primary NULL suffix.
+    OrderedNonNull { stream: OrderedSteps, column: rtdb_plan::ColumnId },
 }
 
 /// Which signed nominations can witness a rank before row resolution.

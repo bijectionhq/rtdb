@@ -2654,6 +2654,8 @@ rule CandidatesNarrowResolution {
     -- A failed selected read cannot certify absence.
     -- An absent ordered bound visits the entire place prefix.
     -- Document fallback visits its document family.
+    -- A sparse SQL distance order merges indexed present occurrences with a null-only primary suffix at the same cut.
+    -- Both paths apply the same IID confinement and residual predicates.
     -- Duplicate postings nominate a key once.
     -- Each delivered group retains the sequence of visible true occurrences in its unrestricted reference group.
     -- Successful exact resolution covers every visible match of the unrestricted reference within the admitted scope.

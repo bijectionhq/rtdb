@@ -41,6 +41,8 @@ pub struct ClaimContext<'a> {
     pub columns: &'a [Field],
     pub predicates: &'a [Expr],
     pub order_by: Option<&'a [SortExpr]>,
+    /// A finite sort requested this order, even if a filter prevents a posting count cutoff.
+    pub bounded_sort: bool,
     /// The literal offset plus fetch for an unfiltered bounded sort.
     pub top_k: Option<usize>,
     pub declarations: &'a [IndexDeclaration],
@@ -97,7 +99,7 @@ pub fn attach_claims(
     providers: &[&dyn ClaimProvider],
     declarations: &BTreeMap<crate::QualifiedTable, Vec<IndexDeclaration>>,
 ) -> Result<Arc<Relation>> {
-    attach_claims_inner(relation, providers, declarations, None)
+    attach_claims_inner(relation, providers, declarations, None, false)
 }
 
 fn literal_top_k(offset: Option<&Expr>, fetch: Option<&Expr>) -> Option<usize> {
@@ -113,6 +115,7 @@ fn attach_claims_inner(
     providers: &[&dyn ClaimProvider],
     declarations: &BTreeMap<crate::QualifiedTable, Vec<IndexDeclaration>>,
     order: Option<(&[SortExpr], Option<usize>)>,
+    bounded_sort: bool,
 ) -> Result<Arc<Relation>> {
     stacker::maybe_grow(256 * 1024, 2 * 1024 * 1024, || {
         let translated;
@@ -137,6 +140,7 @@ fn attach_claims_inner(
                     columns: &scan.columns,
                     predicates: &scan.predicates,
                     order_by: order.map(|(keys, _)| keys),
+                    bounded_sort,
                     top_k: scan_rows(scan.predicates.len(), scan.access.points().is_some(), order.and_then(|(_, count)| count)),
                     declarations: declarations.get(&scan.table.name).map(Vec::as_slice).unwrap_or_default(),
                 };
@@ -156,9 +160,14 @@ fn attach_claims_inner(
             | RelationNode::Set { .. } | RelationNode::Unnest { .. } | RelationNode::PatchGaps { .. }
             | RelationNode::Effect { .. } => OrderStep::Stop,
         };
+        let bounded_sort = match &step {
+            OrderStep::Sort(_, count) => count.is_some_and(|rows| rows > 0),
+            OrderStep::Filter | OrderStep::Project(_) => bounded_sort,
+            OrderStep::Stop => false,
+        };
         let request = child_order(order, step);
         crate::with_children(&relation, |child| {
-            attach_claims_inner(Arc::clone(child), providers, declarations, request)
+            attach_claims_inner(Arc::clone(child), providers, declarations, request, bounded_sort)
         })
     })
 }
@@ -285,7 +294,7 @@ mod tests {
                     nulls_first: first.nulls_first,
                 },
                 cost: 10,
-                payload: vec![context.top_k.unwrap_or(0) as u8],
+                payload: vec![context.top_k.unwrap_or(0) as u8, u8::from(context.bounded_sort)],
             }]
         }
     }
@@ -329,7 +338,7 @@ mod tests {
             columns: &[],
             predicates: &[],
             order_by: None,
-            top_k: None,
+            bounded_sort: false, top_k: None,
             declarations: &declarations,
         };
         assert_eq!(select_claim(&[&a, &b], &context), Some(cheap.clone()));
@@ -436,6 +445,19 @@ mod tests {
         assert!(Arc::ptr_eq(&untouched, &top_k));
         table.database = "xtdb".into();
         let declarations = BTreeMap::from([(table, vec![declaration])]);
+        let RelationNode::SortLimit { input, order_by, offset, fetch } = top_k.node() else { panic!() };
+        let filtered = Arc::new(Arc::clone(input).filter(Expr::Literal(Value::Bool(true))).unwrap());
+        for (limit, expected) in [(fetch.clone(), 1), (None, 0)] {
+            let sorted = Arc::new(Relation::new(filtered.schema().clone(), RelationNode::SortLimit {
+                input: Arc::clone(&filtered), order_by: order_by.clone(), offset: offset.clone(), fetch: limit,
+            }).unwrap());
+            let attached = attach_claims(sorted, &[&provider], &declarations).unwrap();
+            let RelationNode::SortLimit { input, .. } = attached.node() else { panic!() };
+            let RelationNode::Filter { input, .. } = input.node() else { panic!() };
+            let RelationNode::Project { input, .. } = input.node() else { panic!() };
+            let RelationNode::Scan(scan) = input.node() else { panic!() };
+            assert_eq!(scan.access.claim().unwrap().payload, [0, expected]);
+        }
         let attached = attach_claims(top_k, &[&provider], &declarations).unwrap();
         let replaced = StaticProvider { kind: KindId::literal("search"), claim: None };
         let cleared = attach_claims(Arc::clone(&attached), &[&replaced], &declarations).unwrap();
@@ -448,7 +470,7 @@ mod tests {
         let RelationNode::Scan(attached_scan) = input.node() else { panic!("expected Scan"); };
         let claim = attached_scan.access.claim().expect("ordered claim attached across Project");
         assert_eq!(claim.declaration_name, "docs_body");
-        assert_eq!(claim.payload, [17]);
+        assert_eq!(claim.payload, [17, 1]);
         assert!(matches!(claim.shape, ClaimShape::Ordered { descending: true, .. }));
     }
 }

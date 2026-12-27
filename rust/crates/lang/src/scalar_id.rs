@@ -62,6 +62,8 @@ pub enum ScalarId {
     // Spatial (pure rtdb-geometry)
     SpatialMatch, SpatialDistance,
     StContains, StIntersects, StWithin, StDistance, StArea, StLength, StAsText, StGeomFromText,
+    StCoveredBy, StCovers, StTouches, StCrosses, StOverlaps, StEquals, StDWithin,
+    StCentroid, StEnvelope, StGeomFromWkb, StAsWkb,
     // Volatile & effects
     Random, GenRandomUuid,
     Sleep,
