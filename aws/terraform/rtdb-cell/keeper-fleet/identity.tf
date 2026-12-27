@@ -1,6 +1,4 @@
 locals {
-  pool_register_prefix = "registers/rtdb/pool/"
-  pool_binding_suffix  = "/pool-create/rtdb-cell/pool-domain/domain"
   keeper_directory_prefix = "dir/${var.cell}/${var.storage_domain}/"
   keeper_prefix        = "hint/${var.cell}/"
   source_instance = {
@@ -103,7 +101,8 @@ resource "aws_iam_role_policy" "keeper" {
   })
 }
 
-# Keepers discover pool bindings and maintain owner-feed directories in the cell storage domain.
+# Keepers maintain their hints and the owner-feed directories of the cell storage domain. The cell root adds the reads of
+# its own pool bindings to this role (`rtdb-cell/keepers.tf`).
 resource "aws_iam_role_policy" "keeper_registers" {
   name = "logkeeper-registers"
   role = aws_iam_role.keeper.name
@@ -129,22 +128,6 @@ resource "aws_iam_role_policy" "keeper_registers" {
         Effect   = "Allow"
         Action   = ["s3:GetObject", "s3:PutObject"]
         Resource = "${local.registers_arn}/${local.keeper_directory_prefix}*"
-      },
-      {
-        Sid      = "FindKeeperPoolBindings"
-        Effect   = "Allow"
-        Action   = "s3:ListBucket"
-        Resource = local.registers_arn
-        Condition = {
-          StringEquals = { "s3:delimiter" = "/" }
-          StringLike   = { "s3:prefix" = [local.pool_register_prefix, "${local.pool_register_prefix}*${local.pool_binding_suffix}"] }
-        }
-      },
-      {
-        Sid      = "ReadKeeperPoolBindings"
-        Effect   = "Allow"
-        Action   = "s3:GetObject"
-        Resource = "${local.registers_arn}/${local.pool_register_prefix}*${local.pool_binding_suffix}"
       },
     ]
   })

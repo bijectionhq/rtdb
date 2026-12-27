@@ -172,6 +172,12 @@ locals {
   member_ou = var.cell_accounts == null ? null : reverse(split("/", trimsuffix(var.cell_accounts.organization_path, "/")))[0]
   member_roles = toset(["node", "worker", "follower"])
   pool_tag     = "$${aws:PrincipalTag/rtdb_pool}"
+  # The task roles of every member account's pools, for a resource policy outside this module. IAM fills in the caller's
+  # account, so a member matches only its own pools, which are named `m-<account>-...`.
+  member_role_patterns = {
+    for role in (var.cell_accounts == null ? toset([]) : local.member_roles) :
+    role => "arn:${local.partition}:iam::*:role/rtdb.${var.cell}.m-$${aws:PrincipalAccount}-*.${role}"
+  }
   # A member cannot act as the home or another member account's pool, even with its own IAM administrator.
   member_conditions = {
     for role in (var.cell_accounts == null ? toset([]) : local.member_roles) : role => {

@@ -57,6 +57,7 @@ variables {
   image_repository_name     = "logkeeper"
   image_digest              = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
   registers_bucket_name     = "rtdb-registers"
+  pool_bindings             = { prefix = "registers/rtdb/pool/", suffix = "/pool-create/rtdb-cell/pool-domain/domain" }
   key_buckets               = { primary = "rtdb-keys", secondary = "rtdb-keys-replica", secondary_region = "eu-central-1" }
   issuer = {
     url          = "https://issuer.lambda-url.eu-west-1.on.aws/"
@@ -159,18 +160,18 @@ run "keeper_hints_and_directories_stay_in_the_cell_and_storage_domain" {
     condition = (
       aws_iam_role_policy.keeper_registers.role == aws_iam_role.keeper.name &&
       toset(jsondecode(aws_iam_role_policy.keeper_registers.policy).Statement[*].Sid) ==
-      toset(["KeeperHints", "KeeperWritesAreConditional", "KeeperAdvanceDirectory", "FindKeeperPoolBindings", "ReadKeeperPoolBindings"]) &&
+      toset(["KeeperHints", "KeeperWritesAreConditional", "KeeperAdvanceDirectory"]) &&
       one([for grant in jsondecode(aws_iam_role_policy.keeper_registers.policy).Statement :
       [grant.Effect, grant.Action, grant.Condition.Null["s3:if-none-match"], grant.Condition.Null["s3:if-match"]] if grant.Sid == "KeeperWritesAreConditional"]) == ["Deny", "s3:PutObject", "true", "true"] &&
       one([for grant in jsondecode(aws_iam_role_policy.keeper_registers.policy).Statement :
       grant.Resource if grant.Sid == "KeeperHints"]) == "arn:aws:s3:::cell.registers/hint/c1/*" &&
       one([for grant in jsondecode(aws_iam_role_policy.keeper_registers.policy).Statement :
       grant.Resource if grant.Sid == "KeeperAdvanceDirectory"]) == "arn:aws:s3:::cell.registers/dir/c1/d1/*" &&
-      one([for grant in jsondecode(aws_iam_role_policy.keeper_registers.policy).Statement :
-      grant.Resource if grant.Sid == "ReadKeeperPoolBindings"]) == "arn:aws:s3:::cell.registers/registers/rtdb/pool/*/pool-create/rtdb-cell/pool-domain/domain" &&
+      local.keeper_deployment.pool_register_prefix == var.pool_bindings.prefix &&
+      local.keeper_deployment.pool_binding_suffix == var.pool_bindings.suffix &&
       length(aws_iam_role_policy.keeper_registers.policy) <= 10240
     )
-    error_message = "The keeper role grants constant-size access to the cell's hints, domain directories and durable pool bindings."
+    error_message = "The keeper role grants constant-size access to the cell's hints and domain directories, and the host reads pool bindings where the caller says."
   }
 
   assert {

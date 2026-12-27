@@ -10,6 +10,9 @@
 //!   rendered from it.
 //! - S3 uses the domain key for every object that it writes or reads in these buckets. The script derives those two rights.
 //!
+//! - What `logkeeper-server` itself sends is Logkeeper's to say, in its `server/src/storage_rights.rs`. [`LOGKEEPER_KEEPER`]
+//!   repeats those rows and nothing else does. The script compares the two at the revision that `keeper-fleet/UPSTREAM` pins.
+//!
 //! The script reads the text, so keep one row on one line.
 
 use rtdb_s3::acts::Act;
@@ -120,7 +123,8 @@ const WRAP: &[Act] = &[Act::Encrypt, Act::Decrypt];
 const WITNESS_READ: &[Act] = &[Act::GetItem];
 const WITNESS_WRITE: &[Act] = &[Act::GetItem, Act::PutItem];
 
-/// Every act that a role can send to a place.
+/// Every act that RTDB's own code can send to a place. For a keeper that is `keeper-fleet/keeper.sh` alone, which finds the
+/// pools bound to the cell's domain.
 pub const TABLE: &[(Role, Place, &[Act])] = &[
     (Role::Node, Place::Data, OPEN_STORE),
     (Role::Node, Place::Data, READ_STORE),
@@ -186,10 +190,14 @@ pub const TABLE: &[(Role, Place, &[Act])] = &[
     (Role::RecoveryControl, Place::SourceWitnessCell, WITNESS_WRITE),
     (Role::LossReader, Place::History, LIST),
     (Role::LossReader, Place::History, READ),
-    (Role::Keeper, Place::KeeperHints, REPLACE),
-    (Role::Keeper, Place::KeeperDirectories, REPLACE),
     (Role::Keeper, Place::PoolNames, LIST),
     (Role::Keeper, Place::PoolBindings, LIST),
     (Role::Keeper, Place::PoolBindings, READ),
+];
+
+/// Logkeeper's own table of what `logkeeper-server` sends, in the names of this file. Change it only with Logkeeper's.
+pub const LOGKEEPER_KEEPER: &[(Role, Place, &[Act])] = &[
+    (Role::Keeper, Place::KeeperHints, REPLACE),
+    (Role::Keeper, Place::KeeperDirectories, REPLACE),
     (Role::Keeper, Place::SegmentKeys, LABEL),
 ];

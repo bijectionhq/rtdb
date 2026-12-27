@@ -136,6 +136,28 @@ output "registers" {
   }
 }
 
+output "role_patterns" {
+  description = <<-EOT
+    The ARN patterns of the cell's pool task roles, for `ArnLike` on `aws:PrincipalArn` in a policy outside this module.
+    `node` matches every pool's node role. `members` has one pattern each for the node, worker and follower roles of the
+    member accounts' pools, and is empty without `cell_accounts`. A member pattern holds the IAM variable
+    `aws:PrincipalAccount`, so a member account matches only its own pools. Its administrator can still name a role so:
+    the policy must also test the organization path and refuse the home account.
+  EOT
+  value = {
+    node    = local.node_pattern
+    members = local.member_role_patterns
+  }
+}
+
+output "alert_rules" {
+  description = "The files of the Prometheus alert rules of this RTDB revision, for the workspace that takes `keepers.metrics`: `rtdb` for its processes and `logkeeper` for the keepers. The paths are below the module's own checkout."
+  value = {
+    rtdb      = "${path.module}/../../../monitoring/rtdb-alerts.yml"
+    logkeeper = "${path.module}/../../../monitoring/logkeeper-alerts.yml"
+  }
+}
+
 output "keepers" {
   description = "The composed Logkeeper module's serving VPC, zones, security group, role and timings. `refreshes` is the input of `aws autoscaling start-instance-refresh --cli-input-json` for each zone (README, \"Keepers\")."
   value = {

@@ -6,6 +6,8 @@
   the process needs. `KNOWN` holds the differences that stay, each with its reason. A known difference that is gone is an error.
 - The Terraform text is read by `terraform_text.py` for one cell, its partner cell and one member account. Terraform does not run.
 - Each act becomes one request, judged as AWS judges it: a denial wins, and across accounts both sides must allow.
+- The rows of `logkeeper-server` repeat Logkeeper's own table. They are compared with it where Cargo has checked out the pinned
+  revision, and the last line says so where it has not.
 - The condition keys of a request are those that AWS documents. This script does not ask AWS.
 """
 
@@ -14,6 +16,7 @@ from collections import Counter
 from fnmatch import fnmatchcase
 from functools import cache
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -23,6 +26,7 @@ from terraform_text import Module, Unknown  # noqa: E402
 
 ACTS = "rust/crates/s3/src/acts.rs"
 TABLE = "rust/crates/deploy/src/storage_rights.rs"
+UPSTREAM = "aws/terraform/rtdb-cell/keeper-fleet/UPSTREAM"
 HOME, PARTNER, MEMBER = "111111111111", "222222222222", "333333333333"
 SERVING, RECOVERY = "eu-west-1", "eu-central-1"
 ORGANIZATION = "o-abcdefghij/r-abcd/ou-abcd-efghijkl/"
@@ -121,6 +125,31 @@ def code_faults(root, rights, variants, functions, rows):
     return faults
 
 
+# Logkeeper's names for the acts and the places of a keeper, in those of our table.
+KEEPER_ACTS = {"Read": "GetObject", "Label": "HeadObject", "Create": "CreateObject", "Replace": "ReplaceObject"}
+KEEPER_PLACES = {"Hints": "KeeperHints", "PoolDirectories": "KeeperDirectories", "SegmentKeys": "SegmentKeys"}
+
+
+def keeper_table(root):
+    """Logkeeper's own table at the revision that the fleet pins, or None where Cargo has not checked it out."""
+    revision = (root / UPSTREAM).read_text().strip().rpartition("?ref=")[2]
+    checkouts = Path(os.environ.get("CARGO_HOME") or Path.home() / ".cargo") / "git/checkouts"
+    found = next(iter(sorted(checkouts.glob(f"logkeeper-*/{revision[:7]}/server/src/storage_rights.rs"))), None)
+    return found and found.read_text()
+
+
+def keeper_faults(root, theirs):
+    """Every difference between `LOGKEEPER_KEEPER` and Logkeeper's own table."""
+    table = (root / TABLE).read_text()
+    sets = {name: re.findall(r"Act::(\w+)", acts) for name, acts in re.findall(r"^const (\w+): &\[Act\] = &\[([^\]]*)\];$", table, re.M)}
+    ours = {(place, act) for place, name in re.findall(r"^    \(Role::Keeper, Place::(\w+), (\w+)\),$", table[table.index("pub const LOGKEEPER_KEEPER"):], re.M)
+            for act in sets[name]}
+    rows = re.findall(r"^    \(Place::(\w+), &\[([^\]]*)\]\),$", theirs[theirs.index("pub const TABLE"):], re.M)
+    sent = {(KEEPER_PLACES.get(place, place), KEEPER_ACTS.get(act, act)) for place, acts in rows for act in re.findall(r"Act::(\w+)", acts)}
+    return [f"{TABLE}: LOGKEEPER_KEEPER lacks {act} {place}, which logkeeper-server sends" for place, act in sorted(sent - ours)] + [
+        f"{TABLE}: LOGKEEPER_KEEPER has {act} {place}, which logkeeper-server does not send" for place, act in sorted(ours - sent)]
+
+
 def bucket_arn(bucket):
     return f"arn:aws:s3:::{bucket}"
 
@@ -162,6 +191,8 @@ class Cell:
             "storage": {"domain": "main", "prefix": None}, "recovery_region": recovery, "witness_region": "eu-north-1",
             "keepers": {"metrics": None}, "allow_domain_rebind": False, "tags": {}, "recovery_partners": [], "recovery_source": None, **variables,
         }, computed(account, region, recovery))
+        # The fleet names its role, and this reader opens no child module.
+        self.module.memo["keeper_role"] = f"{variables['name']}-keeper"
         local = self.module.local
         self.contract = {
             "account": account, "home_account": account, "cell": variables["cell"], "name": variables["name"], "region": region, "domain": "main",
@@ -297,9 +328,12 @@ def world(root):
         "issuer": {"function_arn": f"arn:aws:lambda:{SERVING}:{HOME}:function:issuer"},
         "key_buckets": {"primary": storage("primary_keys"), "secondary": storage("replica_keys"), "secondary_region": RECOVERY},
     }, computed(HOME, SERVING, RECOVERY))
+    cell, keepers = role_policies(source.module), role_policies(fleet)
+    # The cell adds its own policy to the fleet's role.
+    keepers["src-keeper"] += cell["src-keeper"]
     held = {
-        "keepers": role_policies(fleet),
-        "home": {**role_policies(source.module), **pool(source, HOME, "app")},
+        "keepers": keepers,
+        "home": {**cell, **pool(source, HOME, "app")},
         "member": pool(source, MEMBER, f"m-{MEMBER}-app"),
         "partner": {**role_policies(partner.module), **pool(partner, PARTNER, "recovery")},
     }
@@ -493,6 +527,8 @@ def excess(role, principal, policies, sent, registers, object_rights, faults):
 def check(root):
     rights, variants, functions, rows = rust_sets(root)
     faults = code_faults(root, rights, variants, functions, rows)
+    if theirs := keeper_table(root):
+        faults += keeper_faults(root, theirs)
     found = right_faults(root, rights, rows)
     for (role, what, where), texts in sorted(found.items()):
         if (role, what, where) not in KNOWN:
@@ -511,6 +547,8 @@ def main():
     if faults:
         raise SystemExit(f"{len(faults)} differences between the storage acts and the grants")
     print(f"The storage acts and the grants agree, with {len(KNOWN)} known differences.")
+    if keeper_table(root) is None:
+        print(f"Not compared: LOGKEEPER_KEEPER with Logkeeper's own table, because Cargo has not checked out the revision in {UPSTREAM}.")
 
 
 if __name__ == "__main__":

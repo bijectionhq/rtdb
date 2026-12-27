@@ -83,6 +83,11 @@ locals {
   domain_keys   = [aws_kms_key.domain.arn, aws_kms_replica_key.domain.arn]
   # Every pool's due signing keys, `due-signing/v1/<cell>/<pool>/<version>`, in both key buckets.
   due_signing_objects = [for home in local.key_homes : "${home}/due-signing/v1/${var.cell}/*"]
+  # The start of the key home's wrapping context for those keys, in the hex that KMS conditions compare: the bytes
+  # `rtdb/keyhome/due-signing/v1` and their terminating zero (`rust/crates/unit-store/src/crypt/due_signing.rs`). Terraform
+  # has no function that writes hex. Control alone holds this condition (registers.tf). A pool's node and follower read the
+  # wrapped keys under the same `due-signing/v1` path (rtdb-pool iam.tf) and unwrap them under their domain grant.
+  due_signing_context_hex = "727464622f6b6579686f6d652f6475652d7369676e696e672f763100"
   # `keys/<domain>/<path>` in both key buckets, for each key-home path pattern.
   key_paths = { for name, path in {
     keyrings    = "keyrings/*"

@@ -10713,3 +10713,8 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
 - **feat(ffi): the C interface is v7, with a durable database and four outcomes (unverified)**
   Owes `cargo test --locked -p rtdb-ffi`, which is the first build of the crate, of its generated messages and of its hand-edited `Cargo.lock` entry, and one link on macOS to read the install name (`otool -D`).
   Source review only, beside the header as C11 and C++17 and the Python guards. No test makes a commit of a directory end unknown: that needs a planted fault of the log under `Durable`.
+- **refactor(flight-sql,deploy,pool-feed,terraform): each side of the Logkeeper boundary states its own rules (unverified)**
+  Owes `cargo test --locked -p rtdb-flight-sql --lib`, `cargo test --locked -p rtdb-deploy --lib`, the builds of `rtdb-pool-feed` and `rtdb-host`, and `terraform test` in `aws/terraform/rtdb-cell`, `aws/terraform/rtdb-cell/keeper-fleet` and `aws/terraform/rtdb-pool`.
+  Owes the area `w22_c18_steps` again: five functions, one law and five controls went with the hand-written hex tag of a local hint.
+  Both `Cargo.lock` files were edited by hand. The local `DrainGate` of Flight SQL has tests and no contract, where Logkeeper's has a proof.
+  Left: `LocalHints` still implements `logkeeper::Objects`, since Logkeeper's `FileObjects` is private to `logkeeper-server` and `keyhome::FileKeyBucket` names its files otherwise.

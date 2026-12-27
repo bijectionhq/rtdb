@@ -83,6 +83,8 @@ Remove any old `!CloudWatch` entry from the engine settings when upgrading the i
 | `store_endpoint_service` | The PrivateLink service ID, name, Store host and port for `modules/store-endpoint`, or null unless `ingress.endpoint_service` is set.
 | `identity` | The issuance function's URL and ARN, the CA's ARN, its PEM certificate and chain, and `signing_algorithm`.
 | `registers` | The registers bucket and the control role.
+| `role_patterns` | ARN patterns of the pool task roles for policies outside this module: `node` for every pool's node role, and `members` by process role for the member accounts' pools.
+| `alert_rules` | Paths of the `rtdb` and `logkeeper` alert rule files of this revision.
 | `keepers` | The keepers' serving VPC, zones, security group, role and timings.
 | `storage` | The data bucket, both key buckets and both domain keys.
 | `security_groups` | The Cell-owned node, worker, follower and ingress groups in the serving VPC, and the control group in the home VPC.
@@ -293,6 +295,7 @@ Put that CA back and restart the process, and the database opens again.
 == Keepers
 
 The cell composes its issuer-backed `keeper-fleet` module in `keepers.tf`.
+That file also gives the fleet's role its reads of RTDB's pool bindings, which Logkeeper's module does not know.
 The release manifest records that module's upstream Logkeeper commit alongside the keeper image and pins the effective fleet source through the cell module tree.
 The fleet places one group per regional Availability Zone ID of `keepers.subnet_ids`, at least three.
 Those IDs are the deployment's `keepers.zones` and select the hint prefixes the nodes read under `hint/<cell>/`.

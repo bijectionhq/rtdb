@@ -699,6 +699,10 @@ run "member_head_access_uses_the_cell_storage_domain" {
     error_message = "Node disposal can only retire key-home objects by conditional tombstone and cannot delete their paths."
   }
   assert {
+    condition     = output.role_patterns.members["node"] == "arn:aws:iam::*:role/rtdb.${var.cell}.m-$${aws:PrincipalAccount}-*.node" && length(output.role_patterns.members) == 3
+    error_message = "A policy outside the module can name the member pools' roles without knowing how RTDB names them."
+  }
+  assert {
     condition = (
       length([for statement in jsondecode(aws_s3_bucket_policy.registers.policy).Statement : statement if statement.Sid == "FollowerKeeperHeadsAndHints"]) == 1 &&
       length([for statement in jsondecode(aws_s3_bucket_policy.registers.policy).Statement : statement if contains(["NodeKeeperHeadCreate", "NodeKeeperHeadSwap"], statement.Sid)]) == 2 &&
@@ -893,6 +897,19 @@ run "the_cell_composes_logkeeper_by_zone" {
   assert {
     condition     = strcontains(output.pool_contract.deployment, "zones: [eun1-az1, eun1-az2, eun1-az3]")
     error_message = "Nodes read keeper hints in the zones of the composed keeper groups."
+  }
+  assert {
+    condition = (
+      aws_iam_role_policy.keeper_pool_bindings.role == "rtdb-test-keeper" &&
+      toset(jsondecode(aws_iam_role_policy.keeper_pool_bindings.policy).Statement[*].Sid) == toset(["FindKeeperPoolBindings", "ReadKeeperPoolBindings"]) &&
+      one([for grant in jsondecode(aws_iam_role_policy.keeper_pool_bindings.policy).Statement :
+      grant.Resource if grant.Sid == "ReadKeeperPoolBindings"]) == "${local.registers_arn}/registers/rtdb/pool/*/pool-create/rtdb-cell/pool-domain/domain"
+    )
+    error_message = "The cell gives the fleet's role the reads of its pool bindings and nothing else."
+  }
+  assert {
+    condition     = length(output.role_patterns.members) == 0 && alltrue([for path in values(output.alert_rules) : fileexists(path)])
+    error_message = "A cell without member accounts names no member role, and its alert rule files exist."
   }
   assert {
     condition = (

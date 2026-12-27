@@ -219,8 +219,7 @@ resource "aws_iam_role_policy" "control_due_signing" {
         Resource = local.domain_keys
         Condition = {
           StringEquals = { "kms:EncryptionContext:domain" = local.domain }
-          # Hex of the wrapping context's purpose prefix, including its terminating zero byte.
-          StringLike = { "kms:EncryptionContext:keyhome-context" = "727464622f6b6579686f6d652f6475652d7369676e696e672f763100*" }
+          StringLike   = { "kms:EncryptionContext:keyhome-context" = "${local.due_signing_context_hex}*" }
         }
       },
     ], local.bucket_encryption_write)

@@ -119,6 +119,8 @@ resource "aws_iam_role_policy" "registers" {
   policy   = jsonencode({ Version = "2012-10-17", Statement = local.registers_policy[each.key] })
 }
 
+# The path `due-signing/v1/<cell>/<pool>/` of these statements is the one under which Control creates the keys (rtdb-cell
+# grants.tf, `due_signing_objects`). Control's KMS grant is also tied to their wrapping context (`due_signing_context_hex`).
 # The node's statements scoped to its own pool: its due signing keys in both key buckets, its pool's session-state
 # key, which the first node of the pool stages (create-only) and every node opens.
 # It publishes its metrics, its pool's read demand among them (R13b), to the one CloudWatch namespace the follower

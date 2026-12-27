@@ -28,6 +28,7 @@ module "keepers" {
   trusted_prefix_list_ids = toset([var.trusted_prefix_lists.ipv6])
   registers_bucket_name   = aws_s3_bucket.registers.bucket
   storage_domain          = local.domain
+  pool_bindings           = local.keeper_pool_bindings
   packages_prebaked       = var.keepers.packages_prebaked
   metrics                 = var.keepers.metrics
 
@@ -55,4 +56,42 @@ module "keepers" {
 locals {
   # The zones the keepers run in, one group each: where nodes read keeper hints (the deployment's `keepers.zones`).
   keeper_zones = sort(keys(module.keepers.keeper_groups))
+  # The register that binds a pool to its storage domain, `<prefix><pool><suffix>` in the registers bucket
+  # (`ControlFamily::PoolDomain`). `keeper.sh` lists the pools and reads each binding before it starts a keeper.
+  keeper_pool_bindings = {
+    prefix = "registers/rtdb/pool/"
+    suffix = "/pool-create/rtdb-cell/pool-domain/domain"
+  }
+  # The fleet's role has no path, so its name follows the only slash of its ARN.
+  keeper_role = split("/", module.keepers.keeper_role_arn)[1]
+}
+
+# RTDB's own registers, which Logkeeper's module does not know. A host whose first boot is ahead of this policy asks again.
+resource "aws_iam_role_policy" "keeper_pool_bindings" {
+  name = "rtdb-pool-bindings"
+  role = local.keeper_role
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid      = "FindKeeperPoolBindings"
+        Effect   = "Allow"
+        Action   = "s3:ListBucket"
+        Resource = local.registers_arn
+        Condition = {
+          StringEquals = { "s3:delimiter" = "/" }
+          StringLike = { "s3:prefix" = [
+            local.keeper_pool_bindings.prefix,
+            "${local.keeper_pool_bindings.prefix}*${local.keeper_pool_bindings.suffix}",
+          ] }
+        }
+      },
+      {
+        Sid      = "ReadKeeperPoolBindings"
+        Effect   = "Allow"
+        Action   = "s3:GetObject"
+        Resource = "${local.registers_arn}/${local.keeper_pool_bindings.prefix}*${local.keeper_pool_bindings.suffix}"
+      },
+    ]
+  })
 }

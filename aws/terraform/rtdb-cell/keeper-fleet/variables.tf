@@ -88,6 +88,11 @@ variable "peer_ipv6_cidrs" {
   }
 }
 
+variable "pool_bindings" {
+  description = "Where the registers bucket holds each pool's storage domain, `<prefix><pool><suffix>`. The caller owns that layout and grants the keepers' role its reads."
+  type        = object({ prefix = string, suffix = string })
+}
+
 variable "instance_type" {
   description = "Qualified arm64 or x86_64 Nitro EC2 type with exactly one local NVMe SSD."
   type        = string
