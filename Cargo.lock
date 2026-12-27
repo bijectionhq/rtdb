@@ -5706,6 +5706,7 @@ dependencies = [
  "tokio",
  "tonic",
  "tower",
+ "tracing",
  "url",
  "zeroize",
 ]
@@ -6143,9 +6144,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
- "tempfile",
  "tokio",
- "tracing",
  "url",
  "zeroize",
 ]

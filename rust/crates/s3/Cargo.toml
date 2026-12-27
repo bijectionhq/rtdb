@@ -37,7 +37,6 @@ aws-credential-types = "=1.4.0"
 aws-sdk-s3.workspace = true
 zeroize = { workspace = true, features = ["derive"] }
 tokio.workspace = true
-tracing.workspace = true
 
 [dev-dependencies]
 aws-smithy-runtime-api = { version = "1", features = ["client"] }
@@ -46,7 +45,6 @@ rtdb-effects = { workspace = true, features = ["deterministic"] }
 rtdb-log.workspace = true
 rtdb-net.workspace = true
 rtdb-outbound = { workspace = true, features = ["test-support"] }
-tempfile.workspace = true
 
 [lints]
 workspace = true

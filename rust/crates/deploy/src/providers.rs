@@ -552,7 +552,7 @@ async fn cloud_objects(
             let mut config = rtdb_azure::AzureConfig::new(storage_account, container);
             config.prefix = prefix.clone();
             let http = object_http(config.endpoint()?.as_str(), ca_certificate, effects)?;
-            let creds: Arc<dyn rtdb_azure::credential_port::AzureCredentialPort> = Arc::new(object_token::ObjectToken(token_file.clone()));
+            let creds: Arc<dyn rtdb_azure::credential_port::AzureCredentialPort> = Arc::new(object_token::ObjectToken::new(token_file.clone(), Arc::clone(&wall)));
             let ports = rtdb_azure::AzurePorts { wall, entropy: Arc::clone(effects.entropy()) };
             let opened = config.open(http.clone(), Arc::clone(&creds), Arc::clone(&io), ports.clone(), root).await?;
             let retirement = if with_retirement { Some(Arc::new(config.open_retirement(http, creds, io, ports, root).await?)) } else { None };
@@ -562,7 +562,7 @@ async fn cloud_objects(
             let mut config = rtdb_gcs::GcsConfig::new(project_id, bucket);
             config.prefix = prefix.clone();
             let http = object_http(config.endpoint()?.as_str(), ca_certificate, effects)?;
-            let creds: Arc<dyn rtdb_gcs::credential_port::GcsCredentialPort> = Arc::new(object_token::ObjectToken(token_file.clone()));
+            let creds: Arc<dyn rtdb_gcs::credential_port::GcsCredentialPort> = Arc::new(object_token::ObjectToken::new(token_file.clone(), Arc::clone(&wall)));
             let opened = config.open(http.clone(), Arc::clone(&creds), Arc::clone(&io), root).await?;
             let retirement = if with_retirement { Some(Arc::new(config.open_retirement(http, creds, io, root).await?)) } else { None };
             Ok(OpenedObjects { opened, retirement })

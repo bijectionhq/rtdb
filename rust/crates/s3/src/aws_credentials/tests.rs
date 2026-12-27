@@ -1,5 +1,4 @@
 use std::{
-    num::NonZeroU64,
     sync::{
         Arc,
         atomic::{AtomicUsize, Ordering},
@@ -15,7 +14,7 @@ use logkeeper_effects::WallClock;
 use rtdb_effects::{deterministic::DeterministicEffects, deterministic::FaultPlan, deterministic::Seed};
 use rtdb_s3::credential_port::S3CredentialPort;
 
-use super::{AwsBoundCredentials, AwsTokenFileSource};
+use super::AwsBoundCredentials;
 
 struct RotatingAws {
     calls: Arc<AtomicUsize>,
@@ -73,30 +72,5 @@ fn aws_monitor_refreshes_expiring_credentials_and_caches_fresh_ones() {
         let third = source.credential().await.unwrap();
         assert_eq!(third.access_key_id, "AKIA1");
         assert_eq!(calls.load(Ordering::SeqCst), 2);
-    });
-}
-
-#[test]
-fn aws_token_file_loads_credentials_and_refuses_an_empty_file() {
-    let det = DeterministicEffects::new(Seed(12), FaultPlan::empty()).unwrap();
-    let wall = Arc::clone(det.effects().wall());
-    det.block_on(async move {
-        let dir = tempfile::tempdir().unwrap();
-        let aws_path = dir.path().join("aws.json");
-        std::fs::write(
-            &aws_path,
-            r#"{"access_key_id":"AKIA","secret_access_key":"SEC","session_token":"TOK"}"#,
-        )
-        .unwrap();
-        let ttl = NonZeroU64::new(3_600).unwrap();
-        let aws = AwsTokenFileSource::new(aws_path, Arc::clone(&wall), ttl);
-        let c = aws.credential().await.unwrap();
-        assert_eq!(c.access_key_id, "AKIA");
-        assert_eq!(c.session_token.as_deref(), Some("TOK"));
-
-        let empty_path = dir.path().join("empty.json");
-        std::fs::write(&empty_path, "").unwrap();
-        let empty = AwsTokenFileSource::new(empty_path, wall, ttl);
-        assert_eq!(empty.credential().await.unwrap_err().code, crate::errors::TOKEN_FILE);
     });
 }

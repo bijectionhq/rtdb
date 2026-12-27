@@ -897,6 +897,10 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- fix(cloud): share credential refresh and bound file token reuse (unverified)
+  Run `cargo test --locked -p rtdb-outbound refresh`, `cargo test --locked -p rtdb-s3 aws_credentials` and `cargo test --locked -p rtdb-deploy object_token`.
+  Check the lockfile and proof mounts, concurrent refresh, file rotation, malformed material and transient provider failures at expiry.
+
 - refactor(blob): compose provider prefixes on storage roots (unverified)
   Run `cargo test --locked -p rtdb-blob key` and `cargo test --locked -p rtdb-s3 -p rtdb-gcs -p rtdb-azure --test config` and remount prefix proofs at their new owner.
 

@@ -1,4 +1,6 @@
 -- allium: 3
+-- A GCS or Azure bearer token file is read at most once per successful 30-second cache window per source.
+-- At the deadline the next request must obtain a fresh valid token before sending.
 -- An invalid caller ETag is refused before a conditional request is sent.
 -- An invalid ETag received in a successful response remains a remote failure.
 -- The assembly selects the local parent for sealed scratch and staging directories.

@@ -10,7 +10,7 @@ use vstd::prelude::*;
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(crate) enum CredentialLifetime {
+pub enum CredentialLifetime {
     Unbounded,
     /// The credential ends at this instant.
     ExpiresAt(i64),
@@ -73,15 +73,6 @@ pub(super) fn of_file(stated: Option<u64>, now: i64, ttl: u64) -> Option<Credent
     };
     if end <= now as i128 || end > i64::MAX as i128 { return None; }
     Some(if stated.is_some() { CredentialLifetime::ExpiresAt(end as i64) } else { CredentialLifetime::ReadAgainAt(end as i64) })
-}
-
-/// The instant from which the credential must not be used.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == end_of(life)))]
-pub(super) fn end(life: CredentialLifetime) -> Option<i64> {
-    match life {
-        CredentialLifetime::Unbounded => None,
-        CredentialLifetime::ExpiresAt(end) | CredentialLifetime::ReadAgainAt(end) => Some(end),
-    }
 }
 
 #[cfg(all(test, not(verus_keep_ghost)))]

@@ -1,4 +1,7 @@
-#[path = "refresh_step.rs"]
+//! Serialized credential refresh for cloud transports.
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod life_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod refresh_step;
 
@@ -8,7 +11,7 @@ use logkeeper_effects::{WallClock, WallTime};
 use rtdb_value::error::{Kind, Result};
 use tokio::sync::Mutex;
 
-use super::life_step::{self, CredentialLifetime};
+pub use life_step::CredentialLifetime;
 
 impl From<Option<WallTime>> for CredentialLifetime {
     fn from(expiry: Option<WallTime>) -> Self {
@@ -16,23 +19,28 @@ impl From<Option<WallTime>> for CredentialLifetime {
     }
 }
 
-/// `duration` in microseconds, for the instants of [`super::life_step`].
+/// `duration` in microseconds, for the instants of the credential clock.
 pub(super) fn micros(duration: Duration) -> u64 { refresh_step::margin_micros(duration.as_micros()) }
 
 /// Monitor Object: caches a resolved cloud credential until `margin` before its expiry on the
 /// injected [`WallClock`], serializing concurrent refreshes under an async mutex (Pass L §3.5).
-pub(crate) struct Refreshing<C> {
+pub struct Refreshing<C> {
     wall: Arc<dyn WallClock>,
     margin: Duration,
     cached: Mutex<Option<(C, CredentialLifetime)>>,
 }
 
 impl<C: Clone> Refreshing<C> {
-    pub(crate) fn new(wall: Arc<dyn WallClock>, margin: Duration) -> Self {
+    pub fn new(wall: Arc<dyn WallClock>, margin: Duration) -> Self {
         Self { wall, margin, cached: Mutex::new(None) }
     }
 
-    pub(crate) async fn get_or_refresh<F, Fut>(&self, fetch: F) -> Result<C>
+    /// File tokens have no provider expiry. Never use one past its next required read.
+    pub fn read_again_after(&self, ttl: Duration) -> Option<CredentialLifetime> {
+        life_step::of_file(None, self.wall.now().as_micros(), micros(ttl))
+    }
+
+    pub async fn get_or_refresh<F, Fut>(&self, fetch: F) -> Result<C>
     where
         F: FnOnce() -> Fut,
         Fut: Future<Output = Result<(C, CredentialLifetime)>>,
@@ -66,7 +74,7 @@ impl<C: Clone> Refreshing<C> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::errors::{AWS_CREDENTIALS, TOKEN_FILE};
+    use crate::errors::{OUTBOUND_TRANSPORT, OUTBOUND_HTTP};
     use std::{future::ready, sync::atomic::{AtomicI64, Ordering}};
     use rtdb_value::error::Anomaly;
 
@@ -94,12 +102,12 @@ mod tests {
         assert_eq!(cache.get_or_refresh(|| ready(Ok(("first", CredentialLifetime::ExpiresAt(expires_at.as_micros()))))).await.unwrap(), "first");
 
         clock.0.store(70_000_000, Ordering::Relaxed);
-        assert_eq!(cache.get_or_refresh(|| failure(AWS_CREDENTIALS)).await.unwrap(), "first");
-        assert_eq!(cache.get_or_refresh(|| failure(TOKEN_FILE)).await.unwrap_err().code, TOKEN_FILE);
+        assert_eq!(cache.get_or_refresh(|| failure(OUTBOUND_TRANSPORT)).await.unwrap(), "first");
+        assert_eq!(cache.get_or_refresh(|| failure(OUTBOUND_HTTP)).await.unwrap_err().code, OUTBOUND_HTTP);
 
         assert_eq!(cache.get_or_refresh(|| {
             clock.0.store(expires_at.as_micros(), Ordering::Relaxed);
-            failure(AWS_CREDENTIALS)
-        }).await.unwrap_err().code, AWS_CREDENTIALS);
+            failure(OUTBOUND_TRANSPORT)
+        }).await.unwrap_err().code, OUTBOUND_TRANSPORT);
     }
 }
