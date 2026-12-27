@@ -5,7 +5,7 @@
         "rust/crates/cell-registers/src/records.rs"
       ],
       "require": {
-        "cell continuations admit the maximum register key width (R83)": "pub const MAX_CURSOR_FIELD_BYTES: usize = rtdb_store::register::MAX_REGISTER_KEY_BYTES;"
+        "cell continuations admit the maximum register key width (R83)": "pub const MAX_CURSOR_FIELD_BYTES: usize = rtdb_register_schema::register::MAX_REGISTER_KEY_BYTES;"
       }
     },
     {

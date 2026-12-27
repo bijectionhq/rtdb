@@ -390,7 +390,6 @@ impl NamedRecord {
     }
 
     /// What the birth of `db` signs: the statement of this record, and the digest of the access it stores under the salt of its seed.
-    /// A prepared fork stores no access yet, and signs the digest its caller sent.
     pub fn terms(&self, db: Db) -> Result<BirthTerms> {
         let statement = self.statement.ok_or_else(|| unrecorded_statement(db))?;
         let admitted = statement.admitting(TenantAccess::stored(self.birth_access.as_ref()));

@@ -28,7 +28,7 @@
         "rust/crates/cell-registers/src/records.rs"
       ],
       "require": {
-        "a birth record signs the access it stores, or the digest a prepared fork was sent, under its salt": "Some\\(ForkPreparation\\s+\\{\\s+audience,\\s+\\.\\.\\s+\\}\\)\\s+=>\\s+AdmittedTerms\\s+\\{\\s+statement,\\s+audience\\s+\\},\\s+None\\s+=>\\s+statement\\.admitting\\(TenantAccess::stored\\(self\\.birth_access\\.as_ref\\(\\)\\)\\),\\s+\\};\\s+Ok\\(admitted\\.signed\\(self\\.seed\\(db\\)\\?\\.salt\\(\\)\\)\\)"
+        "a birth record signs its stored access under the salt of its seed": "pub\\s+fn\\s+terms\\(\\&self,\\s+db:\\s+Db\\)\\s+\\->\\s+Result<BirthTerms>\\s+\\{\\s+let\\s+statement\\s+=\\s+self\\.statement\\.ok_or_else\\(\\|\\|\\s+unrecorded_statement\\(db\\)\\)\\?;\\s+let\\s+admitted\\s+=\\s+statement\\.admitting\\(TenantAccess::stored\\(self\\.birth_access\\.as_ref\\(\\)\\)\\);\\s+Ok\\(admitted\\.signed\\(self\\.seed\\(db\\)\\?\\.salt\\(\\)\\)\\)\\s+\\}"
       }
     },
     {
