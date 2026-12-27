@@ -91,6 +91,23 @@ class Architecture(unittest.TestCase):
         self.assertFalse(ideal.permits('rtdb-pgwire', 'rtdb-host', 'dev'))
         self.assertFalse(ideal.permits('rtdb-reclaim', 'rtdb-store-fs', 'dev'))
 
+    def test_the_two_storage_side_bands_are_level_and_name_every_edge_between_them(self):
+        self.assertEqual(ideal.BAND_RANK['Transport and security'], ideal.BAND_RANK['Storage and log'])
+        for src, dst in (('unit-store', 'trust'), ('identity', 'store'), ('identity-aws', 'blob')):
+            self.assertTrue(ideal.permits(f'rtdb-{src}', f'rtdb-{dst}', 'normal'), f'{src} -> {dst}')
+        for src, dst in (('log', 'trust'), ('principal', 'keys'), ('auth', 'store'), ('trust', 'principal'), ('trust', 'auth')):
+            self.assertFalse(ideal.permits(f'rtdb-{src}', f'rtdb-{dst}', 'normal'), f'{src} -> {dst}')
+
+    def test_no_artifact_depends_on_another(self):
+        for src in ideal.BANDS['Artifacts'].split():
+            for dst in ideal.BANDS['Artifacts'].split():
+                self.assertFalse(ideal.permits(f'rtdb-{src}', f'rtdb-{dst}', 'normal'), f'{src} -> {dst}')
+
+    def test_reclaim_sits_below_what_acts_on_its_verdicts(self):
+        for name in ('keys', 'lineage', 'reclaim-ledger'):
+            self.assertTrue(ideal.permits(f'rtdb-{name}', 'rtdb-reclaim', 'normal'), name)
+            self.assertFalse(ideal.permits('rtdb-reclaim', f'rtdb-{name}', 'normal'), name)
+
     def test_postgresql_value_codec_is_foundation(self):
         self.assertEqual(ideal.MAP['rtdb-pg-codec'], 'Foundation')
         self.assertTrue(ideal.permits('rtdb-pg-codec', 'rtdb-format', 'normal'))
@@ -315,6 +332,7 @@ class Architecture(unittest.TestCase):
             ('rtdb-pgwire', 'rtdb-tx'),
             ('rtdb-pgwire', 'rtdb-unit-store'),
             ('rtdb-pgwire', 'rtdb-writer'),
+            ('rtdb-session', 'rtdb-auth'),
             ('rtdb-session', 'rtdb-catalog'),
             ('rtdb-session', 'rtdb-cell'),
             ('rtdb-session', 'rtdb-cell-due'),

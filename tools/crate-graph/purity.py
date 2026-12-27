@@ -54,7 +54,7 @@ CLOCK_READERS = {
     'rtdb-effects': 'implements the runtime port',
     'rtdb-azure': 'dates a signed storage request',
 }
-CLOCKLESS = {name for name, band in ideal.MAP.items() if band != 'Roots'} - set(CLOCK_READERS)
+CLOCKLESS = {name for name, band in ideal.MAP.items() if band not in ideal.ROOTS} - set(CLOCK_READERS)
 
 EFFECTS = {
     'runtime': re.compile(

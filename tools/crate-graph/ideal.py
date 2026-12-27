@@ -18,21 +18,28 @@ TARGET = REPO / 'dev/architecture/README.md'
 
 BANDS = {
     'Foundation': 'arrow-ipc budget client-api codec-derive columnar crypto derivation domain effects format geometry history index index-witness layout observe pg-codec scalar seal sql-ident sql-syntax text text-epochs typed value wire',
-    'Storage and log': 'azure gcs blob cow-tree delivery identity identity-aws keys lineage log log-release net outbound read-tiers reclaim reclaim-ledger s3 scratch store store-fs trust unit-store',
+    'Transport and security': 'auth identity identity-aws net outbound principal trust',
+    'Storage and log': 'blob cow-tree delivery keys lineage log log-release read-tiers reclaim reclaim-ledger scratch store unit-store',
     'Index': 'catalog erase-ledger fold-core fold-persisted row-deadlines',
     'Write path': 'collection erasure maintenance tx writer',
     'Query engine': 'eval lang plan query '
                     'query-operators query-scan resolve sql sql-indexes xtql',
     'Database serving': 'database typed-memory embedded',
     'Control plane': 'cell-records cell-membership cell-due cell pool-feed head-look',
-    'Data plane': 'auth principal session',
+    'Data plane': 'session',
     'Protocols': 'adapter-api adapter-server client flight-sql grpc native-api pgwire xtdb-wire',
-    'Roots': 'acceptance conformance deploy engine ffi host identity-issuer sim cli',
+    'Provider leaves': 'azure gcs s3 store-fs',
+    'Assembly': 'deploy engine host',
+    'Artifacts': 'acceptance cli conformance ffi identity-issuer sim',
 }
 MAP = {f'rtdb-{crate}': band for band, crates in BANDS.items() for crate in crates.split()}
 BAND_RANK = {band: number for number, band in enumerate(BANDS)}
+# Neither of these two bands is above the other. They share a rank, and `USES` names every edge between them.
+BAND_RANK['Storage and log'] = BAND_RANK['Transport and security']
 
-BACKENDS = {'azure', 'gcs', 's3', 'store-fs'}
+BACKENDS = set(BANDS['Provider leaves'].split())
+# The bands that assemble and ship a process. Everything below them is a library that takes its effects as values and ports.
+ROOTS = {'Assembly', 'Artifacts'}
 TEST_SUPPORT = set()
 TEST_ROOTS = {'acceptance', 'sim'}
 UPWARD_TEST_USES = set()
@@ -52,21 +59,24 @@ FFI_USES = {'adapter-api', 'embedded', 'engine', 'principal', 'session', 'typed-
 LOGKEEPER_REPOSITORY = {'bijection-effects', 'bijection-primitives', 'dst-engine', 'fault-sites', 'keyhome'}
 LOWER_LAYERS = {
     'Foundation': {'Foundation'},
+    'Transport and security': {'Foundation'},
     'Storage and log': {'Foundation'},
     'Index': {'Foundation', 'Storage and log'},
     'Write path': {'Foundation', 'Storage and log', 'Index'},
     'Query engine': {'Foundation', 'Index'},
-    'Database serving': {'Foundation', 'Storage and log', 'Index', 'Write path'},
-    'Control plane': {'Foundation', 'Storage and log', 'Index', 'Write path'},
+    'Database serving': {'Foundation', 'Transport and security', 'Storage and log', 'Index', 'Write path'},
+    'Control plane': {'Foundation', 'Transport and security', 'Storage and log', 'Index', 'Write path'},
     'Data plane': {'Foundation'},
     'Protocols': {'Foundation'},
-    'Roots': set(BANDS) - {'Roots'},
+    'Provider leaves': {'Foundation'},
+    'Assembly': set(BANDS) - {'Assembly', 'Artifacts'},
+    'Artifacts': set(BANDS) - {'Artifacts'},
 }
 
 # Named production dependencies narrower than an entire layer.
 USES = {
-    'catalog': 'erase-ledger fold-core',
-    'erase-ledger': 'fold-core reclaim',
+    'catalog': 'fold-core',
+    'erase-ledger': 'fold-core',
     'fold-persisted': 'catalog fold-core erase-ledger row-deadlines',
     'row-deadlines': 'fold-core',
     'identity': 'net store',
@@ -76,44 +86,44 @@ USES = {
     'outbound': 'net',
     'store': 'blob',
     'keys': 'blob reclaim',
-    'reclaim': 'blob',
+    'reclaim': 'blob',  # Decisions alone, below key custody, the fork family and the ledger that act on them.
     'read-tiers': 'blob',
     'delivery': 'blob log',  # A release check returns the log's evidence that the cell's region still answers.
     'unit-store': 'blob keys read-tiers reclaim scratch store trust',
-    'lineage': 'blob keys store unit-store',
-    'reclaim-ledger': 'blob keys lineage log log-release store unit-store',
+    'lineage': 'blob keys reclaim store unit-store',
+    'reclaim-ledger': 'blob keys lineage log log-release reclaim store unit-store',
     'azure': 'blob outbound',
     'gcs': 'blob outbound',
     's3': 'blob keys outbound',
-    'store-fs': 'blob store',
-    'writer': 'maintenance reclaim tx',
-    'erasure': 'maintenance reclaim',
+    'store-fs': 'blob',
+    'writer': 'maintenance tx',
+    'erasure': 'maintenance',
     'collection': 'erasure maintenance writer',  # It answers the writer's reclaim port with the executor of erasure.
     'sql': 'lang plan xtql',
     'xtql': 'lang plan',
     'plan': 'lang',
     'eval': 'lang plan',
-    'query-operators': 'eval keys lang scratch plan',
+    'query-operators': 'eval lang scratch plan',
     'query-scan': 'blob unit-store plan',
     'resolve': 'sql tx',
     'cell-records': 'database head-look',  # Birth records use the shared attachment access contract.
     'cell-membership': 'cell-records',
     'cell-due': 'cell-records cell-membership database',  # Wakeup conversion reads the attached database head.
     'cell': 'cell-records cell-membership cell-due database pool-feed head-look',
-    'auth': 'net outbound principal trust',
+    'auth': 'outbound principal trust',
     'principal': 'trust',
-    'session': 'database keys log principal trust tx',
+    'session': 'database keys principal trust tx',
     'adapter-api': 'keys trust',  # Recovery receipts use the shared passive key-home verifier.
-    'adapter-server': 'cell cell-records cell-membership cell-due grpc head-look identity keys log net pool-feed trust tx',  # Peer relays carry NetStream; the cell ingress admits client certificates.
+    'adapter-server': 'cell-records cell-membership cell-due grpc identity keys log net pool-feed trust tx',  # Peer relays carry NetStream; the cell ingress admits client certificates.
     'client': 'adapter-api trust',  # Trust names the header that carries a capability chain.
-    'flight-sql': 'grpc lang outbound trust',
+    'flight-sql': 'grpc lang',
     'pgwire': 'net scratch',  # NetStream carries PostgreSQL and performs SSLRequest TLS upgrades. COPY input spools sealed.
-    'grpc': 'net tx',  # The HTTP/2 listener serves NetStream connections.
+    'grpc': 'net',  # The HTTP/2 listener serves NetStream connections.
     'native-api': 'grpc keys tx',
     'deploy': 'host',
-    'ffi': 'engine',
     'host': 'engine',
     'cli': 'deploy engine host',
+    'ffi': 'engine',
 }
 USES = {crate: set(deps.split()) for crate, deps in USES.items()}
 # A crate that only these crates may depend on, under every dependency kind. It holds functions that make a value which its
@@ -213,7 +223,7 @@ EMBEDDED_ARTIFACTS = ('rtdb-embedded', 'rtdb-ffi')
 LOGKEEPER_INTERFACE = {'logkeeper', 'logkeeper-contract'}
 LOGKEEPER_QUARANTINE = {
     name for name, band in MAP.items() if band in {'Index', 'Write path', 'Query engine', 'Database serving', 'Data plane', 'Protocols'}
-} - {'rtdb-writer', 'rtdb-embedded'} | {'rtdb-cell-due', 'rtdb-cell-membership'}
+} - {'rtdb-writer', 'rtdb-embedded'} | {'rtdb-auth', 'rtdb-cell-due', 'rtdb-cell-membership', 'rtdb-principal'}
 QUARANTINE_REASON = 'Crates above the log reach Logkeeper through rtdb-log alone.'
 
 
@@ -252,17 +262,16 @@ def permits(src_crate, dst_crate, kind):
     if src == 'typed-memory':
         return target == 'Foundation'
     if dst in BACKENDS:
-        return source == 'Roots' and src != 'metrics'
-    if target == 'Roots':
-        return (dst in USES.get(src, ()) or src in TEST_ROOTS and kind == 'dev'
-                or dst == 'metrics' and source == 'Roots' and src != 'metrics')
+        return source in ROOTS
+    if target == 'Artifacts':
+        return src in TEST_ROOTS and kind == 'dev'
+    if target == 'Assembly':
+        return dst in USES.get(src, ()) or src in TEST_ROOTS and kind == 'dev'
     if kind == 'dev':
         return True
     if dst in USES.get(src, ()):
         return True
     if src == 'fold-core':
-        return target == 'Foundation'
-    if src == 'metrics':
         return target == 'Foundation'
     if source == 'Query engine':
         if src in PLUGINS | {'query', 'resolve'}:
