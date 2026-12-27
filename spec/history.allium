@@ -2030,3 +2030,11 @@ invariant AlignedBirth {
 -- A hosted disclosure requires an active writer and a grant held through copy-out, including stationary ledger changes.
 -- Revocation, a changed source, an unavailable provider and unknown authority have different recovery actions.
 -- None advances the selected checkpoint or establishes collection.
+-- Publication enrollment fixes disjoint writer groups for a birth, with every unnamed database in one additional group.
+-- Ordinary writes and captures occupy that group, while any erasure, lifecycle or authority change excludes every group.
+-- A pending capture also excludes any capture for its destination or operation, even from a disjoint group.
+-- Unrelated conditional replacements preserve other claims and their grant epochs.
+-- Capture persists the exact observation and then the concrete proposal before conditional destination selection.
+-- Each prepared claim binds the target generation, predecessor, successor and any distinct staging operation.
+-- A fenced selected receipt must match that prepared claim, even when the intent could not predict its successor.
+-- Independent fencing and a valid receipt release only the matching claim and advance all epochs in its scope.

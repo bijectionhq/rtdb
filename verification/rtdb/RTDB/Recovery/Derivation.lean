@@ -411,10 +411,25 @@ structure Ticket where
   operation : Nat
   deriving DecidableEq
 
+structure CapturePlan where
+  owner : Origin
+  prior : Destination
+  expected : Option Nat
+  deriving DecidableEq
+
+def CapturePlan.exact (op : Attempt) : CapturePlan :=
+  ⟨op.owner, op.prior, some op.successor⟩
+
+structure Proposal where
+  op : Attempt
+  custodyOperation : Option Nat
+  deriving DecidableEq
+
 inductive Activity where
   | mutation
-  | capture (op : Attempt)
-  | delivery (op : Attempt) (observed : Basis)
+  | capture (plan : CapturePlan)
+  | delivery (plan : CapturePlan) (observed : Basis)
+  | prepared (proposal : Proposal) (observed : Basis)
   deriving DecidableEq
 
 inductive RegisterState where
@@ -424,27 +439,36 @@ inductive RegisterState where
 
 /-- Only capture and mutation can acquire an idle register. A release
 must first persist the exact observation under the original ticket. -/
-def acquireClaim (t : Ticket) (target : Option Attempt) (state : RegisterState) : Option RegisterState :=
+def acquireClaim (t : Ticket) (target : Option CapturePlan) (state : RegisterState) : Option RegisterState :=
   if state = .idle t.birth t.epoch then
-    some (.held t (match target with | none => .mutation | some op => .capture op))
+    some (.held t (match target with | none => .mutation | some plan => .capture plan))
   else none
 
-def recordObservation (t : Ticket) (op : Attempt) (basis : Basis)
+def recordObservation (t : Ticket) (plan : CapturePlan) (basis : Basis)
     (state : RegisterState) : Option RegisterState :=
-  if state = .held t (.capture op) ∧ basis.grant = t.epoch ∧ basis.owner = op.owner then
-    some (.held t (.delivery op basis))
+  if state = .held t (.capture plan) ∧ basis.grant = t.epoch ∧ basis.owner = plan.owner then
+    some (.held t (.delivery plan basis))
+  else none
+
+def recordProposal (t : Ticket) (plan : CapturePlan) (basis : Basis) (p : Proposal)
+    (state : RegisterState) : Option RegisterState :=
+  if state = .held t (.delivery plan basis) ∧ p.op.owner = plan.owner ∧
+     p.op.prior = plan.prior ∧ (plan.expected = none ∨ plan.expected = some p.op.successor) then
+    some (.held t (.prepared p basis))
   else none
 
 inductive Resolution where
   | excluded
   | applied
-  | selected (op : Attempt)
+  | disclosed
+  | selected (proposal : Proposal)
   deriving DecidableEq
 
 def consistent : Activity → Resolution → Bool
   | _, .excluded => true
   | .mutation, .applied => true
-  | .delivery op _, .selected seen => decide (op = seen)
+  | .delivery _ _, .disclosed => true
+  | .prepared p _, .selected seen => decide (p = seen)
   | _, _ => false
 
 /-- The verifier authenticates an independent fence and receipt for the
@@ -456,7 +480,7 @@ def settleClaim (verify : Ticket → Activity → Resolution → Bool)
     some (.idle t.birth (t.epoch + 1))
   else none
 
-theorem held_excludes_writer (t other : Ticket) (activity : Activity) (target : Option Attempt) :
+theorem held_excludes_writer (t other : Ticket) (activity : Activity) (target : Option CapturePlan) :
     acquireClaim other target (.held t activity) = none := by simp [acquireClaim]
 
 theorem stale_settlement_refused (verify : Ticket → Activity → Resolution → Bool)
@@ -465,21 +489,84 @@ theorem stale_settlement_refused (verify : Ticket → Activity → Resolution �
   simp [settleClaim, Ne.symm different]
 
 theorem capture_cannot_settle_selected (verify : Ticket → Activity → Resolution → Bool)
-    (t : Ticket) (op seen : Attempt) (state : RegisterState) :
-    settleClaim verify t (.capture op) (.selected seen) state = none := by
+    (t : Ticket) (plan : CapturePlan) (seen : Proposal) (state : RegisterState) :
+    settleClaim verify t (.capture plan) (.selected seen) state = none := by
   simp [settleClaim, consistent]
 
+theorem observed_is_not_prepared (verify : Ticket → Activity → Resolution → Bool)
+    (t : Ticket) (plan : CapturePlan) (seen : Proposal) (basis : Basis) (state : RegisterState) :
+    settleClaim verify t (.delivery plan basis) (.selected seen) state = none := by
+  simp [settleClaim, consistent]
+
+theorem prepared_cannot_change (t : Ticket) (plan : CapturePlan) (basis : Basis) (p q : Proposal) :
+    recordProposal t plan basis q (.held t (.prepared p basis)) = none := by
+  simp [recordProposal]
+
 theorem selected_requires_exact_attempt (verify : Ticket → Activity → Resolution → Bool)
-    (t : Ticket) (op seen : Attempt) (basis : Basis) (state : RegisterState) (different : op ≠ seen) :
-    settleClaim verify t (.delivery op basis) (.selected seen) state = none := by
+    (t : Ticket) (p seen : Proposal) (basis : Basis) (state : RegisterState) (different : p ≠ seen) :
+    settleClaim verify t (.prepared p basis) (.selected seen) state = none := by
   simp [settleClaim, consistent, different]
 
 theorem fencing_invalidates_grant (verify : Ticket → Activity → Resolution → Bool)
     (t next : Ticket) (activity : Activity) (result : Resolution) (state : RegisterState)
-    (target : Option Attempt) (old : next.epoch = t.epoch) :
+    (target : Option CapturePlan) (old : next.epoch = t.epoch) :
     (settleClaim verify t activity result state).bind (acquireClaim next target) = none := by
   unfold settleClaim
   split <;> simp [acquireClaim, old]
+
+/-- A register projects to its writer groups and to the destination and
+operation reservations. The owner admits a transition only when every
+slot it will touch is available under the same CAS version. -/
+inductive Slot where
+  | group (id : Nat)
+  | destination (birth : Nat)
+  | operation (id : Nat)
+  deriving DecidableEq
+
+abbrev Slots := Slot → RegisterState
+abbrev Footprint := Slot → Bool
+
+def captures (group : Nat) (t : Ticket) (plan : CapturePlan) : Footprint
+  | .group id => decide (id = group)
+  | .destination birth => decide (birth = plan.prior.head.birth)
+  | .operation id => decide (id = t.operation)
+
+def allGroups : Footprint
+  | .group _ => true
+  | _ => false
+
+def independent (a b : Footprint) : Prop :=
+  ∀ s, a s = true → b s = false
+
+def replaceSlots (a : Footprint) (next : Slots) (before : Slots) : Slots :=
+  fun s => if a s then next s else before s
+
+theorem erase_excludes_capture (id : Nat) (t : Ticket) (plan : CapturePlan) :
+    ¬ independent allGroups (captures id t plan) := by
+  intro disjoint
+  have excluded := disjoint (.group id) rfl
+  simp [captures] at excluded
+
+theorem same_destination_excludes_capture (i j : Nat) (t u : Ticket) (p q : CapturePlan)
+    (same : p.prior.head.birth = q.prior.head.birth) :
+    ¬ independent (captures i t p) (captures j u q) := by
+  intro disjoint
+  have excluded := disjoint (.destination p.prior.head.birth) (by simp [captures])
+  simp [captures, same] at excluded
+
+theorem independent_replacement_preserves (a b : Footprint) (apart : independent a b)
+    (s : Slot) (held : a s = true) (next before : Slots) :
+    replaceSlots b next before s = before s := by
+  simp [replaceSlots, apart s held]
+
+theorem independent_replacements_commute (a b : Footprint) (apart : independent a b)
+    (left right before : Slots) :
+    replaceSlots a left (replaceSlots b right before) =
+    replaceSlots b right (replaceSlots a left before) := by
+  funext s
+  cases h : a s with
+  | false => simp [replaceSlots, h]
+  | true => simp [replaceSlots, h, apart s h]
 
 /-- Reserved slots are independent of provider format. Serializing an
 additional fixed-width digest consumes exactly its own reservation. -/
