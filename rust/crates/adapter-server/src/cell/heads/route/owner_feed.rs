@@ -447,11 +447,11 @@ impl ChangeFeedPort for OwnerFeedPort {
     }
 
     async fn page(&self, read: FeedRead<'_, Self::Authority>) -> Reply<FeedPage> {
-        let lapsed = read.interests.authorities_lapsed(|principal| async move { self.check_interest(principal).await.map(|_| ()) }).await;
+        let lapsed = read.interests.authorities_lapsed(self.wall.now(), |principal| async move { self.check_interest(principal).await.map(|_| ()) }).await;
         if owner_page_has_lapsed(lapsed.len()) { return Ok(FeedPage::AuthorityLapsed(lapsed)); }
         let snapshot = self.capture_for_time(read.after, read.open.through, read.after_event.is_some()).await?;
         let page = self.read_page(read, &snapshot).await;
-        let release = match read.interests.authorities_released(|principal| self.release_interest(principal)).await {
+        let release = match read.interests.authorities_released(self.wall.now(), |principal| self.release_interest(principal)).await {
             Ok(Some(release)) => release,
             Ok(None) => return Err(Reason::Unauthorized(Default::default())),
             Err(lapsed) => return Ok(FeedPage::AuthorityLapsed(lapsed)),

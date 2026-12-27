@@ -66,6 +66,8 @@
     "proof::interests_step::interest_registration_admitted": "rust/crates/adapter-server/src/protocol/interests/interests_step.rs",
     "proof::interests_step::selection_shape_places_total": "rust/crates/adapter-server/src/protocol/interests/interests_step.rs",
     "proof::interests_step::selection_is_ranged": "rust/crates/adapter-server/src/protocol/interests/interests_step.rs",
+    "proof::interests_step::lasts_a_handoff": "rust/crates/adapter-server/src/protocol/interests/interests_step.rs",
+    "proof::interests_step::cuts_short": "rust/crates/adapter-server/src/protocol/interests/interests_step.rs",
     "proof::interests_step::authority_release_succeeded": "rust/crates/adapter-server/src/protocol/interests/interests_step.rs",
     "proof::interests_step::unanswerable_target_rejects_def": "rust/crates/adapter-server/src/protocol/interests/interests_step.rs",
     "proof::interests_step::table_read_uses_places": "rust/crates/adapter-server/src/protocol/interests/interests_step.rs",
@@ -832,6 +834,40 @@
         {
           "file": "rust/crates/adapter-server/src/protocol/interests/interests_step.rs",
           "function": "selection_is_ranged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w11_interests_step_cuts_short_ends_the_only_authority": {
+      "defect": "cuts_short ends an authority that shares its page with no longer one.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/interests_step.rs",
+          "find": "    shared && !lasts_a_handoff(left)",
+          "replace": "    !lasts_a_handoff(left)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/interests_step.rs",
+          "function": "cuts_short",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w11_interests_step_lasts_a_handoff_takes_any_window": {
+      "defect": "An authority with a moment left holds a page that others share.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/interests_step.rs",
+          "find": "Some(left) => left >= HANDOFF_MICROS,",
+          "replace": "Some(left) => left > 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/interests_step.rs",
+          "function": "lasts_a_handoff",
           "category": "postcondition not satisfied"
         }
       ]

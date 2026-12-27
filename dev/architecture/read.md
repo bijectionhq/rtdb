@@ -1102,6 +1102,9 @@ A feed registers each credential with `RegisterAuthority` before using its handl
 The port admits the capability chain against the stream's SPKI-bound client key and binds any writer epoch to the database.
 An empty chain uses the stream's credentials only when those credentials are configured credentials.
 The authority entry holds its read call, label scope and lapse time, while each interest holds its handle.
+Both boundaries of a page, before the read and after the snapshot, ask the authorities side by side (`InterestIndex::authorities_asked`).
+A handle that fails ends with its own interests, and the page is read again at once for the others.
+The earliest window of the joint release bounds the page for everyone, so a handle with less than `HANDOFF_MICROS` left ends first where a longer one shares the page.
 A page reads each table once per distinct scope and gives each interest only the touches its scope reads.
 On a positioned page an erased image that passes the interest's place and visibility checks is `RowEvent.erased_address`.
 It carries the original writer receipt and table without a place, row identifier or image.

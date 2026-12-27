@@ -125,7 +125,7 @@ impl FeedPort {
     /// One authorized snapshot of the feed: every interest's own scope is checked before the read and again after the
     /// snapshot it answers from; the interests whose scope failed either check lapse in place of the page.
     pub(crate) async fn change_page(&self, request: FeedRead<'_, ReadCall>) -> Outcome<FeedPage> {
-        let lapsed = interests_lapsed(request.interests).await;
+        let lapsed = interests_lapsed(request.interests, self.opened.wall.now()).await;
         if !lapsed.is_empty() { return Ok(FeedPage::AuthorityLapsed(lapsed)); }
         let lapsed = self.keyed_lapsed(request.interests).await;
         if !lapsed.is_empty() { return Ok(FeedPage::lapsed(lapsed)); }
@@ -143,7 +143,7 @@ impl FeedPort {
         let witness_head = head.as_ref().filter(|_| matches!(&page, Ok(RowChangeResponse::Page(_))));
         let (advances, invalid) = self.witness_advances(request.interests, witness_head, request.witness_after.unwrap_or(request.after)).await;
         let snapshot = self.opened.monotonic.now();
-        let release = match request.interests.authorities_released(|call| call.interest_release_after_snapshot(snapshot)).await {
+        let release = match request.interests.authorities_released(self.opened.wall.now(), |call| call.interest_release_after_snapshot(snapshot)).await {
             Ok(Some(release)) => release,
             Ok(None) => return Err(Reason::Unauthorized(Default::default())),
             Err(lapsed) => return Ok(FeedPage::AuthorityLapsed(lapsed)),
@@ -291,9 +291,9 @@ impl WitnessClock {
 
 /// Check each live handle at the pre-read or post-snapshot authorization boundary.
 async fn interests_lapsed(
-    interests: &InterestIndex<ReadCall>,
+    interests: &InterestIndex<ReadCall>, now: WallTime,
 ) -> Vec<(crate::protocol::interests::AuthorityHandle, Reason)> {
-    interests.authorities_lapsed(|call| call.interest_scope()).await
+    interests.authorities_lapsed(now, |call| call.interest_scope()).await
 }
 
 impl ReadCall {

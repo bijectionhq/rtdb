@@ -49,11 +49,15 @@ use rtdb_typed::model::TableName;
 use rtdb_value::scope::ScopeFilter;
 use tonic::Status;
 
-use crate::protocol::{Outcome, proto};
+use crate::protocol::{Outcome, lapse_step::micros_until_lapse, proto};
+use futures::StreamExt as _;
 use rtdb_adapter_api::{status::field_refused, told::field::present, typed as typed_wire};
 
 /// The most interests of one place whose filters a page asks for each row that changed there. With more, it reads every row.
 const MAX_ID_FILTERS: usize = 64;
+
+/// The most authorities of one feed that are asked at the same time.
+const AUTHORITIES_ASKED_AT_ONCE: usize = 32;
 
 /// The id a client gives an interest, distinct among its feed's live interests.
 pub type InterestId = u64;
@@ -496,35 +500,54 @@ impl<A> InterestIndex<A> {
         self.interests.get(&id).map(|entry| &self.held_admission(entry).authority)
     }
 
-    /// Checks each authority used by a live interest once at this authorization boundary.
-    pub async fn authorities_lapsed<'a, R, F>(
-        &'a self, mut check: impl FnMut(&'a A) -> F,
-    ) -> Vec<(AuthorityHandle, R)>
+    /// Asks each authority used by a live interest once at this authorization boundary. The questions are asked side by side, so
+    /// a slow answer of one holds up no other. An authority that would cut short the page of the others is not asked: it ends
+    /// as one that lapsed.
+    async fn authorities_asked<'a, T, F>(
+        &'a self, now: WallTime, mut ask: impl FnMut(&'a A) -> F,
+    ) -> Vec<(AuthorityHandle, Outcome<T>)>
     where
-        F: std::future::Future<Output = Result<(), R>>,
+        F: std::future::Future<Output = Outcome<T>>,
     {
-        let mut lapsed = Vec::new();
-        for (handle, authority, _) in self.active_authorities() {
-            if let Err(reason) = check(authority).await {
-                lapsed.push((handle, reason));
+        let left = |entry: &AuthorityEntry<A>| entry.admission.lapses_at.map(|at| micros_until_lapse(at.as_micros(), now.as_micros()));
+        let active = || self.authorities.iter().filter(|(_, entry)| !entry.interests.is_empty());
+        let shared = active().any(|(_, entry)| interests_step::lasts_a_handoff(left(entry)));
+        let asked = active().map(|(&handle, entry)| {
+            let answer = (!interests_step::cuts_short(shared, left(entry))).then(|| ask(&entry.admission.authority));
+            async move {
+                (handle, match answer {
+                    Some(answer) => answer.await,
+                    None => Err(proto::refusal::Reason::Unauthorized(Default::default())),
+                })
             }
-        }
-        lapsed
+        }).collect::<Vec<_>>();
+        futures::stream::iter(asked).buffered(AUTHORITIES_ASKED_AT_ONCE).collect().await
+    }
+
+    /// The authorities that no longer hold, each with the reason.
+    pub async fn authorities_lapsed<'a, F>(
+        &'a self, now: WallTime, check: impl FnMut(&'a A) -> F,
+    ) -> Vec<(AuthorityHandle, proto::refusal::Reason)>
+    where
+        F: std::future::Future<Output = Outcome<()>>,
+    {
+        self.authorities_asked(now, check).await.into_iter()
+            .filter_map(|(handle, answer)| answer.err().map(|reason| (handle, reason))).collect()
     }
 
     /// The joint release every active authority mints for one page read under it, or the authorities whose release
     /// failed, each with its reason, in place of it. `Ok(None)` when no authority is active, since nothing then
     /// releases a page.
-    pub async fn authorities_released<'a, R, F>(
-        &'a self, mut release: impl FnMut(&'a A) -> F,
-    ) -> Result<Option<rtdb_auth::AnswerRelease>, Vec<(AuthorityHandle, R)>>
+    pub async fn authorities_released<'a, F>(
+        &'a self, now: WallTime, release: impl FnMut(&'a A) -> F,
+    ) -> Result<Option<rtdb_auth::AnswerRelease>, Vec<(AuthorityHandle, proto::refusal::Reason)>>
     where
-        F: std::future::Future<Output = Result<rtdb_auth::AnswerRelease, R>>,
+        F: std::future::Future<Output = Outcome<rtdb_auth::AnswerRelease>>,
     {
         let mut joint: Option<rtdb_auth::AnswerRelease> = None;
         let mut lapsed = Vec::new();
-        for (handle, authority, _) in self.active_authorities() {
-            match release(authority).await {
+        for (handle, answer) in self.authorities_asked(now, release).await {
+            match answer {
                 Ok(next) => joint = Some(match joint { Some(joint) => joint.and(next), None => next }),
                 Err(reason) => lapsed.push((handle, reason)),
             }
@@ -536,7 +559,7 @@ impl<A> InterestIndex<A> {
 
     pub fn lapsed(&self, at: WallTime) -> Vec<AuthorityHandle> {
         self.lapses.iter()
-            .take_while(|(lapses, _)| interests_step::authority_lapsed_at(super::lapse_step::micros_until_lapse(lapses.as_micros(), at.as_micros())))
+            .take_while(|(lapses, _)| interests_step::authority_lapsed_at(micros_until_lapse(lapses.as_micros(), at.as_micros())))
             .map(|(_, handle)| *handle).collect()
     }
 
@@ -1088,14 +1111,54 @@ mod tests {
         }
         let checks = std::cell::Cell::new(0);
         for expected in [1, 2] {
-            let lapsed = index.authorities_lapsed(|principal| {
+            let lapsed = index.authorities_lapsed(WallTime::from_micros(1), |principal| {
                 assert_eq!(*principal, "reader");
                 checks.set(checks.get() + 1);
-                std::future::ready(Ok::<_, ()>(()))
+                std::future::ready(Ok(()))
             }).await;
             assert!(lapsed.is_empty());
             assert_eq!(checks.get(), expected);
         }
+    }
+
+    #[tokio::test]
+    async fn an_authority_about_to_lapse_ends_alone_where_another_shares_the_page() {
+        let handoff = i64::try_from(interests_step::HANDOFF_MICROS).unwrap();
+        let now = WallTime::from_micros(1_000);
+        let ended = async |lapses: &[Option<i64>]| {
+            let mut index = InterestIndex::default();
+            for (handle, &lapses_at) in (1..).zip(lapses) {
+                assert!(index.register_authority(handle, admitted("reader", ScopeFilter::PublicOnly, lapses_at), None));
+                index.register(handle, selection("items", &[b"home"], &[]), handle, None).unwrap();
+            }
+            let release = index.authorities_released(now, |_| std::future::ready(Ok(rtdb_auth::AnswerRelease::for_configured_read()))).await;
+            let lapsed = index.authorities_lapsed(now, |_| std::future::ready(Ok(()))).await;
+            assert_eq!(release.is_err(), !lapsed.is_empty());
+            assert!(lapsed.iter().all(|(_, reason)| matches!(reason, proto::refusal::Reason::Unauthorized(_))));
+            lapsed.into_iter().map(|(handle, _)| handle).collect::<Vec<_>>()
+        };
+        assert_eq!(ended(&[Some(1_000 + handoff - 1), None]).await, [1]);
+        assert!(ended(&[None, Some(1_000 + handoff)]).await.is_empty());
+        assert_eq!(ended(&[Some(1_001), Some(1_000 + handoff), Some(1_002)]).await, [1, 3]);
+        assert!(ended(&[Some(1_001), Some(1_002)]).await.is_empty(), "nobody shares the page for longer");
+    }
+
+    #[tokio::test]
+    async fn a_slow_authority_holds_up_no_other() {
+        let mut index = InterestIndex::default();
+        for (handle, name) in [(1, "slow"), (2, "ready")] {
+            assert!(index.register_authority(handle, admitted(name, ScopeFilter::PublicOnly, None), None));
+            index.register(handle, selection("items", &[b"home"], &[]), handle, None).unwrap();
+        }
+        let ready = tokio::sync::Notify::new();
+        let lapsed = index.authorities_lapsed(WallTime::from_micros(1), |name| {
+            let ready = &ready;
+            async move {
+                if *name == "slow" { ready.notified().await } else { ready.notify_one() }
+                Ok(())
+            }
+        }).await;
+        assert!(lapsed.is_empty(), "the second is asked while the first still waits");
     }
 
     #[test]

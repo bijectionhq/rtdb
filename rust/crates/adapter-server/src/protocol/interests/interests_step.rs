@@ -91,6 +91,32 @@ pub fn selection_is_ranged(places_len: usize) -> bool {
     places_len > 0
 }
 
+/// The shortest time that an authority has to last for the handoff of a page that other authorities share. A frame can wait
+/// that long for the witness round of its database and for a reader that is slow to take it.
+pub(super) const HANDOFF_MICROS: u64 = 5_000_000;
+
+/// Whether an authority with `left` until it lapses lasts for the handoff of a page. One without an end does.
+#[cfg_attr(verus_keep_ghost, verus_spec(lasts =>
+    ensures
+        lasts == (left matches Some(left) ==> left >= HANDOFF_MICROS),
+))]
+pub(super) fn lasts_a_handoff(left: Option<u64>) -> bool {
+    match left {
+        Some(left) => left >= HANDOFF_MICROS,
+        None => true,
+    }
+}
+
+/// Whether an authority ends before the page, so that its window does not end the feed of the others. `shared`: another
+/// authority of the page lasts for the handoff.
+#[cfg_attr(verus_keep_ghost, verus_spec(ends =>
+    ensures
+        ends == (shared && (left matches Some(left) && left < HANDOFF_MICROS)),
+))]
+pub(super) fn cuts_short(shared: bool, left: Option<u64>) -> bool {
+    shared && !lasts_a_handoff(left)
+}
+
 /// Whether `authorities_released` returns `Ok(joint)` rather than `Err(lapsed)`.
 #[cfg_attr(verus_keep_ghost, verus_spec(ok =>
     ensures

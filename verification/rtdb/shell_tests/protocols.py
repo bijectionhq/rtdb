@@ -2459,7 +2459,7 @@ class ProtocolsShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "change-feed", law,
-            "let release = match request.interests.authorities_released(|call| call.interest_release_after_snapshot(snapshot)).await {\n"
+            "let release = match request.interests.authorities_released(self.opened.wall.now(), |call| call.interest_release_after_snapshot(snapshot)).await {\n"
             "            Ok(Some(release)) => release,\n"
             "            Ok(None) => return Err(Reason::Unauthorized(Default::default())),\n"
             "            Err(lapsed) => return Ok(FeedPage::AuthorityLapsed(lapsed)),\n"

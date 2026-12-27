@@ -1960,6 +1960,8 @@ entity TypedFeedPage {
     invariant EventsDeliveredOnlyUnderLiveAuthority {
         -- An interest whose authority failed its check before the read or after the snapshot has no event in the page:
         -- the handle and its interests end and the page is read again without them.
+        -- The authorities of a page are asked side by side, so none waits for the answer of another.
+        -- An authority that lapses within five seconds ends before a page that a longer one shares, because the earliest window of a page ends its feed for every interest.
         events_under_authority_lapsed_before_delivery == 0
     }
 

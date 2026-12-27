@@ -1128,7 +1128,7 @@ impl change_feed::ChangeFeedPort for FeedBackend {
     }
 
     async fn page(&self, read: change_feed::FeedRead<'_, Vec<u8>>) -> Outcome<change_feed::FeedPage> {
-        let lapsed = read.interests.authorities_lapsed(|chain| async move {
+        let lapsed = read.interests.authorities_lapsed(WallTime::from_micros(*self.now.borrow()), |chain| async move {
             if self.revoked.lock().unwrap().contains(chain) {
                 Err(proto::refusal::Reason::Forbidden(proto::Empty {}))
             } else {

@@ -4247,6 +4247,8 @@
         "rtdb_adapter_server::protocol::interests::held_keys::held_keys_step::same_texts": "rust/crates/adapter-server/src/protocol/interests/held_keys_step.rs",
         "rtdb_adapter_server::protocol::interests::interests_step::authority_can_unregister": "rust/crates/adapter-server/src/protocol/interests/interests_step.rs",
         "rtdb_adapter_server::protocol::interests::interests_step::authority_lapsed_at": "rust/crates/adapter-server/src/protocol/interests/interests_step.rs",
+        "rtdb_adapter_server::protocol::interests::interests_step::cuts_short": "rust/crates/adapter-server/src/protocol/interests/interests_step.rs",
+        "rtdb_adapter_server::protocol::interests::interests_step::lasts_a_handoff": "rust/crates/adapter-server/src/protocol/interests/interests_step.rs",
         "rtdb_adapter_server::protocol::interests::interests_step::authority_release_succeeded": "rust/crates/adapter-server/src/protocol/interests/interests_step.rs",
         "rtdb_adapter_server::protocol::interests::interests_step::authority_renew_scope_valid": "rust/crates/adapter-server/src/protocol/interests/interests_step.rs",
         "rtdb_adapter_server::protocol::interests::interests_step::id_filters_within_limit": "rust/crates/adapter-server/src/protocol/interests/interests_step.rs",
@@ -6118,6 +6120,20 @@
           "find": "pub fn authority_lapsed_at(micros_until: u64) -> bool {\n    micros_until == 0\n}",
           "replace": "pub fn authority_lapsed_at(micros_until: u64) -> bool {\n    micros_until <= 1\n}",
           "defect": "authority_lapsed_at treats 1 micro remaining as lapsed."
+        },
+        "w11_interests_step_cuts_short_ends_the_only_authority": {
+          "function": "rtdb_adapter_server::protocol::interests::interests_step::cuts_short",
+          "file": "rust/crates/adapter-server/src/protocol/interests/interests_step.rs",
+          "find": "    shared && !lasts_a_handoff(left)",
+          "replace": "    !lasts_a_handoff(left)",
+          "defect": "cuts_short ends an authority that shares its page with no longer one."
+        },
+        "w11_interests_step_lasts_a_handoff_takes_any_window": {
+          "function": "rtdb_adapter_server::protocol::interests::interests_step::lasts_a_handoff",
+          "file": "rust/crates/adapter-server/src/protocol/interests/interests_step.rs",
+          "find": "Some(left) => left >= HANDOFF_MICROS,",
+          "replace": "Some(left) => left > 0,",
+          "defect": "An authority with a moment left holds a page that others share."
         },
         "w11_interests_step_authority_release_succeeded_allows_one_lapsed": {
           "function": "rtdb_adapter_server::protocol::interests::interests_step::authority_release_succeeded",

@@ -305,7 +305,9 @@ message InterestRegistered {
   uint64 id = 1;
   uint64 after = 2;
   // When the interest's authority lapses unless renewed: its leaf's expiry,
-  // in microseconds since the Unix epoch. Absent, it does not lapse.
+  // in microseconds since the Unix epoch. Absent, it does not lapse. A page that
+  // interests of a longer authority share ends it up to five seconds earlier, so
+  // that its window does not end the feed for them.
   optional sint64 lapses_at_micros = 3;
   ChangeEventPosition after_event = 4;
   // The current durable cursor when registration binds a wakeup lane.

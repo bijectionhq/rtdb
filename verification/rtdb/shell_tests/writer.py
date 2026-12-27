@@ -4569,8 +4569,8 @@ class WriterShellTests(ShellCase):
              "async fn interest_scope_after_snapshot(&self, snapshot: bijection_effects::Tick)",
              "async fn interest_scope_after_snapshot(&self, snapshot: std::time::Instant)"),
             ("changes check the writer scope before polling and after capturing the page",
-             "let release = match request.interests.authorities_released(|call| call.interest_release_after_snapshot(snapshot)).await {",
-             "let release = match request.interests.authorities_released(|call| async move { call.answer_release().await }).await {"),
+             "let release = match request.interests.authorities_released(self.opened.wall.now(), |call| call.interest_release_after_snapshot(snapshot)).await {",
+             "let release = match request.interests.authorities_released(self.opened.wall.now(), |call| async move { call.answer_release().await }).await {"),
             ("erases check the writer scope before dispatch",
              "self.bound_scope().await?;\n        self.erase_status_bound(request).await",
              "self.erase_status_bound(request).await"),
@@ -4836,10 +4836,10 @@ class WriterShellTests(ShellCase):
             ("suspension", "changes check the writer scope before polling and after capturing the page",
              "let (advances, invalid) = self.witness_advances(request.interests, witness_head, request.witness_after.unwrap_or(request.after)).await;\n"
              "        let snapshot = self.opened.monotonic.now();\n"
-             "        let release = match request.interests.authorities_released(|call| call.interest_release_after_snapshot(snapshot)).await {",
+             "        let release = match request.interests.authorities_released(self.opened.wall.now(), |call| call.interest_release_after_snapshot(snapshot)).await {",
              "let snapshot = self.opened.monotonic.now();\n"
              "        let (advances, invalid) = self.witness_advances(request.interests, witness_head, request.witness_after.unwrap_or(request.after)).await;\n"
-             "        let release = match request.interests.authorities_released(|call| call.interest_release_after_snapshot(snapshot)).await {"),
+             "        let release = match request.interests.authorities_released(self.opened.wall.now(), |call| call.interest_release_after_snapshot(snapshot)).await {"),
             ("suspension", "writer scope is checked against the held admission and the live writer seat",
              "let admission = self.seat.admission.suspension;",
              "let admission = WriterAdmission::Serving { retired_through: 0 };"),
