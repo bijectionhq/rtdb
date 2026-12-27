@@ -594,6 +594,7 @@ pub(super) open spec fn takes_slot(pin: HistoryPinState, asking: Option<PinSettl
 }
 
 /// How many of `pins` take a slot of `payer`.
+#[verifier::opaque]
 pub(super) open spec fn slots(pins: Seq<HistoryPinState>, payer: Payer, asking: Option<PinSettling>, witnessed: Option<i64>) -> nat
     decreases pins.len(),
 {
@@ -623,6 +624,10 @@ pub(super) open spec fn class_fits(pin: HistoryPinState, pins: Seq<HistoryPinSta
 pub(super) fn charges(pins: &[HistoryPinState], payer: Payer, asking: Option<PinSettling>, witnessed: Option<i64>) -> usize {
     let mut count = 0;
     let mut next = 0;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(slots(pins@.take(0), payer, asking, witnessed) == 0) by { reveal(slots); }
+    }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             count <= next <= pins@.len(),
@@ -636,6 +641,10 @@ pub(super) fn charges(pins: &[HistoryPinState], payer: Payer, asking: Option<Pin
             let seen = pins@.take(next + 1);
             assert(seen.drop_last() =~= pins@.take(next as int));
             assert(seen.last() == pins@[next as int]);
+            assert(slots(seen, payer, asking, witnessed) == count as nat
+                + if pays(*pin, payer) && takes_slot(*pin, asking, witnessed) { 1nat } else { 0nat }) by {
+                reveal(slots);
+            }
         }
         count = pin_charge::count_step(count, is_paid_by(pin, payer), charged(pin, asking, witnessed));
         next += 1;
