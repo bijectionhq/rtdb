@@ -61,7 +61,7 @@
   "num-bigint": ["lang", "pg-codec", "query-operators", "value", "xtql"],
   "num-rational": ["geometry", "query-operators", "value", "xtql"],
   "num-traits": ["geometry", "lang", "pg-codec", "query-operators", "value", "xtql"],
-  "regex": ["eval", "lang"],
+  "regex": ["lang"],
   "regex-syntax": ["lang"],
   "rust-stemmers": ["text"],
   "unicode-normalization": ["text", "value"],
@@ -80,12 +80,12 @@
   "roaring": ["format"]
  },
  "L-sync": {
-  "async-lock": ["query", "query-operators"],
+  "async-lock": ["query-operators"],
   "event-listener": ["fold-persisted"],
-  "futures": ["cell-due", "client-api", "erasure", "fold-persisted", "maintenance", "query", "query-scan", "reclaim-ledger", "session", "sql-indexes", "tx", "writer"],
+  "futures": ["cell-due", "client-api", "erase-ledger", "erasure", "fold-persisted", "maintenance", "query", "query-scan", "reclaim-ledger", "row-deadlines", "session", "sql-indexes", "tx", "writer"],
   "futures-util": [],
   "parking_lot": ["catalog", "cell-due", "cow-tree", "delivery", "domain", "eval", "fold-persisted", "query", "query-scan", "session", "typed"],
-  "tokio": ["auth", "cell-due", "delivery", "erasure", "fold-persisted", "lineage", "maintenance", "query-operators", "session", "tx", "writer"],
+  "tokio": ["auth", "budget", "cell-due", "delivery", "erase-ledger", "erasure", "fold-persisted", "lineage", "maintenance", "query-operators", "session", "tx", "writer"],
   "tokio-stream": [],
   "tokio-util": ["auth", "catalog", "cell-due", "erasure", "file-rewrite", "fold-persisted", "maintenance", "query", "query-operators", "query-scan", "resolve", "session", "writer"]
  },
@@ -120,11 +120,11 @@
   "fs2": [],
   "libc": [],
   "mimalloc": [],
-  "stacker": ["columnar", "plan", "query", "query-operators", "session", "sql", "sql-syntax"],
+  "stacker": ["columnar", "eval", "plan", "query", "query-operators", "session", "sql", "sql-syntax"],
   "tempfile": []
  },
  "L-observe": {
-  "tracing": ["cell-due", "delivery", "erase-ledger", "erasure", "fold-persisted", "maintenance", "query", "reclaim-ledger", "session", "tx", "writer"]
+  "tracing": ["auth", "cell-due", "collection", "erase-ledger", "erasure", "fold-persisted", "maintenance", "query", "reclaim-ledger", "session", "tx", "writer"]
  },
  "L-fixture": {
   "ts-rs": ["geometry"]
