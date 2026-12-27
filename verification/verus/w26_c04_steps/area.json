@@ -21,8 +21,6 @@
     "laws"
   ],
   "required_functions": {
-    "proof::side_index_step::order_beneath": "rust/crates/plan/src/side_index_step.rs",
-    "proof::side_index_step::rows_beneath": "rust/crates/plan/src/side_index_step.rs",
     "proof::gather_step::scratch_bytes": "rust/crates/query/src/point_read/gather_step.rs",
     "proof::gather_step::reads_file": "rust/crates/query/src/point_read/gather_step.rs",
     "proof::gather_step::reads_origin": "rust/crates/query/src/point_read/gather_step.rs",

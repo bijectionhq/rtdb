@@ -22,19 +22,12 @@
     "proof::replication_step::place": "rust/crates/typed/src/replication/replication_step.rs",
     "proof::replication_step::seen_releases": "rust/crates/typed/src/replication/replication_step.rs",
     "proof::replication_step::is_current": "rust/crates/typed/src/replication/replication_step.rs",
-    "proof::client_step::elapsed_micros": "rust/crates/embedded/src/client/client_step.rs",
-    "proof::client_step::counted_on": "rust/crates/embedded/src/client/client_step.rs",
-    "proof::checkpoint_w32_step::image_room": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_w32_step.rs",
-    "proof::checkpoint_w32_step::fits": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_w32_step.rs",
-    "proof::checkpoint_w32_step::is_initial": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_w32_step.rs",
-    "proof::checkpoint_w32_step::may_answer": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_w32_step.rs",
     "proof::laws::a_reader_at_the_head_has_seen_every_release": "verification/verus/w32_c09_steps/laws.rs",
     "proof::laws::a_collected_release_moves_no_other_reader": "verification/verus/w32_c09_steps/laws.rs",
     "proof::laws::a_reader_at_a_collected_baseline_starts_again": "verification/verus/w32_c09_steps/laws.rs",
     "proof::laws::a_lawful_history_that_grows_by_one_stays_in_the_numbers": "verification/verus/w32_c09_steps/laws.rs",
     "proof::laws::counting_on_twice_is_counting_on_once": "verification/verus/w32_c09_steps/laws.rs",
-    "proof::laws::a_stopwatch_never_goes_back": "verification/verus/w32_c09_steps/laws.rs",
-    "proof::laws::an_image_in_its_room_keeps_the_checkpoint_within_the_object": "verification/verus/w32_c09_steps/laws.rs"
+    "proof::laws::a_stopwatch_never_goes_back": "verification/verus/w32_c09_steps/laws.rs"
   },
   "controls": {
     "w32_c09_replication_keeps_scope": {

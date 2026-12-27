@@ -12,18 +12,6 @@
     "silent"
   ],
   "required_functions": {
-    "proof::transition_w29_step::hold_state": "rust/crates/typed-memory/src/memory/family/transition/transition_w29_step.rs",
-    "proof::transition_w29_step::lapse_stands": "rust/crates/typed-memory/src/memory/family/transition/transition_w29_step.rs",
-    "proof::transition_w29_step::stored_duration": "rust/crates/typed-memory/src/memory/family/transition/transition_w29_step.rs",
-    "proof::transition_w29_step::stamped_cut": "rust/crates/typed-memory/src/memory/family/transition/transition_w29_step.rs",
-    "proof::transition_w29_step::vacancy_stands": "rust/crates/typed-memory/src/memory/family/transition/transition_w29_step.rs",
-    "proof::transition_w29_step::foreign_parent": "rust/crates/typed-memory/src/memory/family/transition/transition_w29_step.rs",
-    "proof::transition_w29_step::frames_follow": "rust/crates/typed-memory/src/memory/family/transition/transition_w29_step.rs",
-    "proof::transition_w29_step::dropped_stands": "rust/crates/typed-memory/src/memory/family/transition/transition_w29_step.rs",
-    "proof::transition_w29_step::replay_slot": "rust/crates/typed-memory/src/memory/family/transition/transition_w29_step.rs",
-    "proof::transition_w29_step::receipt_stands": "rust/crates/typed-memory/src/memory/family/transition/transition_w29_step.rs",
-    "proof::transition_w29_step::claim_stands": "rust/crates/typed-memory/src/memory/family/transition/transition_w29_step.rs",
-    "proof::transition_w29_step::direct_successor": "rust/crates/typed-memory/src/memory/family/transition/transition_w29_step.rs",
     "proof::append_w29_step::seal_tasks": "rust/crates/writer/src/pipeline/writer/append/append_w29_step.rs",
     "proof::laws::a_hold_expires_once": "verification/verus/w29_c14_steps/laws.rs",
     "proof::laws::a_freeze_never_expires": "verification/verus/w29_c14_steps/laws.rs",

@@ -50,12 +50,16 @@
       "mutate": [
         {
           "file": "rust/crates/typed/src/judge/replaced.rs",
-          "find": "Edit::OverEvery(over) => held.valid.overlaps(&over),",
-          "replace": "Edit::OverEvery(over) => held.live && held.valid.overlaps(&over),"
+          "find": "Edit::OverEvery(over) => replaced_step::delete_overlaps(held.valid.from, held.valid.to, over.from, over.to),",
+          "replace": "Edit::OverEvery(over) => held.live && replaced_step::delete_overlaps(held.valid.from, held.valid.to, over.from, over.to),"
         }
       ],
       "expect": [
-        { "file": "rust/crates/typed/src/judge/replaced.rs", "function": "takes", "category": "postcondition not satisfied" }
+        {
+          "file": "rust/crates/typed/src/judge/replaced.rs",
+          "function": "takes",
+          "category": "postcondition not satisfied"
+        }
       ]
     },
     "the_last_protected_version_is_missed": {
@@ -63,12 +67,16 @@
       "mutate": [
         {
           "file": "rust/crates/typed/src/judge/replaced.rs",
-          "find": "while next < held.len() {",
-          "replace": "while next < held.len() && next + 1 < held.len() {"
+          "find": "while replaced_step::has_version(next, held.len()) {",
+          "replace": "while replaced_step::has_version(next, held.len()) && next + 1 < held.len() {"
         }
       ],
       "expect": [
-        { "file": "rust/crates/typed/src/judge/replaced.rs", "function": "may_edit", "category": "postcondition not satisfied" }
+        {
+          "file": "rust/crates/typed/src/judge/replaced.rs",
+          "function": "may_edit",
+          "category": "postcondition not satisfied"
+        }
       ]
     },
     "a_stated_label_is_overridden_by_place": {
@@ -81,7 +89,11 @@
         }
       ],
       "expect": [
-        { "file": "rust/crates/typed/src/judge/replaced.rs", "function": "label", "category": "postcondition not satisfied" }
+        {
+          "file": "rust/crates/typed/src/judge/replaced.rs",
+          "function": "label",
+          "category": "postcondition not satisfied"
+        }
       ]
     },
     "a_put_accepts_an_end_on_a_timeless_table": {
@@ -94,7 +106,11 @@
         }
       ],
       "expect": [
-        { "file": "rust/crates/typed/src/submit/edit_time.rs", "function": "written", "category": "postcondition not satisfied" }
+        {
+          "file": "rust/crates/typed/src/submit/edit_time.rs",
+          "function": "written",
+          "category": "postcondition not satisfied"
+        }
       ]
     },
     "a_delete_takes_the_past_too": {
@@ -107,7 +123,11 @@
         }
       ],
       "expect": [
-        { "file": "rust/crates/typed/src/submit/edit_time.rs", "function": "deleted", "category": "postcondition not satisfied" }
+        {
+          "file": "rust/crates/typed/src/submit/edit_time.rs",
+          "function": "deleted",
+          "category": "postcondition not satisfied"
+        }
       ]
     },
     "a_refused_edit_skips_negative_instants": {
@@ -120,7 +140,11 @@
         }
       ],
       "expect": [
-        { "file": "rust/crates/typed/src/submit/edit_time.rs", "function": "or_always", "category": "postcondition not satisfied" }
+        {
+          "file": "rust/crates/typed/src/submit/edit_time.rs",
+          "function": "or_always",
+          "category": "postcondition not satisfied"
+        }
       ]
     },
     "the_writes_leave_nothing": {

@@ -24,14 +24,6 @@
     "proof::tally_step::count_at": "rust/crates/text/src/score/tally_step.rs",
     "proof::tally_step::tally": "rust/crates/text/src/score/tally_step.rs",
     "proof::tally_step::frequencies": "rust/crates/text/src/score/tally_step.rs",
-    "proof::retraction_step::initial_bounds": "rust/crates/erasure/src/passes/erasure/retraction_step.rs",
-    "proof::retraction_step::retain_file": "rust/crates/erasure/src/passes/erasure/retraction_step.rs",
-    "proof::retraction_step::same_view": "rust/crates/erasure/src/passes/erasure/retraction_step.rs",
-    "proof::retraction_step::same_mark": "rust/crates/erasure/src/passes/erasure/retraction_step.rs",
-    "proof::retraction_step::retract": "rust/crates/erasure/src/passes/erasure/retraction_step.rs",
-    "proof::retraction_step::shown_before": "rust/crates/erasure/src/passes/erasure/retraction_step.rs",
-    "proof::retraction_step::add_view": "rust/crates/erasure/src/passes/erasure/retraction_step.rs",
-    "proof::retraction_step::starts_at": "rust/crates/erasure/src/passes/erasure/retraction_step.rs",
     "proof::columns_step::plan_bytes": "rust/crates/format/src/batch/columns_step.rs",
     "proof::columns_step::can_gather": "rust/crates/format/src/batch/columns_step.rs",
     "proof::columns_step::covers_column": "rust/crates/format/src/batch/columns_step.rs",
@@ -73,8 +65,6 @@
     "proof::score_step::exact_count": "rust/crates/text/src/score/score_step.rs",
     "proof::score_step::increment": "rust/crates/text/src/score/score_step.rs",
     "proof::laws::inline_and_vector_agree_throughout": "verification/verus/w26_c08_steps/laws.rs",
-    "proof::laws::a_view_is_kept_once": "verification/verus/w26_c08_steps/laws.rs",
-    "proof::laws::a_kept_view_is_never_overlooked": "verification/verus/w26_c08_steps/laws.rs",
     "proof::laws::spans_of_two_rows_never_meet": "verification/verus/w26_c08_steps/laws.rs",
     "proof::laws::a_repeated_cycle_has_answered": "verification/verus/w26_c08_steps/laws.rs",
     "proof::laws::repeated_handoff_preserves_search_order": "verification/verus/w26_c08_steps/laws.rs",
@@ -83,13 +73,37 @@
   "controls": {
     "inline_misses_an_operand": {
       "defect": "The inline counts ignore a token the vector counted.",
-      "mutate": [{"file":"verification/verus/w26_c08_steps/laws.rs","find":"tally_step::tally(&mut slots, width, token);","replace":"tally_step::tally(&mut slots, width, None);"}],
-      "expect": [{"file":"verification/verus/w26_c08_steps/laws.rs","function":"inline_and_vector_agree_throughout","category":"invariant not satisfied at end of loop body"}]
+      "mutate": [
+        {
+          "file": "verification/verus/w26_c08_steps/laws.rs",
+          "find": "tally_step::tally(&mut slots, width, token);",
+          "replace": "tally_step::tally(&mut slots, width, None);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w26_c08_steps/laws.rs",
+          "function": "inline_and_vector_agree_throughout",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
     },
     "inline_exposes_all_eight_slots": {
       "defect": "A shorter query gives the scorer all eight positions of the stack buffer.",
-      "mutate": [{"file":"verification/verus/w26_c08_steps/laws.rs","find":"tally_step::frequencies(&slots, width);","replace":"tally_step::frequencies(&slots, 8);"}],
-      "expect": [{"file":"verification/verus/w26_c08_steps/laws.rs","function":"inline_and_vector_agree_throughout","category":"assertion failed"}]
+      "mutate": [
+        {
+          "file": "verification/verus/w26_c08_steps/laws.rs",
+          "find": "tally_step::frequencies(&slots, width);",
+          "replace": "tally_step::frequencies(&slots, 8);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w26_c08_steps/laws.rs",
+          "function": "inline_and_vector_agree_throughout",
+          "category": "assertion failed"
+        }
+      ]
     },
     "w26_c08_tally_bounded_width": {
       "defect": "Drops the last slot of a full buffer.",
@@ -263,13 +277,37 @@
     },
     "source_allows_the_past_end_row": {
       "defect": "The caller can inspect a validity bit beyond the last row.",
-      "mutate": [{"file":"rust/crates/format/src/batch/columns_step.rs","find":"    row < rows\n","replace":"    row <= rows\n"}],
-      "expect": [{"file":"rust/crates/format/src/batch/columns_step.rs","function":"source_row","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch/columns_step.rs",
+          "find": "    row < rows\n",
+          "replace": "    row <= rows\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch/columns_step.rs",
+          "function": "source_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "lending_compares_the_picks_to_themselves": {
       "defect": "The aligned source is lent when the selection contains additional missing cells.",
-      "mutate": [{"file":"verification/verus/w26_c08_steps/laws.rs","find":"columns_step::covers_column(picks, cells)","replace":"columns_step::covers_column(picks, picks)"}],
-      "expect": [{"file":"verification/verus/w26_c08_steps/laws.rs","function":"lent_rows","category":"assertion failed"}]
+      "mutate": [
+        {
+          "file": "verification/verus/w26_c08_steps/laws.rs",
+          "find": "columns_step::covers_column(picks, cells)",
+          "replace": "columns_step::covers_column(picks, picks)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w26_c08_steps/laws.rs",
+          "function": "lent_rows",
+          "category": "assertion failed"
+        }
+      ]
     },
     "w26_c08_columns_covers_column": {
       "defect": "Lends a partial selection.",

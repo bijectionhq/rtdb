@@ -112,9 +112,10 @@ pub(crate) fn first_ordinal<F: Fn(usize) -> Option<u32>>(count: usize, lookup: F
     let hit = first_match(count, lookup);
     #[cfg(verus_keep_ghost)]
     proof! {
+        let out = match hit { Some((_, n)) => Some(n), None => None };
         if let Some((i, n)) = hit {
-            assert(first(lookup, count, i, n));
-            assert(exists|j: usize| #[trigger] first(lookup, count, j, n));
+            assert(out == Some(n));
+            assert(out matches Some(v) && first(lookup, count, i, v));
         }
     }
     ordinal(hit)

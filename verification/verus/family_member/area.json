@@ -111,300 +111,836 @@
   "controls": {
     "uncovered_family_pool": {
       "defect": "A same-pool member outside the signed ceiling receives a delegation.",
-      "mutate": [{"file":"rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs","find":"if !covered { return PoolRoute::Denied; }","replace":"if !covered && !same_pool { return PoolRoute::Denied; }"}],
-      "expect": [{"file":"rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs","function":"pool_route","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "find": "if !covered { return PoolRoute::Denied; }",
+          "replace": "if !covered && !same_pool { return PoolRoute::Denied; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "function": "pool_route",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "intake_costs_nothing": {
       "defect": "The last ceiling capture leaves a visit for an unbudgeted scan.",
-      "mutate": [{"file":"rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs","find":"next: intaken + 1, left: visits - 1","replace":"next: intaken + 1, left: visits"}],
-      "expect": [{"file":"rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs","function":"visit","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "find": "next: intaken + 1, left: visits - 1",
+          "replace": "next: intaken + 1, left: visits"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "function": "visit",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "scan_without_rows": {
       "defect": "An exhausted row budget still admits scans.",
-      "mutate": [{"file":"rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs","find":"if intaken == members && current < members && rows > 0 {","replace":"if intaken == members && current < members {"}],
-      "expect": [{"file":"rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs","function":"visit","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "find": "if intaken == members && current < members && rows > 0 {",
+          "replace": "if intaken == members && current < members {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "function": "visit",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "family_wrong_member": {
       "defect": "A hit for another member reuses the selected label and place.",
-      "mutate": [{"file":"rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs","find":"same_member && bytes != 0","replace":"bytes != 0"}],
-      "expect": [{"file":"rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs","function":"hit_address","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "find": "same_member && bytes != 0",
+          "replace": "bytes != 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "function": "hit_address",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "family_undated_hit": {
       "defect": "A place in scope suffices without a dated unit.",
-      "mutate": [{"file":"rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs","find":"selected && unit.is_some()","replace":"selected"}],
-      "expect": [{"file":"rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs","function":"selected_unit","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "find": "selected && unit.is_some()",
+          "replace": "selected"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "function": "selected_unit",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "family_malformed_position": {
       "defect": "A malformed continuation is counted as progress.",
-      "mutate": [{"file":"rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs","find":"    !repeated && formed\n","replace":"    !repeated\n"}],
-      "expect": [{"file":"rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs","function":"resumes_member","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "find": "    !repeated && formed\n",
+          "replace": "    !repeated\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "function": "resumes_member",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "release_expired_probe": {
       "defect": "A transport reply with an expired delivery cutoff exposes binding evidence.",
-      "mutate": [{"file":"rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs","find":"Some(true) => Some(reply),\n        None | Some(false) => None,","replace":"Some(_) => Some(reply),\n        None => None,"}],
-      "expect": [{"file":"rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs","function":"release_probe","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "find": "Some(true) => Some(reply),\n        None | Some(false) => None,",
+          "replace": "Some(_) => Some(reply),\n        None => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "function": "release_probe",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "live_point_wrong_incarnation": {
       "defect": "A different dated unit occupies the requested slot.",
-      "mutate": [{"file":"rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs","find":"Some((_, false)) | None => None,","replace":"Some((identity, false)) => read_probe_point(Some(identity), issued), None => None,"}],
-      "expect": [{"file":"rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs","function":"read_live_point","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "find": "Some((_, false)) | None => None,",
+          "replace": "Some((identity, false)) => read_probe_point(Some(identity), issued), None => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "function": "read_live_point",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "roster_forgets_retirements": {
       "defect": "Retired and live identities each receive the entire intake.",
-      "mutate": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "find": "live <= epoch - retired", "replace": "live <= epoch"}],
-      "expect": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "function": "roster_fits", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "find": "live <= epoch - retired",
+          "replace": "live <= epoch"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "function": "roster_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "retirement_refuses_last_turn": {
       "defect": "A member cannot retire when every turn issued a birth.",
-      "mutate": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "find": "if prior < epoch { Some(prior + 1) }", "replace": "if prior < epoch && epoch - prior > 1 { Some(prior + 1) }"}],
-      "expect": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "function": "next_revision", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "find": "if prior < epoch { Some(prior + 1) }",
+          "replace": "if prior < epoch && epoch - prior > 1 { Some(prior + 1) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "function": "next_revision",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "cursor_keeps_old_revision": {
       "defect": "A cursor is rechecked against its own revision after a retirement.",
-      "mutate": [{"file": "verification/verus/family_member/laws.rs", "find": "resume_scan(true, prior, revision, epoch, epoch, 0, false)", "replace": "resume_scan(true, prior, prior, epoch, epoch, 0, false)"}],
-      "expect": [{"file": "verification/verus/family_member/laws.rs", "function": "retirement_invalidates_the_prior_cursor", "category": "assertion failed"}]
+      "mutate": [
+        {
+          "file": "verification/verus/family_member/laws.rs",
+          "find": "resume_scan(true, prior, revision, epoch, epoch, 0, false)",
+          "replace": "resume_scan(true, prior, prior, epoch, epoch, 0, false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/family_member/laws.rs",
+          "function": "retirement_invalidates_the_prior_cursor",
+          "category": "assertion failed"
+        }
+      ]
     },
     "admits_a_foreign_reservation": {
       "defect": "A reservation for another database with matching position and time permits a seal.",
-      "mutate": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "find": "if database != other || position != through {", "replace": "if position != through {"}],
-      "expect": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "function": "same_family_cut", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "find": "if database != other || position != through {",
+          "replace": "if position != through {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "function": "same_family_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "birth_at_another_source": {
       "defect": "The child was born at the right position but the reserved reading need not agree.",
-      "mutate": [{"file": "verification/verus/family_member/laws.rs", "find": "split_child(true, direct && same, true)", "replace": "split_child(true, direct, true)"}],
-      "expect": [{"file": "verification/verus/family_member/laws.rs", "function": "sealing_needs_the_entire_cut", "category": "assertion failed"}]
+      "mutate": [
+        {
+          "file": "verification/verus/family_member/laws.rs",
+          "find": "split_child(published, direct && same, !whole && matching_filter)",
+          "replace": "split_child(published, direct, !whole && matching_filter)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/family_member/laws.rs",
+          "function": "sealing_needs_the_entire_cut",
+          "category": "assertion failed"
+        }
+      ]
     },
     "writes_discovery_as_read": {
       "defect": "The roster is decoded as a member cursor.",
-      "mutate": [{"file":"rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs","find":"prefix[32] = phase_tag(value);","replace":"prefix[32] = phase_tag(Phase::Read);"}],
-      "expect": [{"file":"rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs","function":"write_phase","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "find": "prefix[32] = phase_tag(value);",
+          "replace": "prefix[32] = phase_tag(Phase::Read);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "function": "write_phase",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "phase_becomes_payload": {
       "defect": "The payload decoder sees a duplicate phase byte before the roster or member header.",
-      "mutate": [{"file":"rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs","find":"Some((phase(stated, context, tag[0])?, payload))","replace":"Some((phase(stated, context, tag[0])?, rest))"}],
-      "expect": [{"file":"rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs","function":"read_phase","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "find": "Some((phase(stated, context, tag[0])?, payload))",
+          "replace": "Some((phase(stated, context, tag[0])?, rest))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "function": "read_phase",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "exclude_intake_turn": {
       "defect": "The last observation made at intake disappears.",
-      "mutate": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "find": "    intake >= observed\n}", "replace": "    intake > observed\n}"}],
-      "expect": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "function": "visible_turn", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "find": "    intake >= observed\n}",
+          "replace": "    intake > observed\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "function": "visible_turn",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "choose_first_later_turn": {
       "defect": "The partition point itself is used as the retained ceiling.",
-      "mutate": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "find": "Some(visible - 1)", "replace": "Some(visible)"}],
-      "expect": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "function": "last_visible", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "find": "Some(visible - 1)",
+          "replace": "Some(visible)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "function": "last_visible",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "trim_against_next_position": {
       "defect": "A selection between turns checks the next position instead of its own floor coverage.",
-      "mutate": [{"file": "verification/verus/family_member/laws.rs", "find": "let old_expired = crate::family_step::retired_head(first, floor);", "replace": "let old_expired = crate::family_step::retired_head(second, floor);"}],
-      "expect": [{"file": "verification/verus/family_member/laws.rs", "function": "intake_and_trim_are_prefixes", "category": "assertion failed"}]
+      "mutate": [
+        {
+          "file": "verification/verus/family_member/laws.rs",
+          "find": "let old_expired = crate::family_step::retired_head(first, floor);",
+          "replace": "let old_expired = crate::family_step::retired_head(second, floor);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/family_member/laws.rs",
+          "function": "intake_and_trim_are_prefixes",
+          "category": "assertion failed"
+        }
+      ]
     },
     "terminal_read_at_deadline": {
       "defect": "A terminal image grants a fresh opening at its exact deadline.",
-      "mutate": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "find": "Some(end) => now < end,", "replace": "Some(end) => now <= end,"}],
-      "expect": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "function": "terminal_held", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "find": "Some(end) => now < end,",
+          "replace": "Some(end) => now <= end,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "function": "terminal_held",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "round_submicrosecond_hold_to_absent": {
       "defect": "A positive hold shorter than a microsecond loses its endpoint.",
-      "mutate": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "find": "if nanos == 0 { return TerminalHold::Absent; }", "replace": "if nanos < 1000 { return TerminalHold::Absent; }"}],
-      "expect": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "function": "terminal_hold", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "find": "if nanos == 0 { return TerminalHold::Absent; }",
+          "replace": "if nanos < 1000 { return TerminalHold::Absent; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "function": "terminal_hold",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "drop_at_previous_stamp": {
       "defect": "Retirement shares the previous entry's timestamp.",
-      "mutate": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "find": "Some(last + 1)", "replace": "Some(last)"}],
-      "expect": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "function": "drop_tick", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "find": "Some(last + 1)",
+          "replace": "Some(last)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "function": "drop_tick",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "erase_before_hold": {
       "defect": "A later hold fails to delay the legal erasure clock.",
-      "mutate": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "find": "Some(until) => if until > dropped { until } else { dropped },", "replace": "Some(_) => dropped,"}],
-      "expect": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "function": "retirement_base", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "find": "Some(until) => if until > dropped { until } else { dropped },",
+          "replace": "Some(_) => dropped,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "function": "retirement_base",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "lose_hold_on_drop": {
       "defect": "A granted terminal hold is omitted when computing the erasure base.",
-      "mutate": [{"file": "verification/verus/family_member/laws.rs", "find": "retirement_base(dropped, Some(until))", "replace": "retirement_base(dropped, None)"}],
-      "expect": [{"file": "verification/verus/family_member/laws.rs", "function": "held_retirement", "category": "assertion failed"}]
+      "mutate": [
+        {
+          "file": "verification/verus/family_member/laws.rs",
+          "find": "retirement_base(dropped, Some(until))",
+          "replace": "retirement_base(dropped, None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/family_member/laws.rs",
+          "function": "held_retirement",
+          "category": "assertion failed"
+        }
+      ]
     },
     "cursor_swaps_counts": {
       "defect": "The intake count is written in the active member field.",
-      "mutate": [{
-        "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
-        "find": "Some((members as u32, intaken as u32, current as u32))",
-        "replace": "Some((members as u32, current as u32, intaken as u32))"
-      }],
-      "expect": [{"file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs", "function": "write_header", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "find": "Some((members as u32, intaken as u32, current as u32))",
+          "replace": "Some((members as u32, current as u32, intaken as u32))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "function": "write_header",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "cursor_consumes_position": {
       "defect": "Reading the coordinate array also consumes the optional position.",
-      "mutate": [{
-        "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
-        "find": "Some((span, intaken as usize, current as usize))",
-        "replace": "Some((bytes, intaken as usize, current as usize))"
-      }],
-      "expect": [{"file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs", "function": "read_header", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "find": "Some((span, intaken as usize, current as usize))",
+          "replace": "Some((bytes, intaken as usize, current as usize))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "function": "read_header",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "cursor_skips_position": {
       "defect": "A member with a pending position is skipped.",
-      "mutate": [{
-        "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
-        "find": "Some(p) => Some((current, Some(p))),",
-        "replace": "Some(p) => Some((current + 1, Some(p))),"
-      }],
-      "expect": [{"file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs", "function": "advance_member", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "find": "Some(p) => Some((current, Some(p))),",
+          "replace": "Some(p) => Some((current + 1, Some(p))),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "function": "advance_member",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "family_reuses_retired_identity": {
       "defect": "A new child reuses the identity of a retired database.",
-      "mutate": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "find": "!(live || retired)", "replace": "!live"}],
-      "expect": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "function": "fresh_member", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "find": "!(live || retired)",
+          "replace": "!live"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "function": "fresh_member",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "family_birth_at_zero": {
       "defect": "A restored member claims the pre-birth intake position.",
-      "mutate": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "find": "born != 0 && born <= epoch && unique", "replace": "born <= epoch && unique"}],
-      "expect": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "function": "birth_slot", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "find": "born != 0 && born <= epoch && unique",
+          "replace": "born <= epoch && unique"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "function": "birth_slot",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "family_future_observation": {
       "defect": "A member head names a turn beyond the recorded epoch.",
-      "mutate": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "find": "observed >= born && observed <= epoch", "replace": "observed >= born"}],
-      "expect": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "function": "observed_at", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "find": "observed >= born && observed <= epoch",
+          "replace": "observed >= born"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "function": "observed_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "family_duplicate_ancestors": {
       "defect": "A duplicate ancestor disappears while decoding a path into a set.",
-      "mutate": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "find": "if includes_self || distinct != encoded", "replace": "if includes_self"}],
-      "expect": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "function": "ancestry_shape", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "find": "if includes_self || distinct != encoded",
+          "replace": "if includes_self"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "function": "ancestry_shape",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "family_loses_grandparent": {
       "defect": "A child omits an ancestor of its still-live parent.",
-      "mutate": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "find": "ancestor < born && same_root && inherited", "replace": "ancestor < born && same_root"}],
-      "expect": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "function": "live_ancestor", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "find": "ancestor < born && same_root && inherited",
+          "replace": "ancestor < born && same_root"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "function": "live_ancestor",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "a_lone_child_without_an_explicit_source": {
       "defect": "A split at the current cut accepts a single child.",
-      "mutate": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "find": "if explicit_source { 1 } else { 2 }", "replace": "if explicit_source { 1 } else { 1 }"}],
-      "expect": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "function": "split_shape", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "find": "if explicit_source { 1 } else { 2 }",
+          "replace": "if explicit_source { 1 } else { 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "function": "split_shape",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "own_source_ahead_of_head": {
       "defect": "A local source after the closing decision passes the ancestry gate.",
-      "mutate": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "find": "inherited && !(own && source > head)", "replace": "inherited"}],
-      "expect": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "function": "split_lineage", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "find": "inherited && !(own && source > head)",
+          "replace": "inherited"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "function": "split_lineage",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "disclose_unexamined_hit": {
       "defect": "A member discloses more hits than the number of candidates it reports scanning.",
-      "mutate": [{"file": "rust/crates/typed/src/erase/member_reply.rs", "find": " && reply.hits as u64 <= scanned as u64", "replace": ""}],
-      "expect": [{"file": "rust/crates/typed/src/erase/member_reply.rs", "function": "routed", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/erase/member_reply.rs",
+          "find": " && reply.hits as u64 <= scanned as u64",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/erase/member_reply.rs",
+          "function": "routed",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "scan_without_hit_capacity": {
       "defect": "A scan is admitted even when it cannot disclose a single hit.",
-      "mutate": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "find": "bytes != 0 && limit != 0", "replace": "bytes != 0"}],
-      "expect": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "function": "scan_budget", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "find": "bytes != 0 && limit != 0",
+          "replace": "bytes != 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "function": "scan_budget",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "an_answering_member_is_free": {
       "defect": "A member that returned a hit leaves the whole visit budget for the roster check.",
-      "mutate": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "find": "ScanStep::CheckRoster(visits - 1)", "replace": "ScanStep::CheckRoster(visits)"}],
-      "expect": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "function": "after_visit", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "find": "ScanStep::CheckRoster(visits - 1)",
+          "replace": "ScanStep::CheckRoster(visits)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "function": "after_visit",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "scan_without_visits": {
       "defect": "A member is read with no visits left.",
-      "mutate": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "find": "visits != 0 && rows != 0 && bytes != 0", "replace": "rows != 0 && bytes != 0"}],
-      "expect": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "function": "scan_budget", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "find": "visits != 0 && rows != 0 && bytes != 0",
+          "replace": "rows != 0 && bytes != 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "function": "scan_budget",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "retired_member_cursor": {
       "defect": "A stale member position can resume on a different revision.",
-      "mutate": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "find": "else if issued != revision {", "replace": "else if issued != revision && !positioned {"}],
-      "expect": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "function": "resume_scan", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "find": "else if issued != revision {",
+          "replace": "else if issued != revision && !positioned {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "function": "resume_scan",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "skip_member_suffix": {
       "defect": "An empty page can spend a second visit while the first member has a suffix.",
-      "mutate": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "find": "if visits <= 1 || positioned {", "replace": "if visits <= 1 {"}],
-      "expect": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "function": "after_visit", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "find": "if visits <= 1 || positioned {",
+          "replace": "if visits <= 1 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "function": "after_visit",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "reuse_member_visit": {
       "defect": "Skipping an empty member does not consume its visit.",
-      "mutate": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "find": "ScanStep::Visit(visits - 1)", "replace": "ScanStep::Visit(visits)"}],
-      "expect": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "function": "after_visit", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "find": "ScanStep::Visit(visits - 1)",
+          "replace": "ScanStep::Visit(visits)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "function": "after_visit",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "reuse_intake_epoch": {
       "defect": "A turn overwrites a head visible at a previous intake.",
-      "mutate": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "find": "Some(epoch + 1)", "replace": "Some(epoch)"}],
-      "expect": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "function": "successor", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "find": "Some(epoch + 1)",
+          "replace": "Some(epoch)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "function": "successor",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "duplicate_head_in_turn": {
       "defect": "Two observations of a turn leave two incompatible ceilings.",
-      "mutate": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "find": "else if last == epoch {", "replace": "else if last != epoch {"}],
-      "expect": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "function": "head_edit", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "find": "else if last == epoch {",
+          "replace": "else if last != epoch {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "function": "head_edit",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "unordered_member_versions": {
       "defect": "Recovery accepts a member whose later head went backwards.",
-      "mutate": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "find": "    earlier < later && old_head < new_head\n}", "replace": "    earlier < later\n}"}],
-      "expect": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "function": "increasing_heads", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "find": "    earlier < later && old_head < new_head\n}",
+          "replace": "    earlier < later\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "function": "increasing_heads",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "trim_the_floor": {
       "defect": "The last head still at the floor is dropped.",
-      "mutate": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "find": "    position < floor\n}", "replace": "    position <= floor\n}"}],
-      "expect": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "function": "retired_head", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "find": "    position < floor\n}",
+          "replace": "    position <= floor\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "function": "retired_head",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "probe_long_digest": {
       "defect": "A parent digest with trailing bytes is accepted.",
-      "mutate": [{
-        "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
-        "find": "digest == 32 && bindings != 0",
-        "replace": "digest >= 32 && bindings != 0"
-      }],
-      "expect": [{
-        "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
-        "function": "probe_shape",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "find": "digest == 32 && bindings != 0",
+          "replace": "digest >= 32 && bindings != 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "function": "probe_shape",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "probe_short_batch": {
       "defect": "A missing answer is silently dropped by zip.",
-      "mutate": [{
-        "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
-        "find": "if results.len() == asked { Some(results) }",
-        "replace": "if results.len() <= asked { Some(results) }"
-      }],
-      "expect": [{
-        "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
-        "function": "probe_results",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "find": "if results.len() == asked { Some(results) }",
+          "replace": "if results.len() <= asked { Some(results) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "function": "probe_results",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "probe_replaces_basis": {
       "defect": "A later live binding overwrites a different basis.",
-      "mutate": [{
-        "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
-        "find": "match prior_agrees {\n        Some(false) => None,",
-        "replace": "match prior_agrees {\n        Some(false) => Some(observed),"
-      }],
-      "expect": [{
-        "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
-        "function": "probe_basis",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "find": "match prior_agrees {\n        Some(false) => None,",
+          "replace": "match prior_agrees {\n        Some(false) => Some(observed),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "function": "probe_basis",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "probe_drops_zero": {
       "defect": "A present zero is omitted from a unit or issuer point.",
-      "mutate": [{
-        "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
-        "find": "    (identity, Some(version))\n}",
-        "replace": "    (identity, if version == 0 { None } else { Some(version) })\n}"
-      }],
-      "expect": [{
-        "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
-        "function": "write_probe_point",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "find": "    (identity, Some(version))\n}",
+          "replace": "    (identity, if version == 0 { None } else { Some(version) })\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "function": "write_probe_point",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "probe_missing_version": {
       "defect": "A missing version is read as zero.",
-      "mutate": [{
-        "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
-        "find": "(None, _) | (_, None) => None,",
-        "replace": "(Some(id), None) => Some((id, 0)),\n        (None, _) => None,"
-      }],
-      "expect": [{
-        "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
-        "function": "read_probe_point",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "find": "(None, _) | (_, None) => None,",
+          "replace": "(Some(id), None) => Some((id, 0)),\n        (None, _) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "function": "read_probe_point",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "split_child_ignores_source": {
       "defect": "Seal a reserved child of another source cut.",
@@ -714,29 +1250,37 @@
     },
     "truncated_coordinates": {
       "defect": "The declared member count consumes more bytes than the cursor holds.",
-      "mutate": [{
-        "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
-        "find": "if span > bytes || !cursor_fits(",
-        "replace": "if !cursor_fits("
-      }],
-      "expect": [{
-        "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
-        "function": "coordinate_span",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "find": "if span > bytes || !cursor_fits(",
+          "replace": "if !cursor_fits("
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "function": "coordinate_span",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "ignored_member_position": {
       "defect": "The decoder accepts a position after the last member or before all members are taken in.",
-      "mutate": [{
-        "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
-        "find": "intaken, current, span < bytes)",
-        "replace": "intaken, current, false)"
-      }],
-      "expect": [{
-        "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
-        "function": "coordinate_span",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "find": "intaken, current, span < bytes)",
+          "replace": "intaken, current, false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "function": "coordinate_span",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "foreign_cursor": {
       "defect": "A read continuation escapes its context.",
@@ -825,13 +1369,37 @@
     },
     "evidence_baseline_lost": {
       "defect": "Drop the last sparse predecessor.",
-      "mutate": [{"file":"rust/crates/typed-memory/src/memory/family_step.rs","find":"Some(at) if at < floor => at,","replace":"Some(at) if at < floor => floor,"}],
-      "expect": [{"file":"rust/crates/typed-memory/src/memory/family_step.rs","function":"evidence_baseline","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "find": "Some(at) if at < floor => at,",
+          "replace": "Some(at) if at < floor => floor,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "function": "evidence_baseline",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "receipt_evidence_lost": {
       "defect": "Accept a receipt at a filtered birth.",
-      "mutate": [{"file":"rust/crates/typed-memory/src/memory/family_step.rs","find":"(inherits || birth < at) && !expired","replace":"(inherits || birth <= at) && !expired"}],
-      "expect": [{"file":"rust/crates/typed-memory/src/memory/family_step.rs","function":"receipt_evidence","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "find": "    0 < at && at <= head && (inherits || birth < at) && !expired",
+          "replace": "    0 < at && at <= head && (inherits || birth <= at) && !expired"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "function": "receipt_evidence",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "expired_fork": {
       "defect": "A child can fork a sealed head after the hold expires.",

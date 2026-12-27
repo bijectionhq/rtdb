@@ -157,8 +157,8 @@
       "mutate": [
         {
           "file": "rust/crates/embedded/src/log/log_w33_step.rs",
-          "find": "attempt + 1 < limit",
-          "replace": "attempt + 1 <= limit"
+          "find": "    attempt < limit && attempt + 1 < limit\n}",
+          "replace": "    attempt < limit && attempt + 1 <= limit\n}"
         }
       ],
       "expect": [

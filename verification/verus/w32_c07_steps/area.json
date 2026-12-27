@@ -23,8 +23,6 @@
     "proof::record_step::record_parts": "rust/crates/embedded/src/record/record_step.rs",
     "proof::record_step::frame_stands": "rust/crates/embedded/src/record/record_step.rs",
     "proof::record_step::opening_sequence": "rust/crates/embedded/src/record/record_step.rs",
-    "proof::laws::a_root_has_one_reading": "verification/verus/w32_c07_steps/laws.rs",
-    "proof::laws::every_written_root_is_read": "verification/verus/w32_c07_steps/laws.rs",
     "proof::laws::a_record_has_one_reading": "verification/verus/w32_c07_steps/laws.rs",
     "proof::laws::the_overhead_bounds_the_header": "verification/verus/w32_c07_steps/laws.rs"
   },

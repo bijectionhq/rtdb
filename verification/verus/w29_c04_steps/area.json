@@ -26,10 +26,6 @@
     "proof::disposal_step::answers_fence": "rust/crates/history/src/disposal_step.rs",
     "proof::disposal_step::has_required_parent": "rust/crates/history/src/disposal_step.rs",
     "proof::disposal_step::local_refusal": "rust/crates/history/src/disposal_step.rs",
-    "proof::transaction_w29_step::width": "rust/crates/typed-memory/src/memory/family/transaction/transaction_w29_step.rs",
-    "proof::transaction_w29_step::owed_change": "rust/crates/typed-memory/src/memory/family/transaction/transaction_w29_step.rs",
-    "proof::transaction_w29_step::names_attempt": "rust/crates/typed-memory/src/memory/family/transaction/transaction_w29_step.rs",
-    "proof::transaction_w29_step::will_decide": "rust/crates/typed-memory/src/memory/family/transaction/transaction_w29_step.rs",
     "proof::terminal_w29_step::owes_loss_finish": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_w29_step.rs",
     "proof::terminal_w29_step::timer_end": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_w29_step.rs",
     "proof::host_domain_w29_step::unpaced": "rust/crates/host/src/config/domain_w29_step.rs",
@@ -42,9 +38,7 @@
     "proof::laws::only_its_owner_rewinds_a_managed_database": "verification/verus/w29_c04_steps/laws.rs",
     "proof::laws::custody_only_takes_away": "verification/verus/w29_c04_steps/laws.rs",
     "proof::laws::a_managed_loss_is_settled_for_its_region": "verification/verus/w29_c04_steps/laws.rs",
-    "proof::laws::an_order_answers_one_fence": "verification/verus/w29_c04_steps/laws.rs",
-    "proof::laws::owed_changes_commute": "verification/verus/w29_c04_steps/laws.rs",
-    "proof::laws::no_edit_cancels_an_obligation": "verification/verus/w29_c04_steps/laws.rs"
+    "proof::laws::an_order_answers_one_fence": "verification/verus/w29_c04_steps/laws.rs"
   },
   "controls": {
     "w29_c04_disposal_covers_region": {

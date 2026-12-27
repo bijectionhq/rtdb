@@ -121,8 +121,8 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
-          "find": "LimitKind::PinAccount if pins => Limit::Pins,",
-          "replace": "LimitKind::PinAccount if !pins => Limit::Pins,"
+          "find": "if pins { Limit::Pins } else { Limit::Ordinary(class) }",
+          "replace": "if !pins { Limit::Pins } else { Limit::Ordinary(class) }"
         }
       ],
       "expect": [
@@ -169,18 +169,54 @@
     },
     "discard_current_root_version": {
       "defect": "A complete rejection loses the version the issuer currently serves.",
-      "mutate": [{"file":"rust/crates/wire/src/error_codec/table.rs","find":"=> Some((name, rejected, current, pool)),","replace":"=> Some((name, rejected, None, pool)),"}],
-      "expect": [{"file":"rust/crates/wire/src/error_codec/table.rs","function":"rejected_root","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "find": "=> Some((name, rejected, current, pool)),",
+          "replace": "=> Some((name, rejected, None, pool)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "function": "rejected_root",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "substitute_current_root_version": {
       "defect": "An absent rejected version is filled from the issuer's current version.",
-      "mutate": [{"file":"rust/crates/wire/src/error_codec/table.rs","find":"match (admits_rejected_grant_root(kind), id, version) {","replace":"match (admits_rejected_grant_root(kind), id, current) {"}],
-      "expect": [{"file":"rust/crates/wire/src/error_codec/table.rs","function":"rejected_root","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "find": "match (admits_rejected_grant_root(kind), id, version) {",
+          "replace": "match (admits_rejected_grant_root(kind), id, current) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "function": "rejected_root",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "error_tag_in_a_data_refusal": {
       "defect": "A refusal copies the numeric diagnostic limit and changes its meaning.",
-      "mutate": [{"file":"verification/verus/error_table/laws.rs","find":"let refusal = refused_limit_number(limit);","replace":"let refusal = diagnostic;"}],
-      "expect": [{"file":"verification/verus/error_table/laws.rs","function":"limit_tags_stay_in_their_protocol","category":"assertion failed"}]
+      "mutate": [
+        {
+          "file": "verification/verus/error_table/laws.rs",
+          "find": "let refusal = refused_limit_number(limit);",
+          "replace": "let refusal = diagnostic;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/error_table/laws.rs",
+          "function": "limit_tags_stay_in_their_protocol",
+          "category": "assertion failed"
+        }
+      ]
     },
     "settled_pin_leaks_position": {
       "defect": "A settled pin writes a position that its decoder ignores.",
@@ -512,8 +548,20 @@
     },
     "relay_replaces_unknown_with_definite": {
       "defect": "A relay supplies the definite tag instead of the canonicalized outcome.",
-      "mutate": [{"file":"verification/verus/error_table/laws.rs","find":"marks_prior_use_unknown(native, Some(canonical))","replace":"marks_prior_use_unknown(native, Some(1i32))"}],
-      "expect": [{"file":"verification/verus/error_table/laws.rs","function":"canonical_effect_preserves_doubt","category":"assertion failed"}]
+      "mutate": [
+        {
+          "file": "verification/verus/error_table/laws.rs",
+          "find": "marks_prior_use_unknown(native, Some(canonical))",
+          "replace": "marks_prior_use_unknown(native, Some(1i32))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/error_table/laws.rs",
+          "function": "canonical_effect_preserves_doubt",
+          "category": "assertion failed"
+        }
+      ]
     },
     "the_reader_promises_nothing_of_the_effect": {
       "defect": "The reader of the effect promises nothing.",
@@ -583,6 +631,11 @@
           "file": "verification/verus/error_table/laws.rs",
           "function": "remedy_bytes_cross",
           "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/error_table/laws.rs",
+          "function": "remedy_reencodes",
+          "category": "postcondition not satisfied"
         }
       ]
     },
@@ -600,6 +653,16 @@
           "file": "verification/verus/error_table/laws.rs",
           "function": "a_refused_limit_crosses",
           "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/error_table/laws.rs",
+          "function": "limit_tags_stay_in_their_protocol",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/error_table/laws.rs",
+          "function": "ordinary_limit_crosses",
+          "category": "assertion failed"
         },
         {
           "file": "verification/verus/error_table/laws.rs",
@@ -768,20 +831,56 @@
           "file": "verification/verus/error_table/laws.rs",
           "function": "a_duration_crosses",
           "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/error_table/laws.rs",
+          "function": "a_read_duration_reencodes",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/error_table/laws.rs",
+          "function": "an_oversized_duration_stabilizes",
+          "category": "postcondition not satisfied"
         }
       ]
     },
     "lose_restore_id": {
       "defect": "A named restore is reported as absent.",
-      "mutate": [{"file":"rust/crates/wire/src/error_codec/table.rs","find":"Some(id) => Some(copied(id.as_slice())),","replace":"Some(_id) => None,"}],
-      "expect": [{"file":"rust/crates/wire/src/error_codec/table.rs","function":"restore_field","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "find": "Some(id) => Some(copied(id.as_slice())),",
+          "replace": "Some(_id) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "function": "restore_field",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "restore_length_alone": {
       "defect": "The writer guarantees the right width but can substitute another restore.",
-      "mutate": [{"file":"rust/crates/wire/src/error_codec/table.rs","find":"Some(id) => out matches Some(bytes) && bytes@ == id@,","replace":"Some(id) => out matches Some(bytes) && bytes@.len() == id@.len(),"}],
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "find": "Some(id) => out matches Some(bytes) && bytes@ == id@,",
+          "replace": "Some(id) => out matches Some(bytes) && bytes@.len() == id@.len(),"
+        }
+      ],
       "expect": [
-        {"file":"verification/verus/error_table/laws.rs","function":"restore_field_reencodes","category":"assertion failed"},
-        {"file":"verification/verus/error_table/laws.rs","function":"remedy_bytes_cross","category":"assertion failed"}
+        {
+          "file": "verification/verus/error_table/laws.rs",
+          "function": "restore_field_reencodes",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/error_table/laws.rs",
+          "function": "remedy_bytes_cross",
+          "category": "assertion failed"
+        }
       ]
     },
     "optional_exact32_accepts_wrong_length": {

@@ -25,8 +25,12 @@ fn each_new_level_reserves_two_ranges_per_cell(known: usize)
 {
     let (room, bytes) = spatial_sought::query_reservation(known);
     let (next_room, next_bytes) = spatial_sought::query_reservation(known + 1);
-    assert(next_room == room + 2 * spatial_sought::MAX_QUERY_CELLS);
-    assert(next_bytes == bytes + 2 * 16 * (next_room - room));
+    assert(next_room == room + 2 * spatial_sought::MAX_QUERY_CELLS) by {
+        assert(2 * 128 * ((known + 1) + 1 + 28) == 2 * 128 * (known + 1 + 28) + 2 * 128) by (nonlinear_arith);
+    };
+    assert(next_bytes == bytes + 2 * 16 * (next_room - room)) by {
+        assert(2 * next_room * 16 == 2 * room * 16 + 2 * 16 * (next_room - room)) by (nonlinear_arith);
+    };
 }
 
 /// On overflow the shape charge saturates while the staged counter refuses the field.

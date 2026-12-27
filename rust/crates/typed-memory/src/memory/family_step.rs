@@ -365,7 +365,8 @@ fn restoring_at_the_last_position_never_wraps_or_revives_history() {
     assert!(matches!(restore_target(true, 5, u64::MAX - 1, 5, false, true), Rewind(u64::MAX)));
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(PartialEq, Eq, Debug))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum ForkAccess {
     Open,
@@ -398,7 +399,8 @@ pub(super) fn fork_access(cap: u64, terminal: Option<u64>, held: bool) -> ForkAc
     ForkAccess::Open
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(PartialEq, Eq, Debug))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Seal {
     HeadMoved,
@@ -501,7 +503,8 @@ fn a_single_replacement_needs_an_explicit_stamped_source_in_the_lineage() {
     assert!(split_lineage(true, false, 9, 8));
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(PartialEq, Eq, Debug))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum SplitChild {
     NotReserved,
@@ -510,7 +513,8 @@ pub enum SplitChild {
     Admit,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(PartialEq, Eq, Debug))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Settlement {
     Idle,

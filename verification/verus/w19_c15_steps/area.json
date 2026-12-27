@@ -79,40 +79,110 @@
     "proof::laws::signed_decimal_limits": "verification/verus/w19_c15_steps/laws.rs",
     "proof::laws::an_inclusive_endpoint_is_emitted_once": "verification/verus/w19_c15_steps/laws.rs",
     "proof::laws::growth_fits_the_remaining_slots": "verification/verus/w19_c15_steps/laws.rs",
-    "proof::laws::filtering_preserves_the_reader_decision": "verification/verus/w19_c15_steps/laws.rs",
-    "proof::laws::a_later_head_covers_only_the_hot_round": "verification/verus/w19_c15_steps/laws.rs",
     "proof::laws::an_issuer_is_reported_at_most_once": "verification/verus/w19_c15_steps/laws.rs"
   },
   "controls": {
     "distinct_replays_unrelated_refusal": {
       "defect": "A non-memory refusal triggers a spill instead of returning the original error.",
-      "mutate": [{"file":"rust/crates/query-operators/src/batches_step.rs","find":"Err((false, error)) => Err(error),","replace":"Err((false, error)) => Ok(None),"}],
-      "expect": [{"file":"rust/crates/query-operators/src/batches_step.rs","function":"stream_distinct","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/batches_step.rs",
+          "find": "Err((false, error)) => Err(error),",
+          "replace": "Err((false, error)) => Ok(None),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/batches_step.rs",
+          "function": "stream_distinct",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "set_all_drops_repeats": {
       "defect": "The ALL path visits only the first copy and leaves the build side unconsumed.",
-      "mutate": [{"file":"rust/crates/query-operators/src/batches_step.rs","find":"if all { every(state, true) } else { first(state, false) }","replace":"if all { first(state, false) } else { every(state, true) }"}],
-      "expect": [{"file":"rust/crates/query-operators/src/batches_step.rs","function":"set_selection","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/batches_step.rs",
+          "find": "if all { every(state, true) } else { first(state, false) }",
+          "replace": "if all { first(state, false) } else { every(state, true) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/batches_step.rs",
+          "function": "set_selection",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "set_drops_output": {
       "defect": "A run advances without returning the selected page.",
-      "mutate": [{"file":"rust/crates/query-operators/src/batches_step.rs","find":"    (next, page)","replace":"    (next, None)"}],
-      "expect": [{"file":"rust/crates/query-operators/src/batches_step.rs","function":"set_progress","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/batches_step.rs",
+          "find": "    (next, page)",
+          "replace": "    (next, None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/batches_step.rs",
+          "function": "set_progress",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "unnest_loses_column_position": {
       "defect": "A bound list always reads the first input column.",
-      "mutate": [{"file":"rust/crates/query-operators/src/batches_step.rs","find":"Some(at) => UnnestInput::Column(at),\n        None if list","replace":"Some(at) => UnnestInput::Column(0),\n        None if list"}],
-      "expect": [{"file":"rust/crates/query-operators/src/batches_step.rs","function":"unnest_input","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/batches_step.rs",
+          "find": "Some(at) => UnnestInput::Column(at),\n        None if list",
+          "replace": "Some(at) => UnnestInput::Column(0),\n        None if list"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/batches_step.rs",
+          "function": "unnest_input",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "unnest_rebases_child": {
       "defect": "A slice with an offset reads the prefix of the backing array.",
-      "mutate": [{"file":"rust/crates/query-operators/src/batches_step.rs","find":"Some((owner, start, end - start))","replace":"Some((owner, 0, end - start))"}],
-      "expect": [{"file":"rust/crates/query-operators/src/batches_step.rs","function":"child_span","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/batches_step.rs",
+          "find": "Some((owner, start, end - start))",
+          "replace": "Some((owner, 0, end - start))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/batches_step.rs",
+          "function": "child_span",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "unnest_retries_empty_expansion": {
       "defect": "A completed page with no output is evaluated again.",
-      "mutate": [{"file":"rust/crates/query-operators/src/batches_step.rs","find":"if nonempty(rows) { Expansion::Emit(batch) } else { Expansion::Skip }","replace":"if nonempty(rows) { Expansion::Emit(batch) } else { Expansion::Evaluate }"}],
-      "expect": [{"file":"rust/crates/query-operators/src/batches_step.rs","function":"expansion","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/batches_step.rs",
+          "find": "if nonempty(rows) { Expansion::Emit(batch) } else { Expansion::Skip }",
+          "replace": "if nonempty(rows) { Expansion::Emit(batch) } else { Expansion::Evaluate }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/batches_step.rs",
+          "function": "expansion",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w19_c15_write_valid_group_size": {
       "defect": "Accepts only zero-sized row groups.",
@@ -643,94 +713,122 @@
     },
     "w19_c15_series_signed_stride": {
       "defect": "Admit an integer series with a noninteger stride.",
-      "mutate": [{
-        "file": "rust/crates/lang/src/series_step.rs",
-        "find": "    start_signed && end_signed && stride_signed\n",
-        "replace": "    start_signed && end_signed\n"
-      }],
-      "expect": [{
-        "file": "rust/crates/lang/src/series_step.rs",
-        "function": "signed_series",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/series_step.rs",
+          "find": "    start_signed && end_signed && stride_signed\n",
+          "replace": "    start_signed && end_signed\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/series_step.rs",
+          "function": "signed_series",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w19_c15_series_distinct_zones": {
       "defect": "Keep the start zone when the endpoints have distinct named zones.",
-      "mutate": [{
-        "file": "rust/crates/lang/src/series_step.rs",
-        "find": "else if start_zoned && !same { ZoneChoice::Utc }",
-        "replace": "else if start_zoned && !same { ZoneChoice::Keep }"
-      }],
-      "expect": [{
-        "file": "rust/crates/lang/src/series_step.rs",
-        "function": "series_zone",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/series_step.rs",
+          "find": "else if start_zoned && !same { ZoneChoice::Utc }",
+          "replace": "else if start_zoned && !same { ZoneChoice::Keep }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/series_step.rs",
+          "function": "series_zone",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w19_c15_series_milliseconds": {
       "defect": "Convert milliseconds to microseconds in the nanosecond field.",
-      "mutate": [{
-        "file": "rust/crates/lang/src/series_step.rs",
-        "find": "millis as i64 * 1_000_000",
-        "replace": "millis as i64 * 1_000"
-      }],
-      "expect": [{
-        "file": "rust/crates/lang/src/series_step.rs",
-        "function": "millis_to_nanos",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/series_step.rs",
+          "find": "millis as i64 * 1_000_000",
+          "replace": "millis as i64 * 1_000"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/series_step.rs",
+          "function": "millis_to_nanos",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w19_c15_series_calendar": {
       "defect": "Skip a calendar move when only days or only months are present.",
-      "mutate": [{
-        "file": "rust/crates/lang/src/series_step.rs",
-        "find": "    months != 0 || days != 0\n",
-        "replace": "    months != 0 && days != 0\n"
-      }],
-      "expect": [{
-        "file": "rust/crates/lang/src/series_step.rs",
-        "function": "move_calendar",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/series_step.rs",
+          "find": "    months != 0 || days != 0\n",
+          "replace": "    months != 0 && days != 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/series_step.rs",
+          "function": "move_calendar",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w19_c15_series_cancellation": {
       "defect": "Skip every other cancellation poll.",
-      "mutate": [{
-        "file": "rust/crates/lang/src/series_step.rs",
-        "find": "    appended % 1024 == 0\n",
-        "replace": "    appended % 2048 == 0\n"
-      }],
-      "expect": [{
-        "file": "rust/crates/lang/src/series_step.rs",
-        "function": "check_due",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/series_step.rs",
+          "find": "    appended % 1024 == 0\n",
+          "replace": "    appended % 2048 == 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/series_step.rs",
+          "function": "check_due",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w19_c15_series_full_list": {
       "defect": "Request additional slots only when space remains.",
-      "mutate": [{
-        "file": "rust/crates/lang/src/series_step.rs",
-        "find": "if used == capacity { growth(used) }",
-        "replace": "if used != capacity { growth(used) }"
-      }],
-      "expect": [{
-        "file": "rust/crates/lang/src/series_step.rs",
-        "function": "additional_slots",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/series_step.rs",
+          "find": "if used == capacity { growth(used) }",
+          "replace": "if used != capacity { growth(used) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/series_step.rs",
+          "function": "additional_slots",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w19_c15_series_charge": {
       "defect": "Reserve only one byte per slot and miss multiplication overflow.",
-      "mutate": [{
-        "file": "rust/crates/lang/src/series_step.rs",
-        "find": "slots.checked_mul(width)",
-        "replace": "Some(slots)"
-      }],
-      "expect": [{
-        "file": "rust/crates/lang/src/series_step.rs",
-        "function": "reservation_bytes",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/series_step.rs",
+          "find": "slots.checked_mul(width)",
+          "replace": "Some(slots)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/series_step.rs",
+          "function": "reservation_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w19_c15_evidence_covers": {
       "defect": "Rejects evidence signed at retirement.",

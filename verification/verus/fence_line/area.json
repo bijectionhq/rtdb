@@ -60,63 +60,207 @@
   "controls": {
     "a_replaced_lineage_can_claim_its_ledger": {
       "defect": "An active enrollment for another marker or epoch on the same ledger admits the old claim.",
-      "mutate": [{"file": "rust/crates/typed/src/fence/lineage.rs", "find": "open_enrolled && lineage == self,", "replace": "open_enrolled && lineage.ledger.same(self.ledger),"}],
-      "expect": [{"file": "rust/crates/typed/src/fence/lineage.rs", "function": "permits_claim", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/fence/lineage.rs",
+          "find": "open_enrolled && lineage == self,",
+          "replace": "open_enrolled && lineage.ledger.same(self.ledger),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/fence/lineage.rs",
+          "function": "permits_claim",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "equal_cuts_are_ordered": {
       "defect": "Two equal lineage cuts compare as strictly increasing.",
-      "mutate": [{"file": "rust/crates/typed/src/fence/reseal.rs", "find": "matches!(one.cmp(&other), Ordering::Less)", "replace": "!matches!(one.cmp(&other), Ordering::Greater)"}],
-      "expect": [{"file": "rust/crates/typed/src/fence/reseal.rs", "function": "below", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/fence/reseal.rs",
+          "find": "matches!(one.cmp(&other), Ordering::Less)",
+          "replace": "!matches!(one.cmp(&other), Ordering::Greater)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/fence/reseal.rs",
+          "function": "below",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "neighbour_on_the_right_is_missed": {
       "defect": "A seal starting at the exclusive endpoint escapes coalescing.",
-      "mutate": [{"file": "rust/crates/typed/src/fence/reseal.rs", "find": "let apart = below(span.upper(), FenceUpper::To(seal.from))", "replace": "let apart = !below(FenceUpper::To(seal.from), span.upper())"}],
-      "expect": [{"file": "rust/crates/typed/src/fence/reseal.rs", "function": "touches", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/fence/reseal.rs",
+          "find": "let apart = below(span.upper(), FenceUpper::To(seal.from))",
+          "replace": "let apart = !below(FenceUpper::To(seal.from), span.upper())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/fence/reseal.rs",
+          "function": "touches",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "omit_an_unsealed_stretch": {
       "defect": "An interval with no previous receipt fails to advance the cut.",
-      "mutate": [{"file": "rust/crates/typed/src/fence/reseal.rs", "find": "if !below(last, to) { return; }", "replace": "if old.is_none() || !below(last, to) { return; }"}],
-      "expect": [{"file": "rust/crates/typed/src/fence/reseal.rs", "function": "extend", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/fence/reseal.rs",
+          "find": "if !below(last, to) { return; }",
+          "replace": "if prior.is_none() || !below(last, to) { return; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/fence/reseal.rs",
+          "function": "extend",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "lose_the_final_stretch": {
       "defect": "The last interval after the span never reaches the requested endpoint.",
-      "mutate": [{"file": "rust/crates/typed/src/fence/reseal.rs", "find": "    extend(cuts, stretches, to, old, span);\n}", "replace": "}"}],
-      "expect": [{"file": "rust/crates/typed/src/fence/reseal.rs", "function": "go_on", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/fence/reseal.rs",
+          "find": "    extend(cuts, stretches, to, prior, span);\n}",
+          "replace": "}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/fence/reseal.rs",
+          "function": "go_on",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "discard_first_seal": {
       "defect": "Installing a seal on an empty ledger drops the new receipt.",
-      "mutate": [{"file": "rust/crates/typed/src/fence/reseal.rs", "find": "    out\n}", "replace": "    if held.len() == 0 { Vec::new() } else { out }\n}"}],
-      "expect": [{"file": "rust/crates/typed/src/fence/reseal.rs", "function": "resealed", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/fence/reseal.rs",
+          "find": "    out\n}",
+          "replace": "    if held.len() == 0 { Vec::new() } else { out }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/fence/reseal.rs",
+          "function": "resealed",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "ignore_generation": {
       "defect": "An older generation in the current store is treated as current.",
-      "mutate": [{"file": "rust/crates/typed/src/fence/issuer_order.rs", "find": "one.generation < other.generation {\n        Place::Older", "replace": "one.generation < other.generation {\n        Place::Same"}],
-      "expect": [{"file": "rust/crates/typed/src/fence/issuer_order.rs", "function": "place", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/fence/issuer_order.rs",
+          "find": "one.generation < other.generation {\n        Place::Older",
+          "replace": "one.generation < other.generation {\n        Place::Same"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/fence/issuer_order.rs",
+          "function": "place",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "clashing_issuer_acts": {
       "defect": "A conflicting lineage may act on the register.",
-      "mutate": [{"file": "rust/crates/typed/src/fence/issuer_order.rs", "find": "Place::Clash => Some(Turned::Superseded),", "replace": "Place::Clash => None,"}],
-      "expect": [{"file": "rust/crates/typed/src/fence/issuer_order.rs", "function": "turned", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/fence/issuer_order.rs",
+          "find": "Place::Clash => Some(Turned::Superseded),",
+          "replace": "Place::Clash => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/fence/issuer_order.rs",
+          "function": "turned",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "clash_keeps_active_ledger": {
       "defect": "The stored ledger silently wins a clash instead of refusing enrollment.",
-      "mutate": [{"file": "rust/crates/typed/src/fence/issuer_order.rs", "find": "Place::Clash => None,", "replace": "Place::Clash => Some(Enrolled { keeps: true, active: was_active }),"}],
-      "expect": [{"file": "rust/crates/typed/src/fence/issuer_order.rs", "function": "enrolled", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/fence/issuer_order.rs",
+          "find": "Place::Clash => None,",
+          "replace": "Place::Clash => Some(Enrolled { keeps: true, active: was_active }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/fence/issuer_order.rs",
+          "function": "enrolled",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "stamp_forgets_ledger": {
       "defect": "A later stamp may forget a sealed ledger.",
-      "mutate": [{"file": "rust/crates/typed/src/fence/issuer_order.rs", "find": "    if !ids_kept { return false; }\n", "replace": ""}],
-      "expect": [{"file": "rust/crates/typed/src/fence/issuer_order.rs", "function": "follows", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/fence/issuer_order.rs",
+          "find": "    if !ids_kept { return false; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/fence/issuer_order.rs",
+          "function": "follows",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "issuer_lists_itself": {
       "defect": "An issuer lists its own live ledger as sealed.",
-      "mutate": [{"file": "rust/crates/typed/src/fence/issuer_order.rs", "find": "!lists_own && seal.ledger.same(issuer.ledger)", "replace": "seal.ledger.same(issuer.ledger)"}],
-      "expect": [{"file": "rust/crates/typed/src/fence/issuer_order.rs", "function": "stands", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/fence/issuer_order.rs",
+          "find": "!lists_own && seal.ledger.same(issuer.ledger)",
+          "replace": "seal.ledger.same(issuer.ledger)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/fence/issuer_order.rs",
+          "function": "stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "bypass_enrollment_ownership": {
       "defect": "An enrolling raise may target another ledger.",
-      "mutate": [{"file": "rust/crates/typed/src/fence/issuer_order.rs", "find": "=> !enrolling || own_ledger,", "replace": "=> true,"}],
-      "expect": [{"file": "rust/crates/typed/src/fence/issuer_order.rs", "function": "admits", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/fence/issuer_order.rs",
+          "find": "=> !enrolling || own_ledger,",
+          "replace": "=> true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/fence/issuer_order.rs",
+          "function": "admits",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "the_law_asks_about_the_sealed_lineage": {
       "defect": "The law asks whether the seal holds its own lineage.",

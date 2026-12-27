@@ -1,0 +1,3 @@
+std::vec::Vec<P>: vstd::prelude::SpecEq<std::option::Option<P>>
+vstd::prelude::SpecEq<vstd::prelude::Ghost<vstd::prelude::int>>
+vstd::prelude::SpecEq<vstd::prelude::Ghost<vstd::prelude::nat>>

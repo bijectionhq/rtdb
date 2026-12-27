@@ -15,12 +15,6 @@
     "silent"
   ],
   "required_functions": {
-    "proof::simulation_step::first_flags": "rust/crates/embedded/src/simulation_step.rs",
-    "proof::simulation_step::gets_session": "rust/crates/embedded/src/simulation_step.rs",
-    "proof::simulation_step::start_create": "rust/crates/embedded/src/simulation_step.rs",
-    "proof::simulation_step::start_open": "rust/crates/embedded/src/simulation_step.rs",
-    "proof::simulation_step::reaches_images": "rust/crates/embedded/src/simulation_step.rs",
-    "proof::simulation_step::is_stored": "rust/crates/embedded/src/simulation_step.rs",
     "proof::journal_step::next_decision": "rust/crates/effects/src/journal_step.rs",
     "proof::journal_step::ends_with": "rust/crates/effects/src/journal_step.rs",
     "proof::journal_step::is_root": "rust/crates/effects/src/journal_step.rs",

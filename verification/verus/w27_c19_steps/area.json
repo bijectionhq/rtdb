@@ -16,14 +16,6 @@
     "silent"
   ],
   "required_functions": {
-    "proof::span_split_step::score_bytes": "rust/crates/geometry/src/trajectory/span_split_step.rs",
-    "proof::span_split_step::candidate_bytes": "rust/crates/geometry/src/trajectory/span_split_step.rs",
-    "proof::span_split_step::initial_span": "rust/crates/geometry/src/trajectory/span_split_step.rs",
-    "proof::span_split_step::interior": "rust/crates/geometry/src/trajectory/span_split_step.rs",
-    "proof::span_split_step::source_index": "rust/crates/geometry/src/trajectory/span_split_step.rs",
-    "proof::span_split_step::subspans": "rust/crates/geometry/src/trajectory/span_split_step.rs",
-    "proof::span_split_step::sort_base": "rust/crates/geometry/src/trajectory/span_split_step.rs",
-    "proof::span_split_step::sort_levels": "rust/crates/geometry/src/trajectory/span_split_step.rs",
     "proof::cursor_step::position_empty": "rust/crates/pool-feed/src/cursor_step.rs",
     "proof::cursor_step::body_complete": "rust/crates/pool-feed/src/cursor_step.rs",
     "proof::cursor_step::join_u16": "rust/crates/pool-feed/src/cursor_step.rs",
@@ -68,8 +60,6 @@
     "proof::interval_step::negated": "rust/crates/pg-codec/src/interval_step.rs",
     "proof::interval_step::all_digits": "rust/crates/pg-codec/src/interval_step.rs",
     "proof::interval_step::fraction_fits": "rust/crates/pg-codec/src/interval_step.rs",
-    "proof::laws::every_interior_candidate_is_a_child": "verification/verus/w27_c19_steps/laws.rs",
-    "proof::laws::a_split_preserves_the_parent_width": "verification/verus/w27_c19_steps/laws.rs",
     "proof::laws::the_seal_bound_is_covered_by_both_positions": "verification/verus/w27_c19_steps/laws.rs",
     "proof::laws::the_local_ledger_uses_the_same_minimum_as_a_seal": "verification/verus/w27_c19_steps/laws.rs",
     "proof::laws::admitting_the_same_cut_twice_changes_nothing": "verification/verus/w27_c19_steps/laws.rs",

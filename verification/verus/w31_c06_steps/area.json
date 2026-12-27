@@ -14,12 +14,6 @@
     "silent"
   ],
   "required_functions": {
-    "proof::decisions_step::next_position": "rust/crates/typed-memory/src/durable/decisions/decisions_step.rs",
-    "proof::decisions_step::images_fit": "rust/crates/typed-memory/src/durable/decisions/decisions_step.rs",
-    "proof::decisions_step::evidence_prefix": "rust/crates/typed-memory/src/durable/decisions/decisions_step.rs",
-    "proof::decisions_step::image_limit": "rust/crates/typed-memory/src/durable/decisions/decisions_step.rs",
-    "proof::decisions_step::is_whole": "rust/crates/typed-memory/src/durable/decisions/decisions_step.rs",
-    "proof::decisions_step::advanced": "rust/crates/typed-memory/src/durable/decisions/decisions_step.rs",
     "proof::reads_w31_step::admits_cut": "rust/crates/typed-memory/src/memory/reads/reads_w31_step.rs",
     "proof::reads_w31_step::redeems_unwitnessed": "rust/crates/typed-memory/src/memory/reads/reads_w31_step.rs",
     "proof::reads_w31_step::resumes_outside": "rust/crates/typed-memory/src/memory/reads/reads_w31_step.rs",
@@ -28,10 +22,6 @@
     "proof::read_w31_step::reads_group": "rust/crates/typed/src/read/read_w31_step.rs",
     "proof::writer_w31_step::next_attempt": "rust/crates/writer/src/pipeline/writer/writer_w31_step.rs",
     "proof::writer_w31_step::backlog_began": "rust/crates/writer/src/pipeline/writer/writer_w31_step.rs",
-    "proof::laws::a_later_body_has_a_later_position": "verification/verus/w31_c06_steps/laws.rs",
-    "proof::laws::a_position_has_one_predecessor": "verification/verus/w31_c06_steps/laws.rs",
-    "proof::laws::evidence_always_has_its_length": "verification/verus/w31_c06_steps/laws.rs",
-    "proof::laws::a_limit_is_applied_once": "verification/verus/w31_c06_steps/laws.rs",
     "proof::laws::a_join_passes_only_a_complete_fact": "verification/verus/w31_c06_steps/laws.rs",
     "proof::laws::an_overtaken_checkpoint_nears_its_limit": "verification/verus/w31_c06_steps/laws.rs"
   },

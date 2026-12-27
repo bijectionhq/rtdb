@@ -69,38 +69,122 @@
   "controls": {
     "second_pool_header_ignored": {
       "defect": "A second selector leaves the first selector eligible for routing.",
-      "mutate": [{"file":"verification/verus/ingress_route/laws.rs","find":"check_sole_header(Some(fields), extra)","replace":"check_sole_header(Some(fields), None)"}],
-      "expect": [{"file":"verification/verus/ingress_route/laws.rs","function":"selector_authority","category":"assertion failed"}]
+      "mutate": [
+        {
+          "file": "verification/verus/ingress_route/laws.rs",
+          "find": "check_sole_header(Some(fields), extra)",
+          "replace": "check_sole_header(Some(fields), None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/ingress_route/laws.rs",
+          "function": "selector_authority",
+          "category": "assertion failed"
+        }
+      ]
     },
     "decoded_claim_discarded": {
       "defect": "The certificate check ignores the explicit home after decoding it.",
-      "mutate": [{"file":"verification/verus/ingress_route/laws.rs","find":"&destination, authorized.as_ref())","replace":"&destination, None)"}],
-      "expect": [{"file":"verification/verus/ingress_route/laws.rs","function":"selector_authority","category":"assertion failed"}]
+      "mutate": [
+        {
+          "file": "verification/verus/ingress_route/laws.rs",
+          "find": "&destination, authorized.as_ref())",
+          "replace": "&destination, None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/ingress_route/laws.rs",
+          "function": "selector_authority",
+          "category": "assertion failed"
+        }
+      ]
     },
     "relay_feature_on_the_wrong_crossing": {
       "defect": "The server requests the member feature for an owner feed and vice versa.",
-      "mutate": [{"file":"verification/verus/ingress_route/laws.rs","find":"let feature = pool_feature(rpc, false, true);\n                let trust","replace":"let feature = pool_feature(rpc, true, false);\n                let trust"}],
-      "expect": [{"file":"verification/verus/ingress_route/laws.rs","function":"selector_authority","category":"assertion failed"}]
+      "mutate": [
+        {
+          "file": "verification/verus/ingress_route/laws.rs",
+          "find": "let feature = pool_feature(rpc, false, true);\n                let trust",
+          "replace": "let feature = pool_feature(rpc, true, false);\n                let trust"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/ingress_route/laws.rs",
+          "function": "selector_authority",
+          "category": "assertion failed"
+        }
+      ]
     },
     "header_restarts_at_the_first_byte": {
       "defect": "The next field is measured from the beginning of the header.",
-      "mutate": [{"file":"verification/verus/ingress_route/laws.rs","find":"family::next_name(names.len(), end)","replace":"family::next_name(names.len(), 0)"}],
-      "expect": [{"file":"verification/verus/ingress_route/laws.rs","function":"header_probe_advances","category":"assertion failed"}]
+      "mutate": [
+        {
+          "file": "verification/verus/ingress_route/laws.rs",
+          "find": "family::next_name(names.len(), end)",
+          "replace": "family::next_name(names.len(), 0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/ingress_route/laws.rs",
+          "function": "header_probe_advances",
+          "category": "assertion failed"
+        }
+      ]
     },
     "page_and_probe_are_reversed": {
       "defect": "A member page is dispatched as a binding probe.",
-      "mutate": [{"file":"verification/verus/ingress_route/laws.rs","find":"family::member_exchange(page, probe)","replace":"family::member_exchange(probe, page)"}],
-      "expect": [{"file":"verification/verus/ingress_route/laws.rs","function":"family_dispatch","category":"assertion failed"}]
+      "mutate": [
+        {
+          "file": "verification/verus/ingress_route/laws.rs",
+          "find": "family::member_exchange(page, probe)",
+          "replace": "family::member_exchange(probe, page)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/ingress_route/laws.rs",
+          "function": "family_dispatch",
+          "category": "assertion failed"
+        }
+      ]
     },
     "live_failure_is_a_probe": {
       "defect": "An exchange with a typed denial loses its status during negotiation.",
-      "mutate": [{"file":"verification/verus/ingress_route/laws.rs","find":"let exchange = family::failure(live);","replace":"let exchange = family::failure(probing);"}],
-      "expect": [{"file":"verification/verus/ingress_route/laws.rs","function":"live_failure_preserves_details","category":"assertion failed"}]
+      "mutate": [
+        {
+          "file": "verification/verus/ingress_route/laws.rs",
+          "find": "let exchange = family::failure(live);",
+          "replace": "let exchange = family::failure(probing);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/ingress_route/laws.rs",
+          "function": "live_failure_preserves_details",
+          "category": "assertion failed"
+        }
+      ]
     },
     "feed_discards_the_command_error": {
       "defect": "An error received from the command stream ends the feed successfully.",
-      "mutate": [{"file":"verification/verus/ingress_route/laws.rs","find":"feed::feed_end::<u64, ()>(Ok(error))","replace":"feed::feed_end::<u64, ()>(Err(()))"}],
-      "expect": [{"file":"verification/verus/ingress_route/laws.rs","function":"feed_failure_keeps_the_claim","category":"assertion failed"}]
+      "mutate": [
+        {
+          "file": "verification/verus/ingress_route/laws.rs",
+          "find": "feed::feed_end::<u64, ()>(Ok(error))",
+          "replace": "feed::feed_end::<u64, ()>(Err(()))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/ingress_route/laws.rs",
+          "function": "feed_failure_keeps_the_claim",
+          "category": "assertion failed"
+        }
+      ]
     },
     "closed_channel_reused": {
       "defect": "A closed channel lends the next dial its earlier handshake.",
@@ -226,8 +310,8 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
-          "find": "pub(crate) fn needs_witness(verb: Verb) -> bool {\n    match verb {\n        Verb::Read | Verb::PlaceCensus | Verb::PlanJoinOrder | Verb::ReadFences | Verb::OwnerCounterPage\n        | Verb::ReadGlobalGenerations | Verb::WatchIndexCoverage | Verb::LookupReactionLane\n        | Verb::LookupReactionLayout | Verb::ReadRecoveryCertificate => true,",
-          "replace": "pub(crate) fn needs_witness(verb: Verb) -> bool {\n    match verb {\n        Verb::Read | Verb::PlaceCensus | Verb::PlanJoinOrder | Verb::ReadFences | Verb::OwnerCounterPage\n        | Verb::ReadGlobalGenerations | Verb::WatchIndexCoverage | Verb::LookupReactionLane\n        | Verb::LookupReactionLayout => true,"
+          "find": "pub(crate) fn needs_witness(verb: Verb) -> bool {\n    match verb {\n        Verb::Read | Verb::PlaceCensus | Verb::PlanJoinOrder | Verb::ReadFences | Verb::OwnerCounterPage\n        | Verb::ReadGlobalGenerations | Verb::ObserveTransitions | Verb::WatchIndexCoverage | Verb::LookupReactionLane\n        | Verb::LookupReactionLayout | Verb::ReadRecoveryCertificate => true,",
+          "replace": "pub(crate) fn needs_witness(verb: Verb) -> bool {\n    match verb {\n        Verb::Read | Verb::PlaceCensus | Verb::PlanJoinOrder | Verb::ReadFences | Verb::OwnerCounterPage\n        | Verb::ReadGlobalGenerations | Verb::ObserveTransitions | Verb::WatchIndexCoverage | Verb::LookupReactionLane\n        | Verb::LookupReactionLayout => true,"
         },
         {
           "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
@@ -236,6 +320,11 @@
         }
       ],
       "expect": [
+        {
+          "file": "verification/verus/ingress_route/laws.rs",
+          "function": "a_writer_body_requires_a_unique_witness",
+          "category": "assertion failed"
+        },
         {
           "file": "verification/verus/ingress_route/laws.rs",
           "function": "a_writer_read_needs_a_witness",
@@ -328,12 +417,17 @@
       "expect": [
         {
           "file": "verification/verus/ingress_route/laws.rs",
-          "function": "a_writer_read_needs_a_witness",
+          "function": "a_writer_body_requires_a_unique_witness",
           "category": "assertion failed"
         },
         {
           "file": "verification/verus/ingress_route/laws.rs",
           "function": "a_writer_read_changes_nothing",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/ingress_route/laws.rs",
+          "function": "a_writer_read_needs_a_witness",
           "category": "assertion failed"
         }
       ]
@@ -493,13 +587,37 @@
     },
     "relay_private_as_member": {
       "defect": "A capability probe gains a client route as a member exchange.",
-      "mutate": [{"file":"rust/crates/adapter-api/src/pool_relay/route_step.rs","find":"        PoolRpc::CapabilityProbe\n    } else if relay::contains(path, exchanges)","replace":"        PoolRpc::MemberExchange\n    } else if relay::contains(path, exchanges)"}],
-      "expect": [{"file":"rust/crates/adapter-api/src/pool_relay/route_step.rs","function":"classify","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/pool_relay/route_step.rs",
+          "find": "        PoolRpc::CapabilityProbe\n    } else if relay::contains(path, exchanges)",
+          "replace": "        PoolRpc::MemberExchange\n    } else if relay::contains(path, exchanges)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/pool_relay/route_step.rs",
+          "function": "classify",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "dispatch_private_bytes_as_exchanges": {
       "defect": "The caller reverses the private and member path tables.",
-      "mutate": [{"file":"verification/verus/ingress_route/laws.rs","find":"classify(path, feeds, private, exchanges)","replace":"classify(path, feeds, exchanges, private)"}],
-      "expect": [{"file":"verification/verus/ingress_route/laws.rs","function":"path_bytes_authorize_home","category":"assertion failed"}]
+      "mutate": [
+        {
+          "file": "verification/verus/ingress_route/laws.rs",
+          "find": "classify(path, feeds, private, exchanges)",
+          "replace": "classify(path, feeds, exchanges, private)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/ingress_route/laws.rs",
+          "function": "path_bytes_authorize_home",
+          "category": "assertion failed"
+        }
+      ]
     },
     "relay_owner_overread": {
       "defect": "Grants an unrelated method the owner feed policy.",

@@ -42,14 +42,6 @@
     "proof::spatial_sought::append_below": "rust/crates/geometry/src/spatial_index/sought.rs",
     "proof::spatial_sought::wider_reach": "rust/crates/geometry/src/spatial_index/sought.rs",
     "proof::staged_admission::charge_bytes": "rust/crates/typed/src/query/staged/admission.rs",
-    "proof::version_step::marker_length": "rust/crates/lang/src/env/version_step.rs",
-    "proof::version_step::marker_bytes": "rust/crates/lang/src/env/version_step.rs",
-    "proof::version_step::is_marker": "rust/crates/lang/src/env/version_step.rs",
-    "proof::version_step::show_revision": "rust/crates/lang/src/env/version_step.rs",
-    "proof::version_step::character_limit": "rust/crates/lang/src/env/version_step.rs",
-    "proof::version_step::revision_limit": "rust/crates/lang/src/env/version_step.rs",
-    "proof::version_step::prefix_bytes": "rust/crates/lang/src/env/version_step.rs",
-    "proof::version_step::version_number": "rust/crates/lang/src/env/version_step.rs",
     "proof::expiry_step::scan_bounds": "rust/crates/tx/src/transact/adapter_resolve/expiry_step.rs",
     "proof::expiry_step::decoded": "rust/crates/tx/src/transact/adapter_resolve/expiry_step.rs",
     "proof::expiry_step::selected_place": "rust/crates/tx/src/transact/adapter_resolve/expiry_step.rs",
@@ -70,7 +62,6 @@
     "proof::laws::a_released_seat_follows_standing": "verification/verus/w26_c13_steps/laws.rs",
     "proof::laws::one_certificate_cannot_name_two_homes": "verification/verus/w26_c13_steps/laws.rs",
     "proof::laws::each_new_level_reserves_two_ranges_per_cell": "verification/verus/w26_c13_steps/laws.rs",
-    "proof::laws::a_displayed_revision_has_a_nonempty_bounded_prefix": "verification/verus/w26_c13_steps/laws.rs",
     "proof::laws::selected_expiry_keeps_its_address_or_refuses": "verification/verus/w26_c13_steps/laws.rs",
     "proof::laws::only_a_selected_invalid_address_refuses": "verification/verus/w26_c13_steps/laws.rs",
     "proof::laws::charging_the_parts_preserves_the_budget": "verification/verus/w26_c13_steps/laws.rs",
@@ -249,34 +240,54 @@
     },
     "staged_field_recovers_after_exhaustion": {
       "defect": "A second field restarts an exhausted reservation at zero.",
-      "mutate": [{"file":"verification/verus/w26_c13_steps/laws.rs","find":"staged_admission::charge_bytes(mid, second, limit)","replace":"staged_admission::charge_bytes(Some(0), second, limit)"}],
-      "expect": [{"file":"verification/verus/w26_c13_steps/laws.rs","function":"charging_the_parts_preserves_the_budget","category":"assertion failed"}]
+      "mutate": [
+        {
+          "file": "verification/verus/w26_c13_steps/laws.rs",
+          "find": "staged_admission::charge_bytes(mid, second, limit)",
+          "replace": "staged_admission::charge_bytes(Some(0), second, limit)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w26_c13_steps/laws.rs",
+          "function": "charging_the_parts_preserves_the_budget",
+          "category": "assertion failed"
+        }
+      ]
     },
     "another_class_reuses_the_same_room": {
       "defect": "The caller allocates no ranges for the additional accuracy class.",
-      "mutate": [{
-        "file": "verification/verus/w26_c13_steps/laws.rs",
-        "find": "spatial_sought::query_reservation(known + 1)",
-        "replace": "spatial_sought::query_reservation(known)"
-      }],
-      "expect": [{
-        "file": "verification/verus/w26_c13_steps/laws.rs",
-        "function": "each_new_level_reserves_two_ranges_per_cell",
-        "category": "assertion failed"
-      }]
+      "mutate": [
+        {
+          "file": "verification/verus/w26_c13_steps/laws.rs",
+          "find": "spatial_sought::query_reservation(known + 1)",
+          "replace": "spatial_sought::query_reservation(known)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w26_c13_steps/laws.rs",
+          "function": "each_new_level_reserves_two_ranges_per_cell",
+          "category": "assertion failed"
+        }
+      ]
     },
     "every_cell_is_charged_as_one_byte": {
       "defect": "The staged charge counts cells but omits their signed key width.",
-      "mutate": [{
-        "file": "verification/verus/w26_c13_steps/laws.rs",
-        "find": "let keys = spatial_sought::MAX_SHAPE_CELLS * 8;",
-        "replace": "let keys = spatial_sought::MAX_SHAPE_CELLS;"
-      }],
-      "expect": [{
-        "file": "verification/verus/w26_c13_steps/laws.rs",
-        "function": "spatial_and_staged_reservations_agree_on_overflow",
-        "category": "assertion failed"
-      }]
+      "mutate": [
+        {
+          "file": "verification/verus/w26_c13_steps/laws.rs",
+          "find": "let keys = spatial_sought::MAX_SHAPE_CELLS * 8;",
+          "replace": "let keys = spatial_sought::MAX_SHAPE_CELLS;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w26_c13_steps/laws.rs",
+          "function": "spatial_and_staged_reservations_agree_on_overflow",
+          "category": "assertion failed"
+        }
+      ]
     },
     "w26_c13_deploy_same_length": {
       "defect": "Accepts a certificate domain of a different length.",

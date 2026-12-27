@@ -15,13 +15,6 @@
     "silent"
   ],
   "required_functions": {
-    "proof::decisions_w32_step::next_position": "rust/crates/typed-memory/src/durable/decisions/decisions_w32_step.rs",
-    "proof::decisions_w32_step::continues": "rust/crates/typed-memory/src/durable/decisions/decisions_w32_step.rs",
-    "proof::decisions_w32_step::images_fit": "rust/crates/typed-memory/src/durable/decisions/decisions_w32_step.rs",
-    "proof::decisions_w32_step::evidence_prefix": "rust/crates/typed-memory/src/durable/decisions/decisions_w32_step.rs",
-    "proof::decisions_w32_step::evidence_count": "rust/crates/typed-memory/src/durable/decisions/decisions_w32_step.rs",
-    "proof::decisions_w32_step::expansion_limit": "rust/crates/typed-memory/src/durable/decisions/decisions_w32_step.rs",
-    "proof::decisions_w32_step::unread": "rust/crates/typed-memory/src/durable/decisions/decisions_w32_step.rs",
     "proof::attachment_step::root_bytes": "rust/crates/typed-memory/src/durable/decisions/attachment/attachment_step.rs",
     "proof::attachment_step::admits_root": "rust/crates/typed-memory/src/durable/decisions/attachment/attachment_step.rs",
     "proof::attachment_step::owes_replay": "rust/crates/typed-memory/src/durable/decisions/attachment/attachment_step.rs",

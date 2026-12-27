@@ -161,8 +161,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/head/rewritten_step.rs",
-          "find": "if written { None } else { Some(at) }",
-          "replace": "None"
+          "find": "    if written { None } else { Some(at) }\n}",
+          "replace": "    None\n}"
         }
       ],
       "expect": [

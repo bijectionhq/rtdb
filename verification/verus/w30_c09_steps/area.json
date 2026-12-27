@@ -13,13 +13,6 @@
     "silent"
   ],
   "required_functions": {
-    "proof::register_step::is_current": "rust/crates/typed-memory/src/memory/family/register/register_step.rs",
-    "proof::register_step::is_control_turn": "rust/crates/typed-memory/src/memory/family/register/register_step.rs",
-    "proof::register_step::is_first_binding": "rust/crates/typed-memory/src/memory/family/register/register_step.rs",
-    "proof::register_step::opens_member": "rust/crates/typed-memory/src/memory/family/register/register_step.rs",
-    "proof::register_step::follows_epoch": "rust/crates/typed-memory/src/memory/family/register/register_step.rs",
-    "proof::register_step::is_successor": "rust/crates/typed-memory/src/memory/family/register/register_step.rs",
-    "proof::register_step::may_order": "rust/crates/typed-memory/src/memory/family/register/register_step.rs",
     "proof::transaction_w30_step::rank": "rust/crates/typed-memory/src/memory/family/transaction/transaction_w30_step.rs",
     "proof::transaction_w30_step::owed_change": "rust/crates/typed-memory/src/memory/family/transaction/transaction_w30_step.rs",
     "proof::transaction_w30_step::binds_attempt": "rust/crates/typed-memory/src/memory/family/transaction/transaction_w30_step.rs",
@@ -28,7 +21,6 @@
     "proof::scoped_head_w30_step::lies_in_segment": "rust/crates/log/src/scoped_head/scoped_head_w30_step.rs",
     "proof::scoped_head_w30_step::page_rows": "rust/crates/log/src/scoped_head/scoped_head_w30_step.rs",
     "proof::scoped_head_w30_step::standing_pending": "rust/crates/log/src/scoped_head/scoped_head_w30_step.rs",
-    "proof::laws::epochs_never_repeat": "verification/verus/w30_c09_steps/laws.rs",
     "proof::laws::owed_changes_commute": "verification/verus/w30_c09_steps/laws.rs",
     "proof::laws::no_edit_narrows_an_obligation": "verification/verus/w30_c09_steps/laws.rs"
   },

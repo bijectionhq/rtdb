@@ -351,13 +351,37 @@
     },
     "hold_window_order": {
       "defect": "The stored hold begins at its expiry and expires at its start.",
-      "mutate": [{"file":"rust/crates/fold-persisted/src/history/edits_step.rs","find":"    (valid_at, expires_at)","replace":"    (expires_at, valid_at)"}],
-      "expect": [{"file":"rust/crates/fold-persisted/src/history/edits_step.rs","function":"retain_clock","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/edits_step.rs",
+          "find": "    (valid_at, expires_at)",
+          "replace": "    (expires_at, valid_at)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/edits_step.rs",
+          "function": "retain_clock",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "hold_read_order": {
       "defect": "Reading an edit duplicates the first timestamp over the second.",
-      "mutate": [{"file":"rust/crates/fold-persisted/src/history/edits_step.rs","find":"Ok(b) => Ok((a, b))","replace":"Ok(_) => Ok((a, a))"}],
-      "expect": [{"file":"rust/crates/fold-persisted/src/history/edits_step.rs","function":"read_times","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/edits_step.rs",
+          "find": "Ok(b) => Ok((a, b))",
+          "replace": "Ok(_) => Ok((a, a))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/edits_step.rs",
+          "function": "read_times",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "a_missing_field_has_a_wrong_length": {
       "defect": "A field that was left out is refused as one of a wrong length.",
@@ -1732,7 +1756,7 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-api/src/carried.rs",
-          "find": "#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == window_says(*wire)))]\n",
+          "find": "#[cfg_attr(all(verus_keep_ghost, not(feature = \"verus\")), verus_spec(out => ensures out == window_says(*wire)))]\n",
           "replace": ""
         }
       ],
@@ -1754,7 +1778,7 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-api/src/carried.rs",
-          "find": "#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.from == bound_says(wire.from), out.to == bound_says(wire.to)))]\n",
+          "find": "#[cfg_attr(all(verus_keep_ghost, not(feature = \"verus\")), verus_spec(out => ensures out.from == bound_says(wire.from), out.to == bound_says(wire.to)))]\n",
           "replace": ""
         }
       ],
@@ -3774,8 +3798,20 @@
     },
     "a_partial_upper_bound_disappears": {
       "defect": "A lone upper endpoint disappears during the merge.",
-      "mutate": [{"file": "rust/crates/format/src/time_bounds.rs", "find": "(None, right) => right,\n    };\n    Extremes", "replace": "(None, _) => None,\n    };\n    Extremes"}],
-      "expect": [{"file": "rust/crates/format/src/time_bounds.rs", "function": "joined", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/time_bounds.rs",
+          "find": "(None, right) => right,\n    };\n    Extremes",
+          "replace": "(None, _) => None,\n    };\n    Extremes"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/time_bounds.rs",
+          "function": "joined",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "two_parts_keep_the_later_start": {
       "defect": "The times of two parts together begin with the later of the two starts.",
