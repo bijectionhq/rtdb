@@ -256,6 +256,7 @@ fn an_at_least_read_never_answers_a_cut_that_a_restore_undid() {
 fn rejected_placements_leave_the_same_fence_after_replay_and_reopen() {
     use rtdb_fold_persisted::{history::DbHead, sections::{HistoryPin, HistoryPinRejected, HistoryPinReleased}};
     use rtdb_history::history_pin::{FeedPinRequest, PinClass, PinSettling, PinTerms, SettlesOn, feed_pin_name};
+    use rtdb_embedded::Directory;
     use rtdb_typed_memory::durable::LocalDatabase;
     use rtdb_value::{coord::DatabaseId, error::PIN_CONFLICT, schema::Framed};
 
@@ -266,7 +267,7 @@ fn rejected_placements_leave_the_same_fence_after_replay_and_reopen() {
     for refused_request in [false, true] {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("pins");
-        let mut local = LocalDatabase::create(&path, id, key).unwrap();
+        let mut local = LocalDatabase::create(Directory::new(&path), id, key).unwrap();
         let mut hosted = DbHead::genesis(id);
         let class = PinClass::Durable;
         let arm = |end| PinSettling { request: [8; 32], on: SettlesOn::Refusal, fence: Timestamp(end) };
@@ -306,7 +307,7 @@ fn rejected_placements_leave_the_same_fence_after_replay_and_reopen() {
             assert!(hosted.pin(&name).is_none());
         }
         drop(local);
-        local = LocalDatabase::open(&path, id, key, || Timestamp(22)).unwrap();
+        local = LocalDatabase::open(Directory::new(&path), id, key, || Timestamp(22)).unwrap();
         hosted = log.iter().enumerate().fold(base, |head, (index, frame)| head.fold_control(frame, 3 + index as u64).unwrap());
         for witness in [79, 80] {
             local.witness_time(Timestamp(witness)).unwrap();
@@ -318,7 +319,7 @@ fn rejected_placements_leave_the_same_fence_after_replay_and_reopen() {
                 assert_eq!(local_answer.code.name, PIN_CONFLICT);
                 local.checkpoint(|| Timestamp(79)).unwrap();
                 drop(local);
-                local = LocalDatabase::open(&path, id, key, || Timestamp(79)).unwrap();
+                local = LocalDatabase::open(Directory::new(&path), id, key, || Timestamp(79)).unwrap();
             } else {
                 assert!(decision.is_none());
                 assert_eq!(local_answer.code, rtdb_history::history_pin::PIN_EXPIRY);

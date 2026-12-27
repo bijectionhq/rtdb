@@ -15,6 +15,7 @@ adapter = ["dep:rtdb-wire", "dep:rtdb-domain", "dep:futures", "dep:prost", "dep:
 rtdb-wire = { workspace = true, features = ["grpc"], optional = true }
 rtdb-domain = { workspace = true, optional = true }
 bytes.workspace = true
+rtdb-embedded.workspace = true
 rtdb-typed-memory.workspace = true
 rtdb-history.workspace = true
 rtdb-index.workspace = true

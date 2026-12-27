@@ -104,7 +104,7 @@ pub(super) enum FinishError<E> {
 }
 
 pub struct Log<F> {
-    file: F,
+    pub(super) file: F,
     /// The file that a running checkpoint puts in place of `file`.
     mirror: Option<F>,
     /// What was accepted since the last write.

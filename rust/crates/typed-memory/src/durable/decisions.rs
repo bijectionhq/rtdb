@@ -4,10 +4,11 @@
 //! A digest checks continuity. It supplies no authority or authentication.
 use std::{
     fs::File,
-    io::{self, Read, Seek, SeekFrom},
+    io::{self, Read},
 };
 
-use logkeeper_durable::segment::{append, prefix};
+use logkeeper_durable::segment::{self, prefix};
+pub use logkeeper_durable::segment::Tail;
 use sha2::{Digest as _, Sha256};
 
 use super::{Stamp, invalid, local::family::delta, replay};
@@ -124,18 +125,8 @@ pub fn read<E: From<io::Error>>(
     Ok(stamp)
 }
 
-#[derive(Clone, Copy)]
-pub enum Tail {
-    /// An interrupted append may be removed from the live file.
-    Recover,
-    /// Appending requires a complete prefix.
-    RequireComplete,
-}
-
 pub struct Journal {
-    file: File,
-    // Taken before the first write. Uncertain appends require recovery.
-    settled_end: Option<u64>,
+    storage: segment::Journal,
     stamp: Stamp,
 }
 
@@ -143,38 +134,21 @@ impl Journal {
     /// The caller holds the exclusive writer lock until this journal drops.
     /// No incomplete suffix is removed on a replay error.
     pub fn open<E: From<io::Error>>(
-        mut file: File,
+        file: File,
         offset: u64,
         seed: [u8; 32],
         tail: Tail,
-        apply: impl FnMut(Stamp, &[u8]) -> Result<(), E>,
+        mut apply: impl FnMut(Stamp, &[u8]) -> Result<(), E>,
     ) -> Result<(Self, u64), E> {
-        let length = file
-            .metadata()?
-            .len()
-            .checked_sub(offset)
-            .ok_or_else(|| invalid("missing checkpoint"))?;
-        file.seek(SeekFrom::Start(offset))?;
-        let (stamp, live) = scan(&mut file, length, seed, apply)?;
-        let torn = length - live;
-        if torn != 0 {
-            require!(
-                matches!(tail, Tail::Recover),
-                "open to recover torn decision segment"
-            );
-            file.set_len(offset + live)?;
-        }
-        // A previous process may have failed its last barrier after a full write.
-        file.sync_all()?;
-        file.seek(SeekFrom::Start(offset + live))?;
-        Ok((
-            Self {
-                file,
-                settled_end: Some(offset + live),
-                stamp,
-            },
-            torn,
-        ))
+        let mut stamp = initial(seed);
+        let (storage, torn) = segment::Journal::open::<E>(file, offset, tail, |frame, body| {
+            let next = successor(stamp, body)?;
+            super::require_stamped(next, frame.stamp)?;
+            apply(stamp, body)?;
+            stamp = next;
+            Ok(())
+        })?;
+        Ok((Self { storage, stamp }, torn))
     }
 
     pub fn stamp(&self) -> Stamp {
@@ -185,8 +159,7 @@ impl Journal {
     /// stops the native log until the caller reopens the file.
     pub fn append(&mut self, body: &[u8]) -> io::Result<()> {
         let next = successor(self.stamp, body)?;
-        let end = self.settled_end.take().ok_or_else(|| invalid("reopen the stopped decision segment"))?;
-        self.settled_end = Some(append(&mut self.file, end, next.position, next, body)?);
+        self.storage.append(next, body)?;
         self.stamp = next;
         Ok(())
     }

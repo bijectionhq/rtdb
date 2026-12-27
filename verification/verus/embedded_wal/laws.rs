@@ -63,20 +63,15 @@ fn manifest_expansion(room: usize, decoded: usize) {
     assert(!empty && !replaced && removed);
 }
 
-/// Appending a sealed frame preserves both checks made by the opener.
-fn extended_marker(replace: bool, base: u64, sequence: u64, turns: u64, checkpoint: u64,
-                   committed: u64, frame: u64, suffix: u64, sealed: u64) {
-    let extend = crate::family_step::can_extend(replace, base, sequence, turns);
-    let marker = crate::family_step::journal_lengths(checkpoint, committed, frame, suffix);
-    if extend && marker {
+/// Admission and recovery share a generation limit and a byte budget.
+fn extended_suffix(replace: bool, base: u64, sequence: u64, turns: u64,
+                   used: u64, limit: u64, payload: u64, overhead: u64) {
+    if crate::family_step::can_extend(replace, base, sequence, turns) {
         let valid = crate::family_step::journal_generation(base, sequence, turns);
         assert(!replace && valid);
-        let room = crate::family_step::suffix_space(checkpoint, committed, suffix);
-        assert(room is Some);
-        if let Some(left) = room {
-            if let Some(next) = crate::family_step::append_extent(committed, sealed, left) {
-                let accepted = crate::family_step::journal_lengths(checkpoint, next, frame, suffix);
-                assert(committed < next && accepted);
+        if let Some(left) = crate::family_step::suffix_space(0, used, limit) {
+            if crate::family_step::record_fits(payload, overhead, left) {
+                assert(used as nat + payload as nat + overhead as nat <= limit as nat);
             }
         }
     }
@@ -90,18 +85,6 @@ fn stationary_member(same_key: bool, born: u64, before: u64, same_root: bool,
         let current = crate::family_step::published_issuer(true, Some((same_key, same_cut)));
         let stale = crate::family_step::published_issuer(false, Some((same_key, same_cut)));
         assert(born == before && same_root && current && !stale);
-    }
-}
-
-fn selected_prefix(length: u64, committed: u64, limit: u64, checkpoint: u64,
-                   frame: u64, suffix: u64, remaining: u64) {
-    let file = crate::family_step::file_covers(length, committed, limit);
-    let marker = crate::family_step::journal_lengths(checkpoint, committed, frame, suffix);
-    let boundary = crate::family_step::checkpoint_end(committed, remaining, checkpoint);
-    if file && marker && boundary {
-        let valid = crate::family_step::sealed_size(checkpoint - 64, frame);
-        assert(valid && remaining <= suffix);
-        assert(checkpoint as nat + remaining as nat <= length as nat);
     }
 }
 

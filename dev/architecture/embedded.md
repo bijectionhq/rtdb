@@ -1,9 +1,9 @@
 # Embedded typed storage
 
-This is the target contract for `rtdb-embedded`.
-The [storage chapter](storage.md) and [storage specification](../../spec/storage.allium) describe the installed paths.
-Today [typed memory](../../rust/crates/typed-memory/src/durable.rs) and [family slots](../../rust/crates/typed-memory/src/durable/local/family/journal.rs) share Logkeeper's local segment format.
-Their file locks, local markers and embedded cut evidence still lack an installed segment genesis, a keeper seal and a public head register.
+[RTDB embedded](../../rust/crates/embedded/src/lib.rs) binds standalone databases and families to Logkeeper's local client, keeper and register.
+The [storage chapter](storage.md) describes the installed profiles. The host-owned concurrent mirror and immutable archive profiles still use passive Logkeeper segments.
+The sections below set the wider target, including simulated media, pre-admission sizing and portable cut evidence.
+The installed family profile admits 128 MiB images. The standalone keeper limits each stored object to 256 MiB.
 
 ## Composition and admission
 

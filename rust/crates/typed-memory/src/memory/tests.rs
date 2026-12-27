@@ -15719,12 +15719,12 @@ fn range_split_checks_every_physical_child_before_it_seals() {
         let members = || copies.iter().map(|(&id, db)| (id, db));
         let key = [99; 32];
         let mut writer = FamilyDirectory::create(
-            &path, parent, &key, &captured, members(), &FamilyMetadata::default(), || Timestamp(7),
+            rtdb_embedded::Directory::new(&path), parent, &key, &captured, members(), &FamilyMetadata::default(), || Timestamp(7),
         ).unwrap();
         let projection = FamilyMetadata::changes(&captured, vec![1], BTreeMap::new());
         writer.publish(&captured, members(), &projection, || Timestamp(8)).unwrap();
         drop(writer);
-        let (writer, recovered) = FamilyDirectory::open(&path, parent, &key, || Timestamp(9)).unwrap();
+        let (writer, recovered) = FamilyDirectory::open(rtdb_embedded::Directory::new(&path), parent, &key, || Timestamp(9)).unwrap();
         let (families, copies, metadata, _) = recovered.into_parts();
         assert_eq!(metadata, vec![1]);
         drop(writer);
@@ -15830,7 +15830,7 @@ fn family_receipt_uses_the_first_completed_file_barrier() -> std::io::Result<()>
 
     let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
     let id = [1; 16];
-    let mut store = LocalFamily::create(&path, id, &[7; 32], || panic!("empty directory"))?;
+    let mut store = LocalFamily::create(rtdb_embedded::Directory::new(&path), id, &[7; 32], || panic!("empty directory"))?;
     let erase = store.transaction(|| Timestamp(900), |state| {
         let mut db = MemoryDatabase::create(id, [8; 32]);
         apply(&mut db, 1, vec![definition()]);
@@ -15846,25 +15846,25 @@ fn family_receipt_uses_the_first_completed_file_barrier() -> std::io::Result<()>
     let receipt = store.erase_status(id, &erase)?;
     assert!(matches!(&receipt, ErasureState::Purged { observed: Timestamp(900), .. }));
     drop(store);
-    let reopened = LocalFamily::open(&path, id, &[7; 32], || panic!("cannot redate a settled erase"))?;
+    let reopened = LocalFamily::open(rtdb_embedded::Directory::new(&path), id, &[7; 32], || panic!("cannot redate a settled erase"))?;
     assert_eq!(reopened.erase_status(id, &erase)?, receipt);
     drop(reopened);
     fs::remove_dir_all(path)
 }
 
 #[test]
-fn a_family_receipt_interrupted_after_slot_retirement_uses_the_recovery_barrier() -> std::io::Result<()> {
+fn a_family_receipt_interrupted_after_keeper_retirement_uses_the_recovery_barrier() -> std::io::Result<()> {
     use crate::durable::LocalFamily;
     use rtdb_typed::purge::ErasureState;
     use std::{fs, io};
 
     let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
     let id = [1; 16];
-    let mut store = LocalFamily::create(&path, id, &[7; 32], || panic!("empty directory"))?;
+    let mut store = LocalFamily::create(rtdb_embedded::Directory::new(&path), id, &[7; 32], || panic!("empty directory"))?;
     let mut erased = None;
+    let offline = path.with_extension("offline");
     let interrupted = store.transaction(|| {
-        assert!(!path.join("family.a").exists());
-        fs::create_dir(path.join("family.bin.tmp")).unwrap();
+        fs::rename(&path, &offline).unwrap();
         Timestamp(500)
     }, |state| {
         let mut db = MemoryDatabase::create(id, [8; 32]);
@@ -15882,13 +15882,13 @@ fn a_family_receipt_interrupted_after_slot_retirement_uses_the_recovery_barrier(
     assert!(interrupted.is_err());
     assert!(store.erase_status(id, &erase).is_err());
     drop(store);
-    fs::remove_dir(path.join("family.bin.tmp"))?;
-    let store = LocalFamily::open(&path, id, &[7; 32], || Timestamp(900))?;
+    fs::rename(offline, &path)?;
+    let store = LocalFamily::open(rtdb_embedded::Directory::new(&path), id, &[7; 32], || Timestamp(900))?;
     let receipt = store.erase_status(id, &erase)?;
     assert!(matches!(&receipt, ErasureState::Purged { observed: Timestamp(900), .. }));
     let seq = store.sequence();
     drop(store);
-    let reopened = LocalFamily::open(&path, id, &[7; 32], || panic!("already settled"))?;
+    let reopened = LocalFamily::open(rtdb_embedded::Directory::new(&path), id, &[7; 32], || panic!("already settled"))?;
     assert_eq!(reopened.sequence(), seq);
     assert_eq!(reopened.erase_status(id, &erase)?, receipt);
     drop(reopened);
@@ -15903,7 +15903,7 @@ fn durable_family_reopens_pending_erase_after_issuer_retirement() -> std::io::Re
 
     let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
     let (parent, child) = ([1; 16], [2; 16]);
-    let mut store = LocalFamily::create(&path, parent, &[7; 32], || Timestamp(100))?;
+    let mut store = LocalFamily::create(rtdb_embedded::Directory::new(&path), parent, &[7; 32], || Timestamp(100))?;
     store.transaction(|| Timestamp(100), |state| {
         let mut root = MemoryDatabase::create(parent, [8; 32]);
         apply(&mut root, 1, vec![definition()]);
@@ -15922,14 +15922,14 @@ fn durable_family_reopens_pending_erase_after_issuer_retirement() -> std::io::Re
         Ok(())
     })?;
     drop(store);
-    let store = LocalFamily::open(&path, parent, &[7; 32], || Timestamp(100))?;
+    let store = LocalFamily::open(rtdb_embedded::Directory::new(&path), parent, &[7; 32], || Timestamp(100))?;
     let reopened = store.snapshot()?;
     assert!(reopened.families.descends_from(child, parent));
     assert!(hits(&reopened.members[&child], None).is_empty());
     assert!(!reopened.members[&child].has_pending_progress());
     let settled = reopened.members[&child].cut();
     drop(store);
-    let again = LocalFamily::open(&path, parent, &[7; 32], || Timestamp(100))?;
+    let again = LocalFamily::open(rtdb_embedded::Directory::new(&path), parent, &[7; 32], || Timestamp(100))?;
     assert_eq!(again.snapshot()?.members[&child].cut(), settled);
     drop(again);
     fs::remove_dir_all(path)
@@ -16211,7 +16211,7 @@ fn a_fork_at_a_restore_cap_keeps_its_coordinates_through_journal_and_checkpoint(
 
     let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
     let (parent, child) = ([1; 16], [2; 16]);
-    let mut store = LocalFamily::create(&path, parent, &[7; 32], || Timestamp(100))?;
+    let mut store = LocalFamily::create(rtdb_embedded::Directory::new(&path), parent, &[7; 32], || Timestamp(100))?;
     store.transaction(|| Timestamp(100), |state| {
         let mut root = MemoryDatabase::create(parent, [8; 32]);
         apply(&mut root, 1, vec![definition()]);
@@ -16235,7 +16235,7 @@ fn a_fork_at_a_restore_cap_keeps_its_coordinates_through_journal_and_checkpoint(
     for checkpoint in [false, true] {
         if checkpoint { store.checkpoint()?; }
         drop(store);
-        store = LocalFamily::open(&path, parent, &[7; 32], || Timestamp(100))?;
+        store = LocalFamily::open(rtdb_embedded::Directory::new(&path), parent, &[7; 32], || Timestamp(100))?;
         let state = store.snapshot()?;
         let branch = &state.members[&child];
         assert_eq!(branch.retained_positions().collect::<Vec<_>>(), [3, 14]);

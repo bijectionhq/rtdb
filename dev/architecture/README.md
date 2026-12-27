@@ -198,7 +198,7 @@ Filesystem and cloud providers are leaves named only by Roots, including in test
 - `rtdb-keys -> rtdb-blob` for key-home error and object-key types.
   These components have no internal dependencies.
   The typed and hosted engines take no dependency on the experimental store.
-- `rtdb-keys`, `rtdb-store-fs` and `rtdb-typed-memory` may use dependency-free `logkeeper-durable` for publication barriers.
+- `rtdb-keys`, `rtdb-store-fs`, `rtdb-embedded` and `rtdb-typed-memory` may use dependency-free `logkeeper-durable` for publication barriers.
   The typed database uses its passive local segments for journal frames, retaining decisions and independent replay of their stamps in RTDB.
 - `rtdb-reclaim -> rtdb-blob` for the object names its decisions judge.
 - `rtdb-keys -> rtdb-history` for the birth statement a certified image carries and the audience digest a regional replacement signs.
@@ -340,7 +340,7 @@ Within this layer, the execution crates are `rtdb-eval`, `rtdb-lang`, `rtdb-plan
 
 ## 6. Database serving
 
-**Crates.** `rtdb-database`, `rtdb-typed-memory`.
+**Crates.** `rtdb-database`, `rtdb-typed-memory`, `rtdb-embedded`.
 
 **Owns.** `rtdb-database` owns serving handles, followed replicas, captured reads and file access, typed reads and change pages, recorded erase status, and the node-local attachment catalog and its placement identities.
 The cell supplies a scope checker when it opens a pool reader.
@@ -350,6 +350,8 @@ Its serving surface speaks lower-band types: typed adapter submit options are `r
 
 The cell, session and protocols use `rtdb-database` for its serving and placement contracts.
 `rtdb-database` uses Trust's `AnswerRelease`, the authority each answer page its delivery handoffs and connection egress accept consumes.
+`rtdb-embedded` binds a local writer cache to `logkeeper-local`. The host passes the directory to the passive writer through the [journal port](../../rust/crates/effects/src/journal.rs).
+The typed engine uses the concrete adapter only in tests and examples.
 `rtdb-typed-memory` uses Foundation, including the shared judge and read models in `rtdb-typed` and the signed sections in `rtdb-index`.
 Conformance drives `rtdb-typed-memory` through its typed entry points, and Adapter API and Host use it in tests.
 Host tests supply `MemoryDatabase` to the differential scenarios in `rtdb-database` under its `test-support` feature.

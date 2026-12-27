@@ -1,7 +1,6 @@
 //! Composition across the decisions made by each production caller.
 
 use crate::{hash_step, journal_step, providers_step, slot_order_step, stamp_step, store_admission_step};
-use journal_step::Slot;
 use providers_step::{Role, RoutingRole, StorageRole};
 use stamp_step::Rise;
 use std::cmp::Ordering;
@@ -9,11 +8,10 @@ use vstd::prelude::*;
 
 verus! {
 
-proof fn rotation_flips_the_marker_and_round_trips(slot: Slot)
-    ensures
-        journal_step::second(journal_step::alternate(slot)) != journal_step::second(slot),
-        journal_step::alternate(journal_step::alternate(slot)) == slot,
-{
+fn compaction_covers_the_committed_end(end: u64, root: u64) {
+    let due = journal_step::needs_compaction(end, root);
+    let compacted = journal_step::needs_compaction(end, end);
+    assert(!compacted && (due == (end != root)));
 }
 
 proof fn one_byte_then_length(byte: u8, seed: u64)

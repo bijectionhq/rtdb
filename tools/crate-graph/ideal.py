@@ -21,7 +21,7 @@ BANDS = {
     'Write path': 'erasure maintenance tx writer',
     'Query engine': 'eval lang plan query '
                     'query-operators query-scan resolve sql sql-indexes xtql',
-    'Database serving': 'database typed-memory',
+    'Database serving': 'database typed-memory embedded',
     'Control plane': 'cell-records cell-membership cell-due cell pool-feed head-look',
     'Data plane': 'auth session',
     'Protocols': 'adapter-api adapter-server flight-sql grpc native-api pgwire xtdb-wire',
@@ -169,8 +169,16 @@ def points_upward(src, dst):
 
 
 def permits(src_crate, dst_crate, kind):
+    # Only the directory adapter opens a local Logkeeper installation.
+    if src_crate == 'rtdb-embedded':
+        return kind == 'normal' and dst_crate in {'rtdb-effects', 'logkeeper-local', 'logkeeper-durable'}
+    if dst_crate == 'logkeeper-local':
+        return False
     source, target = MAP[src_crate], MAP[dst_crate]
     src, dst = src_crate.removeprefix('rtdb-'), dst_crate.removeprefix('rtdb-')
+    if dst == 'embedded':
+        return (src == 'conformance' and kind == 'normal'
+                or src in {'typed-memory', 'host'} and kind == 'dev')
     if dst in EXCLUSIVE:
         return src in EXCLUSIVE[dst]
     if dst in TEST_SUPPORT:
@@ -220,7 +228,10 @@ def own_feature_toggle(src, dep):
 def inversions(packages):
     return {(dep['kind'] or 'normal', src, dep['name'])
             for src, package in packages.items() if src in MAP
-            for dep in package['dependencies'] if dep['name'] in packages and dep['name'] in MAP
+            for dep in package['dependencies']
+            if (dep['name'] in packages and dep['name'] in MAP
+                or dep['name'] == 'logkeeper-local'
+                or src == 'rtdb-embedded' and (dep['name'] == 'logkeeper' or dep['name'].startswith('logkeeper-')))
             if not own_feature_toggle(src, dep) and not permits(src, dep['name'], dep['kind'] or 'normal')}
 
 

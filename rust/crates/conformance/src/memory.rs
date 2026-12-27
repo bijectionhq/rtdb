@@ -1,5 +1,6 @@
 use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroUsize};
 
+use rtdb_embedded::Directory as EmbeddedDirectory;
 use rtdb_typed_memory::durable::LocalDatabase;
 use rtdb_typed_memory::memory::{CursorPin, ForkShare, IndexedSealedChanges, MemoryDatabase, SubmitOrder, WitnessChanges};
 use rtdb_history::{history_pin::{FeedPinRequest, feed_pin_name}, row_deadline::RowRange};
@@ -60,7 +61,7 @@ impl Drop for Directory {
 
 impl Directory {
     fn open(&self, now: Timestamp) -> Result<LocalDatabase> {
-        Ok(LocalDatabase::open(&self.path, [1; 16], [7; 32], || now)?)
+        Ok(LocalDatabase::open(EmbeddedDirectory::new(&self.path), [1; 16], [7; 32], || now)?)
     }
 
     /// The detached parent is used only for observations. Replace it with
@@ -103,7 +104,7 @@ impl Memory {
 
     pub fn reopening(schedule: Reopen) -> Result<Self> {
         let path = std::env::temp_dir().join(format!("rtdb-vectors-{}", uuid::Uuid::new_v4()));
-        let writer = LocalDatabase::create(&path, [1; 16], [7; 32])?;
+        let writer = LocalDatabase::create(EmbeddedDirectory::new(&path), [1; 16], [7; 32])?;
         let directory = Directory { path, schedule };
         let mut runner = Self::new(writer.snapshot()?);
         runner.directory = Some(directory);

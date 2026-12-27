@@ -805,7 +805,8 @@ Exposure compares that same family revision and the live bucket authority.
 
 The passive owner is [rtdb-typed-memory](../../rust/crates/typed-memory/src/durable.rs).
 The [standalone example](../../rust/crates/typed-memory/examples/local.rs) creates a table, checkpoints it, writes a row, reopens and reads its changes without a server.
-Use `LocalDatabase::memory` for volatile use and `create` once under an existing parent, followed by `open` with the same database identity and secret token key.
+Use `LocalDatabase::memory` for volatile use.
+For durable databases and families pass `rtdb_embedded::Directory::new(path)` to `create` once under an existing parent, then to `open` with the same identity and secret key.
 The caller supplies the principal, visibility and time and keeps the key outside the directory.
 Call `witness_time` before admitting physically bounded retry keys and advance it explicitly as physical time passes.
 The database folds that lower bound monotonically across restarts.
@@ -828,7 +829,10 @@ An ordinary submit stores the decided changes and collection evidence.
 A retry with no new effect needs no write.
 The WAL grows until explicit checkpoint.
 Only the [checkpoint](../../rust/crates/typed-memory/src/durable/checkpoint.rs) writes a full retained image for a standalone database.
-The standalone checkpoint format is `RTDBWAL3`.
+The standalone checkpoint format is `RTDBKPR1`.
+The [embedded adapter](../../rust/crates/embedded/src/lib.rs) holds an exclusive lease on the cached database.
+It binds the caller's identity and key to a local Logkeeper installation, whose keeper and register select the committed suffix.
+Each decision occupies one physical ordinal. Recovery requires exact agreement with the checkpoint sequence and verifies the replayed stamp before serving.
 A retained opening applies `History::selection` to local and inherited restore intervals before comparing the cut with the floor.
 An unfiltered child carries the full applicable chain, including through a second fork. Filtered history begins at birth.
 The evidence retention rule keeps dense frames from the first retained nonzero cut and one cumulative predecessor for sparse evidence.
@@ -841,7 +845,7 @@ Individual images carry no live directory lease. Rebinding requires the original
 Installation recovery requires a registered image. Independent recovery accepts standalone or unclaimed roots.
 The engine rejects older directories and never upgrades them in place.
 Checkpoint before dropping old WAL bytes and allow room for a second copy during recovery.
-Images are authenticated, plaintext, and retain old data until collection and checkpoint.
+The local keeper encrypts image and suffix objects. They retain old data until collection and checkpoint.
 There is no protection against rollback of a directory, replicated durability, distributed family erasure, background expiry service or automatic failover.
 A process that loses a barrier must reopen and retry with the same key.
 After failed creation, inspect the directory before choosing a new one.
@@ -850,7 +854,7 @@ Use `LocalDatabase::erase_status` on a directory, or `DurableSession::erase_stat
 A detached snapshot can answer only for the memory roots it holds.
 The writer freezes eligible positions in the restored checkpoint before replay, then rebuilds the remaining obligations from the recovered erase ledger.
 Each installed erase adds one obligation for all its ids.
-A checkpoint freezes the set already settled in memory and releases only those decisions after replacing both durable files.
+A checkpoint freezes the set already settled in memory and releases only those decisions after the keeper has retired the old image and covered suffix.
 Pins released during copying and later decisions require another checkpoint.
 Pass a clock callback to `open` and `checkpoint` that samples the same time domain as the erase deadlines.
 RTDB samples it only after reaching the replacement barrier and syncs an authenticated stationary record with the eligible positions and sample.
@@ -1027,34 +1031,30 @@ Reopening issues fresh authority even when no logical transaction has occurred.
 The standalone and hosted openings have separate key domains.
 The checkpoint includes an empty membership directory after the last retirement so retries and retired identities survive.
 
-The [family journal](../../rust/crates/typed-memory/src/durable/local/family/journal.rs) authenticates a small `family.bin` marker under the `rtdb/typed-memory/durable-family/v15` domain.
-The Logkeeper register authenticates its physical revision through the associated data of that marker.
-A successful open reselects the validated prefix at a fresh physical revision without charging a logical turn.
-The stable `family.bin.lock` entry serializes each observation or operation across processes.
-A publisher compares the exact last acknowledged selection before touching any slot and holds its turn through retirement.
-After takeover even a writer that slept through a stationary replacement must reopen.
-The marker chooses one file, `family.a` or `family.b`, containing an encrypted checkpoint, an optional same-generation receipt and consecutive changes.
+The [family journal](../../rust/crates/typed-memory/src/durable/local/family/journal.rs) derives its wrapping key under `rtdb/typed-memory/durable-family/v16`.
+One local keeper commits the family checkpoint, optional same-generation receipt and consecutive changes.
+A new family opening takes over at a fresh physical generation even if the logical sequence is stationary.
+Each family observation checks that generation and each publication checks it again under the keeper turn. Superseded handles must reopen.
 The [manifest](../../rust/crates/typed-memory/src/durable/local/family/manifest.rs) binds an ordered map of directory, member controls, immutable native cuts and host evidence to one digest.
 A delta addresses one key, with a deletion represented separately from a present empty value.
 The [delta codec](../../rust/crates/typed-memory/src/durable/local/family/delta.rs) copies exact spans from that key in the preceding generation and supplies literal changes.
-Each frame binds the scope, slot, record kind, generation and preceding sealed frame.
-The enclosing Logkeeper segment counts every physical frame from one, including a stationary receipt.
-RTDB checks the ordinal, generation and sealed image digest against the selected prefix before accepting a frame.
-The writer synchronizes the selected stream before replacing the synced marker and synchronizing its parent directory.
-Recovery requires the exact committed prefix, final record commitment and recovered image digest, then discards uncommitted tails, staging files and inactive slots.
+Every typed change binds its kind, generation, predecessor and reconstructed image digest.
+Logkeeper authenticates the scope and orders all records, including stationary receipts.
+Opening checks the complete suffix against the selected image. A missing or divergent decision prevents serving.
 The owner retries pending work once per lineage through `Families::recover_pending` and commits its projected effects before admitting clients.
 Failures during publication fence the writer until the directory reopens.
 
 An explicit `checkpoint()` compacts the committed generation without publishing a new decision.
 RTDB also compacts on a new erase, final settlement, retirement or before a suffix would exceed 64 turns or 64 MiB.
-The new slot is durable before the marker moves and the previous slot is unlinked and its directory synced before sampling the erase clock.
+The keeper accepts a full replacement turn before retiring the preceding image and suffix.
+A restart completes an interrupted trim before sampling the erase clock.
 A crash during receipt publication leaves either an undated checkpoint that recovery can date or a committed receipt that recovery preserves.
-The marker and frames authenticate all openings without a per-member WAL or background thread.
+All members share the same ordered log.
 
 The encoded family including metadata is limited to 128 MiB.
 The [persistent radix tree](../../rust/crates/typed-memory/src/durable/local/family/manifest/tree.rs) splits at the first differing bit of each fixed-width record key.
 Every node caches the record count, encoded extent and digest. A changed leaf replaces just its path to the root, with the same digest as rebuilding the checkpoint in sorted order.
-A native member tracks inserts, replacements at the same position and forgotten cuts since the previous durable marker.
+A native member tracks inserts, replacements at the same position and forgotten cuts since the previous durable decision.
 A detached candidate inherits that set privately. A new member contributes its complete history.
 The host supplies evidence edits against the same predecessor. Omitting a key preserves it, while retirement removes the member's whole range.
 The writer checks the retained interval by range counts and replays its changed keys against the old root before appending.

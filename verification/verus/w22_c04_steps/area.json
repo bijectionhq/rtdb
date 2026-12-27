@@ -23,9 +23,6 @@
     "proof::charge::same_bytes": "rust/crates/typed/src/model/charge.rs",
     "proof::charge::compared": "rust/crates/typed/src/model/charge.rs",
     "proof::charge::ordered": "rust/crates/typed/src/model/charge.rs",
-    "proof::local_step::file_mode": "rust/crates/typed-memory/src/durable/local_step.rs",
-    "proof::local_step::directory_mode": "rust/crates/typed-memory/src/durable/local_step.rs",
-    "proof::local_step::staging_is_free": "rust/crates/typed-memory/src/durable/local_step.rs",
     "proof::local_step::may_answer": "rust/crates/typed-memory/src/durable/local_step.rs",
     "proof::schema_step::is_key_type": "rust/crates/fold-persisted/src/history/schema_step.rs",
     "proof::schema_step::widens_to_key": "rust/crates/fold-persisted/src/history/schema_step.rs",
@@ -63,57 +60,6 @@
     "proof::laws::a_charge_ignores_the_order_of_its_parts": "verification/verus/w22_c04_steps/laws.rs"
   },
   "controls": {
-    "w22_c04_local_file_mode": {
-      "defect": "Lets the group read a new file.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/local_step.rs",
-          "find": "{ 0o600 }",
-          "replace": "{ 0o640 }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/local_step.rs",
-          "function": "file_mode",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c04_local_directory_mode": {
-      "defect": "Lets others enter a new directory.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/local_step.rs",
-          "find": "{ 0o700 }",
-          "replace": "{ 0o701 }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/local_step.rs",
-          "function": "directory_mode",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c04_local_staging_is_free": {
-      "defect": "Refuses to replace a file that no earlier crash left staged.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/local_step.rs",
-          "find": "{ removed || missing }",
-          "replace": "{ removed }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/local_step.rs",
-          "function": "staging_is_free",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w22_c04_local_may_answer": {
       "defect": "Answers after a failed barrier.",
       "mutate": [

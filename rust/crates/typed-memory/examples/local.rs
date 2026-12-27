@@ -2,6 +2,7 @@
 //! The fixed identity and key belong to this disposable example only.
 use std::{collections::BTreeMap, fs, io};
 
+use rtdb_embedded::Directory;
 use rtdb_typed::{
     changes::{ChangeCursor, ChangeLimits, Changes},
     interest::PlaceFamilyRows,
@@ -21,7 +22,7 @@ fn main() -> io::Result<()> {
     let id = [1; 16];
     let key = [9; 32];
     let table = TableName::new("app", "notes").unwrap();
-    let mut db = LocalDatabase::create(&dir, id, key)?;
+    let mut db = LocalDatabase::create(Directory::new(&dir), id, key)?;
     let schema = Mutation::Define(TableDef {
         table: table.clone(),
         columns: vec![ColumnDef { name: "body".into(), ty: ColumnType::Utf8, nullable: true, backfill: None }],
@@ -46,7 +47,7 @@ fn main() -> io::Result<()> {
         if time == 1 { db.checkpoint(|| Timestamp(1))?; }
     }
     drop(db);
-    let db = LocalDatabase::open(&dir, id, key, || Timestamp(3))?;
+    let db = LocalDatabase::open(Directory::new(&dir), id, key, || Timestamp(3))?;
     let rows = PlaceFamilyRows::new(table, b"one".to_vec()).unwrap();
     let page = db.snapshot()?.changes(
         ChangeCursor::Commit(Version(1)), None, ChangeLimits::default(), rows.selection(), &ReaderScope::Unrestricted,

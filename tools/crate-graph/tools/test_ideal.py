@@ -93,6 +93,23 @@ class Architecture(unittest.TestCase):
         self.assertFalse(ideal.permits('rtdb-log', 'rtdb-identity', 'normal'))
         self.assertFalse(ideal.permits('rtdb-identity', 'rtdb-log', 'normal'))
 
+    def test_only_the_directory_adapter_opens_local_logkeeper(self):
+        packages = {name: package() for name in ideal.MAP}
+        packages['rtdb-embedded'] = package([('effects', None), ('log', None)])
+        for name in ('logkeeper-local', 'logkeeper-durable', 'logkeeper-keeper'):
+            packages['rtdb-embedded']['dependencies'].append(dict(name=name, kind=None))
+        packages['rtdb-conformance'] = package([('embedded', None)])
+        packages['rtdb-host'] = package([('embedded', 'dev'), ('embedded', 'build')])
+        packages['rtdb-typed-memory'] = package([('embedded', 'dev'), ('embedded', None)])
+        packages['rtdb-typed-memory']['dependencies'].append(dict(name='logkeeper-local', kind='dev'))
+        self.assertEqual(ideal.inversions(packages), {
+            ('normal', 'rtdb-embedded', 'rtdb-log'),
+            ('normal', 'rtdb-embedded', 'logkeeper-keeper'),
+            ('build', 'rtdb-host', 'rtdb-embedded'),
+            ('normal', 'rtdb-typed-memory', 'rtdb-embedded'),
+            ('dev', 'rtdb-typed-memory', 'logkeeper-local'),
+        })
+
     def test_only_the_ledger_and_the_log_reach_what_releases_log_records(self):
         packages = {name: package() for name in ideal.MAP}
         for src in ('log', 'reclaim-ledger'):

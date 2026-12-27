@@ -64,14 +64,13 @@
 -- A missing database, conflicting parent, repeated member, wrong key, omitted obligation or substituted record cannot produce a partial opening.
 -- All live histories in one lineage share the reopened erase ledger, including outstanding masks and pending settlement obligations.
 -- Independently opened copies share no mutable histories or obligations.
--- Every family observation compares the installed physical head with the last acknowledged selection.
--- A family opening first authenticates the head revision and replays its exact prefix under the Logkeeper turn.
--- Takeover reselects that prefix at a fresh physical revision even when the logical sequence is stationary.
--- A writer compares the entire selected head under that same turn before any append, replacement or slot retirement.
+-- A standalone database opens one exclusive RTDB cache over one Logkeeper installation.
+-- Every family observation compares the installed writer generation with the last acknowledged selection.
+-- Takeover authenticates the head and selects a fresh physical generation even when the logical sequence is stationary.
+-- A family writer compares its generation under the same Logkeeper turn before append, replacement or retirement.
 -- The old handle loses authority on mismatch and must reopen.
--- Every family slot is a Logkeeper segment with a 64-byte prefix per sealed record.
--- Physical ordinals start at one and include a stationary receipt, which preserves the logical generation.
--- The committed marker authenticates its exact extent and final digest, independently of any later tail.
+-- Its keeper and register select the root and complete ordered suffix. The caller retains the scope and secret.
+-- Database decision sequences equal physical ordinals. Family receipts consume an ordinal while preserving the generation.
 -- One encrypted journal binds family membership, live keys, histories, obligations and opaque host metadata in each generation.
 -- Every opening mints a fresh publication identity for the directory and all live members.
 -- A publication requires this exact predecessor on the roster, host projection and every continuing member, even if its timed cut did not advance.
@@ -81,20 +80,20 @@
 -- An ordinary publication path-copies the authenticated tree for the changed records of the same predecessor.
 -- An omitted host key is unchanged. An explicit deletion differs from a present empty value.
 -- Unchanged immutable history records and host frames can be reused. A replacement checkpoint includes every surviving record.
--- A family marker authenticates its checkpoint slot, generation interval, receipt flag, exact committed extent, final record and reconstructed image digest.
--- A record authenticates its predecessor, scope, slot, kind and generation. Each copy span addresses the predecessor record of the same kind, member and cut.
--- An incomplete or divergent committed prefix prevents opening. Bytes after the marker's committed end are discarded before serving.
+-- Every family change binds its predecessor image, kind, generation and resulting digest under the keeper's scope.
+-- Each copy span addresses the predecessor record of the same kind, member and cut.
+-- An incomplete or divergent committed prefix prevents opening.
 -- The local profile bounds a reconstructed image at 128 MiB and a checkpoint suffix at 64 turns and 64 MiB.
 -- Compaction preserves the selected sequence. Each new decision increases it once, including a decision without a head advance.
 -- A durable member retains its root, birth and token key. Every removed identity remains retired.
--- A new erase, a retirement or a newly ready erasure forces replacement and removal of the preceding slot.
+-- A new erase, a retirement or a newly ready erasure forces replacement and retirement of the preceding root and suffix.
 -- A receipt at the checkpoint generation never spends another transaction position.
 -- Its scope and storage secret stand independently of a retired founder and of all member tokens.
 -- Opening an existing directory never creates it and never promotes a staging image, even if the published image is damaged.
--- Observation of an installed family does not touch the staging file or increment the durable generation.
+-- Observation of an installed family does not append or increment the durable generation.
 -- Mutable authority requires a single family publication even for a stationary edit and an uncertain response.
--- A family reply follows synchronization of the selected data, atomic replacement of the synced marker and synchronization of its directory.
--- A slot switch also waits for durable removal of the old slot before sampling an erasure witness.
+-- A family reply requires durable keeper acceptance. Recovery finishes an interrupted full replacement before accepting another turn.
+-- The old image and covered objects must be retired before sampling an erasure witness.
 -- Uncertain publication fences the entire family until reopening. A family purge cannot be reported complete before this barrier.
 -- Recovery repeats pending work once per affected lineage before exposing any live handle and retains deferred work under the same mask.
 -- An opaque decision segment is rooted at a host checkpoint digest and counts consecutive bodies from one.

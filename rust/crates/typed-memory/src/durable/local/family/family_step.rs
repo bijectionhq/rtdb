@@ -119,50 +119,7 @@ pub(super) fn journal_generation(base: u64, sequence: u64, turns: u64) -> bool {
     is_published(base) && sequence >= base && sequence - base <= turns
 }
 
-/// The first record includes a 64-byte Logkeeper prefix and a nonempty payload.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == (checkpoint > 64 && checkpoint as nat <= frame as nat + 64
-        && checkpoint <= committed && committed as nat <= checkpoint as nat + suffix as nat),
-))]
-// lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.journalLengths
-pub(super) fn journal_lengths(checkpoint: u64, committed: u64, frame: u64, suffix: u64) -> bool {
-    checkpoint > 64 && checkpoint - 64 <= frame
-        && committed >= checkpoint && committed - checkpoint <= suffix
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == (committed <= length && length <= limit),
-))]
-// lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.fileCovers
-pub(super) fn file_covers(length: u64, committed: u64, limit: u64) -> bool {
-    length >= committed && limit >= length
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (size > 0 && size <= limit)))]
-// lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.sealedSize
-pub(super) fn sealed_size(size: u64, limit: u64) -> bool {
-    size != 0 && limit >= size
-}
-
-/// Only the marker-selected prefix enters the reader. A physical tail
-/// cannot count as part of the checkpoint or of the remaining suffix.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == (checkpoint as nat + remaining as nat == committed as nat),
-))]
-// lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.checkpointEnd
-pub(super) fn checkpoint_end(committed: u64, remaining: u64, checkpoint: u64) -> bool {
-    remaining <= committed && committed - remaining == checkpoint
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == (remaining == 0 && same_tail && same_image),
-))]
-// lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.replayComplete
-pub(super) fn replay_complete(remaining: u64, same_tail: bool, same_image: bool) -> bool {
-    same_tail && same_image && remaining == 0
-}
-
-/// A replacement cannot share the predecessor slot, even if a turn still fits.
+/// Replacement requires a new root even if another turn fits.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == (!rotating && 0 < base && base <= sequence && sequence as nat <= base as nat + turns as nat),
 ))]
@@ -187,29 +144,6 @@ pub(super) fn suffix_space(checkpoint: u64, committed: u64, limit: u64) -> Optio
 // lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.recordFits
 pub(super) fn record_fits(payload: u64, overhead: u64, room: u64) -> bool {
     overhead <= room && payload <= room - overhead
-}
-
-/// The checkpoint is ordinal one. A stationary receipt follows it at
-/// ordinal two. The next turn follows every committed physical frame.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    (out is Some) == (base <= prior && prior as int - base as int
-        + (if dated { 3 } else { 2 }) <= u64::MAX),
-    out matches Some(next) ==> next as int == prior as int - base as int
-        + (if dated { 3 } else { 2 }),
-))]
-pub(super) fn next_ordinal(base: u64, prior: u64, dated: bool) -> Option<u64> {
-    let turns = prior.checked_sub(base)?;
-    turns.checked_add(if dated { 3 } else { 2 })
-}
-
-/// The marker advances by the sealed length and the Logkeeper prefix.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is Some <==> sealed as nat + 64 <= room as nat && committed as nat + sealed as nat + 64 <= u64::MAX,
-    out matches Some(next) ==> next as nat == committed as nat + sealed as nat + 64,
-))]
-pub(super) fn append_extent(committed: u64, sealed: u64, room: u64) -> Option<u64> {
-    if !record_fits(sealed, 64, room) { return None; }
-    committed.checked_add(sealed + 64)
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (sequence == base && !dated)))]
@@ -401,20 +335,13 @@ fn a_receipt_spends_suffix_bytes_even_when_no_turn_is_spent() {
     assert!(can_extend(false, 1, 1, 0));
     assert!(!can_extend(true, 1, 1, 0));
     assert!(!can_extend(false, 1, 2, 0));
-    assert_eq!(next_ordinal(12, 12, false), Some(2));
-    assert_eq!(next_ordinal(12, 12, true), Some(3));
-    assert_eq!(next_ordinal(12, 13, true), Some(4));
-    assert_eq!(next_ordinal(12, 11, false), None);
-    assert_eq!(next_ordinal(1, u64::MAX - 1, true), None);
     assert_eq!(suffix_space(20, 19, 30), None);
     assert_eq!(suffix_space(20, 51, 30), None);
     let room = suffix_space(20, 32, 86).unwrap();
     assert_eq!(room, 74);
-    assert_eq!(append_extent(32, 10, room), Some(106));
-    assert_eq!(append_extent(32, 11, room), None);
+    assert!(record_fits(10, 64, room));
+    assert!(!record_fits(11, 64, room));
     assert_eq!(suffix_space(20, 50, 30), Some(0));
-    assert_eq!(append_extent(u64::MAX - 65, 1, 65), Some(u64::MAX));
-    assert_eq!(append_extent(u64::MAX - 64, 1, 65), None);
     assert!(!record_fits(u64::MAX, 1, u64::MAX));
 }
 
@@ -442,21 +369,10 @@ fn a_stationary_member_keeps_its_identity_and_needs_the_installed_issuer() {
 
 #[cfg(all(test, not(verus_keep_ghost)))]
 #[test]
-fn a_physical_tail_cannot_complete_a_divergent_committed_prefix() {
-    assert!(!file_covers(17, 18, 19));
-    assert!(file_covers(18, 18, 19));
-    assert!(file_covers(19, 18, 19));
-    assert!(!file_covers(20, 18, 19));
-    assert!(!sealed_size(0, 8));
-    assert!(sealed_size(8, 8));
-    assert!(!sealed_size(9, 8));
-    assert!(checkpoint_end(18, 8, 10));
-    assert!(!checkpoint_end(18, 9, 10));
-    assert!(!checkpoint_end(0, 1, u64::MAX));
-    assert!(!replay_complete(1, true, true));
-    assert!(!replay_complete(0, false, true));
-    assert!(!replay_complete(0, true, false));
-    assert!(replay_complete(0, true, true));
+fn a_replacement_turn_never_extends_the_suffix() {
+    assert!(!can_extend(true, 1, 2, 64));
+    assert!(can_extend(false, 1, 2, 64));
+    assert!(!can_extend(false, 1, 66, 64));
 }
 
 #[cfg(all(test, not(verus_keep_ghost)))]
@@ -490,11 +406,6 @@ fn a_journal_receipt_and_delta_must_fit_the_selected_checkpoint() {
     assert!(!journal_generation(2, 1, 64));
     assert!(journal_generation(u64::MAX - 64, u64::MAX, 64));
     assert!(!journal_generation(1, 66, 64));
-    assert!(journal_lengths(65, 66, 1, 1));
-    assert!(!journal_lengths(64, 64, 1, 1));
-    assert!(!journal_lengths(65, 64, 1, 1));
-    assert!(!journal_lengths(65, 67, 1, 1));
-    assert!(journal_lengths(u64::MAX, u64::MAX, u64::MAX, 0));
     assert!(receipt_due(7, 7, false));
     assert!(!receipt_due(7, 7, true));
     assert!(!receipt_due(8, 7, false));

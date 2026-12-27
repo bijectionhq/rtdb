@@ -5,7 +5,7 @@ use crate::memory::{MemoryDatabase, RetentionPolicy, family::{WriterImage, Write
 use rtdb_value::{codec::CanonicalCodec, coord::TimedCut, timestamp::Timestamp};
 use super::{
     Checkpoint, Directory, DurableSession, Recovery, checkpoint_step::{self, Publication}, invalid, stored::CheckpointSequence,
-    wal::{self, Log, Medium},
+    wal::{self, Medium},
 };
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -18,21 +18,13 @@ pub(super) enum Opening {
 }
 
 pub(super) struct Restored<'a> {
-    database: MemoryDatabase,
-    sequence: u64,
+    pub(super) database: MemoryDatabase,
+    pub(super) sequence: u64,
     pub metadata: &'a [u8],
     pub host_key: [u8; 32],
 }
 
 impl<'a> Restored<'a> {
-    /// Consume the exact decoded root and sequence together. Replay callbacks
-    /// receive shared observations and can never swap in another engine.
-    pub fn recover<F: Medium<Error = io::Error>, T: Recovery>(
-        self, directory: &impl Directory<File = F>, file: F, length: u64, target: &mut T, now: impl FnOnce() -> Timestamp,
-    ) -> Result<DurableSession<F>, T::Error> {
-        DurableSession::recover(directory, file, length, self.sequence, self.database, (), target, now)
-    }
-
     pub fn read(format: &[u8; 8], bytes: &'a [u8], opening: Opening) -> io::Result<Self> {
         let checkpoint = Checkpoint::read(format, bytes)?;
         let (stamp, metadata) = CheckpointSequence::restore(checkpoint.metadata)
@@ -71,11 +63,15 @@ fn save(
     directory.install(format, Checkpoint { database, host_key, metadata: &metadata, image })
 }
 
-pub(super) fn save_full(
-    directory: &impl Directory, format: &[u8; 8], database: &MemoryDatabase, sequence: u64,
-) -> io::Result<()> {
+pub(super) fn snapshot_bytes(format: &[u8; 8], database: &MemoryDatabase, sequence: u64) -> io::Result<Vec<u8>> {
     let image = database.export_full_snapshot_bytes().map_err(io::Error::other)?;
-    save(directory, format, database.cut().basis.database_id(), checkpoint_step::standalone_key(), sequence, &[], &image)
+    let metadata = rtdb_value::codec::image(&CheckpointSequence { sequence: checkpoint_step::stamped(sequence) });
+    let mut bytes = Vec::new();
+    Checkpoint {
+        database: database.cut().basis.database_id(), host_key: checkpoint_step::standalone_key(),
+        metadata: &metadata, image: &image,
+    }.write(format, &mut bytes)?;
+    Ok(bytes)
 }
 
 /// Initialize only after the installation has acquired exclusive ownership and checked for missing files.
@@ -160,20 +156,18 @@ impl<D: MirrorDirectory> Rotation<D> {
     }
 }
 
-impl<F: Medium<Error = io::Error>> DurableSession<F> {
-    /// A blocking checkpoint retains the entire history. A failure during either publication
-    /// requires reopening, since the WAL name can now resolve to a different file.
-    pub(super) fn checkpoint(
-        &mut self, directory: &impl Directory<File = F>, format: &[u8; 8],
-        now: impl FnOnce() -> Timestamp,
-    ) -> io::Result<()> {
+impl DurableSession<super::local::KeeperMedium> {
+    /// Only date removal once the keeper has retired the entire covered prefix.
+    pub(super) fn checkpoint(&mut self, format: &[u8; 8], now: impl FnOnce() -> Timestamp) -> io::Result<()> {
         require!(self.idle(), "checkpoint requires an idle writer");
         let sequence = self.sequence();
+        require!(self.log.file.0.end() == sequence, "keeper checkpoint coverage mismatch");
         let settled: Vec<_> = self.checkpointable_erases().collect();
-        self.stop();
-        save_full(directory, format, &self.database, sequence)?;
-        let file = directory.replace("wal", |_| Ok(()))?;
-        self.log = Log::opened(file, sequence);
+        let image = snapshot_bytes(format, &self.database, sequence)?;
+        if let Err(error) = self.log.file.0.checkpoint(&image) {
+            self.stop();
+            return Err(error);
+        }
         self.replaced = self.database.cut().basis.version();
         self.checkpoint = sequence;
         self.record_barrier(settled, now).map(drop)

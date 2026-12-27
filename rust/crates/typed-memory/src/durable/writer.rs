@@ -415,15 +415,25 @@ impl<F: Medium<Error = io::Error>, D> DurableSession<F, D> {
 
     #[allow(clippy::too_many_arguments)]
     pub(super) fn recover<T: Recovery>(
-        directory: &impl Directory<File = F>, file: F, length: u64, checkpoint: u64, mut database: MemoryDatabase, destination: D, target: &mut T,
+        directory: &impl Directory<File = F>, file: F, length: u64, checkpoint: u64, database: MemoryDatabase, destination: D, target: &mut T,
         now: impl FnOnce() -> Timestamp,
+    ) -> Result<Self, T::Error> {
+        Self::recover_with(checkpoint, database, destination, target, now, |apply| {
+            directory.recover::<T::Error>(file, length, checkpoint, apply)
+        })
+    }
+
+    pub(super) fn recover_with<T: Recovery>(
+        checkpoint: u64, mut database: MemoryDatabase, destination: D, target: &mut T,
+        now: impl FnOnce() -> Timestamp,
+        replay: impl FnOnce(&mut dyn FnMut(&[u8]) -> Result<Stamp, T::Error>) -> Result<Log<F>, T::Error>,
     ) -> Result<Self, T::Error> {
         // Only erases already clean in the checkpoint can be discharged by
         // recovery's barrier. A later WAL collection still needs a checkpoint.
         let replaced = database.cut().basis.version();
         let captured = database.ready_for_publication();
         let mut sequence = checkpoint;
-        let log = directory.recover::<T::Error>(file, length, checkpoint, |entry| {
+        let log = replay(&mut |entry| {
             sequence = writer_step::following(sequence).ok_or_else(|| invalid("WAL sequence exhausted"))?;
             let db = &mut database;
             let before = db.cut();
