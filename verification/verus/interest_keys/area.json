@@ -16,6 +16,8 @@
     "--triggers-mode",
     "silent",
     "--verify-module",
+    "model",
+    "--verify-module",
     "held_keys",
     "--verify-module",
     "place_step",
@@ -23,6 +25,7 @@
     "laws"
   ],
   "required_functions": {
+    "proof::model::F64::order_key": "verification/verus/interest_keys/proof.rs",
     "proof::held_keys::held_keys_step::same_texts": "rust/crates/adapter-server/src/protocol/interests/held_keys_step.rs",
     "proof::place_step::listed": "rust/crates/adapter-server/src/protocol/interests/place_step.rs",
     "proof::place_step::id_limit": "rust/crates/adapter-server/src/protocol/interests/place_step.rs",
@@ -47,6 +50,23 @@
     "proof::laws::a_row_that_ties_is_found": "verification/verus/interest_keys/laws.rs"
   },
   "controls": {
+    "f64_order_key_returns_raw_bits": {
+      "defect": "The float comparison key leaves the sign bit and negative magnitude unchanged.",
+      "mutate": [
+        {
+          "file": "verification/verus/interest_keys/proof.rs",
+          "find": "crate::float_bits::key(self.0)",
+          "replace": "self.0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/interest_keys/proof.rs",
+          "function": "order_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "range_reads_the_lower_bound_twice": {
       "defect": "The index ignores the upper key of the range.",
       "mutate": [{"file":"verification/verus/interest_keys/laws.rs","find":"place::range_ends(after, through)","replace":"place::range_ends(after, after)"}],

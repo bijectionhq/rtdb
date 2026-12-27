@@ -16,11 +16,14 @@
     "--triggers-mode",
     "silent",
     "--verify-module",
+    "model",
+    "--verify-module",
     "join_key",
     "--verify-module",
     "laws"
   ],
   "required_functions": {
+    "proof::model::F64::order_key": "verification/verus/join_key/proof.rs",
     "proof::join_key::held_values_compare_alike": "rust/crates/typed/src/query/equijoin/join_key.rs",
     "proof::join_key::has_order": "rust/crates/typed/src/query/equijoin/join_key.rs",
     "proof::join_key::of_row": "rust/crates/typed/src/query/equijoin/join_key.rs",
@@ -46,6 +49,23 @@
     "proof::join_key::key_order_under_is": "rust/crates/typed/src/query/equijoin/join_key.rs"
   },
   "controls": {
+    "f64_order_key_returns_raw_bits": {
+      "defect": "The float comparison key leaves the sign bit and negative magnitude unchanged.",
+      "mutate": [
+        {
+          "file": "verification/verus/join_key/proof.rs",
+          "find": "crate::float_bits::key(self.0)",
+          "replace": "self.0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/join_key/proof.rs",
+          "function": "order_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_failure_before_null_wins": {
       "defect": "A component that fails before a NULL ends the row, so a fresh read fails where a live join answers.",
       "mutate": [

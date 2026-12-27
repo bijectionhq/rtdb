@@ -8,6 +8,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::votes::ClockBounds::is_valid": "verification/verus/idle_bound/proof.rs",
     "proof::votes::SafeLowerBound::from_widened": "verification/verus/idle_bound/proof.rs",
     "proof::votes::SafeLowerBound::clock_bounds": "verification/verus/idle_bound/proof.rs",
     "proof::votes::SafeLowerBound::as_micros": "verification/verus/idle_bound/proof.rs",
@@ -43,6 +44,23 @@
     "proof::idle_bound::strictly_ascending_segment": "rust/crates/frame-evidence/src/frame_header/idle_bound.rs"
   },
   "controls": {
+    "clock_accepts_excessive_rate": {
+      "defect": "Clock validation accepts an excessive drift rate when both time bounds fit.",
+      "mutate": [
+        {
+          "file": "verification/verus/idle_bound/proof.rs",
+          "find": "pub fn is_valid(self) -> (out: bool)\n            ensures out == self.valid(),\n        {\n            self.max_behind_us <= self.max_ahead_us && self.max_ahead_us <= MAX_CLOCK_BOUND_US\n                && self.max_rate_ppm <= MAX_CLOCK_RATE_PPM",
+          "replace": "pub fn is_valid(self) -> (out: bool)\n            ensures out == self.valid(),\n        {\n            self.max_behind_us <= self.max_ahead_us && self.max_ahead_us <= MAX_CLOCK_BOUND_US"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/idle_bound/proof.rs",
+          "function": "is_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_widened_bound_lies_at_zero": {
       "defect": "A widened bound is made at time 0.",
       "mutate": [

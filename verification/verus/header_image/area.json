@@ -16,6 +16,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::carried::ClockBounds::is_valid": "verification/verus/header_image/proof.rs",
     "proof::carried::Anomaly::from_code": "verification/verus/header_image/proof.rs",
     "proof::refusal::unaligned_cut": "rust/crates/frame-evidence/src/frame_header/refusal.rs",
     "proof::refusal::malformed": "rust/crates/frame-evidence/src/frame_header/refusal.rs",
@@ -58,6 +59,23 @@
     "proof::laws::an_opening_gives_back_its_leaf": "verification/verus/header_image/laws.rs"
   },
   "controls": {
+    "clock_accepts_excessive_rate": {
+      "defect": "Clock validation accepts an excessive drift rate when both time bounds fit.",
+      "mutate": [
+        {
+          "file": "verification/verus/header_image/proof.rs",
+          "find": "pub fn is_valid(self) -> (out: bool)\n            ensures out == self.valid(),\n        {\n            self.max_behind_us <= self.max_ahead_us && self.max_ahead_us <= MAX_CLOCK_BOUND_US\n                && self.max_rate_ppm <= MAX_CLOCK_RATE_PPM",
+          "replace": "pub fn is_valid(self) -> (out: bool)\n            ensures out == self.valid(),\n        {\n            self.max_behind_us <= self.max_ahead_us && self.max_ahead_us <= MAX_CLOCK_BOUND_US"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/header_image/proof.rs",
+          "function": "is_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_header_refusal_loses_its_code": {
       "defect": "The image model forgets which error the header reader selected.",
       "mutate": [
