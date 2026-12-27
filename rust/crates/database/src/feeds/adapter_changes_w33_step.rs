@@ -57,3 +57,27 @@ pub(super) fn passes_owner(ends: Option<(bool, bool)>, erased: bool) -> bool {
         None => false,
     }
 }
+
+/// A missing first survivor falls back to the head. A named minimum may lie beyond the last version seen.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == {
+        let first = match survivor { Some(at) => at, None => head };
+        let within = if seen < first { seen } else { first };
+        if within < minimum { minimum } else { within }
+    },
+    out >= minimum,
+    out > minimum ==> out <= seen,
+))]
+pub(super) fn surviving_floor(survivor: Option<u64>, head: u64, seen: u64, minimum: u64) -> u64 {
+    let first = match survivor { Some(at) => at, None => head };
+    let bounded = if first < seen { first } else { seen };
+    if bounded > minimum { bounded } else { minimum }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn a_named_floor_can_outlive_the_last_observed_version() {
+    assert_eq!(surviving_floor(None, 12, 8, 3), 8);
+    assert_eq!(surviving_floor(Some(5), 12, 8, 3), 5);
+    assert_eq!(surviving_floor(Some(5), 12, 8, 10), 10);
+}

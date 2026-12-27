@@ -29787,6 +29787,7 @@
         "rtdb_database::feeds::adapter_changes::adapter_changes_w33_step::passes_owner": "rust/crates/database/src/feeds/adapter_changes_w33_step.rs",
         "rtdb_database::feeds::adapter_changes::adapter_changes_w33_step::reached": "rust/crates/database/src/feeds/adapter_changes_w33_step.rs",
         "rtdb_database::feeds::adapter_changes::adapter_changes_w33_step::reads_erased_row": "rust/crates/database/src/feeds/adapter_changes_w33_step.rs",
+        "rtdb_database::feeds::adapter_changes::adapter_changes_w33_step::surviving_floor": "rust/crates/database/src/feeds/adapter_changes_w33_step.rs",
         "rtdb_database::feeds::adapter_changes::adapter_changes_w40_step::is_full": "rust/crates/database/src/feeds/adapter_changes_w40_step.rs",
         "rtdb_database::feeds::adapter_changes::adapter_changes_w40_step::is_passed_over": "rust/crates/database/src/feeds/adapter_changes_w40_step.rs",
         "rtdb_database::feeds::adapter_changes_step::batch_time_source": "rust/crates/database/src/feeds/adapter_changes_step.rs",
@@ -30512,6 +30513,13 @@
           "find": "    due <= judged\n",
           "replace": "    due < judged\n",
           "defect": "Sleeps through the exact premise deadline."
+        },
+        "database_surviving_floor": {
+          "function": "rtdb_database::feeds::adapter_changes::adapter_changes_w33_step::surviving_floor",
+          "file": "rust/crates/database/src/feeds/adapter_changes_w33_step.rs",
+          "find": "    let bounded = if first < seen { first } else { seen };",
+          "replace": "    let bounded = if first > seen { first } else { seen };",
+          "defect": "Raises a known surviving version to the observed head."
         },
         "db_page_hidden_batch_advances": {
           "function": "rtdb_database::feeds::page_end::group_step",

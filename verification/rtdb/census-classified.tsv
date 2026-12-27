@@ -9829,9 +9829,11 @@ rust/crates/database/src/feeds/adapter_changes.rs	new	shell	thin change-feed wra
 rust/crates/database/src/feeds/adapter_changes.rs	of	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
 rust/crates/database/src/feeds/adapter_changes.rs	of_generation	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
 rust/crates/database/src/feeds/adapter_changes.rs	of_owner	shell	nominates the rows of a whole owner page
+rust/crates/database/src/feeds/adapter_changes.rs	open_window	shell	Combines floor_of and PageStart::reach, dispatches Cursor::opening and checks cursor_is_expired before bounding the page.
 rust/crates/database/src/feeds/adapter_changes.rs	optional_batch_time	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
 rust/crates/database/src/feeds/adapter_changes.rs	owner_page_markers	shell	dispatches on the scan that an owner page made
 rust/crates/database/src/feeds/adapter_changes.rs	owner_time	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
+rust/crates/database/src/feeds/adapter_changes.rs	page_through_bound	shell	Returns the cursor for an opening that ends there, otherwise obtains the feed bound from history.
 rust/crates/database/src/feeds/adapter_changes.rs	page_times	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
 rust/crates/database/src/feeds/adapter_changes.rs	passes_over_row	shell	compares one row address with the request and the touches of its page
 rust/crates/database/src/feeds/adapter_changes.rs	passes_over_slot	shell	compares one slot with the request and the touches of its page
@@ -9855,9 +9857,12 @@ rust/crates/database/src/feeds/adapter_changes.rs	readable	shell	passes the even
 rust/crates/database/src/feeds/adapter_changes.rs	readable_address	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
 rust/crates/database/src/feeds/adapter_changes.rs	readable_at	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
 rust/crates/database/src/feeds/adapter_changes.rs	readable_before	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
+rust/crates/database/src/feeds/adapter_changes.rs	readable_floor	shell	Resolves the surviving_floor when needed, applies floor_after and follows successive closing records.
 rust/crates/database/src/feeds/adapter_changes.rs	reads_every_row	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
 rust/crates/database/src/feeds/adapter_changes.rs	reads_range	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
 rust/crates/database/src/feeds/adapter_changes.rs	redaction_disclosed	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
+rust/crates/database/src/feeds/adapter_changes.rs	restored_window	shell	Reports the past_restore result with the optional non-birth clock or the erased end.
+rust/crates/database/src/feeds/adapter_changes.rs	retained_clock	shell	Reads the optional cursor time and withholds it on cursor_is_expired.
 rust/crates/database/src/feeds/adapter_changes.rs	retained_image	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
 rust/crates/database/src/feeds/adapter_changes.rs	row	shell	projects the stored row with projected_row and charges defaults to the read budget
 rust/crates/database/src/feeds/adapter_changes.rs	row_matches_owner_scan	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
@@ -9865,7 +9870,9 @@ rust/crates/database/src/feeds/adapter_changes.rs	scan_owner_addresses	shell	thi
 rust/crates/database/src/feeds/adapter_changes.rs	scope_column_at_change	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
 rust/crates/database/src/feeds/adapter_changes.rs	selects	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
 rust/crates/database/src/feeds/adapter_changes.rs	series_change_key	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
+rust/crates/database/src/feeds/adapter_changes.rs	series_floor	shell	Projects the series retention floor only for a named instant-series table.
 rust/crates/database/src/feeds/adapter_changes.rs	series_slot_frontier	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
+rust/crates/database/src/feeds/adapter_changes.rs	shown_after	shell	Asks copies_shown_after for the selected row table, with no row copies on a whole-feed request.
 rust/crates/database/src/feeds/adapter_changes.rs	signed	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
 rust/crates/database/src/feeds/adapter_changes.rs	stored	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
 rust/crates/database/src/feeds/adapter_changes.rs	tables_with_erases	shell	lists the tables that the masks, the catalog and the series name

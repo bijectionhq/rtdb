@@ -1702,6 +1702,21 @@ enum Follows<'a> {
 }
 
 impl Follows<'_> {
+    fn series_floor(self, home: &CapturedHead) -> Option<u64> {
+        let series = home.fold().meta.instant_series();
+        match self {
+            Follows::Rows(request) if series.is_instant_series_table(&request.table) => Some(series.retained_floor().0),
+            Follows::Rows(_) | Follows::Every(_) => None,
+        }
+    }
+
+    fn shown_after(self, home: &CapturedHead, at: u64) -> Option<u64> {
+        match self {
+            Follows::Rows(request) => copies_shown_after(home, &request.table, at),
+            Follows::Every(_) => None,
+        }
+    }
+
     /// Whether the feed can have to tell of an erased row of `table`.
     fn follows(self, table: &TableRef) -> bool {
         match self {
@@ -1888,12 +1903,7 @@ async fn open_window<Fut: Future<Output = Result<Timestamp>> + Send>(
     let upper = start.reach(through, seen, settled, CHANGE_WINDOW);
     let history = FeedHistory::from_head(home);
     let ending = FeedEnding::of(home, follows, start);
-    // The head has settled the edits and erase marks of a series below this version, so no page can tell of them.
-    let settled_series = match follows {
-        Follows::Rows(request) if home.fold().meta.instant_series().is_instant_series_table(&request.table) =>
-            Some(home.fold().meta.instant_series().retained_floor().0),
-        _ => None,
-    };
+    let settled_series = follows.series_floor(home);
     // A retired ledger entry names no row, so a cursor before its erase would pass the erase and never hear of it. So would one
     // under masks that left the rows in the ledger, and each entry point reads those first ([`CapturedHead::telling`]).
     let asked = |table: &TableRef| follows.follows(table);
@@ -1901,24 +1911,8 @@ async fn open_window<Fut: Future<Output = Result<Timestamp>> + Send>(
     let named = named.map(|at| at.0);
     let min_floor = floor_of(min_floor, settled_series, owner.floor_version().0, home.floor_version().0, named);
     let floor_time = owner.history_floor().max(home.history_floor());
-    let raised = home.raised_floor();
-    let shown_after = move |at: u64| match follows {
-        Follows::Rows(request) => copies_shown_after(home, &request.table, at),
-        Follows::Every(_) => None,
-    };
-    // The same feed is answered at the version that this names, after the cursor and at or after `least`, while the head
-    // stays: no floor lies above it, and no copy is shown after it.
-    let floor = |least: u64| async move {
-        let kept = if erase_step::floor_is_known(floor_time == Timestamp::MIN, raised.map(|floor| floor.time.0), floor_time.0) {
-            min_floor
-        } else {
-            storage.first_surviving_version_at_or_after(home, floor_time).await?
-                .unwrap_or(home.cut().basis.position()).min(seen).max(min_floor)
-        };
-        let mut at = rtdb_typed::changes::floor_after(after, start.inside, kept.max(least));
-        while let Some(shown) = shown_after(at) { at = shown; }
-        Ok::<_, Anomaly>(at)
-    };
+    let shown_after = |at| follows.shown_after(home, at);
+    let floor = |least| readable_floor(home, storage, start, seen, min_floor, floor_time, follows, least);
     let cursor = Cursor {
         start, seen, floor: min_floor, named, shown: shown_after(after),
         restore: history.restore(after).map(|mark| (mark.position, mark)),
@@ -1928,22 +1922,61 @@ async fn open_window<Fut: Future<Output = Result<Timestamp>> + Send>(
         Opening::Unread => return ending.end(WhyEnded::Unread { readable: floor(after).await? }, time).await.map(Err),
         Opening::Untold(shown) => return ending.end(WhyEnded::Untold { from: floor(shown).await? }, time).await.map(Err),
         Opening::Restored(mark) => {
-            let Some(past) = past_restore(owner, home.fold(), storage, start, mark, follows, cells).await? else {
-                return ending.end(WhyEnded::Erased, time).await.map(Err);
-            };
-            let cap_time = if mark.position == 0 { None } else { optional_batch_time(time, mark.position).await? };
-            return Ok(Err(AdapterChanges::Restored { past, cap_time }));
+            return restored_window(owner, home, storage, start, mark, follows, cells, &ending, time).await.map(Err);
         }
         Opening::Ahead => return Err(Anomaly::from_code(crate::errors::BASIS_UNRETAINED, "The cursor is past the applied head")),
     };
-    let Some(after_time) = optional_batch_time(time, after).await? else {
+    let Some(after_time) = retained_clock(home, storage, start, seen, min_floor, floor_time, time).await? else {
         return ending.end(WhyEnded::Unread { readable: floor(after).await? }, time).await.map(Err);
     };
-    if cursor_is_expired(home, storage, start, seen, min_floor, after_time, floor_time).await? {
-        return ending.end(WhyEnded::Unread { readable: floor(after).await? }, time).await.map(Err);
-    }
-    let through = if ends_here { after } else { history.bound(after, upper)?.through };
+    let through = page_through_bound(&history, after, upper, ends_here)?;
     Ok(Ok((after_time, through)))
+}
+
+fn page_through_bound(history: &FeedHistory<'_>, after: u64, upper: u64, ends_here: bool) -> Result<u64> {
+    if ends_here { Ok(after) } else { Ok(history.bound(after, upper)?.through) }
+}
+
+async fn retained_clock<Fut: Future<Output = Result<Timestamp>> + Send>(
+    home: &CapturedHead, storage: &DatabaseFiles, start: PageStart, seen: u64,
+    min_floor: u64, floor_time: Timestamp, time: &(impl Fn(u64) -> Fut + Sync),
+) -> Result<Option<Timestamp>> {
+    let Some(after_time) = optional_batch_time(time, start.after).await? else { return Ok(None) };
+    if cursor_is_expired(home, storage, start, seen, min_floor, after_time, floor_time).await? {
+        return Ok(None);
+    }
+    Ok(Some(after_time))
+}
+
+/// Advance past every copy whose closing record would not be shown by the page.
+#[allow(clippy::too_many_arguments)]
+async fn readable_floor(
+    home: &CapturedHead, storage: &DatabaseFiles, start: PageStart, seen: u64,
+    min_floor: u64, floor_time: Timestamp, follows: Follows<'_>, least: u64,
+) -> Result<u64> {
+    let raised = home.raised_floor();
+    let kept = if erase_step::floor_is_known(floor_time == Timestamp::MIN, raised.map(|floor| floor.time.0), floor_time.0) {
+        min_floor
+    } else {
+        let survivor = storage.first_surviving_version_at_or_after(home, floor_time).await?;
+        erase_step::surviving_floor(survivor, home.cut().basis.position(), seen, min_floor)
+    };
+    let mut at = rtdb_typed::changes::floor_after(start.after, start.inside, kept.max(least));
+    while let Some(shown) = follows.shown_after(home, at) { at = shown; }
+    Ok(at)
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn restored_window<Fut: Future<Output = Result<Timestamp>> + Send>(
+    owner: &CapturedHead, home: &CapturedHead, storage: &DatabaseFiles, start: PageStart,
+    mark: rtdb_history::lineage::RestoreMark, follows: Follows<'_>, cells: Option<rtdb_domain::cell::CellRange>,
+    ending: &FeedEnding<'_>, time: &(impl Fn(u64) -> Fut + Sync),
+) -> Result<AdapterChanges> {
+    let Some(past) = past_restore(owner, home.fold(), storage, start, mark, follows, cells).await? else {
+        return ending.end(WhyEnded::Erased, time).await;
+    };
+    let cap_time = if mark.position == 0 { None } else { optional_batch_time(time, mark.position).await? };
+    Ok(AdapterChanges::Restored { past, cap_time })
 }
 
 /// The ordinary feed cursor, restore and floor rules, with no row data. `scopes` are those the feed's reader reads under.
