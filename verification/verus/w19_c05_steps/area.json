@@ -112,6 +112,74 @@
     "proof::status_admission::unread_detail": "rust/crates/adapter-api/src/status/admission/step.rs"
   },
   "controls": {
+    "status_detail_validates_itself": {
+      "defect": "A present detail counts as a decoded reply even when decoding failed.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/status/admission/step.rs",
+          "find": "whole_status(count, metadata, detail, reply);",
+          "replace": "whole_status(count, metadata, detail, detail);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/status/admission/step.rs",
+          "function": "an_unread_source_never_silently_disappears",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "status_unsettled_write_as_read": {
+      "defect": "A write with uncertain effect takes the read-only exception.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/status/admission/step.rs",
+          "find": "let route = status_route(Some(error), reply, false);",
+          "replace": "let route = status_route(Some(error), reply, true);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/status/admission/step.rs",
+          "function": "unsettled_write_never_takes_the_detail",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "status_missing_key_write_takes_body": {
+      "defect": "A missing-key detail settles a write whose effect is still unknown.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/status/admission/step.rs",
+          "find": "let write = status_route(Some(absent), Some(detail), false);",
+          "replace": "let write = status_route(Some(absent), Some(detail), true);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/status/admission/step.rs",
+          "function": "missing_key_is_decisive_only_for_the_read",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "status_unsettled_detail_discarded": {
+      "defect": "Dropping the uncertain detail lets a read report a missing key from metadata alone.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/status/admission/step.rs",
+          "find": "let route = status_route(error, Some(reply), read);",
+          "replace": "let route = status_route(error, None, read);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/status/admission/step.rs",
+          "function": "a_detail_without_nonapplication_cannot_decide",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "project_an_unanswered_exchange": {
       "defect": "A sole send can settle without an answer.",
       "mutate": [
