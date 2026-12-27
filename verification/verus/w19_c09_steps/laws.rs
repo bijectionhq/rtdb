@@ -7,13 +7,6 @@ use vstd::prelude::*;
 
 verus! {
 
-/// No empty or mixed page may omit its cut.
-fn one_other_answer_ends_the_span(count: usize) {
-    let mixed = edep_step::spans_databases(count, false);
-    let empty = edep_step::spans_databases(0, true);
-    assert(!mixed && !empty);
-}
-
 /// A negative observation waits for nothing, and cannot erase a positive observation of zero.
 fn nothing_seen_is_no_version(version: u64) {
     let empty = edep_step::seen(None);

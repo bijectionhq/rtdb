@@ -15,7 +15,7 @@ pub(crate) mod serving_step;
 use rtdb_attachment::access::AttachmentAccess;
 pub use role::ServingRole;
 pub use family_member::{
-    FamilyPointGrant, FamilySubjectGrant, FamilySubjectHistory, MemberRead, MemberSubjectWork,
+    FamilyPointGrant, MemberHistory, MemberRead,
 };
 pub use rtdb_writer::cut_evidence::{CutOpening, INHERITED_THROUGH};
 

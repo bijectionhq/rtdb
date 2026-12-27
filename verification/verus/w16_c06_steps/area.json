@@ -889,12 +889,12 @@
       ]
     },
     "w16_c06_answer_batch_rows": {
-      "defect": "a strict page reads past its end",
+      "defect": "an ordered page does not look one row past its end",
       "mutate": [
         {
           "file": "rust/crates/typed/src/read/answer_step.rs",
-          "find": "if strict { 0 } else { 1 };",
-          "replace": "if strict { 1 } else { 1 };"
+          "find": "limit - held + 1;",
+          "replace": "limit - held;"
         }
       ],
       "expect": [

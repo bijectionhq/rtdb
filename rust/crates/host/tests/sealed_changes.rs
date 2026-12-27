@@ -1523,23 +1523,20 @@ async fn indexed_sealed_changes_stop_before_the_registry_commit_and_reopen_at_it
 }
 
 #[tokio::test]
-async fn family_subject_scan_finds_a_parked_child_binding_for_root_erasure() {
-    use rtdb_cell::pool_reads::{FamilyMember, FamilyRoster, PoolReads, PoolReadsParts};
-    use rtdb_database::{DatabaseHandle, serving::{FamilySubjectGrant, MemberRead, MemberSubjectWork, HostedDatabase}};
-    use rtdb_typed::{
-        erase::binding::{self, BindingIntent, BindingRef, BoundUnit, SubjectHit},
-        filter::{Predicate, ValidSelect},
-    };
-    use {rtdb_value::coord::{DatabaseId, LogId}, rtdb_domain::scope::{ProtectedRowUnreadable, ScopeFilter, ScopeTagColumn}};
+async fn a_parked_child_answers_a_binding_probe_until_the_root_erases_the_unit() {
+    use rtdb_cell::pool_reads::{FamilyMember, PoolReads, PoolReadsParts};
+    use rtdb_database::serving::{FamilyPointGrant, MemberRead};
+    use rtdb_typed::erase::binding::{self, BindingIntent, BindingRef, BoundUnit, DescendantBindingProbe};
+    use rtdb_attachment::access::AttachmentAccess;
+    use {rtdb_value::coord::{DatabaseId, LogId}, rtdb_domain::scope::{ProtectedRowUnreadable, ScopeTagColumn}};
     use rtdb_domain::cell::Cell as RowCell;
     use tokio_util::sync::CancellationToken;
 
-    struct Grant(ScopeFilter);
+    struct Grant;
 
     #[async_trait::async_trait]
-    impl FamilySubjectGrant for Grant {
-        fn reader_scope(&self) -> ScopeFilter { self.0.clone() }
-        async fn check(&self) -> Result<()> { Ok(()) }
+    impl FamilyPointGrant for Grant {
+        async fn check_write(&self, _ordinal: usize, _binding: &BindingRef) -> Result<()> { Ok(()) }
     }
 
     let clock = Arc::new(AtomicI64::new(100));
@@ -1586,8 +1583,6 @@ async fn family_subject_scan_finds_a_parked_child_binding_for_root_erasure() {
         adapter::Mutation::PutBound { table, row, bindings: vec![binding] },
     ]), None, DecisionScope::unrestricted()).await.unwrap();
     assert!(matches!(own_write.adapter, Some(adapter::Evidence::Applied { .. })), "{:?}", own_write.adapter);
-    let member_database_id = DatabaseId::from(child_id);
-    let expected = vec![SubjectHit { member_database_id, unit, place: place.clone() }];
     let pool = Pool::new("pool");
     let logs = CellLogs(cell.logs().clone()).of(&pool).await.unwrap();
     let registers = DueStore::in_memory();
@@ -1595,81 +1590,44 @@ async fn family_subject_scan_finds_a_parked_child_binding_for_root_erasure() {
     let reads = PoolReads::new(PoolReadsParts {
         cell: Cell::new("cell"), registers, views: cut_views(&cell), max_followed: 2,
     });
-    let child_history = reads.family_subject_history(child_id.into());
-    let root_history = reads.family_subject_history(parent_id.into());
-    let child_attachment = HostedDatabase::new(Arc::new(DatabaseHandle::open(Arc::clone(&child))), Arc::clone(&cell.memory)).with_attachment_access(rtdb_attachment::access::AttachmentAccess::Open);
-    let routes = Predicate {
-        table: binding::table(), places: Default::default(), families: [b"bindings".to_vec()].into(),
-        valid: ValidSelect::All, filter: None,
-    };
-    let cancel = CancellationToken::new();
-    let grant = Grant(ScopeFilter::Unrestricted);
-    let root_attachment = HostedDatabase::new(Arc::new(DatabaseHandle::open(Arc::clone(&parent))), Arc::clone(&cell.memory)).with_attachment_access(rtdb_attachment::access::AttachmentAccess::Open);
-    let (root_intake, _) = root_attachment.family_subject_page(MemberRead::Writer, &root_history, &grant, &routes,
-        subject, MemberSubjectWork::Intake, 10, &cancel).await.unwrap();
-    let (root_page, _) = root_attachment.family_subject_page(MemberRead::Writer, &root_history, &grant, &routes,
-        subject, MemberSubjectWork::Scan {
-            ceiling: root_intake.ceiling, position: Default::default(), rows: std::num::NonZeroU32::MIN,
-        }, 10, &cancel).await.unwrap();
-    assert!(root_page.hits.is_empty());
-    let (hot, _) = child_attachment.family_subject_page(MemberRead::Writer, &child_history, &grant, &routes,
-        subject, MemberSubjectWork::Intake, 1, &cancel).await.unwrap();
+    let child_history = reads.member_history(child_id.into());
     let parked = child.park_cold().await.unwrap();
     assert!(matches!(child.seal_parked(parked).await.unwrap().value, Head::Sealed { .. }));
 
     let child = DatabaseId::from(child_id);
     let family_root = DatabaseId::from(parent_id);
-    let mut roster = FamilyRoster::new(family_root);
-    let mut members = None;
-    for _ in 0..32 {
-        let mut visits = 1;
-        members = reads.family_members(&mut roster, &mut visits, 8).await.unwrap();
-        if members.is_some() { break; }
-        assert_eq!(visits, 0);
-        roster = FamilyRoster::decode(&roster.encode().unwrap(), family_root).unwrap();
-    }
-    assert_eq!(members.unwrap(), [family_root, child].into());
     let over_root = |birth_key| rtdb_trust::capability::Coverage::Database {
         id: family_root.0, birth_key, labels: rtdb_trust::capability::LabelCoverage::All,
     };
     let root_only = over_root(reads.feed_key(family_root).await.unwrap());
     assert!(reads.admit_family_member(family_root, None, &root_only).await.is_ok());
     let refused = reads.admit_family_member(family_root, None, &over_root(b"another birth".to_vec())).await.unwrap_err();
-    assert_eq!(refused.code, rtdb_value::error::Anomaly::from(rtdb_domain::scope::ProtectedRowUnreadable).code,
+    assert_eq!(refused.code, rtdb_value::error::Anomaly::from(ProtectedRowUnreadable).code,
         "a capability for another birth under the same id");
     for hidden in [child, DatabaseId::from(Uuid::from_u128(0x5eed))] {
         let refused = reads.admit_family_member(hidden, None, &root_only).await.unwrap_err();
-        assert_eq!(refused.code, rtdb_value::error::Anomaly::from(rtdb_domain::scope::ProtectedRowUnreadable).code, "{hidden:?}");
+        assert_eq!(refused.code, rtdb_value::error::Anomaly::from(ProtectedRowUnreadable).code, "{hidden:?}");
     }
-    let read_parked = async || {
+    let asked = [BindingRef { place, subject, intent: BindingIntent::Adopt { unit, descendant: child } }];
+    let cancel = CancellationToken::new();
+    let probe_parked = async || {
         let FamilyMember::Dormant(view) = reads.family_member(child).await.unwrap() else { panic!("child must stay parked") };
         let (attachment, _view) = view.into_hosted(Arc::clone(&cell.memory));
-        let attachment = attachment.with_attachment_access(rtdb_attachment::access::AttachmentAccess::Open);
-        let mut position = Default::default();
-        let mut hits = Vec::new();
-        for _ in 0..64 {
-            let (page, _) = attachment.family_subject_page(MemberRead::Dormant, &child_history, &grant, &routes,
-                subject, MemberSubjectWork::Scan { ceiling: hot.ceiling, position, rows: std::num::NonZeroU32::MIN },
-                1, &cancel).await.unwrap();
-            assert!(page.rows_scanned <= 1);
-            hits.extend(page.hits);
-            let Some(next) = page.next else { return hits; };
-            position = next;
-        }
-        panic!("the parked scan did not exhaust its fixed member");
+        let attachment = attachment.with_attachment_access(AttachmentAccess::Open);
+        let (mut answers, _) = attachment.descendant_binding_probe(MemberRead::Dormant, &child_history, &Grant,
+            &DecisionScope::unrestricted(), &asked, &cancel).await.unwrap();
+        assert_eq!(answers.len(), 1);
+        answers.remove(0)
     };
-    let hits = read_parked().await;
-    assert_eq!(hits.len(), expected.len());
-    assert!(expected.iter().all(|hit| hits.contains(hit)));
-    assert!(hits.iter().all(|hit| hit.label() == hit.place.as_slice()));
+    assert!(matches!(probe_parked().await, DescendantBindingProbe::Live { unit: live, .. } if live == unit));
     clock.store(130, Ordering::SeqCst);
     cell.pass_writes();
     parent.adapter_submit(parent_epoch, [4; 32], batch(parent_id, 2, vec![
         adapter::Mutation::Erase(adapter::EraseUnits {
-            units: hits.into_iter().map(|hit| hit.unit.bytes()).collect(), permit: [8; 32], hold: None,
+            units: [unit.bytes()].into(), permit: [8; 32], hold: None,
             requested_at: None,
         }),
     ]), None, DecisionScope::unrestricted()).await.unwrap();
-    assert!(read_parked().await.is_empty());
+    assert_eq!(probe_parked().await, DescendantBindingProbe::NotLive);
     assert!(matches!(logs.database(child_id).head().await.unwrap().value, Head::Sealed { .. }));
 }

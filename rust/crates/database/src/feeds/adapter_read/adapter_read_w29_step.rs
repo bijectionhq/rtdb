@@ -6,19 +6,6 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// Whether a found place comes before the one chosen so far. `before` compares the two, if one was chosen.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out <==> before != Some(false),
-        before is None ==> out,
-))]
-pub(super) fn is_nearest(before: Option<bool>) -> bool {
-    match before {
-        Some(before) => before,
-        None => true,
-    }
-}
-
 /// Whether a count under a label scope has to be split by its places. A count opens one enclosing interval, so it takes one place.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures

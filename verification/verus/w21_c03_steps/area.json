@@ -266,7 +266,7 @@
       "mutate": [
         {
           "file": "rust/crates/grpc/src/admission_step.rs",
-          "find": "        Route::FamilyMember => !relayed && !pooled,\n",
+          "find": "        Route::FamilyMember => !relayed,\n",
           "replace": "        Route::FamilyMember => false,\n"
         }
       ],
@@ -300,8 +300,8 @@
       "mutate": [
         {
           "file": "rust/crates/grpc/src/admission_step.rs",
-          "find": "        Route::Public | Route::FamilyRelayCapabilities => true,\n",
-          "replace": "        Route::Public | Route::FamilyRelayCapabilities => false,\n"
+          "find": "        Route::Public => true,\n",
+          "replace": "        Route::Public => false,\n"
         }
       ],
       "expect": [

@@ -1622,7 +1622,7 @@ This section records how release is gated, the endgame in which every release sp
   `AnswerRelease::and` joins the releases of a page that reads several databases, keeping every window of each.
 - The complete list of mints, each consuming a reviewed authority by value:
   1. `Authorized<DatabaseTarget>::into_answer_release`, which requires Read on the chain it was advanced for and is bounded by the earlier of the permit's freshness and the chain's expiry.
-  2. `Authorized<MemberPageTarget>::into_answer_release`, for a family member page, whose permit `AdmittedCapability::authorize_member_page` admits at the current root observation once the member's owner grant holds; it is bounded the same way.
+  2. `Authorized<MemberPageTarget>::into_answer_release`, for a descendant binding probe, whose permit `AdmittedCapability::authorize_member_page` admits at the current root observation once the member's owner grant holds; it is bounded the same way.
   3. `Authorized<FootprintTarget>::into_answer_release` consumes the permit that `AdmittedCapability::authorize_footprint` issues for ReadFootprint on the whole database birth in its own pool at the current root observation.
      Root freshness and chain expiry bound the release.
   4. `rtdb_principal::ConfiguredRead::into_answer_release` consumes a configured read admitted by `Principal::configured_read`.
@@ -1650,7 +1650,7 @@ This section records how release is gated, the endgame in which every release sp
   - Native SQL and Native Changes pages, from the session admission `Admitted::check_query_delivery` consumes, and exact replica pages from `ReplicaAdmission::into_answer_release`;
   - Flight SQL query pages, from the joint release of every database the retained statement reads (`Node::admit_retained_statement`);
   - pgwire result, `RETURNING` and `COPY TO` pages, from the session's current Read admission of its own placement (`Session::answer_release`);
-  - family member pages and descendant binding probes read here, from the member page permit;
+  - descendant binding probes read here, from the member page permit;
   - relayed reads, place censuses, member pages and probes, and each routed Changes frame, from the server certificate proved on the exact connection to the target data pool;
   - adapter `Data.Changes` pages, local and owner-scoped, from the joint release every active interest authority mints after the page's snapshot (`ReadCall::interest_release_after_snapshot`, and the owner binding's reader permit in `OwnerAuthority::release_reader`); an interest whose release fails ends the page as a lapsed authority, as its check did before;
   - adapter pages of an archive, of a read and of a sealed range, local and owner-scoped, from the caller's authority re-confirmed after the read (`BoundHeads::sealed_read_release`): a capability's Read permit on the database's birth in its own pool at the current root observation (`PoolWatch::release_sealed_page`), or a configured account's current grant on the published name; the owner-scoped route mints the opener's reader permit where it re-checked it.
@@ -1749,9 +1749,6 @@ For relays, the dialer keeps the admitted `CellChannel` through placement and th
 Only `Data.Read` may use `read_relay` for a placed read follower of the same pool.
 Ingress caches a `PoolChannel` with its `RelaySession` and uses a single-use connector so a replacement connection must authenticate again.
 A relay spends the proof for the answer before returning it and forwards only the bounded deadline when requested.
-For a cross-pool family scan, ingress admits the target member's release on the client stream before sending the step to the root.
-The root releases its scan under its own current member page permit shortened by the returned cutoff.
-Ingress then admits the root's reply on the same stream.
 The body checks the egress's `EgressGate` before it polls for a frame and again before it hands one on, and ends its stream with an `ANSWER_EGRESS` error once the stream's earliest admitted cutoff, or any admitted grant, has lapsed.
 The body holds the grants its call admitted until it is dropped.
 One stream's lapsed answer ends only that stream; the others on its connection keep their own windows.

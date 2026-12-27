@@ -21,8 +21,6 @@ use rtdb_adapter_api::{
     typed,
 };
 use rtdb_typed::{
-    erase::binding::{MemberSubjectPosition, SubjectPage},
-    filter::Predicate,
     interest::Selection,
     model::{Defined, TableName},
     place_census::{Next, Start},
@@ -372,18 +370,6 @@ impl Runner for Adapter {
 
     fn binding_cell(&self, _place: &[u8], _subject: &[u8; 32]) -> Result<u64> {
         Err("binding cell lookup requires the embedded engine".into())
-    }
-
-    async fn family_subject_member_page(
-        &mut self,
-        _database: Database,
-        _routes: &Predicate,
-        _subject: [u8; 32],
-        _ceiling: Option<u64>,
-        _limit: u32,
-        _position: Option<MemberSubjectPosition>,
-    ) -> Result<SubjectPage> {
-        Err("family subject member page requires the embedded engine".into())
     }
 
     async fn pin_feed(&mut self, pin: u64, after: u64, until: Timestamp) -> Result<()> {
@@ -771,8 +757,6 @@ impl crate::HostedCase {
             Self::OrderedUnitBindingProposals => adapter.ordered_proposals().await,
             Self::UnitBindingLineage => adapter.binding_lineage().await,
             Self::UnitBindingAdoption => adapter.binding_adoption().await,
-            Self::FamilySubjectHits => adapter.family_subject_hits().await,
-            Self::FamilyMemberRelay => adapter.family_member_relay().await,
             Self::UnwitnessedRead => adapter.unwitnessed_read().await,
             Self::Join => adapter.join().await,
         }

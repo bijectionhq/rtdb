@@ -154,9 +154,9 @@ const OPEN_CONDITIONS: &[&str] = &[
 
 impl EnabledRetirement {
     pub fn authorize(windows: Windows, producers: &BTreeSet<String>) -> Result<Self> {
-        if !producers.contains("typed.family-subject-scan") || !producers.contains("typed.unit-binding-adoption") {
+        if !producers.contains("typed.unit-binding-adoption") {
             return Err(Anomaly::from_code(rtdb_format::errors::FORMAT_UNSUPPORTED,
-                "Erase retirement requires both family subject scan and unit binding adoption producers"));
+                "Erase retirement requires the unit binding adoption producer"));
         }
         match OPEN_CONDITIONS {
             [] => Ok(Self(windows)),

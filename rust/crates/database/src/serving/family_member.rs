@@ -1,22 +1,19 @@
-//! Binding pages over one settled family member, under the ordinary answer lease.
+//! Binding points of one settled family member, under the ordinary answer lease.
 
 #[path = "family_member_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod family_member_step;
 use family_member_step as step;
 
-use std::{num::NonZeroU32, sync::Arc};
+use std::sync::Arc;
 
 use rtdb_log::DatabaseLog;
-use rtdb_typed::{
-    erase::binding::{self, BindingRef, DescendantBindingProbe, MemberSubjectPosition, SubjectPage, SubjectScan, require_subject_routes},
-    filter::Predicate,
-};
-use {rtdb_value::{coord::{Cut, DatabaseId, TimedCut, Version}, error::{Anomaly, Result}, hash::Digest, timestamp::Timestamp}, rtdb_domain::scope::{DecisionScope, ProtectedRowUnreadable, ScopeFilter}};
+use rtdb_typed::erase::binding::{self, BindingRef, DescendantBindingProbe};
+use {rtdb_value::{coord::{DatabaseId, Version}, error::{Anomaly, Result}}, rtdb_domain::scope::{DecisionScope, ProtectedRowUnreadable}};
 use tokio_util::sync::CancellationToken;
 
 use crate::{
-    feeds::{AdapterReadDelivery, family_subject_rows},
+    feeds::AdapterReadDelivery,
     DatabaseHandle,
     serving::HostedDatabase,
     scope_filter::scope_column_at_cut,
@@ -30,29 +27,15 @@ pub enum MemberRead {
     Dormant,
 }
 
-pub enum MemberSubjectWork {
-    Intake,
-    Scan { ceiling: u64, position: MemberSubjectPosition, rows: NonZeroU32 },
-}
-
 /// The member's pool-scoped durable history, available even when it has no writer.
-pub struct FamilySubjectHistory {
+pub struct MemberHistory {
     log: DatabaseLog,
 }
 
-impl FamilySubjectHistory {
+impl MemberHistory {
     pub fn new(log: DatabaseLog) -> Self {
         Self { log }
     }
-}
-
-/// A grant already bound to this member and logical request by the receiving service.
-#[async_trait::async_trait]
-pub trait FamilySubjectGrant: Sync {
-    fn reader_scope(&self) -> ScopeFilter;
-
-    /// Check the delegated grant's lifetime and current member audience, tenant and pool.
-    async fn check(&self) -> Result<()>;
 }
 
 /// Receiving authority for the signed Write delegation and its ordered binding keys.
@@ -64,12 +47,12 @@ pub trait FamilyPointGrant: Sync {
 fn incomplete() -> Anomaly {
     Anomaly::from_code(
         rtdb_writer::errors::INCOMPLETE,
-        "The family member has no settled coverage at its intake ceiling",
+        "The family member has no settled coverage at its head",
     )
 }
 
 fn validate_probe(
-    history: &FamilySubjectHistory, member: DatabaseId, visibility: &DecisionScope, bindings: &[BindingRef],
+    history: &MemberHistory, member: DatabaseId, visibility: &DecisionScope, bindings: &[BindingRef],
 ) -> Result<()> {
     let member = u128::from_be_bytes(member.0);
     let database = u128::from_be_bytes(*history.log.database().as_bytes());
@@ -107,7 +90,7 @@ async fn check_probe_grants(grant: &dyn FamilyPointGrant, bindings: &[BindingRef
 impl HostedDatabase {
     /// Reads the member's binding points under one captured answer lease.
     pub async fn descendant_binding_probe(
-        &self, source: MemberRead, history: &FamilySubjectHistory, grant: &dyn FamilyPointGrant,
+        &self, source: MemberRead, history: &MemberHistory, grant: &dyn FamilyPointGrant,
         visibility: &DecisionScope, bindings: &[BindingRef], cancellation: &CancellationToken,
     ) -> Result<(Vec<DescendantBindingProbe>, Arc<dyn AdapterReadDelivery>)> {
         let member = DatabaseId(self.database_id());
@@ -150,188 +133,5 @@ impl HostedDatabase {
             ).await?;
             Ok((probes, delivery as Arc<dyn AdapterReadDelivery>))
         }).await.ok_or_else(|| Anomaly::from_code(crate::errors::REQUEST_CANCELLED, "The request was cancelled"))?
-    }
-
-    /// Reads the member's settled history with issuance bounded by the intake position.
-    pub async fn family_subject_page(
-        &self,
-        source: MemberRead,
-        history: &FamilySubjectHistory,
-        grant: &dyn FamilySubjectGrant,
-        routes: &Predicate,
-        subject: Digest,
-        work: MemberSubjectWork,
-        limit: u32,
-        cancellation: &CancellationToken,
-    ) -> Result<(SubjectPage, Arc<dyn AdapterReadDelivery>)> {
-        cancellation
-            .run_until_cancelled(async {
-                if *history.log.database().as_bytes() != self.database_id() {
-                    return Err(ProtectedRowUnreadable.into());
-                }
-                let ceiling = match &work {
-                    MemberSubjectWork::Intake => None,
-                    MemberSubjectWork::Scan { ceiling, .. } => Some(*ceiling),
-                };
-                grant.check().await?;
-                let handle = &self.handle;
-                let floor = handle.read_floor(ceiling).await?;
-                let head = match source {
-                    MemberRead::Writer => {
-                        handle.confirm_linearizable().await?;
-                        handle.linearizable_head().await?.into_head()
-                    }
-                    MemberRead::Dormant => {
-                        DatabaseHandle::replayed(&handle.writes).await?
-                    }
-                };
-                let admission = handle.admit_head(floor, &head).await?;
-                let ceiling = ceiling.unwrap_or(head.cut().basis.position());
-                let scope = grant.reader_scope();
-                let admission = &admission;
-                let (page, delivery) = handle
-                    .protected_answer(
-                        Arc::clone(&self.memory),
-                        admission,
-                        head,
-                        None,
-                        None,
-                        |head, ctx| async move {
-                            let storage = self.storage.with_read_context(&ctx);
-                            let current = head.cut();
-                            if ceiling > current.basis.position() { return Err(incomplete()); }
-                            admission.require_cut(ceiling)?;
-                            head.fold().meta.check_retained_version(Version(ceiling))?;
-                            head.check_not_undone(ceiling)?;
-                            let time = storage
-                                .recorded_time(&head, ceiling)
-                                .await?
-                                .unwrap_or(Timestamp::MIN);
-                            if ceiling != current.basis.position() && time < head.history_floor() {
-                                return Err(Anomaly::from_code(
-                                    rtdb_fold_persisted::errors::CUT_RETIRED,
-                                    "The member cut is below its retained history",
-                                )
-                                .with_context("position", ceiling.into()));
-                            }
-                            let cut = TimedCut {
-                                basis: Cut::new(current.basis.database_id(), ceiling),
-                                system_time: time,
-                            };
-                            let tables = [binding::table(), binding::attachment_table()];
-                            let mut readable = [false; 2];
-                            for ((index, name), readable) in tables.iter().enumerate().zip(&mut readable) {
-                                let table = name.table_ref();
-                                let exists = |basis: Cut| {
-                                    head.fold().meta.definition_at_version(&table, basis.version())
-                                        .is_some_and(|definition| !definition.dropped)
-                                };
-                                for basis in [current.basis, cut.basis] {
-                                    if index != 0 && !exists(basis) { continue; }
-                                    let label = scope_column_at_cut(&head, &table, basis)
-                                        .map(|column| column.column.as_str());
-                                    if exists(basis) && label != Some(rtdb_typed::model::PLACE) {
-                                        return Err(ProtectedRowUnreadable.into());
-                                    }
-                                    require_subject_routes(&scope, label, &routes.places, &routes.families)?;
-                                }
-                                *readable = exists(cut.basis);
-                            }
-                            let evidence = head.owner_read_evidence();
-                            let custody_edep = evidence.edep_at(cut.basis.version())?;
-                            let result = SubjectPage { ceiling, custody_edep, ..Default::default() };
-                            let MemberSubjectWork::Scan { position, rows, .. } = work else { return Ok(result) };
-                            let start = position.table as usize;
-                            if start >= tables.len() { return Err(incomplete()); }
-                            for (index, (name, exists)) in tables.iter().zip(readable).enumerate().skip(start) {
-                                if !exists { continue; }
-                                let (part, after) = if index == start {
-                                    (position.part, position.after.clone())
-                                } else {
-                                    (0, None)
-                                };
-                                let scan = SubjectScan::for_table(
-                                    name.clone(),
-                                    routes.places.clone(),
-                                    routes.families.clone(),
-                                    subject,
-                                    Version(ceiling),
-                                ).ok_or_else(|| {
-                                    Anomaly::from_code(
-                                        rtdb_typed::errors::INVALID_PREDICATE,
-                                        "Invalid family binding selection",
-                                    )
-                                })?;
-                                let query = scan.page(limit, None);
-                                if part != 0 { return Err(incomplete()); }
-                                let page = family_subject_rows(
-                                    &head, &head, &storage, cut, &scope, query, None, after, rows,
-                                ).await?;
-                                return Ok(page.finish(ceiling, index as u32, part, readable[1], custody_edep));
-                            }
-                            Ok(result)
-                        },
-                    )
-                    .await?;
-                Ok((page, delivery as Arc<dyn AdapterReadDelivery>))
-            })
-            .await
-            .ok_or_else(|| {
-                Anomaly::from_code(
-                    crate::errors::REQUEST_CANCELLED,
-                    "The request was cancelled",
-                )
-            })?
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use std::collections::BTreeSet;
-    use super::*;
-    use rtdb_domain::scope::ScopeGrant;
-
-    #[test]
-    fn protected_member_routes_refuse_instead_of_filtering_out_units() {
-        let routes = BTreeSet::from([b"descendant".to_vec()]);
-        let scope = |label: &[u8]| {
-            ScopeFilter::scoped(ScopeGrant {
-                read: BTreeSet::from([label.to_vec()]),
-                write: BTreeSet::new(),
-            })
-        };
-        assert!(
-            require_subject_routes(
-                &scope(b"descendant"),
-                Some("_place"),
-                &routes,
-                &BTreeSet::new()
-            )
-            .is_ok()
-        );
-        assert!(
-            require_subject_routes(&scope(b"root"), Some("_place"), &routes, &BTreeSet::new()).is_err()
-        );
-        assert!(
-            require_subject_routes(&scope(b"root"), Some("_place"), &BTreeSet::new(), &BTreeSet::new()).is_err()
-        );
-        assert!(
-            require_subject_routes(
-                &scope(b"descendant"),
-                Some("_place"),
-                &BTreeSet::new(),
-                &routes
-            )
-            .is_err()
-        );
-        assert!(
-            require_subject_routes(
-                &scope(b"descendant"),
-                Some("other"),
-                &routes,
-                &BTreeSet::new()
-            )
-            .is_err()
-        );
     }
 }

@@ -1,5 +1,5 @@
 {
-  "summary": "Pure decisions of the URI grammar, JSON log templates, certified Cell points, stored unit ranges, the log tier's feed and family subject scans.",
+  "summary": "Pure decisions of the URI grammar, JSON log templates, certified Cell points, stored unit ranges, the log tier's feed and probes of family members.",
   "caller_sources": [
     "rust/crates/value/src/uri.rs",
     "rust/crates/telemetry/src/logging/template.rs",
@@ -8,8 +8,8 @@
     "rust/crates/dr-recovery/src/family_head/recovery/witness/authority.rs",
     "rust/crates/unit-store/src/unit.rs",
     "rust/crates/cell/src/logkeeper_logs.rs",
-    "rust/crates/adapter-server/src/data/service/family_subjects/descendant.rs",
-    "rust/crates/adapter-server/src/data/service/family_subjects.rs"
+    "rust/crates/adapter-server/src/data/service/member_probe/descendant.rs",
+    "rust/crates/adapter-server/src/data/service/member_probe.rs"
   ],
   "flags": [
     "--edition",
@@ -92,14 +92,10 @@
     "proof::logkeeper_logs_step::range_continues": "rust/crates/cell/src/logkeeper_logs/logkeeper_logs_step.rs",
     "proof::logkeeper_logs_step::settling_pause": "rust/crates/cell/src/logkeeper_logs/logkeeper_logs_step.rs",
     "proof::logkeeper_logs_step::owner_name": "rust/crates/cell/src/logkeeper_logs/logkeeper_logs_step.rs",
-    "proof::family_subjects_step::unscoped_head": "rust/crates/adapter-server/src/data/service/family_subjects/family_subjects_step.rs",
-    "proof::family_subjects_step::work_positive": "rust/crates/adapter-server/src/data/service/family_subjects/family_subjects_step.rs",
-    "proof::family_subjects_step::read_nanos": "rust/crates/adapter-server/src/data/service/family_subjects/family_subjects_step.rs",
-    "proof::family_subjects_step::skew_micros": "rust/crates/adapter-server/src/data/service/family_subjects/family_subjects_step.rs",
-    "proof::family_subjects_step::told": "rust/crates/adapter-server/src/data/service/family_subjects/family_subjects_step.rs",
-    "proof::family_subjects_step::root_agrees": "rust/crates/adapter-server/src/data/service/family_subjects/family_subjects_step.rs",
-    "proof::family_subjects_step::peer_lost": "rust/crates/adapter-server/src/data/service/family_subjects/family_subjects_step.rs",
-    "proof::family_subjects_step::member_served": "rust/crates/adapter-server/src/data/service/family_subjects/family_subjects_step.rs",
+    "proof::member_probe_step::read_nanos": "rust/crates/adapter-server/src/data/service/member_probe/member_probe_step.rs",
+    "proof::member_probe_step::skew_micros": "rust/crates/adapter-server/src/data/service/member_probe/member_probe_step.rs",
+    "proof::member_probe_step::told": "rust/crates/adapter-server/src/data/service/member_probe/member_probe_step.rs",
+    "proof::member_probe_step::member_served": "rust/crates/adapter-server/src/data/service/member_probe/member_probe_step.rs",
     "proof::cell_step::opening": "rust/crates/recovery-proof/src/cell/cell_step.rs",
     "proof::laws::a_cut_needs_one_opening_at_or_above_its_floor": "verification/verus/w14_c05_steps/laws.rs"
   },
@@ -1396,137 +1392,69 @@
         }
       ]
     },
-    "w14_c05_family_subjects_unscoped_head": {
-      "defect": "Admits a scan at a signed cut.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/data/service/family_subjects/family_subjects_step.rs",
-          "find": "read.cut_evidence || read.signed_cut || read.staged",
-          "replace": "read.cut_evidence || read.staged"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/data/service/family_subjects/family_subjects_step.rs",
-          "function": "unscoped_head",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w14_c05_family_subjects_work_positive": {
-      "defect": "Admits a scan that may read no row.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/data/service/family_subjects/family_subjects_step.rs",
-          "find": "    visits != 0 && rows != 0",
-          "replace": "    visits != 0"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/data/service/family_subjects/family_subjects_step.rs",
-          "function": "work_positive",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w14_c05_family_subjects_read_nanos": {
+    "w14_c05_member_probe_read_nanos": {
       "defect": "Gives a call past its deadline the most time.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/data/service/family_subjects/family_subjects_step.rs",
+          "file": "rust/crates/adapter-server/src/data/service/member_probe/member_probe_step.rs",
           "find": "{ left as u64 } else { most }",
           "replace": "{ most } else { most }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/data/service/family_subjects/family_subjects_step.rs",
+          "file": "rust/crates/adapter-server/src/data/service/member_probe/member_probe_step.rs",
           "function": "read_nanos",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "w14_c05_family_subjects_skew_micros": {
+    "w14_c05_member_probe_skew_micros": {
       "defect": "Admits no skew at all.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/data/service/family_subjects/family_subjects_step.rs",
+          "file": "rust/crates/adapter-server/src/data/service/member_probe/member_probe_step.rs",
           "find": "{ Some(micros as i64) }",
           "replace": "{ Some(0) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/data/service/family_subjects/family_subjects_step.rs",
+          "file": "rust/crates/adapter-server/src/data/service/member_probe/member_probe_step.rs",
           "function": "skew_micros",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "w14_c05_family_subjects_told": {
+    "w14_c05_member_probe_told": {
       "defect": "Asks for a new try at a member that another policy keeps.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/data/service/family_subjects/family_subjects_step.rs",
+          "file": "rust/crates/adapter-server/src/data/service/member_probe/member_probe_step.rs",
           "find": "        Failure::ReplicationDiffers | Failure::Other => Told::Own,",
           "replace": "        Failure::ReplicationDiffers | Failure::Other => Told::Busy,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/data/service/family_subjects/family_subjects_step.rs",
+          "file": "rust/crates/adapter-server/src/data/service/member_probe/member_probe_step.rs",
           "function": "told",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "w14_c05_family_subjects_root_agrees": {
-      "defect": "Reads another root than the route names.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/data/service/family_subjects/family_subjects_step.rs",
-          "find": "        RootNamed::Another | RootNamed::Unreadable => false,",
-          "replace": "        RootNamed::Another | RootNamed::Unreadable => true,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/data/service/family_subjects/family_subjects_step.rs",
-          "function": "root_agrees",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w14_c05_family_subjects_peer_lost": {
-      "defect": "Tells an unknown failure of a peer as its answer.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/data/service/family_subjects/family_subjects_step.rs",
-          "find": "    if unknown { true } else { unavailable }",
-          "replace": "    unavailable"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/data/service/family_subjects/family_subjects_step.rs",
-          "function": "peer_lost",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w14_c05_family_subjects_member_served": {
+    "w14_c05_member_probe_member_served": {
       "defect": "Serves a member whose first byte differs.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/data/service/family_subjects/family_subjects_step.rs",
+          "file": "rust/crates/adapter-server/src/data/service/member_probe/member_probe_step.rs",
           "find": "{ return false; }\n        next += 1;",
           "replace": "{ return true; }\n        next += 1;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/data/service/family_subjects/family_subjects_step.rs",
+          "file": "rust/crates/adapter-server/src/data/service/member_probe/member_probe_step.rs",
           "function": "member_served",
           "category": "postcondition not satisfied"
         }

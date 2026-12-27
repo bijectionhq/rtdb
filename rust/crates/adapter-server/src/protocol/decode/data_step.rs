@@ -45,30 +45,6 @@ pub(super) fn payload_bytes(frame: usize, credit: usize) -> usize {
     frame.saturating_sub(credit)
 }
 
-/// Whether a family-subject continuation cursor length falls in `[1, max_len]`.
-#[cfg_attr(verus_keep_ghost, verus_spec(ok =>
-    ensures
-        ok == (1 <= len && len <= max_len),
-))]
-// lean-link: wire_evidence = RTDB.Read.WireEvidence.familyToken
-pub fn family_cursor_len_valid(len: usize, max_len: usize) -> bool {
-    1 <= len && len <= max_len
-}
-
-/// Whether a `ReadRequest` uses the singleton family-subject cursor budget instead of section cursors.
-#[cfg_attr(verus_keep_ghost, verus_spec(use_family =>
-    ensures
-        use_family == (query_count == 1 && !has_section_after && is_family_subjects),
-))]
-// lean-link: wire_evidence = RTDB.Read.WireEvidence.familyResume
-pub fn read_uses_family_resume(
-    query_count: usize,
-    has_section_after: bool,
-    is_family_subjects: bool,
-) -> bool {
-    query_count == 1 && !has_section_after && is_family_subjects
-}
-
 /// A whole-commit cursor omits only its event. Even genesis carries a position.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (Some(position), event),

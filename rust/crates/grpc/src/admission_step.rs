@@ -14,10 +14,8 @@ pub enum Route {
     /// A call that needs no connection credential. Its handler either reads public material or forwards a statement
     /// that carries its own authority. It uses the ordinary concurrent-call limit.
     Public,
-    /// A signed same-pool exchange or a client-authenticated family member exchange.
+    /// A question that a node of this pool asks about a family member. The delegation that the pool signed is its authority.
     FamilyMember,
-    /// A private ingress probe of the target listener's family relay feature.
-    FamilyRelayCapabilities,
     /// A call a direct client makes, under the concurrent-call limit.
     Ordinary,
     /// A data read, which a pool member may also relay on its client's behalf.
@@ -65,18 +63,18 @@ pub(crate) open spec fn capped(bytes: int) -> int {
 pub(crate) fn relay_refused(route: Route, relayed: bool) -> bool {
     match route {
         Route::Read | Route::Writer | Route::OwnerChanges | Route::FamilyMember => false,
-        Route::Public | Route::FamilyRelayCapabilities | Route::Ordinary | Route::Watch => relayed,
+        Route::Public | Route::Ordinary | Route::Watch => relayed,
     }
 }
 
-/// Whether a family exchange arrived neither from a member of this pool nor under a certificate of another.
+/// Whether a family exchange arrived from anyone but a member of this pool.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (route is FamilyMember && !relayed && !pooled),
+    ensures out <==> (route is FamilyMember && !relayed),
 ))]
-pub(crate) fn stray_member(route: Route, relayed: bool, pooled: bool) -> bool {
+pub(crate) fn stray_member(route: Route, relayed: bool) -> bool {
     match route {
-        Route::FamilyMember => !relayed && !pooled,
-        Route::Public | Route::FamilyRelayCapabilities | Route::Ordinary | Route::Read | Route::Writer
+        Route::FamilyMember => !relayed,
+        Route::Public | Route::Ordinary | Route::Read | Route::Writer
             | Route::OwnerChanges | Route::Watch => false,
     }
 }
@@ -87,18 +85,18 @@ pub(crate) fn stray_member(route: Route, relayed: bool, pooled: bool) -> bool {
 pub(crate) fn is_watch(route: Route) -> bool {
     match route {
         Route::Watch => true,
-        Route::Public | Route::FamilyMember | Route::FamilyRelayCapabilities | Route::Ordinary | Route::Read
+        Route::Public | Route::FamilyMember | Route::Ordinary | Route::Read
             | Route::Writer | Route::OwnerChanges => false,
     }
 }
 
 /// Whether anyone at all may call `route`, so that no share of an actor holds its calls back.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (route is Public || route is FamilyRelayCapabilities),
+    ensures out <==> route is Public,
 ))]
 pub(crate) fn is_stranger(route: Route) -> bool {
     match route {
-        Route::Public | Route::FamilyRelayCapabilities => true,
+        Route::Public => true,
         Route::FamilyMember | Route::Ordinary | Route::Read | Route::Writer | Route::OwnerChanges
             | Route::Watch => false,
     }

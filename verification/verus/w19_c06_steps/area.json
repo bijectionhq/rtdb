@@ -231,30 +231,13 @@
         }
       ]
     },
-    "route_plain_read_as_family": {
-      "defect": "A plain read enters the family exchange without negotiating family hits.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
-          "find": "    if matches!(read_hits, Some(true)) {",
-          "replace": "    if read_hits.is_some() {"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
-          "function": "forward",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "changes_take_direct_route": {
       "defect": "A change stream is forwarded as a plain call.",
       "mutate": [
         {
           "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
-          "find": "        Forward::Changes\n",
-          "replace": "        Forward::Direct\n"
+          "find": "if changes { Forward::Changes } else { Forward::Direct }",
+          "replace": "if changes { Forward::Direct } else { Forward::Direct }"
         }
       ],
       "expect": [

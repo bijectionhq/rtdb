@@ -396,7 +396,6 @@ pub fn answer(def: &TableDef, wire: &proto::Answer) -> Result<DecodedAnswer, Sta
             section_footprint = step::section_footprint(section_footprint, footprint);
             decoded
         }
-        Wire::FamilySubjects(_) => return Err(invalid("a family subject page has its own reply shape")),
         Wire::Count(count) => Answer::Count(*count),
         Wire::EmptyRange(range) => Answer::EmptyRange {
             first_occupied: range.first_occupied.map(rtdb_value::coord::Version),

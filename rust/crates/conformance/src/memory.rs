@@ -6,9 +6,7 @@ use rtdb_typed_memory::memory::{CursorPin, ForkShare, IndexedSealedChanges, Memo
 use rtdb_history::{history_pin::{FeedPinRequest, feed_pin_name}, row_deadline::RowRange};
 use rtdb_typed::{
     changes::{ChangeCursor, ChangeLimits, Changes, HeldFeed},
-    erase::binding::{MemberSubjectPosition, SubjectPage},
     errors::{INVALID_PREDICATE, UNKNOWN_TABLE},
-    filter::Predicate,
     interest::{IndexedSelection, Selection},
     model::TableName,
     place_census::{Request, Start},
@@ -35,8 +33,7 @@ pub enum Reopen {
 pub fn standalone_exclusion(vector: &crate::Vector) -> Option<&'static str> {
     use crate::Operation;
     vector.operation.iter().find_map(|check| match &check.operation {
-        Operation::Fork { .. } | Operation::MintBoundUnit { .. }
-        | Operation::FamilySubjectPage { .. } => Some("linked family"),
+        Operation::Fork { .. } | Operation::MintBoundUnit { .. } => Some("linked family"),
         Operation::Seal | Operation::SealedIndexedChanges { .. } => Some("terminal seal"),
         _ => None,
     })
@@ -324,26 +321,6 @@ impl Runner for Memory {
 
     fn binding_cell(&self, place: &[u8], subject: &[u8; 32]) -> Result<u64> {
         Ok(self.parent.binding_cell(place, subject))
-    }
-
-    async fn family_subject_member_page(
-        &mut self,
-        database: Database,
-        routes: &Predicate,
-        subject: [u8; 32],
-        ceiling: Option<u64>,
-        limit: u32,
-        position: Option<MemberSubjectPosition>,
-    ) -> Result<SubjectPage> {
-        let db = match database {
-            Database::Parent => &self.parent,
-            Database::Fork => self.fork.as_ref().ok_or("fork was not opened")?,
-        };
-        db.family_subject_member_page(
-            routes, subject, ceiling, limit, position, &ScopeFilter::Unrestricted, 1 << 20, std::num::NonZeroU32::MIN,
-        )
-            .await
-            .map_err(|error| error.reason.into())
     }
 
     async fn read(&mut self, database: Database, at: Option<u64>, query: &Query) -> Result<Read> {

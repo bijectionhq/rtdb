@@ -58,7 +58,7 @@ impl Answer {
                 Some(Fragment::Count(_) | Fragment::Groups(_)) | None => None,
             },
             Some(Wire::Count(_) | Wire::Groups(_) | Wire::Total(_) | Wire::Described(_) | Wire::EmptyRange(_)
-                | Wire::FamilySubjects(_) | Wire::FirstExpiry(_)) | None => None,
+                | Wire::FirstExpiry(_)) | None => None,
         };
         self.summary_footprint.iter().chain(primary)
             .chain(components.iter().filter_map(|component| component.footprint.as_ref()))

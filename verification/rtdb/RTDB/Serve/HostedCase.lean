@@ -13,8 +13,6 @@ inductive Case where
   | OrderedUnitBindingProposals
   | UnitBindingLineage
   | UnitBindingAdoption
-  | FamilySubjectHits
-  | FamilyMemberRelay
   | UnwitnessedRead
   | Join
   deriving DecidableEq, Repr
@@ -32,15 +30,12 @@ inductive Feature where
   | OrderedUnitBindingProposals
   | UnitBindingLineage
   | UnitBindingAdoption
-  | FamilySubjectHits
-  | FamilyMemberRelay
   | UnwitnessedRead
   | Join
   deriving DecidableEq, Repr
 
 def requiresFamily : Case → Bool
-  | .OrderedUnitBindingProposals | .UnitBindingLineage | .UnitBindingAdoption
-  | .FamilySubjectHits | .FamilyMemberRelay => true
+  | .OrderedUnitBindingProposals | .UnitBindingLineage | .UnitBindingAdoption => true
   | _ => false
 
 def features : Case → List Feature
@@ -54,8 +49,6 @@ def features : Case → List Feature
   | .OrderedUnitBindingProposals => [.OrderedUnitBindingProposals]
   | .UnitBindingLineage => [.UnitBindingLineage]
   | .UnitBindingAdoption => [.UnitBindingAdoption]
-  | .FamilySubjectHits => [.FamilySubjectHits]
-  | .FamilyMemberRelay => [.FamilyMemberRelay]
   | .UnwitnessedRead => [.UnwitnessedRead]
   | .Join => [.Join]
 
@@ -73,8 +66,6 @@ def owner : Feature → Case
   | .OrderedUnitBindingProposals => .OrderedUnitBindingProposals
   | .UnitBindingLineage => .UnitBindingLineage
   | .UnitBindingAdoption => .UnitBindingAdoption
-  | .FamilySubjectHits => .FamilySubjectHits
-  | .FamilyMemberRelay => .FamilyMemberRelay
   | .UnwitnessedRead => .UnwitnessedRead
   | .Join => .Join
 
@@ -82,8 +73,7 @@ theorem coverage (c : Case) (f : Feature) : f ∈ features c ↔ owner f = c := 
   cases c <;> cases f <;> decide
 
 def familyFeatures : List Feature :=
-  [.OrderedUnitBindingProposals, .UnitBindingLineage, .UnitBindingAdoption,
-   .FamilySubjectHits, .FamilyMemberRelay]
+  [.OrderedUnitBindingProposals, .UnitBindingLineage, .UnitBindingAdoption]
 
 theorem fixture_exact (c : Case) (f : Feature) (h : f ∈ features c) :
     requiresFamily c = true ↔ f ∈ familyFeatures := by

@@ -1173,7 +1173,6 @@ fn decode_shape_scan_count_tail(wire: &proto::query::Shape) -> Result<Shape, Sta
     use proto::query::Shape as Wire;
     match wire {
         Wire::StrictScan(scan) => decode_strict_scan_shape(scan),
-        Wire::FamilySubjects(_) => Err(invalid("a family subject scan requires the family Read path")),
         Wire::Count(_) => Ok(Shape::Count),
         Wire::CompleteCount(_) => Ok(Shape::CompleteCount),
         _ => Err(invalid("missing query shape")),
@@ -1220,7 +1219,7 @@ fn decode_query_shape(query: &proto::Query, wire: &proto::query::Shape) -> Resul
     use proto::query::Shape as Wire;
     match wire {
         Wire::Rows(_) | Wire::UnitRows(_) | Wire::InstantSeries(_) | Wire::PrimaryRows(_)
-        | Wire::StrictScan(_) | Wire::FamilySubjects(_) | Wire::Count(_) | Wire::CompleteCount(_) => decode_shape_scan_or_count(wire),
+        | Wire::StrictScan(_) | Wire::Count(_) | Wire::CompleteCount(_) => decode_shape_scan_or_count(wire),
         Wire::LiveMin(_) | Wire::EmptyRange(_) | Wire::FirstExpiry(_) | Wire::CountContributors(_)
         | Wire::Aggregate(_) | Wire::CompleteGroups(_) | Wire::Total(_) => decode_shape_meta_or_agg(wire),
         other => decode_ranked_or_join_shape(query, other),

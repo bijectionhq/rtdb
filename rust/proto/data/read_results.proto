@@ -97,25 +97,9 @@ message Described {
   repeated PreparedIndex staged = 3;
 }
 
-// A binding read under the selected logical member's delegated authority.
-message FamilySubjectHit {
-  // Exactly 16 bytes. Identifies the scanned member even for an inherited
-  // binding or a row served from one of that member's physical owners.
-  bytes member_database_id = 1;
-  bytes unit = 2;
-  // Exact logical member place, including for a family selector.
-  bytes place = 3;
-  // The binding row's admitted scope label (rtdb.unit_bindings uses _place).
-  bytes label = 4;
-}
-
 message Answer {
-  message FamilySubjectPage {
-    reserved 1;
-    reserved "units";
-    bytes next = 2;
-    repeated FamilySubjectHit hits = 3;
-  }
+  reserved 29;
+  reserved "family_subjects";
   message EmptyRange {
     // Absent if the range stayed empty. Then summary_footprint.derived
     // authenticates the interval for Guard.witnessed and Interest.witnessed, except in an unwitnessed read.
@@ -257,7 +241,6 @@ message Answer {
     SectionPage section_page = 23;
     Described described = 25;
     EmptyRange empty_range = 28;
-    FamilySubjectPage family_subjects = 29;
     Joined joined = 30;
     FirstExpiry first_expiry = 31;
   }
@@ -362,8 +345,7 @@ message ReadPage {
   reserved 18;
   reserved "epochs";
   // Authenticated conservative X-7 keeper clock bounds in force for cut's database.
-  // Present on every cut-bearing ReadPage (including Genesis and committed-only reads with no idle beacon);
-  // absent on cut-less FamilySubjects pages.
+  // Present on every ReadPage, including Genesis and committed-only reads with no idle beacon.
   ClockBoundsEvidence clock_bounds = 19;
   // The serving head's keeper-witnessed lower bound on now (`DbHead::witnessed_lo`, already widened
   // once under X-7): true time had reached it before this page was answered, whatever the page's cut.
@@ -385,8 +367,7 @@ message ReadPage {
   // It never falls between two committed answers of one head, nor over its restore, recovery or takeover. A follower that lags or a
   // view of an older root answers with its own, and a speculative one can fall when its generation is withdrawn.
   // A commit can be timed ahead of true time, so this is no keeper witness: see witnessed_lo_micros.
-  // Absent where the head has recorded no time yet, on a FamilySubjects page, which names no cut, and from a server
-  // that predates the field. RTDB vouches for it; no seal covers it.
+  // Absent where the head has recorded no time yet, and from a server that predates the field. RTDB vouches for it; no seal covers it.
   optional sint64 order_time_micros = 23;
   // Present exactly if the request asked for a join.
   JoinRows join = 24;

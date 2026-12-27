@@ -1,6 +1,6 @@
 //! Composition laws for the decisions used by the typed callers.
 
-use crate::{binding_step, decimal128_step, maintained_step, projection_step, ranked_seed_step, text_step, tuple_step};
+use crate::{decimal128_step, maintained_step, projection_step, ranked_seed_step, text_step, tuple_step};
 use vstd::prelude::*;
 
 verus! {
@@ -9,14 +9,6 @@ proof fn newly_counted_rows_visit_peers(counts: bool, pairs: bool, present: bool
     requires maintained_step::seed_matches_rule(counts, present),
     ensures maintained_step::visit_peers_rule(pairs, present),
         !maintained_step::seed_matches_rule(counts, true),
-{
-}
-
-proof fn selected_routes_have_bounded_scope(every: bool, filtered: bool, all_times: bool)
-    requires binding_step::route_shape_rule(true, every, filtered, all_times),
-    ensures binding_step::scan_admitted_rule(true, every),
-        !binding_step::scan_admitted_rule(false, every),
-        !filtered && all_times,
 {
 }
 

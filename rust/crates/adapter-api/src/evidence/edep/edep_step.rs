@@ -59,13 +59,6 @@ pub(super) fn refusal_cut(present: bool) -> Option<u64> {
     if present { Some(0) } else { None }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (count > 0 && all_family),
-))]
-pub(super) fn spans_databases(count: usize, all_family: bool) -> bool {
-    count != 0 && all_family
-}
-
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct DifferentLogs;
 

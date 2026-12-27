@@ -15,7 +15,7 @@ pub use strict_scan::ScanPage;
 pub(crate) use strict_scan::read_strict_scan_at;
 
 use rtdb_value::timestamp::Timestamp;
-use std::{collections::{BTreeMap, BTreeSet}, num::{NonZeroU32, NonZeroUsize}, sync::Arc};
+use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroUsize, sync::Arc};
 
 use async_trait::async_trait;
 use crate::{
@@ -33,7 +33,6 @@ use rtdb_fold_persisted::index::{SectionCoverage as PersistedCoverage, require_r
 use rtdb_fold_persisted::persisted::{ProjectedEvent, RowWindowAllowance};
 use rtdb_index::{derive::{Edit, Timeline}, projection::VersionId, router::CommittedRouter, section::{ScanDirection, SectionKey, front::{RangeFront, Reading}}};
 use rtdb_typed::{
-    erase::binding::{SubjectPart, SubjectScan},
     filter::Predicate,
     interest::{IndexedSelection, RegistrySnapshot, WitnessInterest},
     model::{Defined, ID, Row, TableName, ValidTime, retention_hold_definition},
@@ -43,9 +42,7 @@ use rtdb_typed::{
     read::{self, AdapterOrigin, AdapterRow, KeyIndex, OwnerSectionSource, PrimaryWalk, RowWindow, SectionSource, QueryWork, StageProgress, TypedAnswer, unknown_table},
     recorded_answer::RecordedAnswer,
 };
-use {rtdb_value::{coord::{Cut as Basis, DatabaseId, TimedCut as Cut}, error::{Anomaly, Result}, id::{EntityId, Iid, Place, TableRef, TypedRange}, index_key::{KeyRange, KeyRanges, ordered_place, prefix_range, split_ordered_place}, place::{row_key, split_key}, time::{EventHeader, EventOp}, value::Value}, rtdb_domain::scope::{ScopeFilter, RowAccess, ScopeTagColumn}};
-use rtdb_domain::{cell::{CellRange}};
-use rtdb_domain::cell::Cell;
+use {rtdb_value::{coord::{Cut as Basis, TimedCut as Cut}, error::{Anomaly, Result}, id::{EntityId, Iid, Place, TableRef, TypedRange}, index_key::{KeyRange, KeyRanges, ordered_place, prefix_range}, place::{row_key, split_key}, time::{EventHeader, EventOp}, value::Value}, rtdb_domain::scope::{ScopeFilter, RowAccess, ScopeTagColumn}};
 use tokio_util::sync::CancellationToken;
 
 use crate::feeds::{AdapterChanges, AdapterChangesRequest, adapter_read_step};
@@ -827,106 +824,11 @@ async fn open_typed_sections<'a>(
         series_purpose: read::series::Purpose::Record,
         head, storage, cut, scope, range: captured, units: None,
         derivation: TypedDerivation { cut_time: cut.system_time, definitions: definitions.clone() },
-        owner_window: None,
         table_zone_maps: BTreeMap::new(),
         zone_map_stats: None,
         index_stats: None,
     };
     Ok((source, definitions))
-}
-
-async fn attach_owner_window<'a>(
-    source: &mut DurableSections<'a>,
-    owner: &'a HeadAt<'a>,
-    storage: &'a DatabaseFiles,
-    owner_cut: Cut,
-    names: &BTreeSet<TableName>,
-    window: Option<CellRange>,
-) -> Result<()> {
-    if let Some(window) = window {
-        require_read_owner(owner.fold(), owner_cut.basis)?;
-        let tables = names.iter().map(TableName::table_ref).collect();
-        source.range = OrderedRanges::open(owner, storage, owner_cut, &tables).await?;
-        source.head = owner;
-        source.cut = owner_cut;
-        source.owner_window = Some(window);
-    }
-    Ok(())
-}
-
-/// The physical window clips section entries and row hydration before pagination.
-#[allow(clippy::too_many_arguments)]
-pub(crate) async fn family_subject_rows(
-    home: &CapturedHead, owner: &CapturedHead, storage: &DatabaseFiles, cut: Cut,
-    scope: &ScopeFilter, mut query: Query, window: Option<CellRange>,
-    after: Option<read::SubjectCandidatePosition>, rows: NonZeroU32,
-) -> Result<SubjectPart> {
-    let mut budget = storage.read_budget()?;
-    require_read_owner(home.fold(), cut.basis)?;
-    let owner_cut = at_owner(owner, cut);
-    let (home, owner) = (&home.read_at(cut), &owner.read_at(owner_cut));
-    let names = selection_tables(std::iter::once(&query.predicate));
-    let (mut source, definitions) =
-        open_typed_sections(home, storage, scope, &names, &mut budget).await?;
-    attach_owner_window(&mut source, owner, storage, owner_cut, &names, window).await?;
-
-    let custody_edep = owner.owner_read_evidence().edep_at(cut.basis.version())?;
-    let cursor = after.map(|position| {
-        let length = position.suffix.len();
-        (position, length)
-    });
-    let (place, after) = match adapter_read_step::binding_start(cursor) {
-        adapter_read_step::BindingStart::Resume(position) => (Some(position.place.clone()), Some(position)),
-        adapter_read_step::BindingStart::Seek(previous) => {
-            let boundary = previous.as_ref().map(|position| position.place.as_slice());
-            (next_binding_place(&source, &query.predicate, boundary, &mut budget).await?, None)
-        }
-    };
-    let Some(place) = place else {
-        return Ok(SubjectPart { hits: Vec::new(), next: None, custody_edep, rows_scanned: 0 });
-    };
-    if !query.predicate.admits_place(&place) {
-        return Err(Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, "The binding cursor names an unselected place"));
-    }
-    query.predicate.places = [place.clone()].into();
-    query.predicate.families.clear();
-    let defined = definitions.get(&query.predicate.table).ok_or_else(|| unknown_table(&query.predicate.table))?;
-    let page = read::read_subject_candidates(
-        &source, &mut budget, defined, &query, cut, scope, owner.erasure_fingerprint(),
-        owner.incarnation_at(cut.basis.position()), after, rows,
-    ).await?;
-    SubjectPart::from_candidates(page, place, DatabaseId(cut.basis.database_id()), cut.system_time, custody_edep)
-        .ok_or_else(|| Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, "The binding section returned an invalid row"))
-}
-
-/// The place that an entry of the place index names. It has to be one that `predicate` asks for.
-fn admitted_place(id: EntityId, predicate: &Predicate) -> Result<Vec<u8>> {
-    match id {
-        EntityId::Binary(key) => split_ordered_place(&key).map(|(place, _)| place),
-        _ => None,
-    }.filter(|place| predicate.admits_place(place))
-        .ok_or_else(|| not_typed(&predicate.table))
-}
-
-/// One place is chosen from the explicit routes and the heads of their family ranges.
-async fn next_binding_place(
-    source: &DurableSections<'_>, predicate: &Predicate, after: Option<&[u8]>, budget: &mut ReadBudget,
-) -> Result<Option<Vec<u8>>> {
-    let (mut next, ranges) = SubjectScan::places_after(predicate, after);
-    if predicate.families.is_empty() { return Ok(next); }
-    let table = KeyIndex::Places.table(&predicate.table);
-    let captured = OrderedRanges::open(source.head, source.storage, source.cut, &BTreeSet::from([table.clone()])).await?;
-    for range in ranges {
-        let wanted = NonZeroUsize::MIN;
-        let mut allowance = RowWindowAllowance::new(wanted);
-        let found = captured.seek_row_window(&table, &byte_range(range)?, false, wanted, &mut allowance, budget).await?;
-        let Some((id, _)) = found.entries.into_iter().next() else { continue };
-        let place = admitted_place(id, predicate)?;
-        if adapter_read_w29_step::is_nearest(next.as_ref().map(|next| &place < next)) {
-            next = Some(place);
-        }
-    }
-    Ok(next)
 }
 
 pub(crate) async fn capture_indexed_interest(
@@ -974,8 +876,6 @@ struct DurableSections<'a> {
     /// The `units` and `expires` index tables the evaluated queries seek.
     units: Option<OrderedRanges<'a>>,
     derivation: TypedDerivation,
-    /// The physical window of a single certified family member owner page.
-    owner_window: Option<CellRange>,
     /// Per-table salt-independent `RTDBDIR3` zone-map pruning queries derived from the active read batch.
     table_zone_maps: BTreeMap<TableRef, rtdb_format::zone_map::ZoneMapQuery>,
     /// Optional zone-map pruning counter sink shared across persisted page reads in this request.
@@ -985,33 +885,20 @@ struct DurableSections<'a> {
 }
 
 impl DurableSections<'_> {
-    /// The entries of the rows in the window of this read's owner.
-    fn owned_sections(&self, sections: IndexSections) -> IndexSections {
-        match self.owner_window {
-            Some(window) => sections.retaining(|entry| window.contains(Cell::At(Iid(entry.version.iid).cell()))),
-            None => sections,
-        }
-    }
-
-    /// The rows of `ranges` in the window of this read's owner, of which each holds what `holds` names.
+    /// The rows of `ranges`, of which each holds what `holds` names.
     async fn ranked_rows(
         &self, def: &Defined, ranges: Vec<KeyRange>, live_at: Timestamp, holds: Holds, budget: &mut ReadBudget,
     ) -> Result<Vec<Vec<(VersionId, AdapterRow)>>> {
         let table = def.def.table.table_ref();
         let zone_map = self.table_zone_maps.get(&table).filter(|q| !q.is_unrestricted());
         let mut local_stats = rtdb_fold_persisted::persisted::ZoneMapPruningStats::default();
-        let mut rows = seek_rank_rows(
+        let rows = seek_rank_rows(
             self.head, &self.range, self.cut, self.scope, def, ranges, live_at, holds,
             zone_map, Some(&mut local_stats), budget,
         ).await?;
         self.record_zone_map_stats(local_stats);
         let fetched_rows: u64 = rows.iter().map(|g| g.len() as u64).sum();
         self.record_base_table_access(local_stats.pages_decoded, fetched_rows, fetched_rows > 0);
-        if let Some(window) = self.owner_window {
-            for group in &mut rows {
-                group.retain(|(version, _)| window.contains(Cell::At(Iid(version.iid).cell())));
-            }
-        }
         Ok(rows)
     }
 
@@ -1409,16 +1296,14 @@ impl SectionSource for DurableSections<'_> {
     async fn fronts(&self, key: &SectionKey, ranges: &[KeyRange], reading: Reading, budget: &mut ReadBudget)
         -> Result<Vec<RangeFront<IndexSections>>>
     {
-        let mut fronts = self.range.index_fronts(key, ranges, reading, &self.derivation, budget).await?;
-        for front in &mut fronts { front.held = self.owned_sections(front.held.clone()); }
-        Ok(fronts)
+        self.range.index_fronts(key, ranges, reading, &self.derivation, budget).await
     }
 
     async fn sections(&self, key: &SectionKey, ranges: &KeyRanges, routers: &[CommittedRouter], budget: &mut ReadBudget)
         -> Result<IndexSections>
     {
         if routers.is_empty() {
-            Ok(self.owned_sections(self.range.index_sections(key, ranges, &self.derivation, budget).await?))
+            self.range.index_sections(key, ranges, &self.derivation, budget).await
         } else {
             let definitions = self.derivation.definitions.iter().filter(|(name, _)| name.table_ref() == key.table)
                 .map(|(name, def)| (name.clone(), def.clone())).collect();
@@ -4679,17 +4564,6 @@ async fn eval_late_materialize_rows(
         columnar,
         qwork,
     ))
-}
-
-#[cfg(test)]
-#[test]
-fn a_binding_cursor_keeps_the_place_but_only_resumes_a_nonempty_suffix() {
-    use adapter_read_step::{BindingStart, binding_start};
-
-    assert!(matches!(binding_start::<u64>(None), BindingStart::Seek(None)));
-    assert!(matches!(binding_start(Some((42, 0))), BindingStart::Seek(Some(42))));
-    assert!(matches!(binding_start(Some((42, 1))), BindingStart::Resume(42)));
-    assert!(matches!(binding_start(Some((42, usize::MAX))), BindingStart::Resume(42)));
 }
 
 #[cfg(test)]

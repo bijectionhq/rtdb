@@ -19,7 +19,7 @@ use super::member_step::{
 use proto::binding_probe_result::{Live, State};
 
 struct MemberProbe {
-    service: FamilySubjects,
+    service: MemberProbes,
     admitted: Admitted,
     grant_chain: Bytes,
     request_digest: [u8; 32],
@@ -28,7 +28,7 @@ struct MemberProbe {
 
 struct PointGrant<'a> {
     authority: &'a OwnerGrant<'a>,
-    delegated: Option<(&'a FamilySubjects, &'a proto::MemberReadDelegation, [u8; 32])>,
+    delegated: Option<(&'a MemberProbes, &'a proto::MemberReadDelegation, [u8; 32])>,
     bindings: &'a [BindingRef],
 }
 
@@ -61,7 +61,7 @@ impl FamilyPointGrant for PointGrant<'_> {
     }
 }
 
-impl FamilySubjects {
+impl MemberProbes {
     pub(in crate::data::service) fn descendant_reader(
         &self, admitted: &Admitted, metadata: &MetadataMap, deadline: Option<Tick>, request_digest: [u8; 32],
     ) -> Option<Arc<dyn DescendantBindingReader>> {
@@ -83,15 +83,15 @@ impl FamilySubjects {
     pub(in crate::data::service) async fn read_descendant_probe(
         &self, request: proto::DescendantBindingProbeRequest, origin: RequestOrigin,
         cancellation: &tokio_util::sync::CancellationToken,
-    ) -> Result<MemberPage<proto::DescendantBindingProbeReply>, Status> {
+    ) -> Result<ProbeAnswer, Status> {
         let routing = self.routing().ok_or_else(incomplete)?;
         if !probe_shape(request.parent_request_digest.len(), request.bindings.len()) {
             return Err(protected());
         }
         let digest = member_read::descendant_probe_digest(&request);
-        let (member, authority) = self.asked_member(
-            &request.delegation, &None, None, digest, Right::Write, None,
-        ).await?;
+        let delegation = request.delegation.as_ref().ok_or_else(protected)?;
+        let member = DatabaseId::from_slice(&delegation.member).ok_or_else(protected)?;
+        let authority = self.member_authority(delegation, digest, member, Right::Write).await?;
         let routed = origin.relayed;
         let (target, authority) = self.authorized_member(routing, member, authority, origin).await?;
         let bindings = request.bindings.iter().map(binding_ref_from_wire).collect::<Result<Vec<_>, _>>()?;
@@ -113,7 +113,7 @@ impl FamilySubjects {
                 let anchor = logkeeper_effects::RelayAnchor::sample(&self.monotonic);
                 let response = peer.descendant_binding_probe(request).await?;
                 let delivery = self.member_delivery(&session, response.metadata(), &anchor)?;
-                return Ok(MemberPage { reply: response.into_inner(), delivery });
+                return Ok(ProbeAnswer { reply: response.into_inner(), delivery });
             }
             FamilyMemberTarget::Writer(WriterTarget::Local { catalog, hold }) => {
                 let attachment = self.catalog.serving(&catalog).map_err(|_| incomplete())?;
@@ -125,10 +125,8 @@ impl FamilySubjects {
         };
         let database = attached.as_ref().map(|attachment| attachment.placed()).or(database.as_ref()).ok_or_else(incomplete)?;
         if !step::member_served(&database.database_id(), &member.0) { return Err(protected()); }
-        let history = routing.family_subject_history(member).map_err(member_error)?;
-        let delegated = request.delegation.as_ref().map(|delegation| {
-            (self, delegation, member_read::descendant_probe_digest(&request))
-        });
+        let history = routing.member_history(member).map_err(member_error)?;
+        let delegated = Some((self, delegation, digest));
         let grant = PointGrant { authority: &authority, delegated, bindings: &bindings };
         let (results, delivery) = database.descendant_binding_probe(
             source, &history, &grant, &visibility, &bindings, cancellation,
@@ -141,10 +139,8 @@ impl FamilySubjects {
         let grant = delivery.grant(cancellation).await.map_err(member_error)?;
         if !grant.is_bounded() { return Err(relay_read_deadline()); }
         let round = database.keeper_round().await.map_err(member_error)?;
-        Ok(MemberPage { reply: encode(results)?, delivery: Delivery::Local { grant, release, round } })
+        Ok(ProbeAnswer { reply: encode(results)?, delivery: Delivery::Local { grant, release, round } })
     }
-
-
 }
 
 #[async_trait::async_trait]

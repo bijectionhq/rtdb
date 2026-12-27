@@ -603,13 +603,13 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - status: todo
 - Bind the LW verdict to the exact selected carrier, descendant route, projected ledger marks and parent closure at the ordered predecessor.
 - Show create-only attachment, K3 registration and atomic cleanup by Adopt across both single-owner and placed shares.
-- Show the fixed-ceiling family scan finds the surviving parent's subject record after descendant restore, loss or disposal, and that erasing the unit masks both the journal and its attachment.
+- Show that the parent's attachment record survives a descendant's restore, loss or disposal, and that erasing the unit masks both the journal and its attachment.
 - Bind the embedded linked member cut and its exact post-birth point proof to the shared Adopt and LW judgments.
 
 ## CU1 descendant probe refusals
 
 - status: todo
-- files: rust/crates/writer/src/pipeline/erasure/adoption.rs, rust/crates/writer/src/pipeline/writer.rs, rust/crates/writer/src/pipeline/writer/ports.rs, rust/crates/adapter-server/src/data/service/family_subjects/descendant.rs, spec/erasure.allium.
+- files: rust/crates/writer/src/pipeline/erasure/adoption.rs, rust/crates/writer/src/pipeline/writer.rs, rust/crates/writer/src/pipeline/writer/ports.rs, rust/crates/adapter-server/src/data/service/member_probe/descendant.rs, spec/erasure.allium.
 - obligation: Show that the remote probe makes one attempt and that Submit and Publish re-enter the decision only after a complete batch of Live or NotLive proofs.
   An incomplete, unavailable or freezing batch leaves adoption evidence untouched and returns a typed refusal.
 - maps-to: CU1 AD2 and unit-binding-retirement.

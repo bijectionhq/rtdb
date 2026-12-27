@@ -57,13 +57,6 @@
     "proof::admission_step::quarantine_reason": "rust/crates/writer/src/pipeline/admission_step.rs",
     "proof::admission_step::quarantine_message": "rust/crates/writer/src/pipeline/admission_step.rs",
     "proof::pool_relay_step::same_path": "rust/crates/adapter-api/src/pool_relay_step.rs",
-    "proof::pool_relay_step::contains": "rust/crates/adapter-api/src/pool_relay_step.rs",
-    "proof::pool_relay_step::disjoint": "rust/crates/adapter-api/src/pool_relay_step.rs",
-    "proof::pool_relay_step::unique": "rust/crates/adapter-api/src/pool_relay_step.rs",
-    "proof::pool_relay_step::family_paths": "rust/crates/adapter-api/src/pool_relay_step.rs",
-    "proof::pool_relay_step::owner_path": "rust/crates/adapter-api/src/pool_relay_step.rs",
-    "proof::pool_relay_step::distinct_features": "rust/crates/adapter-api/src/pool_relay_step.rs",
-    "proof::pool_relay_step::family_feature": "rust/crates/adapter-api/src/pool_relay_step.rs",
     "proof::laws::busy_erase_has_the_same_cause_as_overtaking": "verification/verus/w25_c16_steps/laws.rs",
     "proof::laws::only_erasure_maps_to_the_erase_cause": "verification/verus/w25_c16_steps/laws.rs",
     "proof::laws::a_replacement_or_missing_seat_cannot_be_parked": "verification/verus/w25_c16_steps/laws.rs",
@@ -73,9 +66,7 @@
     "proof::laws::every_issued_position_is_contiguous": "verification/verus/w25_c16_steps/laws.rs",
     "proof::laws::an_insertion_point_never_pairs_with_a_live_bucket": "verification/verus/w25_c16_steps/laws.rs",
     "proof::laws::two_misses_charge_one_row_even_when_the_sample_is_full": "verification/verus/w25_c16_steps/laws.rs",
-    "proof::laws::the_order_of_units_does_not_change_the_row_charge": "verification/verus/w25_c16_steps/laws.rs",
-    "proof::laws::an_owner_feed_cannot_name_a_family_route": "verification/verus/w25_c16_steps/laws.rs",
-    "proof::laws::separation_is_symmetric": "verification/verus/w25_c16_steps/laws.rs"
+    "proof::laws::the_order_of_units_does_not_change_the_row_charge": "verification/verus/w25_c16_steps/laws.rs"
   },
   "controls": {
     "recovery_accepts_the_first_duplicate": {
@@ -759,125 +750,6 @@
         {
           "file": "rust/crates/adapter-api/src/pool_relay_step.rs",
           "function": "same_path",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c16_pool_relay_contains": {
-      "defect": "Requires a path to equal both members of a pair.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/pool_relay_step.rs",
-          "find": "    same_path(path, pair.0) || same_path(path, pair.1)\n",
-          "replace": "    same_path(path, pair.0) && same_path(path, pair.1)\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/pool_relay_step.rs",
-          "function": "contains",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c16_pool_relay_disjoint": {
-      "defect": "Accepts one shared route between two classes.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/pool_relay_step.rs",
-          "find": "    !contains(a.0, b) && !contains(a.1, b)\n",
-          "replace": "    !contains(a.0, b) || !contains(a.1, b)\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/pool_relay_step.rs",
-          "function": "disjoint",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c16_pool_relay_unique": {
-      "defect": "Accepts aliases at any nonempty path.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/pool_relay_step.rs",
-          "find": "    !same_path(pair.0, pair.1)\n",
-          "replace": "    !pair.0.is_empty() || !same_path(pair.0, pair.1)\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/pool_relay_step.rs",
-          "function": "unique",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c16_pool_relay_family_paths": {
-      "defect": "Allows the scan to alias the capability probe.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/pool_relay_step.rs",
-          "find": "    unique(private) && unique(exchanges) && disjoint(private, exchanges)\n",
-          "replace": "    unique(exchanges) && disjoint(private, exchanges)\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/pool_relay_step.rs",
-          "function": "family_paths",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c16_pool_relay_owner_paths": {
-      "defect": "Allows a family member exchange through the owner allowlist.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/pool_relay_step.rs",
-          "find": "    !contains(feed, private) && !contains(feed, exchanges)\n",
-          "replace": "    !contains(feed, private)\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/pool_relay_step.rs",
-          "function": "owner_path",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c16_pool_relay_distinct_features": {
-      "defect": "Accepts one feature name for both relay grants.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/pool_relay_step.rs",
-          "find": "    !owner.is_empty() && !family.is_empty() && !same_path(owner, family)\n",
-          "replace": "    !owner.is_empty() && !family.is_empty()\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/pool_relay_step.rs",
-          "function": "distinct_features",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c16_pool_relay_family_feature": {
-      "defect": "Publishes the scan name for the exchange capability.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/pool_relay_step.rs",
-          "find": "    \"typed.family-member-relay\"\n",
-          "replace": "    \"typed.family-scan\"\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/pool_relay_step.rs",
-          "function": "family_feature",
           "category": "postcondition not satisfied"
         }
       ]

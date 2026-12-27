@@ -79,29 +79,19 @@ macro_rules! admit_coordinate_evidence {
 admit_coordinate_evidence!(
     wire::WitnessInvalidated => |reply| position(reply.observed.as_ref())?,
     wire::PlaceCensusReply => |reply| position(reply.cut.as_ref())?,
-    wire::FamilyMemberPageReply => |reply| looked_to(reply.ceiling, false).map_err(flawed)?,
 );
 
 /// The position that a reply's cut names. A reply that names none is refused.
-fn position(cut: Option<&wire::Cut>) -> Result<u64> { looked_to(named(cut)?, false).map_err(flawed) }
+fn position(cut: Option<&wire::Cut>) -> Result<u64> { looked_to(named(cut)?).map_err(flawed) }
 
 /// The position of a cut that the message has. A cut without its position is refused, also where the message needs none.
 fn named(cut: Option<&wire::Cut>) -> Result<Option<u64>> {
     cut.map(|cut| super::certificate::told_cut(cut).map(|cut| cut.position)).transpose()
 }
 
-/// The position that a page's cut names. Only a page of a family's subjects spans databases and names none.
-fn page_position(page: &wire::ReadPage) -> Result<u64> {
-    let spans = edep_step::spans_databases(
-        page.answers.len(),
-        page.answers.iter().all(|answer| matches!(answer.answer, Some(wire::answer::Answer::FamilySubjects(_)))),
-    );
-    looked_to(named(page.cut.as_ref())?, spans).map_err(flawed)
-}
-
 /// Opens the dependency of a read page and of every footprint in it.
 pub fn admit_page(page: &wire::ReadPage, opening: Option<Opening>) -> Result<Option<(Opening, u64)>> {
-    let admitted = admit(page.edep_evidence.as_ref(), opening, page_position(page)?)?;
+    let admitted = admit(page.edep_evidence.as_ref(), opening, position(page.cut.as_ref())?)?;
     check_footprints(page).map_err(invalid)?;
     Ok(admitted)
 }
@@ -198,7 +188,6 @@ mod tests {
         observed!(data, OwnerCompleteThrough, [0x52]);
         observed!(data, Refusal, [0xea, 8]);
         observed!(data, PlaceCensusReply, [0x42]);
-        observed!(data, FamilyMemberPageReply, [0x52]);
     }
 
     #[test]
@@ -314,17 +303,15 @@ mod tests {
     }
 
     #[test]
-    fn only_a_page_of_family_subjects_names_no_cut() {
-        use wire::answer::{Answer, FamilySubjectPage, Rows};
-        let page = |answers: Vec<Answer>| wire::ReadPage {
-            edep_evidence: encode(None, Opening::SingleLog, 0).unwrap(),
-            answers: answers.into_iter().map(|answer| wire::Answer { answer: Some(answer), ..Default::default() }).collect(),
-            ..Default::default()
-        };
-        let subjects = || Answer::FamilySubjects(FamilySubjectPage::default());
-        assert_eq!(admit_page(&page(vec![subjects()]), None).unwrap(), None);
-        for answers in [vec![], vec![Answer::Rows(Rows::default())], vec![subjects(), Answer::Rows(Rows::default())]] {
-            assert_eq!(admit_page(&page(answers), None).unwrap_err().code, CERTIFICATE_INVALID);
+    fn a_page_without_a_cut_has_no_dependency() {
+        use wire::answer::{Answer, Rows};
+        for answers in [vec![], vec![Answer::Rows(Rows::default())]] {
+            let page = wire::ReadPage {
+                edep_evidence: encode(None, Opening::SingleLog, 0).unwrap(),
+                answers: answers.into_iter().map(|answer| wire::Answer { answer: Some(answer), ..Default::default() }).collect(),
+                ..Default::default()
+            };
+            assert_eq!(admit_page(&page, None).unwrap_err().code, CERTIFICATE_INVALID);
         }
         let census = wire::PlaceCensusReply { edep_evidence: encode(None, Opening::SingleLog, 0).unwrap(), ..Default::default() };
         assert_eq!(census.admitted_edep().unwrap_err().code, CERTIFICATE_INVALID);

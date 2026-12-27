@@ -30,11 +30,11 @@ use index_step::{Asked, Named, Served, serve};
 use super::writer_step::{Entry, Needs, WriterVerb, enter, needs, read_needs, reopens};
 use unary::{UnaryRequest, WriterRoute, refusal, relay_effect, relay_unary};
 use unary_step::UnaryBudget;
-mod family_subjects;
+mod member_probe;
 mod sealed;
-use family::{FamilyRelay, family_peer};
+use family::family_peer;
 pub use family::FamilyService;
-use family_subjects::FamilySubjects;
+use member_probe::MemberProbes;
 
 use rtdb_adapter_api::evidence::edep;
 use crate::protocol::status::observe_wire_edep;
@@ -82,7 +82,7 @@ use logkeeper_effects::{Monotonic, RelayAnchor, Tick, WallClock};
 use rtdb_typed::read::ReadReport;
 use {rtdb_value::{coord::{Cut, DatabaseId}, ending::{Stop, WriteState}, error::Anomaly}, rtdb_domain::scope::{DecisionScope, ScopeFilter}};
 use rtdb_domain::cell::Cell;
-use rtdb_adapter_api::pool_relay::{FAMILY_RELAY_FEATURE, OWNER_RELAY_FEATURE};
+use rtdb_adapter_api::pool_relay::OWNER_RELAY_FEATURE;
 use tonic::{
     Request, Response, Status, Streaming,
     body::Body,
@@ -147,7 +147,7 @@ struct Inner {
     monotonic: Arc<dyn Monotonic>,
     wall: Arc<dyn WallClock>,
     routes: DataRoutes,
-    family_subjects: Option<FamilySubjects>,
+    member_probes: Option<MemberProbes>,
     /// The listener admission's chain admission, which admits each change-feed interest's own chain; absent, the
     /// listener admits no capability chain.
     chains: Option<ChainAdmission>,
@@ -266,8 +266,8 @@ impl DataService {
         scan_admission: Arc<LaneConcurrencyGate>,
         read_time: Duration,
     ) -> Self {
-        let family_subjects = match (&routes, &chains) {
-            (DataRoutes::Pool(pool), Some(chains)) => Some(FamilySubjects {
+        let member_probes = match (&routes, &chains) {
+            (DataRoutes::Pool(pool), Some(chains)) => Some(MemberProbes {
                 ingress: Arc::clone(&pool.ingress),
                 chains: chains.clone(),
                 catalog: Arc::clone(&catalog),
@@ -276,7 +276,7 @@ impl DataService {
             }),
             _ => None,
         };
-        Self(Arc::new(Inner { catalog, monotonic, wall, routes, chains, family_subjects, scan_admission, read_time }))
+        Self(Arc::new(Inner { catalog, monotonic, wall, routes, chains, member_probes, scan_admission, read_time }))
     }
 
     pub fn scan_admission(&self) -> &Arc<LaneConcurrencyGate> {
@@ -616,19 +616,19 @@ async fn read_release(admitted: &Admitted, call: &ReadCall) -> Result<AnswerRele
 fn needed(feature: &str) -> Needed {
     match feature {
         OWNER_RELAY_FEATURE => Needed::OwnerFeeds,
-        FAMILY_RELAY_FEATURE | family_subjects::FEATURE | "typed.unit-binding-adoption" | "typed.unit-binding-lineage" => Needed::FamilySubjects,
+        "typed.unit-binding-adoption" | "typed.unit-binding-lineage" => Needed::FamilyMembers,
         _ => Needed::Nothing,
     }
 }
 
-fn advertised_capabilities(owner_feeds: bool, family_subjects: bool) -> proto::Capabilities {
+fn advertised_capabilities(owner_feeds: bool, family_members: bool) -> proto::Capabilities {
     let mut reply = verbs::capabilities();
-    reply.features.retain(|name| has(Listener { owner_feeds, family_subjects }, needed(name)));
+    reply.features.retain(|name| has(Listener { owner_feeds, family_members }, needed(name)));
     reply
 }
 
-fn require_features(metadata: &MetadataMap, owner_feeds: bool, family_subjects: bool) -> Result<(), Status> {
-    require_data_features(metadata.as_ref(), |name| has(Listener { owner_feeds, family_subjects }, needed(name)))
+fn require_features(metadata: &MetadataMap, owner_feeds: bool, family_members: bool) -> Result<(), Status> {
+    require_data_features(metadata.as_ref(), |name| has(Listener { owner_feeds, family_members }, needed(name)))
 }
 
 /// Opens a data client over the peer relay to the writer's node.
@@ -947,7 +947,7 @@ impl DataService {
     }
 
     fn family_member_routing(&self) -> Option<&dyn crate::data::adapter::FamilyMemberRouting> {
-        self.0.family_subjects.as_ref().and_then(FamilySubjects::routing)
+        self.0.member_probes.as_ref().and_then(MemberProbes::routing)
     }
 
     fn require_features(&self, metadata: &MetadataMap) -> Result<(), Status> {
@@ -1367,7 +1367,7 @@ impl DataService {
             .map_err(|error| continuation::told_status(Verb::Read, continues, read_status(error, &report)))
     }
 
-    // One admission per ingress read, including a relay or family scan. Keep it
+    // One admission per ingress read, including a relay. Keep it
     // through the last yield even when the inner stream has already finished.
     fn read_replies(
         replies: Replies<proto::ReadReply>, controls: RequestControls, charged: Arc<MemoryReservation>,
@@ -1424,13 +1424,6 @@ impl DataService {
         &self, admitted: Admitted, request_metadata: MetadataMap, body: proto::ReadRequest,
         egress: Arc<StreamEgress>, report: &ReadReport, deadline: Option<Tick>,
     ) -> Result<Response<Replies<proto::ReadReply>>, Status> {
-        if body.queries.iter().any(|query| matches!(query.shape, Some(proto::query::Shape::FamilySubjects(_)))) {
-            return run_until(
-                &admitted, self.0.monotonic.as_ref(), deadline,
-                self.family_subject_read(admitted.clone(), request_metadata, body, egress, report, None, deadline),
-                RefusalEffect::NotApplied,
-            ).await?;
-        }
         let (request, opening) = self.routed_request(&body, report, deadline)?;
         let read_index = peer_read_index(admitted.origin().relayed, &request_metadata, &request)?;
         let seat = read_seat(request.at.into(), request.writer_epoch.is_some(), request.describes || request.records_all_place_series());
@@ -2018,7 +2011,7 @@ impl DataService {
                         (DecodedSubmit::decode(&request, wire_bytes, admitted.memory()).map_err(WriteStatus::unappended)?, charged, digest)
                     }
                 };
-                call.descendant_reader = service.family_subjects().and_then(|family| family.descendant_reader(&admitted, &metadata, deadline, digest));
+                call.descendant_reader = service.member_probes().and_then(|probes| probes.descendant_reader(&admitted, &metadata, deadline, digest));
                 let database_id = to_wire(request.database);
                 let (decided, mut progress) = tokio::sync::oneshot::channel();
                 let submitted = session.submit(request, |writer, order| call.submit(writer, order, Box::new(move |place| drop(decided.send(place)))));
@@ -2128,17 +2121,6 @@ fn place_reply(cell: Cell) -> proto::PlaceReply {
 /// The answer to a path this service does not serve.
 fn unimplemented() -> http::Response<Body> {
     crate::protocol::status::unsupported_status("rtdb.data.v1.Data", "Unknown rtdb.data.v1.Data method").into_http()
-}
-
-/// Decode and encode a Read forwarded by a cell ingress using the ordinary Read budgets.
-pub async fn serve_forwarded_read<F, Fut, S>(request: http::Request<Body>, forward: F) -> http::Response<Body>
-where
-    F: FnOnce(Request<proto::ReadRequest>) -> Fut,
-    Fut: Future<Output = Result<Response<S>, Status>>,
-    S: Stream<Item = Result<proto::ReadReply, Status>> + Send + 'static,
-{
-    crate::dispatch::grpc(ReadCodec::default(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES))
-        .server_streaming(crate::dispatch::Handler::new(forward), request).await
 }
 
 fn decode_place_census_args(
@@ -2822,21 +2804,20 @@ mod tests {
     }
 
     #[test]
-    fn family_relay_requires_the_target_member_listener() {
-        let mut metadata = MetadataMap::new();
-        metadata.append(REQUIRE_HEADER, FAMILY_RELAY_FEATURE.parse().unwrap());
-        for path in [family_paths::FAMILY_MEMBER_PAGE, family_paths::DESCENDANT_BINDING_PROBE] {
-            assert_eq!(FamilyService::route(path), Some(Route::FamilyMember));
-            assert_eq!(DataService::route(path), None);
-            assert_eq!(rtdb_adapter_api::pool_relay::authorized_pool_feature(path), Some(FAMILY_RELAY_FEATURE));
+    fn the_unit_binding_features_need_a_listener_that_reaches_family_members() {
+        assert_eq!(FamilyService::route(family_paths::DESCENDANT_BINDING_PROBE), Some(Route::FamilyMember));
+        assert_eq!(DataService::route(family_paths::DESCENDANT_BINDING_PROBE), None);
+        for feature in ["typed.unit-binding-adoption", "typed.unit-binding-lineage"] {
+            let mut metadata = MetadataMap::new();
+            metadata.append(REQUIRE_HEADER, feature.parse().unwrap());
+            require_features(&metadata, false, true).unwrap();
+            assert!(advertised_capabilities(false, true).features.iter().any(|name| name == feature));
+            assert!(advertised_capabilities(true, false).features.iter().all(|name| name != feature));
+            let error = require_features(&metadata, true, false).unwrap_err();
+            let refusal = crate::protocol::status::decode_status_refusal(&error).unwrap();
+            assert!(matches!(&refusal.reason, Some(Reason::Unsupported(unmet)) if unmet.feature == feature));
+            assert_eq!(refusal.effect(), proto::refusal::Effect::NotApplied);
         }
-        require_features(&metadata, false, true).unwrap();
-        assert!(advertised_capabilities(false, true).features.iter().any(|name| name == FAMILY_RELAY_FEATURE));
-        assert!(advertised_capabilities(true, false).features.iter().all(|name| name != FAMILY_RELAY_FEATURE));
-        let error = require_features(&metadata, true, false).unwrap_err();
-        let refusal = crate::protocol::status::decode_status_refusal(&error).unwrap();
-        assert!(matches!(&refusal.reason, Some(Reason::Unsupported(feature)) if feature.feature == FAMILY_RELAY_FEATURE));
-        assert_eq!(refusal.effect(), proto::refusal::Effect::NotApplied);
     }
 
     #[test]

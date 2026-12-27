@@ -99,7 +99,6 @@ rtdb-history.workspace = true
 rtdb-log.workspace = true
 async-trait.workspace = true
 base64.workspace = true
-bincode = "1"
 bytes.workspace = true
 futures.workspace = true
 http.workspace = true

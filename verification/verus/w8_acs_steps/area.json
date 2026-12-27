@@ -47,16 +47,13 @@
     "proof::verbs_step::sealed_rows_page_admitted": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
     "proof::verbs_step::watch_event_valid": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
     "proof::data_step::scratch_buffer_reusable": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
-    "proof::data_step::family_cursor_len_valid": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
     "proof::data_step::section_credit": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
     "proof::data_step::payload_bytes": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
-    "proof::laws::family_frame_budget": "verification/verus/w8_acs_steps/laws.rs",
     "proof::laws::section_frame_budget": "verification/verus/w8_acs_steps/laws.rs",
     "proof::data_step::read_feed_cursor": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
     "proof::data_step::write_feed_cursor": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
     "proof::laws::feed_cursor_round_trip": "verification/verus/w8_acs_steps/laws.rs",
     "proof::laws::admitted_feed_cursor_is_canonical": "verification/verus/w8_acs_steps/laws.rs",
-    "proof::data_step::read_uses_family_resume": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
     "proof::data_step::changes_open_needs_cut_evidence": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
     "proof::data_step::answer_witness_kind": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
     "proof::data_step::max_page_bytes_valid": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
@@ -531,40 +528,6 @@
       "defect": "A malformed continuation is deducted from the received frame.",
       "mutate": [{"file":"verification/verus/w8_acs_steps/laws.rs","find":"let credit = if eligible { cursor } else { 0usize };","replace":"let credit = cursor;"}],
       "expect": [{"file":"verification/verus/w8_acs_steps/laws.rs","function":"section_frame_budget","category":"assertion failed"}]
-    },
-    "w8_decode_family_cursor_allows_empty": {
-      "defect": "Family cursor length check accepts empty cursor.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
-          "find": "    1 <= len && len <= max_len\n}",
-          "replace": "    len <= max_len\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
-          "function": "family_cursor_len_valid",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w8_decode_family_resume_ignores_section": {
-      "defect": "Family resume budget used even when section_after is present.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
-          "find": "    query_count == 1 && !has_section_after && is_family_subjects\n}",
-          "replace": "    query_count == 1 && is_family_subjects\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
-          "function": "read_uses_family_resume",
-          "category": "postcondition not satisfied"
-        }
-      ]
     },
     "w8_decode_changes_open_skips_owner": {
       "defect": "Owner-scoped change feed omits cut evidence requirement.",

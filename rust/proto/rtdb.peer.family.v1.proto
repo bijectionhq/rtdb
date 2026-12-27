@@ -3,18 +3,10 @@ syntax = "proto3";
 package rtdb.peer.family.v1;
 
 import "data/family_exchange.proto";
-import "data/read.proto";
-import "data/types.proto";
 
-// How the nodes of one Cell read a fork family that spans pools. It is no client surface: a cell ingress refuses each of
-// these paths to its clients, and a pool listener takes one only from a cell ingress or from a node of its own pool. A client
-// asks rtdb.data.v1.Data/Read for the subjects of a family, and RTDB makes these calls to answer it.
+// How the nodes of one pool ask each other about the members of a fork family. It is no client surface: a cell ingress
+// refuses its path to its clients, and a pool listener takes it only from a node of its own pool. No call crosses pools.
 service Family {
-  // What the target pool can relay, asked by an ingress before it hands a member over.
-  rpc FamilyRelayCapabilities(.rtdb.data.v1.Empty) returns (.rtdb.data.v1.Capabilities);
-  // The root scan hands each member of another pool to the ingress, which returns its page.
-  rpc FamilyScan(stream .rtdb.data.v1.FamilyScanCommand) returns (stream .rtdb.data.v1.FamilyScanStep);
-  rpc FamilyMemberPage(.rtdb.data.v1.FamilyMemberPageRequest) returns (.rtdb.data.v1.FamilyMemberPageReply);
   // The writer of a parent asks a descendant whether the units it adopts are live there.
   rpc DescendantBindingProbe(.rtdb.data.v1.DescendantBindingProbeRequest) returns (.rtdb.data.v1.DescendantBindingProbeReply);
 }

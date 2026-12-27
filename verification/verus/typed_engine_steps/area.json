@@ -31,12 +31,6 @@
     "proof::census_admission::held_resume": "rust/crates/typed/src/place_census/admission.rs",
     "proof::census_admission::conflict": "rust/crates/typed/src/place_census/admission.rs",
     "proof::laws::lost_generation_blocks_ranges": "verification/verus/typed_engine_steps/laws.rs",
-    "proof::memory_step::subject_access": "rust/crates/typed-memory/src/memory/memory_step.rs",
-    "proof::memory_step::subject_start": "rust/crates/typed-memory/src/memory/memory_step.rs",
-    "proof::memory_step::subject_resume": "rust/crates/typed-memory/src/memory/memory_step.rs",
-    "proof::memory_step::scan_mask": "rust/crates/typed-memory/src/memory/memory_step.rs",
-    "proof::laws::subject_cursor_stays_in_its_relation": "verification/verus/typed_engine_steps/laws.rs",
-    "proof::laws::subject_scan_preserves_authority": "verification/verus/typed_engine_steps/laws.rs",
     "proof::memory_step::publication_check": "rust/crates/typed-memory/src/memory/memory_step.rs",
     "proof::memory_step::placement_admitted": "rust/crates/typed-memory/src/memory/memory_step.rs",
     "proof::memory_step::visibility_admission": "rust/crates/typed-memory/src/memory/memory_step.rs",
@@ -94,13 +88,11 @@
     "proof::ranked_state_step::seed_item_action": "rust/crates/typed/src/maintained/ranked_state/ranked_state_step.rs",
     "proof::ranked_state_step::single_leg_join_eligible": "rust/crates/typed/src/maintained/ranked_state/ranked_state_step.rs",
     "proof::ranked_state_step::vector_served_exact": "rust/crates/typed/src/maintained/ranked_state/ranked_state_step.rs",
-    "proof::read_step::admits_binding_candidate_query": "rust/crates/typed/src/read/read_step.rs",
     "proof::read_step::admits_describe_scope": "rust/crates/typed/src/read/read_step.rs",
     "proof::read_step::admits_ordered_operator": "rust/crates/typed/src/read/read_step.rs",
     "proof::read_step::admits_page_byte_cap": "rust/crates/typed/src/read/read_step.rs",
     "proof::read_step::admits_point_key_query": "rust/crates/typed/src/read/read_step.rs",
     "proof::read_step::aggregate_batch_splits": "rust/crates/typed/src/read/read_step.rs",
-    "proof::read_step::bounded_subject_work": "rust/crates/typed/src/read/read_step.rs",
     "proof::read_step::check_membership_table": "rust/crates/typed/src/read/read_step.rs",
     "proof::read_step::coverage_is_unbounded": "rust/crates/typed/src/read/read_step.rs",
     "proof::read_step::join_cursor_in_bounds": "rust/crates/typed/src/read/read_step.rs",
@@ -376,91 +368,6 @@
         {
           "file": "rust/crates/typed/src/place_census/admission.rs",
           "function": "conflict",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "subject_restarts_attachments": {
-      "defect": "A valid continuation of the attachment scan returns to the binding relation.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/memory_step.rs",
-          "find": "    Some(table as usize)\n}",
-          "replace": "    Some(0)\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/memory_step.rs",
-          "function": "subject_start",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "subject_accepts_extra_part": {
-      "defect": "An embedded member accepts a second owner partition.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/memory_step.rs",
-          "find": "table >= 2 || part != 0 || limit == 0",
-          "replace": "table >= 2 || limit == 0"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/memory_step.rs",
-          "function": "subject_start",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "subject_cursor_crosses_tables": {
-      "defect": "An absent binding relation hands its position to the attachment relation.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/memory_step.rs",
-          "find": "if current != start { None } else { after }",
-          "replace": "after"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/memory_step.rs",
-          "function": "subject_resume",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "subject_ignores_mask_change": {
-      "defect": "The scan releases a page across an advancing erasure epoch.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/memory_step.rs",
-          "find": "    observed == opened\n}",
-          "replace": "    observed >= opened\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/memory_step.rs",
-          "function": "scan_mask",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "skip_missing_requested_table": {
-      "defect": "A missing requested table bypasses the route check.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/memory_step.rs",
-          "find": "if !present && !requested {",
-          "replace": "if !present || !requested {"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/memory_step.rs",
-          "function": "subject_access",
           "category": "postcondition not satisfied"
         }
       ]
@@ -1094,23 +1001,6 @@
         }
       ]
     },
-    "read_binding_candidate_allows_multi_place": {
-      "defect": "Multiple places pass single-place binding candidate validation.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/read/read_step.rs",
-          "find": ") -> bool {\n    is_binding_table && !valid_time && places_len == 1 && families_empty\n}",
-          "replace": ") -> bool {\n    is_binding_table && !valid_time && families_empty\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/read/read_step.rs",
-          "function": "admits_binding_candidate_query",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "read_stage_failure_overwrites_final": {
       "defect": "A waiting failure replaces a final stage failure.",
       "mutate": [
@@ -1294,23 +1184,6 @@
         {
           "file": "rust/crates/typed/src/read/read_step.rs",
           "function": "check_membership_table",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "read_bounded_subject_work_ignores_cap": {
-      "defect": "Requested binding-candidate work exceeds max_work.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/read/read_step.rs",
-          "find": "    if req <= max_work { req } else { max_work }",
-          "replace": "    req"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/read/read_step.rs",
-          "function": "bounded_subject_work",
           "category": "postcondition not satisfied"
         }
       ]

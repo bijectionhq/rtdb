@@ -17,7 +17,6 @@
   ],
   "required_functions": {
     "proof::edep_step::refusal_cut": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs",
-    "proof::edep_step::spans_databases": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs",
     "proof::edep_step::has_wire_form": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs",
     "proof::edep_opening_step::stated": "rust/crates/adapter-api/src/evidence/edep/edep_opening_step.rs",
     "proof::edep_opening_step::certificate_of": "rust/crates/adapter-api/src/evidence/edep/edep_opening_step.rs",
@@ -91,11 +90,6 @@
       "defect": "A refusal with evidence skips its opening.",
       "mutate": [{"file": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs", "find": "if present { Some(0) } else { None }", "replace": "None"}],
       "expect": [{"file": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs", "function": "refusal_cut", "category": "postcondition not satisfied"}]
-    },
-    "w20_edep_mixed": {
-      "defect": "A mixed page can omit its cut.",
-      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs", "find": "count != 0 && all_family", "replace": "count != 0"}],
-      "expect": [{"file": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs", "function": "spans_databases", "category": "postcondition not satisfied"}]
     },
     "w20_edep_base": {
       "defect": "The base log is refused despite its wire opening.",

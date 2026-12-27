@@ -22,8 +22,8 @@ The same rule holds for authority and keys, and their records state what is cut 
 
 ## What is there today
 
-The eight gRPC services declare 79 RPCs in `rust/proto/`, counted on 2026-12-27.
-`rtdb.data.v1.Data` has 21, `rtdb.peer.family.v1.Family` 4, `rtdb.cell.v1.Cell` 30, `rtdb.operator.v1.Operator` 11, `rtdb.v1.Rtdb` 5, `rtdb.admin.v1.Admin` 6, `rtdb.admin.v1.RegionAdmin` 1 and `rtdb.maintenance.v1.Maintenance` 1.
+The eight gRPC services declare 76 RPCs in `rust/proto/`, counted on 2026-12-27.
+`rtdb.data.v1.Data` has 21, `rtdb.peer.family.v1.Family` 1, `rtdb.cell.v1.Cell` 30, `rtdb.operator.v1.Operator` 11, `rtdb.v1.Rtdb` 5, `rtdb.admin.v1.Admin` 6, `rtdb.admin.v1.RegionAdmin` 1 and `rtdb.maintenance.v1.Maintenance` 1.
 The internal `rtdb.peer.v1.PeerPort` has one more, which makes 80.
 
 ## The six primitives
@@ -79,7 +79,7 @@ No primitive names a pool, a member, a shard or a route.
 | `Admin`: `CreateDatabase`, `DeleteDatabase`, `ForkDatabase`, `RestoreDatabase`, `SuspendDatabase`, `ResumeDatabase` | Database and Attest. An application reaches them through the `AdminClient` of `rtdb-client`. `DeleteDatabase` with `cascade_forks` ends a database and all its forks in one idempotent call (built, unverified). |
 | `RegionAdmin.FailoverRegion` | It stays on the operator listener, as the one call about a lost region (built, unverified). Its order reads the certified cut, takes databases over and answers one signed certificate, or records that the lost cell is destroyed. The three calls of `Operator` that did parts of this are gone. |
 | `Operator`: all 11 | They stay on the operator listener, as RTDB's own administration of its cell. No application calls them. The calls for the store admission and for AWS accounts are gone: both are requests of `Admin` (built, unverified). |
-| `rtdb.peer.family.v1.Family`: `FamilyScan`, `FamilyMemberPage`, `FamilyRelayCapabilities`, `DescendantBindingProbe` | Peer (built, unverified). They left `rtdb.data.v1.Data`. The ingress makes these calls to answer a family Read, and refuses each to its clients. |
+| `rtdb.peer.family.v1.Family`: `DescendantBindingProbe` | Peer (built, unverified). The writer of a parent asks a node of its own pool whether a descendant issued a unit. The ingress refuses it to clients. `FamilyScan`, `FamilyMemberPage`, `FamilyRelayCapabilities` and `Query.family_subjects` are gone with the scan of a fork family by subject: an erase names its units, and RTDB follows them through the family. |
 | `Maintenance.Apply`, `PeerPort.Mark` | Peer, as today. |
 
 ## The router

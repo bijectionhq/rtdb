@@ -364,12 +364,12 @@ A missing checkpoint or an unreadable suffix gives no authority to initialize a 
 
 `domainStorage.eraseRetirement` is off, and it can't be switched on yet: a start whose configuration sets it is refused, and the refusal names the conditions that are open (`OPEN_CONDITIONS` in `rtdb_erase_ledger::retirement`). A condition leaves that list only by the commit that closes it. The rest of this section says what holds then.
 The `domainStorage.eraseRetirement` policy supplies `witnessWindow`, `decisionLease` and `skew` as ISO 8601 durations.
-Retirement is opt-in and `EnabledRetirement::authorize` issues its authority only when the policy declares both `typed.family-subject-scan` and `typed.unit-binding-adoption` in `producers`.
-Startup returns `rtdb/format-unsupported` when either capability is missing.
+Retirement is opt-in and `EnabledRetirement::authorize` issues its authority only when the policy declares `typed.unit-binding-adoption` in `producers`.
+Startup returns `rtdb/format-unsupported` when it is missing.
 The conditions that a retirement rests on, each with its check, stand at `EnabledRetirement`.
 The units that an entry closed outlive it. It leaves only once the [runs of closed units](#closed-units-beside-the-ledger) hold it and each of its units is found there (`HeldBy::ClosedUnits`).
 Both retirement setters and the retirement eligibility check require the checked authority.
-Retirement relies on landing adoption that proves unit liveness and a root erase-by-name scan that includes bindings issued in descendant databases.
+Retirement relies on landing adoption that proves unit liveness.
 An enabled domain also requires producers to mint an unrepeatable incarnation and require a live-incarnation witness before using an existing unit.
 A retired closure survives in the marker row of the database that ordered the erase, and in the runs. A fork cut before the erase, or a database restored to a cut before it, has no such row and asks the runs.
 There a write that names such a unit waits while the writer reads its page between two turns, and so does one whose free unit a filter admits by mistake, about one in a hundred for each run. A recovery image knows only its own closures and asks no run. The rights and the guards of the write are judged before.
@@ -1433,28 +1433,7 @@ Conflict coordinates then index the add's `bindings`.
 The database declares `rtdb.unit_bindings` with binary `unit` and `subject` columns, an integer `issued` column, key-place placement and `_place` visibility before its first bound put.
 The create records the deciding position in `issued`.
 The declaration indexes both `by_unit` and `by_subject_issued_unit`.
-Family erase-by-name uses `Query.family_subjects` on the root with its original exact and family routes, opaque subject and `x-rtdb-require: typed.family-subject-hits`.
-The serving node captures the recursive membership and a distinct intake cut for every member, then authenticates those cuts and the current scan position in the continuation.
-Each member scans the `by_subject_issued_unit` index over bindings and lineage attachments at its intake cut under the current family mask.
-The exclusive row keyset survives closure of the last row, and any internal section continuation stays at the held cut that issued it.
-Pool members relay hot reads to the serving writer.
-They open cold and ended reads from checked roots and settled suffixes through the read-only opener.
-The pool signature attests the authenticated principal, presented grant chain, canonical Read digest, addressed member and deadline.
-The member verifies its pool's signature with expiry slack, opens the chain under its own pool roots and checks its tenancy, audience and catalog visibility.
-The root scan delegates same-pool members and sends cross-pool member steps through the original client's authenticated ingress call.
-Ingress negotiates `typed.family-member-relay` on the target listener and binds the caller's original query and credentials to each remote step.
-The target admits that chain against the routed TLS key under the cell's grant roots and verifies the root pool and name, descendant relationship, root and member readership, and local member state.
-The remote exchange carries no pool delegation.
-The root keeps the same ordered member cursor, original ceilings and exclusive keysets across pool routes.
-A remote refusal fails the scan, including when a target lacks the relay capability.
-The target's answer cutoff accompanies every remote page and bounds its delivery.
-Each returned hit binds its unit to the authenticated logical member ID and the exact place and label from the admitted binding row.
-The binding label is the full `_place` value, including any member suffix.
-The logical member remains the hit's identity for inherited rows and rows read from a physical owner.
-The direct embedded member-page API accepts a positive candidate budget and returns its examined count and exclusive member position.
-It shares the hosted strict candidate reader, place selection, hit projection and transition from bindings to attachments.
-The local directory seals a version 2 cursor over the fixed intake, member, request, scope and that position.
-The producer gathers every page, resolves closure routes using the exact hit labels and places, and issues the existing root erase with the returned units.
+An erase names its units, and RTDB follows each one through every member of the fork family. No call looks for the units of a subject, and `rtdb.unit_bindings` is read only by the ordered judge and by the [descendant probe](#the-descendant-binding-probe).
 Only the selected arm can read or create this point internally, under the write grant for its binding label.
 The ordered judge checks every binding label in that arm before returning an expiry, point or closure judgment for any of its bindings.
 The carrier receives the proposed bytes in its ordinary unit set alongside its exact wrapping generations.
@@ -1478,22 +1457,13 @@ The applied arm in the recorded request names each proposal and the applied batc
 Embedded derives the binding key's numeric cell from the fork-shared row IID key and supplies the same judge with its ordered row and family mask.
 The carrier share records the exact binding point and create or existing verdict after its marker.
 
-### Retained family subject scans
+### The descendant binding probe
 
-The root scan resumes bounded roster discovery and records each logical member's intake ceiling under its verified delegated or client grant.
-The query's work budget counts directory steps and member exchanges separately from binding candidates.
-[SubjectGrant](../../rust/crates/typed/src/erase/binding.rs) caps visits at 256, examined candidates at the section work bound, and returned hits at the lesser of the effective page size and candidate allowance.
-The receiving adapter retains that grant independently of the untrusted reply.
-Both profiles cap a page at the lesser of the caller's grant and 256 visits or 4096 candidates respectively.
-The typed engine charges candidates before filtering and carries the unspent grant across member exchanges.
-The embedded directory fixes the roster at an epoch in one step and looks up each member's ceiling at that epoch when visited.
-An exhausted budget returns an incomplete page with an opaque continuation even when no hit was found.
-The receiver checks the member grant, catalog visibility and live retention before reading under the current family mask.
-The owner page receiver admits its own archived head under the mask after checking the physical database's live floor.
-The cursor walks one table and logical place at a time and advances after the last examined candidate even when its row was filtered out.
-It preserves that exclusive position until the current place is exhausted.
-A refusal from any selected window aborts the scan.
-Erase-by-name submits the units from the completed scan to the root's erase-by-digest path.
+`DescendantBindingProbe` is the one call that a node makes about another member of a fork family. The writer of a parent asks it before it adopts or attaches a unit that the birth of the descendant doesn't admit.
+It goes to a node of the same pool. The pool signature attests the authenticated principal, presented grant chain, canonical request digest, addressed member and deadline.
+The member verifies its pool's signature with expiry slack, opens the chain under its own pool roots and checks its tenancy, audience and catalog visibility.
+A hot member answers through its serving writer. A cold or ended one is read from its checked root and settled suffix through the read-only opener, and stays parked.
+A descendant in another pool has no receiver. Its adoption is refused with nothing recorded.
 The carrier can reuse a premise with a marker for its own carrier place.
 An erase copy removes its unit's premise as it folds the closure, so closure retirement cannot restore liveness.
 CU1 checks every binding creation against the keeper-witnessed lower bound and applies the durable proposal horizon at the ordered Submit or Publish cut.
@@ -1503,7 +1473,6 @@ An older adoption uses the authorized member-read route to get the live binding'
 The read checks member Write authority, member audience and write label, then opens the binding at the retained cut under the admitted family mask.
 Submit and Publish re-enter the decision only after the entire probe proves Live or NotLive for every requested point.
 Transport failure or incomplete coverage returns a typed refusal without publishing probe results.
-A client-authenticated cross-pool point probe uses the same ingress scope and exact write-label checks.
 The deciding writer rechecks those marks before attaching the unit and records the descendant with the carrier premise.
 
 ## Family-head proof preparation

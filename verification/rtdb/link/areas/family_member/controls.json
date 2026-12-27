@@ -14,27 +14,6 @@
     "theorem": "link_born_discard_spec"
   },
   {
-    "name": "a_second_embedded_part",
-    "file": "rust/crates/typed-memory/src/memory/memory_step.rs",
-    "find": "routes && table <= 1 && part == 0 && limit > 0",
-    "replace": "routes && table <= 1 && part <= 1 && limit > 0",
-    "theorem": "link_subject_position"
-  },
-  {
-    "name": "the_binding_cursor_skips_attachments",
-    "file": "rust/crates/typed-memory/src/memory/memory_step.rs",
-    "find": "    start == current\n}",
-    "replace": "    start <= current\n}",
-    "theorem": "link_resume_table"
-  },
-  {
-    "name": "a_subject_page_uses_a_stale_erase_mask",
-    "file": "rust/crates/typed-memory/src/memory/memory_step.rs",
-    "find": "out == (opened == observed)",
-    "replace": "out == (opened <= observed)",
-    "theorem": "link_scan_mask"
-  },
-  {
     "name": "a_duplicate_member_fits_the_roster",
     "file": "rust/crates/typed-memory/src/memory/family/image_step.rs",
     "find": "supplied == distinct && same_ids",
@@ -103,13 +82,6 @@
     "find": "(retired as int) + (live as int) <= epoch",
     "replace": "(live as int) <= epoch",
     "theorem": "link_roster_fits"
-  },
-  {
-    "name": "retirement_reuses_the_cursor_revision",
-    "file": "rust/crates/typed-memory/src/memory/family_step.rs",
-    "find": "prior < epoch && (next as int) == (prior as int) + 1",
-    "replace": "prior < epoch && (next as int) == (prior as int)",
-    "theorem": "link_revision_step"
   },
   {
     "name": "repeated_epoch_on_reopen",
@@ -245,27 +217,6 @@
     "theorem": "link_live_ancestor"
   },
   {
-    "name": "finish_with_no_visits_left",
-    "file": "rust/crates/typed/src/erase/member_reply.rs",
-    "find": "out == (drained && visits > 0 && rows > 0)",
-    "replace": "out == (drained && rows > 0)",
-    "theorem": "link_completes"
-  },
-  {
-    "name": "disclose_without_hit_capacity",
-    "file": "rust/crates/typed-memory/src/memory/family_step.rs",
-    "find": "bytes > 0 && limit > 0",
-    "replace": "bytes > 0",
-    "theorem": "link_scan_budget"
-  },
-  {
-    "name": "retirement_preserves_the_cursor",
-    "file": "rust/crates/typed-memory/src/memory/family_step.rs",
-    "find": "same_request && issued == revision && member <= intake",
-    "replace": "same_request && member <= intake",
-    "theorem": "link_resume_allowed"
-  },
-  {
     "name": "lease_a_retired_child",
     "file": "rust/crates/typed-memory/src/memory/family/image_step.rs",
     "find": "out == (active && live_parent)",
@@ -299,13 +250,6 @@
     "find": "out == (count > 0 && same_ids)",
     "replace": "out == (count > 0)",
     "theorem": "link_full_roster"
-  },
-  {
-    "name": "admit_a_later_birth",
-    "file": "rust/crates/typed-memory/src/memory/family_step.rs",
-    "find": "member <= intake && intake <= epoch",
-    "replace": "member <= epoch && intake <= epoch",
-    "theorem": "link_resume_allowed"
   },
   {
     "name": "fold_fresh_witness_before_decision",

@@ -23,9 +23,6 @@ pub enum HostedCase {
     OrderedUnitBindingProposals,
     UnitBindingLineage,
     UnitBindingAdoption,
-    FamilySubjectHits,
-    /// Cross-pool family reads and descendant binding probes relayed through cell ingress.
-    FamilyMemberRelay,
     /// A read whose caller presents no witness; the embedded engine takes it as a read option.
     UnwitnessedRead,
     /// One join as a cell answers it; the embedded engine answers it through `Database::query_join`.
@@ -33,11 +30,10 @@ pub enum HostedCase {
 }
 
 impl HostedCase {
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 12] = [
         Self::ReadRequestBytes, Self::ByteBudgetedSelectors, Self::DueScope, Self::ErasedAddress,
         Self::RefusalQueryWork, Self::RefusalSubmitWork, Self::AnswerRecipeBudget,
         Self::OrderedUnitBindingProposals, Self::UnitBindingLineage, Self::UnitBindingAdoption,
-        Self::FamilySubjectHits, Self::FamilyMemberRelay,
         Self::UnwitnessedRead, Self::Join,
     ];
 
@@ -45,8 +41,7 @@ impl HostedCase {
         ensures out == requires_family_spec(*self),
     ))]
     pub const fn requires_family(&self) -> bool {
-        matches!(self, Self::OrderedUnitBindingProposals | Self::UnitBindingLineage | Self::UnitBindingAdoption
-            | Self::FamilySubjectHits | Self::FamilyMemberRelay)
+        matches!(self, Self::OrderedUnitBindingProposals | Self::UnitBindingLineage | Self::UnitBindingAdoption)
     }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -64,8 +59,6 @@ impl HostedCase {
             Self::OrderedUnitBindingProposals => &["typed.ordered-unit-binding-proposals"],
             Self::UnitBindingLineage => &["typed.unit-binding-lineage"],
             Self::UnitBindingAdoption => &["typed.unit-binding-adoption"],
-            Self::FamilySubjectHits => &["typed.family-subject-hits"],
-            Self::FamilyMemberRelay => &["typed.family-member-relay"],
             Self::UnwitnessedRead => &["typed.unwitnessed-read"],
             Self::Join => &["typed.join"],
         }
@@ -89,8 +82,6 @@ pub enum Feature {
     OrderedUnitBindingProposals,
     UnitBindingLineage,
     UnitBindingAdoption,
-    FamilySubjectHits,
-    FamilyMemberRelay,
     UnwitnessedRead,
     Join,
 }
@@ -101,8 +92,6 @@ pub open spec fn requires_family_spec(case: HostedCase) -> bool {
         HostedCase::OrderedUnitBindingProposals => true,
         HostedCase::UnitBindingLineage => true,
         HostedCase::UnitBindingAdoption => true,
-        HostedCase::FamilySubjectHits => true,
-        HostedCase::FamilyMemberRelay => true,
         _ => false,
     }
 }
@@ -120,8 +109,6 @@ pub open spec fn features_spec(case: HostedCase) -> Seq<Feature> {
         HostedCase::OrderedUnitBindingProposals => seq![Feature::OrderedUnitBindingProposals],
         HostedCase::UnitBindingLineage => seq![Feature::UnitBindingLineage],
         HostedCase::UnitBindingAdoption => seq![Feature::UnitBindingAdoption],
-        HostedCase::FamilySubjectHits => seq![Feature::FamilySubjectHits],
-        HostedCase::FamilyMemberRelay => seq![Feature::FamilyMemberRelay],
         HostedCase::UnwitnessedRead => seq![Feature::UnwitnessedRead],
         HostedCase::Join => seq![Feature::Join],
     }
@@ -141,8 +128,6 @@ pub open spec fn feature_name(feature: Feature) -> &'static str {
         Feature::OrderedUnitBindingProposals => "typed.ordered-unit-binding-proposals",
         Feature::UnitBindingLineage => "typed.unit-binding-lineage",
         Feature::UnitBindingAdoption => "typed.unit-binding-adoption",
-        Feature::FamilySubjectHits => "typed.family-subject-hits",
-        Feature::FamilyMemberRelay => "typed.family-member-relay",
         Feature::UnwitnessedRead => "typed.unwitnessed-read",
         Feature::Join => "typed.join",
     }
@@ -162,10 +147,8 @@ pub proof fn roster_complete(case: HostedCase)
         HostedCase::OrderedUnitBindingProposals => assert(HostedCase::ALL@[7] == case),
         HostedCase::UnitBindingLineage => assert(HostedCase::ALL@[8] == case),
         HostedCase::UnitBindingAdoption => assert(HostedCase::ALL@[9] == case),
-        HostedCase::FamilySubjectHits => assert(HostedCase::ALL@[10] == case),
-        HostedCase::FamilyMemberRelay => assert(HostedCase::ALL@[11] == case),
-        HostedCase::UnwitnessedRead => assert(HostedCase::ALL@[12] == case),
-        HostedCase::Join => assert(HostedCase::ALL@[13] == case),
+        HostedCase::UnwitnessedRead => assert(HostedCase::ALL@[10] == case),
+        HostedCase::Join => assert(HostedCase::ALL@[11] == case),
     }
 }
 

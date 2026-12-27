@@ -120,25 +120,9 @@ pub trait AdapterIngress: Debug + Send + Sync {
 pub trait FamilyMemberRouting: Send + Sync {
     async fn member_read_skew(&self, member: DatabaseId) -> rtdb_value::error::Result<Option<Duration>>;
 
-    fn family_subject_history(
-        &self, member: DatabaseId,
-    ) -> rtdb_value::error::Result<rtdb_database::serving::FamilySubjectHistory>;
-
-    async fn family_root(
-        &self, name: &str, account: Option<rtdb_domain::tenant::TenantMember<'_>>,
-        capability: &rtdb_trust::trust_roots::AdmittedCapability,
-    ) -> rtdb_value::error::Result<(DatabaseId, rtdb_database::read_tokens::ReadTokens)>;
-
-    async fn family_members(
-        &self, roster: &mut rtdb_cell::pool_reads::FamilyRoster, visits: &mut u32, max_members: usize,
-    ) -> rtdb_value::error::Result<Option<std::collections::BTreeSet<DatabaseId>>>;
+    fn member_history(&self, member: DatabaseId) -> rtdb_value::error::Result<rtdb_database::serving::MemberHistory>;
 
     async fn family_member_pool(&self, member: DatabaseId) -> rtdb_value::error::Result<rtdb_domain::names::PoolName>;
-
-    async fn admit_routed_family(
-        &self, root: DatabaseId, root_name: Option<&str>, member: DatabaseId, home: &rtdb_domain::names::PoolName,
-        account: Option<rtdb_domain::tenant::TenantMember<'_>>, coverage: &Coverage,
-    ) -> rtdb_value::error::Result<()>;
 
     async fn admit_family_member(
         &self, member: DatabaseId, account: Option<rtdb_domain::tenant::TenantMember<'_>>, coverage: &Coverage,

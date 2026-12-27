@@ -56,20 +56,6 @@
     "theorem": "link_read_stream_should_stop"
   },
   {
-    "name": "family_cursor_can_exceed_its_limit",
-    "file": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
-    "find": "ok == (1 <= len && len <= max_len)",
-    "replace": "ok == (1 <= len)",
-    "theorem": "link_family_cursor_len_valid"
-  },
-  {
-    "name": "first_family_earns_credit_for_a_batch",
-    "file": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
-    "find": "use_family == (query_count == 1 && !has_section_after && is_family_subjects)",
-    "replace": "use_family == (query_count >= 1 && !has_section_after && is_family_subjects)",
-    "theorem": "link_read_uses_family_resume"
-  },
-  {
     "name": "credit_an_unaddressed_section",
     "file": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
     "find": "token <= maximum && database == Some(16usize)",

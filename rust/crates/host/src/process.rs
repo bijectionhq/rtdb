@@ -602,23 +602,8 @@ impl rtdb_adapter_server::data::adapter::FamilyMemberRouting for PoolAdapter {
         self.agent()?.residency().reads().member_read_skew(member).await
     }
 
-    fn family_subject_history(
-        &self, member: rtdb_value::coord::DatabaseId,
-    ) -> Result<rtdb_database::serving::FamilySubjectHistory> {
-        Ok(self.agent()?.residency().reads().family_subject_history(member))
-    }
-
-    async fn family_root(
-        &self, name: &str, account: Option<rtdb_domain::tenant::TenantMember<'_>>,
-        capability: &rtdb_trust::trust_roots::AdmittedCapability,
-    ) -> Result<(rtdb_value::coord::DatabaseId, rtdb_database::read_tokens::ReadTokens)> {
-        self.agent()?.residency().reads().family_root(name, account, capability).await
-    }
-
-    async fn family_members(
-        &self, roster: &mut rtdb_cell::pool_reads::FamilyRoster, visits: &mut u32, max_members: usize,
-    ) -> Result<Option<std::collections::BTreeSet<rtdb_value::coord::DatabaseId>>> {
-        self.agent()?.residency().reads().family_members(roster, visits, max_members).await
+    fn member_history(&self, member: rtdb_value::coord::DatabaseId) -> Result<rtdb_database::serving::MemberHistory> {
+        Ok(self.agent()?.residency().reads().member_history(member))
     }
 
     async fn family_member_pool(
@@ -626,14 +611,6 @@ impl rtdb_adapter_server::data::adapter::FamilyMemberRouting for PoolAdapter {
     ) -> Result<rtdb_domain::names::PoolName> {
         let pool = self.agent()?.residency().reads().family_member_pool(member).await?;
         rtdb_domain::names::PoolName::try_from(pool.as_str().to_owned())
-    }
-
-    async fn admit_routed_family(
-        &self, root: rtdb_value::coord::DatabaseId, root_name: Option<&str>, member: rtdb_value::coord::DatabaseId,
-        home: &rtdb_domain::names::PoolName, account: Option<rtdb_domain::tenant::TenantMember<'_>>, coverage: &rtdb_auth::Coverage,
-    ) -> Result<()> {
-        let home = rtdb_store::register::Pool::new(home.as_str());
-        self.agent()?.residency().reads().admit_routed_family(root, root_name, member, &home, account, coverage).await
     }
 
     async fn admit_family_member(

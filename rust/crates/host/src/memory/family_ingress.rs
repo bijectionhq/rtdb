@@ -84,10 +84,7 @@ pub struct FamilyIngress {
     pub authorization: &'static str,
     pub channel: tonic::transport::Channel,
     pub root_id: Db,
-    pub child_id: Db,
     pub local_id: Db,
-    pub reader: Chain,
-    pub root_only: Chain,
     pub writer: Chain,
     /// A chain for the holder of the channel that covers all rows of one database.
     pub grant: Box<dyn Fn(Db, rtdb_trust::rights::RightSet, rtdb_trust::access::Access) -> Chain>,
@@ -218,8 +215,7 @@ pub async fn with_family_ingress<T>(exercise: impl AsyncFnOnce(FamilyIngress) ->
         id: *database.0.as_bytes(), birth_key: rtdb_log::feed_key::at_birth(&[], database.0),
         labels: rtdb_trust::capability::LabelCoverage::All,
     }, rights, access, now);
-    let root_only = grant(root_id, RightSet::only(Right::Read).with(Right::ReadProtected), Access::READ);
-    let result = exercise(FamilyIngress { authorization: OWNER, channel, root_id, child_id, local_id, reader: chain, root_only, writer, grant: Box::new(grant) }).await;
+    let result = exercise(FamilyIngress { authorization: OWNER, channel, root_id, local_id, writer, grant: Box::new(grant) }).await;
     drop(root);
     drop(client);
     ingress.shutdown();

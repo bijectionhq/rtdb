@@ -35,10 +35,7 @@
     "proof::binding_step::live_metadata": "rust/crates/typed/src/erase/binding/binding_step.rs",
     "proof::binding_step::subject_columns": "rust/crates/typed/src/erase/binding/binding_step.rs",
     "proof::binding_step::attachment_identity": "rust/crates/typed/src/erase/binding/binding_step.rs",
-    "proof::binding_step::route_shape": "rust/crates/typed/src/erase/binding/binding_step.rs",
-    "proof::binding_step::scan_admitted": "rust/crates/typed/src/erase/binding/binding_step.rs",
     "proof::binding_step::issued_version": "rust/crates/typed/src/erase/binding/binding_step.rs",
-    "proof::binding_step::through_timestamp": "rust/crates/typed/src/erase/binding/binding_step.rs",
     "proof::binding_step::mint_time": "rust/crates/typed/src/erase/binding/binding_step.rs",
     "proof::projection_step::needs_slices": "rust/crates/typed/src/index_projection/projection_step.rs",
     "proof::projection_step::sample_suffix": "rust/crates/typed/src/index_projection/projection_step.rs",
@@ -398,40 +395,6 @@
         }
       ]
     },
-    "w13_c06_route_shape": {
-      "defect": "Break the route shape rule by returning live && !every_place && filtered && all_times.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/erase/binding/binding_step.rs",
-          "find": "pub(crate) fn route_shape(live: bool, every_place: bool, filtered: bool, all_times: bool) -> bool {\n    live && !every_place && !filtered && all_times\n}",
-          "replace": "pub(crate) fn route_shape(live: bool, every_place: bool, filtered: bool, all_times: bool) -> bool {\n    live && !every_place && filtered && all_times\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/erase/binding/binding_step.rs",
-          "function": "route_shape",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w13_c06_scan_admitted": {
-      "defect": "Break the scan admitted rule by returning system && every_place.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/erase/binding/binding_step.rs",
-          "find": "pub(crate) fn scan_admitted(system: bool, every_place: bool) -> bool {\n    system && !every_place\n}",
-          "replace": "pub(crate) fn scan_admitted(system: bool, every_place: bool) -> bool {\n    system && every_place\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/erase/binding/binding_step.rs",
-          "function": "scan_admitted",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w13_c06_issued_version": {
       "defect": "Break the issued version rule by returning if issued <= 0 { None } else { Some(issued as u64) }.",
       "mutate": [
@@ -445,23 +408,6 @@
         {
           "file": "rust/crates/typed/src/erase/binding/binding_step.rs",
           "function": "issued_version",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w13_c06_through_timestamp": {
-      "defect": "Break the through timestamp rule by returning if version >= i64::MAX as u64 { None } else { Some(version as i64) }.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/erase/binding/binding_step.rs",
-          "find": "pub(crate) fn through_timestamp(version: u64) -> Option<i64> {\n    if version > i64::MAX as u64 { None } else { Some(version as i64) }\n}",
-          "replace": "pub(crate) fn through_timestamp(version: u64) -> Option<i64> {\n    if version >= i64::MAX as u64 { None } else { Some(version as i64) }\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/erase/binding/binding_step.rs",
-          "function": "through_timestamp",
           "category": "postcondition not satisfied"
         }
       ]

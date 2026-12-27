@@ -3,23 +3,6 @@ import RTDB.Read.FamilyIntake
 
 namespace RTDB.Link.family_member
 
-theorem link_subject_position (routes : Bool) (table part limit : Nat) :
-    subject_position routes table part limit ↔ RTDB.Read.FamilyIntake.subjectPosition routes table part limit := by
-  simp [subject_position, RTDB.Read.FamilyIntake.subjectPosition, and_assoc]
-
-theorem link_resume_table (start current : Nat) :
-    resume_table start current ↔ RTDB.Read.FamilyIntake.resumeTable start current := by
-  simp [resume_table, RTDB.Read.FamilyIntake.resumeTable]
-
-theorem link_scan_mask (opened observed : Nat) :
-    scan_mask opened observed ↔ RTDB.Read.FamilyIntake.scanMask opened observed := by
-  simp [scan_mask, RTDB.Read.FamilyIntake.scanMask]
-
-#print axioms link_subject_position
-#print axioms link_resume_table
-#print axioms link_scan_mask
-#print axioms RTDB.Read.FamilyIntake.subject_scan_boundaries
-
 theorem link_journal_roster (supplied distinct : Nat) (sameIds : Bool) :
     journal_roster supplied distinct sameIds ↔ RTDB.Read.FamilyIntake.journalRoster supplied distinct sameIds := by
   simp [journal_roster, RTDB.Read.FamilyIntake.journalRoster]
@@ -211,13 +194,7 @@ theorem link_roster_fits (retired live epoch : Nat) :
   unfold roster_fits RTDB.Read.FamilyIntake.rosterFits
   omega
 
-theorem link_revision_step (prior epoch next : Nat) :
-    revision_step prior epoch next ↔ RTDB.Read.FamilyIntake.revisionStep prior epoch next := by
-  unfold revision_step RTDB.Read.FamilyIntake.revisionStep
-  omega
-
 #print axioms link_roster_fits
-#print axioms link_revision_step
 
 theorem link_birth_slot (born epoch : Nat) (unique : Bool) :
     birth_slot born epoch unique ↔ RTDB.Read.FamilyIntake.birthSlot born epoch unique := by
@@ -232,30 +209,10 @@ theorem link_live_ancestor (sameRoot : Bool) (ancestor born : Nat) (inherited : 
       RTDB.Read.FamilyIntake.liveAncestor sameRoot ancestor born inherited := by
   simp [live_ancestor, RTDB.Read.FamilyIntake.liveAncestor, and_assoc]
 
-theorem link_completes (drained : Bool) (visits rows : Nat) :
-    completes drained visits rows ↔ RTDB.Read.FamilyIntake.completed drained visits rows := by
-  cases drained <;> simp [completes, RTDB.Read.FamilyIntake.completed]
-
-theorem link_scan_budget (visits rows bytes limit : Nat) :
-    scan_budget visits rows bytes limit ↔ RTDB.Read.FamilyIntake.funded visits rows bytes limit := by
-  simp [scan_budget, RTDB.Read.FamilyIntake.funded, and_assoc]
-
-theorem link_resume_allowed (sameRequest : Bool) (issued revision intake epoch member : Nat) (positioned : Bool) :
-    resume_allowed sameRequest issued revision intake epoch member positioned ↔
-      RTDB.Read.FamilyIntake.admitted sameRequest issued revision intake epoch member positioned := by
-  cases sameRequest <;> cases positioned <;>
-    simp [resume_allowed, RTDB.Read.FamilyIntake.admitted, and_assoc]
-
 #print axioms link_birth_slot
 #print axioms link_observed_at
 #print axioms link_live_ancestor
 #print axioms RTDB.Read.FamilyIntake.ancestor_precedes_observation
-#print axioms link_completes
-#print axioms RTDB.Read.FamilyIntake.completed_after_work
-#print axioms link_scan_budget
-#print axioms RTDB.Read.FamilyIntake.funded_after_caps
-#print axioms link_resume_allowed
-#print axioms RTDB.Read.FamilyIntake.stable_intake
 
 theorem link_needs_lease (active liveParent : Bool) :
     needs_lease active liveParent ↔ RTDB.Read.FamilyIntake.needsLease active liveParent := by

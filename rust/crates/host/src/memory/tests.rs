@@ -759,76 +759,17 @@ async fn process_probe_is_announced_served_and_stopped_with_its_ingress() {
 }
 
 #[tokio::test]
-async fn one_cell_ingress_tls_session_serves_two_authorized_pools_and_refuses_the_sni_pool() {
+async fn a_client_of_the_cell_ingress_is_refused_a_descendant_binding_probe() {
     use rtdb_adapter_api::data::v1 as data;
-    use rtdb_domain::names::PoolName;
     use super::family_ingress::{FamilyIngress, with_family_ingress};
 
-    with_family_ingress(async |FamilyIngress { authorization, channel, root_id, child_id, reader: chain, root_only, .. }| {
-        let family_channel = channel.clone();
-        let mut data_client = rtdb_adapter_api::DataClient::new(channel);
-        let pool_a = PoolName::try_from("pool-a".to_owned()).unwrap();
-        let pool_b = PoolName::try_from("pool-b".to_owned()).unwrap();
-        let query = data::ReadRequest {
-            database: "family-root".into(),
-            identity: Some(data::read_request::Identity::DatabaseId(root_id.0.as_bytes().to_vec().into())),
-            queries: vec![data::Query {
-                predicate: Some(data::Predicate {
-                    table: Some(rtdb_adapter_api::typed::table_to_wire(&rtdb_typed::erase::binding::table())),
-                    families: vec![bytes::Bytes::from_static(b"bindings")],
-                    ..Default::default()
-                }),
-                shape: Some(data::query::Shape::FamilySubjects(data::query::FamilySubjects {
-                    subject: bytes::Bytes::from_static(&[5; 32]),
-                    limit: 1,
-                    after: Default::default(),
-                    work_budget: Some(data::WorkBudget { member_visits: 256, rows_scanned: 1 }),
-                })),
-                ..Default::default()
-            }],
-            ..Default::default()
-        };
-        let family_read = |capability: &rtdb_trust::capability::Chain| {
-            let mut call = with_chain(query.clone(), capability);
-            call.metadata_mut().insert("authorization", authorization.parse().unwrap());
-            call.metadata_mut().append("x-rtdb-require", "typed.family-subject-hits".parse().unwrap());
-            rtdb_wire::grpc::pool::target(&mut call, &pool_a);
-            call
-        };
-        let refused = match data_client.read(family_read(&root_only)).await {
-            Err(status) => status,
-            Ok(mut response) => response.get_mut().message().await.unwrap_err(),
-        };
-        assert_eq!(refused.code(), tonic::Code::PermissionDenied);
-        let mut pages = data_client.read(family_read(&chain)).await.unwrap().into_inner();
-        let response = pages.message().await.unwrap().unwrap();
-        assert!(matches!(response.outcome, Some(data::read_reply::Outcome::Page(page)) if page.complete));
-        assert!(pages.message().await.unwrap().is_none());
-        let mut budgeted = family_read(&chain);
-        let Some(data::query::Shape::FamilySubjects(scan)) = &mut budgeted.get_mut().queries[0].shape else { unreachable!() };
-        scan.work_budget.as_mut().unwrap().member_visits = 1;
-        let mut pages = data_client.read(budgeted).await.unwrap().into_inner();
-        let response = pages.message().await.unwrap().unwrap();
-        let Some(data::read_reply::Outcome::Page(page)) = response.outcome else { panic!("expected a budgeted page") };
-        assert!(!page.complete);
-        assert!(matches!(page.answers[0].answer.as_ref(), Some(data::answer::Answer::FamilySubjects(found))
-            if found.hits.is_empty() && !found.next.is_empty()));
-        assert!(pages.message().await.unwrap().is_none());
-
-        let mut step = with_chain(data::FamilyMemberPageRequest {
-            query: Some(query.clone()),
-            routed: Some(data::RoutedFamilyMember {
-                root: root_id.0.as_bytes().to_vec().into(),
-                member: child_id.0.as_bytes().to_vec().into(),
-                authorized_pool: pool_a.as_str().to_owned(),
-            }),
-            ..Default::default()
-        }, &chain);
-        step.metadata_mut().insert("authorization", authorization.parse().unwrap());
-        rtdb_wire::grpc::pool::target_family_member(&mut step, &pool_b, &pool_a);
-        let refused = rtdb_adapter_api::FamilyClient::new(family_channel).family_member_page(step).await.unwrap_err();
-        assert_eq!(refused.code(), tonic::Code::PermissionDenied, "a client of the ingress reads a family only by a Read");
-        drop(data_client);
+    with_family_ingress(async |FamilyIngress { authorization, channel, writer, .. }| {
+        let mut client = rtdb_adapter_api::FamilyClient::new(channel);
+        let mut call = with_chain(data::DescendantBindingProbeRequest::default(), &writer);
+        call.metadata_mut().insert("authorization", authorization.parse().unwrap());
+        rtdb_wire::grpc::pool::target(&mut call, &"pool-a".to_owned().try_into().unwrap());
+        let refused = client.descendant_binding_probe(call).await.unwrap_err();
+        assert_eq!(refused.code(), tonic::Code::PermissionDenied, "only a node of the pool asks about a family member");
     }).await;
 }
 

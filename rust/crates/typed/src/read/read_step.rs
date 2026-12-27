@@ -108,19 +108,6 @@ pub fn restricts_primary(points: bool, narrowed: Option<bool>) -> bool {
     points || matches!(narrowed, Some(true))
 }
 
-/// Whether a binding-candidate page request satisfies its system-table and single-place preconditions.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (is_binding_table && !valid_time && places_len == 1 && families_empty),
-))]
-pub fn admits_binding_candidate_query(
-    is_binding_table: bool,
-    valid_time: bool,
-    places_len: usize,
-    families_empty: bool,
-) -> bool {
-    is_binding_table && !valid_time && places_len == 1 && families_empty
-}
-
 /// Whether `next` replaces `held` as the reported stage failure: a `Final` failure beats `Waits`,
 /// and anything beats `None`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -248,19 +235,6 @@ pub fn check_membership_table(
     } else {
         MembershipTableCheck::Valid
     }
-}
-
-/// Bounded work allowance for a binding-candidate page: `min(requested, max_work)`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out <= max_work,
-        out <= requested as usize,
-        (requested as usize) <= max_work ==> out == requested as usize,
-        (requested as usize) > max_work ==> out == max_work,
-))]
-pub fn bounded_subject_work(requested: u32, max_work: usize) -> usize {
-    let req = requested as usize;
-    if req <= max_work { req } else { max_work }
 }
 
 /// Whether a `ReadBinding` coverage window collapses to the unbounded full cell range.

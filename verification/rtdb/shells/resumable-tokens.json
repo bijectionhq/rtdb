@@ -1,13 +1,6 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/adapter-server/src/protocol/decode/data.rs"],
-      "require": {
-        "only a single live family without a section receives family credit": "let first = self\\.queries\\.first\\(\\);\\s*let family = first\\.and_then\\(\\|query\\| match &query\\.shape \\{\\s*Some\\(proto::query::Shape::FamilySubjects\\(scan\\)\\) => Some\\(\\(query, scan\\)\\),\\s*_ => None,\\s*\\}\\);\\s*let has_section = first\\.is_some_and\\(\\|query\\| query\\.section_after\\.is_some\\(\\)\\);\\s*if data_step::read_uses_family_resume\\(self\\.queries\\.len\\(\\), has_section, family\\.is_some\\(\\)\\)\\s*&& let Some\\(\\(query, scan\\)\\) = family\\s*\\{\\s*return family_resume_bytes\\(query, scan\\);\\s*\\}\\s*section_resume_bytes\\(&self\\.queries\\)",
-        "family credit measures the bounded field and both delimiter deltas": "if !data_step::family_cursor_len_valid\\(scan\\.after\\.len\\(\\), MAX_FAMILY_SUBJECT_CURSOR_BYTES\\) \\{ return 0; \\}\\s*let field_bytes = prost::encoding::bytes::encoded_len\\(3, &scan\\.after\\);\\s*let scan_bytes = scan\\.encoded_len\\(\\);\\s*let scan_extra = field_bytes \\+ prost::length_delimiter_len\\(scan_bytes\\)\\s*- prost::length_delimiter_len\\(scan_bytes - field_bytes\\);\\s*let query_bytes = query\\.encoded_len\\(\\);\\s*scan_extra \\+ prost::length_delimiter_len\\(query_bytes\\)\\s*- prost::length_delimiter_len\\(query_bytes - scan_extra\\)\\s*\\}"
-      }
-    },
-    {
       "paths": [
         "rust/crates/cell-records/src/records.rs"
       ],

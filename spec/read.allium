@@ -1035,7 +1035,7 @@ entity TypedRead {
     -- The invalidation exposes no row, score or posting data.
     -- A recorded answer returns a fixed-width authenticated handle to its retained cut, dependency ranges, authority and answer digest.
     -- Embedded reads publish held records only for observations returned to the caller, including fused components.
-    -- A refused or cancelled batch publishes none, and internal family subject scans resume by keyset and ceiling alone.
+    -- A refused or cancelled batch publishes none.
     -- Exhausting a page neither consumes earlier observation handles nor prevents the final page from issuing its own.
     -- The caller echoes the separately authenticated replay recipe, whose digest the held record binds.
     -- Membership replay reads the held registry ranges under their original valid window and effective authority.
@@ -1619,7 +1619,7 @@ entity SealedSnapshotRead {
 -- A relay preserves the serving peer's reported maximum.
 -- Every footprint on a ReadPage repeats the page's custody observation exactly, including the horizon of NoneThrough.
 -- Two different observations that each cover the cut are still a disagreement. This applies with or without a certificate.
--- Only a nonempty page solely of family subjects may omit its cut. An observed version zero is distinct from observing none.
+-- Every ReadPage names its cut. An observed version zero is distinct from observing none.
 -- A refused or undeliverable read reports no rows returned.
 -- For an indexed place set, QueryWork.member_roots counts distinct admitted destinations before data matching or pagination.
 -- A destination with no matching data still contributes one, and duplicate grants to the same destination contribute one together.
@@ -2224,7 +2224,6 @@ entity RelayedRead {
     -- Missing boot evidence or a replacement clock refuses delivery, even with numerically ordered samples.
     -- The exclusive deadline is bounded by the carried witness, the peer credential on that witness and thirty seconds from the local sample.
     -- A missing, ambiguous, malformed or past witness cannot release a page.
-    -- On a cross-pool family scan, ingress spends the target member release and the home pool release on the same client stream.
     forwarded_page: Boolean
     has_live_serving_deadline: Boolean
     downstream_deadline_installed: Boolean
@@ -2317,7 +2316,6 @@ entity FollowedRead {
     -- The adapter decodes each live read's database, selected cut, evidence and queries once and uses that selection for local routing and reply checks.
     -- Read admits at most 4 MiB of encoded protobuf apart from admitted cursor fields, including every explicit place and family selector.
     -- R83: the cursor allowance admits a maximum sealed section token and its framing alongside a full query budget.
-    -- A family subject Read uses the same allowance for its sealed continuation and its enclosing lengths.
     -- Unknown or discarded wire fields count toward the request budget.
     -- The same byte budget limits the sealed recipe returned for an ordered answer guard, including the recipe's authentication framing.
     -- The wire byte count includes fields discarded by protobuf decoding.
@@ -2869,7 +2867,7 @@ surface ReadSurface {
 -- The critical placed dependency arm refuses typed before any client floor changes.
 -- An expired cursor projects the captured restore.
 -- It omits the cap instant at position zero and at an untimed positive position.
--- Clients refuse an unsupported critical placed dependency before exposing a witness invalidation, place census, family member page or refusal to the caller.
+-- Clients refuse an unsupported critical placed dependency before exposing a witness invalidation, place census or refusal to the caller.
 -- This includes refusal details carried by gRPC status and each examined registry owner within a refusal.
 -- Refusals include each examined registry owner and the observation accumulated before refusal.
 
@@ -2880,7 +2878,7 @@ surface ReadSurface {
 -- The Exact opening tag and bytes are unchanged.
 -- The strict scan proves its completed window under the pool's signed bindings to the exact cut and original query.
 -- A resumed strict scan keeps its authenticated window and cursor on the Home line.
--- A family member page fixes its ceiling and evaluates the caller's signed delegation and the member audience, catalog and labels before reading at that cut.
+-- A descendant binding probe evaluates the caller's signed delegation and the member audience, catalog and labels before it reads at the member's head.
 -- The member's audience and the caller's coverage are judged before its disposal, route and head are read, so a caller who may not read the member hears the same refusal wherever the member stands.
 -- Base owner evidence joins the retained register at its certified cut with the current admitted family mask.
 -- The reader observes the examined dependency before releasing either a page or a refusal.
@@ -3120,7 +3118,7 @@ entity ReadWithVersions {
 -- The opening's witnessed_lo_micros is at least the lower end of that same round, so a caller learns a time that has passed from an idle database too.
 -- `Database::witnessed_time` of both clients is this bound, and it is an error where there is neither a round nor a folded floor.
 -- This upper bound on the opening start is independent of the folded floor and is never reusable for a later opening.
--- With a fleet observation, every cut-bearing `ReadPage` (including Genesis reads, ordinary committed reads with zero idle beacons, `ReadWithEpoch`, `StrictScan`, speculative reads, and reads of a sealed database) and every `PlaceCensusReply` carries conservative X-7 `ClockBoundsEvidence` derived from `DatabaseLog::fleet_clock_bounds()` (`policy_floor ∪ observed_clock_bounds`), sealed by the pool's `PoolSigner` under `"rtdb.data.v1/clock-bounds/v1"` binding `(activation, cell, pool, database_id, cut_position, cut_time_micros, bounds)` on capability routes and left unsealed on configured-principal routes. Capability routes fail closed (`Unavailable`) if bounds or the pool signer are absent or invalid; cut-less `FamilySubjects` pages carry no cut or clock-bounds evidence.
+-- With a fleet observation, every cut-bearing `ReadPage` (including Genesis reads, ordinary committed reads with zero idle beacons, `ReadWithEpoch`, `StrictScan`, speculative reads, and reads of a sealed database) and every `PlaceCensusReply` carries conservative X-7 `ClockBoundsEvidence` derived from `DatabaseLog::fleet_clock_bounds()` (`policy_floor ∪ observed_clock_bounds`), sealed by the pool's `PoolSigner` under `"rtdb.data.v1/clock-bounds/v1"` binding `(activation, cell, pool, database_id, cut_position, cut_time_micros, bounds)` on capability routes and left unsealed on configured-principal routes. Capability routes fail closed (`Unavailable`) if bounds or the pool signer are absent or invalid.
 -- A stateless analytical reader (`StatelessAnalyticalReader`) opens any retained cut directly from shared sealed storage (`UnitStore` + `rtdb-read-tiers`) under a dedicated analytical memory budget and isolated `BufferPool` cache budget, never contending with or evicting an OLTP writer's RAM budget.
 -- On a `StatelessAnalytical` node with no pre-attached writer catalog, `StatelessAnalyticalPort` authorizes pool databases on demand and opens each read as a `CutView` through `CutViews` and `Node::admit_analytical_statement`, re-verifying birth identity and caller `AnswerRelease` on every delivered batch.
 -- Such a node runs only under an analytical reader certificate (`PoolRole::AnalyticalReader`), which starts nothing else and sends no cell act.

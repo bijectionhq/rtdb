@@ -31,7 +31,6 @@
     "proof::retention_w29_step::receipt_stays": "rust/crates/typed-memory/src/memory/retention/retention_w29_step.rs",
     "proof::retention_w29_step::raises_frozen_floor": "rust/crates/typed-memory/src/memory/retention/retention_w29_step.rs",
     "proof::retention_w29_step::pin_restores": "rust/crates/typed-memory/src/memory/retention/retention_w29_step.rs",
-    "proof::adapter_read_w29_step::is_nearest": "rust/crates/database/src/feeds/adapter_read/adapter_read_w29_step.rs",
     "proof::adapter_read_w29_step::splits_places": "rust/crates/database/src/feeds/adapter_read/adapter_read_w29_step.rs",
     "proof::adapter_read_w29_step::keeps_primary_walk": "rust/crates/database/src/feeds/adapter_read/adapter_read_w29_step.rs",
     "proof::adapter_read_w29_step::leaves_id_order": "rust/crates/database/src/feeds/adapter_read/adapter_read_w29_step.rs",
@@ -317,23 +316,6 @@
         {
           "file": "rust/crates/typed-memory/src/memory/retention/retention_w29_step.rs",
           "function": "pin_restores",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w29_c05_adapter_read_is_nearest": {
-      "defect": "Never takes the first place.",
-      "mutate": [
-        {
-          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w29_step.rs",
-          "find": "        None => true,\n",
-          "replace": "        None => false,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w29_step.rs",
-          "function": "is_nearest",
           "category": "postcondition not satisfied"
         }
       ]

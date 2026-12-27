@@ -3,7 +3,7 @@
 use std::cmp::Ordering;
 
 use crate::{
-    family_step as family, health_step as health, held_judgement_step as held, place_step as place,
+    health_step as health, held_judgement_step as held, place_step as place,
     head_access_step as route, counts as stability,
 };
 use vstd::prelude::*;
@@ -38,17 +38,6 @@ proof fn a_box_of_one_corpus_has_one_average(length: i128, documents: i128)
         ends.0 == ends.1
     }),
 {
-}
-
-/// One place in a header does not spell two features.
-proof fn a_name_spells_one_feature(names: Seq<u8>, start: int, stop: int, one: Seq<u8>, other: Seq<u8>)
-    requires family::spells(names, start, stop, one), family::spells(names, start, stop, other),
-    ensures one =~= other,
-{
-    assert forall|i: int| 0 <= i < one.len() implies one[i] == other[i] by {
-        assert(names[start + i] == one[i]);
-        assert(names[start + i] == other[i]);
-    }
 }
 
 fn leaving_after_a_join_restores_the_cursor(count: usize, capacity: usize) {

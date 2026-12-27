@@ -1,28 +1,16 @@
 //! Passive family directory. A caller holds one exclusive turn through a decision and
-//! publishes the heads it changed together. Intake cursors retain an epoch, not a roster.
+//! publishes the heads it changed together.
 
-use std::{collections::{BTreeMap, BTreeSet, VecDeque}, ops::Bound::{Excluded, Included}, time::Duration};
+use std::{collections::{BTreeMap, BTreeSet, VecDeque}, time::Duration};
 
 use bincode::Options;
-use rtdb_index::read_token::TokenPayload;
-use rtdb_read_token::TokenSealer;
-use sha2::{Digest as _, Sha256};
-use rtdb_typed::{
-    erase::{binding::{MemberSubjectPosition, SubjectGrant, SubjectHit, SubjectPage}, member_reply::{Next, Reply, completes, routed, rows_left}},
-    filter::Predicate,
-    query::effective_limit,
-};
-use {rtdb_value::{codec::{CanonicalCodec, image}, error::{Anomaly, IncorrectKind, Kind}, order_time::OrderTime, timestamp::Timestamp}, rtdb_domain::scope::ScopeFilter};
+use rtdb_value::{codec::{CanonicalCodec, image}, error::{Anomaly, IncorrectKind, Kind}, order_time::OrderTime, timestamp::Timestamp};
 
 use std::sync::{Arc, Mutex, Weak};
 use super::{ForkShare, LocalClock, MemoryDatabase, retention_step};
 use transition::{FamilyCut, ForkClosure, Retirement, StoredRetirement};
-use super::family_step::{self, HeadEdit, Resume, ScanStep, TerminalHold};
-use stored::CursorHeader;
+use super::family_step::{self, HeadEdit, TerminalHold};
 use family_w30_step::{Shape, Standing};
-
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod stored;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod family_w30_step;
@@ -227,9 +215,8 @@ pub struct FamilySet<A: FamilyWriters> {
     logical_cursor: Option<(i64, Id)>,
     roots: BTreeMap<Id, BTreeMap<u64, Id>>,
     // Every retired identity is permanently fenced. Only a born member
-    // names a lineage and consumes a birth epoch and a root revision.
+    // names a lineage and consumes a birth epoch.
     retired: BTreeMap<Id, Retirement>,
-    revisions: BTreeMap<Id, u64>,
 }
 
 /// Directory visibility is independent of family membership and history leases.
@@ -618,19 +605,6 @@ impl<A: FamilyWriters> FamilySet<A> {
 
     pub fn root(&self, id: Id) -> Option<Id> { Some(self.members.get(&id)?.root) }
 
-    /// Whether `id` is currently the active root of its family: either the
-    /// founder itself (`member.root == id`) or an attached `ForkKind::Continue`
-    /// replacement whose predecessors have all retired.
-    pub fn is_family_root(&self, id: Id) -> bool {
-        let Some(member) = self.members.get(&id) else { return false };
-        if member.root == id {
-            return true;
-        }
-        matches!(member.origin, Origin::Fork { kind: ForkKind::Continue, .. })
-            && member.origin.route().published()
-            && member.ancestors.iter().all(|ancestor| !self.members.contains_key(ancestor))
-    }
-
     pub fn birth(&self, id: Id) -> Option<u64> { Some(self.members.get(&id)?.born) }
 
     pub fn route(&self, id: Id) -> Option<MemberRoute> { Some(self.members.get(&id)?.origin.route()) }
@@ -717,10 +691,7 @@ impl<A: FamilyWriters> FamilySet<A> {
     /// Remove one member, keeping descendants reachable even if a direct parent retires.
     fn retire_as(&mut self, id: Id, closure: Option<ForkClosure>) -> bool {
         let std::collections::btree_map::Entry::Occupied(slot) = self.members.entry(id) else { return false };
-        let revision = self.revisions.entry(slot.get().root).or_default();
-        let Some(next) = family_step::next_revision(*revision, self.epoch) else { return false };
         let member = slot.remove();
-        *revision = next;
         self.retired.insert(id, member.retirement(closure));
         self.leave_roster(id, &member);
         true
@@ -827,7 +798,7 @@ impl<A: FamilyWriters> FamilySet<A> {
         if !family_step::roster_fits(born as u64, members.len() as u64, epoch) { return Err(bad()); }
         let mut index = Self { epoch, ..Self::default() };
         for (id, stored) in retired { index.reopen_retired(id, stored).ok_or_else(bad)?; }
-        index.count_revisions().ok_or_else(bad)?;
+        if index.retired.values().any(|entry| entry.root().is_some_and(|root| index.retired_unborn(root))) { return Err(bad()); }
         let mut births = BTreeSet::new();
         for stored in members {
             let first = births.insert(stored.2);
@@ -852,17 +823,6 @@ impl<A: FamilyWriters> FamilySet<A> {
         let origin = self.reopen_origin(id, root, &ancestors, first, origin)?;
         self.roots.entry(root).or_default().insert(born, id);
         self.members.insert(id, Member { origin, authority: Authority::Unbound, root, born, ancestors, heads });
-        Some(())
-    }
-
-    /// Each retired member advanced the revision of its root once.
-    fn count_revisions(&mut self) -> Option<()> {
-        let roots: Vec<Id> = self.retired.values().filter_map(|entry| entry.root()).collect();
-        for root in roots {
-            if self.retired_unborn(root) { return None; }
-            let revision = self.revisions.entry(root).or_default();
-            *revision = family_step::next_revision(*revision, self.epoch)?;
-        }
         Some(())
     }
 
@@ -1079,254 +1039,6 @@ impl MemoryDatabase {
         state.time = Some(stamp);
         child.publish(position, state, super::Effects::default(), &super::ancestry::Step::Control);
         Ok(child)
-    }
-}
-
-pub struct SubjectRequest<'a> {
-    pub routes: &'a Predicate,
-    pub subject: [u8; 32],
-    pub scope: &'a ScopeFilter,
-    pub after: Option<&'a [u8]>,
-    pub grant: SubjectGrant,
-    pub member_bytes: usize,
-    pub cursor_bytes: usize,
-}
-
-struct SubjectCursor;
-
-impl TokenPayload for SubjectCursor {
-    const PURPOSE: &'static str = "rtdb.typed-memory/family-subject/v2";
-    const MAX_BYTES: usize = 8 * rtdb_typed::model::MAX_KEY_BYTES + 512;
-
-    fn invalid() -> Anomaly { invalid("Invalid family cursor") }
-}
-
-impl SubjectCursor {
-    fn write_body<E>(
-        context: [u8; 32], revision: u64, intake: u64, current: u64, position: &Option<MemberSubjectPosition>,
-    ) -> Result<Vec<u8>, ScanError<E>> {
-        let mut bytes = image(&CursorHeader {
-            context, revision: revision.to_le_bytes(), intake: intake.to_le_bytes(), member: current.to_le_bytes(),
-        });
-        bincode::serialize_into(&mut bytes, position).map_err(|_| ScanError::InvalidCursor)?;
-        Ok(bytes)
-    }
-
-    fn read_body<E>(bytes: &[u8]) -> Result<(CursorHeader, Option<MemberSubjectPosition>), ScanError<E>> {
-        let (header, tail) = CursorHeader::restore(bytes).map_err(|_| ScanError::InvalidCursor)?;
-        let position = bincode::DefaultOptions::new().with_fixint_encoding().reject_trailing_bytes()
-            .with_limit(tail.len() as u64).deserialize(tail).map_err(|_| ScanError::InvalidCursor)?;
-        Ok((header, position))
-    }
-}
-
-#[derive(Debug)]
-pub struct ScanFailure<E> {
-    pub error: ScanError<E>,
-    pub custody_edep: Option<u64>,
-}
-
-#[derive(Debug)]
-pub enum ScanError<E> {
-    InvalidCursor,
-    Retired(Id),
-    Member(E),
-    Database(Anomaly),
-}
-
-pub struct FamilyPage {
-    pub rows_scanned: u32,
-    pub hits: Vec<SubjectHit>,
-    pub next: Option<Vec<u8>>,
-    pub custody_edep: Option<u64>,
-}
-
-impl<A: FamilyWriters> FamilySet<A> {
-    /// Start at the current cohort, then use that exact epoch across every page.
-    /// The caller admits each selected member under its own policy before any rows are read.
-    /// A removed member's continuation can never become a position in the next member.
-    pub async fn subjects<'a, E>(
-        &self, root: &MemoryDatabase, request: SubjectRequest<'_>,
-        mut admit: impl FnMut(Id, u64) -> Result<&'a MemoryDatabase, E>,
-    ) -> Result<FamilyPage, ScanFailure<E>> {
-        let mut cover = None;
-        self.visit(root, request, &mut admit, &mut cover).await
-            .map_err(|error| ScanFailure { error, custody_edep: cover })
-    }
-
-    async fn visit<'a, E>(
-        &self, root: &MemoryDatabase, request: SubjectRequest<'_>,
-        admit: &mut impl FnMut(Id, u64) -> Result<&'a MemoryDatabase, E>, observed: &mut Option<u64>,
-    ) -> Result<FamilyPage, ScanError<E>> {
-        let SubjectRequest { routes, subject, scope, after, grant, member_bytes, cursor_bytes } = request;
-        let (family_root, roster) = self.scanned_roster(root.id, grant, member_bytes).map_err(ScanError::Database)?;
-        let binding = bincode::serialize(&(root.id, routes, subject, scope)).map_err(|_| ScanError::InvalidCursor)?;
-        let seal = CursorSeal {
-            sealer: TokenSealer::new(root.id), key: &root.key, context: Sha256::digest(binding).into(),
-            revision: self.revisions.get(&family_root).copied().unwrap_or_default(), cursor_bytes,
-        };
-        let read = MemberRead { routes, subject, scope, limit: grant.hits(), member_bytes };
-        let place = match after {
-            Some(after) => seal.resume(root.id, self.epoch, after)?,
-            None => ScanPlace { intake: self.epoch, current: 0, position: None },
-        };
-        self.check_member(root).map_err(ScanError::Database)?;
-        let mut scan = FamilyScan { place, visits: grant.visits(), rows: grant.rows(), hits: Vec::new() };
-        let drained = loop {
-            if let Some(drained) = self.visit_member(&read, roster, &mut scan, admit, observed).await? { break drained; }
-        };
-        let next = if completes(drained, scan.visits, scan.rows) { None } else { Some(seal.seal(&scan.place)?) };
-        Ok(FamilyPage { rows_scanned: grant.rows() - scan.rows, hits: scan.hits, next, custody_edep: *observed })
-    }
-
-    /// The family root and members of a family by birth, for a scan that its grant funds.
-    fn scanned_roster(&self, id: Id, grant: SubjectGrant, member_bytes: usize) -> Result<(Id, &BTreeMap<u64, Id>), Anomaly> {
-        let family_root = self.root(id).filter(|_| self.is_family_root(id))
-            .ok_or_else(|| invalid("The database is not a family root"))?;
-        let roster = self.roots.get(&family_root)
-            .ok_or_else(|| invalid("The database is not a family root"))?;
-        if !family_step::scan_budget(grant.visits(), grant.rows(), member_bytes, grant.hits()) {
-            return Err(invalid("Empty family scan budget"));
-        }
-        Ok((family_root, roster))
-    }
-
-    /// Reads one page of the next member. The answer says whether the scan ends here, and then whether it drained the family.
-    async fn visit_member<'a, E>(
-        &self, read: &MemberRead<'_>, roster: &BTreeMap<u64, Id>, scan: &mut FamilyScan,
-        admit: &mut impl FnMut(Id, u64) -> Result<&'a MemoryDatabase, E>, observed: &mut Option<u64>,
-    ) -> Result<Option<bool>, ScanError<E>> {
-        let Some(funded) = std::num::NonZeroU32::new(scan.rows) else { return Ok(Some(false)) };
-        let Some((born, id)) = scan.place.next_in(roster) else { return Ok(Some(scan.place.position.is_none())) };
-        let ceiling = self.head_at(id, scan.place.intake).ok_or(ScanError::Retired(id))?;
-        let database = admit(id, ceiling).map_err(ScanError::Member)?;
-        if database.id != id { return Err(ScanError::Database(invalid("Family read selected another database"))); }
-        self.check_member(database).map_err(ScanError::Database)?;
-        let prior = scan.place.advance(born);
-        let page = read.page(database, ceiling, prior, funded, observed).await.map_err(ScanError::Database)?;
-        scan.rows = rows_left(scan.rows, page.rows_scanned)
-            .ok_or_else(|| ScanError::Database(invalid("Exceeded the family scan allowance")))?;
-        scan.place.position = page.next;
-        scan.hits = page.hits;
-        Ok(scan.settle(roster))
-    }
-}
-
-/// What a scan asks of every member that it visits.
-struct MemberRead<'r> {
-    routes: &'r Predicate,
-    subject: [u8; 32],
-    scope: &'r ScopeFilter,
-    limit: u32,
-    member_bytes: usize,
-}
-
-impl MemberRead<'_> {
-    /// One page of a member that answers exactly this read. Its custody bound counts even if the read fails.
-    async fn page(
-        &self, database: &MemoryDatabase, ceiling: u64, prior: Option<MemberSubjectPosition>, funded: std::num::NonZeroU32,
-        observed: &mut Option<u64>,
-    ) -> Result<SubjectPage, Anomaly> {
-        let page = database
-            .family_subject_member_page(self.routes, self.subject, Some(ceiling), self.limit, prior.clone(), self.scope, self.member_bytes, funded)
-            .await.map_err(|error| {
-                *observed = (*observed).max(error.cover);
-                error.reason
-            })?;
-        *observed = (*observed).max(page.custody_edep);
-        if !routed(self.reply(database.id, &page, &prior), Some(ceiling), page.rows_scanned, funded.get(), effective_limit(self.limit)) {
-            return Err(invalid("Family page did not answer the selected member"));
-        }
-        Ok(page)
-    }
-
-    /// The caller selected the member by the identity of the database that it reads.
-    fn reply(&self, id: Id, page: &SubjectPage, prior: &Option<MemberSubjectPosition>) -> Reply {
-        Reply {
-            of_member: true, ceiling: page.ceiling,
-            hits: page.hits.len(), hits_fit: page.hits.iter().all(|hit| {
-                hit.member_database_id.0 == id && self.routes.admits_place(&hit.place)
-            }),
-            next: if page.next.is_none() { Next::End } else if page.next == *prior { Next::Stuck } else { Next::Further },
-        }
-    }
-}
-
-/// The epoch that a scan keeps over all of its pages, and the member and position that it stands at.
-struct ScanPlace {
-    intake: u64,
-    current: u64,
-    position: Option<MemberSubjectPosition>,
-}
-
-impl ScanPlace {
-    /// The next member born no later than the scan. A position stays with its own member.
-    fn next_in(&self, roster: &BTreeMap<u64, Id>) -> Option<(u64, Id)> {
-        let lower = if self.position.is_some() { Included(self.current) } else { Excluded(self.current) };
-        roster.range((lower, Included(self.intake))).next().map(|(&born, &id)| (born, id))
-    }
-
-    /// Moves to the member born at `born`, and gives the position back if the scan already stood there.
-    fn advance(&mut self, born: u64) -> Option<MemberSubjectPosition> {
-        let same = std::mem::replace(&mut self.current, born) == born;
-        self.position.take().filter(|_| same)
-    }
-}
-
-/// One scan under its grant, whose visits and rows only fall.
-struct FamilyScan {
-    place: ScanPlace,
-    visits: u32,
-    rows: u32,
-    hits: Vec<SubjectHit>,
-}
-
-impl FamilyScan {
-    /// Whether the scan ends after a visit, and then whether no member is left.
-    fn settle(&mut self, roster: &BTreeMap<u64, Id>) -> Option<bool> {
-        match family_step::after_visit(self.visits, self.hits.len(), self.place.position.is_some()) {
-            ScanStep::Resume => Some(false),
-            ScanStep::CheckRoster(left) => {
-                self.visits = left;
-                Some(self.place.next_in(roster).is_none())
-            }
-            ScanStep::Visit(left) => {
-                self.visits = left;
-                None
-            }
-        }
-    }
-}
-
-/// What binds a cursor: the request, the revision of the family and the key of its root.
-struct CursorSeal<'r> {
-    sealer: TokenSealer,
-    key: &'r [u8; 32],
-    context: [u8; 32],
-    revision: u64,
-    cursor_bytes: usize,
-}
-
-impl CursorSeal<'_> {
-    fn resume<E>(&self, root: Id, epoch: u64, after: &[u8]) -> Result<ScanPlace, ScanError<E>> {
-        if after.len() > self.cursor_bytes { return Err(ScanError::InvalidCursor); }
-        let bytes = self.sealer.open::<SubjectCursor>(0, self.key, after).map_err(|_| ScanError::InvalidCursor)?;
-        let (header, position) = SubjectCursor::read_body(bytes.as_slice())?;
-        let issued = u64::from_le_bytes(header.revision);
-        let intake = u64::from_le_bytes(header.intake);
-        let current = u64::from_le_bytes(header.member);
-        match family_step::resume_scan(header.context == self.context, issued, self.revision, intake, epoch, current, position.is_some()) {
-            Resume::Invalid => Err(ScanError::InvalidCursor),
-            Resume::Retired => Err(ScanError::Retired(root)),
-            Resume::Admit => Ok(ScanPlace { intake, current, position }),
-        }
-    }
-
-    fn seal<E>(&self, place: &ScanPlace) -> Result<Vec<u8>, ScanError<E>> {
-        let body = SubjectCursor::write_body(self.context, self.revision, place.intake, place.current, &place.position)?;
-        let bytes = self.sealer.seal::<SubjectCursor>(0, self.key, &body).map_err(ScanError::Database)?.into_bytes();
-        if bytes.len() > self.cursor_bytes { return Err(ScanError::Database(invalid("Family cursor exceeds its budget"))); }
-        Ok(bytes)
     }
 }
 
@@ -1757,7 +1469,7 @@ mod tests {
     }
 
     #[test]
-    fn a_retirement_spends_one_birth_and_preserves_its_revision_on_reopen() {
+    fn a_retirement_spends_one_birth_across_a_reopen() {
         let (root, child) = ([1; 16], [2; 16]);
         let mut directory = Families::default();
         directory.begin().unwrap().birth(root, None, 0).unwrap();
@@ -1767,44 +1479,11 @@ mod tests {
         assert!(directory.retire(root));
         assert!(!directory.retire(root));
         let mut opened = Families::reopen(&directory.snapshot().unwrap()).unwrap();
-        assert_eq!(opened.revisions.get(&root), Some(&1));
         assert_eq!(opened.root(child), Some(root));
         assert!(opened.retire(child));
-        assert_eq!(opened.revisions.get(&root), Some(&2));
         assert_eq!(opened.epoch(), 2);
         let bad: Snapshot = (1, opened.retired.into_iter().map(|(id, entry)| (id, entry.store())).collect(), vec![], WriterMode::Standalone);
         assert!(Families::reopen(&bincode::serialize(&bad).unwrap()).is_err());
-    }
-
-    #[test]
-    fn family_cursor_coordinates_end_at_the_exact_member_position_boundary() {
-        use rtdb_typed::read::SubjectCandidatePosition;
-        let context = [0x42; 32];
-        let revision = u64::MAX;
-        let intake = 0x0102_0304_0506_0708_u64;
-        let current = 0x1122_u64;
-        for key in [
-            None,
-            Some(MemberSubjectPosition { table: 1, ..Default::default() }),
-            Some(MemberSubjectPosition {
-                table: 0, part: 0,
-                after: Some(SubjectCandidatePosition { suffix: vec![3, 0], place: vec![0, 1, 0] }),
-            }),
-        ] {
-            let mut bytes = SubjectCursor::write_body::<()>(context, revision, intake, current, &key).unwrap();
-            assert_eq!(bytes, bincode::serialize(&(context, revision, intake, current, &key)).unwrap());
-            let (header, position) = SubjectCursor::read_body::<()>(&bytes).unwrap();
-            assert_eq!(header.context, context);
-            assert_eq!(u64::from_le_bytes(header.revision), revision);
-            assert_eq!(u64::from_le_bytes(header.intake), intake);
-            assert_eq!(u64::from_le_bytes(header.member), current);
-            assert_eq!(position, key);
-            for end in 0..bytes.len() {
-                assert!(matches!(SubjectCursor::read_body::<()>(&bytes[..end]), Err(ScanError::InvalidCursor)));
-            }
-            bytes.push(0);
-            assert!(matches!(SubjectCursor::read_body::<()>(&bytes), Err(ScanError::InvalidCursor)));
-        }
     }
 
     #[test]
@@ -2017,37 +1696,5 @@ mod tests {
         copy.trim(root, 3).unwrap();
         assert_eq!(copy.head_at(root, old), None);
         assert_eq!(copy.head_at(root, intake), Some(3));
-    }
-
-    #[test]
-    fn a_continuing_successor_becomes_the_family_root_after_predecessor_retirement() {
-        let (root, replacement, branch) = ([1; 16], [2; 16], [3; 16]);
-        let mut db = MemoryDatabase::create(root, [7; 32]);
-        let mut directory = Families::default();
-        directory.register_root(&db, None).unwrap();
-        let next = directory.fork(&db, 0, KeptCopy { id: replacement, token_key: [8; 32] }, ForkShare::Continue).unwrap();
-        let child = directory.fork(&db, 0, KeptCopy { id: branch, token_key: [9; 32] }, ForkShare::Branch(None)).unwrap();
-        assert!(directory.is_family_root(root));
-        assert!(!directory.is_family_root(replacement));
-        assert!(!directory.is_family_root(branch));
-
-        directory.attach_fork(&next).unwrap();
-        directory.attach_fork(&child).unwrap();
-        assert!(!directory.is_family_root(replacement));
-
-        let grant = SubjectGrant::new(8, 8, 4).unwrap();
-        assert!(directory.scanned_roster(replacement, grant, 1 << 20).is_err());
-        assert!(directory.scanned_roster(branch, grant, 1 << 20).is_err());
-
-        directory.drop_member(&mut db).unwrap();
-        assert!(!directory.is_family_root(root));
-        assert!(directory.is_family_root(replacement));
-        assert!(!directory.is_family_root(branch));
-
-        let (family_root, roster) = directory.scanned_roster(replacement, grant, 1 << 20).unwrap();
-        assert_eq!(family_root, root);
-        assert!(roster.values().any(|&id| id == replacement));
-        assert!(roster.values().any(|&id| id == branch));
-        assert!(directory.scanned_roster(branch, grant, 1 << 20).is_err());
     }
 }

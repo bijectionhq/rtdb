@@ -1,4 +1,4 @@
-//! Live binding decisions and subject reads over a capability-authenticated cell ingress.
+//! Live binding decisions over a capability-authenticated cell ingress.
 use super::{Adapter, Channel, Decision, Metadata, Result, Target, now, typed, wire};
 use crate::{HostedCase, vectors::{Fixture, row}};
 use bytes::Bytes;
@@ -14,7 +14,7 @@ use tonic::Request;
 pub(super) enum Route {
     Direct,
     Member(PoolName),
-    Root { pool: PoolName, local: Box<Adapter>, remote: Box<Adapter> },
+    Root { pool: PoolName, local: Box<Adapter> },
 }
 
 impl Route {
@@ -42,14 +42,11 @@ fn applied(decision: Decision) -> Result<u64> {
 }
 
 impl Adapter {
-    /// A fresh family forked at genesis with one local and one remote child.
+    /// A fresh family forked at genesis with one child in the pool of its root.
     pub async fn family(
-        channel: Channel, metadata: Metadata, root: Target, local: Target, remote: Target,
-        home_pool: &str, remote_pool: &str,
+        channel: Channel, metadata: Metadata, root: Target, local: Target, home_pool: &str,
     ) -> Result<Self> {
         let home = PoolName::try_from(home_pool.to_owned())?;
-        let away = PoolName::try_from(remote_pool.to_owned())?;
-        assert_ne!(home, away);
         let features = HostedCase::ALL.into_iter().filter(HostedCase::requires_family)
             .flat_map(HostedCase::features).copied().collect::<Vec<_>>();
         let open = async |target, route| -> Result<Self> {
@@ -66,8 +63,7 @@ impl Adapter {
             Ok(adapter)
         };
         let local = Box::new(open(local, Route::Member(home.clone())).await?);
-        let remote = Box::new(open(remote, Route::Member(away)).await?);
-        open(root, Route::Root { pool: home, local, remote }).await
+        open(root, Route::Root { pool: home, local }).await
     }
 
     async fn mint(&mut self, tag: u8, nonce: u8) -> Result<BoundUnit> {
@@ -118,88 +114,13 @@ impl Adapter {
             table: binding::attachment_table(), place: place(4), id: unit.anchor().digest().0.to_vec(), units: Default::default(),
         }]);
         assert_eq!(self.submit_batch(&delete).await?, Decision::Refused(Refusal::InvalidMutation { mutation: 0 }));
-        self.check_hits(4, unit, descendant, unit).await
+        Ok(())
     }
 
     pub(super) async fn binding_adoption(&mut self) -> Result<()> {
         let (descendant, unit) = self.descendant(6).await?;
         applied(self.put_bound(6, reference(6, BindingIntent::Adopt { unit, descendant })).await?)?;
         applied(self.put_bound(7, reference(6, BindingIntent::Existing(unit))).await?)?;
-        self.check_hits(6, unit, descendant, unit).await
-    }
-
-    pub(super) async fn family_subject_hits(&mut self) -> Result<()> {
-        let (descendant, unit) = self.descendant(8).await?;
-        let parent = self.mint(8, 10).await?;
-        applied(self.put_bound(8, reference(8, BindingIntent::Propose(parent))).await?)?;
-        self.check_hits(8, parent, descendant, unit).await
-    }
-
-    async fn check_hits(&mut self, tag: u8, parent: BoundUnit, descendant: DatabaseId, child: BoundUnit) -> Result<()> {
-        let mut after = Bytes::new();
-        let mut members = Vec::new();
-        for page_index in 0..8 {
-            let request = self.request(wire::ReadRequest {
-                database: self.target.name.clone(),
-                identity: Some(wire::read_request::Identity::DatabaseId(Bytes::copy_from_slice(&self.target.id))),
-                queries: vec![wire::Query {
-                    predicate: Some(wire::Predicate {
-                        table: Some(typed::table_to_wire(&binding::table())),
-                        places: vec![place(tag).into()],
-                        ..Default::default()
-                    }),
-                    shape: Some(wire::query::Shape::FamilySubjects(wire::query::FamilySubjects {
-                        subject: vec![tag; 32].into(), limit: 1, after,
-                        work_budget: Some(wire::WorkBudget { member_visits: 256, rows_scanned: 256 }),
-                    })),
-                    ..Default::default()
-                }],
-                ..Default::default()
-            });
-            let failure = |status: tonic::Status| {
-                format!("family page {page_index}: {status}, {:?}", super::status_reason(&status))
-            };
-            let mut pages = self.data.read(request).await.map_err(failure)?.into_inner();
-            let reply = pages.message().await.map_err(failure)?.ok_or("missing family page")?;
-            assert_eq!(reply.database_id.as_ref(), self.target.id);
-            assert!(pages.message().await?.is_none());
-            let Some(wire::read_reply::Outcome::Page(page)) = reply.outcome else {
-                return Err(format!("family read refused: {reply:?}").into());
-            };
-            assert_eq!(page.answers.len(), 1);
-            let Some(wire::answer::Answer::FamilySubjects(found)) = &page.answers[0].answer else {
-                return Err("missing subject hits".into());
-            };
-            assert!(found.hits.len() <= 1);
-            for hit in &found.hits {
-                let unit = if hit.member_database_id.as_ref() == self.target.id { parent } else { child };
-                assert_eq!(hit.unit.as_ref(), unit.bytes());
-                assert_eq!(hit.place.as_ref(), place(tag));
-                assert_eq!(hit.label, hit.place);
-                members.push(hit.member_database_id.clone());
-            }
-            assert_eq!(page.complete, found.next.is_empty());
-            if page.complete {
-                members.sort();
-                let mut expected = [Bytes::copy_from_slice(&self.target.id), Bytes::copy_from_slice(&descendant.0)];
-                expected.sort();
-                assert_eq!(members, expected);
-                return Ok(());
-            }
-            after = found.next.clone();
-        }
-        Err("family continuation did not terminate".into())
-    }
-
-    pub(super) async fn family_member_relay(&mut self) -> Result<()> {
-        let request = self.request(wire::Empty {});
-        let features = self.data.capabilities(request).await?.into_inner().features;
-        assert!(features.iter().any(|name| name == rtdb_adapter_api::pool_relay::FAMILY_RELAY_FEATURE));
-        let Route::Root { remote, .. } = &mut self.route else { return Err("missing remote child".into()) };
-        let unit = remote.propose(9).await?;
-        let descendant = DatabaseId(remote.target.id);
-        let parent = self.mint(9, 10).await?;
-        applied(self.put_bound(9, reference(9, BindingIntent::Propose(parent))).await?)?;
-        self.check_hits(9, parent, descendant, unit).await
+        Ok(())
     }
 }

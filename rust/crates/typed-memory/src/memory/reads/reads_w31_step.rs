@@ -19,12 +19,3 @@ pub(super) fn admits_cut(embedded: bool, stamped: bool) -> bool {
 pub(super) fn redeems_unwitnessed(unwitnessed: bool, redeems: bool) -> bool {
     unwitnessed && redeems
 }
-
-/// Whether a scan resumes at a place that its routes do not admit. `admitted` is absent where it starts anew.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> admitted == Some(false)))]
-pub(super) fn resumes_outside(admitted: Option<bool>) -> bool {
-    match admitted {
-        Some(admitted) => !admitted,
-        None => false,
-    }
-}

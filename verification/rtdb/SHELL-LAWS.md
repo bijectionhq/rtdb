@@ -23,7 +23,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`aligned-directory`](shells/aligned-directory.json) | 13 | 0 | - | `value` |
 | [`aligned-switch`](shells/aligned-switch.json) | 1 | 0 | - | `tx` |
 | [`anchored-receipts`](shells/anchored-receipts.json) | 47 | 1 | - | `database`, `fold-core`, `fold-persisted`, `tx-contract`, `tx`, `value`, `writer` |
-| [`answer-guard`](shells/answer-guard.json) | 162 | 0 | - | `adapter-api`, `adapter-server`, `blob`, `database`, `erasure`, `fold-persisted`, `index-witness`, `index`, `reclaim-ledger`, `tx`, `typed-memory`, `typed`, `unit-store`, `writer` |
+| [`answer-guard`](shells/answer-guard.json) | 164 | 0 | - | `adapter-api`, `adapter-server`, `blob`, `database`, `erasure`, `fold-persisted`, `index-witness`, `index`, `reclaim-ledger`, `tx`, `typed-memory`, `typed`, `unit-store`, `writer` |
 | [`answer-owners`](shells/answer-owners.json) | 7 | 0 | - | `database`, `fold-persisted`, `tx`, `typed` |
 | [`append-witness`](shells/append-witness.json) | 14 | 0 | - | `log`, `writer` |
 | [`appended-nothing`](shells/appended-nothing.json) | 6 | 0 | - | `adapter-server`, `tx-contract`, `tx`, `writer` |
@@ -46,7 +46,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`authz-feed-admission`](shells/authz-feed-admission.json) | 4 | 0 | - | `adapter-server`, `database`, `wire` |
 | [`authz-member-actor`](shells/authz-member-actor.json) | 7 | 0 | - | `adapter-api`, `adapter-server`, `crypto`, `rust/proto`, `wire` |
 | [`authz-ordered-admission`](shells/authz-ordered-admission.json) | 12 | 0 | - | `fold-persisted`, `tx` |
-| [`authz-read-release`](shells/authz-read-release.json) | 132 | 5 | - | `adapter-server`, `cell`, `database`, `delivery`, `fold-persisted`, `grpc`, `identity`, `native-api`, `pgwire`, `principal`, `query`, `session`, `trust`, `verification/authz`, `writer` |
+| [`authz-read-release`](shells/authz-read-release.json) | 130 | 5 | - | `adapter-server`, `cell`, `database`, `delivery`, `fold-persisted`, `grpc`, `identity`, `native-api`, `pgwire`, `principal`, `query`, `session`, `trust`, `verification/authz`, `writer` |
 | [`authz-receipt-birth`](shells/authz-receipt-birth.json) | 65 | 3 | - | `cell-due`, `cell-membership`, `cell-records`, `cell`, `host`, `iam`, `log`, `maintenance`, `native-api`, `session`, `tx-contract`, `writer`, every crate |
 | [`authz-receipt-f2`](shells/authz-receipt-f2.json) | 8 | 1 | - | `domain`, `trust` |
 | [`authz-release-notes`](shells/authz-release-notes.json) | 2 | 0 | - | `rust/release` |
@@ -123,7 +123,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`edep-publish-scoped-cover`](shells/edep-publish-scoped-cover.json) | 2 | 0 | - | `erase-ledger`, `tx` |
 | [`edep-restore-head-stamp`](shells/edep-restore-head-stamp.json) | 6 | 0 | - | `tx`, `writer` |
 | [`edep-upper-bound`](shells/edep-upper-bound.json) | 1 | 0 | - | `fold-persisted` |
-| [`edep-wire-cutover`](shells/edep-wire-cutover.json) | 39 | 0 | - | `adapter-api`, `adapter-server`, `client-api`, `client`, `rust/proto` |
+| [`edep-wire-cutover`](shells/edep-wire-cutover.json) | 37 | 0 | - | `adapter-api`, `adapter-server`, `client-api`, `client`, `rust/proto` |
 | [`edep-xact-share`](shells/edep-xact-share.json) | 6 | 0 | - | `fold-persisted`, `tx` |
 | [`embedded-reservation`](shells/embedded-reservation.json) | 16 | 1 | `positional_form` | `domain`, `history`, `index`, `tx-contract`, `typed-memory`, `typed`, `value` |
 | [`embedded-wal`](shells/embedded-wal.json) | 41 | 0 | - | `typed-memory` |
@@ -143,8 +143,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`expiry-sweep`](shells/expiry-sweep.json) | 8 | 0 | - | `tx`, `typed` |
 | [`family-erase-seal`](shells/family-erase-seal.json) | 8 | 0 | - | `dr-recovery` |
 | [`family-head`](shells/family-head.json) | 15 | 0 | - | `dr-recovery` |
-| [`family-pool-relay`](shells/family-pool-relay.json) | 19 | 0 | - | `adapter-api`, `adapter-server`, `cell`, `grpc` |
-| [`family-subjects`](shells/family-subjects.json) | 37 | 0 | - | `adapter-api`, `adapter-server`, `cell`, `collection`, `database`, `erase-ledger`, `erasure`, `typed-memory`, `typed` |
+| [`family-member-probe`](shells/family-member-probe.json) | 21 | 0 | - | `adapter-api`, `adapter-server`, `cell`, `grpc` |
 | [`fence-actor`](shells/fence-actor.json) | 9 | 1 | - | `adapter-server`, `principal`, `tx`, `writer` |
 | [`ffi-tenant-fixtures`](shells/ffi-tenant-fixtures.json) | 1 | 1 | - | `ffi` |
 | [`fired-row-dues`](shells/fired-row-dues.json) | 43 | 0 | - | `adapter-server`, `cell-due`, `cell`, `row-deadlines`, `writer` |
@@ -345,7 +344,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`restore-mark-versions`](shells/restore-mark-versions.json) | 4 | 0 | - | `adapter-server`, `cell-records`, `cell`, `log` |
 | [`restore-receipt-coordinates`](shells/restore-receipt-coordinates.json) | 9 | 0 | - | `adapter-server`, `cell-records`, `cell`, `tx`, `writer` |
 | [`restore-scales`](shells/restore-scales.json) | 41 | 2 | - | `catalog`, `cell-bridge`, `cell`, `fold-persisted`, `frame-evidence`, `log`, `reclaim-ledger`, `tx`, `writer` |
-| [`resumable-tokens`](shells/resumable-tokens.json) | 10 | 0 | - | `adapter-server`, `cell-records` |
+| [`resumable-tokens`](shells/resumable-tokens.json) | 8 | 0 | - | `adapter-server`, `cell-records` |
 | [`retained-root-after-purge`](shells/retained-root-after-purge.json) | 3 | 0 | - | `fold-persisted`, `lineage` |
 | [`retained-trust-predecessor`](shells/retained-trust-predecessor.json) | 22 | 0 | - | `erasure`, `fold-persisted`, `log`, `reclaim-ledger`, `tx`, `writer` |
 | [`retirement-gate`](shells/retirement-gate.json) | 9 | 4 | - | `collection`, `erase-ledger`, `erasure`, every crate |
@@ -455,7 +454,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`typed-place`](shells/typed-place.json) | 15 | 2 | - | `adapter-api`, `cell-due`, `cell-membership`, `cell-records`, `cell`, `database`, `fold-persisted`, `tx`, `typed`, `writer` |
 | [`typed-register-namespace`](shells/typed-register-namespace.json) | 8 | 0 | - | `blob`, `iam`, `identity-aws`, `store` |
 | [`unit-binding-retirement`](shells/unit-binding-retirement.json) | 33 | 1 | - | `adapter-api`, `adapter-server`, `erase-ledger`, `fold-persisted`, `tx`, `typed-memory`, `typed`, `writer` |
-| [`unit-lineage-attach`](shells/unit-lineage-attach.json) | 9 | 0 | - | `database`, `tx`, `typed-memory`, `typed` |
+| [`unit-lineage-attach`](shells/unit-lineage-attach.json) | 5 | 0 | - | `tx`, `typed-memory`, `typed` |
 | [`unknown-fields`](shells/unknown-fields.json) | 1 | 5 | - | `geometry`, `value`, every crate |
 | [`value-fields`](shells/value-fields.json) | 27 | 0 | - | `value` |
 | [`value-wide`](shells/value-wide.json) | 7 | 0 | - | `value` |
@@ -952,9 +951,9 @@ LOST under D4: Mail-only RPC authorization, message decoding, retries, bounded r
 
 ## Erase-record retirement (Child-only units rev 2 §2.4, SHARD-v2 §5)
 
-REDESIGNED: `retirement-gate` requires the existing `family-subjects`, `placed-family-member-point` and `unit-binding-retirement` laws whenever it is checked.
-The gate binds the private authority, the readiness call and both producer declarations in `EnabledRetirement::authorize`, both typed setters, and the typed eligibility check.
-Mutation controls drop each producer, skip readiness, bypass the checked authority and remove or break each required shell.
+REDESIGNED: `retirement-gate` requires the existing `unit-binding-retirement` laws whenever it is checked.
+The gate binds the private authority, the readiness call and the producer declaration in `EnabledRetirement::authorize`, both typed setters, and the typed eligibility check.
+Mutation controls drop the producer, skip readiness, bypass the checked authority and remove or break each required shell.
 The existing readiness checks at configuration decode, domain assembly and database open remain bound.
 
 ### CU1 lineage attachment
@@ -1365,7 +1364,7 @@ The shell checks are source bindings and do not establish codec or Rust refineme
 
 | Classification | Law and control | Binding |
 | --- | --- | --- |
-| REBOUND | Configured account rights and capability coverage intersect the birth audience. Tenant denial on Cell heads and pool reads uses the same Gone outcome as absence. | `authz-deny-by-default`, `fork-filter-opening`, `change-feed`, `family-subjects` |
+| REBOUND | Configured account rights and capability coverage intersect the birth audience. Tenant denial on Cell heads and pool reads uses the same Gone outcome as absence. | `authz-deny-by-default`, `fork-filter-opening`, `change-feed`, `family-member-probe` |
 | REBOUND | Creator and declared membership belong to the immutable birth. The lifecycle desk requires the admitted typed audience, and Create and first Attach retries bind that same audience. | `authz-deny-by-default`, `lifecycle-receipts` |
 | NEW | A feed checks the verified member, the exact birth and pool, and the operation right before retaining reader scope. | `threshold-root`, `authz-deny-by-default`, `change-feed` |
 | NEW | First Attach cannot widen the source audience and an unpublished fork remains closed to clients. | `authz-deny-by-default` |
@@ -1575,7 +1574,6 @@ No shared descriptor source changed in S3E.
 ### MOVED base bindings
 
 - `database-runtime` · seated and cold ordinary forks use the checked lifecycle · `rust/crates/cell/src/lifecycle/seats/fork.rs`
-- `family-subjects` · the family page admits the explicit ceiling before reading its history · `rust/crates/database/src/serving/family_member.rs`
 - `floor-evidence` · one-log collection uses the checked head without owner evidence · `rust/crates/writer/src/pipeline/flush.rs`
 - `restorable-floor` · awake collection waits for the raise and passes its returned head · `rust/crates/writer/src/pipeline/flush.rs`
 - `frame-address` · a genesis frame is sealed under home's aligned coordinates · `rust/crates/tx/src/log_entry.rs`
@@ -1698,7 +1696,6 @@ No shared descriptor source changed in S3E.
 - `database-runtime` · a seated or certified fork image goes through the selected lifecycle moves to seated and cold ordinary forks use the checked lifecycle · `rust/crates/cell/src/lifecycle/seats/fork.rs`
 - `due-coordinates` · pending dues retain the source index owner and the captured home lineage (R82) moves to pending dues retain the Home ordinal and the captured lineage · `rust/crates/cell/src/head_access/row_deadlines.rs`
 - `due-coordinates` · the shared due event encoder emits the owner and lineage (R82) moves to the shared due event encoder emits the owner and lineage · `rust/crates/adapter-server/src/cell/heads/route/row_deadlines.rs`
-- `family-subjects` · MR fixes explicit subject ceilings before reading the selected owner's history moves to the family page admits the explicit ceiling before reading its history · `rust/crates/database/src/serving/family_member.rs`
 - `fired-row-dues` · unrestricted pending dues check masked liveness at HOME without a declaration moves to unrestricted pending dues check the captured Home row without requiring a declaration · `rust/crates/cell/src/head_access/row_deadlines.rs`
 - `fold-subfolds` · fork carries shared state and Home anchors and starts database local subfolds fresh (HP-2) moves to fork carries shared state at its selected cut and starts local state fresh · `rust/crates/fold-persisted/src/history/fork_child.rs`
 - `funded-clock-range` · a session write resolves at a linearizable read with every table resident, across shards every part at one version moves to a session write resolves at a linearizable read with every table resident · `rust/crates/session/src/serving/multi.rs`
@@ -2287,8 +2284,8 @@ The selftest controls follow `822db90f21` (retire settled tombstones by witnesse
 
 | Prior law | Disposition | Binding and mutation controls |
 | --- | --- | --- |
-| `erase-retirement-refused-until-safe`: enabled retirement refuses until the readiness check passes, and startup, domain assembly and database open each call it. | GONE BY DESIGN. The readiness check was a constant `true` and was removed with its three callers. | `EnabledRetirement::authorize` is the sole authority gate. Mutants drop either declared producer or disable the refusal. |
-| `retirement-gate` and `family-subjects`: authorize checks readiness before both producers. | MOVED to the two-producer refusal, and since 2026-12-25 to a second one: with both producers it refuses while a condition in `OPEN_CONDITIONS` is open. The authority rests on the question for closed units too: `erase_ledger::closes_one` refuses a unit that has to be looked up, nothing else judges the three answers, and a new caller that asks memory alone is refused until it was read. | Mutants drop either producer, disable the refusal, take the open answer for closed or for open, or ask past `closes_one`. The `retire_through` signature mutant is anchored on its archive parameter so it cannot match `retire_bulk_through`. |
+| `erase-retirement-refused-until-safe`: enabled retirement refuses until the readiness check passes, and startup, domain assembly and database open each call it. | GONE BY DESIGN. The readiness check was a constant `true` and was removed with its three callers. | `EnabledRetirement::authorize` is the sole authority gate. Mutants invert or disable the refusal. |
+| `retirement-gate`: authorize checks readiness before the producer. | MOVED to the refusal without `typed.unit-binding-adoption`, and since 2026-12-25 to a second one: with that producer it refuses while a condition in `OPEN_CONDITIONS` is open. The authority rests on the question for closed units too: `erase_ledger::closes_one` refuses a unit that has to be looked up, nothing else judges the three answers, and a new caller that asks memory alone is refused until it was read. | Mutants invert or disable the refusal, take the open answer for closed or for open, or ask past `closes_one`. The `retire_through` signature mutant is anchored on its archive parameter so it cannot match `retire_bulk_through`. |
 | Only a position strictly below the signed family floor can retire. | GONE BY DESIGN. Ordinary retirement no longer consults history roots; the published floor is `through + 1`. | `erase-retirement.json` binds the strictly monotonic frontier and the checked floor. Mutants weaken the frontier comparison, skip the elapsed check or drop the `+ 1`. |
 | The signed floor covers recursive forks and applies the least checked published floor. | GONE BY DESIGN with the signed lineage floor. | Time-only retirement instead requires each resolved ancestor's own retirement record before advancing. The mutant skips that check. |
 | `shared-reach`: a placed lineage member cannot supply an aligned signed floor. | GONE BY DESIGN. `SignedLineageFloor` no longer exists. | No control remains. |

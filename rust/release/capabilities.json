@@ -45,8 +45,6 @@
     "typed.describe",
     "typed.empty-range-witness",
     "typed.family-admission",
-    "typed.family-member-relay",
-    "typed.family-subject-hits",
     "typed.first-expiry",
     "typed.fuse-source-projection",
     "typed.generation-floor",

@@ -48,7 +48,6 @@ static SCHEMAS: LazyLock<Schemas<Status>> = LazyLock::new(|| {
         data::ReadPage,
         data::RowChangePage,
         data::WitnessInvalidated,
-        data::FamilyMemberPageReply,
         data::PlaceCensusReply,
     ];
     let descriptors: [(&[u8], &[(&str, usize)]); 2] = [
@@ -180,7 +179,6 @@ mod tests {
             let cut = Some(data::Cut { database_id: vec![0; 16].into(), position: Some(0), ..Default::default() });
             [
                 check_reply(data::PlaceCensusReply { cut: cut.clone(), edep_evidence: edep_evidence.clone(), ..Default::default() }),
-                check_reply(data::FamilyMemberPageReply { ceiling: Some(0), edep_evidence: edep_evidence.clone(), ..Default::default() }),
                 check_reply(data::ChangesReply {
                     outcome: Some(data::changes_reply::Outcome::WitnessInvalidated(data::WitnessInvalidated {
                         observed: cut, edep_evidence: edep_evidence.clone(), ..Default::default()
@@ -199,8 +197,8 @@ mod tests {
         for result in replies(Some(none)).into_iter().chain(replies(Some(base))) {
             result.unwrap();
         }
-        let [census, family, counters, witness, refusal] = replies(None);
-        for page in [census, family, counters, witness] {
+        let [census, witness, refusal] = replies(None);
+        for page in [census, witness] {
             page.unwrap_err();
         }
         refusal.unwrap();
@@ -211,7 +209,6 @@ mod tests {
             out
         };
         assert_unsupported_cut(check_request_fields::<data::PlaceCensusReply>(&field(8, &placed)).unwrap_err());
-        assert_unsupported_cut(check_request_fields::<data::FamilyMemberPageReply>(&field(10, &placed)).unwrap_err());
         assert_unsupported_cut(check_request_fields::<data::WitnessInvalidated>(&field(5, &placed)).unwrap_err());
         assert_unsupported_cut(check_request_fields::<data::Refusal>(&field(141, &placed)).unwrap_err());
     }
@@ -321,9 +318,7 @@ mod tests {
                 if number == tag), "{} {tag}", M::NAME);
         }
         refused::<cell::AttachRequest>(4, &[]);
-        refused::<data::FamilyMemberPageRequest>(4, &[]);
         refused::<data::ReadRequest>(4, &[3, 27]);
-        refused::<data::FamilyMemberPageRequest>(4, &[2, 3, 27]);
 
         // It asked only for evidence beside the same rows.
         refused::<data::ReadRequest>(8, &[]);

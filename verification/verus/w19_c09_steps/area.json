@@ -23,7 +23,6 @@
     "proof::edep_step::opened": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs",
     "proof::edep_step::seen": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs",
     "proof::edep_step::refusal_cut": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs",
-    "proof::edep_step::spans_databases": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs",
     "proof::encode_step::continuation": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
     "proof::encode_step::describes_alone": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
     "proof::encode_step::staged_form": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
@@ -60,7 +59,6 @@
     "proof::parking_step::is_own_end": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
     "proof::laws::custody_opening_agrees": "verification/verus/w19_c09_steps/laws.rs",
     "proof::laws::newest_covers_both": "verification/verus/w19_c09_steps/laws.rs",
-    "proof::laws::one_other_answer_ends_the_span": "verification/verus/w19_c09_steps/laws.rs",
     "proof::laws::nothing_seen_is_no_version": "verification/verus/w19_c09_steps/laws.rs",
     "proof::laws::a_position_of_the_same_cut_seals": "verification/verus/w19_c09_steps/laws.rs",
     "proof::laws::the_highest_id_ignores_the_order": "verification/verus/w19_c09_steps/laws.rs",
@@ -311,11 +309,6 @@
       "defect": "An absent refusal observation is treated as evidence at zero.",
       "mutate": [{"file": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs", "find": "if present { Some(0) } else { None }", "replace": "Some(0)"}],
       "expect": [{"file": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs", "function": "refusal_cut", "category": "postcondition not satisfied"}]
-    },
-    "w19_c09_edep_empty_page": {
-      "defect": "An empty page can omit its cut.",
-      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs", "find": "count != 0 && all_family", "replace": "all_family"}],
-      "expect": [{"file": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs", "function": "spans_databases", "category": "postcondition not satisfied"}]
     },
     "w19_c09_edep_older": {
       "defect": "A change page waits for the older of two observations.",

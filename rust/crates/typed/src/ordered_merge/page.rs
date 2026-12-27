@@ -287,16 +287,6 @@ pub(crate) fn row_follows(values: Ordering, place: (&[u8], Option<&[u8]>), start
     }
 }
 
-/// Whether a strict read stops: at its allowance of candidates or rows, whether or not candidates remain.
-/// It differs from [`stops_short`] because a member exchange funds exactly that allowance, so the read returns its position
-/// there and its caller takes an empty next page as the end.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (examined == work || rows == limit),
-))]
-pub(crate) fn stops_at_allowance(examined: usize, work: usize, rows: usize, limit: usize) -> bool {
-    examined == work || rows == limit
-}
-
 /// Whether a page that examined its whole work allowance leaves candidates for a continuation.
 /// A drained merge ends the read, even exactly at the allowance.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

@@ -332,7 +332,7 @@ fn answer_rows(answer: &proto::Answer) -> Result<&[u8]> {
             Fragment::Count(_) | Fragment::Groups(_) => Err(Invalid::Downgrade.anomaly()),
         },
         Answer::Count(_) | Answer::Groups(_) | Answer::Total(_) | Answer::Fused(_) | Answer::Described(_) | Answer::EmptyRange(_)
-        | Answer::FamilySubjects(_) | Answer::Joined(_) | Answer::FirstExpiry(_) => Err(Invalid::Downgrade.anomaly()),
+        | Answer::Joined(_) | Answer::FirstExpiry(_) => Err(Invalid::Downgrade.anomaly()),
     }
 }
 

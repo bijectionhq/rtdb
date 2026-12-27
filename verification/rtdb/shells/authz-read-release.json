@@ -413,7 +413,7 @@
         "rust/crates/adapter-server/src/ingress.rs"
       ],
       "require": {
-        "ingress spends each Changes frame through the pool channel that answered": "let route = ingress_step::forward\\([^;]*request\\.uri\\(\\)\\.path\\(\\) == rtdb_adapter_api::data_paths::CHANGES,[^;]*\\);[\\s\\S]*?let mut channel = match route \\{[\\s\\S]*?Forward::Changes => \\{\\s*let channel = Arc::clone\\(&self\\)\\.channel\\(pool, hint, watch\\)\\.await\\?;\\s*return Ok\\(self\\.forward_changes\\(request, channel, report_deadline\\)\\.await\\);[\\s\\S]*?DataClient::new\\(upstream\\.channel\\)[\\s\\S]*?let anchor = RelayAnchor::sample\\(&monotonic\\);\\s*let response = client\\.changes\\(request\\)\\.await\\.map_err\\(\\|error\\| lost_open\\(pin\\(\\), error\\)\\)\\?;[\\s\\S]*?let released = relayed_feed\\(Box::pin\\(stream\\), upstream\\.peer, anchor, monotonic, wall, report_deadline\\)\\s*\\.map\\(move \\|reply\\| reply\\.map_err\\(\\|error\\| feed_status\\(pin\\(\\), error\\)\\)\\);[\\s\\S]*?tonic::Response::from_parts\\(metadata, released, extensions\\)",
+        "ingress spends each Changes frame through the pool channel that answered": "let route = ingress_step::forward\\(request\\.uri\\(\\)\\.path\\(\\) == rtdb_adapter_api::data_paths::CHANGES\\);[\\s\\S]*?let mut channel = match route \\{[\\s\\S]*?Forward::Changes => \\{\\s*let channel = Arc::clone\\(&self\\)\\.channel\\(pool, hint, watch\\)\\.await\\?;\\s*return Ok\\(self\\.forward_changes\\(request, channel, report_deadline\\)\\.await\\);[\\s\\S]*?DataClient::new\\(upstream\\.channel\\)[\\s\\S]*?let anchor = RelayAnchor::sample\\(&monotonic\\);\\s*let response = client\\.changes\\(request\\)\\.await\\.map_err\\(\\|error\\| lost_open\\(pin\\(\\), error\\)\\)\\?;[\\s\\S]*?let released = relayed_feed\\(Box::pin\\(stream\\), upstream\\.peer, anchor, monotonic, wall, report_deadline\\)\\s*\\.map\\(move \\|reply\\| reply\\.map_err\\(\\|error\\| feed_status\\(pin\\(\\), error\\)\\)\\);[\\s\\S]*?tonic::Response::from_parts\\(metadata, released, extensions\\)",
         "ingress requires one keeper witness on bounded adapter answers": "let bounded = Verb::from_path\\(request\\.uri\\(\\)\\.path\\(\\)\\)\\.is_some_and\\(ingress_step::needs_witness\\);[\\s\\S]*?let mut values = response\\.headers\\(\\)\\.get_all\\(DELEGATION_HEADER\\)\\.iter\\(\\);\\s*use ingress_step::Answer;\\s*let value = match ingress_step::answer\\(\\s*values\\.next\\(\\), values\\.next\\(\\)\\.is_some\\(\\), bounded, has_terminal_status\\(response\\.headers\\(\\)\\),\\s*\\) \\{\\s*Answer::Refuse => return Err\\(refused\\(\\)\\),\\s*Answer::Plain => return Ok\\(\\(\\)\\),\\s*Answer::StatusOnly => \\{\\s*\\*response\\.body_mut\\(\\) = Body::empty\\(\\);\\s*return Ok\\(\\(\\)\\);\\s*\\}\\s*Answer::Check\\(value\\) => value,\\s*\\};\\s*let witness = value\\.to_str\\(\\)\\.ok\\(\\)\\.and_then\\(rtdb_database::delivery::parse_relay_witness_header\\)\\.ok_or_else\\(refused\\)\\?;\\s*let witness = RelayAnswer::new\\(peer, witness, anchor, self\\.effects\\.monotonic\\(\\)\\)"
       }
     },
@@ -430,16 +430,7 @@
         "rust/crates/adapter-server/src/data/service/family.rs"
       ],
       "require": {
-        "both unary family replies spend the delivery under the advertised cutoff": "(?s)async fn family_member_page\\(.*?handoff_member\\(page, &egress\\)\\s*\\}[^{}]*?async fn descendant_binding_probe\\(.*?handoff_member\\(page, &egress\\)\\s*\\}.*?fn handoff_member<R>\\([^{}]+\\{\\s*let cutoff = page\\.delivery\\.cutoff\\(\\)\\.ok_or_else\\(relay_read_deadline\\)\\?;\\s*let witness = page\\.delivery\\.relay_witness\\(&cutoff\\)\\?;\\s*let mut response = Response::new\\(page\\.reply\\);\\s*set_relay_witness\\(response\\.metadata_mut\\(\\), &witness\\)\\?;\\s*page\\.delivery\\.handoff\\(egress, Some\\(cutoff\\)\\)\\?;\\s*Ok\\(response\\)\\s*\\}",
-        "family reads recheck the account and hand off the selected delivery before yielding": "(?s)family_witness\\(admitted\\.routed_delivery\\(\\), page\\.cutoff\\.as_ref\\(\\), page\\.delivery\\.as_ref\\(\\)\\) \\{\\s*FamilyWitness::Member\\(cutoff, delivery\\) => Some\\(delivery\\.relay_witness\\(cutoff\\)\\?\\),.*?service\\.check_account\\(&admitted, RefusalEffect::NotApplied\\)\\.await\\?;\\s*if let Some\\(delivery\\) = page\\.delivery \\{\\s*delivery\\.handoff\\(&egress, page\\.cutoff\\)\\?;\\s*\\}\\s*yield page\\.reply;"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/adapter-server/src/ingress/family.rs"
-      ],
-      "require": {
-        "family steps spend the answering pool proof before forwarding": "let witness = relay_witness\\(reply\\.metadata\\(\\)\\)\\.ok_or_else\\(unavailable\\)\\?;\\s*let witness = self\\.fence_family_answer\\(&channel\\.peer, &fence, witness, &anchor\\)\\?;\\s*set_witness\\(reply\\.metadata_mut\\(\\), &witness, report_deadline\\)\\?;\\s*Ok\\(reply\\)[\\s\\S]*?Some\\(Step::Finished\\(finished\\)\\) => \\{\\s*let \\(reply, witness\\) = ingress_step::finished_scan\\(finished\\.reply, finished\\.relay_witness\\)\\s*\\.ok_or_else\\(unavailable\\)\\?;\\s*let witness = self\\.fence_family_answer\\(&channel\\.peer, &fence, from_wire_witness\\(&witness\\)\\?, &anchor\\)\\?;\\s*let mut response =\\s*Response::new\\(Box::pin\\(stream::iter\\(\\[Ok\\(reply\\)\\]\\)\\) as Replies\\);\\s*set_witness\\(response\\.metadata_mut\\(\\), &witness, report_deadline\\)\\?;\\s*return Ok\\(response\\);[\\s\\S]*?let response = peer\\.family_member_page\\(call\\)\\.await\\.map_err\\(negotiated\\)\\?;\\s*let witness = relay_witness\\(response\\.metadata\\(\\)\\)\\.ok_or_else\\(unavailable\\)\\?;\\s*let witness = self\\.fence_family_answer\\(&channel\\.peer, &fence, witness, &anchor\\)\\?;\\s*Ok\\(proto::FamilyScanResult \\{\\s*page: Some\\(response\\.into_inner\\(\\)\\),\\s*relay_witness: Some\\(to_wire_witness\\(&witness\\)\\),\\s*\\}\\)[\\s\\S]*?RelayAnswer::new\\(peer, witness, anchor, self\\.effects\\.monotonic\\(\\)\\)\\s*\\.and_then\\(\\|answer\\| answer\\.admit\\(fence\\)\\)\\.ok_or_else\\(unavailable\\)"
+        "a probe answer spends the delivery under the advertised cutoff": "(?s)async fn descendant_binding_probe\\(.*?handoff_member\\(answer, &egress\\)\\s*\\}.*?fn handoff_member\\([^{}]+\\{\\s*let cutoff = answer\\.delivery\\.cutoff\\(\\)\\.ok_or_else\\(relay_read_deadline\\)\\?;\\s*let witness = answer\\.delivery\\.relay_witness\\(&cutoff\\)\\?;\\s*let mut response = Response::new\\(answer\\.reply\\);\\s*set_relay_witness\\(response\\.metadata_mut\\(\\), &witness\\)\\?;\\s*answer\\.delivery\\.handoff\\(egress, Some\\(cutoff\\)\\)\\?;\\s*Ok\\(response\\)\\s*\\}"
       }
     },
     {
@@ -455,10 +446,10 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/data/service/family_subjects.rs"
+        "rust/crates/adapter-server/src/data/service/member_probe.rs"
       ],
       "require": {
-        "a remote member page carries a release to the stream with its earlier cutoff": "Self::Remote \\{ cutoff: relay, release, \\.\\. \\} => \\{[\\s\\S]*?cutoff\\.earlier\\(&relay\\)[\\s\\S]*?egress\\.admit_relay\\(release, cutoff\\)[\\s\\S]*?let session = peer\\.relay_member\\(self\\.ingress\\.pool\\(\\)\\)\\.map_err\\(member_error\\)\\?;[\\s\\S]*?let anchor = RelayAnchor::sample\\(&self\\.monotonic\\);\\s*let response = peer\\.family_member_page\\(request\\)[\\s\\S]*?let delivery = self\\.member_delivery\\(&session, response\\.metadata\\(\\), &anchor\\)\\?;[\\s\\S]*?let RelayAnswer \\{ cutoff, release, witness \\} = RelayAnswer::new\\(session, witness, anchor, &self\\.monotonic\\)[\\s\\S]*?Ok\\(Delivery::Remote \\{ cutoff, release, witness \\}\\)"
+        "a relayed member answer carries a release to the stream with its earlier cutoff": "Self::Remote \\{ cutoff: relay, release, \\.\\. \\} => \\{[\\s\\S]*?cutoff\\.earlier\\(&relay\\)[\\s\\S]*?egress\\.admit_relay\\(release, cutoff\\)[\\s\\S]*?let RelayAnswer \\{ cutoff, release, witness \\} = RelayAnswer::new\\(session, witness, anchor, &self\\.monotonic\\)[\\s\\S]*?Ok\\(Delivery::Remote \\{ cutoff, release, witness \\}\\)"
       }
     },
     {
@@ -471,10 +462,10 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/data/service/family_subjects/descendant.rs"
+        "rust/crates/adapter-server/src/data/service/member_probe/descendant.rs"
       ],
       "require": {
-        "a remote descendant probe uses its own serving member": "let session = peer\\.relay_member\\(self\\.ingress\\.pool\\(\\)\\)\\.map_err\\(member_error\\)\\?;[\\s\\S]*?let mut peer = family_peer\\(peer\\)\\.await[\\s\\S]*?let response = peer\\.descendant_binding_probe\\(request\\)\\.await\\?;[\\s\\S]*?let delivery = self\\.member_delivery\\(&session, response\\.metadata\\(\\),\\s*&anchor\\)\\?;[\\s\\S]*?return Ok\\(MemberPage \\{ reply: response\\.into_inner\\(\\), delivery \\}\\);"
+        "a remote descendant probe uses its own serving member": "let session = peer\\.relay_member\\(self\\.ingress\\.pool\\(\\)\\)\\.map_err\\(member_error\\)\\?;[\\s\\S]*?let mut peer = family_peer\\(peer\\)\\.await[\\s\\S]*?let response = peer\\.descendant_binding_probe\\(request\\)\\.await\\?;[\\s\\S]*?let delivery = self\\.member_delivery\\(&session, response\\.metadata\\(\\),\\s*&anchor\\)\\?;[\\s\\S]*?return Ok\\(ProbeAnswer \\{ reply: response\\.into_inner\\(\\), delivery \\}\\);"
       }
     },
     {

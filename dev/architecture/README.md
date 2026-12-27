@@ -548,7 +548,7 @@ Flight SQL and pgwire translate SQL requests and responses at session ports.
 `rtdb-adapter-server::data` serves `rtdb.data.v1` through placed database ports and pool routing.
 `rtdb-adapter-server::cell::service` and `rtdb-adapter-server::admin` serve `rtdb.cell.v1` and `rtdb.admin.v1` through cell ports with constructor-injected collaborators.
 `rtdb-adapter-server::cell` owns the cell routes that the verbs drive and the host constructs.
-`rtdb-adapter-server::ingress::RoutedIngress` is the cell ingress: it finds the pool of the database that a client RPC names, authorizes that pool, or the one that the RPC names itself, against the client certificate and forwards the RPC over a connection of `rtdb-cell::edge::pool_connections`, which picks the member and dials it, driving the ingress-private family scan exchange itself.
+`rtdb-adapter-server::ingress::RoutedIngress` is the cell ingress: it finds the pool of the database that a client RPC names, authorizes that pool, or the one that the RPC names itself, against the client certificate and forwards the RPC over a connection of `rtdb-cell::edge::pool_connections`, which picks the member and dials it.
 The adapter bindings share the internal `protocol` module for request checks, refusals, evidence, and typed page projection.
 `rtdb-adapter-api` generates and owns the `rtdb.data.v1`, `rtdb.cell.v1`, `rtdb.operator.v1` and `rtdb.maintenance.v1` messages.
 `rtdb-client` answers `rtdb-client-api::Database` over `rtdb.data.v1` ([client.md](client.md)). It owns its connections, second copies, order of submissions, feeds, the interests that share one, retries, Arrow scans and the orders of `rtdb.admin.v1`.

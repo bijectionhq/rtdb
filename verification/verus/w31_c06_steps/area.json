@@ -16,7 +16,6 @@
   "required_functions": {
     "proof::reads_w31_step::admits_cut": "rust/crates/typed-memory/src/memory/reads/reads_w31_step.rs",
     "proof::reads_w31_step::redeems_unwitnessed": "rust/crates/typed-memory/src/memory/reads/reads_w31_step.rs",
-    "proof::reads_w31_step::resumes_outside": "rust/crates/typed-memory/src/memory/reads/reads_w31_step.rs",
     "proof::read_w31_step::next_left": "rust/crates/typed/src/read/read_w31_step.rs",
     "proof::read_w31_step::moving_boundary": "rust/crates/typed/src/read/read_w31_step.rs",
     "proof::read_w31_step::reads_group": "rust/crates/typed/src/read/read_w31_step.rs",
@@ -56,23 +55,6 @@
         {
           "file": "rust/crates/typed-memory/src/memory/reads/reads_w31_step.rs",
           "function": "redeems_unwitnessed",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w31_c06_reads_w31_resumes_outside": {
-      "defect": "Refuses a scan that starts anew.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/reads/reads_w31_step.rs",
-          "find": "        None => false,\n",
-          "replace": "        None => true,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/reads/reads_w31_step.rs",
-          "function": "resumes_outside",
           "category": "postcondition not satisfied"
         }
       ]

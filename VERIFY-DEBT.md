@@ -896,6 +896,12 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- refactor(adapter-server,adapter-api,typed,cell,proto)!: no call scans a fork family by subject, and the descendant probe is the one family exchange (2026-12-27, by reading). Nothing was compiled, linted, tested or proved, and `protoc` did not read the changed messages.
+  Owes `cargo test --locked` of `rtdb-domain`, `rtdb-adapter-api`, `rtdb-grpc`, `rtdb-wire`, `rtdb-adapter-server`, `rtdb-database`, `rtdb-cell`, `rtdb-typed`, `rtdb-typed-memory`, `rtdb-erase-ledger`, `rtdb-conformance --features adapter` and `rtdb-host`, `cargo test --locked -p rtdb-acceptance --test family_conformance`, and `cargo metadata --locked`, because `Cargo.lock` was edited by hand when `rtdb-cell` lost `bincode`.
+  Owes the Verus areas `auth_db_engine_steps`, `canonical_codec`, `data_call_step`, `erase_evidence`, `family_member`, `family_walk`, `hosted_case`, `ingress_route`, `ordered_selection`, `typed_engine_steps`, `w8_acs_steps`, `w13_c06_steps`, `w14_c05_steps`, `w16_c06_steps`, `w19_c06_steps`, `w19_c09_steps`, `w20_c01_steps`, `w21_c03_steps`, `w22_c16_steps`, `w23_c11_steps`, `w24_c06_steps`, `w25_c16_steps`, `w29_c05_steps`, `w31_c06_steps` and `w34_c04_steps` with their controls, and the in-place proofs of the crates named above.
+  Owes `lake build` of `RTDB.Read.FamilyIntake`, `RTDB.Read.WireEvidence`, `RTDB.Cell.FamilyWalk` and `RTDB.Serve.HostedCase` and of the link areas `family_member`, `family_walk`, `hosted_case` and `wire_evidence`.
+  Owes `python3 verification/rtdb/shell_gate.py` with `--selftest`, because the rule `family-member-probe` replaces `family-pool-relay` and `family-subjects`, and twelve other rules and their mutants were rewritten by hand.
+  Owes `python3 verification/rtdb/proof_index.py`, `python3 tools/crate-graph/persisted.py --check`, a new `census.tsv` and `inventory.tsv`, and `dev/check-static.sh`.
 - **refactor(maintenance): remove job owner and report failures through observe (unverified)**
   Owes `cargo test --locked -p rtdb-maintenance --test failures`, JobRoot decoding tests and host incident registration checks and the affected static and proof gates.
 

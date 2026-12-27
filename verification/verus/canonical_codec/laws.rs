@@ -6,8 +6,6 @@ use crate::{birth_root::BirthRoot, census_cursor::CursorHeader, conflict_header:
 use crate::{answer_handle::Handle, binding_unit::UnitImage, family_header::{First, Later}, generation_unit::GenerationUnit, lease_header::LeaseHeader, page_reference::{Allocation, Header}, stage_expiry::StageExpiry, timeline_entries::{Child, Point}};
 // The records of `each_register_and_token_reads_back`.
 use crate::{restore_pointer::RestorePointer, token_payloads::{Generation, Page as PageToken, ScopedClaim}, witness_fence::Fence};
-use crate::member_cursor::{Coordinate, Header as MemberHeader};
-use crate::family_cursor::CursorHeader as FamilyCursor;
 use crate::durable_headers::{CheckpointSequence, FamilyDeltaRun, FamilyDeltaSize, FamilyRecordHeader};
 use crate::cold_root::{EmptyBirth, ForkBirth, ImportedBirth, OwedErase, Position};
 use crate::tree_records::{DirectoryCommitment, PageLeaf, RowLeaf, TreeRoot};
@@ -231,57 +229,6 @@ pub fn census_cursor_preserves_place(
         assert(stored@ == header.cut@ + header.system_time.ahead(header.context@ + place));
     }
     a_header_ends_where_it_was_written(header, stored, Ghost(place));
-}
-
-/// The issued revision precedes the intake and member epochs, leaving the entire member position behind.
-pub fn family_cursor_preserves_position(
-    header: &FamilyCursor, stored: &[u8], Ghost(position): Ghost<Seq<u8>>,
-)
-    requires stored@ == header.ahead(position),
-{
-    proof {
-        reveal(FamilyCursor::__codec_pack);
-        reveal(Pair::__fits);
-        reveal(Pair::__ahead);
-        assert(header.fits());
-        assert(header.ahead(position) == header.context@ + (header.revision@ + (header.intake@ + (header.member@ + position))));
-    }
-    a_written_record_reads_back(header);
-    a_header_ends_where_it_was_written(header, stored, Ghost(position));
-}
-
-/// Restoring a cursor header and its first coordinate consumes neither another member nor the position suffix.
-pub fn member_prefix_preserves_tail(
-    header: &MemberHeader, first: &Coordinate, stored: &[u8], Ghost(tail): Ghost<Seq<u8>>,
-)
-    requires header.fits(), first.fits(), stored@ == header.ahead(first.ahead(tail)),
-{
-    let prefix = MemberHeader::restore(stored);
-    assert(prefix is Ok);
-    if let Ok((decoded, entries)) = prefix {
-        proof { header.exact(&decoded, first.ahead(tail), entries@); }
-        assert(header.same(&decoded));
-        assert(entries@ == first.ahead(tail));
-        let member = Coordinate::restore(entries);
-        assert(member is Ok);
-        if let Ok((value, remaining)) = member {
-            proof { first.exact(&value, tail, remaining@); }
-            assert(first.same(&value));
-            assert(remaining@ == tail);
-        }
-    }
-}
-
-/// A member's database and intake ceiling survive the cursor encoding together.
-pub fn member_cursor_reads_back(header: &MemberHeader, coordinate: &Coordinate) {
-    a_written_record_reads_back(header);
-    let bytes = image(coordinate);
-    let restored = read_image::<Coordinate>(bytes.as_slice());
-    assert(restored is Ok);
-    if let Ok(value) = restored {
-        proof { image_exact(coordinate, &value); }
-        assert(coordinate.same(&value));
-    }
 }
 
 /// The registers of restores and held answers, what a token key wraps and seals, and the head of a sealed session record.

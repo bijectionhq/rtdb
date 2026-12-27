@@ -69,17 +69,11 @@ class ControlPlaneShellTests(ShellCase):
         ):
             self.check_rejected_replacements("reservation-order", law, original, (mutant,))
 
-    def test_family_roster_and_read_filter(self):
+    def test_family_member_history_and_head(self):
         for law, original, mutant in (
-            ("a bounded roster consumes all bytes and resumes only at its original root",
-             ".reject_trailing_bytes()", ".allow_trailing_bytes()"),
-            ("a bounded roster consumes all bytes and resumes only at its original root",
-             "roster.root.uuid().as_u128()", "root.uuid().as_u128()"),
-            ("the page tokens belong to the same admitted root and its reader state",
-             "self.admit(name, account, Some(capability))", "self.admit(name, account, None)"),
-            ("a family history and a current route both name the requested logical member",
-             "FamilySubjectHistory::new(self.log.database(member.uuid()))", "FamilySubjectHistory::new(self.log.database(uuid::Uuid::nil()))"),
-            ("a family history and a current route both name the requested logical member",
+            ("a member history and a current route both name the requested logical member",
+             "MemberHistory::new(self.log.database(member.uuid()))", "MemberHistory::new(self.log.database(uuid::Uuid::nil()))"),
+            ("a member history and a current route both name the requested logical member",
              "|| self.pool.clone(), |route| route.value.pool", "|| self.pool.clone(), |_| self.pool.clone()"),
             ("checking the current route never substitutes for the head pool and quarantine checks",
              "member_gate(Evidence::Route(local))", "member_gate(Evidence::Route(None))"),
@@ -98,7 +92,7 @@ class ControlPlaneShellTests(ShellCase):
             ("a parked head takes a fresh probe and the reader opens exactly the selected prefix",
              "ReadBy::Nobody => return Err(incomplete()),", "ReadBy::Nobody => HeadSelector::Recorded(head),"),
         ):
-            self.check_rejected_replacements("family-subjects", law, original, (mutant,))
+            self.check_rejected_replacements("family-member-probe", law, original, (mutant,))
 
     def test_fork_time_policy_reaches_the_witness(self):
         for law, original, replacement in (
@@ -6627,82 +6621,20 @@ class ControlPlaneShellTests(ShellCase):
         ):
             self.check_rejected_replacements("due-coordinates", law, original, mutants)
 
-    def test_family_subjects(self):
-        shell = "family-subjects"
+    def test_family_member_probe(self):
+        shell = "family-member-probe"
         for law, original, mutants in (
-            ('FS1 serves hits only to clients that require the hit reply',
-             'require_hit_support(&metadata)?;', ('',)),
-            ('MR checks the returned hits and echoed member before selecting a peer page',
-             "let delivery = self.member_delivery(&session, response.metadata(), &anchor)?;", ("let delivery = unchecked();",)),
-            ('MR checks the returned hits and echoed member before selecting a peer page',
-             'let reply = response.into_inner();\n                selection.check_member_reply(&reply, member, ceiling, rows_scanned, position.as_ref())?;',
-             ('let reply = response.into_inner();',)),
-            ('MR rejects a label or place outside the delegated selection',
-             'hit.label == hit.place,', ('true,',)),
-            ('MR rejects a label or place outside the delegated selection',
-             'self.routes.admits_place(&hit.place), BoundUnit::from_bytes(&hit.unit),',
-             ('true, BoundUnit::from_bytes(&hit.unit),', 'self.routes.admits_place(&hit.place), Some(()),')),
-            ('MR distinguishes an absent continuation from a repeated or unreadable one',
-             'position == Some(next), member_position(next.clone()).is_ok(),',
-             ('false, member_position(next.clone()).is_ok(),', 'position == Some(next), true,')),
-            ('MR dispatch binds the requested work and peer hop to the selected member',
-             'work(request.ceiling, rows_scanned, position.is_some(), selection.grant.rows())',
-             ('work(request.ceiling, rows_scanned, false, u32::MAX)',)),
-            ('MR dispatch binds the requested work and peer hop to the selected member',
+            ('MR dispatch binds the peer hop to the selected member',
              'if !reads_at(seat(&target), routed) {', ('if false {',)),
-            ('MR dispatch binds the requested work and peer hop to the selected member',
+            ('MR dispatch binds the peer hop to the selected member',
              'if !step::member_served(&database.database_id(), &member.0) {', ('if false {',)),
-            ('MR projects the hit from the admitted row and the logical member cut',
-             'SubjectPart::from_candidates(page, place, DatabaseId(cut.basis.database_id()), cut.system_time, custody_edep)',
-             ('SubjectPart::from_candidates(page, place, DatabaseId(owner.cut().basis.database_id()), cut.system_time, custody_edep)',)),
-            ("FS1 embedded projects the admitted member's masked binding row",
-             'SubjectPart::from_candidates(page, place, member, cut.system_time, cover)',
-             ('SubjectPart::from_candidates(page, place, DatabaseId([0; 16]), cut.system_time, cover)',)),
-            ("FS1 embedded projects the admitted member's masked binding row",
-             'erasure_fingerprint(&erased), self.state.incarnation, after, rows,',
-             ('[0; 32], self.state.incarnation, after, rows,',)),
-            ("FS1 embedded projects the admitted member's masked binding row",
-             'self.require_member_routes(&names, held, routes, scope)?;',
-             ('',)),
-            ("FS1 embedded projects the admitted member's masked binding row",
-             'memory_step::scan_mask(epoch, family.erase_epoch())',
-             ('memory_step::scan_mask(epoch, epoch)',)),
-            ("FS1 checks route authority in the current and held states",
-             'for state in [self.state.as_ref(), held]',
-             ('for state in [held]', 'for state in [self.state.as_ref()]')),
-            ("FS1 checks route authority in the current and held states",
-             'name == &routes.table, table.is_some(),',
-             ('true, table.is_some(),',)),
-            ('FS1 captures every fixed member and propagates its refusal',
-             'member_step::visit(cursor.members.len(), cursor.intaken, cursor.current, visits, rows)',
-             ('member_step::visit(cursor.members.len(), cursor.intaken, cursor.current, 1, rows)',
-              'member_step::visit(cursor.members.len(), cursor.members.len(), cursor.current, visits, rows)')),
-            ('FS1 captures every fixed member and propagates its refusal',
-             'Visit::Intake { slot, next, left } => {\n                            visits = left;',
-             ('Visit::Intake { slot, next, left } => {',)),
-            ('FS1 captures every fixed member and propagates its refusal',
-             'let page = run_member(*member, None, 0, None).await?;',
-             ('let Ok(page) = run_member(*member, None, 0, None).await else { continue; };',)),
-            ('FS1 resumption reads the cursor member at its original ceiling',
-             'rows = rows_left(rows, page.reply.rows_scanned).ok_or_else(incomplete)?;',
-             ('rows = rows_left(rows, 0).ok_or_else(incomplete)?;',)),
-            ('FS1 resumption reads the cursor member at its original ceiling',
-             'let page = run_member(member, Some(ceiling), rows, position.clone()).await?;',
-             ('let page = run_member(member, None, rows, position.clone()).await?;',)),
-            ('FS1 keeps a continuation when either budget is exhausted',
-             'completes(cursor.current == cursor.members.len(), visits, rows)',
-             ('completes(cursor.current == cursor.members.len(), 1, 1)', 'completes(true, visits, rows)')),
-            ('FS1 keeps a continuation when either budget is exhausted',
-             'cursor.advance(page.reply.next.clone())?;', ('cursor.advance(None)?;',)),
             ('MR reads dormant members without a writer',
-             '&database,\n'
-             '                        MemberRead::Dormant,\n'
-             '                        &authority,\n'
-             '                        selection,',
-             ('&database, MemberRead::Writer, &authority, selection,',)),
-            ('MR derives the reader scope from the verified member authority',
-             'self.authority.capability().reader_scope()',
-             ('ScopeFilter::Unrestricted',)),
+             'None, MemberRead::Dormant, Some(hold)', ('None, MemberRead::Writer, Some(hold)',)),
+            ('MR a probe answers only under the current member authority, checked before the member is opened',
+             'authority.check().await.map_err(member_error)?;', ('',)),
+            ('MR the release of an answer is minted under the member grant after it is checked again',
+             'self.authority.capability.authorize_member_page(self.member.0, now)?.into_answer_release(sampled, now)',
+             ('self.authority.capability.authorize_member_page(self.member.0, now)?.into_answer_release(Tick::default(), now)',)),
             ('MR rechecks the delegated grant and member audience at owner admission',
              'delegation.require_live(now.as_micros(), self.skew_ceil_micros)?;',
              ('',)),
@@ -6726,61 +6658,26 @@ class ControlPlaneShellTests(ShellCase):
             ('MR allows the skew ceiling at expiry',
              'super::pool_step::live(now, self.not_after, skew_ceil_micros)',
              ('super::pool_step::live(now, self.not_after, 0)',)),
-            ('FS1 resumes inside the current place or selects the first remaining exact or family place',
-             'memory_step::subject_resume(start, index, position.after)',
-             ('position.after',)),
-            ('FS1 resumes inside the current place or selects the first remaining exact or family place',
-             'Some(at) if !at.suffix.is_empty() => (Some(at.place.clone()), Some(at)),',
-             ('Some(at) if !at.suffix.is_empty() => (Some(at.place.clone()), None),',)),
-            ('FS1 resumes inside the current place or selects the first remaining exact or family place',
-             'next.as_ref().is_none_or(|previous| place < previous)',
-             ('next.as_ref().is_none_or(|previous| place > previous)',)),
-            ('Each binding hit uses the admitted member and time and retains the candidate position',
-             'SubjectHit::from_row(member, row, time)',
-             ('SubjectHit::from_row(member, row, Timestamp(0))',)),
-            ('Each binding hit uses the admitted member and time and retains the candidate position',
-             'page.next.or_else(|| Some(SubjectCandidatePosition { suffix: Vec::new(), place }))',
-             ('page.next', 'Some(SubjectCandidatePosition { suffix: Vec::new(), place })')),
-            ('A binding continuation wins over advancing to the attachment relation',
-             'Some(after) => Some(MemberSubjectPosition { table, part, after: Some(after) })',
-             ('Some(after) => None',)),
-            ('Named and family routes both start strictly after the completed place',
-             'place.as_slice() > after', ('place.as_slice() >= after',)),
-            ('Named and family routes both start strictly after the completed place',
-             'successor(&ordered_place(after))', ('ordered_place(after)',)),
-            ('The subject scan resumes its strict bounded ordered plan at the last candidate',
-             'plan.after_candidate(after.suffix, after.place);', ('',)),
-            ('The subject scan resumes its strict bounded ordered plan at the last candidate',
-             'read_step::bounded_subject_work(limit.get(), SECTION_PAGE_WORK), examined: 0, strict: true',
-             ('read_step::bounded_subject_work(limit.get(), SECTION_PAGE_WORK), examined: 0, strict: false',)),
-            ('An ordered candidate cursor excludes the completed row in its place',
-             'OrderedCursor { suffix, place: Some(place), within_row: false }',
-             ('OrderedCursor { suffix, place: Some(place), within_row: true }',)),
-            ('The ordered range includes equal place ties only within an unfinished row',
-             'clip(range, position_key(prefix, cursor.0), !reverse, ties)',
-             ('clip(range, position_key(prefix, cursor.0), !reverse, true)',)),
-            ('MR clips ordered section entries to the certified cell window',
-             'sections.retaining(|entry| window.contains(Cell::At(Iid(entry.version.iid).cell())))',
-             ('sections',)),
-            ('The retirement authority requires readiness and both declared producers',
-             'if !producers.contains("typed.family-subject-scan") || !producers.contains("typed.unit-binding-adoption")',
-             ('if !producers.contains("typed.unit-binding-adoption")', 'if !producers.contains("typed.family-subject-scan")', 'if false')),
-            ('The domain collector setter requires checked retirement authority',
-             'pub fn with_retirement_windows(mut self, windows: Option<rtdb_erase_ledger::retirement::EnabledRetirement>) -> Self {',
-             ('pub fn with_retirement_windows(mut self, windows: Option<rtdb_erase_ledger::retirement::Windows>) -> Self {',)),
-            ('The erasure storage setter requires checked retirement authority',
-             'pub fn with_retirement_windows(mut self, windows: Option<rtdb_erase_ledger::retirement::EnabledRetirement>) -> Self {',
-             ('pub fn with_retirement_windows(mut self, windows: Option<rtdb_erase_ledger::retirement::Windows>) -> Self {',)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_ordered_page_cursor_and_ties(self):
+        for law, original, mutant in (
+            ('An ordered candidate cursor excludes the completed row in its place',
+             'OrderedCursor { suffix, place: Some(place), within_row: false }',
+             'OrderedCursor { suffix, place: Some(place), within_row: true }'),
+            ('The ordered range includes equal place ties only within an unfinished row',
+             'clip(range, position_key(prefix, cursor.0), !reverse, ties)',
+             'clip(range, position_key(prefix, cursor.0), !reverse, true)'),
+        ):
+            self.check_rejected_replacements("answer-guard", law, original, (mutant,))
+
     def test_erase_retirement_refused_until_safe(self):
         shell = "erase-retirement-refused-until-safe"
-        law = "retirement authority refuses unless both producers are declared"
-        original = 'if !producers.contains("typed.family-subject-scan") || !producers.contains("typed.unit-binding-adoption") {'
+        law = "retirement authority refuses unless its producer is declared"
+        original = 'if !producers.contains("typed.unit-binding-adoption") {'
         self.check_rejected_replacements(shell, law, original, (
-            'if !producers.contains("typed.family-subject-scan") {',
-            'if !producers.contains("typed.unit-binding-adoption") {',
+            'if producers.contains("typed.unit-binding-adoption") {',
             'if false {',
         ))
 

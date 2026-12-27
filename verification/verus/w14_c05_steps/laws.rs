@@ -1,7 +1,7 @@
 //! Composition laws for the decisions used by the six production callers.
 
 use crate::{
-    cell_step as cell, family_subjects_step as family, logkeeper_logs_step as logs, template_step as template,
+    cell_step as cell, member_probe_step as family, logkeeper_logs_step as logs, template_step as template,
     unit_step as unit, uri_step as uri,
 };
 use vstd::prelude::*;

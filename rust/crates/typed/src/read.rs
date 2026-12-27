@@ -2425,65 +2425,12 @@ pub const SECTION_PAGE_WORK: usize = 1 << 12;
 struct OrderedRowWork {
     limit: usize,
     examined: usize,
-    strict: bool,
 }
 
 impl OrderedRowWork {
     fn section() -> Self {
-        Self { limit: SECTION_PAGE_WORK, examined: 0, strict: false }
+        Self { limit: SECTION_PAGE_WORK, examined: 0 }
     }
-}
-
-/// An exclusive ordered position in a member's fixed binding section.
-#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
-pub struct SubjectCandidatePosition {
-    pub suffix: Vec<u8>,
-    pub place: Vec<u8>,
-}
-
-pub struct SubjectCandidates {
-    pub rows: Vec<AdapterRow>,
-    pub next: Option<SubjectCandidatePosition>,
-    pub examined: u32,
-}
-
-/// Read only the binding candidates funded by this member exchange. The
-/// receiver has already admitted every selected route under the current mask.
-#[allow(clippy::too_many_arguments)]
-pub async fn read_subject_candidates<S: SectionSource>(
-    source: &S, budget: &mut S::Budget, defined: &Defined, query: &Query,
-    cut: Cut, scope: &ScopeFilter, erasures: [u8; 32], incarnation: u64,
-    after: Option<SubjectCandidatePosition>, limit: std::num::NonZeroU32,
-) -> Result<SubjectCandidates> {
-    let Shape::Rows { order, after: None, .. } = &query.shape else {
-        return Err(invalid_predicate("A binding candidate page needs an ordered selection"));
-    };
-    if !read_step::admits_binding_candidate_query(
-        crate::erase::binding::is_system_table(&query.predicate.table),
-        defined.def.valid_time(),
-        query.predicate.places.len(),
-        query.predicate.families.is_empty(),
-    ) {
-        return Err(invalid_predicate("A binding candidate page needs one exact place on a binding table"));
-    }
-    query.check(&defined.def).map_err(invalid_predicate)?;
-    let mut plan = ordered_row_plan(&defined.def, query, order, None)
-        .ok_or_else(|| invalid_predicate("No ordered index covers the binding candidates"))?;
-    if let Some(after) = after {
-        plan.after_candidate(after.suffix, after.place);
-    }
-    let context = SectionPageCut { cut, scope: scope.read_fingerprint(), erasures, incarnation };
-    let mut work = OrderedRowWork { limit: read_step::bounded_subject_work(limit.get(), SECTION_PAGE_WORK), examined: 0, strict: true };
-    let (answer, _) = ordered_answer(&ServingRanked(source), PageBoundary::Captured(&context), defined, query, &plan, &query.predicate.places,
-        scope.for_table(source.visibility_column(&defined.def.table.table_ref()).is_some()),
-        &mut AnswerErasure::default(), budget, None, &mut work, None).await?;
-    let (rows, next) = match answer {
-        Answer::Rows { rows, resume: None } => (rows, None),
-        Answer::SectionRows { rows, resume: SectionCursor { position: SectionPosition::Rows { suffix, place }, .. } } =>
-            (rows, Some(SubjectCandidatePosition { suffix, place })),
-        _ => return Err(invalid_predicate("A binding candidate page resumes after its last candidate")),
-    };
-    Ok(SubjectCandidates { rows, next, examined: work.examined as u32 })
 }
 
 /// A scope on the place label can read ordered sections over an exact, fully admitted place selection.
@@ -3218,10 +3165,7 @@ async fn ordered_answer<S: RankedPageSource>(
         loop {
             // Grouping drained every tie of the last examined key. One merge
             // head witnesses pending work, even if its entire group is a hole.
-            // A strict read stops at its allowance whether or not work remains.
-            if ordered.stops_short(row_work.examined, row_work.limit)
-                || row_work.strict && page::stops_at_allowance(row_work.examined, row_work.limit, rows.len(), limit)
-            {
+            if ordered.stops_short(row_work.examined, row_work.limit) {
                 let (suffix, place) = examined_here.map(|last| (last.suffix.to_vec(), last.place.to_vec())).or(last_examined)
                     .ok_or_else(|| invalid_predicate("An ordered page stopped before its first candidate"))?;
                 // A continuation also observes that at least one candidate remains after the work cap.
@@ -3234,7 +3178,7 @@ async fn ordered_answer<S: RankedPageSource>(
                 if let Some(work) = &mut work { work.section(bound_step::read_entries(0, work.index_entries)); }
                 return Ok((Answer::SectionRows { rows, resume }, footprint));
             }
-            let wanted = answer_step::batch_rows(limit, rows.len(), row_work.strict, row_work.limit - row_work.examined);
+            let wanted = answer_step::batch_rows(limit, rows.len(), row_work.limit - row_work.examined);
             let mut batch = Vec::with_capacity(wanted);
             while batch.len() < wanted && let Some(candidate) = ordered.next_candidate()? {
                 let key = rtdb_index::derive::entry_row(candidate.key(), plan.arity())

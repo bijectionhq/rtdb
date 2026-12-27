@@ -1,5 +1,5 @@
 {
-  "summary": "All fourteen hosted cases occur in the roster. Exactly five require a family fixture. Each case reports its ordered feature names, including both secondary capabilities.",
+  "summary": "All twelve hosted cases occur in the roster. Exactly three require a family fixture. Each case reports its ordered feature names, including both secondary capabilities.",
   "caller_sources": [
     "rust/crates/conformance/src/lib.rs"
   ],
@@ -12,13 +12,13 @@
     "proof::hosted::roster_complete": "rust/crates/conformance/src/hosted.rs"
   },
   "controls": {
-    "hosted_case_relay": {
-      "defect": "Routes a cross-pool relay through the single database fixture.",
+    "hosted_case_adoption": {
+      "defect": "Routes a unit binding adoption through the single database fixture.",
       "mutate": [
         {
           "file": "rust/crates/conformance/src/hosted.rs",
-          "find": "| Self::FamilySubjectHits | Self::FamilyMemberRelay)",
-          "replace": "| Self::FamilySubjectHits)"
+          "find": "| Self::UnitBindingLineage | Self::UnitBindingAdoption)",
+          "replace": "| Self::UnitBindingLineage)"
         }
       ],
       "expect": [

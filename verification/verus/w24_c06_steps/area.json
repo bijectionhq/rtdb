@@ -1,8 +1,7 @@
 {
-  "summary": "Pure decisions for rank boxes, family relays, held route reads, health listeners, held judgements and interest shapes.",
+  "summary": "Pure decisions for rank boxes, held route reads, health listeners, held judgements and interest shapes.",
   "caller_sources": [
     "rust/crates/text/src/score/stability.rs",
-    "rust/crates/adapter-server/src/ingress/family.rs",
     "rust/crates/cell/src/head_access/route_view.rs",
     "rust/crates/host/src/health.rs",
     "rust/crates/query/src/context/held_judgement.rs",
@@ -24,14 +23,6 @@
     "proof::counts::TextBounds::lowest_idf_counts": "rust/crates/text/src/score/counts.rs",
     "proof::counts::TextBounds::highest_idf_counts": "rust/crates/text/src/score/counts.rs",
     "proof::counts::climb": "rust/crates/text/src/score/counts.rs",
-    "proof::family_step::is_blank": "rust/crates/adapter-server/src/ingress/family_step.rs",
-    "proof::family_step::name_end": "rust/crates/adapter-server/src/ingress/family_step.rs",
-    "proof::family_step::name_start": "rust/crates/adapter-server/src/ingress/family_step.rs",
-    "proof::family_step::name_stop": "rust/crates/adapter-server/src/ingress/family_step.rs",
-    "proof::family_step::names_feature": "rust/crates/adapter-server/src/ingress/family_step.rs",
-    "proof::family_step::next_name": "rust/crates/adapter-server/src/ingress/family_step.rs",
-    "proof::family_step::read_exchange": "rust/crates/adapter-server/src/ingress/family_step.rs",
-    "proof::family_step::failure": "rust/crates/adapter-server/src/ingress/family_step.rs",
     "proof::head_access_step::held_offset": "rust/crates/cell/src/head_access/head_access_step.rs",
     "proof::head_access_step::held_refusal": "rust/crates/cell/src/head_access/head_access_step.rs",
     "proof::head_access_step::remaining_interest": "rust/crates/cell/src/head_access/head_access_step.rs",
@@ -59,7 +50,6 @@
     "proof::laws::a_weight_is_bounded_from_opposite_corners": "verification/verus/w24_c06_steps/laws.rs",
     "proof::laws::an_average_is_bounded_from_opposite_corners": "verification/verus/w24_c06_steps/laws.rs",
     "proof::laws::a_box_of_one_corpus_has_one_average": "verification/verus/w24_c06_steps/laws.rs",
-    "proof::laws::a_name_spells_one_feature": "verification/verus/w24_c06_steps/laws.rs",
     "proof::laws::an_answer_keeps_both_limits": "verification/verus/w24_c06_steps/laws.rs",
     "proof::laws::two_answers_join_to_one": "verification/verus/w24_c06_steps/laws.rs",
     "proof::laws::a_replaced_status_is_carried": "verification/verus/w24_c06_steps/laws.rs",
@@ -87,142 +77,6 @@
       "defect": "The lower weight uses the highest document count.",
       "mutate": [{"file":"rust/crates/text/src/score/counts.rs","find":"Some((self.documents.min, band.max))","replace":"Some((self.documents.max, band.max))"}],
       "expect": [{"file":"rust/crates/text/src/score/counts.rs","function":"lowest_idf_counts","category":"postcondition not satisfied"}]
-    },
-    "w24_c06_family_is_blank": {
-      "defect": "Takes a tab for a part of a name.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/ingress/family_step.rs",
-          "find": "    byte == 32 || byte == 9\n}\n",
-          "replace": "    byte == 32\n}\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/ingress/family_step.rs",
-          "function": "is_blank",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c06_family_name_end": {
-      "defect": "Ends a name without looking for its comma.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/ingress/family_step.rs",
-          "find": "    let mut at = from;\n    #[cfg_attr(verus_keep_ghost, verus_spec(\n        invariant\n            from <= at,\n            at <= names@.len() || at == from,\n            forall|i: int| from <= i < at && i < names@.len() ==> #[trigger] names@[i] != 44,\n        decreases names@.len() - at,\n    ))]\n    while at < names.len() && names[at] != 44 {\n        at += 1;\n    }\n    at\n",
-          "replace": "    from\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/ingress/family_step.rs",
-          "function": "name_end",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c06_family_name_start": {
-      "defect": "Starts a name at its blanks.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/ingress/family_step.rs",
-          "find": "    while at < end && at < names.len() && is_blank(names[at]) {\n        at += 1;\n    }\n    at\n",
-          "replace": "    while at < end && at < names.len() && is_blank(names[at]) {\n        at += 1;\n    }\n    from\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/ingress/family_step.rs",
-          "function": "name_start",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c06_family_name_stop": {
-      "defect": "Keeps the blanks behind a name.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/ingress/family_step.rs",
-          "find": "        at -= 1;\n    }\n    at\n",
-          "replace": "        at -= 1;\n    }\n    end\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/ingress/family_step.rs",
-          "function": "name_stop",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c06_family_names_feature": {
-      "defect": "Takes a name of the same length for the feature.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/ingress/family_step.rs",
-          "find": "        if names[start + at] != feature[at] {\n            return false;\n        }\n",
-          "replace": "        if names[start + at] != feature[at] {\n            return true;\n        }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/ingress/family_step.rs",
-          "function": "names_feature",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c06_family_next_name": {
-      "defect": "Starts the next name at the comma.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/ingress/family_step.rs",
-          "find": "{ Some(end + 1) }",
-          "replace": "{ Some(end) }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/ingress/family_step.rs",
-          "function": "next_name",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c06_family_read_exchange": {
-      "defect": "Streams a query that needs the members of another pool.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/ingress/family_step.rs",
-          "find": "    if family_subjects { ReadExchange::Scan } else { ReadExchange::Stream }\n",
-          "replace": "    ReadExchange::Stream\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/ingress/family_step.rs",
-          "function": "read_exchange",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c06_family_failure": {
-      "defect": "Tells the bare status where the pool has no relay.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/ingress/family_step.rs",
-          "find": "    if relay_absent { Failure::Unsupported } else { Failure::Told }\n",
-          "replace": "    Failure::Told\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/ingress/family_step.rs",
-          "function": "failure",
-          "category": "postcondition not satisfied"
-        }
-      ]
     },
     "w24_c06_health_budget_bytes": {
       "defect": "Leaves no budget where the product is too large.",

@@ -17,8 +17,7 @@ use rtdb_history::row_deadline::Edit;
 use rtdb_index::lifecycle::SectionCoverage;
 use rtdb_typed::{
     changes::ChangeAction,
-    erase::binding::{self, BindingIntent, BindingRef, BoundUnit, MemberSubjectPosition, SubjectHit, SubjectPage},
-    filter::Predicate,
+    erase::binding::{self, BindingIntent, BindingRef, BoundUnit},
     generation_floor::GenerationLease,
     interest::Selection,
     model::{Row, TableDef, TableName, Value},
@@ -214,15 +213,6 @@ pub enum Operation {
         batch: Batch,
         place: Vec<u8>,
         unit: Mark,
-    },
-    FamilySubjectPage {
-        database: Database,
-        routes: Predicate,
-        subject: [u8; 32],
-        ceiling: Option<Mark>,
-        limit: u32,
-        resume: Option<Mark>,
-        save: Option<Mark>,
     },
     RaiseFloor {
         through: Mark,
@@ -470,10 +460,6 @@ pub enum Expected {
         subject: [u8; 32],
         proposed: Mark,
     },
-    SubjectHits {
-        hits: Vec<(Database, Mark, Vec<u8>)>,
-        more: bool,
-    },
     Done,
 }
 
@@ -492,15 +478,6 @@ pub trait Runner {
     fn submit_on(&mut self, database: Database, batch: &Batch) -> impl Future<Output = Result<Decision>>;
     fn database_id(&self, database: Database) -> Result<DatabaseId>;
     fn binding_cell(&self, place: &[u8], subject: &[u8; 32]) -> Result<u64>;
-    fn family_subject_member_page(
-        &mut self,
-        database: Database,
-        routes: &Predicate,
-        subject: [u8; 32],
-        ceiling: Option<u64>,
-        limit: u32,
-        position: Option<MemberSubjectPosition>,
-    ) -> impl Future<Output = Result<SubjectPage>>;
     fn read(
         &mut self,
         database: Database,
@@ -558,7 +535,6 @@ struct Observations {
     answers: BTreeMap<Mark, rtdb_typed::recorded_answer::AnswerObservation>,
     continuations: BTreeMap<Mark, Vec<u8>>,
     bound_units: BTreeMap<Mark, BoundUnit>,
-    subject_pages: BTreeMap<Mark, (u64, Option<MemberSubjectPosition>)>,
 }
 
 impl Observations {
@@ -1123,41 +1099,6 @@ pub async fn run(runner: &mut impl Runner, vector: &Vector) -> Result<()> {
                     id: observed.bound_units[unit].anchor().digest().0.to_vec(), units: Default::default(),
                 });
                 observed.decision(runner.submit_on(*database, &batch).await?, expected);
-            }
-            Operation::FamilySubjectPage { database, routes, subject, ceiling, limit, resume, save } => {
-                let Expected::SubjectHits { hits, more } = expected else {
-                    panic!("expected subject hits")
-                };
-                let ceiling = ceiling.map(|mark| {
-                    observed.subject_pages.get(mark).map(|(c, _)| *c).unwrap_or_else(|| observed.position(mark))
-                });
-                // One candidate per exchange. Preserve the member ceiling
-                // through filtered candidates and empty table transitions.
-                let mut position = resume.and_then(|mark| observed.subject_pages[mark].1.clone());
-                let mut fixed = ceiling;
-                let mut found = Vec::new();
-                let page = loop {
-                    let remaining = limit.checked_sub(u32::try_from(found.len())?).ok_or("excess family hits")?;
-                    let mut page = runner.family_subject_member_page(
-                        *database, routes, *subject, fixed, remaining, position.clone(),
-                    ).await?;
-                    assert_eq!(page.ceiling, *fixed.get_or_insert(page.ceiling), "{}", vector.name);
-                    assert!(page.rows_scanned <= 1 && page.hits.len() <= page.rows_scanned as usize, "{}", vector.name);
-                    if page.next.is_some() { assert_ne!(page.next, position, "{}", vector.name); }
-                    found.append(&mut page.hits);
-                    if page.next.is_none() || found.len() == *limit as usize { break page; }
-                    position = page.next;
-                };
-                let expected_hits: Vec<_> = hits.iter().map(|(db, unit_mark, place)| Ok::<_, Box<dyn std::error::Error + Send + Sync>>(SubjectHit {
-                    member_database_id: runner.database_id(*db)?,
-                    unit: observed.bound_units[unit_mark],
-                    place: place.clone(),
-                })).collect::<Result<_>>()?;
-                assert_eq!(found, expected_hits, "{}", vector.name);
-                assert_eq!(page.next.is_some(), *more, "{}", vector.name);
-                if let Some(mark) = save {
-                    assert!(observed.subject_pages.insert(*mark, (page.ceiling, page.next)).is_none());
-                }
             }
             Operation::RaiseFloor { through } => {
                 use rtdb_history::history_pin::{FloorClamp, FloorHolder, RaisedFloor};

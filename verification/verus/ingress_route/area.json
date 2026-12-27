@@ -1,11 +1,10 @@
 {
-  "summary": "What the cell ingress decides about a call before it knows the answer of the pool. A lost call that can change state is never settled, a keyed write stays unsettled, a call is authorized on its target unless it names a home on a path that crosses pools, and every read of a writer port needs a keeper witness. The pool relay policy determines which paths may name a home and which are private to ingress.",
+  "summary": "What the cell ingress decides about a call before it knows the answer of the pool. A lost call that can change state is never settled, a keyed write stays unsettled, a call is authorized on its target unless it names a home on a path that crosses pools, and every read of a writer port needs a keeper witness. The pool relay policy determines which path may name a home and which stays between the nodes of a pool.",
   "caller_sources": [
     "rust/crates/wire/src/grpc/pool.rs",
     "rust/crates/adapter-server/src/ingress.rs",
     "rust/crates/cell/src/edge/pool_connections.rs",
     "rust/crates/adapter-server/src/data/service/unary.rs",
-    "rust/crates/adapter-server/src/ingress/family.rs",
     "rust/crates/adapter-api/src/pool_relay.rs",
     "rust/crates/adapter-server/src/protocol/verb.rs"
   ],
@@ -17,24 +16,11 @@
     "proof::pool_rule::selector_fields": "rust/crates/wire/src/pool_rule.rs",
     "proof::pool_rule::read_selector": "rust/crates/wire/src/pool_rule.rs",
     "proof::laws::selector_authority": "verification/verus/ingress_route/laws.rs",
-    "proof::family_step::is_blank": "rust/crates/adapter-server/src/ingress/family_step.rs",
-    "proof::family_step::name_end": "rust/crates/adapter-server/src/ingress/family_step.rs",
-    "proof::family_step::name_start": "rust/crates/adapter-server/src/ingress/family_step.rs",
-    "proof::family_step::name_stop": "rust/crates/adapter-server/src/ingress/family_step.rs",
-    "proof::family_step::names_feature": "rust/crates/adapter-server/src/ingress/family_step.rs",
-    "proof::family_step::next_name": "rust/crates/adapter-server/src/ingress/family_step.rs",
-    "proof::family_step::read_exchange": "rust/crates/adapter-server/src/ingress/family_step.rs",
-    "proof::family_step::failure": "rust/crates/adapter-server/src/ingress/family_step.rs",
     "proof::ingress_call_step::feed_claim": "rust/crates/adapter-server/src/ingress_call_step.rs",
     "proof::ingress_call_step::feed_end": "rust/crates/adapter-server/src/ingress_call_step.rs",
-    "proof::laws::header_probe_advances": "verification/verus/ingress_route/laws.rs",
-    "proof::laws::family_dispatch": "verification/verus/ingress_route/laws.rs",
-    "proof::laws::live_failure_preserves_details": "verification/verus/ingress_route/laws.rs",
     "proof::laws::feed_failure_keeps_the_claim": "verification/verus/ingress_route/laws.rs",
     "proof::pool_connections_step::slot_action": "rust/crates/cell/src/edge/pool_connections_step.rs",
-    "proof::ingress_step::finished_scan": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
     "proof::laws::closed_slots_cannot_reuse_a_handshake": "verification/verus/ingress_route/laws.rs",
-    "proof::laws::family_end_is_witnessed": "verification/verus/ingress_route/laws.rs",
     "proof::ingress_step::answer": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
     "proof::laws::a_writer_body_requires_a_unique_witness": "verification/verus/ingress_route/laws.rs",
     "proof::ingress_step::authorizing_pool": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
@@ -52,16 +38,11 @@
     "proof::laws::a_writer_read_changes_nothing": "verification/verus/ingress_route/laws.rs",
     "proof::ingress_step::relay_requirement": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
     "proof::laws::a_crossing_carries_its_feature": "verification/verus/ingress_route/laws.rs",
-    "proof::laws::remote_steps_are_client_exchanges": "verification/verus/ingress_route/laws.rs",
-    "proof::ingress_step::client_member": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
-    "proof::ingress_step::remote_member": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
-    "proof::ingress_step::relay_absent": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
     "proof::ingress_step::forward": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
     "proof::route_step::classify": "rust/crates/adapter-api/src/pool_relay/route_step.rs",
     "proof::laws::path_bytes_authorize_home": "verification/verus/ingress_route/laws.rs",
+    "proof::route_step::member_probe": "rust/crates/adapter-api/src/pool_relay/route_step.rs",
     "proof::route_step::owner_feed": "rust/crates/adapter-api/src/pool_relay/route_step.rs",
-    "proof::route_step::family_exchange": "rust/crates/adapter-api/src/pool_relay/route_step.rs",
-    "proof::route_step::ingress_only": "rust/crates/adapter-api/src/pool_relay/route_step.rs",
     "proof::route_step::pool_feature": "rust/crates/adapter-api/src/pool_relay/route_step.rs",
     "proof::laws::pool_path_authority": "verification/verus/ingress_route/laws.rs",
     "proof::ingress_step::method_start": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
@@ -103,69 +84,18 @@
       ]
     },
     "relay_feature_on_the_wrong_crossing": {
-      "defect": "The server requests the member feature for an owner feed and vice versa.",
+      "defect": "The ingress asks the serving pool for another feature than the one of the owner feed.",
       "mutate": [
         {
           "file": "verification/verus/ingress_route/laws.rs",
-          "find": "let feature = pool_feature(rpc, false, true);\n                let trust",
-          "replace": "let feature = pool_feature(rpc, true, false);\n                let trust"
+          "find": "let feature = pool_feature(rpc, true);\n            let trust",
+          "replace": "let feature = pool_feature(rpc, false);\n            let trust"
         }
       ],
       "expect": [
         {
           "file": "verification/verus/ingress_route/laws.rs",
           "function": "selector_authority",
-          "category": "assertion failed"
-        }
-      ]
-    },
-    "header_restarts_at_the_first_byte": {
-      "defect": "The next field is measured from the beginning of the header.",
-      "mutate": [
-        {
-          "file": "verification/verus/ingress_route/laws.rs",
-          "find": "family::next_name(names.len(), end)",
-          "replace": "family::next_name(names.len(), 0)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/ingress_route/laws.rs",
-          "function": "header_probe_advances",
-          "category": "assertion failed"
-        }
-      ]
-    },
-    "member_page_opens_to_clients": {
-      "defect": "A client of the ingress asks for the page of a family member itself.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/pool_relay/route_step.rs",
-          "find": "matches!(rpc, PoolRpc::FamilyScan | PoolRpc::CapabilityProbe | PoolRpc::MemberExchange)",
-          "replace": "matches!(rpc, PoolRpc::FamilyScan | PoolRpc::CapabilityProbe)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/pool_relay/route_step.rs",
-          "function": "family_exchange",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "live_failure_is_a_probe": {
-      "defect": "An exchange with a typed denial loses its status during negotiation.",
-      "mutate": [
-        {
-          "file": "verification/verus/ingress_route/laws.rs",
-          "find": "let exchange = family::failure(live);",
-          "replace": "let exchange = family::failure(probing);"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/ingress_route/laws.rs",
-          "function": "live_failure_preserves_details",
           "category": "assertion failed"
         }
       ]
@@ -200,23 +130,6 @@
         {
           "file": "rust/crates/cell/src/edge/pool_connections_step.rs",
           "function": "slot_action",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "drop_complete_family_reply": {
-      "defect": "The origin sends both fields but the ingress loses the witnessed response.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
-          "find": "(Some(reply), Some(witness)) => Some((reply, witness)),",
-          "replace": "(Some(reply), Some(witness)) => None,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
-          "function": "finished_scan",
           "category": "postcondition not satisfied"
         }
       ]
@@ -294,8 +207,8 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
-          "find": "if crosses { Ok(home) } else { Err(RouteRefusal::NoHome) }",
-          "replace": "Ok(home)"
+          "find": "if crosses { Some(home) } else { None }",
+          "replace": "Some(home)"
         }
       ],
       "expect": [
@@ -435,115 +348,13 @@
         }
       ]
     },
-    "a_delegation_replaces_the_client": {
-      "defect": "A delegated request enters the client path.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
-          "find": "    !delegated && valid_route",
-          "replace": "    valid_route"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
-          "function": "client_member",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_route_from_another_home_passes": {
-      "defect": "A scan forwards under authority of a different home.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
-          "find": "matches!(route_authorizes_home, Some(true))",
-          "replace": "route_authorizes_home.is_some()"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
-          "function": "remote_member",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "the_home_is_its_own_remote": {
-      "defect": "A home pool dispatches a remote scan step to itself.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
-          "find": "    !same_pool && client_member",
-          "replace": "    client_member"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
-          "function": "remote_member",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "mask_relay_denial": {
-      "defect": "A live exchange hides a permission denial as a missing feature.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
-          "find": "(probe && denied) ||",
-          "replace": "denied ||"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
-          "function": "relay_absent",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "erase_typed_relay_status": {
-      "defect": "An unimplemented reply loses its typed detail.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
-          "find": "(unimplemented && (probe || details == 0))",
-          "replace": "unimplemented"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
-          "function": "relay_absent",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "route_plain_read_as_family": {
-      "defect": "A plain read enters the family exchange without negotiating family hits.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
-          "find": "    if matches!(read_hits, Some(true)) {",
-          "replace": "    if read_hits.is_some() {"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
-          "function": "forward",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "changes_take_direct_route": {
       "defect": "A change stream is forwarded as a plain call.",
       "mutate": [
         {
           "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
-          "find": "        Forward::Changes\n",
-          "replace": "        Forward::Direct\n"
+          "find": "if changes { Forward::Changes } else { Forward::Direct }",
+          "replace": "if changes { Forward::Direct } else { Forward::Direct }"
         }
       ],
       "expect": [
@@ -554,13 +365,13 @@
         }
       ]
     },
-    "relay_private_as_member": {
-      "defect": "A capability probe gains a client route as a member exchange.",
+    "relay_probe_as_the_feed": {
+      "defect": "The probe of a family member gains the route of an owner feed, which a client may ask for.",
       "mutate": [
         {
           "file": "rust/crates/adapter-api/src/pool_relay/route_step.rs",
-          "find": "        PoolRpc::CapabilityProbe\n    } else if relay::contains(path, exchanges)",
-          "replace": "        PoolRpc::MemberExchange\n    } else if relay::contains(path, exchanges)"
+          "find": "        PoolRpc::MemberProbe\n    } else {",
+          "replace": "        PoolRpc::OwnerFeed\n    } else {"
         }
       ],
       "expect": [
@@ -571,13 +382,13 @@
         }
       ]
     },
-    "dispatch_private_bytes_as_exchanges": {
-      "defect": "The caller reverses the private and member path tables.",
+    "dispatch_the_probe_as_the_feed": {
+      "defect": "The caller reverses the paths of the feed and of the probe.",
       "mutate": [
         {
           "file": "verification/verus/ingress_route/laws.rs",
-          "find": "classify(path, feed_path, private, exchanges)",
-          "replace": "classify(path, feed_path, exchanges, private)"
+          "find": "classify(path, feed_path, probe_path)",
+          "replace": "classify(path, probe_path, feed_path)"
         }
       ],
       "expect": [
@@ -605,23 +416,6 @@
         }
       ]
     },
-    "public_pool_probe": {
-      "defect": "Lets clients call the private capability probe.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/pool_relay/route_step.rs",
-          "find": "matches!(rpc, PoolRpc::FamilyScan | PoolRpc::CapabilityProbe)",
-          "replace": "matches!(rpc, PoolRpc::FamilyScan)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/pool_relay/route_step.rs",
-          "function": "ingress_only",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "owner_uses_family_feature": {
       "defect": "An owner feed requests the family feature.",
       "mutate": [
@@ -639,13 +433,13 @@
         }
       ]
     },
-    "scan_accepts_a_home": {
-      "defect": "A family scan or an unknown RPC names a cross-pool feature.",
+    "probe_accepts_a_home": {
+      "defect": "The probe of a family member or an unknown RPC names a cross-pool feature.",
       "mutate": [
         {
           "file": "rust/crates/adapter-api/src/pool_relay/route_step.rs",
-          "find": "PoolRpc::FamilyScan | PoolRpc::Other => None,",
-          "replace": "PoolRpc::FamilyScan | PoolRpc::Other => Some(family),"
+          "find": "PoolRpc::MemberProbe | PoolRpc::Other => None,",
+          "replace": "PoolRpc::MemberProbe | PoolRpc::Other => Some(owner),"
         }
       ],
       "expect": [

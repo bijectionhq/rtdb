@@ -12,11 +12,7 @@ mod reads_w40_step;
 use super::*;
 use rtdb_index::read_token::SectionCursorToken;
 use rtdb_typed::query::SectionCursor;
-use super::memory_step::{PublicationCheck, SubjectAccess};
-use std::num::NonZeroU32;
-use rtdb_typed::erase::binding::{
-    self, MemberSubjectPosition, SubjectPage, SubjectPart, SubjectScan, require_subject_routes,
-};
+use super::memory_step::PublicationCheck;
 
 /// Recorded answers either join a memory transaction under the family lock
 /// or leave the evaluator as an uninstalled batch owned by the WAL session.
@@ -156,130 +152,6 @@ impl MemoryDatabase {
         let choice = rtdb_typed::planning::plan_join_order_from_source(&source, request, access)?;
         let check = rtdb_typed::planning::validate_join_order_choice(request, &choice);
         step::validated(choice, check)
-    }
-
-    /// One member exchange, at one table and one place. A candidate left
-    /// unread with an empty hit list still needs its exclusive continuation.
-    #[allow(clippy::too_many_arguments)]
-    pub async fn family_subject_member_page(
-        &self, routes: &Predicate, subject: Digest, ceiling: Option<u64>, limit: u32,
-        position: Option<MemberSubjectPosition>, scope: &ScopeFilter, budget: usize, rows: NonZeroU32,
-    ) -> Result<SubjectPage, read::ReadRefusal> {
-        let report = read::ReadReport::default();
-        let reader = match scope {
-            ScopeFilter::PublicOnly => step::Reader::Public,
-            ScopeFilter::Scoped { .. } => step::Reader::Scoped,
-            ScopeFilter::Unrestricted => step::Reader::Unrestricted,
-        };
-        self.read_family_subject_member(routes, subject, ceiling, limit, position, scope, budget, rows, &report)
-            .await
-            .map_err(|reason| report.refusal(rtdb_budget::memory::end_of_read(reason, step::disclose_work(reader))))
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    async fn read_family_subject_member(
-        &self, routes: &Predicate, subject: Digest, ceiling: Option<u64>, limit: u32,
-        position: Option<MemberSubjectPosition>, scope: &ScopeFilter, budget: usize, rows: NonZeroU32,
-        report: &read::ReadReport,
-    ) -> Result<SubjectPage> {
-        let invalid = || Anomaly::from_code(
-            rtdb_typed::errors::INVALID_PREDICATE, "Invalid family binding selection",
-        );
-        let position = position.unwrap_or_default();
-        let start = memory_step::subject_start(SubjectScan::selects_routes(routes), position.table, position.part, limit)
-            .ok_or_else(invalid)?;
-        if reads_w31_step::resumes_outside(position.after.as_ref().map(|at| routes.admits_place(&at.place))) {
-            return Err(invalid());
-        }
-        self.check_fault("read")?;
-        let selected = ceiling.map_or(BasisSelector::Head, |version| BasisSelector::Exact(Version(version)));
-        let basis = self.open_retained(selected)?;
-        let cut = TimedCut {
-            basis: basis.cut(),
-            system_time: basis.recorded_time()
-                .unwrap_or(Timestamp::MIN)
-        };
-        let ceiling = cut.basis.position();
-        let held = basis.into_coverage().as_ref();
-        let member = DatabaseId(self.id);
-        let (epoch, erased, carries) = {
-            let family = self.erasures.lock().expect("memory erase ledger");
-            report.observe_cover(held.custody_edep)?;
-            report.observe_cover(family.mask_cover(member)?)?;
-            (family.erase_epoch(), family.closed_units(member), family.reflect(member, held)?)
-        };
-        let names = [binding::table(), binding::attachment_table()];
-        self.require_member_routes(&names, held, routes, scope)?;
-        let cover = report.evidence().cover;
-        let mut result = SubjectPage { ceiling, custody_edep: cover, ..Default::default() };
-        for (index, name) in names.iter().enumerate().skip(start) {
-            let Some(table) = held.tables.get(name) else { continue };
-            let after = memory_step::subject_resume(start, index, position.after);
-            let (place, after) = match after {
-                Some(at) if !at.suffix.is_empty() => (Some(at.place.clone()), Some(at)),
-                at => {
-                    let (mut next, ranges) = SubjectScan::places_after(routes, at.as_ref().map(|pos| pos.place.as_slice()));
-                    for (lo, hi) in ranges {
-                        if let Some((_, place)) = table.place_directory.range::<_, Vec<u8>>(lo..hi).next()
-                            && next.as_ref().is_none_or(|previous| place < previous)
-                        {
-                            next = Some(place.clone());
-                        }
-                    }
-                    (next, None)
-                }
-            };
-            let part = if let Some(place) = place {
-                if !routes.admits_place(&place) { return Err(invalid()); }
-                let scan = SubjectScan::for_table(
-                    name.clone(), [place.clone()].into(), BTreeSet::new(), subject, Version(ceiling),
-                ).ok_or_else(invalid)?;
-                let limit = if rtdb_effects::buggify!("typed_memory.reads.tight_subject_page", 120_000) {
-                    limit.min(2)
-                } else { limit };
-                if rtdb_effects::buggify!("typed_memory.reads.yield_subject_page", 100_000) {
-                    rtdb_effects::yield_now().await;
-                }
-                let source = source::MemorySections::new(self, cut, scope, held, &carries, &erased);
-                let mut budget = source::Budget::new(budget);
-                let page = read::read_subject_candidates(
-                    &source, &mut budget, &table.def, &scan.page(limit, None), cut, scope,
-                    erasure_fingerprint(&erased), self.state.incarnation, after, rows,
-                ).await?;
-                SubjectPart::from_candidates(page, place, member, cut.system_time, cover).ok_or_else(invalid)?
-            } else {
-                SubjectPart::default()
-            };
-            result = part.finish(ceiling, index as u32, 0, held.tables.contains_key(&binding::attachment_table()), cover);
-            break;
-        }
-        let family = self.erasures.lock().expect("memory erase ledger");
-        if !memory_step::scan_mask(epoch, family.erase_epoch()) {
-            report.observe_cover(family.mask_cover(member)?)?;
-            let kind = Kind::Unavailable(rtdb_value::error::UnavailableKind::Unavailable);
-            return Err(Anomaly::from_code(kind.code(), "The family erase mask moved during the subject scan"));
-        }
-        Ok(result)
-    }
-
-    fn require_member_routes(
-        &self, names: &[TableName; 2], held: &State, routes: &Predicate, scope: &ScopeFilter,
-    ) -> Result<()> {
-        for name in names {
-            for state in [self.state.as_ref(), held] {
-                let table = state.tables.get(name);
-                let label_column = table.and_then(|table| table.visibility.as_ref())
-                    .map(|visibility| visibility.column.as_str());
-                match memory_step::subject_access(
-                    name == &routes.table, table.is_some(), label_column == Some(rtdb_typed::model::PLACE),
-                ) {
-                    SubjectAccess::Skip => continue,
-                    SubjectAccess::Refuse => return Err(rtdb_domain::scope::ProtectedRowUnreadable.into()),
-                    SubjectAccess::CheckRoutes => require_subject_routes(scope, label_column, &routes.places, &routes.families)?,
-                }
-            }
-        }
-        Ok(())
     }
 
     fn stage_read_answer(

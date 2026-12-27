@@ -10,8 +10,6 @@ use rtdb_domain::typed_tables::{HELD_IMAGE, HOLD_ID, hold_unit};
 use crate::model::{MAX_KEY_BYTES, Row, TableName, ValidTime, Value, admitted_row_units};
 
 pub mod binding;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub mod member_reply;
 pub mod dated_work;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

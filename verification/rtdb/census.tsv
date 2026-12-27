@@ -209,12 +209,11 @@ rust/crates/adapter-server/src/data/service.rs	rust/crates/adapter-server	kernel
 rust/crates/adapter-server/src/data/service/call_step.rs	rust/crates/adapter-server	kernel+test	53	19	6	0	0	0	0	0	13	15	25	0	data_call_step;w24_c09_steps;w24_c10_steps
 rust/crates/adapter-server/src/data/service/directory.rs	rust/crates/adapter-server	kernel+test	6	0	0	0	0	0	0	5	1	0	0	0	-
 rust/crates/adapter-server/src/data/service/family.rs	rust/crates/adapter-server	kernel	7	0	0	0	0	0	1	6	0	0	0	0	-
-rust/crates/adapter-server/src/data/service/family_subjects.rs	rust/crates/adapter-server	kernel+test	39	0	0	0	0	0	0	33	4	2	0	0	-
-rust/crates/adapter-server/src/data/service/family_subjects/cursor.rs	rust/crates/adapter-server	kernel+test	13	0	0	0	0	0	0	5	7	1	0	0	-
-rust/crates/adapter-server/src/data/service/family_subjects/descendant.rs	rust/crates/adapter-server	kernel+test	15	0	0	0	0	0	0	8	7	0	0	0	-
-rust/crates/adapter-server/src/data/service/family_subjects/descendant_step.rs	rust/crates/adapter-server	kernel	9	8	0	0	0	0	0	0	0	1	8	0	w22_c16_steps;w23_c11_steps
-rust/crates/adapter-server/src/data/service/family_subjects/family_subjects_step.rs	rust/crates/adapter-server	kernel	11	8	0	0	0	0	0	0	0	3	8	0	w14_c05_steps
-rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs	rust/crates/adapter-server	kernel+test	37	27	0	0	0	0	0	0	3	7	27	0	family_member;w22_c16_steps
+rust/crates/adapter-server/src/data/service/member_probe.rs	rust/crates/adapter-server	kernel+test	39	0	0	0	0	0	0	33	4	2	0	0	-
+rust/crates/adapter-server/src/data/service/member_probe/descendant.rs	rust/crates/adapter-server	kernel+test	15	0	0	0	0	0	0	8	7	0	0	0	-
+rust/crates/adapter-server/src/data/service/member_probe/descendant_step.rs	rust/crates/adapter-server	kernel	9	8	0	0	0	0	0	0	0	1	8	0	w22_c16_steps;w23_c11_steps
+rust/crates/adapter-server/src/data/service/member_probe/member_probe_step.rs	rust/crates/adapter-server	kernel	11	8	0	0	0	0	0	0	0	3	8	0	w14_c05_steps
+rust/crates/adapter-server/src/data/service/member_probe/member_step.rs	rust/crates/adapter-server	kernel+test	37	27	0	0	0	0	0	0	3	7	27	0	family_member;w22_c16_steps
 rust/crates/adapter-server/src/data/service/fences.rs	rust/crates/adapter-server	kernel+test	11	0	0	0	0	0	0	8	3	0	0	0	-
 rust/crates/adapter-server/src/data/service/fences_step.rs	rust/crates/adapter-server	kernel	10	10	0	0	0	0	0	0	0	0	10	0	w22_c12_steps
 rust/crates/adapter-server/src/data/service/index_step.rs	rust/crates/adapter-server	kernel	6	3	0	0	0	0	0	0	0	3	3	0	peer_read_index
@@ -227,8 +226,6 @@ rust/crates/adapter-server/src/data/service/unary_step.rs	rust/crates/adapter-se
 rust/crates/adapter-server/src/data/writer_step.rs	rust/crates/adapter-server	kernel+test	13	6	0	0	0	0	0	0	3	4	6	0	writer_access
 rust/crates/adapter-server/src/dispatch.rs	rust/crates/adapter-server	kernel	11	0	0	1	0	0	1	9	0	0	0	0	-
 rust/crates/adapter-server/src/ingress.rs	rust/crates/adapter-server	kernel+test	26	0	0	0	0	0	1	18	7	0	0	0	-
-rust/crates/adapter-server/src/ingress/family.rs	rust/crates/adapter-server	kernel+test	22	0	0	0	0	0	0	20	2	0	0	0	-
-rust/crates/adapter-server/src/ingress/family_step.rs	rust/crates/adapter-server	kernel+test	13	9	0	0	0	0	0	0	1	3	9	0	ingress_route;w24_c06_steps
 rust/crates/adapter-server/src/ingress_call_step.rs	rust/crates/adapter-server	kernel+test	3	2	0	0	0	0	0	0	1	0	2	0	ingress_route;w24_c08_steps
 rust/crates/adapter-server/src/lib.rs	rust/crates/adapter-server	kernel	1	0	0	0	0	0	0	1	0	0	0	0	-
 rust/crates/adapter-server/src/protocol/change_feed.rs	rust/crates/adapter-server	kernel+test	16	0	0	2	0	0	0	10	2	2	0	0	-
@@ -4602,7 +4599,6 @@ rust/crates/typed/src/erase/binding/verdict_step.rs	rust/crates/typed	kernel	10	
 rust/crates/typed/src/erase/dated_work.rs	rust/crates/typed	kernel+test	18	0	0	6	0	1	0	0	9	2	0	0	-
 rust/crates/typed/src/erase/dated_work/earliest_end.rs	rust/crates/typed	kernel	5	1	4	0	0	0	0	0	0	0	5	0	typed_steps;w26_c20_steps
 rust/crates/typed/src/erase/hold_cover.rs	rust/crates/typed	kernel+test	10	1	8	0	0	0	0	0	1	0	9	0	hold_cover
-rust/crates/typed/src/erase/member_reply.rs	rust/crates/typed	kernel+test	7	4	1	0	0	0	0	0	1	1	5	0	family_member
 rust/crates/typed/src/erase/open_units.rs	rust/crates/typed	kernel+test	5	0	2	0	0	0	0	0	2	1	2	0	-
 rust/crates/typed/src/erase/parts.rs	rust/crates/typed	kernel+test	12	0	0	1	0	0	0	6	5	0	0	0	-
 rust/crates/typed/src/erase/parts_step.rs	rust/crates/typed	kernel	9	9	0	0	0	0	0	0	0	0	9	0	w23_c15_steps

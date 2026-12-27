@@ -343,11 +343,10 @@ mod tests {
     #[test]
     fn retirement_decodes_the_declared_producers() {
         let yaml = super::super::yaml::parse_yaml(
-            "{witnessWindow: P2D, decisionLease: PT1H, skew: PT3S, producers: [typed.family-subject-scan, typed.unit-binding-adoption]}",
+            "{witnessWindow: P2D, decisionLease: PT1H, skew: PT3S, producers: [typed.unit-binding-adoption]}",
         ).unwrap();
         let settings = EraseRetirementSettings::decode(yaml).unwrap();
-        assert!(settings.producers.contains("typed.family-subject-scan"));
-        assert!(settings.producers.contains("typed.unit-binding-adoption"));
+        assert_eq!(settings.producers, ["typed.unit-binding-adoption".to_owned()].into());
     }
 
     #[test]
@@ -363,13 +362,13 @@ mod tests {
         };
         assert_eq!(engine("{}").unwrap().domain_storage.erase_retirement, None);
         assert_eq!(engine("domainStorage: {eraseRetirement: null}").unwrap().domain_storage.erase_retirement, None);
-        // Both producers are not enough while a condition is open, and the refusal names what is.
-        let both = "typed.family-subject-scan, typed.unit-binding-adoption";
-        let refused = configured(both).unwrap_err().to_string();
+        // The producer is not enough while a condition is open, and the refusal names what is.
+        let adoption = "typed.unit-binding-adoption";
+        let refused = configured(adoption).unwrap_err().to_string();
         for open in ["windows are over", "restores are refused", "recovery image", "only declared"] {
             assert!(refused.contains(open), "{refused}");
         }
-        for producers in ["", "typed.family-subject-scan", "typed.unit-binding-adoption", both] {
+        for producers in ["", "typed.another-producer", adoption] {
             let refused = configured(producers).unwrap_err();
             assert_eq!(refused.code, rtdb_format::errors::FORMAT_UNSUPPORTED);
         }

@@ -2,7 +2,6 @@
 //! `dr-recovery/src/family_head/recovery/{witness,family_state}.rs`, `keys/src/keyrings.rs`,
 //! and `database/src/feeds/adapter_read.rs`.
 
-use crate::adapter_read_step::*;
 use crate::auth_step::*;
 use crate::keyrings_step::*;
 use crate::principal_step::*;
@@ -10,16 +9,6 @@ use crate::witness_step::*;
 use vstd::prelude::*;
 
 verus! {
-
-/// The seek after the final row retains the very place that a shorter page was reading.
-fn exhausting_a_binding_suffix_keeps_the_exclusive_place(place: u64, length: usize)
-    requires length > 0,
-{
-    let within = binding_start(Some((place, length)));
-    let beyond = binding_start(Some((place, 0)));
-    assert(within == BindingStart::Resume(place));
-    assert(beyond == BindingStart::Seek(Some(place)));
-}
 
 /// Any prefix length valid for IPv4 is strictly below the IPv6 ceiling and valid for IPv6.
 proof fn cidr_prefix_v4_fits_v6(v: u8)

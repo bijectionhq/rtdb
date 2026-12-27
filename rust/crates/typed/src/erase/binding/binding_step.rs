@@ -1,4 +1,4 @@
-//! Binding row integrity, subject route selection and lossless version bounds.
+//! Binding row integrity and lossless issue versions.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
@@ -23,14 +23,6 @@ pub open spec fn live_metadata_rule(system: bool, always: bool, expires: bool) -
 
 pub open spec fn subject_columns_rule(width: usize, issued: bool) -> bool {
     width == 32 && issued
-}
-
-pub open spec fn route_shape_rule(live: bool, every_place: bool, filtered: bool, all_times: bool) -> bool {
-    live && !every_place && !filtered && all_times
-}
-
-pub open spec fn scan_admitted_rule(system: bool, every_place: bool) -> bool {
-    system && !every_place
 }
 
 }
@@ -81,33 +73,11 @@ pub(crate) fn attachment_identity(anchor_matches: bool, descendant_bytes: Option
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> route_shape_rule(live, every_place, filtered, all_times),
-))]
-pub(crate) fn route_shape(live: bool, every_place: bool, filtered: bool, all_times: bool) -> bool {
-    live && !every_place && !filtered && all_times
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> scan_admitted_rule(system, every_place),
-))]
-pub(crate) fn scan_admitted(system: bool, every_place: bool) -> bool {
-    system && !every_place
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures (issued < 0 ==> out is None),
         (issued >= 0 ==> out == Some(issued as u64)),
 ))]
 pub(crate) fn issued_version(issued: i64) -> Option<u64> {
     if issued < 0 { None } else { Some(issued as u64) }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures (version > i64::MAX ==> out is None),
-        (version <= i64::MAX ==> out == Some(version as i64)),
-))]
-pub(crate) fn through_timestamp(version: u64) -> Option<i64> {
-    if version > i64::MAX as u64 { None } else { Some(version as i64) }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

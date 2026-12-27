@@ -2935,20 +2935,12 @@ impl Fixture {
             },
             expected,
         };
-        let routes = Predicate {
-            table: binding::table(),
-            places: BTreeSet::new(),
-            families: [b"family".to_vec()].into(),
-            valid: ValidSelect::All,
-            filter: None,
-        };
         Vector {
-            name: "ordered unit binding proposals, lineage attachments, adoption and family subject hits",
+            name: "ordered unit binding proposals, lineage attachments and adoption",
             features: &[
                 "typed.ordered-unit-binding-proposals",
                 "typed.unit-binding-lineage",
                 "typed.unit-binding-adoption",
-                "typed.family-subject-hits",
             ],
             setup: vec![],
             operation: vec![
@@ -3055,54 +3047,6 @@ impl Fixture {
                     BoundIntentSpec::Adopt { unit: "child", descendant: Database::Fork },
                     Expected::Applied { mark: "adopted", adds: vec![] },
                 ),
-                Check {
-                    operation: Operation::FamilySubjectPage {
-                        database: Database::Parent,
-                        routes: routes.clone(),
-                        subject,
-                        ceiling: None,
-                        limit: 1,
-                        resume: None,
-                        save: Some("page1"),
-                    },
-                    expected: Expected::SubjectHits {
-                        hits: vec![(Database::Parent, "child", child_place.clone())],
-                        more: true,
-                    },
-                },
-                Check {
-                    operation: Operation::FamilySubjectPage {
-                        database: Database::Parent,
-                        routes: routes.clone(),
-                        subject,
-                        ceiling: Some("page1"),
-                        limit: 2,
-                        resume: Some("page1"),
-                        save: None,
-                    },
-                    expected: Expected::SubjectHits {
-                        hits: vec![(Database::Parent, "next", parent_place.clone())],
-                        more: false,
-                    },
-                },
-                Check {
-                    operation: Operation::FamilySubjectPage {
-                        database: Database::Fork,
-                        routes,
-                        subject,
-                        ceiling: None,
-                        limit: 4,
-                        resume: None,
-                        save: None,
-                    },
-                    expected: Expected::SubjectHits {
-                        hits: vec![
-                            (Database::Fork, "child", child_place),
-                            (Database::Fork, "next", parent_place),
-                        ],
-                        more: false,
-                    },
-                },
             ],
         }
     }

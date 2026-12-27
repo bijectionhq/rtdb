@@ -132,7 +132,7 @@ On failure discard each deferred reply against the failure to obtain only that t
 A live source is unavailable during a group or while the writer owes a clock decision.
 A linked host projects the entire roster and opaque evidence before `publish`, then reacquires a generation guard before delivering replies.
 
-[`run_inline`](../../rust/crates/embedded/src/inline.rs) executes passive memory observations and family scans on the current thread, including inside Tokio.
+[`run_inline`](../../rust/crates/embedded/src/inline.rs) executes passive memory observations on the current thread, including inside Tokio.
 These operations can cooperatively yield without waiting on I/O.
 RTDB limits them to 4096 polls per operation and reports `Suspended` if no answer is ready.
 The bound neither grants extra query work nor permits waiting for an external event while holding a writer.

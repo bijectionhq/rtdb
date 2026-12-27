@@ -2,7 +2,7 @@
 
 use crate::{
     admission_step as admission, continuation_step::{self as page, Event},
-    held_units_step as units, parking_step as park, pool_relay_step as relay, verified_step as cut,
+    held_units_step as units, parking_step as park, verified_step as cut,
 };
 use vstd::prelude::*;
 
@@ -66,19 +66,6 @@ proof fn two_misses_charge_one_row_even_when_the_sample_is_full(rows: u64, limit
 
 proof fn the_order_of_units_does_not_change_the_row_charge(rows: u64, a: bool, b: bool)
     ensures units::counted(rows, units::affected(a, b)) == units::counted(rows, units::affected(b, a)),
-{
-}
-
-proof fn an_owner_feed_cannot_name_a_family_route(
-    path: Seq<u8>, feed: Seq<u8>, private: (Seq<u8>, Seq<u8>), exchanges: (Seq<u8>, Seq<u8>),
-)
-    requires !relay::member(feed, private), !relay::member(feed, exchanges), path == feed,
-    ensures !relay::member(path, private), !relay::member(path, exchanges),
-{
-}
-
-proof fn separation_is_symmetric(a: (Seq<u8>, Seq<u8>), b: (Seq<u8>, Seq<u8>))
-    ensures relay::separate(a, b) <==> relay::separate(b, a),
 {
 }
 

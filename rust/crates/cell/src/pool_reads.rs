@@ -29,7 +29,6 @@ use rtdb_cell_records::records::{NamePlace, NameRecord, RouteRecord, under_way};
 use rtdb_cell_due::due_store::DueStore;
 
 mod family;
-#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod family_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -39,7 +38,7 @@ mod still_head;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod pool_reads_step;
-pub use family::{FamilyMember, FamilyRoster};
+pub use family::FamilyMember;
 use pool_reads_step as step;
 use reach_step::{Placed, may_hear, serves_here};
 use still_head::{Found, still_head};

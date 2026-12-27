@@ -14,8 +14,6 @@ def toCase : HostedCase → RTDB.Serve.HostedCase.Case
   | .OrderedUnitBindingProposals => .OrderedUnitBindingProposals
   | .UnitBindingLineage => .UnitBindingLineage
   | .UnitBindingAdoption => .UnitBindingAdoption
-  | .FamilySubjectHits => .FamilySubjectHits
-  | .FamilyMemberRelay => .FamilyMemberRelay
   | .UnwitnessedRead => .UnwitnessedRead
   | .Join => .Join
 
@@ -32,8 +30,6 @@ def toFeature : Feature → RTDB.Serve.HostedCase.Feature
   | .OrderedUnitBindingProposals => .OrderedUnitBindingProposals
   | .UnitBindingLineage => .UnitBindingLineage
   | .UnitBindingAdoption => .UnitBindingAdoption
-  | .FamilySubjectHits => .FamilySubjectHits
-  | .FamilyMemberRelay => .FamilyMemberRelay
   | .UnwitnessedRead => .UnwitnessedRead
   | .Join => .Join
 

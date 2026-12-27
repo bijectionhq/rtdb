@@ -304,7 +304,7 @@ A row can name several functions that ask one question.
 | `adapter-server/src/cell/heads/route/pool_watch/subscription.rs` | `read_head`, `changed` | `.ok().flatten()` | What changed? | safe | Nothing is told, and the next event reads again. |
 | `adapter-server/src/verbs/directory.rs` | `attach_recovery_coverage` | `let Ok else return` | Is the database covered? | safe | Coverage is not stated. |
 | `adapter-server/src/protocol/fields.rs` | `sealed`, `fork_birth_proves` | `.is_err()`, `.is_ok_and` | Is the proof valid? | safe | Refused. |
-| `adapter-server/src/protocol/decode/*`, `admin/*`, `verbs/data.rs`, `data/service/family_subjects*` | the decoders | `.ok()` | What did the caller ask? | safe | Each has a named invalid order or a refusal. |
+| `adapter-server/src/protocol/decode/*`, `admin/*`, `verbs/data.rs`, `data/service/member_probe*` | the decoders | `.ok()` | What did the caller ask? | safe | Each has a named invalid order or a refusal. |
 | `cell/src/pool_feed.rs` | `verify_head`, `verify_genesis`, `check_seal_step`, `decode_cursors` | `.is_ok()`, `.ok()?` | Is the page proved? | safe | The page is refused. |
 | `cell/src/pool_feed.rs` | `segment_end` | `Err(NotFound, Punctured, Lapsed or Trimmed) => None` | Where did the segment end? | safe | The page waits for the predecessor and shows no end. |
 | `adapter-server/src/cell/lifecycle/reads.rs` | `require_reach`, `reaches` | no birth record as `Forbidden` | May this caller act on the database? | safe | An unread register is an error of its own. A missing record is `Forbidden` like another tenant's database, so it says nothing about whether the database exists. |
@@ -350,7 +350,7 @@ These are the files that the rule leaves out and that have no row above.
 
 | File | Where | Form | Question | Verdict | Why |
 | --- | --- | --- | --- | --- | --- |
-| `columnar/src/values.rs`, `value/src/list_value.rs`, `sql-indexes/src/spatial.rs`, `typed/src/erase/binding.rs` | decoders of a value in memory | `.ok().flatten()` | Does the value have this form? | cannot fail | Nothing is read. A value of another form takes the general path, and both callers of `SubjectHit::from_row` refuse it. |
+| `columnar/src/values.rs`, `value/src/list_value.rs`, `sql-indexes/src/spatial.rs` | decoders of a value in memory | `.ok().flatten()` | Does the value have this form? | cannot fail | Nothing is read. A value of another form takes the general path. |
 | `database/src/ordered_reads.rs`, `fold-persisted/src/persisted/read_set/feed.rs` | `boundaries`, `erased` | `named_rows().ok().flatten()` | Which rows do the held ledgers name? | cannot fail | The ledgers were loaded before, and the reader is refused without them. |
 | `query-scan/src/scan_tasks.rs` | the task queue | `advance().ok().flatten()` | Is another task ready? | safe | The next call meets the same error and returns it. |
 | `read-tiers/src/disk_cache.rs`, `unit-store/src/unit_store.rs` | cached and joined reads | `.ok().flatten()` | Does the cache hold it? | safe | The store is read. |

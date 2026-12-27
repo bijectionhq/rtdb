@@ -12,7 +12,7 @@ use rtdb_value::{error::{Anomaly, ForbiddenKind, Kind, Result}};
 use rtdb_domain::{names::CellName, tenant::ActorKey};
 use sha2::{Digest, Sha256};
 
-use crate::data::v1::{DescendantBindingProbeRequest, MemberReadDelegation, ReadRequest};
+use crate::data::v1::{DescendantBindingProbeRequest, MemberReadDelegation};
 
 #[derive(PartialEq, Eq)]
 struct Statement {
@@ -52,10 +52,6 @@ fn digest(delegation: &MemberReadDelegation) -> [u8; 32] {
     let mut unsigned = delegation.clone();
     unsigned.signature.clear();
     Sha256::digest(unsigned.encode_to_vec()).into()
-}
-
-pub fn request_digest(request: &ReadRequest) -> [u8; 32] {
-    message_digest(request)
 }
 
 pub fn message_digest(request: &impl Message) -> [u8; 32] {
@@ -154,32 +150,29 @@ mod tests {
     #[test]
     fn delegation_binds_request_member_pool_and_expiry_with_skew() {
         let signer = PoolSigner::new(1, &[23; 32]);
-        let request = ReadRequest {
-            database: "root".into(),
-            ..Default::default()
-        };
+        let request = DescendantBindingProbeRequest { parent_request_digest: vec![1; 32].into(), ..Default::default() };
         let member = [7; 16];
         let named = |cell: &str, byte| ActorKey { cell: CellName::try_from(cell.to_owned()).unwrap(), digest: [byte; 32] };
         let mut delegation = MemberReadDelegation {
             account: Some((&named("cell", 4)).into()),
             grant_chain: vec![2; 32].into(),
-            request_digest: request_digest(&request).to_vec().into(),
+            request_digest: descendant_probe_digest(&request).to_vec().into(),
             member: member.to_vec().into(),
             not_after: 100,
             signature: Default::default(),
         };
         seal(&mut delegation, "cell", "pool", &signer).unwrap();
         let slot = signer.slot();
-        let verified = verify(&delegation, request_digest(&request), member, "cell", "pool", &slot).unwrap();
+        let verified = verify(&delegation, descendant_probe_digest(&request), member, "cell", "pool", &slot).unwrap();
         assert_eq!(verified.account(), Some(&named("cell", 4)));
         assert!(verified.require_live(105, 5).is_ok());
         assert!(verified.require_live(106, 5).is_err());
-        assert!(verify(&delegation, request_digest(&request), member, "cell", "other", &slot).is_err());
-        assert!(verify(&delegation, request_digest(&request), [8; 16], "cell", "pool", &slot).is_err());
+        assert!(verify(&delegation, descendant_probe_digest(&request), member, "cell", "other", &slot).is_err());
+        assert!(verify(&delegation, descendant_probe_digest(&request), [8; 16], "cell", "pool", &slot).is_err());
         assert!(
             verify(
                 &delegation,
-                request_digest(&ReadRequest::default()),
+                descendant_probe_digest(&DescendantBindingProbeRequest::default()),
                 member,
                 "cell",
                 "pool",
@@ -189,20 +182,20 @@ mod tests {
         );
         let mut changed_chain = delegation.clone();
         changed_chain.grant_chain = vec![3; 32].into();
-        assert!(verify(&changed_chain, request_digest(&request), member, "cell", "pool", &slot).is_err());
+        assert!(verify(&changed_chain, descendant_probe_digest(&request), member, "cell", "pool", &slot).is_err());
         for substituted in [Some((&named("cell", 5)).into()), None] {
             let changed = MemberReadDelegation { account: substituted, ..delegation.clone() };
-            assert!(verify(&changed, request_digest(&request), member, "cell", "pool", &slot).is_err());
+            assert!(verify(&changed, descendant_probe_digest(&request), member, "cell", "pool", &slot).is_err());
         }
 
         let mut holder = MemberReadDelegation { account: None, ..delegation.clone() };
         seal(&mut holder, "cell", "pool", &signer).unwrap();
-        assert_eq!(verify(&holder, request_digest(&request), member, "cell", "pool", &slot).unwrap().account(), None);
+        assert_eq!(verify(&holder, descendant_probe_digest(&request), member, "cell", "pool", &slot).unwrap().account(), None);
 
         delegation.account = Some((&named("other", 4)).into());
         assert!(seal(&mut delegation, "cell", "pool", &signer).is_err());
         let statement = Statement { cell: "cell".into(), pool: "pool".into(), activation: signer.version(), digest: digest(&delegation) };
         delegation.signature = Signed::sign(&statement, &signer).unwrap().into_bytes().into();
-        assert!(verify(&delegation, request_digest(&request), member, "cell", "pool", &slot).is_err());
+        assert!(verify(&delegation, descendant_probe_digest(&request), member, "cell", "pool", &slot).is_err());
     }
 }

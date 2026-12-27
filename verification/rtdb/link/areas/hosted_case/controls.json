@@ -1,9 +1,9 @@
 [
   {
-    "name": "relay_without_family",
+    "name": "adoption_without_family",
     "file": "rust/crates/conformance/src/hosted.rs",
-    "find": "HostedCase::FamilyMemberRelay => true,",
-    "replace": "HostedCase::FamilyMemberRelay => false,",
+    "find": "HostedCase::UnitBindingAdoption => true,",
+    "replace": "HostedCase::UnitBindingAdoption => false,",
     "theorem": "link_requires_family_spec"
   },
   {

@@ -16,12 +16,11 @@ async fn family_conformance() -> Result<()> {
             family.channel, metadata,
             target("family-root", *family.root_id.0.as_bytes()),
             target("family-local", *family.local_id.0.as_bytes()),
-            target("family-child", *family.child_id.0.as_bytes()),
-            "pool-a", "pool-b",
+            "pool-a",
         ).await?;
         let mut failures = Vec::new();
         for case in HostedCase::ALL.into_iter().filter(HostedCase::requires_family) {
-            match tokio::time::timeout(std::time::Duration::from_secs(30), case.run(&mut adapter, "pool-a"))
+            match tokio::time::timeout(std::time::Duration::from_secs(30), case.run(&mut adapter))
                 .await {
                 Ok(Ok(())) => {}
                 Ok(Err(error)) => failures.push(format!("{case:?}: {error}")),

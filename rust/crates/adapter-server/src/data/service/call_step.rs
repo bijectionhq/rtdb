@@ -156,7 +156,7 @@ pub(super) enum Needed {
     /// Every data listener serves it.
     Nothing,
     OwnerFeeds,
-    FamilySubjects,
+    FamilyMembers,
 }
 
 /// What a listener has beside the common features.
@@ -165,19 +165,19 @@ pub(super) enum Needed {
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct Listener {
     pub(super) owner_feeds: bool,
-    pub(super) family_subjects: bool,
+    pub(super) family_members: bool,
 }
 
 /// Whether the listener serves the feature. It advertises the same ones that it lets a request require.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == (needed is Nothing || needed is OwnerFeeds && listener.owner_feeds
-        || needed is FamilySubjects && listener.family_subjects),
+        || needed is FamilyMembers && listener.family_members),
 ))]
 pub(super) fn has(listener: Listener, needed: Needed) -> bool {
     match needed {
         Needed::Nothing => true,
         Needed::OwnerFeeds => listener.owner_feeds,
-        Needed::FamilySubjects => listener.family_subjects,
+        Needed::FamilyMembers => listener.family_members,
     }
 }
 
@@ -304,31 +304,6 @@ pub(super) fn page_route<C>(routed: bool, cutoff: Option<C>) -> PageRoute<C> {
     }
 }
 
-/// A routed family answer uses the member's delivery when it carries one.
-/// Only an answer without that delivery takes a round from the root.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) enum FamilyWitness<C, D> {
-    Omit,
-    Root(C),
-    Member(C, D),
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is Omit <==> !routed || cutoff is None,
-    out is Root <==> routed && cutoff is Some && delivery is None,
-    out is Member <==> routed && cutoff is Some && delivery is Some,
-    out matches FamilyWitness::Root(c) ==> cutoff == Some(c),
-    out matches FamilyWitness::Member(c, d) ==> cutoff == Some(c) && delivery == Some(d),
-))]
-pub(super) fn family_witness<C, D>(routed: bool, cutoff: Option<C>, delivery: Option<D>) -> FamilyWitness<C, D> {
-    match (routed, cutoff, delivery) {
-        (true, Some(c), Some(d)) => FamilyWitness::Member(c, d),
-        (true, Some(c), None) => FamilyWitness::Root(c),
-        (false, _, _) | (true, None, _) => FamilyWitness::Omit,
-    }
-}
-
 /// Whether time is left to work in. `left` holds the nanoseconds to the deadline of a call, and is absent once that is past.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (left is Some && left->0 > 0)))]
 pub(super) fn time_left(left: Option<u128>) -> bool {
@@ -437,14 +412,6 @@ mod tests {
             assert_eq!(recovery_request(true, true, 1, bytes), RecoveryRequest::Challenge);
         }
         assert_eq!(recovery_request(true, true, 1, 32), RecoveryRequest::Accept);
-    }
-
-    #[test]
-    fn only_a_routed_page_with_a_cutoff_names_a_witness_source() {
-        assert_eq!(family_witness(true, Some(7), Some(3)), FamilyWitness::Member(7, 3));
-        assert_eq!(family_witness(true, Some(7), None::<u8>), FamilyWitness::Root(7));
-        assert_eq!(family_witness(false, Some(7), Some(3)), FamilyWitness::Omit);
-        assert_eq!(family_witness(true, None::<u64>, Some(3)), FamilyWitness::Omit);
     }
 
     #[test]

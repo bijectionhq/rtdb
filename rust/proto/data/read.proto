@@ -61,8 +61,8 @@ message Capabilities {
   // Logkeeper commit compiled into this process, empty when the build did not supply it.
   // It says nothing about the keepers this process talks to.
   string logkeeper_revision = 7;
-  // What the caller of this call may do. Present in every answer of Capabilities, and absent in one of FamilyRelayCapabilities,
-  // which has no caller. A client that finds none takes it as an answer that settles nothing.
+  // What the caller of this call may do. Present in every answer of Capabilities. A client that finds none takes it as an
+  // answer that settles nothing.
   rtdb.session.v1.EffectiveCapabilities caller = 8;
 }
 
@@ -258,18 +258,6 @@ message Query {
     // Target number of examined row identities. Zero selects the default; at most 4096.
     // The page can finish a whole cell or stop earlier at a placement boundary.
     uint32 limit = 3;
-  }
-  // Scan live bindings on the selected routes throughout a family.
-  // Use as the only query of a head Read on the family root.
-  // The client must send x-rtdb-require: typed.family-subject-hits.
-  message FamilySubjects {
-    // Exactly 32 bytes. The predicate names rtdb.unit_bindings and the routes.
-    bytes subject = 1;
-    // Zero selects the server default; at most 4096.
-    uint32 limit = 2;
-    // Echo Answer.FamilySubjectPage.next to continue the same member set and ceilings.
-    bytes after = 3;
-    WorkBudget work_budget = 4;
   }
   message Aggregate {
     repeated string group_by = 1;
@@ -502,6 +490,8 @@ message Query {
     optional uint64 delivered = 3;
   }
   Predicate predicate = 1;
+  reserved 32;
+  reserved "family_subjects";
   oneof shape {
     Rows rows = 2;
     Empty count = 3;
@@ -523,7 +513,6 @@ message Query {
     LiveMin live_min = 29;
     EmptyRange empty_range = 30;
     StrictScan strict_scan = 31;
-    FamilySubjects family_subjects = 32;
     SpatialJoin spatial_join = 33;
     NearestJoin nearest_join = 34;
     InstantSeries instant_series = 35;
@@ -723,12 +712,6 @@ message ReadIndexReply {
   reserved 4;
   reserved "covering_seal";
   SignedCut signed_cut = 5;
-}
-
-// Independent positive bounds on one family subject exchange.
-message WorkBudget {
-  uint32 member_visits = 1;
-  uint32 rows_scanned = 2;
 }
 
 message PlaceRequest {

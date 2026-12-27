@@ -1,8 +1,7 @@
 {
-  "summary": "Pure decisions for exported transition observations, the walk over a fork family and a log that holds another history.",
+  "summary": "Pure decisions for exported transition observations and a log that holds another history.",
   "caller_sources": [
     "rust/crates/database/src/serving/observations.rs",
-    "rust/crates/cell/src/pool_reads/family.rs",
     "rust/crates/writer/src/pipeline/replay.rs"
   ],
   "flags": [
@@ -20,17 +19,10 @@
     "proof::observations_step::may_export": "rust/crates/database/src/serving/observations/observations_step.rs",
     "proof::observations_step::frontier_floor": "rust/crates/database/src/serving/observations/observations_step.rs",
     "proof::observations_step::incarnation_of": "rust/crates/database/src/serving/observations/observations_step.rs",
-    "proof::family_w34_step::climb_breaks": "rust/crates/cell/src/pool_reads/family/family_w34_step.rs",
-    "proof::family_w34_step::is_overfull": "rust/crates/cell/src/pool_reads/family/family_w34_step.rs",
-    "proof::family_w34_step::asks_for": "rust/crates/cell/src/pool_reads/family/family_w34_step.rs",
     "proof::replay_w34_step::tells_other_history": "rust/crates/writer/src/pipeline/replay/replay_w34_step.rs",
     "proof::laws::an_unbound_birth_exports_nothing": "verification/verus/w34_c04_steps/laws.rs",
     "proof::laws::a_stamp_is_of_one_position": "verification/verus/w34_c04_steps/laws.rs",
-    "proof::laws::a_frontier_floor_never_falls": "verification/verus/w34_c04_steps/laws.rs",
-    "proof::laws::an_overfull_roster_stays_so": "verification/verus/w34_c04_steps/laws.rs",
-    "proof::laws::a_member_was_counted_while_it_waited": "verification/verus/w34_c04_steps/laws.rs",
-    "proof::laws::a_circle_of_births_breaks_the_climb": "verification/verus/w34_c04_steps/laws.rs",
-    "proof::laws::an_id_names_one_root": "verification/verus/w34_c04_steps/laws.rs"
+    "proof::laws::a_frontier_floor_never_falls": "verification/verus/w34_c04_steps/laws.rs"
   },
   "controls": {
     "w34_c04_observations_page_is_free": {
@@ -148,57 +140,6 @@
         {
           "file": "rust/crates/database/src/serving/observations/observations_step.rs",
           "function": "incarnation_of",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w34_c04_family_climb_breaks": {
-      "defect": "Climbs on around a circle of births.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/pool_reads/family/family_w34_step.rs",
-          "find": "fn climb_breaks(new: bool, seen: usize, most: usize) -> bool {\n    !new || seen > most\n",
-          "replace": "fn climb_breaks(new: bool, seen: usize, most: usize) -> bool {\n    seen > most\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/pool_reads/family/family_w34_step.rs",
-          "function": "climb_breaks",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w34_c04_family_is_overfull": {
-      "defect": "Refuses a roster that is exactly full.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/pool_reads/family/family_w34_step.rs",
-          "find": "        pending > most - members\n",
-          "replace": "        pending >= most - members\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/pool_reads/family/family_w34_step.rs",
-          "function": "is_overfull",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w34_c04_family_asks_for": {
-      "defect": "Answers a request for one id from another root.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/pool_reads/family/family_w34_step.rs",
-          "find": "fn asks_for(asked: Asked, root: u128) -> bool {\n    match asked {\n        Asked::Unnamed => true,\n        Asked::Id(id) => id == root,\n",
-          "replace": "fn asks_for(asked: Asked, root: u128) -> bool {\n    match asked {\n        Asked::Unnamed => true,\n        Asked::Id(_) => true,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/pool_reads/family/family_w34_step.rs",
-          "function": "asks_for",
           "category": "postcondition not satisfied"
         }
       ]

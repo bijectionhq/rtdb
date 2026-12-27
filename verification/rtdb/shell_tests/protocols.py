@@ -950,10 +950,10 @@ class ProtocolsShellTests(ShellCase):
             "if !in_pool(pool.as_str(), watch.pool.as_str()) {", ("if false {",))
         self.check_rejected_replacements(
             shell, "a public call is admitted before any credential or chain is read",
-            "let public = route == Route::Public || route == Route::FamilyRelayCapabilities",
-            ("let _early = Credentials::parse(headers)?;\n        let public = route == Route::Public || route == Route::FamilyRelayCapabilities",
-             "let _chain = login::capability_chain(headers)?;\n        let public = route == Route::Public || route == Route::FamilyRelayCapabilities",
-             "let public = route == Route::Public && headers.is_empty() || route == Route::FamilyRelayCapabilities"))
+            "let public = matches!(route, Route::Public | Route::FamilyMember);",
+            ("let _early = Credentials::parse(headers)?;\n        let public = matches!(route, Route::Public | Route::FamilyMember);",
+             "let _chain = login::capability_chain(headers)?;\n        let public = matches!(route, Route::Public | Route::FamilyMember);",
+             "let public = matches!(route, Route::Public | Route::FamilyMember) && headers.is_empty();"))
         self.check_forbidden_replacements(
             shell, "a root-signed link never has its signatures taken one at a time against a single key",
             "pub(crate) fn verify<T: Signable + PartialEq>(&self, signed: &RootSigned<T>) -> Option<T> {",
@@ -2636,20 +2636,6 @@ class ProtocolsShellTests(ShellCase):
         self.check_rejected_replacements("resumable-tokens", emission, "last.resume_cursor = self.resume.encode_for_session()?;",
                                          ("last.resume_cursor = self.resume.encode_to_vec().into();",))
 
-    def test_family_credit_excludes_other_cursors_and_charges_both_delimiter_deltas(self):
-        chosen = "only a single live family without a section receives family credit"
-        measured = "family credit measures the bounded field and both delimiter deltas"
-        for law, original, mutant in (
-            (chosen, "self.queries.len(), has_section, family.is_some()", "1, has_section, family.is_some()"),
-            (chosen, "first.is_some_and(|query| query.section_after.is_some())", "false"),
-            (chosen, "return family_resume_bytes(query, scan);",
-             "return family_resume_bytes(query, scan) + section_resume_bytes(&self.queries);"),
-            (measured, "scan.after.len(), MAX_FAMILY_SUBJECT_CURSOR_BYTES", "1, MAX_FAMILY_SUBJECT_CURSOR_BYTES"),
-            (measured, "length_delimiter_len(scan_bytes - field_bytes)", "length_delimiter_len(scan_bytes)"),
-            (measured, "length_delimiter_len(query_bytes - scan_extra)", "length_delimiter_len(query_bytes)"),
-        ):
-            self.check_rejected_replacements("resumable-tokens", law, original, (mutant,))
-
     def test_typed_section_cursor_allowance_preserves_the_query_budget(self):
         law = "section cursors fit alongside a full query budget and only their recognized bytes receive credit (R83)"
         for original, mutants in (
@@ -3177,82 +3163,26 @@ class ProtocolsShellTests(ShellCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
-    def test_cross_pool_family_relay(self):
+    def test_the_member_probe_stays_between_the_nodes_of_one_pool(self):
         for law, original, mutant in (
-            ("a scan takes its root for the top of the family only where the records are sure of it",
-             "lineage::recorded_parent(store, parent.uuid(), parent != roster.root).await?.map",
-             "lineage::lineage(store, parent.uuid()).await?.parent().map"),
-            ("FX3 the routed root is named in the authorized pool and reachable by a witnessed lineage path",
-             "lineage::recorded_parent(store, current, current != member.uuid()).await?",
-             "lineage::lineage(store, current).await?.parent()"),
             ("a relayed session carries one call", "is_some_and(|session| !session.takes())", "is_some_and(|_| false)"),
             ("each session that a pool member relays is opened for one call", "extensions.insert(RelayedCall::new());", ""),
-            ("FX1 choose the member's route before constructing a same-pool delegation",
-             "if route == PoolRoute::Relay {", "if false {"),
-            ("FX1 choose the member's route before constructing a same-pool delegation",
-             "member_step::pool_route(capability.leaf().pool_ceiling.admits(&pool), &pool == capability.pool())",
-             "member_step::pool_route(true, &pool == capability.pool())"),
-            ("FX1 the scan and each member use the same opening, credentials and call",
-             "open_family_scan(metadata.clone(), body.clone())", "open_family_scan(MetadataMap::new(), body.clone())"),
-            ("FX1 the scan and each member use the same opening, credentials and call",
-             "member, metadata.clone(), body.clone(), call.clone()", "member, metadata.clone(), Default::default(), call.clone()"),
-            ("FX1 the member step forwards its call and sends exactly its returned page and witness",
-             "call.client, call.hint, call.remote, call.home", "call.client, call.hint, None, call.home"),
-            ("FX1 the member step forwards its call and sends exactly its returned page and witness",
-             "command: Some(Command::Member(result))", "command: Some(Command::Member(Default::default()))"),
-            ("FX1 an ingress family step carries the original query and credentials without any pool delegation",
-             "body.delegation.is_some(), authorized", "false, authorized"),
-            ("FX1 an ingress family step carries the original query and credentials without any pool delegation",
-             "body.query = Some(opening);", "let _ = opening;"),
-            ("FX1 an ingress family step carries the original query and credentials without any pool delegation",
-             "let target = admit_route(&mut route, &client, now, remote)?;", "let _ = client;"),
-            ("FX1 an ingress family step carries the original query and credentials without any pool delegation",
-             "*route.headers_mut() = metadata.into_headers();", ""),
-            ("FX1 an ingress family step carries the original query and credentials without any pool delegation",
-             "target_family_member(&mut call, &target, &home);", "target_family_member(&mut call, &home, &target);"),
-            ("FX1 an ingress family step carries the original query and credentials without any pool delegation",
-             "Arc::clone(&self).channel(target, hint, false).await?;\n        let mut peer",
-             "Arc::clone(&self).channel(home.clone(), hint, false).await?;\n        let mut peer"),
-            ("FX1 a client of the ingress asks for no family exchange", "if family_exchange_path(path) {", "if ingress_only_path(path) {"),
-            ("FX2 the target admits only the original routed client's cell-root grant",
-             "of_operator: matches!(capability.root(), rtdb_trust::capability::RootRef::Operator(_)),", "of_operator: true,"),
-            ("FX2 the target admits only the original routed client's cell-root grant",
-             "proves_key: origin.proof.key() == Some(capability.subject_key()),", "proves_key: true,"),
+            ("FX1 a client of the ingress asks for no family exchange", "if family_exchange_path(path) {", "if false {"),
+            ("FX2 only a connection of the pool relay carries a call about a family member",
+             "if admission_step::stray_member(route, origin.relayed) {", "if admission_step::stray_member(route, true) {"),
             ("FX2 the receiving listener re-admits the chain against the routed proof",
              "chains, raw, origin.proof, inner.wall.now(),",
              "chains, raw, ConnectionProof::Keyed([0; 32]), inner.wall.now(),"),
             ("FX2 the shared login passes the connection proof through to chain admission",
              "chains.admit_login(raw, proof, outcome, now)",
              "chains.admit_login(raw, ConnectionProof::Keyed([0; 32]), outcome, now)"),
-            ("FX3 the routed root is named in the authorized pool and reachable by a witnessed lineage path",
-             "if route.value.pool != *home || *home == self.pool || root == member", "if root == member"),
-            ("FX3 the routed root is named in the authorized pool and reachable by a witnessed lineage path",
-             "|| !reaches(coverage, root, &rtdb_log::feed_key::at_birth(&binding.birth.feed_key, db.0))", ""),
-            ("FX3 the routed root is named in the authorized pool and reachable by a witnessed lineage path",
-             "let listed = lineage::has_child(store, parent, current).await?\n                    || ", "let listed = true || "),
-            ("FX4 a remote reply agrees with the fixed member and ceiling and carries the origin's keeper witness",
-             "DeliveryCutoff::relayed(&witness, &anchor,", "DeliveryCutoff::relayed(&witness, &RelayAnchor::sample(&self.monotonic),"),
-            ("FX4 a remote reply agrees with the fixed member and ceiling and carries the origin's keeper witness",
-             "let reply = result.page.ok_or_else(incomplete)?;\n                selection.check_member_reply(&reply, member, ceiling, rows_scanned, position.as_ref())?;",
-             "let reply = result.page.ok_or_else(incomplete)?;\n                selection.check_member_reply(&reply, member, None, rows_scanned, None)?;"),
-            ("FX4 a remote reply agrees with the fixed member and ceiling and carries the origin's keeper witness",
-             "let reply = result.page.ok_or_else(incomplete)?;\n                selection.check_member_reply(&reply, member, ceiling, rows_scanned, position.as_ref())?;",
-             "let reply = result.page.ok_or_else(incomplete)?;\n                selection.check_member_reply(&reply, member, ceiling, u32::MAX, position.as_ref())?;"),
-            ("FX5 the addressed target must advertise family relay support before processing the remote page",
-             ".any(|name| name == FAMILY_RELAY_FEATURE)", ".any(|_| true)"),
-            ("FX6 the path table permits exactly the family member exchanges and private capability probe",
+            ("FX6 the path table names exactly the feed and the descendant probe",
              'family_paths::DESCENDANT_BINDING_PROBE.as_bytes()',
              'data_paths::READ.as_bytes()'),
-            ("FX6 only the family scan and its capability probe are private to cell ingress",
-             'classify(path.as_bytes(), FEED, PRIVATE, EXCHANGES)',
-             'classify(path.as_bytes(), FEED, EXCHANGES, PRIVATE)'),
-            ("FX6 the ingress family Read uses the standard byte-budgeted Read codec",
-             "crate::dispatch::grpc(ReadCodec::default(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES))",
-             "crate::dispatch::grpc(CheckedRequestCodec::default(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES))"),
-            ("FX6 only a cell ingress connection can drive a scan or its capability probe",
-             "&& ingress.is_none()", "&& false"),
+            ("FX6 the path table names exactly the feed and the descendant probe",
+             'classify(path.as_bytes(), FEED, PROBE)', 'classify(path.as_bytes(), PROBE, FEED)'),
         ):
-            self.check_rejected_replacements("family-pool-relay", law, original, (mutant,))
+            self.check_rejected_replacements("family-member-probe", law, original, (mutant,))
 
     def test_r112_sub_readers_stop_at_the_certified_upper_cut(self):
         for law, original, mutants in (
@@ -3345,11 +3275,8 @@ class ProtocolsShellTests(ShellCase):
 
     def test_pool_selection_preserves_both_names_until_consumption(self):
         for law, original, mutant in (
-            ("direct, owner and family selectors preserve both pool roles",
+            ("direct and owner selectors preserve both pool roles",
              "Selector::Through { destination: owner, home }", "Selector::Direct(owner)"),
-            ("direct, owner and family selectors preserve both pool roles",
-             "Selector::Through { destination: member_pool, home: root_pool }",
-             "Selector::Through { destination: root_pool, home: member_pool }"),
             ("a selector replaces the target header with its exact encoded fields",
              "request.metadata_mut().insert_bin(POOL_TARGET_HEADER, MetadataValue::from_bytes(&target.encode_to_vec()));\n}",
              "request.metadata_mut().append_bin(POOL_TARGET_HEADER, MetadataValue::from_bytes(&target.encode_to_vec()));\n}"),
@@ -3392,7 +3319,7 @@ class ProtocolsShellTests(ShellCase):
             ("a cross-pool origin reaches only an allowlisted path",
              "origin.authorized_pool.is_some() && authorized_pool_feature(request.uri().path()).is_none()", "false"),
             ("a cross-pool origin requires a scoped handler",
-             "!matches!(route, Route::OwnerChanges | Route::FamilyMember | Route::FamilyRelayCapabilities)", "false"),
+             "origin.authorized_pool.is_some() && route != Route::OwnerChanges", "false"),
         ):
             self.check_rejected_replacements("cell-ingress", law, original, (mutant,))
 
@@ -3411,8 +3338,6 @@ class ProtocolsShellTests(ShellCase):
             ("each RPC authorizes its selected route before forwarding to the exact target",
              "Forward::Direct => Arc::clone(&self).channel(pool, hint, watch).await?",
              "Forward::Direct => Arc::clone(&self).channel(sni_pool, hint, watch).await?"),
-            ("each RPC authorizes its selected route before forwarding to the exact target",
-             "forward_family(request, client, hint, remote, pool,", "forward_family(request, client, hint, remote, sni_pool,"),
             ("each RPC authorizes its selected route before forwarding to the exact target",
              "sent.store(true, Ordering::SeqCst);", ""),
             ("each RPC authorizes its selected route before forwarding to the exact target",
@@ -3442,7 +3367,7 @@ class ProtocolsShellTests(ShellCase):
     def test_cell_ingress_owner_relay_rejects_an_unauthorized_home_verb_and_cell(self):
         for law, original, mutants in (
             ("only allowlisted RPCs may select a home and every selected pool must be in the live certificate",
-             "ingress_only_path(request.uri().path()), feature.is_some(), &target.pool,", ("ingress_only_path(request.uri().path()), true, &target.pool,", "false, feature.is_some(), &target.pool,")),
+             "authorizing_pool(feature.is_some(), &target.pool,", ("authorizing_pool(true, &target.pool,",)),
             ("only allowlisted RPCs may select a home and every selected pool must be in the live certificate",
              "let key = client.authorize(authorized_pool, now).map_err(|error| status_from_anomaly(error, RefusalEffect::NotApplied))?;",
              ("let key = [0; 32];", "let key = client.authorize(&target.pool, now).map_err(|error| status_from_anomaly(error, RefusalEffect::NotApplied))?;")),

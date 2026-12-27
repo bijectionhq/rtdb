@@ -30,9 +30,6 @@ macro_rules! verbs {
 verbs! {
     Read,
     ReadIndex,
-    FamilyRelayCapabilities,
-    FamilyScan,
-    FamilyMemberPage,
     DescendantBindingProbe,
     Place,
     PlaceCensus,

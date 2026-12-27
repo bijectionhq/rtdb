@@ -10,9 +10,9 @@ use vstd::prelude::*;
 verus! {
 pub open spec fn least(left: int, right: int) -> int { if left <= right { left } else { right } }
 
-/// The rows that one batch of an ordered page asks for: the rest of the page, 32, or the rest of the allowance.
-pub open spec fn batch(limit: int, held: int, strict: bool, left: int) -> int {
-    least(least(limit + (if strict { 0int } else { 1int }) - held, 32), left)
+/// The rows that one batch of an ordered page asks for: the rest of the page and one more, 32, or the rest of the allowance.
+pub open spec fn batch(limit: int, held: int, left: int) -> int {
+    least(least(limit + 1 - held, 32), left)
 }
 
 /// Which of two windows an index seek keeps. A window that cannot be counted never displaces one.
@@ -21,14 +21,13 @@ pub open spec fn loses(counted: bool, incumbent: bool, dearer: bool) -> bool {
 }
 }
 
-/// How many candidates an ordered page reads at once. A page that is not strict looks one row past its end.
+/// How many candidates an ordered page reads at once. It looks one row past its end.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires held <= limit, limit < usize::MAX,
-    ensures out == batch(limit as int, held as int, strict, left as int), out <= 32, out <= left,
+    ensures out == batch(limit as int, held as int, left as int), out <= 32, out <= left,
 ))]
-pub(super) fn batch_rows(limit: usize, held: usize, strict: bool, left: usize) -> usize {
-    let ahead: usize = if strict { 0 } else { 1 };
-    let rest = limit - held + ahead;
+pub(super) fn batch_rows(limit: usize, held: usize, left: usize) -> usize {
+    let rest = limit - held + 1;
     let few = if rest <= 32 { rest } else { 32 };
     if few <= left { few } else { left }
 }

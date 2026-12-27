@@ -4,14 +4,11 @@ package rtdb.data.v1;
 
 import "rtdb.admission.v1.proto";
 
-import "data/evidence.proto";
-import "data/read.proto";
-import "data/read_results.proto";
 import "data/types.proto";
 
 // The messages of rtdb.peer.family.v1.Family. rtdb.data.v1.Data does not import them: no client sends or reads one.
 
-// Internal exchange between members of the same pool.
+// What the pool signs for one node to ask another node of the same pool about a member of a fork family.
 message MemberReadDelegation {
   reserved 1;
   reserved "principal";
@@ -25,96 +22,13 @@ message MemberReadDelegation {
   optional rtdb.admission.v1.CapabilityKey account = 7;
 }
 
-// The member of another pool that a cell ingress reads for a root scan, under the key that its client proved.
-message RoutedFamilyMember {
-  bytes root = 1;
-  bytes member = 2;
-  string authorized_pool = 3;
-}
-
-message FamilyMemberPosition {
-  // The table and physical owner segment at the fixed member ceiling.
-  optional uint32 part = 1;
-  // The exclusive ordered candidate, including candidates filtered out of the hit page.
-  bytes suffix = 2;
-  bytes place = 3;
-  // Zero selects the bindings table and one selects the attachments table.
-  optional uint32 table = 4;
-}
-
-message FamilyMemberPageRequest {
-  MemberReadDelegation delegation = 1;
-  ReadRequest query = 2;
-  // Absent at intake, which captures this member's ceiling.
-  optional uint64 ceiling = 3;
-  reserved 4;
-  reserved "keyset";
-  RoutedFamilyMember routed = 5;
-  // Zero captures the intake ceiling without scanning rows.
-  uint32 rows_scanned = 6;
-  FamilyMemberPosition position = 7;
-}
-
-message FamilyMemberPageReply {
-  optional uint64 ceiling = 1;
-  reserved 2;
-  reserved "units";
-  reserved 3;
-  reserved "keyset";
-  reserved 4;
-  reserved "edep_max";
-  reserved 9;
-  reserved "edep_cover";
-  EdepEvidence edep_evidence = 10;
-  repeated FamilySubjectHit hits = 5;
-  // Echoes the admitted logical member even on an empty page.
-  bytes member_database_id = 6;
-  uint32 rows_scanned = 7;
-  FamilyMemberPosition next = 8;
-}
-
-// Asked between members of one pool, under the same signed delegation as a family page.
+// Asked between nodes of one pool, under the delegation that the pool signed.
 message DescendantBindingProbeRequest {
   MemberReadDelegation delegation = 1;
   bytes parent_request_digest = 2;
   repeated UnitBindingRef bindings = 3;
   reserved 4;
   reserved "routed";
-}
-
-// Private cell ingress exchange. Open is first, then one result per requested member.
-message FamilyScanCommand {
-  oneof command {
-    ReadRequest open = 1;
-    FamilyScanResult member = 2;
-  }
-}
-
-message FamilyScanResult {
-  reserved 2;
-  reserved "answer_deadline_nanos";
-  FamilyMemberPageReply page = 1;
-  // Required: a member page without the origin's keeper witness is refused.
-  RelayWitness relay_witness = 3;
-}
-
-message FamilyScanMember {
-  string pool = 1;
-  FamilyMemberPageRequest request = 2;
-}
-
-message FamilyScanStep {
-  oneof step {
-    FamilyScanMember member = 1;
-    FamilyScanFinished finished = 2;
-  }
-}
-
-message FamilyScanFinished {
-  reserved 2;
-  reserved "answer_deadline_nanos";
-  ReadReply reply = 1;
-  RelayWitness relay_witness = 3;
 }
 
 message DescendantBindingProbeReply {

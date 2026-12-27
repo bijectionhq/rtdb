@@ -1,6 +1,5 @@
 path	item	status	reason
 rust/crates/adapter-api/src/client.rs	changes	shell	one call of the method after ready
-rust/crates/adapter-api/src/client.rs	family_scan	shell	one call of the method after ready
 rust/crates/adapter-api/src/client.rs	fmt	shell	formats only the wrapped tonic client
 rust/crates/adapter-api/src/client.rs	founder_bound	shell	Passes the founder request through Operator.Admin and checks the reply against that request.
 rust/crates/adapter-api/src/client.rs	max_decoding_message_size	shell	forwards the supplied reply size limit to tonic
@@ -153,7 +152,6 @@ rust/crates/adapter-api/src/evidence/edep.rs	flawed	shell	renders each custody f
 rust/crates/adapter-api/src/evidence/edep.rs	invalid	shell	attaches the supplied diagnostic to CERTIFICATE_INVALID through Anomaly::from_code
 rust/crates/adapter-api/src/evidence/edep.rs	named	shell	projects the position of each supplied cut after told_cut admits it
 rust/crates/adapter-api/src/evidence/edep.rs	of	shell	maps the only cut certificate opening arm to SingleLog and an absent opening to the typed certificate refusal
-rust/crates/adapter-api/src/evidence/edep.rs	page_position	shell	projects answer count and family-subject tags into spans_databases and forwards the named cut to looked_to
 rust/crates/adapter-api/src/evidence/edep.rs	position	shell	asks looked_to for the position of a non-spanning reply and maps its typed refusal
 rust/crates/adapter-api/src/evidence/failover.rs	decode_database	shell	names the end of a database, one for one
 rust/crates/adapter-api/src/evidence/failover.rs	decode_failover	shell	reads each field with id, digest or generation
@@ -209,7 +207,6 @@ rust/crates/adapter-api/src/evidence/member_read.rs	digest	shell	hashes the dele
 rust/crates/adapter-api/src/evidence/member_read.rs	encode_cbor	shell	writes scope and binding in signed field order
 rust/crates/adapter-api/src/evidence/member_read.rs	invalid	shell	names the protected row refusal for an invalid delegation
 rust/crates/adapter-api/src/evidence/member_read.rs	message_digest	shell	hashes the encoded protobuf message
-rust/crates/adapter-api/src/evidence/member_read.rs	request_digest	shell	uses the protobuf message digest for a read request
 rust/crates/adapter-api/src/evidence/member_read.rs	require_live	shell	maps the skew-aware pool lifetime check to a delegation refusal
 rust/crates/adapter-api/src/evidence/member_read.rs	seal	shell	opens the named account before signing the scope and digest
 rust/crates/adapter-api/src/evidence/member_read.rs	verify	shell	verifies the pool signature and delegated binding before opening the account
@@ -356,7 +353,6 @@ rust/crates/adapter-api/src/lib.rs	told	shell	hands the variant that was said to
 rust/crates/adapter-api/src/lib.rs	whole	shell	asks the proved `present` and `agrees` with what `entries` answers
 rust/crates/adapter-api/src/pool_relay.rs	authorized_pool_feature	shell	Supplies the owner and family feature strings to pool_feature for the exact path
 rust/crates/adapter-api/src/pool_relay.rs	family_exchange_path	shell	classifies the path and asks family_exchange
-rust/crates/adapter-api/src/pool_relay.rs	ingress_only_path	shell	Passes the full path through rpc and ingress_only
 rust/crates/adapter-api/src/pool_relay.rs	owner_feed_path	shell	Passes the full path through rpc and owner_feed
 rust/crates/adapter-api/src/pool_relay.rs	rpc	shell	Passes the complete path bytes and the three compile-time checked pairs to route_step::classify
 rust/crates/adapter-api/src/status.rs	chain_too_long_status	shell	copies the header limit into the capability chain refusal
@@ -1391,7 +1387,7 @@ rust/crates/adapter-server/src/cell/heads/route/pool_watch/subscription.rs	forbi
 rust/crates/adapter-server/src/cell/heads/route/pool_watch/subscription.rs	head_settled	shell	subscription_step::repeated_refusal decides; names the refusal of a head that did not settle
 rust/crates/adapter-server/src/cell/heads/route/pool_watch/subscription.rs	invalid	shell	constructs the error
 rust/crates/adapter-server/src/cell/heads/route/pool_watch/subscription.rs	lifecycle_ends	shell	chooses the event by its kind and queues it
-rust/crates/adapter-server/src/cell/heads/route/pool_watch/subscription.rs	member_birth_key	shell	passes the call on with its own arguments; open callees: admitted_birth_feed_key (cell/src/head_access.rs), tenant_member (adapter-server/src/data/service/family_subjects.rs)
+rust/crates/adapter-server/src/cell/heads/route/pool_watch/subscription.rs	member_birth_key	shell	passes the call on with its own arguments; open callees: admitted_birth_feed_key (cell/src/head_access.rs), tenant_member (adapter-server/src/data/service/member_probe.rs)
 rust/crates/adapter-server/src/cell/heads/route/pool_watch/subscription.rs	opened	shell	report decides whether the position is new; queues its event
 rust/crates/adapter-server/src/cell/heads/route/pool_watch/subscription.rs	read_head	shell	reads and settles the head; subscription_step::head_answer and head_settled decide
 rust/crates/adapter-server/src/cell/heads/route/pool_watch/subscription.rs	read_line	shell	reads the line once; subscription_step::past_cut decides over its version
@@ -1675,9 +1671,9 @@ rust/crates/adapter-server/src/data/adapter.rs	bound_scope_after_snapshot	shell	
 rust/crates/adapter-server/src/data/adapter.rs	capability_permit	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-server/src/data/adapter.rs	capture_read	shell	Dispatches the admitted body to its bound attachment and sends every committed outcome through committed_read.
 rust/crates/adapter-server/src/data/adapter.rs	catalog	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
-rust/crates/adapter-server/src/data/adapter.rs	certify_read_index	shell	checks the reader, then asks the attachment for a read index in its scope; open callees: capability (adapter-server/src/data/service/family_subjects.rs), refusal_of (this file)
 rust/crates/adapter-server/src/data/adapter.rs	check_carrier	shell	Renders missing_carrier and empty_range_witness_refused as invalid witnesses.
 rust/crates/adapter-server/src/data/adapter.rs	check_confirmed	shell	Applies post_confirm_witness_missing to each recorded answer and inline witness.
+rust/crates/adapter-server/src/data/adapter.rs	certify_read_index	shell	checks the reader, then asks the attachment for a read index in its scope; open callees: capability (adapter-server/src/data/service/member_probe.rs), refusal_of (this file)
 rust/crates/adapter-server/src/data/adapter.rs	check_read_scope	shell	dispatches read_scope to credential renewal, the bound scope, or its snapshot-ordered check
 rust/crates/adapter-server/src/data/adapter.rs	check_reader_authority	shell	passes the call on with its own arguments; open callees: advance_reader_authority (this file)
 rust/crates/adapter-server/src/data/adapter.rs	check_summary	shell	Projects the selection and aggregate footprint to placed_summary and complete_aggregate_witness_admitted.
@@ -1914,7 +1910,6 @@ rust/crates/adapter-server/src/data/service.rs	route_group_code	shell	thin data-
 rust/crates/adapter-server/src/data/service.rs	route_read	shell	Passes bounded requests to read_seat and place_read and dispatches archive, local or peer reads.
 rust/crates/adapter-server/src/data/service.rs	routed_request	shell	Binds the deadline and work report and asks is_opening_head_read with the actual join flag.
 rust/crates/adapter-server/src/data/service.rs	run	shell	runs the work under the call's cancellation; a cancelled call becomes its status
-rust/crates/adapter-server/src/data/service.rs	serve_forwarded_read	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	serve_writer_changes	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	set_relay_witness	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	stamp_opening	shell	Applies opening_ceiling to the origin bounds and samples only for a direct opening.
@@ -1939,62 +1934,37 @@ rust/crates/adapter-server/src/data/service/directory.rs	table_storage_totals	sh
 rust/crates/adapter-server/src/data/service/family.rs	descendant_binding_probe	shell	charges the request of a pool member and hands the authenticated read_descendant_probe reply
 rust/crates/adapter-server/src/data/service/family.rs	dispatch	shell	matches each path of the peer service to its handler
 rust/crates/adapter-server/src/data/service/family.rs	family	shell	gives the peer service over the same state
-rust/crates/adapter-server/src/data/service/family.rs	family_member_page	shell	charges the complete request via read_reservation and dispatches to read_family_member under the client's unary admission or the peer's PublicCall
 rust/crates/adapter-server/src/data/service/family.rs	family_peer	shell	configures the shared message limits on a client over the opened peer relay
-rust/crates/adapter-server/src/data/service/family.rs	family_relay_capabilities	shell	answers a public call with the features of this listener
-rust/crates/adapter-server/src/data/service/family.rs	family_subject_read	shell	uses family_witness to select the relay metadata and rechecks the account before handing off and yielding the page
-rust/crates/adapter-server/src/data/service/family.rs	family_subjects	shell	passes the configured service with the availability of its member router to family_service
 rust/crates/adapter-server/src/data/service/family.rs	handoff_member	shell	sets the witness from the delivery cutoff and spends that same delivery and cutoff on stream egress
-rust/crates/adapter-server/src/data/service/family.rs	read	shell	sends one member instruction and receives its matching command variant, mapping a closed stream or a second opener to incomplete
 rust/crates/adapter-server/src/data/service/family.rs	refusal	shell	passes the refusal to the one of the data service
 rust/crates/adapter-server/src/data/service/family.rs	route	shell	exhaustive table of the paths of the peer service
-rust/crates/adapter-server/src/data/service/family.rs	statement_time	shell	names the one path that the read time ends
 rust/crates/adapter-server/src/data/service/family.rs	stopped	shell	passes the stop to the one of the data service
 rust/crates/adapter-server/src/data/service/family.rs	write_state	shell	passes the path to the one of the data service
-rust/crates/adapter-server/src/data/service/family_subjects.rs	asked_member	shell	stands decides under which authority the member is read
-rust/crates/adapter-server/src/data/service/family_subjects.rs	authorized_member	shell	OwnerGrant::check decides before the target is asked for; skew_micros bounds the skew
-rust/crates/adapter-server/src/data/service/family_subjects.rs	capability	shell	gives the capability of either authority
-rust/crates/adapter-server/src/data/service/family_subjects.rs	check	shell	asks the routing for the family, the member and its pool, then the delegation and the capability, which decide
-rust/crates/adapter-server/src/data/service/family_subjects.rs	check_member_reply	shell	Projects the decoded ceiling, resumes_member position and all hit_address and selected_unit outcomes into routed with the original grants
-rust/crates/adapter-server/src/data/service/family_subjects.rs	client_member_authority	shell	gathers the claim of the client; root_agrees and admits_client decide
-rust/crates/adapter-server/src/data/service/family_subjects.rs	cutoff	shell	gives the cutoff that the page already has
-rust/crates/adapter-server/src/data/service/family_subjects.rs	delegating_account	shell	names the account after the proved key is the one of the capability, and refuses a holder that is not the one of the chain
-rust/crates/adapter-server/src/data/service/family_subjects.rs	failure	shell	gives the class of an error
-rust/crates/adapter-server/src/data/service/family_subjects.rs	handoff	shell	hands the page to the stream under the earlier cutoff
-rust/crates/adapter-server/src/data/service/family_subjects.rs	incomplete	shell	puts one fixed error together
-rust/crates/adapter-server/src/data/service/family_subjects.rs	invalid_cursor	shell	puts one fixed error together
-rust/crates/adapter-server/src/data/service/family_subjects.rs	local_family_subject_page	shell	the database reads the page; its grant must be bounded and the authority must still release it
-rust/crates/adapter-server/src/data/service/family_subjects.rs	member_authority	shell	member_read::verify, the chain and admits_delegate decide
-rust/crates/adapter-server/src/data/service/family_subjects.rs	member_delivery	shell	RelayAnswer::new decides whether the witness still holds
-rust/crates/adapter-server/src/data/service/family_subjects.rs	member_error	shell	told decides what the caller hears
-rust/crates/adapter-server/src/data/service/family_subjects.rs	member_position	shell	position_fits decides
-rust/crates/adapter-server/src/data/service/family_subjects.rs	open	shell	unscoped_head, selects_routes and work_positive decide; each refusal keeps its own text
-rust/crates/adapter-server/src/data/service/family_subjects.rs	protected	shell	puts one fixed error and its text together; its caller has already refused; open callees: member_error (this file)
-rust/crates/adapter-server/src/data/service/family_subjects.rs	read	shell	require_hit_support decides; read_page reads
-rust/crates/adapter-server/src/data/service/family_subjects.rs	read_family_member	shell	Dispatches work and reads_at under authorized_member, checking the peer witness and reply or member_served and local authority after the read
-rust/crates/adapter-server/src/data/service/family_subjects.rs	read_page	shell	opens the rooted cursor, dispatches pool_route and visit under the signed ceiling and persists the cursor after rows_left, advance_member and completes
-rust/crates/adapter-server/src/data/service/family_subjects.rs	reader_scope	shell	gives back what it holds; open callees: capability (this file), reader_scope (adapter-server/src/data/adapter.rs)
-rust/crates/adapter-server/src/data/service/family_subjects.rs	relay_witness	shell	gives the witness of the page, or its round under the cutoff
-rust/crates/adapter-server/src/data/service/family_subjects.rs	release	shell	check decides whether the grant holds; the capability bounds the release
-rust/crates/adapter-server/src/data/service/family_subjects.rs	require_hit_support	shell	looks for the feature among those that the client names
-rust/crates/adapter-server/src/data/service/family_subjects.rs	root_named	shell	gathers how the root of the query stands against the one of the route
-rust/crates/adapter-server/src/data/service/family_subjects.rs	routing	shell	gives back what it holds
-rust/crates/adapter-server/src/data/service/family_subjects.rs	scoped	shell	gathers what the Read names beside its query
-rust/crates/adapter-server/src/data/service/family_subjects.rs	seat	shell	gives where the target of a member is read
-rust/crates/adapter-server/src/data/service/family_subjects.rs	tenant_member	shell	gives the account of either authority
-rust/crates/adapter-server/src/data/service/family_subjects.rs	time_left	shell	read_nanos decides
-rust/crates/adapter-server/src/data/service/family_subjects.rs	wire_position	shell	copies the parts of a position
-rust/crates/adapter-server/src/data/service/family_subjects/cursor.rs	advance	shell	updates the active slot and its exclusive position together from advance_member
-rust/crates/adapter-server/src/data/service/family_subjects/cursor.rs	decode	shell	dispatches the read_phase suffix by phase and read_header, restores each coordinate under strict DatabaseId ordering and checks the optional protobuf suffix with member_position
-rust/crates/adapter-server/src/data/service/family_subjects/cursor.rs	encode	shell	writes the write_phase prefix and write_header through the roster, derived header and coordinate codecs and optional protobuf position
-rust/crates/adapter-server/src/data/service/family_subjects/descendant.rs	anomaly	shell	Projects the transport and typed refusal into denied and failure and renders the selected anomaly.
-rust/crates/adapter-server/src/data/service/family_subjects/descendant.rs	check_write	shell	point_allowed binds the ordinal and member before rechecking the delegation, authority and write label.
-rust/crates/adapter-server/src/data/service/family_subjects/descendant.rs	decode	shell	Projects marks and ordered binding states through probe_results, read_probe_point, new_issuer, BoundUnit::same and read_live_point.
-rust/crates/adapter-server/src/data/service/family_subjects/descendant.rs	descendant_reader	shell	Collects routing, capability and grant metadata and carries the probe_expiry deadline.
-rust/crates/adapter-server/src/data/service/family_subjects/descendant.rs	encode	shell	maps the three probe states to protobuf and uses probe_basis and write_probe_point for the shared marks and issue versions
-rust/crates/adapter-server/src/data/service/family_subjects/descendant.rs	probe	shell	Seals the member delegation for a single RPC and passes the delivery cutoff and untouched reply to release_probe before decode.
-rust/crates/adapter-server/src/data/service/family_subjects/descendant.rs	read_descendant_probe	shell	Dispatches the authorized probe under probe_shape, rejects_binding and reads_at, with a peer witness or member_served and a bounded local grant
-rust/crates/adapter-server/src/data/service/family_subjects/descendant.rs	write_visibility	shell	Projects the capability's exact write labels and reader scope into DecisionScope.
+rust/crates/adapter-server/src/data/service/member_probe.rs	authorized_member	shell	OwnerGrant::check decides before the target is asked for; skew_micros bounds the skew
+rust/crates/adapter-server/src/data/service/member_probe.rs	check	shell	asks the routing for the family, the member and its pool, then the delegation and the capability, which decide
+rust/crates/adapter-server/src/data/service/member_probe.rs	cutoff	shell	gives the cutoff that the page already has
+rust/crates/adapter-server/src/data/service/member_probe.rs	delegating_account	shell	names the account after the proved key is the one of the capability, and refuses a holder that is not the one of the chain
+rust/crates/adapter-server/src/data/service/member_probe.rs	failure	shell	gives the class of an error
+rust/crates/adapter-server/src/data/service/member_probe.rs	handoff	shell	hands the page to the stream under the earlier cutoff
+rust/crates/adapter-server/src/data/service/member_probe.rs	incomplete	shell	puts one fixed error together
+rust/crates/adapter-server/src/data/service/member_probe.rs	member_authority	shell	member_read::verify, the chain and admits_delegate decide
+rust/crates/adapter-server/src/data/service/member_probe.rs	member_delivery	shell	RelayAnswer::new decides whether the witness still holds
+rust/crates/adapter-server/src/data/service/member_probe.rs	member_error	shell	told decides what the caller hears
+rust/crates/adapter-server/src/data/service/member_probe.rs	protected	shell	puts one fixed error and its text together; its caller has already refused; open callees: member_error (this file)
+rust/crates/adapter-server/src/data/service/member_probe.rs	relay_witness	shell	gives the witness of the page, or its round under the cutoff
+rust/crates/adapter-server/src/data/service/member_probe.rs	release	shell	check decides whether the grant holds; the capability bounds the release
+rust/crates/adapter-server/src/data/service/member_probe.rs	routing	shell	gives back what it holds
+rust/crates/adapter-server/src/data/service/member_probe.rs	seat	shell	gives where the target of a member is read
+rust/crates/adapter-server/src/data/service/member_probe.rs	tenant_member	shell	gives the account of either authority
+rust/crates/adapter-server/src/data/service/member_probe.rs	time_left	shell	read_nanos decides
+rust/crates/adapter-server/src/data/service/member_probe/descendant.rs	anomaly	shell	Projects the transport and typed refusal into denied and failure and renders the selected anomaly.
+rust/crates/adapter-server/src/data/service/member_probe/descendant.rs	check_write	shell	point_allowed binds the ordinal and member before rechecking the delegation, authority and write label.
+rust/crates/adapter-server/src/data/service/member_probe/descendant.rs	decode	shell	Projects marks and ordered binding states through probe_results, read_probe_point, new_issuer, BoundUnit::same and read_live_point.
+rust/crates/adapter-server/src/data/service/member_probe/descendant.rs	descendant_reader	shell	Collects routing, capability and grant metadata and carries the probe_expiry deadline.
+rust/crates/adapter-server/src/data/service/member_probe/descendant.rs	encode	shell	maps the three probe states to protobuf and uses probe_basis and write_probe_point for the shared marks and issue versions
+rust/crates/adapter-server/src/data/service/member_probe/descendant.rs	probe	shell	Seals the member delegation for a single RPC and passes the delivery cutoff and untouched reply to release_probe before decode.
+rust/crates/adapter-server/src/data/service/member_probe/descendant.rs	read_descendant_probe	shell	Dispatches the authorized probe under probe_shape, rejects_binding and reads_at, with a peer witness or member_served and a bounded local grant
+rust/crates/adapter-server/src/data/service/member_probe/descendant.rs	write_visibility	shell	Projects the capability's exact write labels and reader scope into DecisionScope.
 rust/crates/adapter-server/src/data/service/page_release.rs	announce	shell	uses page_route to require a cutoff and takes a keeper witness only for that cutoff on a routed reply
 rust/crates/adapter-server/src/data/service/page_release.rs	announce_page	shell	hands the transport deadline and routing bit to routed_answer_cutoff before meeting the freshly read authority and announcing
 rust/crates/adapter-server/src/data/service/page_release.rs	announce_refusal	shell	supplies no custody deadline to routed_answer_cutoff and passes its result to announce
@@ -2038,28 +2008,9 @@ rust/crates/adapter-server/src/ingress.rs	lost_open	shell	passes the loss claim 
 rust/crates/adapter-server/src/ingress.rs	new	shell	starts with an empty channel map
 rust/crates/adapter-server/src/ingress.rs	open_channel	shell	opens the pool transport over the supplied stream and reports the ingress I/O anomaly on failure
 rust/crates/adapter-server/src/ingress.rs	passed_deadline	shell	walks the transport error chain for the tonic timeout type
-rust/crates/adapter-server/src/ingress.rs	private_exchange	shell	names the refusal of a family exchange that a client sends
 rust/crates/adapter-server/src/ingress.rs	refuse_family_exchange	shell	maps family_exchange_path to the refusal
 rust/crates/adapter-server/src/ingress.rs	route_database	shell	puts the pool that the router found in place of the database that the request names; an absent database gets the refusal of an ungranted pool
 rust/crates/adapter-server/src/ingress.rs	send	shell	waits for the channel, publishes the handoff flag before call and passes the selected effect to lost_call
-rust/crates/adapter-server/src/ingress/family.rs	answer_family_member	shell	reads one member by forward_family_member and sends its result back on the scan
-rust/crates/adapter-server/src/ingress/family.rs	data_client	shell	configures the shared message limit on the tonic client
-rust/crates/adapter-server/src/ingress/family.rs	family_client	shell	configures the shared message limit on the tonic client
-rust/crates/adapter-server/src/ingress/family.rs	fence_family_answer	shell	passes the sampled witness to RelayAnswer and spends its admission on the stream fence
-rust/crates/adapter-server/src/ingress/family.rs	forward_family	shell	opens the home channel and runs the exchange that read_exchange answers
-rust/crates/adapter-server/src/ingress/family.rs	forward_family_member	shell	hands pool, delegation and authorization to remote_member and passes the admitted request to the target pool
-rust/crates/adapter-server/src/ingress/family.rs	lists_feature	shell	walks the names of one header value by name_end, name_start, name_stop, names_feature and next_name
-rust/crates/adapter-server/src/ingress/family.rs	negotiated	shell	names the message of told_failure for an exchange
-rust/crates/adapter-server/src/ingress/family.rs	open_family_scan	shell	puts the opening query on a new command stream
-rust/crates/adapter-server/src/ingress/family.rs	reads_family_subjects	shell	looks for a query of the shape FamilySubjects
-rust/crates/adapter-server/src/ingress/family.rs	relay_absent	shell	projects tonic code and detail length into ingress_step::relay_absent
-rust/crates/adapter-server/src/ingress/family.rs	relay_family_read	shell	passes the read on and hands its witness to fence_family_answer before the answer
-rust/crates/adapter-server/src/ingress/family.rs	relay_family_scan	shell	reads each step of the scan: a member goes to answer_family_member, a finished answer through finished_scan and fence_family_answer
-rust/crates/adapter-server/src/ingress/family.rs	require_family_relay	shell	asks the pool for its features and maps a missing relay to unsupported by told_failure
-rust/crates/adapter-server/src/ingress/family.rs	requires_family_hits	shell	hands each readable value of the header to lists_feature
-rust/crates/adapter-server/src/ingress/family.rs	set_witness	shell	strips the incoming header and writes the checked witness only when witness_headers selected reporting
-rust/crates/adapter-server/src/ingress/family.rs	told_failure	shell	maps the answer of failure to unsupported or to the status as it came
-rust/crates/adapter-server/src/ingress/family.rs	unavailable	shell	encodes the incomplete family exchange anomaly as a not-applied status
 rust/crates/adapter-server/src/ingress/pool_router.rs	candidates	shell	takes the first ranked members of the router up to the limit
 rust/crates/adapter-server/src/ingress/pool_router.rs	home	shell	passes the database and the told generation to the router and admits the pool name that it answers
 rust/crates/adapter-server/src/lib.rs	execute	shell	passes the call on with its own arguments
@@ -2126,7 +2077,6 @@ rust/crates/adapter-server/src/protocol/decode/data.rs	decode_read_frame	shell	t
 rust/crates/adapter-server/src/protocol/decode/data.rs	decode_read_witness	shell	thin request-decode wrapper delegating pure framing and budget checks to data_step
 rust/crates/adapter-server/src/protocol/decode/data.rs	default	shell	thin request-decode wrapper delegating pure framing and budget checks to data_step
 rust/crates/adapter-server/src/protocol/decode/data.rs	encoder	shell	passes the call on with its own arguments
-rust/crates/adapter-server/src/protocol/decode/data.rs	family_resume_bytes	shell	Measures the admitted after field and growth of the scan and query delimiters with Prost.
 rust/crates/adapter-server/src/protocol/decode/data.rs	feed_fault_status	shell	thin request-decode wrapper delegating pure framing and budget checks to data_step
 rust/crates/adapter-server/src/protocol/decode/data.rs	from	shell	thin request-decode wrapper delegating pure framing and budget checks to data_step
 rust/crates/adapter-server/src/protocol/decode/data.rs	into_sealed	shell	projects an exact read into archive_answers
@@ -2426,7 +2376,7 @@ rust/crates/adapter-server/src/protocol/status.rs	settled_refusal	shell	gRPC sta
 rust/crates/adapter-server/src/protocol/status.rs	status_after_handoff	shell	gRPC status and refusal translation wrapper delegating handoff, effect, and relayed-evidence decisions to status_step and effect
 rust/crates/adapter-server/src/protocol/status.rs	status_before_handoff	shell	gRPC status and refusal translation wrapper delegating handoff, effect, and relayed-evidence decisions to status_step and effect
 rust/crates/adapter-server/src/protocol/status.rs	status_code	shell	class::told and class::number decide
-rust/crates/adapter-server/src/protocol/status.rs	status_from_anomaly	shell	anomaly_effect decides; open callees: reason_for_anomaly (adapter-api/src/status/anomaly.rs), anomaly_effect (this file), anomaly (adapter-server/src/data/service/family_subjects/descendant.rs), status_with_metadata (this file)
+rust/crates/adapter-server/src/protocol/status.rs	status_from_anomaly	shell	anomaly_effect decides; open callees: reason_for_anomaly (adapter-api/src/status/anomaly.rs), anomaly_effect (this file), anomaly (adapter-server/src/data/service/member_probe/descendant.rs), status_with_metadata (this file)
 rust/crates/adapter-server/src/protocol/status.rs	status_from_external	shell	passes the call on with its own arguments; open callees: with_refusal (this file)
 rust/crates/adapter-server/src/protocol/status.rs	status_from_refusal	shell	gRPC status and refusal translation wrapper delegating handoff, effect, and relayed-evidence decisions to status_step and effect
 rust/crates/adapter-server/src/protocol/status.rs	status_from_verb_anomaly	shell	effect::write_behind and effect::behind_error decide the effect, effect::detail_leaves_key_open whether the detail leaves the key open; open callees: reason_for_anomaly (adapter-api/src/status/anomaly.rs), effect_behind (this file)
@@ -7379,24 +7329,11 @@ rust/crates/cell/src/pool_reads.rs	suspended_read	shell	opens a read at the susp
 rust/crates/cell/src/pool_reads.rs	unplaced	shell	tells a caller of this node where a named database went
 rust/crates/cell/src/pool_reads.rs	unserved	shell	reads the route and the birth record in order and asks the verified may_hear
 rust/crates/cell/src/pool_reads/family.rs	admit_family_member	shell	applies member_gate to coverage of an audience-admitted binding before disposal, head and attachment checks
-rust/crates/cell/src/pool_reads/family.rs	admit_routed_family	shell	reads the route and the binding and refuses all but one covered audience of a root in its own home
-rust/crates/cell/src/pool_reads/family.rs	asked_as	shell	projects the requested id or name into the verified comparison family_w34_step::asks_for
-rust/crates/cell/src/pool_reads/family.rs	climb_ancestors	shell	reads each ancestor; family_w34_step::climb_breaks and family_step::passes decide
-rust/crates/cell/src/pool_reads/family.rs	climb_to_root	shell	reads the birth records of each rung; family_step::Climb::rise decides
-rust/crates/cell/src/pool_reads/family.rs	decode	shell	decodes with the same bounded codec and requires resumes_roster for the full root UUID
-rust/crates/cell/src/pool_reads/family.rs	encode	shell	serializes the passive roster with the shared bounded codec and maps failure to incomplete
-rust/crates/cell/src/pool_reads/family.rs	encoding	shell	configures the fixed integer codec with a one MiB bound and rejection of trailing bytes
 rust/crates/cell/src/pool_reads/family.rs	family_head	shell	requires member_gate on the route, log scope, the exact head pool and unquarantined standing before returning the head
 rust/crates/cell/src/pool_reads/family.rs	family_member	shell	projects a hot, ended or independently probed parked head into read_by and opens only the prefix it selects
 rust/crates/cell/src/pool_reads/family.rs	family_member_pool	shell	reads the current member route and projects its pool or this pool if no route exists
-rust/crates/cell/src/pool_reads/family.rs	family_members	shell	drives the walk; family_step::takes decides which members are read
-rust/crates/cell/src/pool_reads/family.rs	family_root	shell	uses the root returned by admit to obtain reader state, token keys and object names for that same database
-rust/crates/cell/src/pool_reads/family.rs	family_subject_history	shell	constructs the history reader over the log scoped to this member; open callees: database (log/src/database_scope.rs)
 rust/crates/cell/src/pool_reads/family.rs	incomplete	shell	constructs INCOMPLETE for a missing settled head
-rust/crates/cell/src/pool_reads/family.rs	list_children	shell	reads one page of children; family_w34_step::is_overfull decides
 rust/crates/cell/src/pool_reads/family.rs	member_read_skew	shell	passes the call to the opener
-rust/crates/cell/src/pool_reads/family.rs	met	shell	reads the disposal records of a member into the verified step family_step::takes
-rust/crates/cell/src/pool_reads/family.rs	require_named_root	shell	reads the name record; family_w34_step::asks_for decides whether the request meant this root
 rust/crates/cell/src/read_only_reclaim.rs	admit_pending	shell	a read follower refuses it
 rust/crates/cell/src/read_only_reclaim.rs	collect	shell	a read follower refuses it
 rust/crates/cell/src/read_only_reclaim.rs	default	shell	passes on to new
@@ -9776,7 +9713,6 @@ rust/crates/database/src/feeds/adapter_changes.rs	unique_touches	shell	orders to
 rust/crates/database/src/feeds/adapter_changes.rs	within_one_place	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
 rust/crates/database/src/feeds/adapter_changes.rs	written	shell	takes the position of the basis that adapter_read::written gives; open callees: written (database/src/feeds/adapter_read.rs)
 rust/crates/database/src/feeds/adapter_read.rs	admit_empty_range_history	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	admitted_place	shell	reads the place of an entry; admits_place decides
 rust/crates/database/src/feeds/adapter_read.rs	append_columnar_part	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
 rust/crates/database/src/feeds/adapter_read.rs	append_typed_value_to_array	shell	passes the values to the builder of the column type
 rust/crates/database/src/feeds/adapter_read.rs	apply_zone_map_access_filters	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
@@ -9788,7 +9724,6 @@ rust/crates/database/src/feeds/adapter_read.rs	as_geometry	shell	takes the value
 rust/crates/database/src/feeds/adapter_read.rs	as_int64	shell	takes the value of one variant
 rust/crates/database/src/feeds/adapter_read.rs	as_timestamp	shell	takes the value of one variant
 rust/crates/database/src/feeds/adapter_read.rs	as_utf8	shell	takes the value of one variant
-rust/crates/database/src/feeds/adapter_read.rs	attach_owner_window	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
 rust/crates/database/src/feeds/adapter_read.rs	backfill_cell	shell	reads the value that a definition gives to older rows
 rust/crates/database/src/feeds/adapter_read.rs	bind_answers	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
 rust/crates/database/src/feeds/adapter_read.rs	build	shell	passes a column to the builder of its type
@@ -9839,7 +9774,6 @@ rust/crates/database/src/feeds/adapter_read.rs	eval_primary_columnar	shell	reads
 rust/crates/database/src/feeds/adapter_read.rs	expiries	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
 rust/crates/database/src/feeds/adapter_read.rs	extract_columnar_units	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
 rust/crates/database/src/feeds/adapter_read.rs	extract_event_expiry	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	family_subject_rows	shell	binding_start selects the resume or seek boundary before admits_place and read_subject_candidates constrain the read at the owner cut
 rust/crates/database/src/feeds/adapter_read.rs	fast_path_plan_receipt	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
 rust/crates/database/src/feeds/adapter_read.rs	filter_all_referenced_columns	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
 rust/crates/database/src/feeds/adapter_read.rs	filter_columnar_prefix	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
@@ -9869,12 +9803,10 @@ rust/crates/database/src/feeds/adapter_read.rs	lookup_cached_definitions	shell	t
 rust/crates/database/src/feeds/adapter_read.rs	mask_unprojected_columns	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
 rust/crates/database/src/feeds/adapter_read.rs	merge_zone_map_stats	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
 rust/crates/database/src/feeds/adapter_read.rs	nested_value	shell	reads one nested value, its backfill or null
-rust/crates/database/src/feeds/adapter_read.rs	next_binding_place	shell	seeks the head of each family range; places_after and is_nearest decide
 rust/crates/database/src/feeds/adapter_read.rs	not_typed	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
 rust/crates/database/src/feeds/adapter_read.rs	not_typed_index	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
 rust/crates/database/src/feeds/adapter_read.rs	open_typed_sections	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
 rust/crates/database/src/feeds/adapter_read.rs	ordered_field_to_typed_value	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	owned_sections	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
 rust/crates/database/src/feeds/adapter_read.rs	owner_coverage	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
 rust/crates/database/src/feeds/adapter_read.rs	owner_sections	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
 rust/crates/database/src/feeds/adapter_read.rs	page_before	shell	plan_page_step::ends_before decides
@@ -10240,7 +10172,6 @@ rust/crates/database/src/read_tokens.rs	invalid	shell	gives the refusal of its t
 rust/crates/database/src/read_tokens.rs	issuer	shell	wraps the issuer of the current key
 rust/crates/database/src/read_tokens.rs	open_claim	shell	passes the claim to tokens::open_claim, which decides
 rust/crates/database/src/read_tokens.rs	open_count_answer	shell	opens both tokens, charges the bytes and leaves the binding to open_recorded
-rust/crates/database/src/read_tokens.rs	open_family_subject_cursor	shell	open_read_token decides whether the token is authentic; open callees: open_read_token (unit-store/src/crypt/tokens.rs)
 rust/crates/database/src/read_tokens.rs	open_held_answer_witness	shell	opens both tokens, charges the bytes and leaves the binding to open_live_witness and check_context
 rust/crates/database/src/read_tokens.rs	open_pending_dues	shell	open_read_token decides whether the token is authentic; open callees: open_read_token (unit-store/src/crypt/tokens.rs)
 rust/crates/database/src/read_tokens.rs	open_place_census_cursor	shell	open_read_token decides whether the token is authentic; PlaceCensusCursor::decode reads it; open callees: open_read_token (unit-store/src/crypt/tokens.rs)
@@ -10250,7 +10181,6 @@ rust/crates/database/src/read_tokens.rs	reserve_answers	shell	passes the call to
 rust/crates/database/src/read_tokens.rs	resume_page_in	shell	passes the token to tokens::resume_page_in, which decides
 rust/crates/database/src/read_tokens.rs	seal_answer	shell	is_own decides; holds the body before its address is sealed
 rust/crates/database/src/read_tokens.rs	seal_claim	shell	passes the evidence to tokens::seal_claim
-rust/crates/database/src/read_tokens.rs	seal_family_subject_cursor	shell	seals the payload and returns it only after check_readable
 rust/crates/database/src/read_tokens.rs	seal_page_in	shell	seals the page with the issuer
 rust/crates/database/src/read_tokens.rs	seal_pending_dues	shell	seals the payload with the issuer
 rust/crates/database/src/read_tokens.rs	seal_place_census_cursor	shell	is_own decides; seals the payload and returns it only after check_readable
@@ -20400,7 +20330,6 @@ rust/crates/host/src/meters/untaken_jobs.rs	series	shell	makes one series of eac
 rust/crates/host/src/process.rs	accept_cell_ingress	shell	hands the stream to the server
 rust/crates/host/src/process.rs	admit_database	shell	the pool reads, the principal and its capability decide; maps their refusals to one
 rust/crates/host/src/process.rs	admit_family_member	shell	passes the call to the pool reads of the agent, which decide; open callees: agent (this file)
-rust/crates/host/src/process.rs	admit_routed_family	shell	passes the call to the pool reads of the agent, which decide; open callees: agent (this file)
 rust/crates/host/src/process.rs	agent	shell	upgrades the held agent
 rust/crates/host/src/process.rs	analytical_reader_opener	shell	opens the domain and hands its parts to DatabaseOpener::new; open callees: service (host/src/providers.rs), open_domain (this file)
 rust/crates/host/src/process.rs	certified_follower	shell	passes the call to the mover; open callees: agent (this file)
@@ -20411,9 +20340,6 @@ rust/crates/host/src/process.rs	count_certified	shell	passes the call to place_c
 rust/crates/host/src/process.rs	erasure_policy	shell	EraseInflight::new and ErasurePolicy::with_bounds decide
 rust/crates/host/src/process.rs	family_member_pool	shell	passes the call to the pool reads of the agent and checks the name it answers; open callees: agent (this file)
 rust/crates/host/src/process.rs	family_member_target	shell	the pool reads and the mover decide; dispatches by the state of the member
-rust/crates/host/src/process.rs	family_members	shell	passes the call to the pool reads of the agent; open callees: agent (this file)
-rust/crates/host/src/process.rs	family_root	shell	passes the call to the pool reads of the agent; open callees: agent (this file)
-rust/crates/host/src/process.rs	family_subject_history	shell	passes the call to the pool reads of the agent; open callees: agent (this file)
 rust/crates/host/src/process.rs	fmt	shell	prints the names that are no secret
 rust/crates/host/src/process.rs	followed_attachment	shell	opens the reader of a database and hands it its access and scope; open callees: reader (this file)
 rust/crates/host/src/process.rs	follower_opener	shell	refuses media of another key role by their type and wires the opener
@@ -36201,7 +36127,6 @@ rust/crates/typed-memory/src/memory/ended_rows.rs	redact_receipts	shell	thin end
 rust/crates/typed-memory/src/memory/ended_rows.rs	remove_still_named	shell	thin ended-rows shell delegating first-told, event-end and floor-commit rules to retention_step
 rust/crates/typed-memory/src/memory/ended_rows.rs	rewrite_cut_table	shell	thin ended-rows shell delegating first-told, event-end and floor-commit rules to retention_step
 rust/crates/typed-memory/src/memory/family.rs	accounts_for	shell	Asks family_w30_step::known_ancestor and family_step::live_ancestor about each ancestor.
-rust/crates/typed-memory/src/memory/family.rs	advance	shell	Moves the place to a member and keeps the position only where the scan already stood there.
 rust/crates/typed-memory/src/memory/family.rs	allows_attach	shell	Gives the witnessed time to the window of the key, or to family_w30_step::unkeyed_attach without one.
 rust/crates/typed-memory/src/memory/family.rs	attach_journal	shell	Installs the journal turn as the binding.
 rust/crates/typed-memory/src/memory/family.rs	begin	shell	Installs next_turn's checked epoch and returns a fresh exclusive turn.
@@ -36212,7 +36137,6 @@ rust/crates/typed-memory/src/memory/family.rs	bore_retired	shell	Reads the paren
 rust/crates/typed-memory/src/memory/family.rs	check_owner	shell	Requires a live database that holds the lease of its member.
 rust/crates/typed-memory/src/memory/family.rs	check_turn	shell	Propagates next_turn failure without installing the epoch.
 rust/crates/typed-memory/src/memory/family.rs	closed	shell	Reads whether a retired fork carries a closure.
-rust/crates/typed-memory/src/memory/family.rs	count_revisions	shell	Advances the revision of each root once for every retired member, through family_step.
 rust/crates/typed-memory/src/memory/family.rs	deadline	shell	Converts the end of the reservation into a stamp.
 rust/crates/typed-memory/src/memory/family.rs	descends_from	shell	Looks up the member and tests membership of the given ancestor in its recorded path.
 rust/crates/typed-memory/src/memory/family.rs	detached	shell	Copies the binding, except that an independent journal becomes free.
@@ -36245,16 +36169,13 @@ rust/crates/typed-memory/src/memory/family.rs	matches_restore_source	shell	Gives
 rust/crates/typed-memory/src/memory/family.rs	may_link	shell	Negates is_journaled.
 rust/crates/typed-memory/src/memory/family.rs	member_histories	shell	Collects the history of each engine and requires one shared ledger and no repeated member.
 rust/crates/typed-memory/src/memory/family.rs	membership	shell	Copies the lease under its lock, or an empty one without a membership.
-rust/crates/typed-memory/src/memory/family.rs	next_in	shell	Reads the next member of the roster within the kept epoch.
 rust/crates/typed-memory/src/memory/family.rs	next_reservation	shell	Reads the first deadline of the ordered reservations.
 rust/crates/typed-memory/src/memory/family.rs	next_turn	shell	Maps successor exhaustion to the intake diagnostic.
 rust/crates/typed-memory/src/memory/family.rs	observe	shell	Applies the edit selected by head_edit to the member tail and delegates floor trimming.
 rust/crates/typed-memory/src/memory/family.rs	ordered_time	shell	Looks up the roster and its members, checks each slot with names_member and folds their order times through extend_family_order.
-rust/crates/typed-memory/src/memory/family.rs	page	shell	Awaits one member page, records its custody bound and requires that member_reply::routed accepts it.
 rust/crates/typed-memory/src/memory/family.rs	parent_cut	shell	Reads the parent cut off a birth.
 rust/crates/typed-memory/src/memory/family.rs	preparation	shell	Reads the preparation of a fork whose attach is still open.
 rust/crates/typed-memory/src/memory/family.rs	published	shell	Passes the standing of the route to family_w30_step::shown.
-rust/crates/typed-memory/src/memory/family.rs	read_body	shell	Restores the derived cursor header and forwards only the remaining bytes to the bounded member position decoder.
 rust/crates/typed-memory/src/memory/family.rs	register	shell	Binds the database and inserts it as a member at its head.
 rust/crates/typed-memory/src/memory/family.rs	reopen	shell	Decodes the image and hands each stored part to its own rule; the first refusal refuses the image.
 rust/crates/typed-memory/src/memory/family.rs	reopen_ancestors	shell	Collects the stored ancestors and accepts the shape that family_step::ancestry_shape does.
@@ -36263,11 +36184,9 @@ rust/crates/typed-memory/src/memory/family.rs	reopen_heads	shell	Checks each sto
 rust/crates/typed-memory/src/memory/family.rs	reopen_member	shell	Checks the birth slot through family_step and installs the member that its parts reopen.
 rust/crates/typed-memory/src/memory/family.rs	reopen_origin	shell	Reads the stored parent through family_w30_step::cut_is_whole and builds the origin that it names.
 rust/crates/typed-memory/src/memory/family.rs	reopen_retired	shell	Loads one retirement and spends its identity and its fork order.
-rust/crates/typed-memory/src/memory/family.rs	reply	shell	Reads off a page what member_reply::routed asks of it.
 rust/crates/typed-memory/src/memory/family.rs	require_control	shell	Refuses a registered member whose control loan has expired.
 rust/crates/typed-memory/src/memory/family.rs	require_detached_lifecycle	shell	Requires a standalone database that holds no lease of a family.
 rust/crates/typed-memory/src/memory/family.rs	require_standalone	shell	Refuses a database whose writer is registered.
-rust/crates/typed-memory/src/memory/family.rs	resume	shell	Opens a cursor and maps family_step::resume_scan onto its place or its refusal.
 rust/crates/typed-memory/src/memory/family.rs	retain_until	shell	Projects the duration in nanoseconds and maps terminal_hold to a timestamp or its precise tier or range refusal.
 rust/crates/typed-memory/src/memory/family.rs	retire_as	shell	Advances the revision through family_step, then moves the member to the retired ones.
 rust/crates/typed-memory/src/memory/family.rs	retired_birth	shell	Reads the birth that a retirement keeps.
@@ -36278,21 +36197,14 @@ rust/crates/typed-memory/src/memory/family.rs	retired_unborn	shell	Looks up the 
 rust/crates/typed-memory/src/memory/family.rs	retirement	shell	Forwards the checked drop_tick and retirement_base to legal_erase_by, and builds what the directory keeps of a member that leaves.
 rust/crates/typed-memory/src/memory/family.rs	root	shell	Projects the root identifier from the member map and propagates an absent lookup.
 rust/crates/typed-memory/src/memory/family.rs	route	shell	Maps the origin and the standing of family_w30_step onto the route.
-rust/crates/typed-memory/src/memory/family.rs	scanned_roster	shell	Reads the roster of a root and asks family_step::scan_budget about the grant.
-rust/crates/typed-memory/src/memory/family.rs	seal	shell	Seals the place of a scan and refuses a cursor over its budget.
-rust/crates/typed-memory/src/memory/family.rs	settle	shell	Maps family_step::after_visit onto the visits that are left and the end of the scan.
 rust/crates/typed-memory/src/memory/family.rs	simulate_remaining_turns	shell	Moves the epoch of a simulation up to its last turns.
 rust/crates/typed-memory/src/memory/family.rs	snapshot	shell	Serializes the intake, retired roots and ordered membership records.
 rust/crates/typed-memory/src/memory/family.rs	standing	shell	Maps the route onto the standing that family_w30_step reads.
 rust/crates/typed-memory/src/memory/family.rs	stored	shell	Lays out an origin as its stored tuple.
-rust/crates/typed-memory/src/memory/family.rs	subjects	shell	Forwards the admission callback to visit and preserves its observed custody dependency on failure.
 rust/crates/typed-memory/src/memory/family.rs	trim	shell	Uses retired_head both to protect the tail and locate the retired prefix to drain.
 rust/crates/typed-memory/src/memory/family.rs	trim_member	shell	Checks the member and trims it to its retention floor.
 rust/crates/typed-memory/src/memory/family.rs	valid	shell	Asks family_w30_step::began_in_range about the start, and the fork window about the key.
-rust/crates/typed-memory/src/memory/family.rs	visit	shell	Binds the request to its cursor, runs visit_member until the scan ends and seals the next cursor where family scan steps leave work.
-rust/crates/typed-memory/src/memory/family.rs	visit_member	shell	Reads one admitted member through MemberRead::page and gives what is left to FamilyScan::settle.
 rust/crates/typed-memory/src/memory/family.rs	visited_reservation	shell	Reads the first reservation, or on a logical clock the one after its cursor, which it moves.
-rust/crates/typed-memory/src/memory/family.rs	write_body	shell	Appends the encoded optional member position to the derived cursor header and forwards serialization failure.
 rust/crates/typed-memory/src/memory/family.rs	writer_mode	shell	Reads the mode off the writer image.
 rust/crates/typed-memory/src/memory/family/image.rs	ancestor_set	shell	Traverses the stored parent links and refuses cycles or missing ancestors.
 rust/crates/typed-memory/src/memory/family/image.rs	authenticate	shell	Splits the body and tags, checks the header and authenticates every supplied key before directory decoding.
@@ -36692,7 +36604,6 @@ rust/crates/typed-memory/src/memory/purge.rs	versions	shell	thin memory purge sh
 rust/crates/typed-memory/src/memory/reads.rs	admit_guard	shell	splits the tag off and has the key verify it
 rust/crates/typed-memory/src/memory/reads.rs	admit_read	shell	judges the evidence of a read and opens its cut token
 rust/crates/typed-memory/src/memory/reads.rs	bind_guard	shell	puts the tag before the guard
-rust/crates/typed-memory/src/memory/reads.rs	family_subject_member_page	shell	attaches a fresh report to read_family_subject_member and maps its refusal
 rust/crates/typed-memory/src/memory/reads.rs	guard_binding	shell	may_open decides over the length; opens the guard and hashes the parts under the key
 rust/crates/typed-memory/src/memory/reads.rs	invalid	shell	names the one refusal of a derived read token for the cut token
 rust/crates/typed-memory/src/memory/reads.rs	open_section_cursor	shell	refuses another database, then opens the token at the cut
@@ -36703,7 +36614,6 @@ rust/crates/typed-memory/src/memory/reads.rs	read_at	shell	delegates to evaluate
 rust/crates/typed-memory/src/memory/reads.rs	read_bounded	shell	packages the output page bound in ReadOptions and forwards to read_with_options
 rust/crates/typed-memory/src/memory/reads.rs	read_primary_page	shell	is_primary_page decides over the question; reads it and admits the answer at the same cut
 rust/crates/typed-memory/src/memory/reads.rs	read_with_options	shell	passes the read report to read_at and maps refusal evidence
-rust/crates/typed-memory/src/memory/reads.rs	require_member_routes	shell	Projects live and retained declarations of both subject tables into subject_access and forwards the required route checks.
 rust/crates/typed-memory/src/memory/reads.rs	seal_section_cursor	shell	is_of_cut decides over the cursor, then seals it
 rust/crates/typed-memory/src/memory/reads.rs	stage_journal_read	shell	Provides one journal batch slot to read_at and pairs its contents with the resulting page.
 rust/crates/typed-memory/src/memory/reads.rs	stage_read_answer	shell	seals the handle and recipe from record_parts and stages the body and erasure only after both seals succeed
@@ -37355,22 +37265,13 @@ rust/crates/typed/src/erase/binding.rs	binding_identity	shell	binding row and id
 rust/crates/typed/src/erase/binding.rs	definition	shell	binding row and identity adapter over binding_step and stored unit decoding
 rust/crates/typed/src/erase/binding.rs	descendant_probe	shell	dated unit representation and witness adapter over the binding verdicts
 rust/crates/typed/src/erase/binding.rs	deserialize	shell	dated unit representation and witness adapter over the binding verdicts
-rust/crates/typed/src/erase/binding.rs	finish	shell	keeps the position inside a place, else goes on from the first table to the attachments
-rust/crates/typed/src/erase/binding.rs	for_table	shell	subject scan and route adapter over binding_step and page merge
 rust/crates/typed/src/erase/binding.rs	from_bytes	shell	dated unit representation and witness adapter over the binding verdicts
-rust/crates/typed/src/erase/binding.rs	from_candidates	shell	projects each candidate row to a hit, and ends a drained page at its own place
-rust/crates/typed/src/erase/binding.rs	from_row	shell	subject scan and route adapter over binding_step and page merge
 rust/crates/typed/src/erase/binding.rs	is_live_system_row	shell	binding row and identity adapter over binding_step and stored unit decoding
 rust/crates/typed/src/erase/binding.rs	is_system_table	shell	binding row and identity adapter over binding_step and stored unit decoding
 rust/crates/typed/src/erase/binding.rs	minted_after	shell	dated unit representation and witness adapter over the binding verdicts
 rust/crates/typed/src/erase/binding.rs	new	shell	binding row and identity adapter over binding_step and stored unit decoding
 rust/crates/typed/src/erase/binding.rs	new_dated	shell	dated unit representation and witness adapter over the binding verdicts
-rust/crates/typed/src/erase/binding.rs	order	shell	subject scan and route adapter over binding_step and page merge
-rust/crates/typed/src/erase/binding.rs	page	shell	subject scan and route adapter over binding_step and page merge
-rust/crates/typed/src/erase/binding.rs	places_after	shell	selects the next named place and cuts each family range behind the exclusive boundary
 rust/crates/typed/src/erase/binding.rs	point	shell	binding row and identity adapter over binding_step and stored unit decoding
-rust/crates/typed/src/erase/binding.rs	require_subject_routes	shell	subject scan and route adapter over binding_step and page merge
-rust/crates/typed/src/erase/binding.rs	selects_routes	shell	subject scan and route adapter over binding_step and page merge
 rust/crates/typed/src/erase/binding.rs	serialize	shell	dated unit representation and witness adapter over the binding verdicts
 rust/crates/typed/src/erase/binding.rs	stored_unit	shell	binding row and identity adapter over binding_step and stored unit decoding
 rust/crates/typed/src/erase/binding.rs	system_definition	shell	binding row and identity adapter over binding_step and stored unit decoding
@@ -39489,7 +39390,6 @@ rust/crates/typed/src/read.rs	ranked_generation	shell	thin forwarding shell dele
 rust/crates/typed/src/read.rs	ranked_points	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed/src/read.rs	ranked_range_bytes	shell	thin projection, arithmetic or adapter shell within ceiling 8
 rust/crates/typed/src/read.rs	read_footprint	shell	thin variant projection or dispatch shell over typed enum variants
-rust/crates/typed/src/read.rs	read_subject_candidates	shell	delegates binding candidate admission and work cap to read_step and ordered_answer
 rust/crates/typed/src/read.rs	reads_point_cells	shell	thin constructor or default accessor returning a fixed structural value
 rust/crates/typed/src/read.rs	record_expiry_instant	shell	thin guard or option-projection shell delegating decisions to verified rules
 rust/crates/typed/src/read.rs	record_refused	shell	Joins the work of the parts of a refused read; reports_parts decides whether it is told.
@@ -41971,7 +41871,6 @@ rust/crates/wire/src/grpc/pool.rs	take_database_target	shell	check_sole_header s
 rust/crates/wire/src/grpc/pool.rs	take_target	shell	check_sole_header supplies the value and read_selector admits the parsed names before metadata removal
 rust/crates/wire/src/grpc/pool.rs	target	shell	passes the direct selector to set_target
 rust/crates/wire/src/grpc/pool.rs	target_database	shell	encodes the id and the told generation into the request metadata
-rust/crates/wire/src/grpc/pool.rs	target_family_member	shell	passes the member destination and root home to set_target
 rust/crates/wire/src/grpc/pool.rs	target_owner_feed	shell	passes the serving owner and authorized home to set_target
 rust/crates/wire/src/lib.rs	from	shell	copies the encoded cut into the message
 rust/crates/wire/src/status/plain.rs	anomaly	shell	code_of decides; encodes an anomaly and keeps it beside its status

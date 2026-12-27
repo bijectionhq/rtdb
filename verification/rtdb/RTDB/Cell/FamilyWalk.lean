@@ -8,24 +8,23 @@ open RTDB.Read.FamilyIntake
 def admitsEvidence (required : Bool) (observed : Option Bool) : Prop :=
   observed = some true ∨ (required = false ∧ observed = none)
 
-def parkedRead (held asked : Nat) (coverage route : Option Bool) (answer : Option Nat) (cut : Nat) : Prop :=
-  namesMember held asked ∧ admitsEvidence true coverage ∧ admitsEvidence false route ∧ holdsHead answer cut
+def parkedRead (coverage route : Option Bool) (answer : Option Nat) (cut : Nat) : Prop :=
+  admitsEvidence true coverage ∧ admitsEvidence false route ∧ holdsHead answer cut
 
-theorem a_parked_read_requires_coverage {held asked cut : Nat} {coverage route : Option Bool} {answer : Option Nat}
-    (read : parkedRead held asked coverage route answer cut) :
+theorem a_parked_read_requires_coverage {cut : Nat} {coverage route : Option Bool} {answer : Option Nat}
+    (read : parkedRead coverage route answer cut) :
     coverage = some true ∧ route ≠ some false := by
-  obtain ⟨_, grant, localRoute, _⟩ := read
+  obtain ⟨grant, localRoute, _⟩ := read
   cases coverage <;> cases route <;> simp_all [admitsEvidence]
 
-theorem one_roster_and_round_cannot_open_two_cuts {held first second a b : Nat}
+theorem one_round_cannot_open_two_cuts {a b : Nat}
     {coverage route : Option Bool} {answer : Option Nat}
-    (left : parkedRead held first coverage route answer a)
-    (right : parkedRead held second coverage route answer b) :
-    first = second ∧ a = b := by
-  obtain ⟨l, _, _, x⟩ := left
-  obtain ⟨r, _, _, y⟩ := right
-  unfold namesMember at l r
+    (left : parkedRead coverage route answer a)
+    (right : parkedRead coverage route answer b) :
+    a = b := by
+  obtain ⟨_, _, x⟩ := left
+  obtain ⟨_, _, y⟩ := right
   unfold holdsHead at x y
-  exact ⟨l.symm.trans r, Option.some.inj (x.symm.trans y)⟩
+  exact Option.some.inj (x.symm.trans y)
 
 end RTDB.Cell.FamilyWalk

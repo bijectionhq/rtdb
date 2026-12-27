@@ -73,7 +73,7 @@ To close it, Logkeeper has to take a nonce from the caller of `Clock::witness`. 
 | `OpenServedClaims` | Nothing but its role | Certificate alone, because a reader that starts has no entry yet | Small. It only opens the receiver's own served log |
 | `PeerPort.Mark` | Database, time | The same pool. A reader passes on its certificate | Small. It answers a time and nothing else |
 | Adapter relay (`AdapterOpen`) | The client's proof, connection key and address | The proof is signed. The connection key and the address: the relaying node | **Open.** A node of the pool can use a proof that it was shown on another connection. TLS alone cannot close it. The client has to sign the call ([proposal](client-channel-binding-proposal.md)) |
-| Family member page, descendant probe | Principal, request | The pool's signature over the whole chain, the actor and the digest of the request, and the chain is admitted again | Sound |
+| Descendant probe | Principal, request | The pool's signature over the whole chain, the actor and the digest of the request, and the chain is admitted again | Sound |
 | Gossip (`rtdb-membership/4`) | A summary | It is only a hint, and the roster decides | Sound |
 | Jobs (`rtdb-jobs/1`) | Database, root, erase ledgers | Certificate of the same pool, and the writer's live entry, read for each job and compared with its key | Closed. The database is the writer's word: a worker builds for every live writer of its pool, and the writer that takes the result checks it |
 | Cache (`rtdb-cache/1`) | Object | Certificate of the same pool, and a live entry in the view that the process holds in memory | Closed, but for the seconds until a withdrawal reaches that view. It serves sealed objects only, which the asker's own role may read from the store too. The asker compares a digest or opens the seal, so a false answer costs a read of the provider and no wrong row |
@@ -178,8 +178,8 @@ The rows say what a call asks for beyond that, and what is marked.
 | `RaiseFloor` | A proved configured account that controls the name, or an assigned RaiseFloor grant with Read and Write on every row of exactly this database | Audience and exact birth for a grant. The writer clamps the raise and seals the reply under the pool signer |
 | `Read` and `Changes` of a sealed database, `PendingRowDues` | A grant to read. The audience is asked by the same rule as for the Cell reads, and no writer is needed | Nothing |
 | `RetainedFootprint`, `TableStorageTotals`, `RetainedFloor`, `RestorableFloors` | The right to footprints. The audience is asked as for the Cell reads | Nothing. **Marked:** a grant root in `censusClientRoots` reads sizes, counts and floors of every database that it covers |
-| `rtdb.peer.family.v1.Family`, which no client may call: `FamilyScan`, `FamilyMemberPage`, `DescendantBindingProbe` | A cell ingress under its client's own grant to read the member that is named, or a node of the pool under a delegation that the pool signed | **Marked.** `ProtectedRowUnreadable` tells that a descendant exists which the caller may not read. It names none |
-| `Capabilities`, and `FamilyRelayCapabilities` of the peer service | Any admitted caller. The second: a cell ingress | What this build can do |
+| `rtdb.peer.family.v1.Family`, which no client may call: `DescendantBindingProbe` | A node of the pool, under a delegation that the pool signed over its caller's own grant to write the member that is named | **Marked.** `ProtectedRowUnreadable` tells that a descendant exists which the caller may not read. It names none |
+| `Capabilities` | Any admitted caller | What this build can do |
 | `ReadRecoveryCertificate` | It is not served | Nothing |
 
 ### SQL, HTTP and embedded

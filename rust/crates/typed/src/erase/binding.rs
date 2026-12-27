@@ -3,52 +3,17 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
-use {rtdb_value::{codec::{image, read_image}, coord::{DatabaseId, Version}, hash::Digest, index_key::{KeyRange, ordered_place, successor}, timestamp::Timestamp, key_id::{UnitAnchorKey, KeyId}}, rtdb_domain::scope::{ProtectedRowUnreadable, ScopeFilter, RowAccess}};
+use rtdb_value::{codec::{image, read_image}, coord::{DatabaseId, Version}, timestamp::Timestamp, key_id::{UnitAnchorKey, KeyId}};
 use sha2::{Digest as _, Sha256};
 
 use crate::{
     client_write::gate::Owner,
-    filter::{Column, Compare, Filter, Keyset, NamedPlaces, OrderKey, Predicate, ValidSelect},
     judge::own_write::OwnTable,
     model::{ColumnDef, ColumnType, IndexDef, IndexKind, PlaceBy, Row, TableDef, TableName, ValidTime, Value},
-    query::{Projection, Query, Shape},
-    read::{SubjectCandidatePosition, SubjectCandidates},
 };
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod binding_step;
-
-/// A scan spends one candidate or more per hit. Keep the cap that was
-/// sent with the request through decoding, including for an empty page.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct SubjectGrant {
-    visits: u32,
-    rows: u32,
-    hits: u32,
-}
-
-impl SubjectGrant {
-    pub fn new(visits: u32, rows: u32, hits: u32) -> Option<Self> {
-        use super::member_reply::page_budget;
-        if visits == 0 || rows == 0 || hits == 0 { return None; }
-        let visits = page_budget(visits, 256);
-        let rows = page_budget(rows, crate::read::SECTION_PAGE_WORK as u32);
-        let hits = page_budget(rows, crate::query::effective_limit(hits) as u32);
-        Some(Self { visits, rows, hits })
-    }
-
-    pub fn visits(self) -> u32 { self.visits }
-    pub fn rows(self) -> u32 { self.rows }
-    pub fn hits(self) -> u32 { self.hits }
-}
-
-#[test]
-fn one_examined_row_can_disclose_at_most_one_binding() {
-    assert_eq!(SubjectGrant::new(1, 0, 8), None);
-    assert_eq!(SubjectGrant::new(16, 1, 8).unwrap().hits(), 1);
-    let work = SubjectGrant::new(u32::MAX, u32::MAX, 2).unwrap();
-    assert_eq!((work.visits(), work.rows(), work.hits()), (256, crate::read::SECTION_PAGE_WORK as u32, 2));
-}
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod probe;
@@ -207,166 +172,6 @@ pub fn definition() -> TableDef {
         valid_mode: false.into(),
         expires: false,
         place_by: Some(PlaceBy::place()),
-    }
-}
-
-/// One live binding from a selected logical member, including inherited rows.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct SubjectHit {
-    pub member_database_id: DatabaseId,
-    pub unit: BoundUnit,
-    pub place: Vec<u8>,
-}
-
-impl SubjectHit {
-    /// Project a row of the admitted binding table, whose label column is `_place`.
-    pub fn from_row(member_database_id: DatabaseId, row: Row, time: Timestamp) -> Option<Self> {
-        let unit = stored_unit(std::slice::from_ref(&row), time.0, None).ok().flatten()?;
-        if !binding_step::place_admitted(row.place.len(), crate::model::MAX_KEY_BYTES) {
-            return None;
-        }
-        Some(Self { member_database_id, unit, place: row.place })
-    }
-
-    pub fn label(&self) -> &[u8] {
-        &self.place
-    }
-}
-
-/// A member resumes at the same logical table and owner window. The empty
-/// suffix marks a completed place, even if it yielded no visible hits.
-#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct MemberSubjectPosition {
-    pub table: u32,
-    pub part: u32,
-    pub after: Option<SubjectCandidatePosition>,
-}
-
-#[derive(Default)]
-pub struct SubjectPage {
-    pub ceiling: u64,
-    pub hits: Vec<SubjectHit>,
-    pub next: Option<MemberSubjectPosition>,
-    pub custody_edep: Option<u64>,
-    pub rows_scanned: u32,
-}
-
-/// One strict scan of one place. A missing position means this table has
-/// no place left. A filtered candidate spends the same work as a hit.
-#[derive(Default)]
-pub struct SubjectPart {
-    pub hits: Vec<SubjectHit>,
-    pub next: Option<SubjectCandidatePosition>,
-    pub custody_edep: Option<u64>,
-    pub rows_scanned: u32,
-}
-
-impl SubjectPart {
-    pub fn from_candidates(
-        page: SubjectCandidates, place: Vec<u8>, member: DatabaseId, time: Timestamp, custody_edep: Option<u64>,
-    ) -> Option<Self> {
-        let hits = page.rows.into_iter().map(|(row, _)| SubjectHit::from_row(member, row, time)).collect::<Option<Vec<_>>>()?;
-        Some(Self {
-            hits,
-            next: page.next.or_else(|| Some(SubjectCandidatePosition { suffix: Vec::new(), place })),
-            custody_edep,
-            rows_scanned: page.examined,
-        })
-    }
-
-    /// The attachment relation is reached only after the binding relation
-    /// runs out of places. A continuation inside a place always wins.
-    pub fn finish(self, ceiling: u64, table: u32, part: u32, attachments: bool, cover: Option<u64>) -> SubjectPage {
-        let next = match self.next {
-            Some(after) => Some(MemberSubjectPosition { table, part, after: Some(after) }),
-            None if table == 0 && attachments => Some(MemberSubjectPosition { table: 1, ..Default::default() }),
-            None => None,
-        };
-        SubjectPage {
-            ceiling, hits: self.hits, next, custody_edep: cover.max(self.custody_edep), rows_scanned: self.rows_scanned,
-        }
-    }
-}
-
-/// A label-scoped scan must prove every exact route readable before opening the table.
-pub fn require_subject_routes(
-    scope: &ScopeFilter,
-    label_column: Option<&str>,
-    places: &BTreeSet<Vec<u8>>,
-    families: &BTreeSet<Vec<u8>>,
-) -> Result<(), ProtectedRowUnreadable> {
-    if label_column.is_some_and(|column| column != crate::model::PLACE) {
-        return Err(ProtectedRowUnreadable);
-    }
-    match (scope.for_table(label_column.is_some()), NamedPlaces::of(places, families, false)) {
-        (RowAccess::All, _) => Ok(()),
-        (RowAccess::Labels(labels), NamedPlaces::Listed(places)) if places.all().iter().all(|place| labels.contains(place)) => Ok(()),
-        (RowAccess::Labels(_) | RowAccess::Hidden, _) => Err(ProtectedRowUnreadable),
-    }
-}
-
-/// One erase-by-name scan over fixed routes and an upper issuance position.
-/// Each page is an ordinary admitted read at a fresh cut. Keep the row keyset
-/// across cuts and use a section continuation only within the cut that issued it.
-#[derive(Clone, Debug)]
-pub struct SubjectScan {
-    predicate: Predicate,
-}
-
-impl SubjectScan {
-    /// Seek one place after the exclusive boundary. Merge the returned
-    /// explicit candidate with the head of each selected family range.
-    pub fn places_after<'a>(
-        routes: &'a Predicate, after: Option<&[u8]>,
-    ) -> (Option<Vec<u8>>, impl Iterator<Item = KeyRange> + 'a) {
-        let named = routes.places.iter().find(|place| after.is_none_or(|after| place.as_slice() > after)).cloned();
-        let start = after.map(|after| successor(&ordered_place(after)));
-        let ranges = routes.families.iter().filter_map(move |family| {
-            let (mut lo, hi) = crate::seek::family_entries(family);
-            if let Some(start) = &start && &lo < start { lo.clone_from(start); }
-            (lo < hi).then_some((lo, hi))
-        });
-        (named, ranges)
-    }
-
-    pub fn selects_routes(routes: &Predicate) -> bool {
-        binding_step::route_shape(
-            routes.table == table(), routes.every_place(), routes.filter.is_some(), routes.valid == ValidSelect::All,
-        )
-    }
-
-    pub fn new(places: BTreeSet<Vec<u8>>, families: BTreeSet<Vec<u8>>, subject: Digest, through: Version) -> Option<Self> {
-        Self::for_table(table(), places, families, subject, through)
-    }
-
-    pub fn for_table(table: TableName, places: BTreeSet<Vec<u8>>, families: BTreeSet<Vec<u8>>, subject: Digest, through: Version) -> Option<Self> {
-        let every = matches!(NamedPlaces::of(&places, &families, false), NamedPlaces::Every);
-        if !binding_step::scan_admitted(is_system_table(&table), every) { return None; }
-        let through = binding_step::through_timestamp(through.0)?;
-        let mut filters = vec![
-            Filter::Compare { column: Column::Field(SUBJECT.into()), op: Compare::Eq, value: Value::Binary(subject.to_vec()) },
-            Filter::Compare { column: Column::Field(ISSUED.into()), op: Compare::Le, value: Value::Int64(through) },
-        ];
-        if table == self::table() {
-            filters.push(Filter::Compare { column: Column::Id, op: Compare::Eq, value: Value::Id(subject.to_vec()) });
-        }
-        let filter = Filter::And(filters);
-        Some(Self { predicate: Predicate { table, places, families, valid: ValidSelect::All, filter: Some(filter) } })
-    }
-
-    fn order() -> Vec<OrderKey> {
-        [Column::Field(ISSUED.into()), Column::Field(UNIT.into()), Column::Id]
-            .into_iter().map(|column| OrderKey { column, descending: true }).collect()
-    }
-
-    pub fn page(&self, limit: u32, after: Option<Keyset>) -> Query {
-        let order = Self::order();
-        Query {
-            predicate: self.predicate.clone(),
-            shape: Shape::Rows { project: Projection::All, order, limit, after },
-            staged: Default::default(),
-            section_after: None,
-        }
     }
 }
 
@@ -602,25 +407,6 @@ mod tests {
     }
 
     #[test]
-    fn exhausted_candidates_keep_the_place_until_the_table_is_drained() {
-        let position = SubjectCandidatePosition { suffix: vec![3], place: b"p".to_vec() };
-        let empty = SubjectCandidates { rows: vec![], next: Some(position.clone()), examined: 1 };
-        let page = SubjectPart::from_candidates(empty, b"p".to_vec(), DatabaseId([1; 16]), Timestamp(0), Some(7))
-            .unwrap().finish(12, 0, 0, true, Some(4));
-        assert_eq!((page.rows_scanned, page.custody_edep), (1, Some(7)));
-        assert_eq!(page.next.unwrap().after, Some(position));
-        let end = SubjectCandidates { rows: vec![], next: None, examined: 0 };
-        let page = SubjectPart::from_candidates(end, b"p".to_vec(), DatabaseId([1; 16]), Timestamp(0), None)
-            .unwrap().finish(12, 0, 0, true, None);
-        let cursor = page.next.unwrap();
-        assert_eq!(cursor.table, 0);
-        assert!(cursor.after.unwrap().suffix.is_empty());
-        let next = SubjectPart::default().finish(12, 0, 0, true, None).next.unwrap();
-        assert_eq!(next, MemberSubjectPosition { table: 1, ..Default::default() });
-        assert!(SubjectPart::default().finish(12, 1, 0, true, None).next.is_none());
-    }
-
-    #[test]
     fn dated_creation_uses_keeper_lower_bound_even_when_commit_time_is_ahead() {
         let lower = Timestamp(12_000_000);
         let edge = BoundUnit::new_dated(POINT.cell, 17_000, [1; 10]).unwrap();
@@ -729,39 +515,5 @@ mod tests {
         assert_ne!(Cell::At(point.cell), anchor);
         assert_eq!(point.decide(BindingIntent::Propose(unit), BindingState::Vacant),
             Ok(BindingDecision::Create(unit)));
-    }
-
-    #[test]
-    fn subject_scan_resumes_after_closure_and_skips_a_later_incarnation() {
-        use crate::query::Answer;
-
-        let subject = [3; 32];
-        let binding = |place: &[u8], subject, random, issued| {
-            let unit = BoundUnit::new_dated(POINT.cell, 0, [random; 10]).unwrap();
-            BindingRef { place: place.to_vec(), subject, intent: BindingIntent::Propose(unit) }.live_row(unit, issued)
-        };
-        let first = binding(b"held\0a", subject, 1, 7);
-        let second = binding(b"held\0b", subject, 2, 6);
-        let hidden = binding(b"private", subject, 3, 5);
-        let other_subject = binding(b"held\0c", [4; 32], 4, 5);
-        let successor = binding(b"held\0a", subject, 5, 8);
-        assert!(SubjectScan::new(BTreeSet::new(), BTreeSet::new(), subject, Version(7)).is_none());
-        let scan = SubjectScan::new(BTreeSet::new(), [b"held".to_vec()].into(), subject, Version(7)).unwrap();
-        let page = |query: Query, rows: &[&Row]| {
-            let def = definition();
-            query.check(&def).unwrap();
-            let Shape::Rows { order, after, .. } = &query.shape else { panic!("expected a row query") };
-            let plan = crate::seek::ordered_page(&def, &query.predicate, order, after.as_ref()).unwrap();
-            assert_eq!(plan.index, "by_subject_issued_unit");
-            crate::read::row_answer(&query, &def, true, rows.iter().map(|&row| (row, &())), &mut crate::workspace::Workspace::default()).unwrap()
-        };
-        let Answer::Rows { rows, resume } = page(scan.page(1, None), &[&first, &second, &hidden, &other_subject])
-            else { panic!("expected subject rows") };
-        assert_eq!(rows, vec![(first, ())]);
-        let Answer::Rows { rows, resume } =
-            page(scan.page(1, Some(resume.unwrap())), &[&successor, &second, &hidden, &other_subject])
-            else { panic!("expected subject rows") };
-        assert_eq!(rows, vec![(second, ())]);
-        assert_eq!(resume, None);
     }
 }

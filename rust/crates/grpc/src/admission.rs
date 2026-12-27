@@ -262,9 +262,8 @@ impl AdmissionLayer {
         let inner = &self.0;
         let origin = self.origin_for(origin, route)?;
         let delivery_route = headers.get(DELEGATION_HEADER);
-        let public = route == Route::Public || route == Route::FamilyRelayCapabilities
-            || (route == Route::FamilyMember && origin.relayed
-                && !headers.contains_key(rtdb_auth::CAPABILITY_CHAIN_HEADER));
+        // Neither names a caller here: a pool member carries its authority in the request itself.
+        let public = matches!(route, Route::Public | Route::FamilyMember);
         let full = || anomaly(Anomaly::overloaded(Overload::Connections, "The concurrent-call limit is reached"));
         let place = || Arc::clone(&inner.permits).try_acquire_owned().map_err(|_| full());
         let (memory, permit) = match admission_step::seat(route, public) {
@@ -305,10 +304,10 @@ impl AdmissionLayer {
             return Err(Status::unavailable("The listener is stopping"));
         }
         let origin = origin.cloned().ok_or_else(|| Status::unavailable("The call arrived on no accepted connection"))?;
-        if origin.authorized_pool.is_some() && !matches!(route, Route::OwnerChanges | Route::FamilyMember | Route::FamilyRelayCapabilities) {
+        if origin.authorized_pool.is_some() && route != Route::OwnerChanges {
             return Err(routed_origin_refused());
         }
-        if admission_step::stray_member(route, origin.relayed, origin.authorized_pool.is_some()) {
+        if admission_step::stray_member(route, origin.relayed) {
             return Err(routed_origin_refused());
         }
         if admission_step::relay_refused(route, origin.relayed) {
@@ -832,24 +831,17 @@ mod tests {
             ..RequestOrigin::default()
         };
         let request = request("/t.T/Read", false, origin.proof);
-        for route in [Route::Public, Route::Ordinary, Route::Read, Route::Writer, Route::Watch] {
+        for route in [Route::Public, Route::FamilyMember, Route::Ordinary, Route::Read, Route::Writer, Route::Watch] {
             let refusal = layer.admission(request.headers(), Some(&origin), route).await.err().unwrap();
             assert_eq!(refusal.code(), tonic::Code::PermissionDenied, "{route:?}");
         }
     }
-    #[tokio::test]
-    async fn routed_family_member_requires_the_callers_capability_chain() {
-        let layer = layer().await;
-        let mut origin = RequestOrigin {
-            proof: ConnectionProof::Keyed([7; 32]),
-            authorized_pool: Some("home".to_owned().try_into().unwrap()),
-            ..RequestOrigin::default()
-        };
-        let request = request("/t.T/Read", false, origin.proof);
-        let refused = layer.admission(&http::HeaderMap::new(), Some(&origin), Route::FamilyMember).await.err().unwrap();
-        assert_eq!(refused.code(), tonic::Code::Unauthenticated);
 
-        origin.authorized_pool = None;
+    #[tokio::test]
+    async fn only_a_pool_member_asks_about_a_family_member() {
+        let layer = layer().await;
+        let mut origin = RequestOrigin { proof: ConnectionProof::Keyed([7; 32]), ..RequestOrigin::default() };
+        let request = request("/t.T/Read", false, origin.proof);
         let refused = layer.admission(request.headers(), Some(&origin), Route::FamilyMember).await.err().unwrap();
         assert_eq!(refused.code(), tonic::Code::PermissionDenied);
 
@@ -857,5 +849,4 @@ mod tests {
         assert!(matches!(layer.admission(&http::HeaderMap::new(), Some(&origin), Route::FamilyMember).await,
             Ok(Entered::Public(_))));
     }
-
 }

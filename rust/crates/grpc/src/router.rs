@@ -14,7 +14,7 @@ use logkeeper_effects::Monotonic;
 use rtdb_database::delivery::egress::StreamEgress;
 
 use rtdb_value::{ending::WriteState, error::Anomaly};
-use rtdb_adapter_api::pool_relay::{authorized_pool_feature, ingress_only_path};
+use rtdb_adapter_api::pool_relay::authorized_pool_feature;
 use rtdb_wire::grpc::anomaly;
 use tonic::{body::Body, server::NamedService};
 use tower::{Service, service_fn, util::BoxCloneSyncService};
@@ -73,9 +73,6 @@ impl GrpcPathRouter {
         B::Error: Into<tonic::codegen::StdError>,
     {
         let ingress = request.extensions_mut().remove::<CellIngressConnection>();
-        if ingress_only_path(request.uri().path()) && ingress.is_none() {
-            return Box::pin(async { Ok(routed_origin_refused().into_http()) });
-        }
         match take_routed_client(request.headers_mut(), ingress) {
             Ok(Some(origin)) if origin.authorized_pool.is_some() && authorized_pool_feature(request.uri().path()).is_none() => {
                 return Box::pin(async { Ok(routed_origin_refused().into_http()) });

@@ -1,12 +1,5 @@
 [
   {
-    "name": "a_roster_for_a_different_root",
-    "file": "rust/crates/cell/src/pool_reads/family_step.rs",
-    "find": "ensures out == (held == asked)",
-    "replace": "ensures out == (held != asked)",
-    "theorem": "link_resumes_roster"
-  },
-  {
     "name": "a_later_position_confirms_a_parked_prefix",
     "file": "rust/crates/cell/src/pool_reads/family_step.rs",
     "find": "Some(through) => through == recorded,",

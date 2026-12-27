@@ -73,99 +73,38 @@ pub(crate) fn loss<C, E>(expired: bool, claim: C, error: E) -> Loss<C, E> {
     if expired { Loss::Deadline(claim) } else { Loss::Channel(claim, error) }
 }
 
-/// Neither half of a finished family scan can be released without the other.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out is Some <==> reply is Some && witness is Some,
-        out matches Some(pair) ==> reply == Some(pair.0) && witness == Some(pair.1),
-))]
-pub(crate) fn finished_scan<R, W>(reply: Option<R>, witness: Option<W>) -> Option<(R, W)> {
-    match (reply, witness) {
-        (Some(reply), Some(witness)) => Some((reply, witness)),
-        (None, _) | (_, None) => None,
-    }
-}
-
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(crate) enum RouteRefusal {
-    /// Only an ingress drives the path.
-    Private,
-    /// The path does not cross pools, so the call may not name a home pool.
-    NoHome,
-}
-
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum Forward {
-    Family,
     Changes,
     Direct,
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out is Family <==> read_hits == Some(true),
-        out is Changes <==> read_hits != Some(true) && changes,
-        out is Direct <==> read_hits != Some(true) && !changes,
+        out is Changes <==> changes,
+        out is Direct <==> !changes,
 ))]
-pub(crate) fn forward(read_hits: Option<bool>, changes: bool) -> Forward {
-    if matches!(read_hits, Some(true)) {
-        Forward::Family
-    } else if changes {
-        Forward::Changes
-    } else {
-        Forward::Direct
-    }
+pub(crate) fn forward(changes: bool) -> Forward {
+    if changes { Forward::Changes } else { Forward::Direct }
 }
 
-/// A capability probe can be refused by the path router before dispatch.
-/// On a live exchange a typed refusal must reach the caller intact.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (if probe { denied || unimplemented } else { unimplemented && details == 0 }),
-))]
-pub(crate) fn relay_absent(probe: bool, denied: bool, unimplemented: bool, details: usize) -> bool {
-    (probe && denied) || (unimplemented && (probe || details == 0))
-}
-
-/// A member step stands on the client that the ingress proved, and cannot borrow a pool delegation.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (valid_route && !delegated),
-))]
-pub(crate) fn client_member(delegated: bool, valid_route: bool) -> bool {
-    !delegated && valid_route
-}
-
-/// A scan may forward a member only outside its home and under the authority of that home.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (!same_pool && !delegated && route_authorizes_home == Some(true)),
-))]
-pub(crate) fn remote_member(same_pool: bool, delegated: bool, route_authorizes_home: Option<bool>) -> bool {
-    !same_pool && client_member(delegated, matches!(route_authorizes_home, Some(true)))
-}
-
-/// The pool whose trust the certificate of the client must carry. `crosses`: pools carry the path for one another.
+/// The pool whose trust the certificate of the client must carry. `crosses`: pools carry the path for one another. There is
+/// none when the path does not cross pools and the call still names a home pool.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures match out {
-        Ok(pool) => !private && match home {
+        Some(pool) => match home {
             Some(home) => crosses && *pool == *home,
             None => *pool == *target,
         },
-        Err(RouteRefusal::Private) => private,
-        Err(RouteRefusal::NoHome) => !private && home is Some && !crosses,
+        None => home is Some && !crosses,
     },
 ))]
-pub(crate) fn authorizing_pool<'a, P>(
-    private: bool, crosses: bool, target: &'a P, home: Option<&'a P>,
-) -> Result<&'a P, RouteRefusal> {
-    if private {
-        return Err(RouteRefusal::Private);
-    }
+pub(crate) fn authorizing_pool<'a, P>(crosses: bool, target: &'a P, home: Option<&'a P>) -> Option<&'a P> {
     match home {
-        Some(home) => if crosses { Ok(home) } else { Err(RouteRefusal::NoHome) },
-        None => Ok(target),
+        Some(home) => if crosses { Some(home) } else { None },
+        None => Some(target),
     }
 }
 
@@ -247,8 +186,7 @@ pub(crate) fn writer_read_verb(read: WriterRead) -> Verb {
 pub(crate) fn needs_witness(verb: Verb) -> bool {
     match verb {
         Verb::Read | Verb::PlaceCensus | Verb::ReadRecoveryCertificate => true,
-        Verb::ReadIndex | Verb::FamilyRelayCapabilities | Verb::FamilyScan | Verb::FamilyMemberPage
-        | Verb::DescendantBindingProbe | Verb::Place | Verb::Submit | Verb::Changes
+        Verb::ReadIndex | Verb::DescendantBindingProbe | Verb::Place | Verb::Submit | Verb::Changes
         | Verb::PendingRowDues | Verb::PinFeed | Verb::ReleaseFeedPin | Verb::ReadPinRegister
         | Verb::EraseStatus | Verb::RetainedFootprint | Verb::RestorableFloors | Verb::RetainedFloor
         | Verb::RaiseFloor | Verb::TableStorageTotals | Verb::Capabilities
@@ -322,27 +260,17 @@ mod tests {
     }
 
     #[test]
-    fn a_family_finish_needs_both_original_fields() {
-        assert_eq!(finished_scan(Some(7), Some(3)), Some((7, 3)));
-        assert_eq!(finished_scan(Some(7), None::<u8>), None);
-        assert_eq!(finished_scan(None::<u8>, Some(3)), None);
+    fn only_the_change_feed_leaves_the_direct_path() {
+        assert_eq!(forward(true), Forward::Changes);
+        assert_eq!(forward(false), Forward::Direct);
     }
 
     #[test]
-    fn family_headers_do_not_redirect_other_methods() {
-        assert_eq!(forward(Some(true), false), Forward::Family);
-        assert_eq!(forward(Some(false), false), Forward::Direct);
-        assert_eq!(forward(None, true), Forward::Changes);
-        assert_eq!(forward(None, false), Forward::Direct);
-    }
-
-    #[test]
-    fn only_a_client_route_from_home_can_leave_the_pool() {
-        assert!(remote_member(false, false, Some(true)));
-        assert!(!remote_member(false, false, Some(false)));
-        assert!(!remote_member(false, false, None));
-        assert!(!remote_member(false, true, Some(true)));
-        assert!(!remote_member(true, false, Some(true)));
+    fn a_home_pool_authorizes_only_a_path_that_crosses_pools() {
+        assert_eq!(authorizing_pool(true, &1, Some(&2)), Some(&2));
+        assert_eq!(authorizing_pool(false, &1, Some(&2)), None);
+        assert_eq!(authorizing_pool(true, &1, None), Some(&1));
+        assert_eq!(authorizing_pool(false, &1, None), Some(&1));
     }
 
     #[test]

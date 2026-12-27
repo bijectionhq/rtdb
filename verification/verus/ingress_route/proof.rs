@@ -12,8 +12,6 @@ mod protocol { pub use crate::table::Verb; }
 mod ingress_step;
 #[path = "../../../rust/crates/cell/src/edge/pool_connections_step.rs"]
 mod pool_connections_step;
-#[path = "../../../rust/crates/adapter-server/src/ingress/family_step.rs"]
-mod family_step;
 #[path = "../../../rust/crates/adapter-server/src/ingress_call_step.rs"]
 mod ingress_call_step;
 #[path = "../../../rust/crates/adapter-api/src/pool_relay_step.rs"]

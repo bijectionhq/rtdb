@@ -14,7 +14,6 @@ use rtdb_adapter_api::typed::{self as typed_wire, DecodedQuery, ReadAt};
 use rtdb_history::history_pin::FeedPinRequest;
 use rtdb_history::row_deadline::{DEFAULT_FIRED_PAGE_SIZE, FiredKey, MAX_FIRED_PAGE_SIZE, MAX_ROW_DEADLINE_KEY_BYTES, RowAddress};
 use rtdb_budget::memory::MemoryReservation;
-use rtdb_database::read_tokens::MAX_FAMILY_SUBJECT_CURSOR_BYTES;
 use rtdb_grpc::request_body::DecodeMemory;
 use rtdb_index::read_token::{READ_ENVELOPE_BYTES, SectionCursorToken, TokenPayload};
 use rtdb_typed::changes::ChangeLimits;
@@ -172,33 +171,9 @@ fn section_resume_bytes(queries: &[proto::Query]) -> usize {
     }).sum()
 }
 
-fn family_resume_bytes(query: &proto::Query, scan: &proto::query::FamilySubjects) -> usize {
-    if !data_step::family_cursor_len_valid(scan.after.len(), MAX_FAMILY_SUBJECT_CURSOR_BYTES) { return 0; }
-    let field_bytes = prost::encoding::bytes::encoded_len(3, &scan.after);
-    let scan_bytes = scan.encoded_len();
-    let scan_extra = field_bytes + prost::length_delimiter_len(scan_bytes)
-        - prost::length_delimiter_len(scan_bytes - field_bytes);
-    let query_bytes = query.encoded_len();
-    scan_extra + prost::length_delimiter_len(query_bytes)
-        - prost::length_delimiter_len(query_bytes - scan_extra)
-}
-
 impl ReadFrame for proto::ReadRequest {
     fn resume_budget() -> usize { section_resume_budget() }
-    fn resume_bytes(&self) -> usize {
-        let first = self.queries.first();
-        let family = first.and_then(|query| match &query.shape {
-            Some(proto::query::Shape::FamilySubjects(scan)) => Some((query, scan)),
-            _ => None,
-        });
-        let has_section = first.is_some_and(|query| query.section_after.is_some());
-        if data_step::read_uses_family_resume(self.queries.len(), has_section, family.is_some())
-            && let Some((query, scan)) = family
-        {
-            return family_resume_bytes(query, scan);
-        }
-        section_resume_bytes(&self.queries)
-    }
+    fn resume_bytes(&self) -> usize { section_resume_bytes(&self.queries) }
 }
 
 /// The codec of a request. One that carries a field which this build does not have is refused before Prost can discard it.
@@ -1674,60 +1649,6 @@ mod tests {
         let mut oversized = live;
         oversized.database = "x".repeat(READ_ENVELOPE_BYTES);
         assert!(decode_read_frame::<proto::ReadRequest>(oversized.encode_to_vec().as_slice(), &DecodeMemory::alone()).is_err());
-    }
-
-    #[test]
-    fn family_credit_tracks_both_delimiters_and_never_stacks_with_sections() {
-        for size in [0, 1, 125, 127, 128, MAX_FAMILY_SUBJECT_CURSOR_BYTES, MAX_FAMILY_SUBJECT_CURSOR_BYTES + 1] {
-            let mut query = proto::Query {
-                shape: Some(proto::query::Shape::FamilySubjects(Default::default())),
-                ..Default::default()
-            };
-            let mut read = proto::ReadRequest { queries: vec![query.clone()], ..Default::default() };
-            let bare = read.encoded_len();
-            let Some(proto::query::Shape::FamilySubjects(scan)) = &mut query.shape else { unreachable!() };
-            scan.after = vec![3; size].into();
-            read.queries[0] = query.clone();
-            let added = read.encoded_len() - bare;
-            assert_eq!(read.resume_bytes(), if size <= MAX_FAMILY_SUBJECT_CURSOR_BYTES { added } else { 0 });
-            read.queries.push(proto::Query::default());
-            assert_eq!(read.resume_bytes(), 0);
-            let before = read.queries[0].encoded_len();
-            query.section_after = Some(proto::SectionCursor {
-                cut: Some(proto::Cut { database_id: Bytes::from_static(&[5; 16]), ..Default::default() }),
-                token: Bytes::from_static(b"section"),
-            });
-            read.queries = vec![query];
-            assert_eq!(read.resume_bytes(), read.encoded_len() - bare - added);
-            assert!(read.queries[0].encoded_len() > before);
-        }
-    }
-
-    #[test]
-    fn a_family_read_at_the_byte_limit_has_room_for_its_continuation() {
-        let mut request = proto::ReadRequest {
-            identity: Some(proto::read_request::Identity::ByName(proto::Empty {})),
-            database: "x".repeat(READ_ENVELOPE_BYTES),
-            queries: vec![proto::Query {
-                shape: Some(proto::query::Shape::FamilySubjects(proto::query::FamilySubjects {
-                    subject: Bytes::from_static(&[1; 32]),
-                    limit: 1,
-                    work_budget: Some(proto::WorkBudget { member_visits: 1, rows_scanned: 1 }),
-                    after: Bytes::new(),
-                })),
-                ..Default::default()
-            }],
-            ..Default::default()
-        };
-        let extra = request.encoded_len() - READ_ENVELOPE_BYTES;
-        request.database.truncate(READ_ENVELOPE_BYTES - extra);
-        assert_eq!(request.encoded_len(), READ_ENVELOPE_BYTES);
-        let Some(proto::query::Shape::FamilySubjects(scan)) = &mut request.queries[0].shape else { unreachable!() };
-        scan.after = Bytes::from(vec![1; MAX_FAMILY_SUBJECT_CURSOR_BYTES]);
-        assert_eq!(request.encoded_len() - request.resume_bytes(), READ_ENVELOPE_BYTES);
-        assert!(decode_read_frame::<proto::ReadRequest>(request.encode_to_vec().as_slice(), &DecodeMemory::alone()).is_ok());
-        request.database.push('x');
-        assert!(decode_read_frame::<proto::ReadRequest>(request.encode_to_vec().as_slice(), &DecodeMemory::alone()).is_err());
     }
 
     #[test]

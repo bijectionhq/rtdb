@@ -27,16 +27,16 @@
       }
     },
     {
-      "paths": ["rust/crates/adapter-server/src/data/service/family_subjects.rs"],
+      "paths": ["rust/crates/adapter-server/src/data/service/member_probe.rs"],
       "require": {
         "the issuing node tells only the authenticated actor after checking the proved leaf key": "(?s)fn delegating_account\\(.*?if admitted\\.origin\\(\\)\\.proof\\.key\\(\\) != Some\\(capability\\.subject_key\\(\\)\\).*?let actor = admitted\\.principal\\(\\)\\.stable_actor\\(capability\\.cell\\(\\)\\)\\.ok_or\\(ProtectedRowUnreadable\\)\\?;\\s*match actor \\{\\s*TenantSelector::CapabilityKey \\{ key_digest, \\.\\. \\} if capability\\.tenant_member_key\\(\\) == Some\\(key_digest\\) => Ok\\(None\\),\\s*TenantSelector::CapabilityKey \\{ \\.\\. \\} => Err\\(ProtectedRowUnreadable\\.into\\(\\)\\),",
         "the receiver verifies the pool proof before it takes the holder from the chain": "(?s)async fn member_authority.*?let delegation = member_read::verify\\(.*?let key = chain\\.unverified_leaf\\(\\)\\.map_err\\(member_error\\)\\?\\.subject_key;\\s*let capability = roots\\.admit\\(&chain, key, now\\)\\.map_err\\(member_error\\)\\?;.*?match \\(delegation\\.account\\(\\), capability\\.tenant_member_key\\(\\)\\) \\{\\s*\\(Some\\(_\\), _\\) => DelegateActor::Account,\\s*\\(None, Some\\(_\\)\\) => DelegateActor::OfChain,\\s*\\(None, None\\) => DelegateActor::Nobody,.*?if !admits_delegate\\(capability\\.pool\\(\\)\\.as_str\\(\\) == pool, capability\\.rights\\(\\)\\.contains\\(needed\\), actor\\)"
       }
     },
     {
-      "paths": ["rust/crates/adapter-server/src/data/service/family_subjects/descendant.rs"],
+      "paths": ["rust/crates/adapter-server/src/data/service/member_probe/descendant.rs"],
       "require": {
-        "descendant probes sign the same admitted actor as family pages": "(?s)fn probe\\(.*?let account = delegating_account\\(&self\\.admitted, capability\\)\\?;.*?MemberReadDelegation \\{\\s*account,.*?member_read::seal\\(&mut delegation, capability\\.cell\\(\\)\\.as_str\\(\\), capability\\.pool\\(\\)\\.as_str\\(\\), &signer\\)"
+        "descendant probes sign the actor whose connection this node proved": "(?s)fn probe\\(.*?let account = delegating_account\\(&self\\.admitted, capability\\)\\?;.*?MemberReadDelegation \\{\\s*account,.*?member_read::seal\\(&mut delegation, capability\\.cell\\(\\)\\.as_str\\(\\), capability\\.pool\\(\\)\\.as_str\\(\\), &signer\\)"
       }
     }
   ]

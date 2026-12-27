@@ -147,28 +147,6 @@ theorem checked_page_obligations {asked strictScan hasWindow complete : Bool} {p
 #print axioms link_read_stream_should_stop
 #print axioms checked_page_obligations
 
-theorem link_family_cursor_len_valid (bytes maximum : Nat) :
-    family_cursor_len_valid bytes maximum ↔ familyToken bytes maximum := by
-  simp [family_cursor_len_valid, familyToken]
-
-theorem link_read_uses_family_resume (queries : Nat) (hasSection family : Bool) :
-    read_uses_family_resume queries hasSection family ↔ familyResume queries hasSection family := by
-  cases hasSection <;> cases family <;> simp [read_uses_family_resume, familyResume]
-
-theorem oversized_family_read {queries token maximum frame field scanGrowth queryGrowth credit envelope allowance : Nat}
-    {hasSection family : Bool}
-    (eligible : credit = 0 ∨ (read_uses_family_resume queries hasSection family ∧
-      family_cursor_len_valid token maximum ∧ credit = field + scanGrowth + queryGrowth))
-    (charged : frame - credit ≤ envelope) (bounded : credit ≤ allowance) (extra : envelope < frame) :
-    queries = 1 ∧ hasSection = false ∧ family = true ∧ 0 < token ∧ token ≤ maximum ∧
-      frame ≤ envelope + field + scanGrowth + queryGrowth ∧ frame ≤ envelope + allowance := by
-  simp only [link_read_uses_family_resume, link_family_cursor_len_valid] at eligible
-  exact family_budget eligible charged bounded extra
-
-#print axioms link_family_cursor_len_valid
-#print axioms link_read_uses_family_resume
-#print axioms oversized_family_read
-
 theorem link_section_credit (token maximum : Nat) (database : Option Nat) :
     section_credit token maximum database ↔ sectionCredit token maximum database := by
   simp [section_credit, sectionCredit, and_assoc]

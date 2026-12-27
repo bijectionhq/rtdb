@@ -31,19 +31,6 @@ pub struct ReadTokens {
     answers: AnswerCustody,
 }
 
-struct FamilySubjectCursor;
-
-pub const MAX_FAMILY_SUBJECT_CURSOR_BYTES: usize = FamilySubjectCursor::MAX_SEALED_BYTES;
-
-impl TokenPayload for FamilySubjectCursor {
-    const PURPOSE: &'static str = "rtdb.read/family-subjects/v2";
-    const MAX_BYTES: usize = 1 << 20;
-
-    fn invalid() -> rtdb_value::error::Anomaly {
-        rtdb_value::error::Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, "Invalid family subject cursor")
-    }
-}
-
 struct PendingDuesToken;
 
 pub const PENDING_DUES_TOKEN_OVERHEAD: usize =
@@ -67,18 +54,6 @@ impl ReadTokens {
 
     pub async fn open_pending_dues(&self, token: &[u8]) -> Result<Vec<u8>> {
         let payload = tokens::open_read_token::<PendingDuesToken>(self.database_id, self.keys.as_ref(), token).await?;
-        Ok(payload.to_vec())
-    }
-
-    pub async fn seal_family_subject_cursor(&self, payload: &[u8]) -> Result<Vec<u8>> {
-        let issuer = tokens::issuer(self.database_id, Arc::clone(&self.keys)).await?;
-        let token = issuer.seal_read_token::<FamilySubjectCursor>(payload)?;
-        issuer.check_readable().await?;
-        Ok(token)
-    }
-
-    pub async fn open_family_subject_cursor(&self, token: &[u8]) -> Result<Vec<u8>> {
-        let payload = tokens::open_read_token::<FamilySubjectCursor>(self.database_id, self.keys.as_ref(), token).await?;
         Ok(payload.to_vec())
     }
 

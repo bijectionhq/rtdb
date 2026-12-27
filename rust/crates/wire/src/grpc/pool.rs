@@ -22,11 +22,6 @@ pub fn target_owner_feed<T>(request: &mut Request<T>, owner: &PoolName, home: &P
     set_target(request, Selector::Through { destination: owner, home });
 }
 
-/// Routes a family member page or point probe through the client's authorized root pool.
-pub fn target_family_member<T>(request: &mut Request<T>, member_pool: &PoolName, root_pool: &PoolName) {
-    set_target(request, Selector::Through { destination: member_pool, home: root_pool });
-}
-
 /// A database as its caller knows it, who does not know its pool.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct DatabaseTarget {
@@ -201,12 +196,12 @@ mod tests {
             PoolRoute { pool: owner.clone(), authorized_pool: Some(home.clone()) },
         );
         assert!(request.metadata().get_bin(POOL_TARGET_HEADER).is_none());
-        target_family_member(&mut request, &home, &owner);
+        target_owner_feed(&mut request, &home, &owner);
         assert_eq!(
             take_target(request.metadata_mut()).unwrap(),
             PoolRoute { pool: home.clone(), authorized_pool: Some(owner.clone()) },
         );
-        target_family_member(&mut request, &home, &home);
+        target_owner_feed(&mut request, &home, &home);
         assert_eq!(
             take_target(request.metadata_mut()).unwrap(),
             PoolRoute { pool: home.clone(), authorized_pool: Some(home) },

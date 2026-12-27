@@ -3,7 +3,7 @@ use crate::field::{Key, row_code};
 use crate::keys::suffixes_are_one_or_apart;
 use crate::bound::within;
 use crate::observed::{OrderedRun, fixed, held, observed};
-use crate::page::{after, entry, resumes, row_follows, stops_at_allowance, stops_short, through};
+use crate::page::{after, entry, resumes, row_follows, stops_short, through};
 use crate::production::{Head, Position, Rank, advance, least, no_later, ordered_from, ordered_position, page_order, page_order_is_lawful, position_before,
     position_order, rank, rank_before, rank_no_later, rank_order, succeeded};
 use crate::algebra::heap;
@@ -126,7 +126,6 @@ pub fn one_row_in_two_ranges_ties(reverse: bool, suffix: &[u8], place: &[u8])
     let order = ordered_position(reverse, suffix, place, suffix, place);
     assert(order == std::cmp::Ordering::Equal);
 }
-
 
 /// One delivered row: the position of its candidate and its valid start.
 pub type Slice = (Position, int);
@@ -567,16 +566,6 @@ pub fn replay_and_serving_stop_together(examined: usize, work: usize, pending: u
     assert(replayed == served);
 }
 
-// LAW READ-PAGE-10-STRICT. A strict read goes on only inside its allowance, and stops wherever an ordinary page would.
-pub fn a_strict_read_stops_at_its_allowance(examined: usize, work: usize, rows: usize, limit: usize, pending: usize)
-    requires examined <= work, rows <= limit,
-{
-    let strict = stops_at_allowance(examined, work, rows, limit);
-    let short = stops_short(examined, work, pending);
-    assert(short ==> strict);
-    assert(!strict ==> examined < work && rows < limit);
-}
-
 // Entries of one key in two sections, or two slices of one key, are equal successors and must be admitted.
 pub fn an_equal_successor_is_admitted<'a>(reverse: bool, heads: &mut Vec<Head<'a>>)
     requires old(heads)@.len() > 0, ordered_from(reverse, old(heads)@, 0),
@@ -587,7 +576,7 @@ pub fn an_equal_successor_is_admitted<'a>(reverse: bool, heads: &mut Vec<Head<'a
     assert(emitted.is_some());
 }
 
-// LAW READ-PAGE-11-FOOTPRINT. A stored row of a planned range that the footprint of a page does not hold comes after the end
+// LAW READ-PAGE-10-FOOTPRINT. A stored row of a planned range that the footprint of a page does not hold comes after the end
 // of that page. So a commit of such a row changes nothing that the page answered.
 pub fn a_row_outside_the_footprint_comes_after_the_page(
     runs: &[OrderedRun<'_>], reverse: bool, end: (&[u8], &[u8]),

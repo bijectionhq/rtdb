@@ -59,7 +59,6 @@
     "proof::keys::suffixes_sort_as_their_rows": "verification/verus/ordered_selection/keys.rs",
     "proof::keys::the_first_difference_decides": "verification/verus/ordered_selection/keys.rs",
     "proof::laws::a_page_and_its_continuation_are_one_read": "verification/verus/ordered_selection/laws.rs",
-    "proof::laws::a_strict_read_stops_at_its_allowance": "verification/verus/ordered_selection/laws.rs",
     "proof::laws::an_equal_successor_is_admitted": "verification/verus/ordered_selection/laws.rs",
     "proof::laws::an_exact_allowance_ends_only_a_drained_read": "verification/verus/ordered_selection/laws.rs",
     "proof::laws::arrival_order_changes_no_selection": "verification/verus/ordered_selection/laws.rs",
@@ -98,7 +97,6 @@
     "proof::page::position_key": "rust/crates/typed/src/ordered_merge/page.rs",
     "proof::page::refine": "rust/crates/typed/src/ordered_merge/page.rs",
     "proof::page::row_follows": "rust/crates/typed/src/ordered_merge/page.rs",
-    "proof::page::stops_at_allowance": "rust/crates/typed/src/ordered_merge/page.rs",
     "proof::page::stops_short": "rust/crates/typed/src/ordered_merge/page.rs",
     "proof::page::suffix_decides": "rust/crates/typed/src/ordered_merge/page.rs",
     "proof::page::through": "rust/crates/typed/src/ordered_merge/page.rs",
@@ -649,23 +647,6 @@
         {
           "file": "rust/crates/typed/src/ordered_merge/page.rs",
           "function": "refine",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "run_past_the_allowance": {
-      "defect": "Let a strict read go on when only its candidates are spent.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/ordered_merge/page.rs",
-          "find": "    examined == work || rows == limit\n}",
-          "replace": "    rows == limit\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/ordered_merge/page.rs",
-          "function": "stops_at_allowance",
           "category": "postcondition not satisfied"
         }
       ]

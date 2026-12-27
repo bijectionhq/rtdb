@@ -338,7 +338,7 @@ rule ConfiguredLoginSelectsAccountGrants {
 -- A named account is given no delegation, and a malformed key or one of another cell refuses.
 -- A delegation without an account reads for the holder of its chain: the receiver takes that key from the verified chain, and refuses if the chain has none.
 -- The member's audience admits an account by the opaque key that it derives from each account it names.
--- The same signed actor governs direct family reads and descendant point probes.
+-- The same signed actor governs each descendant point probe.
 -- An open attachment still requires the separate right or capability for the operation.
 -- A feed interest checks the birth key and logical pool under its own capability and rechecks membership before delivery.
 -- Cell heads and pool reads return the same typed Gone refusal for an absent database and a denied tenant.

@@ -74,7 +74,7 @@ Each process that relays or serves the call judges the names against its own fea
 A client names contracts and never a build: `Capabilities.revision` is information for a person, and no call can be held to it.
 Which build may write is the cell's store admission, which `rtdb store-admission` reads and edits.
 The Cell and Admin services also refuse a call that requires an unadvertised feature, with the same status and the name in `Error.feature`.
-A member read delegated by a family scan or a descendant probe carries no client metadata, and the requirement does not reach it.
+A descendant probe carries no client metadata, and the requirement does not reach it.
 
 [cols="1,3"]
 |===

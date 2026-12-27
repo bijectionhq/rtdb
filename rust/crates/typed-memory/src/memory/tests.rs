@@ -733,115 +733,6 @@ fn embedded_binding_enforces_the_inherited_proposal_horizon_and_witnessed_lower_
 }
 
 #[test]
-fn embedded_family_subject_hits_keep_the_members_exact_labels_and_ceiling() {
-    use rtdb_typed::erase::binding::{self, BindingIntent, BindingRef, BoundUnit, SubjectHit};
-    use rtdb_domain::scope::{ScopeGrant, ProtectedRowUnreadable};
-
-    let mut parent = MemoryDatabase::create([1; 16], [9; 32]);
-    apply(&mut parent, 1, vec![definition(), Mutation::DefineGoverned {
-        def: binding::definition(), visibility: ScopeTagColumn { column: rtdb_typed::model::PLACE.into() },
-    }]);
-    let subject = [7; 32];
-    let issue = |db: &mut MemoryDatabase, time, place: &[u8]| {
-        db.witness_time(Timestamp(0));
-        let unit = BoundUnit::new_dated(db.binding_cell(place, &subject), 0, [time; 10]).unwrap();
-        let binding = BindingRef { place: place.to_vec(), subject, intent: BindingIntent::Propose(unit) };
-        let Mutation::Put { table, mut row } = put(time, "body", b"fixture") else { unreachable!() };
-        row.units.clear();
-        assert!(matches!(apply(db, time, vec![
-            Mutation::PutBound { table, row, bindings: vec![binding] },
-        ]), Evidence::Applied { .. }));
-        unit
-    };
-    let inherited_place = b"family\0inherited";
-    let own_place = b"family\0own";
-    let inherited = issue(&mut parent, 2, inherited_place);
-    let mut directory = family::Families::default();
-    directory.register_root(&parent, None).unwrap();
-    let copy = family::KeptCopy { id: [2; 16], token_key: [8; 32] };
-    let mut child = directory.fork(&parent, parent.head, copy, ForkShare::Branch(None)).unwrap();
-    directory.attach_fork(&child).unwrap();
-    let own = directory.control(&mut child, |child| issue(child, 4, own_place)).unwrap();
-    let routes = Predicate {
-        table: binding::table(), places: BTreeSet::new(), families: [b"family".to_vec()].into(),
-        valid: ValidSelect::All, filter: None,
-    };
-    let unrestricted = ScopeFilter::Unrestricted;
-
-    let scan = |directory: &family::Families, db: &MemoryDatabase, scope: &ScopeFilter, after: Option<&[u8]>| {
-        let request = family::SubjectRequest {
-            routes: &routes, scope, subject, after,
-            grant: binding::SubjectGrant::new(8, 1, 4).unwrap(), member_bytes: 1 << 20, cursor_bytes: 8192,
-        };
-        complete(directory.subjects(&parent, request, |id, _| {
-            if id == parent.id { Ok(&parent) } else if id == db.id { Ok(db) } else { Err(()) }
-        }))
-    };
-    let intake = scan(&directory, &child, &unrestricted, None).unwrap();
-    let token = intake.next.as_deref().unwrap();
-    assert_eq!((intake.hits.len(), intake.rows_scanned), (1, 1));
-    assert!(matches!(scan(&directory, &child, &ScopeFilter::PublicOnly, Some(token)),
-        Err(family::ScanFailure { error: family::ScanError::InvalidCursor, .. })));
-    let mut retired = directory.clone();
-    assert!(retired.retire(child.id));
-    assert!(matches!(scan(&retired, &child, &unrestricted, Some(token)),
-        Err(family::ScanFailure { error: family::ScanError::Retired(_), .. })));
-    let member_database_id = DatabaseId([2; 16]);
-    let first = complete(child.family_subject_member_page(
-        &routes, subject, None, 4, None, &unrestricted, 1 << 20, std::num::NonZeroU32::MIN,
-    )).unwrap();
-    assert_eq!(first.hits, [SubjectHit { member_database_id, unit: inherited, place: inherited_place.to_vec() }]);
-    assert_eq!(first.hits[0].label(), inherited_place);
-    assert_eq!(first.rows_scanned, 1);
-    assert!(child.answers.lock().unwrap().is_empty());
-
-    directory.control(&mut child, |child| issue(child, 5, b"family\0later")).unwrap();
-    let mut after = Some(token.to_vec());
-    let mut hits = vec![];
-    while let Some(token) = after {
-        let resumed = scan(&directory, &child, &unrestricted, Some(&token)).unwrap();
-        assert!(resumed.rows_scanned <= 1 && resumed.hits.len() <= resumed.rows_scanned as usize);
-        assert_ne!(resumed.next.as_ref(), Some(&token));
-        hits.extend(resumed.hits);
-        after = resumed.next;
-    }
-    let previous = first.hits[0].clone();
-    let current = SubjectHit { member_database_id, unit: own, place: own_place.to_vec() };
-    assert_eq!(hits, [previous.clone(), current.clone()]);
-    assert!(child.answers.lock().unwrap().is_empty());
-
-    let scoped = ScopeFilter::scoped(ScopeGrant {
-        read: [own_place.to_vec()].into(), write: BTreeSet::new(),
-    });
-    let refusal = complete(child.family_subject_member_page(
-        &routes, subject, None, 2, None, &scoped, 1 << 20, std::num::NonZeroU32::MIN,
-    )).err().unwrap();
-    assert_eq!(refusal.reason.kind, Anomaly::from(ProtectedRowUnreadable).kind);
-    let exact = Predicate { places: [own_place.to_vec()].into(), families: BTreeSet::new(), ..routes };
-    let exact_page = complete(child.family_subject_member_page(
-        &exact, subject, None, 2, None, &scoped, 1 << 20, std::num::NonZeroU32::MIN,
-    )).unwrap();
-    assert_eq!(exact_page.hits, [current.clone()]);
-
-    let places = [own_place.to_vec(), inherited_place.to_vec()].into();
-    let scoped = ScopeFilter::scoped(ScopeGrant { read: places, write: BTreeSet::new() });
-    let exact = Predicate { places: [own_place.to_vec(), inherited_place.to_vec()].into(), ..exact };
-    let mut position = None;
-    let mut hits = vec![];
-    loop {
-        let page = complete(child.family_subject_member_page(
-            &exact, subject, Some(first.ceiling), 3, position, &scoped, 1 << 20, std::num::NonZeroU32::MIN,
-        )).unwrap();
-        hits.extend(page.hits);
-        position = page.next;
-        if position.is_none() { break; }
-    }
-    assert_eq!(hits, [previous, current]);
-    assert!(child.answers.lock().unwrap().is_empty());
-
-}
-
-#[test]
 fn lineage_attach_journals_child_units_and_adoption_replaces_only_its_attachment() {
     use rtdb_typed::erase::binding::{self, BindingIntent, BindingRef, BoundUnit};
     use rtdb_domain::scope::WriteLabels;
@@ -888,44 +779,29 @@ fn lineage_attach_journals_child_units_and_adoption_replaces_only_its_attachment
     assert_eq!(attachment.rows.len(), 2);
     assert!(attachment.rows.values().all(|events| events.len() == 1));
 
-    let routes = Predicate { table: binding::table(), places: [place(1), place(2)].into(),
-        families: BTreeSet::new(), valid: ValidSelect::All, filter: None };
-    let page = |db: &MemoryDatabase, mut ceiling, mut next| loop {
-        let result = complete(db.family_subject_member_page(
-            &routes, subject, ceiling, 1, next, &ScopeFilter::Unrestricted, 1 << 20, std::num::NonZeroU32::MIN,
-        )).unwrap();
-        assert!(result.rows_scanned <= 1);
-        if !result.hits.is_empty() || result.next.is_none() { break result; }
-        ceiling = Some(result.ceiling);
-        next = result.next;
+    let live = |db: &MemoryDatabase, table: TableName| -> BTreeSet<Vec<u8>> {
+        db.state.tables[&table].rows.iter()
+            .filter(|(_, events)| events.last().is_some_and(|event| event.row().is_some()))
+            .map(|(key, _)| key.clone()).collect()
     };
+    let bound = |n| rtdb_value::place::row_key(&place(n), &subject);
+    let attached = |n, unit: BoundUnit| rtdb_value::place::row_key(&place(n), &unit.anchor().digest().0);
     let native = DecisionScope::unrestricted();
     let raw_delete = Mutation::Delete { table: binding::attachment_table(), place: place(1), id: first.anchor().digest().0.to_vec(), units: Default::default() };
     assert_eq!(submit(&mut parent, 4, vec![raw_delete], &native), Err(Refusal::InvalidMutation { mutation: 0 }));
-    let intake = parent.cut().basis.position();
     apply(&mut parent, 4, vec![adopt(1, first)]);
-    let prior = page(&parent, Some(intake), None);
-    let remaining = page(&parent, Some(intake), prior.next);
-    assert_eq!([prior.hits[0].unit, remaining.hits[0].unit].into_iter().collect::<BTreeSet<_>>(),
-        BTreeSet::from([first, second]));
-    let live_binding = &parent.state.tables[&binding::table()];
-    assert_eq!(live_binding.rows.len(), 1);
-    let one = page(&parent, None, None);
-    assert_eq!(one.hits[0].unit, first);
-    let two = page(&parent, Some(one.ceiling), one.next);
-    assert_eq!(two.hits[0].unit, second);
+    assert_eq!(live(&parent, binding::table()), [bound(1)].into());
+    assert_eq!(live(&parent, binding::attachment_table()), [attached(2, second)].into());
 
     child.restore(birth, Timestamp(3)).unwrap();
     assert!(matches!(submit(&mut parent, 5, vec![adopt(2, second)], &native), Err(Refusal::BindingClosed { .. })));
     child.drop_database().unwrap();
     assert_eq!(submit(&mut parent, 5, vec![attach(2, second)], &native), Err(Refusal::InvalidMutation { mutation: 0 }));
-    let one = page(&parent, None, None);
-    assert_eq!(page(&parent, Some(one.ceiling), one.next).hits[0].unit, second);
+    assert_eq!(live(&parent, binding::attachment_table()), [attached(2, second)].into());
 
     apply(&mut parent, 5, vec![Mutation::Erase(EraseUnits { units: [second.bytes()].into(), permit: [1; 32], hold: None, requested_at: None })]);
-    let one = page(&parent, None, None);
-    assert_eq!(one.hits[0].unit, first);
-    assert!(page(&parent, Some(one.ceiling), one.next).hits.is_empty());
+    assert_eq!(live(&parent, binding::table()), [bound(1)].into());
+    assert!(live(&parent, binding::attachment_table()).is_empty());
 }
 
 #[test]

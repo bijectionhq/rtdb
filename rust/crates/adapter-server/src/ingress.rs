@@ -9,8 +9,7 @@ use hyper_util::rt::{TokioExecutor, TokioIo};
 use rtdb_cell::{edge::pool_connections::{PoolConnection, PoolConnections, PoolRouter}, peer::Dialer};
 use rtdb_database::delivery::egress::StreamEgress;
 use rtdb_identity::network_caps::RelaySession;
-use crate::data::service::{MAX_MESSAGE_BYTES, RelayAnswer, deadline_exceeded_status, forwarded_commands, from_wire_witness, relay_witness, relayed_feed, set_relay_witness, to_wire_witness};
-use rtdb_database::delivery::RelayWitness;
+use crate::data::service::{MAX_MESSAGE_BYTES, RelayAnswer, deadline_exceeded_status, forwarded_commands, relayed_feed};
 use logkeeper_effects::RelayAnchor;
 use rtdb_effects::Effects;
 use rtdb_grpc::origin::{DELEGATION_HEADER, set_routed_client};
@@ -19,12 +18,12 @@ use rtdb_net::NetStream;
 use rtdb_value::{error::{Anomaly, Result}};
 use rtdb_domain::{names::PoolName};
 use rtdb_adapter_api::whole_stream::whole_request;
-use rtdb_adapter_api::pool_relay::{authorized_pool_feature, family_exchange_path, ingress_only_path};
+use rtdb_adapter_api::pool_relay::{authorized_pool_feature, family_exchange_path};
 use rtdb_wire::grpc::pool::{take_database_target, take_target, target};
 use tonic::{Status, body::Body, codegen::Service, metadata::MetadataMap, transport::{Channel, Endpoint}};
 use tower::ServiceExt;
 
-use crate::protocol::{Verb, ingress_step::{self, KeyClaim, Loss, RouteRefusal, WitnessHeaders}, status::{
+use crate::protocol::{Verb, ingress_step::{self, KeyClaim, Loss, WitnessHeaders}, status::{
     FeedPin, RefusalEffect, feed_open_status, feed_status, forbidden_status, has_terminal_status, status_from_anomaly, status_from_external,
     told_of, unavailable_status, unknown_transport_status, unappended_write_status, unsettled_write_status, write_of,
 }};
@@ -32,11 +31,9 @@ use crate::protocol::{Verb, ingress_step::{self, KeyClaim, Loss, RouteRefusal, W
 #[path = "ingress_call_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod ingress_call_step;
-mod family;
 
 const MAX_STREAMS_PER_CLIENT: u32 = 128;
 const WATCH_SESSION: &str = "/rtdb.cell.v1.Cell/WatchSession";
-const DATA_READ: &str = "/rtdb.data.v1.Data/Read";
 
 /// A passive RPC router. Backend channels are shared by all clients of this ingress.
 pub struct RoutedIngress {
@@ -50,9 +47,7 @@ type PoolChannel = PoolConnection<Channel>;
 /// A call whose client may use its pool, with what the ingress decided of its route.
 struct RoutedCall {
     request: http::Request<Body>,
-    client: Arc<IngressClient>,
     hint: Arc<str>,
-    remote: Option<SocketAddr>,
     fence: Arc<StreamEgress>,
     /// Set before the pool can receive any of the call.
     sent: Arc<AtomicBool>,
@@ -135,12 +130,8 @@ impl RoutedIngress {
             let now = self.effects.wall().now().to_system_time().ok_or_else(|| unavailable_status("The cell clock is outside the certificate time range", RefusalEffect::NotApplied))?;
             let pool = admit_route(&mut request, &client, now, remote)?;
             let watch = request.uri().path() == WATCH_SESSION;
-            let read = request.uri().path() == DATA_READ;
             let bounded = Verb::from_path(request.uri().path()).is_some_and(ingress_step::needs_witness);
-            let route = ingress_step::forward(
-                read.then(|| family::requires_family_hits(request.headers())),
-                request.uri().path() == rtdb_adapter_api::data_paths::CHANGES,
-            );
+            let route = ingress_step::forward(request.uri().path() == rtdb_adapter_api::data_paths::CHANGES);
             let WitnessHeaders { ask_pool, report_deadline } = ingress_step::witness_headers(
                 watch, request.headers().get(DELEGATION_HEADER).map(|value| value == "forward"),
             );
@@ -149,7 +140,7 @@ impl RoutedIngress {
                 request.headers_mut().insert(DELEGATION_HEADER, http::HeaderValue::from_static("forward"));
             }
             self.forward_routed(RoutedCall {
-                request, client, hint, remote, fence, sent, pool, route, watch, bounded, report_deadline,
+                request, hint, fence, sent, pool, route, watch, bounded, report_deadline,
             }).await
         })
     }
@@ -160,10 +151,9 @@ impl RoutedIngress {
         use ingress_step::Forward;
         Box::pin(async move {
             let RoutedCall {
-                request, client, hint, remote, fence, sent, pool, route, watch, bounded, report_deadline,
+                request, hint, fence, sent, pool, route, watch, bounded, report_deadline,
             } = call;
             let mut channel = match route {
-                Forward::Family => return Ok(self.forward_family(request, client, hint, remote, pool, fence, report_deadline).await),
                 Forward::Changes => {
                     let channel = Arc::clone(&self).channel(pool, hint, watch).await?;
                     return Ok(self.forward_changes(request, channel, report_deadline).await);
@@ -324,14 +314,10 @@ async fn route_database<B>(router: &dyn PoolRouter, request: &mut http::Request<
     Ok(())
 }
 
-/// The nodes of a Cell read a fork family for one another. A client asks for the family by a Read, and never for a step of it.
-fn private_exchange() -> Status {
-    forbidden_status("The exchanges of a family read are private to the cell")
-}
-
+/// The nodes of a pool ask one another about a fork family. No client asks them.
 fn refuse_family_exchange(path: &str) -> std::result::Result<(), Status> {
     if family_exchange_path(path) {
-        return Err(private_exchange());
+        return Err(forbidden_status("The exchanges of a fork family are private to its pool"));
     }
     Ok(())
 }
@@ -342,12 +328,8 @@ fn admit_route<B>(
     let mut metadata = MetadataMap::from_headers(std::mem::take(request.headers_mut()));
     let target = take_target(&mut metadata).map_err(|status| status_from_external(status, RefusalEffect::NotApplied))?;
     let feature = authorized_pool_feature(request.uri().path());
-    let authorized_pool = ingress_step::authorizing_pool(
-        ingress_only_path(request.uri().path()), feature.is_some(), &target.pool, target.authorized_pool.as_ref(),
-    ).map_err(|refusal| match refusal {
-        RouteRefusal::Private => private_exchange(),
-        RouteRefusal::NoHome => forbidden_status("This RPC does not allow an authorized pool"),
-    })?;
+    let authorized_pool = ingress_step::authorizing_pool(feature.is_some(), &target.pool, target.authorized_pool.as_ref())
+        .ok_or_else(|| forbidden_status("This RPC does not allow an authorized pool"))?;
     let key = client.authorize(authorized_pool, now).map_err(|error| status_from_anomaly(error, RefusalEffect::NotApplied))?;
     *request.headers_mut() = metadata.into_headers();
     if let Some(feature) = ingress_step::relay_requirement(authorized_pool != &target.pool, feature) {
@@ -364,7 +346,7 @@ mod tests {
     use prost::Message;
     use rcgen::{BasicConstraints, CertificateParams, ExtendedKeyUsagePurpose, IsCa, Issuer, KeyPair, SanType};
     use rtdb_domain::names::CellName;
-    use rtdb_adapter_api::pool_relay::{FAMILY_RELAY_FEATURE, OWNER_RELAY_FEATURE};
+    use rtdb_adapter_api::{data_paths::READ as DATA_READ, pool_relay::OWNER_RELAY_FEATURE};
     use rtdb_wire::{gateway::v1::RoutedClient, grpc::pool::{DATABASE_TARGET_HEADER, DatabaseTarget, POOL_TARGET_HEADER, target_database, target_owner_feed}};
     use rtdb_cell_membership::routing::Candidate;
     use rtdb_value::coord::DatabaseId;
@@ -492,10 +474,8 @@ mod tests {
             request
         };
 
-        for (path, feature) in [
-            ("/rtdb.data.v1.Data/Changes", OWNER_RELAY_FEATURE),
-            (rtdb_adapter_api::family_paths::FAMILY_MEMBER_PAGE, FAMILY_RELAY_FEATURE),
-        ] {
+        {
+            let (path, feature) = ("/rtdb.data.v1.Data/Changes", OWNER_RELAY_FEATURE);
             let mut routed = request(path, &owner, Some(&home));
             assert_eq!(admit_route(&mut routed, &client, now, None).unwrap(), owner);
             let metadata = MetadataMap::from_headers(routed.into_parts().0.headers);
@@ -518,15 +498,8 @@ mod tests {
                 tonic::Code::PermissionDenied,
             );
         }
-        for private in [rtdb_adapter_api::family_paths::FAMILY_SCAN, rtdb_adapter_api::family_paths::FAMILY_RELAY_CAPABILITIES] {
-            let mut attempted = request(private, &home, None);
-            let status = admit_route(&mut attempted, &client, now, None).unwrap_err();
-            assert_eq!(status.code(), tonic::Code::PermissionDenied);
-            let refusal = crate::protocol::status::decode_status_refusal(&status).unwrap();
-            assert_eq!(refusal.effect, rtdb_adapter_api::data::v1::refusal::Effect::NotApplied as i32);
-            assert!(matches!(refusal.reason, Some(rtdb_adapter_api::data::v1::refusal::Reason::Forbidden(_))));
-        }
-        for path in [DATA_READ, "/rtdb.data.v1.Data/Submit", WATCH_SESSION, "/rtdb.data.v1.Data/ChangesOther"] {
+        for path in [DATA_READ, "/rtdb.data.v1.Data/Submit", WATCH_SESSION, "/rtdb.data.v1.Data/ChangesOther",
+            rtdb_adapter_api::family_paths::DESCENDANT_BINDING_PROBE] {
             let mut refused = request(path, &owner, Some(&home));
             assert_eq!(admit_route(&mut refused, &client, now, None).unwrap_err().code(), tonic::Code::PermissionDenied);
             let mut direct = request(path, &home, None);
@@ -555,13 +528,10 @@ mod tests {
     fn a_client_of_the_ingress_asks_for_no_family_exchange() {
         use rtdb_adapter_api::{data_paths, family_paths};
 
-        for path in [family_paths::FAMILY_SCAN, family_paths::FAMILY_RELAY_CAPABILITIES, family_paths::FAMILY_MEMBER_PAGE,
-            family_paths::DESCENDANT_BINDING_PROBE] {
-            let status = refuse_family_exchange(path).unwrap_err();
-            assert_eq!(status.code(), tonic::Code::PermissionDenied, "{path}");
-            let refusal = crate::protocol::status::decode_status_refusal(&status).unwrap();
-            assert_eq!(refusal.effect, rtdb_adapter_api::data::v1::refusal::Effect::NotApplied as i32);
-        }
+        let status = refuse_family_exchange(family_paths::DESCENDANT_BINDING_PROBE).unwrap_err();
+        assert_eq!(status.code(), tonic::Code::PermissionDenied);
+        let refusal = crate::protocol::status::decode_status_refusal(&status).unwrap();
+        assert_eq!(refusal.effect, rtdb_adapter_api::data::v1::refusal::Effect::NotApplied as i32);
         for path in [DATA_READ, data_paths::CHANGES, data_paths::SUBMIT, WATCH_SESSION] {
             refuse_family_exchange(path).unwrap();
         }

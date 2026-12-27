@@ -97,7 +97,7 @@ fn verbs_strict_scan_certificate_and_stop(
 }
 
 /// Decode framing refuses zero `max_page_bytes`, clamps wait timeouts to `max_millis`, and rejects
-/// out-of-range family continuation cursors.
+/// out-of-range section cursors.
 fn decode_data_bounds_fail_closed(wait_millis: u32, max_millis: u64, cursor_len: usize, max_cursor: usize)
     requires
         cursor_len == 0 || cursor_len > max_cursor,
@@ -105,39 +105,21 @@ fn decode_data_bounds_fail_closed(wait_millis: u32, max_millis: u64, cursor_len:
         !(1 <= cursor_len && cursor_len <= max_cursor),
         (if (wait_millis as u64) <= max_millis { wait_millis as u64 } else { max_millis }) <= max_millis,
 {
-    let family = family_cursor_len_valid(cursor_len, max_cursor);
     let section = section_credit(cursor_len, max_cursor, Some(16));
     let wait = clamp_read_wait_millis(wait_millis, max_millis);
     let page = max_page_bytes_valid(Some(0));
-    assert(!family && !section && !page);
+    assert(!section && !page);
     assert(wait <= max_millis && wait <= wait_millis as u64);
 }
 
-/// An oversized read can rely on family credit only for a singleton without a section cursor.
-fn family_frame_budget(
-    queries: usize, section: bool, family: bool, token: usize, maximum: usize,
-    frame: usize, measured: usize, envelope: usize, allowance: usize,
-) {
-    let selected = read_uses_family_resume(queries, section, family);
-    let bounded = family_cursor_len_valid(token, maximum);
-    let credit = if selected && bounded { measured } else { 0usize };
-    let payload = payload_bytes(frame, credit);
-    assert(payload <= envelope && frame > envelope ==>
-        queries == 1 && !section && family && 0 < token <= maximum && measured > 0);
-    assert(payload <= envelope && credit <= allowance ==> frame <= envelope + allowance);
-    assert(measured <= frame && selected && bounded ==> payload + measured == frame);
-}
-
-/// A section cannot also receive family credit, and bytes outside the cursor stay charged.
+/// Only the bytes of an admitted section cursor go uncharged.
 fn section_frame_budget(
     token: usize, maximum: usize, database: Option<usize>, cursor: usize, frame: usize,
-    queries: usize, family: bool, envelope: usize, allowance: usize,
+    envelope: usize, allowance: usize,
 ) {
     let eligible = section_credit(token, maximum, database);
-    let other = read_uses_family_resume(queries, true, family);
     let credit = if eligible { cursor } else { 0usize };
     let payload = payload_bytes(frame, credit);
-    assert(!other);
     assert(payload < frame ==> database == Some(16usize) && 0 < token <= maximum && cursor > 0);
     assert(payload <= envelope && credit <= allowance ==> frame <= envelope + allowance);
     assert(frame > envelope + credit ==> payload > envelope);

@@ -2,26 +2,6 @@ import Std
 
 namespace RTDB.Read.FamilyIntake
 
-def subjectPosition (routes : Bool) (table part limit : Nat) : Prop :=
-  routes = true ∧ table ≤ 1 ∧ part = 0 ∧ 0 < limit
-
-def resumeTable (start current : Nat) : Prop := start = current
-
-def scanMask (opened observed : Nat) : Prop := opened = observed
-
-/-- Skipping a missing binding table starts a fresh attachment scan.
-Neither relation can publish under an erase epoch later than its opening. -/
-theorem subject_scan_boundaries {routes : Bool} {table part limit current opened observed : Nat}
-    (admitted : subjectPosition routes table part limit) (later : table < current)
-    (held : scanMask opened observed) :
-    routes = true ∧ (table = 0 ∨ table = 1) ∧ part = 0 ∧ 0 < limit ∧
-      ¬ resumeTable table current ∧ ¬ scanMask opened (observed + 1) := by
-  obtain ⟨selected, bound, onlyPart, funded⟩ := admitted
-  unfold scanMask at held
-  refine ⟨selected, by omega, onlyPart, funded, Nat.ne_of_lt later, ?_⟩
-  unfold scanMask
-  omega
-
 def headEdge (earlier first later second : Nat) : Prop := earlier < later ∧ first < second
 
 def expiredHead (position floor : Nat) : Prop := position < floor
@@ -226,18 +206,12 @@ theorem stationary_turn {found : Option Nat} {before after : Nat}
 
 def rosterFits (retired live epoch : Nat) : Prop := retired + live ≤ epoch
 
-def revisionStep (prior epoch next : Nat) : Prop := next = prior + 1 ∧ next ≤ epoch
-
-/-- Every live member has room for one more retirement in its own root revision.
-The global roster consumes the same number of births after that retirement. -/
-theorem retirement_preserves_roster {prior retired live epoch : Nat}
-    (fits : rosterFits retired live epoch) (member : 0 < live) (root : prior ≤ retired) :
-    revisionStep prior epoch (prior + 1) ∧ rosterFits (retired + 1) (live - 1) epoch := by
-  unfold rosterFits at fits
-  unfold revisionStep rosterFits
+/-- A retirement consumes the birth that the live member had. -/
+theorem retirement_preserves_roster {retired live epoch : Nat}
+    (fits : rosterFits retired live epoch) (member : 0 < live) :
+    rosterFits (retired + 1) (live - 1) epoch := by
+  unfold rosterFits at *
   omega
-
-#print axioms retirement_preserves_roster
 
 /-- One turn can add at most one member. -/
 def birthSlot (born epoch : Nat) (unique : Bool) : Prop :=
@@ -260,72 +234,6 @@ theorem ancestor_precedes_observation {born epoch observed ancestor : Nat}
       ¬ liveAncestor sameRoot born ancestor inherited := by
   refine ⟨Nat.lt_of_lt_of_le birth.1 head.1, Nat.lt_of_lt_of_le edge.2.1 head.1, head.2, ?_⟩
   exact fun back => Nat.lt_asymm edge.2.1 back.2.1
-
-/-- Visits, examined candidates, member bytes and returned hits have independent allowances. -/
-def funded (visits rows bytes limit : Nat) : Prop :=
-  0 < visits ∧ 0 < rows ∧ 0 < bytes ∧ 0 < limit
-
-theorem funded_after_caps (visits rows bytes limit visitCap rowCap : Nat) :
-    funded (min visits visitCap) (min rows rowCap) bytes limit ↔
-      funded visits rows bytes limit ∧ 0 < visitCap ∧ 0 < rowCap := by
-  simp only [funded, Nat.lt_min]
-  constructor
-  · rintro ⟨⟨v, vc⟩, ⟨r, rc⟩, b, l⟩
-    exact ⟨⟨v, r, b, l⟩, vc, rc⟩
-  · rintro ⟨⟨v, r, b, l⟩, vc, rc⟩
-    exact ⟨⟨v, vc⟩, ⟨r, rc⟩, b, l⟩
-
-/-- An exhausted request always carries a continuation, even on a drained roster. -/
-def completed (drained : Bool) (visits rows : Nat) : Prop :=
-  drained = true ∧ 0 < visits ∧ 0 < rows
-
-theorem completed_after_work (drained : Bool) (visits rows used examined : Nat) :
-    completed drained (visits - used) (rows - examined) ↔
-      drained = true ∧ used < visits ∧ examined < rows := by
-  cases drained <;> simp [completed] <;> omega
-
-/-- The intake is the last birth the scan may visit.
-A cursor within a member names a positive birth epoch. -/
-def admitted (sameRequest : Bool) (issued revision intake epoch member : Nat) (positioned : Bool) : Prop :=
-  sameRequest = true ∧ issued = revision ∧ member ≤ intake ∧ intake ≤ epoch ∧
-    (positioned = false ∨ 0 < member)
-
-/-- Later births preserve a cursor at its original intake.
-Changing the retirement revision invalidates it even if the named member survives. -/
-theorem stable_intake {sameRequest positioned : Bool} {issued revision intake epoch member later next : Nat}
-    (valid : admitted sameRequest issued revision intake epoch member positioned)
-    (grows : epoch ≤ later) :
-    (admitted sameRequest issued next intake later member positioned ↔ next = revision) ∧
-    ∀ born, epoch < born → ¬ admitted sameRequest issued next intake later born positioned := by
-  obtain ⟨same, rfl, within, taken, position⟩ := valid
-  constructor
-  · constructor
-    · intro resumed
-      exact resumed.2.1.symm
-    · intro unchanged
-      exact ⟨same, unchanged.symm, within, Nat.le_trans taken grows, position⟩
-  · intro born after resumed
-    exact Nat.not_lt_of_ge (Nat.le_trans resumed.2.2.1 taken) after
-
-/-- A candidate discloses at most one hit. Normalization can only
-reduce what the application funded, even if its output budget is larger. -/
-def grant (visits rows hits visitCap rowCap hitCap : Nat) : Nat × Nat × Nat :=
-  (min visits visitCap, min rows rowCap, min (min rows rowCap) (min hits hitCap))
-
-theorem granted_hits {visits rows hits visitCap rowCap hitCap returned : Nat}
-    (admitted : returned ≤ (grant visits rows hits visitCap rowCap hitCap).2.2) :
-    returned ≤ rows ∧ returned ≤ rowCap ∧ returned ≤ hits ∧ returned ≤ hitCap := by
-  simp only [grant] at admitted
-  omega
-
-theorem grant_idempotent (v r h vc rc hc : Nat) :
-    let a := grant v r h vc rc hc
-    grant a.1 a.2.1 a.2.2 vc rc hc = a := by
-  simp only [grant, Prod.mk.injEq]
-  omega
-
-#print axioms granted_hits
-#print axioms grant_idempotent
 
 def needsLease (active liveParent : Bool) : Prop := active = true ∧ liveParent = true
 

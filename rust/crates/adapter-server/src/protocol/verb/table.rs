@@ -14,9 +14,6 @@ use vstd::prelude::*;
 pub enum Verb {
     Read,
     ReadIndex,
-    FamilyRelayCapabilities,
-    FamilyScan,
-    FamilyMemberPage,
     DescendantBindingProbe,
     Place,
     PlaceCensus,
@@ -105,7 +102,7 @@ pub(crate) fn work(verb: Verb) -> Work {
         | Verb::SealTerminal | Verb::Suspend | Verb::Resume | Verb::CreateDatabase
         | Verb::DeleteDatabase | Verb::ForkDatabase | Verb::RestoreDatabase | Verb::SuspendDatabase | Verb::ResumeDatabase => Work::ChangesByOrder,
         Verb::Read | Verb::ReadIndex
-        | Verb::FamilyRelayCapabilities | Verb::FamilyScan | Verb::FamilyMemberPage | Verb::DescendantBindingProbe
+        | Verb::DescendantBindingProbe
         | Verb::Place | Verb::PlaceCensus | Verb::Changes
         | Verb::PendingRowDues
         | Verb::ReadPinRegister | Verb::EraseStatus | Verb::ReadRecoveryCertificate

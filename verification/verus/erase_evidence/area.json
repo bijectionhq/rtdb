@@ -58,7 +58,7 @@
       "mutate": [
         {
           "file": "rust/crates/domain/src/erase_observation.rs",
-          "find": "None => if spans { Ok(0) } else { Err(Flaw::NoCut) },",
+          "find": "None => Err(Flaw::NoCut),",
           "replace": "None => Ok(0),"
         }
       ],

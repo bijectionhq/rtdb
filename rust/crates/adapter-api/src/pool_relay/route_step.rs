@@ -1,4 +1,4 @@
-//! Which pool requests stay private to ingress and which a pool can carry for another.
+//! Which request stays between the nodes of a pool and which a pool can carry for another.
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
@@ -10,9 +10,7 @@ use super::pool_relay_step as relay;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum PoolRpc {
     OwnerFeed,
-    FamilyScan,
-    CapabilityProbe,
-    MemberExchange,
+    MemberProbe,
     Other,
 }
 
@@ -20,25 +18,14 @@ pub(super) enum PoolRpc {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out is OwnerFeed <==> path@ == feed@,
-        out is FamilyScan <==> path@ != feed@ && path@ == private.0@,
-        out is CapabilityProbe <==> path@ != feed@
-            && path@ != private.0@ && path@ == private.1@,
-        out is MemberExchange <==> path@ != feed@
-            && !relay::member(path@, relay::paths(private)) && relay::member(path@, relay::paths(exchanges)),
-        out is Other <==> path@ != feed@
-            && !relay::member(path@, relay::paths(private)) && !relay::member(path@, relay::paths(exchanges)),
+        out is MemberProbe <==> path@ != feed@ && path@ == probe@,
+        out is Other <==> path@ != feed@ && path@ != probe@,
 ))]
-pub(super) fn classify(
-    path: &[u8], feed: &[u8], private: (&[u8], &[u8]), exchanges: (&[u8], &[u8]),
-) -> PoolRpc {
+pub(super) fn classify(path: &[u8], feed: &[u8], probe: &[u8]) -> PoolRpc {
     if relay::same_path(path, feed) {
         PoolRpc::OwnerFeed
-    } else if relay::same_path(path, private.0) {
-        PoolRpc::FamilyScan
-    } else if relay::same_path(path, private.1) {
-        PoolRpc::CapabilityProbe
-    } else if relay::contains(path, exchanges) {
-        PoolRpc::MemberExchange
+    } else if relay::same_path(path, probe) {
+        PoolRpc::MemberProbe
     } else {
         PoolRpc::Other
     }
@@ -51,33 +38,23 @@ pub(super) fn owner_feed(rpc: PoolRpc) -> bool {
     matches!(rpc, PoolRpc::OwnerFeed)
 }
 
+/// No client asks for the probe of a family member.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> rpc is FamilyScan || rpc is CapabilityProbe,
+    ensures out <==> rpc is MemberProbe,
 ))]
-pub(super) fn ingress_only(rpc: PoolRpc) -> bool {
-    matches!(rpc, PoolRpc::FamilyScan | PoolRpc::CapabilityProbe)
+pub(super) fn member_probe(rpc: PoolRpc) -> bool {
+    matches!(rpc, PoolRpc::MemberProbe)
 }
 
-/// No client asks for any of the family exchanges.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out <==> rpc is FamilyScan || rpc is CapabilityProbe || rpc is MemberExchange,
-))]
-pub(super) fn family_exchange(rpc: PoolRpc) -> bool {
-    matches!(rpc, PoolRpc::FamilyScan | PoolRpc::CapabilityProbe | PoolRpc::MemberExchange)
-}
-
-/// A capability probe is private yet requires the target to support the family relay.
+/// Only the owner feed crosses pools, and its target must support that.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         rpc is OwnerFeed ==> out == Some(owner),
-        rpc is CapabilityProbe || rpc is MemberExchange ==> out == Some(family),
-        out is None <==> rpc is FamilyScan || rpc is Other,
+        out is None <==> !(rpc is OwnerFeed),
 ))]
-pub(super) fn pool_feature<F>(rpc: PoolRpc, owner: F, family: F) -> Option<F> {
+pub(super) fn pool_feature<F>(rpc: PoolRpc, owner: F) -> Option<F> {
     match rpc {
         PoolRpc::OwnerFeed => Some(owner),
-        PoolRpc::CapabilityProbe | PoolRpc::MemberExchange => Some(family),
-        PoolRpc::FamilyScan | PoolRpc::Other => None,
+        PoolRpc::MemberProbe | PoolRpc::Other => None,
     }
 }

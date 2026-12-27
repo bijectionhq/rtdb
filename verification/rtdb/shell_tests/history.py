@@ -4377,15 +4377,12 @@ class HistoryShellTests(ShellCase):
 
     def test_retirement_gate(self):
         shell = "retirement-gate"
-        producers = ('!producers.contains("typed.family-subject-scan") '
-                     '|| !producers.contains("typed.unit-binding-adoption")')
         for law, original, mutants in (
-            ("authorize checks readiness and refuses unless both producers are declared",
-             f"if {producers} {{",
-             ('if !producers.contains("typed.family-subject-scan") {',
-              'if !producers.contains("typed.unit-binding-adoption") {',
+            ("authorize checks readiness and refuses unless the producer is declared",
+             'if !producers.contains("typed.unit-binding-adoption") {',
+             ('if producers.contains("typed.unit-binding-adoption") {',
               'if false {')),
-            ("authorize checks readiness and refuses unless both producers are declared",
+            ("authorize checks readiness and refuses unless the producer is declared",
              "            open => Err(Anomaly::from_code(", ("            _ => Ok(Self(windows)),\n            open => Err(Anomaly::from_code(",)),
             ("no erase retires while one of its four conditions is open",
              "const OPEN_CONDITIONS: &[&str] = &[\n", ("const OPEN_CONDITIONS: &[&str] = &[];\nconst CLOSED_CONDITIONS: &[&str] = &[\n",)),
@@ -4443,7 +4440,7 @@ class HistoryShellTests(ShellCase):
     def test_retirement_gate_requires_landed_laws(self):
         manifest = RULES / "retirement-gate.json"
         requires = json.loads(manifest.read_text())["requires"]
-        self.assertEqual(set(requires), {"family-subjects", "unit-binding-retirement"})
+        self.assertEqual(set(requires), {"unit-binding-retirement"})
         with tempfile.TemporaryDirectory() as directory:
             rules = Path(directory)
             trial = rules / manifest.name

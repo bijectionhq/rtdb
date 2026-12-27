@@ -13,7 +13,7 @@ impl fmt::Display for Suspended {
 
 impl std::error::Error for Suspended {}
 
-/// Run an RTDB memory read, interest registration or family scan on the
+/// Run an RTDB memory read or interest registration on the
 /// calling thread. These operations only suspend at cooperative yield sites.
 /// The caller may already be inside a runtime. Never pass network, timer,
 /// lock or other externally driven futures to this entry point.
