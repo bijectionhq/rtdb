@@ -2,8 +2,8 @@
 //! A sequence counts decisions, including decisions that leave the cut unchanged.
 use std::io::{self, Write};
 
-use logkeeper_durable::segment::crc;
-pub use logkeeper_durable::segment::Stamp;
+use rtdb_derivation::frame::crc;
+pub use rtdb_derivation::frame::Stamp;
 use rtdb_value::codec::{CanonicalCodec, image};
 
 #[path = "durable/checkpoint/checkpoint_step.rs"]

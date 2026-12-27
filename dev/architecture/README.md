@@ -132,7 +132,8 @@ The shared crate `bijection_effects` owns the one runtime port every core crate 
 Its `actor` module owns the one loop of an Active Object over a pure core: `contract::ActorCore` (one message in, the next state and the effects to start out), `drive`, which holds the state and every running effect, `run_passes`, which drives the `passes` core for work that falls due and is taken up one pass at a time, `exclusive::ExclusiveCore` and `drive_exclusive` for an actor that does one act at a time on what it alone holds, where the state orders the sources it listens to and says which of them end an act early, and for tests `tla`, which writes the transitions of a core as a TLA+ module.
 `rtdb-derivation` owns passive population maintenance, checkpoint images, the private closure protocol, portable archive objects, and the custody inventory and lifecycle of derived copies. It is [internal to RTDB](#internal-crates).
 No engine crate holds derived-copy custody: `rtdb-typed` keeps only the observation contract that a copy reads, and `rtdb-database` follows the physical log.
-It depends on Foundation and the dependency-free immutable segment codec in `logkeeper-durable`.
+Its `frame` module owns the frame of an archived decision, which begins with `RTDBFRM1`, the `Stamp` of a position and its digest, and the checksum of RTDB's local files.
+It depends on Foundation alone.
 The storage adapter implements its journal and closure ports without granting access to the rest of the database.
 `rtdb-history` owns the ordered entry sections, passive register contracts, canonical birth, fork selection and authenticated opening, history pins, physical erasure time bounds, row-deadline slots, and the change-position postings shared by persisted and embedded history. It is [internal to RTDB](#internal-crates).
 `rtdb-format` owns the trie encoding and layout, table storage keys, the immutable copy-on-write page codec, and the structural `log_record` envelope and dedicated turn edit codec.
@@ -168,7 +169,7 @@ A crate that also denies `clippy::unwrap_used`, `expect_used`, `indexing_slicing
 Observation recorders and exporters belong at the roots.
 
 **Allowed dependencies.** `rtdb-scalar` takes no crate at all, for tests as well.
-The others take Foundation only, plus Logkeeper's pure `logkeeper-law` for `rtdb-value`'s `lapse` and `settle` modules, `bijection-primitives` for budgets, `bijection-effects` for runtime capabilities and the dependency-free `logkeeper-durable` segment codec for `rtdb-derivation`.
+The others take Foundation only, plus Logkeeper's pure `logkeeper-law` for `rtdb-value`'s `lapse` and `settle` modules, `bijection-primitives` for budgets and `bijection-effects` for runtime capabilities.
 `lapse` keeps only RTDB's typed adapters (`Timestamp`, `Duration`) over the one copy of each X-7 lease and clock rule.
 `settle` keeps only the `Timestamp` adapter over the one copy of the record that waits for its evidence (`logkeeper_law::record_at`, `Logkeeper.Settlement`).
 
@@ -216,8 +217,8 @@ Filesystem and cloud providers are leaves named only by Roots, including in test
 - `rtdb-delivery -> rtdb-blob` for held-read authority.
 - `rtdb-store -> rtdb-blob` for the byte-store contract and conditional-write outcomes, plus Logkeeper's pure `logkeeper-law` for shared tagged mutation settlement and send-doubt rules.
 - `rtdb-keys -> rtdb-blob` for key-home error and object-key types.
-- `rtdb-keys`, `rtdb-store-fs`, `rtdb-embedded`, `rtdb-typed-memory` and `rtdb-ffi` may use dependency-free `logkeeper-durable` for publication barriers.
-  `rtdb-typed-memory` takes the checkpoint checksum and the `Stamp` type from it, and leaves the framing of its decisions to the log.
+- `rtdb-keys`, `rtdb-store-fs`, `rtdb-embedded` and `rtdb-ffi` may use dependency-free `logkeeper-durable` for publication barriers.
+- `rtdb-typed-memory` takes the checkpoint checksum and the `Stamp` type from `rtdb_derivation::frame`, and leaves the framing of its decisions to its own log.
 - `rtdb-reclaim -> rtdb-blob` for the object names its decisions judge.
 - `rtdb-keys -> rtdb-history` for the birth statement a certified image carries and the audience digest a regional replacement signs.
 - `rtdb-keys -> rtdb-reclaim` for the concluded disposal verdict that authorizes series retirement.

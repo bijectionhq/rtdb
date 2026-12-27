@@ -2,8 +2,9 @@
 //! extent. It supplies no publication authority or authentication.
 use std::io::{self, Read};
 
-use logkeeper_durable::segment::{self, Stamp, prefix};
 use sha2::{Digest as _, Sha256};
+
+use crate::frame::{self, Stamp};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod decisions_step;
@@ -45,7 +46,7 @@ pub(super) fn segment(
     for body in bodies {
         let body = body.as_ref();
         stamp = successor(stamp, body)?;
-        bytes.extend_from_slice(&prefix(stamp.position, stamp, body));
+        bytes.extend_from_slice(&frame::prefix(stamp, body));
         bytes.extend_from_slice(body);
     }
     Ok(bytes)
@@ -62,17 +63,17 @@ pub(super) fn read<E: From<io::Error>>(
     let mut stamp = initial(seed);
     let mut body = Vec::new();
     while decisions_step::holds_frame(length) {
-        let frame = segment::read(&mut input, length, None, &mut body)?
-            .ok_or_else(|| invalid("torn decision segment"))?;
+        let framed = frame::read(&mut input, length, &mut body)?;
         let next = successor(stamp, &body)?;
-        match decisions_step::link(frame.sequence, next.position, frame.stamp.position, next.digest == frame.stamp.digest) {
+        let stated = framed.stamp;
+        match decisions_step::link(stated.position, next.position, stated.position, next.digest == stated.digest) {
             Link::Follows => {}
             Link::Skips => return Err(invalid("nonconsecutive decision segment").into()),
             Link::Diverges => return Err(invalid("divergent durable decision").into()),
         }
         apply(stamp, &body)?;
         stamp = next;
-        length = decisions_step::left_behind(length, frame.bytes).ok_or_else(|| invalid("invalid segment length"))?;
+        length = decisions_step::left_behind(length, framed.bytes).ok_or_else(|| invalid("invalid segment length"))?;
     }
     Ok(stamp)
 }

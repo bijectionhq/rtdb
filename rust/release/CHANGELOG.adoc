@@ -621,6 +621,8 @@ An opener computes the digest with `Audience::digest`, whose signature is unchan
 * `86856b4425`: the log record with which a fork resolves an erase of its family names the fork, and so does its receipt key.
 A log that holds such a record of an earlier build is refused with `rtdb/invalid-resolved-transaction`, and its database has to be made again.
 * `b2c65ba643`: the stored record of an owed erase has format 2.
+* The segments of a portable archive have a frame of RTDB's own, which begins with `RTDBFRM1`.
+An archive that an earlier build wrote is refused as corrupt. Take a new base from the live database.
 * The zone map of a stored instant-series block states its blooms, bounds and flags even when they are zero, and does not decode without them.
 * `ReactionDebtObservation` states zero counts.
 `armed` and `fired` are `Option<u64>`, and a client must refuse an observation without either.

@@ -10152,6 +10152,11 @@ rust/crates/derivation/src/custody.rs	stage	shell	names the stage of each phase
 rust/crates/derivation/src/decisions.rs	read	shell	holds_frame, link and left_behind of the verified decisions_step decide; reads each frame and gives its body to the caller
 rust/crates/derivation/src/decisions.rs	segment	shell	encodes each body behind its stamp, in the given order
 rust/crates/derivation/src/decisions.rs	successor	shell	next_position of the verified decisions_step decides; computes the digest of the chain
+rust/crates/derivation/src/frame.rs	crc	shell	folds the bytes over the table of the IEEE CRC-32
+rust/crates/derivation/src/frame.rs	invalid	shell	words a damaged frame
+rust/crates/derivation/src/frame.rs	prefix	shell	writes the fields of a frame in their order and the checksum over them
+rust/crates/derivation/src/frame.rs	read	shell	compares the name, both checksums and the length with the extent; reads the body into the buffer of the caller
+rust/crates/derivation/src/frame.rs	take	shell	reads one field of a fixed width
 rust/crates/derivation/src/lifecycle.rs	abandon	shell	arrival decides; writes the phase of the operation that is held
 rust/crates/derivation/src/lifecycle.rs	admits	shell	Obligation::accepts decides for the same birth
 rust/crates/derivation/src/lifecycle.rs	admitted	shell	arrival decides; words the rejection

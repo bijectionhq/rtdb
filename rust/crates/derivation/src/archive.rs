@@ -12,8 +12,7 @@ pub use rtdb_history::archive::{
     ArchiveIndex, ArchivePoint, Commit, Digest, IndexEntry, Mutation, Refusal, RestoreTarget, Row, RowKey, SubjectId,
 };
 
-use logkeeper_durable::segment::Stamp;
-use super::decisions;
+use super::{decisions, frame::{self, Stamp}};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod archive_step;
@@ -184,7 +183,7 @@ pub fn plan_append(
         codec()
             .serialize_into(&mut body, &commit)
             .map_err(|_| Refusal::TooLarge)?;
-        remaining = archive_step::room_after(remaining, body.len(), logkeeper_durable::segment::PREFIX)
+        remaining = archive_step::room_after(remaining, body.len(), frame::PREFIX)
             .ok_or(Refusal::TooLarge)?;
         point = advance(point, &commit, &body)?;
         bodies.push(body);
