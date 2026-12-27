@@ -89,8 +89,7 @@ pub trait HttpExchange: Send + Sync {
     async fn execute(&self, request: HttpRequest) -> Result<HttpResponse>;
 }
 
-/// Passive HTTP/1.1 client over the unified rustls [`External`] (Pass F §2, §3.4, I10-39).
-/// Replaces `reqwest` and OpenSSL `http_client.rs`.
+/// Passive HTTP/1.1 client over [`External`] or [`Infrastructure`]. It follows no redirect.
 #[derive(Clone)]
 pub struct HttpClient<C = External> {
     connector: C,

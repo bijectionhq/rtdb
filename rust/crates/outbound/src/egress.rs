@@ -67,6 +67,14 @@ impl Default for EgressPolicy {
 }
 
 impl EgressPolicy {
+    /// Exactly `hosts`, over HTTPS to public addresses and on any port. No host admits nothing.
+    pub fn exact_hosts(hosts: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        Self {
+            allowed_hosts: hosts.into_iter().map(|host| HostRule::Exact(host.into())).collect(),
+            ..Self::default()
+        }
+    }
+
     /// Permissive policy for deterministic in-process or local-loopback test harnesses only.
     #[cfg(test)]
     pub fn allow_loopback_for_local() -> Self {
@@ -218,8 +226,8 @@ pub(crate) fn egress_denied(message: impl rtdb_value::error::Wording) -> Anomaly
     Anomaly::from_code(crate::errors::OUTBOUND_EGRESS, message)
 }
 
-/// An admitted outbound destination (Pass F M22).
-/// Constructible ONLY through [`EgressPolicy::admit_url`].
+/// An admitted outbound destination.
+/// Constructible only through [`EgressPolicy::admit_url`].
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Destination {
     pub(crate) scheme: DestinationScheme,
@@ -310,6 +318,24 @@ mod tests {
         assert_eq!(broad.admit_url("https://10.0.0.5/token").unwrap_err().code.name, "rtdb/outbound-egress");
         assert_eq!(broad.admit_url("http://registry.example.com/schemas/ids/1").unwrap_err().code.name, "rtdb/outbound-egress");
         assert_eq!(broad.admit_url("https://user:pass@registry.example.com/").unwrap_err().code.name, "rtdb/outbound-egress");
+    }
+
+    #[test]
+    fn exact_hosts_admit_only_public_https_to_those_names() {
+        let policy = EgressPolicy::exact_hosts(["api.example.com", "10.0.0.5"]);
+        assert!(policy.admit_url("https://API.example.com/v1").is_ok());
+        assert!(policy.admit_url("https://api.example.com:8443/v1").is_ok());
+        for url in [
+            "http://api.example.com/v1",
+            "https://example.com/",
+            "https://sub.api.example.com/",
+            "https://api.example.com.evil.test/",
+            "https://10.0.0.5/",
+        ] {
+            assert!(policy.admit_url(url).is_err(), "{url}");
+        }
+        assert!(policy.admit_socket_addr("10.1.2.3:443".parse().unwrap()).is_err());
+        assert!(EgressPolicy::exact_hosts(Vec::<String>::new()).admit_url("https://api.example.com/").is_err());
     }
 
     #[test]

@@ -6,8 +6,8 @@ use rustls::ClientConfig;
 use rustls_pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer, ServerName, pem::PemObject};
 use zeroize::Zeroizing;
 
-/// Pinned X.509 trust anchor set supplied via Pass M (DER-encoded certificates).
-/// Never uses `webpki_roots` or OpenSSL ambient stores (Pass F §3.4, I10-16).
+/// Pinned X.509 trust anchor set (DER-encoded certificates), supplied by the caller.
+/// Never uses `webpki_roots` or OpenSSL ambient stores.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TrustAnchors {
     certificates_der: Vec<Vec<u8>>,
@@ -57,7 +57,7 @@ impl PartialEq for ClientIdentity {
 
 impl Eq for ClientIdentity {}
 
-/// Sealed outbound transport security policy (Pass F §1.7, §2, §3.4, I10-07, I10-15, I10-16).
+/// Sealed outbound transport security policy.
 /// `Prefer` does not exist: a connection is either verified TLS or explicit plaintext.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TransportSecurity {
@@ -75,7 +75,7 @@ impl TransportSecurity {
         matches!(self, Self::VerifiedTls { .. })
     }
 
-    /// Structural invariant (Pass F §3.4, §5): clear-text password / client secret auth is
+    /// Structural invariant: clear-text password / client secret auth is
     /// permitted ONLY over `VerifiedTls`.
     pub fn require_tls_for_password(&self, has_password: bool) -> Result<()> {
         if !crate::outbound_step::secret_requires_tls(has_password, self.is_verified_tls()) {

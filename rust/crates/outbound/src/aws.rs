@@ -75,7 +75,7 @@ impl AwsHttpClient {
 }
 
 /// One AWS service client's bound use: its origin-scoped transport, signing region and the process's explicit
-/// credential provider. `rtdb_identity_aws::network::Aws` issues it at composition; no environment is read here.
+/// credential provider. The process composition issues it; no environment is read here.
 #[derive(Clone)]
 pub struct AwsScope {
     http: AwsHttpClient,

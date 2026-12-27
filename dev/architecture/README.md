@@ -243,12 +243,11 @@ It also owns the process's AWS composition (`network::Aws`): one environment sna
 
 **Allowed dependencies.** Foundation plus these named edges within or across the layers at this rank.
 
-- `rtdb-outbound -> rtdb-net` for address resolution, admitted-address dialing and TLS handshakes.
+- `rtdb-outbound -> rtdb-net` for address resolution, admitted-address dialing, TLS handshakes and verified certificate paths.
+It is the crate's only RTDB edge outside Foundation, so clients in other repositories can take `rtdb-outbound` without the engine, a Cell or a server.
 - `rtdb-net -> logkeeper-net` without default features, for the byte-stream seam (`WireStream`), and with `sim-wire` under `test-support` for the one deterministic pipe (`SimWire`).
-- `rtdb-outbound -> rtdb-net` for verified rustls certificate path validation and outbound dialing.
 - `rtdb-trust -> rtdb-identity` under the adapter’s `relay` feature consumes the authenticated channel’s private peer proof for relayed answers.
 - `rtdb-identity -> rtdb-net` validates certificate chains and supplies TLS verifiers.
-- `rtdb-outbound -> rtdb-net` binds each OTLP trace and metrics endpoint to the injected network.
 - `rtdb-identity -> rtdb-store` shares the cell account register declaration and codec between Control and the issuer.
 - The AWS issuer uses the physical register namespace from `rtdb-blob` for read-only membership and pool-domain views.
 - `rtdb-identity-aws -> rtdb-identity` implements certificate issuance and `rtdb-identity-aws -> rtdb-outbound` sends signed function URL and AWS credential-provider requests.

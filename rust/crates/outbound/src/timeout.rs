@@ -3,7 +3,7 @@ use std::{num::NonZeroU64, time::Duration};
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 
-/// Strictly positive outbound timeout (Pass F §3.4, I10-37).
+/// Strictly positive outbound timeout.
 /// Eliminates "zero disables" vs "zero means 60 s" ambiguity structurally.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(try_from = "u64", into = "u64")]

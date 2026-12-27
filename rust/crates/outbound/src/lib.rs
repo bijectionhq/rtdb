@@ -3,6 +3,9 @@
 //! [`External`] checks the configured [`EgressPolicy`] for third-party destinations.
 //! [`Infrastructure`] grants exact configured HTTP origins and can mint a typed instance metadata destination.
 //! Connections use the injected network port and a [`NonZeroTimeout`].
+//!
+//! The crate knows no engine, Cell, control or server type, so a client in another repository can depend on it alone.
+//! `README.adoc` says what such a client supplies.
 #![forbid(unsafe_code)]
 #![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
 

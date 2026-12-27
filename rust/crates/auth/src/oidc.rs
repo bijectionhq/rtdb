@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, atomic::{AtomicU64, Ordering}};
 use std::time::Duration;
 
-use rtdb_outbound::{Destination, EgressPolicy, HostRule, HttpAuth, HttpExchange, HttpMethod, HttpRequest, HttpResponse, NonZeroTimeout, TransportSecurity, TrustAnchors};
+use rtdb_outbound::{Destination, EgressPolicy, HttpAuth, HttpExchange, HttpMethod, HttpRequest, HttpResponse, NonZeroTimeout, TransportSecurity, TrustAnchors};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use bijection_effects::{Monotonic, Tick, WallClock, WallTime};
 use rtdb_effects::HeldSince;
@@ -51,10 +51,8 @@ impl OidcConfig {
         let issuer = url.as_ref().and_then(Url::host_str).into_iter()
             .map(|host| host.trim_start_matches('[').trim_end_matches(']'));
         EgressPolicy {
-            allowed_hosts: issuer.chain(self.endpoint_hosts.iter().map(String::as_str))
-                .map(|host| HostRule::Exact(host.to_owned())).collect(),
             allow_private: self.allow_private,
-            ..EgressPolicy::default()
+            ..EgressPolicy::exact_hosts(issuer.chain(self.endpoint_hosts.iter().map(String::as_str)))
         }
     }
 }

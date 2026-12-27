@@ -1,0 +1,39 @@
+= RTDB outbound
+
+`rtdb-outbound` is RTDB's HTTP/1.1 client: it admits a destination, resolves it once, dials an admitted address, verifies TLS against supplied trust anchors and bounds the time and the bytes of each exchange.
+It follows no redirect and reads no environment, no proxy setting and no system trust store.
+
+Its RTDB dependencies are `rtdb-net` and Foundation crates only.
+It knows no engine, Cell, control or server type, so a client in another repository can depend on it.
+
+== Grants
+
+[cols="1,3"]
+|===
+| Grant | Use
+
+| `External` | Third-party destinations under an `EgressPolicy`. `EgressPolicy::exact_hosts` admits the named hosts over HTTPS at public addresses. `HostRule::Suffix` admits the names below a domain and not the domain itself.
+| `Infrastructure` | The exact origins of the operator's configuration, and optionally one typed instance metadata service.
+|===
+
+Every address of a resolution is checked before the first dial, so one forbidden address refuses the whole answer.
+No `EgressPolicy` admits a link-local or metadata address.
+
+== What the caller supplies
+
+* A `rtdb_net::Network`: `TcpNetwork` in a process, `MemoryNetwork` in a test. It also carries the clock.
+* A `rtdb_budget::memory::MemoryBudget`, which response bodies are charged to.
+* `TrustAnchors` for each HTTPS peer.
+* A `NonZeroTimeout` and a response limit for each request.
+
+`AwsHttpClient` gives the AWS SDK the same transport over an `Infrastructure` grant.
+Errors are `rtdb_value::error::Anomaly` with the codes in `errors`.
+
+This workspace builds `rustls` from `rust/vendor/rustls` through `[patch.crates-io]`.
+Cargo applies no patch of a dependency, so another workspace gets the `rustls` that its own patches select, at the exact version that `Cargo.toml` pins.
+
+== Limits
+
+* `HttpClient<External>` sends `GET` and `POST` and collects the body. `HttpClient<Infrastructure>` takes any method and streams both bodies.
+* The client speaks HTTP/1.1 only.
+* It makes no `reqwest::Client`, so it does not replace a wrapper around `reqwest` for a library that takes one.
