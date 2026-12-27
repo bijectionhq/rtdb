@@ -10,6 +10,7 @@ use lowering_w35_step::{named_source, names_place, valid_end};
 
 use super::*;
 use rtdb_typed_model::bound;
+use rtdb_value::time::Interval;
 use super::licence::{By, Change, Licence, licensed};
 
 /// What a typed batch does to one row.
@@ -52,8 +53,8 @@ pub(in crate::transact) struct Placing<'a> {
     pub(super) held: Option<&'a typed::Row>,
 }
 
-/// A typed batch under construction. A row of an indexed table changes only through [`index::put_row`] and
-/// [`index::remove_row`], which write its change entry in the same step.
+/// A typed batch under construction. A row of an indexed table changes only through [`rtdb_typed_engine::seek::put_row`] and
+/// [`rtdb_typed_engine::seek::remove_row`], which write its change entry in the same step.
 pub(super) type TypedBatch<'a> = rtdb_typed_engine::seek::RowBatch<RowEdit, Placing<'a>, EngineOp>;
 
 /// The operations of one typed batch, in order. Only [`lowered`] makes them, from a batch whose changed rows are posted.
@@ -132,94 +133,147 @@ pub(super) fn lower_onto<'a>(
     mut batch: TypedBatch<'a>, writes: &'a [adapter::Write], commit_time: Timestamp,
     placed: &dyn Fn(&TableRef) -> bool,
 ) -> Result<TypedBatch<'a>> {
-    use rtdb_value::time::Interval;
-    let position = batch.position();
-    let from_commit = || Interval::new(commit_time, Timestamp::MAX).map(ValidTime::Literal);
-    let mut defined_placed: BTreeSet<TableRef> = BTreeSet::new();
+    let mut lowering = Lowering { placed, defined_placed: BTreeSet::new(), commit_time };
     for write in writes {
-        match write {
-            adapter::Write::Define { def, lineage, visibility, uncovered_fields } => {
-                let table = def.table.table_ref();
-                // A table is placed by what it declares and never changes it: a define of a table the head places that
-                // does not repeat the declaration is refused as incompatible, because the catalog keeps the class the
-                // table was declared with, even across a drop.
-                if def.place_by.is_some() || placed(&table) {
-                    let class = def.place_by.as_ref().map_or(rtdb_value::id::PlacementClass::Home, |_|
-                        rtdb_value::id::PlacementClass::PlaceBy { column: rtdb_value::id::KEY_PLACE_COLUMN.into() });
-                    for placed_table in std::iter::once(table.clone()).chain(Index::ALL.map(|kind| kind.of(&def.table))) {
-                        batch = batch.other(EngineOp::Catalog(CatalogEffect::Declare { table: placed_table, change: Declaration::Place(class.clone()) }));
-                    }
-                }
-                if def.place_by.is_some() { defined_placed.insert(table.clone()); }
-                let places_entries = names_place(placed(&table), def.place_by.is_some());
-                batch = batch.other(EngineOp::TypedStorage { table: table.clone(), columns: system_schema() });
-                if let Some(visibility) = visibility {
-                    batch = batch.other(EngineOp::Catalog(CatalogEffect::Declare {
-                        table, change: Declaration::Visibility(visibility.clone()),
-                    }));
-                }
-                for kind in Index::ALL {
-                    batch = batch.other(EngineOp::TypedStorage { table: kind.of(&def.table), columns: index_schema(places_entries) });
-                }
-                let id = cells::definition_id(&def.table);
-                let stored = cells::encode_definition(&lineage.defined(def.clone(), position, uncovered_fields.clone()))?;
-                batch = batch.other(EngineOp::Define { id, cells: StructFields::from([(cells::DEFINITION_CELL.to_owned(), stored)]) });
-            }
-            adapter::Write::Drop(table) => {
-                for dropped in std::iter::once(table.table_ref()).chain(Index::ALL.map(|kind| kind.of(table))) {
-                    batch = batch.other(EngineOp::Catalog(CatalogEffect::Declare { table: dropped, change: Declaration::Drop }));
-                }
-                batch = batch.other(EngineOp::Undefine { id: cells::definition_id(table) });
-            }
-            adapter::Write::Put { table, row } => {
-                let is_placed = names_place(placed(&table.table_ref()), defined_placed.contains(&table.table_ref()));
-                let edit = |valid, cells| RowEdit::Put { valid: Some(valid), cells };
-                let stored = cells::cells(row)?;
-                // An escrowed bound's rows are read by key alone and declare no index (SHARD-v2 R59): a block lies at its own
-                // shard, and no index entry of it lies anywhere else. Escrow state starts at the cut ordered by its fence.
-                batch = if let Some(bound) = BoundRow::of(table, &row.key()) {
-                    batch.other(EngineOp::Bound { row: bound, edit: edit(from_commit()?, stored), placed: is_placed })
-                } else {
-                    let valid = ValidTime::Literal(Interval::from_micros(row.valid.from, valid_end(row.valid.to))?);
-                    let note = Placing { placed: is_placed, permit: None, held: table.is_retention_hold().then_some(row) };
-                    rtdb_typed_engine::seek::put_row(batch, table, row, edit(valid, stored), note).ok_or_else(invalid_record)?
-                };
-            }
-            adapter::Write::Delete { table, key, valid, units } => {
-                let is_placed = names_place(placed(&table.table_ref()), defined_placed.contains(&table.table_ref()));
-                let valid = match valid {
-                    adapter::DeleteValidTime::FromCommit => Some(from_commit()?),
-                    adapter::DeleteValidTime::All => Some(ValidTime::Literal(Interval::ALL)),
-                    adapter::DeleteValidTime::Interval(valid) =>
-                        Some(ValidTime::Literal(Interval::from_micros(valid.from, valid_end(valid.to))?)),
-                };
-                let edit = RowEdit::Delete { valid, units: units.clone() };
-                // A bound row has no index entry to end (SHARD-v2 R59), as its put writes none.
-                batch = if let Some(bound) = BoundRow::of(table, key) {
-                    batch.other(EngineOp::Bound { row: bound, edit, placed: is_placed })
-                } else {
-                    let note = Placing { placed: is_placed, ..Placing::default() };
-                    rtdb_typed_engine::seek::remove_row(batch, table, key, false, units, edit, note).ok_or_else(invalid_record)?
-                };
-            }
-            adapter::Write::Erase { table, key, permit, units, versions, ends_visible, expiries } => {
-                let is_placed = names_place(placed(&table.table_ref()), defined_placed.contains(&table.table_ref()));
-                let digests = units.iter().map(|unit| rtdb_value::key_id::KeyId::of(unit).0);
-                batch = erase_posted(batch, table, key, digests, versions, expiries, Some(*permit), *ends_visible, is_placed)?;
-            }
-            adapter::Write::SetGlobal { .. } | adapter::Write::InstantSeries(_) => {}
-            adapter::Write::EndExpiries { table, key, expiries } => {
-                let is_placed = names_place(placed(&table.table_ref()), defined_placed.contains(&table.table_ref()));
-                for entry in rtdb_typed_engine::seek::expiry_ends(table, key, expiries) {
-                    batch = batch.entry(entry, Placing { placed: is_placed, ..Placing::default() });
-                }
-            }
-            adapter::Write::FoldExpired { table, place, projection, events } => {
-                batch = batch.other(EngineOp::FoldExpired { table: table.clone(), place: place.clone(), projection: *projection, events: events.clone() });
-            }
-        }
+        batch = lowering.lower_write(batch, write)?;
     }
     Ok(batch)
+}
+
+/// The head's placement, extended by preceding definitions of this batch.
+struct Lowering<'p> {
+    placed: &'p dyn Fn(&TableRef) -> bool,
+    defined_placed: BTreeSet<TableRef>,
+    commit_time: Timestamp,
+}
+
+impl Lowering<'_> {
+    fn is_placed(&self, table: &TableName) -> bool {
+        let table = table.table_ref();
+        names_place((self.placed)(&table), self.defined_placed.contains(&table))
+    }
+
+    fn from_commit(&self) -> Result<ValidTime> {
+        Interval::new(self.commit_time, Timestamp::MAX).map(ValidTime::Literal)
+    }
+
+    fn lower_write<'a>(&mut self, batch: TypedBatch<'a>, write: &'a adapter::Write) -> Result<TypedBatch<'a>> {
+        match write {
+            adapter::Write::Define { def, lineage, visibility, uncovered_fields } =>
+                self.lower_definition(batch, def, lineage, visibility.as_ref(), uncovered_fields),
+            adapter::Write::Drop(table) => Ok(Self::lower_drop(batch, table)),
+            adapter::Write::Put { table, row } => self.lower_put(batch, table, row),
+            adapter::Write::Delete { table, key, valid, units } => self.lower_delete(batch, table, key, valid, units),
+            adapter::Write::Erase { table, key, permit, units, versions, ends_visible, expiries } =>
+                erase_posted(batch, table, key, units.iter().map(|unit| rtdb_value::key_id::KeyId::of(unit).0),
+                    versions, expiries, Some(*permit), *ends_visible, self.is_placed(table)),
+            adapter::Write::SetGlobal { .. } | adapter::Write::InstantSeries(_) => Ok(batch),
+            adapter::Write::EndExpiries { table, key, expiries } => Ok(self.lower_expiries(batch, table, key, expiries)),
+            adapter::Write::FoldExpired { table, place, projection, events } => Ok(batch.other(EngineOp::FoldExpired {
+                table: table.clone(), place: place.clone(), projection: *projection, events: events.clone(),
+            })),
+        }
+    }
+
+    fn placement_class(placement: lowering_w35_step::TablePlacement) -> Option<rtdb_value::id::PlacementClass> {
+        use lowering_w35_step::TablePlacement;
+        match placement {
+            TablePlacement::Unplaced => None,
+            TablePlacement::Home => Some(rtdb_value::id::PlacementClass::Home),
+            TablePlacement::ByKey => Some(rtdb_value::id::PlacementClass::PlaceBy {
+                column: rtdb_value::id::KEY_PLACE_COLUMN.into(),
+            }),
+        }
+    }
+
+    fn lower_definition<'a>(
+        &mut self, mut batch: TypedBatch<'a>, def: &TableDef, lineage: &adapter::Lineage,
+        visibility: Option<&rtdb_domain::scope::ScopeTagColumn>, uncovered_fields: &BTreeSet<String>,
+    ) -> Result<TypedBatch<'a>> {
+        let position = batch.position();
+        let table = def.table.table_ref();
+        // A table is placed by what it declares and never changes it: a define of a table the head places that
+        // does not repeat the declaration is refused as incompatible, because the catalog keeps the class the
+        // table was declared with, even across a drop.
+        let declared = def.place_by.is_some();
+        let placement = lowering_w35_step::table_placement((self.placed)(&table), declared);
+        let class = Self::placement_class(placement);
+        let places_entries = class.is_some();
+        if let Some(class) = class {
+            for placed_table in std::iter::once(table.clone()).chain(Index::ALL.map(|kind| kind.of(&def.table))) {
+                batch = batch.other(EngineOp::Catalog(CatalogEffect::Declare { table: placed_table, change: Declaration::Place(class.clone()) }));
+            }
+        }
+        if declared { self.defined_placed.insert(table.clone()); }
+        batch = batch.other(EngineOp::TypedStorage { table: table.clone(), columns: system_schema() });
+        if let Some(visibility) = visibility {
+            batch = batch.other(EngineOp::Catalog(CatalogEffect::Declare {
+                table, change: Declaration::Visibility(visibility.clone()),
+            }));
+        }
+        for kind in Index::ALL {
+            batch = batch.other(EngineOp::TypedStorage { table: kind.of(&def.table), columns: index_schema(places_entries) });
+        }
+        let id = cells::definition_id(&def.table);
+        let stored = cells::encode_definition(&lineage.defined(def.clone(), position, uncovered_fields.clone()))?;
+        batch = batch.other(EngineOp::Define { id, cells: StructFields::from([(cells::DEFINITION_CELL.to_owned(), stored)]) });
+        Ok(batch)
+    }
+
+    fn lower_drop<'a>(mut batch: TypedBatch<'a>, table: &TableName) -> TypedBatch<'a> {
+        for dropped in std::iter::once(table.table_ref()).chain(Index::ALL.map(|kind| kind.of(table))) {
+            batch = batch.other(EngineOp::Catalog(CatalogEffect::Declare { table: dropped, change: Declaration::Drop }));
+        }
+        batch.other(EngineOp::Undefine { id: cells::definition_id(table) })
+    }
+
+    fn lower_put<'a>(&self, batch: TypedBatch<'a>, table: &TableName, row: &'a typed::Row) -> Result<TypedBatch<'a>> {
+        let is_placed = self.is_placed(table);
+        let edit = |valid, cells| RowEdit::Put { valid: Some(valid), cells };
+        let stored = cells::cells(row)?;
+        // An escrowed bound's rows are read by key alone and declare no index (SHARD-v2 R59): a block lies at its own
+        // shard, and no index entry of it lies anywhere else. Escrow state starts at the cut ordered by its fence.
+        let batch = if let Some(bound) = BoundRow::of(table, &row.key()) {
+            batch.other(EngineOp::Bound { row: bound, edit: edit(self.from_commit()?, stored), placed: is_placed })
+        } else {
+            let valid = ValidTime::Literal(Interval::from_micros(row.valid.from, valid_end(row.valid.to))?);
+            let note = Placing { placed: is_placed, permit: None, held: table.is_retention_hold().then_some(row) };
+            rtdb_typed_engine::seek::put_row(batch, table, row, edit(valid, stored), note).ok_or_else(invalid_record)?
+        };
+        Ok(batch)
+    }
+
+    fn lower_delete<'a>(
+        &self, batch: TypedBatch<'a>, table: &TableName, key: &[u8], valid: &adapter::DeleteValidTime,
+        units: &BTreeSet<Vec<u8>>,
+    ) -> Result<TypedBatch<'a>> {
+        let is_placed = self.is_placed(table);
+        let valid = match valid {
+            adapter::DeleteValidTime::FromCommit => Some(self.from_commit()?),
+            adapter::DeleteValidTime::All => Some(ValidTime::Literal(Interval::ALL)),
+            adapter::DeleteValidTime::Interval(valid) =>
+                Some(ValidTime::Literal(Interval::from_micros(valid.from, valid_end(valid.to))?)),
+        };
+        let edit = RowEdit::Delete { valid, units: units.clone() };
+        // A bound row has no index entry to end (SHARD-v2 R59), as its put writes none.
+        let batch = if let Some(bound) = BoundRow::of(table, key) {
+            batch.other(EngineOp::Bound { row: bound, edit, placed: is_placed })
+        } else {
+            let note = Placing { placed: is_placed, ..Placing::default() };
+            rtdb_typed_engine::seek::remove_row(batch, table, key, false, units, edit, note).ok_or_else(invalid_record)?
+        };
+        Ok(batch)
+    }
+
+    fn lower_expiries<'a>(
+        &self, mut batch: TypedBatch<'a>, table: &TableName, key: &[u8], expiries: &BTreeSet<i64>,
+    ) -> TypedBatch<'a> {
+        let is_placed = self.is_placed(table);
+        for entry in rtdb_typed_engine::seek::expiry_ends(table, key, expiries) {
+            batch = batch.entry(entry, Placing { placed: is_placed, ..Placing::default() });
+        }
+        batch
+    }
 }
 
 /// `batch`, then the erase of exactly `versions` of the row at storage key `key`. The entries under `digests`, those of its

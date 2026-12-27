@@ -21,6 +21,20 @@ pub open spec fn end_of(to: Option<i64>) -> i64 {
 
 }
 
+/// A definition that omits an existing placement must declare Home so the catalog detects the conflict.
+pub(super) enum TablePlacement { Unplaced, Home, ByKey }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is ByKey) <==> declared,
+    (out is Home) <==> (!declared && head),
+    (out is Unplaced) <==> !placed_by(head, declared),
+))]
+pub(super) fn table_placement(head: bool, declared: bool) -> TablePlacement {
+    if declared { TablePlacement::ByKey }
+    else if head { TablePlacement::Home }
+    else { TablePlacement::Unplaced }
+}
+
 /// Whether the rows and entries of a table name their place.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == placed_by(head, defined)))]
 pub(super) fn names_place(head: bool, defined: bool) -> bool {

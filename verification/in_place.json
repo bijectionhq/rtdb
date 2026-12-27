@@ -104989,6 +104989,7 @@
         "rtdb_tx::transact::adapter_resolve::lowering::lowering_step::parent_key": "rust/crates/tx/src/transact/adapter_resolve/lowering_step.rs",
         "rtdb_tx::transact::adapter_resolve::lowering::lowering_step::permanent": "rust/crates/tx/src/transact/adapter_resolve/lowering_step.rs",
         "rtdb_tx::transact::adapter_resolve::lowering::lowering_step::zero_grant": "rust/crates/tx/src/transact/adapter_resolve/lowering_step.rs",
+        "rtdb_tx::transact::adapter_resolve::lowering::lowering_w35_step::table_placement": "rust/crates/tx/src/transact/adapter_resolve/lowering/lowering_w35_step.rs",
         "rtdb_tx::transact::adapter_resolve::lowering::lowering_w35_step::named_source": "rust/crates/tx/src/transact/adapter_resolve/lowering/lowering_w35_step.rs",
         "rtdb_tx::transact::adapter_resolve::lowering::lowering_w35_step::names_place": "rust/crates/tx/src/transact/adapter_resolve/lowering/lowering_w35_step.rs",
         "rtdb_tx::transact::adapter_resolve::lowering::lowering_w35_step::valid_end": "rust/crates/tx/src/transact/adapter_resolve/lowering/lowering_w35_step.rs",
@@ -105602,6 +105603,12 @@
         "rtdb_tx::unexplained::unexplained_step::tally": "rust/crates/tx/src/unexplained_step.rs"
       },
       "controls": {
+        "tx_table_placement": {
+          "function": "rtdb_tx::transact::adapter_resolve::lowering::lowering_w35_step::table_placement",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/lowering/lowering_w35_step.rs",
+          "find": "else if head { TablePlacement::Home }",
+          "replace": "else if head { TablePlacement::Unplaced }"
+        },
         "tx_arm_fields": {
           "function": "rtdb_tx::family::request::recorded::recorded_step::arm_fields",
           "file": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",

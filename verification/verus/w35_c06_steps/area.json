@@ -20,6 +20,7 @@
     "proof::prepared_w35_step::edge_rounding": "rust/crates/geometry/src/predicates/prepared/prepared_w35_step.rs",
     "proof::refusal_w35_step::ground": "rust/crates/log/src/refusal/refusal_w35_step.rs",
     "proof::refusal_w35_step::denied_operation": "rust/crates/log/src/refusal/refusal_w35_step.rs",
+    "proof::lowering_w35_step::table_placement": "rust/crates/tx/src/transact/adapter_resolve/lowering/lowering_w35_step.rs",
     "proof::lowering_w35_step::names_place": "rust/crates/tx/src/transact/adapter_resolve/lowering/lowering_w35_step.rs",
     "proof::lowering_w35_step::valid_end": "rust/crates/tx/src/transact/adapter_resolve/lowering/lowering_w35_step.rs",
     "proof::lowering_w35_step::named_source": "rust/crates/tx/src/transact/adapter_resolve/lowering/lowering_w35_step.rs",
@@ -37,6 +38,23 @@
     "proof::laws::an_undated_disposal_waits_for_none": "verification/verus/w35_c06_steps/laws.rs"
   },
   "controls": {
+    "tx_table_placement": {
+      "defect": "A definition that omits an existing placement bypasses the catalog conflict.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/lowering/lowering_w35_step.rs",
+          "find": "else if head { TablePlacement::Home }",
+          "replace": "else if head { TablePlacement::Unplaced }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/lowering/lowering_w35_step.rs",
+          "function": "table_placement",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w35_c06_prepared_exact_route": {
       "defect": "Reads two points by the edges of the prepared one.",
       "mutate": [

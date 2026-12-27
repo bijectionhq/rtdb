@@ -225,9 +225,9 @@ class TransactionShellTests(ShellCase):
         condition = "a condition holds or fails as its guards do together"
         basis = "the hosted image pass resolves one basis and refuses an ambiguous or regressing edit"
         for law, original, mutant in (
-            (posting, "index::put_row(batch, table, row, edit(valid, stored), note)", "Some(batch)"),
-            (posting, "index::remove_row(batch, table, key, false, units, edit, note)", "Some(batch)"),
-            (posting, "batch = erase_posted(batch, table, key, digests, versions, expiries, Some(*permit), *ends_visible, is_placed)?;", ""),
+            (posting, "rtdb_typed_engine::seek::put_row(batch, table, row, edit(valid, stored), note)", "Some(batch)"),
+            (posting, "rtdb_typed_engine::seek::remove_row(batch, table, key, false, units, edit, note)", "Some(batch)"),
+            (posting, "versions, expiries, Some(*permit), *ends_visible, self.is_placed(table)", "versions, expiries, None, *ends_visible, self.is_placed(table)"),
             (edges, "changes.images.push((Version(image.at),", "changes.images.push((since,"),
             (edges, "else { return Ok(false); };\n    for image in images", "else { return Ok(true); };\n    for image in images"),
             (told, "Masks::read(left(erasures.slot(&table, event.iid, source.time, source.version, source.ordinal)))", "Masks::read(Left::Whole)"),
@@ -3807,7 +3807,8 @@ class TransactionShellTests(ShellCase):
              'if self.place_by != current.place_by { return Err(format!("Table {table} cannot change how it is placed")); }',
              ("", 'if false { return Err(format!("Table {table} cannot change how it is placed")); }')),
             (f"a placed table declares the one catalog placement SQL PLACE BY declares, for itself and each index table ahead of their storage ({v})",
-             "if def.place_by.is_some() || placed(&table) {", ("if placed(&table) {", "if def.place_by.is_some() && false {")),
+             "lowering_w35_step::table_placement((self.placed)(&table), declared)",
+             ("lowering_w35_step::table_placement(false, declared)", "lowering_w35_step::table_placement((self.placed)(&table), false)")),
             (f"a delete of a row of a placed table names its key's place as its locality value ({v})",
              "locality: rtdb_value::place::split_key(key).filter(|_| is_placed).map(|(place, _)| entity_id(place)),",
              ("locality: rtdb_value::place::split_key(key).filter(|_| false).map(|(place, _)| entity_id(place)),",)),

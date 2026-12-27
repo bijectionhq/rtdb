@@ -35144,9 +35144,17 @@ rust/crates/tx/src/transact/adapter_resolve/lowering.rs	entry_op	shell	names eac
 rust/crates/tx/src/transact/adapter_resolve/lowering.rs	erase_posted	shell	Projects version coordinates to EraseMark and forwards the erase to remove_posted, rejecting a missing batch
 rust/crates/tx/src/transact/adapter_resolve/lowering.rs	index_schema	shell	assembles the row reference and optional place column
 rust/crates/tx/src/transact/adapter_resolve/lowering.rs	lower	shell	prepends unit closure and delegates to lower_onto and lowered
+rust/crates/tx/src/transact/adapter_resolve/lowering.rs	lower_definition	shell	Submit the checked placement for the table and indexes before their storage, record visibility and encode the definition at the batch position.
+rust/crates/tx/src/transact/adapter_resolve/lowering.rs	lower_delete	shell	Translate the requested validity to an interval and send the edit to bound storage or seek::remove_row.
+rust/crates/tx/src/transact/adapter_resolve/lowering.rs	lower_drop	shell	Emit table and index drop declarations followed by the registry removal.
+rust/crates/tx/src/transact/adapter_resolve/lowering.rs	lower_expiries	shell	Append the expiry entries returned by seek::expiry_ends with the batch placement.
+rust/crates/tx/src/transact/adapter_resolve/lowering.rs	lower_onto	shell	Thread the batch and its placement declarations through each write in submission order.
+rust/crates/tx/src/transact/adapter_resolve/lowering.rs	lower_put	shell	Encode the row and its validity, routing bound storage directly and indexed storage through seek::put_row.
+rust/crates/tx/src/transact/adapter_resolve/lowering.rs	lower_write	shell	Dispatch each write to its storage handler, forwarding unit digests and the supplied permit to erase_posted.
 rust/crates/tx/src/transact/adapter_resolve/lowering.rs	lowered	shell	Maps each ordered batch step to row_op, entry_op or engine_op and propagates the first error
 rust/crates/tx/src/transact/adapter_resolve/lowering.rs	name_source	shell	copies the source columns and the unit digests of a legal-hold copy into the entry that named_source chose
 rust/crates/tx/src/transact/adapter_resolve/lowering.rs	of	shell	copies the row key when the bound table predicate accepts
+rust/crates/tx/src/transact/adapter_resolve/lowering.rs	placement_class	shell	Encode table_placement as the catalog class or absence of a declaration.
 rust/crates/tx/src/transact/adapter_resolve/lowering.rs	reclaim_effects	shell	sequences the licensed effects and rejects duplicate keys
 rust/crates/tx/src/transact/adapter_resolve/lowering.rs	refusal_accounts	shell	reads parents and builds the map after parent_key and balanced
 rust/crates/tx/src/transact/adapter_resolve/lowering.rs	refusal_delete	shell	checks the empty grant and translates the permitted delete interval
