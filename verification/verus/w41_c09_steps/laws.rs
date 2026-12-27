@@ -50,7 +50,7 @@ proof fn only_a_closing_seal_without_heirs_drops<M, C, S>(
     memo: Option<(M, ended_w41_step::Memo)>, heirs: ended_w41_step::Heirs<C, S>,
 )
     ensures ended_w41_step::told(memo, heirs) == Some(ended_w41_step::End::<M, C, S>::Dropped)
-        ==> memo is Some && memo->0.1 is Empty && heirs is Nobody,
+        ==> memo is Some && memo->Some_0.1 is Empty && heirs is Nobody,
 {
 }
 
