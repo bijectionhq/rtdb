@@ -90725,7 +90725,9 @@
         "rtdb_sql::expression::call_step::period_predicate": "rust/crates/sql/src/expression/call_step.rs",
         "rtdb_sql::expression::call_step::range_arguments": "rust/crates/sql/src/expression/call_step.rs",
         "rtdb_sql::expression::call_step::scalar_inputs": "rust/crates/sql/src/expression/call_step.rs",
+        "rtdb_sql::expression::call_step::series_step": "rust/crates/sql/src/expression/call_step.rs",
         "rtdb_sql::expression::call_step::sql_rule": "rust/crates/sql/src/expression/call_step.rs",
+        "rtdb_sql::expression::call_step::temporal_syntax_step": "rust/crates/sql/src/expression/call_step.rs",
         "rtdb_sql::expression::call_step::truth_step": "rust/crates/sql/src/expression/call_step.rs",
         "rtdb_sql::expression::call_step::uri_component": "rust/crates/sql/src/expression/call_step.rs",
         "rtdb_sql::expression::call_step::user_column": "rust/crates/sql/src/expression/call_step.rs",
@@ -90843,6 +90845,7 @@
         "rtdb_sql::sql_step::temporal_precision_unit": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::temporal_target": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::type_name_step": "rust/crates/sql/src/sql_step.rs",
+        "rtdb_sql::sql_step::widening_step": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::window_append_compatible": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::window_argument": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::window_call": "rust/crates/sql/src/sql_step.rs",
@@ -91338,6 +91341,12 @@
           "find": "N::LocalTimestamp => B::LocalTimestamp,",
           "replace": "N::LocalTimestamp => B::CurrentTimestamp,"
         },
+        "sql_local_timestamp_defaults_precision": {
+          "function": "rtdb_sql::expression::call_step::temporal_syntax_step",
+          "file": "rust/crates/sql/src/expression/call_step.rs",
+          "find": "current_timestamp: matches!(name, B::CurrentTimestamp)",
+          "replace": "current_timestamp: matches!(name, B::CurrentTimestamp | B::LocalTimestamp)"
+        },
         "sql_lookup_past_catalog": {
           "function": "rtdb_sql::expression::expression_step::name_binding",
           "file": "rust/crates/sql/src/expression/expression_step.rs",
@@ -91493,6 +91502,12 @@
           "file": "rust/crates/sql/src/expression/expression_step.rs",
           "find": "!quoted && if catalog { parts <= 2 } else { parts == 1 }",
           "replace": "if catalog { parts <= 2 } else { parts == 1 }"
+        },
+        "sql_range_includes_upper_bound": {
+          "function": "rtdb_sql::expression::call_step::series_step",
+          "file": "rust/crates/sql/src/expression/call_step.rs",
+          "find": "Series::Range => false,",
+          "replace": "Series::Range => true,"
         },
         "sql_regex_ignores_case_sensitive": {
           "function": "rtdb_sql::infix_step::regex_flags_step",
@@ -91693,6 +91708,12 @@
           "file": "rust/crates/sql/src/sql_step.rs",
           "find": "DateTimeField::Day => Some(IntervalField::Day)",
           "replace": "DateTimeField::Day | DateTimeField::Week => Some(IntervalField::Day)"
+        },
+        "sql_widening_exchanges_operands": {
+          "function": "rtdb_sql::sql_step::widening_step",
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "        (left_real, right_real)\n",
+          "replace": "        (right_real, left_real)\n"
         },
         "sql_window_append_ignores_keys": {
           "function": "rtdb_sql::sql_step::window_append_compatible",

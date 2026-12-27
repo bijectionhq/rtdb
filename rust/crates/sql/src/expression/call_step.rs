@@ -76,6 +76,64 @@ pub(crate) enum Series {
     GenerateSeries,
 }
 
+/// RANGE always excludes its upper bound. Only a two-argument series needs a default stride.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.0 == if count == 2 { Some(1i64) } else { None },
+    out.1 <==> (series is GenerateSeries && !exclusive),
+))]
+pub(super) fn series_step(series: Series, count: usize, exclusive: bool) -> (Option<i64>, bool) {
+    let stride = if count == 2 { Some(1) } else { None };
+    let inclusive = match series {
+        Series::Range => false,
+        Series::GenerateSeries => !exclusive,
+    };
+    (stride, inclusive)
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum TemporalSyntax {
+    Precision { current_timestamp: bool },
+    DateTrunc,
+    Ordinary,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match name {
+        B::CurrentTimestamp => TemporalSyntax::Precision { current_timestamp: true },
+        B::CurrentTime | B::LocalTime | B::LocalTimestamp => TemporalSyntax::Precision { current_timestamp: false },
+        B::DateTrunc => TemporalSyntax::DateTrunc,
+        _ => TemporalSyntax::Ordinary,
+    },
+))]
+pub(super) fn temporal_syntax_step(name: B) -> TemporalSyntax {
+    match name {
+        B::CurrentTimestamp | B::CurrentTime | B::LocalTime | B::LocalTimestamp =>
+            TemporalSyntax::Precision { current_timestamp: matches!(name, B::CurrentTimestamp) },
+        B::DateTrunc => TemporalSyntax::DateTrunc,
+        _ => TemporalSyntax::Ordinary,
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn series_stride_and_endpoint_are_independent() {
+    assert_eq!(series_step(Series::Range, 2, false), (Some(1), false));
+    assert_eq!(series_step(Series::GenerateSeries, 2, false), (Some(1), true));
+    assert_eq!(series_step(Series::GenerateSeries, 3, true), (None, false));
+    assert_eq!(series_step(Series::GenerateSeries, 3, false), (None, true));
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn only_current_timestamp_can_omit_clock_precision() {
+    assert!(matches!(temporal_syntax_step(B::CurrentTimestamp), TemporalSyntax::Precision { current_timestamp: true }));
+    for clock in [B::CurrentTime, B::LocalTime, B::LocalTimestamp] {
+        assert!(matches!(temporal_syntax_step(clock), TemporalSyntax::Precision { current_timestamp: false }));
+    }
+    assert!(matches!(temporal_syntax_step(B::DateTrunc), TemporalSyntax::DateTrunc));
+    assert!(matches!(temporal_syntax_step(B::Concat), TemporalSyntax::Ordinary));
+}
+
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum ScalarName {
     Builtin(B),

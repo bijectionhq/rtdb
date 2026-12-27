@@ -928,13 +928,10 @@ impl ExpressionBinder<'_, '_> {
     }
 
     fn series(&self, series: Series, mut args: Vec<Expr>) -> Result<Expr> {
-        let inclusive = match series {
-            Series::Range => false,
-            Series::GenerateSeries => !self.state.options.generate_series_end_exclusive,
-        };
-        if args.len() == 2 {
-            args.push(Expr::Literal(Value::I64(1)));
-        }
+        let (stride, inclusive) = call_step::series_step(
+            series, args.len(), self.state.options.generate_series_end_exclusive,
+        );
+        args.extend(stride.map(|value| Expr::Literal(Value::I64(value))));
         args.push(Expr::Literal(Value::Bool(inclusive)));
         call(B::GenerateSeries, args)
     }
@@ -1378,23 +1375,19 @@ fn validate_date_trunc(args: &[ast::CallArg]) -> Result<()> {
 }
 
 fn validate_temporal_function(name: B, args: &[ast::CallArg]) -> Result<()> {
-    let is_precision = |e: &ast::Expr| {
-        matches!(
-            &e.kind,
-            ast::ExprKind::Literal(ast::Literal::Number(text)) if step::precision_ok(text.as_bytes())
-        )
-    };
-    match name {
-        B::CurrentTimestamp | B::CurrentTime | B::LocalTime | B::LocalTimestamp => {
-            let first_unsigned = args.first().map(|arg| matches!(arg, ast::CallArg::Expr(e) if is_precision(e)));
-            if !sql_step::temporal_call_precision_ok(name == B::CurrentTimestamp, first_unsigned) {
+    use call_step::TemporalSyntax;
+    match call_step::temporal_syntax_step(name) {
+        TemporalSyntax::Precision { current_timestamp } => {
+            let first_unsigned = args.first().map(|arg| matches!(
+                arg, ast::CallArg::Expr(ast::Expr { kind: K::Literal(ast::Literal::Number(text)), .. })
+                    if step::precision_ok(text.as_bytes())
+            ));
+            if !sql_step::temporal_call_precision_ok(current_timestamp, first_unsigned) {
                 return Err(error("Temporal precision requires an unsigned integer literal"));
             }
         }
-        B::DateTrunc => {
-            validate_date_trunc(args)?;
-        }
-        _ => {}
+        TemporalSyntax::DateTrunc => validate_date_trunc(args)?,
+        TemporalSyntax::Ordinary => {}
     }
     Ok(())
 }
@@ -1427,12 +1420,11 @@ fn arithmetic_operands(left: Expr, right: Expr) -> Result<(Expr, Expr)> {
     let holds = |expr: &Expr, wanted: fn(&S) -> bool| expr.data_type().legs().iter().any(|leg| matches!(leg, LogicalType::Scalar(scalar) if wanted(scalar)));
     let real: fn(&S) -> bool = |scalar| matches!(scalar, S::F32);
     let integer: fn(&S) -> bool = |scalar| matches!(scalar, S::I8 | S::I16 | S::I32 | S::I64);
-    let ((left_real, left_integer), (right_real, right_integer)) = ((holds(&left, real), holds(&left, integer)), (holds(&right, real), holds(&right, integer)));
-    if !sql_step::arithmetic_needs_real_widening(left_real, left_integer, right_real, right_integer) {
-        return Ok((left, right));
-    }
-    let widened = |expr: Expr, is_real: bool| if is_real { call(B::RealAsDouble, vec![expr]) } else { Ok(expr) };
-    Ok((widened(left, left_real)?, widened(right, right_real)?))
+    let (widen_left, widen_right) = sql_step::widening_step(
+        holds(&left, real), holds(&left, integer), holds(&right, real), holds(&right, integer),
+    );
+    let widened = |expr: Expr, widen: bool| if widen { call(B::RealAsDouble, vec![expr]) } else { Ok(expr) };
+    Ok((widened(left, widen_left)?, widened(right, widen_right)?))
 }
 
 fn negated(expr: Expr) -> Result<Expr> {

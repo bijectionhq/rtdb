@@ -31487,7 +31487,7 @@ rust/crates/sql/src/expression.rs	aggregate_order	shell	Binds keys admitted by a
 rust/crates/sql/src/expression.rs	aggregate_type	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	allocate_symbol	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	argument_usage	shell	Projects interval syntax and renders scalar_inputs refusals before binding arguments
-rust/crates/sql/src/expression.rs	arithmetic_operands	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
+rust/crates/sql/src/expression.rs	arithmetic_operands	shell	Projects REAL and integer membership and applies RealAsDouble to the sides selected by widening_step
 rust/crates/sql/src/expression.rs	bare_scalar_name	shell	Folds the spelling for bare_step and checks the permitted qualification with bare_name_ok
 rust/crates/sql/src/expression.rs	between	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	binary_operator	shell	Converts the absence of a direct plan_operator into the binder's grammar diagnostic.
@@ -31562,7 +31562,7 @@ rust/crates/sql/src/expression.rs	scalar_literal	shell	Calls UUID cast, URI, key
 rust/crates/sql/src/expression.rs	scalar_name	shell	Normalizes identifiers, passes the catalog lookup to call_name, renders the unknown-function error and invokes temporal and arity validation.
 rust/crates/sql/src/expression.rs	scalar_unit	shell	Projects aggregate and modifier facts into scalar_syntax and renders the selected diagnostic
 rust/crates/sql/src/expression.rs	scalar_value	shell	Checks catalog constants before binding arguments and resolves written length units after them
-rust/crates/sql/src/expression.rs	series	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
+rust/crates/sql/src/expression.rs	series	shell	Appends the optional stride and endpoint flag selected by series_step before binding GenerateSeries
 rust/crates/sql/src/expression.rs	setting_call	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	setting_expr	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	sleep_value	shell	Resolves the duration overload and follows sleep_answer to attach, defer or call the effect
@@ -31581,7 +31581,7 @@ rust/crates/sql/src/expression.rs	unary_value	shell	Checks minimum_magnitude bef
 rust/crates/sql/src/expression.rs	validate_arity	shell	Dispatches arity_step to accepts_arity and the SQL diagnostic for that form
 rust/crates/sql/src/expression.rs	validate_date_trunc	shell	Checks argument count, trunc_field and zone_fits in grammar order
 rust/crates/sql/src/expression.rs	validate_in_list_item	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
-rust/crates/sql/src/expression.rs	validate_temporal_function	shell	Projects clock and DATE_TRUNC arguments to precision_ok, temporal_call_precision_ok, accepts_arity, trunc_field and zone_fits and renders the refusals in binding order
+rust/crates/sql/src/expression.rs	validate_temporal_function	shell	Follows temporal_syntax_step to check clock precision or validate DATE_TRUNC arguments in grammar order
 rust/crates/sql/src/expression.rs	variable_children	shell	Enumerates CASE pairs, call expressions and collection items in written order
 rust/crates/sql/src/expression.rs	window_calls	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	with_negation	shell	Applies the NOT constructor through predicate

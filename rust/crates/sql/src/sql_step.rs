@@ -802,6 +802,29 @@ pub(crate) fn arithmetic_needs_real_widening(
     (left_real && right_int) || (left_int && right_real)
 }
 
+/// Widen just the REAL-bearing sides when either can meet an integer on the other side.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.0 <==> (left_real && (right_int || (left_int && right_real))),
+    out.1 <==> (right_real && (left_int || (right_int && left_real))),
+))]
+pub(crate) fn widening_step(left_real: bool, left_int: bool, right_real: bool, right_int: bool) -> (bool, bool) {
+    if arithmetic_needs_real_widening(left_real, left_int, right_real, right_int) {
+        (left_real, right_real)
+    } else {
+        (false, false)
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn mixed_arithmetic_widens_each_real_bearing_side() {
+    assert_eq!(widening_step(true, false, false, true), (true, false));
+    assert_eq!(widening_step(false, true, true, false), (false, true));
+    assert_eq!(widening_step(true, true, true, false), (true, true));
+    assert_eq!(widening_step(true, false, true, false), (false, false));
+    assert_eq!(widening_step(false, true, false, true), (false, false));
+}
+
 /// Apply the sign before narrowing so the magnitude of i64::MIN is legal only under minus.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out matches Some(n) ==> n as int == if negative { -(value as int) } else { value as int },
