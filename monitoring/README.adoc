@@ -36,6 +36,9 @@ With `keepers.metrics` unset, which is the default, no keeper metric leaves its 
 Load both link:rtdb-alerts.yml[the RTDB rules] and link:logkeeper-alerts.yml[the keeper rules] in that workspace, and configure its alert manager with a destination that a person reads.
 The cell module does neither, but its `alert_rules` output is the text of both files.
 Use one workspace per cell, because the keeper rules count zones without regard to the cell.
+Every rule of both files has the label `severity`, so one route of the alert manager can page on `severity="critical"`.
+`critical` means that data, an erase deadline, a key or the service of a database is at stake, and that a person has to act now.
+`warning` means that work is late, slow or refused and that a person has to look at it.
 The group `logkeeper-space` warns before a keeper refuses segments and then appends for want of disk or memory.
 
 Once keepers refuse appends (`LogkeeperAppendsStopped`), two things still help:

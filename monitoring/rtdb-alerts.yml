@@ -3,6 +3,8 @@ groups:
     rules:
       - alert: RtdbMetricsMissing
         expr: absent_over_time(rtdb_allocator_root_memory_limit_bytes{job="rtdb"}[5m])
+        labels:
+          severity: critical
         annotations:
           summary: No RTDB memory budget samples arrived in the last five minutes
       - alert: RtdbPoolSilent
@@ -11,42 +13,60 @@ groups:
           group by (rtdb_cell, rtdb_pool, rtdb_role) (last_over_time(rtdb_allocator_root_memory_limit_bytes{job="rtdb", rtdb_role=~"node|worker|control"}[1h]))
           unless group by (rtdb_cell, rtdb_pool, rtdb_role) (rtdb_allocator_root_memory_limit_bytes{job="rtdb"})
         for: 5m
+        labels:
+          severity: critical
         annotations:
           summary: No node, no worker or no control replica of a pool that sent metrics in the last hour sends any now
       - alert: RtdbIncidentLogged
         expr: increase(rtdb_incident_lines_total{job="rtdb"}[15m]) > 0
+        labels:
+          severity: critical
         annotations:
           summary: The {{ $labels.rtdb_role }} {{ $labels.rtdb_node_id }} logged an incident that a person has to look at. Its log has the line under the logger rtdb.incident, at the level ERROR, with the database and what to do
       - alert: RtdbMemoryBudgetNearLimit
         expr: rtdb_allocator_root_memory_allocated_bytes{job="rtdb"} / rtdb_allocator_root_memory_limit_bytes{job="rtdb"} > 0.9
         for: 10m
+        labels:
+          severity: warning
         annotations:
           summary: The node has held more than 90% of its execution memory budget for 10 minutes
       - alert: RtdbMemoryReservationsRefused
         expr: increase(rtdb_allocator_root_memory_refused_total{job="rtdb"}[10m]) > 0
+        labels:
+          severity: warning
         annotations:
           summary: The node's execution memory budget refused reservations
       - alert: RtdbQueryLatencyHigh
         expr: histogram_quantile(0.99, rate(query_timer_seconds_bucket{job="rtdb"}[5m])) > 10
         for: 15m
+        labels:
+          severity: warning
         annotations:
           summary: The 99th percentile query time has exceeded 10 seconds for 15 minutes
       - alert: RtdbTransactionLatencyHigh
         expr: histogram_quantile(0.99, rate(node_tx_execute_seconds_bucket{job="rtdb"}[5m])) > 5
         for: 15m
+        labels:
+          severity: warning
         annotations:
           summary: The 99th percentile transaction execution time has exceeded 5 seconds for 15 minutes
       - alert: RtdbTransactionErrors
         expr: rate(tx_error_total{job="rtdb"}[5m]) > 1
         for: 10m
+        labels:
+          severity: warning
         annotations:
           summary: Transactions have failed at more than one per second for 10 minutes
       - alert: RtdbConnectionsRefused
         expr: increase(pgwire_connections_refused_total{job="rtdb"}[10m]) > 0 or increase(rtdb_net_accept_refused_permits_total{job="rtdb"}[10m]) > 0
+        labels:
+          severity: warning
         annotations:
           summary: A listener refused connections at its connection limit
       - alert: RtdbKeyHomeSecondaryRepairStuck
         expr: increase(keyhome_secondary_repair_stuck_total{job="rtdb"}[1h]) > 0
+        labels:
+          severity: critical
         annotations:
           summary: A corrupt secondary key-home copy could not be repaired and awaits an operator
       - alert: RtdbKeyHomeSecondarySilent
@@ -56,18 +76,27 @@ groups:
           max by (rtdb_cell) (rtdb_key_home_secondary_silent_seconds{job="rtdb"}) > 45
           or sum by (rtdb_cell) (increase(rtdb_key_home_secondary_failures_total{job="rtdb"}[5m])) > 5
         for: 30s
+        labels:
+          severity: critical
         annotations:
           summary: The key bucket in the recovery region does not answer or refuses requests. No new key is confirmed, so each writer stops at its next keyring (4096 records), segment, flush or start, and a node that restarts does not come up. See dev/architecture/storage.md, Recovery region
       - alert: RtdbServedLogFailing
         # The node's own log of what it served before a segment ended. It stays while the gauge does, so it needs no "for".
         expr: rtdb_served_log_failing_seconds{job="rtdb"} > 60
+        labels:
+          severity: critical
         annotations:
           summary: The served log of node {{ $labels.rtdb_node_id }} (served segment {{ $labels.segment }}) takes no record, so reads of an open segment fail on every database that this node writes, and a write there can answer that its outcome is unknown. If no other node reports it, the node hands its databases over and ends itself within minutes. If it does not, stop the ECS task whose ID is the node ID. If several do, bring their keepers or the head register back and stop none. See monitoring/README.adoc
+      - alert: RtdbWriterKeyStolen
         expr: increase(logkeeper_writer_key_rival_batches_total{job="rtdb"}[1h]) > 0
+        labels:
+          severity: critical
         annotations:
           summary: Two different batches of one segment carry the signature of the same writer key, so the key is in other hands
       - alert: RtdbDestroyedStoreAnswered
         expr: increase(rtdb_destroyed_store_answered_total{job="rtdb"}[1h]) > 0
+        labels:
+          severity: critical
         annotations:
           summary: A keeper store that an operator recorded as destroyed answered, so a declared loss can have given up batches that still exist
       - alert: RtdbHostClockOff
@@ -75,235 +104,343 @@ groups:
         # what no slow round and no allowed keeper error explains, so any value above the bound is a wrong clock.
         expr: max by (instance) (rtdb_host_wall_behind_seconds{job="rtdb"}) > 0.5 or max by (instance) (rtdb_host_wall_ahead_seconds{job="rtdb"}) > 0.5
         for: 5m
+        labels:
+          severity: critical
         annotations:
           summary: The wall clock of a host is more than half a second from the keepers' time
       - alert: RtdbKeeperTimeBeyondReach
         expr: increase(rtdb_keeper_time_beyond_reach_total{job="rtdb"}[15m]) > 0
+        labels:
+          severity: critical
         annotations:
           summary: The keepers agree on a time that is more than ten minutes past what a right clock can tell, and the node refused it. Either two keepers' clocks are wrong together or, right after its start, this node's clock is far behind. Writes that need the keepers' time wait. Compare the clocks before anything is restarted. See monitoring/README.adoc
       - alert: RtdbNodeClockBehind
         expr: increase(rtdb_node_clock_behind_total{job="rtdb"}[15m]) > 0
+        labels:
+          severity: warning
         annotations:
           summary: This node's clock is more than ten minutes behind the keepers' time, so every write on it asks the keepers for its time first and is slower. Repair the time service of the host
       - alert: RtdbWriterEquivocated
         # Two seals of one segment key that cannot lie on one history. The counter is per process, so a restart ends the
         # alert and not the finding: the database stays in quarantine.
         expr: increase(rtdb_writer_equivocated_total{job="rtdb"}[1h]) > 0
+        labels:
+          severity: critical
         annotations:
           summary: A keeper holds a batch that contradicts the writer's under the same segment key, so the key is in other hands or a process acted outside its code. The database is in quarantine
       - alert: RtdbLogHistorySplit
         # The counter rises at each attempt to seal or open the Beacon, so the alert stays while the database meets the votes.
         expr: increase(rtdb_log_history_split_total{job="rtdb"}[1d]) > 0
+        labels:
+          severity: critical
         annotations:
           summary: Two signed votes name two histories of one log segment, so one of their keepers is wrong. The writer stays, and the Beacon that shows the votes is refused. The log line names both keepers, and both signed votes are kept at lineage/<database>/split-history/ until a person removes them
       - alert: RtdbIncidentUnregistered
         # Without it, an incident that no root registered would be counted and told to nobody.
         expr: increase(rtdb_unregistered_incident_total{job="rtdb"}[1h]) > 0
+        labels:
+          severity: warning
         annotations:
           summary: A process raised an incident that has no series of its own, so no other rule can name it. The log line "incident" with registered=false has its kind and code
       - alert: RtdbSeatWithoutKey
         expr: increase(rtdb_seat_without_key_total{job="rtdb"}[5m]) > 0
+        labels:
+          severity: critical
         annotations:
           summary: A node writes a database and cannot read, create or delete its segment keys, and the database stays there
       - alert: RtdbSeatMovedOften
         expr: increase(rtdb_seat_moved_often_total{job="rtdb"}[1h]) > 0
+        labels:
+          severity: warning
         annotations:
           summary: A database moved several times within a day because its nodes cannot use its segment keys, so their access to the key home has to be checked
       - alert: RtdbDatabaseEndDisagrees
         expr: increase(rtdb_database_end_disagrees_total{job="rtdb"}[1h]) > 0
+        labels:
+          severity: critical
         annotations:
           summary: The head of a database contradicts the record of its end, so no pool signs how it ended. Nothing may be deleted because of that database until it is known which of the two is wrong
       - alert: RtdbRestoreUnfinished
         expr: increase(rtdb_restore_unfinished_total{job="rtdb"}[15m]) > 0
+        labels:
+          severity: critical
         annotations:
           summary: A restore is unfinished for more than an hour and its database does not open. The log line names the database, how long the restore waits and the cause of the last error
       - alert: RtdbDropUnfinished
         expr: increase(rtdb_drop_unfinished_total{job="rtdb"}[15m]) > 0
+        labels:
+          severity: warning
         annotations:
           summary: A drop was judged and has not ended its database for more than 30 minutes, and the database stays stopped. The log line names the database, the writer epoch and what to do
       - alert: RtdbSuspensionOutlastsWindow
         # A pass looks at a suspended database once an hour, so the window covers two passes.
         expr: increase(rtdb_suspension_outlasts_window_total{job="rtdb"}[2h]) > 0
+        labels:
+          severity: warning
         annotations:
           summary: A database is suspended for longer than its history window. It serves nobody and keeps its history from the fence of the suspension on. The log line names the database, the writer epoch and the days
       - alert: RtdbKeyBirthsLate
         expr: increase(rtdb_key_births_late_total{job="rtdb"}[15m]) > 0
+        labels:
+          severity: warning
         annotations:
           summary: The control service has not deleted the expired key births of the cell for more than an hour. Check that a control replica runs, that nodes reach it and that it can delete in the control store
       - alert: RtdbDueOverdue
         # A restore has its own alert above. An erase waits lawfully for days and has the next one. The kind unbound tells after a day and then once a week.
         expr: sum by (kind, rtdb_cell, rtdb_pool) (increase(rtdb_due_failures_total{job="rtdb",phase="overdue"}[15m])) > 0
+        labels:
+          severity: warning
         annotations:
           summary: Due work of the kind {{ $labels.kind }} keeps failing, for more than an hour or, for unbound, for more than a day. The warning "A due item escalated" with overdue=true names the database and the last error code, and the RTDB monitoring guide says what to do for each kind
       - alert: RtdbRowDuesLate
         expr: max by (rtdb_cell, rtdb_pool) (rtdb_row_due_late_oldest_age_seconds{job="rtdb",waits="false"}) > 600
         for: 5m
+        labels:
+          severity: warning
         annotations:
           summary: A row deadline, such as a reaction wake or the expiry of a row, is more than ten minutes past its time and has not fired. The warning "A row due is past its time and did not fire" names the database, the table and the last error code
       - alert: RtdbDueShardsIdle
         expr: max by (rtdb_cell, rtdb_pool) (rtdb_due_shards_idle_seconds{job="rtdb"}) > 300
         for: 5m
+        labels:
+          severity: critical
         annotations:
           summary: A node has not worked on due items that it owns for more than five minutes, so no due of them fires, of whatever kind. Check that the node reads the control store, and its logs for "Could not read the due queue's shards"
       - alert: RtdbErasureNearDeadline
         expr: increase(rtdb_erasure_pass_failed_near_deadline_total{job="rtdb"}[15m]) > 0 or increase(rtdb_erasure_pass_contended_total{job="rtdb"}[15m]) > 0
+        labels:
+          severity: critical
         annotations:
           summary: An erase is not finished and its deadline is less than seven days away, has passed or cannot be read
           description: With the code rtdb.multi/erase-birth-under-way, finish the successor of the lost database by repeating its declaration, or let its id be spent. The monitoring guide says how.
       - alert: RtdbRewriteUnaccounted
         expr: increase(rtdb_rewrite_unaccounted_total{job="rtdb"}[15m]) > 0
+        labels:
+          severity: warning
         annotations:
           summary: A live file could not be rewritten because its rows do not account for its record, and an erasure can wait for it
       - alert: RtdbRowsOutsideBounds
         expr: increase(rtdb_rows_outside_bounds_total{job="rtdb"}[1h]) > 0
+        labels:
+          severity: critical
         annotations:
           summary: A file held rows outside the time bounds that it records of a page, so reads may have left them out, or shown rows that one of them ends or erases. The rewrite that found it writes right bounds. The log line names the database, the table, the file and the page, and the RTDB monitoring guide says under "Writer incidents" what to do
       - alert: RtdbUnitsMissed
         expr: increase(rtdb_units_missed_total{job="rtdb"}[1h]) > 0
+        labels:
+          severity: critical
         annotations:
           summary: A file held rows with an erasure unit that its unit filter or unit set leaves out, so an erase of that unit may have passed the file over and its purge receipt may be false. The log line names the database, the table, the file and the units by digest, and the RTDB monitoring guide says under "Writer incidents" what to do
       - alert: RtdbUnreadCell
         expr: increase(rtdb_unread_cell_total{job="rtdb"}[1h]) > 0
+        labels:
+          severity: critical
         annotations:
           summary: A file holds a cell that no reader decodes. The rewrite copies the cell as it is stored, so merges and erases of the other rows go on, and each read of the cell fails. The log line names the database, the table, the file, the page, the row and the column, and the RTDB monitoring guide says under "Writer incidents" what to do
       - alert: RtdbPatchOutgrown
         expr: increase(rtdb_patch_outgrown_total{job="rtdb"}[1h]) > 0
+        labels:
+          severity: warning
         annotations:
           summary: An erase cannot rewrite a page in its place, because the page would be longer without the erased rows, so the erase waits and the rows stay in the file. The log line names the database, the table, the file and the page, and the RTDB monitoring guide says under "Writer incidents" what to do
       - alert: RtdbJobUnusableReply
         expr: increase(rtdb_job_unusable_reply_total{job="rtdb"}[15m]) > 0
+        labels:
+          severity: warning
         annotations:
           summary: A maintenance job got no usable reply from any worker, is asked again only once an hour, and an erasure can wait for it
       - alert: RtdbJobMemory
         # One refusal can come of a busy minute. A job that never fits is refused at each try.
         expr: increase(rtdb_job_memory_total{job="rtdb"}[15m]) > 5
         for: 15m
+        labels:
+          severity: warning
         annotations:
           summary: Maintenance jobs are refused again and again for want of memory. Their table is not compacted, so writes to it can come to be refused as a compaction backlog, and an erasure can wait for it. The log line names the database and the job, and the RTDB monitoring guide says under "Writer incidents" what to do
       - alert: RtdbJobLate
         expr: increase(rtdb_job_late_total{job="rtdb"}[1h]) > 1
+        labels:
+          severity: warning
         annotations:
           summary: Maintenance jobs run past the claims on their uploads and are not published. The log line names the database and the job, and the RTDB monitoring guide says under "Writer incidents" what to look for
       - alert: RtdbSectionUnbuilt
         expr: increase(rtdb_section_unbuilt_total{job="rtdb"}[15m]) > 0
+        labels:
+          severity: warning
         annotations:
           summary: The index sections of a table are not built, so a new index does not become complete and a deployment that stages it waits. The log line names the database, the table and the error code, and the RTDB monitoring guide says under "Writer incidents" what to do
       - alert: RtdbJobUntaken
         # A worker that restarts can miss a pass. Only a pool whose workers all stay away is told of.
         expr: sum by (kind, rtdb_cell, rtdb_pool) (increase(rtdb_job_untaken_total{job="rtdb"}[15m])) > 0
         for: 30m
+        labels:
+          severity: warning
         annotations:
           summary: No worker of a pool takes the {{ $labels.kind }} jobs of its nodes, so they are not done. Compaction jobs also remove erased rows, whose legal deadline runs. The warning "A worker did not take a job; trying the next" names each worker and the error code
       - alert: RtdbMaskingMarkLost
         expr: increase(rtdb_masking_mark_lost_total{job="rtdb"}[1d]) > 0
+        labels:
+          severity: critical
         annotations:
           summary: The masking mark of an erase ledger was lost, and until its writer puts it back the database and every fork of it refuse new readers and new erases. A loss that no writer can decide is counted once by each writer that meets it and stands until a person ends it. The log line says if the ledger only reads as empty, and then nothing is refused
       - alert: RtdbErasedRowsCanShow
         expr: increase(rtdb_erase_ledger_silent_total{job="rtdb"}[1h]) > 0 or increase(rtdb_erasure_ledger_silent_total{job="rtdb"}[1h]) > 0
+        labels:
+          severity: critical
         annotations:
           summary: The erase ledger of a database lost its entries and its mark, so each living descendant can show rows that were erased, and nothing refuses. First end the reads of every descendant that the log line names; a suspension does not end them. The line also names the database and the position of the erase, and says so if the descendants could not be listed. The alert repeats until the entry is back or a person settles the loss. See "A ledger that reads as empty" in dev/architecture/erasure.md
       - alert: RtdbEraseJobUnarmed
         expr: increase(rtdb_erase_job_unarmed_total{job="rtdb"}[1h]) > 0
+        labels:
+          severity: critical
         annotations:
           summary: The control plane does not carry an erase job that a new root of a database owes. Either the root is withheld and the log grows, or commits wait while the writer runs the job itself. The log line names the database and the issuer, and says which. See the monitoring guide
       - alert: RtdbKeptCountLost
         expr: increase(rtdb_kept_count_lost_total{job="rtdb"}[1h]) > 0
+        labels:
+          severity: warning
         annotations:
           summary: A fork recorded an erase of an ancestor after the evidence of some rows was gone, so its totals that keep erased rows stay too low by those rows. Nothing repairs them. The log line names the database and how many rows
       - alert: RtdbTextCountsOutgrown
         expr: increase(rtdb_text_counts_outgrown_total{job="rtdb"}[1h]) > 0
+        labels:
+          severity: warning
         annotations:
           summary: The text indexes of a table count more than the first write of a fork or a restored database may be able to record. Nothing is wrong in this database. In a fork or after a restore, every write to the table can be refused until its text indexes are dropped. The log line names the database and the table
       - alert: RtdbRowExpiryStuck
         expr: increase(rtdb_row_expiry_stuck_total{job="rtdb"}[1h]) > 0
+        labels:
+          severity: warning
         annotations:
           summary: An expired row can not be removed, because its removal alone fits no log record or no memory. No read shows the row, but it stays stored past its lifetime, and the bound that counted it stays charged. The other expired rows are removed. The log line names the database, the table and the reason
       - alert: RtdbBoundSeedStuck
         expr: increase(rtdb_bound_seed_stuck_total{job="rtdb"}[1h]) > 0
+        labels:
+          severity: warning
         annotations:
           summary: A new bound can not count one stored row of its table, because that row alone fits no log record or no memory. The bound does not become ready, and the other bounds go on. The log line names the database, the table, the bound and the reason
       - alert: RtdbRootPageLarge
         expr: increase(rtdb_root_page_large_total{job="rtdb"}[1h]) > 0
+        labels:
+          severity: warning
         annotations:
           summary: The root of a database is large and grows. A schema or statistics page above 480 MiB means that the database stores no root any more, and in the end it takes no write. The log line names the database, the largest section and what makes it smaller, for example RaiseFloor for row addresses and a drop of text indexes for text counts. RaiseFloor also works in a database that refuses writes. If the log line says that the node has no room for the root, give the nodes more memory before the next restart, or the database does not open again. monitoring/README.adoc lists every section, and rtdb_root_section_bytes shows how each grows
       - alert: RtdbOwedEraseRefused
         expr: increase(rtdb_owed_erase_refused_total{job="rtdb"}[1h]) > 0
+        labels:
+          severity: critical
         annotations:
           summary: The stored ledger entry of a committed erase, or a page of it, is lost, damaged or differs from the log, so no writer opens the database until an operator acts. The log line names the database, the position of the erase and what is wrong
       - alert: RtdbErasureBehind
         expr: increase(rtdb_erasure_behind_total{job="rtdb"}[15m]) > 0
+        labels:
+          severity: critical
         annotations:
           summary: The removal of erased rows from the files of a database is projected past its legal deadline, or a table could not be read. The log line names the database, the bytes left, the measured rate, each file that no build could rewrite and each unread table with the deadline
       - alert: RtdbErasureWritesRefused
         expr: increase(rtdb_erasure_throttle_total{job="rtdb"}[5m]) > 0
+        labels:
+          severity: critical
         annotations:
           summary: A database refuses every write but erases, because the removal of erased rows from its files stays behind its legal deadline, or it refuses the writes to a table whose files could not be read since. The log line names the database and such a table
       - alert: RtdbEraseLedgerFilling
         expr: increase(rtdb_erase_ledger_filling_total{job="rtdb"}[1d]) > 0
+        labels:
+          severity: warning
         annotations:
           summary: The erase ledgers of a database and its ancestors fill more than half of domainStorage.eraseLedgerBytes, or more memory than their node has left. Above the setting new erases are refused, and reads go on. The log line names the database
       - alert: RtdbEraseLedgerFull
         expr: increase(rtdb_erase_ledger_full_total{job="rtdb"}[1h]) > 0
+        labels:
+          severity: critical
         annotations:
           summary: An erase was refused because the erase ledgers of its database are full. Nothing was erased, the legal duty to erase stands, and no repeat succeeds until domainStorage.eraseLedgerBytes is raised. The log line names the database and the bytes to set
       - alert: RtdbEraseHistoryTooLong
         expr: increase(rtdb_erase_history_too_long_total{job="rtdb"}[1h]) > 0
+        labels:
+          severity: critical
         annotations:
           summary: An erase was refused because the history of what it names is longer than one erase may read at once. Nothing was erased, the legal duty to erase stands, and no repeat succeeds. The log line names the database and the bytes
       - alert: RtdbErasePageTooLarge
         expr: increase(rtdb_erase_page_too_large_total{job="rtdb"}[1h]) > 0
+        labels:
+          severity: critical
         annotations:
           summary: An erase was refused because a page of a file that it has to go through takes more memory than one erase may hold for a page. Nothing was erased, the legal duty to erase stands, and no repeat succeeds until a merge has rewritten the file. The log line names the database and the bytes
       - alert: RtdbErasePartsStalled
         expr: increase(rtdb_erase_parts_stalled_total{job="rtdb"}[15m]) > 0
+        labels:
+          severity: critical
         annotations:
           summary: A database could not name the rows of an erase of its own or of an ancestor, could not publish the ledger entry of a committed erase, or could not remove copies under a legal hold whose erase never closed. They are still stored, and the database takes no write until it succeeds. For the rows of an erase the legal deadline runs. The log line names the database, which of these it is, the erase and the error code. monitoring/README.adoc says what to do for a code
       - alert: RtdbStoredObjectDamaged
         expr: increase(rtdb_stored_object_damaged_total{job="rtdb"}[1h]) > 0
+        labels:
+          severity: critical
         annotations:
           summary: A data file, a metadata file, a series block or a recovery copy is stored and damaged, so each read that needs it fails, and a recovery point that needs it is not published. The log line names the object, its kind and the error code. A node tells an object once, so the alert ends although the object stays damaged
       - alert: RtdbReceiptDamaged
         expr: increase(rtdb_receipt_damaged_total{job="rtdb"}[1h]) > 0
+        labels:
+          severity: warning
         annotations:
           summary: A lifecycle receipt of the pool does not decode, so the order that it answers gets no answer. The node serves every database. The log line names the receipt by its pool, the time of the order, the principal and the caller's key, and says what makes it readable. No sweep deletes it. If its bytes can't be put back, delete the object once a node starts and does not tell it any more, and not before, because a repeat of the order would then run again
       - alert: RtdbRootObjectDamaged
         expr: increase(rtdb_root_object_damaged_total{job="rtdb"}[1h]) > 0
+        labels:
+          severity: critical
         annotations:
           summary: A root object of a database does not open. The log line says whether the writer recovered from an older root, or whether no writer opens the database until an operator acts
       - alert: RtdbOpenRefused
         # A refusal that lasts counts once in 30 minutes, so the hour bridges the time between.
         expr: increase(rtdb_open_refused_total{job="rtdb"}[1h]) > 0
+        labels:
+          severity: critical
         annotations:
           summary: No writer opens a database, or its loss cannot be declared, or its root gives no fork. Do not reset or drop the database, do not declare a loss because of it, and leave the disks of its keepers as they are. The log line names the database, the reason, the refused record if there is one, and what to do
       - alert: RtdbRecoveryRefused
         # Counted once a minute while it lasts.
         expr: increase(rtdb_recovery_refused_total{job="rtdb"}[5m]) > 0
+        labels:
+          severity: critical
         annotations:
           summary: The writer of a database can not finish its recovery, so the database takes no write until it does. What was acknowledged stays committed. Do not reset or drop the database, do not declare a loss because of it, and leave its objects and the disks of its keepers as they are. The log line names the database, the code of the refusal, whether it can pass by itself, and what to do
       - alert: RtdbLogSpaceRefused
         # Counted about once a minute while it lasts.
         expr: increase(rtdb_log_space_refused_total{job="rtdb"}[5m]) > 0
+        labels:
+          severity: critical
         annotations:
           summary: The writer of a database can not free space in its log, so the database refuses every write once the log is full. What was acknowledged stays committed. Do not reset or drop the database, do not declare a loss because of it, and leave its objects and the disks of its keepers as they are. The log line names the database, the act that is refused or does not end, the code of the refusal, whether it can pass by itself, and what to do
       - alert: RtdbRecoveryShipStalled
         expr: increase(rtdb_recovery_ship_stalled_total{job="rtdb"}[15m]) > 0
+        labels:
+          severity: warning
         annotations:
           summary: A sealed log segment of a database keeps failing to ship to recovery history. Reads and writes go on. The log line names the database, the segment and the error
       - alert: RtdbRecoveryImageNotCovered
         expr: increase(rtdb_recovery_image_not_covered_total{job="rtdb"}[1h]) > 0
+        labels:
+          severity: warning
         annotations:
           summary: No import accepts the recovery image of a database, because an erase of whole rows has no receipt yet. The data is copied, but a loss of the region now can't be recovered until this erase has ended. The log line names the database, its newest such erase and the time by which the last one has to end
       - alert: RtdbCommitTimeAhead
         # Counted with each root, about once a minute while the database takes writes. A database that takes none is told of once.
         expr: increase(rtdb_commit_time_ahead_total{job="rtdb"}[1h]) > 0
+        labels:
+          severity: critical
         annotations:
           summary: The commit times of a database lie more than ten minutes ahead of the keepers' time, because clocks were wrong when it was written to. Stop its writes now. Its history before the first wrong commit is kept only until the commit times have moved on by one history window. The log line names the database and the commit, and the RTDB monitoring guide says under "A database whose commit times lie in the future" what to do
       - alert: RtdbErasureImagesHeldLate
         expr: increase(rtdb_erasure_images_held_late_total{job="rtdb"}[15m]) > 0
+        labels:
+          severity: critical
         annotations:
           summary: A database still stores a root, a page or an upload that an erase covers, and the deadline of the erase is near or has passed. Where a collection pass fails with recovery-point-incomplete, repair the damaged objects that it names, first from the files that a merge read to write them
       - alert: RtdbErasurePostingsHeldLate
         expr: increase(rtdb_erasure_postings_held_late_total{job="rtdb"}[15m]) > 0
+        labels:
+          severity: critical
         annotations:
           summary: The unit postings of an erase are still stored and its deadline is less than seven days away, because databases have not resolved the erase. The log line names them. Open each one or drop it
       - alert: RtdbRecoveryPointLost
@@ -315,77 +452,111 @@ groups:
           summary: A database has no whole recovery point from now on. If its region is lost, its recovery history cannot give it back. Put the bytes of the damaged objects that the log line names back, and the next collection pass makes a new point
       - alert: RtdbErasureAuditFailed
         expr: increase(rtdb_erasure_audit_failed_total{job="rtdb"}[1h]) > 0
+        labels:
+          severity: warning
         annotations:
           summary: The audit after an erase pass still found an erased row. The erase stays pending and its job runs again. The log line names the database, the position of the erase and what the audit reached
       - alert: RtdbErasureReachedAfterPurge
         expr: increase(rtdb_erasure_reached_after_purge_total{job="rtdb"}[1h]) > 0
+        labels:
+          severity: critical
         annotations:
           summary: A row of an erase is still stored although its purge receipt was published, so somebody was told that it is gone
       - alert: RtdbErasureFramesHeldLate
         expr: increase(rtdb_erasure_frames_held_late_total{job="rtdb"}[15m]) > 0
+        labels:
+          severity: critical
         annotations:
           summary: A database still has log frames that an erase covers, and the deadline of the erase is near or has passed
       - alert: RtdbErasureSuspendedSegmentUnread
         expr: increase(rtdb_erasure_suspended_segment_unread_total{job="rtdb"}[15m]) > 0
+        labels:
+          severity: critical
         annotations:
           summary: A suspended database keeps log frames that an erase covers, and the deadline of the erase is near or has passed
       - alert: RtdbErasureSegmentUndropped
         # A pass looks at such a segment once a day, so the window covers two passes.
         expr: increase(rtdb_erasure_segment_undropped_total{job="rtdb"}[2d]) > 0
+        labels:
+          severity: warning
         annotations:
           summary: A log segment that no reader needs is not dropped, so its key lives and the archive of its database keeps growing. The log line names the database and the segment
       - alert: RtdbErasureObjectUnsettled
         expr: increase(rtdb_erasure_object_unsettled_total{job="rtdb"}[1h]) > 0
+        labels:
+          severity: warning
         annotations:
           summary: An object that has to be deleted does not decode, or is gone without a removal, so it and what leads to it stay. The log line names the database and the object
       - alert: RtdbErasureLostObjectNeeded
         expr: increase(rtdb_erasure_lost_object_needed_total{job="rtdb"}[1h]) > 0
+        labels:
+          severity: critical
         annotations:
           summary: The store has lost an object that a root, a fork or a recovery point still needs. Its key is kept, so a restored copy opens. The log line names the database and the object
       - alert: RtdbErasureBirthRecordLost
         # A family can go a day without a collection pass, so the window covers two.
         expr: increase(rtdb_erasure_birth_record_lost_total{job="rtdb"}[2d]) > 0
+        labels:
+          severity: critical
         annotations:
           summary: The store has lost a record of a fork's birth. The files that the fork shares are kept for now. Restore the record before another record of the same birth is lost. The log line names the fork and the record
       - alert: RtdbErasureUploadUnrooted
         # A pass looks at such a file once a day, so the window covers two passes.
         expr: increase(rtdb_erasure_upload_unrooted_total{job="rtdb"}[2d]) > 0
+        labels:
+          severity: warning
         annotations:
           summary: A file that a writer uploaded waits for a root that covers it, a day after its lease ended. It can be the only copy of commits. The log line names the database and the file
       - alert: RtdbErasureDropUnreadableLate
         expr: increase(rtdb_erasure_drop_unreadable_late_total{job="rtdb"}[15m]) > 0
+        labels:
+          severity: critical
         annotations:
           summary: A dropped database is not disposed, and its legal deadline is near, has passed or cannot be read
       - alert: RtdbErasurePunctureLate
         expr: increase(rtdb_erasure_puncture_late_total{job="rtdb"}[15m]) > 0
+        labels:
+          severity: critical
         annotations:
           summary: The keys of an erase were destroyed too late for its legal deadline
       - alert: RtdbErasureReachedPastDeadline
         expr: increase(rtdb_erasure_reached_past_deadline_total{job="rtdb"}[15m]) > 0
+        labels:
+          severity: critical
         annotations:
           summary: A database still reads a file that an erase condemned, and the deadline of the erase has passed
       - alert: RtdbErasureLedgerShort
         expr: increase(rtdb_erasure_ledger_short_total{job="rtdb"}[1h]) > 0
+        labels:
+          severity: critical
         annotations:
           summary: An erase ledger lost an entry or its masking mark, so an erase can be owed that nothing names, and the files its jobs claimed are kept until an operator acts
       - alert: RtdbErasureClosedUnitsShort
         expr: increase(rtdb_erasure_closed_units_short_total{job="rtdb"}[1h]) > 0
+        labels:
+          severity: warning
         annotations:
           summary: The marker of a run of closed units is lost, so nobody can tell which units old erases of a database closed. No further erase of it is retired. The log line names the database
       - alert: RtdbEraseRetirementPending
         expr: max(rtdb_erase_retirement_pending_oldest_age_seconds{job="rtdb"}) > 86400
         for: 1h
+        labels:
+          severity: warning
         annotations:
           summary: An erase stands in its ledger a day after it should have been retired, and every later erase of its database waits behind it. The ledger grows, and at its bound new erases are refused. The log line names the database, the position and what holds it. monitoring/README.adoc says what to do for each
       - alert: RtdbRegionCoverageStale
         # In a cell that ships recovery images. Compare the age with three shipping periods if yours exceeds ten minutes.
         expr: time() - min by (rtdb_cell) (max by (rtdb_cell, database) (rtdb_region_covered_timestamp_seconds{job="rtdb"})) > 1800
         for: 10m
+        labels:
+          severity: critical
         annotations:
           summary: The newest recovery image of a database is more than 30 minutes old, so a region loss would cost every commit since. The label database of the metric names it, and so does the log of the recovery node. The image ends with its window, and after that a region loss would cost the whole database
       - alert: RtdbRegionUncovered
         expr: max by (rtdb_cell, database) (rtdb_region_uncovered_commits{job="rtdb"}) > 0 unless on (rtdb_cell, database) rtdb_region_covered_timestamp_seconds{job="rtdb"}
         for: 30m
+        labels:
+          severity: critical
         annotations:
           summary: The cell ships recovery images but has no valid certified cut of this database, or an open erase of whole rows keeps its copy from being restored (RtdbRecoveryImageNotCovered), so a region loss would cost every commit of it
   - name: rtdb-keepers
@@ -394,6 +565,8 @@ groups:
         # Each keeper is scraped on its own host, so a lost host ends its series and `up` never reads 0.
         expr: last_over_time(up{job="logkeeper"}[1h]) unless on (cell, zone, instance) up{job="logkeeper"}
         for: 5m
+        labels:
+          severity: warning
         annotations:
           summary: A keeper that sent metrics in the last hour sends none now, so its host, its scraper or its path to the receiver is lost
       - alert: RtdbKeepersLostInSeveralZones
@@ -401,5 +574,7 @@ groups:
         # because a keeper that was replaced on purpose looks the same.
         expr: count(count by (zone) (last_over_time(up{job="logkeeper"}[15m]) unless on (cell, zone, instance) up{job="logkeeper"} == 1)) >= 2
         for: 2m
+        labels:
+          severity: critical
         annotations:
           summary: Keepers in two or more zones that answered in the last 15 minutes answer no scrape now, so segments can be without a quorum. The alert ends after 15 minutes although the keepers are still gone
