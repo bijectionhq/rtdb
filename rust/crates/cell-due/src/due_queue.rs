@@ -1739,12 +1739,12 @@ impl DueRegisters<'_> {
         // re-arms, moves and backoff carry that same turn with the occurrence.
         if due_step::advances_archive_turn(matches!(attempt, Attempt::Claim { .. }), work.marker.kind == DueKind::AfterErase, work.marker.id.ends_with("-a")) {
             let invalid = || invalid_key(&work.key());
-            let mut after: crate::due::AfterErase = serde_json::from_str(body.name.as_deref().ok_or_else(invalid)?)
+            let mut after: rtdb_attachment::due::AfterErase = serde_json::from_str(body.name.as_deref().ok_or_else(invalid)?)
                 .map_err(|_| invalid())?;
             if !work.marker.names_after_erase(work.marker.db().ok_or_else(invalid)?, &after) {
                 return Err(invalid());
             }
-            let crate::due::AfterErasePurpose::ReviewArchive { turn } = &mut after.purpose else { return Err(invalid()) };
+            let rtdb_attachment::due::AfterErasePurpose::ReviewArchive { turn } = &mut after.purpose else { return Err(invalid()) };
             *turn = turn.wrapping_add(1);
             body.name = Some(serde_json::to_string(&after).map_err(|_| invalid())?);
         }
