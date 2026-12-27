@@ -53,4 +53,11 @@ pub mod calendar {
 }
 pub mod zone { pub use crate::fixed::FixedOffset; }
 
+#[path = "../../../rust/crates/scalar/src/lex.rs"]
+pub mod lex;
+#[path = "../../../rust/crates/scalar/src/decimal20.rs"]
+pub mod decimal20;
+#[path = "../../../rust/crates/value/src/sql_time/fields.rs"]
+pub mod fields;
+
 fn main() {}

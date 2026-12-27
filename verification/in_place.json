@@ -110171,7 +110171,6 @@
         "rust/crates/value/src/error/public.rs",
         "rust/crates/value/src/error/write_end.rs",
         "rust/crates/value/src/exact_sum.rs",
-        "rust/crates/value/src/sql_time.rs",
         "rust/crates/value/src/time.rs"
       ],
       "left_out": {
@@ -111365,18 +111364,22 @@
         "rtdb_value::spatial_geometry::spatial_geometry_step::is_accuracy": "rust/crates/value/src/spatial_geometry_step.rs",
         "rtdb_value::spatial_geometry::spatial_geometry_step::layout": "rust/crates/value/src/spatial_geometry_step.rs",
         "rtdb_value::spatial_geometry::spatial_geometry_step::tag": "rust/crates/value/src/spatial_geometry_step.rs",
-        "rtdb_value::sql_time::clock_prefix": "rust/crates/value/src/sql_time.rs",
-        "rtdb_value::sql_time::date_prefix": "rust/crates/value/src/sql_time.rs",
-        "rtdb_value::sql_time::digit_follows": "rust/crates/value/src/sql_time.rs",
-        "rtdb_value::sql_time::digits": "rust/crates/value/src/sql_time.rs",
-        "rtdb_value::sql_time::fraction": "rust/crates/value/src/sql_time.rs",
-        "rtdb_value::sql_time::invalid": "rust/crates/value/src/sql_time.rs",
-        "rtdb_value::sql_time::local_of": "rust/crates/value/src/sql_time.rs",
-        "rtdb_value::sql_time::offset": "rust/crates/value/src/sql_time.rs",
-        "rtdb_value::sql_time::one_offset_end": "rust/crates/value/src/sql_time.rs",
-        "rtdb_value::sql_time::one_pair": "rust/crates/value/src/sql_time.rs",
-        "rtdb_value::sql_time::optional_pair": "rust/crates/value/src/sql_time.rs",
-        "rtdb_value::sql_time::same_offset": "rust/crates/value/src/sql_time.rs",
+        "rtdb_value::sql_time::fields::clock_prefix": "rust/crates/value/src/sql_time/fields.rs",
+        "rtdb_value::sql_time::fields::date_prefix": "rust/crates/value/src/sql_time/fields.rs",
+        "rtdb_value::sql_time::fields::digit_follows": "rust/crates/value/src/sql_time/fields.rs",
+        "rtdb_value::sql_time::fields::digits": "rust/crates/value/src/sql_time/fields.rs",
+        "rtdb_value::sql_time::fields::fraction": "rust/crates/value/src/sql_time/fields.rs",
+        "rtdb_value::sql_time::fields::invalid": "rust/crates/value/src/sql_time/fields.rs",
+        "rtdb_value::sql_time::fields::local_of": "rust/crates/value/src/sql_time/fields.rs",
+        "rtdb_value::sql_time::fields::offset": "rust/crates/value/src/sql_time/fields.rs",
+        "rtdb_value::sql_time::fields::one_offset_end": "rust/crates/value/src/sql_time/fields.rs",
+        "rtdb_value::sql_time::fields::one_pair": "rust/crates/value/src/sql_time/fields.rs",
+        "rtdb_value::sql_time::fields::optional_pair": "rust/crates/value/src/sql_time/fields.rs",
+        "rtdb_value::sql_time::fields::same_offset": "rust/crates/value/src/sql_time/fields.rs",
+        "rtdb_value::sql_time::fields::tens": "rust/crates/value/src/sql_time/fields.rs",
+        "rtdb_value::sql_time::fields::timestamp_offset": "rust/crates/value/src/sql_time/fields.rs",
+        "rtdb_value::sql_time::fields::valid_field": "rust/crates/value/src/sql_time/fields.rs",
+        "rtdb_value::sql_time::fields::year_ends_here": "rust/crates/value/src/sql_time/fields.rs",
         "rtdb_value::sql_time::sql_time_step::date_sized": "rust/crates/value/src/sql_time/sql_time_step.rs",
         "rtdb_value::sql_time::sql_time_step::day_exists": "rust/crates/value/src/sql_time/sql_time_step.rs",
         "rtdb_value::sql_time::sql_time_step::day_possible": "rust/crates/value/src/sql_time/sql_time_step.rs",
@@ -111393,10 +111396,6 @@
         "rtdb_value::sql_time::sql_time_w29_step::opens_region": "rust/crates/value/src/sql_time/sql_time_w29_step.rs",
         "rtdb_value::sql_time::sql_time_w29_step::reads_whole": "rust/crates/value/src/sql_time/sql_time_w29_step.rs",
         "rtdb_value::sql_time::sql_time_w29_step::utc_second": "rust/crates/value/src/sql_time/sql_time_w29_step.rs",
-        "rtdb_value::sql_time::tens": "rust/crates/value/src/sql_time.rs",
-        "rtdb_value::sql_time::timestamp_offset": "rust/crates/value/src/sql_time.rs",
-        "rtdb_value::sql_time::valid_field": "rust/crates/value/src/sql_time.rs",
-        "rtdb_value::sql_time::year_ends_here": "rust/crates/value/src/sql_time.rs",
         "rtdb_value::stated::Arriving::step": "rust/crates/value/src/stated.rs",
         "rtdb_value::stated::Stated::arriving": "rust/crates/value/src/stated.rs",
         "rtdb_value::stated::Stated::items": "rust/crates/value/src/stated.rs",
@@ -112938,62 +112937,62 @@
           "replace": "count > MAX_SELECTOR_PLACES + 1"
         },
         "sql_time_clock_needs_what_a_pair_promises": {
-          "function": "rtdb_value::sql_time::clock_prefix",
-          "file": "rust/crates/value/src/sql_time.rs",
+          "function": "rtdb_value::sql_time::fields::clock_prefix",
+          "file": "rust/crates/value/src/sql_time/fields.rs",
           "find": "out matches Some(n) ==> colon_pair(bytes@, *old(end) as int, n) && *final(end) == *old(end) + 3",
           "replace": "out matches Some(n) ==> *final(end) == *old(end) + 3 && *final(end) <= bytes@.len()"
         },
         "sql_time_day_does_not_end_at_24": {
-          "function": "rtdb_value::sql_time::local_of",
-          "file": "rust/crates/value/src/sql_time.rs",
+          "function": "rtdb_value::sql_time::fields::local_of",
+          "file": "rust/crates/value/src/sql_time/fields.rs",
           "find": "date.plus_days(1)",
           "replace": "date.plus_days(0)"
         },
         "sql_time_digits_misses_the_last_pair": {
-          "function": "rtdb_value::sql_time::digits",
-          "file": "rust/crates/value/src/sql_time.rs",
+          "function": "rtdb_value::sql_time::fields::digits",
+          "file": "rust/crates/value/src/sql_time/fields.rs",
           "find": "bytes.len() - 2 < start",
           "replace": "bytes.len() - 2 <= start"
         },
         "sql_time_field_is_refused_by_its_range": {
-          "function": "rtdb_value::sql_time::valid_field",
-          "file": "rust/crates/value/src/sql_time.rs",
+          "function": "rtdb_value::sql_time::fields::valid_field",
+          "file": "rust/crates/value/src/sql_time/fields.rs",
           "find": "Err(TimestampParseError::InvalidField { field, range, value })",
           "replace": "Err(TimestampParseError::InvalidField { field: range, range, value })"
         },
         "sql_time_fraction_keeps_its_places": {
-          "function": "rtdb_value::sql_time::fraction",
-          "file": "rust/crates/value/src/sql_time.rs",
+          "function": "rtdb_value::sql_time::fields::fraction",
+          "file": "rust/crates/value/src/sql_time/fields.rs",
           "find": "    (nanos, end)\n",
           "replace": "    (nanos / 10, end)\n"
         },
         "sql_time_offset_leaves_text_unread": {
-          "function": "rtdb_value::sql_time::offset",
-          "file": "rust/crates/value/src/sql_time.rs",
+          "function": "rtdb_value::sql_time::fields::offset",
+          "file": "rust/crates/value/src/sql_time/fields.rs",
           "find": "if end != bytes.len() {\n        #[cfg",
           "replace": "if end > bytes.len() {\n        #[cfg"
         },
         "sql_time_pair_ends_inside_itself": {
-          "function": "rtdb_value::sql_time::optional_pair",
-          "file": "rust/crates/value/src/sql_time.rs",
+          "function": "rtdb_value::sql_time::fields::optional_pair",
+          "file": "rust/crates/value/src/sql_time/fields.rs",
           "find": "*end = at + 3;",
           "replace": "*end = at + 2;"
         },
         "sql_time_refuses_under_another_code": {
-          "function": "rtdb_value::sql_time::invalid",
-          "file": "rust/crates/value/src/sql_time.rs",
+          "function": "rtdb_value::sql_time::fields::invalid",
+          "file": "rust/crates/value/src/sql_time/fields.rs",
           "find": "Anomaly::from_code(crate::errors::INVALID_TIMESTAMP,",
           "replace": "Anomaly::from_code(crate::errors::INVALID_DATE,"
         },
         "sql_time_west_reads_as_east": {
-          "function": "rtdb_value::sql_time::timestamp_offset",
-          "file": "rust/crates/value/src/sql_time.rs",
+          "function": "rtdb_value::sql_time::fields::timestamp_offset",
+          "file": "rust/crates/value/src/sql_time/fields.rs",
           "find": "if sign == b'-' { -size } else { size }",
           "replace": "if sign == b'-' { size } else { size }"
         },
         "sql_time_year_loses_its_sign": {
-          "function": "rtdb_value::sql_time::date_prefix",
-          "file": "rust/crates/value/src/sql_time.rs",
+          "function": "rtdb_value::sql_time::fields::date_prefix",
+          "file": "rust/crates/value/src/sql_time/fields.rs",
           "find": "Ok((year, month, day, dash + 3))",
           "replace": "Ok((size as i32, month, day, dash + 3))"
         },
@@ -116858,6 +116857,12 @@
           "find": "ConflictKind::ReadExpired => Failed(Transient),",
           "replace": "ConflictKind::ReadExpired => Refused(GuardConflict),",
           "defect": "Calls an expired read a guard conflict instead of a transient failure."
+        },
+        "sql_time_clock_swaps_hours_and_minutes": {
+          "function": "rtdb_value::sql_time::fields::clock_prefix",
+          "file": "rust/crates/value/src/sql_time/fields.rs",
+          "find": "Some(([hour, minute, second, nanos], end))",
+          "replace": "Some(([minute, hour, second, nanos], end))"
         }
       }
     },

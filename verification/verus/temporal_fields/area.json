@@ -2,7 +2,8 @@
   "summary": "Temporal admission checks the calendar, clock fields and UTC offsets against their declared refusal codes.",
   "caller_sources": [
     "rust/crates/value/src/calendar.rs",
-    "rust/crates/value/src/zone.rs"
+    "rust/crates/value/src/zone.rs",
+    "rust/crates/value/src/sql_time.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -19,7 +20,23 @@
     "proof::fixed::FixedOffset::from_seconds": "rust/crates/value/src/zone/fixed.rs",
     "proof::fixed::FixedOffset::seconds": "rust/crates/value/src/zone/fixed.rs",
     "proof::fixed::invalid": "rust/crates/value/src/zone/fixed.rs",
-    "proof::fixed::overflow": "rust/crates/value/src/zone/fixed.rs"
+    "proof::fixed::overflow": "rust/crates/value/src/zone/fixed.rs",
+    "proof::fields::clock_prefix": "rust/crates/value/src/sql_time/fields.rs",
+    "proof::fields::date_prefix": "rust/crates/value/src/sql_time/fields.rs",
+    "proof::fields::digit_follows": "rust/crates/value/src/sql_time/fields.rs",
+    "proof::fields::digits": "rust/crates/value/src/sql_time/fields.rs",
+    "proof::fields::fraction": "rust/crates/value/src/sql_time/fields.rs",
+    "proof::fields::invalid": "rust/crates/value/src/sql_time/fields.rs",
+    "proof::fields::local_of": "rust/crates/value/src/sql_time/fields.rs",
+    "proof::fields::offset": "rust/crates/value/src/sql_time/fields.rs",
+    "proof::fields::one_offset_end": "rust/crates/value/src/sql_time/fields.rs",
+    "proof::fields::one_pair": "rust/crates/value/src/sql_time/fields.rs",
+    "proof::fields::optional_pair": "rust/crates/value/src/sql_time/fields.rs",
+    "proof::fields::same_offset": "rust/crates/value/src/sql_time/fields.rs",
+    "proof::fields::tens": "rust/crates/value/src/sql_time/fields.rs",
+    "proof::fields::timestamp_offset": "rust/crates/value/src/sql_time/fields.rs",
+    "proof::fields::valid_field": "rust/crates/value/src/sql_time/fields.rs",
+    "proof::fields::year_ends_here": "rust/crates/value/src/sql_time/fields.rs"
   },
   "controls": {
     "a_month_too_short_keeps_the_day": {
@@ -239,6 +256,193 @@
         {
           "file": "rust/crates/value/src/zone/fixed.rs",
           "function": "seconds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sql_time_clock_needs_what_a_pair_promises": {
+      "defect": "Sql time clock needs what a pair promises.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/sql_time/fields.rs",
+          "find": "out matches Some(n) ==> colon_pair(bytes@, *old(end) as int, n) && *final(end) == *old(end) + 3",
+          "replace": "out matches Some(n) ==> *final(end) == *old(end) + 3 && *final(end) <= bytes@.len()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/sql_time/fields.rs",
+          "function": "clock_prefix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sql_time_day_does_not_end_at_24": {
+      "defect": "Sql time day does not end at 24.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/sql_time/fields.rs",
+          "find": "date.plus_days(1)",
+          "replace": "date.plus_days(0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/sql_time/fields.rs",
+          "function": "local_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sql_time_digits_misses_the_last_pair": {
+      "defect": "Sql time digits misses the last pair.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/sql_time/fields.rs",
+          "find": "bytes.len() - 2 < start",
+          "replace": "bytes.len() - 2 <= start"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/sql_time/fields.rs",
+          "function": "digits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sql_time_field_is_refused_by_its_range": {
+      "defect": "Sql time field is refused by its range.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/sql_time/fields.rs",
+          "find": "Err(TimestampParseError::InvalidField { field, range, value })",
+          "replace": "Err(TimestampParseError::InvalidField { field: range, range, value })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/sql_time/fields.rs",
+          "function": "valid_field",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sql_time_fraction_keeps_its_places": {
+      "defect": "Sql time fraction keeps its places.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/sql_time/fields.rs",
+          "find": "    (nanos, end)\n",
+          "replace": "    (nanos / 10, end)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/sql_time/fields.rs",
+          "function": "fraction",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sql_time_offset_leaves_text_unread": {
+      "defect": "Sql time offset leaves text unread.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/sql_time/fields.rs",
+          "find": "if end != bytes.len() {\n        #[cfg",
+          "replace": "if end > bytes.len() {\n        #[cfg"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/sql_time/fields.rs",
+          "function": "offset",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sql_time_pair_ends_inside_itself": {
+      "defect": "Sql time pair ends inside itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/sql_time/fields.rs",
+          "find": "*end = at + 3;",
+          "replace": "*end = at + 2;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/sql_time/fields.rs",
+          "function": "optional_pair",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sql_time_refuses_under_another_code": {
+      "defect": "Sql time refuses under another code.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/sql_time/fields.rs",
+          "find": "Anomaly::from_code(crate::errors::INVALID_TIMESTAMP,",
+          "replace": "Anomaly::from_code(crate::errors::INVALID_DATE,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/sql_time/fields.rs",
+          "function": "invalid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sql_time_west_reads_as_east": {
+      "defect": "Sql time west reads as east.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/sql_time/fields.rs",
+          "find": "if sign == b'-' { -size } else { size }",
+          "replace": "if sign == b'-' { size } else { size }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/sql_time/fields.rs",
+          "function": "timestamp_offset",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sql_time_year_loses_its_sign": {
+      "defect": "Sql time year loses its sign.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/sql_time/fields.rs",
+          "find": "Ok((year, month, day, dash + 3))",
+          "replace": "Ok((size as i32, month, day, dash + 3))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/sql_time/fields.rs",
+          "function": "date_prefix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sql_time_clock_swaps_hours_and_minutes": {
+      "defect": "Sql time clock swaps hours and minutes.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/sql_time/fields.rs",
+          "find": "Some(([hour, minute, second, nanos], end))",
+          "replace": "Some(([minute, hour, second, nanos], end))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/sql_time/fields.rs",
+          "function": "clock_prefix",
           "category": "postcondition not satisfied"
         }
       ]
