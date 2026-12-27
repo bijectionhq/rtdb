@@ -8,6 +8,8 @@
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod due_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod due_w33_step;
 
 use rtdb_value::coord::HOME_OWNER;
 use std::collections::{BTreeMap, BTreeSet};
@@ -258,7 +260,7 @@ impl Serialize for ScopeJobDue {
 
 impl<'de> Deserialize<'de> for ScopeJobDue {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> std::result::Result<Self, D::Error> {
-        ScopeJobWire::deserialize(deserializer)?.try_into().map_err(serde::de::Error::custom)
+        ScopeJobWire::deserialize(deserializer)?.scope_job().map_err(serde::de::Error::custom)
     }
 }
 
@@ -272,15 +274,13 @@ impl From<ScopeJobDue> for ScopeJobWire {
     }
 }
 
-impl TryFrom<ScopeJobWire> for ScopeJobDue {
-    type Error = &'static str;
-
-    fn try_from(wire: ScopeJobWire) -> std::result::Result<Self, Self::Error> {
-        let ScopeJobWire { job: ScopeJobKind::HoldFenceClose, owner, database, erase } = wire;
+impl ScopeJobWire {
+    fn scope_job(self) -> std::result::Result<ScopeJobDue, &'static str> {
+        let Self { job: ScopeJobKind::HoldFenceClose, owner, database, erase } = self;
         if !due_step::hold_close_scope(owner, HOME_OWNER, erase) {
             return Err("A hold close must name the issuer's stream and no erase");
         }
-        Ok(Self::HoldFenceClose(HoldFenceClose(database)))
+        Ok(ScopeJobDue::HoldFenceClose(HoldFenceClose(database)))
     }
 }
 
@@ -624,27 +624,15 @@ pub fn derive(input: &DeriveInput, disposition: Disposition) -> DueSet {
         Disposition::Serving | Disposition::Parked => {}
     }
 
-    if input.has_open_erase {
-        items.push(DuePurpose::Erase { due_at_micros: input.erase_due_micros });
-    }
-    if input.needs_collect {
-        items.push(DuePurpose::Collect { due_at_micros: input.collect_due_micros });
-    }
-    if let Some(at_micros) = input.earliest_pin_expiry_micros {
-        items.push(DuePurpose::PinExpiry { at_micros });
-    }
+    items.extend(due_w33_step::owed(input.has_open_erase, DuePurpose::Erase { due_at_micros: input.erase_due_micros }));
+    items.extend(due_w33_step::owed(input.needs_collect, DuePurpose::Collect { due_at_micros: input.collect_due_micros }));
+    items.extend(input.earliest_pin_expiry_micros.map(|at_micros| DuePurpose::PinExpiry { at_micros }));
     if disposition == Disposition::Parked && let Some(at_micros) = input.row_expiry_micros {
         items.push(DuePurpose::RowExpiry { at_micros });
     }
-    if let Some(at_micros) = input.earliest_receipt_reclamation_micros {
-        items.push(DuePurpose::ReceiptReclamation { at_micros });
-    }
-    if input.has_unfinished_erase {
-        items.push(DuePurpose::HeldCopies);
-    }
-    if let Some(app) = &input.app_due {
-        items.push(DuePurpose::App(app.clone()));
-    }
+    items.extend(input.earliest_receipt_reclamation_micros.map(|at_micros| DuePurpose::ReceiptReclamation { at_micros }));
+    items.extend(due_w33_step::owed(input.has_unfinished_erase, DuePurpose::HeldCopies));
+    items.extend(input.app_due.clone().map(DuePurpose::App));
     DueSet::from_iter(items)
 }
 
@@ -660,20 +648,14 @@ pub fn derive_from_reclaim(
         match item {
             rtdb_reclaim::DueItem::Erase { due, .. } => {
                 input.has_open_erase = true;
-                input.erase_due_micros = Some(match input.erase_due_micros {
-                    Some(existing) => existing.min(due.0),
-                    None => due.0,
-                });
+                input.erase_due_micros = Some(due_w33_step::sooner(input.erase_due_micros, due.0));
             }
             rtdb_reclaim::DueItem::Collect { .. } => {
                 input.needs_collect = true;
             }
             rtdb_reclaim::DueItem::Dispose { due, .. } => {
                 let at = due.map_or(0, |ts| ts.0);
-                input.dispose_at_micros = Some(match input.dispose_at_micros {
-                    Some(existing) => existing.min(at),
-                    None => at,
-                });
+                input.dispose_at_micros = Some(due_w33_step::sooner(input.dispose_at_micros, at));
             }
         }
     }

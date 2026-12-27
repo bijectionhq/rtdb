@@ -3,6 +3,7 @@
 use std::borrow::Cow;
 
 use rtdb_value::{
+    decimal_text::DecimalValue,
     error::{Anomaly, Result},
     index_key::{append_scalar, split_ordered_field, split_wide_field},
     logical::LogicalType,
@@ -41,20 +42,28 @@ impl Atom {
     /// The value's place in SQL order, or `None` for a value whose key says nothing about its order.
     pub fn to_order_key(&self) -> Option<OwnedOrderKey> {
         Some(match self {
-            Self::Unordered => return None,
             Self::Null => OrderKey::Null,
             Self::Bool(v) => OrderKey::Bool(*v),
+            Self::Text(s) => OrderKey::Text(Cow::Owned(s.clone())),
+            Self::Binary(b) => OrderKey::Binary(Cow::Owned(b.clone())),
+            Self::Uuid(u) => OrderKey::Uuid(*u),
+            Self::Unordered | Self::Integer(_) | Self::FloatOrder(_) | Self::Decimal128(..) | Self::Day(_)
+            | Self::InstantMicros(_) => return self.measure_order_key(),
+        })
+    }
+
+    /// The place of a number or a time, and `None` for any other value.
+    fn measure_order_key(&self) -> Option<OwnedOrderKey> {
+        Some(match self {
             Self::Integer(v) => OrderKey::Int(*v),
             Self::FloatOrder(bits) => OrderKey::Float(TotalF64::new(float_from_order(*bits))),
             Self::Decimal128(_, scale, coeff) => OrderKey::Decimal {
                 unscaled: DecimalCoeff::I128(*coeff),
                 scale: i32::from(*scale),
             },
-            Self::Text(s) => OrderKey::Text(Cow::Owned(s.clone())),
-            Self::Binary(b) => OrderKey::Binary(Cow::Owned(b.clone())),
-            Self::Uuid(u) => OrderKey::Uuid(*u),
             Self::Day(d) => OrderKey::Day(*d),
             Self::InstantMicros(t) => OrderKey::Instant(Timestamp(*t).into()),
+            Self::Unordered | Self::Null | Self::Bool(_) | Self::Text(_) | Self::Binary(_) | Self::Uuid(_) => return None,
         })
     }
 }
@@ -64,31 +73,49 @@ impl<'a> AtomRef<'a> {
         Some(match value {
             Value::Null | Value::Undefined => Self::Null,
             Value::Bool(value) => Self::Bool(*value),
+            Value::Utf8(value) => Self::Text(value),
+            Value::Binary(value) => Self::Binary(value),
+            Value::Uuid(value) => Self::Uuid(*value),
+            _ => return Self::of_measure(value),
+        })
+    }
+
+    fn of_measure(value: &'a Value) -> Option<Self> {
+        Some(match value {
+            Value::F32(value) => Self::FloatOrder(step::number_atom(f64::from(*value).to_bits())?),
+            Value::F64(value) => Self::FloatOrder(step::number_atom(value.to_bits())?),
+            Value::Decimal(value) => return Self::of_decimal(value),
+            Value::Date(_) | Value::DateDay(_) | Value::DateMilli(_) => Self::Day(value.date_days()?),
+            Value::Timestamp { value, unit, timezone, .. } => {
+                if !declared::instant(*unit, timezone.is_some()) { return None; }
+                Self::InstantMicros(*value)
+            }
+            _ => return Self::of_signed(value),
+        })
+    }
+
+    fn of_decimal(value: &DecimalValue) -> Option<Self> {
+        let coefficient = i128::from_be_bytes(value.unscaled.as_slice().try_into().ok()?);
+        atom::decimal(value.bit_width, value.precision, value.scale, coefficient)
+    }
+
+    fn of_signed(value: &Value) -> Option<Self> {
+        Some(match value {
             Value::I8(value) => Self::Integer((*value).into()),
             Value::I16(value) => Self::Integer((*value).into()),
             Value::I32(value) => Self::Integer((*value).into()),
             Value::I64(value) => Self::Integer((*value).into()),
+            _ => return Self::of_unsigned(value),
+        })
+    }
+
+    fn of_unsigned(value: &Value) -> Option<Self> {
+        Some(match value {
             // SQL reads unsigned storage at its signed width, so the key holds the value that SQL compares.
             Value::U8(value) => Self::Integer((*value as i8).into()),
             Value::U16(value) => Self::Integer((*value as i16).into()),
             Value::U32(value) => Self::Integer((*value as i32).into()),
             Value::U64(value) => Self::Integer((*value as i64).into()),
-            Value::F32(value) => Self::FloatOrder(step::number_atom(f64::from(*value).to_bits())?),
-            Value::F64(value) => Self::FloatOrder(step::number_atom(value.to_bits())?),
-            Value::Utf8(value) => Self::Text(value),
-            Value::Binary(value) => Self::Binary(value),
-            Value::Uuid(value) => Self::Uuid(*value),
-            Value::Decimal(value) => {
-                let coefficient = i128::from_be_bytes(value.unscaled.as_slice().try_into().ok()?);
-                atom::decimal(value.bit_width, value.precision, value.scale, coefficient)?
-            }
-            Value::Date(_) | Value::DateDay(_) | Value::DateMilli(_) => {
-                Self::Day(value.date_days()?)
-            }
-            Value::Timestamp { value, unit, timezone, .. } => {
-                if !declared::instant(*unit, timezone.is_some()) { return None; }
-                Self::InstantMicros(*value)
-            }
             _ => return None,
         })
     }

@@ -5,6 +5,8 @@ mod input_io;
 pub(crate) mod layout;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod merge_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod merge_w33_step;
 mod planner;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -275,6 +277,60 @@ fn event_reservation(memory: &Arc<MemoryBudget>, events: &[PageEvent], multiplie
     memory.reserve(size.checked_mul(multiplier).ok_or_else(|| crate::invalid("Compaction allocation bound overflow"))?)
 }
 
+/// Whether an input has the column `field`.
+fn any_has(inputs: &[InputSegment], field: &str) -> bool {
+    inputs.iter().any(|input| input.data.reader.schema().index_of(field).is_ok())
+}
+
+/// Whether an input tells a redacted row by a leg of its own.
+fn has_redacted_leg(inputs: &[InputSegment]) -> bool {
+    inputs.iter().any(|input| {
+        let schema = input.data.reader.schema();
+        let Ok(op) = schema.field_with_name("op") else { return false };
+        matches!(op.data_type(), DataType::Union(legs, _) if legs.iter().any(|(_, leg)| leg.name() == "redacted"))
+    })
+}
+
+/// The columns that the outputs need to hold every row of the inputs.
+fn merged_schema(job: &CompactionJob, inputs: &[InputSegment]) -> Result<OutputSchema> {
+    let include_admissions = inputs.iter().any(|input| input.data.reader.schema().index_of(rtdb_format::event::WRITE_ADMISSION_FIELD).is_ok());
+    let include_units = any_has(inputs, rtdb_format::event::DELETE_UNITS_FIELD);
+    let include_retry_horizons = merge_w33_step::keeps_retry_horizons(
+        job.table == rtdb_fold_core::temporal::time_map::receipts_table(), any_has(inputs, rtdb_format::event::RETRY_HORIZON_FIELD),
+    );
+    let include_origins = any_has(inputs, rtdb_format::event::EVENT_ORIGIN_FIELD);
+    // Where the layouts of the inputs differ, the output is mixed.
+    let positions = {
+        let mut layouts = inputs.iter().map(InputSegment::position_layout);
+        match layouts.next() {
+            Some(first) if layouts.all(|layout| layout == first) => first,
+            Some(_) => EventPositionLayout::Mixed,
+            None => EventPositionLayout::Unpositioned,
+        }
+    };
+    let redacted_leg = has_redacted_leg(inputs);
+    let put = merged_put_schema(inputs)?.map(Arc::new);
+    Ok(OutputSchema {
+        put, iid_encoding: None, recency: false, include_origins, include_admissions, positions, redacted_leg, include_units,
+        include_retry_horizons,
+    })
+}
+
+/// The place of each input in the order in which a scan prefers them.
+fn precedence_of(inputs: &[InputSegment]) -> Vec<usize> {
+    let mut sources: Vec<_> = inputs.iter().map(|input| input.key.scan_precedence()).enumerate().collect();
+    sources.sort_by(|(_, left), (_, right)| left.cmp(right));
+    let mut priorities: Vec<(usize, usize)> = sources.into_iter().enumerate().map(|(priority, (source, _))| (source, priority)).collect();
+    priorities.sort_unstable();
+    priorities.into_iter().map(|(_, priority)| priority).collect()
+}
+
+/// The sections of the job's table that its outputs derive. An erase that masks a router's model takes its section too.
+fn derived_keys<'a>(projections: &'a Maintained, job: &CompactionJob) -> std::collections::BTreeSet<&'a rtdb_index::section::SectionKey> {
+    let masked = job.mask.as_deref().map(rtdb_fold_persisted::erasure::masked_router_sections).unwrap_or_default();
+    projections.keys.iter().filter(|key| key.table == job.table && !masked.contains(&key.identity)).collect()
+}
+
 /// A merge names its inputs, pages and outputs by place. A row whose place is unknown stops the merge, since it would be lost.
 fn unplaced() -> rtdb_value::error::Anomaly {
     crate::invalid("A merge names an input, a page or an output that its job does not hold")
@@ -331,106 +387,105 @@ impl SegmentCompactor {
         }
     }
 
-    async fn merge_inputs(&self, job: &CompactionJob, basis: &Snapshot, label_column: Option<&str>, spill: &Arc<SpillRegion>,
-        retained_data: &Arc<MemoryBudget>, retained_metadata: &Arc<MemoryBudget>, cancellation: &CancellationToken) -> Result<Merged> {
+    /// Opens one input: its rows, its metadata and the units that it records.
+    async fn open_input(&self, job: &CompactionJob, input: &crate::CompactionInput, spill: &Arc<SpillRegion>,
+        retained_data: &Arc<MemoryBudget>, retained_metadata: &Arc<MemoryBudget>, cancellation: &CancellationToken,
+    ) -> Result<(InputSegment, input_io::InputMetadata)> {
+        if cancellation.is_cancelled() { return Err(crate::closed()); }
+        let key = input.trie().key.clone();
+        let data_key = input.trie().data_key();
+        let meta_key = input.trie().metadata_key();
+        let (data_object, metadata_object) = (input.trie().data_object(), input.metadata_object());
+        let of_data = |error| data_told(&self.store, &data_key, error);
+        let of_metadata = |error| metadata_told(&self.store, &meta_key, error);
+        // An input this node's cache lacks may come whole from a zone peer before the reads below.
+        if let Some(expected) = &data_object {
+            self.store.prefetch_sealed(&data_key, expected).await.map_err(|error| of_data(error.into()))?;
+        }
+        self.store.prefetch_sealed(&meta_key, &metadata_object).await.map_err(|error| of_metadata(error.into()))?;
+        let data_size = u64::try_from(input.trie().data_file_size)
+            .map_err(|_| crate::invalid("A compaction input has no data length"))?;
+        let metadata_size = match metadata_object.length {
+            Some(length) => length,
+            // Older Arrow metadata descriptors can omit the length.
+            None => self.store.head(&meta_key).await?.size,
+        };
+        let data = PrimaryData::cached(&self.store, &data_key, data_object.as_ref(), spill,
+            data_size, &self.memory, retained_data, cancellation, &self.monotonic).await.map_err(of_data)?;
+        let opened = open_metadata(&self.store, &meta_key, &metadata_object, spill,
+            metadata_size, &self.memory, retained_metadata, cancellation, None).await.map_err(of_metadata)?;
+        let memory = Arc::clone(&self.memory);
+        let token = cancellation.clone();
+        let mut data = run_offloaded(self.monotonic.as_ref(), move || data.read(&memory, &token, Ok)).await.map_err(of_data)?;
+        data.hold_to(&opened, &self.memory).map_err(of_data)?;
+        let units = HeldUnits::of(RecordedUnits::read(&job.table, input.trie(), &self.store, &self.memory).await?);
+        Ok((InputSegment {
+            name: input.name(), data_key, key, data, cap: input.cap(), data_digest: input.data_digest(),
+            rows: input.recorded_rows(), units, unread: None,
+        }, opened))
+    }
+
+    /// Opens the inputs one after the other, in the order in which the job names them.
+    async fn open_inputs(&self, job: &CompactionJob, spill: &Arc<SpillRegion>, retained_data: &Arc<MemoryBudget>,
+        retained_metadata: &Arc<MemoryBudget>, cancellation: &CancellationToken,
+    ) -> Result<(Vec<InputSegment>, Vec<input_io::InputMetadata>)> {
         let mut inputs = Vec::new();
         let mut metadata = Vec::new();
         for input in &job.inputs {
-            if cancellation.is_cancelled() { return Err(crate::closed()); }
-            let key = input.trie().key.clone();
-            let data_key = input.trie().data_key();
-            let meta_key = input.trie().metadata_key();
-            let (data_object, metadata_object) = (input.trie().data_object(), input.metadata_object());
-            let of_data = |error| data_told(&self.store, &data_key, error);
-            let of_metadata = |error| metadata_told(&self.store, &meta_key, error);
-            // An input this node's cache lacks may come whole from a zone peer before the reads below.
-            if let Some(expected) = &data_object {
-                self.store.prefetch_sealed(&data_key, expected).await.map_err(|error| of_data(error.into()))?;
-            }
-            self.store.prefetch_sealed(&meta_key, &metadata_object).await.map_err(|error| of_metadata(error.into()))?;
-            let data_size = u64::try_from(input.trie().data_file_size)
-                .map_err(|_| crate::invalid("A compaction input has no data length"))?;
-            let metadata_size = match metadata_object.length {
-                Some(length) => length,
-                // Older Arrow metadata descriptors can omit the length.
-                None => self.store.head(&meta_key).await?.size,
-            };
-            let data = PrimaryData::cached(&self.store, &data_key, data_object.as_ref(), spill,
-                data_size, &self.memory, retained_data, cancellation, &self.monotonic).await.map_err(of_data)?;
-            let opened = open_metadata(&self.store, &meta_key, &metadata_object, spill,
-                metadata_size, &self.memory, retained_metadata, cancellation, None).await.map_err(of_metadata)?;
-            let memory = Arc::clone(&self.memory);
-            let token = cancellation.clone();
-            let mut data = run_offloaded(self.monotonic.as_ref(), move || data.read(&memory, &token, Ok)).await.map_err(of_data)?;
-            data.hold_to(&opened, &self.memory).map_err(of_data)?;
+            let (segment, opened) = self.open_input(job, input, spill, retained_data, retained_metadata, cancellation).await?;
             metadata.push(opened);
-            let units = HeldUnits::of(RecordedUnits::read(&job.table, input.trie(), &self.store, &self.memory).await?);
-            inputs.push(InputSegment {
-                name: input.name(), data_key, key, data, cap: input.cap(), data_digest: input.data_digest(),
-                rows: input.recorded_rows(), units, unread: None,
-            });
+            inputs.push(segment);
         }
-        let include_admissions = inputs.iter().any(|input| input.data.reader.schema().index_of(rtdb_format::event::WRITE_ADMISSION_FIELD).is_ok());
-        let include_units = inputs.iter().any(|input| input.data.reader.schema().index_of(rtdb_format::event::DELETE_UNITS_FIELD).is_ok());
-        let include_retry_horizons = job.table == rtdb_fold_core::temporal::time_map::receipts_table()
-            || inputs.iter().any(|input| input.data.reader.schema().index_of(rtdb_format::event::RETRY_HORIZON_FIELD).is_ok());
-        let include_origins = inputs.iter().any(|input| input.data.reader.schema().index_of(rtdb_format::event::EVENT_ORIGIN_FIELD).is_ok());
-        if inputs.iter().any(|input| input.data.reader.schema().index_of(rtdb_format::event::ENTITY_KEY_FIELD).is_ok()) {
+        Ok((inputs, metadata))
+    }
+
+    /// The index sections that the outputs derive, and the snapshots from which their rows resolve what the inputs lack.
+    fn output_projections<'a>(&'a self, job: &CompactionJob, basis: &'a Snapshot) -> Option<OutputProjections<'a>> {
+        let (projections, storage) = self.projections.as_ref()?;
+        let keys = derived_keys(projections, job);
+        if keys.is_empty() { return None; }
+        let paired = keys.iter().any(|key| !rtdb_index::occupancy::is_occupancy(key));
+        let retained = merge_w33_step::resolves_predecessors(paired, job.horizon.is_some()).then_some((basis, storage));
+        let archived = (paired && job.horizon.is_some() && basis.cold_archive(&job.table).is_some()).then_some((basis, storage));
+        Some(OutputProjections { maintained: projections, keys, retained, archived })
+    }
+
+    /// The output that every merge begins with. One that deals its rows by date closes it empty and opens others beside it.
+    fn first_output(&self, job: &CompactionJob, spill: &Arc<SpillRegion>, initial_recency: Option<CivilDate>, schema: &OutputSchema,
+        label_column: Option<&str>, rebuild: Option<&OutputProjections<'_>>) -> Result<MergeOutput> {
+        let mut initial = MergeOutput::pending(spill.clone(), initial_recency, job.output.part(), schema.clone());
+        initial.label_column = label_column.map(str::to_owned);
+        initial.unit_salt = Some(fresh_unit_salt(&self.store)?);
+        if let Some(projections) = rebuild {
+            let mut sections = crate::key_tables::SectionRuns::derived(&self.memory);
+            for &key in &projections.keys {
+                sections.extend(key.clone(), rtdb_index::section::Section::default())?;
+            }
+            initial.sections = Some(sections);
+        }
+        if merge_step::records_written(job.horizon.is_some(), job.recency_mode == RecencyMode::Partition, job.carries_sections()) {
+            initial.written = Some(crate::key_tables::Written::new(&self.memory));
+        }
+        Ok(initial)
+    }
+
+    async fn merge_inputs(&self, job: &CompactionJob, basis: &Snapshot, label_column: Option<&str>, spill: &Arc<SpillRegion>,
+        retained_data: &Arc<MemoryBudget>, retained_metadata: &Arc<MemoryBudget>, cancellation: &CancellationToken) -> Result<Merged> {
+        let (mut inputs, metadata) = self.open_inputs(job, spill, retained_data, retained_metadata, cancellation).await?;
+        if any_has(&inputs, rtdb_format::event::ENTITY_KEY_FIELD) {
             return Err(crate::invalid("Compaction input carries the retired owned event layout"));
         }
-        let positions = {
-            let mut layouts = inputs.iter().map(InputSegment::position_layout);
-            match layouts.next() {
-                Some(first) if layouts.all(|layout| layout == first) => first,
-                Some(_) => EventPositionLayout::Mixed,
-                None => EventPositionLayout::Unpositioned,
-            }
-        };
         let tasks = planner::plan(&metadata, &job.part)?;
         drop(metadata);
-        let redacted_leg = inputs.iter().any(|input| {
-            let schema = input.data.reader.schema();
-            let Ok(op) = schema.field_with_name("op") else { return false };
-            matches!(op.data_type(), DataType::Union(legs, _) if legs.iter().any(|(_, leg)| leg.name() == "redacted"))
-        });
-        let put = merged_put_schema(&inputs)?.map(Arc::new);
-        let mut sources: Vec<_> = inputs.iter().map(|input| input.key.scan_precedence()).enumerate().collect();
-        sources.sort_by(|(_, left), (_, right)| left.cmp(right));
-        let mut priorities: Vec<(usize, usize)> = sources.into_iter().enumerate().map(|(priority, (source, _))| (source, priority)).collect();
-        priorities.sort_unstable();
-        let source_precedence = priorities.into_iter().map(|(_, priority)| priority).collect();
+        let source_precedence = precedence_of(&inputs);
         let initial_recency = if job.recency_mode == RecencyMode::Partition { None } else { job.output.recency() };
-        let initial_schema = OutputSchema {
-            put, iid_encoding: None, recency: false, include_origins, include_admissions, positions, redacted_leg, include_units,
-            include_retry_horizons,
-        }.with_unit_redaction(job).with_recency_layout(initial_recency);
+        let initial_schema = merged_schema(job, &inputs)?.with_unit_redaction(job).with_recency_layout(initial_recency);
         let retain_multiple = merge_step::retains_tasks(job.recency_mode == RecencyMode::Preserve, tasks.len(), RETAINED_MERGE_TASKS);
         let mut retain = merge_step::retains_pages(initial_schema.supports_retention(), tasks.len(), retain_multiple);
         let plan = MergePlan { tasks, source_precedence };
-        let masked = job.mask.as_deref().map(rtdb_fold_persisted::erasure::masked_router_sections).unwrap_or_default();
-        let rebuild = self.projections.as_ref().and_then(|(projections, storage)| {
-            let keys = projections.keys.iter().filter(|key| key.table == job.table && !masked.contains(&key.identity))
-                .collect::<std::collections::BTreeSet<_>>();
-            if keys.is_empty() { return None; }
-            let paired = keys.iter().any(|key| !rtdb_index::occupancy::is_occupancy(key));
-            let retained = (paired && job.horizon.is_none()).then_some((basis, storage));
-            let archived = (paired && job.horizon.is_some() && basis.cold_archive(&job.table).is_some()).then_some((basis, storage));
-            Some(OutputProjections { maintained: projections, keys, retained, archived })
-        });
+        let rebuild = self.output_projections(job, basis);
         loop {
-            let mut initial = MergeOutput::pending(spill.clone(), initial_recency, job.output.part(), initial_schema.clone());
-            initial.label_column = label_column.map(str::to_owned);
-            initial.unit_salt = Some(fresh_unit_salt(&self.store)?);
-            if let Some(projections) = &rebuild {
-                let mut sections = crate::key_tables::SectionRuns::derived(&self.memory);
-                for &key in &projections.keys {
-                    sections.extend(key.clone(), rtdb_index::section::Section::default())?;
-                }
-                initial.sections = Some(sections);
-            }
-            if merge_step::records_written(job.horizon.is_some(), job.recency_mode == RecencyMode::Partition, job.carries_sections()) {
-                initial.written = Some(crate::key_tables::Written::new(&self.memory));
-            }
+            let mut initial = self.first_output(job, spill, initial_recency, &initial_schema, label_column, rebuild.as_ref())?;
             if !retain {
                 initial.start_spill(&self.memory, cancellation)?;
             }
@@ -601,7 +656,7 @@ impl SegmentCompactor {
             for (segment, page, events) in pages {
                 sources.push((segment, page));
                 marker |= events.iter().any(|event| event.header().op == EventOp::Erase);
-                if job.recency_mode == RecencyMode::Partition || job.horizon.is_some() {
+                if merge_w33_step::notes_erase_times(job.recency_mode == RecencyMode::Partition, job.horizon.is_some()) {
                     for event in events.iter().filter(|event| event.header().op == EventOp::Erase) {
                         if let std::collections::btree_map::Entry::Vacant(entry) = erase_times.entry(same_time_key(event)) {
                             entry.insert((self.memory.reserve(512)?, 0usize));
@@ -614,7 +669,7 @@ impl SegmentCompactor {
             for event in rows.iter().flat_map(|page| &page.events) {
                 if let Some((_, events)) = erase_times.get_mut(&same_time_key(event)) { *events += 1; }
             }
-            erase_times.retain(|_, (_, events)| *events > 1);
+            erase_times.retain(|_, (_, events)| merge_w33_step::is_shared_time(*events));
             // An archived section from before the horizon can assert or retract any version of a row it shares with this
             // task. The merge cannot drop such a version with both of its entries, so the horizon leaves out none of that
             // row. What an erase it read covers still goes: the erase masks both entries, in every section.

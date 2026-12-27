@@ -14,6 +14,9 @@ use tokio::runtime::{Builder, Runtime};
 
 use crate::{images::Roots, site::Medium};
 
+mod client_w33_step;
+use client_w33_step::{binds_host_clock, counted_on};
+
 /// How long the last writer of a database has to be silent before another opening fences it. Must exceed
 /// `logkeeper-local`'s handover poll interval (`20 ms`) so a live holder can yield the keeper cleanly.
 const QUIET: Duration = Duration::from_millis(50);
@@ -64,7 +67,7 @@ pub(crate) struct Stopwatch {
 impl Stopwatch {
     pub(crate) fn now(&self) -> Timestamp {
         let elapsed = self.monotonic.now().saturating_duration_since(self.started);
-        Timestamp(self.from.0.saturating_add_unsigned(u64::try_from(elapsed.as_micros()).unwrap_or(u64::MAX)))
+        Timestamp(counted_on(self.from.0, elapsed.as_micros()))
     }
 }
 
@@ -80,7 +83,7 @@ impl Client {
         medium: &Medium, key: Key32, installation: InstallationId, roots: Arc<Roots>, mut effects: NodePorts,
     ) -> io::Result<Self> {
         let worker = Arc::new(Worker::start()?);
-        if matches!(medium, Medium::Directory(_)) && !effects.monotonic.parallel() {
+        if binds_host_clock(matches!(medium, Medium::Directory(_)), effects.monotonic.parallel()) {
             // `EmbeddedConfig::new` may run outside a Tokio runtime, leaving `Host`'s handle unset so
             // `logkeeper-local`'s handover watcher cannot spawn. Bind the host monotonic clock inside
             // the worker's multi-threaded runtime.

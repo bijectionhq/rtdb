@@ -55,6 +55,8 @@ mod order;
 mod promotion;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod speculation_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod speculation_w33_step;
 
 pub(crate) use self::candidate::{HeadDecision, UnpublishedDecision};
 pub(crate) use self::conflict_window::SnapshotMark;
@@ -238,7 +240,7 @@ impl DecisionSnapshot {
         let cut = self.head.cut();
         let valid_from = rtdb_tx::decide::read_valid_from(&self.head, &kernel);
         let mut keys = dispatch_read_keys(&self.head, &kernel, authority)?;
-        let repair = repair.filter(|(prior, _)| prior.covers_valid_from(valid_from));
+        let repair = usable_repair(repair, valid_from);
         let mut reads = match repair {
             Some((prior, mut missing)) => {
                 missing.extend(keys.iter().filter(|key| !prior.contains(key)).cloned());
@@ -256,22 +258,32 @@ impl DecisionSnapshot {
         let mut needed_armings = false;
         loop {
             self.settle_prefetch_armings(&mut reads, admission, &mut needed_armings).await?;
-            let Some(dispatched) = self.dispatch_prefetch_round(&kernel, &reads, cut, features, claims, authority, visibility, epoch, replays.as_ref())? else {
-                return Ok((reads, None));
-            };
-            let more = match dispatched {
-                Dispatched::NeedReads(more) => more,
-                Dispatched::Decided(prepared) => {
+            let more = match self.dispatch_prefetch_round(&kernel, &reads, cut, features, claims, authority, visibility, epoch, replays.as_ref())? {
+                Some(Dispatched::NeedReads(more)) => more,
+                Some(Dispatched::Decided(prepared)) => {
                     let resolved = self.build_preresolved(prepared, request, &reads, keys, features, authority, visibility, epoch, needed_armings)?;
                     return Ok((reads, resolved));
                 }
-                Dispatched::Answered(_) | Dispatched::NotYet { .. } | Dispatched::Publication(_) => return Ok((reads, None)),
+                None | Some(Dispatched::Answered(_) | Dispatched::NotYet { .. } | Dispatched::Publication(_)) => return Ok((reads, None)),
             };
             keys.extend(more.iter().cloned());
-            if let Some(replays) = &replays { replays.read_pending(buffers, &mut replay_admission).await?; }
+            read_replays(replays.as_ref(), buffers, &mut replay_admission).await?;
             reads = prefetch_from(&self.head, buffers, &more, reads, valid_from, admission).await?;
         }
     }
+}
+
+/// The prior reads and the keys that they miss, where they reach as far back in valid time as the request does.
+fn usable_repair(repair: Option<(ReadSet, BTreeSet<ReadKey>)>, valid_from: Timestamp) -> Option<(ReadSet, BTreeSet<ReadKey>)> {
+    repair.filter(|(prior, _)| prior.covers_valid_from(valid_from))
+}
+
+/// Reads what the replayed answers of a round still miss.
+async fn read_replays(
+    replays: Option<&rtdb_tx::transact::answer_replay::AnswerReplays>, buffers: &Arc<BufferPool>, admission: &mut Admission,
+) -> Result<()> {
+    if let Some(replays) = replays { replays.read_pending(buffers, admission).await?; }
+    Ok(())
 }
 
 /// A passive reader captures the acknowledgement boundary along with the deadline ports.
@@ -610,6 +622,15 @@ impl SpeculativeHead {
         first_ok && self.preresolved_placement_ok(resolved, reads, request, staging_room)
     }
 
+    /// The footprints of the decisions after `mark`, where these alone tell whether reads at `read_at` still stand.
+    fn footprints_since(&self, mark: SnapshotMark, read_at: Cut) -> Option<&FootprintIndex> {
+        let predecessor = self.predecessor();
+        let history = self.conflicts.retained_range(mark, predecessor.basis.position())?;
+        let index = self.conflicts.footprint_index();
+        speculation_w33_step::history_stands(history.len(), read_at == predecessor, index.has_non_home_after(mark.position))
+            .then_some(index)
+    }
+
     fn parallel_receipt_iid(resolved: &PreResolved) -> Option<rtdb_value::id::Iid> {
         let receipts_table = rtdb_fold_core::temporal::time_map::receipts_table();
         resolved.append.write().tables().get(&receipts_table)
@@ -635,11 +656,7 @@ impl SpeculativeHead {
         if !self.parallel_preresolved_eligible(resolved, reads, request, write_ctx, epoch, staging_room) {
             return None;
         }
-        let predecessor = self.predecessor();
-        let history = self.conflicts.retained_range(resolved.mark, predecessor.basis.position())?;
-        if history.len() == 0 && reads.cut() != predecessor { return None; }
-        let index = self.conflicts.footprint_index();
-        if index.has_non_home_after(resolved.mark.position) { return None; }
+        let index = self.footprints_since(resolved.mark, reads.cut())?;
         let namespace = write_ctx.authority.map(|scope| scope.receipt_namespace);
         let identity = TxKey { namespace, key: request.key.clone() };
         if self.is_deciding(&identity) || wave_identities.contains(&identity) { return None; }
@@ -741,30 +758,12 @@ impl SpeculativeHead {
         resident: Option<&HeadState>,
         staging_room: StagingRoom,
     ) -> Result<SpeculationDecision> {
-        if let Some(resident) = resident
-            && (!matches!(request, Request::Router(_) | Request::RouterCalibration(_)) || self.in_flight.entries().back().map_or_else(|| self.durable.cut(), InFlight::cut) != resident.cut())
-        {
-            return Err(order_error("A router decision requires its resident speculative head"));
-        }
+        self.require_resident(request, resident)?;
         context.write.adapter_receipt_retention = self.durable.adapter_receipt_retention();
         context.write.legal_erasure_bound = self.durable.legal_erasure_bound();
 
-        let identity = match request {
-            Request::Write(write) => {
-                let namespace = context.write.authority.map(|authority| authority.receipt_namespace);
-                TxKey { namespace, key: write.key.clone() }
-            }
-            Request::Resolve(resolution) => resolution.retry().0,
-            Request::HeldCopies(record) => record.retry().0,
-            Request::Router(router) => router.retry()?,
-            Request::RouterCalibration(router) => router.retry()?,
-            Request::Publication(_) => {
-                let head = self.durable_read()?;
-                return match dispatch_request(&head, self.durable.memory(), reads, request, context)? {
-                    Dispatched::Publication(decision) => Ok(SpeculationDecision::Publication(decision)),
-                    _ => Err(order_error("Publication dispatch produced a transaction")),
-                };
-            }
+        let Some(identity) = request_identity(request, context.write.authority)? else {
+            return self.decide_publication(request, reads, context);
         };
         if self.is_deciding(&identity) {
             return Err(pending_error());
@@ -772,19 +771,48 @@ impl SpeculativeHead {
         if let Request::Write(write) = request
             && write.validates_only()
         {
-            let position = self.durable.cut().frontier(self.durable.head().applied_version());
-            context.frame = Frame::at(position);
-            let head = self.durable_read()?;
-            return match dispatch_request(&head, self.durable.memory(), reads, request, context)? {
-                Dispatched::Answered(receipt) => Ok(SpeculationDecision::Answer(receipt)),
-                Dispatched::NotYet { retry_after } => Ok(SpeculationDecision::NotYet { retry_after }),
-                Dispatched::NeedReads(keys) => Ok(SpeculationDecision::NeedReads(keys)),
-                Dispatched::Decided(..) | Dispatched::Publication(_) => {
-                    Err(order_error("A validation cannot append"))
-                }
-            };
+            return self.decide_validation(request, reads, context);
         }
+        self.decide_append(identity, request, reads, context, resident, staging_room)
+    }
 
+    /// A router decision reads the head that its caller holds, which is the one after the last decision.
+    fn require_resident(&self, request: &Request, resident: Option<&HeadState>) -> Result<()> {
+        let router = matches!(request, Request::Router(_) | Request::RouterCalibration(_));
+        let last = self.in_flight.entries().back().map(InFlight::cut);
+        let at_last_cut = resident.map(|resident| last.unwrap_or_else(|| self.durable.cut()) == resident.cut());
+        if !speculation_w33_step::resident_stands(router, at_last_cut) {
+            return Err(order_error("A router decision requires its resident speculative head"));
+        }
+        Ok(())
+    }
+
+    fn decide_publication(&self, request: &Request, reads: &ReadSet, context: DecisionContext<'_>) -> Result<SpeculationDecision> {
+        let head = self.durable_read()?;
+        match dispatch_request(&head, self.durable.memory(), reads, request, context)? {
+            Dispatched::Publication(decision) => Ok(SpeculationDecision::Publication(decision)),
+            _ => Err(order_error("Publication dispatch produced a transaction")),
+        }
+    }
+
+    /// Answers a write that only validates, at the durable head.
+    fn decide_validation(&self, request: &Request, reads: &ReadSet, mut context: DecisionContext<'_>) -> Result<SpeculationDecision> {
+        let position = self.durable.cut().frontier(self.durable.head().applied_version());
+        context.frame = Frame::at(position);
+        let head = self.durable_read()?;
+        match dispatch_request(&head, self.durable.memory(), reads, request, context)? {
+            Dispatched::Answered(receipt) => Ok(SpeculationDecision::Answer(receipt)),
+            Dispatched::NotYet { retry_after } => Ok(SpeculationDecision::NotYet { retry_after }),
+            Dispatched::NeedReads(keys) => Ok(SpeculationDecision::NeedReads(keys)),
+            Dispatched::Decided(..) | Dispatched::Publication(_) => Err(order_error("A validation cannot append")),
+        }
+    }
+
+    /// Decides over the speculative head, and prepares what the decision appends.
+    fn decide_append(
+        &self, identity: TxKey, request: &Request, reads: &ReadSet, context: DecisionContext<'_>,
+        resident: Option<&HeadState>, staging_room: StagingRoom,
+    ) -> Result<SpeculationDecision> {
         self.require_append_room()?;
         self.require_after_decided(context.frame.position.0)?;
         let frame = context.frame;
@@ -959,6 +987,18 @@ impl SpeculativeHead {
         self.next_generation();
         order::withdraw_from(&mut self.in_flight, position)
     }
+}
+
+/// The key that a request is decided under. A publication has none: it orders no transaction.
+fn request_identity(request: &Request, authority: Option<WriteAuthority<'_>>) -> Result<Option<TxKey>> {
+    Ok(Some(match request {
+        Request::Write(write) => TxKey { namespace: authority.map(|authority| authority.receipt_namespace), key: write.key.clone() },
+        Request::Resolve(resolution) => resolution.retry().0,
+        Request::HeldCopies(record) => record.retry().0,
+        Request::Router(router) => router.retry()?,
+        Request::RouterCalibration(router) => router.retry()?,
+        Request::Publication(_) => return Ok(None),
+    }))
 }
 
 fn order_error(message: &str) -> Anomaly {

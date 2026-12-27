@@ -1,0 +1,58 @@
+{
+  "summary": "Pure decisions for the clock and the entries of an embedded database.",
+  "caller_sources": [
+    "rust/crates/embedded/src/client.rs",
+    "rust/crates/embedded/src/site.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::client_w33_step::counted_on": "rust/crates/embedded/src/client/client_w33_step.rs",
+    "proof::client_w33_step::binds_host_clock": "rust/crates/embedded/src/client/client_w33_step.rs",
+    "proof::site_w33_step::is_content": "rust/crates/embedded/src/site/site_w33_step.rs",
+    "proof::laws::counting_on_twice_is_counting_on_once": "verification/verus/w33_c08_steps/laws.rs",
+    "proof::laws::a_stopwatch_never_goes_back": "verification/verus/w33_c08_steps/laws.rs",
+    "proof::laws::a_later_start_never_reads_earlier": "verification/verus/w33_c08_steps/laws.rs"
+  },
+  "controls": {
+    "w33_c08_client_counted_on": {
+      "defect": "Starts the time again where it leaves its range.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/client/client_w33_step.rs",
+          "find": "} else { i64::MAX }\n",
+          "replace": "} else { from }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/client/client_w33_step.rs",
+          "function": "counted_on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c08_client_binds_host_clock": {
+      "defect": "Gives a simulated log the clock of the host.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/client/client_w33_step.rs",
+          "find": "    directory && !parallel\n",
+          "replace": "    !parallel\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/client/client_w33_step.rs",
+          "function": "binds_host_clock",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

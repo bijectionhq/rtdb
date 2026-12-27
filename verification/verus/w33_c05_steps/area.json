@@ -1,0 +1,405 @@
+{
+  "summary": "Pure decisions for relational windows, fork ends, recovery reads, feed erases, box relations and witness changes.",
+  "caller_sources": [
+    "rust/crates/typed-memory/src/memory/relations/finish.rs",
+    "rust/crates/value/src/lapse.rs",
+    "rust/crates/writer/src/recovery.rs",
+    "rust/crates/database/src/feeds/adapter_changes.rs",
+    "rust/crates/geometry/src/predicates/box_relation.rs",
+    "rust/crates/tx/src/transact/adapter_resolve/witness.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::finish_step::typed": "rust/crates/typed-memory/src/memory/relations/finish/finish_step.rs",
+    "proof::finish_step::byte_factor": "rust/crates/typed-memory/src/memory/relations/finish/finish_step.rs",
+    "proof::finish_step::int64_sum": "rust/crates/typed-memory/src/memory/relations/finish/finish_step.rs",
+    "proof::finish_step::int64_number": "rust/crates/typed-memory/src/memory/relations/finish/finish_step.rs",
+    "proof::finish_step::slot_of": "rust/crates/typed-memory/src/memory/relations/finish/finish_step.rs",
+    "proof::finish_step::run_end": "rust/crates/typed-memory/src/memory/relations/finish/finish_step.rs",
+    "proof::finish_step::next_rank": "rust/crates/typed-memory/src/memory/relations/finish/finish_step.rs",
+    "proof::lapse_w33_step::issued_micros": "rust/crates/value/src/lapse/lapse_w33_step.rs",
+    "proof::lapse_w33_step::reserved_micros": "rust/crates/value/src/lapse/lapse_w33_step.rs",
+    "proof::lapse_w33_step::before_preparation": "rust/crates/value/src/lapse/lapse_w33_step.rs",
+    "proof::lapse_w33_step::attach_window": "rust/crates/value/src/lapse/lapse_w33_step.rs",
+    "proof::recovery_w33_step::unheld": "rust/crates/writer/src/recovery/recovery_w33_step.rs",
+    "proof::adapter_changes_w33_step::floor_is_known": "rust/crates/database/src/feeds/adapter_changes_w33_step.rs",
+    "proof::adapter_changes_w33_step::reads_erased_row": "rust/crates/database/src/feeds/adapter_changes_w33_step.rs",
+    "proof::adapter_changes_w33_step::reached": "rust/crates/database/src/feeds/adapter_changes_w33_step.rs",
+    "proof::adapter_changes_w33_step::passes_owner": "rust/crates/database/src/feeds/adapter_changes_w33_step.rs",
+    "proof::box_relation_w33_step::boxes_meet": "rust/crates/geometry/src/predicates/box_relation_w33_step.rs",
+    "proof::box_relation_w33_step::covered_by_latitude": "rust/crates/geometry/src/predicates/box_relation_w33_step.rs",
+    "proof::box_relation_w33_step::part_holds": "rust/crates/geometry/src/predicates/box_relation_w33_step.rs",
+    "proof::witness_w33_step::changed_at": "rust/crates/tx/src/transact/adapter_resolve/witness/witness_w33_step.rs",
+    "proof::witness_w33_step::clock_rows": "rust/crates/tx/src/transact/adapter_resolve/witness/witness_w33_step.rs",
+    "proof::laws::a_walk_over_runs_ends": "verification/verus/w33_c05_steps/laws.rs",
+    "proof::laws::a_run_ends_early_only_at_another_value": "verification/verus/w33_c05_steps/laws.rs",
+    "proof::laws::an_unknown_type_meets_only_an_open_demand": "verification/verus/w33_c05_steps/laws.rs",
+    "proof::laws::reservations_end_in_order": "verification/verus/w33_c05_steps/laws.rs",
+    "proof::laws::an_owner_of_all_holds_each_row": "verification/verus/w33_c05_steps/laws.rs"
+  },
+  "controls": {
+    "w33_c05_finish_typed": {
+      "defect": "Text length counts as text.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/relations/finish/finish_step.rs",
+          "find": "Demand::Counted => if text { Typed::Exact }",
+          "replace": "Demand::Counted => if text { Typed::Text }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/relations/finish/finish_step.rs",
+          "function": "typed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c05_finish_byte_factor": {
+      "defect": "A lowercased scalar holds no room for its input.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/relations/finish/finish_step.rs",
+          "find": "if lowercase { 13 }",
+          "replace": "if lowercase { 12 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/relations/finish/finish_step.rs",
+          "function": "byte_factor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c05_finish_int64_sum": {
+      "defect": "A sum below the Int64 range wraps.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/relations/finish/finish_step.rs",
+          "find": "sum >= i64::MIN as i128 && sum <= i64::MAX as i128",
+          "replace": "sum <= i64::MAX as i128"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/relations/finish/finish_step.rs",
+          "function": "int64_sum",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c05_finish_int64_number": {
+      "defect": "The greatest Int64 is refused as a row number.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/relations/finish/finish_step.rs",
+          "find": "number <= i64::MAX as u64",
+          "replace": "number < i64::MAX as u64"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/relations/finish/finish_step.rs",
+          "function": "int64_number",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c05_finish_slot_of": {
+      "defect": "The first measure counts as a key.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/relations/finish/finish_step.rs",
+          "find": "if slot < keys { Slot::Key }",
+          "replace": "if slot <= keys { Slot::Key }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/relations/finish/finish_step.rs",
+          "function": "slot_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c05_finish_run_end": {
+      "defect": "A run leaves out its first row.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/relations/finish/finish_step.rs",
+          "find": "{ start + 1 + alike } else { rows },\n        None => rows,\n    }\n}\n\n/// The dense",
+          "replace": "{ start + alike } else { rows },\n        None => rows,\n    }\n}\n\n/// The dense"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/relations/finish/finish_step.rs",
+          "function": "run_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c05_finish_next_rank": {
+      "defect": "Peers take the rank of the peers before them.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/relations/finish/finish_step.rs",
+          "find": "if before < u64::MAX { before + 1 }",
+          "replace": "if before < u64::MAX { before }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/relations/finish/finish_step.rs",
+          "function": "next_rank",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c05_lapse_issued_micros": {
+      "defect": "A stamp keeps its milliseconds.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/lapse/lapse_w33_step.rs",
+          "find": "Some((issued_millis * 1000) as i64)",
+          "replace": "Some(issued_millis as i64)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/lapse/lapse_w33_step.rs",
+          "function": "issued_micros",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c05_lapse_reserved_micros": {
+      "defect": "A reservation past the range ends at the start of it.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/lapse/lapse_w33_step.rs",
+          "find": "    if end_millis > 9_223_372_036_854_775 {\n        i64::MAX",
+          "replace": "    if end_millis > 9_223_372_036_854_775 {\n        i64::MIN"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/lapse/lapse_w33_step.rs",
+          "function": "reserved_micros",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c05_lapse_before_preparation": {
+      "defect": "A witness at the start of the preparation has not reached it.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/lapse/lapse_w33_step.rs",
+          "find": "(micros as i128) < (began",
+          "replace": "(micros as i128) <= (began"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/lapse/lapse_w33_step.rs",
+          "function": "before_preparation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c05_lapse_attach_window": {
+      "defect": "The end of a key is told as the end of the reservation.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/lapse/lapse_w33_step.rs",
+          "find": "    } else if forgotten {\n        AttachWindow::KeyExpired",
+          "replace": "    } else if forgotten {\n        AttachWindow::ReservationExpired"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/lapse/lapse_w33_step.rs",
+          "function": "attach_window",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c05_recovery_unheld": {
+      "defect": "A punctured segment counts as a failed read.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/recovery/recovery_w33_step.rs",
+          "find": "punctured || lapsed {",
+          "replace": "lapsed {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/recovery/recovery_w33_step.rs",
+          "function": "unheld",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c05_adapter_changes_floor_is_known": {
+      "defect": "A raised floor below the bound counts as the floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_changes_w33_step.rs",
+          "find": "Some(at) => unbounded || at >= floor",
+          "replace": "Some(at) => unbounded || at <= floor"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_changes_w33_step.rs",
+          "function": "floor_is_known",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c05_adapter_changes_reads_erased_row": {
+      "defect": "An erase of another owner's row is read.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_changes_w33_step.rs",
+          "find": "Some(held) => held && at > since",
+          "replace": "Some(_) => at > since"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_changes_w33_step.rs",
+          "function": "reads_erased_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c05_adapter_changes_reached": {
+      "defect": "An erase past the page is named.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_changes_w33_step.rs",
+          "find": "if at <= through { Some(at) } else { None }",
+          "replace": "if at <= through { Some(at) } else { Some(through) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_changes_w33_step.rs",
+          "function": "reached",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c05_adapter_changes_passes_owner": {
+      "defect": "A range that ends in another owner's cells counts as held.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_changes_w33_step.rs",
+          "find": "erased && (!first || !last)",
+          "replace": "erased && !first && !last"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_changes_w33_step.rs",
+          "function": "passes_owner",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c05_box_relation_boxes_meet": {
+      "defect": "Two boxes at different latitudes meet.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/box_relation_w33_step.rs",
+          "find": "band && (pole || holds || held)",
+          "replace": "band || pole || holds || held"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/box_relation_w33_step.rs",
+          "function": "boxes_meet",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c05_box_relation_covered_by_latitude": {
+      "defect": "A box past the latitudes of another one is covered where it is a pole.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/box_relation_w33_step.rs",
+          "find": "    if passes {\n        Some(false)\n    } else if pole {\n        Some(true)",
+          "replace": "    if pole {\n        Some(true)\n    } else if passes {\n        Some(false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/box_relation_w33_step.rs",
+          "function": "covered_by_latitude",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c05_box_relation_part_holds": {
+      "defect": "The antimeridian is held only under the name that the span has.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/box_relation_w33_step.rs",
+          "find": "if antimeridian { ends_there } else { spans }",
+          "replace": "if antimeridian { spans } else { spans }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/box_relation_w33_step.rs",
+          "function": "part_holds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c05_witness_changed_at": {
+      "defect": "An unchanged answer is told as changed.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/witness/witness_w33_step.rs",
+          "find": "if changed { Some(at) } else { None }",
+          "replace": "if changed { None } else { Some(at) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/witness/witness_w33_step.rs",
+          "function": "changed_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c05_witness_clock_rows": {
+      "defect": "A moving total reads only the rows that end.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/witness/witness_w33_step.rs",
+          "find": "    if moving {\n        ClockRows::Stood",
+          "replace": "    if moving {\n        ClockRows::Ending"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/witness/witness_w33_step.rs",
+          "function": "clock_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

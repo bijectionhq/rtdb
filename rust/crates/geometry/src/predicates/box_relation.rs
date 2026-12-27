@@ -36,32 +36,39 @@ use crate::{
 #[path = "box_relation_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod box_relation_step;
+#[path = "box_relation_w33_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod box_relation_w33_step;
 use box_relation_step::{self as step, Ends};
+use box_relation_w33_step as box_step;
 
 impl BoxRegion {
     // At a shared latitude two closed circular intervals meet exactly when
     // either contains the other's starting meridian. A shared pole suffices.
     pub(super) fn meets_box(self, other: Self, work: &mut GeometryWork) -> Result<bool, GeometryRefusal> {
         work.charge(4)?;
-        let latitude = self.south.max(other.south);
-        Ok(latitude <= self.north.min(other.north)
-            && (self.north.min(other.north) == 90.0 || self.has([other.west, latitude]) || other.has([self.west, latitude])))
+        let (latitude, north) = (self.south.max(other.south), self.north.min(other.north));
+        Ok(box_step::boxes_meet(
+            latitude <= north, north == 90.0, self.has([other.west, latitude]), other.has([self.west, latitude]),
+        ))
     }
 
     pub(super) fn covers_box(self, other: Self, work: &mut GeometryWork) -> Result<bool, GeometryRefusal> {
         work.charge(8)?;
-        if other.south < self.south || other.north > self.north { return Ok(false); }
-        if other.south == 90.0 || other.north == -90.0 { return Ok(true); }
+        let passes = other.south < self.south || other.north > self.north;
+        if let Some(covered) = box_step::covered_by_latitude(passes, other.south == 90.0 || other.north == -90.0) {
+            return Ok(covered);
+        }
         work.allocate(8 * std::mem::size_of::<(f64, f64)>())?;
         let parts = self.parts();
-        Ok(other.parts().into_iter().all(|(west, east)| {
-            if west == east && west.abs() == 180.0 {
-                parts.iter().any(|&(lo, hi)| lo == -180.0 || hi == 180.0)
-            } else {
-                parts.iter().any(|&(lo, hi)| lo <= west && east <= hi)
-            }
-        }))
+        Ok(other.parts().into_iter().all(|span| holds_span(&parts, span)))
     }
+}
+
+/// Whether one of the `parts` of a box holds the span of longitudes from `west` to `east`.
+fn holds_span(parts: &[(f64, f64)], (west, east): (f64, f64)) -> bool {
+    let antimeridian = west == east && west.abs() == 180.0;
+    parts.iter().any(|&(lo, hi)| box_step::part_holds(antimeridian, lo == -180.0 || hi == 180.0, lo <= west && east <= hi))
 }
 
 /// Whether `geometry` meets the closed box: a position of it lies in the box,
@@ -412,20 +419,41 @@ fn each_piece(
         (Coords::Empty, _) => Ok(false),
         (Coords::Point(p), _) => visit(Piece::Point(*p)),
         (Coords::MultiPoint(points), _) => each_point(points.iter().flatten(), visit),
-        (Coords::Points(points), Kind::LineString) => each_edge(points, visit),
-        (Coords::Points(points), _) => each_point(points, visit),
-        (Coords::Lines(rings), Kind::Polygon) => Ok(visit(Piece::Area)? || each_line(rings, visit)?),
+        (Coords::Points(points), kind) => each_of_points(points, kind, visit),
+        (Coords::Lines(rings), Kind::Polygon) => each_ring(rings, visit),
         (Coords::Lines(lines), _) => each_line(lines, visit),
-        (Coords::Polygons(polygons), _) => Ok(visit(Piece::Area)? || each_line(polygons.iter().flatten(), visit)?),
-        (Coords::Collection(members), _) => {
-            for member in members {
-                if each_piece(member, visit)? {
-                    return Ok(true);
-                }
-            }
-            Ok(false)
-        },
+        (Coords::Polygons(polygons), _) => each_ring(polygons.iter().flatten(), visit),
+        (Coords::Collection(members), _) => each_member(members, visit),
     }
+}
+
+/// The edges of a line, or the positions of any other geometry that has only positions.
+fn each_of_points(
+    points: &[Pos],
+    kind: Kind,
+    visit: &mut dyn FnMut(Piece) -> Result<bool, GeometryRefusal>,
+) -> Result<bool, GeometryRefusal> {
+    if kind == Kind::LineString { each_edge(points, visit) } else { each_point(points, visit) }
+}
+
+/// Visits an area, and then the edges of its rings.
+fn each_ring<'g>(
+    rings: impl IntoIterator<Item = &'g Vec<Pos>>,
+    visit: &mut dyn FnMut(Piece) -> Result<bool, GeometryRefusal>,
+) -> Result<bool, GeometryRefusal> {
+    Ok(visit(Piece::Area)? || each_line(rings, visit)?)
+}
+
+fn each_member(
+    members: &[Geometry],
+    visit: &mut dyn FnMut(Piece) -> Result<bool, GeometryRefusal>,
+) -> Result<bool, GeometryRefusal> {
+    for member in members {
+        if each_piece(member, visit)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 fn each_point<'g>(

@@ -2,7 +2,7 @@
 
 use rtdb_unit_store::unit_store::UnitStore;
 use logkeeper_contract::{
-    DurablePoint, Head, HeadVersion, Lsn, Predecessor, Refusal, RootBasis, SegmentRef,
+    BatchSeal, Checkpoint, DurablePoint, Head, HeadVersion, Lsn, Member, Predecessor, Refusal, RootBasis, SegmentId, SegmentRef,
     Versioned, Writer, root_digest,
 };
 use rtdb_log::{
@@ -25,11 +25,14 @@ mod older_run;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod recovery_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod recovery_w33_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod step;
 #[allow(clippy::expect_used, reason = "Verus proves that nothing here panics.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod tail;
 use recovery_step::WalkMode;
+use recovery_w33_step::Unheld;
 use step::{Link, Step};
 use tail::FencedTail;
 
@@ -171,11 +174,17 @@ async fn kept(log: &DatabaseLog, segment: &SegmentRef) -> Result<Kept> {
         },
         Err(refused) => refused,
     };
-    match refused {
-        Refusal::Lapsed | Refusal::Punctured => Ok(Kept::Lapsed),
-        Refusal::NotFound => Ok(Kept::Forgotten),
-        error => Err(log_anomaly(error)),
+    match unheld(&refused) {
+        Unheld::Lapsed => Ok(Kept::Lapsed),
+        Unheld::Forgotten => Ok(Kept::Forgotten),
+        Unheld::Failed => Err(log_anomaly(refused)),
     }
+}
+
+fn unheld(refused: &Refusal) -> Unheld {
+    recovery_w33_step::unheld(
+        matches!(refused, Refusal::NotFound), matches!(refused, Refusal::Punctured), matches!(refused, Refusal::Lapsed),
+    )
 }
 
 /// What a seat over a `Hot` head opens from.
@@ -324,8 +333,6 @@ fn check_fenced_image(
         return Ok(());
     };
     if *end != image.through { return Ok(()); }
-    let invalid = || Anomaly::from_code(rtdb_fold_persisted::errors::ROOT_MISMATCH,
-        "The root image disagrees with the fenced predecessor");
     let fenced = BatchEnd { segment: *id, last: *end, chain: *chain };
     let root = image.basis.checkpoint().map(|cp| {
         (BatchEnd { segment: cp.genesis().id(), last: cp.through, chain: cp.chain }, cp)
@@ -333,16 +340,25 @@ fn check_fenced_image(
     if !fenced.covers_image(*base, root.map(|(cut, _)| cut)) {
         return Err(invalid());
     }
-    // At a nonempty end the checkpoint supplies an independent segment
-    // header even after the original genesis has been reclaimed.
+    check_covering_header(genesis, root, (id, base, end), members, seal.as_ref())
+}
+
+fn invalid() -> Anomaly {
+    Anomaly::from_code(rtdb_fold_persisted::errors::ROOT_MISMATCH, "The root image disagrees with the fenced predecessor")
+}
+
+/// At a nonempty end the checkpoint supplies an independent segment
+/// header even after the original genesis has been reclaimed.
+fn check_covering_header(
+    genesis: &logkeeper_contract::SegmentGenesis, root: Option<(BatchEnd, &Checkpoint)>,
+    (id, base, end): (&SegmentId, &Lsn, &Lsn), members: &[Member], seal: Option<&BatchSeal>,
+) -> Result<()> {
     if let Some((cut, cp)) = root && cut.segment == *id {
         let prior = cp.genesis();
         if prior.base != *base || &prior.members != members
             || !prior.db.same_database(&genesis.db) || prior.feed_key != genesis.feed_key
             || seal.as_ref().is_some_and(|s| !VerifiedSeal::for_checkpoint(s, cp, *end))
-        {
-            return Err(invalid());
-        }
+        { return Err(invalid()); }
     }
     Ok(())
 }
@@ -426,13 +442,13 @@ async fn walk_from(
                     Some(older) => older.clone(),
                     None => match reads.predecessor(&segment).await {
                         Ok(Some(older)) => older,
-                        Ok(None) | Err(Refusal::NotFound | Refusal::Punctured | Refusal::Lapsed) => {
+                        Err(error) if unheld(&error) == Unheld::Failed => return Err(log_anomaly(error)),
+                        Ok(None) | Err(_) => {
                             return Err(Anomaly::from_code(
                                 crate::errors::GENESIS_MISSING,
                                 "A segment's predecessor has no readable genesis",
                             ));
                         }
-                        Err(error) => return Err(log_anomaly(error)),
                     },
                 };
                 let end = check_predecessor(log, &segment, &older)?;
@@ -512,6 +528,16 @@ struct OlderRow {
     gone: bool,
 }
 
+/// The segment that the link of another one names, and what was asked of its key.
+struct Beneath {
+    id: SegmentId,
+    base: Lsn,
+    end: Lsn,
+    probe: SegmentRetirementProbe,
+    /// The segment above continues it, with no root between.
+    direct: bool,
+}
+
 /// The calls of [`older_run`].
 struct OlderPort<'r> {
     log: &'r DatabaseLog,
@@ -525,12 +551,9 @@ struct OlderPort<'r> {
 }
 
 impl OlderPort<'_> {
-    async fn below(&mut self) -> Result<older_run::Found> {
-        use older_run::Found;
-
-        if let Some(older) = self.older.take() { self.above = older; }
+    /// The link names the segment, and its end by the fence of the one above. `None` where the database begins above.
+    async fn beneath(&mut self) -> Result<Option<Beneath>> {
         let Self { log, store, .. } = *self;
-        // The link names the segment, and its end by the fence of the one above.
         let (id, base, end, probe, direct) = match &self.above.genesis.predecessor {
             Predecessor::Segment { id, base, end, .. } =>
                 (*id, *base, *end, log.probe_predecessor_retirement(&self.above).await, true),
@@ -538,10 +561,17 @@ impl OlderPort<'_> {
                 let header = checkpoint.genesis();
                 (header.id(), header.base, checkpoint.through, log.probe_parked_retirement(checkpoint, &StoredRoots(store)).await, false)
             }
-            _ => return Ok(Found::Beginning),
+            _ => return Ok(None),
         };
         let probe = probe.map_err(log_anomaly)?.ok_or_else(lost_walk)?;
-        let (older, gone, found) = match probe {
+        Ok(Some(Beneath { id, base, end, probe, direct }))
+    }
+
+    /// The segment where somebody describes it, whether its key is gone, and what the walk is told.
+    fn found(probe: SegmentRetirementProbe, direct: bool) -> (Option<SegmentRef>, bool, older_run::Found) {
+        use older_run::Found;
+
+        match probe {
             SegmentRetirementProbe::Tombstoned { opened } => {
                 let described = opened.is_some();
                 (opened, true, Found::Gone { described })
@@ -549,7 +579,16 @@ impl OlderPort<'_> {
             SegmentRetirementProbe::Undropped { segment, key } =>
                 (Some(segment), false, Found::Stands { readable: direct && matches!(key, SegmentKeyState::Live) }),
             SegmentRetirementProbe::Unresolved { .. } => (None, false, Found::Unclear),
+        }
+    }
+
+    async fn below(&mut self) -> Result<older_run::Found> {
+        if let Some(older) = self.older.take() { self.above = older; }
+        let Some(Beneath { id, base, end, probe, direct }) = self.beneath().await? else {
+            return Ok(older_run::Found::Beginning);
         };
+        let (older, gone, found) = Self::found(probe, direct);
+        let log = self.log;
         self.row = Some(match &older {
             Some(older) => {
                 check_predecessor(log, &self.above, older)?;
@@ -575,17 +614,23 @@ impl OlderPort<'_> {
             }
             Ask::Owe { .. } => {
                 self.records.record_outstanding_segment_drop(database, Uuid::from_u128(id.0), extent).await?;
-                // The row stays outstanding where this fails.
-                if gone { let _ = self.records.settle_observed_tombstone(self.log, id, extent).await; }
+                if gone { self.settle(id, extent).await; }
             }
-            Ask::Tiled { .. } => {
-                let retirements = self.records.segment_retirements(database).await?;
-                return Ok(Told::Tiled(rtdb_reclaim_ledger::collection::journal_tiles_predecessor_prefix(
-                    &retirements, Uuid::from_u128(id.0), extent.base, extent.end,
-                )));
-            }
+            Ask::Tiled { .. } => return self.tiled(id, extent).await.map(Told::Tiled),
         }
         Ok(Told::Done)
+    }
+
+    /// Settles the record of a segment whose key is gone. The record stays outstanding where this fails.
+    async fn settle(&mut self, id: SegmentId, extent: SegmentExtent) {
+        let _ = self.records.settle_observed_tombstone(self.log, id, extent).await;
+    }
+
+    async fn tiled(&mut self, id: SegmentId, extent: SegmentExtent) -> Result<bool> {
+        let retirements = self.records.segment_retirements(self.log.database()).await?;
+        Ok(rtdb_reclaim_ledger::collection::journal_tiles_predecessor_prefix(
+            &retirements, Uuid::from_u128(id.0), extent.base, extent.end,
+        ))
     }
 }
 

@@ -1,0 +1,162 @@
+{
+  "summary": "Pure decisions for the opening, the erases and the upkeep of an embedded database, and for the measure of evidence among the steps that release a log.",
+  "caller_sources": [
+    "rust/crates/embedded/src/database.rs",
+    "rust/crates/writer/src/pipeline/log_pressure.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::database_w33_step::image_admitted": "rust/crates/embedded/src/database/database_w33_step.rs",
+    "proof::database_w33_step::opening": "rust/crates/embedded/src/database/database_w33_step.rs",
+    "proof::database_w33_step::is_in_use": "rust/crates/embedded/src/database/database_w33_step.rs",
+    "proof::database_w33_step::still_owed": "rust/crates/embedded/src/database/database_w33_step.rs",
+    "proof::database_w33_step::stops_the_call": "rust/crates/embedded/src/database/database_w33_step.rs",
+    "proof::database_w33_step::ends_lives": "rust/crates/embedded/src/database/database_w33_step.rs",
+    "proof::log_pressure_w33_step::asked_step": "rust/crates/writer/src/pipeline/log_pressure/log_pressure_w33_step.rs",
+    "proof::relief_step::retry_run": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+    "proof::relief_step::roll_ready": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+    "proof::relief_step::cached_below": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+    "proof::relief_step::watches_segment": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+    "proof::relief_step::relief": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+    "proof::relief_step::exhausted": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+    "proof::relief_step::relieved": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+    "proof::relief_step::quiet_probe_goes": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+    "proof::relief_step::has_share": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+    "proof::relief_step::projected_relief": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+    "proof::relief_step::pressure_flushed": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+    "proof::relief_step::segment_bytes": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+    "proof::relief_step::reaches_roll": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+    "proof::laws::a_database_that_is_there_is_never_created_over": "verification/verus/w33_c01_steps/laws.rs",
+    "proof::laws::only_a_refused_creation_finds_nothing": "verification/verus/w33_c01_steps/laws.rs",
+    "proof::laws::a_lower_limit_is_admitted_too": "verification/verus/w33_c01_steps/laws.rs",
+    "proof::laws::a_measure_waits_for_every_release": "verification/verus/w33_c01_steps/laws.rs",
+    "proof::laws::full_keepers_never_leave_the_writer_idle": "verification/verus/w33_c01_steps/laws.rs"
+  },
+  "controls": {
+    "w33_c01_database_image_admitted": {
+      "defect": "Admits an image above the limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/database/database_w33_step.rs",
+          "find": "    asked <= limit\n}",
+          "replace": "    asked <= limit || limit > 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/database/database_w33_step.rs",
+          "function": "image_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c01_database_opening": {
+      "defect": "Creates a database where the host refused a new one.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/database/database_w33_step.rs",
+          "find": "    } else {\n        Opening::Absent\n",
+          "replace": "    } else {\n        Opening::Create\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/database/database_w33_step.rs",
+          "function": "opening",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c01_database_is_in_use": {
+      "defect": "Takes any wrapped error for a database in use.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/database/database_w33_step.rs",
+          "find": "    matches!(marker, Some(true))",
+          "replace": "    matches!(marker, Some(_))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/database/database_w33_step.rs",
+          "function": "is_in_use",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c01_database_still_owed": {
+      "defect": "Owes the physical part of an erase that ended.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/database/database_w33_step.rs",
+          "find": "    matches!(pending, Ok(true))",
+          "replace": "    matches!(pending, Ok(_))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/database/database_w33_step.rs",
+          "function": "still_owed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c01_database_stops_the_call": {
+      "defect": "Stops a submission because an answer is still being delivered.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/database/database_w33_step.rs",
+          "find": "    matches!(busy, Some(false))",
+          "replace": "    matches!(busy, Some(_))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/database/database_w33_step.rs",
+          "function": "stops_the_call",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c01_database_ends_lives": {
+      "defect": "Removes data on the word of a clock that jumped.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/database/database_w33_step.rs",
+          "find": "    !withheld\n}",
+          "replace": "    withheld || !withheld\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/database/database_w33_step.rs",
+          "function": "ends_lives",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c01_log_pressure_asked_step": {
+      "defect": "Measures evidence ahead of a step that releases bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/log_pressure/log_pressure_w33_step.rs",
+          "find": "    if relief.is_some() || !unmeasured { relief }",
+          "replace": "    if !unmeasured { relief }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/log_pressure/log_pressure_w33_step.rs",
+          "function": "asked_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -12,7 +12,7 @@ use bijection_effects::Entropy;
 use logkeeper::NodePorts;
 use logkeeper_contract::{
     AppendExpectation, AppendSettlement, Birth, Checkpoint, DbId, DbRef, Head, HeadReads as _, HeadVersion, Heads as _, Lsn,
-    MAX_APPEND_BYTES, MAX_APPEND_RECORDS, NamedCheckpoint, Next, Predecessor, Record, Refusal as LogRefusal, RootBasis,
+    MAX_APPEND_BYTES, MAX_APPEND_RECORDS, NamedCheckpoint, Next, Pending, Predecessor, Record, Refusal as LogRefusal, RootBasis,
     SealEnvelope, SegmentReads as _, SegmentRef, WriteError, Writer, root_digest,
 };
 use logkeeper_local::{InstallationId, LocalLog};
@@ -29,6 +29,9 @@ use crate::{
     site::{Session, Site},
 };
 
+mod log_w33_step;
+use log_w33_step::{self as step, Admission, Barrier, Delivery, Failure, Reach, Said, Unsent};
+
 /// From here on a checkpoint is due. A settlement walks back over at most 64 segments.
 const MANY_SEGMENTS: usize = 32;
 const MANY_RECORDS: u64 = 1 << 14;
@@ -41,10 +44,12 @@ const PAGE: usize = 1024;
 
 fn invalid(message: &'static str) -> io::Error { io::Error::new(io::ErrorKind::InvalidData, message) }
 
-fn before(at: Lsn) -> io::Result<Lsn> { at.0.checked_sub(1).map(Lsn).ok_or_else(|| invalid("no position before the first")) }
+fn before(at: Lsn) -> io::Result<Lsn> {
+    step::position_before(at.0).map(Lsn).ok_or_else(|| invalid("no position before the first"))
+}
 
 fn after(at: Lsn, count: usize) -> io::Result<Lsn> {
-    u64::try_from(count).ok().and_then(|count| at.0.checked_add(count)).map(Lsn).ok_or_else(|| invalid("the log is full"))
+    step::position_after(at.0, count).map(Lsn).ok_or_else(|| invalid("the log is full"))
 }
 
 /// An ended segment with records, up to the first position of the next one.
@@ -159,30 +164,43 @@ fn refusal(error: WriteError) -> LogRefusal {
     }
 }
 
+fn gap() -> io::Error { invalid("the log has a gap below its oldest segment") }
+
+/// The segment that the head names. `None` for a log that has had none yet.
+fn newest_segment(head: &Head) -> io::Result<Option<SegmentRef>> {
+    match head {
+        Head::Hot { .. } => head.segment().ok_or_else(gap).map(Some),
+        Head::Cold(image) if matches!(image.basis, RootBasis::Empty) => Ok(None),
+        _ => Err(invalid("the log is parked or ended")),
+    }
+}
+
+/// The root that `segment` starts from: `None` where it goes on from the segment before it, and `Some(None)` for the image that
+/// the log was created over.
+fn root_below(segment: &SegmentRef) -> io::Result<Option<Option<Checkpoint>>> {
+    match &segment.genesis.predecessor {
+        Predecessor::Empty => Ok(Some(None)),
+        Predecessor::Segment { checkpoint: Some(checkpoint), end, .. } if checkpoint.through == *end => {
+            Ok(Some(Some(Checkpoint::clone(checkpoint))))
+        }
+        Predecessor::Segment { checkpoint: None, .. } => Ok(None),
+        _ => Err(invalid("the log rests on a root of another kind")),
+    }
+}
+
 async fn survey(log: &LocalLog, db: &DbRef) -> io::Result<Found> {
     let head = log.head(db).await.map_err(io::Error::other)?
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "the log has no such database"))?;
     let version = head.version;
     let mut segments = Vec::new();
-    let mut current = match &head.value {
-        Head::Hot { .. } => head.value.segment(),
-        Head::Cold(image) if matches!(image.basis, RootBasis::Empty) => return Ok(Found { version, segments, root: None }),
-        _ => return Err(invalid("the log is parked or ended")),
-    };
-    while let Some(segment) = current.take() {
-        let root = match &segment.genesis.predecessor {
-            Predecessor::Empty => Some(None),
-            Predecessor::Segment { checkpoint: Some(checkpoint), end, .. } if checkpoint.through == *end => {
-                Some(Some(Checkpoint::clone(checkpoint)))
-            }
-            Predecessor::Segment { checkpoint: None, .. } => None,
-            _ => return Err(invalid("the log rests on a root of another kind")),
-        };
-        if root.is_none() { current = log.predecessor(&segment).await.map_err(io::Error::other)?; }
+    let Some(mut segment) = newest_segment(&head.value)? else { return Ok(Found { version, segments, root: None }) };
+    loop {
+        let root = root_below(&segment)?;
+        let below = if root.is_none() { log.predecessor(&segment).await.map_err(io::Error::other)? } else { None };
         segments.push(segment);
         if let Some(root) = root { return Ok(Found { version, segments, root }); }
+        segment = below.ok_or_else(gap)?;
     }
-    Err(invalid("the log has a gap below its oldest segment"))
 }
 
 /// Fences the last writer and starts a segment.
@@ -194,7 +212,7 @@ async fn take_over(log: &LocalLog, db: &DbRef, version: HeadVersion, effects: &d
         match log.seal(envelope.clone()).await {
             Ok(sealed) => return sealed.into_parts().1.ok_or_else(|| invalid("the seal gave no writer")),
             Err(WriteError::Definite(LogRefusal::NotSilent { remaining_ms })) => {
-                effects.sleep(Duration::from_millis(remaining_ms.saturating_add(1))).await;
+                effects.sleep(Duration::from_millis(step::silence_ms(remaining_ms))).await;
             }
             Err(error) => return Err(io::Error::other(error)),
         }
@@ -208,30 +226,52 @@ enum Sent {
     Unknown,
 }
 
-async fn send(log: &LocalLog, writer: &dyn Writer, expected: &AppendExpectation, at: Lsn, records: Vec<Record>) -> Sent {
-    let segment = writer.segment().clone();
+fn said(error: &WriteError) -> Said {
+    match error {
+        WriteError::Definite(LogRefusal::Busy) => Said::Busy,
+        WriteError::Definite(LogRefusal::Fenced) => Said::Fenced,
+        WriteError::Definite(_) => Said::Refused,
+        WriteError::Unknown(_) => Said::Unknown,
+    }
+}
+
+/// What a sent append came to that the log did not acknowledge.
+fn failed(error: &WriteError) -> Sent {
+    match step::failure(said(error)) {
+        Failure::Superseded => Sent::Refused(Refusal::Superseded),
+        Failure::Excluded => Sent::Refused(Refusal::Excluded),
+        Failure::Unknown => Sent::Unknown,
+    }
+}
+
+/// Hands the records to the writer, once it has room for them.
+async fn offer(writer: &dyn Writer, at: Lsn, records: &[Record]) -> Result<Pending, Refusal> {
     let mut attempts = 0;
-    let pending = loop {
-        match writer.send(at, records.clone()) {
-            Ok(pending) => break pending,
-            Err(WriteError::Definite(LogRefusal::Busy)) if attempts < ATTEMPTS => {
+    loop {
+        let error = match writer.send(at, records.to_vec()) {
+            Ok(pending) => return Ok(pending),
+            Err(error) => error,
+        };
+        match step::unsent(said(&error), attempts, ATTEMPTS) {
+            Unsent::Wait => {
                 attempts += 1;
                 writer.ready().await;
             }
-            Err(WriteError::Definite(LogRefusal::Fenced)) => return Sent::Refused(Refusal::Superseded),
-            Err(_) => return Sent::Refused(Refusal::NotSent),
+            Unsent::Superseded => return Err(Refusal::Superseded),
+            Unsent::NotSent => return Err(Refusal::NotSent),
         }
+    }
+}
+
+async fn send(log: &LocalLog, writer: &dyn Writer, expected: &AppendExpectation, at: Lsn, records: Vec<Record>) -> Sent {
+    let segment = writer.segment().clone();
+    let pending = match offer(writer, at, &records).await {
+        Ok(pending) => pending,
+        Err(refusal) => return Sent::Refused(refusal),
     };
     let answer = tokio::time::timeout(ANSWER, pending.resolve_verified(&segment, expected, log.verifier().as_ref())).await;
-    match answer {
-        Ok(Ok(_)) => Sent::Held,
-        Err(_) => Sent::Unknown,
-        Ok(Err(error)) => match error.outcome() {
-            WriteError::Definite(LogRefusal::Fenced) => Sent::Refused(Refusal::Superseded),
-            WriteError::Definite(_) => Sent::Refused(Refusal::Excluded),
-            WriteError::Unknown(_) => Sent::Unknown,
-        },
-    }
+    // A keeper that says nothing leaves the outcome unknown.
+    answer.map_or(Sent::Unknown, |settled| settled.map_or_else(|error| failed(&error.outcome()), |_| Sent::Held))
 }
 
 fn read_one(client: &Client, segment: &SegmentRef, at: Lsn) -> io::Result<Frame> {
@@ -243,6 +283,24 @@ fn read_one(client: &Client, segment: &SegmentRef, at: Lsn) -> io::Result<Frame>
     }
 }
 
+/// The segments of `found` that hold records, oldest first, up to `base`. They have to begin right behind the root.
+fn spans_below(base: Lsn, segments: Vec<SegmentRef>, root: Option<&Checkpoint>) -> io::Result<Vec<Span>> {
+    let (mut spans, mut next) = (Vec::new(), base);
+    for segment in segments {
+        let start = segment.genesis.base;
+        match step::reach(start.0, next.0) {
+            Reach::Holds => spans.push(Span { segment, next }),
+            Reach::Empty => {}
+            Reach::Disorder => return Err(invalid("the segments of the log are out of order")),
+        }
+        next = start;
+    }
+    spans.reverse();
+    let first = step::first_uncovered(root.map(|checkpoint| checkpoint.through.0)).ok_or_else(|| invalid("the log is full"))?;
+    if next.0 != first { return Err(invalid("the log does not start at its root")); }
+    Ok(spans)
+}
+
 /// The tip behind the last record of `span`.
 fn tip_of(client: &Client, span: &Span) -> io::Result<Tip> {
     let base = span.segment.genesis.base;
@@ -250,8 +308,19 @@ fn tip_of(client: &Client, span: &Span) -> io::Result<Tip> {
     let opens = read_one(client, &span.segment, base)?.opens()?;
     if last == base { return Ok(opens); }
     let frame = read_one(client, &span.segment, last)?;
-    let behind = last.0.checked_sub(base.0).and_then(|count| opens.sequence.checked_add(count));
-    Ok(Tip { sequence: behind.ok_or_else(|| invalid("the log is full"))?, version: frame.version, ordinal: frame.ordinal })
+    let sequence = step::tail_sequence(opens.sequence, base.0, last.0).ok_or_else(|| invalid("the log is full"))?;
+    Ok(Tip { sequence, version: frame.version, ordinal: frame.ordinal })
+}
+
+/// The opening of a segment has to name the tip that the replay came to.
+fn goes_on(opening: &Frame, tip: Tip) -> io::Result<()> {
+    if opening.opens()? == tip { Ok(()) } else { Err(invalid("the segment goes on from another tip")) }
+}
+
+fn hand_on(frame: &Frame, tip: &mut Tip, each: &mut Replay<'_>) -> io::Result<()> {
+    let decision = frame.follows(*tip)?;
+    *tip = decision.next();
+    each(decision)
 }
 
 impl EmbeddedLog {
@@ -266,18 +335,7 @@ impl EmbeddedLog {
             Ok::<_, io::Error>((found, writer))
         })??;
         let base = writer.segment().genesis.base;
-        let mut spans = Vec::new();
-        let mut next = base;
-        for segment in found.segments {
-            let start = segment.genesis.base;
-            if start > next { return Err(invalid("the segments of the log are out of order")); }
-            if start < next { spans.push(Span { segment, next }); }
-            next = start;
-        }
-        spans.reverse();
-        let covered = found.root.as_ref().map_or(Lsn(0), |checkpoint| checkpoint.through);
-        if next != after(covered, 1)? { return Err(invalid("the log does not start at its root")); }
-
+        let spans = spans_below(base, found.segments, found.root.as_ref())?;
         let (root, root_tip, image) = images.read(found.root.as_ref())?;
         if let Some(checkpoint) = &found.root { roots.hold(&root, checkpoint); }
         let tip = spans.last().map_or(Ok(root_tip), |span| tip_of(&client, span))?;
@@ -286,13 +344,16 @@ impl EmbeddedLog {
             waiting: Vec::new(), waiting_bytes: 0, appended: 0, session: site.session.clone(),
         };
         log.tenure = Some(log.begin(writer, base)?);
-        // An erasure, or a checkpoint that never became the root, was interrupted.
-        let retirement = log.images.retirement(&log.root, &site.image_turn)?;
-        if retirement.pending() {
-            if let Some(checkpoint) = found.root { log.retire(checkpoint)?; }
-            retirement.finish()?;
-        }
+        log.resume_retirement(found.root, site)?;
         Ok(Opened { log, client })
+    }
+
+    /// Ends an erasure, or a checkpoint that never became the root, that was interrupted.
+    fn resume_retirement(&self, root: Option<Checkpoint>, site: &Site) -> io::Result<()> {
+        let retirement = self.images.retirement(&self.root, &site.image_turn)?;
+        if !retirement.pending() { return Ok(()); }
+        if let Some(checkpoint) = root { self.retire(checkpoint)?; }
+        retirement.finish()
     }
 
     /// Writes the opening frame of a new segment, whose first position has to be `at`.
@@ -340,32 +401,41 @@ impl EmbeddedLog {
 
     fn stopped() -> io::Error { io::Error::other("this opening of the log stopped, open it again") }
 
-    /// Puts the waiting decisions behind the last one, in one append.
-    fn write(&mut self, waiting: Vec<Waiting>) -> io::Result<Settled> {
-        let not_sent = Settled::Refused(Refusal::NotSent);
-        let Some(mut tenure) = self.tenure.take() else { return Ok(not_sent) };
-        if tenure.writer.needs_reseal() { tenure = self.roll(tenure, None)?; }
-        let at = tenure.next;
-        let origin = tenure.writer.segment().clone();
+    /// The records of `waiting` behind the last one of `tenure`, with the opening of the last of them.
+    fn compose_all(&self, tenure: &mut Tenure, waiting: &[Waiting]) -> io::Result<(Vec<Record>, Option<FrameOpening>)> {
+        let (segment, at) = (tenure.writer.segment().id, tenure.next);
         let mut records = Vec::with_capacity(waiting.len());
         let mut last = None;
         for (offset, Waiting { kind, tip: next, body }) in waiting.iter().enumerate() {
             let place = after(at, offset)?;
             let (record, opening) =
-                record::compose(origin.id, place, *next, LocalPlace::Decision(*kind), body, self.entropy.as_ref())?;
+                record::compose(segment, place, *next, LocalPlace::Decision(*kind), body, self.entropy.as_ref())?;
             if *kind == DecisionKind::Submit { tenure.shown = Shown { at: place, tip: *next, opening: opening.clone() }; }
             records.push(record);
             last = Some(opening);
         }
+        Ok((records, last))
+    }
+
+    /// Puts the waiting decisions behind the last one, in one append.
+    fn write(&mut self, waiting: Vec<Waiting>) -> io::Result<Settled> {
+        let not_sent = Settled::Refused(Refusal::NotSent);
+        let Some(mut tenure) = self.tenure.take() else { return Ok(not_sent) };
+        if tenure.writer.needs_reseal() { tenure = self.roll(tenure, None)?; }
+        let (records, last) = self.compose_all(&mut tenure, &waiting)?;
         let Some(last) = last else { return Ok(not_sent) };
-        let claim = Claim::for_append(origin, at, self.tip, &records, &last)
+        let claim = Claim::for_append(tenure.writer.segment().clone(), tenure.next, self.tip, &records, &last)
             .ok_or_else(|| invalid("invalid append claim"))?;
-        let tip = claim.tip();
-        if waiting.last().map(|record| record.tip) != Some(tip) { return Err(invalid("wrong append tip")); }
+        if waiting.last().map(|record| record.tip) != Some(claim.tip()) { return Err(invalid("wrong append tip")); }
+        self.settle_append(tenure, claim, records)
+    }
+
+    /// Sends the one append that `claim` names. The writer stays only where the log holds it.
+    fn settle_append(&mut self, tenure: Tenure, claim: Claim, records: Vec<Record>) -> io::Result<Settled> {
+        let Tenure { writer, next: at, shown } = tenure;
         let next = after(at, records.len())?;
         let bytes: usize = records.iter().map(|record| record.bytes.len()).sum();
         let expected = claim.expectation().clone();
-        let Tenure { writer, shown, .. } = tenure;
         let sent = self.client.run(move |log| async move {
             let sent = send(&log, writer.as_ref(), &expected, at, records).await;
             (writer, sent)
@@ -373,9 +443,9 @@ impl EmbeddedLog {
         match sent {
             Ok((writer, Sent::Held)) => {
                 self.tenure = Some(Tenure { writer, next, shown });
-                self.tip = tip;
-                self.appended = self.appended.saturating_add(bytes as u64);
-                Ok(Settled::Held(tip))
+                self.tip = claim.tip();
+                self.appended = step::grown(self.appended, bytes);
+                Ok(Settled::Held(self.tip))
             }
             Ok((_, Sent::Refused(refusal))) => Ok(Settled::Refused(refusal)),
             // A call that ended without an answer may have sent the append.
@@ -393,15 +463,11 @@ impl EmbeddedLog {
             let (wanted, from) = (segment.clone(), at);
             let page = self.client.run(move |log| async move { log.read(&wanted, from, PAGE).await })?.map_err(io::Error::other)?;
             for (found, record) in &page.records {
-                if at == next { break; }
-                if *found != at { return Err(invalid("the log skipped a record")); }
-                let frame = Frame::read(segment.id, at, record)?;
-                if at == segment.genesis.base {
-                    if frame.opens()? != *tip { return Err(invalid("the segment goes on from another tip")); }
-                } else {
-                    let decision = frame.follows(*tip)?;
-                    *tip = decision.next();
-                    each(decision)?;
+                match step::delivery(at.0, next.0, found.0, segment.genesis.base.0) {
+                    Delivery::Behind => break,
+                    Delivery::Gap => return Err(invalid("the log skipped a record")),
+                    Delivery::Opening => goes_on(&Frame::read(segment.id, at, record)?, *tip)?,
+                    Delivery::Decision => hand_on(&Frame::read(segment.id, at, record)?, tip, each)?,
                 }
                 at = after(at, 1)?;
             }
@@ -440,11 +506,14 @@ impl DecisionLog for EmbeddedLog {
     fn append_limit(&self) -> usize { MAX_APPEND_BYTES - OVERHEAD }
 
     fn append(&mut self, decision: Decision<'_>) -> Result<(), Refusal> {
-        if self.tenure.is_none() { return Err(Refusal::NotSent); }
-        if decision.prior() != self.waiting.last().map_or(self.tip, |last| last.tip) { return Err(Refusal::OutOfOrder); }
-        let bytes = self.waiting_bytes.saturating_add(decision.body().len()).saturating_add(OVERHEAD);
-        if self.waiting.len() == MAX_APPEND_RECORDS || bytes > MAX_APPEND_BYTES {
-            return Err(Refusal::TooLarge { limit: self.append_limit() });
+        let prior = self.waiting.last().map_or(self.tip, |last| last.tip);
+        let bytes = step::buffered(self.waiting_bytes, decision.body().len(), OVERHEAD);
+        let full = self.waiting.len() == MAX_APPEND_RECORDS;
+        match step::admission(self.tenure.is_some(), decision.prior() == prior, full, bytes, MAX_APPEND_BYTES) {
+            Admission::NotSent => return Err(Refusal::NotSent),
+            Admission::OutOfOrder => return Err(Refusal::OutOfOrder),
+            Admission::TooLarge => return Err(Refusal::TooLarge { limit: self.append_limit() }),
+            Admission::Fits => {}
         }
         self.waiting_bytes = bytes;
         self.waiting.push(Waiting { kind: decision.kind(), tip: decision.next(), body: decision.body().to_vec() });
@@ -455,11 +524,12 @@ impl DecisionLog for EmbeddedLog {
         if let Some(claim) = &self.unsettled { return Settled::Unknown(claim.clone()); }
         let waiting = std::mem::take(&mut self.waiting);
         self.waiting_bytes = 0;
-        if waiting.is_empty() {
-            return if self.tenure.is_some() { Settled::Held(self.tip) } else { Settled::Refused(Refusal::NotSent) };
+        match step::barrier(waiting.is_empty(), self.tenure.is_some()) {
+            Barrier::Held => Settled::Held(self.tip),
+            Barrier::NotSent => Settled::Refused(Refusal::NotSent),
+            // An error is from before the append was sent. The writer is gone then.
+            Barrier::Write => self.write(waiting).unwrap_or(Settled::Refused(Refusal::NotSent)),
         }
-        // An error is from before the append was sent. The writer is gone then.
-        self.write(waiting).unwrap_or(Settled::Refused(Refusal::NotSent))
     }
 
     fn unsettled(&self) -> Option<&Claim> { self.unsettled.as_deref() }
@@ -530,8 +600,8 @@ impl DecisionLog for EmbeddedLog {
     }
 
     fn compaction_due(&self) -> bool {
-        self.spans.len() + 1 >= MANY_SEGMENTS || self.appended >= MANY_BYTES
-            || self.tip.sequence.saturating_sub(self.root_tip.sequence) >= MANY_RECORDS
+        let past_root = self.tip.sequence.saturating_sub(self.root_tip.sequence);
+        step::compacts(self.spans.len(), MANY_SEGMENTS, self.appended, MANY_BYTES, past_root, MANY_RECORDS)
     }
 }
 

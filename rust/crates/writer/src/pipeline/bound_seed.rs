@@ -22,6 +22,10 @@ use super::{
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod bound_seed_step;
 use bound_seed_step as step;
+#[path = "bound_seed_w33_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod bound_seed_w33_step;
+use bound_seed_w33_step as walk;
 
 /// The least time between two pages that go ahead of fresh writes.
 pub(super) const TURN: Duration = Duration::from_millis(20);
@@ -144,16 +148,25 @@ impl WriterCore {
         }
         let rows = self.seed_rows(&from).await?;
         let last = resume(rows.last(), rows.len(), SWEEP_PAGE_SIZE).map(|(key, _)| key.clone());
-        for (key, seed) in rows {
-            let Some(seed) = seed.filter(|seed| !seed.whole && !self.bound_seed.stuck.contains_key(&key)) else { continue };
-            // A withdrawn stage ended its generation. Reclamation deletes the seed row.
-            if !self.ended(&key).await? {
-                self.bound_seed.clean = false;
-                return Ok(Some((key, seed)));
-            }
-        }
-        let first = reads_on(from.is_empty(), self.bound_seed.clean);
+        let found = self.pending_seed(rows).await?;
+        let first = walk::stays_clean(found.is_some(), reads_on(from.is_empty(), self.bound_seed.clean));
         self.bound_seed.clean = first;
+        if found.is_none() { self.end_seed_page(last, first); }
+        Ok(found)
+    }
+
+    /// The first of `rows` that still has table rows to count and is not stuck.
+    async fn pending_seed(&self, rows: Vec<(Vec<u8>, Option<SeedRow>)>) -> Result<Option<(Vec<u8>, SeedRow)>> {
+        for (key, seed) in rows {
+            let Some(seed) = seed.filter(|seed| walk::is_pending(seed.whole, self.bound_seed.stuck.contains_key(&key))) else { continue };
+            // A withdrawn stage ended its generation. Reclamation deletes the seed row.
+            if !self.ended(&key).await? { return Ok(Some((key, seed))); }
+        }
+        Ok(None)
+    }
+
+    /// Moves the walk behind a page without work. `last` is the last key of a full page, `first` says that every key was read.
+    fn end_seed_page(&mut self, last: Option<Vec<u8>>, first: bool) {
         match walked(last.is_some(), first) {
             Walked::On => self.bound_seed.from = last.map_or_else(Vec::new, |last| after(&last)),
             Walked::Again => self.bound_seed.from.clear(),
@@ -164,7 +177,6 @@ impl WriterCore {
                 self.bound_seed.armed = self.bound_seed.retry_at.is_some();
             }
         }
-        Ok(None)
     }
 
     /// Whether the generation of the seed row at `key` has ended.

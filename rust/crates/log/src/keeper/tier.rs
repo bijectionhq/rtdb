@@ -6,6 +6,9 @@
 #[path = "tier_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod tier_step;
+#[path = "tier_w33_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod tier_w33_step;
 
 use std::{
     io,
@@ -169,6 +172,16 @@ impl KeeperBoundary {
         }
     }
 
+    /// How the keepers of this boundary replicate. A local identity is refused unless it certifies exactly this scope.
+    fn replication_in(&self, cell: &CellId, pool: &PoolId) -> Result<Replication, TierRefusal> {
+        let Self::LocalSingleKeeper { identity, .. } = self else { return Ok(Replication::Standard) };
+        let caller = identity.caller();
+        if !tier_w33_step::is_own_scope(caller.cell == *cell, caller.pool() == Some(pool)) {
+            return Err(TierRefusal::LocalScope);
+        }
+        Ok(Replication::LocalSingleKeeper)
+    }
+
     /// The verifier for RTDB's checks over this boundary's client evidence.
     pub fn verifier(&self, standard: Arc<dyn EvidenceVerifier>) -> Arc<dyn EvidenceVerifier> {
         match self {
@@ -229,20 +242,13 @@ impl LogTier {
         if config.quiet != Duration::from_millis(quiet_ms) || quiet_ms == 0 {
             return Err(TierRefusal::Quiet { quiet: config.quiet, quiet_ms });
         }
-        if config.call_timeout > MAX_CALL_TIMEOUT {
+        if !tier_w33_step::call_ends_in_time(config.call_timeout.as_nanos(), MAX_CALL_TIMEOUT.as_nanos()) {
             return Err(TierRefusal::CallTimeout { call_timeout: config.call_timeout });
         }
         config.validate().map_err(TierRefusal::Config)?;
-        if let KeeperBoundary::LocalSingleKeeper { identity, .. } = &keepers {
-            if identity.caller().cell != cell || identity.caller().pool() != Some(&pool) {
-                return Err(TierRefusal::LocalScope);
-            }
-        }
+        let replication = keepers.replication_in(&cell, &pool)?;
         let mut registers = ScopedHeadRegisters::new(registers);
-        registers.replication = match &keepers {
-            KeeperBoundary::Standard { .. } => Replication::Standard,
-            KeeperBoundary::LocalSingleKeeper { .. } => Replication::LocalSingleKeeper,
-        };
+        registers.replication = replication;
         Ok(Self {
             inspection: logkeeper::KeeperInspection::new(keepers.port()),
             keepers, registers: Arc::new(registers), cell, pool, config, verifier, segment_keys, roots,
@@ -279,7 +285,7 @@ impl LogTier {
     }
 
     pub(crate) fn keeper_inspection(&self, scope: &Scope) -> Option<logkeeper::KeeperInspection> {
-        (self.cell == scope.cell && self.pool == scope.pool).then(|| self.inspection.clone())
+        tier_w33_step::is_own_scope(self.cell == scope.cell, self.pool == scope.pool).then(|| self.inspection.clone())
     }
 
     pub fn scoped_heads(&self) -> Arc<ScopedHeadRegisters> { Arc::clone(&self.registers) }

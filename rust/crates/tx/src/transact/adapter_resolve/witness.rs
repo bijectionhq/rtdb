@@ -9,6 +9,9 @@ use crate::transact::ended_labels::slice;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod witness_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod witness_w33_step;
+use witness_w33_step::{ClockRows, changed_at, clock_rows};
 
 /// What the head observed of a witness since its cut: the complete signed commits that touched its places, with whether each
 /// wrote a new family member, router and epoch changes, and expiration evidence at the captured cut.
@@ -274,13 +277,15 @@ pub(super) fn answer_changed(
             }
         }
         return Ok(WitnessCheck::Checked {
-            first: (!agrees).then(|| view.cut.basis.version()), expiry: None,
+            first: changed_at(!agrees, view.cut.basis.version().0).map(Version), expiry: None,
         });
     }
     if first.is_none() && expiry.is_none_or(|expiry| answer.clock_at_ordering(time) < expiry) && !answer.staged_expired_at(time, access, label) {
         return Ok(WitnessCheck::Checked { first: None, expiry: None });
     }
-    let conflict = |changed: bool| WitnessCheck::Checked { first: changed.then(|| view.cut.basis.version()), expiry: None };
+    let conflict = |changed: bool| WitnessCheck::Checked {
+        first: changed_at(changed, view.cut.basis.version().0).map(Version), expiry: None,
+    };
     let Some(defined) = definitions.get(table) else { return Ok(conflict(true)); };
     if query.check(&defined.def).is_err() { return Ok(conflict(true)); }
     let mut memberships = answer.witness().footprint().memberships().peekable();
@@ -524,7 +529,7 @@ fn witness_part_at(
         return stale(Version(live_verdict::cause(&causes, latest)));
     }
     // The commits from the cause on are not judged: their rows can follow another definition.
-    let until = (!causes.is_empty()).then(|| named(&causes).0);
+    let until = changed_at(!causes.is_empty(), named(&causes).0);
     let mut commits = if place_selection {
         BTreeMap::new()
     } else {
@@ -650,21 +655,21 @@ fn witness_part_at(
             if moving && rtdb_typed::index_projection::groups_kept_erasures(&target.projection) {
                 grouped_admission = time.and_then(|time| time.recheck_at);
             }
-            let rows = if moving {
-                let mut rows = Vec::new();
-                let places: BTreeSet<_> = witness.footprint().summary_places().collect();
-                // The rows as the witness saw them, and not as they stand now.
-                let stood = places.iter().map(|place| rows_since(view, &table, &index::place_rows(place), at.basis.version()));
-                for (id, events) in all_read(stood)?.into_iter().flatten() {
-                    let history = unmasked_generation(view, &table, generation, events);
-                    rows.extend(cells::visible_versions(defined, &id, history.iter().map(Cow::as_ref).filter(|event| !event_after(event, at)), |_| true)?
-                        .into_iter().map(|(event, row)| (rtdb_fold_persisted::index::derive::version_of(event), row)));
+            let rows = match clock_rows(moving, defined.def.expires) {
+                ClockRows::Stood => {
+                    let mut rows = Vec::new();
+                    let places: BTreeSet<_> = witness.footprint().summary_places().collect();
+                    // The rows as the witness saw them, and not as they stand now.
+                    let stood = places.iter().map(|place| rows_since(view, &table, &index::place_rows(place), at.basis.version()));
+                    for (id, events) in all_read(stood)?.into_iter().flatten() {
+                        let history = unmasked_generation(view, &table, generation, events);
+                        rows.extend(cells::visible_versions(defined, &id, history.iter().map(Cow::as_ref).filter(|event| !event_after(event, at)), |_| true)?
+                            .into_iter().map(|(event, row)| (rtdb_fold_persisted::index::derive::version_of(event), row)));
+                    }
+                    rows
                 }
-                rows
-            } else if defined.def.expires {
-                expiring_rows(view, defined, admitted_places, Some(at), live_at)?
-            } else {
-                Vec::new()
+                ClockRows::Ending => expiring_rows(view, defined, admitted_places, Some(at), live_at)?,
+                ClockRows::Nothing => Vec::new(),
             };
             for (version, row) in rows {
                 if access.admits(label.and_then(|column| row.visibility_label(column))) {
@@ -705,7 +710,7 @@ fn witness_part_at(
         || witness.footprint().memberships().any(|membership| membership.section.table.is_legal_hold());
     let shown = held.then(|| meta.held_copies_shown_after(Version(since))).flatten();
     let first_change = router.into_iter().chain(epoch).chain(shown).min();
-    let conflict = (!causes.is_empty()).then(|| named(&causes));
+    let conflict = changed_at(!causes.is_empty(), named(&causes).0).map(Version);
     Ok(Some(WitnessPart { commits, first_change, expiry, summary_slices, summary_kept, kept_commits, conflict }))
 }
 

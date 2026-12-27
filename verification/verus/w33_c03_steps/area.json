@@ -1,0 +1,258 @@
+{
+  "summary": "Pure decisions for exports of transitions, the writes of an append group and the pins of a feed.",
+  "caller_sources": [
+    "rust/crates/typed-memory/src/durable/transitions.rs",
+    "rust/crates/writer/src/pipeline/backup.rs",
+    "rust/crates/writer/src/pipeline/writer/append.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::transitions_step::room_after": "rust/crates/typed-memory/src/durable/transitions/transitions_step.rs",
+    "proof::transitions_step::room_after_record": "rust/crates/typed-memory/src/durable/transitions/transitions_step.rs",
+    "proof::transitions_step::names_rows": "rust/crates/typed-memory/src/durable/transitions/transitions_step.rs",
+    "proof::transitions_step::changes_by_edits": "rust/crates/typed-memory/src/durable/transitions/transitions_step.rs",
+    "proof::transitions_step::takes_relations": "rust/crates/typed-memory/src/durable/transitions/transitions_step.rs",
+    "proof::transitions_step::units_fit": "rust/crates/typed-memory/src/durable/transitions/transitions_step.rs",
+    "proof::transitions_step::page_end": "rust/crates/typed-memory/src/durable/transitions/transitions_step.rs",
+    "proof::transitions_step::is_asked": "rust/crates/typed-memory/src/durable/transitions/transitions_step.rs",
+    "proof::transitions_step::is_edited": "rust/crates/typed-memory/src/durable/transitions/transitions_step.rs",
+    "proof::transitions_step::reading": "rust/crates/typed-memory/src/durable/transitions/transitions_step.rs",
+    "proof::transitions_step::position_before": "rust/crates/typed-memory/src/durable/transitions/transitions_step.rs",
+    "proof::transitions_step::epoch_time": "rust/crates/typed-memory/src/durable/transitions/transitions_step.rs",
+    "proof::transitions_step::is_invalidated": "rust/crates/typed-memory/src/durable/transitions/transitions_step.rs",
+    "proof::append_w33_step::carries_batch": "rust/crates/writer/src/pipeline/writer/append/append_w33_step.rs",
+    "proof::append_w33_step::reads_trust": "rust/crates/writer/src/pipeline/writer/append/append_w33_step.rs",
+    "proof::append_w33_step::is_application": "rust/crates/writer/src/pipeline/writer/append/append_w33_step.rs",
+    "proof::append_w33_step::arms_index": "rust/crates/writer/src/pipeline/writer/append/append_w33_step.rs",
+    "proof::append_w33_step::is_single": "rust/crates/writer/src/pipeline/writer/append/append_w33_step.rs",
+    "proof::append_w33_step::admits_idle": "rust/crates/writer/src/pipeline/writer/append/append_w33_step.rs",
+    "proof::append_w33_step::is_client_work": "rust/crates/writer/src/pipeline/writer/append/append_w33_step.rs",
+    "proof::append_w33_step::is_erasure_work": "rust/crates/writer/src/pipeline/writer/append/append_w33_step.rs",
+    "proof::append_w33_step::tells_clocks": "rust/crates/writer/src/pipeline/writer/append/append_w33_step.rs",
+    "proof::backup_w33_step::is_enrolled": "rust/crates/writer/src/pipeline/backup_w33_step.rs",
+    "proof::backup_w33_step::names_commit": "rust/crates/writer/src/pipeline/backup_w33_step.rs",
+    "proof::backup_w33_step::bounds_asked": "rust/crates/writer/src/pipeline/backup_w33_step.rs",
+    "proof::laws::a_record_is_charged_whole": "verification/verus/w33_c03_steps/laws.rs",
+    "proof::laws::every_record_takes_room": "verification/verus/w33_c03_steps/laws.rs",
+    "proof::laws::a_read_goes_on_only_where_it_advanced": "verification/verus/w33_c03_steps/laws.rs",
+    "proof::laws::an_unknown_change_is_never_passed_over": "verification/verus/w33_c03_steps/laws.rs",
+    "proof::laws::a_named_read_is_bounded": "verification/verus/w33_c03_steps/laws.rs",
+    "proof::laws::fewer_units_still_fit": "verification/verus/w33_c03_steps/laws.rs",
+    "proof::laws::a_turn_that_does_not_fit_takes_nothing_back": "verification/verus/w33_c03_steps/laws.rs",
+    "proof::laws::an_entry_that_is_not_read_would_change_nothing": "verification/verus/w33_c03_steps/laws.rs",
+    "proof::laws::a_feed_is_judged_by_its_own_bound": "verification/verus/w33_c03_steps/laws.rs",
+    "proof::laws::a_pin_at_a_time_has_no_cursor": "verification/verus/w33_c03_steps/laws.rs"
+  },
+  "controls": {
+    "w33_c03_append_carries_batch": {
+      "defect": "Overlooks the transaction of an entry without a decision.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/append/append_w33_step.rs",
+          "find": "    decided || section\n",
+          "replace": "    decided\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/append/append_w33_step.rs",
+          "function": "carries_batch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c03_append_reads_trust": {
+      "defect": "Reads an entry that was marked as not to be decoded.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/append/append_w33_step.rs",
+          "find": "    batch && !decided && !undecoded\n",
+          "replace": "    batch && !decided\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/append/append_w33_step.rs",
+          "function": "reads_trust",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c03_append_is_application": {
+      "defect": "Takes a write without a transaction for work of the application.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/append/append_w33_step.rs",
+          "find": "    batch && !trust_only\n",
+          "replace": "    !trust_only\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/append/append_w33_step.rs",
+          "function": "is_application",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c03_append_arms_index": {
+      "defect": "Arms index stages for a beacon without a transaction.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/append/append_w33_step.rs",
+          "find": "    !deferred && (batch || !beacon)\n",
+          "replace": "    !deferred\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/append/append_w33_step.rs",
+          "function": "arms_index",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c03_append_is_single": {
+      "defect": "Takes a group of several writes for a single one.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/append/append_w33_step.rs",
+          "find": "    writes == 1\n",
+          "replace": "    writes >= 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/append/append_w33_step.rs",
+          "function": "is_single",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c03_append_admits_idle": {
+      "defect": "Lets an idle beacon stand as the genesis of a segment.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/append/append_w33_step.rs",
+          "find": "    writes == 1 && !genesis\n",
+          "replace": "    writes == 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/append/append_w33_step.rs",
+          "function": "admits_idle",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c03_append_is_client_work": {
+      "defect": "Overlooks the command of a client.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/append/append_w33_step.rs",
+          "find": "    application || command\n",
+          "replace": "    application\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/append/append_w33_step.rs",
+          "function": "is_client_work",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c03_append_is_erasure_work": {
+      "defect": "Gives the room for erasure to a command of a client.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/append/append_w33_step.rs",
+          "find": "    !command && reserved\n",
+          "replace": "    reserved\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/append/append_w33_step.rs",
+          "function": "is_erasure_work",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c03_append_tells_clocks": {
+      "defect": "Overlooks the ceiling of a write.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/append/append_w33_step.rs",
+          "find": "    closed || bounded\n",
+          "replace": "    closed\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/append/append_w33_step.rs",
+          "function": "tells_clocks",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c03_backup_is_enrolled": {
+      "defect": "Acknowledges a pin that has lapsed.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/backup_w33_step.rs",
+          "find": "        Some(at) => at == enrollment && cursor && holds,\n",
+          "replace": "        Some(at) => at == enrollment && cursor,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/backup_w33_step.rs",
+          "function": "is_enrolled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c03_backup_names_commit": {
+      "defect": "Gives the first commit no time.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/backup_w33_step.rs",
+          "find": "    cursor > 0\n",
+          "replace": "    cursor > 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/backup_w33_step.rs",
+          "function": "names_commit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c03_backup_bounds_asked": {
+      "defect": "Judges a feed by the expiry that its pin keeps.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/backup_w33_step.rs",
+          "find": "pub(crate) fn bounds_asked(feed: Option<(u64, i64)>, expires: i64) -> (Option<u64>, i64) {\n    match feed {\n        Some((cursor, until)) => (Some(cursor), until),\n",
+          "replace": "pub(crate) fn bounds_asked(feed: Option<(u64, i64)>, expires: i64) -> (Option<u64>, i64) {\n    match feed {\n        Some((cursor, _)) => (Some(cursor), expires),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/backup_w33_step.rs",
+          "function": "bounds_asked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

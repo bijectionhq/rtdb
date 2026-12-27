@@ -10,11 +10,15 @@ use bytes::Bytes;
 use logkeeper_contract::{BoxFuture, Checkpoint, FetchedRoot, Key32, RootBasis, RootFetch, RootLookup, RootReference, root_digest};
 use parking_lot::Mutex;
 use rtdb_history::decision_log::Tip;
-use rtdb_value::coord::Version;
+use rtdb_value::{coord::Version, ordered_hex::hex_bytes};
 use sha2::{Digest as _, Sha256};
 use zeroize::Zeroizing;
 
 use crate::site::{Files, Session};
+use self::images_step::Filed;
+
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod images_step;
 
 const ROOT: &str = ".root";
 const IMAGE: &str = ".image";
@@ -41,8 +45,18 @@ pub(crate) struct Root {
     pub(crate) bytes: Bytes,
 }
 
-fn named(root: &[u8]) -> String {
-    root_digest(root).iter().map(|byte| format!("{byte:02x}")).collect()
+fn named(root: &[u8]) -> String { hex_bytes(&root_digest(root)) }
+
+/// The name of the root that `checkpoint` signs, or of the one that the log starts from.
+fn signed_name(checkpoint: Option<&Checkpoint>) -> String {
+    checkpoint.map_or_else(|| BIRTH.to_owned(), |checkpoint| hex_bytes(&checkpoint.root))
+}
+
+fn filed(file: &str) -> io::Result<Filed> {
+    let (id, filed) = images_step::filed(file.strip_suffix(ROOT), file.strip_suffix(IMAGE))
+        .ok_or_else(|| invalid("foreign file in checkpoint directory"))?;
+    if !images_step::names_checkpoint(id == BIRTH, id.as_bytes()) { return Err(invalid("foreign checkpoint name")); }
+    Ok(filed)
 }
 
 pub(crate) struct Images {
@@ -70,20 +84,17 @@ impl Images {
     pub(crate) fn write_birth(&self, tip: Tip, image: &[u8]) -> io::Result<Root> {
         let mut incarnation = [0; 16];
         self.entropy.fill_bytes(&mut incarnation).map_err(|error| io::Error::other(format!("{error:?}")))?;
-        if incarnation == [0; 16] { return Err(invalid("empty log incarnation")); }
+        if !images_step::names_log(&incarnation) { return Err(invalid("empty log incarnation")); }
         self.write_as(Some(BIRTH), incarnation, tip, image)
     }
 
     fn write_as(&self, name: Option<&str>, incarnation: [u8; 16], tip: Tip, image: &[u8]) -> io::Result<Root> {
         let key = Key32::draw(self.entropy.as_ref()).map_err(|error| io::Error::other(format!("{error:?}")))?;
         let sealed = keyhome::seal(&key, &self.bound(b"rtdb/embedded/image/v1\0"), image, self.entropy.as_ref()).map_err(sealing)?;
-        let mut plain = Zeroizing::new(Vec::with_capacity(Manifest::BYTES));
-        plain.extend_from_slice(&incarnation);
-        plain.extend_from_slice(&tip.sequence.to_be_bytes());
-        plain.extend_from_slice(&tip.version.0.to_be_bytes());
-        plain.extend_from_slice(&tip.ordinal.to_be_bytes());
-        plain.extend_from_slice(&Sha256::digest(&sealed));
-        plain.extend_from_slice(key.as_bytes());
+        let plain = Zeroizing::new(images_step::manifest_bytes(
+            &incarnation, &tip.sequence.to_be_bytes(), &tip.version.0.to_be_bytes(), &tip.ordinal.to_be_bytes(),
+            &Sha256::digest(&sealed).into(), key.as_bytes(),
+        ));
         let bytes = Bytes::from(
             keyhome::seal(&self.key, &self.bound(b"rtdb/embedded/root/v2\0"), &plain, self.entropy.as_ref()).map_err(sealing)?,
         );
@@ -95,21 +106,28 @@ impl Images {
 
     /// The root that `checkpoint` signs, or the one that the log starts from, with its tip and its image.
     pub(crate) fn read(&self, checkpoint: Option<&Checkpoint>) -> io::Result<(Root, Tip, Vec<u8>)> {
-        let name = checkpoint.map_or_else(
-            || BIRTH.to_owned(), |checkpoint| checkpoint.root.iter().map(|byte| format!("{byte:02x}")).collect(),
-        );
+        let name = signed_name(checkpoint);
+        let (bytes, manifest) = self.open_root(&name, checkpoint)?;
+        let image = self.open_image(&name, &manifest)?;
+        Ok((Root { incarnation: manifest.incarnation, name, bytes }, manifest.tip, image))
+    }
+
+    fn open_root(&self, name: &str, checkpoint: Option<&Checkpoint>) -> io::Result<(Bytes, Manifest)> {
         let bytes = Bytes::from(self.files.get(&format!("{name}{ROOT}"))?);
-        if checkpoint.is_some_and(|checkpoint| root_digest(&bytes) != checkpoint.root) {
+        if !images_step::root_stands(checkpoint.map(|checkpoint| root_digest(&bytes) == checkpoint.root)) {
             return Err(invalid("the checkpoint signs another root"));
         }
         let plain = Zeroizing::new(
             keyhome::open(&self.key, &self.bound(b"rtdb/embedded/root/v2\0"), &bytes).map_err(sealing)?,
         );
         let manifest = Manifest::read(&plain).ok_or_else(|| invalid("invalid image root"))?;
+        Ok((bytes, manifest))
+    }
+
+    fn open_image(&self, name: &str, manifest: &Manifest) -> io::Result<Vec<u8>> {
         let sealed = self.files.get(&format!("{name}{IMAGE}"))?;
         if <[u8; 32]>::from(Sha256::digest(&sealed)) != manifest.digest { return Err(invalid("the root names another image")); }
-        let image = keyhome::open(&manifest.key, &self.bound(b"rtdb/embedded/image/v1\0"), &sealed).map_err(sealing)?;
-        Ok((Root { incarnation: manifest.incarnation, name, bytes }, manifest.tip, image))
+        keyhome::open(&manifest.key, &self.bound(b"rtdb/embedded/image/v1\0"), &sealed).map_err(sealing)
     }
 
     pub(crate) fn lock(&self) -> io::Result<Session> { self.files.lock_images() }
@@ -119,26 +137,18 @@ impl Images {
     /// Freeze the predecessor files while takeover is excluded. Never scan
     /// again after publishing the successor or retiring its log segments.
     pub(crate) fn retirement(&self, root: &Root, turn: &Session) -> io::Result<Retirement> {
-        let kept = [format!("{}{ROOT}", root.name), format!("{}{IMAGE}", root.name)];
+        let (kept_root, kept_image) = (format!("{}{ROOT}", root.name), format!("{}{IMAGE}", root.name));
         let mut roots = Vec::new();
         let mut images = Vec::new();
         for name in self.files.names()? {
-            if kept.contains(&name) { continue; }
-            let file = self.files.publication_name(&name);
-            let (id, entries) = if let Some(id) = file.strip_suffix(ROOT) {
-                (id, &mut roots)
-            } else if let Some(id) = file.strip_suffix(IMAGE) {
-                (id, &mut images)
-            } else {
-                return Err(invalid("foreign file in checkpoint directory"));
-            };
-            if id != BIRTH && (id.len() != 64 || !id.bytes().all(|b| b.is_ascii_hexdigit())) {
-                return Err(invalid("foreign checkpoint name"));
+            if !images_step::is_left(name == kept_root, name == kept_image) { continue; }
+            match filed(self.files.publication_name(&name))? {
+                Filed::Root => roots.push(name),
+                Filed::Image => images.push(name),
             }
-            entries.push(name);
         }
-        roots.extend(images);
-        Ok(Retirement { files: self.files.clone(), names: roots, _turn: turn.clone() })
+        let names = images_step::roots_first(roots, images);
+        Ok(Retirement { files: self.files.clone(), names, _turn: turn.clone() })
     }
 }
 
@@ -149,7 +159,7 @@ pub(crate) struct Retirement {
 }
 
 impl Retirement {
-    pub(crate) fn pending(&self) -> bool { !self.names.is_empty() }
+    pub(crate) fn pending(&self) -> bool { images_step::owes_removal(self.names.len()) }
 
     pub(crate) fn finish(self) -> io::Result<()> {
         for name in self.names { self.files.remove(&name)?; }
@@ -165,20 +175,24 @@ struct Manifest {
 }
 
 impl Manifest {
-    const BYTES: usize = 16 + 8 + 8 + 4 + 32 + 32;
-
     fn read(bytes: &[u8]) -> Option<Self> {
-        let (incarnation, rest) = bytes.split_first_chunk::<16>()?;
-        if *incarnation == [0; 16] { return None; }
-        let (sequence, rest) = rest.split_first_chunk::<8>()?;
-        let (version, rest) = rest.split_first_chunk::<8>()?;
-        let (ordinal, rest) = rest.split_first_chunk::<4>()?;
-        let (digest, key) = rest.split_first_chunk::<32>()?;
+        let fields = images_step::manifest_fields(bytes)?;
         let tip = Tip {
-            sequence: u64::from_be_bytes(*sequence), version: Version(u64::from_be_bytes(*version)),
-            ordinal: u32::from_be_bytes(*ordinal),
+            sequence: u64::from_be_bytes(*fields.sequence.first_chunk::<8>()?),
+            version: Version(u64::from_be_bytes(*fields.version.first_chunk::<8>()?)),
+            ordinal: u32::from_be_bytes(*fields.ordinal.first_chunk::<4>()?),
         };
-        Some(Self { incarnation: *incarnation, tip, digest: *digest, key: Key32::from_slice(key)? })
+        Some(Self {
+            incarnation: *fields.incarnation.first_chunk::<16>()?, tip, digest: *fields.digest.first_chunk::<32>()?,
+            key: Key32::from_slice(fields.key)?,
+        })
+    }
+}
+
+fn fetched(root: &Root, checkpoint: &Checkpoint) -> FetchedRoot {
+    FetchedRoot {
+        bytes: root.bytes.clone(), db: checkpoint.db.clone(), through: checkpoint.through, chain: checkpoint.chain,
+        basis: RootBasis::Checkpoint(Box::new(checkpoint.clone())),
     }
 }
 
@@ -189,18 +203,12 @@ pub(crate) struct Roots(Mutex<Vec<FetchedRoot>>);
 impl Roots {
     /// Makes `checkpoint`'s root available to `RootFetch` while keeping any earlier root until `hold` commits.
     pub(crate) fn stage(&self, root: &Root, checkpoint: &Checkpoint) {
-        self.0.lock().push(FetchedRoot {
-            bytes: root.bytes.clone(), db: checkpoint.db.clone(), through: checkpoint.through, chain: checkpoint.chain,
-            basis: RootBasis::Checkpoint(Box::new(checkpoint.clone())),
-        });
+        self.0.lock().push(fetched(root, checkpoint));
     }
 
     /// The root of `checkpoint`, in place of every earlier one.
     pub(crate) fn hold(&self, root: &Root, checkpoint: &Checkpoint) {
-        *self.0.lock() = vec![FetchedRoot {
-            bytes: root.bytes.clone(), db: checkpoint.db.clone(), through: checkpoint.through, chain: checkpoint.chain,
-            basis: RootBasis::Checkpoint(Box::new(checkpoint.clone())),
-        }];
+        *self.0.lock() = vec![fetched(root, checkpoint)];
     }
 }
 

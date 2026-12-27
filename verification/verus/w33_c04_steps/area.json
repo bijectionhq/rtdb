@@ -1,0 +1,313 @@
+{
+  "summary": "Pure decisions for the frames and receipts of a local writer and for the duties of a committed state.",
+  "caller_sources": [
+    "rust/crates/typed-memory/src/memory/local_receipt.rs",
+    "rust/crates/writer/src/due.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::local_receipt_step::is_commit": "rust/crates/typed-memory/src/memory/local_receipt/local_receipt_step.rs",
+    "proof::local_receipt_step::seal_kind": "rust/crates/typed-memory/src/memory/local_receipt/local_receipt_step.rs",
+    "proof::local_receipt_step::cap_reading": "rust/crates/typed-memory/src/memory/local_receipt/local_receipt_step.rs",
+    "proof::local_receipt_step::is_sealed": "rust/crates/typed-memory/src/memory/local_receipt/local_receipt_step.rs",
+    "proof::local_receipt_step::stated_time": "rust/crates/typed-memory/src/memory/local_receipt/local_receipt_step.rs",
+    "proof::local_receipt_step::time_flag": "rust/crates/typed-memory/src/memory/local_receipt/local_receipt_step.rs",
+    "proof::local_receipt_step::is_on_line": "rust/crates/typed-memory/src/memory/local_receipt/local_receipt_step.rs",
+    "proof::local_receipt_step::is_framed": "rust/crates/typed-memory/src/memory/local_receipt/local_receipt_step.rs",
+    "proof::local_receipt_step::is_reached": "rust/crates/typed-memory/src/memory/local_receipt/local_receipt_step.rs",
+    "proof::local_receipt_step::is_signable": "rust/crates/typed-memory/src/memory/local_receipt/local_receipt_step.rs",
+    "proof::local_receipt_step::is_retained": "rust/crates/typed-memory/src/memory/local_receipt/local_receipt_step.rs",
+    "proof::local_receipt_step::head_stands": "rust/crates/typed-memory/src/memory/local_receipt/local_receipt_step.rs",
+    "proof::local_receipt_step::entry_agrees": "rust/crates/typed-memory/src/memory/local_receipt/local_receipt_step.rs",
+    "proof::local_receipt_step::attests_purge": "rust/crates/typed-memory/src/memory/local_receipt/local_receipt_step.rs",
+    "proof::due_w33_step::owed": "rust/crates/writer/src/due/due_w33_step.rs",
+    "proof::due_w33_step::sooner": "rust/crates/writer/src/due/due_w33_step.rs",
+    "proof::laws::a_sealed_cap_is_read_back": "verification/verus/w33_c04_steps/laws.rs",
+    "proof::laws::a_commit_is_never_read_as_a_restore": "verification/verus/w33_c04_steps/laws.rs",
+    "proof::laws::the_bytes_of_a_cap_name_one_cap": "verification/verus/w33_c04_steps/laws.rs",
+    "proof::laws::an_inherited_position_is_never_signed": "verification/verus/w33_c04_steps/laws.rs",
+    "proof::laws::a_signable_position_stays_signable": "verification/verus/w33_c04_steps/laws.rs",
+    "proof::laws::a_duty_ignores_the_order_of_its_times": "verification/verus/w33_c04_steps/laws.rs",
+    "proof::laws::a_duty_is_never_put_off": "verification/verus/w33_c04_steps/laws.rs"
+  },
+  "controls": {
+    "w33_c04_local_receipt_is_commit": {
+      "defect": "Opens the seal of a restore as that of a commit.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/local_receipt/local_receipt_step.rs",
+          "find": "    kind == 0\n",
+          "replace": "    kind <= 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/local_receipt/local_receipt_step.rs",
+          "function": "is_commit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c04_local_receipt_seal_kind": {
+      "defect": "Seals a cap without a time as one at time zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/local_receipt/local_receipt_step.rs",
+          "find": "    if !marker {\n        0\n    } else if timed {\n        1\n    } else {\n        2\n    }\n",
+          "replace": "    if !marker {\n        0\n    } else {\n        1\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/local_receipt/local_receipt_step.rs",
+          "function": "seal_kind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c04_local_receipt_cap_reading": {
+      "defect": "Drops the time that a cap without a time states.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/local_receipt/local_receipt_step.rs",
+          "find": "    } else if kind == 2 && stamp == 0 {\n        Some(None)",
+          "replace": "    } else if kind == 2 {\n        Some(None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/local_receipt/local_receipt_step.rs",
+          "function": "cap_reading",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c04_local_receipt_is_sealed": {
+      "defect": "Opens a frame at position zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/local_receipt/local_receipt_step.rs",
+          "find": "    position > 0 && signature == 64\n",
+          "replace": "    signature == 64\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/local_receipt/local_receipt_step.rs",
+          "function": "is_sealed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c04_local_receipt_stated_time": {
+      "defect": "States a time where there is none.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/local_receipt/local_receipt_step.rs",
+          "find": "        None => 0,\n",
+          "replace": "        None => 1,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/local_receipt/local_receipt_step.rs",
+          "function": "stated_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c04_local_receipt_time_flag": {
+      "defect": "Gives an absent time the bytes of time zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/local_receipt/local_receipt_step.rs",
+          "find": "    if timed { 1 } else { 0 }\n}\n\n/// Whether this",
+          "replace": "    1\n}\n\n/// Whether this"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/local_receipt/local_receipt_step.rs",
+          "function": "time_flag",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c04_local_receipt_is_on_line": {
+      "defect": "Leaves the first own decision to the ancestors.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/local_receipt/local_receipt_step.rs",
+          "find": "        Some(at) => at <= position,\n",
+          "replace": "        Some(at) => at < position,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/local_receipt/local_receipt_step.rs",
+          "function": "is_on_line",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c04_local_receipt_is_framed": {
+      "defect": "Finds a frame at position zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/local_receipt/local_receipt_step.rs",
+          "find": "    position > 0 && is_on_line(first, position)\n",
+          "replace": "    is_on_line(first, position)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/local_receipt/local_receipt_step.rs",
+          "function": "is_framed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c04_local_receipt_is_reached": {
+      "defect": "Signs a restore that is not decided.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/local_receipt/local_receipt_step.rs",
+          "find": "    position <= head && is_on_line(first, position)\n",
+          "replace": "    is_on_line(first, position)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/local_receipt/local_receipt_step.rs",
+          "function": "is_reached",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c04_local_receipt_is_signable": {
+      "defect": "Signs a position past the head.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/local_receipt/local_receipt_step.rs",
+          "find": "    is_framed(first, position) && position <= head\n",
+          "replace": "    is_framed(first, position)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/local_receipt/local_receipt_step.rs",
+          "function": "is_signable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c04_local_receipt_is_retained": {
+      "defect": "Looks for the receipt of the first retained decision.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/local_receipt/local_receipt_step.rs",
+          "find": "    position >= floor\n",
+          "replace": "    position > floor\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/local_receipt/local_receipt_step.rs",
+          "function": "is_retained",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c04_local_receipt_head_stands": {
+      "defect": "Takes a head that this log never recorded.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/local_receipt/local_receipt_step.rs",
+          "find": "    timed && (!local || recorded)\n",
+          "replace": "    timed\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/local_receipt/local_receipt_step.rs",
+          "function": "head_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c04_local_receipt_entry_agrees": {
+      "defect": "Takes a receipt whose commitment is that of another decision.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/local_receipt/local_receipt_step.rs",
+          "find": "        Some(same) => same_time && same,\n",
+          "replace": "        Some(_) => same_time,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/local_receipt/local_receipt_step.rs",
+          "function": "entry_agrees",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c04_local_receipt_attests_purge": {
+      "defect": "Attests the purge of another database.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/local_receipt/local_receipt_step.rs",
+          "find": "    own && volatile\n",
+          "replace": "    volatile\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/local_receipt/local_receipt_step.rs",
+          "function": "attests_purge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c04_due_owed": {
+      "defect": "Reports a duty that the state does not owe.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/due/due_w33_step.rs",
+          "find": "    if open { Some(due) } else { None }\n",
+          "replace": "    Some(due)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/due/due_w33_step.rs",
+          "function": "owed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c04_due_sooner": {
+      "defect": "Puts a duty off to the time that was found last.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/due/due_w33_step.rs",
+          "find": "        Some(at) => if at <= due { at } else { due },\n        None => due,\n",
+          "replace": "        Some(_) => due,\n        None => due,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/due/due_w33_step.rs",
+          "function": "sooner",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

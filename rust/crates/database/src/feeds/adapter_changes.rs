@@ -32,6 +32,7 @@ use rtdb_typed::instant::Op;
 use crate::read_files::{DatabaseFiles, ReadBudget};
 use super::adapter_changes_step as step;
 use adapter_changes_w29_step as page_step;
+use adapter_changes_w33_step as erase_step;
 use super::window_events::oldest_first;
 use {
     rtdb_value::{labels::{ReaderScope, RowAccess}, error::{Anomaly, Result}, id::{Iid, TableRef}, ordered::StructFields, place::{place_key_range, places_of_ranges, row_key, split_key}, time::Interval, timestamp::Timestamp, value::Value, coord::Cut as Basis},
@@ -40,6 +41,9 @@ use {
 #[path = "adapter_changes_w29_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod adapter_changes_w29_step;
+#[path = "adapter_changes_w33_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod adapter_changes_w33_step;
 
 /// What a key's touch did at its position.
 #[derive(Clone, Debug, PartialEq)]
@@ -1292,7 +1296,8 @@ async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
     for (lo, hi) in ranges {
         if !requested(lo, hi.as_deref()).is_proper() { continue; }
         for (iid, at, _) in erasures.boundaries(feed_iid_bounds(&row_iids, lo, hi.as_deref())) {
-            if at <= told.since || cells.is_some_and(|cells| !cells.contains(rtdb_value::cell::Cell::At(iid.cell()))) { continue; }
+            let held = cells.map(|cells| cells.contains(rtdb_value::cell::Cell::At(iid.cell())));
+            if !erase_step::reads_erased_row(at, told.since, held) { continue; }
             if erased.insert(iid) { scratch.charge((8 * size_of::<Iid>()) as u64)?; }
             if includes(at) { ended.insert(iid); }
         }
@@ -1351,16 +1356,15 @@ async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
                 note(&mut range_erases, at, NotedErase { repair: false, line });
             }
         }
-        if cells.is_some_and(|cells| !cells.contains(rtdb_value::cell::Cell::At(possible_iids.start().cell()))
-            || !cells.contains(rtdb_value::cell::Cell::At(possible_iids.end().cell()))) && !range_erases.is_empty()
-        {
+        let ends = cells.map(|cells| [possible_iids.start(), possible_iids.end()].map(|iid| cells.contains(rtdb_value::cell::Cell::At(iid.cell()))));
+        if erase_step::passes_owner(ends.map(|[first, last]| (first, last)), !range_erases.is_empty()) {
             return Err(Anomaly::from_code(rtdb_writer::errors::INCOMPLETE, "An erased range has no retained key within the certified owner scope"));
         }
         let range = head.fold().snapshot().lineage_keys().change_range(table, lo, hi.as_deref().unwrap_or_default());
         for (at, NotedErase { line, .. }) in range_erases {
             let t_e = erase_time(&mut erase_times, &mut scratch, time_at, at).await?;
             let position = Some(at);
-            let latest_erasure = Some(at).filter(|position| *position <= through);
+            let latest_erasure = erase_step::reached(at, through);
             let range_end = hi.as_deref().unwrap_or_default();
             let within_one_place = within_one_place(lo, hi.as_deref());
             let visible = reads_range(head, table, scope, lo, within_one_place, t_e, position);
@@ -1955,7 +1959,7 @@ async fn open_window<Fut: Future<Output = Result<Timestamp>> + Send>(
     // The same feed is answered at the version that this names, after the cursor and at or after `least`, while the head
     // stays: no floor lies above it, and no copy is shown after it.
     let floor = |least: u64| async move {
-        let kept = if floor_time == Timestamp::MIN || raised.is_some_and(|floor| floor.time >= floor_time) {
+        let kept = if erase_step::floor_is_known(floor_time == Timestamp::MIN, raised.map(|floor| floor.time.0), floor_time.0) {
             min_floor
         } else {
             storage.first_surviving_version_at_or_after(home, floor_time).await?

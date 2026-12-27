@@ -31,6 +31,9 @@ use crate::{
     site::{self, AlreadyOpen, Site},
 };
 
+mod database_w33_step;
+use database_w33_step::Opening;
+
 /// What an opening does where there is no database.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum WhenAbsent {
@@ -77,7 +80,8 @@ pub enum OpenError {
 
 impl From<io::Error> for OpenError {
     fn from(error: io::Error) -> Self {
-        if error.get_ref().is_some_and(|inner| inner.is::<AlreadyOpen>()) { return Self::AlreadyOpen; }
+        let marker = error.get_ref().map(|inner| inner.is::<AlreadyOpen>());
+        if database_w33_step::is_in_use(marker) { return Self::AlreadyOpen; }
         Self::Storage(error)
     }
 }
@@ -237,23 +241,33 @@ impl EmbeddedDatabase {
         open: impl FnOnce() -> io::Result<Site>,
     ) -> Result<Self, OpenError> {
         let EmbeddedConfig { id, key, installation, image_limit, when_absent, effects } = config;
-        if image_limit > MAX_IMAGE_LIMIT { return Err(OpenError::ImageLimit { asked: image_limit }); }
+        if !database_w33_step::image_admitted(image_limit, MAX_IMAGE_LIMIT) {
+            return Err(OpenError::ImageLimit { asked: image_limit });
+        }
         let installation = installation.map_or_else(|| own_installation(&id), Ok)?;
-        let (mut local, client) = if present()? {
-            let Opened { log, client } = log::open(open()?, id, &key, installation, effects.clone())?;
-            let clock = client.stopwatch()?;
-            (LocalDatabase::open(Ready(log), id, key, || clock.now())?, client)
-        } else if when_absent == WhenAbsent::Create {
-            let mut client = None;
-            let site = create()?;
-            let creating = Creating { site, installation, effects: effects.clone(), client: &mut client };
-            let local = LocalDatabase::create(creating, id, key)?;
-            (local, client.ok_or_else(|| io::Error::other("the new log has no client"))?)
-        } else {
-            return Err(OpenError::Absent);
+        let (mut local, client) = match database_w33_step::opening(present()?, when_absent == WhenAbsent::Create) {
+            Opening::Open => Self::opened(open()?, id, key, installation, effects.clone())?,
+            Opening::Create => Self::created(create()?, id, key, installation, effects.clone())?,
+            Opening::Absent => return Err(OpenError::Absent),
         };
         local.limit_image(image_limit)?;
         Ok(Self { local, client, effects })
+    }
+
+    fn opened(
+        site: Site, id: [u8; 16], key: [u8; 32], installation: InstallationId, effects: NodePorts,
+    ) -> io::Result<(LocalDatabase, Client)> {
+        let Opened { log, client } = log::open(site, id, &key, installation, effects)?;
+        let clock = client.stopwatch()?;
+        Ok((LocalDatabase::open(Ready(log), id, key, || clock.now())?, client))
+    }
+
+    fn created(
+        site: Site, id: [u8; 16], key: [u8; 32], installation: InstallationId, effects: NodePorts,
+    ) -> io::Result<(LocalDatabase, Client)> {
+        let mut client = None;
+        let local = LocalDatabase::create(Creating { site, installation, effects, client: &mut client }, id, key)?;
+        Ok((local, client.ok_or_else(|| io::Error::other("the new log has no client"))?))
     }
 
     /// The newest cut. Asks the head register first whether this handle still has the log, like every other answer.
@@ -307,7 +321,8 @@ impl EmbeddedDatabase {
 
     fn owes(&self, erasures: &[[u8; 16]]) -> io::Result<bool> {
         for id in erasures {
-            if matches!(self.local.erase_status(id)?, Ok(ErasureState::Pending { .. })) { return Ok(true); }
+            let pending = self.local.erase_status(id)?.map(|state| matches!(state, ErasureState::Pending { .. }));
+            if database_w33_step::still_owed(pending) { return Ok(true); }
         }
         Ok(false)
     }
@@ -321,10 +336,9 @@ impl EmbeddedDatabase {
     /// Runs a checkpoint that is due, unless an answer is still being delivered.
     fn compact(&mut self) -> io::Result<()> {
         if !self.local.checkpoint_due()? { return Ok(()); }
-        match self.checkpoint() {
-            Err(error) if error.kind() == io::ErrorKind::ResourceBusy => Ok(()),
-            done => done,
-        }
+        let done = self.checkpoint();
+        let busy = done.as_ref().err().map(|error| error.kind() == io::ErrorKind::ResourceBusy);
+        if database_w33_step::stops_the_call(busy) { done } else { Ok(()) }
     }
 
     /// Writes the database as one image, makes it the root of the log and erases what it covers: the keys, then the records.
@@ -368,7 +382,7 @@ impl EmbeddedDatabase {
         &mut self, work: impl FnOnce(&mut LocalDatabase, Timestamp) -> io::Result<T>,
     ) -> io::Result<Lifetime<T>> {
         let reading = self.client.clock()?;
-        if reading.withheld.is_some() {
+        if !database_w33_step::ends_lives(reading.withheld.is_some()) {
             let _delivery = self.guard_cut()?;
             return Ok(Lifetime::HeldBack(reading));
         }

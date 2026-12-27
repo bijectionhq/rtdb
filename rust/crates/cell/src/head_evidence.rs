@@ -1,6 +1,6 @@
 //! Read-only evidence of a cell's durable head, usable without an attached database.
 
-use logkeeper_contract::{CheckpointEvidence, EndCause, Head, RootBasis};
+use logkeeper_contract::{Checkpoint, CheckpointEvidence, EndCause, Head, Lsn, RootBasis};
 use rtdb_log::{DatabaseLog, PoolLog, log_error, scoped_head::HeadObservation};
 use rtdb_pool_feed::FeedEndKind;
 use rtdb_store::register::{Cell, Db, Pool};
@@ -23,10 +23,14 @@ use rtdb_head_look::{end_of, read_cause, told_end::{EndRead, LossRead, NameRead,
 #[path = "head_evidence_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod head_evidence_step;
+#[path = "head_evidence_w33_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod head_evidence_w33_step;
 
 use head_evidence_step::{
     BirthLook, Cause, Fed, How, Member, Standing, after_head, after_seals, fed, is_recorded_drop, member, name_standing, tells_end,
 };
+use head_evidence_w33_step::{Bound, bound_to};
 
 /// Evidence attached to an observed parked head.
 pub enum ParkedEvidence {
@@ -56,6 +60,14 @@ pub async fn parked(
     let Some(checkpoint) = observed.head.value.checkpoint() else { return Ok(None) };
     let log = pool.database(db.0);
     if !checkpoint.db.same_database(&log.db) { return Ok(None); }
+    if let Some(exact) = exact_seal(registers, cell, db, observed, checkpoint, (through, chain)).await? { return Ok(Some(exact)); }
+    fence_backed(&log, observed, checkpoint, (through, chain)).map(Some)
+}
+
+/// The seal that the cell keeps of the parked database, where it opens exactly the observed checkpoint.
+async fn exact_seal(
+    registers: &Registers, cell: &Cell, db: Db, observed: &HeadObservation, checkpoint: &Checkpoint, (through, chain): (&Lsn, &[u8; 32]),
+) -> Result<Option<ParkedEvidence>> {
     if checkpoint.through == *through && checkpoint.chain == *chain && observed.cut.frame_digest.is_some()
         && let Some(ParkedSeal::Exact { sealed, .. }) = registers.control_records().parked_seal(cell, db).await?
         && let Some(kept) = WriterSeal::decode(&sealed)
@@ -63,11 +75,18 @@ pub async fn parked(
     {
         return Ok(Some(ParkedEvidence::Exact(kept)));
     }
+    Ok(None)
+}
+
+/// The evidence that a sealed checkpoint carries itself, for a database whose exact seal is not kept.
+fn fence_backed(
+    log: &DatabaseLog, observed: &HeadObservation, checkpoint: &Checkpoint, (through, chain): (&Lsn, &[u8; 32]),
+) -> Result<ParkedEvidence> {
     if matches!(&checkpoint.evidence, CheckpointEvidence::Sealed { .. }) {
         let fenced = FenceBacked { writer_epoch: observed.writer_epoch.0, checkpoint: checkpoint.bytes() };
         fenced.verify(log.db.db, observed.writer_epoch.0, *through, *chain, log.verifier.as_ref())
             .ok_or_else(rtdb_log::fence_refused)?;
-        return Ok(Some(ParkedEvidence::FenceBacked(fenced)));
+        return Ok(ParkedEvidence::FenceBacked(fenced));
     }
     Err(Anomaly::from_code(rtdb_erasure::errors::SEAL_UNAVAILABLE, "The observed checkpoint's exact seal is unavailable"))
 }
@@ -119,22 +138,33 @@ impl NameGone {
     }
 }
 
+/// How far the recorded loss of a database went.
+fn loss_read_of(loss: Option<&LossRecord>) -> LossRead {
+    match loss.map(|loss| loss.stage) {
+        None => LossRead::Unrecorded,
+        Some(LossStage::Pending) => LossRead::Pending,
+        Some(LossStage::Decided) => LossRead::Decided,
+    }
+}
+
+/// What the name says of `db`. [`bound_to`] tells the databases apart that it can serve.
+fn name_read_of(db: Db, loss: Option<&LossRecord>, state: Option<&NameRecord>) -> NameRead {
+    match (state, state.and_then(NameRecord::serving)) {
+        (Some(NameRecord::Dropped { .. }), _) => NameRead::Freed,
+        (_, None) => NameRead::Idle,
+        (_, Some(bound)) => match bound_to(bound == db, loss.is_some_and(|loss| loss.successor == bound)) {
+            Bound::Own => NameRead::Own,
+            Bound::Successor => NameRead::Successor,
+            Bound::Other => NameRead::Other,
+        },
+    }
+}
+
 /// What a reader of `db` is told, from the End that its head states, its recorded loss, its recorded drop (`kept`) and its
 /// name. [`told_end`] decides it.
 fn told(db: Db, end: EndRead, loss: Option<&LossRecord>, kept: bool, state: Option<&NameRecord>) -> NameGone {
     let bound = state.and_then(NameRecord::serving);
-    let loss_read = match loss.map(|loss| loss.stage) {
-        None => LossRead::Unrecorded,
-        Some(LossStage::Pending) => LossRead::Pending,
-        Some(LossStage::Decided) => LossRead::Decided,
-    };
-    let name = match (state, bound) {
-        (Some(NameRecord::Dropped { .. }), _) => NameRead::Freed,
-        (_, None) => NameRead::Idle,
-        (_, Some(bound)) if bound == db => NameRead::Own,
-        (_, Some(bound)) if loss.is_some_and(|loss| loss.successor == bound) => NameRead::Successor,
-        (_, Some(_)) => NameRead::Other,
-    };
+    let (loss_read, name) = (loss_read_of(loss), name_read_of(db, loss, state));
     match (told_end(end, kept, loss_read, name), loss, bound) {
         (ToldEnd::Dropped, ..) => NameGone::Dropped,
         (ToldEnd::Ended, ..) => NameGone::Ended,
@@ -368,6 +398,25 @@ async fn birth_evidence(
     }
 }
 
+/// Where a database went that left the pool it is read in: the pool that its route names, or nowhere.
+async fn departed(
+    registers: &Registers, cell: &Cell, pool: &rtdb_store::register::Pool, db: Db, observed: &HeadObservation,
+) -> Result<ConfirmedKind> {
+    Ok(match registers.control_records().departure(cell, pool, db, &observed.head).await? {
+        rtdb_cell_records::records::Departure::Moved(route) => ConfirmedKind::Moved { pool: route.pool, route_generation: route.generation },
+        rtdb_cell_records::records::Departure::Gone => ConfirmedKind::Retired,
+    })
+}
+
+/// The birth and the last restore of a database. One that ended states neither.
+async fn life(
+    log: &DatabaseLog, observed: &HeadObservation, history: Option<&SealHistory>,
+) -> Result<(Option<SealedBirth>, Option<rtdb_log::scoped_head::LastRestoreEvidence>)> {
+    if matches!(observed.head.value, Head::End { .. }) { return Ok((None, None)); }
+    let birth = birth_evidence(log, observed, history).await?;
+    Ok((birth, observed.last_restore(&log.db)?))
+}
+
 pub async fn read(
     logs: &dyn crate::PoolLogs, registers: &Registers, cell: &Cell, pool: &rtdb_store::register::Pool, db: Db,
     writer_epoch: Option<u64>, history: Option<&SealHistory>,
@@ -377,14 +426,10 @@ pub async fn read(
     let database_log = log.database(db.0);
     database_log.require_not_moving(&observed.head).await.map_err(log_error)?;
     if observed.head.pool != log.scope.pool {
-        let kind = match registers.control_records().departure(cell, pool, db, &observed.head).await? {
-            rtdb_cell_records::records::Departure::Moved(route) => ConfirmedKind::Moved { pool: route.pool, route_generation: route.generation },
-            rtdb_cell_records::records::Departure::Gone => ConfirmedKind::Retired,
-        };
+        let kind = departed(registers, cell, pool, db, &observed).await?;
         return Ok(ConfirmedHead {
-            version: observed.head.version.0, writer_epoch: observed.writer_epoch,
-            position: observed.head.value.recorded().0, time_micros: None, frame_digest: None,
-            birth: None, last_restore: None, kind,
+            version: observed.head.version.0, writer_epoch: observed.writer_epoch, position: observed.head.value.recorded().0,
+            time_micros: None, frame_digest: None, birth: None, last_restore: None, kind,
         });
     }
     if !matches!(observed.head.value, Head::End { .. }) && let Some(epoch) = writer_epoch {
@@ -392,25 +437,12 @@ pub async fn read(
     }
     let position = observed.head.value.recorded().0;
     let floor = || restorable_floor(&database_log, &observed, history);
-    let birth = if matches!(observed.head.value, Head::End { .. }) {
-        None
-    } else {
-        birth_evidence(&database_log, &observed, history).await?
-    };
-    let last_restore = if matches!(observed.head.value, Head::End { .. }) {
-        None
-    } else {
-        observed.last_restore(&database_log.db)?
-    };
+    let (birth, last_restore) = life(&database_log, &observed, history).await?;
     let kind = match &observed.head.value {
-        Head::Hot { genesis, .. } => ConfirmedKind::Awake {
-            genesis: genesis.clone(),
-            restorable_floor: floor().await?,
-        },
+        Head::Hot { genesis, .. } => ConfirmedKind::Awake { genesis: genesis.clone(), restorable_floor: floor().await?, },
         Head::Cold(logkeeper_contract::ColdImage { cut: logkeeper_contract::Cut { through, chain, last_masking }, root, basis }) => ConfirmedKind::Parked {
             through: through.0, chain: *chain, root: root.clone(), basis: basis.clone(), last_masking: last_masking.0,
-            evidence: parked(registers, cell, &log, db, &observed).await?,
-            restorable_floor: floor().await?,
+            evidence: parked(registers, cell, &log, db, &observed).await?, restorable_floor: floor().await?,
         },
         Head::End { .. } => ConfirmedKind::Retired,
     };

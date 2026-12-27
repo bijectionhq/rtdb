@@ -1,0 +1,339 @@
+{
+  "summary": "Pure decisions for retained predecessors, resting routes, bound names, renewed leases, merge columns and simulated sites.",
+  "caller_sources": [
+    "rust/crates/embedded/src/simulation.rs",
+    "rust/crates/typed/src/replication.rs",
+    "rust/crates/cell-records/src/records/routes.rs",
+    "rust/crates/cell/src/head_evidence.rs",
+    "rust/crates/lineage/src/lineage/hold_fence/gate.rs",
+    "rust/crates/maintenance/src/merge.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::simulation_step::is_published": "rust/crates/embedded/src/simulation/simulation_step.rs",
+    "proof::replication_w33_step::times_no_cut": "rust/crates/typed/src/replication/replication_w33_step.rs",
+    "proof::replication_w33_step::ending": "rust/crates/typed/src/replication/replication_w33_step.rs",
+    "proof::replication_w33_step::owns": "rust/crates/typed/src/replication/replication_w33_step.rs",
+    "proof::replication_w33_step::is_span": "rust/crates/typed/src/replication/replication_w33_step.rs",
+    "proof::replication_w33_step::custody": "rust/crates/typed/src/replication/replication_w33_step.rs",
+    "proof::replication_w33_step::is_request": "rust/crates/typed/src/replication/replication_w33_step.rs",
+    "proof::replication_w33_step::names_relations": "rust/crates/typed/src/replication/replication_w33_step.rs",
+    "proof::replication_w33_step::stand": "rust/crates/typed/src/replication/replication_w33_step.rs",
+    "proof::replication_w33_step::advance": "rust/crates/typed/src/replication/replication_w33_step.rs",
+    "proof::routes_w33_step::settles_absence": "rust/crates/cell-records/src/records/routes/routes_w33_step.rs",
+    "proof::head_evidence_w33_step::bound_to": "rust/crates/cell/src/head_evidence_w33_step.rs",
+    "proof::gate_w33_step::must_open": "rust/crates/lineage/src/lineage/hold_fence/gate/gate_w33_step.rs",
+    "proof::merge_w33_step::keeps_retry_horizons": "rust/crates/maintenance/src/merge/merge_w33_step.rs",
+    "proof::merge_w33_step::resolves_predecessors": "rust/crates/maintenance/src/merge/merge_w33_step.rs",
+    "proof::merge_w33_step::notes_erase_times": "rust/crates/maintenance/src/merge/merge_w33_step.rs",
+    "proof::merge_w33_step::is_shared_time": "rust/crates/maintenance/src/merge/merge_w33_step.rs",
+    "proof::laws::a_suggested_target_is_within_the_budget": "verification/verus/w33_c09_steps/laws.rs",
+    "proof::laws::an_empty_budget_suggests_the_cursor": "verification/verus/w33_c09_steps/laws.rs",
+    "proof::laws::a_sound_request_goes_on": "verification/verus/w33_c09_steps/laws.rs",
+    "proof::laws::a_held_predecessor_needs_its_ancestry": "verification/verus/w33_c09_steps/laws.rs",
+    "proof::laws::custody_outlives_the_rows": "verification/verus/w33_c09_steps/laws.rs",
+    "proof::laws::an_end_and_a_frontier_collect_alike": "verification/verus/w33_c09_steps/laws.rs",
+    "proof::laws::a_lease_that_is_kept_may_stand": "verification/verus/w33_c09_steps/laws.rs",
+    "proof::laws::an_own_name_ignores_the_loss": "verification/verus/w33_c09_steps/laws.rs",
+    "proof::laws::a_pruning_merge_notes_and_never_resolves": "verification/verus/w33_c09_steps/laws.rs",
+    "proof::laws::an_empty_disk_holds_nothing": "verification/verus/w33_c09_steps/laws.rs",
+    "proof::laws::a_pending_write_settles_nothing": "verification/verus/w33_c09_steps/laws.rs"
+  },
+  "controls": {
+    "w33_c09_simulation_is_published": {
+      "defect": "Opens a database whose creation was interrupted.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/simulation/simulation_step.rs",
+          "find": "files > 0 && !creating\n",
+          "replace": "files > 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/simulation/simulation_step.rs",
+          "function": "is_published",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c09_replication_times_no_cut": {
+      "defect": "Refuses the time of a cut that is there.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/replication/replication_w33_step.rs",
+          "find": "    cap == 0 && timed\n",
+          "replace": "    timed\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/replication/replication_w33_step.rs",
+          "function": "times_no_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c09_replication_ending": {
+      "defect": "Tells a reader at the floor that his prefix was collected.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/replication/replication_w33_step.rs",
+          "find": "pub(super) fn ending(same: bool, retired: Option<u64>, after: u64) -> Ending {\n    if !same {\n        return Ending::Replaced;\n    }\n    match retired {\n        Some(floor) => if floor <= after {",
+          "replace": "pub(super) fn ending(same: bool, retired: Option<u64>, after: u64) -> Ending {\n    if !same {\n        return Ending::Replaced;\n    }\n    match retired {\n        Some(floor) => if floor < after {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/replication/replication_w33_step.rs",
+          "function": "ending",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c09_replication_owns": {
+      "defect": "Takes a predecessor of another birth.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/replication/replication_w33_step.rs",
+          "find": "    database && writer && birth && position <= head\n",
+          "replace": "    database && writer && position <= head\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/replication/replication_w33_step.rs",
+          "function": "owns",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c09_replication_is_span": {
+      "defect": "Refuses a history that retains its head alone.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/replication/replication_w33_step.rs",
+          "find": "    floor <= head\n",
+          "replace": "    floor < head\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/replication/replication_w33_step.rs",
+          "function": "is_span",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c09_replication_custody": {
+      "defect": "Keeps custody without an ancestry that the retained history should have.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/replication/replication_w33_step.rs",
+          "find": "pub(super) fn custody(proved: Option<bool>, durable: bool, position: u64, floor: u64) -> Custody {\n    match proved {\n        Some(true) => Custody::Kept,\n        Some(false) => Custody::Forked,\n        None => if durable && position < floor {",
+          "replace": "pub(super) fn custody(proved: Option<bool>, durable: bool, position: u64, floor: u64) -> Custody {\n    match proved {\n        Some(true) => Custody::Kept,\n        Some(false) => Custody::Forked,\n        None => if durable {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/replication/replication_w33_step.rs",
+          "function": "custody",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c09_replication_is_request": {
+      "defect": "Takes a target above the head.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/replication/replication_w33_step.rs",
+          "find": "position <= through && through <= head\n",
+          "replace": "position <= through\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/replication/replication_w33_step.rs",
+          "function": "is_request",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c09_replication_names_relations": {
+      "defect": "Takes a predecessor without a relation.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/replication/replication_w33_step.rs",
+          "find": "    1 <= count && count <= 256 && ordered\n",
+          "replace": "    count <= 256 && ordered\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/replication/replication_w33_step.rs",
+          "function": "names_relations",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c09_replication_stand": {
+      "defect": "Tells a reader at the floor that his prefix was collected.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/replication/replication_w33_step.rs",
+          "find": "pub(super) fn stand(owned: bool, admitted: bool, position: u64, floor: u64) -> Stand {\n    if !owned {\n        Stand::Replaced\n    } else if !admitted {\n        Stand::Invalid\n    } else if position < floor {",
+          "replace": "pub(super) fn stand(owned: bool, admitted: bool, position: u64, floor: u64) -> Stand {\n    if !owned {\n        Stand::Replaced\n    } else if !admitted {\n        Stand::Invalid\n    } else if position <= floor {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/replication/replication_w33_step.rs",
+          "function": "stand",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c09_replication_advance": {
+      "defect": "Calls a reader below the head current.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/replication/replication_w33_step.rs",
+          "find": "return if through == head { Advance::Current } else { Advance::Invalid };",
+          "replace": "return Advance::Current;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/replication/replication_w33_step.rs",
+          "function": "advance",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c09_routes_settles_absence": {
+      "defect": "Settles an absence while a journal write can still move the route.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/routes/routes_w33_step.rs",
+          "find": "    !pending && here\n",
+          "replace": "    here\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/routes/routes_w33_step.rs",
+          "function": "settles_absence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c09_head_evidence_bound_to": {
+      "defect": "Tells a name that still serves the database as its successor's.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_evidence_w33_step.rs",
+          "find": "    if own {\n        Bound::Own\n    } else if successor {\n        Bound::Successor\n",
+          "replace": "    if successor {\n        Bound::Successor\n    } else if own {\n        Bound::Own\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_evidence_w33_step.rs",
+          "function": "bound_to",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c09_gate_must_open": {
+      "defect": "Renews over a write whose answer never came.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/hold_fence/gate/gate_w33_step.rs",
+          "find": "        Lease::Standing => false,\n        Lease::Absent | Lease::Ended | Lease::Unanswered => true,\n",
+          "replace": "        Lease::Standing | Lease::Unanswered => false,\n        Lease::Absent | Lease::Ended => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/hold_fence/gate/gate_w33_step.rs",
+          "function": "must_open",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c09_merge_keeps_retry_horizons": {
+      "defect": "Leaves the horizons out of a receipts output.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/merge/merge_w33_step.rs",
+          "find": "    receipts || recorded\n",
+          "replace": "    recorded\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/merge/merge_w33_step.rs",
+          "function": "keeps_retry_horizons",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c09_merge_resolves_predecessors": {
+      "defect": "Reads predecessors that the merge prunes.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/merge/merge_w33_step.rs",
+          "find": "    paired && !pruning\n",
+          "replace": "    paired\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/merge/merge_w33_step.rs",
+          "function": "resolves_predecessors",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c09_merge_notes_erase_times": {
+      "defect": "Loses the time of an erase in a pruning merge.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/merge/merge_w33_step.rs",
+          "find": "    dated || pruning\n",
+          "replace": "    dated\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/merge/merge_w33_step.rs",
+          "function": "notes_erase_times",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c09_merge_is_shared_time": {
+      "defect": "Takes an erase alone for one that shares its time.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/merge/merge_w33_step.rs",
+          "find": "    events > 1\n",
+          "replace": "    events > 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/merge/merge_w33_step.rs",
+          "function": "is_shared_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

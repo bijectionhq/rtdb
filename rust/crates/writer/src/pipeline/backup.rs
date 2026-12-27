@@ -17,12 +17,15 @@ use rtdb_value::{
 
 use rtdb_fold_persisted::persisted::history::basis_retired;
 
-use super::fork::{ForkHistory, Forks};
+use super::{AppendAuthority, fork::{ForkHistory, Forks}};
 use crate::retention::standing;
 
 #[path = "backup_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod backup_step;
+#[path = "backup_w33_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod backup_w33_step;
 
 impl Forks<'_> {
     /// Admits or advances a cursor pin on the writer's ordered cut line.
@@ -50,8 +53,9 @@ impl Forks<'_> {
             CursorPinCommand::Acknowledge { enrollment, after } => {
                 let head = self.database.applied_head()?;
                 let pin = head.meta.pin(&name)
-                    .filter(|pin| pin.at == Some(enrollment.0) && pin.cursor_started.is_some()
-                        && pin.holds(Some(witnessed.witnessed_lower())))
+                    .filter(|pin| backup_w33_step::is_enrolled(
+                        pin.at, enrollment.0, pin.cursor_started.is_some(), pin.holds(Some(witnessed.witnessed_lower())),
+                    ))
                     .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::CUT_RETIRED, "The cursor pin has lapsed"))?;
                 (after, Some(enrollment), Some(pin), pin.account)
             }
@@ -88,9 +92,9 @@ impl Forks<'_> {
         // A cursor inside an in-place restore's undone interval, kept or evicted, holds history that reads as never written:
         // it is refused `feed-restored` with the restore's cap, from which the consumer rebuilds and enrolls again (M30).
         head.meta.check_feed_resume(after.0)?;
-        let time = if after.0 == 0 { None } else {
+        let time = if backup_w33_step::names_commit(after.0) {
             Some(self.database.fork_history().basis_time(Basis::new(self.database.database_id(), after.0)).await?)
-        };
+        } else { None };
         let read_floor = self.database.fork_history().restorable_range().await?.from;
         if !admits_hold(after.0, time.unwrap_or(Timestamp::MIN).0, floor.position, read_floor.0) {
             return Err(basis_retired());
@@ -133,31 +137,41 @@ impl Forks<'_> {
         self.pin_from(name, time, expires, None, PinClass::Durable, rtdb_history::history_pin::PinTerms::default()).await
     }
 
+    /// Admits the family of a rejected pin where `meta` does not have it yet, and tells whether that took a record.
+    async fn admit_rejections(&mut self, meta: &rtdb_fold_persisted::history::DbHead, epoch: AppendAuthority) -> Result<bool> {
+        use rtdb_value::schema::Schema;
+
+        let inventory = rtdb_fold_persisted::catalog::roots::base_inventory();
+        let family = rtdb_fold_persisted::sections::HistoryPinRejected::NAME;
+        let Some(admission) = meta.admitted_schemas().lazy_admissions_for(&inventory, |used| used == family)? else { return Ok(false) };
+        self.database.writes().append_sections(epoch, rtdb_history::Entry::single(&admission)?).await?;
+        Ok(true)
+    }
+
+    /// Logs the end that a rejected pin is owed, before the bound that its rejection names.
+    async fn record_rejection(
+        &mut self, epoch: AppendAuthority, record: rtdb_history::history_pin::PinExpiry, before: Option<Timestamp>,
+    ) -> Result<()> {
+        let entry = rtdb_history::Entry::single(&rtdb_fold_persisted::sections::HistoryPinRejected(record))?;
+        match before {
+            Some(before) => self.database.writes().append_sections_before(epoch, entry, before).await,
+            None => self.database.writes().append_sections(epoch, entry).await,
+        }
+    }
+
     /// Judge at the witness carried by the next record. Even a conflict
     /// can owe a durable end for a closed name or a refused request.
     async fn placement_head(
         &mut self, name: &str, requested: Timestamp, settling: Option<rtdb_history::history_pin::PinSettling>,
     ) -> Result<rtdb_fold_persisted::history::DbHead> {
-        use rtdb_fold_persisted::sections::HistoryPinRejected;
-        use rtdb_value::schema::Schema;
-
         loop {
             let meta = self.database.head_under_next_witness()?;
             let Some(rejection) = meta.pin_rejection(name, requested, settling)? else { return Ok(meta) };
             let Some(record) = rejection.record else { return Err(rejection.answer) };
             let epoch = self.database.authority()?;
-            let inventory = rtdb_fold_persisted::catalog::roots::base_inventory();
-            if let Some(admission) = meta.admitted_schemas().lazy_admissions_for(&inventory, |family| family == HistoryPinRejected::NAME)? {
-                self.database.writes().append_sections(epoch, rtdb_history::Entry::single(&admission)?).await?;
-                // This append can advance the witness and expire the old fence.
-                continue;
-            }
-            let entry = rtdb_history::Entry::single(&HistoryPinRejected(record))?;
-            let appended = match rejection.before {
-                Some(before) => self.database.writes().append_sections_before(epoch, entry, before).await,
-                None => self.database.writes().append_sections(epoch, entry).await,
-            };
-            match appended {
+            // This append can advance the witness and expire the old fence.
+            if self.admit_rejections(&meta, epoch).await? { continue; }
+            match self.record_rejection(epoch, record, rejection.before).await {
                 Err(late) if late.code == crate::errors::SHARD_LATE => {
                     let newest = self.database.head_under_next_witness()?.index().witnessed_lower();
                     let judged = meta.index().witnessed_lower();
@@ -177,10 +191,8 @@ impl Forks<'_> {
         Box::pin(async move {
             // A shorter renewal may have to record a new release. Preserve
             // the held expiry in the record but bound admission by the request.
-            let (after, requested) = match feed {
-                Some((cursor, until)) => (Some(cursor), until),
-                None => (None, expires),
-            };
+            let (after, requested) = backup_w33_step::bounds_asked(feed.map(|(cursor, until)| (cursor, until.0)), expires.0);
+            let requested = Timestamp(requested);
             let writer_epoch = self.database.authority()?;
             let range = self.database.fork_history().restorable_range().await?;
             // A feed hold's cursor was checked against the current log cut by its caller.

@@ -7,6 +7,8 @@ pub mod observation;
 pub mod custody;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod replication_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod replication_w33_step;
 
 use rtdb_history::archive::{Digest, Refusal as ArchiveRefusal, SourceTip};
 use serde::{Deserialize, Serialize};
@@ -59,7 +61,7 @@ impl ObservationWindow {
         self, cap: u64, marker: u64, cap_timed: bool, evidence: I,
     ) -> Result<Continuation<P, P, I, F>, crate::changes::page::InvalidPage> {
         use crate::changes::{FeedWindow, feed_window, page::InvalidPage};
-        if cap == 0 && cap_timed { return Err(InvalidPage::Window); }
+        if replication_w33_step::times_no_cut(cap, cap_timed) { return Err(InvalidPage::Window); }
         match feed_window(self.window.after, self.window.through.unwrap_or(u64::MAX), [evidence], |_| (cap, marker)) {
             FeedWindow::Restored(closed) => Ok(Continuation::Invalidated { closed }),
             FeedWindow::Through(_) => Err(InvalidPage::Window),
@@ -72,12 +74,15 @@ impl ObservationWindow {
         self, database: [u8; 16], end: crate::changes::FeedEnd, evidence: F,
     ) -> Result<Continuation<P, P, I, F>, crate::changes::page::InvalidPage> {
         use crate::changes::{FeedEnd, page::InvalidPage};
-        if database != self.database { return Ok(Continuation::Replaced); }
-        match end {
-            FeedEnd::Retired { floor } if floor <= self.window.after => Err(InvalidPage::Window),
-            FeedEnd::Retired { .. } => Ok(Continuation::Collected { floor: evidence }),
-            FeedEnd::Cut { .. } | FeedEnd::Reread { .. } | FeedEnd::Anew { .. } =>
-                Ok(Continuation::Invalidated { closed: evidence.into() }),
+        let retired = match end {
+            FeedEnd::Retired { floor } => Some(floor),
+            FeedEnd::Cut { .. } | FeedEnd::Reread { .. } | FeedEnd::Anew { .. } => None,
+        };
+        match replication_w33_step::ending(database == self.database, retired, self.window.after) {
+            Ending::Replaced => Ok(Continuation::Replaced),
+            Ending::Refused => Err(InvalidPage::Window),
+            Ending::Collected => Ok(Continuation::Collected { floor: evidence }),
+            Ending::Invalidated => Ok(Continuation::Invalidated { closed: evidence.into() }),
         }
     }
 }
@@ -96,12 +101,32 @@ pub struct Frontier {
 
 impl Frontier {
     fn owns(&self, prior: &SourceTip) -> bool {
-        self.database == prior.database && self.writer == prior.writer
-            && self.incarnation == prior.incarnation && self.head >= prior.position
+        replication_w33_step::owns(
+            self.database == prior.database, self.writer == prior.writer, self.incarnation == prior.incarnation,
+            self.head, prior.position,
+        )
     }
 
     fn affected(prior: &SourceTip, closures: BTreeSet<Digest>) -> BTreeSet<Digest> {
         closures.intersection(&prior.dependencies).copied().collect()
+    }
+
+    /// What the frontier says of the predecessor before anything of it is opened.
+    fn stand(&self, prior: &SourceTip, through: u64) -> Stand {
+        let ordered = !prior.relations.windows(2).any(|p| matches!(p, [left, right] if left >= right));
+        let admitted = replication_w33_step::is_request(self.floor, self.head, prior.position, through)
+            && replication_w33_step::names_relations(prior.relations.len(), ordered);
+        replication_w33_step::stand(self.owns(prior), admitted, prior.position, self.floor)
+    }
+
+    /// How far an answer over the opened predecessor goes.
+    fn advanced<T>(&self, from: u64, through: u64, max_turns: u64, state: T) -> Result<Continuation<T, T>, ArchiveRefusal> {
+        match replication_w33_step::advance(from, through, self.head, max_turns) {
+            Advance::Current => Ok(Continuation::Current(state)),
+            Advance::Invalid => Err(ArchiveRefusal::InvalidHistory),
+            Advance::Exceeds { through } => Ok(Continuation::BudgetExceeded { through }),
+            Advance::Changes => Ok(Continuation::Changes(state)),
+        }
     }
 
     /// Custody can survive collection only with the same durable birth.
@@ -110,11 +135,14 @@ impl Frontier {
         self, prior: &SourceTip, ancestry: impl FnOnce(u64) -> Option<Digest>,
         closures: impl FnOnce() -> BTreeSet<Digest>,
     ) -> Result<BTreeSet<Digest>, ArchiveRefusal> {
-        if !self.owns(prior) || self.floor > self.head { return Err(ArchiveRefusal::InvalidHistory); }
-        match ancestry(prior.position) {
-            Some(id) if id != prior.ancestry => Err(ArchiveRefusal::InvalidHistory),
-            None if self.incarnation.is_none() || prior.position >= self.floor => Err(ArchiveRefusal::OutsideArchive),
-            Some(_) | None => Ok(Self::affected(prior, closures())),
+        if !self.owns(prior) || !replication_w33_step::is_span(self.floor, self.head) {
+            return Err(ArchiveRefusal::InvalidHistory);
+        }
+        let proved = ancestry(prior.position).map(|id| id == prior.ancestry);
+        match replication_w33_step::custody(proved, self.incarnation.is_some(), prior.position, self.floor) {
+            Custody::Forked => Err(ArchiveRefusal::InvalidHistory),
+            Custody::Unproved => Err(ArchiveRefusal::OutsideArchive),
+            Custody::Kept => Ok(Self::affected(prior, closures())),
         }
     }
 
@@ -127,29 +155,22 @@ impl Frontier {
         open: impl FnOnce() -> Result<T, ArchiveRefusal>,
         closures: impl FnOnce() -> BTreeSet<Digest>,
     ) -> Result<Continuation<T, T>, ArchiveRefusal> {
-        if !self.owns(prior) { return Ok(Continuation::Replaced); }
-        if self.floor > self.head || through < prior.position || through > self.head
-            || !(1..=256).contains(&prior.relations.len())
-            || prior.relations.windows(2).any(|p| matches!(p, [left, right] if left >= right)) {
-            return Err(ArchiveRefusal::InvalidHistory);
+        match self.stand(prior, through) {
+            Stand::Replaced => return Ok(Continuation::Replaced),
+            Stand::Invalid => return Err(ArchiveRefusal::InvalidHistory),
+            Stand::Collected => return Ok(Continuation::Collected { floor: self.floor }),
+            Stand::Held => {}
         }
-        if prior.position < self.floor { return Ok(Continuation::Collected { floor: self.floor }); }
         if ancestry(prior.position) != Some(prior.ancestry) { return Ok(Continuation::Replaced); }
         let state = open()?;
         let closed = Self::affected(prior, closures());
         if !closed.is_empty() { return Ok(Continuation::Invalidated { closed }); }
-        if through == prior.position {
-            if through != self.head { return Err(ArchiveRefusal::InvalidHistory); }
-            return Ok(Continuation::Current(state));
-        }
-        if through - prior.position > max_turns {
-            return Ok(Continuation::BudgetExceeded { through: prior.position + max_turns });
-        }
-        Ok(Continuation::Changes(state))
+        self.advanced(prior.position, through, max_turns, state)
     }
 }
 
 use replication_step::Place;
+use replication_w33_step::{Advance, Custody, Ending, Stand};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 #[derive(Serialize, Deserialize)]

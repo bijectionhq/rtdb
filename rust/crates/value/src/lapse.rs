@@ -40,6 +40,10 @@ mod deadline;
 pub use deadline::{Answering, arm_less};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod clock_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod lapse_w33_step;
+pub use lapse_w33_step::AttachWindow;
+use lapse_w33_step as fork_step;
 
 /// The lease composition and its settlement line, for every RTDB lease whose fence is not a timestamp (a read witness's
 /// cut: `rtdb_reclaim_ledger::held_answers`).
@@ -210,16 +214,6 @@ pub enum ForkWindow {
     Attached,
 }
 
-/// Only for a fresh attachment of a known hidden birth. A prior
-/// attachment answers its own replay independently of both clocks.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum AttachWindow {
-    Open,
-    BeforePreparation,
-    KeyExpired,
-    ReservationExpired,
-}
-
 impl ForkWindow {
     pub fn pending(issued_millis: u64, began: Option<i64>) -> Self {
         match began {
@@ -232,15 +226,11 @@ impl ForkWindow {
     /// A late preparation can still be present after that receipt horizon.
     /// It cannot begin a fresh Attach and is not yet a discarded reservation.
     pub fn attachment(issued_millis: u64, began_millis: i64, lower: WitnessedLower) -> AttachWindow {
-        if lower.as_micros().div_euclid(1_000) < began_millis {
-            AttachWindow::BeforePreparation
-        } else if Self::pending(issued_millis, Some(began_millis)).expired(Some(lower)) {
-            AttachWindow::ReservationExpired
-        } else if Self::pending(issued_millis, None).expired(Some(lower)) {
-            AttachWindow::KeyExpired
-        } else {
-            AttachWindow::Open
-        }
+        fork_step::attach_window(
+            fork_step::before_preparation(lower.as_micros(), began_millis),
+            Self::pending(issued_millis, Some(began_millis)).expired(Some(lower)),
+            Self::pending(issued_millis, None).expired(Some(lower)),
+        )
     }
 
     /// An embedded expiry takes the same lower witness as the hosted fork
@@ -249,14 +239,14 @@ impl ForkWindow {
         use crate::birth::{LIFECYCLE_RETRY_MILLIS, reservation_end};
         let deadline = match self {
             Self::Unseen { issued_millis } => {
-                let Some(at) = issued_millis.checked_mul(1_000).and_then(|us| i64::try_from(us).ok())
+                let Some(at) = fork_step::issued_micros(issued_millis)
                     .and_then(|issued| arm(Timestamp(issued), Duration::from_millis(LIFECYCLE_RETRY_MILLIS)))
                     else { return false };
                 at
             }
             // Same conversion as DuePurpose::Fork. A finished hidden
             // preparation has no unsettled act racing its publication.
-            Self::Prepared { began_millis } => Timestamp(reservation_end(began_millis).saturating_mul(1_000)),
+            Self::Prepared { began_millis } => Timestamp(fork_step::reserved_micros(reservation_end(began_millis))),
             Self::Attached => return false,
         };
         lapsed(deadline, lower)

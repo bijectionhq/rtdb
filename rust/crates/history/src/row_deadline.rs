@@ -9,6 +9,8 @@ pub mod restored_wake;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod role;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod row_deadline_w33_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod slot_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod stored;
@@ -112,6 +114,18 @@ impl Edit<i64> {
             Self::SetMinimum { at_micros, plus_micros } =>
                 Edit::Set { at_micros: instant(CommitTimeTerms::Minimum { at_micros, plus_micros })? },
         })
+    }
+}
+
+impl Edit {
+    fn asked(self) -> Asked {
+        match self {
+            Self::Set { at_micros } => Asked::Set { at: at_micros },
+            Self::Move { event_id, at_micros } => Asked::Move { event: event_id.as_u128(), at: at_micros },
+            Self::Cancel { event_id } => Asked::Cancel { event: event_id.as_u128() },
+            Self::SetAtCommit { plus_micros } | Self::MoveAtCommit { plus_micros, .. }
+                | Self::SetMinimum { plus_micros, .. } => match plus_micros {},
+        }
     }
 }
 
@@ -232,17 +246,11 @@ impl Slots {
     pub fn edit(&mut self, role: &str, edit: Edit, new_event: impl FnOnce() -> Uuid)
         -> Result<Option<Armed>, Refusal>
     {
-        if !valid_role(role) { return Err(Refusal::InvalidRole); }
-        if matches!(self.0.get(role), Some(IndexedSlot::Reaction { .. })) { return Err(Refusal::InvalidRole); }
+        let reaction = matches!(self.0.get(role), Some(IndexedSlot::Reaction { .. }));
+        if !row_deadline_w33_step::is_editable(valid_role(role), reaction) { return Err(Refusal::InvalidRole); }
         let current = self.get(role).map(|slot| slot.shown().event);
-        let asked = match edit {
-            Edit::Set { at_micros } => Asked::Set { at: at_micros },
-            Edit::Move { event_id, at_micros } => Asked::Move { event: event_id.as_u128(), at: at_micros },
-            Edit::Cancel { event_id } => Asked::Cancel { event: event_id.as_u128() },
-            Edit::SetAtCommit { plus_micros } | Edit::MoveAtCommit { plus_micros, .. }
-                | Edit::SetMinimum { plus_micros, .. } => match plus_micros {},
-        };
-        let Some(at_micros) = slot_step::judge_edit(current, asked, self.0.len() >= MAX_ROW_DEADLINES)? else {
+        let full = row_deadline_w33_step::is_full(self.0.len(), MAX_ROW_DEADLINES);
+        let Some(at_micros) = slot_step::judge_edit(current, edit.asked(), full)? else {
             self.0.remove(role);
             return Ok(None);
         };
@@ -407,31 +415,48 @@ pub fn reconcile_restored_slots(
     cap_position: u64,
     witnessed_upper: Timestamp,
 ) -> BTreeMap<RowAddress, Slots> {
-    let mut restored = BTreeMap::new();
-    for (row, roles) in folded {
-        let pre = pre_restore.get(&row);
+    let restore = Restore { cap, restore_at, cap_position, witnessed_upper };
+    folded.into_iter().map(|(row, roles)| {
+        let slots = restore.slots_after(roles, pre_restore.get(&row));
+        (row, slots)
+    }).filter(|(_, slots)| !slots.is_empty()).collect()
+}
+
+/// The cut and the marker of one restore, for [`reconcile_restored_slots`].
+#[derive(Clone, Copy)]
+struct Restore {
+    cap: Timestamp,
+    restore_at: u64,
+    cap_position: u64,
+    witnessed_upper: Timestamp,
+}
+
+impl Restore {
+    fn slots_after(self, roles: BTreeMap<String, Armed>, pre: Option<&Slots>) -> Slots {
         let mut next = Slots::default();
         for (role, folded_armed) in roles {
-            let surviving = pre.and_then(|slots| slots.surviving_event(&role, folded_armed, cap_position));
-            let fired = pre.and_then(|slots| slots.get(&role)).is_some_and(|slot| matches!(slot, Slot::FiredPending(_)));
-            let step = slot_step::restored(
-                surviving.map(|(slot, _)| slot.shown()), folded_armed.at_micros, fired, cap.0, witnessed_upper.0,
-            );
-            let (slot, marker) = match (step, surviving) {
-                (Restored::Survives, Some(standing)) => standing,
-                (Restored::AsArmed, _) => (Slot::Armed(folded_armed), None),
-                (Restored::Again | Restored::Survives, _) => {
-                    let event_id = restored_deadline_event_id(folded_armed.event_id, restore_at, cap_position);
-                    (Slot::Armed(Armed { at_micros: folded_armed.at_micros, event_id }), Some(restore_at))
-                }
-            };
-            next.insert_restored(role, folded_armed, slot, marker.unwrap_or(restore_at));
+            let (slot, own) = self.slot_after(&role, folded_armed, pre);
+            next.insert_restored(role, folded_armed, slot, row_deadline_w33_step::kept_marker(own, self.restore_at));
         }
-        if !next.is_empty() {
-            restored.insert(row, next);
+        next
+    }
+
+    /// The slot that the arming of `role` at the cut comes back as, and the marker that it carries already.
+    fn slot_after(self, role: &str, folded_armed: Armed, pre: Option<&Slots>) -> (Slot, Option<u64>) {
+        let surviving = pre.and_then(|slots| slots.surviving_event(role, folded_armed, self.cap_position));
+        let fired = pre.and_then(|slots| slots.get(role)).is_some_and(|slot| matches!(slot, Slot::FiredPending(_)));
+        let step = slot_step::restored(
+            surviving.map(|(slot, _)| slot.shown()), folded_armed.at_micros, fired, self.cap.0, self.witnessed_upper.0,
+        );
+        match (step, surviving) {
+            (Restored::Survives, Some(standing)) => standing,
+            (Restored::AsArmed, _) => (Slot::Armed(folded_armed), None),
+            (Restored::Again | Restored::Survives, _) => {
+                let event_id = restored_deadline_event_id(folded_armed.event_id, self.restore_at, self.cap_position);
+                (Slot::Armed(Armed { at_micros: folded_armed.at_micros, event_id }), Some(self.restore_at))
+            }
         }
     }
-    restored
 }
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]

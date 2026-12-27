@@ -7,7 +7,7 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod request_step;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::{collections::{BTreeMap, BTreeSet}, ops::ControlFlow};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod canonical;
@@ -336,36 +336,61 @@ fn history_access_of(access: i32) -> Result<HistoryAccess> {
 }
 
 fn declaration(change: &Declaration) -> proto::Declaration {
+    proto::Declaration { kind: structure_kind(change).or_else(|| policy_kind(change)) }
+}
+
+fn index_definition(index: &IndexDefinition) -> proto::IndexDefinition {
+    proto::IndexDefinition {
+        name: Some(index.name.clone()), column: Some(index.column.clone()), additional_columns: index.additional_columns.clone(),
+    }
+}
+
+fn side_index(side: &SideIndexDeclaration) -> proto::SideIndexDeclaration {
+    proto::SideIndexDeclaration {
+        name: Some(side.name.clone()),
+        kind: Some(side.kind.as_str().to_owned()),
+        columns: side.columns.clone(),
+        partition_columns: side.partition_columns.clone(),
+        spec: Some(side.spec.clone()),
+        prepare: side.prepare.as_ref().map(|lease| super::typed::stage_lease(&lease.owner, lease.expires_at_micros)),
+    }
+}
+
+fn grouped_count(rule: &GroupedCount) -> proto::GroupedCount {
+    proto::GroupedCount {
+        column: Some(rule.column.clone()),
+        width: Some(said_limits::group_width_message(rule.prefix_bytes)),
+        equals: rule.equals.iter().map(|(column, value)| proto::GroupEquals {
+            column: Some(column.clone()), value: Some(value.clone()),
+        }).collect(),
+        valid_at: Some(said_limits::valid_at_message(rule.valid_at.map(|time| time.0))),
+        n: Some(rule.n),
+    }
+}
+
+/// The message of a declaration that carries a definition, and `None` for one that [`policy_kind`] writes.
+fn structure_kind(change: &Declaration) -> Option<proto::declaration::Kind> {
     use proto::declaration::{Constraint, GroupedConstraint, Kind, Ttl};
-    let kind = match change {
+    Some(match change {
         Declaration::Schema(columns) => Kind::Schema(rtdb_fold_persisted::history::logical_fields(columns)),
-        Declaration::Index(index) => Kind::Index(proto::IndexDefinition {
-            name: Some(index.name.clone()), column: Some(index.column.clone()), additional_columns: index.additional_columns.clone(),
-        }),
-        Declaration::SideIndex(side) => Kind::SideIndex(proto::SideIndexDeclaration {
-            name: Some(side.name.clone()),
-            kind: Some(side.kind.as_str().to_owned()),
-            columns: side.columns.clone(),
-            partition_columns: side.partition_columns.clone(),
-            spec: Some(side.spec.clone()),
-            prepare: side.prepare.as_ref().map(|lease| super::typed::stage_lease(&lease.owner, lease.expires_at_micros)),
-        }),
+        Declaration::Index(index) => Kind::Index(index_definition(index)),
+        Declaration::SideIndex(side) => Kind::SideIndex(side_index(side)),
         Declaration::Ttl(micros) => Kind::Ttl(Ttl { micros: *micros }),
         Declaration::Constraint { name, range } => Kind::Constraint(Constraint {
             name: Some(name.clone()), range: range.as_ref().map(count_range),
         }),
         Declaration::GroupedConstraint { name, rule } => Kind::GroupedConstraint(GroupedConstraint {
-            name: Some(name.clone()),
-            rule: Some(proto::GroupedCount {
-                column: Some(rule.column.clone()),
-                width: Some(said_limits::group_width_message(rule.prefix_bytes)),
-                equals: rule.equals.iter().map(|(column, value)| proto::GroupEquals {
-                    column: Some(column.clone()), value: Some(value.clone()),
-                }).collect(),
-                valid_at: Some(said_limits::valid_at_message(rule.valid_at.map(|time| time.0))),
-                n: Some(rule.n),
-            }),
+            name: Some(name.clone()), rule: Some(grouped_count(rule)),
         }),
+        Declaration::Drop | Declaration::Visibility(_) | Declaration::SingleLabelPerTx | Declaration::Erasable
+            | Declaration::History(_) | Declaration::DropIndex(_) | Declaration::Place(_) => return None,
+    })
+}
+
+/// The message of a declaration that names a policy, a class or an end, and `None` for one that [`structure_kind`] writes.
+fn policy_kind(change: &Declaration) -> Option<proto::declaration::Kind> {
+    use proto::declaration::Kind;
+    Some(match change {
         Declaration::Drop => Kind::Drop(proto::Empty {}),
         Declaration::Visibility(visibility) => Kind::Visibility(visibility.column.clone()),
         Declaration::SingleLabelPerTx => Kind::SingleLabelPerTx(proto::Empty {}),
@@ -373,48 +398,77 @@ fn declaration(change: &Declaration) -> proto::Declaration {
         Declaration::History(access) => Kind::History(history_access(*access)),
         Declaration::DropIndex(name) => Kind::DropIndex(name.clone()),
         Declaration::Place(class) => Kind::Place(placement(class)),
-    };
-    proto::Declaration { kind: Some(kind) }
+        Declaration::Schema(_) | Declaration::Index(_) | Declaration::SideIndex(_) | Declaration::Ttl(_)
+            | Declaration::Constraint { .. } | Declaration::GroupedConstraint { .. } => return None,
+    })
 }
 
 fn declaration_of(change: Option<proto::Declaration>) -> Result<Declaration> {
+    let kind = required(required(change, "a declaration")?.kind, "a declaration's kind")?;
+    match structure_of(kind)? {
+        ControlFlow::Break(change) => Ok(change),
+        ControlFlow::Continue(kind) => required(policy_of(kind)?, "a declaration's kind"),
+    }
+}
+
+fn index_definition_of(index: proto::IndexDefinition) -> Result<IndexDefinition> {
+    Ok(IndexDefinition {
+        name: required(index.name, "an index's name")?,
+        column: required(index.column, "an index's column")?,
+        additional_columns: index.additional_columns,
+    })
+}
+
+fn side_index_of(side: proto::SideIndexDeclaration) -> Result<SideIndexDeclaration> {
+    Ok(SideIndexDeclaration {
+        name: required(side.name, "a side index's name")?,
+        kind: required(side.kind, "a side index's kind")?.parse().map_err(|_| invalid("A side index's kind is invalid"))?,
+        columns: side.columns,
+        partition_columns: side.partition_columns,
+        spec: required(side.spec, "a side index's spec")?,
+        prepare: side.prepare.map(|lease| super::typed::stage_lease_of(Some(lease))).transpose()?,
+    })
+}
+
+fn grouped_constraint_of(constraint: proto::declaration::GroupedConstraint) -> Result<Declaration> {
+    let rule = required(constraint.rule, "a grouped constraint's rule")?;
+    let equals = each_once(rule.equals, |equal| Ok((
+        required(equal.column, "a group equality's column")?, required(equal.value, "a group equality's value")?,
+    )), BTreeMap::len, "a group's equalities")?;
+    Ok(Declaration::GroupedConstraint {
+        name: required(constraint.name, "a grouped constraint's name")?,
+        rule: GroupedCount {
+            column: required(rule.column, "a grouped count's column")?,
+            prefix_bytes: required(said_limits::group_width(rule.width), "how much of a value names its group")?,
+            equals,
+            valid_at: required(said_limits::valid_at(rule.valid_at), "a grouped count's valid time")?.map(Timestamp),
+            n: required(rule.n, "a grouped count's bound")?,
+        },
+    })
+}
+
+/// Reads what [`structure_kind`] writes, and hands on the kinds that [`policy_of`] reads.
+fn structure_of(kind: proto::declaration::Kind) -> Result<ControlFlow<Declaration, proto::declaration::Kind>> {
     use proto::declaration::Kind;
-    Ok(match required(required(change, "a declaration")?.kind, "a declaration's kind")? {
+    Ok(ControlFlow::Break(match kind {
         Kind::Schema(columns) => Declaration::Schema(rtdb_fold_persisted::history::logical_fields_of(columns)?),
-        Kind::Index(index) => Declaration::Index(IndexDefinition {
-            name: required(index.name, "an index's name")?,
-            column: required(index.column, "an index's column")?,
-            additional_columns: index.additional_columns,
-        }),
-        Kind::SideIndex(side) => Declaration::SideIndex(SideIndexDeclaration {
-            name: required(side.name, "a side index's name")?,
-            kind: required(side.kind, "a side index's kind")?.parse().map_err(|_| invalid("A side index's kind is invalid"))?,
-            columns: side.columns,
-            partition_columns: side.partition_columns,
-            spec: required(side.spec, "a side index's spec")?,
-            prepare: side.prepare.map(|lease| super::typed::stage_lease_of(Some(lease))).transpose()?,
-        }),
+        Kind::Index(index) => Declaration::Index(index_definition_of(index)?),
+        Kind::SideIndex(side) => Declaration::SideIndex(side_index_of(side)?),
         Kind::Ttl(ttl) => Declaration::Ttl(ttl.micros),
         Kind::Constraint(constraint) => Declaration::Constraint {
             name: required(constraint.name, "a constraint's name")?,
             range: constraint.range.map(|range| count_range_of(Some(range))).transpose()?,
         },
-        Kind::GroupedConstraint(constraint) => {
-            let rule = required(constraint.rule, "a grouped constraint's rule")?;
-            let equals = each_once(rule.equals, |equal| Ok((
-                required(equal.column, "a group equality's column")?, required(equal.value, "a group equality's value")?,
-            )), BTreeMap::len, "a group's equalities")?;
-            Declaration::GroupedConstraint {
-                name: required(constraint.name, "a grouped constraint's name")?,
-                rule: GroupedCount {
-                    column: required(rule.column, "a grouped count's column")?,
-                    prefix_bytes: required(said_limits::group_width(rule.width), "how much of a value names its group")?,
-                    equals,
-                    valid_at: required(said_limits::valid_at(rule.valid_at), "a grouped count's valid time")?.map(Timestamp),
-                    n: required(rule.n, "a grouped count's bound")?,
-                },
-            }
-        }
+        Kind::GroupedConstraint(constraint) => grouped_constraint_of(constraint)?,
+        policy @ (Kind::Drop(_) | Kind::Visibility(_) | Kind::SingleLabelPerTx(_) | Kind::Erasable(_)
+            | Kind::History(_) | Kind::DropIndex(_) | Kind::Place(_)) => return Ok(ControlFlow::Continue(policy)),
+    }))
+}
+
+/// Reads what [`policy_kind`] writes, and `None` for a kind that [`structure_of`] reads.
+fn policy_of(kind: proto::declaration::Kind) -> Result<Option<Declaration>> {
+    use proto::declaration::Kind;
+    Ok(Some(match kind {
         Kind::Drop(_) => Declaration::Drop,
         Kind::Visibility(column) => Declaration::Visibility(Visibility { column }),
         Kind::SingleLabelPerTx(_) => Declaration::SingleLabelPerTx,
@@ -422,7 +476,9 @@ fn declaration_of(change: Option<proto::Declaration>) -> Result<Declaration> {
         Kind::History(access) => Declaration::History(history_access_of(access)?),
         Kind::DropIndex(name) => Declaration::DropIndex(name),
         Kind::Place(class) => Declaration::Place(placement_of(Some(class))?),
-    })
+        Kind::Schema(_) | Kind::Index(_) | Kind::SideIndex(_) | Kind::Ttl(_) | Kind::Constraint(_)
+            | Kind::GroupedConstraint(_) => return Ok(None),
+    }))
 }
 
 fn effects(branch: &Effects) -> proto::Effects {

@@ -4,10 +4,12 @@
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod fence_recovery_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod fence_recovery_w33_step;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use logkeeper_contract::{CellId, DbId, DbRef, Head, Lsn, Refusal};
+use logkeeper_contract::{CellId, DbId, DbRef, Head, Lsn, PoolId, Refusal};
 use rtdb_log::scoped_head::{CensusHead, DamagedHead, HeadCensus, HeadObservation};
 use rtdb_trust::operator::{OperatorActor, OperatorEffect, OperatorOperation, OperatorTarget, Permit};
 use rtdb_typed::fence::{FenceAuthority, FenceNamespace, FenceRegister, LineageStamp};
@@ -130,6 +132,31 @@ enum UnbornSettlement {
     Retired,
 }
 
+impl UnbornSettlement {
+    fn seen(&self) -> SeenMember {
+        match self {
+            Self::Born { .. } => SeenMember::Born,
+            Self::Ended(_) => SeenMember::Ended,
+            Self::Retired => SeenMember::Retired,
+        }
+    }
+}
+
+/// Whether a Drop was issued for a member that is recorded frozen. `None` for any other member.
+fn drop_issued(disposal: &MemberDisposal) -> Option<bool> {
+    let MemberDisposal::Frozen(frozen) = disposal else { return None };
+    Some(frozen.drop_issued_at_millis.is_some())
+}
+
+/// The disposal that a call works on.
+struct Disposing<'a> {
+    census: &'a FenceCensus,
+    rebuild: Uuid,
+    database: DatabaseId,
+    caller_label: &'a [u8],
+    now: i64,
+}
+
 /// What the disposal of a member found or did, before it is recorded.
 enum MemberOutcome {
     Dropped { unreadable_by_micros: i64 },
@@ -243,36 +270,46 @@ impl ControlPlane {
             DisposalStep::Settled(member) => return Ok(member),
             DisposalStep::Run(member) => member,
         };
-        let ordered = matches!(&member.disposal, MemberDisposal::Frozen(frozen) if frozen.drop_issued_at_millis.is_some());
-        let (pool, settled) = match member.standing {
+        let frozen = drop_issued(&member.disposal);
+        let disposing = Disposing { census, rebuild, database, caller_label, now };
+        match self.settle_standing(database, member.standing, frozen).await? {
+            Some(place) => self.dispose_settled(&disposing, order, frozen, place).await,
+            None => census.settle_disposal(rebuild, database, MemberOutcome::RetiredUnborn.receipt(caller_label, now)).await,
+        }
+    }
+
+    /// The pool of a member and how it has settled since the cut, or `None` for a retired reservation, which has neither.
+    async fn settle_standing(
+        &self, database: DatabaseId, standing: MemberStanding, frozen: Option<bool>,
+    ) -> Result<Option<(Pool, UnbornSettlement)>> {
+        let (records, cell, db) = (self.desk.records(), self.desk.cell(), Db(database.uuid()));
+        let pool = match standing {
             MemberStanding::Ended { pool } => {
                 let end = self.end_since_cut(database, &pool).await?;
-                (pool, UnbornSettlement::Ended(end))
+                return Ok(Some((pool, UnbornSettlement::Ended(end))));
             }
             MemberStanding::Routed { pool, .. } | MemberStanding::Unrouted { pool, .. } => {
-                let pool = self.desk.records().read_route(self.desk.cell(), Db(database.uuid())).await?
-                    .map_or(pool, |route| route.value.pool);
-                (pool.clone(), self.member_settlement(database, pool).await?)
+                let routed = records.read_route(cell, db).await?.map(|route| route.value.pool);
+                fence_recovery_w33_step::pool_now(routed, pool)
             }
-            MemberStanding::Unborn => {
-                let pool = match reservation_home(self.desk.records(), self.desk.cell(), Db(database.uuid())).await? {
-                    ReservationHome::Pool(pool) => pool,
-                    ReservationHome::RetiredFork => {
-                        if matches!(member.disposal, MemberDisposal::Frozen(_)) { return Err(invalid_record()); }
-                        let receipt = MemberOutcome::RetiredUnborn.receipt(caller_label, now);
-                        return census.settle_disposal(rebuild, database, receipt).await;
-                    }
-                };
-                (pool.clone(), self.member_settlement(database, pool).await?)
-            }
+            MemberStanding::Unborn => match reservation_home(records, cell, db).await? {
+                ReservationHome::Pool(pool) => pool,
+                ReservationHome::RetiredFork if fence_recovery_w33_step::may_be_unborn(frozen) => return Ok(None),
+                ReservationHome::RetiredFork => return Err(invalid_record()),
+            },
             // `begin_disposal` refused it.
             MemberStanding::Damaged { .. } => return Err(invalid_record()),
         };
-        let seen = match &settled {
-            UnbornSettlement::Born { .. } => SeenMember::Born,
-            UnbornSettlement::Ended(_) => SeenMember::Ended,
-            UnbornSettlement::Retired => SeenMember::Retired,
-        };
+        let settled = self.member_settlement(database, pool.clone()).await?;
+        Ok(Some((pool, settled)))
+    }
+
+    async fn dispose_settled(
+        &self, disposing: &Disposing<'_>, order: Option<&CensusDrop>, frozen: Option<bool>,
+        (pool, settled): (Pool, UnbornSettlement),
+    ) -> Result<CensusMember> {
+        let &Disposing { census, rebuild, database, caller_label, now } = disposing;
+        let (ordered, seen) = (fence_recovery_w33_step::drop_ordered(frozen), settled.seen());
         let outcome = match (member_work(ordered, order.is_some(), seen), order, settled) {
             (MemberWork::Drop, Some(order), _) => {
                 // An ended head may be this disposal's own Drop, whose answer was lost. The Drop's receipt says so.
@@ -390,6 +427,13 @@ struct ObservedHeads {
     set_aside: Vec<DamagedHead>,
 }
 
+/// Refuses a page of a directory whose next one is not behind it, so the reading of a directory ends.
+fn require_next_page(next: Option<DatabaseId>, last: Option<&DatabaseId>, after: Option<DatabaseId>) -> Result<()> {
+    let number = |id: DatabaseId| id.uuid().as_u128();
+    if fence_recovery_w33_step::page_leads_on(next.map(number), last.copied().map(number), after.map(number)) { return Ok(()); }
+    Err(invalid_record())
+}
+
 fn database_of(damaged: &DamagedHead) -> DatabaseId { DatabaseId::from_log_number(damaged.db.db.0) }
 
 impl PoolRecovery<'_> {
@@ -403,53 +447,75 @@ impl PoolRecovery<'_> {
         let cell = CellId::new(self.plane.desk.cell().as_str()).ok_or_else(invalid_record)?;
         let keys = self.budget.run(self.plane.heads.keys()).await
             .ok_or_else(registers_unavailable)?.map_err(rtdb_log::log_error)?;
-        let mut reads = stream::iter(keys).map(|key| {
-            let cell = cell.clone();
-            async move {
-                let read = self.budget.run(self.plane.heads.read_key(&cell, &key)).await.ok_or_else(registers_unavailable)?;
-                let seen = match &read {
-                    Ok(CensusHead::Read(..)) => Seen::Head,
-                    Ok(CensusHead::Damaged(_)) => Seen::Damaged,
-                    Err(Refusal::RetiredUnborn { .. } | Refusal::NotFound) => Seen::Empty,
-                    Err(_) => Seen::Unread,
-                };
-                match (place(seen), read) {
-                    (Place::Home | Place::SetAside, Ok(head)) => Ok(Some(head)),
-                    (Place::Nothing, _) => Ok(None),
-                    (_, Err(error)) => Err(rtdb_log::log_error(error)),
-                    (Place::Open, Ok(_)) => Err(registers_unavailable()),
-                }
-            }
-        }).buffered(RECOVERY_HEAD_READS);
+        let mut reads = stream::iter(keys).map(|key| self.census_head(cell.clone(), key)).buffered(RECOVERY_HEAD_READS);
         let (mut homes, mut set_aside) = (Vec::new(), Vec::new());
         let mut pools = BTreeMap::new();
         while let Some(read) = reads.next().await {
-            let home = match read? {
-                Some(CensusHead::Read(id, observed)) => Some(ObservedHome {
-                    pool: crate::decide::pool_of(&observed.head.pool),
-                    database: DatabaseId::from_log_number(id.0),
-                    observed,
-                }),
-                Some(CensusHead::Damaged(damaged)) => {
-                    set_aside.push(damaged);
-                    None
+            match read? {
+                Some(CensusHead::Read(id, observed)) => {
+                    let pool = crate::decide::pool_of(&observed.head.pool);
+                    self.require_registered(&mut pools, &pool, &observed.head.pool).await?;
+                    homes.push(ObservedHome { pool, database: DatabaseId::from_log_number(id.0), observed });
                 }
-                None => None,
-            };
-            if let Some(home) = home {
-                let registered = match pools.entry(home.pool.clone()) {
-                    std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
-                    std::collections::btree_map::Entry::Vacant(entry) => {
-                        let pool = self.budget.run(self.plane.desk.records().log_pool(&home.pool)).await
-                            .ok_or_else(registers_unavailable)??;
-                        entry.insert(pool)
-                    }
-                };
-                if *registered != home.observed.head.pool { return Err(invalid_record()); }
-                homes.push(home);
+                Some(CensusHead::Damaged(damaged)) => set_aside.push(damaged),
+                None => {}
             }
         }
         Ok(ObservedHeads { homes, set_aside })
+    }
+
+    /// The head at `key`, or `None` where no database was born.
+    async fn census_head(&self, cell: CellId, key: String) -> Result<Option<CensusHead>> {
+        let read = self.budget.run(self.plane.heads.read_key(&cell, &key)).await.ok_or_else(registers_unavailable)?;
+        let seen = match &read {
+            Ok(CensusHead::Read(..)) => Seen::Head,
+            Ok(CensusHead::Damaged(_)) => Seen::Damaged,
+            Err(Refusal::RetiredUnborn { .. } | Refusal::NotFound) => Seen::Empty,
+            Err(_) => Seen::Unread,
+        };
+        match (place(seen), read) {
+            (Place::Home | Place::SetAside, Ok(head)) => Ok(Some(head)),
+            (Place::Nothing, _) => Ok(None),
+            (_, Err(error)) => Err(rtdb_log::log_error(error)),
+            (Place::Open, Ok(_)) => Err(registers_unavailable()),
+        }
+    }
+
+    /// Refuses a head whose pool is not the one that the cell registered under this name. `pools` has the ones read so far.
+    async fn require_registered(&self, pools: &mut BTreeMap<Pool, PoolId>, pool: &Pool, named: &PoolId) -> Result<()> {
+        let registered = match pools.entry(pool.clone()) {
+            std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
+            std::collections::btree_map::Entry::Vacant(entry) => {
+                let pool = self.budget.run(self.plane.desk.records().log_pool(pool)).await
+                    .ok_or_else(registers_unavailable)??;
+                entry.insert(pool)
+            }
+        };
+        if *registered != *named { return Err(invalid_record()); }
+        Ok(())
+    }
+
+    /// Adds every ledger that the directory of `home` enrolls.
+    async fn enroll_directory(&self, home: &ObservedHome, namespace: FenceNamespace, found: &mut Vec<FenceEnrollment>) -> Result<()> {
+        let mut after = None;
+        // No page is read below the head that named this database, nor below the page before it.
+        let mut through = home.observed.head.value.recorded();
+        loop {
+            let request = FenceRecoveryRequest::Directory { database: home.database, namespace, through, after };
+            let page = self.ask_pool(&home.pool, home.database, request).await;
+            if self.budget.expired() { return Err(registers_unavailable()); }
+            let (read, ledgers, next) = match page {
+                Ok(FenceRecoveryAnswer::Directory { through, ledgers, next }) => (through, ledgers, next),
+                Ok(_) => return Err(invalid_record()),
+                Err(_) => return Err(census_unsettled("A census member's directory is unreadable")),
+            };
+            if read < through { return Err(census_unsettled("A census member's directory is older than its head")); }
+            through = read;
+            require_next_page(next, ledgers.last(), after)?;
+            found.extend(ledgers.into_iter().map(|ledger| FenceEnrollment { ledger, database: home.database }));
+            let Some(next) = next else { return Ok(()) };
+            after = Some(next);
+        }
     }
 
     async fn ask_member(
@@ -700,28 +766,8 @@ impl FenceRebuildPools for PoolRecovery<'_> {
             .collect();
         let mut scans = stream::iter(candidates).map(|home| async move {
             let mut found = Vec::new();
-            let mut after = None;
-            // No page is read below the head that named this database, nor below the page before it.
-            let mut through = home.observed.head.value.recorded();
-            loop {
-                let request = FenceRecoveryRequest::Directory { database: home.database, namespace, through, after };
-                let page = self.ask_pool(&home.pool, home.database, request).await;
-                if self.budget.expired() { return Err(registers_unavailable()); }
-                let (read, ledgers, next) = match page {
-                    Ok(FenceRecoveryAnswer::Directory { through, ledgers, next }) => (through, ledgers, next),
-                    Ok(_) => return Err(invalid_record()),
-                    Err(_) => return Err(census_unsettled("A census member's directory is unreadable")),
-                };
-                if read < through { return Err(census_unsettled("A census member's directory is older than its head")); }
-                through = read;
-                if next.is_some_and(|next| Some(&next) != ledgers.last() || after.is_some_and(|after| next <= after)) {
-                    return Err(invalid_record());
-                }
-                found.extend(ledgers.into_iter().map(|ledger| FenceEnrollment { ledger, database: home.database }));
-                let Some(next) = next else { break };
-                after = Some(next);
-            }
-            Ok(found)
+            self.enroll_directory(&home, namespace, &mut found).await?;
+            Ok::<_, Anomaly>(found)
         }).buffered(RECOVERY_HEAD_READS);
         let mut entries = Vec::new();
         while let Some(found) = scans.next().await {

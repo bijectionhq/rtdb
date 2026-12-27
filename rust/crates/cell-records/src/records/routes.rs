@@ -19,6 +19,8 @@ use phase_step::Phase;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod routes_step;
 use routes_step::{ForgetRouteAction, RetirePoolAction};
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod routes_w33_step;
 mod transition;
 
 /// The newest route changes each pool keeps.
@@ -424,7 +426,7 @@ impl RouteSlot {
     /// requested pool serves it. An in-flight move cannot settle an absence.
     pub fn receipt_pools(&self, pool: &Pool) -> Option<(RouteStamp, std::collections::BTreeSet<Pool>)> {
         let RouteState::Routed(placed) = &self.state else { return None };
-        if self.intent.is_some() || &placed.route.pool != pool { return None; }
+        if !routes_w33_step::settles_absence(self.intent.is_some(), &placed.route.pool == pool) { return None; }
         let mut pools = self.departed.clone();
         pools.insert(pool.clone());
         Some((placed.route.stamp(), pools))
@@ -695,9 +697,15 @@ impl ControlRecords {
         Ok(())
     }
 
+    /// Deletes a slot as it was read. Where another writer changed it since, that writer settles it.
+    async fn delete_route_slot(&self, slot: &Tagged<RouteSlot>) -> Result<()> {
+        let _ = self.routes().delete_tagged(&slot.tag).await?;
+        Ok(())
+    }
+
     async fn clear_route_intent(&self, slot: &Tagged<RouteSlot>, state: RouteState) -> Result<()> {
         if state == RouteState::Vacant {
-            let _ = self.routes().delete_tagged(&slot.tag).await?;
+            self.delete_route_slot(slot).await?;
         } else {
             let mut departed = slot.value.departed.clone();
             // Directory moves publish directly into Routed. A lifecycle or balancing
@@ -1011,13 +1019,19 @@ impl ControlRecords {
     async fn recover_refused_move(&self, cell: &Cell, key: &str) -> Result<Option<UnfinishedMove>> {
         let Some(slot) = self.listed::<RouteSlot>(ControlFamily::Route, key).await? else { return Ok(None) };
         let RouteState::Moving { source, to, relocation, admission } = slot.state() else { return Ok(None) };
-        let db = source.route.database;
-        let from = &source.route.pool;
-        if self.route_key(cell, db)?.as_str() != key { return Err(unavailable("Route slot names another database")); }
+        if self.route_key(cell, source.route.database)?.as_str() != key { return Err(unavailable("Route slot names another database")); }
         let unfinished = UnfinishedMove {
             source: source.route.clone(), to: to.clone(), order: relocation.clone(),
             published: matches!(admission, Admission::Published { .. }),
         };
+        self.recover_held_move(cell, relocation, admission, unfinished).await
+    }
+
+    /// Recovers a Move by what ordered it. A balance move is resumed by its class, and only a closed destination cancels it here.
+    async fn recover_held_move(
+        &self, cell: &Cell, relocation: &Relocation, admission: &Admission, unfinished: UnfinishedMove,
+    ) -> Result<Option<UnfinishedMove>> {
+        let (db, to) = (unfinished.source.database, &unfinished.to);
         let retry = match relocation {
             Relocation::Lifecycle(retry) => retry,
             Relocation::Balance(_) => {
@@ -1029,6 +1043,14 @@ impl ControlRecords {
             }
             Relocation::DirectoryMove => return Ok(None),
         };
+        self.recover_ordered_move(cell, retry, admission, unfinished).await
+    }
+
+    /// Releases an admitted Move of an order whose receipt records that it was refused.
+    async fn recover_ordered_move(
+        &self, cell: &Cell, retry: &ReceiptKey, admission: &Admission, unfinished: UnfinishedMove,
+    ) -> Result<Option<UnfinishedMove>> {
+        let (db, from) = (unfinished.source.database, &unfinished.source.pool);
         let receipt = self.receipt_key(from, retry)?;
         if matches!(admission, Admission::DestinationAdmitted { .. }) && self.receipts().read(&receipt).await?.is_some_and(|record| {
             record.value.planned == Some(db) && matches!(record.value.outcome,

@@ -51,6 +51,8 @@ mod root_identity;
 mod root_layout;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod roots_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod durable_roots_w33_step;
 pub mod staged_selection;
 mod stored;
 
@@ -1617,13 +1619,9 @@ async fn select_image(
 /// attempt shares the position, and because no root at `root.0` is covered yet, the log retains every record back
 /// to the previous covered root.
 fn replay_base_unambiguous(held: &RootRegister, root: rtdb_reclaim_ledger::collection::RegisteredRoot) -> bool {
-    if let Some(winner) = held.root_published().find(|published| published.0 == root.0) {
-        return winner == root;
-    }
-    if held.holds(root) {
-        return held.pending().iter().filter(|pending| pending.0 == root.0).count() == 1;
-    }
-    true
+    let winner = held.root_published().find(|published| published.0 == root.0).map(|winner| winner == root);
+    let pending = held.holds(root).then(|| held.pending().iter().filter(|pending| pending.0 == root.0).count());
+    durable_roots_w33_step::is_replay_base(winner, pending)
 }
 
 /// Keys arrive newest first. Only the matching publisher's siblings can supersede its committed checkpoint.

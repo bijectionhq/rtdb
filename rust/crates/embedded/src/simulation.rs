@@ -5,6 +5,8 @@ use logkeeper_local::LocalMemory;
 
 use crate::site::{AlreadyOpen, CREATING, Files, IMAGES, Session, Site};
 
+mod simulation_step;
+
 // The host mount is flat. An empty file stands for the images directory, even if it loses every image.
 const IMAGE_PREFIX: &str = "images-";
 
@@ -24,7 +26,7 @@ impl Simulation {
 
     pub(crate) fn present(&self) -> io::Result<bool> {
         let names = self.0.disk().host_files()?;
-        Ok(!names.is_empty() && !names.iter().any(|name| name == CREATING))
+        Ok(simulation_step::is_published(names.len(), names.iter().any(|name| name == CREATING)))
     }
 
     pub(crate) fn created(&self) -> io::Result<()> { self.0.disk().remove_host_file(CREATING) }

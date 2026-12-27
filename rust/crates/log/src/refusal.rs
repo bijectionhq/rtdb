@@ -16,6 +16,8 @@ use crate::errors::{
 mod word;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod refusal_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod refusal_w33_step;
 use refusal_step::{self as step, Judged, Naming};
 
 /// What `refusal` says for good, as Logkeeper describes each of them. No wildcard, so a new one is read here first.
@@ -132,10 +134,9 @@ pub fn evidence_read_error(error: Anomaly) -> Refusal {
         AnomalyCategory::Busy | AnomalyCategory::Conflict => Refusal::Busy,
         AnomalyCategory::Unsupported => Refusal::FormatUnsupported,
         AnomalyCategory::Unavailable | AnomalyCategory::Interrupted | AnomalyCategory::NotFound => Refusal::Unreachable,
-        AnomalyCategory::Incorrect | AnomalyCategory::Fault => match unopened(&error) {
-            Word::NotKnown => Refusal::Unreachable,
-            _ => Refusal::Corrupted,
-        },
+        AnomalyCategory::Incorrect | AnomalyCategory::Fault => {
+            if refusal_w33_step::condemns(unopened(&error)) { Refusal::Corrupted } else { Refusal::Unreachable }
+        }
     }
 }
 

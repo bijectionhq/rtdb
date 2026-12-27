@@ -1,0 +1,426 @@
+{
+  "summary": "Pure decisions for the positions, appends and barriers of the embedded log, for bound seed walks and replay bases, and for the judge of a witness.",
+  "caller_sources": [
+    "rust/crates/embedded/src/log.rs",
+    "rust/crates/fold-persisted/src/durable_roots.rs",
+    "rust/crates/typed-memory/src/memory.rs",
+    "rust/crates/writer/src/pipeline/bound_seed.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::log_w33_step::position_before": "rust/crates/embedded/src/log/log_w33_step.rs",
+    "proof::log_w33_step::position_after": "rust/crates/embedded/src/log/log_w33_step.rs",
+    "proof::log_w33_step::tail_sequence": "rust/crates/embedded/src/log/log_w33_step.rs",
+    "proof::log_w33_step::first_uncovered": "rust/crates/embedded/src/log/log_w33_step.rs",
+    "proof::log_w33_step::reach": "rust/crates/embedded/src/log/log_w33_step.rs",
+    "proof::log_w33_step::silence_ms": "rust/crates/embedded/src/log/log_w33_step.rs",
+    "proof::log_w33_step::unsent": "rust/crates/embedded/src/log/log_w33_step.rs",
+    "proof::log_w33_step::failure": "rust/crates/embedded/src/log/log_w33_step.rs",
+    "proof::log_w33_step::buffered": "rust/crates/embedded/src/log/log_w33_step.rs",
+    "proof::log_w33_step::admission": "rust/crates/embedded/src/log/log_w33_step.rs",
+    "proof::log_w33_step::barrier": "rust/crates/embedded/src/log/log_w33_step.rs",
+    "proof::log_w33_step::grown": "rust/crates/embedded/src/log/log_w33_step.rs",
+    "proof::log_w33_step::delivery": "rust/crates/embedded/src/log/log_w33_step.rs",
+    "proof::log_w33_step::compacts": "rust/crates/embedded/src/log/log_w33_step.rs",
+    "proof::bound_seed_w33_step::is_pending": "rust/crates/writer/src/pipeline/bound_seed_w33_step.rs",
+    "proof::bound_seed_w33_step::stays_clean": "rust/crates/writer/src/pipeline/bound_seed_w33_step.rs",
+    "proof::durable_roots_w33_step::is_replay_base": "rust/crates/fold-persisted/src/durable_roots/durable_roots_w33_step.rs",
+    "proof::memory_w33_step::judges_all_valid": "rust/crates/typed-memory/src/memory/memory_w33_step.rs",
+    "proof::memory_w33_step::keeps_write": "rust/crates/typed-memory/src/memory/memory_w33_step.rs",
+    "proof::memory_w33_step::asked_until": "rust/crates/typed-memory/src/memory/memory_w33_step.rs",
+    "proof::memory_w33_step::clock_ended": "rust/crates/typed-memory/src/memory/memory_w33_step.rs",
+    "proof::memory_w33_step::next_recheck": "rust/crates/typed-memory/src/memory/memory_w33_step.rs",
+    "proof::laws::an_opening_alone_moves_no_tip": "verification/verus/w33_c02_steps/laws.rs",
+    "proof::laws::one_more_record_is_one_more_decision": "verification/verus/w33_c02_steps/laws.rs",
+    "proof::laws::a_segment_reaches_the_next_one": "verification/verus/w33_c02_steps/laws.rs",
+    "proof::laws::a_segment_opens_once": "verification/verus/w33_c02_steps/laws.rs",
+    "proof::laws::nothing_is_delivered_at_the_end": "verification/verus/w33_c02_steps/laws.rs",
+    "proof::laws::a_stopped_sum_passes_no_limit": "verification/verus/w33_c02_steps/laws.rs",
+    "proof::laws::more_bytes_fit_no_better": "verification/verus/w33_c02_steps/laws.rs",
+    "proof::laws::a_segment_behind_its_root_leaves_no_hole": "verification/verus/w33_c02_steps/laws.rs",
+    "proof::laws::two_instants_have_one_first": "verification/verus/w33_c02_steps/laws.rs",
+    "proof::laws::the_next_instant_misses_no_cause": "verification/verus/w33_c02_steps/laws.rs"
+  },
+  "controls": {
+    "w33_c02_log_position_before": {
+      "defect": "Names a position as the one before itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/log/log_w33_step.rs",
+          "find": "Some(at - 1)",
+          "replace": "Some(at)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/log/log_w33_step.rs",
+          "function": "position_before",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c02_log_position_after": {
+      "defect": "Puts every record of an append at its first position.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/log/log_w33_step.rs",
+          "find": "{ Some(at + count) }",
+          "replace": "{ Some(at) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/log/log_w33_step.rs",
+          "function": "position_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c02_log_tail_sequence": {
+      "defect": "Counts no decision behind the opening of a segment.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/log/log_w33_step.rs",
+          "find": "{ Some(opens + behind) }",
+          "replace": "{ Some(opens) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/log/log_w33_step.rs",
+          "function": "tail_sequence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c02_log_first_uncovered": {
+      "defect": "Starts a new log at the position of its image.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/log/log_w33_step.rs",
+          "find": "        None => Some(1),",
+          "replace": "        None => Some(0),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/log/log_w33_step.rs",
+          "function": "first_uncovered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c02_log_reach": {
+      "defect": "Keeps a segment that ended before its first record.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/log/log_w33_step.rs",
+          "find": "    } else if start == next {\n        Reach::Empty",
+          "replace": "    } else if start == next {\n        Reach::Holds"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/log/log_w33_step.rs",
+          "function": "reach",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c02_log_silence_ms": {
+      "defect": "Asks again before the last writer was silent for long enough.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/log/log_w33_step.rs",
+          "find": "{ remaining + 1 }",
+          "replace": "{ remaining }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/log/log_w33_step.rs",
+          "function": "silence_ms",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c02_log_unsent": {
+      "defect": "Asks a busy writer once more than it may.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/log/log_w33_step.rs",
+          "find": "if attempts < most {",
+          "replace": "if attempts <= most {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/log/log_w33_step.rs",
+          "function": "unsent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c02_log_failure": {
+      "defect": "Leaves a refused append unsettled.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/log/log_w33_step.rs",
+          "find": "Said::Busy | Said::Refused => Failure::Excluded",
+          "replace": "Said::Busy | Said::Refused => Failure::Unknown"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/log/log_w33_step.rs",
+          "function": "failure",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c02_log_buffered": {
+      "defect": "Leaves the header out of the size of an append.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/log/log_w33_step.rs",
+          "find": "{ held + body + overhead }",
+          "replace": "{ held + body }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/log/log_w33_step.rs",
+          "function": "buffered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c02_log_admission": {
+      "defect": "Takes a record into an append that holds as many as it may.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/log/log_w33_step.rs",
+          "find": "    if full || bytes > most {",
+          "replace": "    if bytes > most {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/log/log_w33_step.rs",
+          "function": "admission",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c02_log_barrier": {
+      "defect": "Confirms the last decision on a log that lost its writer.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/log/log_w33_step.rs",
+          "find": "        Barrier::NotSent\n",
+          "replace": "        Barrier::Held\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/log/log_w33_step.rs",
+          "function": "barrier",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c02_log_grown": {
+      "defect": "Counts no byte that was appended.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/log/log_w33_step.rs",
+          "find": "{ appended + bytes }",
+          "replace": "{ appended }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/log/log_w33_step.rs",
+          "function": "grown",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c02_log_delivery": {
+      "defect": "Hands a record on that stands behind the replay.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/log/log_w33_step.rs",
+          "find": "    if found != at {",
+          "replace": "    if found < at {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/log/log_w33_step.rs",
+          "function": "delivery",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c02_log_compacts": {
+      "defect": "Leaves the open segment out of the count.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/log/log_w33_step.rs",
+          "find": "spans >= segments - 1",
+          "replace": "spans >= segments"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/log/log_w33_step.rs",
+          "function": "compacts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c02_seed_is_pending": {
+      "defect": "Goes on with a seed that is stuck.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/bound_seed_w33_step.rs",
+          "find": "    !(whole || stuck)\n",
+          "replace": "    !whole\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/bound_seed_w33_step.rs",
+          "function": "is_pending",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c02_seed_stays_clean": {
+      "defect": "Calls a walk clean that found work.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/bound_seed_w33_step.rs",
+          "find": "    if found { false } else { read_on }\n",
+          "replace": "    read_on\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/bound_seed_w33_step.rs",
+          "function": "stays_clean",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c02_roots_is_replay_base": {
+      "defect": "Starts a replay where several uploads share the cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/durable_roots_w33_step.rs",
+          "find": "=> uploads == 1,",
+          "replace": "=> uploads >= 1,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/durable_roots_w33_step.rs",
+          "function": "is_replay_base",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c02_witness_judges_all_valid": {
+      "defect": "Judges a moving total at the valid time of its read.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/memory_w33_step.rs",
+          "find": "        Some(true) => true,",
+          "replace": "        Some(true) => aggregate_page,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/memory_w33_step.rs",
+          "function": "judges_all_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c02_witness_keeps_write": {
+      "defect": "Counts a retraction again that a kept count took over.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/memory_w33_step.rs",
+          "find": "        Some(folded) => !folded,",
+          "replace": "        Some(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/memory_w33_step.rs",
+          "function": "keeps_write",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c02_witness_asked_until": {
+      "defect": "Lets a guard ask past its own time.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/memory_w33_step.rs",
+          "find": "    if guard { Some(now) } else { None }\n",
+          "replace": "    if guard { None } else { None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/memory_w33_step.rs",
+          "function": "asked_until",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c02_witness_clock_ended": {
+      "defect": "Overlooks an admission at the very instant.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/memory_w33_step.rs",
+          "find": "rechecked || at <= now",
+          "replace": "rechecked || at < now"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/memory_w33_step.rs",
+          "function": "clock_ended",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c02_witness_next_recheck": {
+      "defect": "Wakes at the later of two instants.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/memory_w33_step.rs",
+          "find": "if a <= b { Some(a) } else { Some(b) }",
+          "replace": "if a <= b { Some(b) } else { Some(a) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/memory_w33_step.rs",
+          "function": "next_recheck",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

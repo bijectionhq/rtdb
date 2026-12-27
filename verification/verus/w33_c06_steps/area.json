@@ -1,0 +1,332 @@
+{
+  "summary": "Pure decisions for the roots and retirement of embedded images, the parts of a family erase, and the heads that a speculative decision stands on.",
+  "caller_sources": [
+    "rust/crates/embedded/src/images.rs",
+    "rust/crates/tx/src/transact/adapter_resolve/erasure.rs",
+    "rust/crates/writer/src/speculation.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::images_step::names_log": "rust/crates/embedded/src/images/images_step.rs",
+    "proof::images_step::manifest_bytes": "rust/crates/embedded/src/images/images_step.rs",
+    "proof::images_step::manifest_fields": "rust/crates/embedded/src/images/images_step.rs",
+    "proof::images_step::root_stands": "rust/crates/embedded/src/images/images_step.rs",
+    "proof::images_step::is_left": "rust/crates/embedded/src/images/images_step.rs",
+    "proof::images_step::filed": "rust/crates/embedded/src/images/images_step.rs",
+    "proof::images_step::is_digit": "rust/crates/embedded/src/images/images_step.rs",
+    "proof::images_step::is_hexadecimal": "rust/crates/embedded/src/images/images_step.rs",
+    "proof::images_step::names_checkpoint": "rust/crates/embedded/src/images/images_step.rs",
+    "proof::images_step::roots_first": "rust/crates/embedded/src/images/images_step.rs",
+    "proof::images_step::owes_removal": "rust/crates/embedded/src/images/images_step.rs",
+    "proof::erasure_w33_step::version_charge": "rust/crates/tx/src/transact/adapter_resolve/erasure_w33_step.rs",
+    "proof::erasure_w33_step::reads_singly": "rust/crates/tx/src/transact/adapter_resolve/erasure_w33_step.rs",
+    "proof::erasure_w33_step::counts_slices": "rust/crates/tx/src/transact/adapter_resolve/erasure_w33_step.rs",
+    "proof::erasure_w33_step::settled_rows": "rust/crates/tx/src/transact/adapter_resolve/erasure_w33_step.rs",
+    "proof::speculation_w33_step::resident_stands": "rust/crates/writer/src/speculation/speculation_w33_step.rs",
+    "proof::speculation_w33_step::history_stands": "rust/crates/writer/src/speculation/speculation_w33_step.rs",
+    "proof::laws::a_root_has_one_reading": "verification/verus/w33_c06_steps/laws.rs",
+    "proof::laws::a_written_root_is_read": "verification/verus/w33_c06_steps/laws.rs",
+    "proof::laws::no_image_goes_before_a_root": "verification/verus/w33_c06_steps/laws.rs",
+    "proof::laws::a_short_name_is_the_birth": "verification/verus/w33_c06_steps/laws.rs",
+    "proof::laws::an_end_never_lowers_a_cost": "verification/verus/w33_c06_steps/laws.rs",
+    "proof::laws::a_seeded_bound_counts_as_a_standing_one": "verification/verus/w33_c06_steps/laws.rs",
+    "proof::laws::later_decisions_refuse_nothing_by_themselves": "verification/verus/w33_c06_steps/laws.rs"
+  },
+  "controls": {
+    "w33_c06_images_names_log": {
+      "defect": "Takes a marked incarnation for an empty one.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/images/images_step.rs",
+          "find": "    if incarnation[at] != 0 { return true; }\n",
+          "replace": "    if incarnation[at] != 0 { return false; }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/images/images_step.rs",
+          "function": "names_log",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c06_images_manifest_bytes": {
+      "defect": "Leaves the key of the image out of its root.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/images/images_step.rs",
+          "find": "    plain.extend_from_slice(key);\n    #[cfg(verus_keep_ghost)]\n    proof! { assert(plain@ =~= manifest(incarnation@, sequence@, version@, ordinal@, digest@, key@)); }\n    plain\n",
+          "replace": "    plain\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/images/images_step.rs",
+          "function": "manifest_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c06_images_manifest_fields": {
+      "defect": "Reads a root that names no log.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/images/images_step.rs",
+          "find": "    if !names_log(incarnation) { return None; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/images/images_step.rs",
+          "function": "manifest_fields",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c06_images_root_stands": {
+      "defect": "Refuses the root that a log starts from.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/images/images_step.rs",
+          "find": "        None => true,\n",
+          "replace": "        None => false,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/images/images_step.rs",
+          "function": "root_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c06_images_is_left": {
+      "defect": "Retires the image of the root that is kept.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/images/images_step.rs",
+          "find": "    !kept_root && !kept_image\n",
+          "replace": "    !kept_root\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/images/images_step.rs",
+          "function": "is_left",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c06_images_filed": {
+      "defect": "Takes a root for an image.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/images/images_step.rs",
+          "find": "pub(super) fn filed<T>(root: Option<T>, image: Option<T>) -> Option<(T, Filed)> {\n    match root {\n        Some(id) => Some((id, Filed::Root)),\n",
+          "replace": "pub(super) fn filed<T>(root: Option<T>, image: Option<T>) -> Option<(T, Filed)> {\n    match root {\n        Some(id) => Some((id, Filed::Image)),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/images/images_step.rs",
+          "function": "filed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c06_images_is_digit": {
+      "defect": "Takes every small letter for a digit.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/images/images_step.rs",
+          "find": "(97 <= byte && byte <= 102)\n",
+          "replace": "(97 <= byte && byte <= 122)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/images/images_step.rs",
+          "function": "is_digit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c06_images_is_hexadecimal": {
+      "defect": "Takes a name with another letter.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/images/images_step.rs",
+          "find": "    if !is_digit(name[at]) { return false; }\n",
+          "replace": "    if !is_digit(name[at]) { return true; }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/images/images_step.rs",
+          "function": "is_hexadecimal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c06_images_names_checkpoint": {
+      "defect": "Takes a name of any length.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/images/images_step.rs",
+          "find": "(name.len() == 64 && is_hexadecimal(name))\n",
+          "replace": "is_hexadecimal(name)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/images/images_step.rs",
+          "function": "names_checkpoint",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c06_images_roots_first": {
+      "defect": "Removes the images before their roots.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/images/images_step.rs",
+          "find": "    let mut names = roots;\n    let mut rest = images;\n",
+          "replace": "    let mut names = images;\n    let mut rest = roots;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/images/images_step.rs",
+          "function": "roots_first",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c06_images_owes_removal": {
+      "defect": "Leaves the last file behind.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/images/images_step.rs",
+          "find": "    names != 0\n",
+          "replace": "    names > 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/images/images_step.rs",
+          "function": "owes_removal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c06_erasure_version_charge": {
+      "defect": "Leaves the entry of the end out of the cost.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/erasure_w33_step.rs",
+          "find": "        version + end\n",
+          "replace": "        version\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/erasure_w33_step.rs",
+          "function": "version_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c06_erasure_reads_singly": {
+      "defect": "Reads several rows at the least budget.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/erasure_w33_step.rs",
+          "find": "    budget <= least\n",
+          "replace": "    budget < least\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/erasure_w33_step.rs",
+          "function": "reads_singly",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c06_erasure_counts_slices": {
+      "defect": "Forgets the slices of a bound that is being seeded.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/erasure_w33_step.rs",
+          "find": "pub(crate) fn counts_slices(valid_time: bool, bounded: bool, seeded: bool) -> bool {\n    valid_time && (bounded || seeded)\n",
+          "replace": "pub(crate) fn counts_slices(valid_time: bool, bounded: bool, seeded: bool) -> bool {\n    valid_time && bounded\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/erasure_w33_step.rs",
+          "function": "counts_slices",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c06_erasure_settled_rows": {
+      "defect": "Settles no bound of the row that ends.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/erasure_w33_step.rs",
+          "find": "            if let Some(ended) = ended { rows.push(ended); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/erasure_w33_step.rs",
+          "function": "settled_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c06_speculation_resident_stands": {
+      "defect": "Decides a write over the head of a router.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/speculation/speculation_w33_step.rs",
+          "find": "        Some(same) => router && same,\n",
+          "replace": "        Some(same) => same,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/speculation/speculation_w33_step.rs",
+          "function": "resident_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c06_speculation_history_stands": {
+      "defect": "Moves over a decision that left its home.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/speculation/speculation_w33_step.rs",
+          "find": "    (decided_since != 0 || reads_predecessor) && !leaves_home\n",
+          "replace": "    decided_since != 0 || reads_predecessor\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/speculation/speculation_w33_step.rs",
+          "function": "history_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

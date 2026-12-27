@@ -17,6 +17,8 @@ use rtdb_plan::{
 use rtdb_value::{
     error::{Anomaly, Result},
     logical::{LogicalType, ScalarType},
+    order::PredicateOrder,
+    temporal_text::DurationLiteral,
     value::Value,
 };
 
@@ -467,6 +469,11 @@ struct NodeFacts {
 }
 
 impl NodeFacts {
+    /// A subtree before its first operand, which reads nothing.
+    const START: Self = Self { has_column_ref: false, volatility: Volatility::Immutable, trivial_leaf: false };
+    const LEAF: Self = Self { trivial_leaf: true, ..Self::START };
+    const COLUMN: Self = Self { has_column_ref: true, ..Self::LEAF };
+
     fn is_run_const_candidate(self) -> bool {
         step::run_constant(self.has_column_ref, self.trivial_leaf, self.volatility.is_volatile())
     }
@@ -478,7 +485,15 @@ impl NodeFacts {
             trivial_leaf: false,
         }
     }
+
+    /// The facts of a node over this one operand, whose own work is of `volatility`.
+    fn beneath(self, volatility: Volatility) -> Self {
+        Self { volatility: self.volatility.combine(volatility), trivial_leaf: false, ..self }
+    }
 }
+
+/// A bound subtree with what decides the slot of its parent.
+type Bound = (ProgramNode, NodeFacts);
 
 struct ProgramBinder<'a> {
     schema: &'a Schema,
@@ -524,449 +539,299 @@ impl<'a> ProgramBinder<'a> {
         )
     }
 
-    fn bind_node(&mut self, expr: &Expr) -> Result<(ProgramNode, NodeFacts)> {
+    fn lowered(&mut self, node: LoweredNode, facts: NodeFacts) -> Bound {
+        self.wrap_run_const(ProgramNode::Lowered(node), facts)
+    }
+
+    fn selected(&mut self, node: SelectionNode, facts: NodeFacts) -> Bound {
+        self.lowered(LoweredNode::Selection(node), facts)
+    }
+
+    fn bind_node(&mut self, expr: &Expr) -> Result<Bound> {
         crate::nested(|| self.bind_node_at(expr))
     }
 
-    fn bind_node_at(&mut self, expr: &Expr) -> Result<(ProgramNode, NodeFacts)> {
+    /// One arm for each expression, so that a new one does not compile until it is bound.
+    fn bind_node_at(&mut self, expr: &Expr) -> Result<Bound> {
         match expr {
-            Expr::Literal(value) => Ok((
-                ProgramNode::Lowered(LoweredNode::Literal {
-                    data_type: value.logical_type(),
-                    value: value.clone(),
-                }),
-                NodeFacts {
-                    has_column_ref: false,
-                    volatility: Volatility::Immutable,
-                    trivial_leaf: true,
-                },
-            )),
-
-            Expr::DurationLiteral(lit) => {
-                let (value, unit) = lit.ticks()?;
-                Ok((
-                    ProgramNode::Lowered(LoweredNode::Literal {
-                        data_type: LogicalType::Scalar(ScalarType::Duration(unit)),
-                        value: Value::Duration { value, unit },
-                    }),
-                    NodeFacts {
-                        has_column_ref: false,
-                        volatility: Volatility::Immutable,
-                        trivial_leaf: true,
-                    },
-                ))
-            }
-
-            Expr::Column { id, .. } => {
-                let position = self.schema.position(*id);
-                let (index, field) = position.and_then(|index| Some((index, self.schema.fields().get(index)?))).ok_or_else(|| {
-                    Anomaly::from_code(crate::errors::MISSING_COLUMN, format!("Column {:?} is absent from input schema", id))
-                })?;
-                Ok((
-                    ProgramNode::Lowered(LoweredNode::Column {
-                        index,
-                        data_type: field.data_type.clone(),
-                    }),
-                    NodeFacts {
-                        has_column_ref: true,
-                        volatility: Volatility::Immutable,
-                        trivial_leaf: true,
-                    },
-                ))
-            }
-
-            Expr::Parameter { index, data_type } => Ok((
-                ProgramNode::Lowered(LoweredNode::Parameter {
-                    index: ParameterIndex(*index),
-                    data_type: data_type.clone(),
-                }),
-                NodeFacts {
-                    has_column_ref: false,
-                    volatility: Volatility::Immutable,
-                    trivial_leaf: true,
-                },
-            )),
-
-            Expr::Correlated { depth, id, data_type } => Ok((
-                ProgramNode::Lowered(LoweredNode::Correlated {
-                    depth: *depth,
-                    id: *id,
-                    data_type: data_type.clone(),
-                }),
-                NodeFacts {
-                    has_column_ref: false,
-                    volatility: Volatility::Immutable,
-                    trivial_leaf: true,
-                },
-            )),
-
-            Expr::Unary { op, expr: inner } => {
-                let (inner_node, inner_facts) = self.bind_node(inner)?;
-                let data_type = expr.data_type();
-                let facts = NodeFacts {
-                    has_column_ref: inner_facts.has_column_ref,
-                    volatility: inner_facts.volatility,
-                    trivial_leaf: false,
-                };
-                let kernel = match op {
-                    UnaryOp::Negate => Some(ScalarId::Negate),
-                    UnaryOp::BitNot => Some(ScalarId::BitNot),
-                    UnaryOp::IsTrue => Some(ScalarId::IsTrue),
-                    UnaryOp::IsFalse => Some(ScalarId::IsFalse),
-                    _ => None,
-                }.map(|id| BoundOperator::new(id, [inner_node.data_type()], self.catalog));
-                let node = ProgramNode::Lowered(LoweredNode::Unary {
-                    op: *op,
-                    kernel,
-                    input: Box::new(inner_node),
-                    data_type,
-                });
-                Ok(self.wrap_run_const(node, facts))
-            }
-
-            Expr::Binary { op: BinaryOp::And, left, right } => {
-                let (l, lf) = self.bind_node(left)?;
-                let (r, rf) = self.bind_node(right)?;
-                let facts = lf.combine(rf);
-                let node = ProgramNode::Lowered(LoweredNode::Selection(SelectionNode::And {
-                    left: Box::new(l),
-                    right: Box::new(r),
-                    data_type: expr.data_type(),
-                }));
-                Ok(self.wrap_run_const(node, facts))
-            }
-
-            Expr::Binary { op: BinaryOp::Or, left, right } => {
-                let (l, lf) = self.bind_node(left)?;
-                let (r, rf) = self.bind_node(right)?;
-                let facts = lf.combine(rf);
-                let node = ProgramNode::Lowered(LoweredNode::Selection(SelectionNode::Or {
-                    left: Box::new(l),
-                    right: Box::new(r),
-                    data_type: expr.data_type(),
-                }));
-                Ok(self.wrap_run_const(node, facts))
-            }
-
-            Expr::Binary { op, left, right } => {
-                let (l, lf) = self.bind_node(left)?;
-                let (r, rf) = self.bind_node(right)?;
-                let facts = lf.combine(rf);
-                let scalar = binary_op_to_scalar(*op).ok_or_else(|| {
-                    Anomaly::from_code(rtdb_lang::errors::UNKNOWN_SCALAR, "Boolean operators lower to selections")
-                })?;
-                let kernel = BoundOperator::new(scalar, [l.data_type(), r.data_type()], self.catalog);
-                let node = ProgramNode::Lowered(LoweredNode::Binary {
-                    op: *op,
-                    kernel,
-                    left: Box::new(l),
-                    right: Box::new(r),
-                    data_type: expr.data_type(),
-                });
-                Ok(self.wrap_run_const(node, facts))
-            }
-
-            Expr::Call { dispatch, args, return_type } => {
-                if dispatch.scalar_id() == ScalarId::SearchScore {
-                    let [document @ Expr::Column { id, .. }, probe, ..] = args.as_slice() else {
-                        return Err(Anomaly::from_code(rtdb_lang::errors::REQUIRES_INDEX, "SEARCH_SCORE requires a stored column"));
-                    };
-                    let analyzer = rtdb_plan::call_analyzer(ScalarId::SearchScore, args)?.name();
-                    let args = [document, probe].into_iter()
-                        .map(|arg| self.bind_node(arg).map(|(node, _)| node))
-                        .collect::<Result<_>>()?;
-                    return Ok((ProgramNode::Lowered(LoweredNode::TextScore {
-                        column: *id, analyzer, args, result_type: return_type.clone(),
-                    }), NodeFacts { has_column_ref: true, volatility: Volatility::Stable, trivial_leaf: false }));
-                }
-                let mut bound_args = Vec::with_capacity(args.len());
-                let mut facts = NodeFacts {
-                    has_column_ref: false,
-                    volatility: Volatility::Immutable,
-                    trivial_leaf: false,
-                };
-                let mut arg_types = Vec::with_capacity(args.len());
-                for arg in args {
-                    let (arg_node, arg_facts) = self.bind_node(arg)?;
-                    arg_types.push(arg_node.data_type().clone());
-                    facts = facts.combine(arg_facts);
-                    bound_args.push(arg_node);
-                }
-                let untyped = arg_types.iter().all(|t| matches!(t, LogicalType::Nothing));
-                let (dispatch, result_type) = if step::plans_again(matches!(return_type, LogicalType::Nothing), untyped) {
-                    match self.catalog.select_scalar(dispatch.scalar_id(), &arg_types)? {
-                        Selected::Compute { dispatch, result_type } => (dispatch, result_type),
-                        Selected::Effect { .. } => {
-                            return Err(Anomaly::from_code(crate::errors::EFFECT_IN_PROGRAM, format!(
-                                    "Effect callable '{}' cannot run in Program::bind",
-                                    dispatch.scalar_id().canonical_name()
-                                )));
-                        }
-                    }
-                } else {
-                    (dispatch.clone(), return_type.clone())
-                };
-                facts.volatility = facts.volatility.combine(dispatch.volatility());
-                let draws = dispatch.volatility().is_volatile();
-                let is_lowered = dispatch_is_lowered(&dispatch, &arg_types, self.catalog)?;
-                let node = if is_lowered {
-                    ProgramNode::Lowered(LoweredNode::Call {
-                        dispatch,
-                        args: bound_args,
-                        result_type,
-                    })
-                } else {
-                    ProgramNode::RowOnly(RowOnlyNode::Call {
-                        dispatch,
-                        args: bound_args,
-                        result_type,
-                    })
-                };
-                let node = if draws {
-                    let slot = DrawSlot(self.next_draw);
-                    self.next_draw = step::next_index(self.next_draw);
-                    ProgramNode::Lowered(LoweredNode::Drawn { slot, inner: Box::new(node) })
-                } else {
-                    node
-                };
-                Ok(self.wrap_run_const(node, facts))
-            }
-
-            Expr::Cast { expr: inner, plan } => {
-                let (inner_node, inner_facts) = self.bind_node(inner)?;
-                let untyped = matches!(inner_node.data_type(), LogicalType::Nothing);
-                let plan = if step::plans_again(matches!(plan.source, LogicalType::Nothing), untyped) {
-                    CastPlan::plan(inner_node.data_type(), &plan.target)?
-                } else {
-                    plan.clone()
-                };
-                let facts = NodeFacts {
-                    has_column_ref: inner_facts.has_column_ref,
-                    volatility: inner_facts.volatility.combine(plan.volatility()),
-                    trivial_leaf: false,
-                };
-                let node = ProgramNode::Lowered(LoweredNode::Cast {
-                    input: Box::new(inner_node),
-                    plan,
-                });
-                Ok(self.wrap_run_const(node, facts))
-            }
-
-            Expr::Case { branches, otherwise } => {
-                let mut bound_branches = Vec::with_capacity(branches.len());
-                let mut facts = NodeFacts {
-                    has_column_ref: false,
-                    volatility: Volatility::Immutable,
-                    trivial_leaf: false,
-                };
-                for (cond, val) in branches {
-                    let (c, cf) = self.bind_node(cond)?;
-                    let (v, vf) = self.bind_node(val)?;
-                    facts = facts.combine(cf).combine(vf);
-                    bound_branches.push((c, v));
-                }
-                let (ow, owf) = self.bind_node(otherwise)?;
-                facts = facts.combine(owf);
-                let node = ProgramNode::Lowered(LoweredNode::Selection(SelectionNode::Case {
-                    volatility: facts.volatility,
-                    branches: bound_branches,
-                    otherwise: Box::new(ow),
-                    data_type: expr.data_type(),
-                }));
-                Ok(self.wrap_run_const(node, facts))
-            }
-
-            Expr::SimpleCase { operand, branches, otherwise } => {
-                let (op, mut facts) = self.bind_node(operand)?;
-                let mut bound_branches = Vec::with_capacity(branches.len());
-                for (cand, val) in branches {
-                    let (c, cf) = self.bind_node(cand)?;
-                    let (v, vf) = self.bind_node(val)?;
-                    facts = facts.combine(cf).combine(vf);
-                    bound_branches.push((c, v));
-                }
-                let (ow, owf) = self.bind_node(otherwise)?;
-                facts = facts.combine(owf);
-                let node = ProgramNode::Lowered(LoweredNode::Selection(SelectionNode::SimpleCase {
-                    operand: Box::new(op),
-                    branches: bound_branches,
-                    otherwise: Box::new(ow),
-                    data_type: expr.data_type(),
-                }));
-                Ok(self.wrap_run_const(node, facts))
-            }
-
-            Expr::Between { operand, low, high, symmetric, order } => {
-                let (op, of) = self.bind_node(operand)?;
-                let (lo, lf) = self.bind_node(low)?;
-                let (hi, hf) = self.bind_node(high)?;
-                let facts = of.combine(lf).combine(hf);
-                let node = ProgramNode::Lowered(LoweredNode::Selection(SelectionNode::Between {
-                    operand: Box::new(op),
-                    low: Box::new(lo),
-                    high: Box::new(hi),
-                    symmetric: *symmetric,
-                    order: *order,
-                    data_type: expr.data_type(),
-                }));
-                Ok(self.wrap_run_const(node, facts))
-            }
-
-            Expr::Coalesce(items) => {
-                let mut bound = Vec::with_capacity(items.len());
-                let mut facts = NodeFacts {
-                    has_column_ref: false,
-                    volatility: Volatility::Immutable,
-                    trivial_leaf: false,
-                };
-                for item in items {
-                    let (n, f) = self.bind_node(item)?;
-                    facts = facts.combine(f);
-                    bound.push(n);
-                }
-                let node = ProgramNode::Lowered(LoweredNode::Selection(SelectionNode::Coalesce {
-                    items: bound,
-                    data_type: expr.data_type(),
-                }));
-                Ok(self.wrap_run_const(node, facts))
-            }
-
-            Expr::In { expr: inner, values, negated } => {
-                let (input, mut facts) = self.bind_node(inner)?;
-                let mut bound = Vec::with_capacity(values.len());
-                for val in values {
-                    let (n, f) = self.bind_node(val)?;
-                    facts = facts.combine(f);
-                    bound.push(n);
-                }
-                let node = ProgramNode::Lowered(LoweredNode::Selection(SelectionNode::In {
-                    input: Box::new(input),
-                    values: bound,
-                    negated: *negated,
-                    data_type: expr.data_type(),
-                }));
-                Ok(self.wrap_run_const(node, facts))
-            }
-
-            Expr::Field { expr: inner, name, data_type } => {
-                let (input, inner_facts) = self.bind_node(inner)?;
-                let facts = NodeFacts {
-                    has_column_ref: inner_facts.has_column_ref,
-                    volatility: inner_facts.volatility,
-                    trivial_leaf: false,
-                };
-                let node = ProgramNode::Lowered(LoweredNode::Field {
-                    input: Box::new(input),
-                    name: name.clone(),
-                    data_type: data_type.clone(),
-                });
-                Ok(self.wrap_run_const(node, facts))
-            }
-
-            Expr::Subscript { expr: inner, index, base } => {
-                let (input, inf) = self.bind_node(inner)?;
-                let (idx, idxf) = self.bind_node(index)?;
-                let facts = inf.combine(idxf);
-                let node = ProgramNode::Lowered(LoweredNode::Subscript {
-                    input: Box::new(input),
-                    index: Box::new(idx),
-                    base: *base,
-                    data_type: expr.data_type(),
-                });
-                Ok(self.wrap_run_const(node, facts))
-            }
-
-            Expr::List(items) => {
-                let mut bound = Vec::with_capacity(items.len());
-                let mut facts = NodeFacts {
-                    has_column_ref: false,
-                    volatility: Volatility::Immutable,
-                    trivial_leaf: false,
-                };
-                for item in items {
-                    let (n, f) = self.bind_node(item)?;
-                    facts = facts.combine(f);
-                    bound.push(n);
-                }
-                let node = ProgramNode::Lowered(LoweredNode::List {
-                    items: bound,
-                    data_type: expr.data_type(),
-                });
-                Ok(self.wrap_run_const(node, facts))
-            }
-
-            Expr::Struct(fields) => {
-                let mut bound = Vec::with_capacity(fields.len());
-                let mut facts = NodeFacts {
-                    has_column_ref: false,
-                    volatility: Volatility::Immutable,
-                    trivial_leaf: false,
-                };
-                for (name, field_expr) in fields {
-                    let (n, f) = self.bind_node(field_expr)?;
-                    facts = facts.combine(f);
-                    bound.push((name.clone(), n));
-                }
-                let node = ProgramNode::Lowered(LoweredNode::Struct {
-                    fields: bound,
-                    data_type: expr.data_type(),
-                });
-                Ok(self.wrap_run_const(node, facts))
-            }
-
-            Expr::RowCopy(fields) => {
-                let mut columns = Vec::with_capacity(fields.len());
-                for field in fields {
-                    let idx = self.schema.position(field.id).ok_or_else(|| {
-                        Anomaly::from_code(crate::errors::MISSING_COLUMN, format!("RowCopy column {:?} is absent from input schema", field.id))
-                    })?;
-                    columns.push((idx, field.name.clone(), field.data_type.clone()));
-                }
-                Ok((
-                    ProgramNode::Lowered(LoweredNode::RowCopy {
-                        columns,
-                        data_type: expr.data_type(),
-                    }),
-                    NodeFacts {
-                        has_column_ref: true,
-                        volatility: Volatility::Immutable,
-                        trivial_leaf: false,
-                    },
-                ))
-            }
-
+            Expr::Literal(value) => Ok(leaf(LoweredNode::Literal { data_type: value.logical_type(), value: value.clone() })),
+            Expr::DurationLiteral(literal) => bind_duration(literal),
+            Expr::Column { id, .. } => self.bind_column(*id),
+            Expr::Parameter { index, data_type } =>
+                Ok(leaf(LoweredNode::Parameter { index: ParameterIndex(*index), data_type: data_type.clone() })),
+            Expr::Correlated { depth, id, data_type } =>
+                Ok(leaf(LoweredNode::Correlated { depth: *depth, id: *id, data_type: data_type.clone() })),
+            Expr::Unary { op, expr: inner } => self.bind_unary(expr, *op, inner),
+            Expr::Binary { op: BinaryOp::And, left, right } => self.bind_and(expr, left, right),
+            Expr::Binary { op: BinaryOp::Or, left, right } => self.bind_or(expr, left, right),
+            Expr::Binary { op, left, right } => self.bind_binary(expr, *op, left, right),
+            Expr::Call { dispatch, args, return_type } => self.bind_call(dispatch, args, return_type),
+            Expr::Cast { expr: inner, plan } => self.bind_cast(inner, plan),
+            Expr::Case { branches, otherwise } => self.bind_case(expr, branches, otherwise),
+            Expr::SimpleCase { operand, branches, otherwise } => self.bind_simple_case(expr, operand, branches, otherwise),
+            Expr::Between { operand, low, high, symmetric, order } =>
+                self.bind_between(expr, [operand, low, high], *symmetric, *order),
+            Expr::Coalesce(items) => self.bind_coalesce(expr, items),
+            Expr::In { expr: inner, values, negated } => self.bind_in(expr, inner, values, *negated),
+            Expr::Field { expr: inner, name, data_type } => self.bind_field(inner, name, data_type),
+            Expr::Subscript { expr: inner, index, base } => self.bind_subscript(expr, inner, index, *base),
+            Expr::List(items) => self.bind_list(expr, items),
+            Expr::Struct(fields) => self.bind_struct(expr, fields),
+            Expr::RowCopy(fields) => self.bind_row_copy(expr, fields),
             Expr::Like { expr: inner, pattern, escape, case_insensitive, negated } => {
-                let (input, inf) = self.bind_node(inner)?;
-                let (pat, pat_facts) = match pattern.as_ref() {
-                    Expr::Literal(Value::Utf8(text)) => {
-                        let compiled = LikeProgram::new(text, *escape, *case_insensitive).ok_or_else(dangling_escape)?;
-                        (
-                            LikePattern::Compiled(compiled),
-                            NodeFacts {
-                                has_column_ref: false,
-                                volatility: Volatility::Immutable,
-                                trivial_leaf: true,
-                            },
-                        )
-                    }
-                    other => {
-                        let (pnode, pfacts) = self.bind_node(other)?;
-                        (LikePattern::Dynamic(Box::new(pnode)), pfacts)
-                    }
-                };
-                let facts = inf.combine(pat_facts);
-                let node = ProgramNode::Lowered(LoweredNode::Like {
-                    input: Box::new(input),
-                    pattern: pat,
-                    escape: *escape,
-                    case_insensitive: *case_insensitive,
-                    negated: *negated,
+                let (input, facts) = self.bind_node(inner)?;
+                let (pattern, pattern_facts) = self.bind_pattern(pattern, *escape, *case_insensitive)?;
+                Ok(self.lowered(LoweredNode::Like {
+                    input: Box::new(input), pattern, escape: *escape, case_insensitive: *case_insensitive, negated: *negated,
                     data_type: expr.data_type(),
-                });
-                Ok(self.wrap_run_const(node, facts))
+                }, facts.combine(pattern_facts)))
             }
         }
     }
+
+    fn bind_column(&self, id: ColumnId) -> Result<Bound> {
+        let position = self.schema.position(id);
+        let (index, field) = position.and_then(|index| Some((index, self.schema.fields().get(index)?))).ok_or_else(|| {
+            Anomaly::from_code(crate::errors::MISSING_COLUMN, format!("Column {:?} is absent from input schema", id))
+        })?;
+        let node = LoweredNode::Column { index, data_type: field.data_type.clone() };
+        Ok((ProgramNode::Lowered(node), NodeFacts::COLUMN))
+    }
+
+    fn bind_unary(&mut self, expr: &Expr, op: UnaryOp, inner: &Expr) -> Result<Bound> {
+        let (input, facts) = self.bind_node(inner)?;
+        let kernel = unary_op_to_scalar(op).map(|id| BoundOperator::new(id, [input.data_type()], self.catalog));
+        let node = LoweredNode::Unary { op, kernel, input: Box::new(input), data_type: expr.data_type() };
+        Ok(self.lowered(node, facts.beneath(Volatility::Immutable)))
+    }
+
+    fn bind_pair(&mut self, left: &Expr, right: &Expr) -> Result<(ProgramNode, ProgramNode, NodeFacts)> {
+        let (left, left_facts) = self.bind_node(left)?;
+        let (right, right_facts) = self.bind_node(right)?;
+        Ok((left, right, left_facts.combine(right_facts)))
+    }
+
+    fn bind_and(&mut self, expr: &Expr, left: &Expr, right: &Expr) -> Result<Bound> {
+        let (left, right, facts) = self.bind_pair(left, right)?;
+        let node = SelectionNode::And { left: Box::new(left), right: Box::new(right), data_type: expr.data_type() };
+        Ok(self.selected(node, facts))
+    }
+
+    fn bind_or(&mut self, expr: &Expr, left: &Expr, right: &Expr) -> Result<Bound> {
+        let (left, right, facts) = self.bind_pair(left, right)?;
+        let node = SelectionNode::Or { left: Box::new(left), right: Box::new(right), data_type: expr.data_type() };
+        Ok(self.selected(node, facts))
+    }
+
+    fn bind_binary(&mut self, expr: &Expr, op: BinaryOp, left: &Expr, right: &Expr) -> Result<Bound> {
+        let (left, right, facts) = self.bind_pair(left, right)?;
+        let scalar = binary_op_to_scalar(op).ok_or_else(|| {
+            Anomaly::from_code(rtdb_lang::errors::UNKNOWN_SCALAR, "Boolean operators lower to selections")
+        })?;
+        let kernel = BoundOperator::new(scalar, [left.data_type(), right.data_type()], self.catalog);
+        let node = LoweredNode::Binary {
+            op, kernel, left: Box::new(left), right: Box::new(right), data_type: expr.data_type(),
+        };
+        Ok(self.lowered(node, facts))
+    }
+
+    /// Binds `items` in their order, and adds what they read to `facts`.
+    fn bind_items(&mut self, items: &[Expr], mut facts: NodeFacts) -> Result<(Vec<ProgramNode>, NodeFacts)> {
+        let mut bound = Vec::with_capacity(items.len());
+        for item in items {
+            let (node, item_facts) = self.bind_node(item)?;
+            facts = facts.combine(item_facts);
+            bound.push(node);
+        }
+        Ok((bound, facts))
+    }
+
+    fn bind_text_score(&mut self, args: &[Expr], return_type: &LogicalType) -> Result<Bound> {
+        let [document @ Expr::Column { id, .. }, probe, ..] = args else {
+            return Err(Anomaly::from_code(rtdb_lang::errors::REQUIRES_INDEX, "SEARCH_SCORE requires a stored column"));
+        };
+        let analyzer = rtdb_plan::call_analyzer(ScalarId::SearchScore, args)?.name();
+        let args = [document, probe].into_iter()
+            .map(|arg| self.bind_node(arg).map(|(node, _)| node))
+            .collect::<Result<_>>()?;
+        let node = LoweredNode::TextScore { column: *id, analyzer, args, result_type: return_type.clone() };
+        Ok((ProgramNode::Lowered(node), NodeFacts { has_column_ref: true, volatility: Volatility::Stable, trivial_leaf: false }))
+    }
+
+    /// The overload that a call runs. A call that was planned over operands of no type is planned again once they have one.
+    fn planned_call(
+        &self, dispatch: &ComputeDispatch, return_type: &LogicalType, arg_types: &[LogicalType],
+    ) -> Result<(ComputeDispatch, LogicalType)> {
+        let untyped = arg_types.iter().all(|t| matches!(t, LogicalType::Nothing));
+        if !step::plans_again(matches!(return_type, LogicalType::Nothing), untyped) {
+            return Ok((dispatch.clone(), return_type.clone()));
+        }
+        match self.catalog.select_scalar(dispatch.scalar_id(), arg_types)? {
+            Selected::Compute { dispatch, result_type } => Ok((dispatch, result_type)),
+            Selected::Effect { .. } => Err(Anomaly::from_code(crate::errors::EFFECT_IN_PROGRAM, format!(
+                "Effect callable '{}' cannot run in Program::bind",
+                dispatch.scalar_id().canonical_name()
+            ))),
+        }
+    }
+
+    /// Keeps what a volatile expression gives for each row, so that the row reads one value of it.
+    fn drawn(&mut self, node: ProgramNode, volatile: bool) -> ProgramNode {
+        if !volatile { return node; }
+        let slot = DrawSlot(self.next_draw);
+        self.next_draw = step::next_index(self.next_draw);
+        ProgramNode::Lowered(LoweredNode::Drawn { slot, inner: Box::new(node) })
+    }
+
+    fn bind_call(&mut self, dispatch: &ComputeDispatch, args: &[Expr], return_type: &LogicalType) -> Result<Bound> {
+        if dispatch.scalar_id() == ScalarId::SearchScore { return self.bind_text_score(args, return_type); }
+        let (args, facts) = self.bind_items(args, NodeFacts::START)?;
+        let arg_types: Vec<_> = args.iter().map(|arg| arg.data_type().clone()).collect();
+        let (dispatch, result_type) = self.planned_call(dispatch, return_type, &arg_types)?;
+        let volatility = dispatch.volatility();
+        let node = if dispatch_is_lowered(&dispatch, &arg_types, self.catalog)? {
+            ProgramNode::Lowered(LoweredNode::Call { dispatch, args, result_type })
+        } else {
+            ProgramNode::RowOnly(RowOnlyNode::Call { dispatch, args, result_type })
+        };
+        let node = self.drawn(node, volatility.is_volatile());
+        Ok(self.wrap_run_const(node, facts.beneath(volatility)))
+    }
+
+    fn bind_cast(&mut self, inner: &Expr, plan: &CastPlan) -> Result<Bound> {
+        let (input, facts) = self.bind_node(inner)?;
+        let untyped = matches!(input.data_type(), LogicalType::Nothing);
+        let plan = if step::plans_again(matches!(plan.source, LogicalType::Nothing), untyped) {
+            CastPlan::plan(input.data_type(), &plan.target)?
+        } else {
+            plan.clone()
+        };
+        let facts = facts.beneath(plan.volatility());
+        Ok(self.lowered(LoweredNode::Cast { input: Box::new(input), plan }, facts))
+    }
+
+    /// Binds the branches of a case in their order, then its last value, and adds what they read to `facts`.
+    fn bind_branches(
+        &mut self, branches: &[(Expr, Expr)], otherwise: &Expr, mut facts: NodeFacts,
+    ) -> Result<(Vec<(ProgramNode, ProgramNode)>, Box<ProgramNode>, NodeFacts)> {
+        let mut bound = Vec::with_capacity(branches.len());
+        for (condition, value) in branches {
+            let (condition, condition_facts) = self.bind_node(condition)?;
+            let (value, value_facts) = self.bind_node(value)?;
+            facts = facts.combine(condition_facts).combine(value_facts);
+            bound.push((condition, value));
+        }
+        let (otherwise, otherwise_facts) = self.bind_node(otherwise)?;
+        Ok((bound, Box::new(otherwise), facts.combine(otherwise_facts)))
+    }
+
+    fn bind_case(&mut self, expr: &Expr, branches: &[(Expr, Expr)], otherwise: &Expr) -> Result<Bound> {
+        let (branches, otherwise, facts) = self.bind_branches(branches, otherwise, NodeFacts::START)?;
+        let node = SelectionNode::Case { volatility: facts.volatility, branches, otherwise, data_type: expr.data_type() };
+        Ok(self.selected(node, facts))
+    }
+
+    fn bind_simple_case(
+        &mut self, expr: &Expr, operand: &Expr, branches: &[(Expr, Expr)], otherwise: &Expr,
+    ) -> Result<Bound> {
+        let (operand, facts) = self.bind_node(operand)?;
+        let (branches, otherwise, facts) = self.bind_branches(branches, otherwise, facts)?;
+        let node = SelectionNode::SimpleCase {
+            operand: Box::new(operand), branches, otherwise, data_type: expr.data_type(),
+        };
+        Ok(self.selected(node, facts))
+    }
+
+    fn bind_between(
+        &mut self, expr: &Expr, [operand, low, high]: [&Expr; 3], symmetric: bool, order: PredicateOrder,
+    ) -> Result<Bound> {
+        let (operand, low, facts) = self.bind_pair(operand, low)?;
+        let (high, high_facts) = self.bind_node(high)?;
+        let node = SelectionNode::Between {
+            operand: Box::new(operand), low: Box::new(low), high: Box::new(high), symmetric, order,
+            data_type: expr.data_type(),
+        };
+        Ok(self.selected(node, facts.combine(high_facts)))
+    }
+
+    fn bind_coalesce(&mut self, expr: &Expr, items: &[Expr]) -> Result<Bound> {
+        let (items, facts) = self.bind_items(items, NodeFacts::START)?;
+        Ok(self.selected(SelectionNode::Coalesce { items, data_type: expr.data_type() }, facts))
+    }
+
+    fn bind_in(&mut self, expr: &Expr, inner: &Expr, values: &[Expr], negated: bool) -> Result<Bound> {
+        let (input, facts) = self.bind_node(inner)?;
+        let (values, facts) = self.bind_items(values, facts)?;
+        let node = SelectionNode::In { input: Box::new(input), values, negated, data_type: expr.data_type() };
+        Ok(self.selected(node, facts))
+    }
+
+    fn bind_field(&mut self, inner: &Expr, name: &str, data_type: &LogicalType) -> Result<Bound> {
+        let (input, facts) = self.bind_node(inner)?;
+        let node = LoweredNode::Field { input: Box::new(input), name: name.to_owned(), data_type: data_type.clone() };
+        Ok(self.lowered(node, facts.beneath(Volatility::Immutable)))
+    }
+
+    fn bind_subscript(&mut self, expr: &Expr, inner: &Expr, index: &Expr, base: SubscriptBase) -> Result<Bound> {
+        let (input, index, facts) = self.bind_pair(inner, index)?;
+        let node = LoweredNode::Subscript {
+            input: Box::new(input), index: Box::new(index), base, data_type: expr.data_type(),
+        };
+        Ok(self.lowered(node, facts))
+    }
+
+    fn bind_list(&mut self, expr: &Expr, items: &[Expr]) -> Result<Bound> {
+        let (items, facts) = self.bind_items(items, NodeFacts::START)?;
+        Ok(self.lowered(LoweredNode::List { items, data_type: expr.data_type() }, facts))
+    }
+
+    fn bind_struct(&mut self, expr: &Expr, fields: &[(String, Expr)]) -> Result<Bound> {
+        let mut bound = Vec::with_capacity(fields.len());
+        let mut facts = NodeFacts::START;
+        for (name, field) in fields {
+            let (node, field_facts) = self.bind_node(field)?;
+            facts = facts.combine(field_facts);
+            bound.push((name.clone(), node));
+        }
+        Ok(self.lowered(LoweredNode::Struct { fields: bound, data_type: expr.data_type() }, facts))
+    }
+
+    fn bind_row_copy(&self, expr: &Expr, fields: &[rtdb_plan::Field]) -> Result<Bound> {
+        let mut columns = Vec::with_capacity(fields.len());
+        for field in fields {
+            let idx = self.schema.position(field.id).ok_or_else(|| {
+                Anomaly::from_code(crate::errors::MISSING_COLUMN, format!("RowCopy column {:?} is absent from input schema", field.id))
+            })?;
+            columns.push((idx, field.name.clone(), field.data_type.clone()));
+        }
+        let node = LoweredNode::RowCopy { columns, data_type: expr.data_type() };
+        Ok((ProgramNode::Lowered(node), NodeFacts { has_column_ref: true, ..NodeFacts::START }))
+    }
+
+    /// A pattern that the program states is compiled once.
+    fn bind_pattern(
+        &mut self, pattern: &Expr, escape: Option<char>, case_insensitive: bool,
+    ) -> Result<(LikePattern, NodeFacts)> {
+        if let Expr::Literal(Value::Utf8(text)) = pattern {
+            let compiled = LikeProgram::new(text, escape, case_insensitive).ok_or_else(dangling_escape)?;
+            return Ok((LikePattern::Compiled(compiled), NodeFacts::LEAF));
+        }
+        let (node, facts) = self.bind_node(pattern)?;
+        Ok((LikePattern::Dynamic(Box::new(node)), facts))
+    }
+}
+
+/// A node that reads no operand and no column.
+fn leaf(node: LoweredNode) -> Bound {
+    (ProgramNode::Lowered(node), NodeFacts::LEAF)
+}
+
+fn bind_duration(literal: &DurationLiteral) -> Result<Bound> {
+    let (value, unit) = literal.ticks()?;
+    Ok(leaf(LoweredNode::Literal {
+        data_type: LogicalType::Scalar(ScalarType::Duration(unit)),
+        value: Value::Duration { value, unit },
+    }))
 }
 
 fn dispatch_is_lowered(dispatch: &ComputeDispatch, args: &[LogicalType], catalog: &FunctionCatalog) -> Result<bool> {
@@ -981,28 +846,72 @@ fn is_scalar_argument(ty: &LogicalType) -> bool {
     step::scalar_argument(matches!(ty, LogicalType::Null | LogicalType::Scalar(_)), nullable)
 }
 
-/// Maps binary operators with scalar equivalents to [`ScalarId`].
+/// The scalar that computes a unary operator. The others only test for an absent or an unknown value.
+fn unary_op_to_scalar(op: UnaryOp) -> Option<ScalarId> {
+    match op {
+        UnaryOp::Negate => Some(ScalarId::Negate),
+        UnaryOp::BitNot => Some(ScalarId::BitNot),
+        UnaryOp::IsTrue => Some(ScalarId::IsTrue),
+        UnaryOp::IsFalse => Some(ScalarId::IsFalse),
+        UnaryOp::Not | UnaryOp::IsNull | UnaryOp::IsNotNull | UnaryOp::IsUnknown => None,
+    }
+}
+
+/// Maps binary operators with scalar equivalents to [`ScalarId`]. Each family names the scalars of its own operators.
 pub(crate) fn binary_op_to_scalar(op: BinaryOp) -> Option<ScalarId> {
+    match op {
+        BinaryOp::Add | BinaryOp::Subtract | BinaryOp::Multiply | BinaryOp::Divide | BinaryOp::Modulo | BinaryOp::Concat =>
+            value_scalar(op),
+        BinaryOp::Eq | BinaryOp::NotEq | BinaryOp::IsDistinctFrom | BinaryOp::IsNotDistinctFrom => equality_scalar(op),
+        BinaryOp::Lt | BinaryOp::LtEq | BinaryOp::Gt | BinaryOp::GtEq => order_scalar(op),
+        BinaryOp::BitAnd | BinaryOp::BitOr | BinaryOp::BitXor | BinaryOp::ShiftLeft | BinaryOp::ShiftRight => bit_scalar(op),
+        BinaryOp::And | BinaryOp::Or => None,
+    }
+}
+
+/// The scalar of an operator that computes a number or a text, `None` for any other operator.
+fn value_scalar(op: BinaryOp) -> Option<ScalarId> {
     match op {
         BinaryOp::Add => Some(ScalarId::Add),
         BinaryOp::Subtract => Some(ScalarId::Sub),
         BinaryOp::Multiply => Some(ScalarId::Mul),
         BinaryOp::Divide => Some(ScalarId::Div),
         BinaryOp::Modulo => Some(ScalarId::Mod),
+        BinaryOp::Concat => Some(ScalarId::Concat),
+        _ => None,
+    }
+}
+
+/// The scalar of an operator that asks whether two values are the same, `None` for any other operator.
+fn equality_scalar(op: BinaryOp) -> Option<ScalarId> {
+    match op {
         BinaryOp::Eq => Some(ScalarId::Eq),
         BinaryOp::NotEq => Some(ScalarId::NotEq),
+        BinaryOp::IsDistinctFrom => Some(ScalarId::DistinctFrom),
+        BinaryOp::IsNotDistinctFrom => Some(ScalarId::NullEq),
+        _ => None,
+    }
+}
+
+/// The scalar of an operator that orders two values, `None` for any other operator.
+fn order_scalar(op: BinaryOp) -> Option<ScalarId> {
+    match op {
         BinaryOp::Lt => Some(ScalarId::Lt),
         BinaryOp::LtEq => Some(ScalarId::LtEq),
         BinaryOp::Gt => Some(ScalarId::Gt),
         BinaryOp::GtEq => Some(ScalarId::GtEq),
-        BinaryOp::IsDistinctFrom => Some(ScalarId::DistinctFrom),
-        BinaryOp::IsNotDistinctFrom => Some(ScalarId::NullEq),
-        BinaryOp::Concat => Some(ScalarId::Concat),
+        _ => None,
+    }
+}
+
+/// The scalar of an operator over bits, `None` for any other operator.
+fn bit_scalar(op: BinaryOp) -> Option<ScalarId> {
+    match op {
         BinaryOp::BitAnd => Some(ScalarId::BitAnd),
         BinaryOp::BitOr => Some(ScalarId::BitOr),
         BinaryOp::BitXor => Some(ScalarId::BitXor),
         BinaryOp::ShiftLeft => Some(ScalarId::BitShiftLeft),
         BinaryOp::ShiftRight => Some(ScalarId::BitShiftRight),
-        BinaryOp::And | BinaryOp::Or => None,
+        _ => None,
     }
 }

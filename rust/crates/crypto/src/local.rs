@@ -1,5 +1,8 @@
 //! A local writer is independent of every hosted writer and of the
 //! database's bearer tokens. Only a public key leaves this module.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod local_step;
+
 use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair as _};
 use crate::{PublicKey, SignatureAlgorithm, symmetric::HmacSha256};
 
@@ -8,7 +11,7 @@ pub struct LocalKey(Ed25519KeyPair);
 impl LocalKey {
     #[allow(clippy::expect_used, reason = "The HMAC output is a fixed-width Ed25519 seed.")]
     pub fn derive(secret: &[u8; 32], database: &[u8; 16]) -> Self {
-        let domain = [b"rtdb/local-writer/v1\0".as_slice(), database].concat();
+        let domain = local_step::writer_domain(b"rtdb/local-writer/v1\0", database);
         let seed = HmacSha256::new(secret).sign(&domain);
         Self(Ed25519KeyPair::from_seed_unchecked(&seed).expect("32-byte Ed25519 seed"))
     }

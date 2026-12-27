@@ -8,6 +8,10 @@ use rtdb_value::{coord::Version, retry_identity::RetryIdentity, timestamp::Times
 use rtdb_typed::purge::{ErasureState, PurgeReport};
 use rtdb_crypto::local::LocalKey;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod local_receipt_step;
+use local_receipt_step as step;
+
 const FRAME: &[u8] = b"rtdb/local-frame/v2\0";
 const PURGE: &[u8] = b"rtdb/local-purge/v2\0";
 
@@ -41,25 +45,21 @@ impl Writer {
     /// The caller pins this writer independently of the supplied envelope.
     pub fn open(self, position: u64, seal: &[u8]) -> Option<(i64, [u8; 32])> {
         let (kind, stamp, digest) = self.verify(position, seal)?;
-        (kind == 0).then_some((stamp, digest))
+        step::is_commit(kind).then_some((stamp, digest))
     }
 
     /// A marker proves the surviving cap's reading, even an untimed
     /// genesis. This cannot substitute for evidence of the marker's commit.
     pub fn open_restore(self, position: u64, seal: &[u8]) -> Option<(Option<i64>, [u8; 32])> {
         let (kind, stamp, digest) = self.verify(position, seal)?;
-        match kind {
-            1 => Some((Some(stamp), digest)),
-            2 if stamp == 0 => Some((None, digest)),
-            _ => None,
-        }
+        step::cap_reading(kind, stamp).map(|reading| (reading, digest))
     }
 
     fn verify(self, position: u64, seal: &[u8]) -> Option<(u8, i64, [u8; 32])> {
         let (body, signature) = seal.split_at_checked(41)?;
         let (&kind, fields) = body.split_first()?;
         let (stamp, digest) = fields.split_at_checked(8)?;
-        if position == 0 || signature.len() != 64 ||
+        if !step::is_sealed(position, signature.len()) ||
             !LocalKey::verify(&self.public, &self.message(position, body), signature)
         {
             return None;
@@ -69,9 +69,9 @@ impl Writer {
 
     fn purge_message(self, id: &[u8; 16], status: &ErasureState) -> Option<Vec<u8>> {
         let ErasureState::Purged { erased, requested_at, observed, target, erase_by, evidence } = status else { return None };
-        if erased.basis.database_id() != self.database ||
-            !matches!(evidence.report_at(*erased, *requested_at, *observed), Some(PurgeReport::Volatile(_)))
-        { return None; }
+        let own = erased.basis.database_id() == self.database;
+        let volatile = matches!(evidence.report_at(*erased, *requested_at, *observed), Some(PurgeReport::Volatile(_)));
+        if !step::attests_purge(own, volatile) { return None; }
         let body = bincode::serialize(&(erased, requested_at, observed, target, erase_by, evidence)).ok()?;
         Some([PURGE, &self.database, id, &body].concat())
     }
@@ -107,8 +107,8 @@ impl MemoryDatabase {
         let time = link.marker_commit?;
         let digest = rtdb_crypto::symmetric::hkdf_sha256::<32>(&[], &self.key, &[
             b"rtdb/local-rewind/v1\0", &self.id, &position.to_be_bytes(),
-            &link.cap.0.to_be_bytes(), &[u8::from(link.cap_time.is_some())],
-            &link.cap_time.map_or(0, |time| time.0).to_be_bytes(), &time.0.to_be_bytes(),
+            &link.cap.0.to_be_bytes(), &[step::time_flag(link.cap_time.is_some())],
+            &step::stated_time(link.cap_time.map(|time| time.0)).to_be_bytes(), &time.0.to_be_bytes(),
         ]).ok()?;
         Some(*digest)
     }
@@ -116,7 +116,7 @@ impl MemoryDatabase {
     /// Open a retained frame directly from the native decision at this position.
     /// No inherited version or displaced interval is locally signable.
     pub fn local_retained_frame(&self, position: u64) -> Option<(i64, [u8; 32])> {
-        if position == 0 || position < self.first_frame_position()? { return None; }
+        if !step::is_framed(self.first_frame_position(), position) { return None; }
         let retained = self.retained_stamp(position)?;
         Some((retained.system_time.0, self.local_digest(position, &self.history.get(&position)?.state)))
     }
@@ -128,11 +128,11 @@ impl MemoryDatabase {
         let MemoryReceipt::Comparable { commitment, recorded, .. } = receipt else { return true };
         let (Recorded::Applied { head, .. } | Recorded::Refused { head, .. }) = recorded;
         let pos = head.cut.through.0;
-        if head.time.is_none() { return false; }
-        let local = self.first_frame_position().is_some_and(|first| first <= pos);
-        if local && self.recorded_cut(*head).is_none() { return false; }
+        let local = step::is_on_line(self.first_frame_position(), pos);
+        if !step::head_stands(head.time.is_some(), local, self.recorded_cut(*head).is_some()) { return false; }
         self.history.get(&pos).is_none_or(|entry| {
-            entry.state.time == head.time && (!local || self.local_digest(pos, &entry.state) == *commitment)
+            let committed = local.then(|| self.local_digest(pos, &entry.state) == *commitment);
+            step::entry_agrees(entry.state.time == head.time, committed)
         })
     }
 
@@ -162,8 +162,8 @@ impl MemoryDatabase {
 
     /// Never sign an inherited frame, a birth gap or a guessed coordinate.
     fn local_decision(&self, position: u64) -> Option<(i64, [u8; 32])> {
-        if position == 0 || position < self.first_frame_position()? || position > self.head { return None; }
-        if position >= self.retained_floor().0 { return self.local_retained_frame(position); }
+        if !step::is_signable(self.first_frame_position(), self.head, position) { return None; }
+        if step::is_retained(self.retained_floor().0, position) { return self.local_retained_frame(position); }
         let (key, receipt) = self.receipts.iter().find(|(_, receipt)| receipt.position().0 == position)?;
         let family = self.erasures.lock().expect("memory erase ledger");
         let frame = self.applied_frame(key, receipt, &family, &family.closed_units(DatabaseId(self.id)))?;
@@ -172,21 +172,21 @@ impl MemoryDatabase {
 
     pub fn local_commit(&self, position: u64) -> Option<Envelope> {
         let (time, digest) = self.local_decision(position)?;
-        Some(self.local_envelope(position, 0, Some(time), digest))
+        Some(self.local_envelope(position, step::seal_kind(false, true), Some(time), digest))
     }
 
     pub fn local_restore(&self, position: u64) -> Option<Envelope> {
-        if position < self.first_frame_position()? || position > self.head { return None; }
+        if !step::is_reached(self.first_frame_position(), self.head, position) { return None; }
         let digest = self.local_restore_digest(position)?;
         let link = self.restore_history().find(|link| link.marker.0 == position)?;
         let cap = link.cap_time.map(|t| t.0);
-        Some(self.local_envelope(position, if cap.is_some() { 1 } else { 2 }, cap, digest))
+        Some(self.local_envelope(position, step::seal_kind(true, cap.is_some()), cap, digest))
     }
 
     fn local_envelope(&self, position: u64, kind: u8, reading: Option<i64>, digest: [u8; 32]) -> Envelope {
         let key = self.local_key();
         let writer = Writer { database: self.id, public: key.public() };
-        let mut seal = [[kind].as_slice(), &reading.unwrap_or_default().to_be_bytes(), &digest].concat();
+        let mut seal = [[kind].as_slice(), &step::stated_time(reading).to_be_bytes(), &digest].concat();
         let signature = key.sign(&writer.message(position, &seal));
         seal.extend(signature);
         Envelope { digest, reading, writer: writer.public, seal }

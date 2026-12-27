@@ -720,43 +720,21 @@ pub(super) fn effect_of(effect: proto::Effect) -> Result<Effect> {
             table: table_of(delete.table)?, id: entity_id_of(delete.id)?, valid: interval_of(delete.valid)?, units: family::typed::set_of(family::listed(delete.units_count, delete.units, "a delete's units")?, "a delete's units")?,
         },
         Kind::Erase(erase) => Effect::Erase { table: table_of(erase.table)?, id: entity_id_of(erase.id)? },
-        Kind::CountGroup(count) => {
-            let group = required(count.group, "a counted group")?;
-            Effect::CountGroup {
-                group: rtdb_fold_persisted::history::CountedGroup {
-                    table: table_of(group.table)?,
-                    constraint: required(group.constraint, "a counted group's constraint")?,
-                    epoch: required(group.epoch, "a counted group's epoch")?,
-                    group: array(required(group.group, "a counted group's key")?, "counted group key")?,
-                },
-                count: rtdb_fold_persisted::history::GroupCount::from_steps(count.count.into_iter()
-                    .map(|step| Ok((timestamp_of(step.time, "a count step's time")?, required(step.step, "a count step")?)))
-                    .collect::<Result<_>>()?)
-                    .map_err(|error| family::invalid(error.message.unwrap_or_default()))?,
-            }
-        }
-        Kind::EraseIid(erase) => Effect::EraseIid { table: table_of(erase.table)?, id: entity_id_of(erase.id)?, iid: iid_of(erase.iid)? },
-        Kind::EraseVersions(erase) => {
-            let (table, id, iid) = (table_of(erase.table)?, entity_id_of(erase.id)?, iid_of(erase.iid)?);
-            let kept_counts = erase.kept_counts.into_iter().map(|count| {
-                let projection = array(required(count.projection, "a kept count's projection")?, "kept count projection")?;
-                let event = count.event.map(|event| kept_event_of(event, &table, &id, iid, projection)).transpose()?;
-                let group = count.group.map(|group| {
-                    let source = event.as_ref().ok_or_else(|| super::db_writer::kept_event_forged("A kept group needs its exact event"))?;
-                    family::typed::kept_group_of(group, &source.place)
-                }).transpose()?;
-                Ok(crate::record_effect::KeptCount { index: required(count.index, "a kept count's index name")?, projection, event, group })
-            }).collect::<Result<_>>()?;
-            Effect::EraseVersions {
-                table, id, iid,
-                versions: family::listed(erase.versions_count, erase.versions, "an erase's versions")?.into_iter().map(|mark| Ok(rtdb_fold_core::erasure::EraseMark {
-                    time: timestamp_of(mark.time, "an erased version's time")?, version: required(mark.version, "an erased version's transaction")?, ordinal: required(mark.ordinal, "an erased version's ordinal")?,
-                })).collect::<Result<_>>()?,
-                ends_visible: required(erase.ends_visible, "whether an erase ends its row's visible version")?,
-                kept_counts,
-            }
-        }
+        Kind::CountGroup(count) => count_group_of(count)?,
         Kind::Place(place) => Effect::Place { table: table_of(place.table)?, placement: placement_of(place.placement)? },
+        Kind::DeletePlaced(delete) => Effect::DeletePlaced {
+            table: table_of(delete.table)?, id: entity_id_of(delete.id)?, iid: iid_of(delete.iid)?, valid: interval_of(delete.valid)?, units: family::typed::set_of(family::listed(delete.units_count, delete.units, "a delete's units")?, "a delete's units")?,
+        },
+        kind => return erase_effect_of(kind),
+    })
+}
+
+/// An effect of an erase, or one that [`bound_effect_of`] reads.
+fn erase_effect_of(kind: proto::effect::Kind) -> Result<Effect> {
+    use proto::effect::Kind;
+    Ok(match kind {
+        Kind::EraseIid(erase) => Effect::EraseIid { table: table_of(erase.table)?, id: entity_id_of(erase.id)?, iid: iid_of(erase.iid)? },
+        Kind::EraseVersions(erase) => erase_versions_of(erase)?,
         Kind::FamilyErase(family) => Effect::FamilyErase {
             issuer: array(required(family.issuer, "a family erase's issuer")?, "family erase issuer")?,
             position: required(family.position, "a family erase's position")?,
@@ -765,39 +743,16 @@ pub(super) fn effect_of(effect: proto::Effect) -> Result<Effect> {
             more: required(family.more, "whether a later record names the rest of a family erase")?,
         },
         Kind::RowsOwed(owed) => Effect::RowsOwed { subjects: required(owed.subjects, "what an erase owes its ledger")? },
-        Kind::HeldCopies(copies) => {
-            use proto::effect::held_copies::Step;
-            Effect::HeldCopies {
-                unit: array(required(copies.unit, "the unit of held copies")?, "held copies unit")?,
-                step: match required(copies.step, "a step of held copies")? {
-                    Step::Written(copies) => HeldCopiesStep::Written { copies },
-                    Step::Finished(copies) => HeldCopiesStep::Finished { copies },
-                    Step::Removed(removed) => HeldCopiesStep::Removed {
-                        part: required(removed.part, "a part of a removal")?, more: required(removed.more, "whether copies are left")?,
-                    },
-                },
-            }
-        }
-        Kind::Anchor(_) | Kind::Marker(_) | Kind::Closure(_) => return Err(rtdb_format::log_record::extension_unsupported()),
-        Kind::BindingPremise(premise) => {
-            use rtdb_typed::erase::binding::{BindingDecision, BindingPoint, BoundUnit};
-            use rtdb_value::cell::Cell;
-            let point = BindingPoint {
-                cell: required(premise.binding_cell, "a binding premise's cell")?,
-                subject: array(required(premise.subject, "a binding premise's subject")?, "binding premise subject")?,
-            };
-            let unit = premise.unit.as_deref().and_then(BoundUnit::from_bytes)
-                .filter(|unit| unit.anchor().cell_number() == point.cell)
-                .ok_or_else(invalid_record)?;
-            let decision = if required(premise.created, "the binding verdict")? {
-                BindingDecision::Create(unit)
-            } else {
-                BindingDecision::Existing(unit)
-            };
-            let adopted_from = premise.adopted_from.map(|id| array(id, "a binding premise's descendant")
-                .map(rtdb_value::coord::DatabaseId)).transpose()?;
-            Effect::BindingPremise { carrier: premise.carrier_cell.map_or(Cell::Home, Cell::At), point, decision, adopted_from }
-        }
+        Kind::HeldCopies(copies) => held_copies_of(copies)?,
+        kind => return bound_effect_of(kind),
+    })
+}
+
+/// An effect on what binds units, folds and census rows. [`effect_of`] and [`erase_effect_of`] read every other kind.
+fn bound_effect_of(kind: proto::effect::Kind) -> Result<Effect> {
+    use proto::effect::Kind;
+    Ok(match kind {
+        Kind::BindingPremise(premise) => binding_premise_of(premise)?,
         Kind::LineageAttach(attach) => {
             use proto::effect::lineage_attach::Route;
             use rtdb_typed::erase::binding::{AdoptionWitness, BoundUnit, LineageAttach};
@@ -817,18 +772,97 @@ pub(super) fn effect_of(effect: proto::Effect) -> Result<Effect> {
             let (table, place, projection, events) = family::typed::folded_expiry_of(fold)?;
             Effect::FoldExpired { table, place, projection, events }
         }
-        Kind::DeletePlaced(delete) => Effect::DeletePlaced {
-            table: table_of(delete.table)?, id: entity_id_of(delete.id)?, iid: iid_of(delete.iid)?, valid: interval_of(delete.valid)?, units: family::typed::set_of(family::listed(delete.units_count, delete.units, "a delete's units")?, "a delete's units")?,
+        Kind::CensusIndex(census) => census_index_of(census)?,
+        Kind::Anchor(_) | Kind::Marker(_) | Kind::Closure(_) | Kind::Put(_) | Kind::Delete(_) | Kind::Erase(_) | Kind::CountGroup(_)
+        | Kind::Place(_) | Kind::DeletePlaced(_) | Kind::EraseIid(_) | Kind::EraseVersions(_) | Kind::FamilyErase(_) | Kind::RowsOwed(_)
+        | Kind::HeldCopies(_) => return Err(rtdb_format::log_record::extension_unsupported()),
+    })
+}
+
+fn count_group_of(count: proto::effect::CountGroup) -> Result<Effect> {
+    let group = required(count.group, "a counted group")?;
+    Ok(Effect::CountGroup {
+        group: rtdb_fold_persisted::history::CountedGroup {
+            table: table_of(group.table)?,
+            constraint: required(group.constraint, "a counted group's constraint")?,
+            epoch: required(group.epoch, "a counted group's epoch")?,
+            group: array(required(group.group, "a counted group's key")?, "counted group key")?,
         },
-        Kind::CensusIndex(census) => Effect::CensusIndex {
-            table: table_of(census.table)?,
-            rows: census.rows.into_iter().map(|row| Ok((
-                iid_of(row.iid)?,
-                row.slices.into_iter()
-                    .map(|slice| Ok((interval_of(slice.valid)?, required(slice.bytes, "a census slice's bytes")?)))
-                    .collect::<Result<_>>()?,
-            ))).collect::<Result<_>>()?,
+        count: rtdb_fold_persisted::history::GroupCount::from_steps(count.count.into_iter()
+            .map(|step| Ok((timestamp_of(step.time, "a count step's time")?, required(step.step, "a count step")?)))
+            .collect::<Result<_>>()?)
+            .map_err(|error| family::invalid(error.message.unwrap_or_default()))?,
+    })
+}
+
+fn erase_versions_of(erase: proto::effect::EraseVersions) -> Result<Effect> {
+    let (table, id, iid) = (table_of(erase.table)?, entity_id_of(erase.id)?, iid_of(erase.iid)?);
+    let kept_counts = erase.kept_counts.into_iter().map(|count| kept_count_of(count, &table, &id, iid)).collect::<Result<_>>()?;
+    Ok(Effect::EraseVersions {
+        table, id, iid,
+        versions: family::listed(erase.versions_count, erase.versions, "an erase's versions")?.into_iter().map(|mark| Ok(rtdb_fold_core::erasure::EraseMark {
+            time: timestamp_of(mark.time, "an erased version's time")?, version: required(mark.version, "an erased version's transaction")?, ordinal: required(mark.ordinal, "an erased version's ordinal")?,
+        })).collect::<Result<_>>()?,
+        ends_visible: required(erase.ends_visible, "whether an erase ends its row's visible version")?,
+        kept_counts,
+    })
+}
+
+fn kept_count_of(
+    count: proto::effect::erase_versions::KeptCount, table: &rtdb_value::id::TableRef, id: &rtdb_value::id::EntityId, iid: Iid,
+) -> Result<crate::record_effect::KeptCount> {
+    let projection = array(required(count.projection, "a kept count's projection")?, "kept count projection")?;
+    let event = count.event.map(|event| kept_event_of(event, table, id, iid, projection)).transpose()?;
+    let group = count.group.map(|group| {
+        let source = event.as_ref().ok_or_else(|| super::db_writer::kept_event_forged("A kept group needs its exact event"))?;
+        family::typed::kept_group_of(group, &source.place)
+    }).transpose()?;
+    Ok(crate::record_effect::KeptCount { index: required(count.index, "a kept count's index name")?, projection, event, group })
+}
+
+fn held_copies_of(copies: proto::effect::HeldCopies) -> Result<Effect> {
+    use proto::effect::held_copies::Step;
+    Ok(Effect::HeldCopies {
+        unit: array(required(copies.unit, "the unit of held copies")?, "held copies unit")?,
+        step: match required(copies.step, "a step of held copies")? {
+            Step::Written(copies) => HeldCopiesStep::Written { copies },
+            Step::Finished(copies) => HeldCopiesStep::Finished { copies },
+            Step::Removed(removed) => HeldCopiesStep::Removed {
+                part: required(removed.part, "a part of a removal")?, more: required(removed.more, "whether copies are left")?,
+            },
         },
+    })
+}
+
+fn binding_premise_of(premise: proto::effect::BindingPremise) -> Result<Effect> {
+    use rtdb_typed::erase::binding::{BindingDecision, BindingPoint, BoundUnit};
+    use rtdb_value::cell::Cell;
+    let point = BindingPoint {
+        cell: required(premise.binding_cell, "a binding premise's cell")?,
+        subject: array(required(premise.subject, "a binding premise's subject")?, "binding premise subject")?,
+    };
+    let unit = premise.unit.as_deref().and_then(BoundUnit::from_bytes)
+        .filter(|unit| unit.anchor().cell_number() == point.cell)
+        .ok_or_else(invalid_record)?;
+    let decision = if required(premise.created, "the binding verdict")? {
+        BindingDecision::Create(unit)
+    } else {
+        BindingDecision::Existing(unit)
+    };
+    let adopted_from = premise.adopted_from.map(|id| array(id, "a binding premise's descendant")
+        .map(rtdb_value::coord::DatabaseId)).transpose()?;
+    Ok(Effect::BindingPremise { carrier: premise.carrier_cell.map_or(Cell::Home, Cell::At), point, decision, adopted_from })
+}
+
+fn census_index_of(census: proto::effect::CensusIndex) -> Result<Effect> {
+    Ok(Effect::CensusIndex {
+        table: table_of(census.table)?,
+        rows: census.rows.into_iter().map(|row| Ok((
+            iid_of(row.iid)?,
+            row.slices.into_iter()
+                .map(|slice| Ok((interval_of(slice.valid)?, required(slice.bytes, "a census slice's bytes")?)))
+                .collect::<Result<_>>()?,
+        ))).collect::<Result<_>>()?,
     })
 }
 

@@ -9,7 +9,7 @@ use rtdb_typed::{
         MeasureFragment, RunningMeasure,
         tuple_expr::{Kind, ScalarError, ScalarOp},
     },
-    workspace::RetainedEntry,
+    workspace::{HoldAdmission, RetainedEntry},
 };
 use rtdb_value::window_target::{lag, lead, row_number};
 
@@ -17,6 +17,10 @@ use super::{
     Account, Groups, JoinedRow, Measure, OrderValue, Result, ResultOrder, Rows, ScalarExpr, checked_add_bytes,
     checked_mul_bytes, invalid,
 };
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod finish_step;
+use finish_step::{self as step, Demand, Slot, Typed};
 
 /// An immutable projection retaining its share of statement workspace.
 pub struct ResultColumn(RetainedEntry<Vec<Value>>);
@@ -55,9 +59,7 @@ impl Expression {
         let bytes = self.inputs.iter().try_fold(self.literal_bytes, |total, name| {
             checked_add_bytes(total, field(row, name).heap_bytes() as u64)
         })?;
-        // At most three code points per lowercased scalar, at most four
-        // UTF-8 bytes each. Allow the input and result to coexist.
-        account.hold(checked_mul_bytes(bytes, if self.lowercase { 13 } else { 1 })?)
+        account.hold(checked_mul_bytes(bytes, step::byte_factor(self.lowercase))?)
     }
 
     fn evaluate(&self, row: &JoinedRow, account: &Account) -> Result<Value> {
@@ -74,45 +76,73 @@ impl Expression {
 fn infer(
     tree: &ScalarExpr<String>, resolve: &impl Fn(&str) -> Option<ColumnType>, literals: &mut u64, lowercase: &mut bool,
 ) -> Result<Kind> {
-    use ScalarOp::{
-        Add, And, CharacterLength, Coalesce, Divide, Eq, Ge, Gt, IsNull, Le, Lowercase, Lt, Multiply, Ne, Not,
-        Or, Subtract,
-    };
     Ok(match tree {
-        ScalarExpr::Column(name) => match resolve(name) {
-            Some(ColumnType::Int64) => Kind::Exact,
-            Some(ColumnType::Utf8) => Kind::Utf8,
-            Some(ColumnType::Bool) => Kind::Bool,
-            _ => return Err(invalid("Unknown or unsupported input column")),
-        },
+        ScalarExpr::Column(name) => column_kind(resolve(name))?,
         ScalarExpr::Literal(value) => {
             *literals = checked_add_bytes(*literals, value.heap_bytes() as u64)?;
-            match value {
-                Value::Null | Value::Utf8(_) | Value::Int64(_) | Value::Bool(_) => Kind::of_value(value),
-                _ => return Err(invalid("Unsupported literal")),
-            }
+            literal_kind(value)?
         }
         ScalarExpr::Apply { op, args } => {
             let mut kind = Kind::Null;
             for arg in args {
                 kind = kind.or(infer(arg, resolve, literals, lowercase)?);
             }
-            match op {
-                IsNull => Kind::Bool,
-                Eq | Ne | Lt | Le | Gt | Ge if kind != Kind::Open => Kind::Bool,
-                And | Or | Not if kind.is_truth() => Kind::Bool,
-                Lowercase if kind.compares(Kind::Utf8) => {
-                    *lowercase = true;
-                    Kind::Utf8
-                }
-                CharacterLength if kind.compares(Kind::Utf8) => Kind::Exact,
-                Coalesce if kind != Kind::Open => kind,
-                Add | Subtract | Multiply | Divide if kind.compares(Kind::Exact) => Kind::Exact,
-                _ => return Err(invalid("Incompatible scalar operands")),
-            }
+            applied_kind(op, kind, lowercase)?
         }
         _ => return Err(invalid("Unsupported relation expression")),
     })
+}
+
+fn column_kind(column: Option<ColumnType>) -> Result<Kind> {
+    match column {
+        Some(ColumnType::Int64) => Ok(Kind::Exact),
+        Some(ColumnType::Utf8) => Ok(Kind::Utf8),
+        Some(ColumnType::Bool) => Ok(Kind::Bool),
+        _ => Err(invalid("Unknown or unsupported input column")),
+    }
+}
+
+fn literal_kind(value: &Value) -> Result<Kind> {
+    match value {
+        Value::Null | Value::Utf8(_) | Value::Int64(_) | Value::Bool(_) => Ok(Kind::of_value(value)),
+        _ => Err(invalid("Unsupported literal")),
+    }
+}
+
+/// What an operator asks of its operands, or `None` for one that the relation does not admit.
+fn demand(op: &ScalarOp) -> Option<Demand> {
+    use ScalarOp::{
+        Add, And, CharacterLength, Coalesce, Divide, Eq, Ge, Gt, IsNull, Le, Lowercase, Lt, Multiply, Ne, Not,
+        Or, Subtract,
+    };
+    match op {
+        IsNull => Some(Demand::Nothing),
+        Eq | Ne | Lt | Le | Gt | Ge => Some(Demand::Comparable),
+        And | Or | Not => Some(Demand::Truth),
+        Lowercase => Some(Demand::Folded),
+        CharacterLength => Some(Demand::Counted),
+        Coalesce => Some(Demand::Same),
+        Add | Subtract | Multiply | Divide => Some(Demand::Exact),
+        _ => None,
+    }
+}
+
+/// The kind of an operator over operands of `kind`. Records an operator that lowercases.
+fn applied_kind(op: &ScalarOp, kind: Kind, lowercase: &mut bool) -> Result<Kind> {
+    let refused = || invalid("Incompatible scalar operands");
+    let demand = demand(op).ok_or_else(refused)?;
+    match step::typed(
+        demand, kind != Kind::Open, kind.is_truth(), kind.compares(Kind::Utf8), kind.compares(Kind::Exact),
+    ) {
+        Typed::Truth => Ok(Kind::Bool),
+        Typed::Text => {
+            *lowercase = true;
+            Ok(Kind::Utf8)
+        }
+        Typed::Exact => Ok(Kind::Exact),
+        Typed::Same => Ok(kind),
+        Typed::Refused => Err(refused()),
+    }
 }
 
 fn collect<'a>(account: &Account, input: impl ExactSizeIterator<Item = Result<Cow<'a, Value>>>) -> Result<ResultColumn> {
@@ -129,19 +159,20 @@ fn collect<'a>(account: &Account, input: impl ExactSizeIterator<Item = Result<Co
 fn narrow(fragment: &MeasureFragment) -> Result<Cow<'_, Value>> {
     match fragment {
         MeasureFragment::Value(v) => Ok(Cow::Borrowed(v)),
-        MeasureFragment::IntegerSum(sum) => i64::try_from(*sum)
+        MeasureFragment::IntegerSum(sum) => step::int64_sum(*sum)
             .map(Value::Int64)
             .map(Cow::Owned)
-            .map_err(|_| invalid("SUM exceeds Int64")),
+            .ok_or_else(|| invalid("SUM exceeds Int64")),
     }
 }
 
 impl Groups {
     /// Key slots first, followed by measure slots, both in request order.
     pub fn column(&self, slot: usize) -> Result<ResultColumn> {
-        collect(&self.account, self.groups.iter().map(|group| {
-            if let Some(key) = group.key.get(slot) { return Ok(Cow::Borrowed(key)); }
-            narrow(group.measures.get(slot - group.key.len()).ok_or_else(|| invalid("Missing aggregate"))?)
+        let missing = || invalid("Missing aggregate");
+        collect(&self.account, self.groups.iter().map(|group| match step::slot_of(slot, group.key.len()) {
+            Slot::Key => group.key.get(slot).map(Cow::Borrowed).ok_or_else(missing),
+            Slot::Measure(at) => narrow(group.measures.get(at).ok_or_else(missing)?),
         }))
     }
 }
@@ -203,7 +234,7 @@ fn argument<'a>(row: &'a JoinedRow, name: &str) -> Result<&'a Value> {
 }
 
 fn number(n: u64) -> Result<Value> {
-    i64::try_from(n).map(Value::Int64).map_err(|_| invalid("Window number exceeds Int64"))
+    step::int64_number(n).map(Value::Int64).ok_or_else(|| invalid("Window number exceeds Int64"))
 }
 
 impl Rows {
@@ -235,19 +266,20 @@ impl Rows {
         let mut values = vec![Value::Null; count];
         let mut lower = 0;
         while lower < count {
-            let mut upper = lower + 1;
-            if let Some(name) = &spec.partition {
-                let partition = field(&self.rows[order.rows[lower]], name);
-                while upper < count && field(&self.rows[order.rows[upper]], name) == partition {
-                    upper += 1;
-                }
-            } else {
-                upper = count;
-            }
+            let upper = match &spec.partition {
+                Some(name) => self.alike_end(&order.rows, lower, name),
+                None => count,
+            };
             self.partition(spec, &order.rows[lower..upper], &mut values)?;
             lower = upper;
         }
         Ok(ResultColumn(RetainedEntry::from_hold(values, held)))
+    }
+
+    /// The end of the run of `rows` from `start` that have the value of its first row in the column `name`.
+    fn alike_end(&self, rows: &[usize], start: usize, name: &str) -> usize {
+        let first = field(&self.rows[rows[start]], name);
+        step::run_end(rows.len(), start, rows[start + 1..].iter().position(|&row| field(&self.rows[row], name) != first))
     }
 
     fn partition(&self, spec: &Window, rows: &[usize], out: &mut [Value]) -> Result<()> {
@@ -256,43 +288,52 @@ impl Rows {
         let mut start = 0;
         let mut dense = 0;
         while start < rows.len() {
-            let peer = field(&self.rows[rows[start]], &spec.order);
-            let mut end = start + 1;
-            while end < rows.len() && field(&self.rows[rows[end]], &spec.order) == peer {
-                end += 1;
-            }
-            dense += 1;
-            if let Some((name, fold)) = &mut reduction {
-                for &index in &rows[start..end] {
-                    let value = match name {
-                        Some(name) => argument(&self.rows[index], name)?,
-                        None => &Value::Null,
-                    };
-                    fold.push(value, &mut budget)?;
-                }
-                let answer = narrow(&fold.current())?.into_owned();
-                for &index in &rows[start..end] { out[index] = answer.clone(); }
-            } else {
-                for i in start..end {
-                    let target = |at: Option<u64>, name: &str| -> Result<Value> {
-                        match at {
-                            Some(j) => Ok(argument(&self.rows[rows[j as usize]], name)?.clone()),
-                            None => Ok(Value::Null),
-                        }
-                    };
-                    out[rows[i]] = match &spec.function {
-                        WindowFunction::RowNumber => number(row_number(0, i as u64))?,
-                        WindowFunction::Rank => number(row_number(0, start as u64))?,
-                        WindowFunction::DenseRank => number(dense)?,
-                        WindowFunction::Lag(name) => target(lag(0, i as u64, 1), name)?,
-                        WindowFunction::Lead(name) => target(lead(rows.len() as u64, i as u64, 1), name)?,
-                        _ => return Err(invalid("Missing window reduction")),
-                    };
+            let end = self.alike_end(rows, start, &spec.order);
+            dense = step::next_rank(dense);
+            match &mut reduction {
+                Some((name, fold)) => self.fold_peers(*name, fold, &rows[start..end], &mut budget, out)?,
+                None => {
+                    for i in start..end { out[rows[i]] = self.placed(&spec.function, rows, i, start, dense)?; }
                 }
             }
             start = end;
         }
         Ok(())
+    }
+
+    /// Adds the peers to the running measure, and gives each of them its value behind the last one.
+    fn fold_peers(
+        &self, name: Option<&str>, fold: &mut RunningMeasure, peers: &[usize], budget: &mut HoldAdmission, out: &mut [Value],
+    ) -> Result<()> {
+        for &index in peers {
+            let value = match name {
+                Some(name) => argument(&self.rows[index], name)?,
+                None => &Value::Null,
+            };
+            fold.push(value, budget)?;
+        }
+        let answer = narrow(&fold.current())?.into_owned();
+        for &index in peers { out[index] = answer.clone(); }
+        Ok(())
+    }
+
+    /// The value of the row at `i` of its partition, whose first peer is at `start`.
+    fn placed(&self, function: &WindowFunction, rows: &[usize], i: usize, start: usize, dense: u64) -> Result<Value> {
+        match function {
+            WindowFunction::RowNumber => number(row_number(0, i as u64)),
+            WindowFunction::Rank => number(row_number(0, start as u64)),
+            WindowFunction::DenseRank => number(dense),
+            WindowFunction::Lag(name) => self.target(rows, lag(0, i as u64, 1), name),
+            WindowFunction::Lead(name) => self.target(rows, lead(rows.len() as u64, i as u64, 1), name),
+            _ => Err(invalid("Missing window reduction")),
+        }
+    }
+
+    fn target(&self, rows: &[usize], at: Option<u64>, name: &str) -> Result<Value> {
+        match at {
+            Some(j) => Ok(argument(&self.rows[rows[j as usize]], name)?.clone()),
+            None => Ok(Value::Null),
+        }
     }
 }
 

@@ -1,0 +1,311 @@
+{
+  "summary": "Pure decisions for local writer keys, listed changes, route steps, the census of a fence rebuild, tier scopes and unread evidence.",
+  "caller_sources": [
+    "rust/crates/crypto/src/local.rs",
+    "rust/crates/typed-memory/src/memory/transitions.rs",
+    "rust/crates/cell-records/src/records/routes/transition.rs",
+    "rust/crates/cell/src/control/fence_recovery.rs",
+    "rust/crates/log/src/keeper/tier.rs",
+    "rust/crates/log/src/refusal.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::local_step::writer_domain": "rust/crates/crypto/src/local/local_step.rs",
+    "proof::transitions_step::prior": "rust/crates/typed-memory/src/memory/transitions/transitions_step.rs",
+    "proof::transitions_step::is_same_table": "rust/crates/typed-memory/src/memory/transitions/transitions_step.rs",
+    "proof::transitions_step::names_each_row": "rust/crates/typed-memory/src/memory/transitions/transitions_step.rs",
+    "proof::transitions_step::edit": "rust/crates/typed-memory/src/memory/transitions/transitions_step.rs",
+    "proof::transition_w33_step::is_proposed": "rust/crates/cell-records/src/records/routes/transition_w33_step.rs",
+    "proof::transition_w33_step::has_next": "rust/crates/cell-records/src/records/routes/transition_w33_step.rs",
+    "proof::transition_w33_step::is_bound": "rust/crates/cell-records/src/records/routes/transition_w33_step.rs",
+    "proof::fence_recovery_w33_step::page_leads_on": "rust/crates/cell/src/control/fence_recovery/fence_recovery_w33_step.rs",
+    "proof::fence_recovery_w33_step::pool_now": "rust/crates/cell/src/control/fence_recovery/fence_recovery_w33_step.rs",
+    "proof::fence_recovery_w33_step::drop_ordered": "rust/crates/cell/src/control/fence_recovery/fence_recovery_w33_step.rs",
+    "proof::fence_recovery_w33_step::may_be_unborn": "rust/crates/cell/src/control/fence_recovery/fence_recovery_w33_step.rs",
+    "proof::tier_w33_step::call_ends_in_time": "rust/crates/log/src/keeper/tier_w33_step.rs",
+    "proof::tier_w33_step::is_own_scope": "rust/crates/log/src/keeper/tier_w33_step.rs",
+    "proof::refusal_w33_step::condemns": "rust/crates/log/src/refusal/refusal_w33_step.rs",
+    "proof::phase_step::phase_after": "rust/crates/cell-records/src/records/routes/phase_step.rs",
+    "proof::phase_step::counted": "rust/crates/cell-records/src/records/routes/phase_step.rs",
+    "proof::phase_step::pool_takes": "rust/crates/cell-records/src/records/routes/phase_step.rs",
+    "proof::phase_step::in_scope": "rust/crates/cell-records/src/records/routes/phase_step.rs",
+    "proof::phase_step::confirms": "rust/crates/cell-records/src/records/routes/phase_step.rs",
+    "proof::phase_step::page_position": "rust/crates/cell-records/src/records/routes/phase_step.rs",
+    "proof::phase_step::cursor_expired": "rust/crates/cell-records/src/records/routes/phase_step.rs",
+    "proof::phase_step::deliver": "rust/crates/cell-records/src/records/routes/phase_step.rs",
+    "proof::phase_step::take_entry": "rust/crates/cell-records/src/records/routes/phase_step.rs",
+    "proof::phase_step::resume": "rust/crates/cell-records/src/records/routes/phase_step.rs",
+    "proof::word::may_tell": "rust/crates/log/src/refusal/word.rs",
+    "proof::word::unopened": "rust/crates/log/src/refusal/word.rs",
+    "proof::laws::a_domain_names_one_database": "verification/verus/w33_c10_steps/laws.rs",
+    "proof::laws::adjoining_changes_leave_no_gap": "verification/verus/w33_c10_steps/laws.rs",
+    "proof::laws::an_unlisted_edit_stops_the_listing_of_each_place": "verification/verus/w33_c10_steps/laws.rs",
+    "proof::laws::a_proposed_step_applies": "verification/verus/w33_c10_steps/laws.rs",
+    "proof::laws::a_settling_route_takes_no_step": "verification/verus/w33_c10_steps/laws.rs",
+    "proof::laws::a_directory_is_read_forwards": "verification/verus/w33_c10_steps/laws.rs",
+    "proof::laws::an_ordered_member_was_born": "verification/verus/w33_c10_steps/laws.rs"
+  },
+  "controls": {
+    "w33_c10_local_writer_domain": {
+      "defect": "Derives the seed of every database from one message.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/local/local_step.rs",
+          "find": "    message.extend_from_slice(database);\n",
+          "replace": "    message.extend_from_slice(purpose);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/local/local_step.rs",
+          "function": "writer_domain",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c10_transitions_prior": {
+      "defect": "Compares a change with itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/transitions/transitions_step.rs",
+          "find": "{ Some(position - 1) }",
+          "replace": "{ Some(position) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/transitions/transitions_step.rs",
+          "function": "prior",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c10_transitions_is_same_table": {
+      "defect": "Compares two generations of a table as one.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/transitions/transitions_step.rs",
+          "find": "    incarnation && generation && definition\n}",
+          "replace": "    incarnation && definition\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/transitions/transitions_step.rs",
+          "function": "is_same_table",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c10_transitions_names_each_row": {
+      "defect": "Lists the rows of a commit that erased one without its name.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/transitions/transitions_step.rs",
+          "find": "    !erased && !wholesale && !redacted\n",
+          "replace": "    !wholesale && !redacted\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/transitions/transitions_step.rs",
+          "function": "names_each_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c10_transitions_edit": {
+      "defect": "Passes over an erased address that lies elsewhere.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/transitions/transitions_step.rs",
+          "find": "    if schema || erased {\n        Told::Unlisted\n",
+          "replace": "    if schema {\n        Told::Unlisted\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/transitions/transitions_step.rs",
+          "function": "edit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c10_route_is_proposed": {
+      "defect": "Proposes the admission of a move that was admitted before.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/routes/transition_w33_step.rs",
+          "find": "(Asked::Admit, Phase::MoveAsked)",
+          "replace": "(Asked::Admit, Phase::MoveAdmitted)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/routes/transition_w33_step.rs",
+          "function": "is_proposed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c10_route_has_next": {
+      "defect": "Reserves a move with the last generation of a route.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/routes/transition_w33_step.rs",
+          "find": "    next > held\n",
+          "replace": "    next >= held\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/routes/transition_w33_step.rs",
+          "function": "has_next",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c10_route_is_bound": {
+      "defect": "Moves a database whose name the source pool no longer serves.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/routes/transition_w33_step.rs",
+          "find": "    born && serves\n",
+          "replace": "    born\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/routes/transition_w33_step.rs",
+          "function": "is_bound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c10_recovery_page_leads_on": {
+      "defect": "Reads a directory again from the place where the page began.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/control/fence_recovery/fence_recovery_w33_step.rs",
+          "find": "            Some(began) => id > began,\n",
+          "replace": "            Some(began) => id >= began,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/control/fence_recovery/fence_recovery_w33_step.rs",
+          "function": "page_leads_on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c10_recovery_pool_now": {
+      "defect": "Looks for a moved member in the pool that it left.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/control/fence_recovery/fence_recovery_w33_step.rs",
+          "find": "        Some(pool) => pool,\n        None => census,\n",
+          "replace": "        Some(_) => census,\n        None => census,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/control/fence_recovery/fence_recovery_w33_step.rs",
+          "function": "pool_now",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c10_recovery_drop_ordered": {
+      "defect": "Takes every frozen member for one whose Drop was ordered.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/control/fence_recovery/fence_recovery_w33_step.rs",
+          "find": "        Some(issued) => issued,\n",
+          "replace": "        Some(_) => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/control/fence_recovery/fence_recovery_w33_step.rs",
+          "function": "drop_ordered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c10_recovery_may_be_unborn": {
+      "defect": "Settles a member that was frozen as one that was never born.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/control/fence_recovery/fence_recovery_w33_step.rs",
+          "find": "        Some(_) => false,\n        None => true,\n",
+          "replace": "        Some(_) => true,\n        None => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/control/fence_recovery/fence_recovery_w33_step.rs",
+          "function": "may_be_unborn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c10_tier_call_ends_in_time": {
+      "defect": "Refuses the longest call that a tier accepts.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/keeper/tier_w33_step.rs",
+          "find": "    call <= longest\n}",
+          "replace": "    call < longest\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/keeper/tier_w33_step.rs",
+          "function": "call_ends_in_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c10_tier_is_own_scope": {
+      "defect": "Takes a pool of the same name in another cell for its own.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/keeper/tier_w33_step.rs",
+          "find": "    cell && pool\n",
+          "replace": "    pool\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/keeper/tier_w33_step.rs",
+          "function": "is_own_scope",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c10_refusal_condemns": {
+      "defect": "Tells evidence as damaged that a later read may find whole.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/refusal/refusal_w33_step.rs",
+          "find": "        Word::NotKnown => false,\n",
+          "replace": "        Word::NotKnown => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/refusal/refusal_w33_step.rs",
+          "function": "condemns",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

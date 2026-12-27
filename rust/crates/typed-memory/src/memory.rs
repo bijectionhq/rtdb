@@ -84,6 +84,8 @@ mod erase_turn;
 mod memory_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod memory_w29_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod memory_w33_step;
 mod place_census;
 mod purge;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -844,7 +846,101 @@ struct Entry {
     feed: Arc<Vec<StoredChange>>,
 }
 
+/// One witness and what its judge holds fixed while it goes over the commits behind it.
+struct WitnessCase<'a> {
+    witness: &'a WitnessEvidence<WitnessSelection, SummaryWitness>,
+    predicate: &'a Predicate,
+    /// The registry behind each section of a membership.
+    registries: BTreeMap<&'a SectionKey, TableName>,
+    scope: &'a ReaderScope,
+    valid: ValidSelect,
+    since: u64,
+    /// The time of a total that no clock follows.
+    captured_liveness: Option<Timestamp>,
+}
+
+impl<'a> WitnessCase<'a> {
+    fn judged_case(
+        witness: &'a WitnessEvidence<WitnessSelection, SummaryWitness>, predicate: &'a Predicate, scope: &'a ReaderScope,
+        aggregate_page: bool, clocked: bool,
+    ) -> Self {
+        let registries = witness.footprint().memberships().filter_map(|index| {
+            let table = TableName::new(&index.section.table.schema, &index.section.table.table)?;
+            Some((&index.section, table))
+        }).collect();
+        let time = witness.footprint().total_time();
+        let all = memory_w33_step::judges_all_valid(aggregate_page, time.map(|time| time.frame.moving_valid_time));
+        Self {
+            witness, predicate, registries, scope,
+            valid: if all { ValidSelect::All } else { witness.selection().valid },
+            since: witness.cut().basis.position(),
+            captured_liveness: time.filter(|_| !clocked).map(|time| time.frame.live_at),
+        }
+    }
+
+    /// Whether the commit at `at` ends the answer whatever its index entries say.
+    fn rereads(&self, at: u64, entry: &Entry) -> bool {
+        self.wakes_reader(at, entry) || entry.erased.reach(self.witness, &entry.state, self.scope) || self.was_replaced(entry)
+    }
+
+    /// Whether the commit changed a row that the answer asked for and that the reader may see.
+    fn wakes_reader(&self, at: u64, entry: &Entry) -> bool {
+        let selection = self.witness.selection();
+        let label = entry.state.tables.get(&selection.table).and_then(|table| table.visibility.as_ref());
+        let access = self.scope.for_table(label.is_some());
+        let footprint = self.witness.footprint();
+        // The entries of an index are judged at `valid`, so a new place is too.
+        let taken = if footprint.is_place_selection() { self.predicate.valid } else { self.valid };
+        let images: Vec<_> = entry.changes.get(&selection.table).into_iter().flat_map(|change| &change.images).map(|(_, row)| {
+            let asked = Asked {
+                selected: self.predicate.admits_place(&row.place) && taken.admits(&row.valid),
+                timed: self.predicate.valid.admits(&row.valid), grows: self.predicate.grows(),
+            };
+            // A row that the reader may not see ends no answer: the end would tell of that row.
+            let read = access.admits(label.and_then(|label| row.visibility_label(&label.column)));
+            woken::Image { at, asked: touches(&footprint.parts_at(&row.place), asked), read }
+        }).collect();
+        first_woken(&images, self.since).is_some()
+    }
+
+    /// Whether the commit replaced the selected table or a registry of it as a whole.
+    fn was_replaced(&self, entry: &Entry) -> bool {
+        self.registries.values().chain(std::iter::once(&self.witness.selection().table))
+            .any(|table| entry.changes.get(table).is_some_and(|change| change.wholesale.is_some()))
+    }
+
+    /// Whether an index entry of the commit counts for the answer: its row is in the state behind the commit, is judged at the
+    /// times of the witness, and the reader may see it.
+    fn admits_signed(&self, entry: &Entry, section: &SectionKey, signed: &rtdb_index::section::SignedEntry) -> bool {
+        let (table, valid, live_at) = if let Some(registry) = self.registries.get(section) {
+            (entry.state.tables.get(registry), ValidSelect::All, None)
+        } else {
+            let live_at = self.witness.footprint().live_at(section).or(self.captured_liveness);
+            (entry.state.tables.get(&self.witness.selection().table), self.valid, live_at)
+        };
+        let label = table.and_then(|table| table.visibility.as_ref());
+        let access = self.scope.for_table(label.is_some());
+        table
+            .and_then(|table| table.event_by_version(&signed.version))
+            .and_then(Event::row)
+            .is_some_and(|row| valid.admits(&row.valid) && live_at.is_none_or(|time| row.live_at(time.0))
+                && access.admits(label.and_then(|label| row.visibility_label(&label.column))))
+    }
+}
+
 impl Entry {
+    /// The index entries of the commit without the retractions that a kept count of the same total took over.
+    fn unfolded_writes(&self) -> Cow<'_, IndexDelta> {
+        let mut writes = Cow::Borrowed(&self.delta);
+        if self.expiry_transfers.is_empty() { return writes; }
+        for (section, entries) in writes.to_mut() {
+            // A fold retains the same contributor in this total. Its row removal still affects other indexes.
+            entries.retain(|write| memory_w33_step::keeps_write((write.sign == rtdb_index::section::Sign::Minus)
+                .then(|| self.expiry_transfers.contains(&(section.clone(), write.version)))));
+        }
+        writes
+    }
+
     // sort_feed places every change of the same row together, including invisible ones.
     fn sole_edit(&self, ordinal: NonZeroU64, row: &RowChange) -> bool {
         let index = ordinal.get() as usize - 1;
@@ -2538,108 +2634,86 @@ impl MemoryDatabase {
         let mut matcher = witness.footprint().matcher(use_as);
         let selection = witness.selection();
         let predicate = selection.predicate();
-        let membership_tables: BTreeMap<_, _> = witness.footprint().memberships().filter_map(|index| {
-            let table = TableName::new(&index.section.table.schema, &index.section.table.table)?;
-            Some((&index.section, table))
-        }).collect();
-        let time = witness.footprint().total_time();
-        let row_scope = witness.footprint().row_scope();
-        let valid = if aggregate_page || time.is_some_and(|time| time.frame.moving_valid_time) { ValidSelect::All } else { selection.valid };
         let mut clock = if use_as == Use::Live { self.summary_clock(witness, basis, scope, erased) } else { None };
         let total = basis.tables.get(&selection.table).and_then(|table| {
             let label = table.visibility.as_ref().map(|label| label.column.as_str());
             TotalBasis::of_witness(witness, &predicate, &table.def.def, table.generation, scope.for_table(label.is_some()), label)
         });
-        let captured_liveness = time.filter(|_| clock.is_none()).map(|time| time.frame.live_at);
+        let case = WitnessCase::judged_case(witness, &predicate, scope, aggregate_page, clock.is_some());
         for (&at, entry) in self.history.range((std::ops::Bound::Excluded(since), std::ops::Bound::Included(self.head))) {
-            let changed = entry.changes.get(&selection.table);
-            let table = entry.state.tables.get(&selection.table);
-            let label = table.and_then(|table| table.visibility.as_ref());
-            let access = scope.for_table(label.is_some());
-            // A row that the reader may not see ends no answer: the end would tell of that row.
-            let reads = |row: &Row| access.admits(label.and_then(|label| row.visibility_label(&label.column)));
-            let images: Vec<_> = changed.into_iter().flat_map(|change| &change.images).map(|(_, row)| {
-                // The entries of an index are judged at `valid`, so a new place is too.
-                let taken = if witness.footprint().is_place_selection() { predicate.valid } else { valid };
-                let asked = Asked {
-                    selected: predicate.admits_place(&row.place) && taken.admits(&row.valid),
-                    timed: predicate.valid.admits(&row.valid), grows: predicate.grows(),
-                };
-                woken::Image { at, asked: touches(&witness.footprint().parts_at(&row.place), asked), read: reads(row) }
-            }).collect();
-            let membership_replaced = membership_tables.values()
-                .any(|table| entry.changes.get(table).is_some_and(|change| change.wholesale.is_some()));
-            let invalidated = first_woken(&images, since).is_some() || entry.erased.reach(witness, &entry.state, scope) || membership_replaced
-                || changed.is_some_and(|change| change.wholesale.is_some());
-            let admitted = |section: &SectionKey, signed: &rtdb_index::section::SignedEntry| {
-                let (table, valid, live_at) = if let Some(registry) = membership_tables.get(section) {
-                    (entry.state.tables.get(registry), ValidSelect::All, None)
-                } else {
-                    (table, valid, witness.footprint().live_at(section).or(captured_liveness))
-                };
-                let label = table.and_then(|table| table.visibility.as_ref());
-                let access = scope.for_table(label.is_some());
-                table
-                    .and_then(|table| table.event_by_version(&signed.version))
-                    .and_then(Event::row)
-                    .is_some_and(|row| valid.admits(&row.valid) && live_at.is_none_or(|time| row.live_at(time.0))
-                        && access.admits(label.and_then(|label| row.visibility_label(&label.column))))
-            };
-            let mut writes = Cow::Borrowed(&entry.delta);
-            if !entry.expiry_transfers.is_empty() {
-                for (section, entries) in writes.to_mut() {
-                    // A fold retains the same contributor in this total. Its row removal still affects other indexes.
-                    entries.retain(|write| write.sign != rtdb_index::section::Sign::Minus
-                        || !entry.expiry_transfers.contains(&(section.clone(), write.version)));
-                }
-            }
-            let matched = if invalidated {
-                Effect::Recheck
-            } else if let Some(clock) = &mut clock {
-                for (section, entries) in writes.to_mut() {
-                    entries.retain(|entry| admitted(section, entry));
-                }
-                let kept = witness.footprint().kept_counts(&writes, selection.valid.section_window(), |section, place, time, _| {
-                    if !total.as_ref().is_some_and(|total| total.carries_at(place)) { return None; }
-                    entry.state.carries.kept_counts.get(&(section.clone(), place.to_vec(), time)).copied()
-                });
-                clock.commit(self.timed_cut(at, &entry.state).system_time, writes.into_owned(), kept, &mut matcher)
-            } else {
-                matcher.commit(&writes, admitted)
-            };
-            if matched == Effect::Recheck {
+            if self.fold_commit(&case, at, entry, total.as_ref(), clock.as_mut(), &mut matcher) == Effect::Recheck {
                 return Ok(WitnessVerdict::Invalidated(Version(at)));
             }
         }
         // Time alone can still invalidate the witness at the judged head; a stable verdict names the first such instant.
-        if let Some(clock) = &mut clock {
-            let grouped_admission = time.filter(|time| time.frame.moving_valid_time)
-                .and_then(|time| time.recheck_at)
-                .filter(|_| basis.tables.get(&selection.table).is_some_and(|table| {
-                    maintained_keys(&table.def, table.generation, witness.cut().system_time.0).any(|(_, projection, _, key)| {
-                        witness.footprint().summary_section() == Some(&key)
-                            && rtdb_typed::index_projection::groups_kept_erasures(&projection)
-                    })
-                }));
-            if clock.advance(now, &mut matcher) == Effect::Recheck || grouped_admission.is_some_and(|at| at <= now) {
-                return Ok(WitnessVerdict::Invalidated(Version(self.head)));
-            }
-            return Ok(WitnessVerdict::Stable { recheck_at: clock.next().into_iter().chain(grouped_admission).min() });
+        Ok(match &mut clock {
+            Some(clock) => self.clock_verdict(witness, basis, now, clock, &mut matcher),
+            None => self.boundary_verdict(&case, use_as, now, erased, &mut matcher),
+        })
+    }
+
+    /// Folds the commit at `at` into `matcher`, and into the clock of a live total.
+    fn fold_commit(
+        &self, case: &WitnessCase<'_>, at: u64, entry: &Entry, total: Option<&TotalBasis<'_>>, clock: Option<&mut SummaryClock>,
+        matcher: &mut DerivedMatcher<SummaryWitness>,
+    ) -> Effect {
+        if case.rereads(at, entry) { return Effect::Recheck; }
+        let mut writes = entry.unfolded_writes();
+        let Some(clock) = clock else {
+            return matcher.commit(&writes, |section, signed| case.admits_signed(entry, section, signed));
+        };
+        for (section, entries) in writes.to_mut() {
+            entries.retain(|signed| case.admits_signed(entry, section, signed));
         }
-        let boundary = match (time, row_scope) {
+        let window = case.witness.selection().valid.section_window();
+        let kept = case.witness.footprint().kept_counts(&writes, window, |section, place, time, _| {
+            if !total.is_some_and(|total| total.carries_at(place)) { return None; }
+            entry.state.carries.kept_counts.get(&(section.clone(), place.to_vec(), time)).copied()
+        });
+        clock.commit(self.timed_cut(at, &entry.state).system_time, writes.into_owned(), kept, matcher)
+    }
+
+    /// The verdict at the head for a live total, whose clock goes on to `now`.
+    fn clock_verdict(
+        &self, witness: &WitnessEvidence<WitnessSelection, SummaryWitness>, basis: &State, now: Timestamp, clock: &mut SummaryClock,
+        matcher: &mut DerivedMatcher<SummaryWitness>,
+    ) -> WitnessVerdict {
+        let admission = witness.footprint().total_time().filter(|time| time.frame.moving_valid_time)
+            .and_then(|time| time.recheck_at)
+            .filter(|_| basis.tables.get(&witness.selection().table).is_some_and(|table| {
+                maintained_keys(&table.def, table.generation, witness.cut().system_time.0).any(|(_, projection, _, key)| {
+                    witness.footprint().summary_section() == Some(&key)
+                        && rtdb_typed::index_projection::groups_kept_erasures(&projection)
+                })
+            }))
+            .map(|at| at.0);
+        let rechecked = clock.advance(now, matcher) == Effect::Recheck;
+        if memory_w33_step::clock_ended(rechecked, admission, now.0) {
+            return WitnessVerdict::Invalidated(Version(self.head));
+        }
+        WitnessVerdict::Stable { recheck_at: memory_w33_step::next_recheck(clock.next().map(|at| at.0), admission).map(Timestamp) }
+    }
+
+    /// The verdict at the head for an answer that no clock follows: the first end of one of its rows decides.
+    fn boundary_verdict(
+        &self, case: &WitnessCase<'_>, use_as: Use, now: Timestamp, erased: &BTreeSet<UnitDigest>,
+        matcher: &mut DerivedMatcher<SummaryWitness>,
+    ) -> WitnessVerdict {
+        let footprint = case.witness.footprint();
+        let boundary = match (footprint.total_time(), footprint.row_scope()) {
             (Some(time), _) => time.recheck_at,
             (None, Some((_, expiry))) => expiry,
             (None, None) => {
                 // A guard asks only whether an instant up to `now` ended the answer.
-                let until = (use_as == Use::Unchanged).then_some(now);
-                self.first_expiry(witness, &mut matcher, valid, scope, until, erased)
+                let until = memory_w33_step::asked_until(use_as == Use::Unchanged, now.0).map(Timestamp);
+                self.first_expiry(case.witness, matcher, case.valid, case.scope, until, erased)
             }
         };
-        Ok(if memory_step::witness_boundary_invalidated(boundary.map(|b| b.0), now.0) {
+        if memory_step::witness_boundary_invalidated(boundary.map(|at| at.0), now.0) {
             WitnessVerdict::Invalidated(Version(self.head))
         } else {
             WitnessVerdict::Stable { recheck_at: boundary }
-        })
+        }
     }
 
     /// The first instant, up to `until`, at which the end of a row by time alone changes the answer of `witness`.

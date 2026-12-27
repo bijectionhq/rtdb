@@ -4,6 +4,8 @@
 mod append_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod append_w29_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod append_w33_step;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod send_step;
@@ -350,7 +352,6 @@ impl Authority {
             }
         }
         let group_size = writes.len();
-        let singleton = group_size == 1;
         let log = Arc::new(self.db_log.clone());
         let mut captures = Vec::with_capacity(group_size);
         let mut special: Option<Box<Sealed>> = None;
@@ -367,19 +368,15 @@ impl Authority {
                 return Err(AttemptError::Local(order_error("A frame's append position does not hold the version its grant gave it")));
             }
             let is_deferred = write.decision.as_ref().is_some_and(crate::speculation::HeadDecision::is_deferred);
-            let has_tx_batch = write.decision.is_some() || write.entry.sections.section(TxBatch::NAME).is_some();
-            if has_tx_batch
-                && (write.decision.is_some()
-                    || write.skip_deadline_decode
-                    || !rtdb_tx::transact::is_trust_only_entry(&write.entry.sections).map_err(AttemptError::Local)?)
-            {
-                application_batch = true;
-            }
+            let decided = write.decision.is_some();
+            let has_tx_batch = append_w33_step::carries_batch(decided, write.entry.sections.section(TxBatch::NAME).is_some());
+            let trust_only = append_w33_step::reads_trust(has_tx_batch, decided, write.skip_deadline_decode)
+                && rtdb_tx::transact::is_trust_only_entry(&write.entry.sections).map_err(AttemptError::Local)?;
+            application_batch |= append_w33_step::is_application(has_tx_batch, trust_only);
             has_reaction_edits |= write.reaction_edits;
             wakes_reactions |= !write.masked.is_empty();
             if let Some(reporter) = &self.due_reporter
-                && !is_deferred
-                && (has_tx_batch || !matches!(write.entry.record, Record::Beacon))
+                && append_w33_step::arms_index(is_deferred, has_tx_batch, matches!(write.entry.record, Record::Beacon))
             {
                 let reporter = Arc::clone(reporter);
                 let db = self.db_log.database;
@@ -392,12 +389,12 @@ impl Authority {
                 .map_err(AttemptError::Local)?;
             }
             if let Some(sample) = write.idle_time.take() {
-                if !singleton || write.genesis.is_some() {
+                if !append_w33_step::admits_idle(group_size, write.genesis.is_some()) {
                     return Err(AttemptError::Local(order_error("An idle Beacon occupies a singleton single-log batch")));
                 }
                 special = Some(Box::pin(Self::encode_idle_special(&self.db_log, self.stream, write, sample, expected)).await?);
             } else if write.genesis.is_some() {
-                if !singleton {
+                if !append_w33_step::is_single(group_size) {
                     return Err(AttemptError::Local(order_error("Genesis occupies a singleton batch")));
                 }
                 special = Some(Box::pin(Self::encode_genesis_special(&self.db_log, self.stream, write, expected)).await?);
@@ -459,7 +456,8 @@ impl Authority {
         if let Timely::Settled = sends {
             return Err(AttemptError::BeforeAppend(super::submission::withdrawn()));
         }
-        let append = if application_batch || frames.iter().any(|frame| frame.write.records_client_command()) {
+        let commands = frames.iter().any(|frame| frame.write.records_client_command());
+        let append = if append_w33_step::is_client_work(application_batch, commands) {
             // Only a full stock tells erasure apart from other client work, so only then is the group read for it.
             let mut erasure = !self.budget.evidence_has_room;
             for Frame { write, .. } in &frames {
@@ -467,7 +465,9 @@ impl Authority {
                 let (record, sections, facts) = (&write.entry.record, write.sections(), self.db_log.record_facts());
                 let beyond = rtdb_tx::log_entry::commits_beyond_erasure(record, sections, facts).map_err(AttemptError::BeforeAppend)?;
                 let erases = rtdb_tx::log_entry::erases_stored_versions(record, sections, facts).map_err(AttemptError::BeforeAppend)?;
-                erasure = !write.records_client_command() && crate::pipeline::cut_evidence::takes_reserve(beyond, erases);
+                erasure = append_w33_step::is_erasure_work(
+                    write.records_client_command(), crate::pipeline::cut_evidence::takes_reserve(beyond, erases),
+                );
             }
             if erasure { LogAppend::Erasure { records: frames.len() as u64 } } else { LogAppend::Client }
         } else {
@@ -906,7 +906,7 @@ impl Writes<'_> {
         }
         // A closed path has no ceiling left to learn from, so there every accepted append says whether the clocks meet again.
         let proposes_none = self.database.db_log.seat().is_some_and(|seat| seat.writer.proposes_no_ceiling());
-        if proposes_none || frames.iter().any(|frame| frame.write.witness_ceiling.is_some()) {
+        if append_w33_step::tells_clocks(proposes_none, frames.iter().any(|frame| frame.write.witness_ceiling.is_some())) {
             let writer = self.database.seat.phase.writer().ok_or_else(no_writer)?;
             let decided_wall_us = frames.iter().filter_map(|frame| frame.write.decided_wall_us).min()
                 .unwrap_or_else(|| self.database.options.wall.now().as_micros());

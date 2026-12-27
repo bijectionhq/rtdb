@@ -25,6 +25,8 @@ use rtdb_log::roll_bytes;
 mod relief_step;
 use relief_step::{LoadFacts, quiet_probe_goes, reaches_roll, relieved};
 pub(super) use relief_step::Relief;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod log_pressure_w33_step;
 
 /// The pressure the writer last saw, kept in the seat across the writers it installs.
 #[derive(Default)]
@@ -32,6 +34,19 @@ pub(super) struct LogPressure {
     noted: Option<Noted>,
     /// The bytes under the active segment, for the log floor and segment base they were counted at.
     sealed: Option<(Lsn, Lsn, u64)>,
+}
+
+impl LogPressure {
+    /// The retained bytes of `state` below `base`, counted once for each log floor and base.
+    fn bytes_below(&mut self, state: &super::Committed, base: Lsn) -> u64 {
+        let cached = self.sealed.and_then(|(floor, at, below)| {
+            relief_step::cached_below(floor.0, at.0, below, state.floor.0, base.0)
+        });
+        if let Some(below) = cached { return below; }
+        let below = state.retained_below(base);
+        self.sealed = Some((state.floor, base, below));
+        below
+    }
 }
 
 /// The log when pressure was noted.
@@ -148,15 +163,7 @@ impl super::WriterCore {
         let state = self.seat.phase.prefix()?;
         let pressure = &mut self.seat.log_pressure;
         let retained = state.retained_bytes();
-        let cached = pressure.sealed.and_then(|(floor, at, below)| {
-            relief_step::cached_below(floor.0, at.0, below, state.floor.0, base.0)
-        });
-        let below = cached.unwrap_or_else(|| {
-            let below = state.retained_below(base);
-            pressure.sealed = Some((state.floor, base, below));
-            below
-        });
-        let segment = relief_step::segment_bytes(retained, below);
+        let segment = relief_step::segment_bytes(retained, pressure.bytes_below(state, base));
         let watched = relief_step::watches_segment(pressure.noted.is_some(), segment, quota.map(roll_bytes));
         let mut load = LogLoad {
             quota, retained, segment,
@@ -182,7 +189,7 @@ impl super::WriterCore {
     pub(super) fn log_relief(&mut self, after_cut: bool) -> Option<ReliefMark> {
         self.settled_prefix().ok()?;
         let load = self.log_load()?;
-        let step = load.relief(after_cut).or_else(|| self.evidence_unmeasured().then_some(Relief::Measure))?;
+        let step = log_pressure_w33_step::asked_step(load.relief(after_cut), self.evidence_unmeasured())?;
         self.relief_mark(step)
     }
 
