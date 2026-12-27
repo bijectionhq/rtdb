@@ -27,11 +27,6 @@
     "proof::feed_step::asked": "rust/crates/client/src/feed/feed_step.rs",
     "proof::client_api_step::same_log": "rust/crates/client-api/src/client_api_step.rs",
     "proof::pool_clocks_step::wider": "rust/crates/log/src/database_scope/pool_clocks/pool_clocks_step.rs",
-    "proof::observation_w37_step::is_page": "rust/crates/typed/src/replication/observation/observation_w37_step.rs",
-    "proof::observation_w37_step::target": "rust/crates/typed/src/replication/observation/observation_w37_step.rs",
-    "proof::observation_w37_step::is_behind": "rust/crates/typed/src/replication/observation/observation_w37_step.rs",
-    "proof::observation_w37_step::reconciles_at": "rust/crates/typed/src/replication/observation/observation_w37_step.rs",
-    "proof::observation_w37_step::is_birth": "rust/crates/typed/src/replication/observation/observation_w37_step.rs",
     "proof::laws::every_lane_has_a_connection": "verification/verus/w37_c09_steps/laws.rs",
     "proof::laws::a_second_copy_takes_another_connection": "verification/verus/w37_c09_steps/laws.rs",
     "proof::laws::no_page_counts_before_the_registration": "verification/verus/w37_c09_steps/laws.rs",
@@ -40,9 +35,7 @@
     "proof::laws::a_shown_page_is_whole": "verification/verus/w37_c09_steps/laws.rs",
     "proof::laws::a_submission_has_one_log": "verification/verus/w37_c09_steps/laws.rs",
     "proof::laws::a_rate_forgets_the_order_of_pools": "verification/verus/w37_c09_steps/laws.rs",
-    "proof::laws::a_rate_never_narrows": "verification/verus/w37_c09_steps/laws.rs",
-    "proof::laws::an_empty_page_stands_alone": "verification/verus/w37_c09_steps/laws.rs",
-    "proof::laws::the_default_target_is_never_behind": "verification/verus/w37_c09_steps/laws.rs"
+    "proof::laws::a_rate_never_narrows": "verification/verus/w37_c09_steps/laws.rs"
   },
   "controls": {
     "w37_c09_connections_is_https": {

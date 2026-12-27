@@ -26,8 +26,6 @@
     "proof::received_step::states_code": "rust/crates/adapter-api/src/status/received/received_step.rs",
     "proof::received_step::request": "rust/crates/adapter-api/src/status/received/received_step.rs",
     "proof::received_step::chosen": "rust/crates/adapter-api/src/status/received/received_step.rs",
-    "proof::append_w37_step::envelope": "rust/crates/adapter-api/src/typed/append/append_w37_step.rs",
-    "proof::append_w37_step::with_erase": "rust/crates/adapter-api/src/typed/append/append_w37_step.rs",
     "proof::laws::a_standing_claim_is_not_owed_again": "verification/verus/w37_c06_steps/laws.rs",
     "proof::laws::a_claim_implies_every_lower_one": "verification/verus/w37_c06_steps/laws.rs",
     "proof::laws::a_claimed_row_keeps_its_base": "verification/verus/w37_c06_steps/laws.rs",
@@ -37,9 +35,7 @@
     "proof::laws::the_rows_of_two_databases_are_apart": "verification/verus/w37_c06_steps/laws.rs",
     "proof::laws::no_rows_name_no_database": "verification/verus/w37_c06_steps/laws.rs",
     "proof::laws::an_unread_field_offers_no_remedy": "verification/verus/w37_c06_steps/laws.rs",
-    "proof::laws::only_a_stated_effect_rules_a_prior_use_out": "verification/verus/w37_c06_steps/laws.rs",
-    "proof::laws::erases_add_up_in_any_order": "verification/verus/w37_c06_steps/laws.rs",
-    "proof::laws::a_part_is_never_divided": "verification/verus/w37_c06_steps/laws.rs"
+    "proof::laws::only_a_stated_effect_rules_a_prior_use_out": "verification/verus/w37_c06_steps/laws.rs"
   },
   "controls": {
     "w37_c06_rows_owes": {

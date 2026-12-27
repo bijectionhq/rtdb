@@ -1,5 +1,6 @@
 //! Composition laws for the decisions of the simulated disk, uploads, footprints and journal windows.
 
+use crate::{checkpoint_w37_step, sim_fs_step, upload_step};
 use vstd::prelude::*;
 
 verus! {
@@ -58,9 +59,6 @@ proof fn a_later_fence_keeps_the_settlement(fenced: bool, present: bool, same: b
     requires upload_step::physically_settled(upload_step::cancelled(fenced, present, same, own)),
     ensures
         upload_step::cancelled(true, present, same, own) == upload_step::cancelled(fenced, present, same, own),
-{
-}
-
 {
 }
 

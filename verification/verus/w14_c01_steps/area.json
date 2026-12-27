@@ -151,8 +151,8 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-api/src/typed/read_admission/step.rs",
-          "find": "token == recipe &&",
-          "replace": "token == recipe ||"
+          "find": "pub(super) fn record(eligible: bool, may_stop: bool, token: bool, recipe: bool) -> bool {\n    token == recipe &&",
+          "replace": "pub(super) fn record(eligible: bool, may_stop: bool, token: bool, recipe: bool) -> bool {\n    token == recipe ||"
         }
       ],
       "expect": [
@@ -233,83 +233,275 @@
     },
     "a_vector_serves_lower_recall": {
       "defect": "A lower recall target is accepted for an explicit vector request.",
-      "mutate": [{"file": "rust/crates/typed/src/query/answer_admission.rs", "find": "=> wanted == actual,", "replace": "=> wanted >= actual,"}],
-      "expect": [{"file": "rust/crates/typed/src/query/answer_admission.rs", "function": "admits_vector_mode", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/answer_admission.rs",
+          "find": "=> wanted == actual,",
+          "replace": "=> wanted >= actual,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/answer_admission.rs",
+          "function": "admits_vector_mode",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "a_vector_loses_the_recall_word": {
       "defect": "The reported target is replaced by full recall.",
-      "mutate": [{"file": "rust/crates/typed/src/query/answer_admission.rs", "find": "VectorMode::Approximate(target) => target,", "replace": "VectorMode::Approximate(target) => 0x3ff0_0000_0000_0000,"}],
-      "expect": [{"file": "rust/crates/typed/src/query/answer_admission.rs", "function": "mode_recall", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/answer_admission.rs",
+          "find": "VectorMode::Approximate(target) => target,",
+          "replace": "VectorMode::Approximate(target) => 0x3ff0_0000_0000_0000,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/answer_admission.rs",
+          "function": "mode_recall",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "a_vector_answer_invents_a_ceiling": {
       "defect": "An absent ceiling justifies a short exact bound.",
-      "mutate": [{"file": "rust/crates/typed/src/query/answer_admission.rs", "find": "outside.unwrap_or(false),", "replace": "outside.unwrap_or(true),"}],
-      "expect": [{"file": "rust/crates/typed/src/query/answer_admission.rs", "function": "vector_answers", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/answer_admission.rs",
+          "find": "outside.unwrap_or(false),",
+          "replace": "outside.unwrap_or(true),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/answer_admission.rs",
+          "function": "vector_answers",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "a_vector_answer_ignores_its_request": {
       "defect": "A valid vector report passes against the wrong requested mode.",
-      "mutate": [{"file": "rust/crates/typed/src/query/answer_admission.rs", "find": "if !admits_vector_mode(asked, report.mode) || !vector_consistent(report, false)", "replace": "if !vector_consistent(report, false)"}],
-      "expect": [{"file": "rust/crates/typed/src/query/answer_admission.rs", "function": "vector_answers", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/answer_admission.rs",
+          "find": "if !admits_vector_mode(asked, report.mode) || !vector_consistent(report, false)",
+          "replace": "if !vector_consistent(report, false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/answer_admission.rs",
+          "function": "vector_answers",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "vector_distance_excludes_negative_zero": {
       "defect": "One representation of zero becomes an invalid cosine distance.",
-      "mutate": [{"file":"rust/crates/typed/src/query/answer_admission.rs","find":"(bound == 0x8000_0000_0000_0000 || bound <= 0x4000_0000_0000_0000)","replace":"bound <= 0x4000_0000_0000_0000"}],
-      "expect": [{"file":"rust/crates/typed/src/query/answer_admission.rs","function":"vector_domain","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/answer_admission.rs",
+          "find": "(bound == 0x8000_0000_0000_0000 || bound <= 0x4000_0000_0000_0000)",
+          "replace": "bound <= 0x4000_0000_0000_0000"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/answer_admission.rs",
+          "function": "vector_domain",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "vector_full_recall_on_inexact_scorer": {
       "defect": "An independent scorer may advertise full recall on an inexact page.",
-      "mutate": [{"file":"rust/crates/typed/src/query/answer_admission.rs","find":"&& (!full || exact)","replace":"&& (!full || exact || !observed)"}],
-      "expect": [{"file":"rust/crates/typed/src/query/answer_admission.rs","function":"vector_consistent","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/answer_admission.rs",
+          "find": "&& (!full || exact)",
+          "replace": "&& (!full || exact || !observed)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/answer_admission.rs",
+          "function": "vector_consistent",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "a_pretied_order_key_passes": {
       "defect": "An ordered key includes extra values after its id.",
-      "mutate": [{"file": "rust/crates/typed/src/query/row_admission_step.rs", "find": "Some(expected) => selected && width == expected,", "replace": "Some(expected) => selected && width >= expected,"}],
-      "expect": [{"file": "rust/crates/typed/src/query/row_admission_step.rs", "function": "ordered_width", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/row_admission_step.rs",
+          "find": "Some(expected) => selected && width == expected,",
+          "replace": "Some(expected) => selected && width >= expected,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/row_admission_step.rs",
+          "function": "ordered_width",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "a_later_slice_counts_as_a_new_key": {
       "defect": "Another slice of the identity at the page limit exceeds the budget.",
-      "mutate": [{"file": "rust/crates/typed/src/query/row_admission_step.rs", "find": "if repeated && unit_rows_limit_valid(n, limit) {", "replace": "if repeated && n < limit {"}],
-      "expect": [{"file": "rust/crates/typed/src/query/row_admission_step.rs", "function": "unit_next", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/row_admission_step.rs",
+          "find": "if repeated && unit_rows_limit_valid(n, limit) {",
+          "replace": "if repeated && n < limit {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/row_admission_step.rs",
+          "function": "unit_next",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "extra_unit_keys_restore_the_budget": {
       "defect": "An already exceeded page recovers when a later row arrives.",
-      "mutate": [{"file": "rust/crates/typed/src/query/row_admission_step.rs", "find": "UnitCount::Exceeded => return UnitCount::Exceeded,", "replace": "UnitCount::Exceeded => return UnitCount::Within(0),"}],
-      "expect": [{"file": "rust/crates/typed/src/query/row_admission_step.rs", "function": "unit_next", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/row_admission_step.rs",
+          "find": "UnitCount::Exceeded => return UnitCount::Exceeded,",
+          "replace": "UnitCount::Exceeded => return UnitCount::Within(0),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/row_admission_step.rs",
+          "function": "unit_next",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "ordered_bound_empty_place": {
       "defect": "An explicitly empty place has the same authority as an omitted one.",
-      "mutate": [{"file": "rust/crates/typed/src/query/row_admission_step.rs", "find": "Some(n) => n != 0 && n <= most", "replace": "Some(n) => n <= most"}],
-      "expect": [{"file": "rust/crates/typed/src/query/row_admission_step.rs", "function": "row_address", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/row_admission_step.rs",
+          "find": "Some(n) => n != 0 && n <= most",
+          "replace": "Some(n) => n <= most"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/row_admission_step.rs",
+          "function": "row_address",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "ordered_bound_foreign_place": {
       "defect": "A well-formed bound names a place outside the selection.",
-      "mutate": [{"file": "rust/crates/typed/src/query/row_admission_step.rs", "find": "ties && row_address(id, place, most) && (place.is_none() || allowed)", "replace": "ties && row_address(id, place, most)"}],
-      "expect": [{"file": "rust/crates/typed/src/query/row_admission_step.rs", "function": "ordered_cursor", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/row_admission_step.rs",
+          "find": "ties && row_address(id, place, most) && (place.is_none() || allowed)",
+          "replace": "ties && row_address(id, place, most)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/row_admission_step.rs",
+          "function": "ordered_cursor",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "ordered_end_ignores_precision": {
       "defect": "The last row supplies the wrong set of tie coordinates.",
-      "mutate": [{"file": "rust/crates/typed/src/query/row_admission_step.rs", "find": "admits_row_boundary(selected && precise, advanced, covered)", "replace": "admits_row_boundary(selected, advanced, covered)"}],
-      "expect": [{"file": "rust/crates/typed/src/query/row_admission_step.rs", "function": "ordered_end", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/row_admission_step.rs",
+          "find": "admits_row_boundary(selected && precise, advanced, covered)",
+          "replace": "admits_row_boundary(selected, advanced, covered)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/row_admission_step.rs",
+          "function": "ordered_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "primary_loses_start_precision": {
       "defect": "A timed lower bound continues with an untimed key.",
-      "mutate": [{"file": "rust/crates/typed/src/query/row_admission_step.rs", "find": "(Some(start), Some(end)) => start == end,", "replace": "(Some(start), Some(end)) => true,"}],
-      "expect": [{"file": "rust/crates/typed/src/query/row_admission_step.rs", "function": "primary_bounds", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/row_admission_step.rs",
+          "find": "(Some(start), Some(end)) => start == end,",
+          "replace": "(Some(start), Some(end)) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/row_admission_step.rs",
+          "function": "primary_bounds",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "unit_continues_without_a_row": {
       "defect": "A unit page with no identity accepts a supplied cursor.",
-      "mutate": [{"file": "rust/crates/typed/src/query/row_admission_step.rs", "find": "matches!(resume, None | Some(Some(true)))", "replace": "matches!(resume, None | Some(None) | Some(Some(true)))"}],
-      "expect": [{"file": "rust/crates/typed/src/query/row_admission_step.rs", "function": "unit_end", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/row_admission_step.rs",
+          "find": "matches!(resume, None | Some(Some(true)))",
+          "replace": "matches!(resume, None | Some(None) | Some(Some(true)))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/row_admission_step.rs",
+          "function": "unit_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "the_last_join_slot_is_lost": {
       "defect": "A join cannot use the advertised upper bound.",
-      "mutate": [{"file": "rust/crates/typed/src/query/answer_admission.rs", "find": "requested != 0 && requested <= cap", "replace": "requested != 0 && requested < cap"}],
-      "expect": [{"file": "rust/crates/typed/src/query/answer_admission.rs", "function": "join_limit", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/answer_admission.rs",
+          "find": "requested != 0 && requested <= cap",
+          "replace": "requested != 0 && requested < cap"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/answer_admission.rs",
+          "function": "join_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "a_negative_zero_distance_is_refused": {
       "defect": "The finite distance check drops one valid representation of zero.",
-      "mutate": [{"file": "rust/crates/typed/src/query/answer_admission.rs", "find": "bits < 0x7ff0_0000_0000_0000 || bits == 0x8000_0000_0000_0000", "replace": "bits < 0x7ff0_0000_0000_0000"}],
-      "expect": [{"file": "rust/crates/typed/src/query/answer_admission.rs", "function": "valid_distance", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/answer_admission.rs",
+          "find": "bits < 0x7ff0_0000_0000_0000 || bits == 0x8000_0000_0000_0000",
+          "replace": "bits < 0x7ff0_0000_0000_0000"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/answer_admission.rs",
+          "function": "valid_distance",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w14_c01_pin_bound_bounded_window": {
       "defect": "Shortens a window that fits the range of an instant.",
@@ -908,29 +1100,37 @@
     },
     "w14_c01_answer_contributor_cursor": {
       "defect": "Open a cursor with no delivery count as a fresh count.",
-      "mutate": [{
-        "file": "rust/crates/adapter-api/src/typed/answer_step.rs",
-        "find": "Some((key, start?, delivered?))",
-        "replace": "Some((key, start?, match delivered { Some(n) => n, None => 0 }))"
-      }],
-      "expect": [{
-        "file": "rust/crates/adapter-api/src/typed/answer_step.rs",
-        "function": "contributor_cursor",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/answer_step.rs",
+          "find": "Some((key, start?, delivered?))",
+          "replace": "Some((key, start?, match delivered { Some(n) => n, None => 0 }))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/answer_step.rs",
+          "function": "contributor_cursor",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w14_c01_answer_contributor_fields": {
       "defect": "Lose a stated zero valid start when issuing the next cursor.",
-      "mutate": [{
-        "file": "rust/crates/adapter-api/src/typed/answer_step.rs",
-        "find": "(key, Some(start), Some(delivered))",
-        "replace": "(key, if start == 0 { None } else { Some(start) }, Some(delivered))"
-      }],
-      "expect": [{
-        "file": "rust/crates/adapter-api/src/typed/answer_step.rs",
-        "function": "contributor_fields",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/answer_step.rs",
+          "find": "(key, Some(start), Some(delivered))",
+          "replace": "(key, if start == 0 { None } else { Some(start) }, Some(delivered))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/answer_step.rs",
+          "function": "contributor_fields",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w14_c01_answer_unwitnessed": {
       "defect": "Takes an answer for unwitnessed that carries a record.",

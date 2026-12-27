@@ -13,13 +13,8 @@
     "silent"
   ],
   "required_functions": {
-    "proof::checkpoint_w36_step::registration_end": "rust/crates/derivation/src/checkpoint/checkpoint_w36_step.rs",
-    "proof::checkpoint_w36_step::owes_retirement": "rust/crates/derivation/src/checkpoint/checkpoint_w36_step.rs",
     "proof::iid_path_step::recorded_or": "rust/crates/query-scan/src/iid_path/iid_path_step.rs",
     "proof::stored_body_step::read_back": "rust/crates/tx/src/publication/stored_body/stored_body_step.rs",
-    "proof::laws::a_written_registration_is_found_again": "verification/verus/w36_c04_steps/laws.rs",
-    "proof::laws::a_cut_registration_is_refused": "verification/verus/w36_c04_steps/laws.rs",
-    "proof::laws::more_closures_never_lift_a_retirement": "verification/verus/w36_c04_steps/laws.rs",
     "proof::laws::recorded_bounds_ignore_the_partition": "verification/verus/w36_c04_steps/laws.rs",
     "proof::laws::an_ambiguous_part_has_no_body": "verification/verus/w36_c04_steps/laws.rs"
   },

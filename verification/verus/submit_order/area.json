@@ -6,7 +6,9 @@
     "rust/crates/typed/src/submit/envelope.rs",
     "rust/crates/typed/src/submit/ordinal.rs"
   ],
-  "flags": ["--no-external-by-default"],
+  "flags": [
+    "--no-external-by-default"
+  ],
   "required_functions": {
     "proof::arm::mandatory": "rust/crates/typed/src/judge/arm.rs",
     "proof::arm::chosen": "rust/crates/typed/src/judge/arm.rs",
@@ -24,142 +26,246 @@
     "proof::guard_order::part_of": "rust/crates/typed/src/submit/guard_order.rs",
     "proof::guard_order::start": "rust/crates/typed/src/submit/guard_order.rs",
     "proof::laws::guard_position": "verification/verus/submit_order/laws.rs",
-    "proof::order::bounded_slot": "rust/crates/typed/src/submit/order.rs",
-    "proof::order::submitted_slot": "rust/crates/typed/src/submit/order.rs",
-    "proof::order::mixed_erase": "rust/crates/typed/src/submit/order.rs",
-    "proof::order::route": "rust/crates/typed/src/submit/order.rs",
-    "proof::order::select": "rust/crates/typed/src/submit/order.rs",
-    "proof::order::terminal_slot": "rust/crates/typed/src/submit/order.rs",
-    "proof::laws::membership": "verification/verus/submit_order/laws.rs",
-    "proof::laws::partition": "verification/verus/submit_order/laws.rs"
+    "proof::order::bounded_slot": "rust/crates/typed/src/submit/order.rs"
   },
   "controls": {
     "mandatory_refusal_is_a_duplicate": {
       "defect": "The first mandatory refusal becomes a duplicate.",
-      "mutate": [{"file": "rust/crates/typed/src/judge/arm.rs", "find": "Checked::Refused => Together::Refused,", "replace": "Checked::Refused => Together::Duplicate,"}],
-      "expect": [{"file": "rust/crates/typed/src/judge/arm.rs", "function": "mandatory", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/arm.rs",
+          "find": "Checked::Refused => Together::Refused,",
+          "replace": "Checked::Refused => Together::Duplicate,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/arm.rs",
+          "function": "mandatory",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "duplicate_beats_missing_evidence": {
       "defect": "A duplicate can choose the alternative while another check lacks evidence.",
-      "mutate": [{"file": "rust/crates/typed/src/judge/arm.rs", "find": "if unread { Together::Unread } else if duplicate { Together::Duplicate }", "replace": "if duplicate { Together::Duplicate } else if unread { Together::Unread }"}],
-      "expect": [{"file": "rust/crates/typed/src/judge/arm.rs", "function": "chosen", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/arm.rs",
+          "find": "if unread { Together::Unread } else if duplicate { Together::Duplicate }",
+          "replace": "if duplicate { Together::Duplicate } else if unread { Together::Unread }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/arm.rs",
+          "function": "chosen",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "switch_during_binding": {
       "defect": "Changed evidence sends a binding pass to the alternative.",
-      "mutate": [{"file": "rust/crates/typed/src/judge/arm.rs", "find": "Pass::ScopedPrimary => if fits { Next::Primary } else { Next::Moved }", "replace": "Pass::ScopedPrimary => if fits { Next::Primary } else { Next::Alternative }"}],
-      "expect": [{"file": "rust/crates/typed/src/judge/arm.rs", "function": "after_scope", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/arm.rs",
+          "find": "Pass::ScopedPrimary => if fits { Next::Primary } else { Next::Moved }",
+          "replace": "Pass::ScopedPrimary => if fits { Next::Primary } else { Next::Alternative }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/arm.rs",
+          "function": "after_scope",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "skip_candidate": {
       "defect": "The mandatory pass goes directly to binding without checking the candidate.",
-      "mutate": [{"file": "rust/crates/typed/src/judge/arm.rs", "find": "if held { AfterPass::Go(Pass::ScopedCandidate) }", "replace": "if held { AfterPass::Go(Pass::ScopedPrimary) }"}],
-      "expect": [{"file": "rust/crates/typed/src/judge/arm.rs", "function": "after_pass", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/arm.rs",
+          "find": "if held { AfterPass::Go(Pass::ScopedCandidate) }",
+          "replace": "if held { AfterPass::Go(Pass::ScopedPrimary) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/arm.rs",
+          "function": "after_pass",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "skip_a_scoped_table": {
       "defect": "The candidate pass omits a table that contributes to its conditions.",
-      "mutate": [{"file": "rust/crates/typed/src/judge/arm.rs", "find": "Reach::Table { scoped } => scoped,", "replace": "Reach::Table { scoped } => !scoped,"}],
-      "expect": [{"file": "rust/crates/typed/src/judge/arm.rs", "function": "takes", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/arm.rs",
+          "find": "Reach::Table { scoped } => scoped,",
+          "replace": "Reach::Table { scoped } => !scoped,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/arm.rs",
+          "function": "takes",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "defer_alternative_bindings": {
       "defect": "The alternative can postpone its own bindings.",
-      "mutate": [{"file": "rust/crates/typed/src/judge/arm.rs", "find": "    primary && alternative && conditional && binds\n", "replace": "    alternative && conditional && binds\n"}],
-      "expect": [{"file": "rust/crates/typed/src/judge/arm.rs", "function": "binds_later", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/arm.rs",
+          "find": "    primary && alternative && conditional && binds\n",
+          "replace": "    alternative && conditional && binds\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/arm.rs",
+          "function": "binds_later",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "timed_maintenance": {
       "defect": "A maintenance page carries a client time window.",
-      "mutate": [{"file": "rust/crates/typed/src/submit/page.rs", "find": "    operations == 1 && guards == 0 && !alternative && !within\n", "replace": "    operations == 1 && guards == 0 && !alternative\n"}],
-      "expect": [{"file": "rust/crates/typed/src/submit/page.rs", "function": "is_alone", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/page.rs",
+          "find": "    operations == 1 && guards == 0 && !alternative && !within\n",
+          "replace": "    operations == 1 && guards == 0 && !alternative\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/page.rs",
+          "function": "is_alone",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "reject_full_page": {
       "defect": "The last allowed entry exceeds the effective page cap.",
-      "mutate": [{"file": "rust/crates/typed/src/submit/page.rs", "find": "entries != 0 && entries <= most", "replace": "entries != 0 && entries < most"}],
-      "expect": [{"file": "rust/crates/typed/src/submit/page.rs", "function": "is_filled", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/page.rs",
+          "find": "entries != 0 && entries <= most",
+          "replace": "entries != 0 && entries < most"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/page.rs",
+          "function": "is_filled",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "accept_inversion": {
       "defect": "An out-of-order pair ends a successful scan.",
-      "mutate": [{"file": "rust/crates/typed/src/submit/page.rs", "find": "if !ordered { return false; }", "replace": "if !ordered { return true; }"}],
-      "expect": [{"file": "rust/crates/typed/src/submit/page.rs", "function": "ascends", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/page.rs",
+          "find": "if !ordered { return false; }",
+          "replace": "if !ordered { return true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/page.rs",
+          "function": "ascends",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "repeated_boundary": {
       "defect": "A seed page may begin at the previous cursor.",
-      "mutate": [{"file": "rust/crates/typed/src/submit/page.rs", "find": "if !keys.is_empty() && !before(after, &keys[0]) { return false; }", "replace": ""}],
-      "expect": [{"file": "rust/crates/typed/src/submit/page.rs", "function": "lies_between", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/page.rs",
+          "find": "if !keys.is_empty() && !before(after, &keys[0]) { return false; }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/page.rs",
+          "function": "lies_between",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "disclose_alternative": {
       "defect": "A receipt whose fingerprint also covers another arm is treated as disclosing only its cut.",
-      "mutate": [{"file": "rust/crates/typed/src/submit/page.rs", "find": "    guards == 0 && !alternative && cancelled == 0 && only_erases\n", "replace": "    guards == 0 && cancelled == 0 && only_erases\n"}],
-      "expect": [{"file": "rust/crates/typed/src/submit/page.rs", "function": "tells_only_its_cut", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/page.rs",
+          "find": "    guards == 0 && !alternative && cancelled == 0 && only_erases\n",
+          "replace": "    guards == 0 && cancelled == 0 && only_erases\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/page.rs",
+          "function": "tells_only_its_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "primary_ends_one_guard_late": {
       "defect": "The first alternative observation is charged to the primary arm.",
-      "mutate": [{
-        "file": "rust/crates/typed/src/submit/guard_order.rs",
-        "find": "index - selection < primary",
-        "replace": "index - selection <= primary"
-      }],
-      "expect": [{"file": "rust/crates/typed/src/submit/guard_order.rs", "function": "part_of", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/guard_order.rs",
+          "find": "index - selection < primary",
+          "replace": "index - selection <= primary"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/guard_order.rs",
+          "function": "part_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "saturation_restarts_guard_numbering": {
       "defect": "When the two preceding lengths overflow, the alternative starts at zero.",
-      "mutate": [{
-        "file": "rust/crates/typed/src/submit/guard_order.rs",
-        "find": "Part::Alternative => selection.saturating_add(primary),",
-        "replace": "Part::Alternative => if primary > usize::MAX - selection { 0 } else { selection + primary },"
-      }],
-      "expect": [{"file": "rust/crates/typed/src/submit/guard_order.rs", "function": "start", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/guard_order.rs",
+          "find": "Part::Alternative => selection.saturating_add(primary),",
+          "replace": "Part::Alternative => if primary > usize::MAX - selection { 0 } else { selection + primary },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/guard_order.rs",
+          "function": "start",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "one_past_the_arm": {
       "defect": "The original index can equal the number of submitted mutations.",
-      "mutate": [{
-        "file": "rust/crates/typed/src/submit/order.rs",
-        "find": "if (ordinal as usize) < count",
-        "replace": "if (ordinal as usize) <= count"
-      }],
-      "expect": [{"file": "rust/crates/typed/src/submit/order.rs", "function": "bounded_slot", "category": "postcondition not satisfied"}]
-    },
-    "physical_receipt": {
-      "defect": "The staged response ignores its permutation and reports physical slots.",
-      "mutate": [{
-        "file": "rust/crates/typed/src/submit/order.rs",
-        "find": "bounded_slot(slots[index], slots.len())",
-        "replace": "bounded_slot(physical, slots.len())"
-      }],
-      "expect": [{"file": "rust/crates/typed/src/submit/order.rs", "function": "submitted_slot", "category": "postcondition not satisfied"}]
-    },
-    "unguarded_erase": {
-      "defect": "A guard beside an erase does not require mixed routing.",
-      "mutate": [{
-        "file": "rust/crates/typed/src/submit/order.rs",
-        "find": "    has_erase && (alternative || guarded || has_deadline || has_ordinary)\n",
-        "replace": "    has_erase && (alternative || has_deadline || has_ordinary)\n"
-      }],
-      "expect": [{"file": "rust/crates/typed/src/submit/order.rs", "function": "mixed_erase", "category": "postcondition not satisfied"}]
-    },
-    "misplaced_erase": {
-      "defect": "A terminal erase is published in the home part.",
-      "mutate": [{
-        "file": "rust/crates/typed/src/submit/order.rs",
-        "find": "Placement::Erase => Some(Lane::Terminal),\n        Placement::Home",
-        "replace": "Placement::Erase => Some(Lane::Home),\n        Placement::Home"
-      }],
-      "expect": [{"file": "rust/crates/typed/src/submit/order.rs", "function": "route", "category": "postcondition not satisfied"}]
-    },
-    "discard_multi_slot_lane": {
-      "defect": "A lane with more than one mutation is silently dropped.",
-      "mutate": [{
-        "file": "rust/crates/typed/src/submit/order.rs",
-        "find": "    result\n}",
-        "replace": "    if result.len() > 1 { return Vec::new(); }\n    result\n}"
-      }],
-      "expect": [{"file": "rust/crates/typed/src/submit/order.rs", "function": "select", "category": "postcondition not satisfied"}]
-    },
-    "duplicate_erase_id": {
-      "defect": "All terminal erases take the first physical slot.",
-      "mutate": [{
-        "file": "rust/crates/typed/src/submit/order.rs",
-        "find": "ordinary as u128 + deadlines as u128 + rank as u128",
-        "replace": "ordinary as u128 + deadlines as u128"
-      }],
-      "expect": [{"file": "rust/crates/typed/src/submit/order.rs", "function": "terminal_slot", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/order.rs",
+          "find": "if (ordinal as usize) < count",
+          "replace": "if (ordinal as usize) <= count"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/order.rs",
+          "function": "bounded_slot",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

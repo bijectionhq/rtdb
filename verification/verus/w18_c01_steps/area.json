@@ -33,7 +33,6 @@
     "proof::occupancy_step::is_retained": "rust/crates/index/src/occupancy_step.rs",
     "proof::occupancy_step::is_full": "rust/crates/index/src/occupancy_step.rs",
     "proof::occupancy_step::widened": "rust/crates/index/src/occupancy_step.rs",
-    "proof::order_step::names_expiry": "rust/crates/adapter-server/src/admin/cell_operator/order_step.rs",
     "proof::order_step::names_cell": "rust/crates/adapter-server/src/admin/cell_operator/order_step.rs",
     "proof::range_step::target": "rust/crates/adapter-server/src/cell/heads/route/sealed_changes/range_step.rs",
     "proof::range_step::is_below_floor": "rust/crates/adapter-server/src/cell/heads/route/sealed_changes/range_step.rs",

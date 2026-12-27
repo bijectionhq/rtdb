@@ -683,7 +683,7 @@
       "expect": [
         {
           "file": "rust/crates/history/src/lineage/birth.rs",
-          "function": "class",
+          "function": "lineage_policy",
           "category": "postcondition not satisfied"
         }
       ]

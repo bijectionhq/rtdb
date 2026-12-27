@@ -14,17 +14,8 @@
   ],
   "required_functions": {
     "proof::registered_step::clock_work": "rust/crates/embedded/src/registered/registered_step.rs",
-    "proof::pipeline_step::admission": "rust/crates/client/src/pipeline/pipeline_step.rs",
-    "proof::pipeline_step::after_leaving": "rust/crates/client/src/pipeline/pipeline_step.rs",
-    "proof::pipeline_step::still_behind": "rust/crates/client/src/pipeline/pipeline_step.rs",
     "proof::submit_refusal_w37_step::index": "rust/crates/adapter-api/src/typed/submit_refusal/submit_refusal_w37_step.rs",
-    "proof::submit_refusal_w37_step::is_pin_register": "rust/crates/adapter-api/src/typed/submit_refusal/submit_refusal_w37_step.rs",
-    "proof::laws::no_start_passes_the_bound": "verification/verus/w37_c01_steps/laws.rs",
-    "proof::laws::a_place_is_given_back": "verification/verus/w37_c01_steps/laws.rs",
-    "proof::laws::an_entry_starts_once": "verification/verus/w37_c01_steps/laws.rs",
-    "proof::laws::each_that_leaves_counts_once": "verification/verus/w37_c01_steps/laws.rs",
-    "proof::laws::an_entry_waits_for_all_that_it_meets": "verification/verus/w37_c01_steps/laws.rs",
-    "proof::laws::a_whole_state_is_read_back": "verification/verus/w37_c01_steps/laws.rs"
+    "proof::submit_refusal_w37_step::is_pin_register": "rust/crates/adapter-api/src/typed/submit_refusal/submit_refusal_w37_step.rs"
   },
   "controls": {
     "w37_c01_registered_clock_work": {

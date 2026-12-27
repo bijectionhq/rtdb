@@ -57,23 +57,71 @@
   "controls": {
     "a_visible_fork_loses_the_hidden_prefix": {
       "defect": "The caller loses the count of hidden forks before the cursor.",
-      "mutate": [{"file":"rust/crates/adapter-server/src/cell/lifecycle/reads/fork_page_step.rs","find":"        (passed_over(named_over, trailing), 0)","replace":"        (named_over, 0)"}],
-      "expect": [{"file":"rust/crates/adapter-server/src/cell/lifecycle/reads/fork_page_step.rs","function":"count_fork","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/reads/fork_page_step.rs",
+          "find": "        (passed_over(named_over, trailing), 0)",
+          "replace": "        (named_over, 0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/reads/fork_page_step.rs",
+          "function": "count_fork",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "a_field_omits_its_value": {
       "defect": "A full field name budget hides the overflow of a nonempty payload.",
-      "mutate": [{"file":"verification/verus/w21_c04_steps/laws.rs","find":"Some(named) => size_step::grown(named, value)","replace":"Some(named) => Some(named)"}],
-      "expect": [{"file":"verification/verus/w21_c04_steps/laws.rs","function":"a_field_charges_one_tag_then_its_name_and_value","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "verification/verus/w21_c04_steps/laws.rs",
+          "find": "Some(named) => size_step::grown(named, value)",
+          "replace": "Some(named) => Some(named)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w21_c04_steps/laws.rs",
+          "function": "a_field_charges_one_tag_then_its_name_and_value",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "fork_cursor_after_the_end": {
       "defect": "The last visible name becomes a cursor even after the final batch.",
-      "mutate": [{"file":"rust/crates/adapter-server/src/cell/lifecycle/reads/fork_page_step.rs","find":"Some((count, if follows { last } else { None }))","replace":"Some((count, last))"}],
-      "expect": [{"file":"rust/crates/adapter-server/src/cell/lifecycle/reads/fork_page_step.rs","function":"finish_page","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/reads/fork_page_step.rs",
+          "find": "Some((count, if follows { last } else { None }))",
+          "replace": "Some((count, last))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/reads/fork_page_step.rs",
+          "function": "finish_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "fork_page_charges_a_hidden_suffix_twice": {
       "defect": "The cursor includes the hidden suffix in its count and the next page sees that suffix again.",
-      "mutate": [{"file":"rust/crates/adapter-server/src/cell/lifecycle/reads/fork_page_step.rs","find":"match withheld(end, named_over, trailing)","replace":"match withheld(PageEnd::Last, named_over, trailing)"}],
-      "expect": [{"file":"rust/crates/adapter-server/src/cell/lifecycle/reads/fork_page_step.rs","function":"finish_page","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/reads/fork_page_step.rs",
+          "find": "match withheld(end, named_over, trailing)",
+          "replace": "match withheld(PageEnd::Last, named_over, trailing)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/reads/fork_page_step.rs",
+          "function": "finish_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w21_c04_fork_page_takes_more": {
       "defect": "Keeps a closed answer once the list is open again.",
@@ -148,8 +196,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/catalog/pages/section_sizes/section_step.rs",
-          "find": "        RootSection::Statistics => RootPage::Statistics,\n        RootSection::TextCounts | RootSection::Globals | RootSection::OwnerCounters | RootSection::Erases\n        | RootSection::Other => RootPage::Registers,\n    }\n}\n\n#[cfg_attr",
-          "replace": "        RootSection::Statistics => RootPage::Registers,\n        RootSection::TextCounts | RootSection::Globals | RootSection::OwnerCounters | RootSection::Erases\n        | RootSection::Other => RootPage::Registers,\n    }\n}\n\n#[cfg_attr"
+          "find": "        RootSection::Statistics => RootPage::Statistics,\n        RootSection::InstantSeries | RootSection::TextCounts | RootSection::Globals | RootSection::OwnerCounters | RootSection::Erases\n        | RootSection::Other => RootPage::Registers,\n    }\n}\n\n#[cfg_attr",
+          "replace": "        RootSection::Statistics => RootPage::Registers,\n        RootSection::InstantSeries | RootSection::TextCounts | RootSection::Globals | RootSection::OwnerCounters | RootSection::Erases\n        | RootSection::Other => RootPage::Registers,\n    }\n}\n\n#[cfg_attr"
         }
       ],
       "expect": [

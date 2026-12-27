@@ -41,11 +41,10 @@ proof fn a_judgement_is_never_lost<T>(judged: T, recorded: bool)
 proof fn batches_leave_no_gap(next: u64, one: u64, other: u64, most: u64)
     requires
         one + other <= most,
-        rule_step::placed(next, one, most) is Next,
-        rule_step::placed(rule_step::placed(next, one, most)->Next_0, other, most) is Next,
+        rule_step::placed(next, one, most) matches Room::Next(mid) && rule_step::placed(mid, other, most) is Next,
     ensures
-        rule_step::placed(rule_step::placed(next, one, most)->Next_0, other, most)
-            == rule_step::placed(next, (one + other) as u64, most),
+        rule_step::placed(next, one, most) matches Room::Next(mid)
+            && rule_step::placed(mid, other, most) == rule_step::placed(next, (one + other) as u64, most),
 {
 }
 

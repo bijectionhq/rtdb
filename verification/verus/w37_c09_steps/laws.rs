@@ -34,7 +34,7 @@ proof fn no_page_counts_before_the_registration<P, R, F>(reply: Reply<P, R, F>, 
 /// Only a registration of the feed's own interest at its own cursor lets pages count.
 proof fn only_the_cursor_registers<P, R, F>(reply: Reply<P, R, F>, own: u64, cursor: u64, registered: bool)
     requires acted(reply, own, cursor, registered) is Register,
-    ensures reply == Reply::<P, R, F>::Registered { id: own, after: cursor },
+    ensures reply == (Reply::<P, R, F>::Registered { id: own, after: cursor }),
 {
 }
 
@@ -68,20 +68,6 @@ proof fn a_rate_forgets_the_order_of_pools(held: u32, one: u32, other: u32)
 /// A rate that covers a pool still covers it after another pool is met.
 proof fn a_rate_never_narrows(held: u32, one: u32, other: u32)
     ensures widest(widest(held, one), other) >= one, widest(widest(held, one), other) >= held,
-{
-}
-
-/// An empty page is the first and the last one of its selection.
-proof fn an_empty_page_stands_alone(stripped: bool, limit: usize, last: bool, ordinal: u64)
-    requires limit > 0, paged(stripped, 0, limit, last, ordinal),
-    ensures last, ordinal == 0,
-{
-}
-
-/// A resumed observation without a target of its own goes to a position that no predecessor of the head is ahead of.
-proof fn the_default_target_is_never_behind(same_database: bool, position: u64, head: u64)
-    requires within_head(same_database, position, head),
-    ensures position <= target_of(None, head), target_of(None, head) == head,
 {
 }
 

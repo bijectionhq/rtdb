@@ -37,7 +37,7 @@
         {
           "file": "rust/crates/scalar/src/murmur3/murmur3_step.rs",
           "find": "    turned.wrapping_mul(0x1b87_3593u32)\n",
-          "replace": "    turned\n"
+          "replace": "    0\n"
         }
       ],
       "expect": [

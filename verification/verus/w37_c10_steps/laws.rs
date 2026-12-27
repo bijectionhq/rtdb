@@ -1,5 +1,6 @@
 //! Composition laws for the pages of closed dependencies, the certified writers, the latency sketch and the drain gate.
 
+use crate::{cell_authority_step, drain_gate_step, sketch_step};
 use vstd::prelude::*;
 
 verus! {

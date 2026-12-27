@@ -317,8 +317,8 @@
       "mutate": [
         {
           "file": "rust/crates/history/src/audit/placed.rs",
-          "find": "            return false;\n        }\n        at += 1;",
-          "replace": "            return true;\n        }\n        at += 1;"
+          "find": "if haystack[start + at] != needle[at] { return false; }\n        at += 1;",
+          "replace": "if haystack[start + at] != needle[at] { return true; }\n        at += 1;"
         }
       ],
       "expect": [

@@ -98,7 +98,6 @@
     "proof::writer_step::erased_after_metadata_hit": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
     "proof::writer_step::removes_typed_row_deadlines": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
     "proof::laws::cut_basis_pairing_is_exclusive": "verification/verus/fold_tx_engine_steps/laws.rs",
-    "proof::laws::ledger_never_succeeds_loss": "verification/verus/fold_tx_engine_steps/laws.rs",
     "proof::laws::format_probe_rejects_short_files": "verification/verus/fold_tx_engine_steps/laws.rs",
     "proof::laws::erase_marker_is_never_held": "verification/verus/fold_tx_engine_steps/laws.rs",
     "proof::laws::restore_marker_order_partitions": "verification/verus/fold_tx_engine_steps/laws.rs",

@@ -1,5 +1,6 @@
 //! Composition laws for the bounds of a wait and the counts of an owner's partial.
 
+use crate::{partials_step, wall_gap_step};
 use vstd::prelude::*;
 
 verus! {

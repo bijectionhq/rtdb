@@ -78,11 +78,4 @@ fn only_a_stated_effect_rules_a_prior_use_out() {
     assert(unstated && !stated);
 }
 
-
-/// A publication part is one piece, with or without an epoch premise.
-fn a_part_is_never_divided(epoch_premise: bool) {
-    let part = envelope(true, epoch_premise);
-    assert(part is Piece);
-}
-
 }

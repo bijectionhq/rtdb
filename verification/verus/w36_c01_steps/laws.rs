@@ -1,5 +1,6 @@
 //! Composition laws for the pages of closed dependencies, the refused history floors and the lost pages.
 
+use crate::history_step;
 use vstd::prelude::*;
 
 verus! {

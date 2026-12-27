@@ -49,29 +49,37 @@
   "controls": {
     "second_repayment_always_keeps_the_turn": {
       "defect": "The last release retains an ordinary permit at a zero balance.",
-      "mutate": [{
-        "file": "verification/verus/byte_budget/laws.rs",
-        "find": "let next_paid = repay(&mut excess, b, &mut permit, waited);",
-        "replace": "let next_paid = repay(&mut excess, b, &mut permit, true);"
-      }],
-      "expect": [{
-        "file": "verification/verus/byte_budget/laws.rs",
-        "function": "repay_pair",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "verification/verus/byte_budget/laws.rs",
+          "find": "let next_paid = repay(&mut excess, b, &mut permit, waited);",
+          "replace": "let next_paid = repay(&mut excess, b, &mut permit, true);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/byte_budget/laws.rs",
+          "function": "repay_pair",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "swapped_repayments_skip_one_holder": {
       "defect": "The reverse order refunds the second holder alone.",
-      "mutate": [{
-        "file": "verification/verus/byte_budget/laws.rs",
-        "find": "repay_pair(funded, beyond, b, a, right, waited)",
-        "replace": "repay_pair(funded, beyond, b, 0, right, waited)"
-      }],
-      "expect": [{
-        "file": "verification/verus/byte_budget/laws.rs",
-        "function": "adjacent_repayments_commute",
-        "category": "assertion failed"
-      }]
+      "mutate": [
+        {
+          "file": "verification/verus/byte_budget/laws.rs",
+          "find": "repay_pair(funded, beyond, b, a, right, waited)",
+          "replace": "repay_pair(funded, beyond, b, 0, right, waited)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/byte_budget/laws.rs",
+          "function": "adjacent_repayments_commute",
+          "category": "assertion failed"
+        }
+      ]
     },
     "another_pending_claim_omits_its_bytes": {
       "defect": "The rival obtains a zero-byte charge even though its actual amount would overflow beside the pending claim.",
@@ -673,8 +681,8 @@
       "mutate": [
         {
           "file": "rust/crates/budget/src/memory/overdraft.rs",
-          "find": "if bytes < beyond { bytes } else { beyond }",
-          "replace": "if bytes < beyond { bytes } else if beyond > 0 { beyond - 1 } else { beyond }"
+          "find": "pub(super) fn repaid(beyond: usize, bytes: usize) -> usize {\n    if bytes < beyond { bytes } else { beyond }",
+          "replace": "pub(super) fn repaid(beyond: usize, bytes: usize) -> usize {\n    if bytes < beyond { bytes } else if beyond > 0 { beyond - 1 } else { beyond }"
         }
       ],
       "expect": [

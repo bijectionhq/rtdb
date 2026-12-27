@@ -72,54 +72,122 @@
   "controls": {
     "lru_evicts_for_a_value_that_can_never_fit": {
       "defect": "A request larger than the entire cache displaces an unrelated entry.",
-      "mutate": [{"file":"rust/crates/budget/src/lru_step.rs","find":"return Insertion::TooHeavy;","replace":"return Insertion::EvictOldest;"}],
-      "expect": [{"file":"rust/crates/budget/src/lru_step.rs","function":"insertion","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/lru_step.rs",
+          "find": "return Insertion::TooHeavy;",
+          "replace": "return Insertion::EvictOldest;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/lru_step.rs",
+          "function": "insertion",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "lru_skips_an_eviction_for_zero_weight": {
       "defect": "The check for available room omits the minimum charge.",
-      "mutate": [{"file":"rust/crates/budget/src/lru_step.rs","find":"if is_crowded(used, weight, capacity)","replace":"if is_crowded(used, requested, capacity)"}],
-      "expect": [{"file":"rust/crates/budget/src/lru_step.rs","function":"insertion","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/lru_step.rs",
+          "find": "if is_crowded(used, weight, capacity)",
+          "replace": "if is_crowded(used, requested, capacity)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/lru_step.rs",
+          "function": "insertion",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "lru_stores_a_different_charge": {
       "defect": "The charge retained with an entry differs from the charge included in the total.",
-      "mutate": [{"file":"rust/crates/budget/src/lru_step.rs","find":"charged: weight, total: used_with(used, weight)","replace":"charged: requested, total: used_with(used, weight)"}],
-      "expect": [{"file":"rust/crates/budget/src/lru_step.rs","function":"insertion","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/lru_step.rs",
+          "find": "charged: weight, total: used_with(used, weight)",
+          "replace": "charged: requested, total: used_with(used, weight)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/lru_step.rs",
+          "function": "insertion",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "lru_omits_the_admitted_weight": {
       "defect": "The reported new usage omits the admitted charge.",
-      "mutate": [{"file":"rust/crates/budget/src/lru_step.rs","find":"total: used_with(used, weight)","replace":"total: used_with(used, 0)"}],
-      "expect": [{"file":"rust/crates/budget/src/lru_step.rs","function":"insertion","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/lru_step.rs",
+          "find": "total: used_with(used, weight)",
+          "replace": "total: used_with(used, 0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/lru_step.rs",
+          "function": "insertion",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "lru_retries_with_stale_usage": {
       "defect": "An eviction releases the oldest charge but the next admission still counts it.",
-      "mutate": [{"file":"verification/verus/w24_c04_steps/laws.rs","find":"let retry = lru::insertion(left, requested, capacity);","replace":"let retry = lru::insertion(used, requested, capacity);"}],
-      "expect": [{"file":"verification/verus/w24_c04_steps/laws.rs","function":"each_eviction_moves_towards_admission","category":"assertion failed"}]
+      "mutate": [
+        {
+          "file": "verification/verus/w24_c04_steps/laws.rs",
+          "find": "let retry = lru::insertion(left, requested, capacity);",
+          "replace": "let retry = lru::insertion(used, requested, capacity);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w24_c04_steps/laws.rs",
+          "function": "each_eviction_moves_towards_admission",
+          "category": "assertion failed"
+        }
+      ]
     },
     "lru_checks_the_raw_weight": {
       "defect": "A zero-weight insertion skips eviction when the budget is full.",
-      "mutate": [{
-        "file": "verification/verus/w24_c04_steps/laws.rs",
-        "find": "lru::is_crowded(used, weight, capacity)",
-        "replace": "lru::is_crowded(used, requested, capacity)"
-      }],
-      "expect": [{
-        "file": "verification/verus/w24_c04_steps/laws.rs",
-        "function": "insertion_and_removal_balance",
-        "category": "assertion failed"
-      }]
+      "mutate": [
+        {
+          "file": "verification/verus/w24_c04_steps/laws.rs",
+          "find": "lru::is_crowded(used, weight, capacity)",
+          "replace": "lru::is_crowded(used, requested, capacity)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w24_c04_steps/laws.rs",
+          "function": "insertion_and_removal_balance",
+          "category": "assertion failed"
+        }
+      ]
     },
     "lru_removal_forgets_the_minimum_charge": {
       "defect": "Removal deducts the unadjusted request instead of the charge stored with the value.",
-      "mutate": [{
-        "file": "verification/verus/w24_c04_steps/laws.rs",
-        "find": "lru::used_without(total, weight)",
-        "replace": "lru::used_without(total, requested)"
-      }],
-      "expect": [{
-        "file": "verification/verus/w24_c04_steps/laws.rs",
-        "function": "insertion_and_removal_balance",
-        "category": "assertion failed"
-      }]
+      "mutate": [
+        {
+          "file": "verification/verus/w24_c04_steps/laws.rs",
+          "find": "lru::used_without(total, weight)",
+          "replace": "lru::used_without(total, requested)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w24_c04_steps/laws.rs",
+          "function": "insertion_and_removal_balance",
+          "category": "assertion failed"
+        }
+      ]
     },
     "w24_c04_counter_opened": {
       "defect": "Opens a meter in the first step whatever the time.",
@@ -650,18 +718,54 @@
     },
     "lru_reuses_the_exhausted_age": {
       "defect": "The last age survives compaction as the base for the next hit.",
-      "mutate": [{"file":"rust/crates/budget/src/lru_step.rs","find":"if last == u128::MAX { Some(live as u128) }","replace":"if last == u128::MAX { Some(last) }"}],
-      "expect": [{"file":"rust/crates/budget/src/lru_step.rs","function":"compact_to","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/lru_step.rs",
+          "find": "pub(super) fn compact_to(last: u128, live: usize) -> Option<u128> {\n    if last == u128::MAX { Some(live as u128) }",
+          "replace": "pub(super) fn compact_to(last: u128, live: usize) -> Option<u128> {\n    if last == u128::MAX { Some(last) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/lru_step.rs",
+          "function": "compact_to",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "lru_restarts_before_the_last_retained_entry": {
       "defect": "The next hit uses the last retained age after compaction.",
-      "mutate": [{"file":"verification/verus/w24_c04_steps/laws.rs","find":"let issued = lru::next_age(base);","replace":"let issued = base;"}],
-      "expect": [{"file":"verification/verus/w24_c04_steps/laws.rs","function":"the_next_age_stands_above_every_retained_age","category":"assertion failed"}]
+      "mutate": [
+        {
+          "file": "verification/verus/w24_c04_steps/laws.rs",
+          "find": "let issued = lru::next_age(base);",
+          "replace": "let issued = base;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w24_c04_steps/laws.rs",
+          "function": "the_next_age_stands_above_every_retained_age",
+          "category": "assertion failed"
+        }
+      ]
     },
     "lru_applies_one_rank_twice": {
       "defect": "Two retained entries get the same age after compaction.",
-      "mutate": [{"file":"verification/verus/w24_c04_steps/laws.rs","find":"let later = lru::next_age(younger as u128);","replace":"let later = lru::next_age(older as u128);"}],
-      "expect": [{"file":"verification/verus/w24_c04_steps/laws.rs","function":"compaction_preserves_the_order_of_every_pair","category":"assertion failed"}]
+      "mutate": [
+        {
+          "file": "verification/verus/w24_c04_steps/laws.rs",
+          "find": "let later = lru::next_age(younger as u128);",
+          "replace": "let later = lru::next_age(older as u128);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w24_c04_steps/laws.rs",
+          "function": "compaction_preserves_the_order_of_every_pair",
+          "category": "assertion failed"
+        }
+      ]
     },
     "w24_c04_lru_next_age": {
       "defect": "Gives two entries one age.",

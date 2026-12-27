@@ -63,30 +63,54 @@
   "controls": {
     "write_omits_receipt_namespace": {
       "defect": "Admitting an explicit visibility loses the principal's receipt namespace.",
-      "mutate": [{
-        "file": "rust/crates/database/src/transaction_step.rs",
-        "find": "(key, Some(visibility)) => Some((key, visibility)),",
-        "replace": "(_, Some(visibility)) => Some((None, visibility)),"
-      }],
-      "expect": [{"file": "rust/crates/database/src/transaction_step.rs", "function": "local_admission", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/transaction_step.rs",
+          "find": "(key, Some(visibility)) => Some((key, visibility)),",
+          "replace": "(_, Some(visibility)) => Some((None, visibility)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/transaction_step.rs",
+          "function": "local_admission",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "write_defaults_a_bound_visibility": {
       "defect": "An explicit decision uses unrestricted labels.",
-      "mutate": [{
-        "file": "rust/crates/database/src/transaction_step.rs",
-        "find": "(key, Some(visibility)) => Some((key, visibility)),",
-        "replace": "(key, Some(_)) => Some((key, unrestricted)),"
-      }],
-      "expect": [{"file": "rust/crates/database/src/transaction_step.rs", "function": "local_admission", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/transaction_step.rs",
+          "find": "(key, Some(visibility)) => Some((key, visibility)),",
+          "replace": "(key, Some(_)) => Some((key, unrestricted)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/transaction_step.rs",
+          "function": "local_admission",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "write_inherits_over_explicit": {
       "defect": "An explicit decision on a scoped write inherits the entire scope.",
-      "mutate": [{
-        "file": "rust/crates/database/src/transaction_step.rs",
-        "find": "Some(value) => ScopedVisibility::Admitted(value),",
-        "replace": "Some(_) => ScopedVisibility::FromScope(scope),"
-      }],
-      "expect": [{"file": "rust/crates/database/src/transaction_step.rs", "function": "scoped_visibility", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/transaction_step.rs",
+          "find": "Some(value) => ScopedVisibility::Admitted(value),",
+          "replace": "Some(_) => ScopedVisibility::FromScope(scope),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/transaction_step.rs",
+          "function": "scoped_visibility",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w22_c07_deadline_stated": {
       "defect": "Takes a timeout that is stated twice for one.",

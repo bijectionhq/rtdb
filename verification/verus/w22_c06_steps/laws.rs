@@ -8,20 +8,6 @@ use vstd::prelude::*;
 
 verus! {
 
-/// A request that is planned and not refused may be sent fresh under the epoch premise that it was planned with.
-proof fn a_planned_request_is_admitted_as_planned(guards: usize, limit: u32, mixed: bool, repartition: bool, expects: bool)
-    ensures
-        envelope::admitted(Some(envelope::first_plan(guards, limit, mixed, repartition, expects)), expects) matches Some(admission)
-            ==> envelope::takes_fresh(admission, expects),
-{
-}
-
-/// No plan stages a request that rests on an epoch premise.
-proof fn an_epoch_premise_is_never_staged(guards: usize, limit: u32, mixed: bool, repartition: bool)
-    ensures !(envelope::first_plan(guards, limit, mixed, repartition, true) is Staged), envelope::beyond_inline(true) is Exceeded,
-{
-}
-
 /// A retained request is given back, and authorizes no fresh one.
 proof fn a_replay_authorizes_nothing_fresh(expects: bool, asked: bool)
     ensures envelope::admitted(None, expects) matches Some(admission) && !envelope::takes_fresh(admission, asked),

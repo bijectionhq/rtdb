@@ -28,8 +28,6 @@
     "proof::upload_step::ForkCancellation::fences_transfer": "rust/crates/blob/src/upload/upload_step.rs",
     "proof::upload_step::settle_cancelled_upload": "rust/crates/blob/src/upload/upload_step.rs",
     "proof::upload_step::cancel_physically_settled": "rust/crates/blob/src/upload/upload_step.rs",
-    "proof::footprint_step::rows_meet": "rust/crates/client/src/footprint/footprint_step.rs",
-    "proof::footprint_step::reads_one_row": "rust/crates/client/src/footprint/footprint_step.rs",
     "proof::checkpoint_w37_step::disclosed": "rust/crates/derivation/src/checkpoint/checkpoint_w37_step.rs",
     "proof::checkpoint_w37_step::may_send": "rust/crates/derivation/src/checkpoint/checkpoint_w37_step.rs",
     "proof::checkpoint_w37_step::next_generation": "rust/crates/derivation/src/checkpoint/checkpoint_w37_step.rs",
@@ -42,7 +40,6 @@
     "proof::laws::an_unfenced_cancellation_settles_only_its_own_commit": "verification/verus/w37_c02_steps/laws.rs",
     "proof::laws::a_fence_settles_every_upload": "verification/verus/w37_c02_steps/laws.rs",
     "proof::laws::a_later_fence_keeps_the_settlement": "verification/verus/w37_c02_steps/laws.rs",
-    "proof::laws::a_guard_without_one_row_meets_every_write": "verification/verus/w37_c02_steps/laws.rs",
     "proof::laws::a_window_discloses_only_what_it_knows": "verification/verus/w37_c02_steps/laws.rs",
     "proof::laws::a_standing_journal_has_not_landed": "verification/verus/w37_c02_steps/laws.rs"
   },

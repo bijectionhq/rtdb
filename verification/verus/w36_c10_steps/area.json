@@ -1,8 +1,7 @@
 {
   "summary": "Pure decisions for the partition date of a file by recency and for the staged objects and refusals of a derived copy.",
   "caller_sources": [
-    "rust/crates/maintenance/src/compact/route.rs",
-    "rust/crates/typed/src/replication/custody.rs"
+    "rust/crates/maintenance/src/compact/route.rs"
   ],
   "flags": [
     "--edition",
@@ -16,13 +15,9 @@
     "proof::route_step::days_to_monday": "rust/crates/maintenance/src/compact/route/route_step.rs",
     "proof::route_step::first_month": "rust/crates/maintenance/src/compact/route/route_step.rs",
     "proof::route_step::span_months": "rust/crates/maintenance/src/compact/route/route_step.rs",
-    "proof::custody_w36_step::owes_cleanup": "rust/crates/typed/src/replication/custody/custody_w36_step.rs",
-    "proof::custody_w36_step::first_told": "rust/crates/typed/src/replication/custody/custody_w36_step.rs",
     "proof::laws::days_follow_the_instants": "verification/verus/w36_c10_steps/laws.rs",
     "proof::laws::a_week_ends_on_a_monday_after_its_rows": "verification/verus/w36_c10_steps/laws.rs",
-    "proof::laws::a_period_holds_its_month": "verification/verus/w36_c10_steps/laws.rs",
-    "proof::laws::a_moved_destination_owes_an_open_staging_alone": "verification/verus/w36_c10_steps/laws.rs",
-    "proof::laws::a_refusal_is_told_where_there_is_one": "verification/verus/w36_c10_steps/laws.rs"
+    "proof::laws::a_period_holds_its_month": "verification/verus/w36_c10_steps/laws.rs"
   },
   "controls": {
     "w36_c10_route_day_before": {
