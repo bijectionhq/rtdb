@@ -9,6 +9,12 @@ Leave the Arrow _units column empty on submission.
 EraseUnits at the family root closes the exact keys across all members.
 Reset databases when installing this format.
 
+=== Persisted fold records
+
+Reset databases written with the earlier census or register descriptors.
+The fold now records composite primary keys and omits filtered birth totals, kept fork names, held erase copies and staged side indexes.
+An ordinary open no longer admits wrapping generation floors.
+
 === Order of an upgrade
 
 Take these steps in this order.

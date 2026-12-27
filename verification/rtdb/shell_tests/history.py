@@ -4242,6 +4242,8 @@ class HistoryShellTests(ShellCase):
              "message TransactionMetadata { bytes placed_extension = 98;", "PO-1 descriptor source changed"),
             ("rust/crates/tx-contract/proto/outcome.proto", "message Mutation {\n  reserved 10, 19;",
              "message Mutation {\n  bytes placed_extension = 98;\n  reserved 10, 19;", "PO-1 descriptor source changed"),
+            ("rust/crates/fold-persisted/proto/census.proto", "repeated PersistedCensusEntry persisted = 2;",
+             "repeated PersistedCensusEntry persisted = 1;", "PO-1 descriptor source changed"),
             ("rust/crates/fold-persisted/proto/registers.proto", "message BranchTableEntry {",
              "message BranchTableEntry { bytes placed_stage = 98;", "PO-1 descriptor source changed"),
             ("rust/crates/catalog/proto/publication.proto", "    message Derivation {",

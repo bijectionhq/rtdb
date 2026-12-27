@@ -34,6 +34,18 @@ This comes from reading. Nobody opened an old database with the new build.
 | The register of the census (`rtdb.fold.CensusFoldSnapshot`) | the history of declarations is gone, and `filtered_birth` and `persisted` have the numbers 1 and 2 | The persisted pages of an earlier root would not be found |
 | The edit of the register (`rtdb.fold.CensusRegisterEdit`) | gone | A log that holds one is refused as an unknown section |
 
+**Later changes to the persisted fold.**
+The following changes supersede the filtered birth entry above and change the identities checked at an ordinary open.
+Reset databases written with the previous forms.
+
+| Record | Change | What the previous form could contain |
+|---|---|---|
+| `CensusFoldSnapshot` (`fed3e8e9556`) | Only persisted pages remain at field 2 | A filtered fork's birth totals at field 1 |
+| `RestoreEntry` and `LineageSnapshot` (`fed3e8e9556`) | Removed the kept child, the names and their count | A restore that retained a named fork |
+| `ErasureSnapshot` (`fc67ca8a07e`) | Reserved fields 7 and 9 | Copies held for an erase and their count |
+| `BranchTableEntry` (`bf8485cc5d9`) | Writes primary key columns at field 20 and drops staged side indexes at field 15 | An index declaration awaiting activation |
+| Ordinary admission inventory (`1792720c188`) | Removed `GenerationFloorSection` with the switch to opaque scope keys | A wrapping generation floor that the new inventory cannot admit |
+
 **The versions of tables.** Dependency domains are gone, and each table has a version that no definition asks for.
 
 | Record | What changed | What would happen without the refusal at the opening |
