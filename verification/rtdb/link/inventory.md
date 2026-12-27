@@ -354,7 +354,7 @@ These names come from the `lean-link` markers and `specs.json`, which register e
 | [`apply_before_observe`](areas/apply_before_observe/Equivalences.lean) | `link_may_observe` |
 | [`apply_push`](areas/apply_push/Equivalences.lean) | `link_selection_moves` |
 | [`archive_owner`](areas/archive_owner/Equivalences.lean) | `link_owns_archive`, `link_owns_counter`, `link_installed_revision` |
-| [`arrow_validity`](areas/arrow_validity/Equivalences.lean) | `link_same_arity`, `link_source_row`, `link_covers_column`, `link_complete_keys`, `link_takes_absent`, `link_needs_validity`, `link_share_offsets`, `link_inspect_tail`, `link_all_valid`, `link_exact_tail`, `link_in_inventory`, `link_omitted`, `link_decoded_exact`, `link_parent_has_nulls`, `link_selected_run` |
+| [`arrow_validity`](areas/arrow_validity/Equivalences.lean) | `link_same_arity`, `link_source_row`, `link_covers_column`, `link_complete_keys`, `link_takes_absent`, `link_parent_has_nulls`, `link_selected_run`, `link_needs_validity`, `link_share_offsets`, `link_inspect_tail`, `link_all_valid`, `link_exact_tail`, `link_in_inventory`, `link_omitted`, `link_decoded_exact` |
 | [`asked_dues`](areas/asked_dues/Equivalences.lean) | `link_relative_spec`, `link_same_founder_spec`, `link_attachment_spec`, `link_departure_spec`, `link_remote_request_spec`, `link_ended`, `link_self_end_spec`, `link_relative_permitted_spec`, `link_gone`, `link_may_review` |
 | [`audience_step`](areas/audience_step/Equivalences.lean) | `link_fork_audience_spec`, `link_reservation_pool_spec`, `link_consented`, `link_assigned`, `link_live_observation`, `link_allowed`, `link_admitted` |
 | [`basis_held`](areas/basis_held/Equivalences.lean) | `link_is_before_spec`, `link_retired_floor_spec`, `link_is_held_spec` |
@@ -374,9 +374,10 @@ These names come from the `lean-link` markers and `specs.json`, which register e
 | [`carried_marks`](areas/carried_marks/Equivalences.lean) | `link_covering` |
 | [`catalog_publish`](areas/catalog_publish/Equivalences.lean) | `link_tail_is_adjacent`, `link_erase_is_between`, `link_erase_covers_input`, `link_erase_follows_plan`, `link_erase_position_matches`, `link_erase_position_matches_split`, `link_life_contains`, `link_held_input` |
 | [`ceiling_stride`](areas/ceiling_stride/Equivalences.lean) | `link_permits`, `link_reaches`, `link_plan` |
-| [`certified_cut`](areas/certified_cut/Equivalences.lean) | `link_one_opening`, `link_settled_time`, `link_base_contents_spec`, `link_found`, `link_suffix_gap` |
+| [`cell_lifecycle`](areas/cell_lifecycle/Equivalences.lean) | `link_may_check`, `link_completion_matches`, `link_may_hold` |
+| [`certified_cut`](areas/certified_cut/Equivalences.lean) | `link_base_contents_spec`, `link_one_opening`, `link_settled_time`, `link_found`, `link_suffix_gap` |
 | [`change_posting`](areas/change_posting/Equivalences.lean) | `link_position_spec`, `link_changes_key_spec`, `link_published_spec`, `link_change_of`, `link_every_row_posted`, `link_ordered_spec`, `link_row_key_spec`, `link_is_at` |
-| [`checkpoint_readback`](areas/checkpoint_readback/Equivalences.lean) | `link_has_tail`, `link_sparse_frontier`, `link_read_frontier`, `link_top_in_space`, `link_names_publication`, `link_same_image`, `link_covered_head`, `link_admits_masking`, `link_digest_match`, `link_extent`, `link_resumable`, `link_placement`, `link_opening` |
+| [`checkpoint_readback`](areas/checkpoint_readback/Equivalences.lean) | `link_top_in_space`, `link_names_publication`, `link_same_image`, `link_covered_head`, `link_admits_masking`, `link_has_tail`, `link_sparse_frontier`, `link_read_frontier`, `link_digest_match`, `link_extent`, `link_resumable`, `link_placement`, `link_opening` |
 | [`claim_cut`](areas/claim_cut/Equivalences.lean) | `link_source`, `link_claimed`, `link_recorded` |
 | [`claim_step`](areas/claim_step/Equivalences.lean) | `link_crosses`, `link_boundary`, `link_numbered_spec`, `link_later`, `link_taken_since`, `link_resolution_spec`, `link_vacant_spec` |
 | [`client_watch`](areas/client_watch/Equivalences.lean) | `link_session_reclaimable_spec`, `link_next_identity_spec`, `link_watch_admission_spec`, `link_passes_cut_spec`, `link_event_is_usable_spec`, `link_principal_step_spec`, `link_forgets_principal_spec`, `link_lane_accepts_spec`, `link_lane_upkeep_spec`, `link_lane_after_release_spec`, `link_registration_moves_spec`, `link_registration_role_spec`, `link_lost_registration_spec`, `link_keeps_old_spec`, `link_moves_from_full_lane_spec`, `link_page_ends_registration_spec`, `link_leaving_step_spec`, `link_confirmation_batch_full_spec`, `link_confirmations_correspond_spec` |
@@ -405,7 +406,7 @@ These names come from the `lean-link` markers and `specs.json`, which register e
 | [`dated_work`](areas/dated_work/Equivalences.lean) | `link_finite_spec`, `link_request_window_spec`, `link_committed_origin_spec`, `link_fixed_expiry_spec` |
 | [`decided_once`](areas/decided_once/Equivalences.lean) | `link_remembers_log`, `link_finds_nothing` |
 | [`decimal_order`](areas/decimal_order/Equivalences.lean) | `link_decimal_order`, `link_numeral_value`, `link_text_value` |
-| [`decision_encoding`](areas/decision_encoding/Equivalences.lean) | `link_local_member_layout`, `link_oidc_member_layout`, `link_key_member_layout`, `link_commit_layout`, `link_ceiling_layout`, `link_restricted_layout`, `link_salted_layout`, `link_account_layout`, `link_oidc_layout`, `link_member_layout`, `link_pool_layout`, `link_operator_layout`, `link_address_layout`, `link_deadline_layout`, `link_cancelled_layout`, `link_applied_layout`, `link_refused_layout`, `link_statement_layout`, `link_message_layout`, `link_count_layout`, `link_framed_layout`, `link_tagged_layout`, `link_option_layout`, `link_joined_layout`, `link_many_layout`, `link_receipt_layout`, `link_lead` |
+| [`decision_encoding`](areas/decision_encoding/Equivalences.lean) | `link_receipt_layout`, `link_lead`, `link_local_member_layout`, `link_oidc_member_layout`, `link_key_member_layout`, `link_commit_layout`, `link_ceiling_layout`, `link_restricted_layout`, `link_salted_layout`, `link_account_layout`, `link_oidc_layout`, `link_member_layout`, `link_pool_layout`, `link_operator_layout`, `link_address_layout`, `link_deadline_layout`, `link_cancelled_layout`, `link_applied_layout`, `link_refused_layout`, `link_statement_layout`, `link_message_layout`, `link_count_layout`, `link_framed_layout`, `link_tagged_layout`, `link_option_layout`, `link_joined_layout`, `link_many_layout` |
 | [`dial_budget`](areas/dial_budget/Equivalences.lean) | `link_reserved_spec`, `link_names_endpoint_spec`, `link_may_dial` |
 | [`division`](areas/division/Equivalences.lean) | `link_truncates` |
 | [`due_arming`](areas/due_arming/Equivalences.lean) | `link_forward`, `link_again` |
@@ -416,9 +417,9 @@ These names come from the `lean-link` markers and `specs.json`, which register e
 | [`ended_labels`](areas/ended_labels/Equivalences.lean) | `link_part_spec`, `link_asks_history_spec`, `link_takes_unnamed_spec` |
 | [`ended_slices`](areas/ended_slices/Equivalences.lean) | `link_takes` |
 | [`entry_step`](areas/entry_step/Equivalences.lean) | `link_entry` |
-| [`epoch_step`](areas/epoch_step/Equivalences.lean) | `link_change_of`, `link_unnamed`, `link_stages`, `link_ledger_of`, `link_entry_of`, `link_advances_catalog`, `link_advances_erasure`, `link_advances_table`, `link_raise` |
+| [`epoch_step`](areas/epoch_step/Equivalences.lean) | `link_advances_catalog`, `link_advances_erasure`, `link_advances_table`, `link_raise`, `link_change_of`, `link_unnamed`, `link_stages`, `link_ledger_of`, `link_entry_of` |
 | [`equal_columns`](areas/equal_columns/Equivalences.lean) | `link_relabel`, `link_implies` |
-| [`erase_acknowledgement`](areas/erase_acknowledgement/Equivalences.lean) | `link_leaves_room`, `link_in_reserve` |
+| [`erase_acknowledgement`](areas/erase_acknowledgement/Equivalences.lean) | `link_in_reserve`, `link_leaves_room` |
 | [`erase_admission`](areas/erase_admission/Equivalences.lean) | `link_agrees_spec`, `link_resolution_deadline_spec`, `link_is_leg_live_spec`, `link_runs_from_spec`, `link_copies_match_spec`, `link_keep_copy_spec`, `link_single_step`, `link_same_order`, `link_names_member_spec`, `link_in_namespace_spec`, `link_replay_receipt_spec`, `link_unique_resolution`, `link_resolution_receipt`, `link_resolution_metadata`, `link_takes_models` |
 | [`erase_mark`](areas/erase_mark/Equivalences.lean) | `link_reaches`, `link_passes`, `link_tells`, `link_honest`, `link_enters`, `link_numbers`, `link_own_told`, `link_silent_erase` |
 | [`erase_notice`](areas/erase_notice/Equivalences.lean) | `link_shows`, `link_may_hold`, `link_may_reach` |
@@ -436,7 +437,6 @@ These names come from the `lean-link` markers and `specs.json`, which register e
 | [`family_member`](areas/family_member/Equivalences.lean) | `link_covers`, `link_linked`, `link_birth`, `link_needs_lease`, `link_full_roster`, `link_journal_roster`, `link_record_named`, `link_image_consumed`, `link_progressed`, `link_early_witness`, `link_names_member`, `link_is_purge_history`, `link_owes_progress`, `link_settled_any`, `link_holds_head`, `link_names_reservation`, `link_key_conflict`, `link_reserved_child`, `link_born_discard_spec`, `link_takes_turn`, `link_evidence_baseline`, `link_receipt_evidence`, `link_retirement_base`, `link_roster_fits`, `link_revision_step`, `link_birth_slot`, `link_observed_at`, `link_live_ancestor`, `link_increasing_heads`, `link_retired_head`, `link_visible_turn`, `link_scan_budget`, `link_resume_allowed`, `link_terminal_held`, `link_subject_position`, `link_resume_table`, `link_scan_mask`, `link_live`, `link_resumes`, `link_head_stands`, `link_history_retained`, `link_registered_root`, `link_direct_child`, `link_scan_peers`, `link_awaiting_member`, `link_latest_key_target`, `link_erase_status_is_pending`, `link_snapshot_key_matches`, `link_completes`, `link_permitted_cut` |
 | [`family_walk`](areas/family_walk/Equivalences.lean) | `link_prefix_confirmed`, `link_admits_evidence`, `link_resumes_roster` |
 | [`feed_delivery`](areas/feed_delivery/Equivalences.lean) | `link_notice_admitted`, `link_splits_generation`, `link_schema_touch_spec`, `link_same_declaration_spec`, `link_known_without_definition`, `link_scoped_window`, `link_erase_at_spec`, `link_open_window`, `link_restore_here`, `link_witness_bound`, `link_range_union`, `link_is_owed`, `link_is_within`, `link_stays_clear`, `link_is_expired`, `link_charged`, `link_native_fits`, `link_shorter_source`, `link_common_bound`, `link_closed_prefix`, `link_moves_on`, `link_within_limits`, `link_needs_drain`, `link_would_truncate`, `link_replacement_complete`, `link_replacement_empty`, `link_selection_expired`, `link_selection_omitted`, `link_delivers_rows`, `link_has_told` |
-| [`restore_marker`](areas/restore_marker/Equivalences.lean) | `link_restored_spec` |
 | [`feed_told`](areas/feed_told/Equivalences.lean) | `link_lies_through`, `link_lies_before`, `link_retained_upper`, `link_hidden_there`, `link_settled`, `link_starts_at_birth_spec`, `link_reads_batch_time_spec`, `link_position_before_spec`, `link_retain_id_spec`, `link_deleted`, `link_erased`, `link_series_named`, `link_end_told` |
 | [`finished_erase`](areas/finished_erase/Equivalences.lean) | `link_settled_prefix_spec`, `link_may_have_punctured_spec`, `link_puncture_left_spec` |
 | [`first_expiry`](areas/first_expiry/Equivalences.lean) | `link_standing`, `link_search_end_spec`, `link_within_places`, `link_range_passed`, `link_next_instant`, `link_after_examining` |
@@ -457,6 +457,7 @@ These names come from the `lean-link` markers and `specs.json`, which register e
 | [`history_policy`](areas/history_policy/Equivalences.lean) | `link_within`, `link_holds` |
 | [`hold_capture`](areas/hold_capture/Equivalences.lean) | `link_capture_children_spec`, `link_probe_issuer_spec`, `link_restore_failure_spec`, `link_stream_settles_spec` |
 | [`hold_cover`](areas/hold_cover/Equivalences.lean) | `link_shown`, `link_ordinary`, `link_header`, `link_record`, `link_erasable`, `link_key_width`, `link_identifies`, `link_attached`, `link_copy_carries` |
+| [`hosted_case`](areas/hosted_case/Equivalences.lean) | `link_requires_family_spec`, `link_features_spec` |
 | [`idle_owner`](areas/idle_owner/Equivalences.lean) | `link_idle_request_spec`, `link_idle_advance_spec`, `link_idle_retry_spec` |
 | [`iid_partition`](areas/iid_partition/Equivalences.lean) | `link_valid_path` |
 | [`image_end`](areas/image_end/Equivalences.lean) | `link_continues_spec`, `link_names_spec`, `link_follow_empty_spec` |
@@ -476,9 +477,10 @@ These names come from the `lean-link` markers and `specs.json`, which register e
 | [`key_answer`](areas/key_answer/Equivalences.lean) | `link_discloses`, `link_reads_pool`, `link_grant_permits` |
 | [`key_order`](areas/key_order/Equivalences.lean) | `link_by_rank`, `link_by_absence`, `link_directed` |
 | [`key_state`](areas/key_state/Equivalences.lean) | `link_creation_tag`, `link_destruction_tag` |
+| [`key_walk`](areas/key_walk/Equivalences.lean) | `link_directed`, `link_in_span`, `link_still_owed`, `link_disjoint_spec`, `link_open_spec`, `link_settled_spec`, `link_leaves_keys_spec`, `link_window_end_spec` |
 | [`keyed_row`](areas/keyed_row/Equivalences.lean) | `link_noted` |
 | [`keyring_edit`](areas/keyring_edit/Equivalences.lean) | `link_fresh_ordinal`, `link_edited`, `link_same_scope_spec`, `link_base_decision`, `link_swap_closed_spec`, `link_read_back_spec`, `link_wait_before_retry`, `link_accepted`, `link_installed`, `link_replacement_spec`, `link_punctured` |
-| [`label_projection`](areas/label_projection/Equivalences.lean) | `link_project`, `link_reach_spec`, `link_admits_spec` |
+| [`label_projection`](areas/label_projection/Equivalences.lean) | `link_reach_spec`, `link_admits_spec`, `link_project` |
 | [`late_writes`](areas/late_writes/Equivalences.lean) | `link_step_spec`, `link_told_spec`, `link_gone`, `link_after_failed_cut`, `link_before_cut_spec`, `link_name_spec` |
 | [`leaf_cover`](areas/leaf_cover/Equivalences.lean) | `link_settles_spec` |
 | [`lease_step`](areas/lease_step/Equivalences.lean) | `link_opener_limits`, `link_covers_arrival`, `link_has_margin`, `link_running` |
@@ -507,12 +509,12 @@ These names come from the `lean-link` markers and `specs.json`, which register e
 | [`move_order`](areas/move_order/Equivalences.lean) | `link_carry_next`, `link_route_first`, `link_route_next` |
 | [`nearest_integer`](areas/nearest_integer/Equivalences.lean) | `link_takes_next` |
 | [`neutral_annex`](areas/neutral_annex/Equivalences.lean) | `link_append_tag`, `link_read_tag` |
-| [`packet_path`](areas/packet_path/Equivalences.lean) | `link_overlap_count`, `link_path_balance`, `link_roll_visits`, `link_rejected_at`, `link_has_genesis` |
 | [`open_units`](areas/open_units/Equivalences.lean) | `link_barred` |
 | [`ordered_postings`](areas/ordered_postings/Equivalences.lean) | `link_leaves` |
 | [`ordered_selection`](areas/ordered_selection/Equivalences.lean) | `link_mirror_of`, `link_answers` |
 | [`outcome`](areas/outcome/Equivalences.lean) | `link_classify_spec`, `link_turn_spec`, `link_standing_after`, `link_withholds_spec` |
 | [`overdraft`](areas/overdraft/Equivalences.lean) | `link_needs_turn`, `link_hold_spec`, `link_repaid`, `link_keeps_turn`, `link_release_spec` |
+| [`packet_path`](areas/packet_path/Equivalences.lean) | `link_rejected_at`, `link_roll_visits`, `link_overlap_count`, `link_path_balance`, `link_has_genesis` |
 | [`page_summary`](areas/page_summary/Equivalences.lean) | `link_minimum_bound`, `link_maximum_bound`, `link_range_position_covers` |
 | [`parked_step`](areas/parked_step/Equivalences.lean) | `link_erasing`, `link_resuming`, `link_seat_priority`, `link_should_release`, `link_witnessed_spec`, `link_parked_revision_spec` |
 | [`peer_expiry`](areas/peer_expiry/Equivalences.lean) | `link_earlier_spec`, `link_wall_usable`, `link_can_bind`, `link_stands_at`, `link_tick_window`, `link_peer_window`, `link_live_peer`, `link_io_after_poll` |
@@ -549,7 +551,8 @@ These names come from the `lean-link` markers and `specs.json`, which register e
 | [`register_edit`](areas/register_edit/Equivalences.lean) | `link_cuts_kept` |
 | [`replay_start`](areas/replay_start/Equivalences.lean) | `link_replayed_from`, `link_floor_at`, `link_replay_failure_spec` |
 | [`replica_publication`](areas/replica_publication/Equivalences.lean) | `link_instant_head_spec`, `link_same_masks`, `link_answers`, `link_shows`, `link_asks` |
-| [`restore_order`](areas/restore_order/Equivalences.lean) | `link_publication_slot_spec`, `link_marked_by`, `link_same_reading`, `link_restore_target_spec`, `link_restore_marker_spec`, `link_same_family_cut`, `link_split_shape`, `link_split_lineage`, `link_split_child_spec`, `link_settlement_time_spec`, `link_order` |
+| [`restore_marker`](areas/restore_marker/Equivalences.lean) | `link_restored_spec` |
+| [`restore_order`](areas/restore_order/Equivalences.lean) | `link_publication_slot_spec`, `link_order`, `link_marked_by`, `link_same_reading`, `link_restore_target_spec`, `link_restore_marker_spec`, `link_same_family_cut`, `link_split_shape`, `link_split_lineage`, `link_split_child_spec`, `link_settlement_time_spec` |
 | [`retained_rows`](areas/retained_rows/Equivalences.lean) | `link_removed` |
 | [`retention_holds`](areas/retention_holds/Equivalences.lean) | `link_own`, `link_fence_retired_spec`, `link_need_births_spec`, `link_window_lane_spec`, `link_fence_stands`, `link_fenced`, `link_search_opening_spec`, `link_opening_held` |
 | [`retired_floor`](areas/retired_floor/Equivalences.lean) | `link_applied_erase_spec`, `link_at_target`, `link_erase_reached`, `link_past`, `link_judge_target_spec`, `link_risen`, `link_retirement_evidence_spec` |
@@ -618,7 +621,7 @@ These names come from the `lean-link` markers and `specs.json`, which register e
 | [`trie_leaf_merge`](areas/trie_leaf_merge/Equivalences.lean) | `link_ordered`, `link_leaf_le` |
 | [`trim_release`](areas/trim_release/Equivalences.lean) | `link_trim_limit`, `link_of_spec` |
 | [`typed_registry`](areas/typed_registry/Equivalences.lean) | `link_registry_key_spec`, `link_payload_spec` |
-| [`unchanged_guard`](areas/unchanged_guard/Equivalences.lean) | `link_defines`, `link_joined`, `link_puts`, `link_on_top`, `link_stands`, `link_at_basis`, `link_at_head`, `link_shown`, `link_meets`, `link_reaches`, `link_crossed`, `link_is_of_window_spec`, `link_tells_of_an_erase_spec`, `link_registry_at_spec`, `link_left_later`, `link_explained`, `link_gone`, `link_past_of`, `link_pasts`, `link_settled`, `link_dead`, `link_asked`, `link_moves`, `link_none_after`, `link_saw_nothing`, `link_none_picked`, `link_live`, `link_witness_held_spec`, `link_only_images_moved` |
+| [`unchanged_guard`](areas/unchanged_guard/Equivalences.lean) | `link_live`, `link_witness_held_spec`, `link_defines`, `link_joined`, `link_puts`, `link_on_top`, `link_stands`, `link_at_basis`, `link_at_head`, `link_shown`, `link_meets`, `link_reaches`, `link_crossed`, `link_is_of_window_spec`, `link_tells_of_an_erase_spec`, `link_registry_at_spec`, `link_left_later`, `link_explained`, `link_gone`, `link_past_of`, `link_pasts`, `link_settled`, `link_dead`, `link_asked`, `link_moves`, `link_none_after`, `link_saw_nothing`, `link_none_picked`, `link_only_images_moved` |
 | [`uncovered`](areas/uncovered/Equivalences.lean) | `link_admits` |
 | [`unread_descent`](areas/unread_descent/Equivalences.lean) | `link_holds` |
 | [`unrooted_upload`](areas/unrooted_upload/Equivalences.lean) | `link_reader_takes`, `link_still_published`, `link_over`, `link_waiting`, `link_revisit_at`, `link_sooner` |
@@ -629,10 +632,10 @@ These names come from the `lean-link` markers and `specs.json`, which register e
 | [`whole_answer`](areas/whole_answer/Equivalences.lean) | `link_count_fits`, `link_accepted`, `link_merge_sum_spec`, `link_misshapen_spec`, `link_held_or_full_spec`, `link_pages_spec`, `link_resumption_spec`, `link_page_end` |
 | [`whole_change`](areas/whole_change/Equivalences.lean) | `link_counts`, `link_defined_entry` |
 | [`window_opening`](areas/window_opening/Equivalences.lean) | `link_ended`, `link_wait`, `link_crossed` |
-| [`window_target`](areas/window_target/Equivalences.lean) | `link_offset_fits`, `link_lead_reads`, `link_lag_reads`, `link_numbers`, `link_lead_refused`, `link_run_reads`, `link_stable_order`, `link_wins_slot` |
+| [`window_target`](areas/window_target/Equivalences.lean) | `link_lead_reads`, `link_lag_reads`, `link_numbers`, `link_lead_refused`, `link_run_reads`, `link_stable_order`, `link_wins_slot`, `link_offset_fits` |
 | [`wire_evidence`](areas/wire_evidence/Equivalences.lean) | `link_section_credit`, `link_family_cursor_len_valid`, `link_read_uses_family_resume`, `link_seal_kind_admitted`, `link_strict_scan_certificate_valid`, `link_exact_seal_required`, `link_read_stream_should_stop`, `link_within_budget`, `link_one_page`, `link_same_database_spec`, `link_envelope_spec`, `link_select_cut_spec`, `link_known_opening`, `link_page_evidence_spec`, `link_primary_rows`, `link_answer_spec`, `link_after_key`, `link_cursor_shape`, `link_cursor_position_spec`, `link_read_envelope_spec`, `link_read_dependency_spec`, `link_smaller_page_spec`, `link_erased_since_basis_spec`, `link_status_spec`, `link_ordinary_bound`, `link_has_record`, `link_permits_record`, `link_permits_footprint`, `link_next_exceeds`, `link_frame_fits` |
 | [`wire_permit`](areas/wire_permit/Equivalences.lean) | `link_read_authority_spec`, `link_read_position_spec` |
-| [`witness_record`](areas/witness_record/Equivalences.lean) | `link_registration_spec`, `link_bucket_family_matches_spec`, `link_same_name_spec`, `link_certifies_cut`, `link_follows`, `link_decided_spec`, `link_winner_matches`, `link_declares`, `link_published`, `link_exposed`, `link_put_landed`, `link_same_exposure`, `link_checked_barrier`, `link_replay_mark_spec` |
+| [`witness_record`](areas/witness_record/Equivalences.lean) | `link_same_name_spec`, `link_certifies_cut`, `link_follows`, `link_decided_spec`, `link_winner_matches`, `link_declares`, `link_published`, `link_exposed`, `link_put_landed`, `link_same_exposure`, `link_checked_barrier`, `link_replay_mark_spec`, `link_registration_spec`, `link_bucket_family_matches_spec` |
 | [`witness_selection`](areas/witness_selection/Equivalences.lean) | `link_deadline_selected_spec`, `link_premise_selected_spec` |
 | [`witnessed_floor`](areas/witnessed_floor/Equivalences.lean) | `link_combine`, `link_covering` |
 | [`woken_reader`](areas/woken_reader/Equivalences.lean) | `link_first_end` |
