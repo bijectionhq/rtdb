@@ -109,7 +109,7 @@ fn the_evidence_shows_the_newest_version_also_behind_a_stationary_decision() {
     assert!(single_log(&frame, ID, 1).unwrap() > position);
 }
 
-/// Everything that is in the files below `path`. A file without bytes is a lock.
+/// Everything that is in the files below `path`. Empty lock files and 4-byte `RKX2` key-home tombstones hold no key or image.
 fn contents(path: &Path) -> BTreeSet<Vec<u8>> {
     let mut found = BTreeSet::new();
     for entry in fs::read_dir(path).unwrap() {
@@ -117,6 +117,7 @@ fn contents(path: &Path) -> BTreeSet<Vec<u8>> {
         if path.is_dir() { found.extend(contents(&path)); } else { found.insert(fs::read(path).unwrap()); }
     }
     found.remove(&Vec::new());
+    found.remove(b"RKX2".as_slice());
     found
 }
 

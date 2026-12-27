@@ -14,9 +14,9 @@ use tokio::runtime::{Builder, Runtime};
 
 use crate::{images::Roots, site::Medium};
 
-/// How long the last writer of a database has to be silent before another opening fences it. The session lock already keeps
-/// two writers apart, so this only delays an opening after a crash.
-const QUIET: Duration = Duration::from_millis(1);
+/// How long the last writer of a database has to be silent before another opening fences it. Must exceed
+/// `logkeeper-local`'s handover poll interval (`20 ms`) so a live holder can yield the keeper cleanly.
+const QUIET: Duration = Duration::from_millis(50);
 
 struct Worker(Option<Runtime>);
 
@@ -77,9 +77,15 @@ pub(crate) struct Client {
 
 impl Client {
     pub(crate) fn open(
-        medium: &Medium, key: Key32, installation: InstallationId, roots: Arc<Roots>, effects: NodePorts,
+        medium: &Medium, key: Key32, installation: InstallationId, roots: Arc<Roots>, mut effects: NodePorts,
     ) -> io::Result<Self> {
         let worker = Arc::new(Worker::start()?);
+        if matches!(medium, Medium::Directory(_)) && !effects.monotonic.parallel() {
+            // `EmbeddedConfig::new` may run outside a Tokio runtime, leaving `Host`'s handle unset so
+            // `logkeeper-local`'s handover watcher cannot spawn. Bind the host monotonic clock inside
+            // the worker's multi-threaded runtime.
+            effects.monotonic = worker.run(|| async { NodePorts::host().monotonic })?;
+        }
         let monotonic = effects.monotonic.clone();
         let mut config = LocalConfig::new(key, installation, scope()?);
         config.log = LogConfig::new(QUIET);

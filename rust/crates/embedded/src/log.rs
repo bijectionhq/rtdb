@@ -494,6 +494,8 @@ impl DecisionLog for EmbeddedLog {
         let retirement = self.images.retirement(&root, &turn)?;
         // The records do not mask one another, so no masking position is claimed.
         let checkpoint = tenure.writer.checkpoint(through, root_digest(&root.bytes), Lsn(0)).map_err(io::Error::other)?;
+        // Expose the new root to `RootFetch` before `reseal` asks the log to confirm it.
+        self.roots.stage(&root, &checkpoint);
         let tenure = self.roll(tenure, Some(checkpoint.clone()))?;
         // The head names the new root from here on.
         self.roots.hold(&root, &checkpoint);

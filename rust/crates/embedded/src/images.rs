@@ -185,6 +185,14 @@ impl Manifest {
 pub(crate) struct Roots(Mutex<Vec<FetchedRoot>>);
 
 impl Roots {
+    /// Makes `checkpoint`'s root available to `RootFetch` while keeping any earlier root until `hold` commits.
+    pub(crate) fn stage(&self, root: &Root, checkpoint: &Checkpoint) {
+        self.0.lock().push(FetchedRoot {
+            bytes: root.bytes.clone(), db: checkpoint.db.clone(), through: checkpoint.through, chain: checkpoint.chain,
+            basis: RootBasis::Checkpoint(Box::new(checkpoint.clone())),
+        });
+    }
+
     /// The root of `checkpoint`, in place of every earlier one.
     pub(crate) fn hold(&self, root: &Root, checkpoint: &Checkpoint) {
         *self.0.lock() = vec![FetchedRoot {
