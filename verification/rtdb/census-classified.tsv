@@ -5278,7 +5278,7 @@ rust/crates/cell-registers/src/records/routes/transition.rs	move_write	shell	nam
 rust/crates/cell-registers/src/records/routes/transition.rs	placed_write	shell	names the write over a settled or reserved route
 rust/crates/cell-registers/src/records/routes/transition.rs	propose_route_intent	shell	puts the intent into the slot by compare and set, and commits it
 rust/crates/cell-registers/src/records/routes/transition.rs	publication_effect	shell	builds the destination of a finished move
-rust/crates/cell-registers/src/records/routes/transition.rs	require_free_to_leave	shell	reads the generation, the attach and the name, and asks the step about them
+rust/crates/cell-registers/src/records/routes/transition.rs	require_free_to_leave	shell	Checks generation headroom with has_next, reads the birth and serving bindings for a named move and forwards them to is_bound.
 rust/crates/cell-registers/src/records/routes/transition.rs	require_local_scope	shell	asks the phase step whether the pool is in scope
 rust/crates/cell-registers/src/records/routes/transition.rs	reservation_effect	shell	builds the reservation of a birth
 rust/crates/cell-registers/src/records/routes/transition.rs	reserve_birth_act	shell	Projects the prepared fork flag for birth admission.
