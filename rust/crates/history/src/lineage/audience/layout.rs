@@ -1,7 +1,7 @@
 //! The bytes that the digest of an audience hashes.
 //!
 //! Every list follows its count and every identity is told by `rtdb_domain::tenant::layout`, so two audiences never share a
-//! string: Lean `RTDB.Cell.AudienceBytes.audience_binds`. The Verus area is `reply_inputs`.
+//! string: Lean `RTDB.Cell.AudienceBytes.audience_binds`. The Verus area `reply_inputs` supplies the hash model under `reply_inputs_model`.
 //!
 //! What a birth signs is that digest under a salt: [`under_salt`]. Lean `salted_binds` proves that whoever knows the salt
 //! still learns the audience from it.
@@ -11,14 +11,14 @@
 use rtdb_domain::tenant::layout::{Identity, put_identity};
 use rtdb_value::{framing::Framing, hash::Digest, hashing::Hashing};
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, reply_inputs_model))]
 use rtdb_domain::tenant::layout::identity_bytes;
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, reply_inputs_model))]
 use rtdb_value::{
     framing::{all, count_layout, each, each_push, joined_layout, many_layout, tagged_layout},
     hashing::sha256,
 };
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, reply_inputs_model))]
 use vstd::prelude::*;
 
 pub(super) struct Ceiling<'a> {
@@ -34,7 +34,7 @@ pub(super) enum Admits<'a> {
     Only { identities: Vec<Identity<'a>>, ceilings: Vec<Ceiling<'a>> },
 }
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, reply_inputs_model))]
 verus! {
 
 /// Bit 0 grants Erase and bit 1 grants Export.
@@ -77,7 +77,7 @@ pub(super) open spec fn admits_bytes(admits: Admits<'_>) -> Seq<u8> {
 
 } // verus!
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(ensures final(to)@ == old(to)@ + ceiling_bytes()(*ceiling)))]
+#[cfg_attr(all(verus_keep_ghost, reply_inputs_model), verus_spec(ensures final(to)@ == old(to)@ + ceiling_bytes()(*ceiling)))]
 fn put_ceiling(to: &mut Framing, ceiling: &Ceiling<'_>) {
     put_identity(to, &ceiling.identity);
     to.tag(match (ceiling.erase, ceiling.export) {
@@ -86,17 +86,17 @@ fn put_ceiling(to: &mut Framing, ceiling: &Ceiling<'_>) {
         (false, true) => 2,
         (true, true) => 3,
     });
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, reply_inputs_model))]
     proof! { assert(to@ =~= old(to)@ + ceiling_bytes()(*ceiling)); }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(ensures final(to)@ == old(to)@ + many_layout(all(items@, identity_bytes()))))]
+#[cfg_attr(all(verus_keep_ghost, reply_inputs_model), verus_spec(ensures final(to)@ == old(to)@ + many_layout(all(items@, identity_bytes()))))]
 fn put_identities(to: &mut Framing, items: &[Identity<'_>]) {
     to.count(items.len());
     let mut i = 0usize;
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, reply_inputs_model))]
     proof! { assert(to@ =~= old(to)@ + count_layout(items@.len()) + joined_layout(each(items@, identity_bytes(), 0))); }
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, reply_inputs_model), verus_spec(
         invariant
             i <= items@.len(),
             to@ == old(to)@ + count_layout(items@.len()) + joined_layout(each(items@, identity_bytes(), i as nat)),
@@ -104,24 +104,24 @@ fn put_identities(to: &mut Framing, items: &[Identity<'_>]) {
     ))]
     while i < items.len() {
         put_identity(to, &items[i]);
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(all(verus_keep_ghost, reply_inputs_model))]
         proof! {
             each_push(items@, identity_bytes(), i as nat);
             assert(to@ =~= old(to)@ + count_layout(items@.len()) + joined_layout(each(items@, identity_bytes(), i as nat + 1)));
         }
         i += 1;
     }
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, reply_inputs_model))]
     proof! { assert(to@ =~= old(to)@ + many_layout(all(items@, identity_bytes()))); }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(ensures final(to)@ == old(to)@ + many_layout(all(items@, ceiling_bytes()))))]
+#[cfg_attr(all(verus_keep_ghost, reply_inputs_model), verus_spec(ensures final(to)@ == old(to)@ + many_layout(all(items@, ceiling_bytes()))))]
 fn put_ceilings(to: &mut Framing, items: &[Ceiling<'_>]) {
     to.count(items.len());
     let mut i = 0usize;
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, reply_inputs_model))]
     proof! { assert(to@ =~= old(to)@ + count_layout(items@.len()) + joined_layout(each(items@, ceiling_bytes(), 0))); }
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, reply_inputs_model), verus_spec(
         invariant
             i <= items@.len(),
             to@ == old(to)@ + count_layout(items@.len()) + joined_layout(each(items@, ceiling_bytes(), i as nat)),
@@ -129,19 +129,19 @@ fn put_ceilings(to: &mut Framing, items: &[Ceiling<'_>]) {
     ))]
     while i < items.len() {
         put_ceiling(to, &items[i]);
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(all(verus_keep_ghost, reply_inputs_model))]
         proof! {
             each_push(items@, ceiling_bytes(), i as nat);
             assert(to@ =~= old(to)@ + count_layout(items@.len()) + joined_layout(each(items@, ceiling_bytes(), i as nat + 1)));
         }
         i += 1;
     }
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, reply_inputs_model))]
     proof! { assert(to@ =~= old(to)@ + many_layout(all(items@, ceiling_bytes()))); }
 }
 
 /// The digest of whom a database admits.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out@ == sha256(domain@ + admits_bytes(*admits))))]
+#[cfg_attr(all(verus_keep_ghost, reply_inputs_model), verus_spec(out => ensures out@ == sha256(domain@ + admits_bytes(*admits))))]
 pub(super) fn digest(domain: &[u8], admits: &Admits<'_>) -> Digest {
     let mut input = Framing::new(domain);
     match admits {
@@ -153,19 +153,19 @@ pub(super) fn digest(domain: &[u8], admits: &Admits<'_>) -> Digest {
             put_ceilings(&mut input, ceilings.as_slice());
         }
     }
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, reply_inputs_model))]
     proof! { assert(input@ =~= domain@ + admits_bytes(*admits)); }
     let bytes = input.into_bytes();
     Hashing::new(bytes.as_slice()).finish()
 }
 
 /// The digest of `hidden` that only a reader who knows `salt` can test.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out@ == sha256(domain@ + salted_layout(salt@, hidden@))))]
+#[cfg_attr(all(verus_keep_ghost, reply_inputs_model), verus_spec(out => ensures out@ == sha256(domain@ + salted_layout(salt@, hidden@))))]
 pub(super) fn under_salt(domain: &[u8], salt: &[u8; 32], hidden: &[u8]) -> Digest {
     let mut input = Framing::new(domain);
     input.fixed(salt.as_slice());
     input.fixed(hidden);
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, reply_inputs_model))]
     proof! { assert(input@ =~= domain@ + salted_layout(salt@, hidden@)); }
     let bytes = input.into_bytes();
     Hashing::new(bytes.as_slice()).finish()

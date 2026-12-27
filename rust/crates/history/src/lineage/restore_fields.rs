@@ -2,11 +2,11 @@
 //! under their own names.
 //!
 //! Each function takes the whole struct apart, without `..`, and builds the other one in the same expression.
-//! `verification/verus/told` proves each against the declarations of these records.
+//! `verification/verus/told` proves each against the declarations supplied under `told_messages`.
 
 #![allow(unexpected_cfgs)]
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, told_messages))]
 use vstd::prelude::*;
 
 use rtdb_value::coord::{Lsn, Version};
@@ -68,7 +68,7 @@ pub(super) struct ScopeRow {
     pub(super) kept_database: Option<Vec<u8>>,
 }
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, told_messages))]
 verus! {
 
 pub open spec fn version_told(at: Option<u64>) -> Option<Version> {
@@ -77,12 +77,12 @@ pub open spec fn version_told(at: Option<u64>) -> Option<Version> {
 
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == version_told(at)))]
+#[cfg_attr(all(verus_keep_ghost, told_messages), verus_spec(out => ensures out == version_told(at)))]
 fn version(at: Option<u64>) -> Option<Version> {
     match at { Some(at) => Some(Version(at)), None => None }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, told_messages), verus_spec(out => ensures
     out.cap == wire.cap, out.marker_commit_micros == wire.marker_commit_micros, out.position == version_told(wire.position),
     out.at == (match wire.at { Some(at) => Some(Lsn(at)), None => None }),
     out.root == wire.root, out.kept == wire.kept, out.scope_change == wire.scope_change,
@@ -96,7 +96,7 @@ pub(super) fn restored(wire: Restored) -> RestoredFields {
     }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, told_messages), verus_spec(out => ensures
     out.cap == Some(row.cap), out.marker_commit_micros == Some(row.marker_commit_micros), out.position == Some(row.position.0),
     out.at == Some(row.at.0), out.root == Some(row.root), out.kept == row.kept, out.scope_change == row.scope_change,
     version_told(out.previous_marker) == row.previous_marker,
@@ -109,7 +109,7 @@ pub(super) fn restored_message(row: RestoredRow) -> Restored {
     }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, told_messages), verus_spec(out => ensures
     out.database == wire.database, out.retry_digest == wire.retry_digest, out.predecessor_epoch == wire.predecessor_epoch,
     out.successor_epoch == wire.successor_epoch, out.pool == wire.pool, out.cell == wire.cell,
     out.cut_time_micros == wire.cut_time_micros, out.proof == wire.proof, out.kept_database == wire.kept_database,
@@ -121,7 +121,7 @@ pub(super) fn scope(wire: RestoreScopeChange) -> ScopeFields {
     ScopeFields { database, retry_digest, predecessor_epoch, successor_epoch, pool, cell, cut_time_micros, proof, kept_database }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, told_messages), verus_spec(out => ensures
     out.database == Some(row.database), out.retry_digest == Some(row.retry_digest),
     out.predecessor_epoch == Some(row.predecessor_epoch), out.successor_epoch == Some(row.successor_epoch),
     out.pool == Some(row.pool), out.cell == Some(row.cell), out.cut_time_micros == row.cut_time_micros,
