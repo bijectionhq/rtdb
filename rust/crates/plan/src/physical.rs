@@ -353,7 +353,7 @@ impl PhysicalOperator<'_> {
             Label::Set(SetOperator::Union) => "union-all",
             Label::Set(SetOperator::Intersect) => "intersection",
             Label::Set(SetOperator::Except) => "difference",
-            Label::Mark(arguments) => if physical_step::correlated_mark(arguments.len()) { "apply-mark-join" } else { "mark-join" },
+            Label::Mark(arguments) => physical_step::mark_name_step(arguments.len()),
         }
     }
 }
@@ -375,6 +375,14 @@ mod tests {
         assert_eq!(join.name(), "left-join");
         let apply = PhysicalOperator::Apply { arguments: &Vec::new(), kind: ApplyKind::LeftUnnest, output: &None };
         assert_eq!(apply.name(), "apply-left-join");
+        let output = i64_field(1, "mark");
+        let comparison = Expr::Literal(Value::Bool(true));
+        let mut arguments = Vec::new();
+        let mark = PhysicalOperator::Mark { arguments: &arguments, condition: &None, comparison: &comparison, output: &output };
+        assert_eq!(mark.name(), "mark-join");
+        arguments.push((0, comparison.clone()));
+        let correlated = PhysicalOperator::Mark { arguments: &arguments, condition: &None, comparison: &comparison, output: &output };
+        assert_eq!(correlated.name(), "apply-mark-join");
     }
 
     #[test]

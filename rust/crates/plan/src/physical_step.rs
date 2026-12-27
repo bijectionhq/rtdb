@@ -459,6 +459,13 @@ pub(crate) fn correlated_mark(arguments: usize) -> bool {
     arguments != 0
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out@ == if arguments == 0 { "mark-join"@ } else { "apply-mark-join"@ },
+))]
+pub(crate) fn mark_name_step(arguments: usize) -> &'static str {
+    if correlated_mark(arguments) { "apply-mark-join" } else { "mark-join" }
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;

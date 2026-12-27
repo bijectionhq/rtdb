@@ -10,10 +10,9 @@ mod edges;
 
 /// The relation over the inputs that `f` gives, which have the columns of the old ones.
 pub fn with_children(relation: &Arc<Relation>, f: impl FnMut(&Arc<Relation>) -> Result<Arc<Relation>>) -> Result<Arc<Relation>> {
-    match over_children(relation, f)? {
-        Some(node) => Ok(Arc::new(Relation::new(relation.schema().clone(), node)?)),
-        None => Ok(Arc::clone(relation)),
-    }
+    edges::parent_step(over_children(relation, f)?, || Arc::clone(relation), |node| {
+        Relation::new(relation.schema().clone(), node).map(Arc::new)
+    })
 }
 
 /// The operator of the relation over the inputs that `f` gives, or `None` where each of them is the old one.
