@@ -3,6 +3,14 @@
 extern crate self as logkeeper_contract;
 extern crate self as rtdb_value;
 
+#[path = "../../../rust/crates/value/src/big_endian.rs"]
+pub mod big_endian;
+#[path = "../../../rust/crates/value/src/framing.rs"]
+pub mod framing;
+#[path = "../../../rust/crates/value/src/record_field.rs"]
+pub mod record_field;
+#[path = "../../../rust/crates/value/src/codec.rs"]
+pub mod codec;
 #[path = "../../../rust/crates/value/src/timestamp.rs"]
 pub mod timestamp;
 #[path = "../../../rust/crates/value/src/coord/line.rs"]
@@ -27,6 +35,10 @@ mod carried {
     #[derive(Clone, Copy)]
     pub struct SegmentId(pub u128);
 
+    pub struct CellId(pub String);
+
+    impl CellId { pub fn as_str(&self) -> &str { self.0.as_str() } }
+
     #[derive(Clone, Copy)]
     pub struct ClockBounds { pub max_behind_us: u64, pub max_ahead_us: u64, pub max_rate_ppm: u32 }
 
@@ -45,7 +57,7 @@ mod carried {
     pub fn unfit_import() -> Anomaly { Anomaly(Vec::new()) }
     }
 }
-pub use carried::{ClockBounds, SegmentHeader, SegmentId};
+pub use carried::{CellId, ClockBounds, SegmentHeader, SegmentId};
 use carried::{
     extension_unsupported, malformed, misaligned, own_history, unaligned_cut, unfit_import, unheld_version, unmapped_version,
     unsupported_stream,
@@ -64,6 +76,12 @@ mod coordinates;
 mod commitment;
 #[path = "../../../rust/crates/history/src/frame_header/header.rs"]
 mod header;
+#[path = "../../../rust/crates/history/src/frame_header/decision_kind.rs"]
+mod decision_kind;
+#[path = "../../../rust/crates/history/src/frame_header/local.rs"]
+mod local;
+#[path = "../../../rust/crates/history/src/frame_header/layout.rs"]
+mod layout;
 mod frame_header {
     pub use crate::coordinates::{FrameCoordinates, FrameStream};
     pub(crate) use crate::version_line::alignment;

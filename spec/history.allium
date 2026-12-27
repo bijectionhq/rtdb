@@ -458,6 +458,14 @@
 -- Two page references with the same descriptor authenticate the same rows, so the diff reads pages in proportion to the change since the checkpoint rather than to either range.
 -- The rewind checks each checkpointed value it restores, and a key it leaves unchanged keeps its current value.
 
+-- A frame of an embedded database has a header of its own arm. It states the segment, one of the seven decision kinds or the opening of the segment, the signed distance from the log position to the version, the ordinal and the hiding digest.
+-- The distance can be negative, because decisions that leave the version unchanged also take a log position.
+-- The ordinal counts the decisions at one version behind the one that made it. A submit has ordinal 0. A register has ordinal 0 where a hold took a position, and a later one otherwise. The other five kinds always have a later one.
+-- The first frame of every embedded segment is its opening. It names the version and the ordinal that the segment begins from.
+-- Only a submit or an opening is evidence that its version was committed. A register that took a position is not, because it changed no row.
+-- Embedded segments name the reserved cell `rtdb-embedded`, and no hosted segment may. A frame whose header arm and cell disagree is refused.
+-- No version of an embedded segment is computed from a log position, so its seal bounds no version.
+
 -- The coordinate flag 0x04 is reserved, and a frame with that flag is refused before its coordinate payload is decoded.
 -- The restore or control commitment or canonical birth follows the coordinates.
 -- Base loss births and ordinary forks keep the existing Birth encoding.

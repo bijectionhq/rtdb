@@ -2,7 +2,7 @@
 //!
 //! [`super::layout`] owns the bytes. Here stands what each kind of header puts on them: a genesis its birth, a continuing
 //! frame its time and its one commitment, an idle Beacon its signed rounds in the form of [`super::idle`], and an extension
-//! exactly the bytes that were read. The Verus area is `header_image`.
+//! exactly the bytes that were read. A local header has the image of [`super::local`]. The Verus area is `header_image`.
 
 #![allow(unexpected_cfgs)]
 
@@ -17,6 +17,7 @@ use super::{
     header::{ContinuingHeader, ContinuingTime, FrameHeader, HeaderCommitment, IdleEvidence},
     idle,
     layout::{Body, Read, Sheet, read, read_front},
+    local::{self, LocalRead},
 };
 use crate::lineage::Birth;
 
@@ -79,13 +80,15 @@ pub open spec fn says(header: FrameHeader, sheet: Sheet<'_>) -> bool {
         FrameHeader::Genesis { segment, birth, .. } =>
             segment.0 == sheet.segment && (sheet.body matches Body::Genesis(bytes) && born(birth, bytes@)),
         FrameHeader::Continuing(next) => next.segment.0 == sheet.segment && follows(next, sheet.body),
-        FrameHeader::Extension { .. } => false,
+        FrameHeader::Local(_) | FrameHeader::Extension { .. } => false,
     }
 }
 
 /// `bytes` are the image of `header`. An extension has the bytes that were read.
 pub open spec fn written(header: FrameHeader, bytes: Seq<u8>) -> bool {
-    if header.readable() {
+    if let FrameHeader::Local(next) = header {
+        next.image() == bytes
+    } else if header.readable() {
         exists|sheet: Sheet<'_>| #[trigger] says(header, sheet) && sheet.admitted() && sheet.image() == bytes
     } else {
         header.envelope() == Some(bytes)
@@ -228,6 +231,7 @@ impl FrameHeader {
     pub fn encode(&self) -> Result<Vec<u8>> {
         match self {
             Self::Continuing(next) => next.encode(),
+            Self::Local(next) => Ok(next.encode()),
             Self::Genesis { segment, birth, coordinates, digest } => {
                 let line = match coordinates.require_aligned() {
                     Ok(line) => line,
@@ -266,6 +270,11 @@ impl FrameHeader {
         out is Err ==> refused(encoded@),
     ))]
     pub fn decode(encoded: &[u8]) -> Result<Self> {
+        match local::read(encoded) {
+            LocalRead::Header(header) => return Ok(Self::Local(header)),
+            LocalRead::Malformed => return Err(super::malformed()),
+            LocalRead::Other => {}
+        }
         let sheet = match read(encoded, super::CONTINUING_FRAME_HEADER_MAX_BYTES) {
             Some(Read::Sheet(sheet)) => sheet,
             Some(Read::Extension(front)) => {

@@ -1,7 +1,8 @@
 //! What a frame's public header says to a reader who holds nothing else of the frame.
 //!
-//! The three kinds of header say different things. A genesis has a birth and no time. A continuing frame has at most one
-//! time, and the lower bound of an idle Beacon is no commit time. An extension has a segment and a digest: whoever does not
+//! The kinds of header say different things. A genesis has a birth and no time. A continuing frame has at most one
+//! time, and the lower bound of an idle Beacon is no commit time. A frame of an embedded database's log has its decision's kind
+//! and no time. An extension has a segment and a digest: whoever does not
 //! interpret it is refused what it holds, and is never told that it holds nothing. The Verus area is `signed_header`.
 
 #![allow(unexpected_cfgs)]
@@ -11,11 +12,11 @@ use std::collections::BTreeMap;
 use logkeeper_contract::{ClockBounds, Lsn, SegmentHeader, SegmentId};
 use rtdb_value::{error::Result, timestamp::Timestamp};
 
-use super::{commitment::{self, Commitment}, coordinates::{FrameAddress, FrameCoordinates}, idle::IdleRound};
+use super::{commitment::{self, Commitment}, coordinates::{FrameAddress, FrameCoordinates}, idle::IdleRound, local::LocalHeader};
 use crate::lineage::Birth;
 
 #[cfg(verus_keep_ghost)]
-use super::{commitment::{named, recorded}, coordinates::has_own_number};
+use super::{commitment::{named, recorded}, coordinates::has_own_number, decision_kind::DecisionKind, local::LocalPlace};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -40,6 +41,8 @@ pub enum FrameHeader {
         digest: [u8; 32],
     },
     Continuing(ContinuingHeader),
+    /// A frame in the log of an embedded database.
+    Local(LocalHeader),
     /// The original signed v10 envelope. Its owner interprets the opaque bytes.
     Extension { tag: u8, digest: [u8; 32], bytes: ExtensionBytes },
 }
@@ -103,6 +106,7 @@ impl FrameHeader {
         match self {
             Self::Genesis { coordinates, .. } => Some(coordinates),
             Self::Continuing(next) => Some(next.coordinates),
+            Self::Local(next) => Some(next.line()),
             Self::Extension { .. } => None,
         }
     }
@@ -126,6 +130,7 @@ impl FrameHeader {
             Self::Genesis { digest, .. } => digest@,
             Self::Extension { digest, .. } => digest@,
             Self::Continuing(next) => next.digest@,
+            Self::Local(next) => next.hides()@,
         }
     }
 
@@ -133,6 +138,7 @@ impl FrameHeader {
         match self {
             Self::Genesis { segment, .. } => segment,
             Self::Continuing(next) => next.segment,
+            Self::Local(next) => next.on_segment(),
             Self::Extension { bytes, .. } => bytes.segment,
         }
     }
@@ -244,7 +250,7 @@ impl FrameHeader {
     pub fn extension_bytes(&self) -> Option<&[u8]> {
         match self {
             Self::Extension { bytes, .. } => Some(bytes.encoded.as_slice()),
-            Self::Genesis { .. } | Self::Continuing(_) => None,
+            Self::Genesis { .. } | Self::Continuing(_) | Self::Local(_) => None,
         }
     }
 
@@ -254,7 +260,7 @@ impl FrameHeader {
     pub fn birth(&self) -> Option<Birth> {
         match self {
             Self::Genesis { birth, .. } => Some(*birth),
-            Self::Continuing(_) | Self::Extension { .. } => None,
+            Self::Continuing(_) | Self::Local(_) | Self::Extension { .. } => None,
         }
     }
 
@@ -266,7 +272,23 @@ impl FrameHeader {
         match self {
             Self::Genesis { coordinates, .. } => Ok(*coordinates),
             Self::Continuing(header) => Ok(header.coordinates),
+            Self::Local(header) => Ok(header.coordinates()),
             Self::Extension { .. } => Err(super::extension_unsupported()),
+        }
+    }
+
+    /// Whether the frame shows that the version it stands at was committed. In a hosted log every frame has a version of its
+    /// own. In the log of an embedded database a stationary decision stands at a version that another frame made.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out ==> self.readable(),
+        self matches Self::Local(next) ==> out == (next.at_place() is Opening
+            || next.at_place() == LocalPlace::Decision(DecisionKind::Submit)),
+    ))]
+    pub fn witnesses_version(&self) -> bool {
+        match self {
+            Self::Genesis { .. } | Self::Continuing(_) => true,
+            Self::Local(header) => header.witnesses_version(),
+            Self::Extension { .. } => false,
         }
     }
 
@@ -287,6 +309,7 @@ impl FrameHeader {
             Self::Genesis { digest, .. } => digest,
             Self::Extension { digest, .. } => digest,
             Self::Continuing(next) => next.digest,
+            Self::Local(next) => next.hides(),
         }),
     ))]
     pub fn digest(&self) -> [u8; 32] {
@@ -294,6 +317,7 @@ impl FrameHeader {
             Self::Genesis { digest, .. } => *digest,
             Self::Extension { digest, .. } => *digest,
             Self::Continuing(header) => header.digest,
+            Self::Local(header) => header.digest(),
         }
     }
 
@@ -302,7 +326,7 @@ impl FrameHeader {
     pub fn decision_digest(&self) -> Option<[u8; 32]> {
         match self {
             Self::Continuing(header) => header.decision_digest(),
-            Self::Genesis { .. } | Self::Extension { .. } => None,
+            Self::Genesis { .. } | Self::Local(_) | Self::Extension { .. } => None,
         }
     }
 
@@ -312,7 +336,7 @@ impl FrameHeader {
     ))]
     pub fn restore_digest(&self) -> Result<Option<[u8; 32]>> {
         match self {
-            Self::Genesis { .. } => Ok(None),
+            Self::Genesis { .. } | Self::Local(_) => Ok(None),
             Self::Continuing(header) => Ok(header.restore_digest()),
             Self::Extension { .. } => Err(super::extension_unsupported()),
         }
@@ -326,7 +350,7 @@ impl FrameHeader {
     ))]
     pub fn system_time(&self) -> Result<Option<Timestamp>> {
         match self {
-            Self::Genesis { .. } => Ok(None),
+            Self::Genesis { .. } | Self::Local(_) => Ok(None),
             Self::Continuing(header) => Ok(header.system_time()),
             Self::Extension { .. } => Err(super::extension_unsupported()),
         }
@@ -350,6 +374,7 @@ impl FrameHeader {
         match self {
             Self::Genesis { segment, .. } => *segment,
             Self::Continuing(next) => next.segment,
+            Self::Local(next) => next.segment(),
             Self::Extension { bytes, .. } => bytes.segment,
         }
     }

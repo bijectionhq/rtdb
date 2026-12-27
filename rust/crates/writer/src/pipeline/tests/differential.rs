@@ -244,7 +244,7 @@ pub fn hex(bytes: &[u8]) -> String {
 pub fn kind_name(header: &FrameHeader) -> String {
     match header {
         FrameHeader::Genesis { .. } => "Control".into(),
-        FrameHeader::Extension { .. } => panic!("unexpected extension in the single-log golden"),
+        FrameHeader::Local(_) | FrameHeader::Extension { .. } => panic!("unexpected header in the single-log golden"),
         FrameHeader::Continuing(next) => match next.time {
             ContinuingTime::Untimed => "Control".into(),
             ContinuingTime::Idle(_) => "Idle".into(),
@@ -257,7 +257,7 @@ pub fn kind_name(header: &FrameHeader) -> String {
 pub fn recorded_micros(header: &FrameHeader) -> i64 {
     match header {
         FrameHeader::Genesis { .. } => 0,
-        FrameHeader::Extension { .. } => panic!("unexpected extension in the single-log golden"),
+        FrameHeader::Local(_) | FrameHeader::Extension { .. } => panic!("unexpected header in the single-log golden"),
         FrameHeader::Continuing(next) => match next.time {
             ContinuingTime::Committed(time) => time.0,
             ContinuingTime::Untimed | ContinuingTime::Idle(_) => 0,
@@ -522,7 +522,7 @@ pub async fn capture(workload: &Workload) -> Result<Json> {
                 }
                 _ => panic!("{}: unexpected timed frame at {position}", workload.name),
             },
-            FrameHeader::Extension { .. } => panic!("{}: unexpected extension at {position}", workload.name),
+            FrameHeader::Local(_) | FrameHeader::Extension { .. } => panic!("{}: unexpected header at {position}", workload.name),
         }
         let mut envelope = b"RTDB-RECORD\x03".to_vec();
         envelope.extend((golden.len() as u32).to_be_bytes());

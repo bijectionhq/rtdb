@@ -8,7 +8,12 @@
     "rust/crates/tx/src/log_entry.rs",
     "rust/crates/tx/src/replay.rs"
   ],
+  "macros": [
+    "codec-derive"
+  ],
   "flags": [
+    "--edition",
+    "2024",
     "--no-external-by-default"
   ],
   "required_functions": {

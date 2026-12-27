@@ -1,6 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
 // A derived codec names its traits through the crate that owns them.
+extern crate self as rtdb_history;
 extern crate self as rtdb_value;
 
 #[path = "../../../rust/crates/value/src/big_endian.rs"]
@@ -34,6 +35,9 @@ pub mod conflict_header;
 pub mod census_cursor;
 #[path = "../../../rust/crates/typed/src/text/stored.rs"]
 pub mod posting_suffix;
+#[path = "../../../rust/crates/history/src/frame_header/decision_kind.rs"]
+pub mod decision_kind;
+pub mod frame_header { pub use crate::decision_kind::DecisionKind; }
 #[path = "../../../rust/crates/typed-memory/src/durable/stored.rs"]
 pub mod durable_headers;
 #[path = "../../../rust/crates/typed-memory/src/memory/family/stored.rs"]

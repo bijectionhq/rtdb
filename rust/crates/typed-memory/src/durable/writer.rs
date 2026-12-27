@@ -3,7 +3,7 @@
 use std::{collections::BTreeMap, io, sync::Arc};
 use rtdb_typed::{purge::ErasureState, submit::{Evidence, Head}};
 use bincode::Options as _;
-use rtdb_history::history_pin::RaisedFloor;
+use rtdb_history::{frame_header::DecisionKind, history_pin::RaisedFloor};
 use rtdb_value::codec::{image, read_image};
 use rtdb_typed::{generation_floor::GenerationLease, reservation::Order, submit::PreparedSubmission};
 use rtdb_value::{
@@ -13,7 +13,7 @@ use rtdb_value::{
 
 use crate::memory::{DecidedSubmit, MemoryDatabase, MemoryRead, SubmitOrder};
 use super::{Directory, Stamp, invalid, wal::{FinishError, Log, Medium, Stop}};
-use super::stored::{DecisionKind, InvalidDecision, checked_kind};
+use super::stored::{InvalidDecision, checked_kind};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod writer_step;

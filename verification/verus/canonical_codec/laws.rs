@@ -179,7 +179,7 @@ pub fn each_record_reads_back(
     header: &ConflictHeader, cursor: &CursorHeader, memo: &Memo, root: &BirthRoot, birth: &FamilyBirth,
     posting: &crate::posting_suffix::PostingSuffix,
     checkpoint: &crate::durable_headers::CheckpointHeader, frame: &crate::durable_headers::FrameHeader,
-    decision: &crate::durable_headers::DecisionKind,
+    decision: &crate::decision_kind::DecisionKind,
 ) {
     a_written_record_reads_back(declaration);
     a_written_record_reads_back(custody);

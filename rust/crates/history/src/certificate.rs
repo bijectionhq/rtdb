@@ -10,7 +10,9 @@
 
 //!
 //! Single-log evidence (CR5) is the anchor frame at `v` under its Exact seal, which must not carry `PLACED`: a placed
-//! database's answer never reaches a client as single-log evidence.
+//! database's answer never reaches a client as single-log evidence. In the log of an embedded database several frames stand at
+//! one version, and only the one that made it, or that a segment begins with, shows that it was committed. The signed header
+//! says which, so the judge needs no body.
 
 #![allow(unexpected_cfgs)]
 
@@ -27,7 +29,7 @@ use rtdb_domain::{cell::CellRange};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-use crate::frame_header::{FrameCoordinates, FrameHeader, FrameOpening};
+use crate::frame_header::{FrameCoordinates, FrameHeader, FrameOpening, is_local_cell};
 use crate::writer_evidence::authenticate_frame;
 
 /// The most bytes of a segment genesis a verifier decodes from a reply. A genesis holds its members, one certified writer
@@ -141,9 +143,15 @@ impl CertifiedSegment {
     /// The last position before the segment's first.
     pub fn opened_after(&self) -> u64 { self.0.predecessor_end().0 }
 
+    fn require_hosted(&self) -> Result<(), Invalid> {
+        if is_local_cell(&self.0.db.cell) { Err(Invalid::Downgrade) } else { Ok(()) }
+    }
+
     /// Versions that the end of the batch `seal` signs and the commit signed with it have reached at least. A seal names log
-    /// positions, and a version is never below its position. [`Self::signed_versions`] gives the versions themselves.
+    /// positions, and in a hosted log a version is never below its position. [`Self::signed_versions`] gives the versions
+    /// themselves. The log of an embedded database has versions below their positions, so its seal gives no floor.
     pub fn signed_version_floor(&self, seal: &[u8]) -> Result<(Version, Version), Invalid> {
+        self.require_hosted()?;
         let seal = BatchSeal::decode(seal).ok_or(Invalid::Malformed)?;
         crate::writer_evidence::VerifiedSeal::verify(&self.0, &seal).map_err(|_| Invalid::Seal)?;
         let lowest = FrameCoordinates::default();
@@ -152,11 +160,12 @@ impl CertifiedSegment {
     }
 
     /// The versions of the end of the batch `seal` signs and of the commit signed with it. The other arguments
-    /// open one frame of that batch. A log keeps one distance between its positions and its versions, so the frame's header
-    /// states it for both.
+    /// open one frame of that batch. A hosted log keeps one distance between its positions and its versions, so the frame's
+    /// header states it for both. The log of an embedded database keeps none, and its segments are refused.
     pub fn signed_versions<S: AsRef<[u8]>>(
         &self, seal: &[u8], header: &[u8], record_leaf: &[u8], batch_index: u64, siblings: &[S],
     ) -> Result<(Version, Version), Invalid> {
+        self.require_hosted()?;
         let seal = BatchSeal::decode(seal).ok_or(Invalid::Malformed)?;
         let (opening, path) = decode_opening(header, record_leaf, batch_index, siblings, FrameHeader::decode)?;
         let opened = SealedFrame { genesis: self.0.clone(), seal, opening, path }.verified_opening()?;
@@ -318,8 +327,9 @@ impl SealedFrame {
     pub fn open(&self) -> Result<OpenedFrame, Invalid> {
         let at = self.authenticate()?;
         let header = self.opening.header.clone();
+        if is_local_cell(&self.genesis.db.cell) != matches!(header, FrameHeader::Local(_)) { return Err(Invalid::Identity); }
         match &header {
-            FrameHeader::Continuing(_) => {}
+            FrameHeader::Continuing(_) | FrameHeader::Local(_) => {}
             FrameHeader::Extension { .. } => return Err(Invalid::FrameExtensionUnsupported),
             FrameHeader::Genesis { birth, .. } => self.require_birth_place(*birth)?,
         }
@@ -508,14 +518,15 @@ pub fn judge(
     }
 }
 
-/// CR5: single-log evidence is home's frame of `database` at `v`, and never a placed one.
+/// CR5: single-log evidence is home's frame of `database` at `v`, and never a placed one. A stationary decision of an embedded
+/// database stands at `v` and does not show that `v` was committed, so it is refused.
 pub fn single_log(frame: &SealedFrame, database: [u8; 16], v: u64) -> Result<u64, Invalid> {
     open_single_log(frame, database, v).map(|opened| opened.at)
 }
 
 fn open_single_log(frame: &SealedFrame, database: [u8; 16], v: u64) -> Result<OpenedFrame, Invalid> {
     let opened = frame.open()?;
-    if opened.database != database || opened.version != v {
+    if opened.database != database || opened.version != v || !opened.header.witnesses_version() {
         return Err(Invalid::SingleLog);
     }
     Ok(opened)
@@ -594,17 +605,17 @@ mod tests {
     };
     use rtdb_domain::cell::CellRange;
     use rtdb_value::{
-        coord::{HOME_OWNER, Lsn as HomeLsn},
+        coord::{HOME_OWNER, Lsn as HomeLsn, Version},
         timestamp::Timestamp,
     };
 
     use super::{
-        ClientState, CutEvidence, Invalid, ReadKind, SealedFrame, Selection, SingleLogTimeWitness,
+        CertifiedSegment, ClientState, CutEvidence, Invalid, ReadKind, SealedFrame, Selection, SingleLogTimeWitness,
         Verdict, judge, single_log, verify_single_log_owner_cut,
     };
     use crate::frame_header::{
-        ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, FrameOpening,
-        HeaderCommitment, IdleRound,
+        ContinuingHeader, ContinuingTime, DecisionKind, FrameCoordinates, FrameHeader, FrameOpening,
+        HeaderCommitment, IdleRound, LOCAL_CELL, LocalHeader, LocalPlace,
     };
 
     struct TestKeeper {
@@ -1743,5 +1754,80 @@ mod tests {
         assert_eq!(foreign_frame.open().map(|opened| opened.database), Ok((db_u128 + 1).to_be_bytes()));
         assert_eq!(single_log(&foreign_frame, database, at.0), Err(Invalid::SingleLog));
         assert_eq!(single_log(&original, database, at.0 + 1), Err(Invalid::SingleLog));
+    }
+
+    fn local_genesis(db_u128: u128, signer: &Signer) -> SegmentGenesis {
+        let verifier = TestVerifier::standard();
+        let mut members = verifier.members();
+        members.truncate(1);
+        let mut genesis = test_genesis(db_u128, Lsn(1), Lsn(1000), 1, signer, members);
+        genesis.db.cell = CellId::new(LOCAL_CELL).unwrap();
+        genesis
+    }
+
+    fn local_header(segment: SegmentId, at: Lsn, version: u64, ordinal: u32, place: LocalPlace) -> FrameHeader {
+        FrameHeader::Local(LocalHeader::new(segment, at, Version(version), ordinal, place, [0x88; 32]).unwrap())
+    }
+
+    #[test]
+    fn a_stationary_decision_is_no_evidence_of_the_version_it_stands_at() {
+        let database = 7u128.to_be_bytes();
+        let signer = Signer::from_seed(&[11u8; 32]);
+        let genesis = local_genesis(7, &signer);
+        let (at, version) = (Lsn(9), 4);
+        let frame = |place, ordinal| seal_frame(&genesis, &signer, at, local_header(genesis.id(), at, version, ordinal, place));
+
+        let submit = frame(LocalPlace::Decision(DecisionKind::Submit), 0);
+        assert_eq!(single_log(&submit, database, version), Ok(at.0));
+        assert_eq!(single_log(&submit, database, at.0), Err(Invalid::SingleLog));
+        let opening = frame(LocalPlace::Opening, 5);
+        assert_eq!(single_log(&opening, database, version), Ok(at.0));
+
+        for kind in [
+            DecisionKind::Register, DecisionKind::Answers, DecisionKind::Firing, DecisionKind::Collection,
+            DecisionKind::Witness, DecisionKind::Publication,
+        ] {
+            let stationary = frame(LocalPlace::Decision(kind), 1);
+            assert_eq!(stationary.open().map(|opened| opened.version), Ok(version));
+            assert_eq!(single_log(&stationary, database, version), Err(Invalid::SingleLog));
+            let evidence = CutEvidence::SingleLog { frame: Box::new(stationary) };
+            let judged = judge(
+                &evidence, database, version, &default_selection(), &ReadKind::Exact, &mut ClientState::default(), None,
+            );
+            assert_eq!(judged, Err(Invalid::SingleLog));
+        }
+
+        let mut relabelled = frame(LocalPlace::Decision(DecisionKind::Register), 1);
+        relabelled.opening.header = submit.opening.header.clone();
+        assert_eq!(single_log(&relabelled, database, version), Err(Invalid::Seal));
+    }
+
+    #[test]
+    fn a_header_of_one_kind_of_log_is_refused_in_a_segment_of_the_other() {
+        let signer = Signer::from_seed(&[11u8; 32]);
+        let (local, hosted) = (local_genesis(7, &signer), test_genesis(
+            7, Lsn(1), Lsn(1000), 1, &signer, TestVerifier::standard().members(),
+        ));
+        let at = Lsn(3);
+        let submit = |genesis: &SegmentGenesis| local_header(genesis.id(), at, 3, 0, LocalPlace::Decision(DecisionKind::Submit));
+        assert_eq!(seal_frame(&hosted, &signer, at, submit(&hosted)).open(), Err(Invalid::Identity));
+        assert_eq!(seal_frame(&local, &signer, at, untimed_header(local.id())).open(), Err(Invalid::Identity));
+    }
+
+    #[test]
+    fn the_seal_of_an_embedded_segment_bounds_no_version() {
+        let signer = Signer::from_seed(&[11u8; 32]);
+        let genesis = local_genesis(7, &signer);
+        let at = Lsn(9);
+        let header = local_header(genesis.id(), at, 9, 0, LocalPlace::Decision(DecisionKind::Submit));
+        let frame = seal_frame(&genesis, &signer, at, header);
+        let segment = CertifiedSegment(genesis);
+        let seal = frame.seal.bytes();
+        assert_eq!(segment.signed_version_floor(&seal), Err(Invalid::Downgrade));
+        let header = frame.opening.header.encode().unwrap();
+        assert_eq!(
+            segment.signed_versions::<[u8; 32]>(&seal, &header, &frame.opening.record_leaf, 0, &[]),
+            Err(Invalid::Downgrade),
+        );
     }
 }

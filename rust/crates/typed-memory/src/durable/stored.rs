@@ -2,6 +2,7 @@
 
 #![allow(unexpected_cfgs)]
 
+use rtdb_history::frame_header::DecisionKind;
 use rtdb_value::codec::{CanonicalCodec, ImageError};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
@@ -37,25 +38,6 @@ pub struct FamilyDeltaSize {
 pub struct FamilyDeltaRun {
     pub source: [u8; 4],
     pub count: [u8; 4],
-}
-
-/// This byte precedes the five borrowed fields of a journal decision.
-#[derive(Clone, Copy, CanonicalCodec)]
-pub enum DecisionKind {
-    #[codec(tag = 1)]
-    Submit,
-    #[codec(tag = 2)]
-    Register,
-    #[codec(tag = 3)]
-    Answers,
-    #[codec(tag = 4)]
-    Firing,
-    #[codec(tag = 5)]
-    Collection,
-    #[codec(tag = 6)]
-    Witness,
-    #[codec(tag = 7)]
-    Publication,
 }
 
 pub enum InvalidDecision {

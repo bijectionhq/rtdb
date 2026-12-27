@@ -93,7 +93,11 @@ impl RestoredRecordOpening {
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod coordinates;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod decision_kind;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod header;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod local;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod placement;
 mod plain_commitment;
@@ -103,7 +107,9 @@ mod restored_opening_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod version_line;
 pub use coordinates::{FrameAddress, FrameCoordinates, FrameStream};
+pub use decision_kind::DecisionKind;
 pub use header::{ContinuingHeader, ContinuingTime, ExtensionBytes, FrameHeader, HeaderCommitment, IdleEvidence};
+pub use local::{LOCAL_CELL, LocalHeader, LocalPlace, is_local_cell};
 pub(crate) use placement::open_receipt;
 pub(crate) use version_line::alignment;
 
@@ -249,7 +255,7 @@ impl FrameHeader {
     pub fn idle_rounds(&self) -> &[IdleRound] {
         match self {
             Self::Continuing(next) => &next.idle_rounds,
-            Self::Genesis { .. } | Self::Extension { .. } => &[],
+            Self::Genesis { .. } | Self::Local(_) | Self::Extension { .. } => &[],
         }
     }
 
