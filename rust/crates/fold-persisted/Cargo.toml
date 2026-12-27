@@ -77,6 +77,7 @@ protoc-bin-vendored.workspace = true
 sha2.workspace = true
 
 [dev-dependencies]
+rtdb-effects = { workspace = true, features = ["deterministic"] }
 rtdb-recovery-proof.workspace = true
 rtdb-file-rewrite.workspace = true
 logkeeper-contract.workspace = true

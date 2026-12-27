@@ -11443,3 +11443,6 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
 
 - **test(budget): guard shared overdraft ownership and replay reservations (unverified)**
   Owes erasure-removal forwarding and mutation checks against the shared root queue, budget turn cancellation tests, and the session_values proof without the retired format import.
+
+- **test(fold-persisted): exercise root deadlines on the injected clock (unverified)**
+  Owes the supplied-clock regression and durable_roots fetch tests with locked dependencies.

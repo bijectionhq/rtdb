@@ -229,6 +229,22 @@ mod tests {
     use super::*;
     use crate::durable_roots::{checkpoint_cut, put_birth_root, tests::births};
 
+    #[test]
+    fn the_supplied_clock_bounds_a_stalled_fetch_and_does_not_delay_a_ready_one() {
+        use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
+
+        let runtime = DeterministicEffects::new(Seed(1), FaultPlan::empty()).unwrap();
+        let effects = runtime.effects();
+        let clock = effects.monotonic().as_ref();
+        runtime.block_on(async {
+            let start = clock.now();
+            assert_eq!(bounded(clock, std::future::ready(7)).await, Ok(7));
+            assert_eq!(clock.now(), start);
+            assert_eq!(bounded(clock, std::future::pending::<()>()).await, Err(()));
+            assert!(clock.now().saturating_duration_since(start) >= READ_BOUND);
+        });
+    }
+
     async fn refused(roots: &dyn RootReadBack, db: &DbRef, cut: SealedCut) -> Refusal {
         ProvenRoot::read_back(roots, db, cut).await.unwrap_err()
     }
