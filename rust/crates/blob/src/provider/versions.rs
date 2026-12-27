@@ -1,10 +1,14 @@
 //! A version cursor stays with its provider. Only retirement can delete a listed version.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod versions_w51_step;
+
 use std::{collections::BTreeSet, ops::Range, sync::Arc};
 
 use async_trait::async_trait;
 use bijection_object_store::{VersionCursor, VersionDeletion, VersionedObjects};
 use bytes::Bytes;
 use rtdb_value::position::{ObjectNamespace, PhysicalObjectVersion};
+use versions_w51_step::Placement;
 
 use super::{Driver, Provider, failure};
 use crate::{
@@ -80,34 +84,51 @@ impl VersionInventory for Inventory {
     }
 }
 
+#[derive(Default)]
+struct RetirementTargets {
+    seen: BTreeSet<(String, String)>,
+    older: Vec<String>,
+    current: Option<String>,
+}
+
+impl RetirementTargets {
+    fn record(
+        &mut self, key: &str, name: String, version: String, latest: Option<bool>,
+        check_selector: impl FnOnce(&str) -> Result<()>,
+    ) -> Result<()> {
+        let in_prefix = name.starts_with(key);
+        let fresh = in_prefix && self.seen.insert((name.clone(), version.clone()));
+        let selected = versions_w51_step::select_target(in_prefix, name == key, fresh)
+            .map_err(|()| Error::InvalidInventory { key: name })?;
+        if !selected { return Ok(()); }
+        check_selector(&version)?;
+        match versions_w51_step::placement(latest, self.current.is_some()) {
+            Placement::Older => self.older.push(version),
+            Placement::Current => self.current = Some(version),
+            Placement::DuplicateCurrent => return Err(Error::InvalidInventory { key: key.into() }),
+        }
+        Ok(())
+    }
+
+    fn finish(mut self) -> Vec<String> {
+        // Keep the live value or delete marker in place while retiring older versions.
+        self.older.extend(self.current);
+        self.older
+    }
+}
+
 // Finish the traversal before deleting anything. Mutating a page can invalidate its continuation.
 async fn targets(driver: &dyn VersionDriver, key: &str) -> Result<Vec<String>> {
     let mut cursors: Vec<VersionCursor> = Vec::new();
-    let mut seen = BTreeSet::new();
-    let mut versions = Vec::new();
-    let mut current = None;
+    let mut targets = RetirementTargets::default();
     loop {
         let store = driver.versions().await?;
         let page = store.list_versions(key, cursors.last(), DEFAULT_LIST_PAGE_LIMIT).await.map_err(|e| failure(key, e))?;
         for entry in page.entries {
-            if !entry.key.starts_with(key) || !seen.insert((entry.key.clone(), entry.version.clone())) {
-                return Err(Error::InvalidInventory { key: entry.key });
-            }
-            if entry.key == key {
-                driver.check_selector(&entry.version)?;
-                if entry.is_latest == Some(true) {
-                    if current.replace(entry.version).is_some() {
-                        return Err(Error::InvalidInventory { key: key.into() });
-                    }
-                } else {
-                    versions.push(entry.version);
-                }
-            }
+            targets.record(key, entry.key, entry.version, entry.is_latest, |version| driver.check_selector(version))?;
         }
         let Some(next) = page.next else {
-            // Keep the live value or delete marker in place while retiring older versions.
-            versions.extend(current);
-            return Ok(versions);
+            return Ok(targets.finish());
         };
         if cursors.contains(&next) { return Err(Error::InvalidInventory { key: key.into() }); }
         cursors.push(next);
@@ -130,4 +151,37 @@ pub(super) async fn erase(driver: &dyn VersionDriver, key: &str) -> Result<Erase
         return Err(Error::Remote { key: key.into(), message: "Versions remain after retirement".into() });
     }
     Ok(EraseOutcome::Settled)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Error, RetirementTargets};
+
+    #[test]
+    fn only_exact_versions_are_checked_and_the_current_one_retires_last() {
+        let mut targets = RetirementTargets::default();
+        targets.record("a", "ab".into(), "v3".into(), Some(true), |_| panic!()).unwrap();
+        for (version, latest) in [("v3", Some(true)), ("v1", None), ("v2", Some(false))] {
+            targets.record("a", "a".into(), version.into(), latest, |selector| {
+                assert_eq!(selector, version);
+                Ok(())
+            }).unwrap();
+        }
+        assert_eq!(targets.finish(), ["v1", "v2", "v3"]);
+    }
+
+    #[test]
+    fn malformed_inventory_and_selector_failures_stop_retirement() {
+        let mut targets = RetirementTargets::default();
+        targets.record("a", "ab".into(), "v".into(), None, |_| panic!()).unwrap();
+        for name in ["ab", "b"] {
+            let result = targets.record("a", name.into(), "v".into(), None, |_| panic!());
+            assert!(matches!(result, Err(Error::InvalidInventory { key }) if key == name));
+        }
+        targets.record("a", "a".into(), "v1".into(), Some(true), |_| Ok(())).unwrap();
+        let refused = targets.record("a", "a".into(), "v2".into(), Some(true), |_| Err(Error::IoLaneFull));
+        assert!(matches!(refused, Err(Error::IoLaneFull)));
+        let duplicate = targets.record("a", "a".into(), "v3".into(), Some(true), |_| Ok(()));
+        assert!(matches!(duplicate, Err(Error::InvalidInventory { key }) if key == "a"));
+    }
 }

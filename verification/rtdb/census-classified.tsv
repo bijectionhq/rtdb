@@ -3540,6 +3540,7 @@ rust/crates/blob/src/provider.rs	completed	shell	Reads the published receipt and
 rust/crates/blob/src/provider.rs	completed_fork	shell	Checks the completed metadata against the requested content through read_back::by_head.
 rust/crates/blob/src/provider.rs	create	shell	Sends one absent-only put through the provider and maps only a lost precondition to Occupied.
 rust/crates/blob/src/provider.rs	delete_tagged	shell	Forwards retirement to the tagged delete, which checks the generation and maps the conditional delete reply.
+rust/crates/blob/src/provider.rs	driver	shell	Borrows the object driver from the active storage variant.
 rust/crates/blob/src/provider.rs	erase	shell	Deletes the physical key without a tag and reports settlement after acknowledgement.
 rust/crates/blob/src/provider.rs	failure	shell	Translates each register failure to its storage error and preserves the provider message or object name.
 rust/crates/blob/src/provider.rs	fork_upload	shell	Checks the token namespace, decodes its nonce and derives the upload handle from the fork identity.
@@ -3558,11 +3559,21 @@ rust/crates/blob/src/provider.rs	read	shell	Routes whole and ranged reads to the
 rust/crates/blob/src/provider.rs	ready_body	shell	Allocates the size accepted by ready_size and writes the marker and payload.
 rust/crates/blob/src/provider.rs	replace	shell	Checks the tag and sends a matching put, mapping a lost precondition to Conflict.
 rust/crates/blob/src/provider.rs	retirement	shell	Binds the provider to the requested root through RetirementHandle::new.
+rust/crates/blob/src/provider.rs	retirement_versions	shell	Borrows the version driver for versioned storage or surviving generations and returns none for unversioned storage.
 rust/crates/blob/src/provider.rs	revoke	shell	Conditionally replaces the stage with an abort marker and reports a lost race as unconfirmed.
 rust/crates/blob/src/provider.rs	run	shell	Acquires the current driver store inside the sized I/O admission call.
 rust/crates/blob/src/provider.rs	stage	shell	Mints a token and sends its marked body in an absent-only write.
 rust/crates/blob/src/provider.rs	stage_key	shell	Decodes the upload handle and formats the staging key under the physical target digest.
 rust/crates/blob/src/provider.rs	transfer_fork	shell	Verifies the payload, exchanges the allocation marker for the ready body and completes the upload.
+rust/crates/blob/src/provider/versions.rs	check_selector	shell	Accepts the selector by default so providers can impose their own checks.
+rust/crates/blob/src/provider/versions.rs	erase	shell	Deletes the collected versions in order, preserves uncertainty after an accepted deletion and lists again to confirm settlement.
+rust/crates/blob/src/provider/versions.rs	finish	shell	Appends the reserved current version after all older versions once the traversal is complete.
+rust/crates/blob/src/provider/versions.rs	list_versions	shell	Scopes the listing, rejects a memory cursor and translates provider entries and the next cursor into inventory evidence.
+rust/crates/blob/src/provider/versions.rs	observe_head	shell	Reads the rooted object and restores the requested key in the metadata.
+rust/crates/blob/src/provider/versions.rs	observe_read	shell	Reads the rooted range without attaching a version from a separate listing.
+rust/crates/blob/src/provider/versions.rs	record	shell	Tracks distinct key and version pairs, checks selectors for select_target matches and applies placement to the deletion order.
+rust/crates/blob/src/provider/versions.rs	rooted	shell	Joins the storage root prefix when present and otherwise copies the key.
+rust/crates/blob/src/provider/versions.rs	targets	shell	Walks the version pages, records each entry and rejects repeated cursors before releasing the deletion order.
 rust/crates/blob/src/publish.rs	completion_evidence	shell	uses head evidence or a tagged read when the provider supplies no digest
 rust/crates/blob/src/publish.rs	create_content	shell	drives send_content with next_send and the existing resend pause
 rust/crates/blob/src/publish.rs	observe_completion	shell	reads token ownership and obtains the associated content evidence
@@ -12304,6 +12315,9 @@ rust/crates/erasure/src/passes/collector.rs	unknown	shell	builds the order that 
 rust/crates/erasure/src/passes/collector.rs	wait_of	shell	wait_told decides; hands on the wait
 rust/crates/erasure/src/passes/erasure.rs	accounts_for	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
 rust/crates/erasure/src/passes/erasure.rs	archive_stands	shell	Projects both evidence readings and the member checks into archive_barrier.
+rust/crates/erasure/src/passes/erasure.rs	arm_reviews	shell	Arms frame reviews for reached and lost members and rewrite dues for readers of condemned files.
+rust/crates/erasure/src/passes/erasure.rs	audit_work	shell	Audits reached members and records failed, unfinished and unread positions before returning the judged roots.
+rust/crates/erasure/src/passes/erasure.rs	begin_rewrite	shell	Records joins of walkable members and binds the prior walks and mask to a fresh pass.
 rust/crates/erasure/src/passes/erasure.rs	chain_too_long	shell	Formats the chain bound refusal with the file label when present.
 rust/crates/erasure/src/passes/erasure.rs	check_disposed_archive	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
 rust/crates/erasure/src/passes/erasure.rs	claim_window	shell	Collects root and staging readings and asks departed then can_retire about each missing member under owner-mask-fence
@@ -12312,12 +12326,18 @@ rust/crates/erasure/src/passes/erasure.rs	condemned_by	shell	thin erasure pass w
 rust/crates/erasure/src/passes/erasure.rs	condemned_until	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
 rust/crates/erasure/src/passes/erasure.rs	confirm_recovery	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
 rust/crates/erasure/src/passes/erasure.rs	corrupt	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
+rust/crates/erasure/src/passes/erasure.rs	cover_audited	shell	Publishes judged walks before closing the scope and records coverage only after family disposals settle.
+rust/crates/erasure/src/passes/erasure.rs	cover_work	shell	Routes lost pages and unresolved postings to their blockers before allowing audited coverage.
 rust/crates/erasure/src/passes/erasure.rs	data_key	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
 rust/crates/erasure/src/passes/erasure.rs	data_object	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
 rust/crates/erasure/src/passes/erasure.rs	discharge_issuer	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
+rust/crates/erasure/src/passes/erasure.rs	earlier_claims	shell	Collects prior claims, scoped members, owed roots and lost relatives, excluding an ended issuer.
 rust/crates/erasure/src/passes/erasure.rs	enqueue_replacements	shell	Records descriptor evidence and queues newly linked descriptor and overlay objects.
+rust/crates/erasure/src/passes/erasure.rs	erase_over	shell	Visits ledger positions in order and consults made_progress before honoring a stop request.
+rust/crates/erasure/src/passes/erasure.rs	erase_position	shell	Loads one ledger entry and sequences archive, claim, rebuild, recovery, audit, search and coverage.
 rust/crates/erasure/src/passes/erasure.rs	erase_positions	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
 rust/crates/erasure/src/passes/erasure.rs	erase_scope	shell	passes the call to ErasePlan::scope; open callees: scope (erasure/src/passes/erasure/plan.rs)
+rust/crates/erasure/src/passes/erasure.rs	failed_audit	shell	Publishes the failed audit before withdrawing the proposal and raising any post-purge incident.
 rust/crates/erasure/src/passes/erasure.rs	failure	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
 rust/crates/erasure/src/passes/erasure.rs	follow	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
 rust/crates/erasure/src/passes/erasure.rs	follow_data	shell	Installs the patch overlay or reads it from successors, naming each patching erase.
@@ -12328,6 +12348,7 @@ rust/crates/erasure/src/passes/erasure.rs	follows	shell	thin erasure pass wrappe
 rust/crates/erasure/src/passes/erasure.rs	frame_review_due	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
 rust/crates/erasure/src/passes/erasure.rs	header	shell	Reads the header, consulting accounts_for and the recorded seal on absence and recording disposal gaps.
 rust/crates/erasure/src/passes/erasure.rs	issuer_lineage_resolved	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
+rust/crates/erasure/src/passes/erasure.rs	land_work	shell	Rebuilds under the claimed pass, arms reviews and publishes landed work before judging punctures.
 rust/crates/erasure/src/passes/erasure.rs	leased	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
 rust/crates/erasure/src/passes/erasure.rs	lineage	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
 rust/crates/erasure/src/passes/erasure.rs	link	shell	Appends every edge and records a destination once through set insertion.
@@ -12354,30 +12375,40 @@ rust/crates/erasure/src/passes/erasure.rs	page_outstanding	shell	thin erasure pa
 rust/crates/erasure/src/passes/erasure.rs	page_successors	shell	reads the successors of the pages from the leased or the primary keyring
 rust/crates/erasure/src/passes/erasure.rs	page_unsearched	shell	Forwards unsearched outcomes to page_outstanding with the unfinished audit code.
 rust/crates/erasure/src/passes/erasure.rs	paging	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
+rust/crates/erasure/src/passes/erasure.rs	pass_result	shell	Reports incidents, failed audits, unfinished audits and recovery delays in precedence order.
 rust/crates/erasure/src/passes/erasure.rs	passes_damage	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
 rust/crates/erasure/src/passes/erasure.rs	patch_page	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
 rust/crates/erasure/src/passes/erasure.rs	patch_prefix	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
 rust/crates/erasure/src/passes/erasure.rs	patching_erase	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
+rust/crates/erasure/src/passes/erasure.rs	pending_result	shell	Reports staged, retired, unresolved and joined positions in order before returning outcomes.
 rust/crates/erasure/src/passes/erasure.rs	primary	shell	Reads only the primary ring and records an unaccounted missing key as a gap.
 rust/crates/erasure/src/passes/erasure.rs	publish_archive	shell	withdraws or publishes the receipt; unreceipted decides how a visit without one ends
+rust/crates/erasure/src/passes/erasure.rs	publish_window	shell	Publishes the family claim before rebuilding and records held staging and retired members.
 rust/crates/erasure/src/passes/erasure.rs	raise	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
 rust/crates/erasure/src/passes/erasure.rs	raise_if_suspended_segment_late	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
+rust/crates/erasure/src/passes/erasure.rs	read_audit	shell	Checkpoints content on both audit paths and preserves an audit failure over a checkpoint failure.
+rust/crates/erasure/src/passes/erasure.rs	record_search	shell	Writes search_credit and uses search_owed and waits_for_search to retain incomplete work.
 rust/crates/erasure/src/passes/erasure.rs	recorded_seal	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
+rust/crates/erasure/src/passes/erasure.rs	recover_work	shell	Publishes deadline observations on delay and records prior unfinished punctures only after recovery.
 rust/crates/erasure/src/passes/erasure.rs	removal_began	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
 rust/crates/erasure/src/passes/erasure.rs	removed	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
 rust/crates/erasure/src/passes/erasure.rs	replace_metadata	shell	Copies the replacement descriptor and clears dependent fields invalidated by metadata or data replacement.
+rust/crates/erasure/src/passes/erasure.rs	report_punctures	shell	Raises and collects lost-page and late-puncture incidents for one position.
 rust/crates/erasure/src/passes/erasure.rs	resolved	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
 rust/crates/erasure/src/passes/erasure.rs	resume_after_failure	shell	Offers each unread position to resume_unread and warns on individual recovery failures.
 rust/crates/erasure/src/passes/erasure.rs	resume_archive	shell	reads the entry of an invitation and passes it on, or names why nothing is published
+rust/crates/erasure/src/passes/erasure.rs	resume_archived	shell	Resumes an archived receipt without rebuilding and withdraws a stale proposal when an audit is owed.
 rust/crates/erasure/src/passes/erasure.rs	resume_unread	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
 rust/crates/erasure/src/passes/erasure.rs	retain_artefacts	shell	Keeps derived records of the final patched owner view.
 rust/crates/erasure/src/passes/erasure.rs	retained_may_hold_units	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
 rust/crates/erasure/src/passes/erasure.rs	retirement_successors	shell	passes the claims to follow_successors; open callees: follow_successors (this file)
+rust/crates/erasure/src/passes/erasure.rs	review_members	shell	Extends reached members with prior coverage when follow_up_reviews_need_prior requests it.
 rust/crates/erasure/src/passes/erasure.rs	rewrite_condemned_owed	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
 rust/crates/erasure/src/passes/erasure.rs	run_erasures	shell	Loads the ordered inventory, runs the pass and routes prepared, successful and failed results to their respective reporters.
 rust/crates/erasure/src/passes/erasure.rs	sealed_object	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
 rust/crates/erasure/src/passes/erasure.rs	settle_archived	shell	Checks the archived mask and search, joins offers with confirmation and rereads the cut for archive_stands after lease expiry.
 rust/crates/erasure/src/passes/erasure.rs	settle_recovery	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
+rust/crates/erasure/src/passes/erasure.rs	settled_answers	shell	Names the writes answered by this pass only when its audit passed.
 rust/crates/erasure/src/passes/erasure.rs	settled_family_disposals	shell	Reads every settled receipt and lease before both sweeps and records only the member and end returned by disposal_credit under owner-mask-fence
 rust/crates/erasure/src/passes/erasure.rs	staged_holding	shell	Reads each staging image and pages live and lost payload records through staging_hit, propagating read failures and preserving the owning member
 rust/crates/erasure/src/passes/erasure.rs	successor	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
@@ -12385,6 +12416,7 @@ rust/crates/erasure/src/passes/erasure.rs	successor_objects	shell	thin erasure p
 rust/crates/erasure/src/passes/erasure.rs	swept	shell	Projects all four work counters, the claim and lost pages through record_sweep and preserves the same pass and loss in the progress record
 rust/crates/erasure/src/passes/erasure.rs	tell_unread	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
 rust/crates/erasure/src/passes/erasure.rs	unsealed	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
+rust/crates/erasure/src/passes/erasure.rs	wait_on_postings	shell	Reports late waits, preserves existing blockers and records the waiting members and their count.
 rust/crates/erasure/src/passes/erasure.rs	wake_instant	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
 rust/crates/erasure/src/passes/erasure.rs	within_margin	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
 rust/crates/erasure/src/passes/erasure/answers.rs	close_scope	shell	dispatches retirement decisions to disposal and held custody, then records joins before testing completion
@@ -14075,6 +14107,7 @@ rust/crates/fold-persisted/src/catalog/pages/root.rs	require_memory	shell	thin c
 rust/crates/fold-persisted/src/catalog/pages/root.rs	require_openable	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
 rust/crates/fold-persisted/src/catalog/pages/root.rs	require_schema_extent	shell	maps a failed schema_extent check at the fixed slice width to a corrupt page
 rust/crates/fold-persisted/src/catalog/pages/root.rs	section_sizes	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
+rust/crates/fold-persisted/src/catalog/pages/root.rs	series_budget	shell	Passes the optional store series budget and the cache read budget to series_memory.
 rust/crates/fold-persisted/src/catalog/pages/root.rs	series_range	shell	wraps the bounds from root_w43_step::series_bounds in page references of this database
 rust/crates/fold-persisted/src/catalog/pages/root.rs	staging_image	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
 rust/crates/fold-persisted/src/catalog/pages/root.rs	step_reachable_files	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
@@ -16683,6 +16716,7 @@ rust/crates/fold-persisted/src/persisted/timeseries_store.rs	decode_manifest_era
 rust/crates/fold-persisted/src/persisted/timeseries_store.rs	decode_manifest_events	shell	thin instant-series wrapper delegating pure monotonicity, floor, and decode-validation decisions to store_step/block_dates/block_entry/slot_end
 rust/crates/fold-persisted/src/persisted/timeseries_store.rs	decode_manifest_proto	shell	Passes the already resident manifest to decode_manifest_within.
 rust/crates/fold-persisted/src/persisted/timeseries_store.rs	decode_manifest_series	shell	thin instant-series wrapper delegating pure monotonicity, floor, and decode-validation decisions to store_step/block_dates/block_entry/slot_end
+rust/crates/fold-persisted/src/persisted/timeseries_store.rs	decode_manifest_within	shell	Decodes the required cuts and series, restores erased tables, events and edit times, and recounts feed and catalog bytes.
 rust/crates/fold-persisted/src/persisted/timeseries_store.rs	decode_manifest_within	shell	Reads the required floor and value cut, decodes the registered series and feed under the supplied budget and recounts both charges.
 rust/crates/fold-persisted/src/persisted/timeseries_store.rs	decode_registered_tables	shell	thin instant-series wrapper delegating pure monotonicity, floor, and decode-validation decisions to store_step/block_dates/block_entry/slot_end
 rust/crates/fold-persisted/src/persisted/timeseries_store.rs	decode_sample	shell	thin instant-series wrapper delegating pure monotonicity, floor, and decode-validation decisions to store_step/block_dates/block_entry/slot_end
@@ -29022,15 +29056,29 @@ rust/crates/query/src/scan.rs	tested_columns	shell	narrows and is_testable decid
 rust/crates/query/src/scan.rs	total_literal	shell	lists the literals whose comparisons cannot fail; is_total_instant decides an instant
 rust/crates/query/src/scan.rs	total_scalar	shell	lists the types whose comparisons cannot fail; is_total_instant decides an instant
 rust/crates/query/src/scan.rs	value	shell	is_open_bound decides whether the default stands
+rust/crates/query/src/scan/open.rs	accept_answer	shell	Routes an index answer by claim shape and refuses incompatible ordered streams.
+rust/crates/query/src/scan/open.rs	add_candidates	shell	Records the claimed path and queues a nonempty projection for local or ordered resolution.
+rust/crates/query/src/scan/open.rs	add_ordered	shell	Attaches the ordered stream and builds complementary present and NULL heads for sparse ordering.
+rust/crates/query/src/scan/open.rs	add_primary	shell	Projects the confined read locally or builds eligible peer fragments with local fallbacks.
+rust/crates/query/src/scan/open.rs	bind_claim	shell	Binds the eligible reader and its parameters and asks the verified step whether nominations need resolution.
+rust/crates/query/src/scan/open.rs	bind_filters	shell	Collects IID evidence and registers the join filter and pushdowns with the scan observation.
+rust/crates/query/src/scan/open.rs	collect_partitions	shell	Checks visibility, pin, share and temporal bounds before dispatching each admitted partition.
+rust/crates/query/src/scan/open.rs	confined_read	shell	Binds one partition read and assigns its intersected IID range.
+rust/crates/query/src/scan/open.rs	finish	shell	Hands ordered heads and exact scans to the merge or collects local scans into a union.
 rust/crates/query/src/scan/open.rs	intersect_confined	shell	Converts ordered IID bytes to and from the verified inclusive intersection.
 rust/crates/query/src/scan/open.rs	is_exhausted	shell	reports whether a lazy null-suffix ordered head is exhausted
 rust/crates/query/src/scan/open.rs	next_batch	shell	Drains pending batches or reads the next nonempty window.
+rust/crates/query/src/scan/open.rs	open	shell	Normalizes the admitted scan, reserves the verified label charge and assembles the eligible partition reads.
 rust/crates/query/src/scan/open.rs	open_point_path	shell	Maps the point reader outcome to a partition or the primary path.
+rust/crates/query/src/scan/open.rs	open_unclaimed	shell	Uses the point selector only when acceleration is allowed and dispatches the result.
 rust/crates/query/src/scan/open.rs	ordered_text_scorer	shell	Dispatches ordered score calls to scorer lookup.
 rust/crates/query/src/scan/open.rs	partition_read	shell	Binds the snapshot and attaches the supplied filters and IID evidence.
 rust/crates/query/src/scan/open.rs	plan_bound_parameters	shell	Projects bound parameter values into the plan with SQL null for absent values.
 rust/crates/query/src/scan/open.rs	prefetch_step	shell	Fetches one ordered step if open_step::prefetch permits it and records the end of the stream.
+rust/crates/query/src/scan/open.rs	projected	shell	Attaches observation, candidates and join filtering to the confined read.
+rust/crates/query/src/scan/open.rs	read_index	shell	Resolves the pinned declaration and reads the captured index only when it holds the visible rows.
 rust/crates/query/src/scan/open.rs	read_window	shell	Fills one bounded set of candidates and retains the next ordered entry.
+rust/crates/query/src/scan/open.rs	record_path	shell	Reports the selected partition path to the optional analysis node.
 rust/crates/query/src/scan/open.rs	remaining	shell	Reports the pending bound before the buffered entry.
 rust/crates/query/src/scan/open.rs	resolve_window	shell	Collects every successful batch before publishing a window.
 rust/crates/query/src/scan/open.rs	text_scorer	shell	Resolves the probe and analyzer and retrieves the admitted scorer.
@@ -41083,6 +41131,7 @@ rust/crates/unit-store/src/unit.rs	moved	shell	gives the part of the buffer that
 rust/crates/unit-store/src/unit.rs	open	shell	opens the parsed unit through open_with_header
 rust/crates/unit-store/src/unit.rs	open_chunks	shell	Frames::open_chunks decides whether the chunks are authentic; the keyring must still be current afterwards; open callees: encode_locator (this file), open_error (this file)
 rust/crates/unit-store/src/unit.rs	open_error	shell	puts the error of each kind of frame fault together
+rust/crates/unit-store/src/unit.rs	open_parsed	shell	passes the parsed header and a fresh keyring to open_with_header
 rust/crates/unit-store/src/unit.rs	open_range	shell	Frames::open_range decides whether the bytes are authentic; the keyring must still be current afterwards
 rust/crates/unit-store/src/unit.rs	open_with_header	shell	body_start and Frames::open_body decide; the keyring must still be current afterwards
 rust/crates/unit-store/src/unit.rs	page_key	shell	asks the keyring for the key of one leaf, and keeps the one of the first page

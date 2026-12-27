@@ -1,0 +1,56 @@
+{
+  "summary": "Version retirement selects fresh exact keys and reserves the final deletion for a unique current version.",
+  "caller_sources": [
+    "rust/crates/blob/src/provider/versions.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::versions_w51_step::placement": "rust/crates/blob/src/provider/versions/versions_w51_step.rs",
+    "proof::versions_w51_step::select_target": "rust/crates/blob/src/provider/versions/versions_w51_step.rs",
+    "proof::laws::last_deletion_requires_a_fresh_exact_version": "verification/verus/w51_a02_steps/laws.rs",
+    "proof::laws::after_reserving_current": "verification/verus/w51_a02_steps/laws.rs",
+    "proof::laws::repeated_neighbors_are_invalid": "verification/verus/w51_a02_steps/laws.rs"
+  },
+  "controls": {
+    "w51-a02-placement": {
+      "defect": "Accepts a second current version and displaces the first.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/provider/versions/versions_w51_step.rs",
+          "find": "Some(true) if has_current => Placement::DuplicateCurrent,",
+          "replace": "Some(true) if has_current => Placement::Current,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/provider/versions/versions_w51_step.rs",
+          "function": "placement",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w51-a02-select-target": {
+      "defect": "Retires a neighboring key that only shares the listing prefix.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/provider/versions/versions_w51_step.rs",
+          "find": "    Ok(exact)\n}",
+          "replace": "    Ok(in_prefix)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/provider/versions/versions_w51_step.rs",
+          "function": "select_target",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

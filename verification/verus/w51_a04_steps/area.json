@@ -1,0 +1,111 @@
+{
+  "summary": "Scan reservation, point and claim eligibility, residual rank checks and fragment eligibility.",
+  "caller_sources": [
+    "rust/crates/query/src/scan/open.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::open_w51_step::accelerate": "rust/crates/query/src/scan/open/open_w51_step.rs",
+    "proof::open_w51_step::can_claim": "rust/crates/query/src/scan/open/open_w51_step.rs",
+    "proof::open_w51_step::can_split": "rust/crates/query/src/scan/open/open_w51_step.rs",
+    "proof::open_w51_step::residual": "rust/crates/query/src/scan/open/open_w51_step.rs",
+    "proof::open_w51_step::scan_bytes": "rust/crates/query/src/scan/open/open_w51_step.rs",
+    "proof::laws::restrictions_close_both_paths": "verification/verus/w51_a04_steps/laws.rs",
+    "proof::laws::accelerated_read_can_consider_a_claim": "verification/verus/w51_a04_steps/laws.rs",
+    "proof::laws::named_points_need_resolution_and_stay_local": "verification/verus/w51_a04_steps/laws.rs",
+    "proof::laws::a_fragment_needs_one_whole_partition": "verification/verus/w51_a04_steps/laws.rs"
+  },
+  "controls": {
+    "w51-a04-accelerate": {
+      "defect": "Allows shared reads to use point acceleration.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/scan/open/open_w51_step.rs",
+          "find": "    nullness_empty && !shared && !restricted && !sliced\n",
+          "replace": "    nullness_empty && !restricted && !sliced\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/scan/open/open_w51_step.rs",
+          "function": "accelerate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w51-a04-can-claim": {
+      "defect": "Lets an admission-only scan open its index reader.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/scan/open/open_w51_step.rs",
+          "find": "    !admission_only && nullness_empty && !restricted\n",
+          "replace": "    nullness_empty && !restricted\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/scan/open/open_w51_step.rs",
+          "function": "can_claim",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w51-a04-can-split": {
+      "defect": "Permits a peer to scan a database with two partitions.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/scan/open/open_w51_step.rs",
+          "find": "    !points && !text && partitions == 1 && !overlays && !transaction\n",
+          "replace": "    !points && !text && partitions <= 2 && !overlays && !transaction\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/scan/open/open_w51_step.rs",
+          "function": "can_split",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w51-a04-residual": {
+      "defect": "Counts an expired nomination toward a rank cutoff.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/scan/open/open_w51_step.rs",
+          "find": "    expires || pushed || predicates || points\n",
+          "replace": "    pushed || predicates || points\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/scan/open/open_w51_step.rs",
+          "function": "residual",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w51-a04-scan-bytes": {
+      "defect": "Undercharges the scan reservation by one byte.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/scan/open/open_w51_step.rs",
+          "find": "    labels.checked_add(4096)\n",
+          "replace": "    labels.checked_add(4095)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/scan/open/open_w51_step.rs",
+          "function": "scan_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

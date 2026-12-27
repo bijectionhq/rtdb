@@ -1,5 +1,7 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod open_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod open_w51_step;
 
 use std::{collections::{BTreeSet, VecDeque}, sync::Arc};
 
@@ -7,14 +9,14 @@ use async_trait::async_trait;
 use futures::{StreamExt, TryStreamExt};
 use rtdb_fold_persisted::{read::Partition, snapshot::Snapshot};
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_plan::{ClaimShape, Expr, ScalarId, Scan, ScanPath, Schema, UnaryOp};
+use rtdb_plan::{AccessClaim, ClaimShape, ColumnId, Expr, ScalarId, Scan, ScanPath, Schema, UnaryOp};
 use rtdb_columnar::{BatchCursor, ColumnBatch};
 use rtdb_query_operators::{Predicates, expressions::BatchFilter, join_filters::Pushdowns};
 use rtdb_plan::CandidateIids;
-use rtdb_query_scan::{BoundMerge, JoinFilterBuild, JoinFilterObservation, OrderedHeadSource, PartitionRead, PartitionScan, ScanFragment, ScanObservation, ScanPart, ScanParts, basis::bounds_at};
+use rtdb_query_scan::{BoundMerge, JoinFilterBuild, JoinFilterObservation, OrderedHeadSource, PartitionRead, PartitionScan, ScanFragment, ScanFragmenter, ScanObservation, ScanPart, ScanParts, basis::bounds_at};
 use rtdb_value::{error::Result, id::Iid, order::{Direction, OrderBound, OrderKey}, time::TemporalBounds};
 
-use rtdb_plan::index_read::{IndexAnswer, IndexPopulation, OrderedStep, OrderedSteps, PartitionReadContext};
+use rtdb_plan::index_read::{IndexAnswer, IndexPopulation, IndexReader, OrderedStep, OrderedSteps, PartitionReadContext};
 use rtdb_query_scan::side_index::PartitionCapture;
 
 use crate::{
@@ -53,224 +55,308 @@ impl ScanCursor {
         let scan_permit = ScanAdmission::admit_scan(&context)?;
         let database = context.catalog.database(&scan.table.name.database)?;
         let database_partitions = database.partitions();
-        let storage = &database.storage;
         let scan = ScanAdmission::normalize(
             scan, &context.catalog, database_partitions.first().map(Partition::snapshot), execution.parameters.as_parameters(),
         )?;
         let visibility = execution.context.visibility();
         let governed = |snapshot: &Snapshot| snapshot.label_column(&scan.table.name.table).is_some();
-        // A decision read refuses a table its scope restricts before any row is read, in every partition alike.
+        // Reject restricted decision reads across all partitions before opening any rows.
         for snapshot in database.snapshots() { visibility.admit_table(governed(snapshot))?; }
         let restricted = database.snapshots().any(|snapshot| visibility.restricts_table(governed(snapshot)));
-        // A read across shards keeps each partition's scan to the rows its shard owns.
-        let may_expire = !scan.includes_expired && database.snapshots().any(|snapshot| snapshot.may_expire(&scan.table.name.table));
-        let accelerate = scan.nullness.is_empty() && !database.is_shared() && !restricted;
-        let accelerate = accelerate && context.scan_iid_range.is_none();
-        let bytes = scan.table.name.database.len().checked_add(scan.table.name.table.schema.len()).and_then(|bytes| bytes.checked_add(scan.table.name.table.table.len())).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(|| invalid(crate::errors::SCAN_SIZE, "Scan labels exceed allocation range"))?;
-        let reservation = execution.context.memory.reserve(bytes)?;
+        let accelerate = open_w51_step::accelerate(
+            scan.nullness.is_empty(), database.is_shared(), restricted, context.scan_iid_range.is_some(),
+        );
+        let name = &scan.table.name;
+        let bytes = open_w51_step::scan_bytes(name.database.len(), name.table.schema.len(), name.table.table.len())
+            .ok_or_else(|| invalid(crate::errors::SCAN_SIZE, "Scan labels exceed allocation range"))?;
+        let reservation = context.memory.reserve(bytes)?;
+        let filters = ScanFilters::bind_filters(&scan, &execution, database, pushdowns.as_deref())?;
+        let fragmenter = accelerate.then(|| execution.context.catalog.fragmenter.clone()).flatten();
+        let _gatherer_charge = context.memory.reserve(database_partitions.len().saturating_mul(size_of::<PointGatherer<'_>>()))?;
+        let gatherers: Vec<_> = database.snapshots().map(|partition| PointGatherer {
+            scan: &scan, execution: &execution, pushdowns: pushdowns.clone(), partition,
+            storage: &database.storage, observation: Arc::clone(&filters.observation),
+        }).collect();
+        let admission_only = context.scan_demand == crate::context::ScanDemand::AdmissionOnly;
+        let claim = ActiveClaim::bind_claim(&scan, &execution, database, restricted, admission_only, pushdowns.is_some())?;
+        let mut assembly = ScanAssembly {
+            parts: VecDeque::with_capacity(database_partitions.len().max(1)),
+            ordered_heads: Vec::new(), exact_scans: VecDeque::new(), fragmenter,
+        };
+        assembly.collect_partitions(database, &gatherers, &filters, claim.as_ref(), admission_only, accelerate).await?;
+        let parts = assembly.finish(&scan, &execution, filters.observation)?;
+        Ok(Self { parts, _reservation: reservation, _scan_permit: scan_permit })
+    }
+}
+
+struct ScanFilters {
+    observation: Arc<dyn ScanObservation>,
+    join_filter: Option<Arc<dyn JoinFilterObservation>>,
+    canonical_entity_iids: bool,
+}
+
+impl ScanFilters {
+    fn bind_filters(scan: &Scan, execution: &Execution, database: &crate::DatabaseSnapshot, pushdowns: Option<&Pushdowns>) -> Result<Self> {
         let canonical_entity_iids = scan.access.points().is_none()
-            && pushdowns.as_ref().is_some_and(|filters| filters.needs_entity_iid_proof(&scan.columns))
+            && pushdowns.is_some_and(|filters| filters.needs_entity_iid_proof(&scan.columns))
             && database.snapshots().all(|snapshot| snapshot.has_canonical_entity_iids(&scan.table.name.table));
         let observation = execution.scan_observation();
-        let join_filter = pushdowns.as_ref()
-            .and_then(|filters| filters.iid_evidence(&scan.columns, canonical_entity_iids,
-                scan.access.points().is_some()))
+        let join_filter = pushdowns
+            .and_then(|filters| filters.iid_evidence(&scan.columns, canonical_entity_iids, scan.access.points().is_some()))
             .and_then(|evidence| observation.record_join_filter_build(JoinFilterBuild {
                 distinct_keys: evidence.build_distinct,
                 complete: evidence.complete,
                 admitted: evidence.admitted,
             }));
-        if let (Some(analysis), Some(pushdowns)) = (&execution.analysis, &pushdowns) {
+        if let (Some(analysis), Some(pushdowns)) = (&execution.analysis, pushdowns) {
             analysis.set_pushdowns(pushdowns, &scan.columns, canonical_entity_iids, &execution.context.memory)?;
         }
-        let name = scan.table.name.database.clone();
-        let fragmenter = accelerate.then(|| execution.context.catalog.fragmenter.clone()).flatten();
-        let _gatherer_charge = execution.context.memory.reserve(database_partitions.len().saturating_mul(size_of::<PointGatherer<'_>>()))?;
-        let gatherers: Vec<_> = database.snapshots().map(|partition| PointGatherer {
-            scan: &scan, execution: &execution, pushdowns: pushdowns.clone(), partition, storage, observation: Arc::clone(&observation),
-        }).collect();
-        let admission_only = context.scan_demand == crate::context::ScanDemand::AdmissionOnly;
-        let active_claim = scan.access.claim()
-            .filter(|_| !admission_only)
-            .filter(|_| scan.nullness.is_empty() && !restricted)
-            .and_then(|claim| {
-                execution
-                    .context
-                    .side_indexes()
-                    .reader(&claim.kind)
-                    .map(|reader| (claim, reader))
-            });
-        let bound_parameters = active_claim
-            .as_ref()
-            .map(|_| plan_bound_parameters(&execution.parameters))
-            .transpose()?;
-        let mut parts = VecDeque::with_capacity(database_partitions.len().max(1));
-        let mut ordered_heads: Vec<Box<dyn OrderedHeadSource>> = Vec::new();
-        let mut exact_scans: VecDeque<PartitionScan<Execution>> = VecDeque::new();
-        for (partition, gatherer) in database_partitions.iter().zip(&gatherers) {
+        Ok(Self { observation, join_filter, canonical_entity_iids })
+    }
+}
+
+struct ActiveClaim<'a> {
+    claim: &'a AccessClaim,
+    reader: &'a dyn IndexReader,
+    parameters: rtdb_plan::BoundParameters,
+    residual: bool,
+}
+
+impl<'a> ActiveClaim<'a> {
+    fn bind_claim(
+        scan: &'a Scan, execution: &'a Execution, database: &crate::DatabaseSnapshot,
+        restricted: bool, admission_only: bool, pushed: bool,
+    ) -> Result<Option<Self>> {
+        if !open_w51_step::can_claim(scan.nullness.is_empty(), restricted, admission_only) {
+            return Ok(None);
+        }
+        let Some(claim) = scan.access.claim() else { return Ok(None); };
+        let Some(reader) = execution.context.side_indexes().reader(&claim.kind) else { return Ok(None); };
+        let parameters = plan_bound_parameters(&execution.parameters)?;
+        let may_expire = !scan.includes_expired && database.snapshots().any(|snapshot| snapshot.may_expire(&scan.table.name.table));
+        let residual = open_w51_step::residual(may_expire, pushed, !scan.predicates.is_empty(), scan.access.points().is_some());
+        Ok(Some(Self { claim, reader, parameters, residual }))
+    }
+
+    async fn read_index(&self, partition: &Partition, input: &PartitionInput<'_>) -> Result<IndexAnswer> {
+        let claim = self.claim;
+        let scan = input.gatherer.scan;
+        let execution = input.gatherer.execution;
+        let declaration = partition.declaration(&scan.table.name.table, &claim.declaration_name)
+            .filter(|decl| decl.kind == claim.kind && decl.generation == claim.declaration_generation)
+            .ok_or_else(|| rtdb_fold_persisted::index::section_missing(&scan.table.name.table))?;
+        let generation = partition.definition(&scan.table.name.table).map_or(0, |definition| definition.generation);
+        if !rtdb_query_scan::index_holds_shown_rows(input.gatherer.partition, scan, input.bounds, generation) {
+            return Ok(IndexAnswer::Primary);
+        }
+        let population = if self.residual {
+            IndexPopulation::Residual(input.confined)
+        } else {
+            IndexPopulation::Unfiltered(input.confined)
+        };
+        let capture = PartitionCapture { partition, storage: input.gatherer.storage, memory: &execution.context.memory };
+        let token = execution.context.cancellation.clone();
+        let read_context = PartitionReadContext {
+            population,
+            partition: &capture,
+            bounds: input.bounds,
+            parameters: &self.parameters,
+            memory: &execution.context.memory,
+            cancelled: Arc::new(move || token.is_cancelled()),
+            text_scorer: ordered_text_scorer(claim, execution)?,
+        };
+        self.reader.read(claim, &declaration, &read_context).await
+    }
+}
+
+struct PartitionInput<'a> {
+    gatherer: &'a PointGatherer<'a>,
+    filters: &'a ScanFilters,
+    bounds: TemporalBounds,
+    confined: Option<(Iid, Iid)>,
+}
+
+impl PartitionInput<'_> {
+    fn record_path(&self, path: ScanPath) -> Result<()> {
+        if let Some(analysis) = &self.gatherer.execution.analysis { analysis.record_scan_path(path)?; }
+        Ok(())
+    }
+
+    fn confined_read(&self) -> Result<PartitionRead<Execution>> {
+        let gatherer = self.gatherer;
+        let mut read = partition_read(
+            gatherer.scan.clone(), gatherer.execution, gatherer.partition, gatherer.storage, self.bounds,
+            gatherer.pushdowns.clone(), self.filters.canonical_entity_iids,
+        )?;
+        read.confined = self.confined;
+        Ok(read)
+    }
+
+    fn projected(&self, candidates: Option<CandidateIids>) -> Result<PartitionScan<Execution>> {
+        Ok(PartitionScan::projected(
+            self.confined_read()?, Arc::clone(&self.gatherer.observation), candidates, self.filters.join_filter.clone(),
+        ))
+    }
+}
+
+/// Accumulate each partition's answer before choosing a union or an ordered merge.
+struct ScanAssembly {
+    parts: VecDeque<ScanPart<Execution>>,
+    ordered_heads: Vec<Box<dyn OrderedHeadSource>>,
+    exact_scans: VecDeque<PartitionScan<Execution>>,
+    fragmenter: Option<Arc<dyn ScanFragmenter>>,
+}
+
+impl ScanAssembly {
+    async fn collect_partitions(
+        &mut self, database: &crate::DatabaseSnapshot, gatherers: &[PointGatherer<'_>], filters: &ScanFilters,
+        claim: Option<&ActiveClaim<'_>>, admission_only: bool, accelerate: bool,
+    ) -> Result<()> {
+        for (partition, gatherer) in database.partitions().iter().zip(gatherers) {
+            let scan = gatherer.scan;
             let snapshot = gatherer.partition;
+            let context = &gatherer.execution.context;
+            let visibility = context.visibility();
+            let governed = |snapshot: &Snapshot| snapshot.label_column(&scan.table.name.table).is_some();
             if visibility.filters_table(governed(snapshot)) { continue; }
             partition.read().check_opened(&scan.table.name.table)?;
-            // The rows of the table this partition serves (SHARD-v1 §4): every row but in a read across shards.
             let Some(confined) = partition.share().of_table(snapshot.placement(&scan.table.name.table)) else { continue };
             let Some(confined) = intersect_confined(confined, context.scan_iid_range) else { continue };
             let system_limit = database.system_limit(snapshot.system_time_cap());
-            let bounds = bounds_at(&scan, snapshot, system_limit, &execution).await?;
-            rtdb_query_scan::check_dropped_types(snapshot, &scan, bounds)?;
-            // Both index capture and point resolution can read data during open.
+            let bounds = bounds_at(scan, snapshot, system_limit, gatherer.execution).await?;
+            rtdb_query_scan::check_dropped_types(snapshot, scan, bounds)?;
+            // Index capture and point resolution both read data. Admission ends before either.
             if admission_only { continue; }
-            if let (Some((claim, reader)), Some(parameters)) = (active_claim, bound_parameters.as_ref()) {
-                let declaration = partition.declaration(&scan.table.name.table, &claim.declaration_name)
-                    .filter(|decl| decl.kind == claim.kind && decl.generation == claim.declaration_generation)
-                    .ok_or_else(|| rtdb_fold_persisted::index::section_missing(&scan.table.name.table))?;
-                let generation = partition.definition(&scan.table.name.table).map_or(0, |definition| definition.generation);
-                // A nomination whose row has expired witnesses no rank, exactly as one a predicate discards.
-                let population = if may_expire || pushdowns.is_some() || !scan.predicates.is_empty() || scan.access.points().is_some() {
-                    IndexPopulation::Residual(confined)
-                } else {
-                    IndexPopulation::Unfiltered(confined)
-                };
-                let answer = if rtdb_query_scan::index_holds_shown_rows(snapshot, &scan, bounds, generation) {
-                    let capture = PartitionCapture { partition, storage, memory: &execution.context.memory };
-                    let read_context = PartitionReadContext {
-                        population,
-                        partition: &capture,
-                        bounds,
-                        parameters,
-                        memory: &execution.context.memory,
-                        cancelled: {
-                            let token = execution.context.cancellation.clone();
-                            Arc::new(move || token.is_cancelled())
-                        },
-                        text_scorer: ordered_text_scorer(claim, &execution)?,
-                    };
-                    reader.read(claim, &declaration, &read_context).await?
-                } else {
-                    IndexAnswer::Primary
-                };
-                let (stream, sparse) = match answer {
-                    IndexAnswer::Primary => {
-                        if let Some(analysis) = &execution.analysis {
-                            analysis.record_scan_path(AccessPathSelection::primary_path(&scan))?;
-                        }
-                        let mut read = partition_read(scan.clone(), &execution, snapshot, storage, bounds,
-                            pushdowns.clone(), canonical_entity_iids)?;
-                        read.confined = confined;
-                        exact_scans.push_back(PartitionScan::projected(read, Arc::clone(&observation), None, join_filter.clone()));
-                        continue;
-                    }
-                    IndexAnswer::Ordered(stream) if matches!(claim.shape, ClaimShape::Ordered { .. }) =>
-                        (stream.map_ok(OrderedStep::Entry).boxed(), None),
-                    IndexAnswer::OrderedWithFrontiers { stream, null_suffix }
-                        if matches!(claim.shape, ClaimShape::Ordered { descending: false, nulls_first: false, .. }) =>
-                            (stream, null_suffix),
-                    IndexAnswer::Candidates(candidates) => {
-                        if let Some(analysis) = &execution.analysis {
-                            analysis.record_scan_path(ScanPath::Claimed)?;
-                        }
-                        if candidates.is_empty() {
-                            continue;
-                        }
-                        let mut read = partition_read(
-                            scan.clone(),
-                            &execution,
-                            snapshot,
-                            storage,
-                            bounds,
-                            pushdowns.clone(),
-                            canonical_entity_iids,
-                        )?;
-                        read.confined = confined;
-                        let part = PartitionScan::projected(read, Arc::clone(&observation), Some(candidates), join_filter.clone());
-                        if matches!(claim.shape, ClaimShape::Ordered { .. }) {
-                            exact_scans.push_back(part);
-                        } else {
-                            parts.push_back(ScanPart::Local(part));
-                        }
-                        continue;
-                    }
-                    IndexAnswer::Ordered(_) | IndexAnswer::OrderedWithFrontiers { .. } => {
-                        return Err(invalid(crate::errors::KIND_MISMATCH, "Index bounds do not match the scan order"));
-                    }
-                };
-                if let Some(analysis) = &execution.analysis {
-                    analysis.record_scan_path(ScanPath::Claimed)?;
-                }
-                let present = if let Some(column) = sparse {
-                    // One IID can have both NULL and present occurrences in a temporal scan.
-                    // Split after resolution, leaving the original predicates above both heads.
-                    let field = scan.columns.iter().find(|field| field.id == column)
-                        .ok_or_else(|| invalid(crate::errors::KIND_MISMATCH, "Missing sparse order column"))?;
-                    let schema = Arc::new(Schema::new(scan.columns.clone())?);
-                    let mut read = partition_read(scan.clone(), &execution, snapshot, storage, bounds,
-                        pushdowns.clone(), canonical_entity_iids)?;
-                    read.confined = confined;
-                    let primary = PartitionScan::projected(read, Arc::clone(&observation), None, join_filter.clone());
-                    let nulls = BatchFilter::new(Box::new(primary), (*schema).clone(),
-                        Expr::unary(UnaryOp::IsNull, field.expression()), execution.expressions())?;
-                    ordered_heads.push(Box::new(NullSuffix(Some(nulls))));
-                    Some(Predicates::new(schema, vec![Expr::unary(UnaryOp::IsNotNull, field.expression())].into())?)
-                } else { None };
-                ordered_heads.push(Box::new(OrderedPartitionHead {
-                    stream,
-                    present,
-                    buffered: None,
-                    stream_exhausted: false,
-                    pending: None,
-                    snapshot: snapshot.clone(),
-                    storage: Arc::clone(storage),
-                    scan: scan.clone(),
-                    execution: execution.clone(),
-                    bounds,
-                    confined,
-                    observation: Arc::clone(&observation),
-                    join_filter: join_filter.clone(),
-                    pushdowns: pushdowns.clone(),
-                    canonical_entity_iids,
-                }));
-                continue;
-            }
-            let (path, opened) = if accelerate {
-                let selector = AccessPathSelection { gatherer, database };
-                open_point_path(&selector, bounds).await?
+            let input = PartitionInput { gatherer, filters, bounds, confined };
+            if let Some(active) = claim {
+                let answer = active.read_index(partition, &input).await?;
+                self.accept_answer(&input, &active.claim.shape, answer)?;
             } else {
-                let path = AccessPathSelection::primary_path(&scan);
-                (path, OpenedPartition::Primary)
-            };
-            if let Some(analysis) = &execution.analysis { analysis.record_scan_path(path)?; }
-            match opened {
-                OpenedPartition::Empty => continue,
-                OpenedPartition::Rows(batch) => {
-                    parts.push_back(ScanPart::Resolved(Some(batch)));
-                    continue;
-                }
-                OpenedPartition::Primary => {},
-            };
-            let split_allowed = scan.access.points().is_none() && context.text_bindings.is_none();
-            let mut read = partition_read(scan.clone(), &execution, snapshot, storage, bounds,
-                pushdowns.clone(), canonical_entity_iids)?;
-            read.confined = confined;
-            // A scan narrowed to named IIDs reads a few pages wherever they are; only a whole scan of a single-partition database is split.
-            // A peer knows neither an open transaction's writes nor its time.
-            let split = match (&fragmenter, snapshot.tx_basis()) {
-                (Some(fragmenter), Some(basis)) if split_allowed && database_partitions.len() == 1
-                    && !snapshot.has_overlays() && snapshot.transaction_time().is_none() =>
-                    fragmenter.depth(&name, &scan.table.name.table, persisted_bytes(snapshot)).map(|depth| (depth, basis)),
-                _ => None,
-            };
-            match split {
-                Some((depth, basis)) => for prefix in depth.prefixes() {
-                    let fallback = PartitionScan::projected(
-                        PartitionRead { confined: Some(prefix.range()?), ..read.clone() },
-                        Arc::clone(&observation), None, join_filter.clone(),
-                    );
-                    let origin = execution.context.catalog.fragment_origin.clone();
-                    let request = Arc::new(ScanFragment::of(&scan, prefix, basis, origin, bounds, &execution.context.timezone));
-                    parts.push_back(ScanPart::fragment(request, fallback));
-                },
-                None => parts.push_back(ScanPart::Local(PartitionScan::projected(read, Arc::clone(&observation), None, join_filter.clone()))),
+                self.open_unclaimed(&input, database, accelerate).await?;
             }
         }
+        Ok(())
+    }
+
+    fn accept_answer(&mut self, input: &PartitionInput<'_>, shape: &ClaimShape, answer: IndexAnswer) -> Result<()> {
+        match (answer, shape) {
+            (IndexAnswer::Primary, _) => {
+                input.record_path(AccessPathSelection::primary_path(input.gatherer.scan))?;
+                self.exact_scans.push_back(input.projected(None)?);
+                Ok(())
+            }
+            (IndexAnswer::Candidates(candidates), _) => self.add_candidates(input, shape, candidates),
+            (IndexAnswer::Ordered(stream), ClaimShape::Ordered { .. }) =>
+                self.add_ordered(input, stream.map_ok(OrderedStep::Entry).boxed(), None),
+            (IndexAnswer::OrderedWithFrontiers { stream, null_suffix },
+                ClaimShape::Ordered { descending: false, nulls_first: false, .. }) =>
+                self.add_ordered(input, stream, null_suffix),
+            (IndexAnswer::Ordered(_) | IndexAnswer::OrderedWithFrontiers { .. }, _) =>
+                Err(invalid(crate::errors::KIND_MISMATCH, "Index bounds do not match the scan order")),
+        }
+    }
+
+    fn add_candidates(&mut self, input: &PartitionInput<'_>, shape: &ClaimShape, candidates: CandidateIids) -> Result<()> {
+        input.record_path(ScanPath::Claimed)?;
+        if candidates.is_empty() { return Ok(()); }
+        let part = input.projected(Some(candidates))?;
+        match shape {
+            ClaimShape::Ordered { .. } => self.exact_scans.push_back(part),
+            ClaimShape::Narrow => self.parts.push_back(ScanPart::Local(part)),
+        }
+        Ok(())
+    }
+
+    fn add_ordered(&mut self, input: &PartitionInput<'_>, stream: OrderedSteps, sparse: Option<ColumnId>) -> Result<()> {
+        input.record_path(ScanPath::Claimed)?;
+        let gatherer = input.gatherer;
+        let scan = gatherer.scan;
+        let execution = gatherer.execution;
+        let present = if let Some(column) = sparse {
+            // One IID can have both NULL and present occurrences in a temporal scan.
+            // Split after resolution, leaving the original predicates above both heads.
+            let field = scan.columns.iter().find(|field| field.id == column)
+                .ok_or_else(|| invalid(crate::errors::KIND_MISMATCH, "Missing sparse order column"))?;
+            let schema = Arc::new(Schema::new(scan.columns.clone())?);
+            let primary = input.projected(None)?;
+            let nulls = BatchFilter::new(Box::new(primary), (*schema).clone(),
+                Expr::unary(UnaryOp::IsNull, field.expression()), execution.expressions())?;
+            self.ordered_heads.push(Box::new(NullSuffix(Some(nulls))));
+            Some(Predicates::new(schema, vec![Expr::unary(UnaryOp::IsNotNull, field.expression())].into())?)
+        } else { None };
+        self.ordered_heads.push(Box::new(OrderedPartitionHead {
+            stream,
+            present,
+            buffered: None,
+            stream_exhausted: false,
+            pending: None,
+            snapshot: gatherer.partition.clone(),
+            storage: Arc::clone(gatherer.storage),
+            scan: scan.clone(),
+            execution: execution.clone(),
+            bounds: input.bounds,
+            confined: input.confined,
+            observation: Arc::clone(&gatherer.observation),
+            join_filter: input.filters.join_filter.clone(),
+            pushdowns: gatherer.pushdowns.clone(),
+            canonical_entity_iids: input.filters.canonical_entity_iids,
+        }));
+        Ok(())
+    }
+
+    async fn open_unclaimed(
+        &mut self, input: &PartitionInput<'_>, database: &crate::DatabaseSnapshot, accelerate: bool,
+    ) -> Result<()> {
+        let gatherer = input.gatherer;
+        let scan = gatherer.scan;
+        let bounds = input.bounds;
+        let (path, opened) = if accelerate {
+            let selector = AccessPathSelection { gatherer, database };
+            open_point_path(&selector, bounds).await?
+        } else {
+            let path = AccessPathSelection::primary_path(scan);
+            (path, OpenedPartition::Primary)
+        };
+        input.record_path(path)?;
+        match opened {
+            OpenedPartition::Empty => {}
+            OpenedPartition::Rows(batch) => self.parts.push_back(ScanPart::Resolved(Some(batch))),
+            OpenedPartition::Primary => self.add_primary(input, database)?,
+        }
+        Ok(())
+    }
+
+    fn add_primary(&mut self, input: &PartitionInput<'_>, database: &crate::DatabaseSnapshot) -> Result<()> {
+        let gatherer = input.gatherer;
+        let scan = gatherer.scan;
+        let snapshot = gatherer.partition;
+        let context = &gatherer.execution.context;
+        let read = input.confined_read()?;
+        // A peer knows neither an open transaction's writes nor its time.
+        let split = match (&self.fragmenter, snapshot.tx_basis()) {
+            (Some(fragmenter), Some(basis)) if open_w51_step::can_split(
+                scan.access.points().is_some(), context.text_bindings.is_some(), database.partitions().len(),
+                snapshot.has_overlays(), snapshot.transaction_time().is_some(),
+            ) => fragmenter.depth(&scan.table.name.database, &scan.table.name.table, persisted_bytes(snapshot)).map(|depth| (depth, basis)),
+            _ => None,
+        };
+        let project = |read| PartitionScan::projected(
+            read, Arc::clone(&gatherer.observation), None, input.filters.join_filter.clone(),
+        );
+        match split {
+            Some((depth, basis)) => for prefix in depth.prefixes() {
+                let fallback = project(PartitionRead { confined: Some(prefix.range()?), ..read.clone() });
+                let origin = context.catalog.fragment_origin.clone();
+                let request = Arc::new(ScanFragment::of(scan, prefix, basis, origin, input.bounds, &context.timezone));
+                self.parts.push_back(ScanPart::fragment(request, fallback));
+            },
+            None => self.parts.push_back(ScanPart::Local(project(read))),
+        }
+        Ok(())
+    }
+
+    fn finish(self, scan: &Scan, execution: &Execution, observation: Arc<dyn ScanObservation>) -> Result<ScanParts<Execution>> {
+        let Self { mut parts, ordered_heads, exact_scans, fragmenter } = self;
         if !ordered_heads.is_empty()
             && let Some(ClaimShape::Ordered { descending, nulls_first, .. }) = scan.access.claim().map(|claim| &claim.shape)
         {
@@ -280,13 +366,12 @@ impl ScanCursor {
                 Direction::new(*descending, *nulls_first),
                 Arc::clone(&execution.context.memory),
             )?;
-            return Ok(Self { parts: ScanParts::ordered(merge), _reservation: reservation, _scan_permit: scan_permit });
+            return Ok(ScanParts::ordered(merge));
         }
         for exact in exact_scans {
             parts.push_back(ScanPart::Local(exact));
         }
-        let parts = ScanParts::new(parts, fragmenter, observation, Arc::clone(&execution.context.memory));
-        Ok(Self { parts, _reservation: reservation, _scan_permit: scan_permit })
+        Ok(ScanParts::new(parts, fragmenter, observation, Arc::clone(&execution.context.memory)))
     }
 }
 

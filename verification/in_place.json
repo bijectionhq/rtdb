@@ -7805,6 +7805,8 @@
         "rtdb_blob::provider::provider_w47_step::ready_size": "rust/crates/blob/src/provider/provider_w47_step.rs",
         "rtdb_blob::provider::provider_w47_step::receipt_action": "rust/crates/blob/src/provider/provider_w47_step.rs",
         "rtdb_blob::provider::provider_w47_step::valid_empty_range": "rust/crates/blob/src/provider/provider_w47_step.rs",
+        "rtdb_blob::provider::versions::versions_w51_step::placement": "rust/crates/blob/src/provider/versions/versions_w51_step.rs",
+        "rtdb_blob::provider::versions::versions_w51_step::select_target": "rust/crates/blob/src/provider/versions/versions_w51_step.rs",
         "rtdb_blob::publish::publish_step::ended_facts": "rust/crates/blob/src/publish_step.rs",
         "rtdb_blob::publish::publish_step::failure": "rust/crates/blob/src/publish_step.rs",
         "rtdb_blob::publish::publish_step::keep_prior": "rust/crates/blob/src/publish_step.rs",
@@ -8554,6 +8556,20 @@
           "find": "end <= length && end == start",
           "replace": "end < length && end == start",
           "defect": "Refuses an empty read at the end of the object."
+        },
+        "w51-a02-placement": {
+          "function": "rtdb_blob::provider::versions::versions_w51_step::placement",
+          "file": "rust/crates/blob/src/provider/versions/versions_w51_step.rs",
+          "find": "Some(true) if has_current => Placement::DuplicateCurrent,",
+          "replace": "Some(true) if has_current => Placement::Current,",
+          "defect": "Accepts a second current version and displaces the first."
+        },
+        "w51-a02-select-target": {
+          "function": "rtdb_blob::provider::versions::versions_w51_step::select_target",
+          "file": "rust/crates/blob/src/provider/versions/versions_w51_step.rs",
+          "find": "    Ok(exact)\n}",
+          "replace": "    Ok(in_prefix)\n}",
+          "defect": "Retires a neighboring key that only shares the listing prefix."
         },
         "w9_spaces_completion_key_inverted": {
           "function": "rtdb_blob::spaces_step::completion_key_matches",
@@ -29197,6 +29213,7 @@
         "rtdb_erasure::passes::erasure::erasure_w29_step::unreceipted": "rust/crates/erasure/src/passes/erasure/erasure_w29_step.rs",
         "rtdb_erasure::passes::erasure::erasure_w31_step::lacks_evidence": "rust/crates/erasure/src/passes/erasure/erasure_w31_step.rs",
         "rtdb_erasure::passes::erasure::erasure_w31_step::waits_for_search": "rust/crates/erasure/src/passes/erasure/erasure_w31_step.rs",
+        "rtdb_erasure::passes::erasure::erasure_w51_step::made_progress": "rust/crates/erasure/src/passes/erasure/erasure_w51_step.rs",
         "rtdb_erasure::passes::erasure::expiry_names::expiry_names_w46_step::is_unread": "rust/crates/erasure/src/passes/erasure/expiry_names/expiry_names_w46_step.rs",
         "rtdb_erasure::passes::erasure::expiry_names::expiry_names_w46_step::recorded_end": "rust/crates/erasure/src/passes/erasure/expiry_names/expiry_names_w46_step.rs",
         "rtdb_erasure::passes::erasure::expiry_names::expiry_step::holds_unread": "rust/crates/erasure/src/passes/erasure/expiry_names/expiry_step.rs",
@@ -31186,6 +31203,12 @@
           "file": "rust/crates/erasure/src/passes/collection/erase_retirement/erase_retirement_w50_step.rs",
           "find": "    retiring && named\n}",
           "replace": "    retiring\n}"
+        },
+        "w51-a03-made-progress": {
+          "function": "rtdb_erasure::passes::erasure::erasure_w51_step::made_progress",
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_w51_step.rs",
+          "find": "    earlier || (complete && reached)\n",
+          "replace": "    earlier || complete\n"
         },
         "w9_erasure_disposal_accounts_ignores_mode": {
           "function": "rtdb_erasure::passes::erasure::erasure_step::disposal_walk_accounts_for",
@@ -76424,6 +76447,11 @@
         "rtdb_query::scan::open::open_step::prefetch": "rust/crates/query/src/scan/open/open_step.rs",
         "rtdb_query::scan::open::open_step::upper": "rust/crates/query/src/scan/open/open_step.rs",
         "rtdb_query::scan::open::open_step::window_has_room": "rust/crates/query/src/scan/open/open_step.rs",
+        "rtdb_query::scan::open::open_w51_step::accelerate": "rust/crates/query/src/scan/open/open_w51_step.rs",
+        "rtdb_query::scan::open::open_w51_step::can_claim": "rust/crates/query/src/scan/open/open_w51_step.rs",
+        "rtdb_query::scan::open::open_w51_step::can_split": "rust/crates/query/src/scan/open/open_w51_step.rs",
+        "rtdb_query::scan::open::open_w51_step::residual": "rust/crates/query/src/scan/open/open_w51_step.rs",
+        "rtdb_query::scan::open::open_w51_step::scan_bytes": "rust/crates/query/src/scan/open/open_w51_step.rs",
         "rtdb_query::scan_admission::scan_admission_step::deadline_live": "rust/crates/query/src/scan_admission_step.rs",
         "rtdb_query::scan_admission::scan_admission_step::deadline_result": "rust/crates/query/src/scan_admission_step.rs",
         "rtdb_query::scan_admission::scan_admission_step::has_points": "rust/crates/query/src/scan_admission_step.rs",
@@ -78255,6 +78283,36 @@
           "find": "    next > held\n",
           "replace": "    next >= held\n",
           "defect": "Replaces a declaration by another of the same generation."
+        },
+        "w51-a04-accelerate": {
+          "function": "rtdb_query::scan::open::open_w51_step::accelerate",
+          "file": "rust/crates/query/src/scan/open/open_w51_step.rs",
+          "find": "    nullness_empty && !shared && !restricted && !sliced\n",
+          "replace": "    nullness_empty && !restricted && !sliced\n"
+        },
+        "w51-a04-can-claim": {
+          "function": "rtdb_query::scan::open::open_w51_step::can_claim",
+          "file": "rust/crates/query/src/scan/open/open_w51_step.rs",
+          "find": "    !admission_only && nullness_empty && !restricted\n",
+          "replace": "    nullness_empty && !restricted\n"
+        },
+        "w51-a04-can-split": {
+          "function": "rtdb_query::scan::open::open_w51_step::can_split",
+          "file": "rust/crates/query/src/scan/open/open_w51_step.rs",
+          "find": "    !points && !text && partitions == 1 && !overlays && !transaction\n",
+          "replace": "    !points && !text && partitions <= 2 && !overlays && !transaction\n"
+        },
+        "w51-a04-residual": {
+          "function": "rtdb_query::scan::open::open_w51_step::residual",
+          "file": "rust/crates/query/src/scan/open/open_w51_step.rs",
+          "find": "    expires || pushed || predicates || points\n",
+          "replace": "    pushed || predicates || points\n"
+        },
+        "w51-a04-scan-bytes": {
+          "function": "rtdb_query::scan::open::open_w51_step::scan_bytes",
+          "file": "rust/crates/query/src/scan/open/open_w51_step.rs",
+          "find": "    labels.checked_add(4096)\n",
+          "replace": "    labels.checked_add(4095)\n"
         }
       }
     },

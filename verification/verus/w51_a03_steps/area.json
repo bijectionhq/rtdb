@@ -1,0 +1,37 @@
+{
+  "summary": "An erase pass may stop only after a completed position reached a member.",
+  "caller_sources": [
+    "rust/crates/erasure/src/passes/erasure.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::erasure_w51_step::made_progress": "rust/crates/erasure/src/passes/erasure/erasure_w51_step.rs",
+    "proof::laws::waiting_then_covered": "verification/verus/w51_a03_steps/laws.rs",
+    "proof::laws::completed_work_survives_the_next_position": "verification/verus/w51_a03_steps/laws.rs"
+  },
+  "controls": {
+    "w51-a03-made-progress": {
+      "defect": "Lets an already covered position stop the pass before any new work settles.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_w51_step.rs",
+          "find": "    earlier || (complete && reached)\n",
+          "replace": "    earlier || complete\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_w51_step.rs",
+          "function": "made_progress",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

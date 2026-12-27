@@ -59,7 +59,7 @@
         "rust/crates/query/src/scan/open.rs"
       ],
       "require": {
-        "restricted table reads use the partition visibility resolver": "let accelerate = scan\\.nullness\\.is_empty\\(\\) && !database\\.is_shared\\(\\) && !restricted;[\\s\\S]*?let \\(path, opened\\) = if accelerate \\{\\s*let selector = AccessPathSelection"
+        "restricted table reads use the partition visibility resolver": "let restricted = database\\.snapshots\\(\\)\\.any\\(\\|snapshot\\| visibility\\.restricts_table\\(governed\\(snapshot\\)\\)\\);\\s*let accelerate = open_w51_step::accelerate\\(\\s*scan\\.nullness\\.is_empty\\(\\), database\\.is_shared\\(\\), restricted, context\\.scan_iid_range\\.is_some\\(\\),\\s*\\);[\\s\\S]*?assembly\\.collect_partitions\\(database, &gatherers, &filters, claim\\.as_ref\\(\\), admission_only, accelerate\\)\\.await\\?;[\\s\\S]*?self\\.open_unclaimed\\(&input, database, accelerate\\)\\.await\\?;[\\s\\S]*?let \\(path, opened\\) = if accelerate \\{\\s*let selector = AccessPathSelection \\{ gatherer, database \\};\\s*open_point_path\\(&selector, bounds\\)\\.await\\?\\s*\\} else \\{\\s*let path = AccessPathSelection::primary_path\\(scan\\);\\s*\\(path, OpenedPartition::Primary\\)\\s*\\};"
       }
     }
   ]
