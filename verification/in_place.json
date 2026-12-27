@@ -88095,7 +88095,8 @@
         "rtdb_query_operators::window::window_step::storage_with_next": "rust/crates/query-operators/src/window/window_step.rs",
         "rtdb_query_operators::window::window_step::target_rows": "rust/crates/query-operators/src/window/window_step.rs",
         "rtdb_query_operators::window::window_step::text_cell": "rust/crates/query-operators/src/window/window_step.rs",
-        "rtdb_query_operators::literals::literals_step::prepared_step": "rust/crates/query-operators/src/literals/literals_step.rs"
+        "rtdb_query_operators::literals::literals_step::prepared_step": "rust/crates/query-operators/src/literals/literals_step.rs",
+        "rtdb_query_operators::runtime_schema::schema_step::like_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs"
       },
       "controls": {
         "a_full_page_ends_the_offset": {
@@ -92402,6 +92403,12 @@
           "file": "rust/crates/query-operators/src/literals/literals_step.rs",
           "find": "ColumnInput::Evaluate if rows == 1 => PreparedCell::TryBorrow",
           "replace": "ColumnInput::Evaluate if rows > 1 => PreparedCell::TryBorrow"
+        },
+        "runtime_like_uses_wrong_signature": {
+          "function": "rtdb_query_operators::runtime_schema::schema_step::like_step",
+          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "find": "if insensitive { ilike } else { like }",
+          "replace": "if insensitive { like } else { ilike }"
         }
       }
     },

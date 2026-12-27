@@ -373,23 +373,8 @@ fn expression_type(expr: &Expr, input: &Schema, emitter: &Emitter<'_>) -> Result
     stacker::maybe_grow(128 * 1024, 2 * 1024 * 1024, || expression_type_at(expr, input, emitter))
 }
 fn expression_type_at(expr: &Expr, input: &Schema, emitter: &Emitter<'_>) -> Result<L> {
-    let child = |expr: &Expr| expression_type(expr, input, emitter);
-    let case_type = |operand: Option<L>, branches: &[(Expr, Expr)], otherwise: &Expr| -> Result<L> {
-        let mut types = Vec::with_capacity(branches.len() + 1);
-        rtdb_value::walks::each(&mut types, branches.iter(), |types, (test, value)| -> Result<()> {
-            let candidate = child(test)?;
-            if let Some(operand) = &operand {
-                rtdb_plan::validate_equality_types(operand, &candidate)?;
-            }
-            types.push(child(value)?);
-            Ok(())
-        })?;
-        types.push(child(otherwise)?);
-        Ok(L::join_all(&types))
-    };
     Ok(match expr {
         Expr::Literal(value) => value.logical_type(),
-        Expr::DurationLiteral(_) => expr.data_type(),
         Expr::Column { id, .. } => input.get(*id).ok_or_else(|| invalid(crate::errors::RUNTIME_COLUMN, "Runtime input column is absent"))?.data_type.clone(),
         Expr::Parameter { index, data_type } => schema_step::parameter_type(
             emitter.parameters.get(index).cloned(), *data_type == L::Nothing, L::Null,
@@ -397,6 +382,16 @@ fn expression_type_at(expr: &Expr, input: &Schema, emitter: &Emitter<'_>) -> Res
         ),
         Expr::Correlated { depth, id, data_type } => schema_step::outer_scope(emitter.outer, *depth)
             .and_then(|schema| schema.get(*id)).map_or_else(|| data_type.clone(), |field| field.data_type.clone()),
+        Expr::DurationLiteral(_) | Expr::Cast { .. } | Expr::Unary { .. } | Expr::Binary { .. }
+        | Expr::Call { .. } | Expr::Between { .. } | Expr::SimpleCase { .. } | Expr::Case { .. }
+        | Expr::Coalesce(_) | Expr::List(_) | Expr::Struct(_) | Expr::RowCopy(_) | Expr::Field { .. }
+        | Expr::Subscript { .. } | Expr::In { .. } | Expr::Like { .. } => operator_type(expr, input, emitter)?,
+    })
+}
+
+fn operator_type(expr: &Expr, input: &Schema, emitter: &Emitter<'_>) -> Result<L> {
+    let child = |expr: &Expr| expression_type(expr, input, emitter);
+    Ok(match expr {
         Expr::Cast { expr, plan } => {
             let source = child(expr)?;
             plan.target.validate_source(&source)?;
@@ -412,15 +407,36 @@ fn expression_type_at(expr: &Expr, input: &Schema, emitter: &Emitter<'_>) -> Res
             binary_type(*op, planned, left_type, right_type)?
         }
         Expr::Call { dispatch, args, return_type } => call_type(dispatch.scalar_id(), args, return_type, input, emitter)?,
-        Expr::Between { operand,low,high,symmetric,order } => {
-            let (operand,low,high) = (child(operand)?,child(low)?,child(high)?);
-            rtdb_plan::validate_predicate_comparison_types(&operand,&low)?;
-            rtdb_plan::validate_predicate_comparison_types(&operand,&high)?;
-            Expr::Between { operand: Box::new(typed(operand)),low: Box::new(typed(low)),high: Box::new(typed(high)),symmetric: *symmetric,order: *order }.data_type()
-        },
+        _ => conditional_type(expr, input, emitter)?,
+    })
+}
+
+fn conditional_type(expr: &Expr, input: &Schema, emitter: &Emitter<'_>) -> Result<L> {
+    let child = |expr: &Expr| expression_type(expr, input, emitter);
+    let case_type = |operand: Option<L>, branches: &[(Expr, Expr)], otherwise: &Expr| -> Result<L> {
+        let mut types = Vec::with_capacity(branches.len() + 1);
+        rtdb_value::walks::each(&mut types, branches.iter(), |types, (test, value)| -> Result<()> {
+            let candidate = child(test)?;
+            if let Some(operand) = &operand {
+                rtdb_plan::validate_equality_types(operand, &candidate)?;
+            }
+            types.push(child(value)?);
+            Ok(())
+        })?;
+        types.push(child(otherwise)?);
+        Ok(L::join_all(&types))
+    };
+    Ok(match expr {
         Expr::SimpleCase { operand, branches, otherwise } => case_type(Some(child(operand)?), branches, otherwise)?,
         Expr::Case { branches, otherwise } => case_type(None, branches, otherwise)?,
         Expr::Coalesce(args) => coalesce_type(args, input, emitter)?,
+        _ => composite_type(expr, input, emitter)?,
+    })
+}
+
+fn composite_type(expr: &Expr, input: &Schema, emitter: &Emitter<'_>) -> Result<L> {
+    let child = |expr: &Expr| expression_type(expr, input, emitter);
+    Ok(match expr {
         Expr::List(args) => L::list(L::join_all(&args.iter().map(child).collect::<Result<Vec<_>>>()?)),
         Expr::Struct(fields) => L::Struct(fields.iter().map(|(name, expr)| Ok((name.clone(), child(expr)?))).collect::<Result<_>>()?),
         Expr::RowCopy(fields) => L::Struct(fields.iter().map(|field| {
@@ -429,10 +445,22 @@ fn expression_type_at(expr: &Expr, input: &Schema, emitter: &Emitter<'_>) -> Res
         }).collect::<Result<_>>()?),
         Expr::Field { expr, name, data_type } => {
             let ty = child(expr)?;
-            if ty == expr.data_type() { return Ok(data_type.clone()); }
-            rtdb_plan::field_type(&ty, name)
+            if ty == expr.data_type() { data_type.clone() } else { rtdb_plan::field_type(&ty, name) }
         }
         Expr::Subscript { expr, index, .. } => scalar_result_type(rtdb_plan::ScalarId::Nth, &[child(expr)?, child(index)?])?,
+        _ => predicate_type(expr, input, emitter)?,
+    })
+}
+
+fn predicate_type(expr: &Expr, input: &Schema, emitter: &Emitter<'_>) -> Result<L> {
+    let child = |expr: &Expr| expression_type(expr, input, emitter);
+    Ok(match expr {
+        Expr::Between { operand,low,high,symmetric,order } => {
+            let (operand,low,high) = (child(operand)?,child(low)?,child(high)?);
+            rtdb_plan::validate_predicate_comparison_types(&operand,&low)?;
+            rtdb_plan::validate_predicate_comparison_types(&operand,&high)?;
+            Expr::Between { operand: Box::new(typed(operand)),low: Box::new(typed(low)),high: Box::new(typed(high)),symmetric: *symmetric,order: *order }.data_type()
+        },
         Expr::In { expr, values, negated } => {
             let expression = Expr::In { expr: Box::new(typed(child(expr)?)), values: values.iter().map(|value| child(value).map(typed)).collect::<Result<_>>()?, negated: *negated };
             rtdb_plan::validate_equality_expression(&expression)?;
@@ -440,8 +468,9 @@ fn expression_type_at(expr: &Expr, input: &Schema, emitter: &Emitter<'_>) -> Res
         }
         Expr::Like { expr: value, pattern, case_insensitive, .. } => {
             let (value_type, pattern_type) = (child(value)?, child(pattern)?);
-            scalar_result_type(if *case_insensitive { rtdb_plan::ScalarId::Ilike } else { rtdb_plan::ScalarId::Like }, &[value_type, pattern_type])?
+            scalar_result_type(schema_step::like_step(*case_insensitive, rtdb_plan::ScalarId::Like, rtdb_plan::ScalarId::Ilike), &[value_type, pattern_type])?
         }
+        _ => expr.data_type(),
     })
 }
 

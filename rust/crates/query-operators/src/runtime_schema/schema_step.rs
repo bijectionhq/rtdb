@@ -301,3 +301,19 @@ pub(super) fn source_rule(null: bool, text: bool) -> SourceRule {
         SourceRule::Refused
     }
 }
+
+/// The case flag selects which scalar signature validates the runtime operands.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    insensitive ==> out == ilike,
+    !insensitive ==> out == like,
+))]
+pub(super) fn like_step<T>(insensitive: bool, like: T, ilike: T) -> T {
+    if insensitive { ilike } else { like }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn only_insensitive_patterns_require_ilike() {
+    assert_eq!(like_step(false, 1, 2), 1);
+    assert_eq!(like_step(true, 1, 2), 2);
+}

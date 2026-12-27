@@ -27795,6 +27795,8 @@ rust/crates/query-operators/src/runtime_schema.rs	check_temporal	shell	types eac
 rust/crates/query-operators/src/runtime_schema.rs	child	shell	names each input of a node, and refuses an absent one
 rust/crates/query-operators/src/runtime_schema.rs	coalesce_type	shell	Maps expression_type over the arguments for try_coalesce_type to decide
 rust/crates/query-operators/src/runtime_schema.rs	collect	shell	declares of the verified schema_step decides; walks the relation with the parameters that each node binds
+rust/crates/query-operators/src/runtime_schema.rs	composite_type	shell	Types collection elements and field selectors against the runtime input
+rust/crates/query-operators/src/runtime_schema.rs	conditional_type	shell	Walks each CASE in evaluation order and joins results or delegates to coalesce_type
 rust/crates/query-operators/src/runtime_schema.rs	declare	shell	joins one more use into the declared type of a parameter
 rust/crates/query-operators/src/runtime_schema.rs	declared_field_types	shell	the declared type stands, else the type of the field in the mode
 rust/crates/query-operators/src/runtime_schema.rs	declared_parameter_types	shell	gathers what each use of a parameter declares
@@ -27805,11 +27807,13 @@ rust/crates/query-operators/src/runtime_schema.rs	derive	shell	Hands PhysicalNod
 rust/crates/query-operators/src/runtime_schema.rs	emit	shell	with_parameter of the verified schema_step counts the reservation; reserves once and emits the root
 rust/crates/query-operators/src/runtime_schema.rs	emitted_node	shell	node_shape of the verified schema_step decides; keeps the inputs of each shape
 rust/crates/query-operators/src/runtime_schema.rs	expression_type	shell	Grows the caller stack around expression_type_at
-rust/crates/query-operators/src/runtime_schema.rs	expression_type_at	shell	Walks expression children in argument order, using walks::each for both CASE forms. parameter_type, outer_scope and binary_plan supply the binding and plan choices. Delegates validation and result typing to the operator rules, plan, catalog and logical type joins.
+rust/crates/query-operators/src/runtime_schema.rs	expression_type_at	shell	Resolves columns and literals, parameters with parameter_type and outer references with outer_scope
 rust/crates/query-operators/src/runtime_schema.rs	fixed	shell	Reserves the plan schema bound and retains the schema clone with that reservation
 rust/crates/query-operators/src/runtime_schema.rs	literal_schema	shell	types each cell of a column; the declared field stands where the types are the planned ones
 rust/crates/query-operators/src/runtime_schema.rs	mapped_schema	shell	Applies projection_fields, output_type and null_extend or checks filter and sort expressions on the input
+rust/crates/query-operators/src/runtime_schema.rs	operator_type	shell	Validates cast sources and supplies operand types to unary_type, binary_plan and call_type
 rust/crates/query-operators/src/runtime_schema.rs	pair_schema	shell	Returns the body schema or combines both inputs through join or set typing
+rust/crates/query-operators/src/runtime_schema.rs	predicate_type	shell	Checks comparisons and IN membership, selects the pattern signature with like_step and keeps duration literal types
 rust/crates/query-operators/src/runtime_schema.rs	relation_types	shell	Grows the caller stack around relation_types_at
 rust/crates/query-operators/src/runtime_schema.rs	relation_types_at	shell	Follows the physical schema_step, preparing child schemas in order and binding dependent parameters in the outer scope
 rust/crates/query-operators/src/runtime_schema.rs	replacement_type	shell	source_rule of the verified schema_step decides; compiles a pattern that stands in the plan
