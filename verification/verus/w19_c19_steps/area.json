@@ -956,6 +956,210 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "issued_ms_inverts_stored_observed": {
+      "defect": "`issued_ms` compares `stored == observed` with `!=` in place of `==`.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/keeper_release_step.rs",
+          "find": "stored == observed\n}",
+          "replace": "stored != observed\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/keeper_release_step.rs",
+          "function": "issued_ms",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "owns_asks_is_none_for_is_some": {
+      "defect": "`owns` calls `is_none` in place of `is_some` in `release_step::inspection(port, same_database, same_pool).is_some()`.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/keeper_release_step.rs",
+          "find": "release_step::inspection(port, same_database, same_pool).is_some()",
+          "replace": "release_step::inspection(port, same_database, same_pool).is_none()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/keeper_release_step.rs",
+          "function": "owns",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "request_member_without_in_genesis": {
+      "defect": "`request_member` no longer asks for `in_genesis`.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/keeper_release_step.rs",
+          "find": "in_genesis && !repeated_keeper\n}",
+          "replace": "!repeated_keeper\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/keeper_release_step.rs",
+          "function": "request_member",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "complete_round_without_in_order": {
+      "defect": "`complete_round` no longer asks for `in_order`.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/keeper_release_step.rs",
+          "find": "in_order && received == requested",
+          "replace": "received == requested"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/keeper_release_step.rs",
+          "function": "complete_round",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "recorded_destruction_without_same_key": {
+      "defect": "`recorded_destruction` no longer asks for `same_key`.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/keeper_release_step.rs",
+          "find": "if same_key && trimmed != 0 && bytes <= limit { Some(record) } else { None }",
+          "replace": "if trimmed != 0 && bytes <= limit { Some(record) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/keeper_release_step.rs",
+          "function": "recorded_destruction",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "destruction_covers_without_same_cell": {
+      "defect": "`destruction_covers` no longer asks for `same_cell`.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/keeper_release_step.rs",
+          "find": "same_cell && keeper == named_keeper && store == named_store",
+          "replace": "keeper == named_keeper && store == named_store"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/keeper_release_step.rs",
+          "function": "destruction_covers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "recorded_release_answers_true": {
+      "defect": "`recorded_release` answers `true` where it must answer `false`.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/keeper_release_step.rs",
+          "find": "None => Some(false),",
+          "replace": "None => Some(true),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/keeper_release_step.rs",
+          "function": "recorded_release",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "refuting_keeper_forgets_some_keeper": {
+      "defect": "`refuting_keeper` answers `None` in place of `Some(keeper)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/keeper_release_step.rs",
+          "find": "Some(keeper)\n}",
+          "replace": "None\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/keeper_release_step.rs",
+          "function": "refuting_keeper",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "local_head_without_same_pool": {
+      "defect": "`local_head` no longer asks for `same_pool`.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/keeper_release_step.rs",
+          "find": "same_pool && !ended\n}",
+          "replace": "!ended\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/keeper_release_step.rs",
+          "function": "local_head",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "uncheckpointed_inverts_matches_cold_without_own_segment_some_true": {
+      "defect": "`uncheckpointed` takes `!matches!(cold_without_own_segment, Some(true))` without its negation.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/keeper_release_step.rs",
+          "find": "!matches!(cold_without_own_segment, Some(true))",
+          "replace": "matches!(cold_without_own_segment, Some(true))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/keeper_release_step.rs",
+          "function": "uncheckpointed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "checkpoint_route_omits_same_database": {
+      "defect": "`checkpoint_route` never takes the branch of `same_database`.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/keeper_release_step.rs",
+          "find": "if same_database { Some(checkpoint) } else { None }\n}",
+          "replace": "if false && same_database { Some(checkpoint) } else { None }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/keeper_release_step.rs",
+          "function": "checkpoint_route",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "in_scope_without_duty_here": {
+      "defect": "`in_scope` no longer asks for `duty_here`.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/keeper_release_step.rs",
+          "find": "duty_here && members\n}",
+          "replace": "members\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/keeper_release_step.rs",
+          "function": "in_scope",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

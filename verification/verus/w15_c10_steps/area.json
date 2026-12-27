@@ -1093,6 +1093,261 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "progress_floor_confuses_some_at": {
+      "defect": "`progress_floor` answers `0` where it must answer `at` for `Some(at)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
+          "find": "pub(super) fn progress_floor(basis: Option<u64>) -> u64 {\n    match basis { Some(at) => at, None => 0 }",
+          "replace": "pub(super) fn progress_floor(basis: Option<u64>) -> u64 {\n    match basis { Some(at) => 0, None => 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
+          "function": "progress_floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "progress_header_without_already_decided": {
+      "defect": "`progress_header` no longer asks for `!already_decided`.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
+          "find": "pub(super) fn progress_header(already_decided: bool, refusal_site: bool) -> bool {\n    !already_decided && !refusal_site",
+          "replace": "pub(super) fn progress_header(already_decided: bool, refusal_site: bool) -> bool {\n    !refusal_site"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
+          "function": "progress_header",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "same_generation_without_same_incarnation": {
+      "defect": "`same_generation` no longer asks for `same_incarnation`.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
+          "find": "pub(super) fn same_generation(same_incarnation: bool, generation: u64, basis: u64) -> bool {\n    same_incarnation && generation == basis",
+          "replace": "pub(super) fn same_generation(same_incarnation: bool, generation: u64, basis: u64) -> bool {\n    generation == basis"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
+          "function": "same_generation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "progress_advances_moves_the_bound_of_position_floor": {
+      "defect": "`progress_advances` compares `position > floor` with `>=` in place of `>`.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
+          "find": "pub(super) fn progress_advances(position: u64, floor: u64) -> bool {\n    position > floor",
+          "replace": "pub(super) fn progress_advances(position: u64, floor: u64) -> bool {\n    position >= floor"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
+          "function": "progress_advances",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "decision_without_header_ok": {
+      "defect": "`decision` no longer asks for `header_ok`.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
+          "find": "pub(super) fn decision(header_ok: bool, generation_ok: bool, advances: bool, position: u64) -> Option<u64> {\n    if header_ok && generation_ok && advances { Some(position) } else { None }",
+          "replace": "pub(super) fn decision(header_ok: bool, generation_ok: bool, advances: bool, position: u64) -> Option<u64> {\n    if generation_ok && advances { Some(position) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
+          "function": "decision",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "progress_decision_asks_is_none_for_is_some": {
+      "defect": "`progress_decision` calls `is_none` in place of `is_some` in `previous.is_some()`.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
+          "find": "progress_header(previous.is_some(), refusal_site),",
+          "replace": "progress_header(previous.is_none(), refusal_site),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
+          "function": "progress_decision",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "recorded_refusal_always_true": {
+      "defect": "`recorded_refusal` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
+          "find": "refusal_permitted(position_matches(decided, cut), exceptional_refusal(ended, withdrawn))",
+          "replace": "true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
+          "function": "recorded_refusal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "position_matches_inverts_at_decided": {
+      "defect": "`position_matches` compares `at == decided` with `!=` in place of `==`.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
+          "find": "pub(super) fn position_matches(decided: u64, cut: Option<u64>) -> bool {\n    match cut { Some(at) => at == decided, None => false }",
+          "replace": "pub(super) fn position_matches(decided: u64, cut: Option<u64>) -> bool {\n    match cut { Some(at) => at != decided, None => false }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
+          "function": "position_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "terminal_consistent_answers_false_for_none": {
+      "defect": "`terminal_consistent` answers `false` where it must answer `true` for `None`.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
+          "find": "None => true,\n        Some(at) => position_matches(at, cut),",
+          "replace": "None => false,\n        Some(at) => position_matches(at, cut),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
+          "function": "terminal_consistent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "can_validate_answers_false_for_none": {
+      "defect": "`can_validate` answers `false` where it must answer `true` for `None`.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
+          "find": "pub(super) fn can_validate(decided: Option<u64>) -> bool {\n    match decided { None => true, Some(_) => false }",
+          "replace": "pub(super) fn can_validate(decided: Option<u64>) -> bool {\n    match decided { None => false, Some(_) => false }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
+          "function": "can_validate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "exceptional_refusal_wants_both_of_generation_ended_withdrawn": {
+      "defect": "`exceptional_refusal` wants both sides of `generation_ended || withdrawn` where one suffices.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
+          "find": "pub(super) fn exceptional_refusal(generation_ended: bool, withdrawn: bool) -> bool {\n    generation_ended || withdrawn",
+          "replace": "pub(super) fn exceptional_refusal(generation_ended: bool, withdrawn: bool) -> bool {\n    generation_ended && withdrawn"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
+          "function": "exceptional_refusal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "refusal_permitted_wants_both_of_recorded_here_exceptional": {
+      "defect": "`refusal_permitted` wants both sides of `recorded_here || exceptional` where one suffices.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
+          "find": "pub(super) fn refusal_permitted(recorded_here: bool, exceptional: bool) -> bool {\n    recorded_here || exceptional",
+          "replace": "pub(super) fn refusal_permitted(recorded_here: bool, exceptional: bool) -> bool {\n    recorded_here && exceptional"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
+          "function": "refusal_permitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "requires_status_evidence_answers_false_for_some": {
+      "defect": "`requires_status_evidence` answers `false` where it must answer `true` for `Some(_)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
+          "find": "pub(super) fn requires_status_evidence(position: Option<u64>) -> bool {\n    match position { Some(_) => true, None => false }",
+          "replace": "pub(super) fn requires_status_evidence(position: Option<u64>) -> bool {\n    match position { Some(_) => false, None => false }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
+          "function": "requires_status_evidence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "single_reply_complete_inverts_extra": {
+      "defect": "`single_reply_complete` takes `!extra` without its negation.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
+          "find": "pub(super) fn single_reply_complete(extra: bool) -> bool {\n    !extra",
+          "replace": "pub(super) fn single_reply_complete(extra: bool) -> bool {\n    extra"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
+          "function": "single_reply_complete",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "late_time_moves_the_bound_of_upper_assigned": {
+      "defect": "`late_time` compares `upper <= assigned` with `<` in place of `<=`.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
+          "find": "pub(super) fn late_time(upper: i64, assigned: i64) -> bool {\n    upper <= assigned",
+          "replace": "pub(super) fn late_time(upper: i64, assigned: i64) -> bool {\n    upper < assigned"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
+          "function": "late_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }
