@@ -92,81 +92,122 @@ fn non_busy_anomaly_refusal(error: &Anomaly) -> Option<Reason> {
         return Some(early);
     }
     Some(match error.kind {
-        // A refusal relayed by its kind alone names no scope.
-        Kind::Conflict(ConflictKind::Suspended) => suspended(error).unwrap_or_else(|| Reason::Suspended(Suspended::default())),
-        Kind::Conflict(ConflictKind::HeadMoved) => return head_moved(error),
-        Kind::Conflict(ConflictKind::CutUndone) => return cut_undone(error),
-        Kind::Conflict(ConflictKind::KeyConflict) => Reason::KeyConflict(Empty {}),
-        Kind::Conflict(ConflictKind::AssertFailed) => Reason::AssertFailed(Default::default()),
-        Kind::Conflict(ConflictKind::Fenced) => Reason::Fenced(Fenced {
+        Kind::Conflict(ref kind) => return conflict_refusal(error, kind),
+        Kind::Incorrect(_) => incorrect_refusal(error),
+        Kind::Forbidden(_) => return forbidden_refusal(error),
+        Kind::NotFound(_) => return missing_refusal(error),
+        Kind::Interrupted(InterruptedKind::Withdrawn) => Reason::Withdrawn(Empty {}),
+        Kind::Fault(FaultKind::UnrecordableDecision) => Reason::UnrecordableDecision(Empty {}),
+        _ => return availability_refusal(error),
+    })
+}
+
+fn conflict_refusal(error: &Anomaly, kind: &ConflictKind) -> Option<Reason> {
+    use refusal_step::ConflictLeaf;
+    Some(match refusal_step::conflict_leaf(kind)? {
+        ConflictLeaf::Writer(leaf) => return writer_conflict(error, leaf),
+        ConflictLeaf::Birth(leaf) => birth_conflict(leaf),
+        ConflictLeaf::Row(leaf) => row_conflict(leaf),
+        ConflictLeaf::Query(leaf) => query_conflict(leaf),
+        ConflictLeaf::Publication(leaf) => publication_conflict(leaf),
+        ConflictLeaf::Administration(leaf) => administration_conflict(error, leaf),
+    })
+}
+
+fn writer_conflict(error: &Anomaly, leaf: refusal_step::WriterConflict) -> Option<Reason> {
+    use refusal_step::WriterConflict as Leaf;
+    Some(match leaf {
+        Leaf::Suspended => suspended(error).unwrap_or_else(|| Reason::Suspended(Suspended::default())),
+        Leaf::HeadMoved => return head_moved(error),
+        Leaf::CutUndone => return cut_undone(error),
+        Leaf::Fenced => Reason::Fenced(Fenced {
             epoch: error.epoch_in_force(),
         }),
-        Kind::Conflict(ConflictKind::GlobalChanged) => Reason::AssertFailed(Default::default()),
-        Kind::Incorrect(IncorrectKind::MemberIpv4) => Reason::MemberIpv4(Empty {}),
-        Kind::Conflict(ConflictKind::RankedContinuationStale) => Reason::RankedContinuationStale(Empty {}),
-        Kind::Conflict(ConflictKind::FusionImageConflict) => Reason::FusionImageConflict(Empty {}),
-        Kind::Conflict(ConflictKind::IncarnationChanged) => Reason::IncarnationChanged(Empty {}),
-        Kind::Conflict(ConflictKind::FenceLineageSuperseded) => conflict(None),
-        Kind::Forbidden(ForbiddenKind::FenceEnrolledCellMove) => Reason::FenceEnrolledCellMove(Empty {}),
-        Kind::Conflict(ConflictKind::WriterEpochStale) => Reason::WriterEpochStale(WriterEpochStale { current_scope: scope_told(error) }),
-        Kind::Conflict(ConflictKind::Quarantined) => Reason::WriterQuarantined(Empty {}),
-        Kind::Conflict(ConflictKind::NameTaken) => Reason::NameTaken(NameTaken {
+        Leaf::WriterEpochStale => Reason::WriterEpochStale(WriterEpochStale { current_scope: scope_told(error) }),
+        Leaf::Quarantined => Reason::WriterQuarantined(Empty {}),
+    })
+}
+
+fn birth_conflict(leaf: refusal_step::BirthConflict) -> Reason {
+    use refusal_step::BirthConflict as Leaf;
+    match leaf {
+        Leaf::ForkReservationMissing => Reason::ForkReservationMissing(Empty {}),
+        Leaf::ForkAttachSelected => Reason::ForkAttachSelected(Empty {}),
+        Leaf::ForkDiscardSelected => Reason::ForkDiscardSelected(Empty {}),
+        Leaf::ForkIdSpent => Reason::ForkIdSpent(Empty {}),
+        Leaf::RestoreGivenUp => Reason::RestoreGivenUp(Empty {}),
+        Leaf::BirthEndedUnborn => Reason::BirthEndedUnborn(Empty {}),
+        Leaf::BirthPoolUncovered => Reason::BirthPoolUncovered(Empty {}),
+    }
+}
+
+fn row_conflict(leaf: refusal_step::RowConflict<'_>) -> Reason {
+    use refusal_step::RowConflict as Leaf;
+    match leaf {
+        Leaf::Erased(unit) => Reason::Erased(Erased { mutation_index: None, unit: unit.to_vec().into() }),
+        Leaf::UnitErasedSinceDecision => Reason::UnitErasedSinceDecision(Empty {}),
+        Leaf::EraseRetired => Reason::EraseRetired(Empty {}),
+        Leaf::Expired => Reason::Expired(Expired { mutation_index: None }),
+        Leaf::RowAbsent => Reason::RowAbsent(RowAbsent { mutation_index: None }),
+        Leaf::GenerationEnded => Reason::GenerationEnded(Empty {}),
+        Leaf::GenerationBelowFloor => Reason::GenerationBelowFloor(Default::default()),
+    }
+}
+
+fn query_conflict(leaf: refusal_step::QueryConflict) -> Reason {
+    use refusal_step::QueryConflict as Leaf;
+    match leaf {
+        Leaf::KeyConflict => Reason::KeyConflict(Empty {}),
+        Leaf::AssertFailed => Reason::AssertFailed(Default::default()),
+        Leaf::RankedContinuationStale => Reason::RankedContinuationStale(Empty {}),
+        Leaf::FusionImageConflict => Reason::FusionImageConflict(Empty {}),
+        Leaf::IncarnationChanged => Reason::IncarnationChanged(Empty {}),
+        Leaf::Duplicate => Reason::Duplicate(Duplicate::default()),
+        Leaf::CapacityExceeded => Reason::CapacityExceeded(CapacityExceeded::default()),
+        Leaf::ReservationStockExhausted(stock) => Reason::ReservationStockExhausted(ReservationStockExhausted {
+            stock: table::stock_number(stock),
+        }),
+    }
+}
+
+fn publication_conflict(leaf: refusal_step::PublicationConflict) -> Reason {
+    use refusal_step::PublicationConflict as Leaf;
+    match leaf {
+        Leaf::Unstated => conflict(None),
+        Leaf::EndedAt(position) => conflict(Some(Standing::Version(position))),
+        Leaf::RetryUnverifiable(position) => Reason::RetryUnverifiable(proto::refusal::RetryUnverifiable { position }),
+        Leaf::RetryBirthRebound => Reason::RetryBirthRebound(Empty {}),
+        Leaf::RetryHistoryLost => Reason::RetryHistoryLost(Empty {}),
+        Leaf::RetryAnotherPlace => Reason::RetryAnotherPlace(Empty {}),
+    }
+}
+
+fn administration_conflict(error: &Anomaly, leaf: refusal_step::AdministrationConflict) -> Reason {
+    use refusal_step::AdministrationConflict as Leaf;
+    match leaf {
+        Leaf::PoolNotEmpty => Reason::PoolNotEmpty(PoolNeed::of(error).map(wire_pool_need).unwrap_or_default()),
+        Leaf::PoolClosed => Reason::PoolClosed(Empty {}),
+        Leaf::GrantRootRotationStale => conflict(error.current_root_version().map(Standing::Version)),
+        Leaf::NameTaken => Reason::NameTaken(NameTaken {
             name: error.taken_name().unwrap_or_default().to_owned(),
         }),
-        Kind::Conflict(ConflictKind::ForkReservationMissing) => Reason::ForkReservationMissing(Empty {}),
-        Kind::Conflict(ConflictKind::ForkAttachSelected) => Reason::ForkAttachSelected(Empty {}),
-        Kind::Conflict(ConflictKind::ForkDiscardSelected) => Reason::ForkDiscardSelected(Empty {}),
-        Kind::Conflict(ConflictKind::ForkIdSpent) => Reason::ForkIdSpent(Empty {}),
-        Kind::Conflict(ConflictKind::BirthEndedUnborn) => Reason::BirthEndedUnborn(Empty {}),
-        Kind::Conflict(ConflictKind::BirthPoolUncovered) => Reason::BirthPoolUncovered(Empty {}),
-        Kind::Conflict(ConflictKind::RestoreGivenUp) => Reason::RestoreGivenUp(Empty {}),
-        Kind::Conflict(ConflictKind::Erased { ref unit }) => Reason::Erased(Erased { mutation_index: None, unit: unit.clone().into() }),
-        Kind::Conflict(ConflictKind::UnitErasedSinceDecision) => Reason::UnitErasedSinceDecision(Empty {}),
-        Kind::Conflict(ConflictKind::EraseRetired) => Reason::EraseRetired(Empty {}),
-        Kind::Conflict(ConflictKind::Expired) => Reason::Expired(Expired { mutation_index: None }),
-        Kind::Conflict(ConflictKind::RowAbsent) => Reason::RowAbsent(RowAbsent { mutation_index: None }),
-        Kind::Conflict(ConflictKind::GenerationEnded) => Reason::GenerationEnded(Empty {}),
-        Kind::Conflict(ConflictKind::GenerationBelowFloor) => Reason::GenerationBelowFloor(Default::default()),
-        Kind::Interrupted(InterruptedKind::Withdrawn) => Reason::Withdrawn(Empty {}),
-        // An ordered capacity condition of the SQL path names no bound and carries no fit/full bit beyond the refusal itself.
-        Kind::Conflict(ConflictKind::Duplicate) => Reason::Duplicate(Duplicate::default()),
-        // R45: a full pin register class names the class; the requester's own pin id names the holder.
-        Kind::Conflict(ConflictKind::CapacityExceeded) => Reason::CapacityExceeded(CapacityExceeded::default()),
-        Kind::Conflict(ConflictKind::ReservationStockExhausted(exhaustion)) => Reason::ReservationStockExhausted(ReservationStockExhausted {
-            stock: table::stock_number(exhaustion.stock),
-        }),
-        Kind::Conflict(ConflictKind::PublicationMoved { .. }) => conflict(None),
+    }
+}
+
+fn incorrect_refusal(error: &Anomaly) -> Reason {
+    match error.kind {
+        Kind::Incorrect(IncorrectKind::MemberIpv4) => Reason::MemberIpv4(Empty {}),
         Kind::Incorrect(IncorrectKind::PublicationWrongDatabase) => Reason::PublicationWrongDatabase(Empty {}),
         Kind::Incorrect(IncorrectKind::FounderAuthorityIntegrity) => Reason::FounderAuthorityIntegrity(Empty {}),
         Kind::Incorrect(IncorrectKind::NotAFounder) => Reason::NotAFounder(Empty {}),
-        Kind::NotFound(NotFoundKind::FounderUndeclared) => Reason::FounderUndeclared(Empty {}),
         Kind::Incorrect(IncorrectKind::ClientAdmissionTagInvalid) => Reason::ClientAdmissionTagInvalid(Empty {}),
         Kind::Incorrect(IncorrectKind::ClientAdmissionTagTooLarge) => Reason::ClientAdmissionTagTooLarge(Empty {}),
-        Kind::Conflict(ConflictKind::RetryBirthRebound) => Reason::RetryBirthRebound(Empty {}),
-        Kind::Conflict(ConflictKind::RetryHistoryLost) => Reason::RetryHistoryLost(Empty {}),
-        Kind::Conflict(ConflictKind::RetryAnotherPlace) => Reason::RetryAnotherPlace(Empty {}),
-        Kind::Forbidden(ForbiddenKind::NoStableActor) => Reason::NoStableActor(Empty {}),
-        Kind::Forbidden(ForbiddenKind::ConfigurationDrift) => Reason::ConfigurationDrift(Empty {}),
-        // The decision that ended the staged publication.
-        Kind::Conflict(ConflictKind::PublicationAbandoned { position, .. } | ConflictKind::StagedErased { position, .. }
-            | ConflictKind::StagedRestored { position, .. }) => conflict(Some(Standing::Version(position))),
-        Kind::Conflict(ConflictKind::RetryUnverifiable { position }) =>
-            Reason::RetryUnverifiable(proto::refusal::RetryUnverifiable { position }),
-        Kind::Conflict(ConflictKind::PoolNotEmpty) => Reason::PoolNotEmpty(PoolNeed::of(error).map(wire_pool_need).unwrap_or_default()),
-        Kind::Conflict(ConflictKind::PoolClosed) => Reason::PoolClosed(Empty {}),
-        Kind::Conflict(ConflictKind::GrantRootRotationStale) => conflict(error.current_root_version().map(Standing::Version)),
-        Kind::Forbidden(ForbiddenKind::GrantRootRotationNotAuthorized) => Reason::GrantRootRotationNotAuthorized(Empty {}),
-        Kind::Forbidden(ForbiddenKind::ProtectedRowUnreadable) => Reason::ProtectedRowUnreadable(Empty {}),
-        Kind::Forbidden(ForbiddenKind::ConstraintAboveWriter) => Reason::ConstraintAboveWriter(Empty {}),
-        Kind::NotFound(NotFoundKind::Table) => Reason::UnknownTable(UnknownTable {
-            table: error.table()
-                .and_then(|table| rtdb_typed::model::TableName::try_from(table.to_owned()).ok())
-                .as_ref().map(crate::typed::table_to_wire),
-        }),
-        Kind::NotFound(NotFoundKind::KeyExpired) => Reason::KeyExpired(Empty {}),
-        Kind::NotFound(NotFoundKind::IncompleteHistory) => Reason::IncompleteHistory(Empty {}),
-        Kind::NotFound(NotFoundKind::NotRetained) => Reason::BasisRetired(Default::default()),
-        Kind::NotFound(missing) if absent_database(missing) => Reason::Gone(Gone::default()),
+        _ => query_refusal(error),
+    }
+}
+
+fn query_refusal(error: &Anomaly) -> Reason {
+    match error.kind {
         Kind::Incorrect(IncorrectKind::UnitIdTooShort) => Reason::UnitIdTooShort(Empty {}),
         Kind::Incorrect(IncorrectKind::InvalidPredicate) => Reason::InvalidPredicate(proto::refusal::InvalidPredicateDetail::from_anomaly(error)),
         Kind::Incorrect(IncorrectKind::RowPageUnbounded) => Reason::RowPageUnbounded(Empty {}),
@@ -174,24 +215,69 @@ fn non_busy_anomaly_refusal(error: &Anomaly) -> Option<Reason> {
             guard_index: None, answer_floor: error.answer_floor(),
         }),
         Kind::Incorrect(IncorrectKind::ErasedAggregateField) => Reason::ErasedAggregateField(Empty {}),
-        Kind::Unavailable(UnavailableKind::KeyMissing) => Reason::KeyMissing(Empty {}),
-        Kind::Unavailable(UnavailableKind::ReplicationDiffers) => Reason::ReplicationDiffers(Empty {}),
-        Kind::Unavailable(UnavailableKind::VectorUncalibrated) => Reason::VectorUncalibrated(VectorUncalibrated {
-            expected_calibration_bound: error.expected_calibration_bound(),
-        }),
         Kind::Incorrect(IncorrectKind::PinConflict) => Reason::PinConflict(Empty {}),
+        _ => bound_refusal(error),
+    }
+}
+
+fn bound_refusal(error: &Anomaly) -> Reason {
+    match error.kind {
         Kind::Incorrect(IncorrectKind::OutOfWindow) => Reason::OutOfWindow(OutOfWindow {
             latest_until_micros: latest_until(error).map(|latest| latest.0),
             earliest_until_micros: earliest_until(error).map(|earliest| earliest.0),
         }),
         Kind::Incorrect(IncorrectKind::LimitExceeded(class)) => limit_reason(error, class),
-        Kind::Incorrect(_) => invalid_request(error),
+        _ => invalid_request(error),
+    }
+}
+
+fn forbidden_refusal(error: &Anomaly) -> Option<Reason> {
+    Some(match error.kind {
+        Kind::Forbidden(ForbiddenKind::FenceEnrolledCellMove) => Reason::FenceEnrolledCellMove(Empty {}),
+        Kind::Forbidden(ForbiddenKind::NoStableActor) => Reason::NoStableActor(Empty {}),
+        Kind::Forbidden(ForbiddenKind::ConfigurationDrift) => Reason::ConfigurationDrift(Empty {}),
+        Kind::Forbidden(ForbiddenKind::GrantRootRotationNotAuthorized) => Reason::GrantRootRotationNotAuthorized(Empty {}),
+        Kind::Forbidden(ForbiddenKind::ProtectedRowUnreadable) => Reason::ProtectedRowUnreadable(Empty {}),
+        Kind::Forbidden(ForbiddenKind::ConstraintAboveWriter) => Reason::ConstraintAboveWriter(Empty {}),
+        _ => return authority_refusal(error),
+    })
+}
+
+fn authority_refusal(error: &Anomaly) -> Option<Reason> {
+    Some(match error.kind {
         Kind::Forbidden(ForbiddenKind::PermissionDenied | ForbiddenKind::AuthenticationFailed | ForbiddenKind::NotOwner) => unauthorized(error),
         // An id that another birth holds says that a database exists. Only a caller that reaches it is told so, which the
         // lifecycle service judges.
         Kind::Forbidden(ForbiddenKind::OutOfScope | ForbiddenKind::IdTaken) => Reason::Forbidden(Empty {}),
         Kind::Forbidden(ForbiddenKind::ImmutableLineage) => Reason::ImmutableLineage(Empty {}),
-        Kind::Fault(FaultKind::UnrecordableDecision) => Reason::UnrecordableDecision(Empty {}),
+        _ => return None,
+    })
+}
+
+fn unknown_table(error: &Anomaly) -> Reason {
+    let table = error.table().and_then(|table| rtdb_typed::model::TableName::try_from(table.to_owned()).ok());
+    Reason::UnknownTable(UnknownTable { table: table.as_ref().map(crate::typed::table_to_wire) })
+}
+
+fn missing_refusal(error: &Anomaly) -> Option<Reason> {
+    Some(match error.kind {
+        Kind::NotFound(NotFoundKind::FounderUndeclared) => Reason::FounderUndeclared(Empty {}),
+        Kind::NotFound(NotFoundKind::Table) => unknown_table(error),
+        Kind::NotFound(NotFoundKind::KeyExpired) => Reason::KeyExpired(Empty {}),
+        Kind::NotFound(NotFoundKind::IncompleteHistory) => Reason::IncompleteHistory(Empty {}),
+        Kind::NotFound(NotFoundKind::NotRetained) => Reason::BasisRetired(Default::default()),
+        Kind::NotFound(missing) if absent_database(missing) => Reason::Gone(Gone::default()),
+        _ => return None,
+    })
+}
+
+fn availability_refusal(error: &Anomaly) -> Option<Reason> {
+    Some(match error.kind {
+        Kind::Unavailable(UnavailableKind::KeyMissing) => Reason::KeyMissing(Empty {}),
+        Kind::Unavailable(UnavailableKind::ReplicationDiffers) => Reason::ReplicationDiffers(Empty {}),
+        Kind::Unavailable(UnavailableKind::VectorUncalibrated) => Reason::VectorUncalibrated(VectorUncalibrated {
+            expected_calibration_bound: error.expected_calibration_bound(),
+        }),
         _ => return None,
     })
 }
@@ -378,12 +464,8 @@ fn invalid_request(error: &Anomaly) -> Reason {
 pub fn reason_for_anomaly(error: &Anomaly) -> Reason {
     let fallback = match refusal_step::fallback(&error.kind) {
         Fallback::Busy(kind) => return busy_refusal(kind, error.diagnostic_code()),
-        Fallback::Conflict => conflict_reason(error),
-        Fallback::Incorrect => Reason::InvalidRequest(Default::default()),
-        Fallback::Forbidden => Reason::Forbidden(Empty {}),
-        Fallback::NotFound(missing) => absent_reason(missing),
+        Fallback::Request(request) => request_fallback(error, request),
         Fallback::Gone => Reason::Gone(Gone::default()),
-        Fallback::Unsupported => Reason::Unsupported(Unsupported { feature: error.code.name.to_owned() }),
         Fallback::Unavailable => Reason::Unavailable(Empty {}),
         Fallback::Cancelled => Reason::Cancelled(Empty {}),
         Fallback::Internal => Reason::Internal(Empty {}),
@@ -391,11 +473,34 @@ pub fn reason_for_anomaly(error: &Anomaly) -> Reason {
     non_busy_anomaly_refusal(error).unwrap_or(fallback)
 }
 
+fn request_fallback(error: &Anomaly, request: refusal_step::RequestFallback) -> Reason {
+    use refusal_step::RequestFallback;
+    match request {
+        RequestFallback::Conflict => conflict_reason(error),
+        RequestFallback::Incorrect => Reason::InvalidRequest(Default::default()),
+        RequestFallback::Forbidden => Reason::Forbidden(Empty {}),
+        RequestFallback::NotFound(missing) => absent_reason(missing),
+        RequestFallback::Unsupported => Reason::Unsupported(Unsupported { feature: error.code.name.to_owned() }),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use proto::refusal::{OverloadDimension, reservation_stock_exhausted::Stock as WireReservationStock};
     use rtdb_value::error::{Code, HeldSuspension, MovedHead, Overload, ReservationStock, UnsupportedKind};
+
+    #[test]
+    fn terminal_publication_conflicts_keep_the_deciding_position() {
+        for kind in [
+            ConflictKind::PublicationAbandoned { position: 13, released_bytes: 17 },
+            ConflictKind::StagedErased { position: 13, released_bytes: None },
+            ConflictKind::StagedRestored { position: 13, cap: 9, released_bytes: 17 },
+        ] {
+            let error = Anomaly::from_code(Kind::Conflict(kind).code(), "ended");
+            assert_eq!(anomaly_refusal(&error), Some(conflict(Some(Standing::Version(13)))));
+        }
+    }
 
     fn held_scope(database: [u8; 16]) -> HeldScope { HeldScope { database, writer_epoch: 9, pool: "p".into(), cell: "c".into() } }
 

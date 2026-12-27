@@ -296,6 +296,7 @@
         "rtdb_adapter_api::status::received::received_step::may_have_applied": "rust/crates/adapter-api/src/status/received/received_step.rs",
         "rtdb_adapter_api::status::received::received_step::request": "rust/crates/adapter-api/src/status/received/received_step.rs",
         "rtdb_adapter_api::status::received::received_step::states_code": "rust/crates/adapter-api/src/status/received/received_step.rs",
+        "rtdb_adapter_api::status::refusal_step::conflict_leaf": "rust/crates/adapter-api/src/status/refusal_step.rs",
         "rtdb_adapter_api::status::refusal_step::evidence_feature": "rust/crates/adapter-api/src/status/refusal_step.rs",
         "rtdb_adapter_api::status::refusal_step::fallback": "rust/crates/adapter-api/src/status/refusal_step.rs",
         "rtdb_adapter_api::status::refusal_step::limit": "rust/crates/adapter-api/src/status/refusal_step.rs",
@@ -759,6 +760,12 @@
           "file": "rust/crates/adapter-api/src/evidence/cut/judge.rs",
           "find": "Some(tip) => if cut <= tip.last && cut <= tip.commit { Some(CutStanding::Committed) } else { None },",
           "replace": "Some(tip) => if cut <= tip.commit { Some(CutStanding::Committed) } else { None },"
+        },
+        "conflict_loses_suspension": {
+          "function": "rtdb_adapter_api::status::refusal_step::conflict_leaf",
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "find": "pub(super) fn conflict_leaf(kind: &ConflictKind) -> Option<ConflictLeaf<'_>> {\n    match kind {\n        ConflictKind::Suspended =>\n            Some(ConflictLeaf::Writer(WriterConflict::Suspended))",
+          "replace": "pub(super) fn conflict_leaf(kind: &ConflictKind) -> Option<ConflictLeaf<'_>> {\n    match kind {\n        ConflictKind::Suspended =>\n            None"
         },
         "contents_ignored": {
           "function": "rtdb_adapter_api::evidence::cut::judge::answers",

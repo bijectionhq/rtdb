@@ -3472,7 +3472,7 @@ class ProtocolsShellTests(ShellCase):
         connection_overload = "Reason::Overloaded(Overloaded { dimension: OverloadDimension::Connections.into() })"
         for law, original, mutants in (
             ("hosted Busy names its producer and only a dimensioned overload uses Overloaded",
-             "Reason::Busy(Busy { code: code.to_owned() })",
+             "Reason::Busy(Busy { code: code.to_owned(), class: class_told(Kind::Busy(kind).unapplied_class()) })",
              (connection_overload, 'Reason::Busy(Busy { code: "busy".into() })')),
             ("the hosted adapter projects every Busy through the typed renderer",
              "return Some(busy_refusal(kind, error.diagnostic_code()));",
@@ -3515,8 +3515,8 @@ class ProtocolsShellTests(ShellCase):
              "        NotFoundKind::Database | NotFoundKind::NoHead => true,",
              ("        NotFoundKind::Database | NotFoundKind::NoHead | NotFoundKind::MissingObject => true,",)),
             ("only an absent database is refused Gone",
-             "        Fallback::NotFound(missing) => absent_reason(missing),",
-             ("        Fallback::NotFound(_) => Reason::Gone(Gone::default()),",)),
+             "        RequestFallback::NotFound(missing) => absent_reason(missing),",
+             ("        RequestFallback::NotFound(_) => Reason::Gone(Gone::default()),",)),
             ("only the reader of the head register says that a database has no head",
              "        Refusal::NotFound => crate::log_error(error),", ("        Refusal::NotFound => no_head(),",)),
             ("a segment the keepers do not hold is a missing part of the history",

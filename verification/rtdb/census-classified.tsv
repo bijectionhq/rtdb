@@ -378,30 +378,46 @@ rust/crates/adapter-api/src/status/admission.rs	retired_cut	shell	Reads the reti
 rust/crates/adapter-api/src/status/admission.rs	select_route	shell	Projects the key and deadline tags to priority and supplies raw counts and decoded views only for inspected_route.
 rust/crates/adapter-api/src/status/anomaly.rs	absent_database	shell	lists the leaves that mean an absent database
 rust/crates/adapter-api/src/status/anomaly.rs	absent_reason	shell	absent_database decides first; names each other leaf
+rust/crates/adapter-api/src/status/anomaly.rs	administration_conflict	shell	Renders the administration payload selected by refusal_step::conflict_leaf.
 rust/crates/adapter-api/src/status/anomaly.rs	anomaly_refusal	shell	gives a busy kind to busy_refusal and every other to non_busy_anomaly_refusal
+rust/crates/adapter-api/src/status/anomaly.rs	authority_refusal	shell	Projects authorization failures without disclosing birth identity.
+rust/crates/adapter-api/src/status/anomaly.rs	availability_refusal	shell	Copies key, replication and vector availability details.
+rust/crates/adapter-api/src/status/anomaly.rs	birth_conflict	shell	Renders the birth payload selected by refusal_step::conflict_leaf.
+rust/crates/adapter-api/src/status/anomaly.rs	bound_refusal	shell	Copies pin and window details and delegates limits to limit_reason.
 rust/crates/adapter-api/src/status/anomaly.rs	busy_refusal	shell	Renders the exact pressure variant and uses overload_number only for its typed dimension.
 rust/crates/adapter-api/src/status/anomaly.rs	conflict	shell	builds the wire conflict of a whole request from what stands
 rust/crates/adapter-api/src/status/anomaly.rs	conflict_reason	shell	may_repeat decides; builds the refusal
+rust/crates/adapter-api/src/status/anomaly.rs	conflict_refusal	shell	Uses conflict_leaf to distinguish specific request conflicts from the category fallback.
 rust/crates/adapter-api/src/status/anomaly.rs	cut_undone	shell	restore_told decides both cuts; builds the refusal
 rust/crates/adapter-api/src/status/anomaly.rs	early_refusal	shell	early decides; builds the refusal
+rust/crates/adapter-api/src/status/anomaly.rs	forbidden_refusal	shell	Projects typed policy refusals and delegates authentication to authority_refusal.
 rust/crates/adapter-api/src/status/anomaly.rs	from_anomaly	shell	copies the code and the message
 rust/crates/adapter-api/src/status/anomaly.rs	from_status	shell	opens a predicate refusal, or names the general one
 rust/crates/adapter-api/src/status/anomaly.rs	full_pins	shell	class_number decides the class; builds the refusal
 rust/crates/adapter-api/src/status/anomaly.rs	gone	shell	names_cause decides; builds the refusal
 rust/crates/adapter-api/src/status/anomaly.rs	head_moved	shell	cut_told decides the cut; builds the refusal
+rust/crates/adapter-api/src/status/anomaly.rs	incorrect_refusal	shell	Copies admission and founder errors and delegates query details.
 rust/crates/adapter-api/src/status/anomaly.rs	limit_reason	shell	Passes pin evidence and diagnostic matches to refusal_step::limit and renders its payload with the Data refusal table.
+rust/crates/adapter-api/src/status/anomaly.rs	missing_refusal	shell	Keeps absent_database distinct from missing tables, keys and history.
 rust/crates/adapter-api/src/status/anomaly.rs	names_pins	shell	names_pins of anomaly_step decides
-rust/crates/adapter-api/src/status/anomaly.rs	non_busy_anomaly_refusal	shell	Renders the anomaly leaf and its typed payload after early_refusal decides precedence, delegating absent databases, limits, cuts and pins.
+rust/crates/adapter-api/src/status/anomaly.rs	non_busy_anomaly_refusal	shell	Renders the early route verdict before dispatching to the typed leaf renderer.
+rust/crates/adapter-api/src/status/anomaly.rs	publication_conflict	shell	Renders the publication payload selected by refusal_step::conflict_leaf.
+rust/crates/adapter-api/src/status/anomaly.rs	query_conflict	shell	Renders the query payload selected by refusal_step::conflict_leaf.
+rust/crates/adapter-api/src/status/anomaly.rs	query_refusal	shell	Projects predicate, witness and aggregate errors before the bound renderer.
 rust/crates/adapter-api/src/status/anomaly.rs	reason_for_anomaly	shell	Renders the category selected by refusal_step::fallback when no specific leaf supplies a refusal.
+rust/crates/adapter-api/src/status/anomaly.rs	request_fallback	shell	Renders the request category selected by fallback using the original diagnostic.
+rust/crates/adapter-api/src/status/anomaly.rs	row_conflict	shell	Renders the row payload selected by refusal_step::conflict_leaf.
 rust/crates/adapter-api/src/status/anomaly.rs	scope_told	shell	copies the scope that the anomaly holds
 rust/crates/adapter-api/src/status/anomaly.rs	serving_scope	shell	copies a scope
 rust/crates/adapter-api/src/status/anomaly.rs	signs	shell	asks the anomaly for each sign
 rust/crates/adapter-api/src/status/anomaly.rs	suspended	shell	cut_told decides the fence; builds the refusal
 rust/crates/adapter-api/src/status/anomaly.rs	unauthorized	shell	root_versions decides the versions; builds the refusal
+rust/crates/adapter-api/src/status/anomaly.rs	unknown_table	shell	Copies a valid table name when the anomaly carries one.
 rust/crates/adapter-api/src/status/anomaly.rs	unsupported	shell	names the feature, or else the code
 rust/crates/adapter-api/src/status/anomaly.rs	wire_cut	shell	builds a cut
 rust/crates/adapter-api/src/status/anomaly.rs	wire_pool_need	shell	names each work on the wire
 rust/crates/adapter-api/src/status/anomaly.rs	wire_remedy	shell	copies the form that remedy_form gives
+rust/crates/adapter-api/src/status/anomaly.rs	writer_conflict	shell	Renders the writer payload selected by refusal_step::conflict_leaf.
 rust/crates/adapter-api/src/status/received.rs	anomaly_of_reason	shell	asks each reader of a reason in turn and falls back to its leaf
 rust/crates/adapter-api/src/status/received.rs	bounded	shell	copies the floor or the limit that a refusal states
 rust/crates/adapter-api/src/status/received.rs	busy_kind	shell	compares the code with the names of its kinds and leaves the choice to received_step::chosen
