@@ -291,13 +291,13 @@ Keep the slot's provider on that account until the apply that removes the entry 
 
 === Admission of an account
 
-After provisioning a cell account in the OU and its private VPC, and applying its entry in `member_accounts`, Control calls `rtdb.operator.v1.Operator/SetCellAccount` with the same twelve-digit AWS account id, state Open, and its expected revision (zero for a new account).
+After provisioning a cell account in the OU and its private VPC, and applying its entry in `member_accounts`, order `set_account` through `rtdb.operator.v1.Operator/Admin` with the same twelve-digit AWS account id, the state `open`, and its expected revision (zero for a new account).
 The executor presents a same-cell operator certificate on Control's operator listener.
 A repeated applied request returns its recorded revision while that state holds, and a conflicting request returns the current record to let Control reconcile.
-If the reply is lost, call `rtdb.operator.v1.Operator/GetCellAccount` with the account id over the same operator listener and reconcile the current revision and state with the intended edit.
-Use `rtdb.operator.v1.Operator/ListCellAccounts` on that listener to recover the inventory of Open and Closed accounts.
+If the reply is lost, send the same order again over the same operator listener, and reconcile the revision and state in the answer with the intended edit.
+The request `list_accounts` of the same call recovers the inventory of open and closed accounts.
 The list defaults to 100 accounts per page and allows at most 256.
-Pass the returned `next_after_account_id` as `after_account_id` to continue in strictly ascending account-id order.
+Pass the returned `next_after` as `after` to continue in strictly ascending account-id order.
 Revisions belong to each account, and the list can observe edits made during pagination.
 Member tasks follow the current record at initial certificate issuance and renewal through the same issuer URL, so an account change requires no cell or issuer redeployment.
 Before replacing a Terraform-configured issuer, publish an Open record for every existing member through the updated control process.
