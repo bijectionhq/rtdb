@@ -70,7 +70,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`canonical-outputs`](shells/canonical-outputs.json) | 12 | 0 | - | `value` |
 | [`capability-use`](shells/capability-use.json) | 2 | 0 | - | `session`, `trust` |
 | [`capacity-refusal`](shells/capacity-refusal.json) | 25 | 0 | - | `fold-persisted`, `history`, `tx`, `value` |
-| [`captured-erasure`](shells/captured-erasure.json) | 115 | 3 | - | `adapter-feeds`, `database`, `delivery`, `erase-ledger`, `erasure`, `fold-core`, `fold-persisted`, `format`, `lineage`, `native-api`, `net`, `query-scan`, `query`, `resolve`, `session`, `sql`, `trust`, `tx`, `typed-model`, `value`, `writer` |
+| [`captured-erasure`](shells/captured-erasure.json) | 116 | 3 | - | `adapter-feeds`, `database`, `delivery`, `erase-ledger`, `erasure`, `fold-core`, `fold-persisted`, `format`, `lineage`, `native-api`, `net`, `query-scan`, `query`, `resolve`, `session`, `sql`, `trust`, `tx`, `typed-model`, `value`, `writer` |
 | [`cell-aligned`](shells/cell-aligned.json) | 2 | 0 | - | `fold-persisted` |
 | [`cell-health-work-classes`](shells/cell-health-work-classes.json) | 7 | 0 | - | `host` |
 | [`cell-ingress`](shells/cell-ingress.json) | 36 | 0 | - | `adapter-services`, `cell`, `grpc`, `identity`, `wire` |
@@ -253,7 +253,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`merge-readmission`](shells/merge-readmission.json) | 7 | 0 | - | `catalog`, `fold-core`, `fold-persisted` |
 | [`multi-replay`](shells/multi-replay.json) | 66 | 2 | - | `cell`, `fold-persisted`, `frame-evidence`, `log`, `session`, `tx-contract`, `tx`, `value`, `writer` |
 | [`multiplexed-replay`](shells/multiplexed-replay.json) | 1 | 0 | - | `tx` |
-| [`n1-idle-floor`](shells/n1-idle-floor.json) | 39 | 3 | - | `adapter-services`, `cell`, `fold-persisted`, `frame-evidence`, `host`, `identity`, `log`, `rust/proto`, `wire`, `writer` |
+| [`n1-idle-floor`](shells/n1-idle-floor.json) | 40 | 3 | - | `adapter-services`, `cell`, `fold-persisted`, `frame-evidence`, `host`, `identity`, `log`, `rust/proto`, `wire`, `writer` |
 | [`named-floor`](shells/named-floor.json) | 1 | 0 | - | `erasure` |
 | [`native-decisions`](shells/native-decisions.json) | 46 | 2 | - | `fold-core`, `fold-persisted`, `log`, `tx`, `writer` |
 | [`no-place-owner`](shells/no-place-owner.json) | 0 | 1 | - | `cell-due`, `cell-membership`, `cell-registers`, `cell`, `database`, `host`, `tx` |
@@ -355,7 +355,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`root-sketches`](shells/root-sketches.json) | 1 | 0 | - | `writer` |
 | [`route-journal`](shells/route-journal.json) | 150 | 0 | - | `adapter-api`, `adapter-services`, `cell-membership`, `cell-records`, `cell-registers`, `cell` |
 | [`router-pass`](shells/router-pass.json) | 13 | 0 | - | `writer` |
-| [`row-addresses`](shells/row-addresses.json) | 29 | 5 | - | `adapter-feeds`, `adapter-services`, `database`, `fold-persisted`, `tx` |
+| [`row-addresses`](shells/row-addresses.json) | 29 | 5 | - | `adapter-feeds`, `adapter-services`, `fold-persisted`, `tx` |
 | [`row-deadline-head`](shells/row-deadline-head.json) | 13 | 0 | - | `cell`, `log`, `row-deadlines` |
 | [`row-deadline-move`](shells/row-deadline-move.json) | 9 | 0 | - | `cell-due`, `cell`, `log`, `row-deadlines` |
 | [`row-expiry`](shells/row-expiry.json) | 36 | 0 | - | `adapter-feeds`, `adapter-services`, `domain`, `query-scan`, `tx`, `typed-engine`, `typed-model` |
