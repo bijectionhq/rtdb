@@ -11,7 +11,7 @@ use rtdb_session::{
 };
 use rtdb_value::{ending::WriteState, error::{Anomaly, Result}, logical::LogicalType, id::TableRef};
 use tokio_util::sync::CancellationToken;
-use crate::{arrow::BoundArguments, held::{CursorCell, SessionState}, region::EmbeddedRegion};
+use crate::{arrow::BoundArguments, calls::Running, fault::Answer, handles, held::{CursorCell, SessionState}, region::EmbeddedRegion};
 
 pub(crate) struct SessionHandle {
     pub(crate) region: Arc<EmbeddedRegion>,
@@ -93,6 +93,11 @@ impl StatementHandle {
         let initial = Self::source_state(&session, source, bulk)?;
         let statement = Self { session, creation_database, state: Mutex::new(Some(initial)), _reservation: reservation };
         Ok(Arc::new(statement))
+    }
+    /// Begins a call on the statement under the operation of that handle.
+    pub(crate) fn enter(&self, operation: u64) -> Answer<Running> {
+        let token = handles::cancellation(operation, &self.session)?;
+        Ok(self.session.region.calls().enter(&token, &self.session, Some(self)))
     }
     pub(crate) fn replace_source(&self, text: &str, bulk: bool) -> Result<()> {
         self.session.ensure_open()?;

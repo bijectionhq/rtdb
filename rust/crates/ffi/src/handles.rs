@@ -146,7 +146,23 @@ pub(crate) fn release(id: u64) -> Answer<()> {
     Ok(())
 }
 
-fn encode(status: Status, anomaly: &Anomaly, detail: crate::fault::Detail) -> Vec<u8> {
+/// Room for one message and its handle, taken before the work. So a slot that did something never says that it did not.
+pub(crate) struct Reply { room: Room, reservation: Arc<MemoryReservation>, memory: Arc<MemoryBudget>, standing: Arc<Standing> }
+impl Reply {
+    /// For a message of at most `bytes`.
+    pub(crate) fn reserve(bytes: usize, memory: &Arc<MemoryBudget>, standing: &Arc<Standing>) -> Result<Self> {
+        let reservation = memory.reserve(bytes)?;
+        Ok(Self { room: Room::take(memory)?, reservation, memory: Arc::clone(memory), standing: Arc::clone(standing) })
+    }
+    pub(crate) fn give(self, message: &impl prost::Message) -> Result<u64> {
+        let Self { room, reservation, memory, standing } = self;
+        let value = RetainedBytes::with_reservation(message.encode_to_vec(), reservation)?;
+        room.fill(Handle::Bytes(Arc::new(NativeBytes { value, memory, standing })))
+    }
+}
+
+/// An error as the caller reads it.
+pub(crate) fn told(status: Status, anomaly: &Anomaly, detail: crate::fault::Detail) -> wire::Error {
     wire::Error {
         status: status as u32,
         code: anomaly.code.name.to_owned(),
@@ -154,18 +170,20 @@ fn encode(status: Status, anomaly: &Anomaly, detail: crate::fault::Detail) -> Ve
         refusal: detail.refusal,
         refusal_site: detail.site.map(i32::from),
         settlement_key: detail.settlement_key,
-    }.encode_to_vec()
+    }
 }
-static EMERGENCY_ERROR_BYTES: LazyLock<Vec<u8>> = LazyLock::new(|| {
+/// What stands for an error that found no room.
+pub(crate) fn untold() -> wire::Error {
     let anomaly = Anomaly::from_code(errors::DIAGNOSTIC_BUDGET, "The bounded diagnostic budget is exhausted");
-    encode(Status::Refused, &anomaly, Default::default())
-});
+    told(Status::Refused, &anomaly, Default::default())
+}
+static EMERGENCY_ERROR_BYTES: LazyLock<Vec<u8>> = LazyLock::new(|| untold().encode_to_vec());
 pub(crate) fn emergency_error_bytes() -> &'static [u8] { EMERGENCY_ERROR_BYTES.as_slice() }
 
 /// Keeps an error for the caller. 1 stands for one that found no room.
 pub(crate) fn diagnostic(fault: Fault) -> u64 {
     let Fault { status, anomaly, detail } = fault;
-    let bytes = encode(status, &anomaly, detail.map_or_else(Default::default, |detail| *detail));
+    let bytes = told(status, &anomaly, detail.map_or_else(Default::default, |detail| *detail)).encode_to_vec();
     let kept = RetainedBytes::new(bytes, &ERROR_MEMORY).and_then(|wire| {
         let reservation = ERROR_MEMORY.reserve(std::mem::size_of::<Entry>() + 512)?;
         let kept = Diagnostic { #[cfg(test)] error: *anomaly, wire };

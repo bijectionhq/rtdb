@@ -444,31 +444,29 @@ pub(crate) unsafe fn read_parameter_types(schema: &FFI_ArrowSchema, memory: &Arc
     Ok(ParameterTypes { types, _reservation: reservation })
 }
 
-/// Takes ownership of a valid Arrow C Data array and schema by replacing both with released structs.
+/// Copies the rows of a valid Arrow C Data array, which stays with its caller.
 /// Foreign buffers are copied into native Arrow allocations before returning, including on zero-row binds.
 /// Decimal precision and scale come from C format strings; reserved native field annotations are rejected.
 ///
 /// # Safety
 /// Both structures are valid as the C Data Interface says, and the schema describes the array.
-pub(crate) unsafe fn import_arguments(array: &mut FFI_ArrowArray, schema: &mut FFI_ArrowSchema, memory: &Arc<MemoryBudget>) -> Result<BoundArguments> {
-    // SAFETY: the caller's contract.
-    unsafe { import_arguments_with_lifetime(array, schema, memory, false) }
+pub(crate) unsafe fn import_arguments(array: &FFI_ArrowArray, schema: &FFI_ArrowSchema, memory: &Arc<MemoryBudget>) -> Result<BoundArguments> {
+    // SAFETY: the caller's contract. Nothing of the producer is left in what this returns.
+    bound_arguments(unsafe { import_rows(array, schema, memory) }?, memory, false)
 }
 
+/// Takes ownership of both structures by replacing them with released ones, and keeps the buffers of the producer.
+///
 /// # Safety
 /// As for [`import_arguments`]. The producer also keeps the buffers readable until the array is released.
 pub(crate) unsafe fn import_retained_arguments(array: &mut FFI_ArrowArray, schema: &mut FFI_ArrowSchema, memory: &Arc<MemoryBudget>) -> Result<BoundArguments> {
     // SAFETY: the caller's contract.
-    unsafe { import_arguments_with_lifetime(array, schema, memory, true) }
+    bound_arguments(unsafe { take_rows(array, schema, memory) }?, memory, true)
 }
 
-/// # Safety
-/// As for [`import_arguments`], and for [`import_retained_arguments`] with `retain`.
-unsafe fn import_arguments_with_lifetime(
-    array: &mut FFI_ArrowArray, schema: &mut FFI_ArrowSchema, memory: &Arc<MemoryBudget>, retain: bool,
-) -> Result<BoundArguments> {
-    // SAFETY: the caller's contract.
-    let ImportedRows { schema: native_schema, rows: array, charge: schema_charge } = unsafe { import_rows(array, schema, memory) }?;
+/// The rows as arguments: over the producer's buffers with `retain`, and otherwise over copies.
+fn bound_arguments(rows: ImportedRows, memory: &Arc<MemoryBudget>, retain: bool) -> Result<BoundArguments> {
+    let ImportedRows { schema: native_schema, rows: array, charge: schema_charge } = rows;
     let arguments = ReadableSqlArgumentSchema::admit(Arc::clone(&native_schema), array.columns(), memory)?;
     let options = RecordBatchOptions::new().with_row_count(Some(array.len()));
     let batch = if retain {
@@ -495,19 +493,47 @@ unsafe fn import_arguments_with_lifetime(
 /// Checked rows that still use the producer's buffers.
 pub(crate) struct ImportedRows { pub schema: Arc<Schema>, pub rows: StructArray, pub charge: Arc<MemoryReservation> }
 
+/// Reads both structures and leaves them with their caller.
+///
+/// # Safety
+/// As for [`import_arguments`]. The rows are dropped before the caller of the slot gets its structures back.
+pub(crate) unsafe fn import_rows(array: &FFI_ArrowArray, schema: &FFI_ArrowSchema, memory: &Arc<MemoryBudget>) -> Result<ImportedRows> {
+    // SAFETY: the caller's contract.
+    let charge = unsafe { charge_schema(array, schema, memory) }?;
+    // SAFETY: the reference is valid for a read, and without its `release` the copy never frees what the caller owns.
+    let mut borrowed = unsafe { std::ptr::from_ref(array).read() };
+    borrowed.release = None;
+    // SAFETY: the caller's contract, and the schema is not released.
+    unsafe { checked_rows(borrowed, schema, charge) }
+}
+
 /// Takes both structures, unless either was released before.
 ///
 /// # Safety
-/// As for [`import_arguments`].
-pub(crate) unsafe fn import_rows(array: &mut FFI_ArrowArray, schema: &mut FFI_ArrowSchema, memory: &Arc<MemoryBudget>) -> Result<ImportedRows> {
-    if array.release.is_none() || schema.release.is_none() { return Err(super::invalid("Arrow bind inputs have already been released")); }
-    // SAFETY: the caller's contract, and the schema is not released.
-    let charge = memory.reserve(unsafe { foreign_schema_bound(schema, 0) }?)?;
+/// As for [`import_retained_arguments`].
+unsafe fn take_rows(array: &mut FFI_ArrowArray, schema: &mut FFI_ArrowSchema, memory: &Arc<MemoryBudget>) -> Result<ImportedRows> {
+    // SAFETY: the caller's contract.
+    let charge = unsafe { charge_schema(array, schema, memory) }?;
     let array = std::mem::replace(array, FFI_ArrowArray::empty());
     let schema = std::mem::replace(schema, FFI_ArrowSchema::empty());
-    // SAFETY: as above. The schema is ours until it is dropped.
-    let native_schema = Arc::new(unsafe { import_foreign_schema(&schema) }?);
-    // SAFETY: the array is ours now, and the caller says that this schema describes it.
+    // SAFETY: both are ours now, and the schema is ours until this returns.
+    unsafe { checked_rows(array, &schema, charge) }
+}
+
+/// # Safety
+/// As for [`import_arguments`].
+unsafe fn charge_schema(array: &FFI_ArrowArray, schema: &FFI_ArrowSchema, memory: &Arc<MemoryBudget>) -> Result<Arc<MemoryReservation>> {
+    if array.release.is_none() || schema.release.is_none() { return Err(super::invalid("Arrow bind inputs have already been released")); }
+    // SAFETY: the caller's contract, and the schema is not released.
+    memory.reserve(unsafe { foreign_schema_bound(schema, 0) }?)
+}
+
+/// # Safety
+/// As for [`import_arguments`]. What `array` points to stays readable until its last buffer is dropped.
+unsafe fn checked_rows(array: FFI_ArrowArray, schema: &FFI_ArrowSchema, charge: Arc<MemoryReservation>) -> Result<ImportedRows> {
+    // SAFETY: the caller's contract.
+    let native_schema = Arc::new(unsafe { import_foreign_schema(schema) }?);
+    // SAFETY: the caller's contract. The schema describes the array.
     let imported = unsafe { from_ffi_and_data_type(array, DataType::Struct(native_schema.fields().clone())) }.map_err(arrow_error)?;
     let imported = normalize_foreign_rows(imported)?;
     imported.validate_full().map_err(arrow_error)?;
@@ -834,8 +860,10 @@ fn c_data_import_funds_copied_and_retained_buffers_and_releases_on_drop() {
         let bound = if retain {
             unsafe { import_retained_arguments(&mut c_array, &mut c_schema, &import_memory) }.unwrap()
         } else {
-            unsafe { import_arguments(&mut c_array, &mut c_schema, &import_memory) }.unwrap()
+            unsafe { import_arguments(&c_array, &c_schema, &import_memory) }.unwrap()
         };
+        assert_eq!((c_array.release.is_none(), c_schema.release.is_none()), (retain, retain));
+        drop((c_array, c_schema));
         assert_eq!(bound.arguments.single_page().unwrap().as_record_batch().schema_ref(), &schema);
         assert!(import_memory.used_bytes() > 0);
         if !retain {

@@ -12,7 +12,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_embedded::{EmbeddedConfig, EmbeddedDatabase, Lifetime, OpenError, WhenAbsent};
 use rtdb_typed_memory::durable::{MAX_IMAGE_LIMIT, SweepFailure};
 use rtdb_value::{coord::DatabaseId, error::Anomaly, hash::Digest, timestamp::Timestamp};
-use crate::{errors, fault::{Answer, Effect, Fault, Standing}, keystore::Bridge, wire};
+use crate::{errors, fault::{Answer, Effect, Fault, Standing}, handles::{Handle, Reply, Room}, keystore::Bridge, wire};
 
 pub(crate) use cursor::TypedCursor;
 pub(crate) use write::Write;
@@ -49,11 +49,15 @@ fn ready<F: Future>(future: F) -> Answer<F::Output> {
 }
 
 impl Durable {
-    /// Opens the database of a directory. The keystore is let go before this returns, whatever comes of it.
-    pub(crate) fn open(config: &wire::OpenConfig, keys: Bridge, memory_bytes: usize) -> Answer<Arc<Self>> {
+    /// Opens the database of a directory and gives its handle. The keystore is let go before this returns, whatever comes of
+    /// it.
+    pub(crate) fn open(config: &wire::OpenConfig, keys: Bridge, memory_bytes: usize) -> Answer<u64> {
         crate::region::keep_memory_out_of_dumps()?;
         if memory_bytes == 0 { return Err(super::invalid("A positive allocation limit is required").into()); }
         let place = directory::Place::of(config)?;
+        // Before the directory is touched, so that a process without room for the handle leaves none behind.
+        let memory = MemoryBudget::new(memory_bytes);
+        let room = Room::take(&memory)?;
         let (lock, key) = place.claim(&keys)?;
         drop(keys);
         let engine = EmbeddedConfig {
@@ -67,10 +71,10 @@ impl Durable {
             OpenError::ImageLimit { .. } => super::invalid("The allocation limit is larger than an image may be").into(),
             OpenError::Storage(error) => storage(&error),
         })?;
-        Ok(Arc::new(Self {
-            id: DatabaseId(place.id), standing: Arc::default(), memory: MemoryBudget::new(memory_bytes),
-            open: Mutex::new(Some(Open { database, _lock: lock })),
-        }))
+        let durable = Self {
+            id: DatabaseId(place.id), standing: Arc::default(), memory, open: Mutex::new(Some(Open { database, _lock: lock })),
+        };
+        Ok(room.fill(Handle::Durable(Arc::new(DurableHandle(Arc::new(durable)))))?)
     }
 
     pub(crate) fn memory(&self) -> &Arc<MemoryBudget> { &self.memory }
@@ -105,9 +109,11 @@ impl Durable {
         })
     }
 
-    /// Does what is due. Every part of it can be done again, so an unknown end asks for no more than another drive.
-    pub(crate) fn drive(&self, request: &wire::DriveRequest) -> Answer<wire::DriveReport> {
+    /// Does what is due and gives the handle of its report. Every part of it can be done again, so an unknown end asks for no
+    /// more than another drive.
+    pub(crate) fn drive(&self, request: &wire::DriveRequest) -> Answer<u64> {
         let unknown = |error: io::Error| Fault::unknown(errors::DRIVE_UNKNOWN, format!("The maintenance did not end: {error}"));
+        let reply = Reply::reserve(1024, &self.memory, &self.standing)?;
         self.writes(|database| {
             if let Some(about) = request.clock_confirmed_about_micros
                 && !database.confirm_clock(Timestamp(about)).map_err(|error| storage(&error))?
@@ -126,7 +132,7 @@ impl Durable {
             }
             if let Lifetime::Done(fired) = database.fire().map_err(unknown)? { fired?; }
             if request.checkpoint { database.checkpoint().map_err(unknown)?; }
-            Ok(report)
+            reply.give(&report).map_err(|error| Fault::unknown(errors::DRIVE_UNKNOWN, format!("The report was lost: {error}")))
         })
     }
 }

@@ -9,13 +9,12 @@ use prost::Message as _;
 use rtdb_adapter_api::{data::v1 as data, typed};
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_embedded::{Decided, EmbeddedDatabase, SubmitError};
-use rtdb_format::ipc::funded::RetainedBytes;
 use rtdb_typed::{
     judge::judge_step::RetryRoute, purge::ErasureState,
     submit::{ColumnarSubmitBatch, EraseUnits, Evidence, Mutation, Refusal, Submit},
 };
 use rtdb_value::{coord::LogId, scope::DecisionScope, timestamp::Timestamp};
-use crate::{errors, fault::{Answer, Fault, Status}, handles::{Handle, NativeBytes, Room}, wire::{self, receipt::Outcome}};
+use crate::{errors, fault::{Answer, Fault, Status}, handles::Reply, wire::{self, receipt::Outcome}};
 use super::{Durable, OWNER, malformed, storage};
 
 struct Draft {
@@ -104,18 +103,12 @@ impl Write {
         // Everything that the receipt needs is there before the decision. None is lost for want of room.
         let erases = draft.request.ops.iter().filter(|op| matches!(op, Mutation::Erase(_))).count();
         let memory = self.durable.memory();
-        let reservation = memory.reserve(crate::add(1024, crate::mul(erases, 64)?)?)?;
-        let room = Room::take(memory)?;
+        let reply = Reply::reserve(crate::add(1024, crate::mul(erases, 64)?)?, memory, self.durable.standing())?;
         draft.sealed = true;
         let key = &draft.request.retry_key;
         let answer = self.durable.writes(|database| {
             let receipt = decide(&self.durable, database, &draft.request)?;
-            let kept = RetainedBytes::with_reservation(receipt.encode_to_vec(), reservation).and_then(|value| {
-                room.fill(Handle::Bytes(Arc::new(NativeBytes {
-                    value, memory: Arc::clone(memory), standing: Arc::clone(self.durable.standing()),
-                })))
-            });
-            kept.map_err(|error| Fault::unknown(errors::COMMIT_UNKNOWN, format!("The write was decided and its receipt was lost: {error}")))
+            reply.give(&receipt).map_err(|error| Fault::unknown(errors::COMMIT_UNKNOWN, format!("The write was decided and its receipt was lost: {error}")))
         });
         answer.map_err(|fault| if fault.status == Status::Unknown { fault.settled_by(key) } else { fault })
     }

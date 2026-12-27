@@ -7,18 +7,19 @@ use arrow_array::{Array, ffi::FFI_ArrowArray};
 use arrow_schema::{Schema, ffi::FFI_ArrowSchema};
 use common::*;
 use prost::Message;
-use rtdb_ffi::{RtdbAbiV7, rtdb_abi_v7};
+use rtdb_ffi::{RtdbAbi, rtdb_abi_v8};
 use rtdb_typed::query::Shape;
 
 const SLOTS: usize = 35;
 
 #[test]
 fn the_table_says_its_major_and_size_and_has_every_slot() {
-    let table = rtdb_abi_v7();
-    assert_eq!(table, rtdb_abi_v7());
-    assert_eq!((abi().major, abi().size), (7, size_of::<RtdbAbiV7>()));
-    let head = std::mem::offset_of!(RtdbAbiV7, retain);
-    assert_eq!(size_of::<RtdbAbiV7>(), head + SLOTS * size_of::<usize>());
+    let table = rtdb_abi_v8();
+    assert_eq!(table, rtdb_abi_v8());
+    assert_eq!((abi().major, abi().size), (8, size_of::<RtdbAbi>()));
+    assert_eq!((std::mem::offset_of!(RtdbAbi, major), std::mem::offset_of!(RtdbAbi, size)), (0, size_of::<usize>()));
+    let head = std::mem::offset_of!(RtdbAbi, retain);
+    assert_eq!(size_of::<RtdbAbi>(), head + SLOTS * size_of::<usize>());
     let slots = unsafe { std::slice::from_raw_parts(table.cast::<u8>().add(head).cast::<usize>(), SLOTS) };
     assert!(slots.iter().all(|slot| *slot != 0));
 }
@@ -30,11 +31,85 @@ fn the_header_declares_the_same_slots_in_the_same_order() {
     let source = include_str!("../src/lib.rs");
     let declared: Vec<&str> = header.lines().filter_map(|line| line.split_once("int32_t (*")).filter(|(before, _)| before.contains("*/"))
         .map(|(_, rest)| rest.split_once(')').unwrap().0).collect();
-    let body = source.split_once("pub struct RtdbAbiV7 {").unwrap().1.split_once("\n}").unwrap().0;
+    let body = source.split_once("pub struct RtdbAbi {").unwrap().1.split_once("\n}").unwrap().0;
     let slots: Vec<&str> = body.lines().filter(|line| line.contains(": unsafe extern \"C\" fn("))
         .map(|line| line.trim().strip_prefix("pub ").unwrap().split_once(':').unwrap().0).collect();
     assert_eq!(slots.len(), SLOTS);
     assert_eq!(declared, slots);
+}
+
+#[test]
+fn the_library_exports_one_symbol_and_the_header_declares_it() {
+    let sources = [
+        include_str!("../src/lib.rs"), include_str!("../src/sql.rs"), include_str!("../src/arrow.rs"), include_str!("../src/keystore.rs"),
+    ];
+    let exported = sources.iter().map(|source| source.matches("no_mangle").count() + source.matches("export_name").count()).sum::<usize>();
+    assert_eq!(exported, 1);
+    let header = include_str!("../include/rtdb.h");
+    let declared: Vec<&str> = header.lines().filter(|line| line.contains("(void);")).collect();
+    assert_eq!(declared.len(), 1);
+    assert!(declared[0].starts_with("const RtdbAbi *rtdb_abi_v8(void);"), "{declared:?}");
+}
+
+#[test]
+fn every_generic_slot_refuses_what_is_no_handle() {
+    for (handle, code) in [(0, "invalid_handle"), (0xB2 << 56 | 1 << 32, "foreign_handle"), (0xDB << 56 | 1 << 32 | 0xFFFF_FFFF, "stale_handle")] {
+        let (mut out, mut slice, mut error) = (5, NOTHING, 0);
+        let status = unsafe { (abi().retain)(handle, &mut out, &mut error) };
+        refused(status, error, code);
+        assert_eq!(out, 0);
+        let status = unsafe { (abi().close)(handle, &mut error) };
+        refused(status, error, code);
+        let status = unsafe { (abi().cancel)(handle, &mut error) };
+        refused(status, error, code);
+        let status = unsafe { (abi().bytes)(handle, &mut slice, &mut error) };
+        refused(status, error, code);
+        let status = unsafe { (abi().error_bytes)(handle, &mut slice, &mut error) };
+        refused(status, error, code);
+        if handle != 0 {
+            let status = unsafe { (abi().release)(handle, &mut error) };
+            refused(status, error, code);
+        }
+    }
+}
+
+#[test]
+fn work_beyond_the_memory_is_refused_before_it_starts_and_the_write_goes_on() {
+    let parent = tempfile::tempdir().unwrap();
+    let database = open(&parent.path().join("notes"));
+    seed(database, &[(1, "one")]);
+    let next = write(database, 9);
+    // The charge comes before the decoding, so these bytes need not be a message.
+    let large = vec![0; MEMORY / 2];
+    let mut error = 0;
+    let status = unsafe { (abi().write_change)(next, given(&large), &mut error) };
+    refused(status, error, "rtdb/memory-budget-exceeded");
+    let (status, error) = put(next, "app.notes", &rows(&[(2, "two")], None));
+    done(status, error);
+    receipt(abi().write_commit, next);
+    assert_eq!(read(database), ["one", "two"]);
+    release(next);
+    release(database);
+}
+
+#[test]
+fn a_cancel_of_a_directory_and_of_its_write_is_done_and_leaves_them_as_they_were() {
+    let parent = tempfile::tempdir().unwrap();
+    let database = open(&parent.path().join("notes"));
+    seed(database, &[(1, "one")]);
+    let next = write(database, 9);
+    let (status, error) = put(next, "app.notes", &rows(&[(2, "two")], None));
+    done(status, error);
+    let mut error = 0;
+    for handle in [database, next] { done(unsafe { (abi().cancel)(handle, &mut error) }, error); }
+    receipt(abi().write_commit, next);
+    assert_eq!(read(database), ["one", "two"]);
+
+    let mut status_bytes = 0;
+    done(unsafe { (abi().database_status)(database, &mut status_bytes, &mut error) }, error);
+    let status = unsafe { (abi().cancel)(status_bytes, &mut error) };
+    refused(status, error, "wrong_handle");
+    for handle in [status_bytes, next, database] { release(handle); }
 }
 
 #[test]
@@ -408,4 +483,10 @@ fn a_call_without_an_error_pointer_answers_the_same_status() {
     let mut error = 0;
     let status = unsafe { (abi().database_status)(0, std::ptr::null_mut(), &mut error) };
     refused(status, error, "rtdb.ffi/invalid-argument");
+    let mut place = [7_u64; 2];
+    let askew = place.as_mut_ptr().wrapping_byte_add(1);
+    let status = unsafe { (abi().database_status)(0, askew, &mut error) };
+    refused(status, error, "rtdb.ffi/invalid-argument");
+    assert_eq!(unsafe { (abi().database_status)(0, &mut out, askew) }, REFUSED);
+    assert_eq!(place, [7; 2], "nothing is written to an output that is not aligned");
 }

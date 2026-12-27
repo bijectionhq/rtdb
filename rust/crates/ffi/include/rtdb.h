@@ -1,8 +1,8 @@
-/* librtdb, C ABI v7.
+/* librtdb, C ABI v8.
  *
- * The library runs RTDB in this process. `rtdb_abi_v7` is its only symbol. The
- * messages that the slots take and give are protobuf, in rtdb.embedded.v1.proto
- * and the files that it imports. Rows are Arrow C data, always in the order
+ * The library runs RTDB in this process. `rtdb_abi_v8` is its only symbol. The
+ * messages that the slots take and give are protobuf, in rtdb.proto beside this
+ * file and the files that it imports. No slot takes or gives JSON. Rows are Arrow C data, always in the order
  * (array, schema). It opens no port and knows no users: the process owns its
  * databases.
  *
@@ -82,10 +82,23 @@
  *   - a write: drops its changes. A write that was committed stays.
  *   - a cursor or an operation: as `cancel`.
  *
- * BORROWING. Inputs are borrowed until the call returns, and an input pointer is
- * null or readable for the length beside it. An output is aligned and writable
- * and does not overlap another argument. A slot that is not done leaves 0 in
- * every handle that it would give.
+ * CANCEL. `cancel` asks blocked calls to return and is done at once. A call that
+ * it ends returns 1 if nothing had left for the log, and otherwise 2.
+ *   - an operation: every call that names it, now or later.
+ *   - a statement: the calls on it that run now. The next one runs.
+ *   - a session: those, on it and on its statements.
+ *   - an ephemeral database: those, of all its sessions.
+ *   - a cursor: the call that runs, and the cursor with it. Every later one is
+ *     refused as `rtdb.ffi/interrupted`. The three above end no cursor.
+ *   - a database of a directory and a write: nothing. Their calls wait for the
+ *     disk alone.
+ * Bytes and errors are refused as `wrong_handle`.
+ *
+ * BORROWING. Inputs are borrowed until the call returns, Arrow inputs too, and an
+ * input pointer is null or readable for the length beside it. The one exception is
+ * `statement_bind_retained`, whose purpose is to keep them. An output is writable
+ * and does not overlap another argument, and one that is null or not aligned is
+ * refused. A slot that is not done leaves 0 in every handle that it would give.
  *
  * PINNED BYTES. What `bytes` and `error_bytes` give stays valid and unchanged
  * until the last handle of its object is released. That holds through an erase,
@@ -99,9 +112,10 @@
  * An answer is complete only when a call is done with *has_batch == 0. A cursor
  * that failed once has lost rows, and every later call tells the same error and
  * never the end.
- * `write_rows` and `statement_bind` take the array and the schema, and leave both
- * `release` pointers null. Where a call was refused before it took them, a
- * `release` pointer is not null, and the caller still calls it.
+ * `write_rows` and `statement_bind` copy the rows, and the caller releases its
+ * array and schema after every status. `statement_bind_retained` takes both and
+ * leaves their `release` pointers null. Where it was refused before it took them,
+ * a `release` pointer is not null, and the caller still calls it.
  * What an array has under a null is undefined: never show it and never store it.
  *
  * THREADS. Any thread may use any handle, and calls block. Do not call from a
@@ -120,9 +134,11 @@
  * LIMITS. `memory_bytes` bounds the image of a durable database, at most 1 GiB.
  * The same limit separately bounds what its handles hold: writes under
  * construction, bytes, and arrays until their release. For an ephemeral database
- * it bounds the whole node. Work beyond it is refused, and goes again after a
- * release. A process holds at most 262144 handles beside its errors, and the next
- * one is refused as `handle_limit`.
+ * it bounds the whole node. Work beyond it is refused before it starts, and goes
+ * again after a release. A slot that changes something has the room for its answer
+ * first. A process holds at most 262144 handles beside its errors, and the next
+ * one is refused as `handle_limit`. All live errors share 16 MiB. The result of a
+ * SQL commit counts 16 KiB until its release.
  *
  * AN ERASE CANNOT REACH
  *   - an Arrow array that the caller has not released
@@ -194,7 +210,7 @@ enum {
   RTDB_FAILED  = 3
 };
 
-/* The algorithms of a host key. v7 wraps the key of a directory, and nothing else. */
+/* The algorithms of a host key. v8 wraps the key of a directory, and nothing else. */
 enum {
   RTDB_WRAP_AES_256_GCM       = 32,
   RTDB_WRAP_CHACHA20_POLY1305 = 33
@@ -206,7 +222,7 @@ typedef struct { RtdbSlice id; uint32_t algorithm; } RtdbKey;
  *
  * `database_open` calls `wrap` once when it creates a directory, and `unwrap` once
  * at each later opening. `context` is the same for both, and binds the wrapped key
- * to the identity of the database: authenticate it. `capacity` is 4096. v7 never
+ * to the identity of the database: authenticate it. `capacity` is 4096. v8 never
  * calls `sign`, `agree` and `destroy`.
  *
  * The library copies the struct. It calls `release` once, after the last callback,
@@ -232,21 +248,6 @@ typedef struct {
   void (*release)(void *ctx);                    /* once, after the last call */
 } RtdbKeystore;
 
-/* What a SQL commit came to. */
-enum {
-  RTDB_COMMIT_NONE      = 0,               /* no transaction was open */
-  RTDB_COMMIT_SUBMITTED = 1,               /* sent, and not waited for */
-  RTDB_COMMIT_COMMITTED = 2,
-  RTDB_COMMIT_ABORTED   = 3                /* `diagnostic` is an error handle */
-};
-typedef struct {
-  int64_t tx_id;
-  int64_t system_time_micros;
-  RtdbHandle diagnostic;                   /* 0, or an error the caller releases */
-  uint32_t kind;
-  uint32_t reserved;
-} RtdbCommitResult;
-
 /* What `session_action` does. */
 enum {
   RTDB_AUTOCOMMIT_OFF = 0,
@@ -260,15 +261,15 @@ enum {
 };
 
 #define E RtdbHandle *error                /* may be NULL */
-typedef struct RtdbAbiV7 {
-  uint32_t major;                          /* 7 */
-  size_t size;                             /* sizeof(RtdbAbiV7) */
+typedef struct RtdbAbi {
+  uint32_t major;                          /* 8 */
+  size_t size;                             /* sizeof(RtdbAbi) */
 
   /* Generic */
   /*  1 */ int32_t (*retain)(RtdbHandle handle, RtdbHandle *out, E);
   /*  2 */ int32_t (*release)(RtdbHandle handle, E);
   /*  3 */ int32_t (*close)(RtdbHandle handle, E);
-  /*  4 */ int32_t (*cancel)(RtdbHandle operation_or_cursor, E);
+  /*  4 */ int32_t (*cancel)(RtdbHandle handle, E);
   /*  5 */ int32_t (*bytes)(RtdbHandle handle, RtdbSlice *out, E);          /* pins */
   /*  6 */ int32_t (*error_bytes)(RtdbHandle error_handle, RtdbSlice *out, E);
 
@@ -292,7 +293,8 @@ typedef struct RtdbAbiV7 {
                                  RtdbHandle *write, E);
   /* 12 */ int32_t (*write_change)(RtdbHandle write, RtdbSlice change, E);
   /* 13 */ int32_t (*write_rows)(RtdbHandle write, RtdbSlice table,
-                                 struct ArrowArray *array, struct ArrowSchema *schema, E);
+                                 const struct ArrowArray *array,
+                                 const struct ArrowSchema *schema, E);
   /* 14 */ int32_t (*write_commit)(RtdbHandle write, RtdbHandle *receipt, E);
   /* 15 */ int32_t (*commit_settle)(RtdbHandle write, RtdbHandle *receipt, E);
 
@@ -311,6 +313,8 @@ typedef struct RtdbAbiV7 {
 
   /* SQL session. `settings` is an rtdb.session.v1.Settings and `characteristics`
    * an rtdb.session.v1.TxnCharacteristics, each absent where its pointer is null.
+   * `asynchronous` is 0 or 1, and `result` a CommitResult. An abort is done and not
+   * refused there: the result says so, with the reason.
    * An `operation` lets another thread cancel the calls that name it. */
   /* 21 */ int32_t (*session_open)(RtdbHandle database, RtdbSlice name,
                                    RtdbSlice application_name, RtdbHandle *session, E);
@@ -319,20 +323,20 @@ typedef struct RtdbAbiV7 {
   /* 23 */ int32_t (*session_action)(RtdbHandle session, RtdbHandle operation,
                                      uint32_t action, E);
   /* 24 */ int32_t (*session_commit_result)(RtdbHandle session, RtdbHandle operation,
-                                            uint32_t asynchronous, RtdbCommitResult *out, E);
+                                            uint32_t asynchronous, RtdbHandle *result, E);
   /* 25 */ int32_t (*session_driver_info)(RtdbHandle session, RtdbHandle *info, E);
   /* 26 */ int32_t (*operation_new)(RtdbHandle session, RtdbHandle *operation, E);
 
   /* SQL statement. `source` is SQL, or the table [schema.]name where `bulk` is 1.
    * An update gives -1 where the number of rows is not known. `statement_bind`
-   * copies the rows, and `statement_bind_retained` keeps the buffers of the caller
-   * until they are not needed. */
+   * copies the rows. `statement_bind_retained` takes both structures, and keeps the
+   * buffers of the caller until they are not needed. */
   /* 27 */ int32_t (*statement_new)(RtdbHandle session, RtdbSlice source, uint32_t bulk,
                                     RtdbHandle *statement, E);
   /* 28 */ int32_t (*statement_set_sql)(RtdbHandle statement, RtdbSlice source, E);
   /* 29 */ int32_t (*statement_prepare)(RtdbHandle statement, RtdbHandle operation, E);
-  /* 30 */ int32_t (*statement_bind)(RtdbHandle statement, struct ArrowArray *array,
-                                     struct ArrowSchema *schema, E);
+  /* 30 */ int32_t (*statement_bind)(RtdbHandle statement, const struct ArrowArray *array,
+                                     const struct ArrowSchema *schema, E);
   /* 31 */ int32_t (*statement_bind_retained)(RtdbHandle statement, struct ArrowArray *array,
                                               struct ArrowSchema *schema, E);
   /* 32 */ int32_t (*statement_schema)(RtdbHandle statement, RtdbHandle operation,
@@ -344,10 +348,10 @@ typedef struct RtdbAbiV7 {
                                       RtdbHandle *cursor, E);
   /* 35 */ int32_t (*statement_update)(RtdbHandle statement, RtdbHandle operation,
                                        int64_t *affected, E);
-} RtdbAbiV7;
+} RtdbAbi;
 #undef E
 
-const RtdbAbiV7 *rtdb_abi_v7(void);        /* the only symbol */
+const RtdbAbi *rtdb_abi_v8(void);          /* the only symbol */
 
 #ifdef __cplusplus
 }

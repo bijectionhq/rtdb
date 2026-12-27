@@ -10,27 +10,35 @@ use arrow_schema::ffi::FFI_ArrowSchema;
 use prost::Message as _;
 use rtdb_value::{ending::WriteState, error::Result};
 use crate::{
-    RtdbCommitResult, RtdbSlice, add, arrow, bytes, call, cancelled, cancelled_at, closed, handles::{self, Handle}, invalid, message,
-    output, statement, text, vacant, wire,
+    RtdbSlice, add, arrow, bytes, call, cancelled, cancelled_at, closed, fault::Fault, handles::{self, Handle, Reply}, input, invalid,
+    message, output, statement, text, vacant, wire,
 };
 
-impl From<rtdb_session::session::CommitResult> for RtdbCommitResult {
-    fn from(result: rtdb_session::session::CommitResult) -> Self {
-        use rtdb_session::session::CommitResult;
+/// The most that the result of a commit takes, with the reason of an abort.
+const COMMIT_RESULT_BYTES: usize = 16 << 10;
 
-        match result {
-            CommitResult::NoTransaction => Self::default(),
-            CommitResult::Submitted(tx) => Self { tx_id: tx.tx_id().0, kind: 1, ..Self::default() },
-            CommitResult::Executed(tx) => {
-                let key = tx.tx_key();
-                Self {
-                    tx_id: key.tx_id.0,
-                    system_time_micros: key.system_time.0,
-                    diagnostic: tx.error().map_or(0, |error| handles::diagnostic(error.clone().into())),
-                    kind: if tx.committed() { 2 } else { 3 },
-                    reserved: 0,
-                }
-            }
+/// The result of a commit as the caller reads it.
+fn commit_result(result: rtdb_session::session::CommitResult) -> wire::CommitResult {
+    use rtdb_session::session::CommitResult;
+    use wire::commit_result::Outcome;
+
+    match result {
+        CommitResult::NoTransaction => wire::CommitResult { outcome: Outcome::NoTransaction.into(), ..Default::default() },
+        CommitResult::Submitted(tx) => {
+            wire::CommitResult { outcome: Outcome::Submitted.into(), tx_id: Some(tx.tx_id().0), ..Default::default() }
+        }
+        CommitResult::Executed(tx) => {
+            let key = tx.tx_key();
+            let outcome = if tx.committed() { Outcome::Committed } else { Outcome::Aborted };
+            let error = tx.error().map(|error| {
+                let Fault { status, anomaly, .. } = error.clone().into();
+                handles::told(status, &anomaly, Default::default())
+            });
+            let mut told = wire::CommitResult {
+                outcome: outcome.into(), tx_id: Some(key.tx_id.0), system_time_micros: Some(key.system_time.0), error,
+            };
+            if told.encoded_len() > COMMIT_RESULT_BYTES { told.error = Some(handles::untold()); }
+            told
         }
     }
 }
@@ -77,7 +85,8 @@ pub(crate) unsafe extern "C" fn session_configure(
         call(error, || {
             let session = handles::session(session)?;
             session.region.reads(|| {
-                let token = handles::cancellation(operation, &session)?;
+                let running = session.region.calls().enter(&handles::cancellation(operation, &session)?, &session, None);
+                let token = running.token().clone();
                 let settings_bytes = bytes(settings)?;
                 let txn_bytes = bytes(characteristics)?;
                 let _budget = session.region.memory().reserve(add(add(settings_bytes.len(), txn_bytes.len())?, 4096)?)?;
@@ -190,7 +199,8 @@ pub(crate) unsafe extern "C" fn session_action(session: u64, operation: u64, act
     unsafe {
         call(error, || {
             let session = handles::session(session)?;
-            let token = handles::cancellation(operation, &session)?;
+            let running = session.region.calls().enter(&handles::cancellation(operation, &session)?, &session, None);
+            let token = running.token().clone();
             let commits = matches!(action, 1 | 3 | 5 | 6);
             let work = || act(&session, token, action, if commits { WriteState::MaybeHeld } else { WriteState::NotSent });
             if commits { session.region.writes(work) } else { session.region.reads(|| Ok(work()?)) }
@@ -235,33 +245,35 @@ fn act(session: &Arc<statement::SessionHandle>, token: tokio_util::sync::Cancell
 }
 
 pub(crate) unsafe extern "C" fn session_commit_result(
-    session: u64, operation: u64, asynchronous: u32, out: *mut RtdbCommitResult, error: *mut u64,
+    session: u64, operation: u64, asynchronous: u32, out: *mut u64, error: *mut u64,
 ) -> i32 {
     use rtdb_session::session::CommitMode;
 
     unsafe {
         call(error, || {
             let out = output(out)?;
-            *out = RtdbCommitResult::default();
+            *out = 0;
             let mode = match asynchronous {
                 0 => CommitMode::Sync,
                 1 => CommitMode::Async,
                 _ => return Err(invalid("Commit mode must be 0 (sync) or 1 (async)").into()),
             };
             let session = handles::session(session)?;
-            let token = handles::cancellation(operation, &session)?;
+            let running = session.region.calls().enter(&handles::cancellation(operation, &session)?, &session, None);
+            let token = running.token().clone();
             let session_handle = Arc::clone(&session);
-            let result = session.region.writes(|| {
+            let reply = Reply::reserve(COMMIT_RESULT_BYTES, session.region.memory(), session.region.standing())?;
+            *out = session.region.writes(|| {
                 if token.is_cancelled() { return Err(cancelled()); }
-                session.region.run(move || async move {
+                let result = session.region.run(move || async move {
                     let mut state = session_handle.session().await?;
                     token
                         .run_until_cancelled(state.state_mut().commit_tx(Some(mode)))
                         .await
                         .ok_or_else(|| cancelled_at(WriteState::MaybeHeld))?
-                })
+                })?;
+                reply.give(&commit_result(result)).map_err(|lost| lost.with_write(WriteState::MaybeHeld))
             })?;
-            *out = result.into();
             Ok(())
         })
     }
@@ -300,20 +312,20 @@ pub(crate) unsafe extern "C" fn statement_prepare(statement: u64, operation: u64
     unsafe {
         call(error, || {
             let statement = handles::statement(statement)?;
-            let token = handles::cancellation(operation, &statement.session)?;
-            statement.session.region.reads(|| Ok(statement.prepare(&token)?))
+            let running = statement.enter(operation)?;
+            statement.session.region.reads(|| Ok(statement.prepare(running.token())?))
         })
     }
 }
 
 pub(crate) unsafe extern "C" fn statement_bind(
-    statement: u64, array: *mut FFI_ArrowArray, schema: *mut FFI_ArrowSchema, error: *mut u64,
+    statement: u64, array: *const FFI_ArrowArray, schema: *const FFI_ArrowSchema, error: *mut u64,
 ) -> i32 {
     unsafe {
         call(error, || {
             let statement = handles::statement(statement)?;
             statement.session.region.reads(|| {
-                let rows = arrow::import_arguments(output(array)?, output(schema)?, statement.session.region.memory())?;
+                let rows = arrow::import_arguments(input(array)?, input(schema)?, statement.session.region.memory())?;
                 Ok(statement.bind(rows)?)
             })
         })
@@ -342,9 +354,9 @@ pub(crate) unsafe extern "C" fn statement_schema(
             let out = output(out)?;
             vacant(out)?;
             let statement = handles::statement(statement)?;
-            let token = handles::cancellation(operation, &statement.session)?;
+            let running = statement.enter(operation)?;
             statement.session.region.reads(|| {
-                let schema = statement.schema(parameters != 0, &token)?;
+                let schema = statement.schema(parameters != 0, running.token())?;
                 *out = arrow::export_schema(&schema.schema, statement.session.region.memory())?;
                 Ok(())
             })
@@ -362,13 +374,13 @@ pub(crate) unsafe extern "C" fn statement_schema_with_parameters(
             }
             let out = output(out)?;
             vacant(out)?;
-            let parameters = parameters.as_ref().ok_or_else(|| invalid("Parameter Arrow schema is null"))?;
+            let parameters = input(parameters)?;
             let statement = handles::statement(statement)?;
-            let token = handles::cancellation(operation, &statement.session)?;
+            let running = statement.enter(operation)?;
             statement.session.region.reads(|| {
                 let memory = statement.session.region.memory();
                 let types = arrow::read_parameter_types(parameters, memory)?;
-                let schema = statement.schema_with_types(false, Some(types), &token)?;
+                let schema = statement.schema_with_types(false, Some(types), running.token())?;
                 *out = arrow::export_schema(&schema.schema, memory)?;
                 Ok(())
             })
@@ -382,9 +394,9 @@ pub(crate) unsafe extern "C" fn statement_query(statement: u64, operation: u64, 
             let out = output(out)?;
             *out = 0;
             let statement = handles::statement(statement)?;
-            let token = handles::cancellation(operation, &statement.session)?;
+            let running = statement.enter(operation)?;
             statement.session.region.reads(|| {
-                *out = handles::insert(Handle::Cursor(statement.query(&token)?))?;
+                *out = handles::insert(Handle::Cursor(statement.query(running.token())?))?;
                 Ok(())
             })
         })
@@ -397,8 +409,8 @@ pub(crate) unsafe extern "C" fn statement_update(statement: u64, operation: u64,
             let affected = output(affected)?;
             *affected = -1;
             let statement = handles::statement(statement)?;
-            let token = handles::cancellation(operation, &statement.session)?;
-            *affected = statement.session.region.writes(|| statement.update(&token))?;
+            let running = statement.enter(operation)?;
+            *affected = statement.session.region.writes(|| statement.update(running.token()))?;
             Ok(())
         })
     }

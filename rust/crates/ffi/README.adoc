@@ -5,7 +5,7 @@ link:include/rtdb.h[`include/rtdb.h`] is the contract, and this page says how th
 
 == ABI table
 
-The library exports one symbol, `rtdb_abi_v7()`, which returns a static `RtdbAbiV7`: `{ major, size }` and 35 function pointers that are never null.
+The library exports one symbol, `rtdb_abi_v8()`, which returns a static `RtdbAbi`: `{ major, size }` and 35 function pointers that are never null.
 Any change of the table is a new major with a new symbol.
 
 |===
@@ -19,8 +19,10 @@ Any change of the table is a new major with a new symbol.
 | 27 to 35 | `statement_new`, `statement_set_sql`, `statement_prepare`, `statement_bind`, `statement_bind_retained`, `statement_schema`, `statement_schema_with_parameters`, `statement_query`, `statement_update`
 |===
 
-Control messages are protobuf: link:../../proto/rtdb.embedded.v1.proto[`rtdb.embedded.v1`] for the library's own, and `rtdb.session.v1` for the settings of a SQL session.
+Control messages are protobuf: link:include/rtdb.proto[`include/rtdb.proto`] has the library's own, and `rtdb.session.v1` the settings of a SQL session.
+A package ships `rtdb.proto` beside the header, with the files of `rust/proto` that it imports.
 Rows are Arrow C data, always as `(array, schema)`.
+Arrow inputs are borrowed, except by `statement_bind_retained`, which takes them.
 The library opens no port and has no logins.
 The process that loads it owns its databases.
 
@@ -35,6 +37,15 @@ It decides nothing, and tells whether the write was applied, was never decided, 
 
 Errors are `rtdb.embedded.v1.Error` and share 16 MiB.
 Handle 1 is a static error for the time when that is full.
+
+A slot that changes something takes the room for its answer and for the handle before it begins (`handles::Reply`).
+So no 1 hides work that was done.
+
+== Cancelling
+
+`calls.rs` lists the SQL calls that run.
+`cancel` of a session, a statement or an ephemeral database ends those of that object, and leaves its operations and cursors as they are.
+An operation that was cancelled ends every later call that names it as well.
 
 == Two kinds of database
 
@@ -71,4 +82,4 @@ The last release of a database closes it, and `close` ends it for every handle.
 == Building
 
 `build.rs` compiles the proto and gives the macOS library the install name `@rpath/librtdb.dylib`.
-Cargo names the artifact after the crate, `librtdb_ffi`, so a package renames it to `librtdb`.
+The Rust library is `rtdb_ffi`, as the profile of the three C interfaces asks of a leaf, and a package installs the artifact as `librtdb`.

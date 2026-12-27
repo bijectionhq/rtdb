@@ -9,12 +9,12 @@ use arrow_array::{
 use arrow_schema::{DataType, Field, Schema, ffi::FFI_ArrowSchema};
 use prost::Message;
 use rtdb_adapter_api::{data::v1 as data, typed};
-use rtdb_ffi::{RtdbAbiV7, RtdbKey, RtdbKeystore, RtdbSlice, rtdb_abi_v7};
+use rtdb_ffi::{RtdbAbi, RtdbKey, RtdbKeystore, RtdbSlice, rtdb_abi_v8};
 use rtdb_typed::{
     filter::{Predicate, ValidSelect}, model::{ColumnDef, ColumnType, TableDef, TableName}, query::{Projection, Query, Shape},
 };
 
-/// The messages of `rtdb.embedded.v1.proto`, as another program would generate them.
+/// The messages of `include/rtdb.proto`, as another program would generate them.
 pub mod wire {
     #![allow(clippy::all, reason = "generated")]
     include!(concat!(env!("OUT_DIR"), "/rtdb.embedded.v1.rs"));
@@ -28,7 +28,7 @@ pub const MEMORY: usize = 64 << 20;
 pub const ID: [u8; 16] = [7; 16];
 pub const NOTHING: RtdbSlice = RtdbSlice { data: std::ptr::null(), length: 0 };
 
-pub fn abi() -> &'static RtdbAbiV7 { unsafe { &*rtdb_abi_v7() } }
+pub fn abi() -> &'static RtdbAbi { unsafe { &*rtdb_abi_v8() } }
 pub fn given(value: &(impl AsRef<[u8]> + ?Sized)) -> RtdbSlice {
     let value = value.as_ref();
     RtdbSlice { data: value.as_ptr(), length: value.len() }
@@ -245,13 +245,13 @@ pub fn rows(notes: &[(u8, &str)], unit: Option<&[u8]>) -> StructArray {
     ];
     StructArray::new(fields.into(), columns, None)
 }
-/// Hands rows to a write, and checks that it took both structures.
+/// Lends rows to a write, and checks that both structures stay with their caller.
 pub fn put(write: u64, table: &str, rows: &StructArray) -> (i32, u64) {
-    let mut array = FFI_ArrowArray::new(&rows.to_data());
-    let mut schema = FFI_ArrowSchema::try_from(&Schema::new(rows.fields().clone())).unwrap();
+    let array = FFI_ArrowArray::new(&rows.to_data());
+    let schema = FFI_ArrowSchema::try_from(&Schema::new(rows.fields().clone())).unwrap();
     let mut error = 0;
-    let status = unsafe { (abi().write_rows)(write, given(table), &mut array, &mut schema, &mut error) };
-    assert!(array.release.is_none() && schema.release.is_none(), "the library took both");
+    let status = unsafe { (abi().write_rows)(write, given(table), &array, &schema, &mut error) };
+    assert!(array.release.is_some() && schema.release.is_some(), "the library only borrows");
     (status, error)
 }
 pub type Decide = unsafe extern "C" fn(u64, *mut u64, *mut u64) -> i32;

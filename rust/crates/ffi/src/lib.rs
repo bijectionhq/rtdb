@@ -1,4 +1,4 @@
-//! The versioned, blocking C ABI (`rtdb_abi_v7()`). `include/rtdb.h` states what a caller may rely on.
+//! The versioned, blocking C ABI (`rtdb_abi_v8()`). `include/rtdb.h` states what a caller may rely on.
 //!
 //! # Safety
 //! This is the contract of every function of the table, and each trusts nothing else about its caller. Until the call
@@ -11,6 +11,7 @@
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
 mod arrow;
+mod calls;
 mod durable;
 pub(crate) mod errors;
 mod fault;
@@ -21,7 +22,7 @@ mod region;
 mod sql;
 mod statement;
 
-/// The messages of `rust/proto/rtdb.embedded.v1.proto`.
+/// The messages of `include/rtdb.proto`.
 pub(crate) mod wire {
     #![allow(clippy::all, dead_code, reason = "generated")]
     include!(concat!(env!("OUT_DIR"), "/rtdb.embedded.v1.rs"));
@@ -44,19 +45,9 @@ pub struct RtdbSlice {
     pub length: usize,
 }
 
+/// The function table of major 8, in the order of `include/rtdb.h`. Every entry is there, and any change is a new major.
 #[repr(C)]
-#[derive(Default)]
-pub struct RtdbCommitResult {
-    pub tx_id: i64,
-    pub system_time_micros: i64,
-    pub diagnostic: u64,
-    pub kind: u32,
-    pub reserved: u32,
-}
-
-/// The function table of major 7, in the order of `include/rtdb.h`. Every entry is there, and any change is a new major.
-#[repr(C)]
-pub struct RtdbAbiV7 {
+pub struct RtdbAbi {
     pub major: u32,
     pub size: usize,
 
@@ -77,7 +68,7 @@ pub struct RtdbAbiV7 {
     pub write_open: unsafe extern "C" fn(database: u64, request: RtdbSlice, out: *mut u64, error: *mut u64) -> i32,
     pub write_change: unsafe extern "C" fn(write: u64, change: RtdbSlice, error: *mut u64) -> i32,
     pub write_rows: unsafe extern "C" fn(
-        write: u64, table: RtdbSlice, array: *mut FFI_ArrowArray, schema: *mut FFI_ArrowSchema, error: *mut u64,
+        write: u64, table: RtdbSlice, array: *const FFI_ArrowArray, schema: *const FFI_ArrowSchema, error: *mut u64,
     ) -> i32,
     pub write_commit: unsafe extern "C" fn(write: u64, receipt: *mut u64, error: *mut u64) -> i32,
     pub commit_settle: unsafe extern "C" fn(write: u64, receipt: *mut u64, error: *mut u64) -> i32,
@@ -98,7 +89,7 @@ pub struct RtdbAbiV7 {
     ) -> i32,
     pub session_action: unsafe extern "C" fn(session: u64, operation: u64, action: u32, error: *mut u64) -> i32,
     pub session_commit_result: unsafe extern "C" fn(
-        session: u64, operation: u64, asynchronous: u32, out: *mut RtdbCommitResult, error: *mut u64,
+        session: u64, operation: u64, asynchronous: u32, out: *mut u64, error: *mut u64,
     ) -> i32,
     pub session_driver_info: unsafe extern "C" fn(session: u64, out: *mut u64, error: *mut u64) -> i32,
     pub operation_new: unsafe extern "C" fn(session: u64, out: *mut u64, error: *mut u64) -> i32,
@@ -107,7 +98,7 @@ pub struct RtdbAbiV7 {
     pub statement_set_sql: unsafe extern "C" fn(statement: u64, source: RtdbSlice, error: *mut u64) -> i32,
     pub statement_prepare: unsafe extern "C" fn(statement: u64, operation: u64, error: *mut u64) -> i32,
     pub statement_bind: unsafe extern "C" fn(
-        statement: u64, array: *mut FFI_ArrowArray, schema: *mut FFI_ArrowSchema, error: *mut u64,
+        statement: u64, array: *const FFI_ArrowArray, schema: *const FFI_ArrowSchema, error: *mut u64,
     ) -> i32,
     pub statement_bind_retained: unsafe extern "C" fn(
         statement: u64, array: *mut FFI_ArrowArray, schema: *mut FFI_ArrowSchema, error: *mut u64,
@@ -122,9 +113,9 @@ pub struct RtdbAbiV7 {
     pub statement_update: unsafe extern "C" fn(statement: u64, operation: u64, affected: *mut i64, error: *mut u64) -> i32,
 }
 
-static ABI_V7: RtdbAbiV7 = RtdbAbiV7 {
-    major: 7,
-    size: std::mem::size_of::<RtdbAbiV7>(),
+static ABI: RtdbAbi = RtdbAbi {
+    major: 8,
+    size: std::mem::size_of::<RtdbAbi>(),
     retain,
     release,
     close,
@@ -164,8 +155,8 @@ static ABI_V7: RtdbAbiV7 = RtdbAbiV7 {
 
 /// The only symbol of the library. The table is static and complete.
 #[unsafe(no_mangle)]
-pub extern "C" fn rtdb_abi_v7() -> *const RtdbAbiV7 {
-    &ABI_V7
+pub extern "C" fn rtdb_abi_v8() -> *const RtdbAbi {
+    &ABI
 }
 
 fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly {
@@ -191,8 +182,16 @@ fn mul(left: usize, right: usize) -> Result<usize> {
 /// # Safety
 /// The pointer is null or an output of the table's contract, and the reference does not outlive the call.
 unsafe fn output<'a, T>(pointer: *mut T) -> Result<&'a mut T> {
-    // SAFETY: the caller's contract. Null gives no reference.
+    if !pointer.is_aligned() { return Err(invalid("Output pointer is not aligned")); }
+    // SAFETY: the caller's contract, and the pointer is aligned. Null gives no reference.
     unsafe { pointer.as_mut() }.ok_or_else(|| invalid("Output pointer is null"))
+}
+/// # Safety
+/// The pointer is null or a structure that the caller lends for the call, and the reference does not outlive that.
+unsafe fn input<'a, T>(pointer: *const T) -> Result<&'a T> {
+    if !pointer.is_aligned() { return Err(invalid("Input pointer is not aligned")); }
+    // SAFETY: the caller's contract, and the pointer is aligned. Null gives no reference.
+    unsafe { pointer.as_ref() }.ok_or_else(|| invalid("Input pointer is null"))
 }
 /// # Safety
 /// The span is an input of the table's contract, and the slice does not outlive the call.
@@ -212,7 +211,7 @@ unsafe fn text<'a>(span: RtdbSlice) -> Result<&'a str> {
     // SAFETY: the caller's contract.
     std::str::from_utf8(unsafe { bytes(span) }?).map_err(|_| invalid("Text input is not UTF-8"))
 }
-/// Runs one slot. A null `error` only loses the reason: the status is the same.
+/// Runs one slot. An `error` that is null or not aligned only loses the reason: the status is the same.
 ///
 /// # Safety
 /// The pointer is null or an output of the table's contract.
@@ -221,8 +220,8 @@ unsafe fn call(error: *mut u64, work: impl FnOnce() -> Answer<()>) -> i32 {
         keystore::refuse_reentry()?;
         work()
     })).unwrap_or_else(|_| Err(Fault::failed(errors::PANIC, "A native call panicked")));
-    // SAFETY: the caller's contract. Null gives no reference.
-    let error = unsafe { error.as_mut() };
+    // SAFETY: the caller's contract, and the pointer is aligned. Null gives no reference.
+    let error = if error.is_aligned() { unsafe { error.as_mut() } } else { None };
     let (status, reason) = match answer {
         Ok(()) => (0, 0),
         Err(fault) => {
@@ -287,10 +286,17 @@ unsafe extern "C" fn cancel(handle: u64, error: *mut u64) -> i32 {
     unsafe {
         call(error, || {
             match handles::get(handle)? {
+                Handle::Database(value) => value.0.calls().cancel_all(),
+                Handle::Session(value) => value.region.calls().cancel_of_session(&value),
+                Handle::Statement(value) => value.session.region.calls().cancel_of_statement(&value),
                 Handle::Cancellation(value) => value.token.cancel(),
                 Handle::Cursor(value) => value.close(),
                 Handle::TypedCursor(value) => value.close(),
-                _ => return Err(Fault::refused(errors::WRONG_HANDLE, "Expected an operation or a cursor")),
+                // Their calls wait for nothing but the disk, and an append that has left cannot be taken back.
+                Handle::Durable(_) | Handle::Write(_) => {}
+                Handle::Error(_) | Handle::Bytes(_) => {
+                    return Err(Fault::refused(errors::WRONG_HANDLE, "No call waits on an immutable value"));
+                }
             }
             Ok(())
         })
@@ -343,8 +349,7 @@ unsafe extern "C" fn database_open(
             let out = output(out)?;
             *out = 0;
             let config = wire::OpenConfig::decode(bytes(config)?).map_err(|cause| invalid(format!("Malformed OpenConfig: {cause}")))?;
-            let durable = durable::Durable::open(&config, keys, memory_bytes)?;
-            *out = handles::insert(Handle::Durable(Arc::new(durable::DurableHandle(durable))))?;
+            *out = durable::Durable::open(&config, keys, memory_bytes)?;
             Ok(())
         })
     }
@@ -387,7 +392,7 @@ unsafe extern "C" fn database_drive(database: u64, request: RtdbSlice, out: *mut
             *out = 0;
             let database = handles::durable(database)?;
             let request = wire::DriveRequest::decode(bytes(request)?).map_err(|cause| invalid(format!("Malformed DriveRequest: {cause}")))?;
-            *out = message(&database.drive(&request)?, database.memory(), database.standing())?;
+            *out = database.drive(&request)?;
             Ok(())
         })
     }
@@ -409,12 +414,12 @@ unsafe extern "C" fn write_change(write: u64, change: RtdbSlice, error: *mut u64
 }
 
 unsafe extern "C" fn write_rows(
-    write: u64, table: RtdbSlice, array: *mut FFI_ArrowArray, schema: *mut FFI_ArrowSchema, error: *mut u64,
+    write: u64, table: RtdbSlice, array: *const FFI_ArrowArray, schema: *const FFI_ArrowSchema, error: *mut u64,
 ) -> i32 {
     unsafe {
         call(error, || {
             let write = handles::write(write)?;
-            let rows = arrow::import_rows(output(array)?, output(schema)?, write.durable().memory())?;
+            let rows = arrow::import_rows(input(array)?, input(schema)?, write.durable().memory())?;
             write.rows(text(table)?, &rows.schema, rows.rows)
         })
     }

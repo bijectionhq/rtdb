@@ -7,7 +7,7 @@ use rtdb_engine::memory::MemoryDatabase;
 use rtdb_session::node_runtime::Node;
 use rtdb_value::error::{Anomaly, Result};
 use tokio::{runtime::Runtime, task::JoinHandle};
-use crate::{fault::{Answer, Effect, Fault, Standing}, held::HeldReads};
+use crate::{calls::Calls, fault::{Answer, Effect, Fault, Standing}, held::HeldReads};
 
 struct Admission { closing: AtomicBool, calls: RwLock<()> }
 
@@ -19,6 +19,7 @@ pub(crate) struct EmbeddedRegion {
     /// The reads that the region's sessions and cursors keep, which one task of `runtime` judges.
     pub(crate) held: Arc<HeldReads>,
     standing: Arc<Standing>,
+    calls: Arc<Calls>,
     /// The task that runs the database, until closed.
     driver: Mutex<Option<JoinHandle<Result<()>>>>,
     admission: Admission,
@@ -57,7 +58,7 @@ impl EmbeddedRegion {
         // It ends with the runtime.
         drop(runtime.spawn(rtdb_session::judge_in_rounds(database.node().monotonic(), move || judged.judgements())));
         Ok(Arc::new(Self {
-            database, name: name.to_owned(), runtime, held, standing: Arc::default(),
+            database, name: name.to_owned(), runtime, held, standing: Arc::default(), calls: Arc::default(),
             driver: Mutex::new(Some(driver)),
             admission: Admission { closing: AtomicBool::new(false), calls: RwLock::new(()) },
             _reservation: reservation,
@@ -66,6 +67,8 @@ impl EmbeddedRegion {
     pub(crate) fn node(&self) -> &Node { self.database.node() }
     pub(crate) fn memory(&self) -> &Arc<MemoryBudget> { self.node().memory() }
     pub(crate) fn standing(&self) -> &Arc<Standing> { &self.standing }
+    /// The calls that run under an operation.
+    pub(crate) fn calls(&self) -> &Arc<Calls> { &self.calls }
     /// Runs a call that writes nothing which outlives its session.
     pub(crate) fn reads<T>(&self, act: impl FnOnce() -> Answer<T>) -> Answer<T> { self.admit(Effect::Reads, act) }
     /// Runs a call that may commit. A commit in doubt stops the database.

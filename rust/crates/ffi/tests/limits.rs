@@ -36,7 +36,13 @@ fn errors_run_out_into_handle_1_and_objects_at_262144_handles() {
     }
     let status = unsafe { (abi().retain)(database, &mut out, &mut error) };
     refused(status, error, "handle_limit");
+    let unborn = parent.path().join("unborn");
+    let (status, none, error) = try_open(&config(&unborn), &Default::default(), MEMORY);
+    assert_eq!(none, 0);
+    refused(status, error, "handle_limit");
+    assert!(!unborn.exists(), "an open that has no room for its handle leaves nothing behind");
     release(handles.pop().unwrap());
+    let mut error = 0;
     done(unsafe { (abi().retain)(database, &mut out, &mut error) }, error);
     release(out);
     for handle in handles { release(handle); }
