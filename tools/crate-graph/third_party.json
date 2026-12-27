@@ -80,12 +80,12 @@
   "roaring": ["format"]
  },
  "L-sync": {
-  "async-lock": ["query-operators"],
+  "async-lock": ["erase-ledger", "fold-persisted", "query-operators"],
   "event-listener": ["fold-persisted"],
   "futures": ["cell-due", "client-api", "erase-ledger", "erasure", "fold-persisted", "maintenance", "query", "query-scan", "reclaim-ledger", "row-deadlines", "session", "sql-indexes", "tx", "writer"],
   "futures-util": [],
-  "parking_lot": ["catalog", "cell-due", "cow-tree", "delivery", "domain", "eval", "fold-persisted", "query", "query-scan", "session", "typed"],
-  "tokio": ["auth", "budget", "cell-due", "delivery", "erase-ledger", "erasure", "fold-persisted", "lineage", "maintenance", "query-operators", "session", "tx", "writer"],
+  "parking_lot": ["catalog", "cell-due", "cow-tree", "delivery", "eval", "fold-persisted", "query", "query-scan", "session", "typed"],
+  "tokio": ["auth", "cell-due", "delivery", "erasure", "lineage", "maintenance", "query-operators", "session", "writer"],
   "tokio-stream": [],
   "tokio-util": ["auth", "catalog", "cell-due", "erasure", "file-rewrite", "fold-persisted", "maintenance", "query", "query-operators", "query-scan", "resolve", "session", "writer"]
  },
