@@ -56,7 +56,7 @@
   "chrono": [],
   "crc32fast": ["read-tiers"],
   "half": ["columnar", "pg-codec", "value"],
-  "libm": ["cell-membership", "geometry", "lang", "text"],
+  "libm": ["cell-membership", "geometry", "lang", "text", "value"],
   "num-bigint": ["lang", "pg-codec", "query-operators", "value", "xtql"],
   "num-rational": ["geometry", "query-operators", "value", "xtql"],
   "num-traits": ["geometry", "lang", "pg-codec", "query-operators", "value", "xtql"],
