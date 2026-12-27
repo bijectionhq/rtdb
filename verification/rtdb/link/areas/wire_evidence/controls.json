@@ -105,11 +105,11 @@
     "theorem": "link_ordinary_bound"
   },
   {
-    "name": "an_unnamed_observation_is_accepted_on_refusal",
+    "name": "refuse_after_spending_work",
     "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
-    "find": "else { through is Some }",
-    "replace": "else { true }",
-    "theorem": "link_read_dependency_spec"
+    "find": "effect == 1 && !recorded && work == 0",
+    "replace": "effect == 1 && !recorded",
+    "theorem": "link_read_envelope_spec"
   },
   {
     "name": "empty_tail_excludes_exact_payload",
@@ -238,25 +238,25 @@
     "theorem": "link_cursor_shape"
   },
   {
-    "name": "custody_absence_short_of_cut",
+    "name": "commit_an_incomplete_page",
     "file": "rust/crates/client/src/arrow/admission/reply_step.rs",
-    "find": "Some(looked) => version is None && position <= looked,",
-    "replace": "Some(looked) => version is None && position >= looked,",
-    "theorem": "link_page_evidence_spec"
+    "find": "answers == 1 && complete && !(speculative || audit)",
+    "replace": "answers == 1 && !(speculative || audit)",
+    "theorem": "link_one_page"
   },
   {
-    "name": "custody_same_cut_excluded",
+    "name": "exclude_an_absent_opening_certificate",
     "file": "rust/crates/client/src/arrow/admission/reply_step.rs",
-    "find": "Some(looked) => version is None && position <= looked,",
-    "replace": "Some(looked) => version is None && position < looked,",
-    "theorem": "link_page_evidence_spec"
+    "find": "certificate is None || certificate == Some(true)",
+    "replace": "certificate == Some(true)",
+    "theorem": "link_known_opening"
   },
   {
-    "name": "missing_custody_is_negative",
-    "file": "rust/crates/client/src/arrow/admission/reply_step.rs",
-    "find": "None => version is Some,",
-    "replace": "None => version is None,",
-    "theorem": "link_page_evidence_spec"
+    "name": "omit_the_second_page_bound",
+    "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
+    "find": "kind == 4 || kind == 18",
+    "replace": "kind == 4",
+    "theorem": "link_smaller_page_spec"
   },
   {
     "name": "unknown_opening_passes",

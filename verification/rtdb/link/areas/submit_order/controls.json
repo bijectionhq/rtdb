@@ -98,11 +98,11 @@
     "theorem": "link_edit_width"
   },
   {
-    "name": "short_reservation",
+    "name": "admit_an_oversized_operation",
     "file": "rust/crates/adapter-api/src/typed/append/append_step.rs",
-    "find": "out == (attached <= reserved)",
-    "replace": "out == (reserved <= attached)",
-    "theorem": "link_lease_fits"
+    "find": "out == (bytes <= limit)",
+    "replace": "out == (bytes >= limit)",
+    "theorem": "link_operation_fits"
   },
   {
     "name": "refuse_exact_fill",

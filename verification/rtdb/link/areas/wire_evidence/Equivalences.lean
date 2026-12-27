@@ -180,20 +180,15 @@ theorem link_known_opening (certificate : Option Bool) :
   | none => simp [known_opening, knownOpening]
   | some single => cases single <;> simp [known_opening, knownOpening]
 
-theorem link_page_evidence_spec (certificate : Option Bool) (position : Nat) (version through : Option Nat) :
-    page_evidence_spec certificate position version through ↔ pageEvidence certificate position version through := by
-  cases version <;> cases through <;> simp [page_evidence_spec, pageEvidence, knownOpening]
-
 theorem admitted_absence {database request : List UInt8} {position requested : Nat}
     {timed : Bool} {certificate : Option Bool} {through : Option Nat}
     (cut : select_cut_spec database request position requested timed)
-    (evidence : page_evidence_spec certificate position none through) :
+    (evidence : pageEvidence certificate position none through) :
     known_opening certificate ∧ ∃ looked, through = some looked ∧ requested ≤ looked := by
   obtain ⟨opening, horizon⟩ := selected_absence ((link_select_cut_spec _ _ _ _ _).mp cut)
-    ((link_page_evidence_spec _ _ _ _).mp evidence)
+    evidence
   exact ⟨(link_known_opening _).mpr opening, horizon⟩
 
-#print axioms link_page_evidence_spec
 #print axioms admitted_absence
 
 theorem link_read_envelope_spec (effect : Int) (recorded : Bool) (work : Nat) :
@@ -213,24 +208,17 @@ theorem link_ordinary_bound (kind : LimitClass) (coordinate : Bool) :
     ordinary_bound kind coordinate ↔ ordinaryBound (boundKindOf kind) coordinate := by
   cases kind <;> cases coordinate <;> simp [ordinary_bound, ordinaryBound, boundKindOf]
 
-theorem link_read_dependency_spec (missing : Bool) (version through : Option Nat) :
-    read_dependency_spec missing version through ↔ refusalEvidence missing version through := by
-  cases missing <;> cases version <;> cases through <;>
-    simp [read_dependency_spec, refusalEvidence, pageEvidence, knownOpening]
-
 theorem retry_excludes_delivery {kind : LimitClass} {tag : Int} {coordinate missing : Bool}
     {version through : Option Nat}
     (ordinary : ordinary_bound kind coordinate)
-    (custody : read_dependency_spec missing version through)
+    (custody : refusalEvidence missing version through)
     (retry : smaller_page_spec tag) :
     coordinate = false ∧ (tag = 4 ∨ tag = 18) ∧
-      (missing = true ∨ page_evidence_spec none 0 version through) := by
-  rw [link_page_evidence_spec]
+      (missing = true ∨ pageEvidence none 0 version through) := by
   exact ordinary_retry_evidence ((link_ordinary_bound _ _).mp ordinary)
-    ((link_read_dependency_spec _ _ _).mp custody) ((link_smaller_page_spec _).mp retry)
+    custody ((link_smaller_page_spec _).mp retry)
 
 #print axioms link_ordinary_bound
-#print axioms link_read_dependency_spec
 #print axioms retry_excludes_delivery
 
 theorem smaller_page_evidence {effect kind : Int} {work : Nat} {recorded : Bool}

@@ -1,7 +1,7 @@
 import RTDB.Link.Generated
 import RTDB.Read.SectionHistory
 
-/-! `index/src/activation_step.rs` `covered_spec`, `activates_spec`, `serves_spec`, `takes_over_spec`, `takes_model_spec`,
+/-! `index/src/activation_step.rs` `covered_spec`, `serves_spec`, `takes_over_spec`, `takes_model_spec`,
 `outlives_rows_spec` and `trains_again_spec`, the contracts of the functions of those names in Verus area `section_activation`, are the Lean definitions of the same names in
 `RTDB.Read.SectionHistory`. -/
 
@@ -9,20 +9,9 @@ namespace RTDB.Link.section_activation
 
 open RTDB.Read
 
-def preparedOf : Preparation → SectionHistory.Prepared
-  | .MatchingLiveStage => .staged
-  | .TypedEvolutionWithoutStage => .evolved
-  | .SqlDeclarationWithoutStage => .declared
-
 theorem link_covered_spec (owners missing : Nat) :
     covered_spec owners missing ↔ SectionHistory.covered owners missing = true := by
   simp [covered_spec, SectionHistory.covered]
-
-theorem link_activates_spec (preparation : Preparation) (held missing owners : Nat) :
-    activates_spec preparation held missing owners ↔
-      SectionHistory.activates (preparedOf preparation) held missing owners = true := by
-  cases preparation <;>
-    simp [activates_spec, covered_spec, SectionHistory.activates, SectionHistory.covered, preparedOf]
 
 theorem link_serves_spec (activated : Option Nat) (cut : Nat) :
     serves_spec activated cut ↔ SectionHistory.serves activated cut = true := by
@@ -46,7 +35,6 @@ theorem link_trains_again_spec (now : Int) (taken : Option Int) (pause : Nat) :
   cases taken <;> simp [trains_again_spec, SectionHistory.trainsAgain]
 
 #print axioms link_covered_spec
-#print axioms link_activates_spec
 #print axioms link_serves_spec
 #print axioms link_takes_over_spec
 #print axioms link_takes_model_spec

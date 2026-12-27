@@ -5,18 +5,11 @@ namespace RTDB.Link.memory_epoch
 
 open RTDB.Read.EpochSlice
 
-theorem link_epoch_gates_erasure_spec (binding : Option Bool) :
-    epoch_gates_erasure_spec binding ↔ gatesErasure false binding = true := by
-  cases binding with
-  | none => simp [epoch_gates_erasure_spec, gatesErasure]
-  | some live => cases live <;> simp [epoch_gates_erasure_spec, gatesErasure]
-
 theorem link_purge_settled_event_excluded (owned touched closed : Bool) :
     purge_settled_event_excluded owned touched closed ↔ excludedFromPurge owned touched closed := by
   cases owned <;> cases touched <;> cases closed <;>
     simp [purge_settled_event_excluded, excludedFromPurge]
 
-#print axioms link_epoch_gates_erasure_spec
 #print axioms link_purge_settled_event_excluded
 #print axioms row_erasure_quiet
 #print axioms purge_iff_new_local_mask

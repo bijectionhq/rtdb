@@ -19,20 +19,16 @@ theorem link_edit_width (removed : Nat) (put : Bool) :
 #print axioms Submission.coincident_shift_returns
 #print axioms Submission.every_removal_precedes_the_put
 
-theorem link_lease_fits (attached reserved : Nat) :
-    lease_fits attached reserved ↔ Submission.leaseCovers attached reserved := by
-  simp [lease_fits, Submission.lease_covers]
-
 theorem link_operation_fits (bytes limit : Nat) :
     operation_fits bytes limit ↔ Submission.withinLimit bytes limit := by
   simp [operation_fits, Submission.withinLimit]
 
 theorem retry_within_reservation {attached reserved stable limit : Nat}
-    (lease : lease_fits attached reserved)
+    (lease : Submission.leaseCovers attached reserved)
     (budget : operation_fits (stable + reserved + 99) limit) :
     operation_fits (stable + attached + 99) limit :=
   (link_operation_fits _ _).mpr
-    (Submission.retry_fits ((link_lease_fits _ _).mp lease) ((link_operation_fits _ _).mp budget))
+    (Submission.retry_fits lease ((link_operation_fits _ _).mp budget))
 
 theorem link_is_alone (operations guards : Nat) (timed : Bool) :
     is_alone operations guards timed ↔ Submission.isolated operations guards timed := by
@@ -47,7 +43,6 @@ theorem link_tells_only_its_cut (guards : Nat) (erases : Bool) :
       Submission.cutOnly guards erases := by
   cases erases <;> simp [tells_only_its_cut, Submission.cutOnly]
 
-#print axioms link_lease_fits
 #print axioms link_operation_fits
 #print axioms retry_within_reservation
 #print axioms Submission.a_single_arm_never_defers

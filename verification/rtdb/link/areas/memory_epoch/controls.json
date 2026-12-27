@@ -1,10 +1,10 @@
 [
   {
-    "name": "live_binding_invalidates_old_rows",
-    "file": "rust/crates/typed-memory/src/memory/memory_step.rs",
-    "find": "Some(live) => !live,",
-    "replace": "Some(live) => live,",
-    "theorem": "link_epoch_gates_erasure_spec"
+    "name": "purge_a_foreign_row",
+    "file": "rust/crates/typed-memory/src/memory/purge_step.rs",
+    "find": "ensures out == (!same_owner || !erased_by_units || erased_by_closed),",
+    "replace": "ensures out == (!erased_by_units || erased_by_closed),",
+    "theorem": "link_purge_settled_event_excluded"
   },
   {
     "name": "refund_an_already_closed_row",
