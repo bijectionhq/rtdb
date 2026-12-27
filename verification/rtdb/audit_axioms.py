@@ -15,6 +15,8 @@ CLOCK_TYPES = {"Micros", "Instant", "Rate", "RealTime"}
 CLOCK_MODULES = {"RTDB.Serve.Lease", "RTDB.Serve.ScopedDelivery", "RTDB.Writer.Policy"}
 TEMPORAL = "RTDB.Core.Temporal"
 SYSTEM = "RTDB.System"
+# What a proof outside this repository imports. It stands above every layer, so only the root may import it.
+CONTRACT = "RTDB.Contract"
 TEMPORAL_TERMS = re.compile(r"owned(?:write|tx|transaction|publication)|archiv|clockslot|fund(?:ed|ing)")
 INSTALL = "RTDB.Reclaim.Concurrency"
 MODULE_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*")
@@ -180,8 +182,10 @@ def fence_errors(sources):
             forbidden |= closure & {"RTDB.Writer.Policy"}
         if within(module, "RTDB.Erase"):
             forbidden |= {dep for dep in closure if within(dep, "RTDB.Multi")}
-        if module != "RTDB" and not within(module, SYSTEM):
+        if module not in {"RTDB", CONTRACT} and not within(module, SYSTEM):
             forbidden |= {dep for dep in closure if within(dep, SYSTEM)}
+        if module != "RTDB":
+            forbidden |= closure & {CONTRACT}
         if module == "RTDB.Writer.Session":
             forbidden |= {dep for dep in graph[module] if within(dep, "RTDB.Reclaim") and dep != INSTALL}
             forbidden |= {dep for dep in closure if within(dep, "RTDB.Reclaim.Collector")}
@@ -329,6 +333,20 @@ end StepSoundness
             "RTDB.Liveness: forbidden clock type Instant",
             "RTDB.System.Params: forbidden clock type RealTime",
             "RTDB.System.Units: forbidden clock type Micros",
+        ])
+
+    def test_the_contract_stands_above_every_layer(self):
+        sources = {
+            "RTDB": "import RTDB.Contract",
+            "RTDB.Contract": "import RTDB.System.Cut",
+            "RTDB.System.Cut": "def cut := 1",
+            "RTDB.System.Run": "import RTDB.Contract",
+            "RTDB.Core.Example": "import RTDB.Contract",
+        }
+        self.assertEqual(fence_errors(sources), [
+            "RTDB.Core.Example: forbidden import RTDB.Contract",
+            "RTDB.Core.Example: forbidden import RTDB.System.Cut",
+            "RTDB.System.Run: forbidden import RTDB.Contract",
         ])
 
 

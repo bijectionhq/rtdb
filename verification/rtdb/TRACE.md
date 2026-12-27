@@ -17,7 +17,7 @@ A control is judged first where its edit can show: in the edited function when t
 Only the exact declared diagnostics count there. Any other answer is discarded, and a larger scope judges, the whole area last.
 A pass in the modules after an edit of a contract, specification, type or constant does not show that no other module fails. The run prints how many controls passed that way, and the area's `<area>-inputs.json` names the scope of each.
 `run_area.py AREA --full-controls` judges every control on the whole area. A scoped pass in the cache never answers for that run, and a whole-area pass answers for both.
-`-j N` sets how many controls of an area run at once. [control_scope.py](../control_scope.py) states why a scope is sound. Bijection and Logkeeper carry the same file and self-test.
+`-j N` sets how many controls of an area run at once. [control_scope.py](../control_scope.py) states why a scope is sound. Logkeeper carries the same file and self-test.
 
 This file maps individual obligations to their production code and the proofs that cover them.
 The per-subsystem map from each `spec/<subsystem>.allium` to its Lean modules, Verus areas and shell rules is [spec/README.md](../../spec/README.md).
@@ -2411,6 +2411,15 @@ The table says what is registered. A run record says what passed.
 | [`zone_way_out`](../verus/zone_way_out/area.json) | 2 | 3 | `rust/crates/session/src/settings/zone_step.rs` |
 
 <!-- end index: verus-areas -->
+
+## The contract for proofs outside this repository
+
+[`RTDB.Contract`](RTDB/Contract.lean) is the one module that a proof outside this repository should import and name.
+Its statements cover the birth of a database, a read at a cut, the decision of a submit, a pinned history, a hold and an erase, and a takeover.
+They restate theorems of `Cell.FixedAudience`, `Read.Answer`, `Read.ReadNode`, `Core.DecidedOnce`, `Reclaim.HoldAdmission`, `Erase.HeldCopy`, `Erase.Physical` and `System.SuccessorCut`, and name neither the composed system nor Logkeeper.
+Lean's imports are transitive, so this boundary is a rule and not one that Lean enforces.
+They are laws of models: the tables below say what ties each model to production.
+The module says in its header which promises it does not state.
 
 ## System guarantees
 
