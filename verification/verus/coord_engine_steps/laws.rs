@@ -10,13 +10,13 @@ use vstd::prelude::*;
 
 verus! {
 
-/// A guard or second arm keeps the copies in the deciding record even for an oversized batch.
+/// Validation or a guard that reads held copies keeps the copies in the deciding record even for an oversized batch.
 /// A prepared batch stops at the last version only once the queue is empty.
 pub fn held_copies_respect_the_decision(
-    validation: bool, reads: bool, alternative: bool, bytes: u64, limit: u64, waiting: bool,
+    validation: bool, reads: bool, bytes: u64, limit: u64, waiting: bool,
 ) {
-    if may_prepare_copies(validation, reads, alternative) && copies_need_parts(bytes, limit) {
-        assert(!validation && !reads && !alternative && bytes > limit);
+    if may_prepare_copies(validation, reads) && copies_need_parts(bytes, limit) {
+        assert(!validation && !reads && bytes > limit);
         let full = write_copy_part(waiting, false, bytes, limit);
         assert(full == waiting);
     }

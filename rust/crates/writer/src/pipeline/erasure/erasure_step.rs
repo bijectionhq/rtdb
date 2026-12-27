@@ -335,10 +335,10 @@ pub fn write_copy_part(waiting: bool, last: bool, bytes: u64, limit: u64) -> boo
 #[cfg(all(test, not(verus_keep_ghost)))]
 #[test]
 fn held_copies_drain_only_a_prepared_batch_and_resume_at_the_folded_part() {
-    assert!(!may_prepare_copies(false, true, false));
-    assert!(!may_prepare_copies(false, false, true));
-    assert!(!may_prepare_copies(true, false, false));
-    assert!(may_prepare_copies(false, false, false));
+    assert!(!may_prepare_copies(false, true));
+    assert!(!may_prepare_copies(true, true));
+    assert!(!may_prepare_copies(true, false));
+    assert!(may_prepare_copies(false, false));
     assert!(!copies_need_parts(7, 7) && copies_need_parts(8, 7));
     assert!(write_copy_part(true, false, 7, 7));
     assert!(write_copy_part(true, true, 1, 7));
