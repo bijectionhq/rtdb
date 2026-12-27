@@ -112,7 +112,7 @@ class Architecture(unittest.TestCase):
         self.assertTrue(ideal.permits('rtdb-s3', 'rtdb-identity', 'normal'))
         self.assertFalse(ideal.permits('rtdb-trust', 'rtdb-net', 'normal'))
         self.assertFalse(ideal.permits(feeds, 'rtdb-query', 'normal'))
-        for consumer in ('database', 'session', 'cell', 'adapter-services', 'flight-sql', 'native-api'):
+        for consumer in ('database', 'session', 'cell', 'adapter-services', 'native-api'):
             self.assertTrue(ideal.permits(f'rtdb-{consumer}', feeds, 'normal'))
         for contract in ('client', 'adapter-api', 'tx-contract'):
             self.assertFalse(ideal.permits(f'rtdb-{contract}', feeds, 'normal'))
@@ -121,7 +121,7 @@ class Architecture(unittest.TestCase):
         contracts = {
             'cell-records': set(),
             'cell-registers': {'cell-records'},
-            'seal-history': {'cell-registers'},
+            'seal-history': set(),
             'cell-bridge': {'cell-registers'},
             'cell-membership': {'cell-records', 'cell-registers'},
             'cell-ingress': {'cell-records'},
@@ -132,6 +132,11 @@ class Architecture(unittest.TestCase):
             for leaf in contracts.keys() - {owner}:
                 with self.subTest(owner=owner, leaf=leaf):
                     self.assertEqual(ideal.permits(f'rtdb-{owner}', f'rtdb-{leaf}', 'normal'), leaf in leaves)
+
+    def test_production_does_not_inherit_test_dependencies(self):
+        for src, dst in (('flight-sql', 'adapter-feeds'), ('resolve', 'keys')):
+            self.assertFalse(ideal.permits(f'rtdb-{src}', f'rtdb-{dst}', 'normal'))
+            self.assertTrue(ideal.permits(f'rtdb-{src}', f'rtdb-{dst}', 'dev'))
 
     def test_roots_and_leaves_have_incoming_restrictions(self):
         for name in ('adapter-api', 'deploy', 'deploy-config', 'host', 'iam'):

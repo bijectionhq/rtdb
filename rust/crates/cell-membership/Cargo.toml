@@ -14,7 +14,6 @@ verify = true
 test-fixtures = []
 verus = [
     "bijection-effects/verus",
-    "rtdb-blob/verus",
     "rtdb-budget/verus",
     "rtdb-cell-records/verus",
     "rtdb-cell-registers/verus",
@@ -35,7 +34,6 @@ bytes.workspace = true
 futures.workspace = true
 libm = "=0.2.16"
 parking_lot.workspace = true
-rtdb-blob.workspace = true
 rtdb-budget.workspace = true
 rtdb-cell-records.workspace = true
 rtdb-cell-registers.workspace = true

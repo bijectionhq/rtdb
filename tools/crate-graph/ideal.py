@@ -136,9 +136,8 @@ USES = {
     'adapter-feeds': 'typed-engine',  # It serves the typed storage port over persisted pages.
     'database': 'adapter-feeds typed-engine',
     'typed-memory': 'typed-engine typed-model',  # It serves the typed storage port over retained memory.
-    'resolve': 'database eval keys plan query sql tx unit-store',  # It implements the database's resolution port over the query engine.
+    'resolve': 'database eval plan query sql tx unit-store',  # It implements the database's resolution port over the query engine.
     'cell-registers': 'cell-records head-look pool-feed',
-    'seal-history': 'cell-registers',
     'cell-bridge': 'cell-registers',  # It answers the ports of the write path from the registers.
     'cell-membership': 'cell-records cell-registers',
     'cell': 'pool-feed adapter-feeds cell-bridge cell-records cell-registers cell-membership database head-look seal-history',
@@ -148,7 +147,7 @@ USES = {
     'adapter-server': 'grpc wire',
     'adapter-services': 'pool-feed cell-ingress adapter-feeds adapter-server cell-records cell-registers grpc identity log net seal-history trust typed-engine',  # Peer relays carry NetStream; the cell ingress admits client certificates.
     'client': 'adapter-api identity net outbound trust',  # Identity certifies the writers of a cell. Trust names the header that carries a capability chain. The channels of gRPC run over the network port.
-    'flight-sql': 'adapter-feeds grpc grpc-flight lang',
+    'flight-sql': 'grpc grpc-flight lang',
     'pgwire': 'net scratch',  # NetStream carries PostgreSQL and performs SSLRequest TLS upgrades. COPY input spools sealed.
     'grpc-flight': 'grpc',
     'grpc': 'net reclaim',  # Stream transport and stalled client bounds.

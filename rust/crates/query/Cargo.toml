@@ -28,7 +28,6 @@ verus = [
     "rtdb-plan/verus",
     "rtdb-query-operators/verus",
     "rtdb-schema-vocab/verus",
-    "rtdb-store/verus",
     "rtdb-text/verus",
     "rtdb-unit-store/verus",
     "rtdb-value/verus",
@@ -47,7 +46,6 @@ rtdb-blob.workspace = true
 rtdb-budget.workspace = true
 rtdb-effects = { workspace = true, features = ["host"] }
 rtdb-value = { workspace = true, features = ["arrow"] }
-rtdb-store.workspace = true
 rtdb-eval.workspace = true
 rtdb-query-operators.workspace = true
 rtdb-query-scan.workspace = true
@@ -73,6 +71,7 @@ tokio-util.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+rtdb-store.workspace = true
 rtdb-keys = { workspace = true, features = ["test-support"] }
 rtdb-query = { path = ".", features = ["test-support"] }
 rtdb-fold-persisted = { workspace = true, features = ["test-support"] }

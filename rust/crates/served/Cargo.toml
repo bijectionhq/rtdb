@@ -10,7 +10,7 @@ publish.workspace = true
 verify = true
 
 [features]
-verus = ["logkeeper-proto/verus", "logkeeper-primitives/verus", "logkeeper-contract/verus", "bijection-effects/verus", "logkeeper-law/verus", "rtdb-domain/verus", "rtdb-effects/verus", "rtdb-value/verus"]
+verus = ["logkeeper-proto/verus", "logkeeper-primitives/verus", "logkeeper-contract/verus", "bijection-effects/verus", "logkeeper-law/verus", "rtdb-domain/verus", "rtdb-value/verus"]
 
 [dependencies]
 logkeeper-proto.workspace = true
@@ -21,7 +21,6 @@ bijection-effects.workspace = true
 logkeeper-law.workspace = true
 parking_lot.workspace = true
 rtdb-domain.workspace = true
-rtdb-effects.workspace = true
 rtdb-value.workspace = true
 sha2.workspace = true
 tokio = { workspace = true, features = ["rt", "sync"] }

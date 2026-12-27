@@ -3,7 +3,7 @@ use std::sync::Arc;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_persisted::live::IndexBatch;
 use rtdb_query_scan::{MAX_SCAN_BATCH_BYTES, RangeFile, RangePageRead, RangeReadBatch};
-use {rtdb_value::error::{Anomaly, Result}, rtdb_store::{self as store}};
+use rtdb_value::error::{Anomaly, Result};
 
 use rtdb_fold_persisted::persisted::PageReader;
 

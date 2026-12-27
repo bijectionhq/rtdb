@@ -26,7 +26,6 @@ verus = [
 ]
 
 [dependencies]
-rtdb-adapter-feeds.workspace = true
 rtdb-grpc-flight.workspace = true
 rtdb-buggify.workspace = true
 bijection-effects.workspace = true
@@ -59,6 +58,7 @@ http.workspace = true
 async-stream.workspace = true
 
 [dev-dependencies]
+rtdb-adapter-feeds.workspace = true
 serde_json.workspace = true
 rtdb-auth = { workspace = true, features = ["test-support"] }
 rtdb-domain.workspace = true

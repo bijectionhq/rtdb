@@ -501,7 +501,7 @@ Its tests use `rtdb-effects::system` to supply a clock.
 The typed engine knows only the two ports, and uses the composition in tests and examples.
 `rtdb-typed-memory` uses Foundation, including the signed sections in `rtdb-index`, the typed model, and the shared judge and evaluation of `rtdb-typed-engine`.
 `rtdb-adapter-feeds` uses `rtdb-typed-engine` for evaluation over persisted pages and `rtdb-database` uses its read reports to certify delivery.
-The database, cell, session, adapter services, Flight SQL and native API take captured reads and feed contracts from `rtdb-adapter-feeds`.
+The database, cell, session, adapter services and native API take captured reads and feed contracts from `rtdb-adapter-feeds`.
 The database resolution port shares `rtdb-domain::claim::reads::ClaimReads` with the session so reads over staged writes contribute to the same transaction footprint.
 Only `rtdb-embedded` depends on `rtdb-typed-memory`.
 Tests of Host and Sim use the logical reference model behind the embedded crate's `test-support` feature.
@@ -520,7 +520,7 @@ It joins the query engine to the write path, so neither of them knows the other.
 **Allowed dependencies.** Foundation, the contracts and Index, plus these edges.
 
 - `rtdb-resolve -> rtdb-sql` binds submitted SQL, and `rtdb-resolve -> rtdb-eval`, `rtdb-plan` and `rtdb-query` run its plans.
-- `rtdb-resolve -> rtdb-keys` and `rtdb-resolve -> rtdb-unit-store` read the lineage and the pages of the captured read.
+- `rtdb-resolve -> rtdb-unit-store` reads the pages of the captured read.
 - `rtdb-resolve -> rtdb-database` implements the resolution port that `rtdb_database::resolution` declares, over the read that it captures.
 - `rtdb-resolve -> rtdb-tx` makes the write intents and the guarded write that the database submits.
 
