@@ -87,7 +87,22 @@
     "proof::laws::an_open_page_asks_for_a_row": "verification/verus/w16_c06_steps/laws.rs",
     "proof::laws::a_strict_page_stops_at_its_end": "verification/verus/w16_c06_steps/laws.rs",
     "proof::laws::a_first_window_is_kept": "verification/verus/w16_c06_steps/laws.rs",
-    "proof::answer_step::registry_matches": "rust/crates/typed-engine/src/read/answer_step.rs"
+    "proof::answer_step::registry_matches": "rust/crates/typed-engine/src/read/answer_step.rs",
+    "proof::page_policy::output_limit": "rust/crates/typed-engine/src/read/page_policy.rs",
+    "proof::page_policy::considers_seek": "rust/crates/typed-engine/src/read/page_policy.rs",
+    "proof::page_policy::needs_families": "rust/crates/typed-engine/src/read/page_policy.rs",
+    "proof::page_policy::opens_places": "rust/crates/typed-engine/src/read/page_policy.rs",
+    "proof::page_policy::whole_table": "rust/crates/typed-engine/src/read/page_policy.rs",
+    "proof::page_policy::indexed_input": "rust/crates/typed-engine/src/read/page_policy.rs",
+    "proof::page_policy::reports_section": "rust/crates/typed-engine/src/read/page_policy.rs",
+    "proof::page_policy::aggregate_stops": "rust/crates/typed-engine/src/read/page_policy.rs",
+    "proof::page_policy::takes_group": "rust/crates/typed-engine/src/read/page_policy.rs",
+    "proof::page_policy::batch_has_room": "rust/crates/typed-engine/src/read/page_policy.rs",
+    "proof::page_policy::empty_replay": "rust/crates/typed-engine/src/read/page_policy.rs",
+    "proof::page_policy::loads_routers": "rust/crates/typed-engine/src/read/page_policy.rs",
+    "proof::page_policy::samples_text": "rust/crates/typed-engine/src/read/page_policy.rs",
+    "proof::page_policy::wrong_posting": "rust/crates/typed-engine/src/read/page_policy.rs",
+    "proof::page_policy::reads_group_carry": "rust/crates/typed-engine/src/read/page_policy.rs"
   },
   "controls": {
     "w16_c06_units_carried": {

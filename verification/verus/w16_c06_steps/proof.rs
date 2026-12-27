@@ -13,6 +13,9 @@ mod restore_step;
 #[path = "../../../rust/crates/typed-engine/src/read/answer_step.rs"]
 mod answer_step;
 
+#[path = "../../../rust/crates/typed-engine/src/read/page_policy.rs"]
+mod page_policy;
+
 mod laws;
 
 fn main() {}
