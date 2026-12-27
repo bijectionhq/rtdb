@@ -3,7 +3,7 @@
 //!
 //! [`PoolHeads`] owns every act on `head/<domain>/<hh>/<db>` that needs no seated writer: reading the
 //! committed [`Standing`], the versioned CAS of `Standing` in the head annex's control section, the
-//! `End` seal of a parked (`Cold`) head or a Drop's from `Hot`, reading the `Live` standing carried by a rehome, the retirement of an unborn fork child, and the declared-loss quiet window. The writer-bound half (seat, park of a `Hot` head,
+//! `End` seal of a parked (`Cold`) head or a Drop's from `Hot`, reading the `Live` standing carried by a rehome, and the retirement of an unborn fork child. The writer-bound half (seat, park of a `Hot` head,
 //! restore, declared loss, births and derivation over a seated writer) composes with it in the node's
 //! `HeadAuthority`.
 //!
@@ -54,7 +54,6 @@ use super::place_run::{self, At};
 use super::pool_heads_step;
 use super::succession::{EndRoute, MoveRefusal, MoveStep, end_route, move_refusal};
 use crate::PoolLogs;
-use crate::decide::QuietWindow;
 use rtdb_cell_records::records::{ControlRecords, ForkDiscard, QuarantineEvidenceRecord, WriterAdmission};
 use rtdb_cell_records::standing::{Standing, TerminalDecision};
 
@@ -1737,11 +1736,6 @@ impl PoolHeads {
             Err(Refusal::NotFound | Refusal::RetiredUnborn { .. }) => Ok(super::acts::LossSuccessorStatus::Superseded),
             Err(error) => Err(log_error(error)),
         }
-    }
-
-    /// The declared-loss wait, from the keepers' required limits (never 0 ms) and the rate this host's clock runs within.
-    pub fn quiet_window(&self) -> Result<QuietWindow> {
-        QuietWindow::from_limits(self.own.limits, self.own.policy_floor().max_rate_ppm)
     }
 }
 

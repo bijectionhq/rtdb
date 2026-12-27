@@ -69,11 +69,10 @@
     "proof::laws::another_loss_never_answers_the_call": "verification/verus/seat_ownership/laws.rs",
     "proof::succession::loss_can_land": "rust/crates/cell/src/lifecycle/succession.rs",
     "proof::laws::a_loss_that_can_land_keeps_its_successor": "verification/verus/seat_ownership/laws.rs",
-    "proof::succession::loss_waits_fit": "rust/crates/cell/src/lifecycle/succession.rs",
-    "proof::succession::has_quiet_interval": "rust/crates/cell/src/lifecycle/succession.rs",
+    "proof::succession::loss_wait_fits": "rust/crates/cell/src/lifecycle/succession.rs",
     "proof::succession::loss_budget_fits": "rust/crates/cell/src/lifecycle/succession.rs",
     "proof::laws::a_long_quiet_window_cannot_wrap": "verification/verus/seat_ownership/laws.rs",
-    "proof::laws::both_loss_waits_leave_half_the_call": "verification/verus/seat_ownership/laws.rs",
+    "proof::laws::the_loss_wait_leaves_half_the_call": "verification/verus/seat_ownership/laws.rs",
     "proof::succession::key_act": "rust/crates/cell/src/lifecycle/succession.rs",
     "proof::laws::a_working_key_keeps_the_database": "verification/verus/seat_ownership/laws.rs",
     "proof::laws::no_database_moves_without_a_fresh_proof": "verification/verus/seat_ownership/laws.rs",
@@ -683,19 +682,6 @@
         }
       ]
     },
-    "cell_zero_quiet_interval_accepted": {
-      "defect": "A missing keeper quiet interval becomes a valid interval.",
-      "mutate": [{
-        "file": "rust/crates/cell/src/lifecycle/succession.rs",
-        "find": "    quiet_us != 0",
-        "replace": "    quiet_us != 1"
-      }],
-      "expect": [{
-        "file": "rust/crates/cell/src/lifecycle/succession.rs",
-        "function": "has_quiet_interval",
-        "category": "postcondition not satisfied"
-      }]
-    },
     "cell_loss_wait_overflow_admitted": {
       "defect": "A wait wider than the call clock is admitted.",
       "mutate": [{
@@ -709,19 +695,19 @@
         "category": "postcondition not satisfied"
       }]
     },
-    "one_loss_wait_counted": {
-      "defect": "The quiet window is judged as if a declared loss waited once.",
+    "the_loss_wait_takes_the_whole_call": {
+      "defect": "The quiet window is judged as if a declared loss did nothing but wait.",
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/succession.rs",
-          "find": "    wait_us <= call_us / 4\n",
-          "replace": "    wait_us <= call_us / 2\n"
+          "find": "    wait_us <= call_us / 2\n",
+          "replace": "    wait_us <= call_us\n"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/cell/src/lifecycle/succession.rs",
-          "function": "loss_waits_fit",
+          "function": "loss_wait_fits",
           "category": "postcondition not satisfied"
         }
       ]
@@ -1898,24 +1884,24 @@
         }
       ]
     },
-    "the_contract_counts_one_loss_wait": {
-      "defect": "The contract and the check leave room for one of the two waits.",
+    "the_contract_gives_the_loss_wait_the_whole_call": {
+      "defect": "The contract and the check leave no room for the work around the wait.",
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/succession.rs",
-          "find": "(4 * wait_us <= call_us)",
-          "replace": "(2 * wait_us <= call_us)"
+          "find": "(2 * wait_us <= call_us)",
+          "replace": "(wait_us <= call_us)"
         },
         {
           "file": "rust/crates/cell/src/lifecycle/succession.rs",
-          "find": "    wait_us <= call_us / 4\n",
-          "replace": "    wait_us <= call_us / 2\n"
+          "find": "    wait_us <= call_us / 2\n",
+          "replace": "    wait_us <= call_us\n"
         }
       ],
       "expect": [
         {
           "file": "verification/verus/seat_ownership/laws.rs",
-          "function": "both_loss_waits_leave_half_the_call",
+          "function": "the_loss_wait_leaves_half_the_call",
           "category": "assertion failed"
         }
       ]

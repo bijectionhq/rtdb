@@ -8,9 +8,8 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// The number of waits and total sleep budget for one opening or terminal seal.
+/// The number of waits for one opening or terminal seal.
 const SILENT_WAITS: u8 = 4;
-const WAIT_BUDGET_US: u128 = 20_000_000;
 
 #[cfg(verus_keep_ghost)]
 verus! {
@@ -56,10 +55,15 @@ pub(super) fn takes_log(broken: bool, records: usize) -> bool { broken || record
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (waited < 4)))]
 pub(crate) fn waits_again(waited: u8) -> bool { waited < SILENT_WAITS }
 
+/// How long one opening or terminal seal sleeps in all: `SILENT_WAITS` whole intervals of `full_us`, the interval that
+/// Logkeeper asks for after a keeper heard the former writer just now.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == 4 * full_us))]
+pub(super) fn wait_budget(full_us: u64) -> u128 { full_us as u128 * 4 }
+
 /// A retry must fit the entire interval supplied by Logkeeper.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (spent + wait <= 20_000_000)))]
-pub(super) fn fits_wait_budget(spent: u128, wait: u128) -> bool {
-    spent <= WAIT_BUDGET_US && wait <= WAIT_BUDGET_US - spent
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (spent + wait <= budget)))]
+pub(super) fn fits_wait_budget(spent: u128, wait: u128, budget: u128) -> bool {
+    spent <= budget && wait <= budget - spent
 }
 
 /// The first 16 bytes of a digest, which name a node's own database.

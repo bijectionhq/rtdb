@@ -103,8 +103,8 @@ impl Seats {
     }
 
     /// Declares `db`'s `Hot` head at `version` lost to `successor` (already born from `db`'s newest durable
-    /// root): `End{Lost{successor}}` sealed without a quorum fence, over the operator's `evidence`. The caller
-    /// waited out the quiet window first. A head sealed onward by a quorum lost nothing and refuses
+    /// root): `End{Lost{successor}}` sealed without a quorum fence, over the operator's `evidence`. Logkeeper
+    /// waits out the lost writer's head lease before the End. A head sealed onward by a quorum lost nothing and refuses
     /// [`rtdb_cell_records::errors::LOSS_REFUTED`]; a retry that finds the loss sealed to `successor` answers it.
     pub(in crate::lifecycle) async fn declare_lost(&self, db: Db, version: u64, order: Box<crate::lifecycle::acts::LossOrder>) -> Result<SealOutcome> {
         let order = &*order;
@@ -320,7 +320,7 @@ impl Seats {
 
     /// Writerless recovery (Logkeeper SPEC §4 WB1–WB4): derives and publishes `db`'s boundary checkpoint at the end of
     /// the sealed segment the `observed` hot segment continues, from that segment's live keepers and the fence the hot
-    /// genesis carries, with no writer of the hot segment. The declared loss runs it after its quiet window. Refused
+    /// genesis carries, with no writer of the hot segment. The successor's birth runs it, before the End of the loss. Refused
     /// with no root object written when the evidence is ambiguous or the sealed keepers do not answer.
     async fn recover_boundary(&self, db: Db, observed: &HeadObservation) -> Result<()> {
         let checkpoint = self.databases.opener()

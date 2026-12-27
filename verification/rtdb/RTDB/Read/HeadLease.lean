@@ -24,8 +24,8 @@ Instants are true time in nanoseconds. The premises are named where they enter:
 * `still`: a fenced member stores no append (`law::may_store`).
 * `quiet` and `broken`: a member admits a fence of a live segment after its quiet window (`law::fence_wait`), or for the
   holder itself, which signs one only after it broke its own writer. `Seat::has_head_lease` reads `needs_reseal` last.
-* `silenced` and `waited`: a declared loss names members that took no append after its evidence (X-4), and its successor
-  waits one quiet window after it (`QuietWindow`).
+* `silenced` and `waited`: a declared loss names members that took no append after its evidence (X-4), and its End
+  waits one quiet window after it (Logkeeper `TenureWait`).
 -/
 
 namespace RTDB.Read.HeadLease

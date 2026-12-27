@@ -802,8 +802,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
   Make LossAttestationSound an explicit hypothesis (confirmed termination of at least two named members implies they admit nothing from the attestation on); it is an environment premise no RTDB proof discharges.
   It does not imply the second clause. Take that clause from `P5-01-loss-freezes-effective`, not from `no_quorum_after_declared_loss`.
   State that `declared_successor_closes_acks` protects lease-confirmed reads only: no acknowledgement path consults the head lease (callers of `has_head_lease` are read confirmation and scope shortcuts), so acknowledged writes above `k` are lost by design and `DurableAcknowledgement` holds until a declared loss ends the database.
-- maps-to: `spec/log.allium` `DeclaredLossRestsOnItsCertificate`, `RecordDeclaredLoss`, `DeclaredLossCoversSuffix`; source `rust/crates/cell/src/decide.rs` (`LossEvidence::is_complete`, `QuietWindow`, `loss`, `sealed_by_quorum`, `certified_loss`), `rust/crates/cell/src/lifecycle/seats/loss.rs` (`declare_lost`); regression `cell/src/decide/tests.rs` `a_declared_loss_is_admitted_only_under_its_own_certificate` (unexecuted this phase).
-- negative controls: skipping the quiet wait must break the read clause; accepting evidence that names one keeper must break the attestation premise's use; accepting a partition as loss must reproduce `a_partition_can_lose_then_recover_a_majority`, showing the attestation is necessary.
+- maps-to: `spec/log.allium` `DeclaredLossRestsOnItsCertificate`, `RecordDeclaredLoss`, `DeclaredLossCoversSuffix`; source `rust/crates/cell/src/decide.rs` (`LossEvidence::is_complete`, `loss`, `sealed_by_quorum`, `certified_loss`), `rust/crates/cell/src/lifecycle/seats/loss.rs` (`declare_lost`); regression `cell/src/decide/tests.rs` `a_declared_loss_is_admitted_only_under_its_own_certificate` (unexecuted this phase).
+- negative controls: skipping the wait of Logkeeper's seal (`TenureWait`) must break the read clause; accepting evidence that names one keeper must break the attestation premise's use; accepting a partition as loss must reproduce `a_partition_can_lose_then_recover_a_majority`, showing the attestation is necessary.
 - Verify: `lake build` of the new composition module from `verification/rtdb`.
 
 ## One lapse law for leased claims
@@ -1741,7 +1741,7 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - liveness note, not a safety conclusion: with `M = P` and live keepers, stale evidence passes (1), and the seal fences the hot segment before it refuses. `QuorumGoneAfterDeclaration` is not involved, because nothing is declared. The next wake fails the segment over.
 - negative controls: judge `P` before `M` (the first two histories must be refused); replace `cov` by `|N| >= 2` (the single keeper must be refused, and `N = {a, d}` admitted); move `admit_loss` after the birth ((4) must fail).
 - supersedes: "at least two named members" in the `LossAttestationSound` task above. The threshold is `members - quorum + 1` of `R`.
-- maps-to: `spec/log.allium` `DeclaredLossRestsOnItsCertificate`; `spec/control-plane.allium` `DeclareLostWaitsQuietWindowAndCleansUpOnNotLost`; `spec/rtdb.allium` LK-10; Logkeeper `LOSS-EVIDENCE`.
+- maps-to: `spec/log.allium` `DeclaredLossRestsOnItsCertificate`; `spec/control-plane.allium` `DeclareLostSealsAfterTheLeaseAndCleansUpOnNotLost`; `spec/rtdb.allium` LK-10; Logkeeper `LOSS-EVIDENCE`.
 - regression source (unrun): `cell` `decide::tests::{a_loss_is_judged_over_the_hot_segment_before_its_predecessor, a_loss_needs_distinct_named_members_confirmed_terminated}`; `tests/declared_loss.rs` `an_unproven_loss_is_refused_before_it_waits_or_births`.
 - Verify: none yet.
 

@@ -13374,13 +13374,12 @@
         "rtdb_cell::lifecycle::succession::adoption": "rust/crates/cell/src/lifecycle/succession.rs",
         "rtdb_cell::lifecycle::succession::end_route": "rust/crates/cell/src/lifecycle/succession.rs",
         "rtdb_cell::lifecycle::succession::ends_unplaced": "rust/crates/cell/src/lifecycle/succession.rs",
-        "rtdb_cell::lifecycle::succession::has_quiet_interval": "rust/crates/cell/src/lifecycle/succession.rs",
         "rtdb_cell::lifecycle::succession::key_act": "rust/crates/cell/src/lifecycle/succession.rs",
         "rtdb_cell::lifecycle::succession::loss_budget_fits": "rust/crates/cell/src/lifecycle/succession.rs",
         "rtdb_cell::lifecycle::succession::loss_call": "rust/crates/cell/src/lifecycle/succession.rs",
         "rtdb_cell::lifecycle::succession::loss_can_land": "rust/crates/cell/src/lifecycle/succession.rs",
         "rtdb_cell::lifecycle::succession::loss_route": "rust/crates/cell/src/lifecycle/succession.rs",
-        "rtdb_cell::lifecycle::succession::loss_waits_fit": "rust/crates/cell/src/lifecycle/succession.rs",
+        "rtdb_cell::lifecycle::succession::loss_wait_fits": "rust/crates/cell/src/lifecycle/succession.rs",
         "rtdb_cell::lifecycle::succession::move_refusal": "rust/crates/cell/src/lifecycle/succession.rs",
         "rtdb_cell::lifecycle::succession::move_step": "rust/crates/cell/src/lifecycle/succession.rs",
         "rtdb_cell::lifecycle::succession::stand": "rust/crates/cell/src/lifecycle/succession.rs",
@@ -14095,12 +14094,6 @@
           "file": "rust/crates/cell/src/edge/opening_step.rs",
           "find": "= (offers_grpc, grpc) {",
           "replace": "= (!offers_grpc, grpc) {"
-        },
-        "cell_zero_quiet_interval_accepted": {
-          "function": "rtdb_cell::lifecycle::succession::has_quiet_interval",
-          "file": "rust/crates/cell/src/lifecycle/succession.rs",
-          "find": "    quiet_us != 0",
-          "replace": "    quiet_us != 1"
         },
         "chain_can_bind_another_feed": {
           "function": "rtdb_cell::lifecycle::key_answer::may_bind",
@@ -75580,6 +75573,7 @@
         "rtdb_log::served::served_step::same_segment": "rust/crates/log/src/served/served_step.rs",
         "rtdb_log::served::served_step::standing_lapsed": "rust/crates/log/src/served/served_step.rs",
         "rtdb_log::served::served_step::takes_log": "rust/crates/log/src/served/served_step.rs",
+        "rtdb_log::served::served_step::wait_budget": "rust/crates/log/src/served/served_step.rs",
         "rtdb_log::served::served_step::waits_again": "rust/crates/log/src/served/served_step.rs",
         "rtdb_log::served::settle_step::open": "rust/crates/log/src/served/settle_step.rs",
         "rtdb_log::served::settle_step::walks_on": "rust/crates/log/src/served/settle_step.rs",
@@ -76641,8 +76635,8 @@
         "w14_c06_served_fits_wait_budget": {
           "function": "rtdb_log::served::served_step::fits_wait_budget",
           "file": "rust/crates/log/src/served/served_step.rs",
-          "find": "wait <= WAIT_BUDGET_US - spent",
-          "replace": "wait < WAIT_BUDGET_US - spent"
+          "find": "wait <= budget - spent",
+          "replace": "wait < budget - spent"
         },
         "w14_c06_served_left_to_settler": {
           "function": "rtdb_log::served::served_step::left_to_settler",
@@ -76679,6 +76673,12 @@
           "file": "rust/crates/log/src/served/served_step.rs",
           "find": "{ broken || records != 0 }",
           "replace": "{ records != 0 }"
+        },
+        "w14_c06_served_wait_budget": {
+          "function": "rtdb_log::served::served_step::wait_budget",
+          "file": "rust/crates/log/src/served/served_step.rs",
+          "find": "{ full_us as u128 * 4 }",
+          "replace": "{ full_us as u128 * 3 }"
         },
         "w14_c06_served_waits_again": {
           "function": "rtdb_log::served::served_step::waits_again",

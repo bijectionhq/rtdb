@@ -1,5 +1,5 @@
 {
-  "summary": "A declared loss on the node of the lost database. The successor is born and the loss is sealed only over the version that the retry key records, after the evidence was checked and this call waited the whole quiet window. A caller is told a loss only if the End selects its own order to the recorded successor. After a failure the head is read, and a loss that stands answers before the failure. Two seals over one version never both land. A successor is not given up while the head is silent.",
+  "summary": "A declared loss on the node of the lost database. The successor is born and the loss is sealed only over the version that the retry key records, after the evidence was checked. Logkeeper waits out the lost writer's head lease inside the seal. A caller is told a loss only if the End selects its own order to the recorded successor. After a failure the head is read, and a loss that stands answers before the failure. Two seals over one version never both land. A successor is not given up while the head is silent.",
   "flags": [
     "--edition",
     "2024",
@@ -20,8 +20,8 @@
     "proof::laws::a_second_seal_changes_nothing": "verification/verus/loss_run/laws.rs",
     "proof::laws::a_late_seal_ends_no_head_that_went_on": "verification/verus/loss_run/laws.rs",
     "proof::laws::a_repeat_is_told_the_loss": "verification/verus/loss_run/laws.rs",
-    "proof::laws::a_repeat_waits_the_whole_window": "verification/verus/loss_run/laws.rs",
-    "proof::laws::the_wait_preserves_the_order_through_sealing": "verification/verus/loss_run/laws.rs",
+    "proof::laws::a_repeat_bears_the_recorded_successor": "verification/verus/loss_run/laws.rs",
+    "proof::laws::the_order_is_preserved_through_sealing": "verification/verus/loss_run/laws.rs",
     "proof::laws::a_seal_without_an_answer_is_read_for": "verification/verus/loss_run/laws.rs",
     "proof::laws::a_silent_head_gives_up_no_successor": "verification/verus/loss_run/laws.rs"
   },
@@ -43,30 +43,30 @@
         }
       ]
     },
-    "the_wait_changes_the_successor": {
-      "defect": "The wait resumes with a different successor from the one on the order.",
+    "the_check_is_carried_to_another_successor": {
+      "defect": "The run after the check bears a different successor from the one on the order.",
       "mutate": [
         {
           "file": "verification/verus/loss_run/laws.rs",
-          "find": "a_repeat_waits_the_whole_window(planned, successor, checked);",
-          "replace": "a_repeat_waits_the_whole_window(planned, 0, checked);"
+          "find": "a_repeat_bears_the_recorded_successor(planned, successor, checked);",
+          "replace": "a_repeat_bears_the_recorded_successor(planned, 0, checked);"
         }
       ],
       "expect": [
         {
           "file": "verification/verus/loss_run/laws.rs",
-          "function": "the_wait_preserves_the_order_through_sealing",
+          "function": "the_order_is_preserved_through_sealing",
           "category": "assertion failed"
         }
       ]
     },
-    "the_successor_is_born_without_the_wait": {
-      "defect": "The successor is born right after the check, while the lost writer can still acknowledge.",
+    "the_successor_is_born_over_another_version": {
+      "defect": "The birth records a version that the seal never replaces, so the successor can end while its seal can still land.",
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/acts/loss_run.rs",
-          "find": "Next::Ask(Act::Wait, LossRun { planned, successor, stage: Stage::Waiting { checked } }),",
-          "replace": "Next::Ask(Act::Birth { over: planned, named: successor, checked }, LossRun { planned, successor, stage: Stage::Birthing }),"
+          "find": "                Act::Birth { over: planned, named: successor, checked }, LossRun",
+          "replace": "                Act::Birth { over: 0, named: successor, checked }, LossRun"
         }
       ],
       "expect": [
@@ -257,18 +257,18 @@
         }
       ]
     },
-    "a_repeat_waits_for_nothing": {
-      "defect": "The contract and the step bear the successor without the quiet window of this call.",
+    "a_repeat_bears_another_successor": {
+      "defect": "The contract and the step bear a successor that the retry key does not record.",
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/acts/loss_run.rs",
-          "find": "                (Stage::Checking, Told::Checked(checked)) =>\n                    out == next::<C, S, O, F>(Act::Wait, self.planned, self.successor, Stage::Waiting { checked }),",
-          "replace": "                (Stage::Checking, Told::Checked(checked)) => out == next::<C, S, O, F>(\n                    Act::Birth { over: self.planned, named: self.successor, checked }, self.planned, self.successor, Stage::Birthing),"
+          "find": "                    Act::Birth { over: self.planned, named: self.successor, checked }, self.planned, self.successor, Stage::Birthing),",
+          "replace": "                    Act::Birth { over: self.planned, named: 0, checked }, self.planned, self.successor, Stage::Birthing),"
         },
         {
           "file": "rust/crates/cell/src/lifecycle/acts/loss_run.rs",
-          "find": "Next::Ask(Act::Wait, LossRun { planned, successor, stage: Stage::Waiting { checked } }),",
-          "replace": "Next::Ask(\n                Act::Birth { over: planned, named: successor, checked }, LossRun { planned, successor, stage: Stage::Birthing },\n            ),"
+          "find": "                Act::Birth { over: planned, named: successor, checked }, LossRun",
+          "replace": "                Act::Birth { over: planned, named: 0, checked }, LossRun"
         }
       ],
       "expect": [
@@ -279,7 +279,7 @@
         },
         {
           "file": "verification/verus/loss_run/laws.rs",
-          "function": "a_repeat_waits_the_whole_window",
+          "function": "a_repeat_bears_the_recorded_successor",
           "category": "postcondition not satisfied"
         }
       ]
@@ -289,7 +289,7 @@
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/acts/loss_run.rs",
-          "find": "                (Stage::Reading { why, .. }, Told::Failed { .. }) =>\n                    out == Next::<Act<C, S>, LossRun<C, F>, Result<O, Unfinished<F>>>::Done(Err(Unfinished::Failed(why))),",
+          "find": "                (Stage::Reading { why, .. }, Told::Failed { .. }) =>\n                    out == Next::<Act<C, S>, LossRun<F>, Result<O, Unfinished<F>>>::Done(Err(Unfinished::Failed(why))),",
           "replace": "                (Stage::Reading { why, unsealed }, Told::Failed { .. }) =>\n                    out == refused::<C, S, O, F>(self.planned, self.successor, Unfinished::Failed(why), unsealed),"
         },
         {

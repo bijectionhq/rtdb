@@ -271,21 +271,15 @@ theorem link_loss_can_land (stage : Succession.Stage) (version : Nat) (sealsAt :
     loss_can_land (stageOf stage) version sealsAt <-> Succession.lossCanLand stage version sealsAt = true := by
   cases stage <;> cases sealsAt <;> simp [loss_can_land, Succession.lossCanLand, stageOf]
 
-theorem link_loss_waits_fit (wait call : Nat) :
-    loss_waits_fit wait call <-> Succession.lossWaitsFit wait call = true := by
-  unfold loss_waits_fit Succession.lossWaitsFit
-  rw [decide_eq_true_iff]
-  omega
-
-theorem link_has_quiet_interval (quiet : Nat) :
-    has_quiet_interval quiet <-> Succession.hasQuietInterval quiet = true := by
-  unfold has_quiet_interval Succession.hasQuietInterval
+theorem link_loss_wait_fits (wait call : Nat) :
+    loss_wait_fits wait call <-> Succession.lossWaitFits wait call = true := by
+  unfold loss_wait_fits Succession.lossWaitFits
   rw [decide_eq_true_iff]
   omega
 
 theorem link_loss_budget_fits (wait call : Nat) :
     loss_budget_fits wait call <-> Succession.lossBudgetFits wait call = true := by
-  simp only [loss_budget_fits, Succession.lossBudgetFits, Succession.lossWaitsFit, decide_eq_true_iff, Nat.le_min] <;> omega
+  simp only [loss_budget_fits, Succession.lossBudgetFits, Succession.lossWaitFits, decide_eq_true_iff, Nat.le_min] <;> omega
 
 def keyQuestionOf : Succession.KeyQuestion -> KeyQuestion
   | .idle since => .Idle since
@@ -367,8 +361,7 @@ theorem link_move_refusal (ended retired quarantined : Bool) (selected : Option 
 #print axioms link_loss_route
 #print axioms link_loss_call
 #print axioms link_loss_can_land
-#print axioms link_loss_waits_fit
-#print axioms link_has_quiet_interval
+#print axioms link_loss_wait_fits
 #print axioms link_loss_budget_fits
 #print axioms link_key_act
 #print axioms link_move_step

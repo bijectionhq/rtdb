@@ -140,24 +140,17 @@
     "theorem": "link_loss_can_land"
   },
   {
-    "name": "one_loss_wait_counted",
+    "name": "loss_wait_takes_the_whole_call",
     "file": "rust/crates/cell/src/lifecycle/succession.rs",
-    "find": "    ensures out == (4 * wait_us <= call_us),",
-    "replace": "    ensures out == (2 * wait_us <= call_us),",
-    "theorem": "link_loss_waits_fit"
-  },
-  {
-    "name": "one_microsecond_quiet_missing",
-    "file": "rust/crates/cell/src/lifecycle/succession.rs",
-    "find": "    ensures out == (quiet_us > 0),",
-    "replace": "    ensures out == (quiet_us > 1),",
-    "theorem": "link_has_quiet_interval"
+    "find": "    ensures out == (2 * wait_us <= call_us),",
+    "replace": "    ensures out == (wait_us <= call_us),",
+    "theorem": "link_loss_wait_fits"
   },
   {
     "name": "loss_uses_unbounded_call",
     "file": "rust/crates/cell/src/lifecycle/succession.rs",
-    "find": "    ensures out == (4 * wait_us <= call_us && 4 * wait_us <= u64::MAX),",
-    "replace": "    ensures out == (4 * wait_us <= call_us && 4 * wait_us <= u128::MAX),",
+    "find": "    ensures out == (2 * wait_us <= call_us && 2 * wait_us <= u64::MAX),",
+    "replace": "    ensures out == (2 * wait_us <= call_us && 2 * wait_us <= u128::MAX),",
     "theorem": "link_loss_budget_fits"
   },
   {

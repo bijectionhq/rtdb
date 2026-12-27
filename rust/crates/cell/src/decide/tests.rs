@@ -408,20 +408,11 @@ fn a_successor_with_no_recorded_cut_is_refused_for_a_retry() {
 }
 
 #[test]
-fn quiet_window_requires_non_zero_keeper_limits() {
-    let zero = rtdb_log::CellLimits::from_quiet_ms(0, 1, 1);
-    assert!(QuietWindow::from_limits(zero, 500).is_err());
-    let valid = rtdb_log::CellLimits::from_quiet_ms(5_000, 1, 1);
-    assert_eq!(QuietWindow::from_limits(valid, 0).unwrap().duration(), Duration::from_micros(5_000_000 + rtdb_value::lapse::LEASE_PRECISION_US));
-    assert_eq!(QuietWindow::from_limits(valid, 500).unwrap().duration(), Duration::from_micros(5_002_502 + rtdb_value::lapse::LEASE_PRECISION_US));
-}
-
-#[test]
 fn a_quiet_window_leaves_a_declared_loss_room_to_answer() {
     assert!(QuietWindow::admit(Duration::from_millis(10_000)).is_ok(), "the cell module's default");
-    assert!(QuietWindow::admit(Duration::from_millis(29_849)).is_ok());
-    assert_eq!(QuietWindow::admit(Duration::from_millis(29_850)).unwrap_err().code, rtdb_cell_records::errors::QUIET_WINDOW);
-    assert!(QuietWindow::admit(Duration::from_secs(60)).is_err(), "one wait would fit and two do not");
+    assert!(QuietWindow::admit(Duration::from_millis(59_699)).is_ok());
+    assert_eq!(QuietWindow::admit(Duration::from_millis(59_700)).unwrap_err().code, rtdb_cell_records::errors::QUIET_WINDOW);
+    assert!(QuietWindow::admit(Duration::from_secs(119)).is_err(), "the wait would end inside the call and leave no time for the rest");
     assert!(QuietWindow::admit(Duration::from_millis(u64::MAX)).is_err());
 }
 

@@ -281,7 +281,8 @@ theorem an_inflated_wait_outlasts_its_length {length rate waited real : Nat} (va
   rw [Nat.mul_right_comm length 1000 scale]
   omega
 
-/-- The declarer sleeps the quiet window inflated by its own host's rate (`QuietWindow::from_limits`). The rate the
+/-- Logkeeper's seal of a loss sleeps the quiet window on the declarer's host, inflated by the largest rate that any policy
+admits (`TenureWait`), which bounds that host's rate. The rate the
 keepers signed bounds their clocks and says nothing of the declarer's. -/
 theorem the_loss_deadline_outlasts_a_lease_started_before_termination
     {holderRate signedRate declarerRate sent terminated observed turn checked quietUs : Nat}

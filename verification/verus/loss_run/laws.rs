@@ -78,7 +78,7 @@ proof fn a_late_seal_ends_no_head_that_went_on(went_on: Head, writes: Seq<Reache
 /// **A repeat after a crash gives the same end.** The caller before was lost after its seal landed. The next one completes
 /// that loss and is told it: it waits for nothing, and it bears and seals nothing.
 fn a_repeat_is_told_the_loss<C, S, O, F>(planned: u64, successor: u128, version: u64, end: u64, outcome: O) -> (out: Turn<C, S, O, F>)
-    ensures out == Next::<Act<C, S>, LossRun<C, F>, Result<O, Unfinished<F>>>::Done(Ok(outcome)),
+    ensures out == Next::<Act<C, S>, LossRun<F>, Result<O, Unfinished<F>>>::Done(Ok(outcome)),
 {
     let first: Turn<C, S, O, F> = begin(planned, successor, Found::Lost { version, end, named: successor });
     match first {
@@ -87,10 +87,11 @@ fn a_repeat_is_told_the_loss<C, S, O, F>(planned: u64, successor: u128, version:
     }
 }
 
-/// **A repeat that finds the head open waits again.** Nothing says how long the call before it waited, so the birth is asked
-/// for only after this call's own wait.
-fn a_repeat_waits_the_whole_window<C, S, O, F>(planned: u64, successor: u128, checked: C) -> (out: Turn<C, S, O, F>)
-    ensures out == next::<C, S, O, F>(Act::Wait, planned, successor, crate::loss_run::Stage::Waiting { checked }),
+/// **A repeat that finds the head open bears the recorded successor.** It checks the evidence again and asks for no other name
+/// and no other version. The wait for the lost writer's lease is inside the seal, so every call that seals makes it.
+fn a_repeat_bears_the_recorded_successor<C, S, O, F>(planned: u64, successor: u128, checked: C) -> (out: Turn<C, S, O, F>)
+    ensures out == next::<C, S, O, F>(
+        Act::Birth { over: planned, named: successor, checked }, planned, successor, crate::loss_run::Stage::Birthing),
 {
     let first: Turn<C, S, O, F> = begin(planned, successor, Found::Open { version: planned });
     match first {
@@ -99,18 +100,14 @@ fn a_repeat_waits_the_whole_window<C, S, O, F>(planned: u64, successor: u128, ch
     }
 }
 
-/// The completed wait carries the original check into birth and that birth into the seal of the same version.
-fn the_wait_preserves_the_order_through_sealing<C, S, O, F>(
+/// The check is carried into the birth, and that birth into the seal of the same version.
+fn the_order_is_preserved_through_sealing<C, S, O, F>(
     planned: u64, successor: u128, checked: C, born: S,
 ) -> (out: Turn<C, S, O, F>)
     ensures out == next::<C, S, O, F>(
         Act::Seal { over: planned, named: successor, born }, planned, successor, crate::loss_run::Stage::Sealing),
 {
-    let wait: Turn<C, S, O, F> = a_repeat_waits_the_whole_window(planned, successor, checked);
-    let birth: Turn<C, S, O, F> = match wait {
-        Next::Ask(_, run) => run.on(Told::Waited),
-        other => return other,
-    };
+    let birth: Turn<C, S, O, F> = a_repeat_bears_the_recorded_successor(planned, successor, checked);
     assert(birth == next::<C, S, O, F>(
         Act::Birth { over: planned, named: successor, checked }, planned, successor, crate::loss_run::Stage::Birthing));
     match birth {
@@ -124,10 +121,10 @@ fn the_wait_preserves_the_order_through_sealing<C, S, O, F>(
 /// successor is left to its timer.
 fn a_seal_without_an_answer_is_read_for<C, S, O, F>(planned: u64, successor: u128, why: F, landed: Option<(u64, u64, O)>) -> (out: Turn<C, S, O, F>)
     ensures
-        landed matches Some((_, _, outcome)) ==> out == Next::<Act<C, S>, LossRun<C, F>, Result<O, Unfinished<F>>>::Done(Ok(outcome)),
-        landed is None ==> out == Next::<Act<C, S>, LossRun<C, F>, Result<O, Unfinished<F>>>::Done(Err(Unfinished::Failed(why))),
+        landed matches Some((_, _, outcome)) ==> out == Next::<Act<C, S>, LossRun<F>, Result<O, Unfinished<F>>>::Done(Ok(outcome)),
+        landed is None ==> out == Next::<Act<C, S>, LossRun<F>, Result<O, Unfinished<F>>>::Done(Err(Unfinished::Failed(why))),
 {
-    let run: LossRun<C, F> = LossRun { planned, successor, stage: crate::loss_run::Stage::Sealing };
+    let run: LossRun<F> = LossRun { planned, successor, stage: crate::loss_run::Stage::Sealing };
     let asked: Turn<C, S, O, F> = run.on(Told::Failed { why, unsealed: false });
     let run = match asked {
         Next::Ask(_, run) => run,
@@ -148,9 +145,9 @@ fn a_seal_without_an_answer_is_read_for<C, S, O, F>(planned: u64, successor: u12
 /// **No successor is given up on silence.** The head doesn't answer after a refusal, so nobody knows whether another call under
 /// the key sealed the loss to this successor. The run ends without touching it.
 fn a_silent_head_gives_up_no_successor<C, S, O, F>(planned: u64, successor: u128, why: F, silence: F, unsealed: bool) -> (out: Turn<C, S, O, F>)
-    ensures out == Next::<Act<C, S>, LossRun<C, F>, Result<O, Unfinished<F>>>::Done(Err(Unfinished::Failed(why))),
+    ensures out == Next::<Act<C, S>, LossRun<F>, Result<O, Unfinished<F>>>::Done(Err(Unfinished::Failed(why))),
 {
-    let run: LossRun<C, F> = LossRun { planned, successor, stage: crate::loss_run::Stage::Reading { why, unsealed } };
+    let run: LossRun<F> = LossRun { planned, successor, stage: crate::loss_run::Stage::Reading { why, unsealed } };
     run.on(Told::Failed { why: silence, unsealed: true })
 }
 

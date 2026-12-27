@@ -579,9 +579,6 @@ pub trait HeadAuthority: Send + Sync {
     /// Whether `lost`'s committed head accepted `successor`, can still accept it at the version `seals_at`, or moved on
     /// without it.
     async fn loss_successor_status(&self, lost: Db, successor: Db, seals_at: Option<u64>) -> Result<LossSuccessorStatus>;
-    /// Waits out the declared-loss [`QuietWindow`](crate::decide::QuietWindow) built from the keepers'
-    /// required limits (never 0 ms).
-    async fn await_quiet(&self, db: Db) -> Result<()>;
     /// The fenced source's head version, position and carried `Live` standing.
     async fn prepared_move_version(&self, db: Db, from_pool: &Pool, authority: &MoveAuthority) -> Result<u64>;
     /// Retires the source copies of a move whose destination has been published.

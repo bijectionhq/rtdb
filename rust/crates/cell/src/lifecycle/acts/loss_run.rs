@@ -1,8 +1,9 @@
 //! The acts of a declared loss on the node of the lost database, without their I/O.
 //!
 //! The control process recorded one successor and one version of the lost head under the operator's retry key. A loss that
-//! already ended the database is finished first and answers. Otherwise the call checks the evidence, waits the whole quiet
-//! window, bears the successor, and seals over the recorded version alone. After a failure the head is read again: another
+//! already ended the database is finished first and answers. Otherwise the call checks the evidence, bears the successor, and
+//! seals over the recorded version alone. The seal is Logkeeper's, which alone waits out the head lease of the lost writer
+//! before the End lands (`TenureWait`), so this run holds no wait of its own. After a failure the head is read again: another
 //! call under the key can have sealed this very loss, and its answer goes before the failure. Unless it did, the caller
 //! hears the failure as it came, which can leave the outcome unknown. `verification/verus/loss_run` mounts this file.
 
@@ -20,11 +21,9 @@ pub enum Act<C, S> {
     Finish { version: u64, end: u64, named: u128 },
     /// Check the evidence against the head of version `over`, and read what the birth and the seal need.
     Check { over: u64 },
-    /// Wait the quiet window. Nothing durable proves an earlier wait.
-    Wait,
     /// Bear the successor `named`, whose record says that its seal replaces the version `over`.
     Birth { over: u64, named: u128, checked: C },
-    /// Seal the loss to `named` over the version `over`, and pass the name on.
+    /// Seal the loss to `named` over the version `over`, once the head lease of the lost writer is over, and pass the name on.
     Seal { over: u64, named: u128, born: S },
     /// Read the head after a failure.
     Read,
@@ -46,7 +45,6 @@ pub enum Told<C, S, O, F> {
     /// `same_order`: the End selects this declaration's own order.
     Finished { same_order: bool, outcome: O },
     Checked(C),
-    Waited,
     Born(S),
     Sealed(O),
     Stands(Found<F>),
@@ -68,11 +66,10 @@ pub enum Unfinished<F> {
     Failed(F),
 }
 
-pub enum Stage<C, F> {
+pub enum Stage<F> {
     /// `unsealed`: an act of this call failed before, and said that no loss of this call stands.
     Finishing { named: u128, unsealed: bool },
     Checking,
-    Waiting { checked: C },
     Birthing,
     Sealing,
     Reading { why: F, unsealed: bool },
@@ -80,15 +77,15 @@ pub enum Stage<C, F> {
 }
 
 /// A declared loss that waits for the answer to one act.
-pub struct LossRun<C, F> {
+pub struct LossRun<F> {
     /// The version of the lost head that the retry key records.
     pub planned: u64,
     /// The one successor that the retry key records.
     pub successor: u128,
-    pub stage: Stage<C, F>,
+    pub stage: Stage<F>,
 }
 
-pub type Turn<C, S, O, F> = Next<Act<C, S>, LossRun<C, F>, Result<O, Unfinished<F>>>;
+pub type Turn<C, S, O, F> = Next<Act<C, S>, LossRun<F>, Result<O, Unfinished<F>>>;
 
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
@@ -97,8 +94,6 @@ verus! {
 
 /// The evidence covers the hot segment of the head at `over`, and `checked` was read for its birth and its seal.
 pub uninterp spec fn admitted<C>(over: u64, checked: C) -> bool;
-/// This call waited the whole quiet window after its check.
-pub uninterp spec fn waited() -> bool;
 /// The successor `named` is born from the lost database, and its record names the version `over` that its seal replaces.
 pub uninterp spec fn is_born<S>(over: u64, named: u128, born: S) -> bool;
 /// The End selects the order of this declaration to `named`, its collection is armed, the name has passed on, and `outcome`
@@ -109,7 +104,6 @@ pub open spec fn answered<C, S, O, F>(act: Act<C, S>, told: Told<C, S, O, F>) ->
     match (act, told) {
         (Act::Finish { named, .. }, Told::Finished { same_order, outcome }) => same_order ==> selected(named, outcome),
         (Act::Check { over }, Told::Checked(checked)) => admitted(over, checked),
-        (Act::Wait, Told::Waited) => waited(),
         (Act::Birth { over, named, .. }, Told::Born(born)) => is_born(over, named, born),
         (Act::Seal { named, .. }, Told::Sealed(outcome)) => selected(named, outcome),
         (Act::Read, Told::Stands(_)) => true,
@@ -125,7 +119,7 @@ pub ghost struct Plea {
     pub successor: u128,
 }
 
-pub open spec fn next<C, S, O, F>(act: Act<C, S>, planned: u64, successor: u128, stage: Stage<C, F>) -> Turn<C, S, O, F> {
+pub open spec fn next<C, S, O, F>(act: Act<C, S>, planned: u64, successor: u128, stage: Stage<F>) -> Turn<C, S, O, F> {
     Next::Ask(act, LossRun { planned, successor, stage })
 }
 
@@ -147,17 +141,16 @@ pub open spec fn reread<C, S, O, F>(planned: u64, successor: u128, found: Found<
     }
 }
 
-impl<C, F> LossRun<C, F> {
+impl<F> LossRun<F> {
     /// The run waits for the answer to `act`, and what `act` stands on is known.
-    pub open spec fn asks<S>(self, act: Act<C, S>) -> bool {
+    pub open spec fn asks<C, S>(self, act: Act<C, S>) -> bool {
         match (self.stage, act) {
             (Stage::Finishing { named: ended, .. }, Act::Finish { named, .. }) => named == ended,
             (Stage::Checking, Act::Check { over }) => over == self.planned,
-            (Stage::Waiting { checked }, Act::Wait) => admitted(self.planned, checked),
             (Stage::Birthing, Act::Birth { over, named, checked }) =>
-                over == self.planned && named == self.successor && admitted(over, checked) && waited(),
+                over == self.planned && named == self.successor && admitted(over, checked),
             (Stage::Sealing, Act::Seal { over, named, born }) =>
-                over == self.planned && named == self.successor && is_born(over, named, born) && waited(),
+                over == self.planned && named == self.successor && is_born(over, named, born),
             (Stage::Reading { .. }, Act::Read) => true,
             (Stage::GivingUp { why }, Act::GiveUp) => told_true(self.planned, why),
             _ => false,
@@ -166,8 +159,7 @@ impl<C, F> LossRun<C, F> {
 
     pub open spec fn rest(self) -> (nat, nat) {
         (0, match self.stage {
-            Stage::Checking => 6,
-            Stage::Waiting { .. } => 5,
+            Stage::Checking => 5,
             Stage::Birthing => 4,
             Stage::Sealing => 3,
             Stage::Reading { .. } => 2,
@@ -185,7 +177,7 @@ pub open spec fn told_true<F>(planned: u64, why: Unfinished<F>) -> bool {
     }
 }
 
-impl<C, S, O, F> Law<Act<C, S>, Told<C, S, O, F>, Result<O, Unfinished<F>>> for LossRun<C, F> {
+impl<C, S, O, F> Law<Act<C, S>, Told<C, S, O, F>, Result<O, Unfinished<F>>> for LossRun<F> {
     type Goal = Plea;
 
     open spec fn goal(&self) -> Plea { Plea { planned: self.planned, successor: self.successor } }
@@ -210,7 +202,7 @@ impl<C, S, O, F> Law<Act<C, S>, Told<C, S, O, F>, Result<O, Unfinished<F>>> for 
 /// Declares the loss of the head that `found` describes, to the `successor` and over the version `planned` of the retry key.
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures
-        leads::<Act<C, S>, Told<C, S, O, F>, Result<O, Unfinished<F>>, LossRun<C, F>>(out, Plea { planned, successor }),
+        leads::<Act<C, S>, Told<C, S, O, F>, Result<O, Unfinished<F>>, LossRun<F>>(out, Plea { planned, successor }),
         match found {
             Found::Lost { version, end, named } =>
                 out == next::<C, S, O, F>(Act::Finish { version, end, named }, planned, successor, Stage::Finishing { named, unsealed: false }),
@@ -252,43 +244,41 @@ fn refuse<C, S, O, F>(planned: u64, successor: u128, why: Unfinished<F>, unseale
 }
 
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
-impl<C, F> LossRun<C, F> {
+impl<F> LossRun<F> {
     /// The next act after `told`, or the end.
     #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         ensures
             forall|act: Act<C, S>| #[trigger] self.asks(act) && #[trigger] answered(act, told)
-                ==> leads::<Act<C, S>, Told<C, S, O, F>, Result<O, Unfinished<F>>, LossRun<C, F>>(
+                ==> leads::<Act<C, S>, Told<C, S, O, F>, Result<O, Unfinished<F>>, LossRun<F>>(
                     out, Plea { planned: self.planned, successor: self.successor }),
             out matches Next::Ask(_, run) ==> fewer(run.rest(), self.rest()),
             match (self.stage, told) {
-                (Stage::GivingUp { why }, _) => out == Next::<Act<C, S>, LossRun<C, F>, Result<O, Unfinished<F>>>::Done(Err(why)),
+                (Stage::GivingUp { why }, _) => out == Next::<Act<C, S>, LossRun<F>, Result<O, Unfinished<F>>>::Done(Err(why)),
                 (Stage::Finishing { named, unsealed }, Told::Finished { same_order, outcome }) =>
                     if named == self.successor && same_order {
-                        out == Next::<Act<C, S>, LossRun<C, F>, Result<O, Unfinished<F>>>::Done(Ok(outcome))
+                        out == Next::<Act<C, S>, LossRun<F>, Result<O, Unfinished<F>>>::Done(Ok(outcome))
                     } else {
                         out == refused::<C, S, O, F>(self.planned, self.successor, Unfinished::Decided, unsealed)
                     },
                 (Stage::Finishing { unsealed, .. }, Told::Failed { why, .. }) =>
                     out == refused::<C, S, O, F>(self.planned, self.successor, Unfinished::Failed(why), unsealed),
-                (Stage::Checking, Told::Checked(checked)) =>
-                    out == next::<C, S, O, F>(Act::Wait, self.planned, self.successor, Stage::Waiting { checked }),
-                (Stage::Waiting { checked }, Told::Waited) => out == next::<C, S, O, F>(
+                (Stage::Checking, Told::Checked(checked)) => out == next::<C, S, O, F>(
                     Act::Birth { over: self.planned, named: self.successor, checked }, self.planned, self.successor, Stage::Birthing),
                 (Stage::Birthing, Told::Born(born)) => out == next::<C, S, O, F>(
                     Act::Seal { over: self.planned, named: self.successor, born }, self.planned, self.successor, Stage::Sealing),
                 (Stage::Sealing, Told::Sealed(outcome)) =>
-                    out == Next::<Act<C, S>, LossRun<C, F>, Result<O, Unfinished<F>>>::Done(Ok(outcome)),
+                    out == Next::<Act<C, S>, LossRun<F>, Result<O, Unfinished<F>>>::Done(Ok(outcome)),
                 (Stage::Reading { why, unsealed }, Told::Stands(found)) =>
                     out == reread::<C, S, O, F>(self.planned, self.successor, found, why, unsealed),
                 // The head did not answer, so nobody knows whether the loss stands, and the successor keeps its timer.
                 (Stage::Reading { why, .. }, Told::Failed { .. }) =>
-                    out == Next::<Act<C, S>, LossRun<C, F>, Result<O, Unfinished<F>>>::Done(Err(Unfinished::Failed(why))),
+                    out == Next::<Act<C, S>, LossRun<F>, Result<O, Unfinished<F>>>::Done(Err(Unfinished::Failed(why))),
                 (_, Told::Failed { why, unsealed }) =>
                     out == next::<C, S, O, F>(Act::Read, self.planned, self.successor, Stage::Reading { why, unsealed }),
-                _ => out == Next::<Act<C, S>, LossRun<C, F>, Result<O, Unfinished<F>>>::Done(Err(Unfinished::Unsettled)),
+                _ => out == Next::<Act<C, S>, LossRun<F>, Result<O, Unfinished<F>>>::Done(Err(Unfinished::Unsettled)),
             },
     ))]
-    pub fn on<S, O>(self, told: Told<C, S, O, F>) -> Turn<C, S, O, F> {
+    pub fn on<C, S, O>(self, told: Told<C, S, O, F>) -> Turn<C, S, O, F> {
         let LossRun { planned, successor, stage } = self;
         match (stage, told) {
             (Stage::GivingUp { why }, _) => Next::Done(Err(why)),
@@ -300,9 +290,7 @@ impl<C, F> LossRun<C, F> {
             }
             (Stage::Finishing { unsealed, .. }, Told::Failed { why, .. }) =>
                 refuse(planned, successor, Unfinished::Failed(why), unsealed),
-            (Stage::Checking, Told::Checked(checked)) =>
-                Next::Ask(Act::Wait, LossRun { planned, successor, stage: Stage::Waiting { checked } }),
-            (Stage::Waiting { checked }, Told::Waited) => Next::Ask(
+            (Stage::Checking, Told::Checked(checked)) => Next::Ask(
                 Act::Birth { over: planned, named: successor, checked }, LossRun { planned, successor, stage: Stage::Birthing },
             ),
             (Stage::Birthing, Told::Born(born)) => Next::Ask(
@@ -331,7 +319,7 @@ impl<C, F> LossRun<C, F> {
 }
 
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
-impl<C, S, O, F> Plan<Act<C, S>, Told<C, S, O, F>, Result<O, Unfinished<F>>> for LossRun<C, F> {
+impl<C, S, O, F> Plan<Act<C, S>, Told<C, S, O, F>, Result<O, Unfinished<F>>> for LossRun<F> {
     fn step(self, answer: Told<C, S, O, F>) -> Turn<C, S, O, F> {
         self.on(answer)
     }

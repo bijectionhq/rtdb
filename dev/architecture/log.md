@@ -184,7 +184,7 @@ An HTTP 403 is a typed storage denial, including when a client reads an unprovis
 RTDB reports Logkeeper's `StorageDenied` with the same `rtdb.storage/permission-denied` code as its own store's denial, carrying the operation and object; it is never retried.
 The feed-key lookup and cut certification hand an RTDB store denial back to Logkeeper as `RegisterError::Denied`, so it never folds into a retried `Unreachable`.
 Observing a segment key and following its retirement preserve the same error categories. A failed secondary follow leaves the retirement pending, even when the error requires operator action.
-When reopening served logs or recording an ended node, RTDB budgets four waits and 20 seconds of total sleep on the supplied clock.
+When reopening served logs or recording an ended node, RTDB budgets four waits on the supplied clock and as much total sleep as four whole quiet windows of the cell need (`Silence`: four times `fence_retry_after_with_rate` of `quietMs`).
 Logkeeper's `fence_retry_after_with_rate` includes the configured clock rate and its own lease floor.
 If the full delay cannot fit, RTDB returns the refusal.
 The fence verifier counts only replies whose certified zone matches the corresponding genesis member.

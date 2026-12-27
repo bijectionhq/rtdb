@@ -65,11 +65,36 @@ pub(crate) mod served_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod settle_step;
 
+/// What bounds the waits for a former writer of a node's own log to fall silent, as the cell is configured.
+#[derive(Clone, Copy)]
+pub(crate) struct Silence {
+    /// The keepers' quiet window.
+    pub(crate) quiet_ms: u64,
+    pub(crate) bounds: ClockBounds,
+}
+
+impl Silence {
+    /// The quiet window that is assumed until [`Revocations::with_quiet_ms`] or
+    /// [`EndedNodeLogs::with_quiet_ms`](crate::ended_node::EndedNodeLogs::with_quiet_ms) names the cell's.
+    pub(crate) const ASSUMED_QUIET_MS: u64 = 5_000;
+
+    pub(crate) const fn assumed(bounds: ClockBounds) -> Self { Self { quiet_ms: Self::ASSUMED_QUIET_MS, bounds } }
+
+    fn interval(self, remaining_ms: u64) -> Duration {
+        logkeeper_contract::fence_retry_after_with_rate(remaining_ms, self.bounds.max_rate_ppm)
+    }
+
+    /// No keeper asks for more than its whole quiet window, so every wait that [`served_step::waits_again`] allows fits.
+    fn budget_us(self) -> u128 {
+        served_step::wait_budget(u64::try_from(self.interval(self.quiet_ms).as_micros()).unwrap_or(u64::MAX))
+    }
+}
+
 /// Logkeeper owns the quiet window and clock margin. If the full delay
 /// cannot fit, return the original refusal without an early retry.
-pub(crate) fn fence_wait(spent: &mut Duration, remaining_ms: u64, bounds: ClockBounds) -> Option<Duration> {
-    let wait = logkeeper_contract::fence_retry_after_with_rate(remaining_ms, bounds.max_rate_ppm);
-    if !served_step::fits_wait_budget(spent.as_micros(), wait.as_micros()) { return None; }
+pub(crate) fn fence_wait(spent: &mut Duration, remaining_ms: u64, silence: Silence) -> Option<Duration> {
+    let wait = silence.interval(remaining_ms);
+    if !served_step::fits_wait_budget(spent.as_micros(), wait.as_micros(), silence.budget_us()) { return None; }
     *spent += wait;
     Some(wait)
 }
@@ -172,7 +197,7 @@ struct Opener {
     db: DbRef,
     verifier: Arc<dyn EvidenceVerifier>,
     monotonic: Arc<dyn Monotonic>,
-    bounds: ClockBounds,
+    silence: Silence,
 }
 
 /// A walk still owed: the served segment's end lies at or before `at` on its database's lineage.
@@ -271,13 +296,19 @@ impl Revocations {
         monotonic: Arc<dyn Monotonic>, bounds: ClockBounds,
     ) -> Self {
         Self {
-            opener: Opener { heads, reads, db, verifier, monotonic, bounds },
+            opener: Opener { heads, reads, db, verifier, monotonic, silence: Silence::assumed(bounds) },
             log: AsyncMutex::new(None),
             ledger: Mutex::new(ServedLedger::default()),
             owed: Mutex::default(),
             wake: Notify::new(),
             breaks: Mutex::new(Breaks::new()),
         }
+    }
+
+    /// The cell's quiet window, from which an opening takes the total time it waits for the previous process.
+    pub fn with_quiet_ms(mut self, quiet_ms: u64) -> Self {
+        self.opener.silence.quiet_ms = quiet_ms;
+        self
     }
 
     /// Begins an open or an append. One that follows a break belongs to it.
@@ -365,7 +396,7 @@ impl Revocations {
                     Err(error @ ServedLogError::Write(logkeeper_contract::WriteError::Definite(
                         logkeeper_contract::Refusal::NotSilent { remaining_ms },
                     ))) if served_step::waits_again(attempt) => {
-                        let Some(wait) = fence_wait(&mut spent, remaining_ms, self.opener.bounds) else {
+                        let Some(wait) = fence_wait(&mut spent, remaining_ms, self.opener.silence) else {
                             return Err(opening.failed(served_log_error(error)));
                         };
                         attempt += 1;
@@ -643,21 +674,39 @@ mod tests {
 
     #[test]
     fn a_fence_wait_spends_the_whole_keeper_interval_or_nothing() {
+        let silence = Silence { quiet_ms: 5_000, bounds: ClockBounds::DEFAULT };
+        let interval = |remaining| logkeeper_contract::fence_retry_after_with_rate(remaining, ClockBounds::DEFAULT.max_rate_ppm);
         let mut spent = Duration::ZERO;
         for remaining in [0, 900, 6_000] {
             let before = spent;
-            let required = logkeeper_contract::fence_retry_after(remaining);
-            assert_eq!(fence_wait(&mut spent, remaining, ClockBounds::DEFAULT), Some(required));
-            assert_eq!(spent, before + required);
+            assert_eq!(fence_wait(&mut spent, remaining, silence), Some(interval(remaining)));
+            assert_eq!(spent, before + interval(remaining));
         }
         let before = spent;
-        assert_eq!(fence_wait(&mut spent, 14_000, ClockBounds::DEFAULT), None);
-        assert_eq!(fence_wait(&mut spent, u64::MAX, ClockBounds::DEFAULT), None);
+        assert_eq!(fence_wait(&mut spent, 14_000, silence), None);
+        assert_eq!(fence_wait(&mut spent, u64::MAX, silence), None);
         assert_eq!(spent, before);
-        let mut exact = Duration::from_secs(20) - logkeeper_contract::fence_retry_after(1);
-        assert!(fence_wait(&mut exact, 1, ClockBounds::DEFAULT).is_some());
-        assert_eq!(exact, Duration::from_secs(20));
-        assert_eq!(fence_wait(&mut exact, 0, ClockBounds::DEFAULT), None);
+        let budget = interval(5_000) * 4;
+        let mut exact = budget - interval(1);
+        assert!(fence_wait(&mut exact, 1, silence).is_some());
+        assert_eq!(exact, budget);
+        assert_eq!(fence_wait(&mut exact, 0, silence), None);
+    }
+
+    #[test]
+    fn every_allowed_wait_of_the_cells_quiet_window_fits_the_budget() {
+        for quiet_ms in [100, 10_000, 29_849, 59_699] {
+            for max_rate_ppm in [ClockBounds::DEFAULT.max_rate_ppm, logkeeper_contract::MAX_CLOCK_RATE_PPM] {
+                let silence = Silence { quiet_ms, bounds: ClockBounds { max_rate_ppm, ..ClockBounds::DEFAULT } };
+                let mut spent = Duration::ZERO;
+                let mut waited = 0;
+                while served_step::waits_again(waited) {
+                    assert!(fence_wait(&mut spent, quiet_ms, silence).is_some(), "wait {waited} of {quiet_ms} ms");
+                    waited += 1;
+                }
+                assert_eq!(fence_wait(&mut spent, 0, silence), None, "nothing is left of {quiet_ms} ms");
+            }
+        }
     }
 
     #[tokio::test(start_paused = true)]
@@ -677,7 +726,7 @@ mod tests {
         let (mut claims, faults, _) = faulty(&world);
         let clock = Arc::new(Clock(rtdb_effects::system::monotonic().now(), Mutex::default()));
         claims.opener.monotonic = clock.clone();
-        claims.opener.bounds = ClockBounds { max_rate_ppm: 3_000, ..ClockBounds::DEFAULT };
+        claims.opener.silence.bounds = ClockBounds { max_rate_ppm: 3_000, ..ClockBounds::DEFAULT };
         faults.inject(logkeeper_testkit::LogCall::Seal, logkeeper_contract::Refusal::NotSilent { remaining_ms: 900 }.into());
         claims.open().await.unwrap();
         let required = logkeeper_contract::fence_retry_after_with_rate(900, 3_000);

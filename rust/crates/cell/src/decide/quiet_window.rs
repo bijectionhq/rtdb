@@ -1,32 +1,19 @@
-//! How long a declared loss waits for the keepers to fall silent.
+//! How long the keepers may fall silent for a declared loss to answer in time.
 
 use std::time::Duration;
 
 use rtdb_value::error::{Anomaly, Result};
 
-use crate::lifecycle::succession::{has_quiet_interval, loss_budget_fits};
+use crate::lifecycle::succession::loss_budget_fits;
 
-/// Non-zero declared-loss wait derived from required keeper limits (Pass C §3.2, I05-06), on this host's own clock:
-/// the keepers' quiet window inflated by the rate this host's clock is admitted at. The head lease reserves the rate
-/// the keepers signed, which does not bound the clock that times this wait.
-///
-/// Never constructible as 0 ms: missing or zero keeper quiet limits are refused, and nothing outside this file makes one.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct QuietWindow(Duration);
+/// The keepers' quiet window as a declared loss meets it. Logkeeper alone waits it out, inside the seal of the loss
+/// (`TenureWait`), so nothing here sleeps.
+pub enum QuietWindow {}
 
 impl QuietWindow {
-    pub fn from_limits(limits: rtdb_log::CellLimits, host_rate_ppm: u32) -> Result<Self> {
-        if !has_quiet_interval(limits.quiet_micros) {
-            return Err(Anomaly::from_code(rtdb_cell_records::errors::QUIET_WINDOW, "Keeper quiet_micros must be non-zero for a declared loss"));
-        }
-        Ok(Self(rtdb_value::lapse::rate_inflated(Duration::from_micros(limits.quiet_micros), host_rate_ppm)))
-    }
-
-    pub const fn duration(self) -> Duration { self.0 }
-
-    /// Refuses the keepers' `quiet` if a declared loss could not wait it out twice and still answer within `ACT_TIMEOUT`
+    /// Refuses the keepers' `quiet` if a declared loss could not wait it out and still answer within `ACT_TIMEOUT`
     /// (`loss_budget_fits`). It is judged when a deployment is read, not in the outage that needs the loss. Logkeeper waits at
-    /// the largest rate any policy admits, so both waits count at it.
+    /// the largest rate any policy admits, so the wait counts at it.
     pub fn admit(quiet: Duration) -> Result<()> {
         let wait = rtdb_value::lapse::rate_inflated(quiet, logkeeper_contract::MAX_CLOCK_RATE_PPM);
         let call = rtdb_cell_records::timing::ACT_TIMEOUT;
@@ -34,7 +21,7 @@ impl QuietWindow {
             return Ok(());
         }
         Err(Anomaly::from_code(rtdb_cell_records::errors::QUIET_WINDOW, format!(
-            "A keeper quiet window of {} ms is too long: a declared loss waits it out twice and must answer within {} s",
+            "A keeper quiet window of {} ms is too long: the wait of a declared loss may take half of its {} s call",
             quiet.as_millis(), call.as_secs(),
         )))
     }

@@ -26,7 +26,7 @@ use sha2::{Digest, Sha256};
 use crate::node_heads::NodeHeads;
 use crate::probe::node_probe_log;
 use crate::scoped_head::ScopedHeadRegisters;
-use crate::served::{Revocations, fence_wait, node_served_log, served_step, settle_step};
+use crate::served::{Revocations, Silence, fence_wait, node_served_log, served_step, settle_step};
 use covered_end::covered_end;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -66,7 +66,7 @@ pub enum Claims {
 pub struct EndedNodeLogs {
     client: Arc<logkeeper::Log>,
     heads: Arc<NodeHeads>,
-    bounds: ClockBounds,
+    silence: Silence,
 }
 
 impl EndedNodeLogs {
@@ -81,7 +81,13 @@ impl EndedNodeLogs {
         let owner = registers.served_database(&client, client.node()).map_err(crate::log_error)?;
         let heads = Arc::new(NodeHeads::ended(client.clone(), owner.cell, owner.pool, node));
         registers.settle_ended_node(heads.served(), heads.probe());
-        Ok(Self { client, heads, bounds })
+        Ok(Self { client, heads, silence: Silence::assumed(bounds) })
+    }
+
+    /// The cell's quiet window, from which a seal takes the total time it waits for the ended node.
+    pub fn with_quiet_ms(mut self, quiet_ms: u64) -> Self {
+        self.silence.quiet_ms = quiet_ms;
+        self
     }
 
     pub fn database(&self, log: NodeLog) -> &DbRef {
@@ -116,8 +122,9 @@ impl EndedNodeLogs {
     pub fn claims(&self) -> Revocations {
         Revocations::over(
             self.heads.clone(), Arc::clone(&self.client) as Arc<dyn HeadReads>, self.heads.served().clone(), self.client.shared_evidence_verifier(),
-            self.client.monotonic().clone(), self.bounds,
+            self.client.monotonic().clone(), self.silence.bounds,
         )
+        .with_quiet_ms(self.silence.quiet_ms)
     }
 
     /// Decides the open claims of `claims` by the heads of their databases, which `pool` reads. An error says that the log
@@ -203,7 +210,7 @@ impl EndedNodeLogs {
             match self.heads.seal(SealEnvelope::new(db, version, ending)).await {
                 Ok(_) => return Ok(()),
                 Err(error @ WriteError::Definite(Refusal::NotSilent { remaining_ms })) if served_step::waits_again(waits) => {
-                    let Some(wait) = fence_wait(&mut spent, remaining_ms, self.bounds) else { return Err(crate::write_error(error)); };
+                    let Some(wait) = fence_wait(&mut spent, remaining_ms, self.silence) else { return Err(crate::write_error(error)); };
                     waits = ended_node_step::waited_once(waits);
                     self.client.monotonic().sleep(wait).await;
                 }

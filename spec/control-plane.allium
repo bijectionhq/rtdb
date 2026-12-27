@@ -2066,9 +2066,11 @@ rule ClearQuarantineRollsDirectlyWithoutWriter {
         db.has_idle_seat = false
 }
 
-rule DeclareLostWaitsQuietWindowAndCleansUpOnNotLost {
-    -- DeclareLost verifies confirmed operator termination evidence and waits out the non-zero quiet window derived from the keepers' required limits, inflated by its own host's clock rate, before birthing the successor and sealing End.Lost.
-    -- The evidence is judged against the hot segment's members before the wait and the birth, so evidence that cannot stand leaves no successor behind.
+rule DeclareLostSealsAfterTheLeaseAndCleansUpOnNotLost {
+    -- DeclareLost verifies confirmed operator termination evidence, births the successor and seals End.Lost.
+    -- Logkeeper alone waits out the quiet window, inside the seal and before the End lands: the longer of the window of the node and that of the segment, inflated by the largest clock rate any policy admits. The act holds no wait of its own.
+    -- The successor serves nothing before the End, so no reader of it meets a writer that still holds its head lease.
+    -- The evidence is judged against the hot segment's members before the birth and the wait, so evidence that cannot stand leaves no successor behind.
     -- The successor inherits the latest authenticated durable root or the birth root when no checkpoint stands.
     -- The successor's birth preserves the lost database's effective tenant access.
     -- Sealing the loss needs no read above that durable cut.
@@ -2082,7 +2084,7 @@ rule DeclareLostWaitsQuietWindowAndCleansUpOnNotLost {
     -- The first call records a plan create-only before any act: the lost database, its pool, one fresh successor id and the version of the lost head. Every call under the key dispatches the recorded plan.
     -- The same key with the same statement answers the first outcome, also after a lost reply, a restart during a wait, a change of the name or two calls at once. The key refuses any other statement.
     -- Over an End that is no loss, a drop, a seal or a split, the call is refused as ended, because no repeat can succeed.
-    -- A finished loss is answered from its record or from its End. Any other repeated call waits the whole quiet window again, because no earlier wait is recorded.
+    -- A finished loss is answered from its record or from its End. Any other repeated call seals again with the whole wait, because no earlier wait is recorded.
     -- The seal replaces the recorded head version alone. A call that finds another version refuses, and the operator declares again under a new key.
     -- The record lies in the control scope, whose receipts no sweep removes.
     -- The successor's birth record comes before its birth. It names the lost database and the head version that the seal replaces.

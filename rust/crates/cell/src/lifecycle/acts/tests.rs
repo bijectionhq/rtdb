@@ -77,7 +77,6 @@ struct Trace {
     retired: Mutex<Vec<Db>>,
     /// The head slot of every fork holds an unborn fence or a drop.
     fork_spent: Mutex<bool>,
-    quiet_waits: Mutex<usize>,
     derived: Mutex<Vec<(Db, Disposition)>>,
     /// The End that another node seals while an act derives the dues of the living database.
     ends_while_deriving: Mutex<Option<TerminalDecision>>,
@@ -604,12 +603,6 @@ impl HeadAuthority for Trace {
         self.retired.lock().push(child);
         self.events.lock().push(format!("retire-unborn:{child}"));
         Ok(RetireOutcome::Unborn(b"fence".to_vec()))
-    }
-
-    async fn await_quiet(&self, _db: Db) -> Result<()> {
-        *self.quiet_waits.lock() += 1;
-        self.events.lock().push("quiet".into());
-        Ok(())
     }
 
     async fn prepared_move_version(&self, _db: Db, _from_pool: &Pool, _: &MoveAuthority) -> Result<u64> { Ok(6) }
@@ -1491,7 +1484,6 @@ async fn a_ledger_is_born_with_its_class_and_refuses_fork_restore_and_declared_l
         assert_eq!(refused.code, rtdb_cell_records::errors::LEDGER_CLASS);
     }
     assert!(trace.events.lock().is_empty(), "a refused rebuild seals, births and reports nothing");
-    assert_eq!(*trace.quiet_waits.lock(), 0);
 }
 
 #[tokio::test]
@@ -2361,7 +2353,7 @@ async fn a_pool_move_preserves_the_sources_suspension_for_the_destination() {
 }
 
 #[tokio::test]
-async fn declared_loss_waits_the_quiet_window_births_the_successor_then_ends_the_lost_database() {
+async fn declared_loss_births_the_successor_then_ends_the_lost_database() {
     let (trace, acts, records, _) = harness((4, 10, Standing::default()));
     let lost = Db(Uuid::from_u128(70));
     let successor = Db(Uuid::from_u128(71));
@@ -2393,8 +2385,7 @@ async fn declared_loss_waits_the_quiet_window_births_the_successor_then_ends_the
     assert_eq!(trace.births.lock().len(), 1);
     assert!(matches!(outcome, LifecycleOutcome::Lost { database, successor: s, end_position: 10, .. } if database == lost && s == successor));
     let events = trace.events.lock().clone();
-    assert_eq!(events[0], "quiet");
-    assert_eq!(events[1], format!("birth:{successor}"));
+    assert_eq!(events[0], format!("birth:{successor}"));
     assert!(events.iter().position(|event| event == "lost:v5") > events.iter().position(|event| *event == format!("birth:{successor}")));
     let birth = records.binding(&Cell::new("c1"), successor).await.unwrap().unwrap().birth;
     assert_eq!(birth.custody, rtdb_history::disposal::Custody::Managed);

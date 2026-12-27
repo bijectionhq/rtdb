@@ -295,10 +295,10 @@ impl LogkeeperLogs {
     /// The own logs of `node`, which was in this node's pool and has ended.
     fn ended_node_logs(&self, node: &rtdb_store::register::NodeId) -> Result<rtdb_log::ended_node::EndedNodeLogs> {
         self.writes.member()?;
-        rtdb_log::ended_node::EndedNodeLogs::of(
+        Ok(rtdb_log::ended_node::EndedNodeLogs::of(
             self.client()?, &self.tier.scoped_heads(),
             ended_nodes::log_node(node)?, self.limits.clock_bounds,
-        )
+        )?.with_quiet_ms(self.limits.quiet_ms()))
     }
 
     /// Who tells an operator of a served log that does not come back.
@@ -439,7 +439,7 @@ impl LogkeeperLogs {
         let tier = Arc::new(tier);
         let _ = built.set(Arc::downgrade(&tier));
         let (claims, keeper_probe) = claim_keeper(&writes, readers, || {
-            served_claims(&tier, identity, &feed_keys, limits.clock_bounds)
+            served_claims(&tier, identity, &feed_keys, limits)
         })?;
         let served_watch = claims.own().map(|own| Arc::new(ServedLogWatch::new(
             identity.node().to_string(), Arc::clone(own), Arc::clone(effects.monotonic()),
@@ -528,7 +528,7 @@ fn claim_keeper(
 /// is another one, and a row names the node before either is born.
 fn served_claims(
     tier: &LogTier, identity: &NodeIdentity, records: &rtdb_cell_records::records::ControlRecords,
-    bounds: logkeeper_contract::ClockBounds,
+    limits: rtdb_log::CellLimits,
 ) -> Result<Claims> {
     let roles = tier.log().map_err(tier_error)?;
     let monotonic = Arc::clone(roles.monotonic());
@@ -543,8 +543,8 @@ fn served_claims(
     let probe = ProbeLog::of(Arc::clone(&heads), Arc::clone(&roles) as Arc<dyn logkeeper_contract::HeadReads>);
     let revocations = Arc::new(Revocations::over(
         heads, roles as Arc<dyn logkeeper_contract::HeadReads>, served, verifier,
-        Arc::clone(&monotonic), bounds,
-    ));
+        Arc::clone(&monotonic), limits.clock_bounds,
+    ).with_quiet_ms(limits.quiet_ms()));
     let probe = NodeProbe::new(probe, Arc::clone(&revocations), monotonic);
     Ok((ClaimKeeper::Own(revocations), Some(Arc::new(probe))))
 }

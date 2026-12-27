@@ -9,7 +9,7 @@ use crate::choice::{Decision as OrderDecision, Holds, Scope, Source, Statement, 
 use crate::ownership::{install_order, order_matches};
 use crate::ownership::{HeldTenure, HotHead, Leave, Named, SeatName, held_back, leave, names_its_order, sealed_epoch, unsealed};
 use crate::tenure::{Basis, Decision, Permit, SealOver, SealedTenure, Serving, Tenure, authorizes, begins_after, floor};
-use crate::succession::{KeyAct, KeyQuestion, Landing, LossCall, LossRecord, LostHead, MoveRefusal, MoveStep, Stage, adoption, end_route, ends_unplaced, key_act, loss_call, loss_can_land, loss_route, loss_waits_fit, move_refusal, move_step, stand};
+use crate::succession::{KeyAct, KeyQuestion, Landing, LossCall, LossRecord, LostHead, MoveRefusal, MoveStep, Stage, adoption, end_route, ends_unplaced, key_act, loss_call, loss_can_land, loss_route, loss_wait_fits, move_refusal, move_step, stand};
 use vstd::prelude::*;
 
 verus! {
@@ -316,20 +316,19 @@ pub fn a_loss_that_can_land_keeps_its_successor(version: u64) {
     assert(unrecorded);
 }
 
-// This node's wait and Logkeeper's follow each other inside one call, and half of the call is left for the work.
-pub fn both_loss_waits_leave_half_the_call(first: u64, second: u64, wait: u64, call: u64)
-    requires first <= wait, second <= wait,
+// Logkeeper's wait is the only one inside the call, and half of the call is left for the work.
+pub fn the_loss_wait_leaves_half_the_call(waited: u64, wait: u64, call: u64)
+    requires waited <= wait,
 {
-    if loss_waits_fit(wait, call) {
-        assert(2 * (first + second) <= call);
+    if loss_wait_fits(wait, call) {
+        assert(call - waited >= waited);
     }
 }
 
-pub fn a_long_quiet_window_cannot_wrap(quiet: u64, wait: u128, call: u128) {
-    if crate::succession::has_quiet_interval(quiet) && crate::succession::loss_budget_fits(wait, call) {
-        assert(quiet > 0);
-        assert(2 * (wait + wait) <= call);
-        assert(wait <= u64::MAX / 4);
+pub fn a_long_quiet_window_cannot_wrap(wait: u128, call: u128) {
+    if crate::succession::loss_budget_fits(wait, call) {
+        assert(wait + wait <= call);
+        assert(wait <= u64::MAX / 2);
     }
 }
 

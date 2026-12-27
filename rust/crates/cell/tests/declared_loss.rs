@@ -123,6 +123,10 @@ impl HeadAuthority for QuietHeads {
         }
     }
     async fn apply_seal(&self, db: Db, op: SealOp) -> std::result::Result<SealOutcome, rtdb_cell::lifecycle::acts::Unsealed> {
+        // Logkeeper waits out the lost writer's head lease before the End.
+        if matches!(op, SealOp::DeclareLost { .. }) {
+            self.monotonic.sleep(Duration::from_millis(QUIET_MS)).await;
+        }
         let mut map = self.standings.lock();
         let entry = map.entry(db).or_insert((1, 0, Standing::default()));
         match op {
@@ -192,10 +196,6 @@ impl HeadAuthority for QuietHeads {
         Err(Anomaly::from_code(NOT_FOUND, "missing"))
     }
     async fn retire_unborn(&self, _: Db, _: ForkDiscard, _: &[u8]) -> Result<RetireOutcome> { unreachable!() }
-    async fn await_quiet(&self, _: Db) -> Result<()> {
-        self.monotonic.sleep(Duration::from_millis(QUIET_MS)).await;
-        Ok(())
-    }
     async fn prepared_move_version(&self, _: Db, _: &Pool, _: &rtdb_cell_records::records::MoveAuthority) -> Result<u64> { Ok(0) }
     async fn head_for_attach(&self, db: Db) -> Result<Option<HeadView>> { self.head_view(db).await }
     async fn retire_moved_dues(&self, _: &rtdb_cell_records::records::MoveGuard<'_>) -> Result<()> { Ok(()) }
@@ -305,7 +305,7 @@ fn a_declared_loss_waits_out_the_segment_head_lease() {
     });
 }
 
-/// The evidence is judged before the quiet window and the successor's birth, so one that names the wrong keepers costs
+/// The evidence is judged before the successor's birth and the wait of the seal, so one that names the wrong keepers costs
 /// nothing and leaves nothing to clean up.
 #[test]
 fn an_unproven_loss_is_refused_before_it_waits_or_births() {
@@ -322,7 +322,7 @@ fn an_unproven_loss_is_refused_before_it_waits_or_births() {
                 acts.declare_lost(db, &name, (name.clone(), successor), HOT_VERSION, Duration::from_secs(60), evidence(), stated(), None),
             )
             .await
-            .expect("refused without waiting out the quiet window");
+            .expect("refused without the wait of the seal");
             assert_eq!(refused.unwrap_err().code, rtdb_cell_records::errors::LOSS_EVIDENCE);
             assert_eq!(heads.read_standing(db).await.unwrap().0, 2, "the head did not move");
             assert!(heads.read_standing(successor).await.is_err(), "no successor was born");
@@ -330,7 +330,7 @@ fn an_unproven_loss_is_refused_before_it_waits_or_births() {
     });
 }
 
-/// Two calls under one retry key carry the same successor and head version. Both wait. One seal lands, and the call whose
+/// Two calls under one retry key carry the same successor and head version. One seal lands, and the call whose
 /// seal finds the head moved answers the same loss and leaves the successor alone.
 #[test]
 fn two_calls_for_one_recorded_loss_answer_one_outcome() {
@@ -387,7 +387,7 @@ fn a_loss_recorded_for_an_earlier_head_is_refused_before_it_waits_or_births() {
                 acts.declare_lost(db, &name, (name.clone(), successor), HOT_VERSION - 1, Duration::from_secs(60), evidence(), stated(), None),
             )
             .await
-            .expect("refused without waiting out the quiet window");
+            .expect("refused without the wait of the seal");
             assert_eq!(refused.unwrap_err().code, rtdb_cell_records::errors::LIFECYCLE_CONFLICT);
             assert!(heads.read_standing(successor).await.is_err(), "no successor was born");
         })
@@ -395,7 +395,7 @@ fn a_loss_recorded_for_an_earlier_head_is_refused_before_it_waits_or_births() {
 }
 
 #[test]
-fn a_declared_loss_leaves_the_database_turn_available_to_wake_while_waiting_quiet() {
+fn a_wake_takes_its_turn_after_the_seal_that_waits_out_the_lease() {
     deterministic(|effects| {
         Box::pin(async move {
             let (heads, acts, records) = harness(&effects);
@@ -415,11 +415,10 @@ fn a_declared_loss_leaves_the_database_turn_available_to_wake_while_waiting_quie
             ));
             let step = Duration::from_millis(20);
             assert!(tokio::time::timeout(step, &mut loss).await.is_err());
-            assert_eq!(
-                tokio::time::timeout(step, acts.wake(db, rtdb_cell::lifecycle::acts::WakeBasis::Ordinary, SeatKind::Serving)).await.unwrap().unwrap(),
-                Outcome::Redirect { writer: [1; 32] }
-            );
+            let wake = || acts.wake(db, rtdb_cell::lifecycle::acts::WakeBasis::Ordinary, SeatKind::Serving);
+            assert!(tokio::time::timeout(step, wake()).await.is_err(), "the seal holds the database's turn");
             assert!(matches!(loss.await.unwrap(), LifecycleOutcome::Lost { successor: s, .. } if s == successor));
+            assert!(!matches!(wake().await, Ok(Outcome::Redirect { .. })), "no wake is sent to the lost writer");
         })
     });
 }

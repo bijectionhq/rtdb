@@ -270,37 +270,28 @@ pub fn loss_route(stage: Stage, covered: bool, onward: bool, declared: bool) -> 
     }
 }
 
-/// Whether a declared loss can answer the call of `call_us` that asked for it. The call holds two waits one after the
-/// other, each of at most `wait_us`: this node's before the successor is born, and Logkeeper's for the head lease of a
-/// writer it cannot reach. Both live in memory, so every call waits both in full. They may take half of the call, and the
-/// fences, the birth and the head write have the rest (Lean `Succession.the_loss_waits_leave_the_call_room`).
+/// Whether a declared loss can answer the call of `call_us` that asked for it. The call holds one wait of at most
+/// `wait_us`: Logkeeper's, for the head lease of a writer it cannot reach. It lives in memory, so every call waits it in full.
+/// It may take half of the call, and the fences, the birth and the head write have the rest (Lean
+/// `Succession.the_loss_wait_leaves_the_call_room`).
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (4 * wait_us <= call_us),
+    ensures out == (2 * wait_us <= call_us),
 ))]
-// lean-link: seat_ownership = RTDB.System.Multi.Succession.lossWaitsFit
-pub const fn loss_waits_fit(wait_us: u64, call_us: u64) -> bool {
-    wait_us <= call_us / 4
-}
-
-/// A keeper must provide a quiet interval before this node inflates it for its own clock.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (quiet_us > 0),
-))]
-// lean-link: seat_ownership = RTDB.System.Multi.Succession.hasQuietInterval
-pub(crate) const fn has_quiet_interval(quiet_us: u64) -> bool {
-    quiet_us != 0
+// lean-link: seat_ownership = RTDB.System.Multi.Succession.lossWaitFits
+pub const fn loss_wait_fits(wait_us: u64, call_us: u64) -> bool {
+    wait_us <= call_us / 2
 }
 
 /// Durations give microseconds as u128, while the declared-loss budget fits in a u64.
 /// A wait beyond that range cannot fit even the longest representable call.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (4 * wait_us <= call_us && 4 * wait_us <= u64::MAX),
+    ensures out == (2 * wait_us <= call_us && 2 * wait_us <= u64::MAX),
 ))]
 // lean-link: seat_ownership = RTDB.System.Multi.Succession.lossBudgetFits
 pub(crate) const fn loss_budget_fits(wait_us: u128, call_us: u128) -> bool {
     if wait_us > u64::MAX as u128 { return false; }
     let budget = if call_us > u64::MAX as u128 { u64::MAX } else { call_us as u64 };
-    loss_waits_fit(wait_us as u64, budget)
+    loss_wait_fits(wait_us as u64, budget)
 }
 
 /// How far the question to the ranked successor has come, for a writer whose node cannot use its segment keys.
@@ -549,22 +540,20 @@ mod tests {
     }
 
     #[test]
-    fn two_loss_waits_take_at_most_half_of_a_call() {
-        assert!(loss_waits_fit(30, 120) && !loss_waits_fit(31, 120));
-        // One such wait fits the call and two do not.
-        assert!(!loss_waits_fit(61, 120));
-        assert!(loss_waits_fit(u64::MAX / 4, u64::MAX) && !loss_waits_fit(u64::MAX, u64::MAX));
+    fn a_loss_wait_takes_at_most_half_of_a_call() {
+        assert!(loss_wait_fits(60, 120) && !loss_wait_fits(61, 120));
+        // This wait ends inside the call and leaves no time for the birth and the head write.
+        assert!(!loss_wait_fits(119, 120));
+        assert!(loss_wait_fits(u64::MAX / 2, u64::MAX) && !loss_wait_fits(u64::MAX, u64::MAX));
     }
 
     #[test]
     fn a_long_wait_cannot_wrap_to_a_short_one() {
         let last = u128::from(u64::MAX);
-        assert!(loss_budget_fits(last / 4, last + 1));
-        assert!(!loss_budget_fits(last / 4 + 1, last + 1));
+        assert!(loss_budget_fits(last / 2, last + 1));
+        assert!(!loss_budget_fits(last / 2 + 1, last + 1));
         assert!(!loss_budget_fits(last + 1, 120_000_000));
         assert!(!loss_budget_fits(u128::MAX, u128::MAX));
-        assert!(!has_quiet_interval(0));
-        assert!(has_quiet_interval(1));
     }
 
     #[test]

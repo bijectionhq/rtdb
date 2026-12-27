@@ -61,6 +61,7 @@
     "proof::served_step::owes": "rust/crates/log/src/served/served_step.rs",
     "proof::served_step::takes_log": "rust/crates/log/src/served/served_step.rs",
     "proof::served_step::waits_again": "rust/crates/log/src/served/served_step.rs",
+    "proof::served_step::wait_budget": "rust/crates/log/src/served/served_step.rs",
     "proof::served_step::fits_wait_budget": "rust/crates/log/src/served/served_step.rs",
     "proof::served_step::database_bytes": "rust/crates/log/src/served/served_step.rs",
     "proof::registry_step::shard_of": "rust/crates/host/src/metrics/registry_step.rs",
@@ -791,13 +792,30 @@
         }
       ]
     },
+    "w14_c06_served_wait_budget": {
+      "defect": "Leaves no budget for the last of the allowed waits.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/served/served_step.rs",
+          "find": "{ full_us as u128 * 4 }",
+          "replace": "{ full_us as u128 * 3 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/served/served_step.rs",
+          "function": "wait_budget",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w14_c06_served_fits_wait_budget": {
       "defect": "Refuses the full keeper interval when it exactly fits the sleep budget.",
       "mutate": [
         {
           "file": "rust/crates/log/src/served/served_step.rs",
-          "find": "wait <= WAIT_BUDGET_US - spent",
-          "replace": "wait < WAIT_BUDGET_US - spent"
+          "find": "wait <= budget - spent",
+          "replace": "wait < budget - spent"
         }
       ],
       "expect": [

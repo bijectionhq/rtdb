@@ -577,14 +577,6 @@ impl HeadAuthority for NodeHeads {
         self.heads.loss_successor_status(lost, successor, seals_at).await
     }
 
-    /// A declared loss can seal without a fence quorum: one quiet window from the keepers' required limits,
-    /// inflated by this host's clock rate, outlasts any segment lease started before the operator's evidence of termination.
-    async fn await_quiet(&self, _db: Db) -> Result<()> {
-        let quiet = self.heads.quiet_window()?;
-        self.monotonic.sleep(quiet.duration()).await;
-        Ok(())
-    }
-
     async fn prepared_move_version(&self, db: Db, from_pool: &Pool, authority: &rtdb_cell_records::records::MoveAuthority) -> Result<u64> {
         self.heads.prepared_move_version(db, from_pool, authority).await
     }

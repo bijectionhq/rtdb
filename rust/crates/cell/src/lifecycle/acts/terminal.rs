@@ -542,13 +542,13 @@ impl LifecycleActs {
         }
     }
 
-    /// Declared loss: judges the evidence against the hot segment, waits the non-zero quiet window, births the successor from the lost
-    /// database's newest durable root, then seals `End{Lost{successor}}`; `name` passes from the
-    /// lost database to the successor after the seal.
+    /// Declared loss: judges the evidence against the hot segment, births the successor from the lost database's newest
+    /// durable root, then seals `End{Lost{successor}}`; `name` passes from the lost database to the successor after the seal.
+    /// Logkeeper waits out the lost writer's head lease inside the seal, and that is the only wait of the act.
     ///
     /// The caller recorded `successor` and `expected_version`, the version of the lost head, under the operator's retry key,
-    /// and calls with the same ones each time. A call that finds the loss sealed answers it. Any other call waits the whole
-    /// quiet window: nothing durable proves an earlier wait. The seal replaces `expected_version` alone, so of all the calls
+    /// and calls with the same ones each time. A call that finds the loss sealed answers it. Any other call runs the
+    /// whole seal, with its wait: nothing durable proves an earlier one. The seal replaces `expected_version` alone, so of all the calls
     /// for one version one seal lands.
     ///
     /// Only a `Hot` head is ever lost, and a pending restore stands on a parked one, so a successor never starts from a
@@ -609,10 +609,6 @@ impl LifecycleActs {
                 self.retain_completed_resume(db, current).await?;
                 self.heads.admit_loss(db, over, successor, evidence).await?;
                 Told::Checked(LossChecked { after, source })
-            }
-            Act::Wait => {
-                self.heads.await_quiet(db).await?;
-                Told::Waited
             }
             Act::Birth { over, checked: LossChecked { after, source }, .. } => {
                 let origin = self.records.named(&self.cell, db).await?.ok_or_else(|| birth_conflict(db))?.value;

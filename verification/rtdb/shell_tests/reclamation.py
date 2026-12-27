@@ -494,8 +494,8 @@ class ReclamationShellTests(ShellCase):
         )
         self.check_forbidden_replacements(
             shell, "no shipped line of the pool heads builds a request that changes a keeper",
-            "QuietWindow::from_limits(self.own.limits, self.own.policy_floor().max_rate_ppm)",
-            ("drop(SegRequest::Fence { segment }); QuietWindow::from_limits(self.own.limits, self.own.policy_floor().max_rate_ppm)",),
+            "Err(Refusal::NotFound | Refusal::RetiredUnborn { .. }) => Ok(super::acts::LossSuccessorStatus::Superseded),",
+            ("Err(Refusal::NotFound | Refusal::RetiredUnborn { .. }) => { drop(SegRequest::Fence { segment }); Ok(super::acts::LossSuccessorStatus::Superseded) }",),
         )
         self.check_forbidden_replacements(
             shell, "a segment key is deleted only as the dead key that Logkeeper named",

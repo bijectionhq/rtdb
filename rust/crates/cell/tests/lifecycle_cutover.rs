@@ -433,7 +433,6 @@ impl HeadAuthority for FakeHeads {
             .copied()
             .unwrap_or(LossSuccessorStatus::Superseded))
     }
-    async fn await_quiet(&self, _db: Db) -> Result<()> { Ok(()) }
     async fn prepared_move_version(&self, _: Db, _: &Pool, _: &rtdb_cell_records::records::MoveAuthority) -> Result<u64> { Ok(0) }
     async fn head_for_attach(&self, db: Db) -> Result<Option<HeadView>> { self.head_view(db).await }
     async fn retire_moved_dues(&self, _: &rtdb_cell_records::records::MoveGuard<'_>) -> Result<()> { Ok(()) }

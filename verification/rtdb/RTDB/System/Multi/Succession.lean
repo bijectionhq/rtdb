@@ -59,14 +59,12 @@ def lossRoute (stage : Stage) (covered onward declared : Bool) : LossRoute :=
   | .cold => .notLost
   | .ended => if declared then .declared else .notHot
 
-/-- Two waits of a declared loss take at most half of its call. -/
-def lossWaitsFit (wait call : Nat) : Bool := decide (4 * wait ≤ call)
-
-def hasQuietInterval (quiet : Nat) : Bool := decide (quiet ≠ 0)
+/-- The one wait of a declared loss takes at most half of its call. -/
+def lossWaitFits (wait call : Nat) : Bool := decide (2 * wait ≤ call)
 
 /-- Deployment admission uses the microsecond budget of a 64-bit call. -/
 def lossBudgetFits (wait call : Nat) : Bool :=
-  lossWaitsFit wait (min call 18_446_744_073_709_551_615)
+  lossWaitFits wait (min call 18_446_744_073_709_551_615)
 
 inductive MoveStep where
   | fenced | adopted
@@ -337,43 +335,42 @@ theorem time_alone_moves_in_an_outage :
 
 /-! ## The time of a declared loss
 
-The call that asks for a loss ends after `ACT_TIMEOUT`, on the clock of the control process. Inside it the pool node waits
-one quiet window before the successor is born, and Logkeeper waits another for the head lease of the writer. Neither wait
-is stored, so a call that ends inside them leaves nothing for the next one to continue. All times are in microseconds. -/
+The call that asks for a loss ends after `ACT_TIMEOUT`, on the clock of the control process. Inside it Logkeeper
+waits one quiet window for the head lease of the writer, before the End lands. The wait is not stored, so a call that ends
+inside it leaves nothing for the next one to continue. All times are in microseconds. -/
 
-/-- The two admission checks leave the full waits in the budget even before narrowing the durations. -/
-theorem admission_preserves_the_full_waits {quiet wait call : Nat}
-    (provided : hasQuietInterval quiet = true) (fits : lossBudgetFits wait call = true) :
-    0 < quiet ∧ lossWaitsFit wait call = true ∧ 4 * wait < 18_446_744_073_709_551_616 := by
-  simp only [hasQuietInterval, lossBudgetFits, lossWaitsFit, decide_eq_true_iff, Nat.le_min] at provided fits ⊢
+/-- The admission check leaves the full wait in the budget even before narrowing the durations. -/
+theorem admission_preserves_the_full_wait {wait call : Nat} (fits : lossBudgetFits wait call = true) :
+    lossWaitFits wait call = true ∧ 2 * wait < 18_446_744_073_709_551_616 := by
+  simp only [lossBudgetFits, lossWaitFits, decide_eq_true_iff, Nat.le_min] at fits ⊢
   omega
 
-/-- **A declared loss has room to answer.** `real` is the true time of both waits, on a node clock that runs slow by at most
+/-- **A declared loss has room to answer.** `real` is the true time of the wait, on a node clock that runs slow by at most
 5000 parts per million, the largest rate any policy admits. `counted` is what the control process counts meanwhile, on a
 clock that runs fast by as much. 49 hundredths of the call are left for the fences, the birth and the head write. That
 those fit is a premise (`RestFits`). -/
-theorem the_loss_waits_leave_the_call_room {wait real counted : Nat}
-    (fits : lossWaitsFit wait Serve.Lease.defaultDeadline = true)
-    (slept : real * (Serve.Lease.scale - 5000) ≤ 2 * (wait + 2) * Serve.Lease.scale)
+theorem the_loss_wait_leaves_the_call_room {wait real counted : Nat}
+    (fits : lossWaitFits wait Serve.Lease.defaultDeadline = true)
+    (slept : real * (Serve.Lease.scale - 5000) ≤ (wait + 2) * Serve.Lease.scale)
     (clock : counted * Serve.Lease.scale ≤ real * (Serve.Lease.scale + 5000) + 2 * Serve.Lease.scale) :
     100 * counted ≤ 51 * Serve.Lease.defaultDeadline := by
-  have hfit : 4 * wait ≤ Serve.Lease.defaultDeadline := of_decide_eq_true fits
+  have hfit : 2 * wait ≤ Serve.Lease.defaultDeadline := of_decide_eq_true fits
   simp only [Serve.Lease.defaultDeadline, Serve.Lease.scale] at hfit slept clock ⊢
   omega
 
-/-- **The other half of the call** (premise X-29). `rest` is what the control process counts for everything but the two
-waits: the reads and the hold before them, the recovery of a boundary, the successor's birth, the fences and the head write. -/
+/-- **The other half of the call** (premise X-29). `rest` is what the control process counts for everything but the
+wait: the reads and the hold before them, the recovery of a boundary, the successor's birth, the fences and the head write. -/
 def RestFits (rest : Nat) : Prop := 100 * rest ≤ 49 * Serve.Lease.defaultDeadline
 
 /-- **A declared loss answers its call**, given `RestFits`. Without it a call can end first. That costs time and not
 safety: a call under the same retry key continues with the same successor. -/
 theorem a_declared_loss_answers_its_call {wait real counted rest : Nat}
-    (fits : lossWaitsFit wait Serve.Lease.defaultDeadline = true)
-    (slept : real * (Serve.Lease.scale - 5000) ≤ 2 * (wait + 2) * Serve.Lease.scale)
+    (fits : lossWaitFits wait Serve.Lease.defaultDeadline = true)
+    (slept : real * (Serve.Lease.scale - 5000) ≤ (wait + 2) * Serve.Lease.scale)
     (clock : counted * Serve.Lease.scale ≤ real * (Serve.Lease.scale + 5000) + 2 * Serve.Lease.scale)
     (premise : RestFits rest) :
     counted + rest ≤ Serve.Lease.defaultDeadline := by
-  have waits := the_loss_waits_leave_the_call_room fits slept clock
+  have waited := the_loss_wait_leaves_the_call_room fits slept clock
   unfold RestFits at premise
   omega
 
@@ -383,17 +380,19 @@ theorem two_slow_register_operations_do_not_fit : ¬ RestFits (2 * 45_000_000) :
   unfold RestFits
   decide
 
-/-- **Control.** With a quiet window of 60 s one wait fits the call and two do not. The admitted relation refuses it. -/
-theorem one_wait_fits_where_two_do_not :
-    Serve.Lease.inflatedWait 60_000_000 5000 < Serve.Lease.defaultDeadline ∧
-      Serve.Lease.defaultDeadline < 2 * Serve.Lease.inflatedWait 60_000_000 5000 ∧
-      lossWaitsFit (Serve.Lease.inflatedWait 60_000_000 5000) Serve.Lease.defaultDeadline = false := by
+/-- **Control.** With a quiet window of 119 s the wait ends inside the call and leaves 0.4 s for everything else. The admitted
+relation refuses it. -/
+theorem a_wait_inside_the_call_can_leave_no_room :
+    Serve.Lease.inflatedWait 119_000_000 5000 < Serve.Lease.defaultDeadline ∧
+      Serve.Lease.defaultDeadline < Serve.Lease.inflatedWait 119_000_000 5000 + 500_000 ∧
+      lossWaitFits (Serve.Lease.inflatedWait 119_000_000 5000) Serve.Lease.defaultDeadline = false := by
   decide
 
-/-- The largest admitted quiet window in whole milliseconds, which the Terraform module names too. -/
+/-- The largest admitted quiet window in whole milliseconds. The Terraform module admits less, because the keeper fleet that
+it takes from Logkeeper does. -/
 theorem the_largest_quiet_window :
-    lossWaitsFit (Serve.Lease.inflatedWait 29_849_000 5000) Serve.Lease.defaultDeadline = true ∧
-      lossWaitsFit (Serve.Lease.inflatedWait 29_850_000 5000) Serve.Lease.defaultDeadline = false := by
+    lossWaitFits (Serve.Lease.inflatedWait 59_699_000 5000) Serve.Lease.defaultDeadline = true ∧
+      lossWaitFits (Serve.Lease.inflatedWait 59_700_000 5000) Serve.Lease.defaultDeadline = false := by
   decide
 
 /-! ## The seal permission (`SealOver::admit`, restated from its Verus contract) -/

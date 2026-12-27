@@ -6860,25 +6860,19 @@ class ControlPlaneShellTests(ShellCase):
             ("        let _turn = tenancy.lock_turn().await;\n        if self.settle_incident(db, &tenancy).await? {",),
         )
 
-    def test_declared_loss_waits_before_taking_either_turn_and_reuses_the_deadline(self):
+    def test_declared_loss_births_its_successor_before_it_seals_the_lost_head(self):
         for law, original, replacement in (
-            ("a declared loss derives its quiet window from the keepers' required limits and this host's clock rate",
-             "QuietWindow::from_limits(self.own.limits, self.own.policy_floor().max_rate_ppm)", "Ok(QuietWindow::from_millis(0))"),
-            ("a loss waits out its quiet window on the monotonic clock",
-             "self.monotonic.sleep(quiet.duration()).await;", ""),
-            ("a declared loss awaits the quiet window before birthing its successor and sealing the lost head",
-             "self.heads.await_quiet(db).await?;", ""),
-            ("a declared loss awaits the quiet window before birthing its successor and sealing the lost head",
+            ("a declared loss births its recorded successor and then seals the lost head",
              "succeeds_at: Some(over),", "succeeds_at: None,"),
-            ("a declared loss awaits the quiet window before birthing its successor and sealing the lost head",
+            ("a declared loss births its recorded successor and then seals the lost head",
              "ordering: origin.ordering, custody: origin.custody,", "ordering: origin.ordering,"),
-            ("a declared loss awaits the quiet window before birthing its successor and sealing the lost head",
+            ("a declared loss births its recorded successor and then seals the lost head",
              "birth_access: Some(self.inherited_tenant_access(db).await?),", "birth_access: None,"),
-            ("a declared loss awaits the quiet window before birthing its successor and sealing the lost head",
+            ("a declared loss births its recorded successor and then seals the lost head",
              "audience_seed: Some(seed),", "audience_seed: None,"),
-            ("a declared loss awaits the quiet window before birthing its successor and sealing the lost head",
+            ("a declared loss births its recorded successor and then seals the lost head",
              "self.execute_birth(successor, BirthPlan::LossSuccessor", "self.execute_birth(db, BirthPlan::LossSuccessor"),
-            ("a declared loss awaits the quiet window before birthing its successor and sealing the lost head",
+            ("a declared loss births its recorded successor and then seals the lost head",
              "stated: stated.clone(), born: born.clone(),", "stated: stated.clone(), born: other.clone(),"),
             ("a declared loss checks confirmed operator evidence before sealing",
              "decide::check_loss_evidence(evidence)?;", ""),
