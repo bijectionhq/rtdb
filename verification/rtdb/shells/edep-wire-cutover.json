@@ -14,7 +14,14 @@
       ],
       "require": {
         "D5 ReadPage retires 15 and carries 16": "(?s)message\\s+ReadPage\\s+\\{.*?reserved\\s+15;.*?reserved\\s+\"edep_cover\";.*?EdepEvidence\\s+edep_evidence\\s+=\\s+16;",
-        "D5 ReadFootprint retires 10 and carries 11": "(?s)message\\s+ReadFootprint\\s+\\{.*?reserved\\s+10;.*?reserved\\s+\"edep_cover\";.*?EdepEvidence\\s+edep_evidence\\s+=\\s+11;",
+        "D5 ReadFootprint retires 10 and carries 11": "(?s)message\\s+ReadFootprint\\s+\\{.*?reserved\\s+10;.*?reserved\\s+\"edep_cover\";.*?EdepEvidence\\s+edep_evidence\\s+=\\s+11;"
+      }
+    },
+    {
+      "paths": [
+        "rust/proto/data/family_exchange.proto"
+      ],
+      "require": {
         "D5 FamilyMemberPageReply retires 9 and carries 10": "(?s)message\\s+FamilyMemberPageReply\\s+\\{.*?reserved\\s+9;.*?reserved\\s+\"edep_cover\";.*?EdepEvidence\\s+edep_evidence\\s+=\\s+10;"
       }
     },
