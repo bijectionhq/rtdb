@@ -235,7 +235,7 @@ impl UnopenedHead {
     }
 
     /// The head of a database that neither forks nor succeeds another, whose own folded erases are its whole family closure.
-    pub fn opened_alone(&self) -> Option<CapturedHead> {
+    pub(crate) fn opened_alone(&self) -> Option<CapturedHead> {
         let meta = &self.0.0.meta;
         let masks = Arc::clone(self.0.0.snapshot().lineage_erasures());
         (meta.ancestors().is_empty() && meta.succeeds_loss().is_none()).then(|| CapturedHead(self.0.0.for_readers(masks)))
@@ -590,6 +590,18 @@ pub fn snapshot_before_floor(asked: Basis, floor: Basis) -> Anomaly {
 
 pub async fn exact(head: &CapturedHead, storage: &DatabaseFiles, basis: Basis) -> Result<ReadCut> {
     resolve(head, storage, ReadSelector::exact(basis)).await
+}
+
+/// Resolve a seated writer's local cut under the current family masks when the database has predecessors.
+pub async fn admit_local_write(
+    committed: HeadState, writer: &rtdb_writer::WriterHandle, storage: &DatabaseFiles,
+) -> Result<AdmittedCut> {
+    let head = UnopenedHead::from(committed);
+    let head = match head.opened_alone() {
+        Some(head) => head,
+        None => head.opened(&writer.read_masks().await?.0),
+    };
+    admit(&head, storage, ReadSelector::linearizable()).await
 }
 
 /// Stage 1 of staged capture (Pass J §3.1): resolves `selector` against `head` into a principal-free [`AdmittedCut`],

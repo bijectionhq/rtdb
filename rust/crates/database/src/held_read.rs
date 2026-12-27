@@ -134,12 +134,6 @@ impl DatabaseHandle {
         let Some(head) = local_cut_step::local_head(self.is_seat(), self.writes.local_committed_head()) else {
             return Ok(None);
         };
-        let head = UnopenedHead::from(head);
-        let head = match head.opened_alone() {
-            Some(head) => head,
-            None => head.opened(&self.observe_family_mask().await?),
-        };
-        let read = read_capture::admit(&head, storage, ReadSelector::linearizable()).await?;
-        Ok(Some(read))
+        read_capture::admit_local_write(head, &self.writes, storage).await.map(Some)
     }
 }
