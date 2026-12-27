@@ -555,31 +555,36 @@ proof fn one_more_is_taken(to: Seq<int>, from: Seq<int>, rest: Seq<usize>, many:
     }
 }
 
+/// The two callbacks implement these rules on a domain containing both trees.
+pub open spec fn describes<T: Node, F: Fn(&T, &T) -> bool, K: Fn(&T, &T) -> Kinds>(
+    left: &T, right: &T, tied: F, kinds: K, ways: Ways<T::Head>,
+) -> bool {
+    &&& stand(ways)
+    &&& every(ways.among, left.tree())
+    &&& every(ways.among, right.tree())
+    &&& forall|a: &T, b: &T, said: bool| #[trigger] call_ensures(tied, (a, b), said)
+        ==> said == (order(ways.ties, a.tree(), b.tree()) == Order::Equal)
+    &&& forall|a: &T, b: &T, said: Kinds| #[trigger] call_ensures(kinds, (a, b), said)
+        ==> said == (ways.kinds)(a.tree().head, b.tree().head)
+}
+
 } // verus!
 
 /// Whether two values that tie are of one kind. `tied` says of two nodes whether their values tie.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(ways): Ghost<Ways<T::Head>>
     requires
-        stand(ways), every(ways.among, left.tree()), every(ways.among, right.tree()),
+        exists|ways: Ways<T::Head>| #[trigger] describes(left, right, tied, kinds, ways),
         forall|a: &T, b: &T| #[trigger] call_requires(tied, (a, b)),
-        forall|a: &T, b: &T, said: bool| #[trigger] call_ensures(tied, (a, b), said)
-            ==> said == (order(ways.ties, a.tree(), b.tree()) == Order::Equal),
         forall|a: &T, b: &T| #[trigger] call_requires(kinds, (a, b)),
-        forall|a: &T, b: &T, said: Kinds| #[trigger] call_ensures(kinds, (a, b), said) ==> said == (ways.kinds)(a.tree().head, b.tree().head),
-    ensures out == one_kind(ways, left.tree(), right.tree()),
+    ensures forall|ways: Ways<T::Head>| #[trigger] describes(left, right, tied, kinds, ways)
+        ==> out == one_kind(ways, left.tree(), right.tree()),
     decreases left.tree(), 1int,
 ))]
 pub(super) fn of_one_kind<T: Node, F, K>(left: &T, right: &T, tied: F, kinds: K) -> bool
 where F: Fn(&T, &T) -> bool + Copy, K: Fn(&T, &T) -> Kinds + Copy {
     match kinds(left, right) {
         Kinds::Are(said) => return said,
-        Kinds::InAnyOrder => {
-            #[cfg(verus_keep_ghost)]
-            proof_with! { Ghost(ways) }
-            let said = paired(left, right, tied, kinds);
-            return said;
-        }
+        Kinds::InAnyOrder => return paired(left, right, tied, kinds),
         Kinds::InOrder => {}
     }
     let many = left.count();
@@ -588,15 +593,13 @@ where F: Fn(&T, &T) -> bool + Copy, K: Fn(&T, &T) -> Kinds + Copy {
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             at <= many, many == left.tree().members.len(), many == right.tree().members.len(),
-            (ways.kinds)(left.tree().head, right.tree().head) is InOrder,
-            forall|i: int| 0 <= i < at ==> one_kind(ways, #[trigger] left.tree().members[i], right.tree().members[i]),
-            stand(ways), every(ways.among, left.tree()), every(ways.among, right.tree()),
+            exists|ways: Ways<T::Head>| #[trigger] describes(left, right, tied, kinds, ways),
             forall|a: &T, b: &T| #[trigger] call_requires(tied, (a, b)),
-            forall|a: &T, b: &T, said: bool| #[trigger] call_ensures(tied, (a, b), said)
-                ==> said == (order(ways.ties, a.tree(), b.tree()) == Order::Equal),
             forall|a: &T, b: &T| #[trigger] call_requires(kinds, (a, b)),
-            forall|a: &T, b: &T, said: Kinds| #[trigger] call_ensures(kinds, (a, b), said)
-                ==> said == (ways.kinds)(a.tree().head, b.tree().head),
+            forall|ways: Ways<T::Head>| #[trigger] describes(left, right, tied, kinds, ways) ==> {
+                &&& (ways.kinds)(left.tree().head, right.tree().head) is InOrder
+                &&& forall|i: int| 0 <= i < at ==> one_kind(ways, #[trigger] left.tree().members[i], right.tree().members[i])
+            },
         decreases many - at,
     ))]
     while at < many {
@@ -604,10 +607,11 @@ where F: Fn(&T, &T) -> bool + Copy, K: Fn(&T, &T) -> Kinds + Copy {
         #[cfg(verus_keep_ghost)]
         proof! {
             crate::tree::member_decreases(left.tree(), at as int);
-            assert(every(ways.among, left.tree().members[at as int]) && every(ways.among, right.tree().members[at as int]));
+            assert forall|ways: Ways<T::Head>| #[trigger] describes(left, right, tied, kinds, ways)
+                implies describes(&one, &other, tied, kinds, ways) by {
+                assert(every(ways.among, left.tree().members[at as int]) && every(ways.among, right.tree().members[at as int]));
+            }
         }
-        #[cfg(verus_keep_ghost)]
-        proof_with! { Ghost(ways) }
         let said = of_one_kind(&one, &other, tied, kinds);
         if !said { return false; }
         at += 1;
@@ -617,19 +621,17 @@ where F: Fn(&T, &T) -> bool + Copy, K: Fn(&T, &T) -> Kinds + Copy {
 
 /// How many places of `rest` there are up to the last one whose member of `right` is together with `member`, or 0.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(ways): Ghost<Ways<T::Head>>
     requires
-        stand(ways), every(ways.among, member.tree()), every(ways.among, right.tree()),
-        forall|i: int| 0 <= i < rest@.len() ==> (#[trigger] rest@[i]) < right.tree().members.len(),
+        exists|ways: Ways<T::Head>| #[trigger] describes(member, right, tied, kinds, ways),
         forall|a: &T, b: &T| #[trigger] call_requires(tied, (a, b)),
-        forall|a: &T, b: &T, said: bool| #[trigger] call_ensures(tied, (a, b), said)
-            ==> said == (order(ways.ties, a.tree(), b.tree()) == Order::Equal),
         forall|a: &T, b: &T| #[trigger] call_requires(kinds, (a, b)),
-        forall|a: &T, b: &T, said: Kinds| #[trigger] call_ensures(kinds, (a, b), said) ==> said == (ways.kinds)(a.tree().head, b.tree().head),
+        forall|i: int| 0 <= i < rest@.len() ==> (#[trigger] rest@[i]) < right.tree().members.len(),
     ensures
         out <= rest@.len(),
-        out > 0 ==> together(ways, member.tree(), right.tree().members[rest@[out - 1] as int]),
-        forall|i: int| out <= i < rest@.len() ==> !together(ways, member.tree(), right.tree().members[#[trigger] rest@[i] as int]),
+        forall|ways: Ways<T::Head>| #[trigger] describes(member, right, tied, kinds, ways) ==> {
+            &&& out > 0 ==> together(ways, member.tree(), right.tree().members[rest@[out - 1] as int])
+            &&& forall|i: int| out <= i < rest@.len() ==> !together(ways, member.tree(), right.tree().members[#[trigger] rest@[i] as int])
+        },
     decreases member.tree(), 2int,
 ))]
 #[allow(clippy::ptr_arg, reason = "The proof reads the vector.")]
@@ -640,23 +642,23 @@ where F: Fn(&T, &T) -> bool + Copy, K: Fn(&T, &T) -> Kinds + Copy {
         invariant
             free <= rest@.len(),
             forall|i: int| 0 <= i < rest@.len() ==> (#[trigger] rest@[i]) < right.tree().members.len(),
-            forall|i: int| free <= i < rest@.len() ==> !together(ways, member.tree(), right.tree().members[#[trigger] rest@[i] as int]),
-            stand(ways), every(ways.among, member.tree()), every(ways.among, right.tree()),
+            exists|ways: Ways<T::Head>| #[trigger] describes(member, right, tied, kinds, ways),
             forall|a: &T, b: &T| #[trigger] call_requires(tied, (a, b)),
-            forall|a: &T, b: &T, said: bool| #[trigger] call_ensures(tied, (a, b), said)
-                ==> said == (order(ways.ties, a.tree(), b.tree()) == Order::Equal),
             forall|a: &T, b: &T| #[trigger] call_requires(kinds, (a, b)),
-            forall|a: &T, b: &T, said: Kinds| #[trigger] call_ensures(kinds, (a, b), said)
-                ==> said == (ways.kinds)(a.tree().head, b.tree().head),
+            forall|ways: Ways<T::Head>| #[trigger] describes(member, right, tied, kinds, ways) ==>
+                forall|i: int| free <= i < rest@.len() ==> !together(ways, member.tree(), right.tree().members[#[trigger] rest@[i] as int]),
         decreases free,
     ))]
     while free > 0 {
         let other = right.member(rest[free - 1]);
         #[cfg(verus_keep_ghost)]
-        proof! { assert(every(ways.among, right.tree().members[rest@[free - 1] as int])); }
+        proof! {
+            assert forall|ways: Ways<T::Head>| #[trigger] describes(member, right, tied, kinds, ways)
+                implies describes(member, &other, tied, kinds, ways) by {
+                assert(every(ways.among, right.tree().members[rest@[free - 1] as int]));
+            }
+        }
         if tied(member, &other) {
-            #[cfg(verus_keep_ghost)]
-            proof_with! { Ghost(ways) }
             let said = of_one_kind(member, &other, tied, kinds);
             if said { return free; }
         }
@@ -667,16 +669,13 @@ where F: Fn(&T, &T) -> bool + Copy, K: Fn(&T, &T) -> Kinds + Copy {
 
 /// Whether each member of `left` has one of `right` that ties with it and is of its kind, and no two have one member.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(ways): Ghost<Ways<T::Head>>
     requires
-        (ways.kinds)(left.tree().head, right.tree().head) is InAnyOrder,
-        stand(ways), every(ways.among, left.tree()), every(ways.among, right.tree()),
+        exists|ways: Ways<T::Head>| #[trigger] describes(left, right, tied, kinds, ways),
         forall|a: &T, b: &T| #[trigger] call_requires(tied, (a, b)),
-        forall|a: &T, b: &T, said: bool| #[trigger] call_ensures(tied, (a, b), said)
-            ==> said == (order(ways.ties, a.tree(), b.tree()) == Order::Equal),
         forall|a: &T, b: &T| #[trigger] call_requires(kinds, (a, b)),
-        forall|a: &T, b: &T, said: Kinds| #[trigger] call_ensures(kinds, (a, b), said) ==> said == (ways.kinds)(a.tree().head, b.tree().head),
-    ensures out == one_kind(ways, left.tree(), right.tree()),
+        forall|ways: Ways<T::Head>| #[trigger] describes(left, right, tied, kinds, ways) ==> (ways.kinds)(left.tree().head, right.tree().head) is InAnyOrder,
+    ensures forall|ways: Ways<T::Head>| #[trigger] describes(left, right, tied, kinds, ways)
+        ==> out == one_kind(ways, left.tree(), right.tree()),
     decreases left.tree(), 0int,
 ))]
 fn paired<T: Node, F, K>(left: &T, right: &T, tied: F, kinds: K) -> bool
@@ -695,14 +694,18 @@ where F: Fn(&T, &T) -> bool + Copy, K: Fn(&T, &T) -> Kinds + Copy {
     #[cfg(verus_keep_ghost)]
     proof! {
         broadcast use vstd::multiset::group_multiset_axioms;
-        let all = classes(ways, theirs);
-        assert(classes_at(ways, theirs, rest@) =~= all.reverse());
-        all.lemma_reverse_to_multiset();
-        let none = classes(ways, ours).take(0);
-        assert(none =~= Seq::empty());
-        vstd::seq_lib::to_multiset_len(none);
-        assert(none.to_multiset() =~= vstd::multiset::Multiset::empty());
-        assert(classes_at(ways, theirs, rest@).to_multiset().add(none.to_multiset()) =~= all.to_multiset());
+        assert forall|ways: Ways<T::Head>| #[trigger] describes(left, right, tied, kinds, ways) implies
+            classes_at(ways, theirs, rest@).to_multiset().add(classes(ways, ours).take(0).to_multiset())
+                == classes(ways, theirs).to_multiset() by {
+            let all = classes(ways, theirs);
+            assert(classes_at(ways, theirs, rest@) =~= all.reverse());
+            all.lemma_reverse_to_multiset();
+            let none = classes(ways, ours).take(0);
+            assert(none =~= Seq::empty());
+            vstd::seq_lib::to_multiset_len(none);
+            assert(none.to_multiset() =~= vstd::multiset::Multiset::empty());
+            assert(classes_at(ways, theirs, rest@).to_multiset().add(none.to_multiset()) =~= all.to_multiset());
+        }
         assert forall|j: int| 0 <= j < many implies #[trigger] rest@.contains(j as usize) by { assert(rest@[many - 1 - j] == j); }
         assert(taken(to, from, rest@, many as int));
     }
@@ -711,17 +714,15 @@ where F: Fn(&T, &T) -> bool + Copy, K: Fn(&T, &T) -> Kinds + Copy {
         invariant
             at <= many, many == ours.len(), many == theirs.len(), ours == left.tree().members, theirs == right.tree().members,
             to.len() == at, taken(to, from, rest@, many as int),
-            forall|i: int| 0 <= i < at ==> together(ways, #[trigger] ours[i], theirs[to[i]]),
-            classes_at(ways, theirs, rest@).to_multiset().add(classes(ways, ours).take(at as int).to_multiset())
-                == classes(ways, theirs).to_multiset(),
-            (ways.kinds)(left.tree().head, right.tree().head) is InAnyOrder,
-            stand(ways), every(ways.among, left.tree()), every(ways.among, right.tree()),
+            exists|ways: Ways<T::Head>| #[trigger] describes(left, right, tied, kinds, ways),
             forall|a: &T, b: &T| #[trigger] call_requires(tied, (a, b)),
-            forall|a: &T, b: &T, said: bool| #[trigger] call_ensures(tied, (a, b), said)
-                ==> said == (order(ways.ties, a.tree(), b.tree()) == Order::Equal),
             forall|a: &T, b: &T| #[trigger] call_requires(kinds, (a, b)),
-            forall|a: &T, b: &T, said: Kinds| #[trigger] call_ensures(kinds, (a, b), said)
-                ==> said == (ways.kinds)(a.tree().head, b.tree().head),
+            forall|ways: Ways<T::Head>| #[trigger] describes(left, right, tied, kinds, ways) ==> {
+                &&& (ways.kinds)(left.tree().head, right.tree().head) is InAnyOrder
+                &&& forall|i: int| 0 <= i < at ==> together(ways, #[trigger] ours[i], theirs[to[i]])
+                &&& classes_at(ways, theirs, rest@).to_multiset().add(classes(ways, ours).take(at as int).to_multiset())
+                    == classes(ways, theirs).to_multiset()
+            },
         decreases many - at,
     ))]
     while at < many {
@@ -729,56 +730,71 @@ where F: Fn(&T, &T) -> bool + Copy, K: Fn(&T, &T) -> Kinds + Copy {
         #[cfg(verus_keep_ghost)]
         proof! {
             crate::tree::member_decreases(left.tree(), at as int);
-            assert(every(ways.among, ours[at as int]));
-        }
-        #[cfg(verus_keep_ghost)]
-        proof_with! { Ghost(ways) }
-        let free = last_together(&member, right, &rest, tied, kinds);
-        #[cfg(verus_keep_ghost)]
-        proof_decl! {
-            let ghost all = classes(ways, ours);
-            let ghost held = classes_at(ways, theirs, rest@);
-        }
-        #[cfg(verus_keep_ghost)]
-        proof! {
-            counted_once_more(all, at as int);
-            vstd::seq_lib::to_multiset_contains(held, all[at as int]);
-            assert forall|i: int| 0 <= i < rest@.len() implies
-                together(ways, ours[at as int], theirs[#[trigger] rest@[i] as int]) == (all[at as int] == held[i]) by {
-                assert(every(ways.among, theirs[rest@[i] as int]));
-                a_class_names_its_members(ways, ours[at as int], theirs[rest@[i] as int]);
+            assert forall|ways: Ways<T::Head>| #[trigger] describes(left, right, tied, kinds, ways)
+                implies describes(&member, right, tied, kinds, ways) by {
+                assert(every(ways.among, ours[at as int]));
             }
         }
+        let free = last_together(&member, right, &rest, tied, kinds);
         if free == 0 {
             #[cfg(verus_keep_ghost)]
             proof! {
                 broadcast use vstd::multiset::group_multiset_axioms;
-                assert(!held.contains(all[at as int]));
-                assert(held.to_multiset().count(all[at as int]) == 0);
-                assert(classes(ways, theirs).to_multiset().count(all[at as int]) == all.take(at as int).to_multiset().count(all[at as int]));
-                a_matching_is_one_kind(ways, left.tree(), right.tree());
-                if one_kind(ways, left.tree(), right.tree()) {
-                    let (on, back) = choose|on: Seq<int>, back: Seq<int>| #[trigger] matched(ways, ours, theirs, on, back);
-                    assert forall|i: int| 0 <= i < ours.len() implies every(ways.among, #[trigger] ours[i]) by {}
-                    assert forall|i: int| 0 <= i < theirs.len() implies every(ways.among, #[trigger] theirs[i]) by {}
-                    a_matching_keeps_the_classes(ways, ours, theirs, on, back);
+                assert forall|ways: Ways<T::Head>| #[trigger] describes(left, right, tied, kinds, ways)
+                    implies !one_kind(ways, left.tree(), right.tree()) by {
+                    let all = classes(ways, ours);
+                    let held = classes_at(ways, theirs, rest@);
+                    assert(describes(&member, right, tied, kinds, ways));
+                    counted_once_more(all, at as int);
+                    vstd::seq_lib::to_multiset_contains(held, all[at as int]);
+                    assert forall|i: int| 0 <= i < rest@.len() implies
+                        together(ways, ours[at as int], theirs[#[trigger] rest@[i] as int]) == (all[at as int] == held[i]) by {
+                        assert(every(ways.among, theirs[rest@[i] as int]));
+                        a_class_names_its_members(ways, ours[at as int], theirs[rest@[i] as int]);
+                    }
+                    assert(!held.contains(all[at as int]));
+                    assert(held.to_multiset().count(all[at as int]) == 0);
+                    assert(classes(ways, theirs).to_multiset().count(all[at as int]) == all.take(at as int).to_multiset().count(all[at as int]));
+                    a_matching_is_one_kind(ways, left.tree(), right.tree());
+                    if one_kind(ways, left.tree(), right.tree()) {
+                        let (on, back) = choose|on: Seq<int>, back: Seq<int>| #[trigger] matched(ways, ours, theirs, on, back);
+                        assert forall|i: int| 0 <= i < ours.len() implies every(ways.among, #[trigger] ours[i]) by {}
+                        assert forall|i: int| 0 <= i < theirs.len() implies every(ways.among, #[trigger] theirs[i]) by {}
+                        a_matching_keeps_the_classes(ways, ours, theirs, on, back);
+                    }
                 }
             }
             return false;
         }
         #[cfg(verus_keep_ghost)]
-        proof_decl! { let ghost gone = rest@[free - 1] as int; }
+        proof_decl! {
+            let ghost remaining = rest@;
+            let ghost gone = remaining[free - 1] as int;
+        }
         #[cfg(verus_keep_ghost)]
         proof! { one_more_is_taken(to, from, rest@, many as int, free - 1); }
         rest.remove(free - 1);
         #[cfg(verus_keep_ghost)]
         proof! {
             broadcast use vstd::multiset::group_multiset_axioms;
-            assert(classes_at(ways, theirs, rest@) =~= held.remove(free - 1));
-            vstd::seq_lib::to_multiset_remove(held, free - 1);
-            assert(held.contains(held[free - 1]));
-            assert(held.to_multiset().remove(held[free - 1]).add(all.take(at as int).to_multiset().insert(held[free - 1]))
-                =~= held.to_multiset().add(all.take(at as int).to_multiset()));
+            assert forall|ways: Ways<T::Head>| #[trigger] describes(left, right, tied, kinds, ways) implies {
+                &&& together(ways, ours[at as int], theirs[gone])
+                &&& classes_at(ways, theirs, rest@).to_multiset().add(classes(ways, ours).take(at + 1).to_multiset())
+                    == classes(ways, theirs).to_multiset()
+            } by {
+                let all = classes(ways, ours);
+                let held = classes_at(ways, theirs, remaining);
+                counted_once_more(all, at as int);
+                assert(describes(&member, right, tied, kinds, ways));
+                assert(together(ways, ours[at as int], theirs[gone]));
+                a_class_names_its_members(ways, ours[at as int], theirs[gone]);
+                assert(held[free - 1] == all[at as int]);
+                assert(classes_at(ways, theirs, rest@) =~= held.remove(free - 1));
+                vstd::seq_lib::to_multiset_remove(held, free - 1);
+                assert(held.contains(held[free - 1]));
+                assert(held.to_multiset().remove(held[free - 1]).add(all.take(at as int).to_multiset().insert(held[free - 1]))
+                    =~= held.to_multiset().add(all.take(at as int).to_multiset()));
+            }
             from = from.update(gone, at as int);
             to = to.push(gone);
         }
@@ -791,8 +807,10 @@ where F: Fn(&T, &T) -> bool + Copy, K: Fn(&T, &T) -> Kinds + Copy {
                 assert(!rest@.contains(j as usize));
             }
         }
-        assert(matched(ways, ours, theirs, to, from));
-        a_matching_is_one_kind(ways, left.tree(), right.tree());
+        assert forall|ways: Ways<T::Head>| #[trigger] describes(left, right, tied, kinds, ways) implies one_kind(ways, left.tree(), right.tree()) by {
+            assert(matched(ways, ours, theirs, to, from));
+            a_matching_is_one_kind(ways, left.tree(), right.tree());
+        }
     }
     true
 }
