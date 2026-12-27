@@ -1,5 +1,5 @@
 use std::{borrow::Cow, io::Read};
-use arrow_ipc::{CompressionType, MetadataVersion, RecordBatch};
+use rtdb_arrow_ipc::{CompressionType, MetadataVersion, RecordBatch};
 use arrow_schema::{DataType, Schema};
 use rtdb_value::error::Result;
 use super::{
@@ -14,7 +14,7 @@ mod tests;
 #[allow(deprecated)]
 pub(super) fn normalize(metadata: &mut [u8], body: &[u8], schema: &Schema) -> Result<()> {
     let patches = {
-        let message = arrow_ipc::root_as_message(metadata).map_err(invalid)?;
+        let message = rtdb_arrow_ipc::root_as_message(metadata).map_err(invalid)?;
         let batch = message.header_as_record_batch().or_else(|| message.header_as_dictionary_batch().and_then(|dictionary| dictionary.data()));
         let Some(batch) = batch else { return Ok(()); };
         let nodes = batch.nodes().ok_or_else(|| invalid("Arrow batch has no field nodes"))?;

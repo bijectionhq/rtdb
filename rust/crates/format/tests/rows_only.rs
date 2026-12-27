@@ -7,7 +7,7 @@ use arrow_array::{
     cast::AsArray, types::Float64Type,
 };
 use arrow_buffer::{Buffer, NullBuffer, OffsetBuffer};
-use arrow_ipc::{CompressionType, writer::{FileWriter, IpcWriteOptions}};
+use rtdb_arrow_ipc::{CompressionType, writer::{FileWriter, IpcWriteOptions}};
 use arrow_schema::{DataType, Field};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_columnar::{Column, ColumnBatch, FundedBatch, page_holds_only_rows};

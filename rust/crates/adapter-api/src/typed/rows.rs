@@ -12,7 +12,7 @@ use arrow_array::{
     builder::{BinaryBuilder, ListBuilder},
 };
 use arrow_buffer::{NullBuffer, OffsetBuffer};
-use arrow_ipc::{reader::StreamReader, writer::StreamWriter};
+use rtdb_arrow_ipc::{reader::StreamReader, writer::StreamWriter};
 use arrow_schema::{DataType, Field, Fields, Schema, TimeUnit};
 use bytes::Bytes;
 use rtdb_budget::memory::MemoryBudget;

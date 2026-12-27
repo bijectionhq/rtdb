@@ -4,7 +4,7 @@ use std::io::{BufWriter, Seek, SeekFrom, Write};
 use std::sync::Arc;
 
 use arrow_array::RecordBatch;
-use arrow_ipc::writer::{
+use rtdb_arrow_ipc::writer::{
     CompressionContext, DictionaryTracker, EncodedData, IpcDataGenerator, IpcWriteOptions,
     StreamWriter, write_message,
 };
@@ -438,26 +438,26 @@ fn build_uncompressed_batch_message(
     const ALIGNMENT: usize = 64;
     let length_error = || ArrowError::InvalidArgumentError("Arrow IPC length exceeds the format".into());
     let ipc_length = |length: usize| i64::try_from(length).map_err(|_| length_error());
-    let nodes = node_lengths.iter().map(|&len| Ok(arrow_ipc::FieldNode::new(ipc_length(len)?, 0)))
+    let nodes = node_lengths.iter().map(|&len| Ok(rtdb_arrow_ipc::FieldNode::new(ipc_length(len)?, 0)))
         .collect::<std::result::Result<Vec<_>, ArrowError>>()?;
     let mut body_length = 0;
     let descriptors = buffers.iter().map(|buffer| {
         let (length, next) = placed_buffer(body_length, buffer.len(), ALIGNMENT).ok_or_else(length_error)?;
-        Ok(arrow_ipc::Buffer::new(std::mem::replace(&mut body_length, next), length))
+        Ok(rtdb_arrow_ipc::Buffer::new(std::mem::replace(&mut body_length, next), length))
     }).collect::<std::result::Result<Vec<_>, ArrowError>>()?;
 
     // Immutable-object retries require the FlatBuffer bytes produced by Arrow's native StreamWriter.
     let mut builder = flatbuffers::FlatBufferBuilder::new();
     let descriptors = builder.create_vector(&descriptors);
     let nodes = builder.create_vector(&nodes);
-    let mut batch = arrow_ipc::RecordBatchBuilder::new(&mut builder);
+    let mut batch = rtdb_arrow_ipc::RecordBatchBuilder::new(&mut builder);
     batch.add_length(ipc_length(rows)?);
     batch.add_nodes(nodes);
     batch.add_buffers(descriptors);
     let batch = batch.finish();
-    let mut message = arrow_ipc::MessageBuilder::new(&mut builder);
-    message.add_version(arrow_ipc::MetadataVersion::V5);
-    message.add_header_type(arrow_ipc::MessageHeader::RecordBatch);
+    let mut message = rtdb_arrow_ipc::MessageBuilder::new(&mut builder);
+    message.add_version(rtdb_arrow_ipc::MetadataVersion::V5);
+    message.add_header_type(rtdb_arrow_ipc::MessageHeader::RecordBatch);
     message.add_bodyLength(body_length);
     message.add_header(batch.as_union_value());
     let message = message.finish();
@@ -497,7 +497,7 @@ fn write_uncompressed_buffer(
 pub fn write_uncompressed_stream_from_buffers(
     mut output: impl Write, schema: &Schema, rows: usize, node_lengths: &[usize], buffers: &mut [UncompressedBuffer<'_, '_>],
 ) -> std::result::Result<(), ArrowError> {
-    let options = IpcWriteOptions::try_new(64, false, arrow_ipc::MetadataVersion::V5)?;
+    let options = IpcWriteOptions::try_new(64, false, rtdb_arrow_ipc::MetadataVersion::V5)?;
     let batch_metadata = build_uncompressed_batch_message(rows, node_lengths, buffers)?;
     let schema = encode_schema_message(schema, &mut DictionaryTracker::new(false), &options)
         .map_err(|error| ArrowError::InvalidArgumentError(error.to_string()))?;
@@ -621,6 +621,6 @@ impl<W: Write> Write for FirstSchemaWriter<W> {
     fn flush(&mut self) -> std::io::Result<()> { self.inner.flush() }
 }
 fn write_options() -> Result<IpcWriteOptions> {
-    IpcWriteOptions::try_new(STREAM_ALIGNMENT, false, arrow_ipc::MetadataVersion::V5).map_err(invalid)
+    IpcWriteOptions::try_new(STREAM_ALIGNMENT, false, rtdb_arrow_ipc::MetadataVersion::V5).map_err(invalid)
 }
 

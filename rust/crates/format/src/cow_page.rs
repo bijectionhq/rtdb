@@ -11,7 +11,7 @@ use arrow_array::{
     builder::{BinaryBuilder, FixedSizeBinaryBuilder},
 };
 use arrow_buffer::Buffer;
-use arrow_ipc::{
+use rtdb_arrow_ipc::{
     MetadataVersion,
     reader::read_record_batch,
     writer::FileWriter,
@@ -385,7 +385,7 @@ impl BranchRows {
     }
 }
 
-fn page_layout<'a>(footer: arrow_ipc::Footer<'a>, height: u8) -> Result<(SchemaRef, &'a arrow_ipc::Block)> {
+fn page_layout<'a>(footer: rtdb_arrow_ipc::Footer<'a>, height: u8) -> Result<(SchemaRef, &'a rtdb_arrow_ipc::Block)> {
     let ipc_schema = footer
         .schema()
         .ok_or_else(|| invalid("Arrow footer has no schema"))?;
@@ -396,7 +396,7 @@ fn page_layout<'a>(footer: arrow_ipc::Footer<'a>, height: u8) -> Result<(SchemaR
         .recordBatches()
         .ok_or_else(|| invalid("Arrow footer has no record batches"))?;
     let expected = schema(height).fields();
-    let actual = Arc::new(arrow_ipc::convert::checked_schema(ipc_schema).map_err(|error| invalid(error.to_string()))?);
+    let actual = Arc::new(rtdb_arrow_ipc::convert::checked_schema(ipc_schema).map_err(|error| invalid(error.to_string()))?);
     if !cow_page_step::layout_matches(
         actual.fields() == expected, blocks.len(),
         footer.dictionaries().is_some_and(|dictionaries| !dictionaries.is_empty()),
@@ -410,7 +410,7 @@ fn page_layout<'a>(footer: arrow_ipc::Footer<'a>, height: u8) -> Result<(SchemaR
 fn decode_batch(bytes: Buffer, height: u8) -> Result<RecordBatch> {
     let place = footer_in(&bytes).map_err(|error| invalid(error.to_string()))?;
     let footer_start = place.start;
-    let footer = arrow_ipc::root_as_footer(bytes.get(place).ok_or_else(|| invalid("Arrow footer passes its file"))?).map_err(|error| invalid(error.to_string()))?;
+    let footer = rtdb_arrow_ipc::root_as_footer(bytes.get(place).ok_or_else(|| invalid("Arrow footer passes its file"))?).map_err(|error| invalid(error.to_string()))?;
     let (actual, block) = page_layout(footer, height)?;
     let (metadata, body) = file_block(block, 8..footer_start as u64)
         .map_err(|error| invalid(error.to_string()))?
@@ -418,7 +418,7 @@ fn decode_batch(bytes: Buffer, height: u8) -> Result<RecordBatch> {
         .ok_or_else(|| invalid("Arrow block passes its file"))?;
     let metadata = bytes.get(metadata).ok_or_else(|| invalid("Arrow block passes its file"))?;
     let header = metadata.get(block_header(metadata).map_err(|error| invalid(error.to_string()))?).ok_or_else(|| invalid("Arrow block passes its file"))?;
-    let message = arrow_ipc::root_as_message(header).map_err(|error| invalid(error.to_string()))?;
+    let message = rtdb_arrow_ipc::root_as_message(header).map_err(|error| invalid(error.to_string()))?;
     if !cow_page_step::block_matches(
         footer.version() == MetadataVersion::V1, message.version() == footer.version(), message.bodyLength(), body.len(),
     ) {
@@ -697,7 +697,7 @@ mod tests {
             value: key(1),
         }]);
         let mut bytes = encode(&page, 0).unwrap().1.to_vec();
-        let footer = arrow_ipc::root_as_footer(&bytes[footer_in(&bytes).unwrap()]).unwrap();
+        let footer = rtdb_arrow_ipc::root_as_footer(&bytes[footer_in(&bytes).unwrap()]).unwrap();
         let start = footer.recordBatches().unwrap().get(0).offset() as usize;
         assert_eq!(&bytes[start..start + 4], &[0xff; 4]);
         bytes[start + 4..start + 8].copy_from_slice(&i32::MAX.to_le_bytes());

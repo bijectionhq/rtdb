@@ -24,6 +24,8 @@
 //!
 //! [`Seek`]: std::io::Seek
 
+#![allow(clippy::disallowed_types, reason = "dictionaries are looked up by id, and metadata keys are sorted before they are written")]
+
 use std::cmp::min;
 use std::collections::HashMap;
 use std::io::{BufWriter, Write};
@@ -167,7 +169,7 @@ impl Default for IpcWriteOptions {
 /// # use std::sync::Arc;
 /// # use arrow_array::UInt64Array;
 /// # use arrow_array::RecordBatch;
-/// # use arrow_ipc::writer::{CompressionContext, DictionaryTracker, IpcDataGenerator, IpcWriteOptions};
+/// # use rtdb_arrow_ipc::writer::{CompressionContext, DictionaryTracker, IpcDataGenerator, IpcWriteOptions};
 ///
 /// // Create a record batch
 /// let batch = RecordBatch::try_from_iter(vec![
@@ -1052,7 +1054,7 @@ fn compare_dictionaries(old: &ArrayData, new: &ArrayData) -> DictionaryCompariso
 /// # Example
 /// ```
 /// # use arrow_array::record_batch;
-/// # use arrow_ipc::writer::FileWriter;
+/// # use rtdb_arrow_ipc::writer::FileWriter;
 /// # let mut file = vec![]; // mimic a file for the example
 /// let batch = record_batch!(("a", Int32, [1, 2, 3])).unwrap();
 /// // create a new writer, the schema must be known in advance
@@ -1302,7 +1304,7 @@ impl<W: Write> RecordBatchWriter for FileWriter<W> {
 /// # Example - Basic usage
 /// ```
 /// # use arrow_array::record_batch;
-/// # use arrow_ipc::writer::StreamWriter;
+/// # use rtdb_arrow_ipc::writer::StreamWriter;
 /// # let mut stream = vec![]; // mimic a stream for the example
 /// let batch = record_batch!(("a", Int32, [1, 2, 3])).unwrap();
 /// // create a new writer, the schema must be known in advance
@@ -1315,8 +1317,8 @@ impl<W: Write> RecordBatchWriter for FileWriter<W> {
 /// # Example - Efficient delta dictionaries
 /// ```
 /// # use arrow_array::record_batch;
-/// # use arrow_ipc::writer::{StreamWriter, IpcWriteOptions};
-/// # use arrow_ipc::writer::DictionaryHandling;
+/// # use rtdb_arrow_ipc::writer::{StreamWriter, IpcWriteOptions};
+/// # use rtdb_arrow_ipc::writer::DictionaryHandling;
 /// # use arrow_schema::{DataType, Field, Schema, SchemaRef};
 /// # use arrow_array::{
 /// #    builder::StringDictionaryBuilder, types::Int32Type, Array, ArrayRef, DictionaryArray,
@@ -1505,8 +1507,8 @@ impl<W: Write> StreamWriter<W> {
     /// # Example
     ///
     /// ```
-    /// # use arrow_ipc::writer::{StreamWriter, IpcWriteOptions};
-    /// # use arrow_ipc::MetadataVersion;
+    /// # use rtdb_arrow_ipc::writer::{StreamWriter, IpcWriteOptions};
+    /// # use rtdb_arrow_ipc::MetadataVersion;
     /// # use arrow_schema::{ArrowError, Schema};
     /// # fn main() -> Result<(), ArrowError> {
     /// // The result we expect from an empty schema

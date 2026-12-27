@@ -421,7 +421,7 @@ fn decoder(footer: &[u8], footer_start: u64, refuse: fn(&'static str) -> Anomaly
 /// Read the same block vector as PageDecoder without materializing the schema or the blocks.
 pub(crate) fn encoded_page_count(mut bytes: &[u8]) -> Result<usize> {
     let head = read_head(&mut bytes).map_err(misread)?;
-    let footer = arrow_ipc::root_as_footer(head.footer).map_err(|_| damaged("Invalid page directory footer"))?;
+    let footer = rtdb_arrow_ipc::root_as_footer(head.footer).map_err(|_| damaged("Invalid page directory footer"))?;
     Ok(footer.recordBatches().ok_or_else(|| damaged("Arrow footer has no record-batch inventory"))?.len())
 }
 

@@ -975,8 +975,8 @@ async fn cached_compaction_pages_retain_one_funded_window_after_refill() -> Resu
     let second = page("second")?;
     let crossing = page(&"x".repeat(INPUT_WINDOW_BYTES as usize))?;
     let last = page("last")?;
-    let options = arrow_ipc::writer::IpcWriteOptions::try_new(64, false, arrow_ipc::MetadataVersion::V5).map_err(crate::invalid)?;
-    let mut writer = arrow_ipc::writer::FileWriter::try_new_with_options(Vec::new(), first.schema_ref(), options).map_err(crate::invalid)?;
+    let options = rtdb_arrow_ipc::writer::IpcWriteOptions::try_new(64, false, rtdb_arrow_ipc::MetadataVersion::V5).map_err(crate::invalid)?;
+    let mut writer = rtdb_arrow_ipc::writer::FileWriter::try_new_with_options(Vec::new(), first.schema_ref(), options).map_err(crate::invalid)?;
     for page in [&first, &second, &crossing, &last] { writer.write(page).map_err(crate::invalid)?; }
     let bytes = Bytes::from(writer.into_inner().map_err(crate::invalid)?);
     let size = bytes.len() as u64;
@@ -1106,7 +1106,7 @@ async fn compaction_metadata_retains_original_bytes_up_to_the_job_limit() -> Res
 #[tokio::test]
 async fn compaction_keeps_small_compressed_primary_and_metadata_inputs_without_a_spill() -> Result<()> {
     use arrow_array::RecordBatch;
-    use arrow_ipc::{CompressionType, writer::{FileWriter, IpcWriteOptions}};
+    use rtdb_arrow_ipc::{CompressionType, writer::{FileWriter, IpcWriteOptions}};
     use rtdb_format::metadata::{LeafColumns, MetadataNode};
 
     let event = StoredEvent {

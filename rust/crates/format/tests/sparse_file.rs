@@ -29,7 +29,7 @@ fn a_page_decoder_retains_the_encoded_body_for_compatible_columns() {
     let page = RecordBatch::try_new(Arc::clone(&schema), vec![Arc::new(Int64Array::from(vec![11, 22, 33]))]).unwrap();
     let bytes = write_file(&schema, std::slice::from_ref(&page), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
     let tail = bytes.len() - 10;
-    let footer = tail - arrow_ipc::reader::read_footer_length(bytes[tail..].try_into().unwrap()).unwrap();
+    let footer = tail - rtdb_arrow_ipc::reader::read_footer_length(bytes[tail..].try_into().unwrap()).unwrap();
     let decoder = PageDecoder::from_footer(&bytes[footer..tail], footer as u64, None).unwrap();
     let range = decoder.page_range(0).unwrap();
     let encoded = Buffer::from(bytes[range.start as usize..range.end as usize].to_vec());

@@ -6,10 +6,10 @@ fn schema() -> Schema {
     Schema::new(vec![Field::new("items",DataType::List(Arc::new(Field::new("item",DataType::Struct(vec![Field::new("value",DataType::Decimal256(2,1),true)].into()),true))),true)])
 }
 
-fn scalar_positions(schema: arrow_ipc::Schema<'_>, base: usize) -> [usize;3] {
+fn scalar_positions(schema: rtdb_arrow_ipc::Schema<'_>, base: usize) -> [usize;3] {
     let field = schema.fields().unwrap().get(0).children().unwrap().get(0).children().unwrap().get(0);
     let decimal = field.type_as_decimal().unwrap();
-    [arrow_ipc::Decimal::VT_PRECISION,arrow_ipc::Decimal::VT_SCALE,arrow_ipc::Decimal::VT_BITWIDTH].map(|slot| {
+    [rtdb_arrow_ipc::Decimal::VT_PRECISION,rtdb_arrow_ipc::Decimal::VT_SCALE,rtdb_arrow_ipc::Decimal::VT_BITWIDTH].map(|slot| {
         let offset = decimal._tab.vtable().get(slot);
         assert_ne!(offset,0);
         base+decimal._tab.loc()+usize::from(offset)
@@ -18,13 +18,13 @@ fn scalar_positions(schema: arrow_ipc::Schema<'_>, base: usize) -> [usize;3] {
 
 fn stream_positions(bytes: &[u8]) -> [usize;3] {
     let base = if bytes.starts_with(&[0xff;4]) { 8 } else { 4 };
-    scalar_positions(arrow_ipc::root_as_message(&bytes[base..]).unwrap().header_as_schema().unwrap(),base)
+    scalar_positions(rtdb_arrow_ipc::root_as_message(&bytes[base..]).unwrap().header_as_schema().unwrap(),base)
 }
 
 fn file_positions(bytes: &[u8]) -> [usize;3] {
-    let length = arrow_ipc::reader::read_footer_length(bytes[bytes.len()-10..].try_into().unwrap()).unwrap();
+    let length = rtdb_arrow_ipc::reader::read_footer_length(bytes[bytes.len()-10..].try_into().unwrap()).unwrap();
     let base = bytes.len()-10-length;
-    scalar_positions(arrow_ipc::root_as_footer(&bytes[base..bytes.len()-10]).unwrap().schema().unwrap(),base)
+    scalar_positions(rtdb_arrow_ipc::root_as_footer(&bytes[base..bytes.len()-10]).unwrap().schema().unwrap(),base)
 }
 
 #[test]
@@ -68,11 +68,11 @@ fn reserved_scale_metadata_cannot_override_external_decimal_metadata() {
         let metadata = std::collections::HashMap::from([(key.to_owned(), i32::MAX.to_string())]);
         let field = Field::new("value", DataType::Decimal128(3, 1), true);
         let schema = if schema_level { Schema::new_with_metadata(vec![field], metadata) } else { Schema::new(vec![field.with_metadata(metadata)]) };
-        let writer = arrow_ipc::writer::StreamWriter::try_new(Vec::new(), &schema).unwrap();
+        let writer = rtdb_arrow_ipc::writer::StreamWriter::try_new(Vec::new(), &schema).unwrap();
         let bytes = writer.into_inner().unwrap();
         assert!(ipc::read_schema_message(&bytes).is_err());
         assert!(ipc::stream_allocation_bound(&bytes).is_err());
-        let mut writer = arrow_ipc::writer::FileWriter::try_new(Vec::new(), &schema).unwrap();
+        let mut writer = rtdb_arrow_ipc::writer::FileWriter::try_new(Vec::new(), &schema).unwrap();
         writer.finish().unwrap();
         assert!(ipc::ArrowFile::open(writer.into_inner().unwrap().into(), None).is_err());
     }

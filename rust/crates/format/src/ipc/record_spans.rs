@@ -3,7 +3,7 @@ use std::{io::Write, sync::Arc};
 use arrow_array::{OffsetSizeTrait, RecordBatch};
 use arrow_buffer::{BooleanBuffer, BooleanBufferBuilder, Buffer};
 use arrow_data::ArrayData;
-use arrow_ipc::writer::{EncodedData, IpcWriteOptions, write_message};
+use rtdb_arrow_ipc::writer::{EncodedData, IpcWriteOptions, write_message};
 use arrow_schema::{DataType, Schema};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::{column_type::ColumnKind, error::Result};
@@ -23,7 +23,7 @@ use record_spans_w35_step::{column_offsets, value_width};
 pub struct RecordSpans {
     alignment: step::Alignment,
     rows: usize,
-    nodes: Vec<arrow_ipc::FieldNode>,
+    nodes: Vec<rtdb_arrow_ipc::FieldNode>,
     buffers: Vec<Vec<Buffer>>,
     charge: Arc<MemoryReservation>,
     /// Pays for the columns that were copied because something lay beside their rows.
@@ -115,7 +115,7 @@ impl RecordSpans {
         let charge = sole_grant(&mut self.charge)?;
         let bound = addressable(step::column_allocation(sources.len(), rows, data_type == &DataType::Boolean))?;
         charge.extend(bound)?;
-        self.nodes.push(arrow_ipc::FieldNode::new(
+        self.nodes.push(rtdb_arrow_ipc::FieldNode::new(
             i64::try_from(rows).map_err(invalid)?, i64::try_from(nulls).map_err(invalid)?,
         ));
         Ok(nulls)
@@ -223,7 +223,7 @@ impl RecordSpans {
             let bytes = spans.iter().try_fold(0usize, |bytes, span| allocation_add(bytes, span.len()))?;
             let (stated, next) = placed_buffer(length, bytes, step::width(self.alignment))
                 .ok_or_else(|| invalid("Arrow body length exceeds the format"))?;
-            let descriptor = arrow_ipc::Buffer::new(length, stated);
+            let descriptor = rtdb_arrow_ipc::Buffer::new(length, stated);
             length = next;
             Ok(descriptor)
         }).collect::<Result<Vec<_>>>()?;
@@ -231,14 +231,14 @@ impl RecordSpans {
         let buffers = builder.create_vector(&buffers);
         // Use Arrow's FlatBuffer construction order for byte-exact spill and receipt framing.
         let nodes = builder.create_vector(&self.nodes);
-        let mut batch = arrow_ipc::RecordBatchBuilder::new(&mut builder);
+        let mut batch = rtdb_arrow_ipc::RecordBatchBuilder::new(&mut builder);
         batch.add_length(i64::try_from(self.rows).map_err(invalid)?);
         batch.add_nodes(nodes);
         batch.add_buffers(buffers);
         let batch = batch.finish();
-        let mut message = arrow_ipc::MessageBuilder::new(&mut builder);
-        message.add_version(arrow_ipc::MetadataVersion::V5);
-        message.add_header_type(arrow_ipc::MessageHeader::RecordBatch);
+        let mut message = rtdb_arrow_ipc::MessageBuilder::new(&mut builder);
+        message.add_version(rtdb_arrow_ipc::MetadataVersion::V5);
+        message.add_header_type(rtdb_arrow_ipc::MessageHeader::RecordBatch);
         message.add_bodyLength(length);
         message.add_header(batch.as_union_value());
         let message = message.finish();
@@ -252,7 +252,7 @@ impl RecordSpans {
         let (ipc_message, body_len) = self.metadata()?;
         let framed_len = pad(allocation_add(ipc_message.len(), PREFIX_BYTES)?, self.alignment)?;
         i32::try_from(framed_len - PREFIX_BYTES).map_err(invalid)?;
-        let options = IpcWriteOptions::try_new(step::width(self.alignment), false, arrow_ipc::MetadataVersion::V5).map_err(invalid)?;
+        let options = IpcWriteOptions::try_new(step::width(self.alignment), false, rtdb_arrow_ipc::MetadataVersion::V5).map_err(invalid)?;
         let mut frame = Vec::with_capacity(framed_len);
         write_message(
             &mut frame,
@@ -390,7 +390,7 @@ fn pad(bytes: usize, alignment: step::Alignment) -> Result<usize> {
 mod tests {
     use super::*;
     use arrow_array::{ArrayRef, BooleanArray, Int32Array, ListArray, StringArray, types::Int32Type};
-    use arrow_ipc::{MetadataVersion, writer::{CompressionContext, DictionaryTracker, IpcDataGenerator}};
+    use rtdb_arrow_ipc::{MetadataVersion, writer::{CompressionContext, DictionaryTracker, IpcDataGenerator}};
 
     #[test]
     fn a_span_and_its_padding_end_on_the_requested_boundary() {
@@ -555,7 +555,7 @@ mod tests {
             .clone();
         for alignment in [8, 64] {
             let spans = RecordSpans::concat(&pages, alignment, &memory).unwrap().unwrap();
-            let options = IpcWriteOptions::try_new(alignment, false, arrow_ipc::MetadataVersion::V5).unwrap();
+            let options = IpcWriteOptions::try_new(alignment, false, rtdb_arrow_ipc::MetadataVersion::V5).unwrap();
             let (_, expected) = IpcDataGenerator::default().encode(
                 &combined, &mut DictionaryTracker::new(false), &options,
                 &mut CompressionContext::default(),

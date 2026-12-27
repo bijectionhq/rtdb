@@ -35,14 +35,14 @@ impl DecimalSchema {
         Ok(())
     }
     pub fn patch_message(&self, bytes: &mut [u8]) -> Result<()> {
-        let schema = arrow_ipc::root_as_message(bytes).map_err(invalid)?.header_as_schema().ok_or_else(|| invalid("Arrow message has no schema"))?;
+        let schema = rtdb_arrow_ipc::root_as_message(bytes).map_err(invalid)?.header_as_schema().ok_or_else(|| invalid("Arrow message has no schema"))?;
         let patches = patches(schema, &self.decimals)?;
         apply(bytes, &patches)
     }
 }
 
-fn visit<'a>(schema: arrow_ipc::Schema<'a>, mut field: impl FnMut(arrow_ipc::Field<'a>) -> Result<()>) -> Result<()> {
-    fn descend<'a>(value: arrow_ipc::Field<'a>, field: &mut impl FnMut(arrow_ipc::Field<'a>) -> Result<()>, depth: usize) -> Result<()> {
+fn visit<'a>(schema: rtdb_arrow_ipc::Schema<'a>, mut field: impl FnMut(rtdb_arrow_ipc::Field<'a>) -> Result<()>) -> Result<()> {
+    fn descend<'a>(value: rtdb_arrow_ipc::Field<'a>, field: &mut impl FnMut(rtdb_arrow_ipc::Field<'a>) -> Result<()>, depth: usize) -> Result<()> {
         if let Some(children) = value.children() {
             for child in children {
                 let next = step::child_depth(depth).ok_or_else(|| invalid("Arrow field nesting exceeds the decoder limit"))?;
@@ -55,15 +55,15 @@ fn visit<'a>(schema: arrow_ipc::Schema<'a>, mut field: impl FnMut(arrow_ipc::Fie
     Ok(())
 }
 
-fn bit_width(schema: arrow_ipc::Schema<'_>, decimal: arrow_ipc::Decimal<'_>) -> Result<u16> {
-    step::read_width(decimal.bitWidth(), schema.endianness() == arrow_ipc::Endianness::Big)
+fn bit_width(schema: rtdb_arrow_ipc::Schema<'_>, decimal: rtdb_arrow_ipc::Decimal<'_>) -> Result<u16> {
+    step::read_width(decimal.bitWidth(), schema.endianness() == rtdb_arrow_ipc::Endianness::Big)
         .map_err(|error| invalid(match error {
             step::WidthFault::Unsupported => "Arrow decimal bit width is unsupported",
             step::WidthFault::BigEndian => "Big-endian decimal IPC is unsupported",
         }))
 }
 
-pub fn validate(schema: arrow_ipc::Schema<'_>) -> Result<()> {
+pub fn validate(schema: rtdb_arrow_ipc::Schema<'_>) -> Result<()> {
     if schema.custom_metadata().is_some_and(|entries| entries.iter().any(|entry| entry.key().is_some_and(reserved))) {
         return Err(invalid("External schema contains reserved decimal metadata"));
     }
@@ -71,7 +71,7 @@ pub fn validate(schema: arrow_ipc::Schema<'_>) -> Result<()> {
         if field.custom_metadata().is_some_and(|entries| entries.iter().any(|entry| entry.key().is_some_and(reserved))) {
             return Err(invalid("External field contains reserved decimal metadata"));
         }
-        if field.type_type() == arrow_ipc::Type::Decimal {
+        if field.type_type() == rtdb_arrow_ipc::Type::Decimal {
             let decimal = field.type_as_decimal().ok_or_else(|| invalid("Arrow decimal field has no metadata"))?;
             bit_width(schema, decimal)?;
         }
@@ -79,7 +79,7 @@ pub fn validate(schema: arrow_ipc::Schema<'_>) -> Result<()> {
     })
 }
 
-pub fn decode(schema: arrow_ipc::Schema<'_>) -> Result<Schema> {
+pub fn decode(schema: rtdb_arrow_ipc::Schema<'_>) -> Result<Schema> {
     validate(schema)?;
     let mut decimals = Vec::new();
     let mut replacements = Vec::new();
@@ -96,9 +96,9 @@ pub fn decode(schema: arrow_ipc::Schema<'_>) -> Result<Schema> {
         apply(&mut bytes, &replacements)?;
         let root = u32::try_from(schema._tab.loc()).map_err(invalid)?.to_le_bytes();
         step::write_root(&mut bytes, root).ok_or_else(|| invalid("Arrow schema has no root offset"))?;
-        arrow_ipc::convert::checked_schema(arrow_ipc::root_as_schema(&bytes).map_err(invalid)?).map_err(invalid_schema)?
+        rtdb_arrow_ipc::convert::checked_schema(rtdb_arrow_ipc::root_as_schema(&bytes).map_err(invalid)?).map_err(invalid_schema)?
     } else {
-        arrow_ipc::convert::checked_schema(schema).map_err(invalid_schema)?
+        rtdb_arrow_ipc::convert::checked_schema(schema).map_err(invalid_schema)?
     };
     let mut decimals = decimals.into_iter();
     let restored = map_schema_fields(&native, |field| {
@@ -109,7 +109,7 @@ pub fn decode(schema: arrow_ipc::Schema<'_>) -> Result<Schema> {
     Ok(restored)
 }
 
-fn patches(schema: arrow_ipc::Schema<'_>, decimals: &[DecimalParameters]) -> Result<Vec<(usize, i32)>> {
+fn patches(schema: rtdb_arrow_ipc::Schema<'_>, decimals: &[DecimalParameters]) -> Result<Vec<(usize, i32)>> {
     let mut decimals = decimals.iter();
     let mut patches = Vec::new();
     visit(schema, |field| {
@@ -125,8 +125,8 @@ fn patches(schema: arrow_ipc::Schema<'_>, decimals: &[DecimalParameters]) -> Res
     if !step::all_consumed(decimals.len()) { return Err(invalid("Decimal wire field count differs")); }
     Ok(patches)
 }
-fn append(patches: &mut Vec<(usize, i32)>, decimal: arrow_ipc::Decimal<'_>, replacements: patch::Replacements) -> Result<()> {
-    for (parameter, replacement) in [(arrow_ipc::Decimal::VT_PRECISION, replacements.0), (arrow_ipc::Decimal::VT_SCALE, replacements.1)] {
+fn append(patches: &mut Vec<(usize, i32)>, decimal: rtdb_arrow_ipc::Decimal<'_>, replacements: patch::Replacements) -> Result<()> {
+    for (parameter, replacement) in [(rtdb_arrow_ipc::Decimal::VT_PRECISION, replacements.0), (rtdb_arrow_ipc::Decimal::VT_SCALE, replacements.1)] {
         if let Some(value) = replacement {
             let offset = decimal._tab.vtable().get(parameter);
             let position = patch::position(decimal._tab.loc(), offset).map_err(patch_error)?;

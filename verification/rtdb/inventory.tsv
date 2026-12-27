@@ -511,6 +511,11 @@ rust/crates/analytical-client/src/refusal.rs	analytical_admission	verus	keep	r-w
 rust/crates/analytical-client/src/refusal/refusal_step.rs	analytical_admission	verus	keep	r-w11-adapter	PrimaryRows distinguishes lost selections from transient routes and checks the exact Busy name on both transports. A refusal may omit custody or open at zero. Only ordinary byte limits justify shrinking a page after a read-only refusal with named single-log owners (analytical_admission)	design	active
 rust/crates/analytical-client/src/request.rs	analytical_admission	verus	keep	r-w11-adapter	The selected revision and projection determine the required names and scalar encoding preserves the equality projection	inferred	active
 rust/crates/analytical-client/src/request_step.rs	analytical_admission	verus	keep	r-w11-adapter	PrimaryRows required features preserve the selected revision, scalar equality requires identical oneof tags and payloads and cursor fields round-trip with the exact key and optional valid time	design	active
+rust/crates/arrow-ipc/src/convert.rs	decoder_types	verus	keep	r-w1-core	Numbers that name an Arrow type	design	active
+rust/crates/arrow-ipc/src/reader.rs	decoder_counts	verus	keep	r-w1-core	Counts and lengths that an Arrow message states	design	active
+rust/crates/arrow-ipc/src/reader/counts.rs	decoder_counts	verus	keep	r-w1-core	Counts and lengths that an Arrow message states	design	active
+rust/crates/arrow-ipc/src/reader/stream.rs	decoder_counts	verus	keep	r-w1-core	Counts and lengths that an Arrow message states	design	active
+rust/crates/arrow-ipc/src/type_rules.rs	decoder_types	verus	keep	r-w1-core	Numbers that name an Arrow type	design	active
 rust/crates/auth/src/auth_step.rs	auth_db_engine_steps	verus	keep	r-w1-core	AUTH-DB-ENGINE-STEPS-1..8: pure verified auth, witness, family-state, keyrings and adapter-read decision steps (auth_db_engine_steps)	design	active
 rust/crates/auth/src/lib.rs	auth_db_engine_steps	verus	keep	r-w1-core	AUTH-DB-ENGINE-STEPS-1..8: pure verified auth, witness, family-state, keyrings and adapter-read decision steps (auth_db_engine_steps)	inferred	active
 rust/crates/auth/src/lib.rs	login_rules	verus	keep	r-w10-system	who is let in, and as whom [auth]	design	active
@@ -12342,11 +12347,6 @@ rust/release/manifest.py	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease l
 rust/release/manifest.py	segment_collection	verus	keep	r-w3-reclaim	Expiry of certified journal ranges and terminal tiles at the witnessed keeper floor	design	active
 rust/release/release_support.py	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
 rust/release/upstream_evidence.py	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
-rust/vendor/arrow-ipc/src/convert.rs	decoder_types	verus	keep	r-w1-core	Numbers that name an Arrow type	design	active
-rust/vendor/arrow-ipc/src/reader.rs	decoder_counts	verus	keep	r-w1-core	Counts and lengths that an Arrow message states	design	active
-rust/vendor/arrow-ipc/src/reader/counts.rs	decoder_counts	verus	keep	r-w1-core	Counts and lengths that an Arrow message states	design	active
-rust/vendor/arrow-ipc/src/reader/stream.rs	decoder_counts	verus	keep	r-w1-core	Counts and lengths that an Arrow message states	design	active
-rust/vendor/arrow-ipc/src/type_rules.rs	decoder_types	verus	keep	r-w1-core	Numbers that name an Arrow type	design	active
 rust/vendor/bijection-store-judge/src/judge.rs	store_append_application	verus	retire	r-w9-retire-docs	area store_append_application deleted at cfe4648e61; was: client store adapter	design	retired
 rust/vendor/bijection-store-judge/src/judge.rs	store_append_judge	verus	retire	r-w9-retire-docs	area store_append_judge deleted at cfe4648e61; was: client store adapter	design	retired
 verification/rtdb/RTDB.lean	-	lean	keep	r-w10-system	RTDB import composition [spec/rtdb.allium; Lake RTDB library]	design	active

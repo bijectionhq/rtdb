@@ -24,7 +24,7 @@ arrow-buffer.workspace = true
 arrow-data.workspace = true
 arrow-schema.workspace = true
 arrow-select.workspace = true
-arrow-ipc.workspace = true
+rtdb-arrow-ipc.workspace = true
 parquet.workspace = true
 flatbuffers = "=25.12.19"
 bytes.workspace = true

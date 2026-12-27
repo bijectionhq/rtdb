@@ -2044,6 +2044,11 @@
       "reason": "compiled only under a test feature (rust/crates/net/src/lib.rs:12)"
     },
     {
+      "prefix": "rust/crates/arrow-ipc/",
+      "tier": "trusted",
+      "reason": "Apache Arrow's IPC library with RTDB's changes, assumed to meet its specification at the proof boundary; the Verus areas decoder_counts and decoder_types prove two modules"
+    },
+    {
       "prefix": "rust/vendor/",
       "tier": "trusted",
       "reason": "third-party library assumed to meet its specification at the proof boundary"

@@ -3,7 +3,7 @@
 use std::{mem::size_of, sync::Arc};
 
 use arrow_array::RecordBatch;
-use arrow_ipc::{
+use rtdb_arrow_ipc::{
     MetadataVersion,
     writer::{CompressionContext, DictionaryTracker, EncodedData, IpcWriteOptions},
 };

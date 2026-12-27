@@ -937,7 +937,7 @@ fn columnar_decode_submit_matches_row_decode_bit_for_bit_across_all_types() {
 /// A client may compress its rows. What they take once they are read is charged to the call, and goes back with the batch.
 #[test]
 fn compressed_rows_of_a_submit_are_charged_by_what_they_hold() {
-    use arrow_ipc::{CompressionType, MetadataVersion, writer::{IpcWriteOptions, StreamWriter}};
+    use rtdb_arrow_ipc::{CompressionType, MetadataVersion, writer::{IpcWriteOptions, StreamWriter}};
     use rtdb_budget::memory::MemoryBudget;
 
     let def = TableDef {
@@ -958,7 +958,7 @@ fn compressed_rows_of_a_submit_are_charged_by_what_they_hold() {
         columns: BTreeMap::from([("s".into(), Value::Utf8("0".repeat(1 << 20)))]),
     };
     let plain = rows::encode(&def, &[row], None).unwrap();
-    let batch = arrow_ipc::reader::StreamReader::try_new(plain.as_ref(), None).unwrap().next().unwrap().unwrap();
+    let batch = rtdb_arrow_ipc::reader::StreamReader::try_new(plain.as_ref(), None).unwrap().next().unwrap().unwrap();
     let options = IpcWriteOptions::try_new(64, false, MetadataVersion::V5).unwrap()
         .try_with_compression(Some(CompressionType::ZSTD)).unwrap();
     let mut writer = StreamWriter::try_new_with_options(Vec::new(), batch.schema_ref(), options).unwrap();

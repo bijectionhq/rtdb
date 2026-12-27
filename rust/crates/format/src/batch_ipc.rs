@@ -2,7 +2,7 @@ use std::{collections::{BTreeMap, BTreeSet}, io::{self, Write}, mem::size_of, op
 
 use arrow_array::{ArrayRef, RecordBatch, RecordBatchOptions};
 use arrow_buffer::Buffer;
-use arrow_ipc::{MetadataVersion, writer::{CompressionContext, DictionaryTracker, IpcDataGenerator, IpcWriteOptions, write_message}};
+use rtdb_arrow_ipc::{MetadataVersion, writer::{CompressionContext, DictionaryTracker, IpcDataGenerator, IpcWriteOptions, write_message}};
 use arrow_schema::{ArrowError, DataType, Field as ArrowField, Schema as ArrowSchema};
 use bytes::Bytes;
 use rtdb_budget::{memory::{MemoryBudget, MemoryReservation}, paid::PaidVec};
@@ -939,7 +939,7 @@ fn page_backing(page: &FundedBatch) -> Vec<Arc<MemoryReservation>> {
 
 #[cfg(test)]
 mod tests {
-    use arrow_ipc::writer::StreamWriter;
+    use rtdb_arrow_ipc::writer::StreamWriter;
     use rtdb_value::value::Value;
     use super::*;
 
@@ -1208,7 +1208,7 @@ mod tests {
     #[test]
     fn fragment_decoder_refuses_truncated_frames_and_invalid_wire_layouts() {
         use arrow_array::Int64Array;
-        use arrow_ipc::writer::StreamWriter;
+        use rtdb_arrow_ipc::writer::StreamWriter;
 
         let memory = MemoryBudget::new(1 << 20);
         let stream = |metadata| {

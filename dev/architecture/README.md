@@ -97,7 +97,7 @@ External connectors submit data through RTDB's transaction surface and own upstr
 
 ## 1. Foundation
 
-**Crates.** `rtdb-budget`, `rtdb-client-api`, `rtdb-codec-derive`, `rtdb-columnar`, `rtdb-crypto`, `rtdb-derivation`, `rtdb-domain`, `rtdb-effects`, `rtdb-format`, `rtdb-geometry`, `rtdb-history`, `rtdb-index`, `rtdb-index-witness`, `rtdb-layout`, `rtdb-observe`, `rtdb-pg-codec`, `rtdb-scalar`, `rtdb-seal`, `rtdb-sql-ident`, `rtdb-sql-syntax`, `rtdb-text`, `rtdb-text-epochs`, `rtdb-typed`, `rtdb-value`, `rtdb-wire`.
+**Crates.** `rtdb-arrow-ipc`, `rtdb-budget`, `rtdb-client-api`, `rtdb-codec-derive`, `rtdb-columnar`, `rtdb-crypto`, `rtdb-derivation`, `rtdb-domain`, `rtdb-effects`, `rtdb-format`, `rtdb-geometry`, `rtdb-history`, `rtdb-index`, `rtdb-index-witness`, `rtdb-layout`, `rtdb-observe`, `rtdb-pg-codec`, `rtdb-scalar`, `rtdb-seal`, `rtdb-sql-ident`, `rtdb-sql-syntax`, `rtdb-text`, `rtdb-text-epochs`, `rtdb-typed`, `rtdb-value`, `rtdb-wire`.
 
 **Owns.** Shared identities, values, time values, effect ports, errors, budgets, columnar primitives, compatibility routines, tokenization and persisted encodings.
 `rtdb-scalar` owns the pure order, number and byte-key primitives below every value, and depends on no crate ([scalar.md](scalar.md)).
@@ -119,6 +119,11 @@ Its default features are empty, and Arrow-backed values opt in via `arrow`.
 `rtdb-domain` owns cluster, deployment cell, tenancy and authorization identities, including the account states shared by cell administration and certificate admission, and the kinds of key home that the key service states and a purge receipt repeats.
 Its `claim` module owns the `ClaimReads` accumulator for one transaction's reads.
 `rtdb-budget` owns memory admission, allocation lifetimes and allocation-shaped containers.
+`rtdb-arrow-ipc` is RTDB's reader and writer of Arrow IPC: Apache's `arrow-ipc` 58.4.1 with the changes that its [RTDB-PATCHES.adoc](../../rust/crates/arrow-ipc/RTDB-PATCHES.adoc) lists.
+It allocates what it decodes through its caller's `BufferAllocator`, and a corrupt message is an error in it and not a panic.
+It has a name of its own, so a workspace that links RTDB keeps the `arrow-ipc` of crates.io, and production code of RTDB may not use that one (`third_party.json`).
+`parquet` and `arrow-flight` link the crate of crates.io. Through them RTDB decodes no batch, and only the Arrow schema that a Parquet file carries in its metadata.
+`rust/vendor/arrow-data` is still a `[patch.crates-io]` override, which each such workspace must repeat until the pinned Arrow has the interval copy fix that its [RTDB-PATCHES.adoc](../../rust/vendor/arrow-data/RTDB-PATCHES.adoc) names.
 `rtdb-columnar` owns funded batch layouts, cursors, cells and selections, the Arrow schema translation bound (`ipc::schema_translation_bound`), and document normalization (`documents::{Documents, ArrowDocuments}`).
 `rtdb-crypto` owns canonical public keys, deterministic signed envelopes, AES-GCM, AES-SIV and HKDF-SHA256.
 The shared crate `bijection_effects` owns the one runtime port every core crate takes: timers and waits (`Monotonic`, `Tick`), CPU offload, owned tasks and joins that poll in argument order, randomness draws (`Entropy`), the boot-clock reading that keeps counting through suspend, and host wall readings (`WallClock`, `WallTime`), which decide nothing.
@@ -453,7 +458,7 @@ It uses Foundation, `rtdb-adapter-api` for the messages and their codecs, and th
 Control alone serves `Operator` and data nodes receive its internal maintenance calls on the peer plane.
 The service schemas publicly import their domain messages from `rust/proto/data/` and `rust/proto/cell/`.
 `rtdb-adapter-api::typed` owns the typed message and Arrow row codecs.
-Its client-side row codec writes self-contained Arrow IPC streams directly with `arrow_ipc::writer::StreamWriter`.
+Its client-side row codec writes self-contained Arrow IPC streams directly with `rtdb_arrow_ipc::writer::StreamWriter`.
 The adapter server reuses the same codec for typed row pages.
 `rtdb-adapter-api` owns the gRPC clients and their path tables behind its feature `grpc`, which every server and client of the adapter enables and `rtdb-ffi` does not, and its `AdminClient` reads and writes `rtdb.admin.v1` messages from `rtdb-wire`.
 `rtdb-adapter-api::evidence` signs and verifies floor and purge receipts with the caller's pool signer or verification slot.

@@ -15,6 +15,8 @@
 // specific language governing permissions and limitations
 // under the License.
 
+#![allow(clippy::disallowed_types, reason = "dictionaries are looked up by id and never walked")]
+
 use std::collections::HashMap;
 use std::fmt::Debug;
 use std::sync::Arc;
@@ -137,7 +139,7 @@ impl StreamDecoder {
     /// ```
     /// # use arrow_array::RecordBatch;
     /// # use arrow_buffer::Buffer;
-    /// # use arrow_ipc::reader::StreamDecoder;
+    /// # use rtdb_arrow_ipc::reader::StreamDecoder;
     /// # use arrow_schema::ArrowError;
     /// #
     /// fn print_stream<I>(src: impl Iterator<Item = Buffer>) -> Result<(), ArrowError> {

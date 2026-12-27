@@ -73,7 +73,7 @@ impl EventProjection {
 
     /// `None` where only the full decoder reads the page.
     pub(super) fn decode(
-        &self, source: &SchemaRef, message: arrow_ipc::Message<'_>, body: &Buffer, native: bool,
+        &self, source: &SchemaRef, message: rtdb_arrow_ipc::Message<'_>, body: &Buffer, native: bool,
     ) -> Result<Option<RecordBatch>> {
         let Some(batch) = message.header_as_record_batch() else { return Ok(None) };
         let version = message.version();
@@ -179,7 +179,7 @@ mod tests {
         let fields = StructFields::from([("_id".into(), LogicalType::Scalar(ScalarType::I64)),
             ("body".into(), LogicalType::Scalar(ScalarType::Utf8)), ("embedding".into(), LogicalType::list(double))]);
         let batch = build_event_batch(&rows, Some(fields), None).unwrap();
-        let mut writer = arrow_ipc::writer::FileWriter::try_new(Vec::new(), batch.schema_ref()).unwrap();
+        let mut writer = rtdb_arrow_ipc::writer::FileWriter::try_new(Vec::new(), batch.schema_ref()).unwrap();
         writer.write(&batch).unwrap();
         let buffer = Buffer::from(writer.into_inner().unwrap());
         let layout = inspect_file(&mut Cursor::new(buffer.as_slice())).unwrap();
@@ -190,7 +190,7 @@ mod tests {
         let range = file.pages.page_range(0).unwrap();
         let encoded = buffer.slice_with_length(range.start as usize, (range.end - range.start) as usize);
         let (header, body) = super::super::block_message(block, &encoded).unwrap();
-        let message = arrow_ipc::root_as_message(&encoded[header]).unwrap();
+        let message = rtdb_arrow_ipc::root_as_message(&encoded[header]).unwrap();
         let projection = super::EventProjection::new(&file.pages.decoded_schema, &["body".into()], None).unwrap();
         let page = projection.decode(&file.pages.decoded_schema, message, &encoded.slice(body), true)
             .expect("projection must decode before falling back to full-page reads")
@@ -224,7 +224,7 @@ mod tests {
         let projection = vec![schema.index_of("op").unwrap(), schema.index_of("_system_from").unwrap()];
         let repeated = vec![projection[0], projection[1], projection[0]];
         let reverse = (0..schema.fields().len()).rev().collect();
-        let mut writer = arrow_ipc::writer::FileWriter::try_new(Vec::new(), &schema).unwrap();
+        let mut writer = rtdb_arrow_ipc::writer::FileWriter::try_new(Vec::new(), &schema).unwrap();
         writer.write(&batch).unwrap();
         let buffer = Buffer::from(writer.into_inner().unwrap());
         let mut full = ArrowFile::from_buffer(buffer.clone(), None).unwrap();

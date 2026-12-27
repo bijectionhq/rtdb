@@ -32,7 +32,7 @@ rtdb-domain.workspace = true
 rtdb-index.workspace = true
 arrow-array.workspace = true
 arrow-buffer.workspace = true
-arrow-ipc.workspace = true
+rtdb-arrow-ipc.workspace = true
 arrow-schema.workspace = true
 bytes.workspace = true
 http-body = { version = "=1.1.0", optional = true }

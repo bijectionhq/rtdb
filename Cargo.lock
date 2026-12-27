@@ -232,6 +232,8 @@ dependencies = [
 [[package]]
 name = "arrow-ipc"
 version = "58.4.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "165051f1f996f19b50c4d2cdb7ed02ddd400d8d984b422bf6848507eee099c3d"
 dependencies = [
  "arrow-array",
  "arrow-buffer",
@@ -3547,7 +3549,6 @@ version = "0.1.0"
 dependencies = [
  "arrow-array",
  "arrow-buffer",
- "arrow-ipc",
  "arrow-schema",
  "base64 0.22.1",
  "bytes",
@@ -3559,6 +3560,7 @@ dependencies = [
  "prost-types",
  "protoc-bin-vendored",
  "rtdb-adapter-api",
+ "rtdb-arrow-ipc",
  "rtdb-budget",
  "rtdb-columnar",
  "rtdb-crypto",
@@ -3665,6 +3667,21 @@ dependencies = [
  "protoc-bin-vendored",
  "rtdb-value",
  "rtdb-wire",
+]
+
+[[package]]
+name = "rtdb-arrow-ipc"
+version = "0.1.0"
+dependencies = [
+ "arrow-array",
+ "arrow-buffer",
+ "arrow-data",
+ "arrow-schema",
+ "arrow-select",
+ "flatbuffers",
+ "lz4_flex",
+ "tempfile",
+ "zstd",
 ]
 
 [[package]]
@@ -4072,11 +4089,11 @@ dependencies = [
  "arrow-array",
  "arrow-buffer",
  "arrow-data",
- "arrow-ipc",
  "arrow-schema",
  "arrow-select",
  "async-trait",
  "half",
+ "rtdb-arrow-ipc",
  "rtdb-budget",
  "rtdb-value",
  "serde",
@@ -4474,7 +4491,6 @@ dependencies = [
  "arrow-array",
  "arrow-buffer",
  "arrow-data",
- "arrow-ipc",
  "arrow-schema",
  "logkeeper-durable",
  "parking_lot",
@@ -4483,6 +4499,7 @@ dependencies = [
  "prost-types",
  "protoc-bin-vendored",
  "rtdb-adapter-api",
+ "rtdb-arrow-ipc",
  "rtdb-budget",
  "rtdb-columnar",
  "rtdb-effects",
@@ -4508,7 +4525,6 @@ name = "rtdb-flight-sql"
 version = "0.1.0"
 dependencies = [
  "arrow-flight",
- "arrow-ipc",
  "arrow-schema",
  "async-stream",
  "async-trait",
@@ -4518,6 +4534,7 @@ dependencies = [
  "hmac 0.12.1",
  "http",
  "prost",
+ "rtdb-arrow-ipc",
  "rtdb-auth",
  "rtdb-budget",
  "rtdb-columnar",
@@ -4620,7 +4637,6 @@ dependencies = [
  "arrow-array",
  "arrow-buffer",
  "arrow-data",
- "arrow-ipc",
  "arrow-schema",
  "arrow-select",
  "base64 0.22.1",
@@ -4633,6 +4649,7 @@ dependencies = [
  "prost-types",
  "protoc-bin-vendored",
  "roaring",
+ "rtdb-arrow-ipc",
  "rtdb-budget",
  "rtdb-columnar",
  "rtdb-format",
@@ -4705,6 +4722,7 @@ dependencies = [
  "logkeeper-net",
  "prost",
  "rtdb-adapter-api",
+ "rtdb-arrow-ipc",
  "rtdb-auth",
  "rtdb-budget",
  "rtdb-columnar",
@@ -5133,12 +5151,12 @@ version = "0.1.0"
 dependencies = [
  "arrow-array",
  "arrow-buffer",
- "arrow-ipc",
  "arrow-schema",
  "async-trait",
  "bijection-effects",
  "bytes",
  "futures",
+ "rtdb-arrow-ipc",
  "rtdb-blob",
  "rtdb-budget",
  "rtdb-catalog",
@@ -5291,11 +5309,11 @@ name = "rtdb-pgwire"
 version = "0.1.0"
 dependencies = [
  "arrow-array",
- "arrow-ipc",
  "arrow-schema",
  "base64 0.22.1",
  "bijection-effects",
  "bytes",
+ "rtdb-arrow-ipc",
  "rtdb-auth",
  "rtdb-budget",
  "rtdb-columnar",
@@ -5379,7 +5397,6 @@ version = "0.1.0"
 dependencies = [
  "arrow-array",
  "arrow-buffer",
- "arrow-ipc",
  "arrow-schema",
  "async-stream",
  "async-trait",
@@ -5387,6 +5404,7 @@ dependencies = [
  "bytes",
  "futures",
  "parking_lot",
+ "rtdb-arrow-ipc",
  "rtdb-blob",
  "rtdb-budget",
  "rtdb-catalog",
@@ -5428,7 +5446,6 @@ version = "0.1.0"
 dependencies = [
  "arrow-array",
  "arrow-buffer",
- "arrow-ipc",
  "arrow-schema",
  "async-lock",
  "async-trait",
@@ -5436,6 +5453,7 @@ dependencies = [
  "num-bigint",
  "num-rational",
  "num-traits",
+ "rtdb-arrow-ipc",
  "rtdb-budget",
  "rtdb-columnar",
  "rtdb-effects",

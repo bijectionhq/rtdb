@@ -35,7 +35,7 @@ tracing.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
-arrow-ipc.workspace = true
+rtdb-arrow-ipc.workspace = true
 
 [lints]
 workspace = true

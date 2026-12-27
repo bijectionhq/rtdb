@@ -92,8 +92,8 @@ fn within(bytes: &[u8], place: std::ops::Range<usize>) -> Result<&[u8]> {
 }
 
 /// The message in the metadata of a file block.
-fn block_root(metadata: &[u8]) -> Result<arrow_ipc::Message<'_>> {
-    arrow_ipc::root_as_message(within(metadata, read::block_header(metadata)?)?).map_err(invalid)
+fn block_root(metadata: &[u8]) -> Result<rtdb_arrow_ipc::Message<'_>> {
+    rtdb_arrow_ipc::root_as_message(within(metadata, read::block_header(metadata)?)?).map_err(invalid)
 }
 
 /// The zeros of an alignment gap.

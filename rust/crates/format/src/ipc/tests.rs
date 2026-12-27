@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use arrow_array::{ArrayRef, RecordBatch};
 use arrow_buffer::Buffer;
-use arrow_ipc::writer::IpcWriteOptions;
+use rtdb_arrow_ipc::writer::IpcWriteOptions;
 use arrow_schema::{DataType, Schema};
 use bytes::Bytes;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
@@ -30,17 +30,17 @@ fn the_deepest_schema_that_is_written_is_the_deepest_that_is_read() {
     let bytes = write_file_pages(&deepest, [&RecordBatch::new_empty(Arc::new(deepest.clone()))], &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
     let tail = bytes.len() - 10;
     let length = i32::from_le_bytes(bytes[tail..tail + 4].try_into().unwrap()) as usize;
-    assert!(arrow_ipc::root_as_footer(&bytes[tail - length..tail]).is_ok());
+    assert!(rtdb_arrow_ipc::root_as_footer(&bytes[tail - length..tail]).is_ok());
 
     let deeper = nested(rtdb_columnar::ipc::DEEPEST_TYPE + 1);
     let mut encoder = flatbuffers::FlatBufferBuilder::new();
-    let schema = arrow_ipc::convert::schema_to_fb_offset(&mut encoder, &deeper);
-    let mut message = arrow_ipc::MessageBuilder::new(&mut encoder);
-    message.add_header_type(arrow_ipc::MessageHeader::Schema);
+    let schema = rtdb_arrow_ipc::convert::schema_to_fb_offset(&mut encoder, &deeper);
+    let mut message = rtdb_arrow_ipc::MessageBuilder::new(&mut encoder);
+    message.add_header_type(rtdb_arrow_ipc::MessageHeader::Schema);
     message.add_header(schema.as_union_value());
     let message = message.finish();
     encoder.finish(message, None);
-    assert!(arrow_ipc::root_as_message(encoder.finished_data()).is_err(), "a reader refuses one level more");
+    assert!(rtdb_arrow_ipc::root_as_message(encoder.finished_data()).is_err(), "a reader refuses one level more");
     assert_eq!(schema_translation_bound(&deeper).unwrap_err().code.name, "rtdb.format/invalid-arrow");
 }
 
@@ -136,7 +136,7 @@ fn an_arrow_stream_with_a_false_length_is_refused_before_its_memory_is_taken() {
         (schema + 8..schema + 8 + length, schema + 8 + length)
     };
     let mut cut = bytes[..metadata_end + 64].to_vec();
-    let body = (arrow_ipc::root_as_message(&bytes[header.clone()]).unwrap().bodyLength()).to_le_bytes();
+    let body = (rtdb_arrow_ipc::root_as_message(&bytes[header.clone()]).unwrap().bodyLength()).to_le_bytes();
     let place = cut[header.clone()].windows(8).position(|window| window == body).unwrap() + header.start;
     cut[place..place + 8].copy_from_slice(&64i64.to_le_bytes());
     let retained = ArrowStream::from_bytes(Bytes::from(cut.clone()), None).unwrap().next().unwrap();
@@ -149,7 +149,7 @@ fn a_decoded_length_that_zstd_cannot_give_is_refused_before_its_memory_is_taken(
     use arrow_array::Int64Array;
 
     let page = RecordBatch::try_from_iter([("value", Arc::new(Int64Array::from(vec![7; 100_000])) as ArrayRef)]).unwrap();
-    let options = IpcWriteOptions::default().try_with_compression(Some(arrow_ipc::CompressionType::ZSTD)).unwrap();
+    let options = IpcWriteOptions::default().try_with_compression(Some(rtdb_arrow_ipc::CompressionType::ZSTD)).unwrap();
     let bytes = write_arrow_stream(page.schema_ref(), std::slice::from_ref(&page), options, &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
     assert!(bytes.len() < 100_000, "the values are compressed");
     assert_eq!(ArrowStream::from_reader(bytes.as_slice(), None).unwrap().next().unwrap().unwrap(), page);
@@ -219,7 +219,7 @@ fn stream_reader_borrows_aligned_bodies_with_the_same_batch_memory_size() {
     }
 
     let page = RecordBatch::try_from_iter([("n", Arc::new(Int64Array::from(vec![3, -5, 7])) as ArrayRef)]).unwrap();
-    let options = IpcWriteOptions::try_new(64, false, arrow_ipc::MetadataVersion::V5).unwrap();
+    let options = IpcWriteOptions::try_new(64, false, rtdb_arrow_ipc::MetadataVersion::V5).unwrap();
     let stream = write_arrow_stream(page.schema_ref(), std::slice::from_ref(&page), options, &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
     let reference = ArrowStream::from_reader(stream.as_slice(), None).unwrap().next().unwrap().unwrap();
     let memory = MemoryBudget::new(1 << 20);
@@ -256,7 +256,7 @@ fn stream_reader_borrows_bodies_at_the_alignment_their_schema_needs() {
     let integers = RecordBatch::try_from_iter([("n", Arc::new(Int64Array::from(vec![3, -5, 7])) as ArrayRef)]).unwrap();
     let decimals = RecordBatch::try_from_iter([("d", Arc::new(Decimal128Array::from(vec![3, -5, 7])
         .with_precision_and_scale(20, 2).unwrap()) as ArrayRef)]).unwrap();
-    let options = IpcWriteOptions::try_new(8, false, arrow_ipc::MetadataVersion::V5).unwrap();
+    let options = IpcWriteOptions::try_new(8, false, rtdb_arrow_ipc::MetadataVersion::V5).unwrap();
     for (page, borrowed_shifts) in [(integers, 2), (decimals, 1)] {
         let stream = write_arrow_stream(page.schema_ref(), std::slice::from_ref(&page), options.clone(), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
         let reference = ArrowStream::from_reader(stream.as_slice(), None).unwrap().next().unwrap().unwrap();
@@ -278,7 +278,7 @@ fn stream_reader_borrows_bodies_at_the_alignment_their_schema_needs() {
 #[test]
 fn ordered_index_uncompressed_reader_borrows_retained_ipc_body() {
     use arrow_array::Int64Array;
-    use arrow_ipc::writer::FileWriter;
+    use rtdb_arrow_ipc::writer::FileWriter;
     let batch = RecordBatch::try_from_iter([("key", Arc::new(Int64Array::from(vec![3, -5, 7])) as ArrayRef)]).unwrap();
     let mut writer = FileWriter::try_new(Vec::new(), batch.schema_ref()).unwrap();
     for _ in 0..8 { writer.write(&batch).unwrap(); }
@@ -298,7 +298,7 @@ fn ordered_index_uncompressed_reader_borrows_retained_ipc_body() {
 #[test]
 fn ipc_file_preserves_row_count_with_no_projected_columns() {
     use arrow_array::{Int64Array, RecordBatchOptions};
-    use arrow_ipc::writer::FileWriter;
+    use rtdb_arrow_ipc::writer::FileWriter;
 
     let batch = RecordBatch::try_from_iter([("value", Arc::new(Int64Array::from(vec![11, 22, 33])) as ArrayRef)]).unwrap();
     let empty = RecordBatch::try_new_with_options(Arc::new(Schema::empty()), vec![],
@@ -318,7 +318,7 @@ fn ipc_file_preserves_row_count_with_no_projected_columns() {
 #[test]
 fn ipc_readers_preserve_repeated_projected_columns() {
     use arrow_array::{Int64Array, StringArray};
-    use arrow_ipc::writer::FileWriter;
+    use rtdb_arrow_ipc::writer::FileWriter;
 
     let source = RecordBatch::try_from_iter([
         ("key", Arc::new(Int64Array::from(vec![11, 22, 33])) as ArrayRef),
@@ -360,7 +360,7 @@ fn ipc_readers_preserve_repeated_projected_columns() {
 #[test]
 fn corrupt_persisted_pages_fail_full_decode_validation() {
     use arrow_array::StringArray;
-    use arrow_ipc::writer::FileWriter;
+    use rtdb_arrow_ipc::writer::FileWriter;
 
     let batch = RecordBatch::try_from_iter([("_iid", Arc::new(StringArray::from(vec!["ab", "cd"])) as ArrayRef)]).unwrap();
     let mut writer = FileWriter::try_new(Vec::new(), batch.schema_ref()).unwrap();
@@ -384,7 +384,7 @@ fn corrupt_persisted_pages_fail_full_decode_validation() {
 #[test]
 fn projected_page_declines_dictionaries_and_mismatched_schemas_before_decode() {
     use arrow_array::{builder::StringDictionaryBuilder, types::Int8Type};
-    use arrow_ipc::writer::FileWriter;
+    use rtdb_arrow_ipc::writer::FileWriter;
 
     let mut values = StringDictionaryBuilder::<Int8Type>::new();
     values.append("selected").unwrap();
@@ -430,16 +430,16 @@ fn seekable_event_projection_funds_only_selected_decode_and_wire_with_unknown_nu
     let StoredOperation::Put(document) = &event.operation else { unreachable!() };
     let types = document.iter().map(|(name, value)| (name.clone(), value.logical_type())).collect();
     let batch = build_event_batch(std::slice::from_ref(&event), Some(types), None).unwrap();
-    let mut writer = arrow_ipc::writer::FileWriter::try_new(Vec::new(), batch.schema_ref()).unwrap();
+    let mut writer = rtdb_arrow_ipc::writer::FileWriter::try_new(Vec::new(), batch.schema_ref()).unwrap();
     writer.write(&batch).unwrap();
     let mut bytes = writer.into_inner().unwrap();
     let tail = bytes.len() - 10;
-    let footer = tail - arrow_ipc::reader::read_footer_length(bytes[tail..].try_into().unwrap()).unwrap();
+    let footer = tail - rtdb_arrow_ipc::reader::read_footer_length(bytes[tail..].try_into().unwrap()).unwrap();
     let pages = PageDecoder::from_footer(&bytes[footer..tail], footer as u64, None).unwrap();
     let range = pages.page_range(0).unwrap();
     let block = &bytes[range.start as usize..range.end as usize];
     let (header, _) = block_message(pages.block(0).unwrap(), block).unwrap();
-    let message = arrow_ipc::root_as_message(&block[header]).unwrap();
+    let message = rtdb_arrow_ipc::root_as_message(&block[header]).unwrap();
     let offsets: Vec<_> = message.header_as_record_batch().unwrap().nodes().unwrap().iter()
         .map(|node| node.0.as_ptr() as usize - bytes.as_ptr() as usize + 8).collect();
     for offset in offsets { bytes[offset..offset + 8].copy_from_slice(&(-1_i64).to_le_bytes()); }
@@ -461,7 +461,7 @@ fn seekable_event_projection_funds_only_selected_decode_and_wire_with_unknown_nu
 #[test]
 fn legacy_file_range_keeps_funded_backing_after_null_count_normalization() {
     use arrow_array::Int64Array;
-    use arrow_ipc::{MetadataVersion, writer::FileWriter};
+    use rtdb_arrow_ipc::{MetadataVersion, writer::FileWriter};
 
     struct FundedFile {
         bytes: Buffer,
@@ -479,12 +479,12 @@ fn legacy_file_range_keeps_funded_backing_after_null_count_normalization() {
     writer.write(&expected).unwrap();
     let mut file = writer.into_inner().unwrap();
     let tail = file.len() - 10;
-    let footer = tail - arrow_ipc::reader::read_footer_length(file[tail..].try_into().unwrap()).unwrap();
+    let footer = tail - rtdb_arrow_ipc::reader::read_footer_length(file[tail..].try_into().unwrap()).unwrap();
     let pages = PageDecoder::from_footer(&file[footer..tail], footer as u64, None).unwrap();
     let range = pages.page_range(0).unwrap();
     let block = &file[range.start as usize..range.end as usize];
     let (header, body_start) = block_message(pages.block(0).unwrap(), block).unwrap();
-    let message = arrow_ipc::root_as_message(&block[header]).unwrap();
+    let message = rtdb_arrow_ipc::root_as_message(&block[header]).unwrap();
     let nodes = message.header_as_record_batch().unwrap().nodes().unwrap();
     let null_count = nodes.get(0).0.as_ptr() as usize - file.as_ptr() as usize + 8;
     file[null_count..null_count + 8].copy_from_slice(&(-1_i64).to_le_bytes());
@@ -523,12 +523,12 @@ fn single_page_file(batch: &RecordBatch, canonical_layout: bool) -> (Vec<u8>, Pa
     let bytes = if canonical_layout {
         write_file(batch.schema_ref(), std::slice::from_ref(batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap()
     } else {
-        let mut writer = arrow_ipc::writer::FileWriter::try_new(Vec::new(), batch.schema_ref()).unwrap();
+        let mut writer = rtdb_arrow_ipc::writer::FileWriter::try_new(Vec::new(), batch.schema_ref()).unwrap();
         writer.write(batch).unwrap();
         writer.into_inner().unwrap()
     };
     let tail = bytes.len() - 10;
-    let footer = tail - arrow_ipc::reader::read_footer_length(bytes[tail..].try_into().unwrap()).unwrap();
+    let footer = tail - rtdb_arrow_ipc::reader::read_footer_length(bytes[tail..].try_into().unwrap()).unwrap();
     let pages = PageDecoder::from_footer(&bytes[footer..tail], footer as u64, None).unwrap();
     let range = pages.page_range(0).unwrap();
     let range = range.start as usize..range.end as usize;
@@ -541,7 +541,7 @@ fn declare_lengths(bytes: &mut [u8], range: &Range<usize>, pages: &PageDecoder, 
     let (node_at, buffer_at) = {
         let block = &bytes[range.clone()];
         let (header, _) = block_message(pages.block(0).unwrap(), block).unwrap();
-        let batch = arrow_ipc::root_as_message(&block[header]).unwrap().header_as_record_batch().unwrap();
+        let batch = rtdb_arrow_ipc::root_as_message(&block[header]).unwrap().header_as_record_batch().unwrap();
         let base = bytes.as_ptr() as usize;
         (node.map(|(index, _)| batch.nodes().unwrap().get(index).0.as_ptr() as usize - base),
          buffer.map(|(index, _)| batch.buffers().unwrap().get(index).0.as_ptr() as usize - base + 8))
@@ -583,7 +583,7 @@ fn pages_declaring_short_buffers_or_mismatched_children_fail_to_decode() {
 #[test]
 fn ipc_file_pages_lend_retained_blocks_at_every_eight_byte_alignment() {
     use arrow_array::Int64Array;
-    use arrow_ipc::{MetadataVersion, writer::{FileWriter, IpcWriteOptions}};
+    use rtdb_arrow_ipc::{MetadataVersion, writer::{FileWriter, IpcWriteOptions}};
 
     struct Aligned(Buffer);
     impl AsRef<[u8]> for Aligned {
@@ -598,7 +598,7 @@ fn ipc_file_pages_lend_retained_blocks_at_every_eight_byte_alignment() {
     writer.write(&expected).unwrap();
     let file = writer.into_inner().unwrap();
     let tail = file.len() - 10;
-    let footer = tail - arrow_ipc::reader::read_footer_length(file[tail..].try_into().unwrap()).unwrap();
+    let footer = tail - rtdb_arrow_ipc::reader::read_footer_length(file[tail..].try_into().unwrap()).unwrap();
     let pages = PageDecoder::from_footer(&file[footer..tail], footer as u64, None).unwrap();
     let range = pages.page_range(0).unwrap();
     for shift in 0..16 {
@@ -639,7 +639,7 @@ fn allocated_beside(batch: &RecordBatch, block: Range<*const u8>) -> usize {
 #[test]
 fn the_bound_of_a_page_covers_its_decoding_wherever_its_bytes_lie_and_stays_near_their_size() {
     use arrow_array::{Decimal128Array, Int64Array, StringArray};
-    use arrow_ipc::{MetadataVersion, writer::FileWriter};
+    use rtdb_arrow_ipc::{MetadataVersion, writer::FileWriter};
 
     struct Aligned(Buffer);
     impl AsRef<[u8]> for Aligned {
@@ -657,7 +657,7 @@ fn the_bound_of_a_page_covers_its_decoding_wherever_its_bytes_lie_and_stays_near
         writer.write(&expected).unwrap();
         let file = writer.into_inner().unwrap();
         let tail = file.len() - 10;
-        let footer = tail - arrow_ipc::reader::read_footer_length(file[tail..].try_into().unwrap()).unwrap();
+        let footer = tail - rtdb_arrow_ipc::reader::read_footer_length(file[tail..].try_into().unwrap()).unwrap();
         let pages = PageDecoder::from_footer(&file[footer..tail], footer as u64, None).unwrap();
         let range = pages.page_range(0).unwrap();
         let block = &file[range.start as usize..range.end as usize];
@@ -696,7 +696,7 @@ fn ipc_file_pages_decode_dense_unions_from_unaligned_ranges() {
         Arc::new(Int64Array::from(vec![7, -4])), Arc::new(StringArray::from(vec!["hello"])),
     ]).unwrap();
     let expected = RecordBatch::try_from_iter([("value", Arc::new(union) as ArrayRef)]).unwrap();
-    let mut writer = arrow_ipc::writer::FileWriter::try_new(Vec::new(), expected.schema_ref()).unwrap();
+    let mut writer = rtdb_arrow_ipc::writer::FileWriter::try_new(Vec::new(), expected.schema_ref()).unwrap();
     writer.write(&expected).unwrap();
     let standard = writer.into_inner().unwrap();
     let classic = write_file(expected.schema_ref(), std::slice::from_ref(&expected), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
@@ -746,7 +746,7 @@ fn ipc_file_decodes_dense_union_dictionaries_from_unaligned_buffers() {
     ]).unwrap();
     let dictionary = DictionaryArray::try_new(Int8Array::from(vec![1, 2, 0, 1]), Arc::new(values)).unwrap();
     let expected = RecordBatch::try_from_iter([("value", Arc::new(dictionary) as ArrayRef)]).unwrap();
-    let mut writer = arrow_ipc::writer::FileWriter::try_new(Vec::new(), expected.schema_ref()).unwrap();
+    let mut writer = rtdb_arrow_ipc::writer::FileWriter::try_new(Vec::new(), expected.schema_ref()).unwrap();
     writer.write(&expected).unwrap();
     let bytes = writer.into_inner().unwrap();
 
@@ -874,7 +874,7 @@ fn owned_stream_frames_hold_only_the_wire_for_live_dictionary_generations() {
 #[test]
 fn owned_stream_delta_dictionaries_leave_earlier_pages_unchanged() {
     use arrow_array::{DictionaryArray, Int32Array, StringArray, types::Int32Type};
-    use arrow_ipc::writer::DictionaryHandling;
+    use rtdb_arrow_ipc::writer::DictionaryHandling;
 
     let dictionary_page = |keys: Vec<i32>, values: Vec<&str>| {
         let dictionary = DictionaryArray::<Int32Type>::try_new(Int32Array::from(keys), Arc::new(StringArray::from(values))).unwrap();
@@ -926,7 +926,7 @@ fn complete_stream_reports_late_framing_errors_when_its_frame_cache_cannot_be_fu
 #[test]
 fn a_buffer_with_a_negative_number_is_refused_before_its_prefix_is_read() {
     for (offset, length) in [(-8, 16), (8, -16), (i64::MIN, 0)] {
-        let buffer = arrow_ipc::Buffer::new(offset, length);
+        let buffer = rtdb_arrow_ipc::Buffer::new(offset, length);
         let error = decoded_buffer_span(&buffer, 64, true, |_| panic!("no prefix is read")).unwrap_err();
         assert_eq!(error.message.as_deref(), Some("An Arrow buffer states a negative offset or length, or one too large to address"));
     }
@@ -937,7 +937,7 @@ fn owned_stream_rejects_lz4_output_larger_than_its_declared_buffer() {
     use arrow_array::Int64Array;
 
     let batch = RecordBatch::try_from_iter([("n", Arc::new(Int64Array::from(vec![7; 4096])) as ArrayRef)]).unwrap();
-    let options = IpcWriteOptions::default().try_with_compression(Some(arrow_ipc::CompressionType::LZ4_FRAME)).unwrap();
+    let options = IpcWriteOptions::default().try_with_compression(Some(rtdb_arrow_ipc::CompressionType::LZ4_FRAME)).unwrap();
     let mut bytes = write_arrow_stream(batch.schema_ref(), std::slice::from_ref(&batch), options, &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
     let start = {
         let mut position = 0;
@@ -977,7 +977,7 @@ fn owned_stream_compressed_batches_fund_decoded_buffers_and_release_on_drop() {
     use arrow_array::Int64Array;
 
     let batch = RecordBatch::try_from_iter([("n", Arc::new(Int64Array::from(vec![42; 512])) as ArrayRef)]).unwrap();
-    let options = IpcWriteOptions::default().try_with_compression(Some(arrow_ipc::CompressionType::ZSTD)).unwrap();
+    let options = IpcWriteOptions::default().try_with_compression(Some(rtdb_arrow_ipc::CompressionType::ZSTD)).unwrap();
     let bytes = write_arrow_stream(batch.schema_ref(), std::slice::from_ref(&batch), options, &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
     let memory = MemoryBudget::new(4 << 20);
     let stream = OwnedStream::read(&bytes, &memory).unwrap();
@@ -991,7 +991,7 @@ fn owned_stream_compressed_batches_fund_decoded_buffers_and_release_on_drop() {
 #[test]
 fn funded_encoder_messages_match_the_flight_encoder_byte_for_byte() {
     use arrow_array::{Int64Array, builder::StringDictionaryBuilder, types::Int32Type};
-    use arrow_ipc::{
+    use rtdb_arrow_ipc::{
         MetadataVersion,
         writer::{CompressionContext, DictionaryTracker, IpcDataGenerator, write_message},
     };

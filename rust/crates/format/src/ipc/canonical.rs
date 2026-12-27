@@ -14,7 +14,7 @@ use arrow_array::{
 };
 use arrow_buffer::{ArrowNativeType, BooleanBuffer, Buffer};
 use arrow_data::{ArrayData, BufferSpec};
-use arrow_ipc::MessageHeader;
+use rtdb_arrow_ipc::MessageHeader;
 use arrow_schema::{ArrowError, DataType, Field, IntervalUnit, Schema, TimeUnit, UnionMode};
 use flatbuffers::{FlatBufferBuilder, ForwardsUOffset, UnionWIPOffset, Vector, WIPOffset};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
@@ -27,7 +27,7 @@ use rtdb_value::extension::{EXTENSION_METADATA_KEY, EXTENSION_NAME_KEY};
 
 use super::{buffer_of, canonical_step, child_of, column_shape::ColumnShape, invalid, patch_room::stores_bitmap, slice_rules::{cleaned_last_byte, moved_offset}, zeros};
 
-const VERSION: i16 = arrow_ipc::MetadataVersion::V5.0;
+const VERSION: i16 = rtdb_arrow_ipc::MetadataVersion::V5.0;
 pub(super) const FILE_MAGIC: &[u8; 6] = b"ARROW1";
 pub(super) use rtdb_columnar::ipc::framing::END_OF_STREAM as EOS_MARKER;
 use rtdb_columnar::ipc::{framing::MessagePrefix, message_frame::placed_buffer, message_place::refilled_metadata};
@@ -117,7 +117,7 @@ pub(super) struct FileWriter<W> {
     sink: W,
     schema: Schema,
     position: u64,
-    blocks: Vec<arrow_ipc::Block>,
+    blocks: Vec<rtdb_arrow_ipc::Block>,
     body: Body,
 }
 
@@ -172,7 +172,7 @@ impl<W: Write> FileWriter<W> {
         let body_u64 = u64::try_from(body_length).map_err(invalid)?;
         self.position = canonical_step::next_file_position(self.position, meta_u64, body_u64)
             .ok_or_else(|| invalid("Arrow file length exceeds the format"))?;
-        self.blocks.push(arrow_ipc::Block::new(offset, metadata_length, body_length));
+        self.blocks.push(rtdb_arrow_ipc::Block::new(offset, metadata_length, body_length));
         Ok(())
     }
 
@@ -269,8 +269,8 @@ pub(super) fn message(
     header: WIPOffset<UnionWIPOffset>,
     body: i64,
 ) -> Vec<u8> {
-    let mut table = arrow_ipc::MessageBuilder::new(&mut builder);
-    table.add_version(arrow_ipc::MetadataVersion(version));
+    let mut table = rtdb_arrow_ipc::MessageBuilder::new(&mut builder);
+    table.add_version(rtdb_arrow_ipc::MetadataVersion(version));
     table.add_header_type(header_type);
     table.add_bodyLength(body);
     table.add_header(header);
@@ -312,7 +312,7 @@ fn validate_schema(schema: &Schema) -> Result<()> {
 fn encode_schema<'b>(
     builder: &mut FlatBufferBuilder<'b>,
     schema: &Schema,
-) -> Result<WIPOffset<arrow_ipc::Schema<'b>>> {
+) -> Result<WIPOffset<rtdb_arrow_ipc::Schema<'b>>> {
     let fields = schema
         .fields()
         .iter()
@@ -320,23 +320,23 @@ fn encode_schema<'b>(
         .collect::<Result<Vec<_>>>()?;
     let fields = builder.create_vector(&fields);
     let metadata = key_values(builder, schema.metadata(), false);
-    let mut table = arrow_ipc::SchemaBuilder::new(builder);
-    table.add_endianness(arrow_ipc::Endianness::Little);
+    let mut table = rtdb_arrow_ipc::SchemaBuilder::new(builder);
+    table.add_endianness(rtdb_arrow_ipc::Endianness::Little);
     table.add_fields(fields);
     table.add_custom_metadata(metadata);
     Ok(table.finish())
 }
 
-fn file_footer(schema: &Schema, blocks: &[arrow_ipc::Block]) -> Result<Vec<u8>> {
+fn file_footer(schema: &Schema, blocks: &[rtdb_arrow_ipc::Block]) -> Result<Vec<u8>> {
     let mut builder = FlatBufferBuilder::new();
     let schema = encode_schema(&mut builder, schema)?;
-    let dictionaries = builder.create_vector::<arrow_ipc::Block>(&[]);
+    let dictionaries = builder.create_vector::<rtdb_arrow_ipc::Block>(&[]);
     let batches = builder.create_vector(blocks);
-    let mut table = arrow_ipc::FooterBuilder::new(&mut builder);
+    let mut table = rtdb_arrow_ipc::FooterBuilder::new(&mut builder);
     table.add_schema(schema);
     table.add_dictionaries(dictionaries);
     table.add_recordBatches(batches);
-    table.add_version(arrow_ipc::MetadataVersion::V5);
+    table.add_version(rtdb_arrow_ipc::MetadataVersion::V5);
     let root = table.finish();
     builder.finish(root, None);
     Ok(builder.finished_data().to_vec())
@@ -365,7 +365,7 @@ fn key_values<'b>(
     builder: &mut FlatBufferBuilder<'b>,
     metadata: &std::collections::HashMap<String, String>,
     field: bool,
-) -> WIPOffset<Vector<'b, ForwardsUOffset<arrow_ipc::KeyValue<'b>>>> {
+) -> WIPOffset<Vector<'b, ForwardsUOffset<rtdb_arrow_ipc::KeyValue<'b>>>> {
     fn rank(key: &str) -> (u8, &str) {
         let group = canonical_step::metadata_key_group(key == EXTENSION_NAME_KEY, key == EXTENSION_METADATA_KEY);
         (group, key)
@@ -379,7 +379,7 @@ fn key_values<'b>(
         .map(|(key, value)| {
             let key = builder.create_string(key);
             let value = builder.create_string(value);
-            let mut table = arrow_ipc::KeyValueBuilder::new(builder);
+            let mut table = rtdb_arrow_ipc::KeyValueBuilder::new(builder);
             table.add_key(key);
             table.add_value(value);
             table.finish()
@@ -391,7 +391,7 @@ fn key_values<'b>(
 fn encode_field<'b>(
     builder: &mut FlatBufferBuilder<'b>,
     field: &Field,
-) -> Result<WIPOffset<arrow_ipc::Field<'b>>> {
+) -> Result<WIPOffset<rtdb_arrow_ipc::Field<'b>>> {
     let name = builder.create_string(field.name());
     let (type_type, ty) = encode_type(builder, field)?;
     let children = children(field.data_type())
@@ -400,7 +400,7 @@ fn encode_field<'b>(
         .collect::<Result<Vec<_>>>()?;
     let children = builder.create_vector(&children);
     let metadata = key_values(builder, field.metadata(), true);
-    let mut table = arrow_ipc::FieldBuilder::new(builder);
+    let mut table = rtdb_arrow_ipc::FieldBuilder::new(builder);
     table.add_name(name);
     table.add_nullable(field.is_nullable());
     table.add_type_type(type_type);
@@ -410,12 +410,12 @@ fn encode_field<'b>(
     Ok(table.finish())
 }
 
-fn ipc_time_unit(unit: &TimeUnit) -> arrow_ipc::TimeUnit {
+fn ipc_time_unit(unit: &TimeUnit) -> rtdb_arrow_ipc::TimeUnit {
     match unit {
-        TimeUnit::Second => arrow_ipc::TimeUnit::SECOND,
-        TimeUnit::Millisecond => arrow_ipc::TimeUnit::MILLISECOND,
-        TimeUnit::Microsecond => arrow_ipc::TimeUnit::MICROSECOND,
-        TimeUnit::Nanosecond => arrow_ipc::TimeUnit::NANOSECOND,
+        TimeUnit::Second => rtdb_arrow_ipc::TimeUnit::SECOND,
+        TimeUnit::Millisecond => rtdb_arrow_ipc::TimeUnit::MILLISECOND,
+        TimeUnit::Microsecond => rtdb_arrow_ipc::TimeUnit::MICROSECOND,
+        TimeUnit::Nanosecond => rtdb_arrow_ipc::TimeUnit::NANOSECOND,
     }
 }
 
@@ -423,20 +423,20 @@ fn encode_int_type<'b>(
     builder: &mut FlatBufferBuilder<'b>,
     width: i32,
     signed: bool,
-) -> (arrow_ipc::Type, WIPOffset<UnionWIPOffset>) {
-    let mut t = arrow_ipc::IntBuilder::new(builder);
+) -> (rtdb_arrow_ipc::Type, WIPOffset<UnionWIPOffset>) {
+    let mut t = rtdb_arrow_ipc::IntBuilder::new(builder);
     t.add_bitWidth(width);
     t.add_is_signed(signed);
-    (arrow_ipc::Type::Int, t.finish().as_union_value())
+    (rtdb_arrow_ipc::Type::Int, t.finish().as_union_value())
 }
 
 fn encode_float_type<'b>(
     builder: &mut FlatBufferBuilder<'b>,
-    precision: arrow_ipc::Precision,
-) -> (arrow_ipc::Type, WIPOffset<UnionWIPOffset>) {
-    let mut t = arrow_ipc::FloatingPointBuilder::new(builder);
+    precision: rtdb_arrow_ipc::Precision,
+) -> (rtdb_arrow_ipc::Type, WIPOffset<UnionWIPOffset>) {
+    let mut t = rtdb_arrow_ipc::FloatingPointBuilder::new(builder);
     t.add_precision(precision);
-    (arrow_ipc::Type::FloatingPoint, t.finish().as_union_value())
+    (rtdb_arrow_ipc::Type::FloatingPoint, t.finish().as_union_value())
 }
 
 fn int_type_spec(data_type: &DataType) -> Option<(i32, bool)> {
@@ -462,12 +462,12 @@ fn unsigned_int_type_spec(data_type: &DataType) -> Option<(i32, bool)> {
 fn encode_numeric_type<'b>(
     builder: &mut FlatBufferBuilder<'b>,
     data_type: &DataType,
-) -> Option<(arrow_ipc::Type, WIPOffset<UnionWIPOffset>)> {
+) -> Option<(rtdb_arrow_ipc::Type, WIPOffset<UnionWIPOffset>)> {
     if let Some((w, s)) = int_type_spec(data_type) { return Some(encode_int_type(builder, w, s)); }
     match data_type {
-        DataType::Float16 => Some(encode_float_type(builder, arrow_ipc::Precision::HALF)),
-        DataType::Float32 => Some(encode_float_type(builder, arrow_ipc::Precision::SINGLE)),
-        DataType::Float64 => Some(encode_float_type(builder, arrow_ipc::Precision::DOUBLE)),
+        DataType::Float16 => Some(encode_float_type(builder, rtdb_arrow_ipc::Precision::HALF)),
+        DataType::Float32 => Some(encode_float_type(builder, rtdb_arrow_ipc::Precision::SINGLE)),
+        DataType::Float64 => Some(encode_float_type(builder, rtdb_arrow_ipc::Precision::DOUBLE)),
         _ => None,
     }
 }
@@ -475,17 +475,17 @@ fn encode_numeric_type<'b>(
 fn encode_simple_or_binary_type<'b>(
     builder: &mut FlatBufferBuilder<'b>,
     data_type: &DataType,
-) -> Option<(arrow_ipc::Type, WIPOffset<UnionWIPOffset>)> {
-    use arrow_ipc::Type;
+) -> Option<(rtdb_arrow_ipc::Type, WIPOffset<UnionWIPOffset>)> {
+    use rtdb_arrow_ipc::Type;
     Some(match data_type {
-        DataType::Null => (Type::Null, arrow_ipc::NullBuilder::new(builder).finish().as_union_value()),
-        DataType::Boolean => (Type::Bool, arrow_ipc::BoolBuilder::new(builder).finish().as_union_value()),
-        DataType::Utf8 => (Type::Utf8, arrow_ipc::Utf8Builder::new(builder).finish().as_union_value()),
-        DataType::LargeUtf8 => (Type::LargeUtf8, arrow_ipc::LargeUtf8Builder::new(builder).finish().as_union_value()),
-        DataType::Binary => (Type::Binary, arrow_ipc::BinaryBuilder::new(builder).finish().as_union_value()),
-        DataType::LargeBinary => (Type::LargeBinary, arrow_ipc::LargeBinaryBuilder::new(builder).finish().as_union_value()),
+        DataType::Null => (Type::Null, rtdb_arrow_ipc::NullBuilder::new(builder).finish().as_union_value()),
+        DataType::Boolean => (Type::Bool, rtdb_arrow_ipc::BoolBuilder::new(builder).finish().as_union_value()),
+        DataType::Utf8 => (Type::Utf8, rtdb_arrow_ipc::Utf8Builder::new(builder).finish().as_union_value()),
+        DataType::LargeUtf8 => (Type::LargeUtf8, rtdb_arrow_ipc::LargeUtf8Builder::new(builder).finish().as_union_value()),
+        DataType::Binary => (Type::Binary, rtdb_arrow_ipc::BinaryBuilder::new(builder).finish().as_union_value()),
+        DataType::LargeBinary => (Type::LargeBinary, rtdb_arrow_ipc::LargeBinaryBuilder::new(builder).finish().as_union_value()),
         DataType::FixedSizeBinary(width) => {
-            let mut t = arrow_ipc::FixedSizeBinaryBuilder::new(builder);
+            let mut t = rtdb_arrow_ipc::FixedSizeBinaryBuilder::new(builder);
             t.add_byteWidth(*width);
             (Type::FixedSizeBinary, t.finish().as_union_value())
         }
@@ -496,37 +496,37 @@ fn encode_simple_or_binary_type<'b>(
 fn encode_date_type<'b>(
     builder: &mut FlatBufferBuilder<'b>,
     is_day: bool,
-) -> (arrow_ipc::Type, WIPOffset<UnionWIPOffset>) {
-    let unit = if is_day { arrow_ipc::DateUnit::DAY } else { arrow_ipc::DateUnit::MILLISECOND };
-    let mut t = arrow_ipc::DateBuilder::new(builder);
+) -> (rtdb_arrow_ipc::Type, WIPOffset<UnionWIPOffset>) {
+    let unit = if is_day { rtdb_arrow_ipc::DateUnit::DAY } else { rtdb_arrow_ipc::DateUnit::MILLISECOND };
+    let mut t = rtdb_arrow_ipc::DateBuilder::new(builder);
     t.add_unit(unit);
-    (arrow_ipc::Type::Date, t.finish().as_union_value())
+    (rtdb_arrow_ipc::Type::Date, t.finish().as_union_value())
 }
 
 fn encode_time_type<'b>(
     builder: &mut FlatBufferBuilder<'b>,
     time: &TimeUnit,
-) -> (arrow_ipc::Type, WIPOffset<UnionWIPOffset>) {
+) -> (rtdb_arrow_ipc::Type, WIPOffset<UnionWIPOffset>) {
     let width = canonical_step::time_bit_width(matches!(time, TimeUnit::Second | TimeUnit::Millisecond));
-    let mut t = arrow_ipc::TimeBuilder::new(builder);
+    let mut t = rtdb_arrow_ipc::TimeBuilder::new(builder);
     t.add_unit(ipc_time_unit(time));
     t.add_bitWidth(width);
-    (arrow_ipc::Type::Time, t.finish().as_union_value())
+    (rtdb_arrow_ipc::Type::Time, t.finish().as_union_value())
 }
 
 fn encode_temporal_type<'b>(
     builder: &mut FlatBufferBuilder<'b>,
     data_type: &DataType,
-) -> Option<(arrow_ipc::Type, WIPOffset<UnionWIPOffset>)> {
+) -> Option<(rtdb_arrow_ipc::Type, WIPOffset<UnionWIPOffset>)> {
     Some(match data_type {
         DataType::Date32 => encode_date_type(builder, true),
         DataType::Date64 => encode_date_type(builder, false),
         DataType::Time32(time) | DataType::Time64(time) => encode_time_type(builder, time),
         DataType::Timestamp(time, zone) => encode_timestamp_type(builder, time, zone.as_deref()),
         DataType::Duration(time) => {
-            let mut t = arrow_ipc::DurationBuilder::new(builder);
+            let mut t = rtdb_arrow_ipc::DurationBuilder::new(builder);
             t.add_unit(ipc_time_unit(time));
-            (arrow_ipc::Type::Duration, t.finish().as_union_value())
+            (rtdb_arrow_ipc::Type::Duration, t.finish().as_union_value())
         }
         DataType::Interval(interval) => encode_interval_type(builder, interval),
         _ => return None,
@@ -537,73 +537,73 @@ fn encode_timestamp_type<'b>(
     builder: &mut FlatBufferBuilder<'b>,
     time: &TimeUnit,
     zone: Option<&str>,
-) -> (arrow_ipc::Type, WIPOffset<UnionWIPOffset>) {
+) -> (rtdb_arrow_ipc::Type, WIPOffset<UnionWIPOffset>) {
     let zone = zone.filter(|z| !z.is_empty()).map(|z| builder.create_string(z));
-    let mut t = arrow_ipc::TimestampBuilder::new(builder);
+    let mut t = rtdb_arrow_ipc::TimestampBuilder::new(builder);
     t.add_unit(ipc_time_unit(time));
     if let Some(zone) = zone { t.add_timezone(zone); }
-    (arrow_ipc::Type::Timestamp, t.finish().as_union_value())
+    (rtdb_arrow_ipc::Type::Timestamp, t.finish().as_union_value())
 }
 
 fn encode_interval_type<'b>(
     builder: &mut FlatBufferBuilder<'b>,
     interval: &IntervalUnit,
-) -> (arrow_ipc::Type, WIPOffset<UnionWIPOffset>) {
+) -> (rtdb_arrow_ipc::Type, WIPOffset<UnionWIPOffset>) {
     let unit = match interval {
-        IntervalUnit::YearMonth => arrow_ipc::IntervalUnit::YEAR_MONTH,
-        IntervalUnit::DayTime => arrow_ipc::IntervalUnit::DAY_TIME,
-        IntervalUnit::MonthDayNano => arrow_ipc::IntervalUnit::MONTH_DAY_NANO,
+        IntervalUnit::YearMonth => rtdb_arrow_ipc::IntervalUnit::YEAR_MONTH,
+        IntervalUnit::DayTime => rtdb_arrow_ipc::IntervalUnit::DAY_TIME,
+        IntervalUnit::MonthDayNano => rtdb_arrow_ipc::IntervalUnit::MONTH_DAY_NANO,
     };
-    let mut t = arrow_ipc::IntervalBuilder::new(builder);
+    let mut t = rtdb_arrow_ipc::IntervalBuilder::new(builder);
     t.add_unit(unit);
-    (arrow_ipc::Type::Interval, t.finish().as_union_value())
+    (rtdb_arrow_ipc::Type::Interval, t.finish().as_union_value())
 }
 
 fn encode_decimal_type<'b>(
     builder: &mut FlatBufferBuilder<'b>,
     field: &Field,
-) -> Result<(arrow_ipc::Type, WIPOffset<UnionWIPOffset>)> {
+) -> Result<(rtdb_arrow_ipc::Type, WIPOffset<UnionWIPOffset>)> {
     let parameters = decimal_field_parameters(field)?
         .ok_or_else(|| invalid("Arrow decimal field has no parameters"))?;
-    let mut t = arrow_ipc::DecimalBuilder::new(builder);
+    let mut t = rtdb_arrow_ipc::DecimalBuilder::new(builder);
     t.add_precision(parameters.precision);
     t.add_scale(parameters.scale);
     t.add_bitWidth(i32::from(parameters.bit_width));
-    Ok((arrow_ipc::Type::Decimal, t.finish().as_union_value()))
+    Ok((rtdb_arrow_ipc::Type::Decimal, t.finish().as_union_value()))
 }
 
 fn encode_union_type<'b>(
     builder: &mut FlatBufferBuilder<'b>,
     fields: &arrow_schema::UnionFields,
     mode: &UnionMode,
-) -> (arrow_ipc::Type, WIPOffset<UnionWIPOffset>) {
+) -> (rtdb_arrow_ipc::Type, WIPOffset<UnionWIPOffset>) {
     let ids: Vec<i32> = fields.iter().map(|(id, _)| i32::from(id)).collect();
     let identity = ids.iter().enumerate().all(|(index, id)| usize::try_from(*id) == Ok(index));
     let ids = (!identity).then(|| builder.create_vector(&ids));
-    let mut t = arrow_ipc::UnionBuilder::new(builder);
+    let mut t = rtdb_arrow_ipc::UnionBuilder::new(builder);
     t.add_mode(match mode {
-        UnionMode::Sparse => arrow_ipc::UnionMode::Sparse,
-        UnionMode::Dense => arrow_ipc::UnionMode::Dense,
+        UnionMode::Sparse => rtdb_arrow_ipc::UnionMode::Sparse,
+        UnionMode::Dense => rtdb_arrow_ipc::UnionMode::Dense,
     });
     if let Some(ids) = ids { t.add_typeIds(ids); }
-    (arrow_ipc::Type::Union, t.finish().as_union_value())
+    (rtdb_arrow_ipc::Type::Union, t.finish().as_union_value())
 }
 
 fn encode_list_or_map_type<'b>(
     builder: &mut FlatBufferBuilder<'b>,
     data_type: &DataType,
-) -> Option<(arrow_ipc::Type, WIPOffset<UnionWIPOffset>)> {
-    use arrow_ipc::Type;
+) -> Option<(rtdb_arrow_ipc::Type, WIPOffset<UnionWIPOffset>)> {
+    use rtdb_arrow_ipc::Type;
     Some(match data_type {
-        DataType::List(_) => (Type::List, arrow_ipc::ListBuilder::new(builder).finish().as_union_value()),
-        DataType::LargeList(_) => (Type::LargeList, arrow_ipc::LargeListBuilder::new(builder).finish().as_union_value()),
+        DataType::List(_) => (Type::List, rtdb_arrow_ipc::ListBuilder::new(builder).finish().as_union_value()),
+        DataType::LargeList(_) => (Type::LargeList, rtdb_arrow_ipc::LargeListBuilder::new(builder).finish().as_union_value()),
         DataType::FixedSizeList(_, size) => {
-            let mut t = arrow_ipc::FixedSizeListBuilder::new(builder);
+            let mut t = rtdb_arrow_ipc::FixedSizeListBuilder::new(builder);
             t.add_listSize(*size);
             (Type::FixedSizeList, t.finish().as_union_value())
         }
         DataType::Map(_, sorted) => {
-            let mut t = arrow_ipc::MapBuilder::new(builder);
+            let mut t = rtdb_arrow_ipc::MapBuilder::new(builder);
             t.add_keysSorted(*sorted);
             (Type::Map, t.finish().as_union_value())
         }
@@ -614,16 +614,16 @@ fn encode_list_or_map_type<'b>(
 fn encode_nested_type<'b>(
     builder: &mut FlatBufferBuilder<'b>,
     data_type: &DataType,
-) -> Option<(arrow_ipc::Type, WIPOffset<UnionWIPOffset>)> {
+) -> Option<(rtdb_arrow_ipc::Type, WIPOffset<UnionWIPOffset>)> {
     if let Some(res) = encode_list_or_map_type(builder, data_type) { return Some(res); }
-    use arrow_ipc::Type;
+    use rtdb_arrow_ipc::Type;
     Some(match data_type {
-        DataType::Struct(_) => (Type::Struct_, arrow_ipc::Struct_Builder::new(builder).finish().as_union_value()),
+        DataType::Struct(_) => (Type::Struct_, rtdb_arrow_ipc::Struct_Builder::new(builder).finish().as_union_value()),
         DataType::Union(fields, mode) => encode_union_type(builder, fields, mode),
         DataType::RunEndEncoded(ends, _)
             if matches!(ends.data_type(), DataType::Int16 | DataType::Int32 | DataType::Int64) =>
         {
-            (Type::RunEndEncoded, arrow_ipc::RunEndEncodedBuilder::new(builder).finish().as_union_value())
+            (Type::RunEndEncoded, rtdb_arrow_ipc::RunEndEncodedBuilder::new(builder).finish().as_union_value())
         }
         _ => return None,
     })
@@ -632,7 +632,7 @@ fn encode_nested_type<'b>(
 fn encode_type<'b>(
     builder: &mut FlatBufferBuilder<'b>,
     field: &Field,
-) -> Result<(arrow_ipc::Type, WIPOffset<UnionWIPOffset>)> {
+) -> Result<(rtdb_arrow_ipc::Type, WIPOffset<UnionWIPOffset>)> {
     let dt = field.data_type();
     if let Some(res) = encode_numeric_type(builder, dt) { return Ok(res); }
     if let Some(res) = encode_simple_or_binary_type(builder, dt) { return Ok(res); }
@@ -673,8 +673,8 @@ impl Part {
 /// A batch's nodes and body buffers, reused across pages.
 #[derive(Default)]
 struct Body {
-    nodes: Vec<arrow_ipc::FieldNode>,
-    buffers: Vec<arrow_ipc::Buffer>,
+    nodes: Vec<rtdb_arrow_ipc::FieldNode>,
+    buffers: Vec<rtdb_arrow_ipc::Buffer>,
     parts: Vec<Part>,
     length: i64,
     /// What the copies that the parts lend were charged.
@@ -703,7 +703,7 @@ impl Body {
     fn push(&mut self, part: Part) -> Result<()> {
         let (length, next) = placed_buffer(self.length, part.len(), 8)
             .ok_or_else(|| invalid("Arrow body length exceeds the format"))?;
-        self.buffers.push(arrow_ipc::Buffer::new(self.length, length));
+        self.buffers.push(rtdb_arrow_ipc::Buffer::new(self.length, length));
         self.length = next;
         self.parts.push(part);
         Ok(())
@@ -714,7 +714,7 @@ impl Body {
         let length = i64::try_from(rows).map_err(invalid)?;
         let unmarked = ColumnShape::of(data.data_type())?.nulls_without_bitmap(rows);
         let nulls = i64::try_from(unmarked.unwrap_or(null_count)).map_err(invalid)?;
-        self.nodes.push(arrow_ipc::FieldNode::new(length, nulls));
+        self.nodes.push(rtdb_arrow_ipc::FieldNode::new(length, nulls));
         if unmarked.is_none() {
             let gains_nulls = crate::event::EVIDENCE_FIELDS.contains(&field.name().as_str());
             let part = match data.nulls() {
@@ -845,7 +845,7 @@ impl Body {
         let mut builder = FlatBufferBuilder::new();
         let buffers = builder.create_vector(&self.buffers);
         let nodes = builder.create_vector(&self.nodes);
-        let mut table = arrow_ipc::RecordBatchBuilder::new(&mut builder);
+        let mut table = rtdb_arrow_ipc::RecordBatchBuilder::new(&mut builder);
         table.add_length(i64::try_from(rows).map_err(invalid)?);
         table.add_nodes(nodes);
         table.add_buffers(buffers);

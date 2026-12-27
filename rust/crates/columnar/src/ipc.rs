@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use arrow_array::ArrayRef;
 use arrow_buffer::{Buffer, MutableBuffer};
-use arrow_ipc::reader::{
+use rtdb_arrow_ipc::reader::{
     BufferAllocator, read_dictionary_values_funded, read_record_batch_funded,
 };
 use arrow_schema::{ArrowError, Schema, SchemaRef};
@@ -30,7 +30,7 @@ use ipc_step::Request;
 // `charge_step` counts and aligns by these blocks.
 const _: () = assert!(size_of::<AlignedBlock64>() == charge_step::BLOCK && align_of::<AlignedBlock64>() == charge_step::BLOCK);
 
-/// Funded [`BufferAllocator`] for `arrow-ipc` decoding.
+/// Funded [`BufferAllocator`] for `rtdb-arrow-ipc` decoding.
 ///
 /// Every decompressed, realigned, or synthesized empty buffer is allocated in 64-byte aligned
 /// `BudgetAlloc`-backed blocks, charged before bytes are written, and frozen into an
@@ -155,11 +155,11 @@ fn decode_refusal(allocator: &mut FundedIpcAllocator, error: ArrowError) -> Anom
 pub fn decode_funded_record_batch(
     body: &Buffer,
     body_owner: Option<&Arc<FundedAllocation>>,
-    batch: arrow_ipc::RecordBatch<'_>,
+    batch: rtdb_arrow_ipc::RecordBatch<'_>,
     schema: SchemaRef,
     dictionaries: &BTreeMap<i64, FundedColumn>,
     projection: Option<&[usize]>,
-    metadata: &arrow_ipc::MetadataVersion,
+    metadata: &rtdb_arrow_ipc::MetadataVersion,
     budget: &Arc<MemoryBudget>,
     custody: Option<Arc<dyn FundedCustody>>,
 ) -> Result<FundedBatch> {
@@ -183,10 +183,10 @@ pub fn decode_funded_record_batch(
 pub fn decode_funded_dictionary_values(
     body: &Buffer,
     body_owner: Option<&Arc<FundedAllocation>>,
-    batch: arrow_ipc::DictionaryBatch<'_>,
+    batch: rtdb_arrow_ipc::DictionaryBatch<'_>,
     schema: &Schema,
     dictionaries: &BTreeMap<i64, FundedColumn>,
-    metadata: &arrow_ipc::MetadataVersion,
+    metadata: &rtdb_arrow_ipc::MetadataVersion,
     budget: &Arc<MemoryBudget>,
     custody: Option<Arc<dyn FundedCustody>>,
 ) -> Result<FundedColumn> {

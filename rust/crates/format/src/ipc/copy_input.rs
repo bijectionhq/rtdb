@@ -66,7 +66,7 @@ where
     let mut bytes = vec![0; size];
     file.seek(SeekFrom::Start(start)).map_err(read_error)?;
     file.read_exact(&mut bytes).map_err(read_error)?;
-    let footer = arrow_ipc::root_as_footer(&bytes).map_err(read_error)?;
+    let footer = rtdb_arrow_ipc::root_as_footer(&bytes).map_err(read_error)?;
     let footer_bytes = copy_metadata(size, 0).ok_or(CopyInputError::Framing("Arrow footer overflow"))?;
     bound = summed(bound.with(footer_bytes, false))?;
     validate_decimal_metadata(footer.schema().ok_or(CopyInputError::Framing("Arrow footer has no schema"))?)?;
@@ -118,7 +118,7 @@ fn message_allocation<R: Read + Seek>(
     reader: &mut R,
     end: u64,
     memory: &Arc<MemoryBudget>,
-    inspect: &mut impl FnMut(&mut R, &MessagePrefix, &[u8], Option<&arrow_ipc::Message<'_>>),
+    inspect: &mut impl FnMut(&mut R, &MessagePrefix, &[u8], Option<&rtdb_arrow_ipc::Message<'_>>),
 ) -> Result<Option<(bool, usize)>> {
     let offset = reader.stream_position().map_err(read_error)?;
     if offset == end { return Ok(None); }
@@ -132,7 +132,7 @@ fn message_allocation<R: Read + Seek>(
     let _metadata = memory.reserve(copy_metadata(length, 8192).ok_or(CopyInputError::Framing("IPC metadata allocation overflow"))?)?;
     let mut metadata = vec![0; length];
     reader.read_exact(&mut metadata).map_err(read_error)?;
-    let message = arrow_ipc::root_as_message(&metadata).map_err(read_error)?;
+    let message = rtdb_arrow_ipc::root_as_message(&metadata).map_err(read_error)?;
     if let Some(schema) = message.header_as_schema() { validate_decimal_metadata(schema)?; }
     let body = reader.stream_position().map_err(read_error)?;
     let body_length = u64::try_from(message.bodyLength()).map_err(read_error)?;

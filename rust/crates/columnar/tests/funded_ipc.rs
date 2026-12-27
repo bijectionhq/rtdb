@@ -3,8 +3,8 @@ use std::sync::Arc;
 
 use arrow_array::{ArrayRef, Int64Array, RecordBatch, StringArray};
 use arrow_array::types::Int32Type;
-use arrow_ipc::CompressionType;
-use arrow_ipc::writer::{
+use rtdb_arrow_ipc::CompressionType;
+use rtdb_arrow_ipc::writer::{
     CompressionContext, DictionaryTracker, EncodedData, IpcDataGenerator, IpcWriteOptions,
 };
 use arrow_schema::{DataType, Field, Schema};
@@ -71,7 +71,7 @@ fn uncompressed_ipc_decode_stays_zero_copy_on_body_owner() {
     let body_bytes = body_owner.charged_bytes();
     assert_eq!(budget.used_bytes(), body_bytes);
 
-    let message = arrow_ipc::root_as_message(&encoded.ipc_message).unwrap();
+    let message = rtdb_arrow_ipc::root_as_message(&encoded.ipc_message).unwrap();
     let ipc_batch = message.header_as_record_batch().unwrap();
     let decoded = decode_funded_record_batch(
         &body,
@@ -105,7 +105,7 @@ fn compressed_ipc_decode_funds_lz4_and_zstd_directly_and_releases_on_projection(
 
         let (body, body_owner) =
             copy_into_funded_ipc_body(&encoded.arrow_data, &budget, None).unwrap();
-        let message = arrow_ipc::root_as_message(&encoded.ipc_message).unwrap();
+        let message = rtdb_arrow_ipc::root_as_message(&encoded.ipc_message).unwrap();
         let ipc_batch = message.header_as_record_batch().unwrap();
         let decoded = decode_funded_record_batch(
             &body,
@@ -152,7 +152,7 @@ fn misaligned_ipc_body_realigns_through_funded_allocator() {
     let misaligned = padded_body.slice(1);
     assert_ne!(misaligned.as_ptr().align_offset(std::mem::align_of::<i64>()), 0);
 
-    let message = arrow_ipc::root_as_message(&encoded.ipc_message).unwrap();
+    let message = rtdb_arrow_ipc::root_as_message(&encoded.ipc_message).unwrap();
     let ipc_batch = message.header_as_record_batch().unwrap();
     let decoded = decode_funded_record_batch(
         &misaligned,
@@ -193,7 +193,7 @@ fn tight_budget_refuses_compressed_ipc_decode_with_budget_exceeded() {
         copy_into_funded_ipc_body(&encoded.arrow_data, &body_budget, None).unwrap();
 
     let tight_budget = MemoryBudget::new(128);
-    let message = arrow_ipc::root_as_message(&encoded.ipc_message).unwrap();
+    let message = rtdb_arrow_ipc::root_as_message(&encoded.ipc_message).unwrap();
     let ipc_batch = message.header_as_record_batch().unwrap();
     let err = decode_funded_record_batch(
         &body,
@@ -235,7 +235,7 @@ fn funded_dictionary_and_record_batch_decode_attribute_owners_cleanly() {
 
     for frame in &dict_frames {
         let (body, owner) = copy_into_funded_ipc_body(&frame.arrow_data, &budget, None).unwrap();
-        let message = arrow_ipc::root_as_message(&frame.ipc_message).unwrap();
+        let message = rtdb_arrow_ipc::root_as_message(&frame.ipc_message).unwrap();
         let dict_batch = message.header_as_dictionary_batch().unwrap();
         let id = dict_batch.id();
         let col = decode_funded_dictionary_values(
@@ -254,7 +254,7 @@ fn funded_dictionary_and_record_batch_decode_attribute_owners_cleanly() {
 
     let (body, owner) =
         copy_into_funded_ipc_body(&record_frame.arrow_data, &budget, None).unwrap();
-    let message = arrow_ipc::root_as_message(&record_frame.ipc_message).unwrap();
+    let message = rtdb_arrow_ipc::root_as_message(&record_frame.ipc_message).unwrap();
     let ipc_batch = message.header_as_record_batch().unwrap();
     let decoded = decode_funded_record_batch(
         &body,

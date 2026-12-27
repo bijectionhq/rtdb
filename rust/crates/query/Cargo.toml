@@ -75,7 +75,7 @@ tracing.workspace = true
 rtdb-query = { path = ".", features = ["test-support"] }
 rtdb-fold-persisted = { workspace = true, features = ["test-support"] }
 rtdb-layout.workspace = true
-arrow-ipc.workspace = true
+rtdb-arrow-ipc.workspace = true
 rtdb-read-tiers.workspace = true
 serde.workspace = true
 serde_json.workspace = true

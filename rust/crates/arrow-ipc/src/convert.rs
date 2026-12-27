@@ -17,6 +17,8 @@
 
 //! Utilities for converting between IPC types and native Arrow types
 
+#![allow(clippy::disallowed_types, reason = "Arrow's metadata type; its keys are sorted before they are written")]
+
 use arrow_buffer::Buffer;
 use arrow_schema::*;
 use core::panic;
@@ -39,9 +41,9 @@ use DataType::*;
 ///
 /// # Example
 /// ```
-/// # use arrow_ipc::convert::{fb_to_schema, IpcSchemaEncoder};
-/// # use arrow_ipc::root_as_schema;
-/// # use arrow_ipc::writer::DictionaryTracker;
+/// # use rtdb_arrow_ipc::convert::{fb_to_schema, IpcSchemaEncoder};
+/// # use rtdb_arrow_ipc::root_as_schema;
+/// # use rtdb_arrow_ipc::writer::DictionaryTracker;
 /// # use arrow_schema::{DataType, Field, Schema};
 /// // given an arrow schema to serialize
 /// let schema = Schema::new(vec![

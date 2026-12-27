@@ -1,7 +1,7 @@
 use std::{collections::BTreeMap, sync::Arc};
 
 use arrow_buffer::Buffer;
-use arrow_ipc::{DictionaryBatch, MetadataVersion};
+use rtdb_arrow_ipc::{DictionaryBatch, MetadataVersion};
 use arrow_schema::{DataType, Field, Schema};
 use bytes::Bytes;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};

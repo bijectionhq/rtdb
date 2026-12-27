@@ -6,7 +6,6 @@ members = ["filesystem-observer"]
 
 [patch.crates-io]
 arrow-data = { path = "../rust/vendor/arrow-data" }
-arrow-ipc = { path = "../rust/vendor/arrow-ipc" }
 rustls = { path = "../rust/vendor/rustls" }
 
 [profile.release]

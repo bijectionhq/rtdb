@@ -17,7 +17,7 @@ rtdb-budget.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
 arrow-array.workspace = true
 arrow-schema.workspace = true
-arrow-ipc.workspace = true
+rtdb-arrow-ipc.workspace = true
 arrow-buffer.workspace = true
 arrow-data.workspace = true
 arrow-select.workspace = true

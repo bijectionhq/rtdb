@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use arrow_array::{Array, ArrayRef, Int32Array, Int64Array, ListArray, RecordBatch, RunArray, StringViewArray, StructArray, builder::StringDictionaryBuilder, types::{Int8Type, Int32Type, Int64Type}};
 use arrow_buffer::NullBuffer;
-use arrow_ipc::{CompressionType, writer::IpcWriteOptions};
+use rtdb_arrow_ipc::{CompressionType, writer::IpcWriteOptions};
 use arrow_schema::{Field, Schema};
 use rtdb_value::{logical::{LogicalType, ScalarType}, value::Value};
 use crate::ipc;
@@ -35,7 +35,7 @@ fn replace_null_counts(mut bytes: Vec<u8>, count: i64) -> Vec<u8> {
         if length == -1 { length = i32::from_le_bytes(bytes[position..position + 4].try_into().unwrap()); position += 4; }
         if length == 0 { break; }
         let end = position + length as usize;
-        let message = arrow_ipc::root_as_message(&bytes[position..end]).unwrap();
+        let message = rtdb_arrow_ipc::root_as_message(&bytes[position..end]).unwrap();
         if let Some(batch) = message.header_as_record_batch().or_else(|| message.header_as_dictionary_batch().and_then(|dictionary| dictionary.data())) {
             for node in batch.nodes().unwrap() { patches.push(node.0.as_ptr() as usize - bytes.as_ptr() as usize + 8); }
         }
@@ -72,14 +72,14 @@ fn null_counts_below_the_unknown_sentinel_remain_invalid() {
 
 #[test]
 fn a_compressed_validity_that_states_an_impossible_length_is_refused() {
-    use arrow_ipc::writer::{CompressionContext, DictionaryTracker, IpcDataGenerator};
+    use rtdb_arrow_ipc::writer::{CompressionContext, DictionaryTracker, IpcDataGenerator};
     let array: ArrayRef = Arc::new(Int64Array::from(vec![Some(1), None, Some(3), None]));
     let schema = Arc::new(Schema::new(vec![Field::new("value", array.data_type().clone(), true)]));
     let batch = RecordBatch::try_new(Arc::clone(&schema), vec![array]).unwrap();
     for codec in [CompressionType::LZ4_FRAME, CompressionType::ZSTD] {
         let options = IpcWriteOptions::default().try_with_compression(Some(codec)).unwrap();
         let (_, mut encoded) = IpcDataGenerator::default().encode(&batch, &mut DictionaryTracker::new(false), &options, &mut CompressionContext::default()).unwrap();
-        let message = arrow_ipc::root_as_message(&encoded.ipc_message).unwrap();
+        let message = rtdb_arrow_ipc::root_as_message(&encoded.ipc_message).unwrap();
         let record = message.header_as_record_batch().unwrap();
         let node = record.nodes().unwrap().get(0);
         let count_at = node.0.as_ptr() as usize - encoded.ipc_message.as_ptr() as usize + 8;
@@ -94,14 +94,14 @@ fn a_compressed_validity_that_states_an_impossible_length_is_refused() {
 fn zero_length_compressed_validity_represents_an_omitted_bitmap() {
     use std::collections::HashMap;
     use arrow_buffer::Buffer;
-    use arrow_ipc::writer::{CompressionContext, DictionaryTracker, IpcDataGenerator};
+    use rtdb_arrow_ipc::writer::{CompressionContext, DictionaryTracker, IpcDataGenerator};
     let array: ArrayRef = Arc::new(Int64Array::from(vec![Some(1), None, Some(3), None]));
     let schema = Arc::new(Schema::new(vec![Field::new("value", array.data_type().clone(), true)]));
     let batch = RecordBatch::try_new(Arc::clone(&schema), vec![array]).unwrap();
     for codec in [CompressionType::LZ4_FRAME, CompressionType::ZSTD] {
         let options = IpcWriteOptions::default().try_with_compression(Some(codec)).unwrap();
         let (_, mut encoded) = IpcDataGenerator::default().encode(&batch, &mut DictionaryTracker::new(false), &options, &mut CompressionContext::default()).unwrap();
-        let message = arrow_ipc::root_as_message(&encoded.ipc_message).unwrap();
+        let message = rtdb_arrow_ipc::root_as_message(&encoded.ipc_message).unwrap();
         let record = message.header_as_record_batch().unwrap();
         let node = record.nodes().unwrap().get(0);
         let count_at = node.0.as_ptr() as usize - encoded.ipc_message.as_ptr() as usize + 8;
@@ -109,8 +109,8 @@ fn zero_length_compressed_validity_represents_an_omitted_bitmap() {
         encoded.ipc_message[count_at..count_at + 8].copy_from_slice(&(-1i64).to_le_bytes());
         encoded.arrow_data[validity_at..validity_at + 8].copy_from_slice(&0i64.to_le_bytes());
         super::normalize(&mut encoded.ipc_message, &encoded.arrow_data, &schema).unwrap();
-        let message = arrow_ipc::root_as_message(&encoded.ipc_message).unwrap();
-        let decoded = arrow_ipc::reader::read_record_batch(&Buffer::from(encoded.arrow_data), message.header_as_record_batch().unwrap(), Arc::clone(&schema), &HashMap::new(), None, &message.version()).unwrap();
+        let message = rtdb_arrow_ipc::root_as_message(&encoded.ipc_message).unwrap();
+        let decoded = rtdb_arrow_ipc::reader::read_record_batch(&Buffer::from(encoded.arrow_data), message.header_as_record_batch().unwrap(), Arc::clone(&schema), &HashMap::new(), None, &message.version()).unwrap();
         assert_eq!(decoded.num_rows(), 4);
         assert_eq!(decoded.column(0).null_count(), 0);
         decoded.column(0).to_data().validate_full().unwrap();

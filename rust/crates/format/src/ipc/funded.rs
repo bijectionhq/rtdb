@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use arrow_array::{Array, ArrayRef, OffsetSizeTrait, RecordBatch, UnionArray, cast::AsArray};
 use arrow_buffer::Buffer;
-use arrow_ipc::writer::{CompressionContext, IpcWriteOptions};
+use rtdb_arrow_ipc::writer::{CompressionContext, IpcWriteOptions};
 use arrow_schema::{DataType, Field, Fields, Schema, SchemaRef, UnionFields};
 use bytes::Bytes;
 use rtdb_budget::{allocation::allocation_overflow, memory::{MemoryBudget, MemoryReservation}};
@@ -259,10 +259,10 @@ impl DigestOutput<'_> {
 
     /// The digest begins with the length of the stream, which the first record batch tells.
     fn after_metadata(&mut self, start: usize, end: usize) -> io::Result<Framing> {
-        let message = arrow_ipc::root_as_message(within(&self.prefix, start..end).map_err(io::Error::other)?)
+        let message = rtdb_arrow_ipc::root_as_message(within(&self.prefix, start..end).map_err(io::Error::other)?)
             .map_err(|error| io::Error::other(invalid_receipt(error.to_string())))?;
         let body_len = usize::try_from(message.bodyLength()).map_err(io::Error::other)?;
-        let records = message.header_type() == arrow_ipc::MessageHeader::RecordBatch;
+        let records = message.header_type() == rtdb_arrow_ipc::MessageHeader::RecordBatch;
         let next = step::after_message(end, body_len, records, super::canonical::EOS_MARKER.len()).ok_or_else(exceeds)?;
         if let Framing::Body { stream_len } = next {
             self.hash.update((stream_len as u64).to_be_bytes());

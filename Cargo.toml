@@ -1,11 +1,11 @@
 [workspace]
 resolver = "2"
 members = ["rust/crates/*"]
-exclude = ["rust/vendor/arrow-data", "rust/vendor/arrow-ipc", "rust/vendor/rustls"]
+exclude = ["rust/vendor/arrow-data", "rust/vendor/rustls"]
 
 [patch.crates-io]
+# Until Arrow 60: RTDB-PATCHES.adoc in the directory says what needs it. A workspace that links RTDB must repeat it.
 arrow-data = { path = "rust/vendor/arrow-data" }
-arrow-ipc = { path = "rust/vendor/arrow-ipc" }
 rustls = { path = "rust/vendor/rustls" }
 
 [workspace.package]
@@ -25,6 +25,7 @@ allocator-api2 = "=0.2.21"
 stacker = "0.1.25"
 rtdb-adapter-api = { path = "rust/crates/adapter-api" }
 rtdb-adapter-server = { path = "rust/crates/adapter-server" }
+rtdb-arrow-ipc = { path = "rust/crates/arrow-ipc" }
 rtdb-auth = { path = "rust/crates/auth" }
 rtdb-catalog = { path = "rust/crates/catalog" }
 rtdb-cow-tree = { path = "rust/crates/cow-tree" }
@@ -137,6 +138,7 @@ arrow-buffer = "=58.4.1"
 arrow-data = "=58.4.1"
 arrow-schema = { version = "=58.4.1", features = ["serde"] }
 arrow-select = "=58.4.1"
+# Upstream's crate, for `parquet`, `arrow-flight` and tests that stand for a stock client. RTDB reads with `rtdb-arrow-ipc`.
 arrow-ipc = { version = "=58.4.1", features = ["lz4", "zstd"] }
 parquet = { version = "=58.4.1", default-features = false, features = ["arrow", "zstd"] }
 async-trait = "0.1"

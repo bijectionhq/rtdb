@@ -995,7 +995,7 @@ mod tests {
 
     #[test]
     fn an_empty_nearest_answer_preserves_its_score_schema_and_served_metadata() {
-        use arrow_ipc::reader::StreamReader;
+        use rtdb_arrow_ipc::reader::StreamReader;
         use arrow_schema::DataType;
         use rtdb_typed::{
             model::F64,

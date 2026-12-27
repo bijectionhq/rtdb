@@ -30,10 +30,10 @@ fn decimal_vector_all_widths_retain_full_scale_across_buffered_and_streaming_ipc
             let values = vec![Value::Null, value]; let page = batch(&ty, &values);
             let schema = page.schema(); let pages = [page.clone(), page.clone()];
             let bytes = ipc::write_file(&schema, &pages, &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
-            let header = arrow_ipc::root_as_message(&bytes[16..]).unwrap();
+            let header = rtdb_arrow_ipc::root_as_message(&bytes[16..]).unwrap();
             assert_eq!(header.header_as_schema().unwrap().fields().unwrap().get(0).type_as_decimal().unwrap().scale(), scale);
-            let length = arrow_ipc::reader::read_footer_length(bytes[bytes.len()-10..].try_into().unwrap()).unwrap();
-            let footer = arrow_ipc::root_as_footer(&bytes[bytes.len()-10-length..bytes.len()-10]).unwrap();
+            let length = rtdb_arrow_ipc::reader::read_footer_length(bytes[bytes.len()-10..].try_into().unwrap()).unwrap();
+            let footer = rtdb_arrow_ipc::root_as_footer(&bytes[bytes.len()-10-length..bytes.len()-10]).unwrap();
             assert_eq!(footer.schema().unwrap().fields().unwrap().get(0).type_as_decimal().unwrap().scale(), scale);
             assert!(ipc::file_allocation_bound(&bytes).unwrap() > bytes.len());
             let mut file = ipc::ArrowFile::open(bytes.clone().into(), Some(vec![0])).unwrap();
@@ -68,8 +68,8 @@ fn nested_union_list_and_struct_decimals_retain_independent_scales() {
 fn narrow_scale_standard_stream_bytes_are_unchanged() {
     for scale in [-128, -1, 0, 1, 127] {
         let (ty, value) = decimal(128, scale); let page = batch(&ty, &[value]);
-        let options = arrow_ipc::writer::IpcWriteOptions::default();
-        let mut writer = arrow_ipc::writer::StreamWriter::try_new_with_options(Vec::new(), &page.schema(), options.clone()).unwrap();
+        let options = rtdb_arrow_ipc::writer::IpcWriteOptions::default();
+        let mut writer = rtdb_arrow_ipc::writer::StreamWriter::try_new_with_options(Vec::new(), &page.schema(), options.clone()).unwrap();
         writer.write(&page).unwrap(); writer.finish().unwrap();
         assert_eq!(ipc::write_arrow_stream(&page.schema(), std::slice::from_ref(&page), options, &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap(), writer.into_inner().unwrap());
     }

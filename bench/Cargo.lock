@@ -226,6 +226,8 @@ dependencies = [
 [[package]]
 name = "arrow-ipc"
 version = "58.4.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "165051f1f996f19b50c4d2cdb7ed02ddd400d8d984b422bf6848507eee099c3d"
 dependencies = [
  "arrow-array",
  "arrow-buffer",
@@ -233,8 +235,6 @@ dependencies = [
  "arrow-schema",
  "arrow-select",
  "flatbuffers",
- "lz4_flex",
- "zstd",
 ]
 
 [[package]]
@@ -3253,7 +3253,6 @@ version = "0.1.0"
 dependencies = [
  "arrow-array",
  "arrow-buffer",
- "arrow-ipc",
  "arrow-schema",
  "bytes",
  "http-body",
@@ -3261,6 +3260,7 @@ dependencies = [
  "prost-build",
  "prost-types",
  "protoc-bin-vendored",
+ "rtdb-arrow-ipc",
  "rtdb-budget",
  "rtdb-columnar",
  "rtdb-crypto",
@@ -3332,6 +3332,20 @@ dependencies = [
  "tower",
  "tracing",
  "uuid",
+]
+
+[[package]]
+name = "rtdb-arrow-ipc"
+version = "0.1.0"
+dependencies = [
+ "arrow-array",
+ "arrow-buffer",
+ "arrow-data",
+ "arrow-schema",
+ "arrow-select",
+ "flatbuffers",
+ "lz4_flex",
+ "zstd",
 ]
 
 [[package]]
@@ -3665,11 +3679,11 @@ dependencies = [
  "arrow-array",
  "arrow-buffer",
  "arrow-data",
- "arrow-ipc",
  "arrow-schema",
  "arrow-select",
  "async-trait",
  "half",
+ "rtdb-arrow-ipc",
  "rtdb-budget",
  "rtdb-value",
  "serde",
@@ -4081,7 +4095,6 @@ dependencies = [
  "arrow-array",
  "arrow-buffer",
  "arrow-data",
- "arrow-ipc",
  "arrow-schema",
  "arrow-select",
  "base64 0.22.1",
@@ -4094,6 +4107,7 @@ dependencies = [
  "prost-types",
  "protoc-bin-vendored",
  "roaring",
+ "rtdb-arrow-ipc",
  "rtdb-budget",
  "rtdb-columnar",
  "rtdb-history",
@@ -4146,7 +4160,6 @@ dependencies = [
  "arrow-array",
  "arrow-buffer",
  "arrow-flight",
- "arrow-ipc",
  "arrow-schema",
  "base64 0.22.1",
  "bijection-effects",
@@ -4157,6 +4170,7 @@ dependencies = [
  "hyper-util",
  "prost",
  "rtdb-adapter-api",
+ "rtdb-arrow-ipc",
  "rtdb-auth",
  "rtdb-budget",
  "rtdb-columnar",
@@ -4786,7 +4800,6 @@ version = "0.1.0"
 dependencies = [
  "arrow-array",
  "arrow-buffer",
- "arrow-ipc",
  "arrow-schema",
  "async-lock",
  "async-trait",
@@ -4794,6 +4807,7 @@ dependencies = [
  "num-bigint",
  "num-rational",
  "num-traits",
+ "rtdb-arrow-ipc",
  "rtdb-budget",
  "rtdb-columnar",
  "rtdb-effects",

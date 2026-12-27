@@ -1,0 +1,31 @@
+# The source of arrow-ipc 58.4.1 with RTDB's changes, under a name of its own. RTDB-PATCHES.adoc lists the changes.
+[package]
+name = "rtdb-arrow-ipc"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors = ["Apache Arrow <dev@arrow.apache.org>"]
+description = "RTDB's Arrow IPC reader and writer, derived from Apache Arrow arrow-ipc 58.4.1"
+license = "Apache-2.0"
+publish.workspace = true
+
+[features]
+default = ["lz4", "zstd"]
+lz4 = ["dep:lz4_flex"]
+zstd = ["dep:zstd"]
+
+[dependencies]
+arrow-array.workspace = true
+arrow-buffer.workspace = true
+arrow-data.workspace = true
+arrow-schema.workspace = true
+arrow-select.workspace = true
+flatbuffers = { version = "=25.12.19", default-features = false }
+lz4_flex = { workspace = true, optional = true }
+zstd = { workspace = true, optional = true }
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

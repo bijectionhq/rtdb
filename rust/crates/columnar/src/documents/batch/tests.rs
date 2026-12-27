@@ -19,7 +19,7 @@ fn budget() -> Arc<MemoryBudget> { MemoryBudget::new(128 * 1024 * 1024) }
 /// The batch's Arrow IPC stream bytes, so two layouts compare byte for byte, the bytes beneath null slots included.
 fn ipc_bytes(batch: &RecordBatch) -> Vec<u8> {
     let mut bytes = Vec::new();
-    let mut writer = arrow_ipc::writer::StreamWriter::try_new(&mut bytes, batch.schema_ref()).unwrap();
+    let mut writer = rtdb_arrow_ipc::writer::StreamWriter::try_new(&mut bytes, batch.schema_ref()).unwrap();
     writer.write(batch).unwrap();
     writer.finish().unwrap();
     drop(writer);

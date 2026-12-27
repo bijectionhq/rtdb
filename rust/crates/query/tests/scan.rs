@@ -253,7 +253,7 @@ async fn a_cold_fragment_sends_selected_fixed_lists_as_arrow() {
     let (length, bytes) = wire.as_slice().split_first_chunk::<8>().unwrap();
     assert_eq!(u64::from_be_bytes(*length) as usize, bytes.len());
     assert!(bytes.len() < width);
-    let mut reader = arrow_ipc::reader::StreamReader::try_new(std::io::Cursor::new(bytes), None).unwrap();
+    let mut reader = rtdb_arrow_ipc::reader::StreamReader::try_new(std::io::Cursor::new(bytes), None).unwrap();
     let batch = reader.next().unwrap().unwrap();
     assert_eq!(batch.num_rows(), 1);
     assert!(reader.next().is_none());
@@ -318,7 +318,7 @@ async fn a_fragment_filters_visible_versions_before_copying_wide_payloads() {
             let wire = evaluate_fragment(Arc::clone(&context), &fragment).await.unwrap();
             let (length, bytes) = wire.as_slice().split_first_chunk::<8>().unwrap();
             assert_eq!(u64::from_be_bytes(*length) as usize, bytes.len());
-            let mut reader = arrow_ipc::reader::StreamReader::try_new(std::io::Cursor::new(bytes), None).unwrap();
+            let mut reader = rtdb_arrow_ipc::reader::StreamReader::try_new(std::io::Cursor::new(bytes), None).unwrap();
             let batch = reader.next().unwrap().unwrap();
             assert_eq!(batch.num_rows(), 1);
             assert!(reader.next().is_none());
@@ -359,7 +359,7 @@ async fn a_delegated_predicate_preserves_short_circuit_and_reached_errors() {
     let wire = evaluate_fragment(Arc::clone(&context), &fragment).await.unwrap();
     let (length, bytes) = wire.as_slice().split_first_chunk::<8>().unwrap();
     assert_eq!(u64::from_be_bytes(*length) as usize, bytes.len());
-    let mut reader = arrow_ipc::reader::StreamReader::try_new(std::io::Cursor::new(bytes), None).unwrap();
+    let mut reader = rtdb_arrow_ipc::reader::StreamReader::try_new(std::io::Cursor::new(bytes), None).unwrap();
     let batch = reader.next().unwrap().unwrap();
     assert_eq!(batch.num_rows(), 1);
     assert_eq!(read_value(batch.schema_ref().field(0), batch.column(0).as_ref(), 0).unwrap(), Value::I64(5));
@@ -549,7 +549,7 @@ async fn live_unsigned_cells_open_signed_while_native_metadata_rejects_unsigned_
 #[tokio::test]
 async fn compressed_trie_metadata_and_pages_preserve_history_and_release_decode_charges() {
     use rtdb_format::ipc::ArrowFile;
-    use arrow_ipc::writer::{FileWriter, IpcWriteOptions};
+    use rtdb_arrow_ipc::writer::{FileWriter, IpcWriteOptions};
     let state = PartitionState::empty(TrieConfig::new(32, 32).unwrap(), rtdb_keys::memory::lineage_keys()).unwrap();
     let memory = MemoryBudget::new(1 << 27);
     for (id, time, value) in [(0, 10, "old"), (1, 20, "new")] {
@@ -563,7 +563,7 @@ async fn compressed_trie_metadata_and_pages_preserve_history_and_release_decode_
     let trie = snapshot.trie_catalog().trie(&table(), &key).unwrap();
     let data = original.read_object(&trie.data_key(), ObjectRead::Whole).await.unwrap();
     let metadata = original.read_object(&trie.metadata_key(), ObjectRead::Whole).await.unwrap();
-    for codec in [arrow_ipc::CompressionType::LZ4_FRAME, arrow_ipc::CompressionType::ZSTD] {
+    for codec in [rtdb_arrow_ipc::CompressionType::LZ4_FRAME, rtdb_arrow_ipc::CompressionType::ZSTD] {
         let store = rtdb_unit_store::memory::writer();
         let compress = |bytes: &bytes::Bytes| {
             let mut reader = ArrowFile::open(Arc::from(bytes.as_ref()), None).unwrap();
@@ -585,7 +585,7 @@ async fn compressed_trie_metadata_and_pages_preserve_history_and_release_decode_
             assert_eq!(collect(relation, Arc::clone(&context)).await.unwrap(), vec![vec![Value::Utf8(expected.into())]]);
             assert_eq!(context.memory.used_bytes(), 0);
         }
-        if codec == arrow_ipc::CompressionType::LZ4_FRAME {
+        if codec == rtdb_arrow_ipc::CompressionType::LZ4_FRAME {
             let database = DatabaseSnapshot::new(vec![rtdb_fold_persisted::read::over_bare_snapshot(snapshot.clone())], Arc::new(BufferPool::new(store, 1 << 26, rtdb_effects::system::monotonic())), rtdb_query::open_source);
             let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
             let budget = MemoryBudget::new(64 << 20);

@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use arrow_array::{ArrayRef, RecordBatch};
 use arrow_buffer::{Buffer, MutableBuffer};
-use arrow_ipc::reader::FileDecoder;
+use rtdb_arrow_ipc::reader::FileDecoder;
 use arrow_schema::{DataType, Schema, SchemaRef};
 use bytes::Bytes;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
@@ -236,7 +236,7 @@ impl ArrowFile {
     }
 
     pub(super) fn from_copy_file<R: Read + Seek + Send + 'static>(
-        reader: R, footer: arrow_ipc::Footer<'_>, data_end: u64, layout: FileLayout,
+        reader: R, footer: rtdb_arrow_ipc::Footer<'_>, data_end: u64, layout: FileLayout,
         retain: Option<impl FnMut(Range<u64>) -> Option<Bytes> + Send + 'static>,
     ) -> Result<Self> {
         let pages = PageDecoder::from_parsed_footer(footer, data_end, None)?;
@@ -408,9 +408,9 @@ pub struct PageDecoder {
     schema: SchemaRef,
     source_schema: SchemaRef,
     pub(super) decoded_schema: SchemaRef,
-    version: arrow_ipc::MetadataVersion,
-    blocks: Vec<arrow_ipc::Block>,
-    dictionaries: Vec<arrow_ipc::Block>,
+    version: rtdb_arrow_ipc::MetadataVersion,
+    blocks: Vec<rtdb_arrow_ipc::Block>,
+    dictionaries: Vec<rtdb_arrow_ipc::Block>,
 }
 
 #[derive(Clone, Copy)]
@@ -430,10 +430,10 @@ pub(super) enum ProjectionFallback {
 
 impl PageDecoder {
     pub fn from_footer(bytes: &[u8], data_end: u64, projection: Option<Vec<usize>>) -> Result<Self> {
-        Self::from_parsed_footer(arrow_ipc::root_as_footer(bytes).map_err(invalid)?, data_end, projection)
+        Self::from_parsed_footer(rtdb_arrow_ipc::root_as_footer(bytes).map_err(invalid)?, data_end, projection)
     }
 
-    fn from_parsed_footer(footer: arrow_ipc::Footer<'_>, data_end: u64, projection: Option<Vec<usize>>) -> Result<Self> {
+    fn from_parsed_footer(footer: rtdb_arrow_ipc::Footer<'_>, data_end: u64, projection: Option<Vec<usize>>) -> Result<Self> {
         let ipc_schema = footer.schema().ok_or_else(|| invalid("Arrow footer has no schema"))?;
         if !ipc_schema.endianness().equals_to_target_endianness() { return Err(invalid("Arrow file endianness differs from the host")); }
         let source_schema = Arc::new(crate::ipc_decimal::decode(ipc_schema)?);
@@ -456,7 +456,7 @@ impl PageDecoder {
 
     pub fn page_count(&self) -> usize { self.blocks.len() }
 
-    pub(super) fn block(&self, page: usize) -> Result<&arrow_ipc::Block> {
+    pub(super) fn block(&self, page: usize) -> Result<&rtdb_arrow_ipc::Block> {
         self.blocks.get(page).ok_or_else(|| invalid(format!("Page {page} is outside its Arrow file")))
     }
 
@@ -481,7 +481,7 @@ impl PageDecoder {
 
     pub fn dictionary_count(&self) -> usize { self.dictionaries.len() }
 
-    fn dictionary(&self, index: usize) -> Result<&arrow_ipc::Block> {
+    fn dictionary(&self, index: usize) -> Result<&rtdb_arrow_ipc::Block> {
         self.dictionaries.get(index).ok_or_else(|| invalid("Dictionary is outside its Arrow file"))
     }
 
@@ -583,7 +583,7 @@ impl PageDecoder {
             Some(normalized) => normalized,
             None => within(&bytes, header.clone())?,
         };
-        let message = arrow_ipc::root_as_message(message_bytes).map_err(invalid)?;
+        let message = rtdb_arrow_ipc::root_as_message(message_bytes).map_err(invalid)?;
         if self.native(message.version())
             && let Some(batch) = projection.decode(&self.decoded_schema, message, &bytes.slice(body_start), Arc::ptr_eq(&self.schema, &self.decoded_schema))? {
             return Ok(batch);
@@ -634,8 +634,8 @@ impl PageDecoder {
         self.decode_projection(&plan, version, selection, indices.as_ref().map(|indices| indices.as_slice())).map(Some)
     }
 
-    fn native(&self, version: arrow_ipc::MetadataVersion) -> bool {
-        read_step::version_is_native(version == self.version, self.version == arrow_ipc::MetadataVersion::V1)
+    fn native(&self, version: rtdb_arrow_ipc::MetadataVersion) -> bool {
+        read_step::version_is_native(version == self.version, self.version == rtdb_arrow_ipc::MetadataVersion::V1)
     }
 
     fn projection_indices(&self, selection: PageProjection<'_>) -> Result<Option<[usize; 1]>> {
@@ -645,17 +645,17 @@ impl PageDecoder {
     }
 
     fn decode_projection<G>(
-        &self, plan: &projection::Plan<'_, G>, version: arrow_ipc::MetadataVersion,
+        &self, plan: &projection::Plan<'_, G>, version: rtdb_arrow_ipc::MetadataVersion,
         selection: PageProjection<'_>, indices: Option<&[usize]>,
     ) -> Result<RecordBatch> {
         plan.decode(self.native(version), &self.decoded_schema, indices,
             |nested| selection.output_schema(&self.decoded_schema, nested), None)
     }
 
-    fn projected_block<'a>(&self, page: usize, bytes: &'a [u8]) -> Result<(arrow_ipc::RecordBatch<'a>, arrow_ipc::MetadataVersion, usize)> {
+    fn projected_block<'a>(&self, page: usize, bytes: &'a [u8]) -> Result<(rtdb_arrow_ipc::RecordBatch<'a>, rtdb_arrow_ipc::MetadataVersion, usize)> {
         let block = self.block(page)?;
         let (header, metadata_end) = block_message(block, bytes)?;
-        let message = arrow_ipc::root_as_message(within(bytes, header)?).map_err(invalid)?;
+        let message = rtdb_arrow_ipc::root_as_message(within(bytes, header)?).map_err(invalid)?;
         check_block_message(&message, bytes.len() - metadata_end, false)?;
         let batch = message.header_as_record_batch().ok_or_else(|| invalid("Arrow file ended before its declared page"))?;
         Ok((batch, message.version(), metadata_end))
@@ -673,7 +673,7 @@ impl PageDecoder {
     }
 
     fn decode_prepared_header(
-        &self, block: &arrow_ipc::Block, bytes: Buffer, header: Range<usize>, body_start: usize,
+        &self, block: &rtdb_arrow_ipc::Block, bytes: Buffer, header: Range<usize>, body_start: usize,
         normalized: Option<Vec<u8>>,
     ) -> Result<RecordBatch> {
         match read_step::normalized_header_route(normalized.is_some(), self.dictionaries.is_empty()) {
@@ -681,14 +681,14 @@ impl PageDecoder {
             NormalizedHeaderRoute::DirectZeroCopy => {
                 let Some(normalized) = normalized else { return self.decode_prepared(block, bytes); };
                 // Normalize only the small metadata header so aligned body buffers stay zero-copy slices of `bytes`.
-                let message = arrow_ipc::root_as_message(&normalized).map_err(invalid)?;
+                let message = rtdb_arrow_ipc::root_as_message(&normalized).map_err(invalid)?;
                 if !self.native(message.version()) {
                     return Err(invalid("Could not read IPC message as metadata versions mismatch"));
                 }
                 let record_batch = message.header_as_record_batch().ok_or_else(|| invalid("Arrow file ended before its declared page"))?;
                 let body = align_ipc_body(bytes.slice(body_start));
                 let projection = self.projection.as_ref().map(|projection| projection.input_columns.as_slice());
-                arrow_ipc::reader::read_record_batch(
+                rtdb_arrow_ipc::reader::read_record_batch(
                     &body, record_batch, Arc::clone(&self.decoded_schema), &Default::default(), projection, &message.version(),
                 ).map_err(invalid)
             }
@@ -699,7 +699,7 @@ impl PageDecoder {
         }
     }
 
-    fn decode_prepared(&self, block: &arrow_ipc::Block, bytes: Buffer) -> Result<RecordBatch> {
+    fn decode_prepared(&self, block: &rtdb_arrow_ipc::Block, bytes: Buffer) -> Result<RecordBatch> {
         let bytes = align_ipc_block(bytes, usize::try_from(block.metaDataLength()).map_err(invalid)?);
         self.decoder.read_record_batch(block, &bytes).map_err(invalid)?.ok_or_else(|| invalid("Arrow file ended before its declared page"))
     }
@@ -732,14 +732,14 @@ impl std::fmt::Display for BlockFault {
 }
 
 /// Where a footer's block lies, once all of it is inside `region` of the file.
-pub(crate) fn file_block(block: &arrow_ipc::Block, region: Range<u64>) -> std::result::Result<FileBlock, BlockFault> {
+pub(crate) fn file_block(block: &rtdb_arrow_ipc::Block, region: Range<u64>) -> std::result::Result<FileBlock, BlockFault> {
     let start = u64::try_from(block.offset()).map_err(BlockFault::Number)?;
     let metadata = u64::try_from(block.metaDataLength()).map_err(BlockFault::Number)?;
     let body = u64::try_from(block.bodyLength()).map_err(BlockFault::Number)?;
     FileBlock::new(start, metadata, body, region).ok_or(BlockFault::Outside)
 }
 
-fn block_range(block: &arrow_ipc::Block) -> Result<Range<u64>> {
+fn block_range(block: &rtdb_arrow_ipc::Block) -> Result<Range<u64>> {
     Ok(file_block(block, 0..u64::MAX).map_err(invalid)?.range())
 }
 
@@ -755,7 +755,7 @@ impl Iterator for ArrowFile {
 /// its body so: Arrow realigns a wider buffer per array either way.
 const FILE_BLOCK_ALIGNMENT: usize = std::mem::align_of::<u64>();
 
-fn read_block(reader: &mut dyn RetainedReader, block: &arrow_ipc::Block, record: bool) -> Result<Buffer> {
+fn read_block(reader: &mut dyn RetainedReader, block: &rtdb_arrow_ipc::Block, record: bool) -> Result<Buffer> {
     let range = block_range(block)?;
     let start = usize::try_from(range.start).map_err(invalid)?;
     let end = usize::try_from(range.end).map_err(invalid)?;
@@ -763,7 +763,7 @@ fn read_block(reader: &mut dyn RetainedReader, block: &arrow_ipc::Block, record:
     read_block_copy(reader, block, range)
 }
 
-fn read_block_copy(reader: &mut dyn RetainedReader, block: &arrow_ipc::Block, range: Range<u64>) -> Result<Buffer> {
+fn read_block_copy(reader: &mut dyn RetainedReader, block: &rtdb_arrow_ipc::Block, range: Range<u64>) -> Result<Buffer> {
     reader.seek(SeekFrom::Start(range.start)).map_err(read_error)?;
     let body_start = usize::try_from(block.metaDataLength()).map_err(invalid)?;
     own_block(usize::try_from(range.end - range.start).map_err(invalid)?, body_start, |bytes| reader.read_exact(bytes).map_err(read_error))
@@ -778,14 +778,14 @@ fn own_block(length: usize, body_start: usize, fill: impl FnOnce(&mut [u8]) -> R
     Ok(Buffer::from(owned).slice(padding))
 }
 
-fn copy_block(block: &arrow_ipc::Block, bytes: &[u8]) -> Result<Buffer> {
+fn copy_block(block: &rtdb_arrow_ipc::Block, bytes: &[u8]) -> Result<Buffer> {
     own_block(bytes.len(), usize::try_from(block.metaDataLength()).map_err(invalid)?, |owned| {
         owned.copy_from_slice(bytes);
         Ok(())
     })
 }
 
-pub(super) fn block_message(block: &arrow_ipc::Block, bytes: &[u8]) -> Result<(std::ops::Range<usize>, usize)> {
+pub(super) fn block_message(block: &rtdb_arrow_ipc::Block, bytes: &[u8]) -> Result<(std::ops::Range<usize>, usize)> {
     let metadata_end = block_cut(block.metaDataLength(), block.bodyLength(), bytes.len())
         .ok_or_else(|| invalid("Arrow block differs from its footer length"))?;
     Ok((block_header(within(bytes, 0..metadata_end)?)?, metadata_end))
@@ -796,15 +796,15 @@ pub(crate) fn block_header(metadata: &[u8]) -> Result<std::ops::Range<usize>> {
     metadata_place(metadata, 0).map_err(|fault| message_fault(fault, "Arrow block header exceeds its metadata"))
 }
 
-pub(super) fn block_bound(block: &arrow_ipc::Block, bytes: &[u8], dictionary: bool) -> Result<usize> {
+pub(super) fn block_bound(block: &rtdb_arrow_ipc::Block, bytes: &[u8], dictionary: bool) -> Result<usize> {
     let (header, metadata_end) = block_message(block, bytes)?;
-    let message = arrow_ipc::root_as_message(within(bytes, header)?).map_err(invalid)?;
+    let message = rtdb_arrow_ipc::root_as_message(within(bytes, header)?).map_err(invalid)?;
     check_block_message(&message, bytes.len() - metadata_end, dictionary)?;
     let body = within(bytes, metadata_end..bytes.len())?;
     block_message_bound(&message, metadata_end, body.len(), |start| compressed_buffer_length(body, start))
 }
 
-fn check_block_message(message: &arrow_ipc::Message<'_>, body_length: usize, dictionary: bool) -> Result<()> {
+fn check_block_message(message: &rtdb_arrow_ipc::Message<'_>, body_length: usize, dictionary: bool) -> Result<()> {
     let expected_header = if dictionary {
         message.header_as_dictionary_batch().is_some()
     } else {
@@ -819,7 +819,7 @@ fn check_block_message(message: &arrow_ipc::Message<'_>, body_length: usize, dic
 fn prepare_block_header(
     bytes: &[u8], header: Range<usize>, metadata_end: usize, schema: &Schema, dictionary: bool,
 ) -> Result<Option<Vec<u8>>> {
-    let message = arrow_ipc::root_as_message(within(bytes, header.clone())?).map_err(invalid)?;
+    let message = rtdb_arrow_ipc::root_as_message(within(bytes, header.clone())?).map_err(invalid)?;
     check_block_message(&message, bytes.len() - metadata_end, dictionary)?;
     let body = within(bytes, metadata_end..bytes.len())?;
     validate_lz4_lengths(&message, body)?;
@@ -832,7 +832,7 @@ fn prepare_block_header(
     Ok(Some(normalized))
 }
 
-fn prepare_block(block: &arrow_ipc::Block, bytes: Buffer, schema: &Schema, dictionary: bool) -> Result<Buffer> {
+fn prepare_block(block: &rtdb_arrow_ipc::Block, bytes: Buffer, schema: &Schema, dictionary: bool) -> Result<Buffer> {
     let (header, metadata_end) = block_message(block, &bytes)?;
     let Some(normalized) = prepare_block_header(&bytes, header.clone(), metadata_end, schema, dictionary)? else {
         return Ok(bytes);
@@ -989,7 +989,7 @@ fn read_message_header(reader: &mut (impl Read + ?Sized)) -> Result<Option<(Vec<
     let length = prefix.metadata_length;
     if length == 0 { return Ok(None); }
     let metadata = read_stated(reader, usize::try_from(length).map_err(invalid)?)?;
-    let message = arrow_ipc::root_as_message(&metadata).map_err(invalid)?;
+    let message = rtdb_arrow_ipc::root_as_message(&metadata).map_err(invalid)?;
     let length = usize::try_from(message.bodyLength()).map_err(invalid)?;
     Ok(Some((metadata, length)))
 }
@@ -1012,10 +1012,10 @@ fn read_stated(reader: &mut (impl Read + ?Sized), length: usize) -> Result<Vec<u
 /// Each buffer that a record or a dictionary states lies inside the body that came with it, and a compressed one states no
 /// more bytes than its own can give. LZ4 is measured by decoding it (`validate_lz4_batch`).
 fn check_stated_buffers(metadata: &[u8], body: &[u8]) -> Result<()> {
-    let message = arrow_ipc::root_as_message(metadata).map_err(invalid)?;
+    let message = rtdb_arrow_ipc::root_as_message(metadata).map_err(invalid)?;
     let Some(batch) = stream_batch_header(&message) else { return Ok(()); };
     let compression = batch.compression();
-    let zstd = compression.is_some_and(|compression| compression.codec() == arrow_ipc::CompressionType::ZSTD);
+    let zstd = compression.is_some_and(|compression| compression.codec() == rtdb_arrow_ipc::CompressionType::ZSTD);
     for buffer in batch.buffers().into_iter().flatten() {
         let (span, decoded, decompresses) =
             decoded_buffer_span(buffer, body.len(), compression.is_some(), |start| compressed_buffer_length(body, start))?;
@@ -1112,8 +1112,8 @@ impl OwnedStream {
         visit_stream_frames(source.bytes(), true, |frame| {
             let kind = frame.message.header_type();
             if !read_step::schemaless_frame_allowed(
-                kind == arrow_ipc::MessageHeader::RecordBatch,
-                kind == arrow_ipc::MessageHeader::DictionaryBatch,
+                kind == rtdb_arrow_ipc::MessageHeader::RecordBatch,
+                kind == rtdb_arrow_ipc::MessageHeader::DictionaryBatch,
             ) {
                 return Err(invalid("Schema-less Arrow stream requires RecordBatch or DictionaryBatch messages"));
             }
@@ -1228,26 +1228,26 @@ pub(super) fn decode_stream_batch(
     mut metadata: Cow<'_, [u8]>, body: Buffer, schema: &SchemaRef,
     dictionaries: &mut std::collections::HashMap<i64, ArrayRef>, projection: Option<&[usize]>,
 ) -> Result<Option<RecordBatch>> {
-    let message = arrow_ipc::root_as_message(&metadata).map_err(invalid)?;
+    let message = rtdb_arrow_ipc::root_as_message(&metadata).map_err(invalid)?;
     let message = if stream_batch_needs_normalization(&message, &body)? {
         nulls::normalize(metadata.to_mut(), &body, schema)?;
-        arrow_ipc::root_as_message(&metadata).map_err(invalid)?
+        rtdb_arrow_ipc::root_as_message(&metadata).map_err(invalid)?
     } else {
         message
     };
     if let Some(batch) = message.header_as_record_batch() {
-        return arrow_ipc::reader::read_record_batch(&body, batch, Arc::clone(schema), dictionaries, projection, &message.version()).map(Some).map_err(invalid);
+        return rtdb_arrow_ipc::reader::read_record_batch(&body, batch, Arc::clone(schema), dictionaries, projection, &message.version()).map(Some).map_err(invalid);
     }
     let dictionary = message.header_as_dictionary_batch().ok_or_else(|| invalid("Unexpected Arrow stream message"))?;
-    arrow_ipc::reader::read_dictionary(&body, dictionary, schema, dictionaries, &message.version()).map_err(invalid)?;
+    rtdb_arrow_ipc::reader::read_dictionary(&body, dictionary, schema, dictionaries, &message.version()).map_err(invalid)?;
     Ok(None)
 }
 
-pub(super) fn stream_batch_header<'a>(message: &arrow_ipc::Message<'a>) -> Option<arrow_ipc::RecordBatch<'a>> {
+pub(super) fn stream_batch_header<'a>(message: &rtdb_arrow_ipc::Message<'a>) -> Option<rtdb_arrow_ipc::RecordBatch<'a>> {
     message.header_as_record_batch().or_else(|| message.header_as_dictionary_batch().and_then(|dictionary| dictionary.data()))
 }
 
-pub(super) fn stream_batch_needs_normalization(message: &arrow_ipc::Message<'_>, body: &[u8]) -> Result<bool> {
+pub(super) fn stream_batch_needs_normalization(message: &rtdb_arrow_ipc::Message<'_>, body: &[u8]) -> Result<bool> {
     let Some(batch) = stream_batch_header(message) else { return Ok(false); };
     validate_lz4_batch(batch, body)?;
     let nodes = batch.nodes().ok_or_else(|| invalid("Arrow batch has no field nodes"))?;
@@ -1257,20 +1257,20 @@ pub(super) fn stream_batch_needs_normalization(message: &arrow_ipc::Message<'_>,
 /// Repairs legacy null counts in a record or dictionary message header.
 /// The caller preflights the frame and reserves the header copy and codec workspace.
 pub(super) fn normalize_message_null_counts(header: &[u8], body: &[u8], schema: &Schema) -> Result<Vec<u8>> {
-    let original = arrow_ipc::root_as_message(header).map_err(invalid)?;
+    let original = rtdb_arrow_ipc::root_as_message(header).map_err(invalid)?;
     let mut normalized = header.to_vec();
     nulls::normalize(&mut normalized, body, schema)?;
     revalidate_normalized_message(original, &normalized)?;
     Ok(normalized)
 }
 
-pub(super) fn revalidate_normalized_message<'a>(original: arrow_ipc::Message<'_>, metadata: &'a [u8]) -> Result<arrow_ipc::Message<'a>> {
-    let normalized = arrow_ipc::root_as_message(metadata).map_err(invalid)?;
+pub(super) fn revalidate_normalized_message<'a>(original: rtdb_arrow_ipc::Message<'_>, metadata: &'a [u8]) -> Result<rtdb_arrow_ipc::Message<'a>> {
+    let normalized = rtdb_arrow_ipc::root_as_message(metadata).map_err(invalid)?;
     let changed = || invalid("Arrow null-count normalization changed the admitted batch layout");
     let before = stream_batch_header(&original).ok_or_else(changed)?;
     let after = stream_batch_header(&normalized).ok_or_else(changed)?;
-    let compression = |batch: arrow_ipc::RecordBatch<'_>| batch.compression().map(|value| (value.method(), value.codec()));
-    let dictionary = |message: arrow_ipc::Message<'_>| message.header_as_dictionary_batch().map(|value| (value.id(), value.isDelta()));
+    let compression = |batch: rtdb_arrow_ipc::RecordBatch<'_>| batch.compression().map(|value| (value.method(), value.codec()));
+    let dictionary = |message: rtdb_arrow_ipc::Message<'_>| message.header_as_dictionary_batch().map(|value| (value.id(), value.isDelta()));
     if !read_step::normalized_layout_preserved(
         original.version() == normalized.version(),
         original.header_type() == normalized.header_type(),
@@ -1295,21 +1295,21 @@ pub fn read_schema_message(bytes: &[u8]) -> Result<Schema> {
 /// Decodes an unframed IPC Schema message with full-width decimal scales.
 /// The caller reserves metadata scratch before calling this function.
 pub fn read_schema_header(bytes: &[u8]) -> Result<Schema> {
-    decode_schema_message(arrow_ipc::root_as_message(bytes).map_err(invalid)?)
+    decode_schema_message(rtdb_arrow_ipc::root_as_message(bytes).map_err(invalid)?)
 }
 
-pub(super) fn decode_schema_message(message: arrow_ipc::Message<'_>) -> Result<Schema> {
+pub(super) fn decode_schema_message(message: rtdb_arrow_ipc::Message<'_>) -> Result<Schema> {
     crate::ipc_decimal::decode(message.header_as_schema().ok_or_else(|| invalid("Arrow message has no schema"))?)
 }
 
 /// Checks external decimal precision, bit width, endianness and reserved metadata recursively.
 /// Every signed 32-bit scale is accepted; coefficients and other Arrow kinds are checked by their readers.
-pub fn validate_decimal_metadata(schema: arrow_ipc::Schema<'_>) -> Result<()> {
+pub fn validate_decimal_metadata(schema: rtdb_arrow_ipc::Schema<'_>) -> Result<()> {
     crate::ipc_decimal::validate(schema)
 }
 
-pub(super) fn schema_message_metadata(bytes: &[u8]) -> Result<arrow_ipc::Schema<'_>> {
+pub(super) fn schema_message_metadata(bytes: &[u8]) -> Result<rtdb_arrow_ipc::Schema<'_>> {
     let place = metadata_place(bytes, 0).map_err(|fault| message_fault(fault, "Arrow schema message is truncated"))?;
-    arrow_ipc::root_as_message(within(bytes, place)?).map_err(invalid)?.header_as_schema().ok_or_else(|| invalid("Arrow message has no schema"))
+    rtdb_arrow_ipc::root_as_message(within(bytes, place)?).map_err(invalid)?.header_as_schema().ok_or_else(|| invalid("Arrow message has no schema"))
 }
 

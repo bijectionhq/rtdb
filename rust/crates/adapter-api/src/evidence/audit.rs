@@ -9,7 +9,7 @@ use arrow_array::{
     Float64Array, Int64Array, ListArray, RecordBatch, StringArray, StructArray, TimestampMicrosecondArray,
     UInt64Array,
 };
-use arrow_ipc::reader::StreamReader;
+use rtdb_arrow_ipc::reader::StreamReader;
 use arrow_schema::{DataType, Fields};
 use rtdb_history::{
     audit::{

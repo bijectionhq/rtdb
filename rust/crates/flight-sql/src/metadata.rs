@@ -473,7 +473,7 @@ mod tests {
         let decoded = rtdb_format::ipc::read_schema_message(&encoded).unwrap();
         assert_eq!(rtdb_columnar::from_field(decoded.field(0)).unwrap(), decimal);
         let length = i32::from_le_bytes(encoded[4..8].try_into().unwrap()) as usize;
-        let message = arrow_ipc::root_as_message(&encoded[8..8 + length]).unwrap();
+        let message = rtdb_arrow_ipc::root_as_message(&encoded[8..8 + length]).unwrap();
         let fb_schema = message.header_as_schema().unwrap();
         let fb_field = fb_schema.fields().unwrap().get(0);
         assert!(fb_field.custom_metadata().is_none_or(|entries| entries.is_empty()));

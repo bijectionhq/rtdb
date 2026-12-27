@@ -1152,7 +1152,7 @@ async fn a_cold_point_scan_returns_arrow_after_reading_the_selected_page() {
     let data = fixture_data_key(&state, &table);
     let bytes = store.read_object(&data, ObjectRead::Whole).await.unwrap();
     let tail = bytes.len() - 10;
-    let footer = tail - arrow_ipc::reader::read_footer_length(bytes[tail..].try_into().unwrap()).unwrap();
+    let footer = tail - rtdb_arrow_ipc::reader::read_footer_length(bytes[tail..].try_into().unwrap()).unwrap();
     let decoder = PageDecoder::from_footer(&bytes[footer..tail], footer as u64, None).unwrap();
     let probe = Probe::new();
     let observed = Arc::new(units.reader(|blob| probe.decorate(blob)));

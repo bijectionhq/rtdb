@@ -24,6 +24,8 @@
 //!
 //! [`Seek`]: std::io::Seek
 
+#![allow(clippy::disallowed_types, reason = "dictionaries are looked up by id and metadata by key; neither is walked")]
+
 mod counts;
 mod stream;
 pub use stream::*;
@@ -1262,10 +1264,10 @@ pub fn read_footer_length(buf: [u8; 10]) -> Result<usize, ArrowError> {
 /// # use arrow_array::*;
 /// # use arrow_array::types::Int32Type;
 /// # use arrow_buffer::Buffer;
-/// # use arrow_ipc::convert::fb_to_schema;
-/// # use arrow_ipc::reader::{FileDecoder, read_footer_length};
-/// # use arrow_ipc::root_as_footer;
-/// # use arrow_ipc::writer::FileWriter;
+/// # use rtdb_arrow_ipc::convert::fb_to_schema;
+/// # use rtdb_arrow_ipc::reader::{FileDecoder, read_footer_length};
+/// # use rtdb_arrow_ipc::root_as_footer;
+/// # use rtdb_arrow_ipc::writer::FileWriter;
 /// // Write an IPC file
 ///
 /// let batch = RecordBatch::try_from_iter([
@@ -1596,8 +1598,8 @@ impl FileReaderBuilder {
 /// ```
 /// # use std::io::Cursor;
 /// use arrow_array::record_batch;
-/// # use arrow_ipc::reader::FileReader;
-/// # use arrow_ipc::writer::FileWriter;
+/// # use rtdb_arrow_ipc::reader::FileReader;
+/// # use rtdb_arrow_ipc::writer::FileWriter;
 /// # let batch = record_batch!(("a", Int32, [1, 2, 3])).unwrap();
 /// # let mut file = vec![]; // mimic a stream for the example
 /// # {
@@ -1781,8 +1783,8 @@ impl<R: Read + Seek> RecordBatchReader for FileReader<R> {
 /// # Example
 /// ```
 /// # use arrow_array::record_batch;
-/// # use arrow_ipc::reader::StreamReader;
-/// # use arrow_ipc::writer::StreamWriter;
+/// # use rtdb_arrow_ipc::reader::StreamReader;
+/// # use rtdb_arrow_ipc::writer::StreamWriter;
 /// # let batch = record_batch!(("a", Int32, [1, 2, 3])).unwrap();
 /// # let mut stream = vec![]; // mimic a stream for the example
 /// # {

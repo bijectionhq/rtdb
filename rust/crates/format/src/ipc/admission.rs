@@ -63,7 +63,7 @@ pub fn inspect_file_reserved<R: Read + Seek + ?Sized, G>(reader: &mut R, mut res
     bytes.try_reserve_exact(footer_length).map_err(invalid)?;
     bytes.resize(footer_length, 0);
     reader.read_exact(&mut bytes).map_err(read_error)?;
-    let footer = arrow_ipc::root_as_footer(&bytes).map_err(invalid)?;
+    let footer = rtdb_arrow_ipc::root_as_footer(&bytes).map_err(invalid)?;
     validate_decimal_metadata(footer.schema().ok_or_else(|| invalid("Arrow footer has no schema"))?)?;
     let mut layout = FileLayout::empty(footer_length);
     for (block, dictionary) in footer_blocks(&footer) {
@@ -74,18 +74,18 @@ pub fn inspect_file_reserved<R: Read + Seek + ?Sized, G>(reader: &mut R, mut res
         reader.seek(SeekFrom::Start(extent.metadata().start)).map_err(read_error)?;
         reader.read_exact(&mut metadata).map_err(read_error)?;
         let header = block_header(&metadata)?;
-        let message = arrow_ipc::root_as_message(within(&metadata, header.clone())?).map_err(invalid)?;
+        let message = rtdb_arrow_ipc::root_as_message(within(&metadata, header.clone())?).map_err(invalid)?;
         layout.add_block(reader, extent, header.end, dictionary, &message)?;
     }
     Ok(layout)
 }
 
-pub(super) fn footer_blocks<'a>(footer: &arrow_ipc::Footer<'a>) -> impl Iterator<Item = (&'a arrow_ipc::Block, bool)> {
+pub(super) fn footer_blocks<'a>(footer: &rtdb_arrow_ipc::Footer<'a>) -> impl Iterator<Item = (&'a rtdb_arrow_ipc::Block, bool)> {
     footer.dictionaries().into_iter().flatten().map(|block| (block, true))
         .chain(footer.recordBatches().into_iter().flatten().map(|block| (block, false)))
 }
 
-pub(super) fn data_block(block: &arrow_ipc::Block, footer_start: u64) -> Result<FileBlock> {
+pub(super) fn data_block(block: &rtdb_arrow_ipc::Block, footer_start: u64) -> Result<FileBlock> {
     file_block(block, 0..footer_start).map_err(invalid)
 }
 
@@ -97,7 +97,7 @@ impl FileLayout {
 
     pub(super) fn add_block(
         &mut self, reader: &mut (impl Read + Seek + ?Sized), extent: FileBlock, header_end: usize,
-        dictionary: bool, message: &arrow_ipc::Message<'_>,
+        dictionary: bool, message: &rtdb_arrow_ipc::Message<'_>,
     ) -> Result<()> {
         let metadata_length = usize::try_from(extent.metadata_length()).map_err(invalid)?;
         let body_length = usize::try_from(extent.body_length()).map_err(invalid)?;
@@ -148,10 +148,10 @@ impl<'a> StreamAdmission<'a> {
         Self { frames: Ok(PaidVec::new(memory)), cost: StreamCost::none(), bufferless_fields }
     }
 
-    fn push_schema_cost(&mut self, schema: arrow_ipc::Schema<'_>, header_work: usize) -> Result<FrameCost> {
+    fn push_schema_cost(&mut self, schema: rtdb_arrow_ipc::Schema<'_>, header_work: usize) -> Result<FrameCost> {
         let cost = FrameCost::schema(stream_schema_bound(schema, header_work)?);
         self.bufferless_fields = schema.fields().and_then(|fields| {
-            fields.iter().all(|field| field.type_type() == arrow_ipc::Type::Null && field.dictionary().is_none())
+            fields.iter().all(|field| field.type_type() == rtdb_arrow_ipc::Type::Null && field.dictionary().is_none())
                 .then_some(fields.len())
         });
         Ok(cost)
@@ -159,15 +159,15 @@ impl<'a> StreamAdmission<'a> {
 
     fn push_batch_cost(
         &self,
-        message: &arrow_ipc::Message<'_>,
-        batch: arrow_ipc::RecordBatch<'_>,
+        message: &rtdb_arrow_ipc::Message<'_>,
+        batch: rtdb_arrow_ipc::RecordBatch<'_>,
         body: &[u8],
         mut cost: FrameCost,
     ) -> Result<FrameCost> {
         let workspace = codec_workspace(batch)?;
         let descriptors = match self.bufferless_fields {
             Some(fields) if admission_step::null_batch_fast_path(
-                message.header_type() == arrow_ipc::MessageHeader::RecordBatch,
+                message.header_type() == rtdb_arrow_ipc::MessageHeader::RecordBatch,
                 body.is_empty(),
                 batch.compression().is_none(),
                 batch.buffers().is_some_and(|buffers| buffers.is_empty()),
@@ -198,7 +198,7 @@ impl<'a> StreamAdmission<'a> {
             cost = addressable(cost.copied(body.len()))?;
         }
         let kind = message.header_type();
-        self.cost = addressable(self.cost.with(cost, kind == arrow_ipc::MessageHeader::RecordBatch, kind == arrow_ipc::MessageHeader::DictionaryBatch))?;
+        self.cost = addressable(self.cost.with(cost, kind == rtdb_arrow_ipc::MessageHeader::RecordBatch, kind == rtdb_arrow_ipc::MessageHeader::DictionaryBatch))?;
         let storage = cost.storage();
         if let Ok(frames) = &mut self.frames && let Err(error) = frames.push(AdmittedFrame { source, frame, storage }) {
             // A late malformed frame takes precedence over cache admission.
@@ -326,14 +326,14 @@ impl StreamDictionaries {
     }
 }
 
-fn stream_schema_bound(schema: arrow_ipc::Schema<'_>, header_work: usize) -> Result<usize> {
+fn stream_schema_bound(schema: rtdb_arrow_ipc::Schema<'_>, header_work: usize) -> Result<usize> {
     validate_decimal_metadata(schema)?;
     let fields = stream_schema_fields_bound(schema.fields().into_iter().flatten())?;
     let metadata = stream_metadata_bound(schema.custom_metadata().into_iter().flatten())?;
     allocation_add(header_work, allocation_add(fields, metadata)?)
 }
 
-fn stream_schema_fields_bound<'a>(fields: impl Iterator<Item = arrow_ipc::Field<'a>>) -> Result<usize> {
+fn stream_schema_fields_bound<'a>(fields: impl Iterator<Item = rtdb_arrow_ipc::Field<'a>>) -> Result<usize> {
     fields.into_iter().try_fold(0, |bytes, field| {
         let name = field.name().map_or(0, str::len);
         let timezone = field.type_as_timestamp().and_then(|ty| ty.timezone()).map_or(0, str::len);
@@ -345,7 +345,7 @@ fn stream_schema_fields_bound<'a>(fields: impl Iterator<Item = arrow_ipc::Field<
     })
 }
 
-fn stream_metadata_bound<'a>(entries: impl Iterator<Item = arrow_ipc::KeyValue<'a>>) -> Result<usize> {
+fn stream_metadata_bound<'a>(entries: impl Iterator<Item = rtdb_arrow_ipc::KeyValue<'a>>) -> Result<usize> {
     entries.into_iter().try_fold(0, |bytes, entry| {
         let entry_bytes = addressable(admission_step::stream_metadata_entry_bytes(
             entry.key().map_or(0, str::len),
@@ -378,7 +378,7 @@ pub(super) fn contains_dense_union(ty: &DataType) -> bool {
 }
 
 fn framed_message_allocation_bound(header: &[u8], body: &[u8], metadata_length: usize) -> Result<usize> {
-    let message = arrow_ipc::root_as_message(header).map_err(invalid)?;
+    let message = rtdb_arrow_ipc::root_as_message(header).map_err(invalid)?;
     if let Some(schema) = message.header_as_schema() { validate_decimal_metadata(schema)?; }
     message_bound(&message, metadata_length, body.len(), row_descriptors, |start| compressed_buffer_length(body, start))
 }
@@ -390,7 +390,7 @@ fn framed_message_allocation_bound(header: &[u8], body: &[u8], metadata_length: 
 /// body is aligned, and then only the buffers whose own offset is not. A block it does not copy lies as it was lent, so
 /// there each buffer may need a copy. The metadata is counted sixteen times, which covers its place in each copy.
 pub(super) fn block_message_bound(
-    message: &arrow_ipc::Message<'_>, metadata_length: usize, body_length: usize, compressed_length: impl FnMut(usize) -> Result<i64>,
+    message: &rtdb_arrow_ipc::Message<'_>, metadata_length: usize, body_length: usize, compressed_length: impl FnMut(usize) -> Result<i64>,
 ) -> Result<usize> {
     let Some(batch) = stream_batch_header(message).filter(|batch| batch.compression().is_none()) else {
         return message_bound(message, metadata_length, body_length, arrow_descriptors, compressed_length);
@@ -411,7 +411,7 @@ pub(super) fn block_message_bound(
 /// of its columns and its metadata come on top, and do not grow with the size of its values.
 pub const PAGE_READ_COPIES: usize = 2;
 
-fn message_bound(message: &arrow_ipc::Message<'_>, header_length: usize, body_length: usize, field_bound: fn(usize) -> Option<usize>, compressed_length: impl FnMut(usize) -> Result<i64>) -> Result<usize> {
+fn message_bound(message: &rtdb_arrow_ipc::Message<'_>, header_length: usize, body_length: usize, field_bound: fn(usize) -> Option<usize>, compressed_length: impl FnMut(usize) -> Result<i64>) -> Result<usize> {
     let mut bound = addressable(message_base(header_length, body_length))?;
     if !admission_step::message_body_fits(usize::try_from(message.bodyLength()).map_err(invalid)?, body_length) { return Err(invalid("Arrow message body is truncated")); }
     if let Some(batch) = stream_batch_header(message) {
@@ -425,7 +425,7 @@ fn message_bound(message: &arrow_ipc::Message<'_>, header_length: usize, body_le
     Ok(bound)
 }
 
-fn record_field_bound(mut bound: usize, batch: arrow_ipc::RecordBatch<'_>, field_bound: fn(usize) -> Option<usize>) -> Result<usize> {
+fn record_field_bound(mut bound: usize, batch: rtdb_arrow_ipc::RecordBatch<'_>, field_bound: fn(usize) -> Option<usize>) -> Result<usize> {
     if let Some(nodes) = batch.nodes() {
         for node in nodes { bound = allocation_add(bound, addressable(field_bound(usize::try_from(node.length()).map_err(invalid)?))?)?; }
     }
@@ -434,11 +434,11 @@ fn record_field_bound(mut bound: usize, batch: arrow_ipc::RecordBatch<'_>, field
 
 /// Bounds field descriptors and validity bitmap scratch for record decoding.
 /// The caller also reserves IPC buffer storage and any compression workspace.
-pub(super) fn record_batch_descriptor_bound(batch: arrow_ipc::RecordBatch<'_>) -> Result<usize> {
+pub(super) fn record_batch_descriptor_bound(batch: rtdb_arrow_ipc::RecordBatch<'_>) -> Result<usize> {
     record_field_bound(0, batch, arrow_descriptors)
 }
 
-fn visit_decoded_buffer_lengths(batch: arrow_ipc::RecordBatch<'_>, body_length: usize,
+fn visit_decoded_buffer_lengths(batch: rtdb_arrow_ipc::RecordBatch<'_>, body_length: usize,
     mut compressed_length: impl FnMut(usize) -> Result<i64>, mut visit: impl FnMut(usize) -> Result<()>,
 ) -> Result<()> {
     let compressed = batch.compression().is_some();
@@ -451,7 +451,7 @@ fn visit_decoded_buffer_lengths(batch: arrow_ipc::RecordBatch<'_>, body_length: 
     Ok(())
 }
 
-pub(super) fn codec_workspace(batch: arrow_ipc::RecordBatch<'_>) -> Result<usize> {
+pub(super) fn codec_workspace(batch: rtdb_arrow_ipc::RecordBatch<'_>) -> Result<usize> {
     match batch.compression() {
         None => Ok(0),
         Some(compression) => codec_workspace_bytes(compression.codec())
@@ -459,10 +459,10 @@ pub(super) fn codec_workspace(batch: arrow_ipc::RecordBatch<'_>) -> Result<usize
     }
 }
 
-pub(super) fn codec_workspace_bytes(codec: arrow_ipc::CompressionType) -> Option<usize> {
+pub(super) fn codec_workspace_bytes(codec: rtdb_arrow_ipc::CompressionType) -> Option<usize> {
     let tag = match codec {
-        arrow_ipc::CompressionType::LZ4_FRAME => 0,
-        arrow_ipc::CompressionType::ZSTD => 1,
+        rtdb_arrow_ipc::CompressionType::LZ4_FRAME => 0,
+        rtdb_arrow_ipc::CompressionType::ZSTD => 1,
         _ => 2,
     };
     admission_step::codec_workspace_for_kind(tag)
@@ -473,13 +473,13 @@ pub(super) fn compressed_buffer_length(body: &[u8], start: usize) -> Result<i64>
     Ok(i64::from_le_bytes(prefix))
 }
 
-fn decoded_buffer_length(buffer: &arrow_ipc::Buffer, body_length: usize, compressed: bool, compressed_length: impl FnOnce(usize) -> Result<i64>) -> Result<(usize, bool)> {
+fn decoded_buffer_length(buffer: &rtdb_arrow_ipc::Buffer, body_length: usize, compressed: bool, compressed_length: impl FnOnce(usize) -> Result<i64>) -> Result<(usize, bool)> {
     let (_, decoded, decompresses) = decoded_buffer_span(buffer, body_length, compressed, compressed_length)?;
     Ok((decoded, decompresses))
 }
 
 pub(super) fn decoded_buffer_span(
-    buffer: &arrow_ipc::Buffer, body_length: usize, compressed: bool,
+    buffer: &rtdb_arrow_ipc::Buffer, body_length: usize, compressed: bool,
     compressed_length: impl FnOnce(usize) -> Result<i64>,
 ) -> Result<(Range<usize>, usize, bool)> {
     checked_buffer_layout(buffer, body_length, compressed, compressed_length).map_err(|error| match error {
@@ -501,7 +501,7 @@ pub(super) enum BufferLayoutError<E> {
 /// Where `buffer` lies in its body, how many bytes it decodes to, and whether a codec makes them. `compressed_length` reads
 /// the length that stands at the start of a compressed buffer.
 pub(super) fn checked_buffer_layout<E>(
-    buffer: &arrow_ipc::Buffer,
+    buffer: &rtdb_arrow_ipc::Buffer,
     body_length: usize,
     compressed: bool,
     compressed_length: impl FnOnce(usize) -> std::result::Result<i64, E>,
@@ -514,13 +514,13 @@ pub(super) fn checked_buffer_layout<E>(
     Ok((span, decoded, decompresses))
 }
 
-pub(super) fn validate_lz4_lengths(message: &arrow_ipc::Message<'_>, body: &[u8]) -> Result<()> {
+pub(super) fn validate_lz4_lengths(message: &rtdb_arrow_ipc::Message<'_>, body: &[u8]) -> Result<()> {
     let Some(batch) = message.header_as_record_batch().or_else(|| message.header_as_dictionary_batch().and_then(|batch| batch.data())) else { return Ok(()); };
     validate_lz4_batch(batch, body)
 }
 
-pub(super) fn validate_lz4_batch(batch: arrow_ipc::RecordBatch<'_>, body: &[u8]) -> Result<()> {
-    if !batch.compression().is_some_and(|compression| compression.codec() == arrow_ipc::CompressionType::LZ4_FRAME) { return Ok(()); }
+pub(super) fn validate_lz4_batch(batch: rtdb_arrow_ipc::RecordBatch<'_>, body: &[u8]) -> Result<()> {
+    if !batch.compression().is_some_and(|compression| compression.codec() == rtdb_arrow_ipc::CompressionType::LZ4_FRAME) { return Ok(()); }
     if let Some(buffers) = batch.buffers() {
         for buffer in buffers {
             let (span, expected, decompresses) = decoded_buffer_span(buffer, body.len(), true, |start| {
@@ -593,7 +593,7 @@ pub(super) fn visit_stream_frames<'a>(bytes: &'a [u8], terminated: bool, mut vis
 
 pub(super) struct StreamFrame<'a> {
     pub(super) header: &'a [u8],
-    pub(super) message: arrow_ipc::Message<'a>,
+    pub(super) message: rtdb_arrow_ipc::Message<'a>,
     pub(super) body: Range<usize>,
 }
 
@@ -605,7 +605,7 @@ pub(super) fn stream_message<'a>(bytes: &'a [u8], position: &mut usize) -> Resul
     }
     let metadata_end = place.end;
     let header = within(bytes, place)?;
-    let message = arrow_ipc::root_as_message(header).map_err(invalid)?;
+    let message = rtdb_arrow_ipc::root_as_message(header).map_err(invalid)?;
     let body = body_place(metadata_end, message.bodyLength(), bytes.len())
         .map_err(|fault| message_fault(fault, "Arrow stream body is truncated"))?;
     *position = body.end;
@@ -617,7 +617,7 @@ pub(super) fn stream_message<'a>(bytes: &'a [u8], position: &mut usize) -> Resul
 pub fn file_allocation_bound(bytes: &[u8]) -> Result<usize> {
     let place = footer_in(bytes).map_err(invalid)?;
     let footer_start = place.start;
-    let footer = arrow_ipc::root_as_footer(within(bytes, place.clone())?).map_err(invalid)?;
+    let footer = rtdb_arrow_ipc::root_as_footer(within(bytes, place.clone())?).map_err(invalid)?;
     validate_decimal_metadata(footer.schema().ok_or_else(|| invalid("Arrow footer has no schema"))?)?;
     let mut bound = addressable(admission_step::file_footer_bound(place.len()))?;
     for (block, _) in footer_blocks(&footer) {

@@ -312,7 +312,7 @@ mod tests {
     use std::{ops::Range, sync::Arc};
     use arrow_array::{Array, ArrayRef, FixedSizeListArray, Int16Array, Int64Array, ListArray, MapArray, NullArray, RecordBatch, RunArray, StringArray, StructArray, UnionArray, types::Int16Type};
     use arrow_buffer::{NullBuffer, OffsetBuffer};
-    use arrow_ipc::writer::{DictionaryTracker, IpcDataGenerator, IpcWriteOptions};
+    use rtdb_arrow_ipc::writer::{DictionaryTracker, IpcDataGenerator, IpcWriteOptions};
     use arrow_schema::{DataType, Field, Schema, UnionFields};
     use rtdb_columnar::copy_selected_cells;
     use rtdb_budget::memory::{MemoryBudget, MemoryReservation};

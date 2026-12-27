@@ -35,7 +35,7 @@ fn uncompressed_ipc_refuses_span_lengths_that_differ_from_the_descriptor() {
 #[test]
 fn uncompressed_ipc_round_trips_full_decimal_schema_parameters() {
     use arrow_array::Decimal128Array;
-    use arrow_ipc::{MetadataVersion, writer::IpcWriteOptions};
+    use rtdb_arrow_ipc::{MetadataVersion, writer::IpcWriteOptions};
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_format::ipc::{OwnedStream, UncompressedBuffer::Slice, write_arrow_stream, write_uncompressed_stream_from_buffers};
     use rtdb_value::logical::{LogicalType, ScalarType};
@@ -91,7 +91,7 @@ fn owned_ipc_reuses_aligned_message_values_and_retains_their_reservation() {
 #[test]
 fn owned_stream_from_bytes_preserves_frame_bounds_and_charges() {
     use arrow_buffer::Buffer;
-    use arrow_ipc::{MetadataVersion, writer::IpcWriteOptions};
+    use rtdb_arrow_ipc::{MetadataVersion, writer::IpcWriteOptions};
     use bytes::Bytes;
     use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
     use rtdb_format::ipc::{OwnedStream, write_arrow_stream};
@@ -157,7 +157,7 @@ fn owned_stream_from_bytes_preserves_frame_bounds_and_charges() {
 #[test]
 fn owned_stream_releases_lz4_workspace_and_unreferenced_backing_allocations() {
     use arrow_array::ArrayRef;
-    use arrow_ipc::{CompressionType, writer::IpcWriteOptions};
+    use rtdb_arrow_ipc::{CompressionType, writer::IpcWriteOptions};
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_format::ipc::{OwnedStream, write_arrow_stream};
 
@@ -413,9 +413,9 @@ fn allocation_inspection_rejects_truncated_file_blocks_and_stream_messages() {
 
 #[test]
 fn compressed_buffer_declared_size_is_budgeted_before_decoding() {
-    use arrow_ipc::writer::{FileWriter, IpcWriteOptions};
+    use rtdb_arrow_ipc::writer::{FileWriter, IpcWriteOptions};
     let batch = page();
-    let options = IpcWriteOptions::default().try_with_compression(Some(arrow_ipc::CompressionType::ZSTD)).unwrap();
+    let options = IpcWriteOptions::default().try_with_compression(Some(rtdb_arrow_ipc::CompressionType::ZSTD)).unwrap();
     let mut writer = FileWriter::try_new_with_options(Vec::new(), &batch.schema(), options).unwrap();
     writer.write(&batch).unwrap();
     writer.finish().unwrap();
@@ -424,13 +424,13 @@ fn compressed_buffer_declared_size_is_budgeted_before_decoding() {
     let layout = inspect_file_reserved(&mut std::io::Cursor::new(&bytes), |_| Ok(())).unwrap();
     assert!(layout.page_decoding_bounds[0] >= 1 << 20);
     let prefix = {
-        let footer_length = arrow_ipc::reader::read_footer_length(bytes[bytes.len() - 10..].try_into().unwrap()).unwrap();
-        let footer = arrow_ipc::root_as_footer(&bytes[bytes.len() - 10 - footer_length..bytes.len() - 10]).unwrap();
+        let footer_length = rtdb_arrow_ipc::reader::read_footer_length(bytes[bytes.len() - 10..].try_into().unwrap()).unwrap();
+        let footer = rtdb_arrow_ipc::root_as_footer(&bytes[bytes.len() - 10 - footer_length..bytes.len() - 10]).unwrap();
         let block = footer.recordBatches().unwrap().get(0);
         let metadata_start = block.offset() as usize;
         let body_start = metadata_start + block.metaDataLength() as usize;
         let prefix_size = if bytes[metadata_start..].starts_with(&[0xff; 4]) { 8 } else { 4 };
-        let message = arrow_ipc::root_as_message(&bytes[metadata_start + prefix_size..body_start]).unwrap();
+        let message = rtdb_arrow_ipc::root_as_message(&bytes[metadata_start + prefix_size..body_start]).unwrap();
         let buffer = message.header_as_record_batch().unwrap().buffers().unwrap().iter().find(|buffer| buffer.length() > 0).unwrap();
         body_start + buffer.offset() as usize
     };
@@ -447,8 +447,8 @@ fn file_bounds_include_padding_between_the_message_header_and_body() {
     let original_total = rtdb_format::ipc::file_allocation_bound(&bytes).unwrap();
     let padding = 1 << 20;
     let (body_start, block_position, mut block) = {
-        let footer_length = arrow_ipc::reader::read_footer_length(bytes[bytes.len() - 10..].try_into().unwrap()).unwrap();
-        let footer = arrow_ipc::root_as_footer(&bytes[bytes.len() - 10 - footer_length..bytes.len() - 10]).unwrap();
+        let footer_length = rtdb_arrow_ipc::reader::read_footer_length(bytes[bytes.len() - 10..].try_into().unwrap()).unwrap();
+        let footer = rtdb_arrow_ipc::root_as_footer(&bytes[bytes.len() - 10 - footer_length..bytes.len() - 10]).unwrap();
         let block = footer.recordBatches().unwrap().get(0);
         (block.offset() as usize + block.metaDataLength() as usize, block.0.as_ptr() as usize - bytes.as_ptr() as usize, *block)
     };
@@ -465,9 +465,9 @@ fn file_bounds_include_padding_between_the_message_header_and_body() {
 #[test]
 fn compressed_file_bounds_cover_dictionaries_and_pages_before_decoding() {
     use arrow_array::{builder::StringDictionaryBuilder, types::Int32Type};
-    use arrow_ipc::writer::{FileWriter, IpcWriteOptions};
+    use rtdb_arrow_ipc::writer::{FileWriter, IpcWriteOptions};
     use rtdb_format::ipc::ArrowFile;
-    for codec in [arrow_ipc::CompressionType::LZ4_FRAME, arrow_ipc::CompressionType::ZSTD] {
+    for codec in [rtdb_arrow_ipc::CompressionType::LZ4_FRAME, rtdb_arrow_ipc::CompressionType::ZSTD] {
         let mut dictionary = StringDictionaryBuilder::<Int32Type>::new();
         for _ in 0..1024 { dictionary.append("repeated value").unwrap(); }
         let batch = RecordBatch::try_from_iter(vec![("value", Arc::new(dictionary.finish()) as arrow_array::ArrayRef)]).unwrap();
@@ -495,19 +495,19 @@ fn compressed_file_bounds_cover_dictionaries_and_pages_before_decoding() {
 
 #[test]
 fn lz4_payload_cannot_exceed_a_forged_small_arrow_length() {
-    use arrow_ipc::writer::{FileWriter, IpcWriteOptions};
+    use rtdb_arrow_ipc::writer::{FileWriter, IpcWriteOptions};
     let batch = RecordBatch::try_from_iter(vec![("value", Arc::new(Int64Array::from(vec![0; 65_536])) as arrow_array::ArrayRef)]).unwrap();
-    let options = IpcWriteOptions::default().try_with_compression(Some(arrow_ipc::CompressionType::LZ4_FRAME)).unwrap();
+    let options = IpcWriteOptions::default().try_with_compression(Some(rtdb_arrow_ipc::CompressionType::LZ4_FRAME)).unwrap();
     let mut writer = FileWriter::try_new_with_options(Vec::new(), &batch.schema(), options).unwrap();
     writer.write(&batch).unwrap(); writer.finish().unwrap();
     let mut bytes = writer.into_inner().unwrap();
     let prefix = {
-        let footer_length = arrow_ipc::reader::read_footer_length(bytes[bytes.len() - 10..].try_into().unwrap()).unwrap();
-        let footer = arrow_ipc::root_as_footer(&bytes[bytes.len() - 10 - footer_length..bytes.len() - 10]).unwrap();
+        let footer_length = rtdb_arrow_ipc::reader::read_footer_length(bytes[bytes.len() - 10..].try_into().unwrap()).unwrap();
+        let footer = rtdb_arrow_ipc::root_as_footer(&bytes[bytes.len() - 10 - footer_length..bytes.len() - 10]).unwrap();
         let block = footer.recordBatches().unwrap().get(0);
         let start = block.offset() as usize; let body = start + block.metaDataLength() as usize;
         let header = start + if bytes[start..].starts_with(&[0xff; 4]) { 8 } else { 4 };
-        let message = arrow_ipc::root_as_message(&bytes[header..body]).unwrap();
+        let message = rtdb_arrow_ipc::root_as_message(&bytes[header..body]).unwrap();
         let buffer = message.header_as_record_batch().unwrap().buffers().unwrap().iter().find(|buffer| buffer.length() > 0).unwrap();
         body + buffer.offset() as usize
     };
@@ -559,7 +559,7 @@ fn spatial_arrow_projects_iids_and_put_children_from_the_same_file() {
     let batch = build_event_batch(&events, Some(put), Some(RunEndWidth::I32)).unwrap();
     let bytes = write_file(&batch.schema(), &[batch], &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
     let tail = bytes.len() - 10;
-    let footer = tail - arrow_ipc::reader::read_footer_length(bytes[tail..].try_into().unwrap()).unwrap();
+    let footer = tail - rtdb_arrow_ipc::reader::read_footer_length(bytes[tail..].try_into().unwrap()).unwrap();
     let decoder = PageDecoder::from_footer(&bytes[footer..tail], footer as u64, None).unwrap();
     let offset = decoder.page_range(0).unwrap();
     let projected = decoder.decode_iid_page(0, Buffer::from(bytes[offset.start as usize..offset.end as usize].to_vec())).unwrap();
@@ -600,7 +600,7 @@ fn spatial_arrow_hashing_writer_keeps_the_complete_ipc_bytes() {
 fn spatial_arrow_iid_projection_skips_an_unselected_dictionary() {
     use arrow_array::{builder::{FixedSizeBinaryBuilder, StringDictionaryBuilder}, types::Int8Type};
     use arrow_buffer::Buffer;
-    use arrow_ipc::writer::FileWriter;
+    use rtdb_arrow_ipc::writer::FileWriter;
     use rtdb_format::ipc::PageDecoder;
 
     let mut iid = FixedSizeBinaryBuilder::new(16);
@@ -617,7 +617,7 @@ fn spatial_arrow_iid_projection_skips_an_unselected_dictionary() {
     writer.finish().unwrap();
     drop(writer);
     let tail = sink.len() - 10;
-    let footer = tail - arrow_ipc::reader::read_footer_length(sink[tail..].try_into().unwrap()).unwrap();
+    let footer = tail - rtdb_arrow_ipc::reader::read_footer_length(sink[tail..].try_into().unwrap()).unwrap();
     let decoder = PageDecoder::from_footer(&sink[footer..tail], footer as u64, None).unwrap();
     assert_eq!(decoder.dictionary_count(), 1);
     let block = decoder.page_range(0).unwrap();

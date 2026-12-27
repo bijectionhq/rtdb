@@ -34,7 +34,7 @@ fn column_meta_and_arrow_preserve_signed_precision_and_raw_coefficients() {
                     let page = batch(&logical, &values); let schema = page.schema();
                     let bytes = ipc::write_stream(&schema, std::slice::from_ref(&page), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
                     let header = ipc::write_schema_message(&schema).unwrap();
-                    let wire = arrow_ipc::root_as_message(&header[8..]).unwrap().header_as_schema().unwrap().fields().unwrap().get(0).type_as_decimal().unwrap();
+                    let wire = rtdb_arrow_ipc::root_as_message(&header[8..]).unwrap().header_as_schema().unwrap().fields().unwrap().get(0).type_as_decimal().unwrap();
                     assert_eq!((wire.precision(), wire.scale(), wire.bitWidth()), (precision, scale, i32::from(width)));
                     let streamed = ipc::write_stream_to(&schema, [&page], Vec::new(), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
                     check(&ipc::ArrowStream::open(streamed.into(), None).unwrap().next().unwrap().unwrap(), &logical, &values);
@@ -88,8 +88,8 @@ fn differing_full_precisions_are_rejected_before_incremental_writer_effects() {
 fn narrow_precision_schema_and_stream_bytes_match_arrow_writer() {
     for precision in [0, 1, 38, 77, 255] {
         let (logical, _) = decimal(precision, 1, 128); let page = batch(&logical.maybe(), &[Value::Null]);
-        let options = arrow_ipc::writer::IpcWriteOptions::default();
-        let mut writer = arrow_ipc::writer::StreamWriter::try_new_with_options(Vec::new(), &page.schema(), options.clone()).unwrap();
+        let options = rtdb_arrow_ipc::writer::IpcWriteOptions::default();
+        let mut writer = rtdb_arrow_ipc::writer::StreamWriter::try_new_with_options(Vec::new(), &page.schema(), options.clone()).unwrap();
         writer.write(&page).unwrap(); writer.finish().unwrap();
         assert_eq!(ipc::write_arrow_stream(&page.schema(), &[page], options, &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap(), writer.into_inner().unwrap());
     }

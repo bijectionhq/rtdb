@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use arrow_array::{ArrayRef, RecordBatch};
 use arrow_buffer::Buffer;
-use arrow_ipc::{
+use rtdb_arrow_ipc::{
     MetadataVersion,
     reader::StreamDecoder,
     writer::{CompressionContext, DictionaryTracker, EncodedData, IpcDataGenerator, IpcWriteOptions, write_message},
@@ -633,7 +633,7 @@ impl BlockingReader {
         spill_step::record_header_offset(size, bytes.len()).ok_or_else(type_error)
     }
 
-    fn validate_record_buffers(metadata: arrow_ipc::RecordBatch<'_>, body_len: usize) -> Result<()> {
+    fn validate_record_buffers(metadata: rtdb_arrow_ipc::RecordBatch<'_>, body_len: usize) -> Result<()> {
         let type_error = || invalid(crate::errors::JOIN_SPILL, "Malformed Arrow record frame");
         let buffers = metadata.buffers().ok_or_else(type_error)?;
         for buffer in buffers {
@@ -649,7 +649,7 @@ impl BlockingReader {
         let bytes = Buffer::from_vec(frame);
         let type_error = || invalid(crate::errors::JOIN_SPILL, "Malformed Arrow record frame");
         let offset = Self::parse_record_offset(&bytes)?;
-        let message = arrow_ipc::root_as_message(bytes.get(8..offset).ok_or_else(type_error)?).map_err(ipc_error)?;
+        let message = rtdb_arrow_ipc::root_as_message(bytes.get(8..offset).ok_or_else(type_error)?).map_err(ipc_error)?;
         let metadata = message.header_as_record_batch().ok_or_else(type_error)?;
         let body = bytes.slice(offset);
         if !spill_step::record_body_valid(message.bodyLength(), body.len(), metadata.compression().is_some()) {
@@ -924,7 +924,7 @@ fn single_join_spill_matches_the_encoded_record_with_only_span_scratch() {
 #[test]
 fn homogeneous_spill_writes_exact_ipc_framing_and_checks_quota_before_writing() {
     use arrow_array::{Array, builder::StringDictionaryBuilder, types::Int32Type};
-    use arrow_ipc::writer::StreamWriter;
+    use rtdb_arrow_ipc::writer::StreamWriter;
     use arrow_schema::{Field, Schema};
 
     let memory = MemoryBudget::new(1 << 20);
@@ -970,7 +970,7 @@ fn a_zero_spill_quota_refuses_the_first_byte_as_an_exceeded_temporary_file_limit
 #[test]
 fn column_spill_lends_funded_nested_payloads_to_the_writer() {
     use rtdb_columnar::Column;
-    use arrow_ipc::writer::StreamWriter;
+    use rtdb_arrow_ipc::writer::StreamWriter;
     use rtdb_plan::{Binder, Schema};
     use rtdb_value::{logical::{LogicalType, ScalarType}, value::Value};
 
@@ -1025,7 +1025,7 @@ fn column_spill_lends_funded_nested_payloads_to_the_writer() {
 #[test]
 fn homogeneous_spill_streams_exact_ipc_with_only_span_scratch() {
     use arrow_array::{ArrayRef, BooleanArray, Int64Array, ListArray, types::Int32Type};
-    use arrow_ipc::writer::StreamWriter;
+    use rtdb_arrow_ipc::writer::StreamWriter;
     use arrow_schema::{Field, Schema};
 
     let memory = MemoryBudget::new(1 << 24);
@@ -1068,7 +1068,7 @@ fn homogeneous_spill_streams_exact_ipc_with_only_span_scratch() {
 #[test]
 fn homogeneous_spill_clears_unused_bits_in_aligned_bitmap_slices() {
     use arrow_array::{ArrayRef, BooleanArray, Int32Array};
-    use arrow_ipc::writer::StreamWriter;
+    use rtdb_arrow_ipc::writer::StreamWriter;
 
     let memory = MemoryBudget::new(1 << 20);
     let spill = Arc::new(SpillRegion::new(1 << 16).unwrap());

@@ -95,25 +95,25 @@ impl FlightDecoder {
 
     pub fn decode(&mut self, header: Bytes, body: Bytes) -> Result<Option<FundedBatch>, FlightDecodeError> {
         if header.is_empty() { return Ok(None); }
-        let message = arrow_ipc::root_as_message(&header).map_err(arrow)?;
+        let message = rtdb_arrow_ipc::root_as_message(&header).map_err(arrow)?;
         let schema = self.schema.as_ref().map(|schema| schema.schema.as_ref());
         let (bound, codec) = message_bound(&message, header.len(), &body, schema)?;
         let mut charge = self.memory.reserve(bound).map_err(FlightDecodeError::Admission)?;
         let codec_workspace = self.admit_codec(codec, &message, &body)?;
         let normalized = self.normalized(&message, &header, &body)?;
         let message = match &normalized {
-            Some(header) => arrow_ipc::root_as_message(header).map_err(arrow)?,
+            Some(header) => rtdb_arrow_ipc::root_as_message(header).map_err(arrow)?,
             None => message,
         };
         match message.header_type() {
-            arrow_ipc::MessageHeader::NONE => Ok(None),
-            arrow_ipc::MessageHeader::Schema => self.open(&header, &mut charge).map(|()| None),
-            arrow_ipc::MessageHeader::DictionaryBatch => {
+            rtdb_arrow_ipc::MessageHeader::NONE => Ok(None),
+            rtdb_arrow_ipc::MessageHeader::Schema => self.open(&header, &mut charge).map(|()| None),
+            rtdb_arrow_ipc::MessageHeader::DictionaryBatch => {
                 let update = self.read_dictionary(&message, body, charge)?;
                 drop((codec_workspace, normalized, header));
                 self.keep_dictionary(update).map(|()| None)
             }
-            arrow_ipc::MessageHeader::RecordBatch => {
+            rtdb_arrow_ipc::MessageHeader::RecordBatch => {
                 let batch = self.read_batch(&message, body, charge)?;
                 drop(codec_workspace);
                 Ok(Some(batch))
@@ -124,18 +124,18 @@ impl FlightDecoder {
 
     /// Reserves the workspace of the codec that the buffers of a message need, and reads the lengths that LZ4 frames state.
     fn admit_codec(
-        &self, codec: Option<arrow_ipc::CompressionType>, message: &arrow_ipc::Message<'_>, body: &[u8],
+        &self, codec: Option<rtdb_arrow_ipc::CompressionType>, message: &rtdb_arrow_ipc::Message<'_>, body: &[u8],
     ) -> Result<Option<Arc<MemoryReservation>>, FlightDecodeError> {
         let Some(codec) = codec else { return Ok(None); };
         let workspace = codec_workspace_bytes(codec).ok_or_else(|| invalid("Unknown Arrow compression codec"))?;
         let workspace = self.memory.reserve(workspace).map_err(FlightDecodeError::Admission)?;
-        if codec == arrow_ipc::CompressionType::LZ4_FRAME { validate_lz4_lengths(message, body)?; }
+        if codec == rtdb_arrow_ipc::CompressionType::LZ4_FRAME { validate_lz4_lengths(message, body)?; }
         Ok(Some(workspace))
     }
 
     /// The header with the nulls of every node counted, where a node leaves them out.
     fn normalized(
-        &self, message: &arrow_ipc::Message<'_>, header: &[u8], body: &[u8],
+        &self, message: &rtdb_arrow_ipc::Message<'_>, header: &[u8], body: &[u8],
     ) -> Result<Option<Vec<u8>>, FlightDecodeError> {
         let Some(upload) = &self.schema else { return Ok(None); };
         let uncounted = stream_batch_header(message).and_then(|batch| batch.nodes())
@@ -152,7 +152,7 @@ impl FlightDecoder {
     }
 
     fn read_dictionary(
-        &self, message: &arrow_ipc::Message<'_>, body: Bytes, mut charge: Arc<MemoryReservation>,
+        &self, message: &rtdb_arrow_ipc::Message<'_>, body: Bytes, mut charge: Arc<MemoryReservation>,
     ) -> Result<DictionaryUpdate, FlightDecodeError> {
         let upload = self.schema.as_ref().ok_or_else(|| invalid("Dictionary arrived before schema"))?;
         let dictionary = message.header_as_dictionary_batch().ok_or_else(|| invalid("Invalid dictionary message"))?;
@@ -178,7 +178,7 @@ impl FlightDecoder {
     }
 
     fn read_batch(
-        &self, message: &arrow_ipc::Message<'_>, body: Bytes, mut charge: Arc<MemoryReservation>,
+        &self, message: &rtdb_arrow_ipc::Message<'_>, body: Bytes, mut charge: Arc<MemoryReservation>,
     ) -> Result<FundedBatch, FlightDecodeError> {
         let upload = self.schema.as_ref().ok_or_else(|| invalid("Record batch arrived before schema"))?;
         let batch = message.header_as_record_batch().ok_or_else(|| arrow(arrow_schema::ArrowError::ParseError(
@@ -202,14 +202,14 @@ impl FlightDecoder {
 struct BufferLengths<'b, I> {
     body: &'b [u8],
     buffers: I,
-    compression: Option<arrow_ipc::CompressionType>,
+    compression: Option<rtdb_arrow_ipc::CompressionType>,
     /// The codec, once a buffer needs it.
-    codec: Option<arrow_ipc::CompressionType>,
+    codec: Option<rtdb_arrow_ipc::CompressionType>,
     bound: usize,
 }
 
 impl<I> BufferLengths<'_, I> {
-    fn admit(&mut self, buffer: &arrow_ipc::Buffer) -> Result<usize, FlightDecodeError> {
+    fn admit(&mut self, buffer: &rtdb_arrow_ipc::Buffer) -> Result<usize, FlightDecodeError> {
         let (_, decoded, decompresses) = buffer_layout(self.body, buffer, self.compression.is_some())?;
         if decompresses { self.codec = self.compression; }
         self.bound = add(self.bound, sized(step::buffer_charge(decoded))?)?;
@@ -217,7 +217,7 @@ impl<I> BufferLengths<'_, I> {
     }
 }
 
-impl<'m, I: Iterator<Item = &'m arrow_ipc::Buffer>> Iterator for BufferLengths<'_, I> {
+impl<'m, I: Iterator<Item = &'m rtdb_arrow_ipc::Buffer>> Iterator for BufferLengths<'_, I> {
     type Item = Result<usize, FlightDecodeError>;
 
     fn next(&mut self) -> Option<Self::Item> {
@@ -227,8 +227,8 @@ impl<'m, I: Iterator<Item = &'m arrow_ipc::Buffer>> Iterator for BufferLengths<'
 }
 
 fn message_bound(
-    message: &arrow_ipc::Message<'_>, header_len: usize, body: &[u8], schema: Option<&Schema>,
-) -> Result<(usize, Option<arrow_ipc::CompressionType>), FlightDecodeError> {
+    message: &rtdb_arrow_ipc::Message<'_>, header_len: usize, body: &[u8], schema: Option<&Schema>,
+) -> Result<(usize, Option<rtdb_arrow_ipc::CompressionType>), FlightDecodeError> {
     if let Some(schema) = message.header_as_schema() { super::validate_decimal_metadata(schema).map_err(FlightDecodeError::Admission)?; }
     let declared_body = body.get(..usize::try_from(message.bodyLength()).map_err(arrow)?)
         .ok_or_else(|| invalid("Arrow message body is truncated"))?;
@@ -257,28 +257,28 @@ fn message_bound(
     Ok((add(lengths.bound, descriptors)?, lengths.codec))
 }
 
-fn body_codec(compression: arrow_ipc::BodyCompression<'_>) -> Result<arrow_ipc::CompressionType, FlightDecodeError> {
-    if compression.method() != arrow_ipc::BodyCompressionMethod::BUFFER {
+fn body_codec(compression: rtdb_arrow_ipc::BodyCompression<'_>) -> Result<rtdb_arrow_ipc::CompressionType, FlightDecodeError> {
+    if compression.method() != rtdb_arrow_ipc::BodyCompressionMethod::BUFFER {
         return Err(invalid("Unknown Arrow compression method"));
     }
     match compression.codec() {
-        codec @ (arrow_ipc::CompressionType::LZ4_FRAME | arrow_ipc::CompressionType::ZSTD) => Ok(codec),
+        codec @ (rtdb_arrow_ipc::CompressionType::LZ4_FRAME | rtdb_arrow_ipc::CompressionType::ZSTD) => Ok(codec),
         _ => Err(invalid("Unknown Arrow compression codec")),
     }
 }
 
 /// The fields of a record batch whose every column is flat.
-fn record_fields<'s>(message: &arrow_ipc::Message<'_>, schema: Option<&'s Schema>) -> Option<&'s Fields> {
+fn record_fields<'s>(message: &rtdb_arrow_ipc::Message<'_>, schema: Option<&'s Schema>) -> Option<&'s Fields> {
     schema.filter(|schema| {
-        message.header_type() == arrow_ipc::MessageHeader::RecordBatch
+        message.header_type() == rtdb_arrow_ipc::MessageHeader::RecordBatch
             && schema.fields().iter().all(|field| flat_layout(field.data_type()).is_some())
     }).map(Schema::fields)
 }
 
 /// The layout and the size of the field whose flat values a whole dictionary holds.
-fn dictionary_value(message: &arrow_ipc::Message<'_>, schema: Option<&Schema>) -> Option<(FlatLayout, usize)> {
+fn dictionary_value(message: &rtdb_arrow_ipc::Message<'_>, schema: Option<&Schema>) -> Option<(FlatLayout, usize)> {
     schema.zip(message.header_as_dictionary_batch())
-        .filter(|(_, dictionary)| step::whole_dictionary(message.version() == arrow_ipc::MetadataVersion::V5, dictionary.isDelta()))
+        .filter(|(_, dictionary)| step::whole_dictionary(message.version() == rtdb_arrow_ipc::MetadataVersion::V5, dictionary.isDelta()))
         .and_then(|(schema, dictionary)| dictionary::field(schema, dictionary.id()))
         .and_then(|field| match field.data_type() {
             DataType::Dictionary(_, values) => flat_layout(values).map(|layout| (layout, field.size())),
@@ -288,8 +288,8 @@ fn dictionary_value(message: &arrow_ipc::Message<'_>, schema: Option<&Schema>) -
 
 /// What the descriptors of flat columns may allocate. The columns take every buffer of the batch.
 fn flat_bound<'m>(
-    columns: impl Iterator<Item = ((FlatLayout, usize), &'m arrow_ipc::FieldNode)>, rows: usize,
-    lengths: &mut BufferLengths<'_, impl ExactSizeIterator<Item = &'m arrow_ipc::Buffer>>,
+    columns: impl Iterator<Item = ((FlatLayout, usize), &'m rtdb_arrow_ipc::FieldNode)>, rows: usize,
+    lengths: &mut BufferLengths<'_, impl ExactSizeIterator<Item = &'m rtdb_arrow_ipc::Buffer>>,
 ) -> Result<usize, FlightDecodeError> {
     let mut descriptors = 0;
     for ((layout, field_size), node) in columns {
@@ -301,7 +301,7 @@ fn flat_bound<'m>(
 }
 
 fn check_flat_column(
-    layout: &FlatLayout, node: &arrow_ipc::FieldNode, rows: usize, lengths: &mut impl Iterator<Item = Result<usize, FlightDecodeError>>,
+    layout: &FlatLayout, node: &rtdb_arrow_ipc::FieldNode, rows: usize, lengths: &mut impl Iterator<Item = Result<usize, FlightDecodeError>>,
 ) -> Result<(), FlightDecodeError> {
     let nulls = node.null_count();
     if !flat_field_matches(usize::try_from(node.length()).map_err(arrow)?, rows, nulls) {
@@ -335,7 +335,7 @@ fn require_offsets(
 
 /// What the descriptors of columns with children may allocate, by the lengths of their nodes.
 fn nested_bound<'m>(
-    mut nodes: impl Iterator<Item = &'m arrow_ipc::FieldNode>, rows: usize,
+    mut nodes: impl Iterator<Item = &'m rtdb_arrow_ipc::FieldNode>, rows: usize,
     lengths: &mut impl Iterator<Item = Result<usize, FlightDecodeError>>,
 ) -> Result<usize, FlightDecodeError> {
     for length in lengths { length?; }
@@ -371,7 +371,7 @@ fn require_buffer(lengths: &mut impl Iterator<Item = Result<usize, FlightDecodeE
 }
 
 fn buffer_layout(
-    body: &[u8], buffer: &arrow_ipc::Buffer, compressed: bool,
+    body: &[u8], buffer: &rtdb_arrow_ipc::Buffer, compressed: bool,
 ) -> Result<(std::ops::Range<usize>, usize, bool), FlightDecodeError> {
     checked_buffer_layout(buffer, body.len(), compressed, |start| {
         let prefix = body.get(start..).and_then(|rest| rest.first_chunk());
@@ -385,7 +385,7 @@ fn buffer_layout(
     })
 }
 
-fn validate_lz4_lengths(message: &arrow_ipc::Message<'_>, body: &[u8]) -> Result<(), FlightDecodeError> {
+fn validate_lz4_lengths(message: &rtdb_arrow_ipc::Message<'_>, body: &[u8]) -> Result<(), FlightDecodeError> {
     let buffers = stream_batch_header(message).and_then(|batch| batch.buffers()).ok_or_else(|| invalid("Arrow batch has no buffers"))?;
     for buffer in buffers {
         let (span, expected, decompresses) = buffer_layout(body, buffer, true)?;

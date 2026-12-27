@@ -478,7 +478,7 @@ mod tests {
     #[test]
     fn copy_admits_uncompressed_arrow_records_by_buffer_size() {
         use arrow_array::{ArrayRef, Int64Array};
-        use arrow_ipc::writer::{FileWriter, StreamWriter};
+        use rtdb_arrow_ipc::writer::{FileWriter, StreamWriter};
 
         let values = Int64Array::from_iter((0..16_384).map(|row| (row % 7 != 0).then_some(i64::from(row))));
         let batch = RecordBatch::try_from_iter([("value", Arc::new(values) as ArrayRef)]).unwrap();
@@ -511,7 +511,7 @@ mod tests {
     #[test]
     fn fragmented_stream_reuses_bounded_bytes_and_keeps_compressed_dictionary_and_end_semantics() {
         use arrow_array::{ArrayRef, builder::StringDictionaryBuilder, types::Int8Type};
-        use arrow_ipc::{CompressionType, writer::IpcWriteOptions};
+        use rtdb_arrow_ipc::{CompressionType, writer::IpcWriteOptions};
 
         let memory = MemoryBudget::new(1 << 24);
         let mut values = StringDictionaryBuilder::<Int8Type>::new();
@@ -609,7 +609,7 @@ mod tests {
 
     fn arrow_input(format: CopyFormat, payload_size: usize, pages: usize) -> (Vec<u8>, RecordBatch) {
         use arrow_array::{ArrayRef, BinaryArray};
-        use arrow_ipc::writer::{FileWriter, StreamWriter};
+        use rtdb_arrow_ipc::writer::{FileWriter, StreamWriter};
 
         let payload = vec![42; payload_size];
         let column = Arc::new(BinaryArray::from(vec![Some(payload.as_slice())])) as ArrayRef;
@@ -700,7 +700,7 @@ mod tests {
     #[test]
     fn copy_preflight_reserves_the_largest_record_before_opening_a_spooled_reader() {
         use arrow_array::{ArrayRef, BinaryArray};
-        use arrow_ipc::writer::StreamWriter;
+        use rtdb_arrow_ipc::writer::StreamWriter;
         use rtdb_value::error::{BusyKind, Kind};
 
         let payload = vec![42; 8 << 20];
@@ -741,7 +741,7 @@ mod tests {
     #[test]
     fn copy_preflight_leaves_utf8_validation_at_the_second_page_decode() {
         use arrow_array::{ArrayRef, StringArray};
-        use arrow_ipc::writer::StreamWriter;
+        use rtdb_arrow_ipc::writer::StreamWriter;
 
         let batch = |text| RecordBatch::try_from_iter([(
             "payload",
@@ -862,7 +862,7 @@ mod tests {
     #[tokio::test]
     async fn copy_to_preserves_stream_dictionary_replacement_and_suppression_bytes() {
         use arrow_array::{ArrayRef, builder::StringDictionaryBuilder, types::Int8Type};
-        use arrow_ipc::{
+        use rtdb_arrow_ipc::{
             MessageHeader, MetadataVersion,
             writer::{IpcWriteOptions, StreamWriter},
         };
@@ -893,7 +893,7 @@ mod tests {
             reference.write(&page).unwrap();
             let page = encoder.write(&page, memory.reserve(1 << 18).unwrap()).unwrap();
             let actual: Vec<_> = page.messages().iter().map(|message| {
-                arrow_ipc::root_as_message(message.parts()[1]).unwrap().header_type()
+                rtdb_arrow_ipc::root_as_message(message.parts()[1]).unwrap().header_type()
             }).collect();
             assert_eq!(actual.as_slice(), message_types);
             let mut wire = Writer::new(Vec::new(), Arc::clone(&memory));
@@ -912,7 +912,7 @@ mod tests {
     #[tokio::test]
     async fn copy_to_chunks_match_contiguous_arrow_ipc_frames() {
         use arrow_array::BinaryArray;
-        use arrow_ipc::writer::StreamWriter;
+        use rtdb_arrow_ipc::writer::StreamWriter;
         use arrow_schema::{DataType, Field, Schema};
 
         let bytes = vec![0xe1; COPY_CHUNK_BYTES * 2 + 13];

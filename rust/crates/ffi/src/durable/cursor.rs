@@ -113,7 +113,7 @@ fn page(durable: &Durable, query: Query, at: Option<u64>) -> Answer<(u64, Schema
             let def = projected(&answer.def, &query);
             let rows: Vec<Row> = rows.into_iter().map(|(row, _)| row).collect();
             let encoded = rows::encode(&def, &rows, None).map_err(|error| Fault::failed(errors::ARROW_ANSWER, error.to_string()))?;
-            let reader = arrow_ipc::reader::StreamReader::try_new(std::io::Cursor::new(encoded), None).map_err(arrow_error)?;
+            let reader = rtdb_arrow_ipc::reader::StreamReader::try_new(std::io::Cursor::new(encoded), None).map_err(arrow_error)?;
             let schema = reader.schema();
             (schema, reader.collect::<Result<Vec<_>, _>>().map_err(arrow_error)?, resume)
         }

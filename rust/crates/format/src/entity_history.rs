@@ -5,7 +5,7 @@ use std::{collections::BTreeSet, io::{self, Write}, sync::{Arc, LazyLock}};
 
 use arrow_array::{Array, FixedSizeBinaryArray, RecordBatch, cast::AsArray, types::{Int64Type, UInt8Type, UInt32Type}};
 use arrow_buffer::Buffer;
-use arrow_ipc::reader::FileDecoder;
+use rtdb_arrow_ipc::reader::FileDecoder;
 use arrow_schema::{DataType, Field, Schema, SchemaRef};
 use rtdb_budget::credit::Credit;
 use rtdb_columnar::builders::{
@@ -77,7 +77,7 @@ impl HistoryRange {
 
     fn read_batch(self, bytes: Buffer, schema: &SchemaRef) -> Result<RecordBatch> {
         let (footer, _) = self.verified_footer(&bytes)?;
-        let stored = Arc::new(arrow_ipc::convert::checked_schema(footer_schema(footer)?).map_err(|error| damaged(error.to_string()))?);
+        let stored = Arc::new(rtdb_arrow_ipc::convert::checked_schema(footer_schema(footer)?).map_err(|error| damaged(error.to_string()))?);
         let decoder = load_decoder(footer, Arc::clone(&stored), &bytes)?;
         if stored != *schema { return Err(wrong_layout()); }
         let block = batch_block(footer)?;
@@ -86,11 +86,11 @@ impl HistoryRange {
         Ok(batch)
     }
 
-    fn verified_footer(self, bytes: &[u8]) -> Result<(arrow_ipc::Footer<'_>, usize)> {
+    fn verified_footer(self, bytes: &[u8]) -> Result<(rtdb_arrow_ipc::Footer<'_>, usize)> {
         verify(bytes, self.length, self.digest)?;
         let place = footer_in(bytes).map_err(|error| damaged(error.to_string()))?;
         let footer_length = place.len();
-        let footer = arrow_ipc::root_as_footer(bytes.get(place).ok_or_else(|| damaged("Arrow footer passes its file"))?)
+        let footer = rtdb_arrow_ipc::root_as_footer(bytes.get(place).ok_or_else(|| damaged("Arrow footer passes its file"))?)
             .map_err(|error| damaged(format!("Unable to get root as footer: {error:?}")))?;
         Ok((footer, footer_length))
     }
@@ -106,7 +106,7 @@ impl HistoryRange {
     }
 }
 
-fn footer_schema<'a>(footer: arrow_ipc::Footer<'a>) -> Result<arrow_ipc::Schema<'a>> {
+fn footer_schema<'a>(footer: rtdb_arrow_ipc::Footer<'a>) -> Result<rtdb_arrow_ipc::Schema<'a>> {
     let stored = footer.schema().ok_or_else(|| damaged("Arrow footer has no schema"))?;
     if !stored.endianness().equals_to_target_endianness() {
         return Err(damaged("the endianness of the source system does not match the endianness of the target system."));
@@ -114,13 +114,13 @@ fn footer_schema<'a>(footer: arrow_ipc::Footer<'a>) -> Result<arrow_ipc::Schema<
     Ok(stored)
 }
 
-fn batch_block<'a>(footer: arrow_ipc::Footer<'a>) -> Result<&'a arrow_ipc::Block> {
+fn batch_block<'a>(footer: rtdb_arrow_ipc::Footer<'a>) -> Result<&'a rtdb_arrow_ipc::Block> {
     let blocks = footer.recordBatches().ok_or_else(|| damaged("Unable to get record batches from IPC Footer"))?;
     if !entity_history_step::single_batch(blocks.len()) { return Err(wrong_layout()); }
     Ok(blocks.get(0))
 }
 
-fn load_decoder(footer: arrow_ipc::Footer<'_>, schema: SchemaRef, bytes: &Buffer) -> Result<FileDecoder> {
+fn load_decoder(footer: rtdb_arrow_ipc::Footer<'_>, schema: SchemaRef, bytes: &Buffer) -> Result<FileDecoder> {
     let mut decoder = FileDecoder::new(schema, footer.version());
     if let Some(dictionaries) = footer.dictionaries() {
         for block in dictionaries {
@@ -130,11 +130,11 @@ fn load_decoder(footer: arrow_ipc::Footer<'_>, schema: SchemaRef, bytes: &Buffer
     Ok(decoder)
 }
 
-fn decode_batch(decoder: &FileDecoder, block: &arrow_ipc::Block, bytes: &Buffer) -> Result<RecordBatch> {
+fn decode_batch(decoder: &FileDecoder, block: &rtdb_arrow_ipc::Block, bytes: &Buffer) -> Result<RecordBatch> {
     decoder.read_record_batch(block, bytes).map_err(|error| damaged(error.to_string()))?.ok_or_else(|| damaged("History range has no batch"))
 }
 
-fn block_slice(bytes: &Buffer, block: &arrow_ipc::Block) -> Result<Buffer> {
+fn block_slice(bytes: &Buffer, block: &rtdb_arrow_ipc::Block) -> Result<Buffer> {
     let (metadata, body) = file_block(block, 0..bytes.len() as u64).map_err(|error| damaged(error.to_string()))?.within(bytes.len())
         .ok_or_else(|| damaged("Arrow block exceeds its file"))?;
     let (start, length) = (metadata.start, body.end - metadata.start);
@@ -331,7 +331,7 @@ impl<W: Write> HistoryWriter<W> {
         let batch = clear.as_ref().map_or(batch, |(clear, _)| clear);
         let mut sink = RangeSink { sink: &mut self.sink, length: 0, digest: Sha256::new(), exceeded: false };
         let written = (|| {
-            let mut writer = arrow_ipc::writer::FileWriter::try_new(&mut sink, batch.schema_ref())?;
+            let mut writer = rtdb_arrow_ipc::writer::FileWriter::try_new(&mut sink, batch.schema_ref())?;
             writer.write(batch)?;
             writer.finish()
         })();
@@ -398,7 +398,7 @@ fn history_range_reuses_authenticated_arrow_buffers() {
     let range = ranges(&encoded[root.offset as usize..], root, owner, None).unwrap()[0];
     let file = encoded.slice_with_length(range.offset as usize, range.length as usize);
     let reference_bytes = file.to_vec();
-    let reference = arrow_ipc::reader::FileReader::try_new(std::io::Cursor::new(&reference_bytes), None)
+    let reference = rtdb_arrow_ipc::reader::FileReader::try_new(std::io::Cursor::new(&reference_bytes), None)
         .unwrap().next().unwrap().unwrap();
     let inside = file.as_ptr() as usize..file.as_ptr() as usize + file.len();
 
@@ -406,7 +406,7 @@ fn history_range_reuses_authenticated_arrow_buffers() {
     drop(encoded);
     assert!(inside.contains(&(decoded.iids.value(0).as_ptr() as usize)));
     assert_eq!(decoded.batch, reference);
-    let mut writer = arrow_ipc::writer::FileWriter::try_new(Vec::new(), decoded.batch.schema_ref()).unwrap();
+    let mut writer = rtdb_arrow_ipc::writer::FileWriter::try_new(Vec::new(), decoded.batch.schema_ref()).unwrap();
     writer.write(&decoded.batch).unwrap();
     assert_eq!(writer.into_inner().unwrap(), reference_bytes);
 }

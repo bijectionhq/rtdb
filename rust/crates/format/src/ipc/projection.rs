@@ -5,7 +5,7 @@ use std::{
 
 use arrow_array::RecordBatch;
 use arrow_buffer::{Buffer, bit_util::round_upto_multiple_of_64};
-use arrow_ipc::{FieldNode, MetadataVersion};
+use rtdb_arrow_ipc::{FieldNode, MetadataVersion};
 use arrow_schema::{DataType, FieldRef, Fields, Schema, SchemaRef, UnionFields};
 use flatbuffers::FlatBufferBuilder;
 use rtdb_value::error::{Anomaly, Result};
@@ -128,7 +128,7 @@ fn append<'a, T: flatbuffers::Follow<'a> + 'a, U>(
 
 pub(super) fn prepare<'a, 'selection, G>(
     body: &'a Buffer,
-    batch: arrow_ipc::RecordBatch<'a>,
+    batch: rtdb_arrow_ipc::RecordBatch<'a>,
     schema: &Schema,
     version: MetadataVersion,
     mut select: impl FnMut(usize, &FieldRef) -> Selection<'selection>,
@@ -144,7 +144,7 @@ pub(super) fn prepare<'a, 'selection, G>(
     }
 
     let lz4 = !matches!(preparation, Preparation::ReadPreparedFile)
-        && batch.compression().is_some_and(|compression| compression.codec() == arrow_ipc::CompressionType::LZ4_FRAME);
+        && batch.compression().is_some_and(|compression| compression.codec() == rtdb_arrow_ipc::CompressionType::LZ4_FRAME);
     let mut reserve_scratch = Some(reserve_scratch);
     let mut scratch = None;
     let mut allow_growth = || {
@@ -245,7 +245,7 @@ struct Lz4Frame<'a> {
 
 pub(super) struct Plan<'a, G> {
     body: &'a Buffer,
-    batch: arrow_ipc::RecordBatch<'a>,
+    batch: rtdb_arrow_ipc::RecordBatch<'a>,
     version: MetadataVersion,
     inventory: Inventory<'a>,
     pub(super) bound: usize,
@@ -338,14 +338,14 @@ impl<G> Plan<'_, G> {
         let buffers = builder.create_vector(&descriptors.buffers);
         let counts = (!descriptors.counts.is_empty()).then(|| builder.create_vector(&descriptors.counts));
         let compression = batch.compression().map(|compression| {
-            arrow_ipc::BodyCompression::create(
+            rtdb_arrow_ipc::BodyCompression::create(
                 &mut builder,
-                &arrow_ipc::BodyCompressionArgs { codec: compression.codec(), method: compression.method() },
+                &rtdb_arrow_ipc::BodyCompressionArgs { codec: compression.codec(), method: compression.method() },
             )
         });
-        let batch = arrow_ipc::RecordBatch::create(
+        let batch = rtdb_arrow_ipc::RecordBatch::create(
             &mut builder,
-            &arrow_ipc::RecordBatchArgs {
+            &rtdb_arrow_ipc::RecordBatchArgs {
                 length: batch.length(),
                 nodes: Some(nodes),
                 buffers: Some(buffers),
@@ -354,9 +354,9 @@ impl<G> Plan<'_, G> {
             },
         );
         let batch = if self.inventory.unknown_null_counts {
-            let message = arrow_ipc::Message::create(&mut builder, &arrow_ipc::MessageArgs {
+            let message = rtdb_arrow_ipc::Message::create(&mut builder, &rtdb_arrow_ipc::MessageArgs {
                 version: self.version,
-                header_type: arrow_ipc::MessageHeader::RecordBatch,
+                header_type: rtdb_arrow_ipc::MessageHeader::RecordBatch,
                 header: Some(batch.as_union_value()),
                 bodyLength: i64::try_from(body.len()).map_err(invalid)?,
                 ..Default::default()
@@ -365,26 +365,26 @@ impl<G> Plan<'_, G> {
             let (metadata, start) = builder.mut_finished_buffer();
             let metadata = metadata.get_mut(start..).ok_or_else(|| invalid("Projected Arrow message has no record batch"))?;
             nulls::normalize(metadata, body, &schema)?;
-            arrow_ipc::root_as_message(metadata).map_err(invalid)?.header_as_record_batch()
+            rtdb_arrow_ipc::root_as_message(metadata).map_err(invalid)?.header_as_record_batch()
                 .ok_or_else(|| invalid("Projected Arrow message has no record batch"))?
         } else {
             builder.finish(batch, None);
-            flatbuffers::root::<arrow_ipc::RecordBatch<'_>>(builder.finished_data()).map_err(invalid)?
+            flatbuffers::root::<rtdb_arrow_ipc::RecordBatch<'_>>(builder.finished_data()).map_err(invalid)?
         };
         self.read(body, batch, schema, None)
     }
 
     fn read(
-        &self, body: &Buffer, batch: arrow_ipc::RecordBatch<'_>, schema: SchemaRef, indices: Option<&[usize]>,
+        &self, body: &Buffer, batch: rtdb_arrow_ipc::RecordBatch<'_>, schema: SchemaRef, indices: Option<&[usize]>,
     ) -> Result<RecordBatch> {
-        arrow_ipc::reader::read_record_batch(body, batch, schema, &Default::default(), indices, &self.version)
+        rtdb_arrow_ipc::reader::read_record_batch(body, batch, schema, &Default::default(), indices, &self.version)
             .map_err(invalid)
     }
 }
 
 pub(super) struct Descriptors {
     nodes: Vec<FieldNode>,
-    buffers: Vec<arrow_ipc::Buffer>,
+    buffers: Vec<rtdb_arrow_ipc::Buffer>,
     counts: Vec<i64>,
 }
 
@@ -408,7 +408,7 @@ impl Descriptors {
 
 struct Layout<'a, 'b> {
     body: &'a [u8],
-    batch: arrow_ipc::RecordBatch<'a>,
+    batch: rtdb_arrow_ipc::RecordBatch<'a>,
     version: MetadataVersion,
     measure: bool,
     compressed: bool,
@@ -435,7 +435,7 @@ fn column_bound(field: &FieldRef, rows: usize) -> Result<usize> {
 impl<'a, 'b> Layout<'a, 'b> {
     fn new(
         body: &'a [u8],
-        batch: arrow_ipc::RecordBatch<'a>,
+        batch: rtdb_arrow_ipc::RecordBatch<'a>,
         version: MetadataVersion,
         measure: bool,
         lz4: bool,
@@ -641,7 +641,7 @@ fn fts_arrow_projection_keeps_event_headers_and_only_selected_put_fields() {
     let batch = build_event_batch(&events, Some(put_fields), Some(RunEndWidth::I32)).unwrap();
     let file = write_file(&batch.schema(), &[batch], &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
     let tail = file.len() - 10;
-    let footer = tail - arrow_ipc::reader::read_footer_length(file[tail..].try_into().unwrap()).unwrap();
+    let footer = tail - rtdb_arrow_ipc::reader::read_footer_length(file[tail..].try_into().unwrap()).unwrap();
     let decoder = PageDecoder::from_footer(&file[footer..tail], footer as u64, None).unwrap();
     let range = decoder.page_range(0).unwrap();
     let bytes = Buffer::from(file[range.start as usize..range.end as usize].to_vec());
@@ -667,22 +667,22 @@ mod tests {
 
     use super::*;
 
-    fn metadata(nodes: &[FieldNode], buffers: &[arrow_ipc::Buffer], compressed: bool) -> Vec<u8> {
+    fn metadata(nodes: &[FieldNode], buffers: &[rtdb_arrow_ipc::Buffer], compressed: bool) -> Vec<u8> {
         let mut builder = FlatBufferBuilder::new();
         let nodes = builder.create_vector(nodes);
         let buffers = builder.create_vector(buffers);
         let compression = compressed.then(|| {
-            arrow_ipc::BodyCompression::create(
+            rtdb_arrow_ipc::BodyCompression::create(
                 &mut builder,
-                &arrow_ipc::BodyCompressionArgs {
-                    codec: arrow_ipc::CompressionType::LZ4_FRAME,
-                    method: arrow_ipc::BodyCompressionMethod::BUFFER,
+                &rtdb_arrow_ipc::BodyCompressionArgs {
+                    codec: rtdb_arrow_ipc::CompressionType::LZ4_FRAME,
+                    method: rtdb_arrow_ipc::BodyCompressionMethod::BUFFER,
                 },
             )
         });
-        let batch = arrow_ipc::RecordBatch::create(
+        let batch = rtdb_arrow_ipc::RecordBatch::create(
             &mut builder,
-            &arrow_ipc::RecordBatchArgs {
+            &rtdb_arrow_ipc::RecordBatchArgs {
                 length: 1,
                 nodes: Some(nodes),
                 buffers: Some(buffers),
@@ -703,15 +703,15 @@ mod tests {
         let descriptors = metadata(
             &[FieldNode::new(1, 0); 3],
             &[
-                arrow_ipc::Buffer::new(0, 0),
-                arrow_ipc::Buffer::new(0, 0),
-                arrow_ipc::Buffer::new(0, 0),
-                arrow_ipc::Buffer::new(0, 0),
-                arrow_ipc::Buffer::new(0, 8),
+                rtdb_arrow_ipc::Buffer::new(0, 0),
+                rtdb_arrow_ipc::Buffer::new(0, 0),
+                rtdb_arrow_ipc::Buffer::new(0, 0),
+                rtdb_arrow_ipc::Buffer::new(0, 0),
+                rtdb_arrow_ipc::Buffer::new(0, 8),
             ],
             false,
         );
-        let batch = flatbuffers::root::<arrow_ipc::RecordBatch<'_>>(&descriptors).unwrap();
+        let batch = flatbuffers::root::<rtdb_arrow_ipc::RecordBatch<'_>>(&descriptors).unwrap();
         let body = Buffer::from_vec(vec![19_i64]);
         let source = body.as_ptr();
         let plan = prepare(
@@ -752,14 +752,14 @@ mod tests {
             let descriptors = metadata(
                 &[FieldNode::new(1, -1), FieldNode::new(skipped_rows, 0)],
                 &[
-                    arrow_ipc::Buffer::new(0, 0),
-                    arrow_ipc::Buffer::new(0, 0),
-                    arrow_ipc::Buffer::new(0, 0),
-                    arrow_ipc::Buffer::new(offset, length),
+                    rtdb_arrow_ipc::Buffer::new(0, 0),
+                    rtdb_arrow_ipc::Buffer::new(0, 0),
+                    rtdb_arrow_ipc::Buffer::new(0, 0),
+                    rtdb_arrow_ipc::Buffer::new(offset, length),
                 ],
                 compressed,
             );
-            let batch = flatbuffers::root::<arrow_ipc::RecordBatch<'_>>(&descriptors).unwrap();
+            let batch = flatbuffers::root::<rtdb_arrow_ipc::RecordBatch<'_>>(&descriptors).unwrap();
             let result = prepare::<()>(
                 &body,
                 batch,
@@ -794,14 +794,14 @@ mod tests {
             let descriptors = metadata(
                 &[FieldNode::new(1, 0); 2],
                 &[
-                    arrow_ipc::Buffer::new(0, 0),
-                    arrow_ipc::Buffer::new(0, 8),
-                    arrow_ipc::Buffer::new(8, 0),
-                    arrow_ipc::Buffer::new(8, (body.len() - 8) as i64),
+                    rtdb_arrow_ipc::Buffer::new(0, 0),
+                    rtdb_arrow_ipc::Buffer::new(0, 8),
+                    rtdb_arrow_ipc::Buffer::new(8, 0),
+                    rtdb_arrow_ipc::Buffer::new(8, (body.len() - 8) as i64),
                 ],
                 true,
             );
-            let batch = flatbuffers::root::<arrow_ipc::RecordBatch<'_>>(&descriptors).unwrap();
+            let batch = flatbuffers::root::<rtdb_arrow_ipc::RecordBatch<'_>>(&descriptors).unwrap();
             let plan = prepare(
                 &body,
                 batch,

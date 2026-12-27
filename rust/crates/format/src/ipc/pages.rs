@@ -66,8 +66,8 @@ fn read_at(reader: &mut dyn ReadSeek, at: u64, length: usize) -> Result<Vec<u8>>
 fn arrow_pages(reader: &mut dyn ReadSeek, length: u64) -> Result<PageLayout> {
     let place = footer_range(reader, length)?;
     let footer_bytes = read_at(reader, place.start, usize::try_from(place.end - place.start).map_err(invalid)?)?;
-    let footer = arrow_ipc::root_as_footer(&footer_bytes).map_err(invalid)?;
-    let schema = arrow_ipc::convert::checked_schema(footer.schema().ok_or_else(|| invalid("Arrow footer has no schema"))?).map_err(invalid)?;
+    let footer = rtdb_arrow_ipc::root_as_footer(&footer_bytes).map_err(invalid)?;
+    let schema = rtdb_arrow_ipc::convert::checked_schema(footer.schema().ok_or_else(|| invalid("Arrow footer has no schema"))?).map_err(invalid)?;
     let blocks = footer_blocks(footer, place.start)?;
     let places: Vec<(u64, u64)> = blocks.iter().map(|(block, _)| (block.range().start, block.range().end)).collect();
     // The schema prefix, a gap between blocks and the footer are pages of their own.
@@ -89,7 +89,7 @@ fn footer_range(reader: &mut dyn ReadSeek, length: u64) -> Result<Range<u64>> {
 }
 
 /// The blocks that a footer names, by their place in the file, each with whether it holds a record batch.
-fn footer_blocks(footer: arrow_ipc::Footer<'_>, footer_start: u64) -> Result<Vec<(FileBlock, bool)>> {
+fn footer_blocks(footer: rtdb_arrow_ipc::Footer<'_>, footer_start: u64) -> Result<Vec<(FileBlock, bool)>> {
     let mut blocks: Vec<(FileBlock, bool)> = footer.dictionaries().into_iter().flatten().map(|block| (block, false))
         .chain(footer.recordBatches().into_iter().flatten().map(|block| (block, true)))
         .map(|(block, record)| Ok((file_block(block, 0..footer_start).map_err(invalid)?, record)))
@@ -205,7 +205,7 @@ mod tests {
             Field::new("b", DataType::Utf8, true),
         ]));
         let mut bytes = Vec::new();
-        let mut writer = arrow_ipc::writer::FileWriter::try_new(&mut bytes, &schema).unwrap();
+        let mut writer = rtdb_arrow_ipc::writer::FileWriter::try_new(&mut bytes, &schema).unwrap();
         for batch in 0..batches {
             let a: ArrayRef = Arc::new(Int64Array::from_iter_values((0..100).map(|row| row + batch as i64)));
             let b: ArrayRef = Arc::new(StringArray::from_iter_values((0..100).map(|row| format!("value {row}"))));

@@ -8,9 +8,8 @@ use arrow_array::ArrayRef;
 use arrow_array::RecordBatch;
 use arrow_buffer::Buffer;
 use arrow_flight::FlightData;
-use arrow_ipc::writer::IpcWriteOptions;
 #[cfg(test)]
-use arrow_ipc::writer::{CompressionContext, DictionaryTracker, IpcDataGenerator};
+use arrow_ipc::writer::{CompressionContext, DictionaryTracker, IpcDataGenerator, IpcWriteOptions};
 use arrow_schema::Schema;
 #[cfg(test)]
 use arrow_schema::{DataType, SchemaRef};
@@ -69,11 +68,11 @@ impl OwnedSchema {
 
 pub fn schema_message(schema: &Schema, memory: &Arc<MemoryBudget>) -> Result<Bytes, Status> {
     let charge = memory.reserve(schema_bound(schema)?).map_err(status)?;
-    Ok(retain(rtdb_format::ipc::write_schema_message_with_options(schema, &IpcWriteOptions::default()).map_err(status)?, charge))
+    Ok(retain(rtdb_format::ipc::write_schema_message_with_options(schema, &rtdb_arrow_ipc::writer::IpcWriteOptions::default()).map_err(status)?, charge))
 }
 pub fn schema_data(schema: &Schema, memory: &Arc<MemoryBudget>) -> Result<FlightData, Status> {
     let charge = memory.reserve(schema_bound(schema)?).map_err(status)?;
-    Ok(FlightData { data_header: retain(rtdb_format::ipc::write_schema_header_with_options(schema, &IpcWriteOptions::default()).map_err(status)?, charge), ..Default::default() })
+    Ok(FlightData { data_header: retain(rtdb_format::ipc::write_schema_header_with_options(schema, &rtdb_arrow_ipc::writer::IpcWriteOptions::default()).map_err(status)?, charge), ..Default::default() })
 }
 /// Converts the funded Arrow IPC messages to the Flight protobuf envelope.
 pub struct Encoder(rtdb_format::ipc::funded::Encoder);
@@ -121,7 +120,7 @@ pub fn parameter_ipc(batch: &RecordBatch, memory: &Arc<MemoryBudget>) -> Result<
     let expanded = allocation(arrow_step::array_space(batch.get_array_memory_size()))?;
     let bound = allocation(arrow_step::stream_space(expanded, schema_bound(batch.schema().as_ref())?))?;
     let charge = memory.reserve(bound).map_err(status)?;
-    let output = rtdb_format::ipc::write_arrow_stream(batch.schema().as_ref(), std::slice::from_ref(batch), IpcWriteOptions::default(), memory).map_err(status)?;
+    let output = rtdb_format::ipc::write_arrow_stream(batch.schema().as_ref(), std::slice::from_ref(batch), rtdb_arrow_ipc::writer::IpcWriteOptions::default(), memory).map_err(status)?;
     Ok(Some(retain(output, charge)))
 }
 pub fn parameter_batch(bytes: &Bytes, memory: &Arc<MemoryBudget>) -> Result<FundedBatch, Status> {

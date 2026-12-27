@@ -1511,8 +1511,8 @@ mod tests {
         // The schema's message, then the prefix of the batch's message.
         let schema = u32::from_le_bytes(honest[4..8].try_into().unwrap()) as usize;
         let batch = 8 + schema + 8;
-        let message = arrow_ipc::root_as_message(&honest[batch..]).unwrap();
-        let slot = usize::from(message._tab.vtable().get(arrow_ipc::Message::VT_BODYLENGTH));
+        let message = rtdb_arrow_ipc::root_as_message(&honest[batch..]).unwrap();
+        let slot = usize::from(message._tab.vtable().get(rtdb_arrow_ipc::Message::VT_BODYLENGTH));
         let at = batch + message._tab.loc() + slot;
         assert!(slot != 0 && honest[at..at + 8] == message.bodyLength().to_le_bytes());
         for stated in [1i64 << 46, i64::MAX, -1] {
@@ -1528,7 +1528,7 @@ mod tests {
     #[test]
     fn an_overlay_that_grows_when_it_is_read_is_refused() {
         use arrow_array::{ArrayRef, BinaryArray, BooleanArray, ListArray, RecordBatch, StringArray};
-        use arrow_ipc::{CompressionType, MetadataVersion, writer::{IpcWriteOptions, StreamWriter}};
+        use rtdb_arrow_ipc::{CompressionType, MetadataVersion, writer::{IpcWriteOptions, StreamWriter}};
         use arrow_schema::{DataType, Field, Schema};
         use rtdb_typed::model::{ID, PLACE, UNITS};
         use std::sync::Arc;

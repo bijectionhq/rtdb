@@ -1038,8 +1038,8 @@ The table says what is registered. A run record says what passed.
 | [`declared_name`](../verus/declared_name/area.json) | 1 | 1 | `rust/crates/typed/src/model/declared_name.rs` |
 | [`declared_places`](../verus/declared_places/area.json) | 2 | 6 | `rust/crates/columnar/src/declared_places.rs` |
 | [`decode_charge`](../verus/decode_charge/area.json) | 6 | 5 | `rust/crates/format/src/timeseries/decode_charge.rs` |
-| [`decoder_counts`](../verus/decoder_counts/area.json) | 8 | 7 | `rust/vendor/arrow-ipc/src/reader/counts.rs` |
-| [`decoder_types`](../verus/decoder_types/area.json) | 9 | 9 | `rust/vendor/arrow-ipc/src/type_rules.rs` |
+| [`decoder_counts`](../verus/decoder_counts/area.json) | 8 | 7 | `rust/crates/arrow-ipc/src/reader/counts.rs` |
+| [`decoder_types`](../verus/decoder_types/area.json) | 9 | 9 | `rust/crates/arrow-ipc/src/type_rules.rs` |
 | [`definition_line`](../verus/definition_line/area.json) | 16 | 16 | `rust/crates/fold-persisted/src/history/definitions/line.rs` |
 | [`delivery_window`](../verus/delivery_window/area.json) | 8 | 8 | `rust/crates/delivery/src/window_step.rs` |
 | [`demand`](../verus/demand/area.json) | 4 | 5 | `rust/crates/value/src/demand.rs` |
