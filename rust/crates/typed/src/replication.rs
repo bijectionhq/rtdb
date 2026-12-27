@@ -4,14 +4,15 @@
 
 pub mod population;
 
+use rtdb_history::archive::{Digest, Refusal as ArchiveRefusal, SourceTip};
 use serde::{Deserialize, Serialize};
-use std::{collections::VecDeque, num::NonZeroUsize, sync::Arc};
+use std::{collections::{BTreeSet, VecDeque}, num::NonZeroUsize, sync::Arc};
 
 /// A decision about a consumer's independently retained predecessor.
 /// Quiet advancement is a Changes value, even if its projected edits are empty.
 /// The backend must authenticate observations before constructing this value.
 #[derive(Debug, PartialEq, Eq)]
-pub enum Continuation<C, T, I = std::collections::BTreeSet<[u8; 32]>, F = u64> {
+pub enum Continuation<C, T, I = BTreeSet<[u8; 32]>, F = u64> {
     Current(C),
     Changes(T),
     Invalidated { closed: I },
@@ -22,15 +23,125 @@ pub enum Continuation<C, T, I = std::collections::BTreeSet<[u8; 32]>, F = u64> {
     BudgetExceeded { through: u64 },
 }
 
-/// Keep the applied page (including its native receipt) even for a
-/// heartbeat. An advancing empty page still covers a nonempty interval.
-pub fn observed_page<T, I, F>(
-    after: u64, through: u64, page: T,
-) -> Result<Continuation<T, T, I, F>, Refusal> {
-    match through.cmp(&after) {
-        std::cmp::Ordering::Less => Err(Refusal::Regression),
-        std::cmp::Ordering::Equal => Ok(Continuation::Current(page)),
-        std::cmp::Ordering::Greater => Ok(Continuation::Changes(page)),
+/// A complete page after the transport has checked its receipt, joined any
+/// fragments and projected the events. Admission never needs the payload.
+pub trait WholePage {
+    fn database(&self) -> [u8; 16];
+    fn after(&self) -> u64;
+    fn through(&self) -> u64;
+    fn groups(&self) -> impl Iterator<Item = (u64, usize)>;
+}
+
+/// The request and authenticated database name travel together even when
+/// the page is empty. A reset carries its original disclosure evidence.
+#[derive(Clone, Copy, Debug)]
+pub struct ObservationWindow {
+    pub database: [u8; 16],
+    pub window: crate::changes::page::Window,
+}
+
+impl ObservationWindow {
+    pub fn page<P: WholePage, I, F>(
+        self, page: P,
+    ) -> Result<Continuation<P, P, I, F>, crate::changes::page::InvalidPage> {
+        if page.database() != self.database { return Ok(Continuation::Replaced); }
+        let admitted = self.window.whole(page.after(), page.through(), page.groups())?;
+        Ok(if admitted.advances { Continuation::Changes(page) } else { Continuation::Current(page) })
+    }
+
+    /// The marker may lie beyond the requested page. Its undone interval
+    /// must still account for our cursor, including the surviving cap.
+    pub fn restored<P, I, F>(
+        self, cap: u64, marker: u64, cap_timed: bool, evidence: I,
+    ) -> Result<Continuation<P, P, I, F>, crate::changes::page::InvalidPage> {
+        use crate::changes::{FeedWindow, feed_window, page::InvalidPage};
+        if cap == 0 && cap_timed { return Err(InvalidPage::Window); }
+        match feed_window(self.window.after, self.window.through.unwrap_or(u64::MAX), [evidence], |_| (cap, marker)) {
+            FeedWindow::Restored(closed) => Ok(Continuation::Invalidated { closed }),
+            FeedWindow::Through(_) => Err(InvalidPage::Window),
+        }
+    }
+
+    /// The caller has a whole commit cursor. Only Retired attests the
+    /// position of a collected prefix. Anew may hide any reason.
+    pub fn end<P, I: From<F>, F>(
+        self, database: [u8; 16], end: crate::changes::FeedEnd, evidence: F,
+    ) -> Result<Continuation<P, P, I, F>, crate::changes::page::InvalidPage> {
+        use crate::changes::{FeedEnd, page::InvalidPage};
+        if database != self.database { return Ok(Continuation::Replaced); }
+        match end {
+            FeedEnd::Retired { floor } if floor <= self.window.after => Err(InvalidPage::Window),
+            FeedEnd::Retired { .. } => Ok(Continuation::Collected { floor: evidence }),
+            FeedEnd::Cut { .. } | FeedEnd::Reread { .. } | FeedEnd::Anew { .. } =>
+                Ok(Continuation::Invalidated { closed: evidence.into() }),
+        }
+    }
+}
+
+/// A backend supplies these facts from one authenticated observation.
+/// Keep that observation held through opening the predecessor and releasing
+/// the result. A remote reader can use the same decision over witnessed facts.
+#[derive(Clone, Copy, Debug)]
+pub struct Frontier {
+    pub database: [u8; 16],
+    pub writer: Digest,
+    pub incarnation: Option<[u8; 16]>,
+    pub head: u64,
+    pub floor: u64,
+}
+
+impl Frontier {
+    fn owns(&self, prior: &SourceTip) -> bool {
+        self.database == prior.database && self.writer == prior.writer
+            && self.incarnation == prior.incarnation && self.head >= prior.position
+    }
+
+    fn affected(prior: &SourceTip, closures: BTreeSet<Digest>) -> BTreeSet<Digest> {
+        closures.intersection(&prior.dependencies).copied().collect()
+    }
+
+    /// Custody can survive collection only with the same durable birth.
+    /// This decision conveys neither rows nor permission to replay a suffix.
+    pub fn reconcile(
+        self, prior: &SourceTip, ancestry: impl FnOnce(u64) -> Option<Digest>,
+        closures: impl FnOnce() -> BTreeSet<Digest>,
+    ) -> Result<BTreeSet<Digest>, ArchiveRefusal> {
+        if !self.owns(prior) || self.floor > self.head { return Err(ArchiveRefusal::InvalidHistory); }
+        match ancestry(prior.position) {
+            Some(id) if id != prior.ancestry => Err(ArchiveRefusal::InvalidHistory),
+            None if self.incarnation.is_none() || prior.position >= self.floor => Err(ArchiveRefusal::OutsideArchive),
+            Some(_) | None => Ok(Self::affected(prior, closures())),
+        }
+    }
+
+    /// Decide before materializing edits. The backend authenticates its
+    /// selection, schema and commitment in `open`, only for retained cuts.
+    /// Invalidation precedes both a heartbeat and a budget retry.
+    pub fn plan<T>(
+        self, prior: &SourceTip, through: u64, max_turns: u64,
+        ancestry: impl FnOnce(u64) -> Option<Digest>,
+        open: impl FnOnce() -> Result<T, ArchiveRefusal>,
+        closures: impl FnOnce() -> BTreeSet<Digest>,
+    ) -> Result<Continuation<T, T>, ArchiveRefusal> {
+        if !self.owns(prior) { return Ok(Continuation::Replaced); }
+        if self.floor > self.head || through < prior.position || through > self.head
+            || !(1..=256).contains(&prior.relations.len())
+            || prior.relations.windows(2).any(|p| matches!(p, [left, right] if left >= right)) {
+            return Err(ArchiveRefusal::InvalidHistory);
+        }
+        if prior.position < self.floor { return Ok(Continuation::Collected { floor: self.floor }); }
+        if ancestry(prior.position) != Some(prior.ancestry) { return Ok(Continuation::Replaced); }
+        let state = open()?;
+        let closed = Self::affected(prior, closures());
+        if !closed.is_empty() { return Ok(Continuation::Invalidated { closed }); }
+        if through == prior.position {
+            if through != self.head { return Err(ArchiveRefusal::InvalidHistory); }
+            return Ok(Continuation::Current(state));
+        }
+        if through - prior.position > max_turns {
+            return Ok(Continuation::BudgetExceeded { through: prior.position + max_turns });
+        }
+        Ok(Continuation::Changes(state))
     }
 }
 
@@ -223,12 +334,70 @@ mod tests {
         }
     }
 
+    #[derive(Debug, PartialEq, Eq)]
+    struct Observed {
+        database: [u8; 16],
+        start: u64,
+        end: u64,
+        groups: Vec<(u64, usize)>,
+    }
+
+    impl WholePage for Observed {
+        fn database(&self) -> [u8; 16] { self.database }
+        fn after(&self) -> u64 { self.start }
+        fn through(&self) -> u64 { self.end }
+        fn groups(&self) -> impl Iterator<Item = (u64, usize)> { self.groups.iter().copied() }
+    }
+
     #[test]
-    fn quiet_coverage_is_distinct_from_a_heartbeat() {
-        let observe = |through| super::observed_page::<_, (), u64>(4, through, Vec::<u8>::new());
-        assert_eq!(observe(4), Ok(super::Continuation::Current(vec![])));
-        assert_eq!(observe(5), Ok(super::Continuation::Changes(vec![])));
-        assert_eq!(observe(3), Err(Refusal::Regression));
+    fn whole_windows_classify_only_admitted_pages_and_attested_floors() {
+        use crate::changes::{FeedEnd, page::{InvalidPage, Window}};
+        let database = [9; 16];
+        let request = ObservationWindow { database, window: Window { after: 4, through: Some(7), groups: 1 } };
+        let observe = |end, groups| request.page::<_, (), u64>(Observed { database, start: 4, end, groups });
+        assert!(matches!(observe(4, vec![]), Ok(Continuation::Current(_))));
+        assert!(matches!(observe(5, vec![]), Ok(Continuation::Changes(_))));
+        assert!(matches!(observe(7, vec![(6, 3)]), Ok(Continuation::Changes(_))));
+        assert_eq!(observe(3, vec![]), Err(InvalidPage::Window));
+        assert_eq!(observe(8, vec![]), Err(InvalidPage::Window));
+        assert_eq!(observe(6, vec![(6, 0)]), Err(InvalidPage::Group));
+        assert_eq!(observe(6, vec![(5, 1), (6, 1)]), Err(InvalidPage::Group));
+        let end = |id, cursor| request.end::<(), u64, u64>(id, cursor, 13);
+        assert_eq!(end(database, FeedEnd::Retired { floor: 6 }), Ok(Continuation::Collected { floor: 13 }));
+        assert_eq!(end(database, FeedEnd::Retired { floor: 4 }), Err(InvalidPage::Window));
+        for cursor in [FeedEnd::Anew { at: 6 }, FeedEnd::Reread { from: 6 }, FeedEnd::Cut { head: 6 }] {
+            assert_eq!(end(database, cursor), Ok(Continuation::Invalidated { closed: 13 }));
+            assert_eq!(end([8; 16], cursor), Ok(Continuation::Replaced));
+        }
+    }
+
+    #[test]
+    fn collected_rows_and_continuity_have_different_lifetimes() {
+        let tip = SourceTip {
+            database: [1; 16], writer: [2; 32], incarnation: Some([3; 16]), ancestry: [4; 32],
+            position: 5, timestamp_us: 6, digest: [7; 32], dependencies: [[8; 32]].into(),
+            relations: vec![rtdb_history::archive::Relation { table: "app.items".into(), place: vec![1] }],
+        };
+        let at = Frontier { database: tip.database, writer: tip.writer, incarnation: tip.incarnation, head: 9, floor: 5 };
+        let plan = |source: Frontier, through, closed| source.plan(
+            &tip, through, 2, |_| Some(tip.ancestry), || Ok(42), || closed,
+        );
+        assert_eq!(plan(at, 7, [[9; 32]].into()), Ok(Continuation::Changes(42)));
+        assert_eq!(plan(at, 9, [[9; 32]].into()), Ok(Continuation::BudgetExceeded { through: 7 }));
+        assert_eq!(plan(at, 9, [[8; 32], [9; 32]].into()), Ok(Continuation::Invalidated { closed: tip.dependencies.clone() }));
+        let idle = Frontier { head: 5, ..at };
+        assert_eq!(plan(idle, 5, BTreeSet::new()), Ok(Continuation::Current(42)));
+        assert_eq!(plan(idle, 5, [[8; 32]].into()), Ok(Continuation::Invalidated { closed: tip.dependencies.clone() }));
+        let later = Frontier { floor: 6, ..at };
+        assert_eq!(plan(later, 9, BTreeSet::new()), Ok(Continuation::Collected { floor: 6 }));
+        assert_eq!(later.reconcile(&tip, |_| None, || [[8; 32], [9; 32]].into()), Ok(tip.dependencies.clone()));
+        assert_eq!(at.reconcile(&tip, |_| None, BTreeSet::new), Err(ArchiveRefusal::OutsideArchive));
+        let renewed = Frontier { incarnation: Some([0; 16]), ..later };
+        assert_eq!(plan(renewed, 9, BTreeSet::new()), Ok(Continuation::Replaced));
+        assert_eq!(renewed.reconcile(&tip, |_| None, BTreeSet::new), Err(ArchiveRefusal::InvalidHistory));
+        let ephemeral = Frontier { incarnation: None, ..later };
+        let detached = SourceTip { incarnation: None, ..tip };
+        assert_eq!(ephemeral.reconcile(&detached, |_| None, BTreeSet::new), Err(ArchiveRefusal::OutsideArchive));
     }
 
     #[test]

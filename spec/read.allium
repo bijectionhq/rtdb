@@ -329,6 +329,12 @@
 -- A page of a feed reads each row that it names down to the versions that stood before its first commit, and leaves the versions after its last commit undecoded, except an erase of the row.
 -- Where only deletes stand there, it goes on to the newest earlier put, which names the row.
 -- It reads a row whole only where a put after the page alone names the row or an erase took the content of the put that would, where a reader of labels is to be told of an erase by an older put that he could read, or where an erase that names no key makes it read its whole range.
+-- A whole observation admits the requested database, exclusive start, inclusive bound, group count and nonempty ascending groups together.
+-- An admitted empty page is current only when its upper bound equals its start.
+-- Only Retired with a floor strictly above the complete cursor claims collection.
+-- A durable projection retains custody after collection only under the same database, writer, and incarnation.
+-- A retained predecessor must open its original ancestry and commitment before either an idle answer or an incremental read.
+-- A closure of a disclosed unit invalidates even an otherwise idle or oversized continuation.
 -- The changes that the page tells and their prior images are those that the whole history gives.
 -- A cold point lookup verifies the routed blocks before reading data, omitting only pages disjoint from all requested identities.
 -- A malformed extent, failed authentication, wrong digest or unordered block refuses the read.

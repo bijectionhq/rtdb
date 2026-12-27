@@ -977,6 +977,11 @@ A system selector that names only instants below the floor is refused `rtdb/hist
 Only the target of a SQL `ERASE` includes expired rows and versions still stored below the floor (`Scan::includes_expired`).
 A `rtdb.v1` change page closes a row that expired before the batch, without an image of it.
 The typed change feed (`rtdb.data.v1.Changes`) is one bidirectional stream per client process and database, served where the database's writer applies and holding the database awake while open.
+After reassembly, [`ObservationWindow`](../../rust/crates/typed/src/replication.rs) admits a whole page against its database and requested window.
+A quiet advance carries coverage. Only a disclosed retirement strictly ahead of the cursor speaks for a collected prefix.
+A restore must cover the cursor or meet it at its cap, even when the marker is beyond the requested ceiling.
+For a consumer with an independent source commitment, `Frontier::plan` takes the writer, birth, head and floor from one held observation.
+The backend authenticates the retained predecessor there. Intersecting its disclosed dependencies with current closures takes precedence over both idle and budget replies.
 The passive `rtdb_typed::changes::whole::WholeWindow` merges admitted per-interest walks for consumers that acknowledge only complete commits.
 It clips at the shortest covered prefix, limits the union by group count and retained native bytes, and keeps quiet coverage after a full page unless a later covered group was omitted.
 Projected equality and receipt identity govern overlap coalescing.

@@ -37,19 +37,26 @@ impl Source for LocalDatabase {
     fn incarnation(&self) -> Option<[u8; 16]> { self.keeper_incarnation() }
 }
 
-struct Member<'a>(&'a MemoryDatabase);
+struct Member<'a>(&'a MemoryDatabase, Option<[u8; 16]>);
 impl private::Sealed for Member<'_> {}
 impl Source for Member<'_> {
     fn snapshot(&self) -> io::Result<MemoryDatabase> { Ok(self.0.fork_snapshot()) }
     fn guard_cut(&self) -> io::Result<(TimedCut, Option<AnswerGuard>)> { Ok((self.0.cut(), None)) }
-    // A view of a member cannot certify durable continuity after collection.
-    fn incarnation(&self) -> Option<[u8; 16]> { None }
+    fn incarnation(&self) -> Option<[u8; 16]> { self.1 }
 }
 
 /// Call inside the family's guarded observation. The source cannot escape
 /// the borrow. A detached snapshot confers only its own historical authority.
 pub fn with_member<T>(db: &MemoryDatabase, read: impl FnOnce(&dyn Source) -> T) -> T {
-    read(&Member(db))
+    read(&Member(db, None))
+}
+
+/// Only a live installation or an admitted family roster can lend its birth.
+/// The enclosing observation keeps the publication guard until read returns.
+pub(super) fn with_installation<T>(
+    db: &MemoryDatabase, incarnation: [u8; 16], read: impl FnOnce(&dyn Source) -> T,
+) -> T {
+    read(&Member(db, Some(incarnation)))
 }
 
 pub type Continuation<'a> = rtdb_typed::replication::Continuation<Export<'a, ()>, Export<'a, Vec<Turn>>>;
@@ -199,6 +206,14 @@ async fn selected(
     Ok(rows)
 }
 
+fn frontier(owner: &dyn Source, db: &MemoryDatabase) -> rtdb_typed::replication::Frontier {
+    let head = db.cut().basis;
+    rtdb_typed::replication::Frontier {
+        database: head.database_id(), writer: db.local_writer().public, incarnation: owner.incarnation(),
+        head: head.position(), floor: db.retained_floor().0,
+    }
+}
+
 fn hold(owner: &dyn Source, db: &MemoryDatabase) -> Result<Option<AnswerGuard>, Refusal> {
     let (cut, guard) = owner.guard_cut().map_err(|_| Refusal::InvalidHistory)?;
     if cut != db.cut() { return Err(Refusal::InvalidHistory); }
@@ -212,17 +227,10 @@ pub fn with_closures<T>(
     owner: &dyn Source, prior: &SourceTip, publish: impl FnOnce(u64, BTreeSet<[u8; 32]>) -> T,
 ) -> Result<T, Refusal> {
     let db = owner.snapshot().map_err(|_| Refusal::InvalidHistory)?;
-    let cut = db.cut().basis;
-    if db.local_writer().public != prior.writer || owner.incarnation() != prior.incarnation || cut.database_id() != prior.database || cut.position() < prior.position {
-        return Err(Refusal::InvalidHistory);
-    }
-    match db.transition_ancestry(prior.position) {
-        Some(id) if id != prior.ancestry => return Err(Refusal::InvalidHistory),
-        None if prior.incarnation.is_none() => return Err(Refusal::OutsideArchive),
-        _ => {}
-    }
+    let observed = frontier(owner, &db);
     let _guard = hold(owner, &db)?;
-    Ok(publish(cut.position(), affected(&db, prior)))
+    let closed = observed.reconcile(prior, |position| db.transition_ancestry(position), || db.transition_closures())?;
+    Ok(publish(observed.head, closed))
 }
 
 pub async fn baseline(owner: &dyn Source, relations: Vec<Relation>) -> Result<Export<'_, Baseline>, Refusal> {
@@ -277,41 +285,34 @@ fn observe(units: &mut BTreeSet<[u8; 32]>, record: &Record) -> Result<(), Refusa
     Ok(())
 }
 
-fn affected(db: &MemoryDatabase, prior: &SourceTip) -> BTreeSet<[u8; 32]> {
-    db.transition_closures().intersection(&prior.dependencies).copied().collect()
-}
-
 /// Only a missing or invalidated predecessor permits an automatic reset.
 /// Malformed history, authorization loss and read failures remain errors.
 pub async fn resume<'a>(owner: &'a dyn Source, prior: &SourceTip, through: u64) -> Result<Continuation<'a>, Refusal> {
     let db = owner.snapshot().map_err(|_| Refusal::InvalidHistory)?;
     let _guard = hold(owner, &db)?;
-    let head = db.cut().basis;
-    if db.local_writer().public != prior.writer || owner.incarnation() != prior.incarnation || head.database_id() != prior.database
-        || head.position() < prior.position {
-        return Ok(Continuation::Replaced);
-    }
+    use rtdb_typed::replication::Continuation as Plan;
     let relations = &prior.relations;
-    if through < prior.position || through > head.position()
-        || !(1..=256).contains(&relations.len()) || relations.windows(2).any(|p| matches!(p, [left, right] if left >= right)) {
-        return Err(Refusal::InvalidHistory);
-    }
-    let floor = db.retained_floor().0;
-    if prior.position < floor { return Ok(Continuation::Collected { floor }); }
-    if db.transition_ancestry(prior.position) != Some(prior.ancestry) { return Ok(Continuation::Replaced); }
-    let mut schema = catalog(&db, relations, prior.position)?;
-    if &tip(&db, owner, relations, prior.position, &schema, prior.dependencies.clone())? != prior {
-        return Err(Refusal::InvalidHistory);
-    }
-    let closed = affected(&db, prior);
-    if !closed.is_empty() { return Ok(Continuation::Invalidated { closed }); }
-    if through == prior.position {
-        if through != head.position() { return Err(Refusal::InvalidHistory); }
-        return Ok(Continuation::Current(Export { _owner: owner, tip: prior.clone(), records: (), _held: _guard }));
-    }
-    if through - prior.position > 4096 {
-        return Ok(Continuation::BudgetExceeded { through: prior.position + 4096 });
-    }
+    let plan = frontier(owner, &db).plan(
+        prior, through, 4096, |position| db.transition_ancestry(position),
+        || {
+            let schema = catalog(&db, relations, prior.position)?;
+            if &tip(&db, owner, relations, prior.position, &schema, prior.dependencies.clone())? != prior {
+                return Err(Refusal::InvalidHistory);
+            }
+            Ok(schema)
+        },
+        || db.transition_closures(),
+    )?;
+    let mut schema = match plan {
+        Plan::Current(_) => return Ok(Continuation::Current(Export {
+            _owner: owner, tip: prior.clone(), records: (), _held: _guard,
+        })),
+        Plan::Changes(schema) => schema,
+        Plan::Invalidated { closed } => return Ok(Continuation::Invalidated { closed }),
+        Plan::Collected { floor } => return Ok(Continuation::Collected { floor }),
+        Plan::Replaced => return Ok(Continuation::Replaced),
+        Plan::BudgetExceeded { through } => return Ok(Continuation::BudgetExceeded { through }),
+    };
     let mut remaining = MAX_BYTES;
     let mut dependencies = prior.dependencies.clone();
     let mut records = Vec::new();
