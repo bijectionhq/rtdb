@@ -60,13 +60,13 @@ EMBEDDED_USES = {
 # The store of an embedded database: Logkeeper's local log, and the values and ports that it keeps.
 LOCAL_LOG_USES = {
     'rtdb-effects', 'rtdb-frame-evidence', 'rtdb-journal', 'rtdb-value',
-    'bijection-effects', 'logkeeper', 'logkeeper-contract', 'logkeeper-durable', 'logkeeper-local',
+    'logkeeper-effects', 'logkeeper', 'logkeeper-contract', 'logkeeper-durable', 'logkeeper-local',
 }
 # What the C library takes above Foundation: the embedded composition with its wire contract and policies, and the engine,
 # its database in memory, the session and the owner principal of its ephemeral database.
 FFI_USES = {'adapter-api', 'embedded', 'engine', 'engine-memory', 'session', 'trust', 'typed-memory'}
 # Crates of the Logkeeper repository that do not carry its name.
-LOGKEEPER_REPOSITORY = {'bijection-effects', 'bijection-primitives', 'dst-engine', 'fault-sites', 'keyhome'}
+LOGKEEPER_REPOSITORY = {'dst-engine', 'fault-sites', 'keyhome'}
 LOWER_LAYERS = {
     'Foundation': {'Foundation'},
     'Data models and wire contracts': {'Foundation'},

@@ -168,7 +168,7 @@ class Architecture(unittest.TestCase):
             packages['rtdb-local-log']['dependencies'].append(dict(name=name, kind=None))
         for src in ('rtdb-embedded', 'rtdb-local-log'):
             packages[src]['dependencies'].append(dict(name='logkeeper-keeper', kind='dev'))
-        for name in ('bijection-effects', 'keyhome', 'bijection-primitives', 'tokio'):
+        for name in ('logkeeper-effects', 'keyhome', 'logkeeper-primitives', 'tokio'):
             packages['rtdb-local-log']['dependencies'].append(dict(name=name, kind=None))
         packages['rtdb-local-log']['dependencies'].append(dict(
             name='unlisted', kind=None, source='git+https://github.com/bijectionhq/logkeeper.git?rev=0'))
@@ -185,7 +185,7 @@ class Architecture(unittest.TestCase):
             ('normal', 'rtdb-local-log', 'rtdb-typed-memory'),
             ('normal', 'rtdb-local-log', 'logkeeper-keeper'),
             ('normal', 'rtdb-local-log', 'keyhome'),
-            ('normal', 'rtdb-local-log', 'bijection-primitives'),
+            ('normal', 'rtdb-local-log', 'logkeeper-primitives'),
             ('normal', 'rtdb-local-log', 'unlisted'),
             ('build', 'rtdb-host', 'rtdb-embedded'),
             ('dev', 'rtdb-ffi', 'rtdb-embedded'),
