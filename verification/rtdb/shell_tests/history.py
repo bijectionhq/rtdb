@@ -4115,13 +4115,19 @@ class HistoryShellTests(ShellCase):
             ("a rewrite runs on a thread for blocking work and ends with the wait for it",
              "run_offloaded(runtime, move || {", "std::future::ready({"),
             ("a row group is given back before the next one is read",
-             "if stop.is_cancelled() { return Err(crate::closed()); }\n                let (_held", "let (_held"),
+             "if stop.is_cancelled() { return Err(closed()); }\n                let (_held", "let (_held"),
             ("the rebuilt statistics of a row group are kept only once they are paid for",
              ".extend(bytes)?;", ";"),
             ("a row group is given back before the next one is read",
              "writer.write_event_page(next, &memory)?;", "pages.push((next.clone(), _held));"),
+            ("a row group is given back before the next one is read",
+             "row_groups_step::page_to_write(&batch, patched.as_ref())", "&batch"),
             ("a rewritten Parquet file is given only once all of it read back",
-             "if rows_of(&batch)? != *rows || !settled(&batch)? { return Err(unlike_written()); }", ""),
+             "if !row_groups_step::same_page_count(reader.page_count(), written.len()) { return Err(unlike_written()); }", ""),
+            ("a rewritten Parquet file is given only once all of it read back",
+             "rows_of(&batch)? == *rows", "true"),
+            ("a rewritten Parquet file is given only once all of it read back",
+             "|| settled(&batch)", "|| Ok(true)"),
         ):
             self.check_rejected_replacements("page-values", law, original, (replacement,))
 

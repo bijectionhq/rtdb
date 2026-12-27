@@ -91,18 +91,18 @@ impl RowGroupRewrite {
                 if stop.is_cancelled() { return Err(closed()); }
                 let (_held, batch) = read(&mut reader, page, &memory)?;
                 let patched = patch(page, &batch)?;
-                let next = patched.as_ref().unwrap_or(&batch);
+                let next = row_groups_step::page_to_write(&batch, patched.as_ref());
                 written.push(rows_of(next)?);
                 writer.write_event_page(next, &memory)?;
             }
             writer.finish()?.finish().map_err(invalid)?
         };
         let (mut reader, _opened) = open(&file, &memory)?;
-        if reader.page_count() != written.len() { return Err(unlike_written()); }
+        if !row_groups_step::same_page_count(reader.page_count(), written.len()) { return Err(unlike_written()); }
         for (page, rows) in written.iter().enumerate() {
             if stop.is_cancelled() { return Err(closed()); }
             let (_held, batch) = read(&mut reader, page, &memory)?;
-            if rows_of(&batch)? != *rows || !settled(&batch)? { return Err(unlike_written()); }
+            if !row_groups_step::accepted_page(rows_of(&batch)? == *rows, || settled(&batch))? { return Err(unlike_written()); }
         }
         Ok(file)
     }

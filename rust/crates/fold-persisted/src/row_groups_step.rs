@@ -1,4 +1,4 @@
-//! Memory retained by a decoded page and the ordered words of a row digest.
+//! Page selection, memory retention, ordered digest words and readback checks.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
@@ -19,6 +19,31 @@ pub open spec fn packed(first: u64, second: u64) -> u128 {
 pub open spec fn times(system: i64, lower: i64, upper: i64) -> (u64, u128) {
     (system as u64, packed(lower as u64, upper as u64))
 }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match patched { Some(page) => page, None => original },
+))]
+pub(crate) fn page_to_write<'a, T>(original: &'a T, patched: Option<&'a T>) -> &'a T {
+    match patched { Some(page) => page, None => original }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (read == written),
+))]
+pub(crate) fn same_page_count(read: usize, written: usize) -> bool {
+    read == written
+}
+
+/// A mismatched digest already refuses the page. Only a matching page needs a settlement check.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires same_rows ==> call_requires(settled, ()),
+    ensures
+        !same_rows ==> out == Ok::<bool, E>(false),
+        same_rows ==> call_ensures(settled, (), out),
+))]
+pub(crate) fn accepted_page<E, F: FnOnce() -> Result<bool, E>>(same_rows: bool, settled: F) -> Result<bool, E> {
+    if same_rows { settled() } else { Ok(false) }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -78,6 +103,20 @@ pub(crate) fn time_fields(system: i64, lower: i64, upper: i64) -> (u64, u128) {
 pub(crate) fn coordinates(system: i64, lower: i64, upper: i64, version: u64, ordinal: u64) -> (u64, u128, u128) {
     let (stamp, window) = time_fields(system, lower, upper);
     (stamp, window, pair(version, ordinal))
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn readback_requires_the_written_count_and_settled_rows() {
+    assert_eq!(page_to_write(&1, None), &1);
+    assert_eq!(page_to_write(&1, Some(&2)), &2);
+    assert!(same_page_count(0, 0));
+    assert!(!same_page_count(1, 2));
+    assert!(!same_page_count(2, 1));
+    assert_eq!(accepted_page::<(), _>(false, || panic!("mismatched rows")), Ok(false));
+    assert_eq!(accepted_page(true, || Err(7)), Err(7));
+    assert_eq!(accepted_page(true, || Ok::<_, ()>(false)), Ok(false));
+    assert_eq!(accepted_page(true, || Ok::<_, ()>(true)), Ok(true));
 }
 
 #[cfg(all(test, not(verus_keep_ghost)))]

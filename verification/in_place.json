@@ -39847,14 +39847,6 @@
         "rtdb_file_rewrite::page_values::page_step::spare_places": "rust/crates/file-rewrite/src/page_values/page_step.rs",
         "rtdb_file_rewrite::page_values::page_step::valid_time": "rust/crates/file-rewrite/src/page_values/page_step.rs",
         "rtdb_file_rewrite::page_values::slot_step::slot_for": "rust/crates/file-rewrite/src/page_values/slot_step.rs",
-        "rtdb_fold_persisted::row_groups::row_groups_step::coordinates": "rust/crates/fold-persisted/src/row_groups_step.rs",
-        "rtdb_fold_persisted::row_groups::row_groups_step::has_row": "rust/crates/fold-persisted/src/row_groups_step.rs",
-        "rtdb_fold_persisted::row_groups::row_groups_step::next_row": "rust/crates/fold-persisted/src/row_groups_step.rs",
-        "rtdb_fold_persisted::row_groups::row_groups_step::page_bytes": "rust/crates/fold-persisted/src/row_groups_step.rs",
-        "rtdb_fold_persisted::row_groups::row_groups_step::pair": "rust/crates/fold-persisted/src/row_groups_step.rs",
-        "rtdb_fold_persisted::row_groups::row_groups_step::time_fields": "rust/crates/fold-persisted/src/row_groups_step.rs",
-        "rtdb_fold_persisted::row_groups::row_groups_step::time_word": "rust/crates/fold-persisted/src/row_groups_step.rs",
-        "rtdb_fold_persisted::row_groups::row_groups_step::valid_window": "rust/crates/fold-persisted/src/row_groups_step.rs",
         "rtdb_file_rewrite::unit_search::held_step::candidate": "rust/crates/file-rewrite/src/unit_search/held_step.rs",
         "rtdb_file_rewrite::unit_search::held_step::earliest_due": "rust/crates/file-rewrite/src/unit_search/held_step.rs",
         "rtdb_file_rewrite::unit_search::held_step::has_hit": "rust/crates/file-rewrite/src/unit_search/held_step.rs"
@@ -39989,54 +39981,6 @@
           "find": "if slotted { slot } else { own }",
           "replace": "own",
           "defect": "Gives a slot the time of the version it hides."
-        },
-        "w23_c13_row_groups_coordinates": {
-          "function": "rtdb_fold_persisted::row_groups::row_groups_step::coordinates",
-          "file": "rust/crates/fold-persisted/src/row_groups_step.rs",
-          "find": "pair(version, ordinal)",
-          "replace": "pair(ordinal, version)"
-        },
-        "w23_c13_row_groups_has_row": {
-          "function": "rtdb_fold_persisted::row_groups::row_groups_step::has_row",
-          "file": "rust/crates/fold-persisted/src/row_groups_step.rs",
-          "find": "    row < count\n",
-          "replace": "    row <= count\n"
-        },
-        "w23_c13_row_groups_next_row": {
-          "function": "rtdb_fold_persisted::row_groups::row_groups_step::next_row",
-          "file": "rust/crates/fold-persisted/src/row_groups_step.rs",
-          "find": "    row + 1\n",
-          "replace": "    row\n"
-        },
-        "w23_c13_row_groups_page_bytes": {
-          "function": "rtdb_fold_persisted::row_groups::row_groups_step::page_bytes",
-          "file": "rust/crates/fold-persisted/src/row_groups_step.rs",
-          "find": "if decoded <= reserved",
-          "replace": "if decoded >= reserved"
-        },
-        "w23_c13_row_groups_pair": {
-          "function": "rtdb_fold_persisted::row_groups::row_groups_step::pair",
-          "file": "rust/crates/fold-persisted/src/row_groups_step.rs",
-          "find": "<< 64) | (second as u128)",
-          "replace": "<< 64) | (first as u128)"
-        },
-        "w23_c13_row_groups_time_fields": {
-          "function": "rtdb_fold_persisted::row_groups::row_groups_step::time_fields",
-          "file": "rust/crates/fold-persisted/src/row_groups_step.rs",
-          "find": "(time_word(system), valid_window",
-          "replace": "(time_word(lower), valid_window"
-        },
-        "w23_c13_row_groups_time_word": {
-          "function": "rtdb_fold_persisted::row_groups::row_groups_step::time_word",
-          "file": "rust/crates/fold-persisted/src/row_groups_step.rs",
-          "find": "    time as u64\n",
-          "replace": "    0u64\n"
-        },
-        "w23_c13_row_groups_valid_window": {
-          "function": "rtdb_fold_persisted::row_groups::row_groups_step::valid_window",
-          "file": "rust/crates/fold-persisted/src/row_groups_step.rs",
-          "find": "pair(time_word(lower), time_word(upper))",
-          "replace": "pair(time_word(upper), time_word(lower))"
         },
         "w25_c16_held_units_finish_row": {
           "function": "rtdb_file_rewrite::held_units::held_units_step::finish_row",
@@ -43518,7 +43462,18 @@
         "rtdb_fold_persisted::unread_cell::unread_cell_step::damaged": "rust/crates/fold-persisted/src/unread_cell_step.rs",
         "rtdb_fold_persisted::unread_cell::unread_cell_step::ending": "rust/crates/fold-persisted/src/unread_cell_step.rs",
         "rtdb_fold_persisted::unread_cell::unread_cell_step::kept": "rust/crates/fold-persisted/src/unread_cell_step.rs",
-        "rtdb_fold_persisted::unread_cell::unread_cell_step::on_page_number": "rust/crates/fold-persisted/src/unread_cell_step.rs"
+        "rtdb_fold_persisted::unread_cell::unread_cell_step::on_page_number": "rust/crates/fold-persisted/src/unread_cell_step.rs",
+        "rtdb_fold_persisted::row_groups::row_groups_step::accepted_page": "rust/crates/fold-persisted/src/row_groups_step.rs",
+        "rtdb_fold_persisted::row_groups::row_groups_step::coordinates": "rust/crates/fold-persisted/src/row_groups_step.rs",
+        "rtdb_fold_persisted::row_groups::row_groups_step::has_row": "rust/crates/fold-persisted/src/row_groups_step.rs",
+        "rtdb_fold_persisted::row_groups::row_groups_step::next_row": "rust/crates/fold-persisted/src/row_groups_step.rs",
+        "rtdb_fold_persisted::row_groups::row_groups_step::page_bytes": "rust/crates/fold-persisted/src/row_groups_step.rs",
+        "rtdb_fold_persisted::row_groups::row_groups_step::page_to_write": "rust/crates/fold-persisted/src/row_groups_step.rs",
+        "rtdb_fold_persisted::row_groups::row_groups_step::pair": "rust/crates/fold-persisted/src/row_groups_step.rs",
+        "rtdb_fold_persisted::row_groups::row_groups_step::same_page_count": "rust/crates/fold-persisted/src/row_groups_step.rs",
+        "rtdb_fold_persisted::row_groups::row_groups_step::time_fields": "rust/crates/fold-persisted/src/row_groups_step.rs",
+        "rtdb_fold_persisted::row_groups::row_groups_step::time_word": "rust/crates/fold-persisted/src/row_groups_step.rs",
+        "rtdb_fold_persisted::row_groups::row_groups_step::valid_window": "rust/crates/fold-persisted/src/row_groups_step.rs"
       },
       "controls": {
         "a batch probe passes the requested position": {
@@ -50673,6 +50628,78 @@
           "file": "rust/crates/fold-persisted/src/live/state/layout_step.rs",
           "find": "    equal\n}",
           "replace": "    left.len() == right.len()\n}"
+        },
+        "rewrite_discards_patch": {
+          "function": "rtdb_fold_persisted::row_groups::row_groups_step::page_to_write",
+          "file": "rust/crates/fold-persisted/src/row_groups_step.rs",
+          "find": "    match patched { Some(page) => page, None => original }",
+          "replace": "    original"
+        },
+        "readback_allows_extra_page": {
+          "function": "rtdb_fold_persisted::row_groups::row_groups_step::same_page_count",
+          "file": "rust/crates/fold-persisted/src/row_groups_step.rs",
+          "find": "    read == written",
+          "replace": "    read >= written"
+        },
+        "readback_ignores_changed_rows": {
+          "function": "rtdb_fold_persisted::row_groups::row_groups_step::accepted_page",
+          "file": "rust/crates/fold-persisted/src/row_groups_step.rs",
+          "find": "if same_rows { settled() } else { Ok(false) }",
+          "replace": "if same_rows { settled() } else { Ok(true) }"
+        },
+        "readback_skips_settlement": {
+          "function": "rtdb_fold_persisted::row_groups::row_groups_step::accepted_page",
+          "file": "rust/crates/fold-persisted/src/row_groups_step.rs",
+          "find": "if same_rows { settled() } else { Ok(false) }",
+          "replace": "Ok(same_rows)"
+        },
+        "w23_c13_row_groups_coordinates": {
+          "function": "rtdb_fold_persisted::row_groups::row_groups_step::coordinates",
+          "file": "rust/crates/fold-persisted/src/row_groups_step.rs",
+          "find": "pair(version, ordinal)",
+          "replace": "pair(ordinal, version)"
+        },
+        "w23_c13_row_groups_has_row": {
+          "function": "rtdb_fold_persisted::row_groups::row_groups_step::has_row",
+          "file": "rust/crates/fold-persisted/src/row_groups_step.rs",
+          "find": "    row < count\n",
+          "replace": "    row <= count\n"
+        },
+        "w23_c13_row_groups_next_row": {
+          "function": "rtdb_fold_persisted::row_groups::row_groups_step::next_row",
+          "file": "rust/crates/fold-persisted/src/row_groups_step.rs",
+          "find": "    row + 1\n",
+          "replace": "    row\n"
+        },
+        "w23_c13_row_groups_page_bytes": {
+          "function": "rtdb_fold_persisted::row_groups::row_groups_step::page_bytes",
+          "file": "rust/crates/fold-persisted/src/row_groups_step.rs",
+          "find": "if decoded <= reserved",
+          "replace": "if decoded >= reserved"
+        },
+        "w23_c13_row_groups_pair": {
+          "function": "rtdb_fold_persisted::row_groups::row_groups_step::pair",
+          "file": "rust/crates/fold-persisted/src/row_groups_step.rs",
+          "find": "<< 64) | (second as u128)",
+          "replace": "<< 64) | (first as u128)"
+        },
+        "w23_c13_row_groups_time_fields": {
+          "function": "rtdb_fold_persisted::row_groups::row_groups_step::time_fields",
+          "file": "rust/crates/fold-persisted/src/row_groups_step.rs",
+          "find": "(time_word(system), valid_window",
+          "replace": "(time_word(lower), valid_window"
+        },
+        "w23_c13_row_groups_time_word": {
+          "function": "rtdb_fold_persisted::row_groups::row_groups_step::time_word",
+          "file": "rust/crates/fold-persisted/src/row_groups_step.rs",
+          "find": "    time as u64\n",
+          "replace": "    0u64\n"
+        },
+        "w23_c13_row_groups_valid_window": {
+          "function": "rtdb_fold_persisted::row_groups::row_groups_step::valid_window",
+          "file": "rust/crates/fold-persisted/src/row_groups_step.rs",
+          "find": "pair(time_word(lower), time_word(upper))",
+          "replace": "pair(time_word(upper), time_word(lower))"
         }
       }
     },
