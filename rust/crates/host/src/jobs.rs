@@ -116,7 +116,7 @@ mod tests {
 
     async fn identity(authority: &Arc<LocalAuthority>, cell: &str) -> NodeIdentity {
         let subject = NodeSubject::member(NodeId::new(Uuid::new_v4()).unwrap(), PoolAddress::new(cell, "pool").unwrap());
-        NodeIdentity::obtain(&authority.caller(subject), authority.trust(), std::time::SystemTime::now()).await.unwrap()
+        NodeIdentity::obtain(rtdb_effects::system::entropy().as_ref(), &authority.caller(subject), authority.trust(), std::time::SystemTime::now()).await.unwrap()
     }
 
     async fn ask(network: &dyn Network, address: &NetAddress, mut tls: Arc<rustls::ClientConfig>, request: &JobRequest) -> Result<JobReply> {
@@ -129,7 +129,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_worker_builds_only_for_a_writer_that_its_pool_holds_as_live() {
-        let authority = LocalAuthority::new(rtdb_effects::system::wall(), Duration::from_secs(3600), UrnSubjectCodec::logkeeper()).unwrap();
+        let authority = LocalAuthority::new(rtdb_effects::system::entropy().as_ref(), rtdb_effects::system::wall(), Duration::from_secs(3600), UrnSubjectCodec::logkeeper()).unwrap();
         let (worker, writer, stranger) =
             (identity(&authority, "cell").await, identity(&authority, "cell").await, identity(&authority, "other").await);
         let network: Arc<dyn Network> = Arc::new(MemoryNetwork::new(rtdb_effects::system::monotonic()));

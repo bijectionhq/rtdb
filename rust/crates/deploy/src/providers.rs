@@ -297,7 +297,7 @@ pub(crate) async fn open_operator(
         IdentitySource::Issued { url, ca_certificate } => {
             let settings = AwsSettings::decode(|name| environment.get(name).map(str::to_owned))?;
             let aws = bind_aws(&settings, effects).await?;
-            let key = NodeKey::generate()?;
+            let key = NodeKey::generate(effects.entropy().as_ref())?;
             let certificate = issuance_port(&trust, url, ca_certificate, &aws, effects)?.obtain(&key).await?;
             (key, certificate)
         }
@@ -343,7 +343,7 @@ async fn issued_identity(
     let now = wall.now().to_system_time().ok_or_else(|| {
         Anomaly::from_code(rtdb_identity::errors::INVALID_CERTIFICATE, "The deployment identity clock is outside its supported range")
     })?;
-    let identity = NodeIdentity::obtain(port.as_ref(), trust, now).await?;
+    let identity = NodeIdentity::obtain(effects.entropy().as_ref(), port.as_ref(), trust, now).await?;
     let renewal = Renewal::spawn(identity.clone(), port as Arc<dyn IdentityPort>, Policy::default(), wall, monotonic);
     Ok((identity, Certification::Renewed(renewal)))
 }

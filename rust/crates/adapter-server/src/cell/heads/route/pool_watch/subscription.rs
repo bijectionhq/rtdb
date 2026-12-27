@@ -621,10 +621,10 @@ mod tests {
         let db = Db(uuid::Uuid::new_v4());
         let cell = host.acts.cell();
         let wall = rtdb_effects::system::wall();
-        let authority = LocalAuthority::new(Arc::clone(&wall), std::time::Duration::from_secs(60), UrnSubjectCodec::logkeeper()).unwrap();
+        let authority = LocalAuthority::new(rtdb_effects::system::entropy().as_ref(), Arc::clone(&wall), std::time::Duration::from_secs(60), UrnSubjectCodec::logkeeper()).unwrap();
         let node = rtdb_domain::names::NodeId::new(uuid::Uuid::new_v4()).unwrap();
         let subject = NodeSubject::member(node, PoolAddress::control(cell.as_str()).unwrap());
-        let control = NodeIdentity::obtain(&authority.caller(subject), authority.trust(), wall.now().to_system_time().unwrap()).await.unwrap();
+        let control = NodeIdentity::obtain(rtdb_effects::system::entropy().as_ref(), &authority.caller(subject), authority.trust(), wall.now().to_system_time().unwrap()).await.unwrap();
         registers.control_records().create_founder_authority(cell, db, &pool, StaleWorkBound::Undeclared, &control).await.unwrap();
         assert_eq!(host.create(db, "orders", rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).await.unwrap(), db);
         assert!(matches!(host.wake(db).await.unwrap(), Outcome::Writing { .. }));

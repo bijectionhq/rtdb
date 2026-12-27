@@ -51,23 +51,25 @@ impl LocalAuthority {
     /// Builds a regional in-memory CA issuing certificates valid for `lifetime` on `wall`, for a cell that serves no
     /// clients.
     pub fn new(
+        entropy: &dyn logkeeper_effects::Entropy,
         wall: Arc<dyn WallClock>,
         lifetime: Duration,
         codec: impl SubjectCodec + 'static,
     ) -> Result<Arc<Self>> {
-        Self::build(wall, lifetime, codec, None)
+        Self::build(entropy, wall, lifetime, codec, None)
     }
 
     /// [`Self::new`] for a cell whose pools serve clients under `clients`: every certificate of a data pool `p` also
     /// names `p.<clients>`, so a node presents its own renewed identity to its clients
     /// ([`crate::NodeIdentity::client_listener_config`]), and clients trust [`Self::root`].
     pub fn serving(
+        entropy: &dyn logkeeper_effects::Entropy,
         wall: Arc<dyn WallClock>,
         lifetime: Duration,
         codec: impl SubjectCodec + 'static,
         clients: ClientDomain,
     ) -> Result<Arc<Self>> {
-        Self::build(wall, lifetime, codec, Some(clients))
+        Self::build(entropy, wall, lifetime, codec, Some(clients))
     }
 
     /// [`Self::serving`] with a deterministic Ed25519 root key derived from `seed`, so repeated
@@ -85,12 +87,14 @@ impl LocalAuthority {
     }
 
     fn build(
+        entropy: &dyn logkeeper_effects::Entropy,
         wall: Arc<dyn WallClock>,
         lifetime: Duration,
         codec: impl SubjectCodec + 'static,
         clients: Option<ClientDomain>,
     ) -> Result<Arc<Self>> {
-        let key = KeyPair::generate().map_err(fault)?;
+        let der = rtdb_crypto::SigningKey::generate_p256_pkcs8(entropy)?;
+        let key = KeyPair::try_from(der.as_slice()).map_err(fault)?;
         Self::build_with_key(wall, lifetime, codec, clients, key)
     }
 
@@ -158,10 +162,10 @@ impl LocalAuthority {
         }
     }
 
-    pub fn operator(&self, subject: crate::OperatorSubject) -> Result<crate::OperatorIdentity> {
+    pub fn operator(&self, entropy: &dyn logkeeper_effects::Entropy, subject: crate::OperatorSubject) -> Result<crate::OperatorIdentity> {
         let now = self.wall.now().to_system_time().ok_or_else(|| crate::subject::invalid("Invalid CA clock"))?;
         let expiry = now.checked_add(self.lifetime).ok_or_else(|| crate::subject::invalid("Invalid operator lifetime"))?;
-        let key = NodeKey::generate()?;
+        let key = NodeKey::generate(entropy)?;
         let certificate = self.sign(&key.csr()?, &IssuableSubject::operator(subject), expiry)?;
         let identity = crate::OperatorIdentity::new(key, certificate, self.trust(), now)?;
         #[cfg(feature = "sim")]
@@ -312,11 +316,11 @@ mod tests {
     async fn verified_domain_survives_renewal_and_cannot_change() {
         let wall = rtdb_effects::manual::FixedWall::at_micros(2_000_000_000_000_000);
         let now = wall.now().to_system_time().unwrap();
-        let ca = LocalAuthority::new(wall, Duration::from_secs(60), UrnSubjectCodec::logkeeper()).unwrap();
+        let ca = LocalAuthority::new(rtdb_effects::system::entropy().as_ref(), wall, Duration::from_secs(60), UrnSubjectCodec::logkeeper()).unwrap();
         let subject = subject(PoolAddress::new("cell", "orders").unwrap());
         let domain = |s: &str| rtdb_domain::names::DomainName::try_from(s.to_owned()).unwrap();
         let bound = ca.caller(subject.clone().with_domain(domain("blue")).unwrap());
-        let identity = NodeIdentity::obtain(&bound, ca.trust(), now).await.unwrap();
+        let identity = NodeIdentity::obtain(rtdb_effects::system::entropy().as_ref(), &bound, ca.trust(), now).await.unwrap();
         assert_eq!(identity.certified().domain(), Some(&domain("blue")));
         let renewed = bound.renew(identity.key()).await.unwrap();
         assert!(identity.install(renewed, now).is_ok());
@@ -330,12 +334,12 @@ mod tests {
 
     #[tokio::test]
     async fn a_follower_identity_is_certified_as_a_follower_and_keeps_its_role_across_renewal() {
-        let authority = LocalAuthority::new(rtdb_effects::system::wall(), Duration::from_secs(3600), UrnSubjectCodec::logkeeper()).unwrap();
+        let authority = LocalAuthority::new(rtdb_effects::system::entropy().as_ref(), rtdb_effects::system::wall(), Duration::from_secs(3600), UrnSubjectCodec::logkeeper()).unwrap();
         let pool = PoolAddress::new("cell-a", "pool-a").unwrap();
         let member = subject(pool.clone());
         let follower = NodeSubject::follower(member.node, pool).unwrap();
         let now = std::time::SystemTime::now();
-        let identity = NodeIdentity::obtain(&authority.caller(follower.clone()), authority.trust(), now).await.unwrap();
+        let identity = NodeIdentity::obtain(rtdb_effects::system::entropy().as_ref(), &authority.caller(follower.clone()), authority.trust(), now).await.unwrap();
         assert_eq!(identity.role(), crate::PoolRole::Follower);
         assert_eq!(identity.certified().subject(), follower.clone().with_domain(
             rtdb_domain::names::DomainName::try_from("local".to_owned()).unwrap(),
@@ -349,7 +353,7 @@ mod tests {
     }
 
     fn serving(lifetime: Duration) -> Arc<LocalAuthority> {
-        LocalAuthority::serving(
+        LocalAuthority::serving(rtdb_effects::system::entropy().as_ref(),
             rtdb_effects::system::wall(),
             lifetime,
             UrnSubjectCodec::logkeeper(),
@@ -388,7 +392,7 @@ mod tests {
     #[tokio::test]
     async fn a_data_pool_node_presents_its_own_identity_to_clients_under_the_pool_hostname() {
         let authority = serving(Duration::from_secs(3600));
-        let identity = NodeIdentity::obtain(
+        let identity = NodeIdentity::obtain(rtdb_effects::system::entropy().as_ref(),
             &authority.caller(subject(PoolAddress::new("cell", "orders").unwrap())), authority.trust(), SystemTime::now(),
         )
         .await
@@ -402,7 +406,7 @@ mod tests {
     #[tokio::test]
     async fn a_control_identity_names_no_client_hostname() {
         let authority = serving(Duration::from_secs(3600));
-        let identity = NodeIdentity::obtain(
+        let identity = NodeIdentity::obtain(rtdb_effects::system::entropy().as_ref(),
             &authority.caller(subject(PoolAddress::control("cell").unwrap())), authority.trust(), SystemTime::now(),
         )
         .await
@@ -415,7 +419,7 @@ mod tests {
     async fn the_client_listener_presents_each_renewed_certificate_without_a_restart() {
         let authority = serving(Duration::from_secs(3600));
         let port = authority.caller(subject(PoolAddress::new("cell", "orders").unwrap()));
-        let identity = NodeIdentity::obtain(&port, authority.trust(), SystemTime::now()).await.unwrap();
+        let identity = NodeIdentity::obtain(rtdb_effects::system::entropy().as_ref(), &port, authority.trust(), SystemTime::now()).await.unwrap();
         let listener = Arc::new(identity.client_listener_config().unwrap());
         let first = handshake(authority.root(), Arc::clone(&listener), "orders.cell.localhost").unwrap();
         identity.install(port.renew(identity.key()).await.unwrap(), SystemTime::now()).unwrap();
@@ -429,7 +433,7 @@ mod tests {
         let lifetime = Duration::from_secs(3);
         let authority = serving(lifetime);
         let port = Arc::new(authority.caller(subject(PoolAddress::new("cell", "orders").unwrap())));
-        let identity = NodeIdentity::obtain(port.as_ref(), authority.trust(), SystemTime::now()).await.unwrap();
+        let identity = NodeIdentity::obtain(rtdb_effects::system::entropy().as_ref(), port.as_ref(), authority.trust(), SystemTime::now()).await.unwrap();
         let listener = Arc::new(identity.client_listener_config().unwrap());
         let first = handshake(authority.root(), Arc::clone(&listener), "orders.cell.localhost").unwrap();
         let first_expiry = identity.not_after();
@@ -455,7 +459,7 @@ mod tests {
         let lifetime = Duration::from_secs(3);
         let authority = serving(lifetime);
         let port = Arc::new(authority.caller(subject(PoolAddress::new("cell", "orders").unwrap())));
-        let identity = NodeIdentity::obtain(port.as_ref(), authority.trust(), SystemTime::now()).await.unwrap();
+        let identity = NodeIdentity::obtain(rtdb_effects::system::entropy().as_ref(), port.as_ref(), authority.trust(), SystemTime::now()).await.unwrap();
         let first_expiry = identity.not_after();
         let renewal = Renewal::spawn(
             identity.clone(), port as Arc<dyn IdentityPort>, Policy { expiry_lead: Duration::from_secs(1), retry_floor: Duration::from_millis(100), retry_ceiling: Duration::from_millis(400) },

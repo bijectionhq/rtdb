@@ -975,6 +975,9 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 - **refactor(database): extract passive typed reads and change feeds (unverified)**
   Owes adapter feeds page and scope tests, database read admission and replica tests, and host typed engine equivalence scenarios and the affected static and proof gates.
+
+- **refactor(identity): inject deployment entropy for process and issuer keys (unverified)**
+  Owes crypto P-256 import and signing, identity entropy replay, issuance, TLS and renewal contract tests and the affected static and proof gates.
 - **refactor(maintenance): remove job owner and report failures through observe (unverified)**
   Owes `cargo test --locked -p rtdb-maintenance --test failures`, JobRoot decoding tests and host incident registration checks and the affected static and proof gates.
 

@@ -465,7 +465,7 @@ pub(super) async fn chains_within(
     use rtdb_trust::capability::{Chain, Coverage, DUE_TICKET_MICROS, Leaf, RootCeiling, RootRef, RootRule, RootTransition};
     use rtdb_domain::names::{CellName, RootId};
 
-    let key = NodeKey::generate().unwrap();
+    let key = NodeKey::generate(rtdb_effects::system::entropy().as_ref()).unwrap();
     let roots = GrantRoots::new(store, Cell::new("cell"));
     roots.install_test_epoch().await.unwrap();
     let root_id = RootId::try_from("routes".to_owned()).unwrap();

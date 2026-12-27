@@ -237,7 +237,7 @@ impl MemoryMedia {
         let authority = match keepers {
             #[cfg(feature = "sim")]
             Keepers::Simulated => Authority::Simulated(simulation::Cluster::new(&effects)?),
-            Keepers::OnDisk => Authority::Local(LocalAuthority::serving(
+            Keepers::OnDisk => Authority::Local(LocalAuthority::serving(effects.entropy().as_ref(),
                 Arc::clone(effects.wall()), CERTIFICATE_LIFETIME, UrnSubjectCodec::logkeeper(), ClientDomain::new(format!("{MEMORY_CELL}.localhost"))?,
             )?),
         };
@@ -471,7 +471,7 @@ impl MemoryMedia {
                 self.effects.entropy().fill_bytes(&mut node).map_err(|_| rtdb_value::errors::entropy_failed())?;
                 let node = rtdb_domain::names::NodeId::new(uuid::Builder::from_random_bytes(node).into_uuid())?;
                 let subject = local_subject(node, scope, role, self.key_home.domain())?;
-                let identity = NodeIdentity::obtain(&ca.caller(subject.clone()), ca.trust(), now).await?;
+                let identity = NodeIdentity::obtain(self.effects.entropy().as_ref(), &ca.caller(subject.clone()), ca.trust(), now).await?;
                 (subject, identity)
             }
             #[cfg(feature = "sim")]

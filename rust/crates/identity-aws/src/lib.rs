@@ -361,7 +361,7 @@ mod tests {
             stream.read_exact(&mut vec![0; length]).await.unwrap();
             stream.write_all(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 6\r\nConnection: close\r\n\r\ndenied").await.unwrap();
         };
-        let node_key = NodeKey::generate().unwrap();
+        let node_key = NodeKey::generate(rtdb_effects::system::entropy().as_ref()).unwrap();
         let (response, ()) = tokio::time::timeout(Duration::from_secs(5), async {
             tokio::join!(port.obtain(&node_key), server)
         }).await.unwrap();

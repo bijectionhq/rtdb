@@ -226,14 +226,14 @@ mod tests {
         let now = rtdb_effects::system::wall().now();
         let micros = Arc::new(AtomicI64::new(now.as_micros()));
         let wall = rtdb_effects::manual::SharedWall::over(micros.clone());
-        let authority = LocalAuthority::new(wall.clone(), Duration::from_secs(60), UrnSubjectCodec::logkeeper()).unwrap();
+        let authority = LocalAuthority::new(rtdb_effects::system::entropy().as_ref(), wall.clone(), Duration::from_secs(60), UrnSubjectCodec::logkeeper()).unwrap();
         let scope = PoolAddress::new("cell", "pool").unwrap();
         let issue = |node| authority.caller(NodeSubject::member(node, scope.clone()));
         let writer_id = NodeId::new(uuid::Uuid::from_u128(1)).unwrap();
         let worker_id = NodeId::new(uuid::Uuid::from_u128(2)).unwrap();
         let now = wall.now().to_system_time().unwrap();
-        let writer = NodeIdentity::obtain(&issue(writer_id), authority.trust(), now).await.unwrap();
-        let worker = NodeIdentity::obtain(&issue(worker_id), authority.trust(), now).await.unwrap();
+        let writer = NodeIdentity::obtain(rtdb_effects::system::entropy().as_ref(), &issue(writer_id), authority.trust(), now).await.unwrap();
+        let worker = NodeIdentity::obtain(rtdb_effects::system::entropy().as_ref(), &issue(worker_id), authority.trust(), now).await.unwrap();
         let net: Arc<dyn Network> = Arc::new(MemoryNetwork::new(rtdb_effects::system::monotonic()));
         let address = "worker.test:7000";
         let listener = net.bind(NetAddress::memory(address)).await.unwrap();

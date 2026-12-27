@@ -2389,12 +2389,12 @@ mod tests {
         use rtdb_net::{Acceptance, NetAddress, NetStream};
 
         let wall = rtdb_effects::system::wall();
-        let authority = LocalAuthority::new(Arc::clone(&wall), Duration::from_secs(120), UrnSubjectCodec::logkeeper()).unwrap();
+        let authority = LocalAuthority::new(rtdb_effects::system::entropy().as_ref(), Arc::clone(&wall), Duration::from_secs(120), UrnSubjectCodec::logkeeper()).unwrap();
         let now = wall.now().to_system_time().unwrap();
         let pool = PoolAddress::new("cell", "pool").unwrap();
         let node = |n| authority.caller(NodeSubject::member(NodeId::new(uuid::Uuid::from_u128(n)).unwrap(), pool.clone()));
-        let local = NodeIdentity::obtain(&node(1), authority.trust(), now).await.unwrap();
-        let remote = NodeIdentity::obtain(&node(2), authority.trust(), now).await.unwrap();
+        let local = NodeIdentity::obtain(rtdb_effects::system::entropy().as_ref(), &node(1), authority.trust(), now).await.unwrap();
+        let remote = NodeIdentity::obtain(rtdb_effects::system::entropy().as_ref(), &node(2), authority.trust(), now).await.unwrap();
         let client = local.client_config(PeerPolicy::Cell(pool.cell.clone())).unwrap();
         let server = Acceptance::Tls(remote.server_config(PeerPolicy::Cell(pool.cell.clone())).unwrap());
         let endpoint = |io| NetStream::plain(io, NetAddress::memory("peer"), rtdb_effects::system::monotonic());

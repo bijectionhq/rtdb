@@ -157,7 +157,7 @@ mod tests {
     const KEEPER: KeeperId = KeeperId(7);
 
     fn ca() -> Arc<LocalAuthority> {
-        LocalAuthority::new(rtdb_effects::system::wall(), Duration::from_secs(3600), UrnSubjectCodec::logkeeper()).unwrap()
+        LocalAuthority::new(rtdb_effects::system::entropy().as_ref(), rtdb_effects::system::wall(), Duration::from_secs(3600), UrnSubjectCodec::logkeeper()).unwrap()
     }
 
     fn pem(cas: &[&LocalAuthority]) -> Vec<u8> {
@@ -178,7 +178,7 @@ mod tests {
     }
 
     async fn signed(ca: &LocalAuthority, subject: IssuableSubject, kind: SignKind, bytes: &[u8]) -> IdentitySignature {
-        let key = NodeKey::generate().unwrap();
+        let key = NodeKey::generate(rtdb_effects::system::entropy().as_ref()).unwrap();
         let certificate = ca.issue(&key.csr().unwrap(), &subject, SystemTime::now() + Duration::from_secs(3600)).await.unwrap();
         logkeeper_net::NodeIdentity::new(certificate.chain().to_vec(), key.private_key_der(), ca.trust().root_store()).unwrap()
             .sign(kind, bytes).unwrap()

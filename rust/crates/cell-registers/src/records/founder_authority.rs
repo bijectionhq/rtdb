@@ -701,9 +701,9 @@ mod tests {
     async fn control_identity(effects: &DeterministicEffects) -> NodeIdentity {
         let ports = effects.effects();
         let wall = ports.wall();
-        let authority = LocalAuthority::new(Arc::clone(wall), Duration::from_secs(60), UrnSubjectCodec::logkeeper()).unwrap();
+        let authority = LocalAuthority::new(rtdb_effects::system::entropy().as_ref(), Arc::clone(wall), Duration::from_secs(60), UrnSubjectCodec::logkeeper()).unwrap();
         let subject = NodeSubject::member(NodeId::new(Uuid::from_u128(1)).unwrap(), PoolAddress::control("c1").unwrap());
-        NodeIdentity::obtain(&authority.caller(subject), authority.trust(), wall.now().to_system_time().unwrap()).await.unwrap()
+        NodeIdentity::obtain(rtdb_effects::system::entropy().as_ref(), &authority.caller(subject), authority.trust(), wall.now().to_system_time().unwrap()).await.unwrap()
     }
 
     #[test]
@@ -722,10 +722,10 @@ mod tests {
             ] {
                 assert!(names.contains(&name), "{name} is missing from {names:?}");
             }
-            let issuer = LocalAuthority::new(
+            let issuer = LocalAuthority::new(rtdb_effects::system::entropy().as_ref(),
                 Arc::clone(wall), Duration::from_secs(60), UrnSubjectCodec::logkeeper(),
             ).unwrap();
-            let control = NodeIdentity::obtain(
+            let control = NodeIdentity::obtain(rtdb_effects::system::entropy().as_ref(),
                 &issuer.caller(subject), issuer.trust(), wall.now().to_system_time().unwrap(),
             ).await.unwrap();
             let records = ControlRecords::on(RegisterStore::in_memory());
@@ -743,14 +743,14 @@ mod tests {
         effects.block_on(async {
             let ports = effects.effects();
             let wall = ports.wall();
-            let old = LocalAuthority::new(Arc::clone(wall), Duration::from_secs(60), UrnSubjectCodec::logkeeper()).unwrap();
-            let new = LocalAuthority::new(Arc::clone(wall), Duration::from_secs(60), UrnSubjectCodec::logkeeper()).unwrap();
+            let old = LocalAuthority::new(rtdb_effects::system::entropy().as_ref(), Arc::clone(wall), Duration::from_secs(60), UrnSubjectCodec::logkeeper()).unwrap();
+            let new = LocalAuthority::new(rtdb_effects::system::entropy().as_ref(), Arc::clone(wall), Duration::from_secs(60), UrnSubjectCodec::logkeeper()).unwrap();
             let roots = [old.root().clone(), new.root().clone()];
             let configured = Trust::new(&roots, Arc::new(UrnSubjectCodec::logkeeper())).unwrap();
             let subject = NodeSubject::member(NodeId::new(Uuid::from_u128(1)).unwrap(), PoolAddress::control("c1").unwrap());
             let now = wall.now().to_system_time().unwrap();
-            let old_control = NodeIdentity::obtain(&old.caller(subject.clone()), configured.clone(), now).await.unwrap();
-            let new_control = NodeIdentity::obtain(&new.caller(subject), configured, now).await.unwrap();
+            let old_control = NodeIdentity::obtain(rtdb_effects::system::entropy().as_ref(), &old.caller(subject.clone()), configured.clone(), now).await.unwrap();
+            let new_control = NodeIdentity::obtain(rtdb_effects::system::entropy().as_ref(), &new.caller(subject), configured, now).await.unwrap();
             let records = ControlRecords::on(RegisterStore::in_memory());
             let cell = Cell::new("c1");
             let pool = Pool::new("commissioning");

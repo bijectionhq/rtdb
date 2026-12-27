@@ -887,6 +887,8 @@ rule ChainNeedsNoLoginRule {
 }
 
 rule NodeIdentityRenewsBeforeTheCaLimit {
+    -- Fresh process and local authority keys use the deployment's entropy source.
+    -- If that source fails, issuance stops before sending a request or installing a certificate.
     -- In deterministic simulation, issuance, peer validation and renewal use the cell's virtual wall clock.
     -- Runs may share immutable bootstrap credentials for the same cluster slot, subject and validity window.
     -- Each run owns its renewal state and serial sequence.

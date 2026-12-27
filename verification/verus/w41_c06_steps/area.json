@@ -1,5 +1,5 @@
 {
-  "summary": "Pure decisions for the interests that a group reads, parked forks, the latest time of an append, time zones, lifecycle reads of a caller that leaves, key homes, process keys, emptied rows and summary witnesses.",
+  "summary": "Pure decisions for the interests that a group reads, parked forks, the latest time of an append, time zones, lifecycle reads of a caller that leaves, key homes, emptied rows and summary witnesses.",
   "caller_sources": [
     "rust/crates/writer/src/pipeline/writer/append.rs",
     "rust/crates/cell/src/head_access/floors.rs",
@@ -7,7 +7,6 @@
     "rust/crates/value/src/column_type.rs",
     "rust/crates/cell/src/lifecycle/acts/reads.rs",
     "rust/crates/deploy/src/providers/key_home.rs",
-    "rust/crates/identity/src/key.rs",
     "rust/crates/tx/src/transact/adapter_resolve/deadlines.rs",
     "rust/crates/typed/src/summary_witness.rs"
   ],
@@ -27,7 +26,6 @@
     "proof::column_type_w41_step::zone_or": "rust/crates/value/src/column_type/column_type_w41_step.rs",
     "proof::reads_w41_step::course": "rust/crates/cell/src/lifecycle/acts/reads/reads_w41_step.rs",
     "proof::key_home_w41_step::lies_below": "rust/crates/deploy/src/providers/key_home/key_home_w41_step.rs",
-    "proof::key_w41_step::source": "rust/crates/identity/src/key/key_w41_step.rs",
     "proof::deadlines_w41_step::may_empty": "rust/crates/tx/src/transact/adapter_resolve/deadlines/deadlines_w41_step.rs",
     "proof::summary_witness_w41_step::outcome": "rust/crates/typed/src/summary_witness/summary_witness_w41_step.rs",
     "proof::laws::a_burst_reads_its_interests_once": "verification/verus/w41_c06_steps/laws.rs",
@@ -169,23 +167,6 @@
         {
           "file": "rust/crates/deploy/src/providers/key_home/key_home_w41_step.rs",
           "function": "lies_below",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w41_c06_key_source": {
-      "defect": "Gives a real process a seeded key.",
-      "mutate": [
-        {
-          "file": "rust/crates/identity/src/key/key_w41_step.rs",
-          "find": "if replayed { Source::Seeded } else { Source::System }",
-          "replace": "if replayed { Source::Seeded } else { Source::Seeded }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/identity/src/key/key_w41_step.rs",
-          "function": "source",
           "category": "postcondition not satisfied"
         }
       ]

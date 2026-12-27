@@ -577,7 +577,7 @@ mod tests {
             let cell = Cell::new("cell-reclaim");
             let effects = rtdb_effects::system::effects();
             let wall = effects.wall().clone();
-            let authority = LocalAuthority::new(
+            let authority = LocalAuthority::new(rtdb_effects::system::entropy().as_ref(),
                 Arc::clone(&wall),
                 Duration::from_secs(180),
                 UrnSubjectCodec::logkeeper(),
@@ -588,7 +588,7 @@ mod tests {
                 control_node,
                 PoolAddress::new(cell.as_str(), rtdb_identity::CONTROL_POOL).unwrap(),
             );
-            let control_id = NodeIdentity::obtain(
+            let control_id = NodeIdentity::obtain(rtdb_effects::system::entropy().as_ref(),
                 &authority.caller(subject),
                 authority.trust(),
                 wall.now().to_system_time().unwrap(),

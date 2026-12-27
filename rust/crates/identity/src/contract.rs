@@ -7,8 +7,8 @@ use crate::{IdentityPort, NodeKey, NodeSubject};
 
 /// Exercises initial certificate issuance, verification against `now`, and renewal over the same
 /// key over any [`IdentityPort`].
-pub async fn exercise(port: &dyn IdentityPort, expected: &NodeSubject, now: SystemTime) {
-    let key = NodeKey::generate().expect("generate node key");
+pub async fn exercise(entropy: &dyn logkeeper_effects::Entropy, port: &dyn IdentityPort, expected: &NodeSubject, now: SystemTime) {
+    let key = NodeKey::generate(entropy).expect("generate node key");
     let first = port.obtain(&key).await.expect("obtain certificate");
     let verified = port.verify(first.chain(), now).expect("verify obtained chain");
     assert_eq!(&verified.subject(), expected);
@@ -52,7 +52,7 @@ mod tests {
         let consultation = det.consultation();
         let subject = test_subject();
         det.block_on(async move {
-            let ca = LocalAuthority::new(
+            let ca = LocalAuthority::new(effects.entropy().as_ref(),
                 Arc::clone(effects.wall()),
                 Duration::from_secs(3600),
                 UrnSubjectCodec::logkeeper(),
@@ -60,10 +60,10 @@ mod tests {
             .unwrap();
             let now = effects.wall().now().to_system_time().unwrap();
             let port = ca.caller(subject.clone());
-            exercise(&port, &subject, now).await;
+            exercise(effects.entropy().as_ref(), &port, &subject, now).await;
 
             let faulty = Faulty::new(port, consultation, ProcessIdentity::new("n1"));
-            exercise(&faulty, &subject, now).await;
+            exercise(effects.entropy().as_ref(), &faulty, &subject, now).await;
         });
         assert!(!det.trace().is_empty());
     }
@@ -83,7 +83,7 @@ mod tests {
         let consultation = det.consultation();
         let subject = test_subject();
         det.block_on(async move {
-            let ca = LocalAuthority::new(
+            let ca = LocalAuthority::new(effects.entropy().as_ref(),
                 Arc::clone(effects.wall()),
                 Duration::from_secs(3600),
                 UrnSubjectCodec::logkeeper(),
@@ -94,7 +94,7 @@ mod tests {
                 consultation,
                 ProcessIdentity::new("n1"),
             );
-            let key = NodeKey::generate().unwrap();
+            let key = NodeKey::generate(effects.entropy().as_ref()).unwrap();
             let _ = faulty.obtain(&key).await.unwrap();
             let err = faulty.renew(&key).await.unwrap_err();
             assert_eq!(err.code.name, "rtdb.identity/ca-unreachable");

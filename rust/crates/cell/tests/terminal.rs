@@ -203,9 +203,9 @@ async fn setup(db: Db) -> (ControlRecords, LifecycleDesk) {
     let pool = Pool::new("p");
     use rtdb_identity::{NodeIdentity, NodeSubject, PoolAddress, local::LocalAuthority, UrnSubjectCodec};
     let wall = rtdb_effects::system::wall();
-    let authority = LocalAuthority::new(wall.clone(), Duration::from_secs(60), UrnSubjectCodec::logkeeper()).unwrap();
+    let authority = LocalAuthority::new(rtdb_effects::system::entropy().as_ref(), wall.clone(), Duration::from_secs(60), UrnSubjectCodec::logkeeper()).unwrap();
     let subject = NodeSubject::member(rtdb_domain::names::NodeId::new(Uuid::from_u128(1)).unwrap(), PoolAddress::control(cell.as_str()).unwrap());
-    let control = NodeIdentity::obtain(&authority.caller(subject), authority.trust(), wall.now().to_system_time().unwrap()).await.unwrap();
+    let control = NodeIdentity::obtain(rtdb_effects::system::entropy().as_ref(), &authority.caller(subject), authority.trust(), wall.now().to_system_time().unwrap()).await.unwrap();
     records.create_founder_authority(&cell, db, &pool, rtdb_domain::stale_work::StaleWorkBound::Undeclared, &control).await.unwrap();
     let acts = Arc::new(LifecycleActs::new(rtdb_effects::system::monotonic(),
         cell.clone(),

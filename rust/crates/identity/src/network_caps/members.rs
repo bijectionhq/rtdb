@@ -360,14 +360,14 @@ mod tests {
     #[tokio::test]
     async fn one_member_that_keeps_its_connections_leaves_some_for_another() {
         let wall = rtdb_effects::system::wall();
-        let authority = LocalAuthority::new(Arc::clone(&wall), Duration::from_secs(60), UrnSubjectCodec::logkeeper()).unwrap();
+        let authority = LocalAuthority::new(rtdb_effects::system::entropy().as_ref(), Arc::clone(&wall), Duration::from_secs(60), UrnSubjectCodec::logkeeper()).unwrap();
         let now = wall.now().to_system_time().unwrap();
         let scope = PoolAddress::new("cell", "pool").unwrap();
         let id = |n| NodeId::new(uuid::Uuid::from_u128(n)).unwrap();
         let mut identities = Vec::new();
         for node in 1..=3 {
             let caller = authority.caller(NodeSubject::member(id(node), scope.clone()));
-            identities.push(NodeIdentity::obtain(&caller, authority.trust(), now).await.unwrap());
+            identities.push(NodeIdentity::obtain(rtdb_effects::system::entropy().as_ref(), &caller, authority.trust(), now).await.unwrap());
         }
         let network: Arc<dyn Network> = Arc::new(MemoryNetwork::new(rtdb_effects::system::monotonic()));
         let listener = network.bind(NetAddress::memory("members")).await.unwrap();
@@ -404,13 +404,13 @@ mod tests {
     #[tokio::test]
     async fn cache_dial_refuses_a_replaced_process_and_a_mismatched_writer_key() {
         let wall = rtdb_effects::system::wall();
-        let authority = LocalAuthority::new(Arc::clone(&wall), Duration::from_secs(60), UrnSubjectCodec::logkeeper()).unwrap();
+        let authority = LocalAuthority::new(rtdb_effects::system::entropy().as_ref(), Arc::clone(&wall), Duration::from_secs(60), UrnSubjectCodec::logkeeper()).unwrap();
         let now = wall.now().to_system_time().unwrap();
         let scope = PoolAddress::new("cell", "pool").unwrap();
         let id = |n| NodeId::new(uuid::Uuid::from_u128(n)).unwrap();
         let issue = |node| authority.caller(NodeSubject::member(node, scope.clone()));
-        let caller = NodeIdentity::obtain(&issue(id(1)), authority.trust(), now).await.unwrap();
-        let serving = NodeIdentity::obtain(&issue(id(2)), authority.trust(), now).await.unwrap();
+        let caller = NodeIdentity::obtain(rtdb_effects::system::entropy().as_ref(), &issue(id(1)), authority.trust(), now).await.unwrap();
+        let serving = NodeIdentity::obtain(rtdb_effects::system::entropy().as_ref(), &issue(id(2)), authority.trust(), now).await.unwrap();
         let serving_key = serving.key_digest();
         let network: Arc<dyn Network> = Arc::new(MemoryNetwork::new(rtdb_effects::system::monotonic()));
         let listener = network.bind(NetAddress::memory("cache")).await.unwrap();

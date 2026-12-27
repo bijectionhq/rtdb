@@ -442,12 +442,12 @@ impl FlightServer {
         use rtdb_domain::names::NodeId;
         use rtdb_identity::{NodeIdentity, NodeSubject, PeerPolicy, PoolAddress, UrnSubjectCodec, Usage, local::LocalAuthority, network_caps::CellAdmission};
         let wall = rtdb_effects::system::wall();
-        let ca = LocalAuthority::new(Arc::clone(&wall), Duration::from_secs(300), UrnSubjectCodec::logkeeper())?;
+        let ca = LocalAuthority::new(rtdb_effects::system::entropy().as_ref(), Arc::clone(&wall), Duration::from_secs(300), UrnSubjectCodec::logkeeper())?;
         let pool = PoolAddress::new("cell", "pool")?;
         let now = wall.now().to_system_time().unwrap();
         let node = |n| ca.caller(NodeSubject::member(NodeId::new(Uuid::from_u128(n)).unwrap(), pool.clone()));
-        let caller = NodeIdentity::obtain(&node(1), ca.trust(), now).await?;
-        let server = NodeIdentity::obtain(&node(2), ca.trust(), now).await?;
+        let caller = NodeIdentity::obtain(rtdb_effects::system::entropy().as_ref(), &node(1), ca.trust(), now).await?;
+        let server = NodeIdentity::obtain(rtdb_effects::system::entropy().as_ref(), &node(2), ca.trust(), now).await?;
         let client = caller.client_config(PeerPolicy::Cell(pool.cell.clone()))?;
         let acceptance = Acceptance::Tls(server.server_config(PeerPolicy::Cell(pool.cell.clone()))?);
         let within = Duration::from_secs(5);

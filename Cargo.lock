@@ -4248,7 +4248,9 @@ version = "0.1.0"
 dependencies = [
  "aes-siv",
  "aws-lc-rs",
+ "bijection-effects",
  "minicbor",
+ "p256",
  "rtdb-buggify",
  "rtdb-effects",
  "rtdb-value",
@@ -5247,7 +5249,6 @@ dependencies = [
  "parking_lot",
  "rcgen",
  "rtdb-budget",
- "rtdb-buggify",
  "rtdb-crypto",
  "rtdb-domain",
  "rtdb-effects",

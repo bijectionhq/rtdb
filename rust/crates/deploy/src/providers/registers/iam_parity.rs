@@ -174,7 +174,7 @@ fn zone_root(cell: &str) -> String {
 async fn capture(log_ref: &LogRef, cursor: &str, hint: &str, name_key: &str) -> Vec<SignedRequest> {
     let timeout = Duration::from_secs(10);
     let effects = rtdb_effects::system::effects();
-    let authority = LocalAuthority::serving(
+    let authority = LocalAuthority::serving(rtdb_effects::system::entropy().as_ref(),
         Arc::clone(effects.wall()), timeout * 60, UrnSubjectCodec::logkeeper(),
         ClientDomain::new("example.test").unwrap(),
     ).unwrap();
@@ -182,7 +182,7 @@ async fn capture(log_ref: &LogRef, cursor: &str, hint: &str, name_key: &str) -> 
         NodeId::new(uuid::Uuid::new_v4()).unwrap(),
         PoolAddress::new("c1", "s3").unwrap(),
     );
-    let identity = NodeIdentity::obtain(&authority.caller(subject), authority.trust(), SystemTime::now()).await.unwrap();
+    let identity = NodeIdentity::obtain(rtdb_effects::system::entropy().as_ref(), &authority.caller(subject), authority.trust(), SystemTime::now()).await.unwrap();
     let acceptance = Acceptance::Tls(Arc::new(identity.server_only_config().unwrap()));
     let network = Arc::new(MemoryNetwork::new(Arc::clone(effects.monotonic())));
     let mut listener = network.bind(NetAddress::memory("s3.example.test:443")).await.unwrap();
@@ -298,7 +298,7 @@ async fn capture(log_ref: &LogRef, cursor: &str, hint: &str, name_key: &str) -> 
         let mut directory = ViewFollower::new(group);
         assert_eq!(directory.refresh(media.as_ref(), &verifier).await.unwrap(), ViewUpdate::Unchanged);
         for epoch in [1u64, 2] {
-            let key = NodeKey::generate().unwrap();
+            let key = NodeKey::generate(rtdb_effects::system::entropy().as_ref()).unwrap();
             let node = NodeId::new(uuid::Uuid::from_u128(u128::from(epoch))).unwrap();
             let zone = AvailabilityZoneId::parse("eun1-az1").unwrap();
             let subject = IssuableSubject::keeper(node, log_ref.cluster.as_str(), zone).unwrap();

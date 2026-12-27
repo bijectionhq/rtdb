@@ -22,6 +22,25 @@ enum Pair {
 }
 
 impl SigningKey {
+    /// Generate a PKCS #8 key for both the certificate request and the process signer.
+    pub fn generate_p256_pkcs8(entropy: &dyn logkeeper_effects::Entropy) -> Result<zeroize::Zeroizing<Vec<u8>>> {
+        use p256::pkcs8::EncodePrivateKey;
+
+        let mut bytes = zeroize::Zeroizing::new([0u8; 32]);
+        // Reject values outside the scalar range. Bound retries if the entropy source is faulty.
+        for _ in 0..4 {
+            entropy.fill_bytes(&mut *bytes).map_err(|_| rtdb_value::errors::entropy_failed())?;
+            if let Ok(key) = p256::SecretKey::from_slice(bytes.as_slice()) {
+                let der = key.to_pkcs8_der().map_err(|_| {
+                    Anomaly::from_code(crate::errors::SIGNATURE, "Could not encode the P-256 process key")
+                })?;
+                return Ok(zeroize::Zeroizing::new(der.as_bytes().to_vec()));
+            }
+        }
+        Err(rtdb_value::errors::entropy_failed())
+    }
+
+
     #[allow(clippy::expect_used, reason = "The type fixes the seed at 32 bytes, and the public key is the one of the pair just made.")]
     pub fn from_ed25519_seed(seed: &[u8; 32]) -> Self {
         let pair = Ed25519KeyPair::from_seed_unchecked(seed).expect("a 32-byte Ed25519 seed");

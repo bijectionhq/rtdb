@@ -12,8 +12,6 @@ mod column_type_w41_step;
 mod reads_w41_step;
 #[path = "../../../rust/crates/deploy/src/providers/key_home/key_home_w41_step.rs"]
 mod key_home_w41_step;
-#[path = "../../../rust/crates/identity/src/key/key_w41_step.rs"]
-mod key_w41_step;
 #[path = "../../../rust/crates/tx/src/transact/adapter_resolve/deadlines/deadlines_w41_step.rs"]
 mod deadlines_w41_step;
 #[path = "../../../rust/crates/typed/src/summary_witness/summary_witness_w41_step.rs"]

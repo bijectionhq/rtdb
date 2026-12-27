@@ -204,13 +204,13 @@ mod tests {
     #[tokio::test]
     async fn only_a_pool_member_yields_a_relay() {
         let wall = rtdb_effects::system::wall();
-        let authority = LocalAuthority::new(Arc::clone(&wall), Duration::from_secs(60), UrnSubjectCodec::logkeeper()).unwrap();
+        let authority = LocalAuthority::new(rtdb_effects::system::entropy().as_ref(), Arc::clone(&wall), Duration::from_secs(60), UrnSubjectCodec::logkeeper()).unwrap();
         let now = wall.now().to_system_time().unwrap();
         let id = |n| NodeId::new(uuid::Uuid::from_u128(n)).unwrap();
         let obtain = |subject| {
             let caller = authority.caller(subject);
             let trust = authority.trust();
-            async move { NodeIdentity::obtain(&caller, trust, now).await.unwrap() }
+            async move { NodeIdentity::obtain(rtdb_effects::system::entropy().as_ref(), &caller, trust, now).await.unwrap() }
         };
         let data = PoolAddress::new("cell", "pool").unwrap();
         let serving = obtain(NodeSubject::member(id(1), data.clone())).await;

@@ -124,14 +124,14 @@ mod tests {
         use rtdb_identity::{NodeSubject, UrnSubjectCodec};
         use rtdb_domain::names::DomainName;
 
-        let authority = rtdb_identity::local::LocalAuthority::new(
+        let authority = rtdb_identity::local::LocalAuthority::new(rtdb_effects::system::entropy().as_ref(),
             rtdb_effects::system::wall(), std::time::Duration::from_secs(3600), UrnSubjectCodec::logkeeper(),
         ).unwrap();
         let subject = NodeSubject::follower(
             rtdb_domain::names::NodeId::new(uuid::Uuid::new_v4()).unwrap(),
             rtdb_identity::PoolAddress::new("cell", "pool").unwrap(),
         ).unwrap().with_domain(DomainName::try_from("bound".to_owned()).unwrap()).unwrap();
-        let identity = NodeIdentity::obtain(&authority.caller(subject), authority.trust(), std::time::SystemTime::now()).await.unwrap();
+        let identity = NodeIdentity::obtain(rtdb_effects::system::entropy().as_ref(), &authority.caller(subject), authority.trust(), std::time::SystemTime::now()).await.unwrap();
         let hints: Arc<dyn Objects> = Arc::new(logkeeper::MemoryRegisters::new());
         let zones = keeper_zones(["euw1-az1", "euw1-az2", "euw1-az3"].map(str::to_owned)).unwrap();
         let wrong_domain = StorageDomain::new("other").unwrap();

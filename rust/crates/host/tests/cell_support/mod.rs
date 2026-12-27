@@ -397,7 +397,7 @@ impl Cell {
             register_store,
             heads: Arc::new(keyhome::MemoryKeyBucket::new("logkeeper")),
             control: tokio::sync::OnceCell::new(),
-            authority: LocalAuthority::new(rtdb_effects::system::wall(), Duration::from_secs(3600), rtdb_identity::UrnSubjectCodec::logkeeper()).expect("a fake cell CA"),
+            authority: LocalAuthority::new(rtdb_effects::system::entropy().as_ref(), rtdb_effects::system::wall(), Duration::from_secs(3600), rtdb_identity::UrnSubjectCodec::logkeeper()).expect("a fake cell CA"),
             objects: rtdb_blob::memory::MemoryBlobStore::new("objects"),
             key_files,
             witness_ahead: std::sync::Mutex::new(0),
@@ -507,12 +507,12 @@ impl Cell {
         let pool = Pool::new(rtdb_identity::CONTROL_POOL);
         let node = rtdb_domain::names::NodeId::new(uuid::Uuid::new_v4()).unwrap();
         let subject = NodeSubject::member(node, PoolAddress::new(CELL, pool.as_str())?);
-        let identity = NodeIdentity::obtain(&self.authority.caller(subject), self.authority.trust(), SystemTime::now()).await?;
+        let identity = NodeIdentity::obtain(rtdb_effects::system::entropy().as_ref(), &self.authority.caller(subject), self.authority.trust(), SystemTime::now()).await?;
         let (standing, certification) = watch::channel(Standing::Serving { not_after: identity.not_after() });
         let effects = rtdb_effects::system::effects();
         let network = Arc::new(rtdb_net::TcpNetwork::new(effects.monotonic().clone()));
         let operator = rtdb_adapter_server::admin::root_admin::OperatorDialer::new(
-            network.clone(), self.authority.operator(rtdb_identity::OperatorSubject::new(CELL, "tester")?)?,
+            network.clone(), self.authority.operator(rtdb_effects::system::entropy().as_ref(), rtdb_identity::OperatorSubject::new(CELL, "tester")?)?,
             rtdb_cell_registers::timing::ACT_TIMEOUT, Arc::clone(effects.wall()),
         );
         let spec = ProcessSpec { probe: None, role: Role::Control(ControlSections {
@@ -655,7 +655,7 @@ impl Cell {
             rtdb_domain::names::NodeId::new(uuid::Uuid::new_v4()).unwrap(),
             PoolAddress::new(CELL, options.pool.as_str())?,
         );
-        let identity = NodeIdentity::obtain(&self.authority.caller(subject), self.authority.trust(), SystemTime::now()).await?;
+        let identity = NodeIdentity::obtain(rtdb_effects::system::entropy().as_ref(), &self.authority.caller(subject), self.authority.trust(), SystemTime::now()).await?;
         let me = identity.key().digest();
         let scope = fixture_scope(&options.pool)?;
         let port: Arc<dyn KeeperPort> = Arc::new(KeeperFaultLink {

@@ -62299,7 +62299,6 @@
         "rtdb_identity::key::key_step::seed_headers": "rust/crates/identity/src/key_step.rs",
         "rtdb_identity::key::key_step::sequence": "rust/crates/identity/src/key_step.rs",
         "rtdb_identity::key::key_step::version_zero": "rust/crates/identity/src/key_step.rs",
-        "rtdb_identity::key::key_w41_step::source": "rust/crates/identity/src/key/key_w41_step.rs",
         "rtdb_identity::local::local_step::authenticates_client": "rust/crates/identity/src/local/local_step.rs",
         "rtdb_identity::local::local_step::authenticates_server": "rust/crates/identity/src/local/local_step.rs",
         "rtdb_identity::local::local_step::first_serial": "rust/crates/identity/src/local/local_step.rs",
@@ -63317,13 +63316,6 @@
           "find": "length as u64",
           "replace": "length as u32 as u64",
           "defect": "Gives two parts one length."
-        },
-        "w41-c06-key-source": {
-          "function": "rtdb_identity::key::key_w41_step::source",
-          "file": "rust/crates/identity/src/key/key_w41_step.rs",
-          "find": "if replayed { Source::Seeded } else { Source::System }",
-          "replace": "if replayed { Source::Seeded } else { Source::Seeded }",
-          "defect": "Gives a real process a seeded key."
         }
       }
     },

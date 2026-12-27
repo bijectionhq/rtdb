@@ -174,12 +174,12 @@ async fn certified(authority: &Arc<rtdb_identity::local::LocalAuthority>, pool: 
         rtdb_domain::names::NodeId::new(uuid::Uuid::new_v4()).unwrap(),
         rtdb_identity::PoolAddress::new("cell", pool).unwrap(),
     );
-    rtdb_identity::NodeIdentity::obtain(&authority.caller(subject), authority.trust(), std::time::SystemTime::now()).await.unwrap()
+    rtdb_identity::NodeIdentity::obtain(rtdb_effects::system::entropy().as_ref(), &authority.caller(subject), authority.trust(), std::time::SystemTime::now()).await.unwrap()
 }
 
 #[tokio::test]
 async fn control_and_ingress_certificates_name_no_keeper_client() {
-    let authority = rtdb_identity::local::LocalAuthority::new(
+    let authority = rtdb_identity::local::LocalAuthority::new(rtdb_effects::system::entropy().as_ref(),
         rtdb_effects::system::wall(), Duration::from_secs(3600), rtdb_identity::UrnSubjectCodec::logkeeper(),
     ).unwrap();
     let domain = rtdb_domain::storage_domain::StorageDomain::new("local").unwrap();
@@ -372,7 +372,7 @@ async fn logs_of_node(
     records: rtdb_cell_registers::records::ControlRecords,
     port: impl FnOnce(KeyDigest, LogNode, ClusterId, GroupId) -> Arc<dyn logkeeper::KeeperPort>,
 ) -> (Arc<super::LogkeeperLogs>, KeyDigest) {
-    let authority = rtdb_identity::local::LocalAuthority::new(rtdb_effects::system::wall(), Duration::from_secs(3600), rtdb_identity::UrnSubjectCodec::logkeeper()).unwrap();
+    let authority = rtdb_identity::local::LocalAuthority::new(rtdb_effects::system::entropy().as_ref(), rtdb_effects::system::wall(), Duration::from_secs(3600), rtdb_identity::UrnSubjectCodec::logkeeper()).unwrap();
     let identity = certified(&authority, pool).await;
     let me = identity.key().digest();
     let port = port(
@@ -521,7 +521,7 @@ async fn pool_adoption_keeps_the_feed_key_and_advances_the_source_version() {
 async fn a_node_whose_keeper_transport_names_another_key_is_refused_at_startup() {
     use logkeeper::KeeperPort;
     use logkeeper_testkit::MemoryKeepers;
-    let authority = rtdb_identity::local::LocalAuthority::new(rtdb_effects::system::wall(), Duration::from_secs(3600), rtdb_identity::UrnSubjectCodec::logkeeper()).unwrap();
+    let authority = rtdb_identity::local::LocalAuthority::new(rtdb_effects::system::entropy().as_ref(), rtdb_effects::system::wall(), Duration::from_secs(3600), rtdb_identity::UrnSubjectCodec::logkeeper()).unwrap();
     let identity = certified(&authority, "pool").await;
     let keepers = MemoryKeepers::new(6, 3, LIMITS.quiet_ms());
     let port: Arc<dyn KeeperPort> = keepers.port(

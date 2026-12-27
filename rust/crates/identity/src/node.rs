@@ -121,8 +121,8 @@ impl MemberCertificate {
 
 impl NodeIdentity {
     /// Generates the process key and obtains its first certificate.
-    pub async fn obtain(port: &dyn IdentityPort, trust: Trust, now: SystemTime) -> Result<Self> {
-        let key = NodeKey::generate()?;
+    pub async fn obtain(entropy: &dyn logkeeper_effects::Entropy, port: &dyn IdentityPort, trust: Trust, now: SystemTime) -> Result<Self> {
+        let key = NodeKey::generate(entropy)?;
         let certificate = port.obtain(&key).await?;
         Self::new(key, certificate, trust, now)
     }
@@ -400,12 +400,12 @@ mod policy_tests {
 
         let wall = rtdb_effects::manual::FixedWall::at_micros(2_000_000_000_000_000);
         let now = wall.now().to_system_time().unwrap();
-        let authority = LocalAuthority::new(wall, Duration::from_secs(60), UrnSubjectCodec::logkeeper()).unwrap();
+        let authority = LocalAuthority::new(rtdb_effects::system::entropy().as_ref(), wall, Duration::from_secs(60), UrnSubjectCodec::logkeeper()).unwrap();
         let subject = NodeSubject::member(
             NodeId::new(uuid::Uuid::from_u128(1)).unwrap(),
             PoolAddress::new("cell-a", "one").unwrap(),
         );
-        let identity = NodeIdentity::obtain(&authority.caller(subject), authority.trust(), now).await.unwrap();
+        let identity = NodeIdentity::obtain(rtdb_effects::system::entropy().as_ref(), &authority.caller(subject), authority.trust(), now).await.unwrap();
         let server = identity.server_only_config().unwrap();
         assert!(!server.session_storage.can_cache());
         assert_eq!(server.send_tls13_tickets, 0);

@@ -203,7 +203,7 @@ mod key_home_bucket_tests {
     #[tokio::test]
     async fn logkeeper_key_wrap_uses_the_injected_pinned_transport() {
         let timeout = Duration::from_secs(5);
-        let authority = LocalAuthority::serving(
+        let authority = LocalAuthority::serving(rtdb_effects::system::entropy().as_ref(),
             rtdb_effects::system::wall(), Duration::from_secs(3600), UrnSubjectCodec::logkeeper(),
             ClientDomain::new("example.test").unwrap(),
         ).unwrap();
@@ -211,7 +211,7 @@ mod key_home_bucket_tests {
             NodeId::new(uuid::Uuid::new_v4()).unwrap(),
             PoolAddress::new("cell", "kms").unwrap(),
         );
-        let identity = NodeIdentity::obtain(&authority.caller(subject), authority.trust(), SystemTime::now()).await.unwrap();
+        let identity = NodeIdentity::obtain(rtdb_effects::system::entropy().as_ref(), &authority.caller(subject), authority.trust(), SystemTime::now()).await.unwrap();
         let acceptance = Acceptance::Tls(Arc::new(identity.server_only_config().unwrap()));
         let network = Arc::new(MemoryNetwork::new(rtdb_effects::system::monotonic()));
         let mut listener = network.bind(NetAddress::memory("kms.example.test:443")).await.unwrap();

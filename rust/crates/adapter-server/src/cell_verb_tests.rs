@@ -57,7 +57,7 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
     let birth_key = rtdb_log::feed_key::at_birth(&[], allowed.0);
     let coverage = Coverage::Database { id: *allowed.0.as_bytes(), birth_key, labels: LabelCoverage::All };
     let rights = RightSet::only(Right::ReadFootprint);
-    let key = NodeKey::generate().unwrap();
+    let key = NodeKey::generate(rtdb_effects::system::entropy().as_ref()).unwrap();
     let root_id = RootId::try_from("billing".to_owned()).unwrap();
     let roots = GrantRoots::new(store, Cell::new("cell"));
     roots.install_test_epoch().await.unwrap();

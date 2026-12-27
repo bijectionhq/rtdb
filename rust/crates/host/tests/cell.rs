@@ -3339,7 +3339,7 @@ async fn a_writer_key_under_another_pools_certificate_is_refused_not_in_scope() 
     let foreign = cell.certificate(OTHER_POOL, writer.identity().key()).await.unwrap();
     assert_eq!((foreign.key, foreign.scope.pool.as_str()), (writer.identity().key().digest(), OTHER_POOL));
     let raw = cell.raw_keeper(&foreign).unwrap();
-    let reader_key = rtdb_identity::NodeKey::generate().unwrap();
+    let reader_key = rtdb_identity::NodeKey::generate(rtdb_effects::system::entropy().as_ref()).unwrap();
     let reader = cell.certificate(OTHER_POOL, &reader_key).await.unwrap();
     let reader = cell.raw_keeper(&reader).unwrap();
     for member in &genesis.members {

@@ -165,7 +165,7 @@ mod tests {
     const KIND: SignKind = SignKind::WriterBinding;
 
     fn authority() -> Arc<LocalAuthority> {
-        LocalAuthority::new(rtdb_effects::system::wall(), Duration::from_secs(3600), UrnSubjectCodec::logkeeper()).unwrap()
+        LocalAuthority::new(rtdb_effects::system::entropy().as_ref(), rtdb_effects::system::wall(), Duration::from_secs(3600), UrnSubjectCodec::logkeeper()).unwrap()
     }
 
     fn retired(authority: &LocalAuthority, at_ms: u64) -> Vec<(Trust, RetiredAt)> {
@@ -176,7 +176,7 @@ mod tests {
         let subject = NodeSubject::follower(
             rtdb_domain::names::NodeId::new(uuid::Uuid::new_v4()).unwrap(), PoolAddress::new("cell", "pool").unwrap(),
         ).unwrap().with_domain(DomainName::try_from("bound".to_owned()).unwrap()).unwrap();
-        let identity = NodeIdentity::obtain(&authority.caller(subject), authority.trust(), SystemTime::now()).await.unwrap();
+        let identity = NodeIdentity::obtain(rtdb_effects::system::entropy().as_ref(), &authority.caller(subject), authority.trust(), SystemTime::now()).await.unwrap();
         super::super::keepers::transport_identity(&identity).unwrap().sign(KIND, bytes).unwrap()
     }
 

@@ -171,7 +171,7 @@ fn installer(history: Arc<History>) -> RegionalReplacementInstaller {
 
 /// An installer over `imports` whose Control has a new key.
 fn installer_over(imports: RegionImports, history: Arc<History>) -> RegionalReplacementInstaller {
-    let signer = rtdb_identity::NodeKey::generate().unwrap().signer();
+    let signer = rtdb_identity::NodeKey::generate(rtdb_effects::system::entropy().as_ref()).unwrap().signer();
     *history.control.lock() = signer.spki();
     RegionalReplacementInstaller::new(imports, history, signer)
 }

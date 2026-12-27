@@ -16,6 +16,8 @@ test-support = ["rtdb-buggify/deterministic"]
 verus = ["rtdb-value/verus"]
 
 [dependencies]
+logkeeper-effects.workspace = true
+p256 = { version = "=0.14.0", default-features = false, features = ["alloc", "arithmetic", "pkcs8"] }
 rtdb-buggify.workspace = true
 aes-siv = "0.7"
 aws-lc-rs = "=1.19.0"

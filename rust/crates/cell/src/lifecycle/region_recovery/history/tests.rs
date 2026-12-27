@@ -235,11 +235,11 @@ async fn fixture() -> Fixture {
 async fn partner_control() -> rtdb_identity::NodeIdentity {
     use rtdb_identity::{NodeIdentity, NodeSubject, PoolAddress, UrnSubjectCodec, local::LocalAuthority};
     let wall = rtdb_effects::system::wall();
-    let ca = LocalAuthority::new(wall.clone(), std::time::Duration::from_secs(60), UrnSubjectCodec::logkeeper()).unwrap();
+    let ca = LocalAuthority::new(rtdb_effects::system::entropy().as_ref(), wall.clone(), std::time::Duration::from_secs(60), UrnSubjectCodec::logkeeper()).unwrap();
     let subject = NodeSubject::member(
         rtdb_domain::names::NodeId::new(Uuid::from_u128(1)).unwrap(), PoolAddress::control("partner").unwrap(),
     );
-    NodeIdentity::obtain(&ca.caller(subject), ca.trust(), wall.now().to_system_time().unwrap()).await.unwrap()
+    NodeIdentity::obtain(rtdb_effects::system::entropy().as_ref(), &ca.caller(subject), ca.trust(), wall.now().to_system_time().unwrap()).await.unwrap()
 }
 
 /// The source family's lineage key, as the recovery authority opens it behind the settled fence.

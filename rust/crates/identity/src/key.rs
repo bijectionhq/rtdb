@@ -6,8 +6,6 @@
 #[path = "key_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod key_step;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod key_w41_step;
 
 use std::sync::Arc;
 
@@ -29,19 +27,10 @@ struct ProcessKey {
 }
 
 impl NodeKey {
-    /// A fresh process key, generated in process and never exported.
-    /// Inside a deterministic simulation thread (`DeterministicEffects::block_on`), derives a
-    /// deterministic Ed25519 keypair from seeded thread entropy so every node identity, certificate,
-    /// signature, and `SegmentId` replays bit-for-bit identically.
-    pub fn generate() -> Result<Self> {
-        match key_w41_step::source(rtdb_buggify::determinism::is_deterministic_thread()) {
-            key_w41_step::Source::Seeded => {
-                let mut seed = Zeroizing::new([0u8; 32]);
-                rtdb_effects::entropy::fill_random_bytes(&mut *seed);
-                Self::from_ed25519_seed(&seed)
-            }
-            key_w41_step::Source::System => Self::from_pair(KeyPair::generate().map_err(fault)?),
-        }
+    /// One fresh P-256 process key from the entropy source of this deployment.
+    pub fn generate(entropy: &dyn logkeeper_effects::Entropy) -> Result<Self> {
+        let der = SigningKey::generate_p256_pkcs8(entropy)?;
+        Self::from_pkcs8(der.as_slice())
     }
 
     /// Derives a deterministic Ed25519 process key from a 32-byte seed via RFC 8410 PKCS#8 v1 DER.
@@ -147,8 +136,19 @@ mod tests {
     }
 
     #[test]
+    fn process_keys_follow_the_injected_entropy_stream() {
+        use rtdb_effects::deterministic::{Seed, SeededEntropy};
+        let entropy = SeededEntropy::new(Seed(39));
+        let first = NodeKey::generate(&entropy).unwrap();
+        let second = NodeKey::generate(&entropy).unwrap();
+        let replay = NodeKey::generate(&SeededEntropy::new(Seed(39))).unwrap();
+        assert_eq!(first.digest(), replay.digest());
+        assert_ne!(first.digest(), second.digest());
+    }
+
+    #[test]
     fn a_process_key_signature_verifies_under_its_spki() {
-        let key = NodeKey::generate().unwrap();
+        let key = NodeKey::generate(rtdb_effects::system::entropy().as_ref()).unwrap();
         let signer = key.signer();
         assert_eq!(signer.algorithm(), SignatureAlgorithm::EcdsaP256Sha256);
         assert_eq!(signer.key_digest(), key.digest());

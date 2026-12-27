@@ -1158,11 +1158,11 @@ mod tests {
     #[tokio::test]
     async fn only_gossip_negotiates_without_a_client_certificate() {
         let wall = rtdb_effects::system::wall();
-        let authority = rtdb_identity::local::LocalAuthority::new(
+        let authority = rtdb_identity::local::LocalAuthority::new(rtdb_effects::system::entropy().as_ref(),
             wall.clone(), Duration::from_secs(60), rtdb_identity::UrnSubjectCodec::logkeeper(),
         ).unwrap();
         let cell = PoolAddress::new("cell-a", "pool-a").unwrap();
-        let identity = NodeIdentity::obtain(
+        let identity = NodeIdentity::obtain(rtdb_effects::system::entropy().as_ref(),
             &authority.caller(rtdb_identity::NodeSubject::member(NodeId::new(uuid::Uuid::from_u128(99)).unwrap(), cell.clone())),
             authority.trust(), wall.now().to_system_time().unwrap(),
         ).await.unwrap();
@@ -1237,14 +1237,14 @@ mod tests {
         }
 
         let wall = rtdb_effects::system::wall();
-        let authority = rtdb_identity::local::LocalAuthority::new(
+        let authority = rtdb_identity::local::LocalAuthority::new(rtdb_effects::system::entropy().as_ref(),
             wall.clone(), Duration::from_secs(180), rtdb_identity::UrnSubjectCodec::logkeeper(),
         ).unwrap();
         let now = wall.now().to_system_time().unwrap();
         let obtain = async |number, pool| {
             let node = NodeId::new(uuid::Uuid::from_u128(number)).unwrap();
             let subject = rtdb_identity::NodeSubject::member(node, PoolAddress::new("cell-a", pool).unwrap());
-            NodeIdentity::obtain(&authority.caller(subject), authority.trust(), now).await.unwrap()
+            NodeIdentity::obtain(rtdb_effects::system::entropy().as_ref(), &authority.caller(subject), authority.trust(), now).await.unwrap()
         };
         let server = obtain(1, "pool-a").await;
         let alternate = obtain(2, "pool-a").await;
@@ -1312,14 +1312,14 @@ mod tests {
     #[tokio::test]
     async fn one_peer_leaves_connections_for_another() {
         let wall = rtdb_effects::system::wall();
-        let authority = rtdb_identity::local::LocalAuthority::new(
+        let authority = rtdb_identity::local::LocalAuthority::new(rtdb_effects::system::entropy().as_ref(),
             wall.clone(), Duration::from_secs(600), rtdb_identity::UrnSubjectCodec::logkeeper(),
         ).unwrap();
         let pool = PoolAddress::new("cell-a", "pool-a").unwrap();
         let now = wall.now().to_system_time().unwrap();
         let obtain = async |number| {
             let subject = rtdb_identity::NodeSubject::member(NodeId::new(uuid::Uuid::from_u128(number)).unwrap(), pool.clone());
-            NodeIdentity::obtain(&authority.caller(subject), authority.trust(), now).await.unwrap()
+            NodeIdentity::obtain(rtdb_effects::system::entropy().as_ref(), &authority.caller(subject), authority.trust(), now).await.unwrap()
         };
         let (server, greedy, other) = (obtain(1).await, obtain(2).await, obtain(3).await);
         let clock = rtdb_effects::system::monotonic();
@@ -1347,14 +1347,14 @@ mod tests {
     async fn the_effects_wall_reverifies_authenticated_peer_chains_on_both_ends() {
         let wall = rtdb_effects::system::wall();
         let ttl = Duration::from_secs(60);
-        let authority = rtdb_identity::local::LocalAuthority::new(
+        let authority = rtdb_identity::local::LocalAuthority::new(rtdb_effects::system::entropy().as_ref(),
             wall.clone(), ttl, rtdb_identity::UrnSubjectCodec::logkeeper(),
         ).unwrap();
         let pool = PoolAddress::new("cell-a", "pool-a").unwrap();
         let now = wall.now().to_system_time().unwrap();
         let obtain = async |number| {
             let subject = rtdb_identity::NodeSubject::member(NodeId::new(uuid::Uuid::from_u128(number)).unwrap(), pool.clone());
-            NodeIdentity::obtain(&authority.caller(subject), authority.trust(), now).await.unwrap()
+            NodeIdentity::obtain(rtdb_effects::system::entropy().as_ref(), &authority.caller(subject), authority.trust(), now).await.unwrap()
         };
         let (server, client) = (obtain(1).await, obtain(2).await);
         let expired = rtdb_effects::manual::FixedWall::at_micros(wall.now().checked_add(ttl * 2).unwrap().as_micros());

@@ -544,7 +544,7 @@ mod tests {
             rtdb_domain::names::NodeId::new(uuid::Uuid::from_u128(id)).unwrap(),
             rtdb_identity::PoolAddress::new("cell", "pool").unwrap(),
         );
-        NodeIdentity::obtain(&authority.caller(subject), authority.trust(), wall.now().to_system_time().unwrap()).await.unwrap()
+        NodeIdentity::obtain(rtdb_effects::system::entropy().as_ref(), &authority.caller(subject), authority.trust(), wall.now().to_system_time().unwrap()).await.unwrap()
     }
 
     fn member(identity: &NodeIdentity, addr: String, expires_at_millis: i64) -> MemberRecord {
@@ -575,7 +575,7 @@ mod tests {
         use rtdb_cell_due::{due_runner::MaintenanceWork, due_store::DueStore};
 
         let wall = rtdb_effects::system::wall();
-        let authority = rtdb_identity::local::LocalAuthority::new(wall.clone(), Duration::from_secs(3600), rtdb_identity::UrnSubjectCodec::logkeeper()).unwrap();
+        let authority = rtdb_identity::local::LocalAuthority::new(rtdb_effects::system::entropy().as_ref(), wall.clone(), Duration::from_secs(3600), rtdb_identity::UrnSubjectCodec::logkeeper()).unwrap();
         let (source, target, other) = (certified(&authority, wall.as_ref(), 1).await, certified(&authority, wall.as_ref(), 2).await, certified(&authority, wall.as_ref(), 3).await);
         let network = Arc::new(rtdb_net::MemoryNetwork::new(rtdb_effects::system::monotonic()));
         let listener = network.bind(rtdb_net::NetAddress::ephemeral_memory()).await.unwrap();

@@ -168,13 +168,13 @@ mod tests {
     #[tokio::test]
     async fn operator_admission_is_disjoint_from_process_admission() {
         let wall = rtdb_effects::system::wall();
-        let authority = LocalAuthority::new(wall.clone(), Duration::from_secs(60), UrnSubjectCodec::logkeeper()).unwrap();
+        let authority = LocalAuthority::new(rtdb_effects::system::entropy().as_ref(), wall.clone(), Duration::from_secs(60), UrnSubjectCodec::logkeeper()).unwrap();
         let now = wall.now().to_system_time().unwrap();
         let scope = PoolAddress::control("cell").unwrap();
         let process = NodeSubject::member(rtdb_domain::names::NodeId::new(uuid::Uuid::from_u128(1)).unwrap(), scope);
-        let control = NodeIdentity::obtain(&authority.caller(process.clone()), authority.trust(), now).await.unwrap();
+        let control = NodeIdentity::obtain(rtdb_effects::system::entropy().as_ref(), &authority.caller(process.clone()), authority.trust(), now).await.unwrap();
         let subject = OperatorSubject::new("cell", "alice").unwrap();
-        let operator = authority.operator(subject.clone()).unwrap();
+        let operator = authority.operator(rtdb_effects::system::entropy().as_ref(), subject.clone()).unwrap();
         let codec = UrnSubjectCodec::logkeeper();
         let mut mixed = codec.encode(&process);
         mixed.push(subject.uri());
@@ -190,7 +190,7 @@ mod tests {
         assert_eq!(actor.subject(), &subject);
         assert!(client.unwrap().peer_deadline().is_some() && stream.peer_deadline().is_some());
         assert!(authority.trust().verify(stream.peer_chain().unwrap(), now, Usage::Client).is_err());
-        let foreign = authority.operator(OperatorSubject::new("other", "alice").unwrap()).unwrap();
+        let foreign = authority.operator(rtdb_effects::system::entropy().as_ref(), OperatorSubject::new("other", "alice").unwrap()).unwrap();
         let mut process = (*control.client_config(PeerPolicy::Any).unwrap()).clone();
         process.alpn_protocols = vec![b"h2".to_vec()];
         for config in [foreign.config, Arc::new(process)] {
@@ -214,16 +214,16 @@ mod tests {
         let effects = driver.effects();
         driver.block_on(async {
             let wall = effects.wall().clone();
-            let authority = LocalAuthority::new(wall.clone(), Duration::from_secs(60), UrnSubjectCodec::logkeeper()).unwrap();
+            let authority = LocalAuthority::new(effects.entropy().as_ref(), wall.clone(), Duration::from_secs(60), UrnSubjectCodec::logkeeper()).unwrap();
             let now = wall.now().to_system_time().unwrap();
             let scope = PoolAddress::control("cell").unwrap();
             let process = NodeSubject::member(rtdb_domain::names::NodeId::new(uuid::Uuid::from_u128(2)).unwrap(), scope);
-            let control = NodeIdentity::obtain(&authority.caller(process), authority.trust(), now)
+            let control = NodeIdentity::obtain(effects.entropy().as_ref(), &authority.caller(process), authority.trust(), now)
                 .await
                 .unwrap()
                 .with_simulation_clock(wall.clone());
             let subject = OperatorSubject::new("cell", "sim-op").unwrap();
-            let operator = authority.operator(subject.clone()).unwrap();
+            let operator = authority.operator(effects.entropy().as_ref(), subject.clone()).unwrap();
             let admission = OperatorAdmission::new(control, wall.clone()).unwrap();
             let network = MemoryNetwork::new(effects.monotonic().clone());
             let mut listener = network.bind(rtdb_net::NetAddress::memory("sim-operators")).await.unwrap();

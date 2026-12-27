@@ -1036,7 +1036,7 @@ fn pool_feed_resumes_a_sampled_position_and_reads_on_a_range_signal() {
     let roots = GrantRoots::new(store, Cell::new("cell"));
     roots.install_test_epoch().await.unwrap();
     let pool = Pool::new("pool");
-    let key = NodeKey::generate().unwrap();
+    let key = NodeKey::generate(rtdb_effects::system::entropy().as_ref()).unwrap();
     let coverage = Coverage::KeyRanges { ranges: vec![KeyRange::bounded(b"a".to_vec(), b"b".to_vec()).unwrap()] };
     let rights = RightSet::only(Right::Read).with(Right::ReadProtected);
     let root_id = RootId::try_from("range-reader".to_owned()).unwrap();
@@ -1221,7 +1221,7 @@ async fn pool_feed_repairs_expired_keeper_range_inline_and_reports_refused_gap_a
     let roots = GrantRoots::new(store, Cell::new("cell"));
     roots.install_test_epoch().await.unwrap();
     let pool = Pool::new("pool");
-    let key = NodeKey::generate().unwrap();
+    let key = NodeKey::generate(rtdb_effects::system::entropy().as_ref()).unwrap();
     let coverage = Coverage::KeyRanges { ranges: vec![KeyRange::bounded(b"a".to_vec(), b"b".to_vec()).unwrap()] };
     let rights = RightSet::only(Right::Read).with(Right::ReadProtected);
     let root_id = RootId::try_from("range-reader".to_owned()).unwrap();
@@ -1994,7 +1994,7 @@ async fn the_pool_envelope_publishes_limits_headroom_and_writer_capacity_from_me
     let records = fixture.registers.control_records();
     let key = records.member_key(&pool, &node.node).unwrap();
     records.members().create(&key, &node).await.unwrap().applied().unwrap();
-    let authority = rtdb_identity::local::LocalAuthority::new(
+    let authority = rtdb_identity::local::LocalAuthority::new(rtdb_effects::system::entropy().as_ref(),
         Arc::clone(&wall), Duration::from_secs(60), rtdb_identity::UrnSubjectCodec::logkeeper(),
     ).unwrap();
     let client = MembershipClient::new(Arc::new(rtdb_net::MemoryNetwork::new(rtdb_effects::system::monotonic())), rtdb_identity::NodeSubject::member(rtdb_domain::names::NodeId::new(uuid::Uuid::from_u128(98)).unwrap(), rtdb_identity::PoolAddress::new("cell", "observer").unwrap()), authority.trust(), &wall).unwrap();
@@ -2985,7 +2985,7 @@ async fn moved_at_admission_returns_gone_moved_for_covered_credentials_and_unaut
     assert_eq!(uncovered_heads[0].head, Some(Kind::Refusal(expected_unauth_refusal.clone())));
 
 
-    let key = NodeKey::generate().unwrap();
+    let key = NodeKey::generate(rtdb_effects::system::entropy().as_ref()).unwrap();
     let roots = GrantRoots::new(store, Cell::new("cell"));
     roots.install_test_epoch().await.unwrap();
     let root_id = RootId::try_from("billing".to_owned()).unwrap();
@@ -3301,7 +3301,7 @@ pub(super) async fn feed_range_reader(fixture: &Fixture, store: rtdb_blob::Regis
 
     let roots = GrantRoots::new(store, Cell::new("cell"));
     roots.install_test_epoch().await.unwrap();
-    let key = NodeKey::generate().unwrap();
+    let key = NodeKey::generate(rtdb_effects::system::entropy().as_ref()).unwrap();
     let coverage = Coverage::KeyRanges { ranges: vec![KeyRange::bounded(b"a".to_vec(), b"b".to_vec()).unwrap()] };
     let rights = RightSet::only(Right::Read).with(Right::ReadProtected);
     let root_id = RootId::try_from("range-reader".to_owned()).unwrap();
