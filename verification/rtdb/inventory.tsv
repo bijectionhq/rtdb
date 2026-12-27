@@ -2349,6 +2349,7 @@ rust/crates/domain/src/pool/roster.rs	w38_c03_steps	verus	keep	r-w1-core	W38-C03
 rust/crates/domain/src/pool/roster/roster_step.rs	w38_c03_steps	verus	keep	r-w1-core	W38-C03: Pure decisions for the entries that a listing leaves out of a pool roster, the erases of an append, the SQL indexes that a transaction activates, and the bytes that tell what took a position. (w38_c03_steps)	design	active
 rust/crates/domain/src/principal_revocation.rs	revocation_fold	verus	keep	r-w1-core	RTDB.Read.RevocationDelta records each principal once and emits exactly the missing rows in order [spec/trust.allium]	design	active
 rust/crates/domain/src/principal_revocation.rs	w18_c04_steps	verus	keep	r-w1-core	A successful delta is empty exactly when the predecessor covers the observation [spec/trust.allium]	design	active
+rust/crates/domain/src/principal_revocation/revocation_step.rs	revocation_fold	verus	keep	r-w1-core	The delta walk distinguishes missing, identical and conflicting rows [spec/trust.allium]	design	active
 rust/crates/domain/src/principal_revocation/revocation_step.rs	w18_c04_steps	verus	keep	r-w1-core	Only an identical prior row confirms a revocation and only a vacant principal receives a new receipt [spec/trust.allium]	design	active
 rust/crates/domain/src/publication.rs	byte_fields	verus	keep	r-w1-core	Manifest entries use the complete part name and both inclusive endpoints [spec/transaction.allium]	design	active
 rust/crates/domain/src/publication/header.rs	byte_fields	verus	keep	r-w1-core	A manifest header identifies its Home or inclusive cell range and the exact part name length [spec/transaction.allium]	design	active
@@ -7463,6 +7464,7 @@ rust/crates/scalar/src/byte_order_keys.rs	page_note	verus	keep	r-w4-query	PAGE-N
 rust/crates/scalar/src/byte_order_keys.rs	primary_walk	verus	keep	r-w4-query	RTDB.Read.VisibleWindow (primary_at_closure), RTDB.Query.RangeObservation (continuation_eq): PRIMARY-WALK-1..27, a primary page misses no stored key it calls settled, a seek and a point read report every key they pass, a page without a continuation is the last, and a chain delivers each slice once	design	active
 rust/crates/scalar/src/byte_order_keys.rs	range_change	verus	keep	r-w1-core	What a feed page tells of a range of keys and of an edit of a series (range_change)	design	active
 rust/crates/scalar/src/byte_order_keys.rs	ranked_window	verus	keep	r-w1-core	RANKED-WINDOW-5 and WINDOW-KEY-1, the scores and keys that the service gives a window have a lawful order (ranked_window)	design	active
+rust/crates/scalar/src/byte_order_keys.rs	revocation_fold	verus	keep	r-w1-core	The revocation fold uses the shipped UUID equality and lexicographic principal order [spec/trust.allium]	design	active
 rust/crates/scalar/src/byte_order_keys.rs	row_identity	verus	keep	r-w1-core	Ids, table names and placement classes (row_identity)	design	active
 rust/crates/scalar/src/byte_order_keys.rs	run_read	verus	keep	r-w4-query	RUN-READ-1..2: a read of a stored run gets every entry of its range that the run holds (run_read)	design	active
 rust/crates/scalar/src/byte_order_keys.rs	section_fences	verus	keep	r-w4-query	SECTION-FENCES-1: the part of a section that is read for a range holds every entry of it (section_fences)	design	active
@@ -7693,6 +7695,7 @@ rust/crates/scalar/src/lex.rs	range_change	verus	keep	r-w1-core	What a feed page
 rust/crates/scalar/src/lex.rs	ranked_window	verus	keep	r-w1-core	RANKED-WINDOW-5 and WINDOW-KEY-1, the scores and keys that the service gives a window have a lawful order (ranked_window)	design	active
 rust/crates/scalar/src/lex.rs	registry_reads	verus	keep	r-w4-query	REGISTRY-READS-1: a held answer notes just the registry ranges that its query names	design	active
 rust/crates/scalar/src/lex.rs	retained_watch_ack	verus	keep	r-w2-fold	RTDB.Writer.Outcome lexicographic byte order on retry namespaces and ledger words	design	active
+rust/crates/scalar/src/lex.rs	revocation_fold	verus	keep	r-w1-core	The revocation fold uses the shipped UUID equality and lexicographic principal order [spec/trust.allium]	design	active
 rust/crates/scalar/src/lex.rs	root_name	verus	keep	r-w2-fold	A root object is taken for the position, the writer and the catalog that its name was written from	design	active
 rust/crates/scalar/src/lex.rs	row_identity	verus	keep	r-w1-core	Ids, table names and placement classes (row_identity)	design	active
 rust/crates/scalar/src/lex.rs	run_read	verus	keep	r-w4-query	RUN-READ-1..2: a read of a stored run gets every entry of its range that the run holds (run_read)	design	active
@@ -7921,6 +7924,7 @@ rust/crates/scalar/src/text_order.rs	named_versions	verus	keep	r-w2-fold	No vers
 rust/crates/scalar/src/text_order.rs	object_key_order	verus	keep	r-w1-core	Lawful order of object keys by the bytes of their text (object_key_order)	design	active
 rust/crates/scalar/src/text_order.rs	own_cut	verus	keep	r-w1-core	Shared input of own_cut: the order of texts	inferred	active
 rust/crates/scalar/src/text_order.rs	page_reach	verus	keep	r-w1-core	Shared input of page_reach: the order of texts	inferred	active
+rust/crates/scalar/src/text_order.rs	revocation_fold	verus	keep	r-w1-core	The revocation fold uses the shipped UUID equality and lexicographic principal order [spec/trust.allium]	design	active
 rust/crates/scalar/src/text_order.rs	section_order	verus	keep	r-w1-core	The order of the names of index sections, by which the maps of the text statistics answer (section_order)	design	active
 rust/crates/scalar/src/text_order.rs	stored_values	verus	keep	r-w1-core	The value of a typed column is read as it was written (stored_values)	design	active
 rust/crates/scalar/src/text_order.rs	table_versions	verus	keep	r-w1-core	The versions of a database's tables, beside RTDB.Read.EpochSlice: what one commit advances, by table, which entries of an expectation are read and which differ, and what a mismatch says (table_versions)	design	active
@@ -10886,6 +10890,7 @@ rust/crates/value/src/coord/cut.rs	reclaim_kernel_step	verus	keep	r-w3-reclaim	T
 rust/crates/value/src/coord/cut.rs	restore_pages	verus	keep	r-w1-log-link	A paged restore walk has the verdict of the same entries in one page, bound to its database and every unresolved newer cap [N-T, A9]	design	active
 rust/crates/value/src/coord/cut.rs	restore_spans	verus	keep	r-w1-core	The database a fresh head answers for (DatabaseId::same, FreshEnd::database)	design	active
 rust/crates/value/src/coord/cut.rs	retained_watch_ack	verus	keep	r-w2-fold	Verified function input for retained_watch_ack	design	active
+rust/crates/value/src/coord/cut.rs	revocation_fold	verus	keep	r-w1-core	The revocation fold uses the shipped UUID equality and lexicographic principal order [spec/trust.allium]	design	active
 rust/crates/value/src/coord/cut.rs	root_cover	verus	keep	r-w10-system	The database and writer epoch that a claim, a publication and a covered cut name (append_by, appended, decide)	design	active
 rust/crates/value/src/coord/cut.rs	seat_serving	verus	keep	r-w1-core	Whether the writer on a seat decides, and why it recovers (seat_serving)	inferred	active
 rust/crates/value/src/coord/cut.rs	section_fields	verus	keep	r-w2-fold	SECTION-FIELDS-1: a section of required numbers and digests reads back as what was written and shares its bytes with no other; a late record never takes the decided version back	design	active
@@ -10960,6 +10965,7 @@ rust/crates/value/src/coord/line.rs	restore_spans	verus	keep	r-w1-core	Restore m
 rust/crates/value/src/coord/line.rs	restored_at	verus	keep	r-w1-core	Restore in place (RESTORE-CUT): the frame of a restore and the fold of its record agree on the time that it goes back to (restored_at)	design	active
 rust/crates/value/src/coord/line.rs	retained_watch_ack	verus	keep	r-w2-fold	Physical and logical position carriers with the issued writer epoch for contiguous acknowledgment	design	active
 rust/crates/value/src/coord/line.rs	retraction_cut	verus	keep	math-core-rtdb-coverage	Shared input of retraction_cut: the positions of a version line and of a log segment, and the step to the next and the previous one	inferred	active
+rust/crates/value/src/coord/line.rs	revocation_fold	verus	keep	r-w1-core	The revocation fold uses the shipped UUID equality and lexicographic principal order [spec/trust.allium]	design	active
 rust/crates/value/src/coord/line.rs	root_cover	verus	keep	r-w10-system	The database and writer epoch that a claim, a publication and a covered cut name (append_by, appended, decide)	design	active
 rust/crates/value/src/coord/line.rs	router_rules	verus	keep	r-w4-query	ROUTER-RULES-1..3: a stage ends at its deadline, a router that lost its sample never serves again, and a page opens enough cells (router_rules)	design	active
 rust/crates/value/src/coord/line.rs	seat_serving	verus	keep	r-w1-core	Whether the writer on a seat decides, and why it recovers (seat_serving)	inferred	active
@@ -11257,6 +11263,7 @@ rust/crates/value/src/id/table.rs	left_entries	verus	keep	r-w2-fold	No entry who
 rust/crates/value/src/id/table.rs	missed_erases	verus	keep	r-w2-fold	Work under older masks stops no later than the deadline of any erase that they miss	design	active
 rust/crates/value/src/id/table.rs	named_keys	verus	keep	r-w1-core	The orders of the tables, the bounds and the instants by which the commit judge asks (named_keys)	design	active
 rust/crates/value/src/id/table.rs	named_versions	verus	keep	r-w2-fold	No version of a row that an erase named is passed over	design	active
+rust/crates/value/src/id/table.rs	revocation_fold	verus	keep	r-w1-core	The revocation fold uses the shipped UUID equality and lexicographic principal order [spec/trust.allium]	design	active
 rust/crates/value/src/id/table.rs	row_identity	verus	keep	r-w1-core	Ids, table names and placement classes (row_identity)	design	active
 rust/crates/value/src/id/table.rs	section_order	verus	keep	r-w1-core	The order of the names of index sections, by which the maps of the text statistics answer (section_order)	design	active
 rust/crates/value/src/id/table.rs	table_versions	verus	keep	r-w1-core	The versions of a database's tables, beside RTDB.Read.EpochSlice: what one commit advances, by table, which entries of an expectation are read and which differ, and what a mismatch says (table_versions)	design	active
@@ -11425,6 +11432,7 @@ rust/crates/value/src/key_id/stored.rs	named_keys	verus	keep	r-w1-core	The order
 rust/crates/value/src/key_id/stored.rs	named_versions	verus	keep	r-w2-fold	No version of a row that an erase named is passed over	design	active
 rust/crates/value/src/key_id/stored.rs	reaction_enrolled	verus	retire	r-w1-core	Area no longer reads this source. Former target: An interest sees the frames after its enrollment and none up to it (reaction_enrolled)	design	retired
 rust/crates/value/src/key_id/stored.rs	retry_identity	verus	keep	r-w1-core	Directory and custody ranges isolate exact receipts and reverse rows [P7-05]	design	active
+rust/crates/value/src/key_id/stored.rs	revocation_fold	verus	keep	r-w1-core	The revocation fold uses the shipped UUID equality and lexicographic principal order [spec/trust.allium]	design	active
 rust/crates/value/src/key_id/stored.rs	section_order	verus	keep	r-w1-core	The order of the names of index sections, by which the maps of the text statistics answer (section_order)	design	active
 rust/crates/value/src/key_id/stored.rs	table_versions	verus	keep	r-w1-core	The versions of a database's tables, beside RTDB.Read.EpochSlice: what one commit advances, by table, which entries of an expectation are read and which differ, and what a mismatch says (table_versions)	design	active
 rust/crates/value/src/key_id/stored.rs	tenant_share	verus	keep	r-w1-core	Shared input of tenant_share	design	active
@@ -11464,6 +11472,7 @@ rust/crates/value/src/lawful_keys.rs	left_entries	verus	keep	r-w2-fold	No entry 
 rust/crates/value/src/lawful_keys.rs	missed_erases	verus	keep	r-w2-fold	Work under older masks stops no later than the deadline of any erase that they miss	design	active
 rust/crates/value/src/lawful_keys.rs	named_keys	verus	keep	r-w1-core	The orders of the tables, the bounds and the instants by which the commit judge asks (named_keys)	design	active
 rust/crates/value/src/lawful_keys.rs	named_versions	verus	keep	r-w2-fold	No version of a row that an erase named is passed over	design	active
+rust/crates/value/src/lawful_keys.rs	revocation_fold	verus	keep	r-w1-core	The revocation fold uses the shipped UUID equality and lexicographic principal order [spec/trust.allium]	design	active
 rust/crates/value/src/lawful_keys.rs	section_order	verus	keep	r-w1-core	The order of the names of index sections, by which the maps of the text statistics answer (section_order)	design	active
 rust/crates/value/src/lawful_keys.rs	table_versions	verus	keep	r-w1-core	The versions of a database's tables, beside RTDB.Read.EpochSlice: what one commit advances, by table, which entries of an expectation are read and which differ, and what a mismatch says (table_versions)	design	active
 rust/crates/value/src/lawful_keys.rs	tenant_share	verus	keep	r-w1-core	Shared input of tenant_share	design	active
@@ -11885,6 +11894,7 @@ rust/crates/value/src/timestamp.rs	restore_spans	verus	keep	r-w1-core	Restore me
 rust/crates/value/src/timestamp.rs	restored_at	verus	keep	r-w1-core	Restore in place (RESTORE-CUT): the frame of a restore and the fold of its record agree on the time that it goes back to (restored_at)	design	active
 rust/crates/value/src/timestamp.rs	retained_watch_ack	verus	keep	r-w2-fold	Verified input for retained_watch_ack	design	active
 rust/crates/value/src/timestamp.rs	retry_identity	verus	keep	r-w1-core	Full signed timestamp distance for RTDB.Core.Resolve.Retained.checkWindow (micros_until, fresh_window_is_exact)	design	active
+rust/crates/value/src/timestamp.rs	revocation_fold	verus	keep	r-w1-core	The revocation fold uses the shipped UUID equality and lexicographic principal order [spec/trust.allium]	design	active
 rust/crates/value/src/timestamp.rs	root_cover	verus	keep	r-w10-system	The database and writer epoch that a claim, a publication and a covered cut name (append_by, appended, decide)	design	active
 rust/crates/value/src/timestamp.rs	row_events	verus	keep	r-w2-fold	A walk over the versions of a row shows each instant until the next newer version began, and nothing beneath an erase	design	active
 rust/crates/value/src/timestamp.rs	row_span	verus	keep	r-w1-core	A write reads from the least start that it can have, and its row lives exactly until it expires (row_span)	design	active

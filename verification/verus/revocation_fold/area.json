@@ -63,13 +63,13 @@
         }
       ]
     },
-    "fold_a_changed_row_covers_the_accepted_one": {
-      "defect": "Accepts a changed identity as coverage.",
+    "fold_a_foreign_snapshot_covers": {
+      "defect": "Reports coverage for an accepted snapshot from another cell.",
       "mutate": [
         {
           "file": "rust/crates/domain/src/principal_revocation.rs",
-          "find": "Some(current) => Some(current.same(row)),",
-          "replace": "Some(_) => Some(true),"
+          "find": "if !one_cell { return false; }",
+          "replace": "if !one_cell { return true; }"
         }
       ],
       "expect": [
