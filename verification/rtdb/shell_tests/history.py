@@ -2737,7 +2737,7 @@ class HistoryShellTests(ShellCase):
             ("retained block admission requires installed record facts before using the frame protection",
              "self.record_facts().require_extension()?;", ""),
             ("the retained record decoder uses the database's installed record facts",
-             "self.validate_retained_operation(&operation, &header, at)?;", ""),
+             "log.validate_retained_operation(&operation, header, at)?;", ""),
             ("aligned facts refuse before opening a critical operation",
              "fn require_extension(&self) -> Result<()> {\n        Err(extension_unsupported())",
              "fn require_extension(&self) -> Result<()> {\n        Ok(())"),
@@ -4388,8 +4388,8 @@ class HistoryShellTests(ShellCase):
         shell = "held-data-frame-reader"
         for law, original, mutants in (
             ("X1-S checks Held using the recorded position in both entry readers",
-             "self.validate_retained_operation(&operation, &header, at)?;",
-             ("self.validate_retained_operation(&operation, &header, Lsn(1))?;",)),
+             "log.validate_retained_operation(&operation, header, at)?;",
+             ("log.validate_retained_operation(&operation, header, Lsn(1))?;",)),
             ("X1-S opens the protected Held body at its authenticated position",
              "rtdb_tx::log_entry::payload_body(payload.plaintext(), &opening.header, at)?",
              ("rtdb_tx::log_entry::payload_body(payload.plaintext(), &opening.header, Lsn(1))?",)),

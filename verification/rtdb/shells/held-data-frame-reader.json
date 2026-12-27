@@ -5,7 +5,7 @@
         "rust/crates/tx/src/log_entry.rs"
       ],
       "require": {
-        "X1-S checks Held using the recorded position in both entry readers": "self\\.validate_retained_operation\\(&operation, &header, at\\)\\?;"
+        "X1-S checks Held using the recorded position in both entry readers": "log\\.validate_retained_operation\\(&operation, header, at\\)\\?;"
       }
     },
     {

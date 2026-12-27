@@ -41,7 +41,7 @@
         "rust/crates/tx/src/log_entry.rs"
       ],
       "require": {
-        "the retained record decoder uses the database's installed record facts": "self\\.validate_retained_operation\\(&operation, &header, at\\)\\?;"
+        "the retained record decoder uses the database's installed record facts": "log\\.validate_retained_operation\\(&operation, header, at\\)\\?;"
       }
     },
     {

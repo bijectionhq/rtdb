@@ -915,7 +915,7 @@ class TransactionShellTests(ShellCase):
             (exact, "encoding().serialize_into(&mut bytes, self)", ("encoding().serialize_into(&mut bytes, &())",)),
             (exact, "authenticated.len() > DerivedReadToken::MAX_BYTES", ("false",)),
             ("the writer opens the same sealed evidence as the live reader",
-             "let opened = tokens::open_derived_witness(database, keys, sealed).await;",
+             "let opened = rtdb_token_issuer::open_derived_witness(database, keys, sealed).await;",
              ("let opened = rtdb_index::witness::WitnessEvidence::decode(sealed);",)),
         ):
             self.check_rejected_replacements("derived-read-footprint", law, original, mutants)

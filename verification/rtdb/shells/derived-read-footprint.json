@@ -138,7 +138,7 @@
         "rust/crates/tx/src/transact.rs"
       ],
       "require": {
-        "the writer opens the same sealed evidence as the live reader": "let opened = tokens::open_derived_witness\\(database, keys, sealed\\)\\.await;\\s*if let Some\\(work\\) = &adapter\\.work \\{ work\\.witness_checked\\(\\); \\}\\s*adapter\\.witnesses\\.insert\\(sealed\\.clone\\(\\), opened\\);"
+        "the writer opens the same sealed evidence as the live reader": "let charge_opening = \\|\\| \\{\\s*if let Some\\(work\\) = &adapter\\.work \\{ work\\.witness_checked\\(\\); \\}\\s*\\};[\\s\\S]*?let opened = rtdb_token_issuer::open_derived_witness\\(database, keys, sealed\\)\\.await;\\s*charge_opening\\(\\);\\s*adapter\\.witnesses\\.insert\\(sealed\\.clone\\(\\), opened\\);"
       }
     },
     {
