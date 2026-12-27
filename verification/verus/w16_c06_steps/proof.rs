@@ -6,7 +6,7 @@ mod key_id_step;
 mod session_info_step;
 #[path = "../../../rust/crates/deploy/src/config/config_step.rs"]
 mod config_step;
-#[path = "../../../rust/crates/lineage/src/lineage/fork_fence/gate/gate_step.rs"]
+#[path = "../../../rust/crates/unit-store/src/lineage/fork_fence/gate/gate_step.rs"]
 mod gate_step;
 #[path = "../../../rust/crates/cell/src/lifecycle/seats/restore/restore_step.rs"]
 mod restore_step;

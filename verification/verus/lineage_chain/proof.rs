@@ -6,7 +6,7 @@ extern crate self as rtdb_value;
 pub mod members;
 pub mod algebra { pub use crate::members; }
 
-#[path = "../../../rust/crates/lineage/src/lineage/chain.rs"]
+#[path = "../../../rust/crates/unit-store/src/lineage/chain.rs"]
 mod chain;
 
 fn main() {}

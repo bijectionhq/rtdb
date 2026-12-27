@@ -4,7 +4,7 @@
 mod number_step;
 #[path = "../../../rust/crates/geometry/src/exact_step.rs"]
 mod exact_step;
-#[path = "../../../rust/crates/lineage/src/lineage/split_history_step.rs"]
+#[path = "../../../rust/crates/unit-store/src/lineage/split_history_step.rs"]
 mod split_history_step;
 #[path = "../../../rust/crates/tx/src/text_room_step.rs"]
 mod text_room_step;

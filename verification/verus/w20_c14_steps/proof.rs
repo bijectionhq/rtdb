@@ -12,7 +12,7 @@ mod yaml_step;
 mod row_step;
 #[path = "../../../rust/crates/grpc/src/server_step.rs"]
 mod server_step;
-#[path = "../../../rust/crates/lineage/src/lineage/fork_retention_step.rs"]
+#[path = "../../../rust/crates/unit-store/src/lineage/fork_retention_step.rs"]
 mod fork_retention_step;
 
 mod laws;

@@ -20,11 +20,11 @@ pub mod vector_declaration;
 pub mod payload_custody;
 #[path = "../../../rust/crates/reclaim-ledger/src/seal_archive/stored.rs"]
 pub mod seal_index;
-#[path = "../../../rust/crates/lineage/src/lineage/fork_retention/stored.rs"]
+#[path = "../../../rust/crates/unit-store/src/lineage/fork_retention/stored.rs"]
 pub mod edge_page;
-#[path = "../../../rust/crates/lineage/src/lineage/stored.rs"]
+#[path = "../../../rust/crates/unit-store/src/lineage/stored.rs"]
 pub mod birth_root;
-#[path = "../../../rust/crates/lineage/src/birth_records/stored.rs"]
+#[path = "../../../rust/crates/unit-store/src/birth_records/stored.rs"]
 pub mod family_birth;
 #[path = "../../../rust/crates/typed-model/src/reservation/stored.rs"]
 pub mod conflict_header;

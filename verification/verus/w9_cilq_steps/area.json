@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/index-witness/src/witness.rs",
     "rust/crates/query-operators/src/spill.rs",
-    "rust/crates/lineage/src/lineage/fork_fence.rs",
+    "rust/crates/unit-store/src/lineage/fork_fence.rs",
     "rust/crates/cell/src/node_dues.rs",
     "rust/crates/cell/src/control.rs",
     "rust/crates/cell-registers/src/records/names.rs",
@@ -43,19 +43,19 @@
     "proof::spill_step::record_retained_extra": "rust/crates/query-operators/src/spill_step.rs",
     "proof::spill_step::fragment_arrow_absent": "rust/crates/query-operators/src/spill_step.rs",
     "proof::spill_step::reassemble_start_action": "rust/crates/query-operators/src/spill_step.rs",
-    "proof::fork_fence_step::instance_is_of_hold": "rust/crates/lineage/src/lineage/fork_fence/fork_fence_step.rs",
-    "proof::fork_fence_step::instance_units_sound": "rust/crates/lineage/src/lineage/fork_fence/fork_fence_step.rs",
-    "proof::fork_fence_step::waiter_create_matches": "rust/crates/lineage/src/lineage/fork_fence/fork_fence_step.rs",
-    "proof::fork_fence_step::waiter_restore_matches": "rust/crates/lineage/src/lineage/fork_fence/fork_fence_step.rs",
-    "proof::fork_fence_step::cas_conflict_step": "rust/crates/lineage/src/lineage/fork_fence/fork_fence_step.rs",
-    "proof::fork_fence_step::lease_ended_settles": "rust/crates/lineage/src/lineage/fork_fence/fork_fence_step.rs",
-    "proof::fork_fence_step::restore_party_edit_action": "rust/crates/lineage/src/lineage/fork_fence/fork_fence_step.rs",
-    "proof::fork_fence_step::queue_head_busy_action": "rust/crates/lineage/src/lineage/fork_fence/fork_fence_step.rs",
-    "proof::fork_fence_step::advance_phase_action": "rust/crates/lineage/src/lineage/fork_fence/fork_fence_step.rs",
-    "proof::fork_fence_step::slot_retain_changed": "rust/crates/lineage/src/lineage/fork_fence/fork_fence_step.rs",
-    "proof::fork_fence_step::publication_mark_settled": "rust/crates/lineage/src/lineage/fork_fence/fork_fence_step.rs",
-    "proof::fork_fence_step::gating_is_open": "rust/crates/lineage/src/lineage/fork_fence/fork_fence_step.rs",
-    "proof::fork_fence_step::slot_retire_blocked": "rust/crates/lineage/src/lineage/fork_fence/fork_fence_step.rs",
+    "proof::fork_fence_step::instance_is_of_hold": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
+    "proof::fork_fence_step::instance_units_sound": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
+    "proof::fork_fence_step::waiter_create_matches": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
+    "proof::fork_fence_step::waiter_restore_matches": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
+    "proof::fork_fence_step::cas_conflict_step": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
+    "proof::fork_fence_step::lease_ended_settles": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
+    "proof::fork_fence_step::restore_party_edit_action": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
+    "proof::fork_fence_step::queue_head_busy_action": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
+    "proof::fork_fence_step::advance_phase_action": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
+    "proof::fork_fence_step::slot_retain_changed": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
+    "proof::fork_fence_step::publication_mark_settled": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
+    "proof::fork_fence_step::gating_is_open": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
+    "proof::fork_fence_step::slot_retire_blocked": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
     "proof::node_dues_step::suspension_elapsed_outlasts": "rust/crates/cell/src/node_dues/node_dues_step.rs",
     "proof::node_dues_step::restore_incident_due": "rust/crates/cell/src/node_dues/node_dues_step.rs",
     "proof::node_dues_step::dispose_waited_since": "rust/crates/cell/src/node_dues/node_dues_step.rs",
@@ -563,14 +563,14 @@
       "defect": "Instance hold provenance ignores request_id.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/fork_fence/fork_fence_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
           "find": "    is_hold_phase || has_request_id\n}",
           "replace": "    is_hold_phase\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/fork_fence/fork_fence_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
           "function": "instance_is_of_hold",
           "category": "postcondition not satisfied"
         }
@@ -580,14 +580,14 @@
       "defect": "AllFor soundness allows empty unit set.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/fork_fence/fork_fence_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
           "find": "        HeldUnitsKind::AllFor => !is_hold_phase && is_of_hold && units_nonempty,",
           "replace": "        HeldUnitsKind::AllFor => !is_hold_phase && is_of_hold,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/fork_fence/fork_fence_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
           "function": "instance_units_sound",
           "category": "postcondition not satisfied"
         }
@@ -597,14 +597,14 @@
       "defect": "Waiter create match ignores request equality.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/fork_fence/fork_fence_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
           "find": "    same_issuer && is_create_party && same_request\n}",
           "replace": "    same_issuer && is_create_party\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/fork_fence/fork_fence_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
           "function": "waiter_create_matches",
           "category": "postcondition not satisfied"
         }
@@ -614,14 +614,14 @@
       "defect": "Waiter restore match ignores party kind.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/fork_fence/fork_fence_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
           "find": "    same_issuer && is_restore_party\n}",
           "replace": "    same_issuer\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/fork_fence/fork_fence_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
           "function": "waiter_restore_matches",
           "category": "postcondition not satisfied"
         }
@@ -631,14 +631,14 @@
       "defect": "CAS conflict step fails to report Contended at budget <= 1.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/fork_fence/fork_fence_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
           "find": "    } else if remaining_budget <= 1 {\n        CasRetryAction::Contended",
           "replace": "    } else if remaining_budget <= 1 {\n        CasRetryAction::RetryUnlimited"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/fork_fence/fork_fence_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
           "function": "cas_conflict_step",
           "category": "postcondition not satisfied"
         }
@@ -648,14 +648,14 @@
       "defect": "Ended lease settlement uses strict > instead of >=.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/fork_fence/fork_fence_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
           "find": "    through >= last\n}",
           "replace": "    through > last\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/fork_fence/fork_fence_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
           "function": "lease_ended_settles",
           "category": "postcondition not satisfied"
         }
@@ -665,14 +665,14 @@
       "defect": "Restore party edit skips pushing unqueued waiter.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/fork_fence/fork_fence_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
           "find": "    if !queued {\n        RestoreEditAction::PushAndWrite",
           "replace": "    if !queued {\n        RestoreEditAction::Keep"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/fork_fence/fork_fence_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
           "function": "restore_party_edit_action",
           "category": "postcondition not satisfied"
         }
@@ -682,14 +682,14 @@
       "defect": "Queue head busy edit keeps instead of writing when changed.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/fork_fence/fork_fence_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
           "find": "    } else if changed {\n        QueueBusyAction::WriteOnly",
           "replace": "    } else if changed {\n        QueueBusyAction::KeepOnly"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/fork_fence/fork_fence_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
           "function": "queue_head_busy_action",
           "category": "postcondition not satisfied"
         }
@@ -699,14 +699,14 @@
       "defect": "Advance phase transitions even when from_admits is false.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/fork_fence/fork_fence_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
           "find": "    } else if !from_admits {\n        AdvancePhaseAction::Disallowed",
           "replace": "    } else if !from_admits {\n        AdvancePhaseAction::Transition"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/fork_fence/fork_fence_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
           "function": "advance_phase_action",
           "category": "postcondition not satisfied"
         }
@@ -716,14 +716,14 @@
       "defect": "Slot retain changed check is inverted.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/fork_fence/fork_fence_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
           "find": "    before_len != after_len\n}",
           "replace": "    before_len == after_len\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/fork_fence/fork_fence_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
           "function": "slot_retain_changed",
           "category": "postcondition not satisfied"
         }
@@ -733,14 +733,14 @@
       "defect": "Publication mark settlement ignores issuer match.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/fork_fence/fork_fence_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
           "find": "    issuer_matches && is_publishing && mark <= through\n}",
           "replace": "    is_publishing && mark <= through\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/fork_fence/fork_fence_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
           "function": "publication_mark_settled",
           "category": "postcondition not satisfied"
         }
@@ -750,14 +750,14 @@
       "defect": "Gating open check ignores all-units publication flag.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/fork_fence/fork_fence_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
           "find": "    !all && units_empty\n}",
           "replace": "    units_empty\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/fork_fence/fork_fence_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
           "function": "gating_is_open",
           "category": "postcondition not satisfied"
         }
@@ -767,14 +767,14 @@
       "defect": "Slot retirement ignores non-empty hold queue.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/fork_fence/fork_fence_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
           "find": "    slot_present && (instances_nonempty || queue_nonempty)\n}",
           "replace": "    slot_present && instances_nonempty\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/fork_fence/fork_fence_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
           "function": "slot_retire_blocked",
           "category": "postcondition not satisfied"
         }

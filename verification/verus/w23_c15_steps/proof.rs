@@ -8,7 +8,7 @@ mod parts_step;
 mod pool_kek_step;
 #[path = "../../../rust/crates/fold-persisted/src/history/fork_child_step.rs"]
 mod fork_child_step;
-#[path = "../../../rust/crates/lineage/src/lineage/body_step.rs"]
+#[path = "../../../rust/crates/unit-store/src/lineage/body_step.rs"]
 mod body_step;
 #[path = "../../../rust/crates/query-operators/src/column_table_step.rs"]
 mod column_table_step;

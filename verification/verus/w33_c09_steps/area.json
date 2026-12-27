@@ -5,7 +5,7 @@
     "rust/crates/typed-engine/src/replication.rs",
     "rust/crates/cell-registers/src/records/routes.rs",
     "rust/crates/cell/src/head_evidence.rs",
-    "rust/crates/lineage/src/lineage/fork_fence/gate.rs",
+    "rust/crates/unit-store/src/lineage/fork_fence/gate.rs",
     "rust/crates/maintenance/src/merge.rs"
   ],
   "flags": [
@@ -28,7 +28,7 @@
     "proof::replication_w33_step::advance": "rust/crates/typed-model/src/replication/replication_w33_step.rs",
     "proof::routes_w33_step::settles_absence": "rust/crates/cell-registers/src/records/routes/routes_w33_step.rs",
     "proof::head_evidence_w33_step::bound_to": "rust/crates/cell/src/head_evidence_w33_step.rs",
-    "proof::gate_w33_step::must_open": "rust/crates/lineage/src/lineage/fork_fence/gate/gate_w33_step.rs",
+    "proof::gate_w33_step::must_open": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_w33_step.rs",
     "proof::merge_w33_step::keeps_retry_horizons": "rust/crates/maintenance/src/merge/merge_w33_step.rs",
     "proof::merge_w33_step::resolves_predecessors": "rust/crates/maintenance/src/merge/merge_w33_step.rs",
     "proof::merge_w33_step::notes_erase_times": "rust/crates/maintenance/src/merge/merge_w33_step.rs",
@@ -254,14 +254,14 @@
       "defect": "Renews over a write whose answer never came.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/fork_fence/gate/gate_w33_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_w33_step.rs",
           "find": "        Lease::Standing => false,\n        Lease::Absent | Lease::Ended | Lease::Unanswered => true,\n",
           "replace": "        Lease::Standing | Lease::Unanswered => false,\n        Lease::Absent | Lease::Ended => true,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/fork_fence/gate/gate_w33_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_w33_step.rs",
           "function": "must_open",
           "category": "postcondition not satisfied"
         }

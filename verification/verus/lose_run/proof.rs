@@ -18,7 +18,7 @@ mod join;
 pub mod algebra {
     pub(crate) use crate::join;
 }
-#[path = "../../../rust/crates/lineage/src/lineage/fork_fence/drain_step.rs"]
+#[path = "../../../rust/crates/unit-store/src/lineage/fork_fence/drain_step.rs"]
 mod drain_step;
 
 mod laws;

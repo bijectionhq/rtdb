@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/cell/src/control/partner_node.rs",
     "rust/crates/fold-persisted/src/persisted/timeseries_store/values.rs",
-    "rust/crates/lineage/src/lineage/unconfirmed_holds.rs"
+    "rust/crates/unit-store/src/lineage/unconfirmed_holds.rs"
   ],
   "flags": [
     "--edition",
@@ -16,7 +16,7 @@
     "proof::partner_node_w42_step::import_millis": "rust/crates/cell/src/control/partner_node/partner_node_w42_step.rs",
     "proof::values_w42_step::first_charge": "rust/crates/fold-persisted/src/persisted/timeseries_store/values/values_w42_step.rs",
     "proof::values_w42_step::copy_charge": "rust/crates/fold-persisted/src/persisted/timeseries_store/values/values_w42_step.rs",
-    "proof::unconfirmed_holds_w42_step::handoff": "rust/crates/lineage/src/lineage/unconfirmed_holds/unconfirmed_holds_w42_step.rs",
+    "proof::unconfirmed_holds_w42_step::handoff": "rust/crates/unit-store/src/lineage/unconfirmed_holds/unconfirmed_holds_w42_step.rs",
     "proof::laws::due_order": "verification/verus/w42_a07_steps/laws.rs",
     "proof::laws::charges_compose": "verification/verus/w42_a07_steps/laws.rs",
     "proof::laws::repeated_handoff": "verification/verus/w42_a07_steps/laws.rs"
@@ -77,14 +77,14 @@
       "defect": "Releases the units of a new hold while a decision is still owed.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/unconfirmed_holds/unconfirmed_holds_w42_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/unconfirmed_holds/unconfirmed_holds_w42_step.rs",
           "find": "    } else if finalized {\n",
           "replace": "    } else if !finalized {\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/unconfirmed_holds/unconfirmed_holds_w42_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/unconfirmed_holds/unconfirmed_holds_w42_step.rs",
           "function": "handoff",
           "category": "postcondition not satisfied"
         }

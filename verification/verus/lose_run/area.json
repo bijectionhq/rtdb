@@ -22,8 +22,8 @@
     "proof::laws::the_members_are_asked_right_before_the_seal": "verification/verus/lose_run/laws.rs",
     "proof::laws::an_undecided_hold_is_in_the_slot_or_on_the_record": "verification/verus/lose_run/laws.rs",
     "proof::laws::only_a_closed_mark_frees": "verification/verus/lose_run/laws.rs",
-    "proof::drain_step::leaves_slot": "rust/crates/lineage/src/lineage/fork_fence/drain_step.rs",
-    "proof::drain_step::gates": "rust/crates/lineage/src/lineage/fork_fence/drain_step.rs"
+    "proof::drain_step::leaves_slot": "rust/crates/unit-store/src/lineage/fork_fence/drain_step.rs",
+    "proof::drain_step::gates": "rust/crates/unit-store/src/lineage/fork_fence/drain_step.rs"
   },
   "controls": {
     "the_loss_is_told_before_its_collection_is_armed": {
@@ -115,14 +115,14 @@
       "defect": "The contract lets a hold leave the slot although the record does not have it.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/fork_fence/drain_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/drain_step.rs",
           "find": "    leaves ==> closed && hold.handed,\n",
           "replace": "    leaves ==> closed,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/fork_fence/drain_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/drain_step.rs",
           "function": "hold_over",
           "category": "postcondition not satisfied"
         },
@@ -137,7 +137,7 @@
       "defect": "The rule stops to gate a hold once it is on the record, before the custodian decided.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/fork_fence/drain_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/drain_step.rs",
           "find": "    hold matches Some(hold) && hold.told && !hold.decided ==> !(out is Nothing),\n",
           "replace": ""
         }

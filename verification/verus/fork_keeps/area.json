@@ -15,7 +15,7 @@
   ],
   "caller_sources": [
     "rust/crates/reclaim/src/readings.rs",
-    "rust/crates/lineage/src/lineage.rs",
+    "rust/crates/unit-store/src/lineage.rs",
     "rust/crates/reclaim/src/reach.rs",
     "rust/crates/erasure/src/passes/collection.rs"
   ],
@@ -25,8 +25,8 @@
     "proof::laws::an_edge_goes_only_after_the_birth_is_decided": "verification/verus/fork_keeps/laws.rs",
     "proof::laws::up": "verification/verus/fork_keeps/laws.rs",
     "proof::laws::down": "verification/verus/fork_keeps/laws.rs",
-    "proof::birth_edge::below": "rust/crates/lineage/src/lineage/birth_edge.rs",
-    "proof::birth_edge::above": "rust/crates/lineage/src/lineage/birth_edge.rs",
+    "proof::birth_edge::below": "rust/crates/unit-store/src/lineage/birth_edge.rs",
+    "proof::birth_edge::above": "rust/crates/unit-store/src/lineage/birth_edge.rs",
     "proof::counted_roots::counted": "rust/crates/reclaim/src/counted_roots.rs",
     "proof::laws::a_walk_that_follows_the_records_names_every_birth": "verification/verus/fork_keeps/laws.rs",
     "proof::laws::a_birth_that_lost_one_record_is_told_from_both_ends": "verification/verus/fork_keeps/laws.rs"
@@ -138,14 +138,14 @@
       "defect": "A child that only the list of the owner still names is told as one that reads nothing.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/birth_edge.rs",
+          "file": "rust/crates/unit-store/src/lineage/birth_edge.rs",
           "find": "None => if listed { Below::Unknown } else { Below::Nothing },",
           "replace": "None => Below::Nothing,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/birth_edge.rs",
+          "file": "rust/crates/unit-store/src/lineage/birth_edge.rs",
           "function": "below",
           "category": "postcondition not satisfied"
         }
@@ -155,14 +155,14 @@
       "defect": "A child whose birth is over is still asked by its reference.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/birth_edge.rs",
+          "file": "rust/crates/unit-store/src/lineage/birth_edge.rs",
           "find": "    if recorded.over { return Below::Nothing; }\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/birth_edge.rs",
+          "file": "rust/crates/unit-store/src/lineage/birth_edge.rs",
           "function": "below",
           "category": "postcondition not satisfied"
         }
@@ -172,14 +172,14 @@
       "defect": "The root in the reference counts before the one that the register names.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/birth_edge.rs",
+          "file": "rust/crates/unit-store/src/lineage/birth_edge.rs",
           "find": "            (Some(root), _) | (None, Some(root)) => Below::On(root),",
           "replace": "            (_, Some(root)) | (Some(root), None) => Below::On(root),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/birth_edge.rs",
+          "file": "rust/crates/unit-store/src/lineage/birth_edge.rs",
           "function": "below",
           "category": "postcondition not satisfied"
         }
@@ -189,14 +189,14 @@
       "defect": "A child whose register is lost is told as a founder.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/birth_edge.rs",
+          "file": "rust/crates/unit-store/src/lineage/birth_edge.rs",
           "find": "if member && rooted { Above::Lost } else { Above::Nobody }",
           "replace": "Above::Nobody"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/birth_edge.rs",
+          "file": "rust/crates/unit-store/src/lineage/birth_edge.rs",
           "function": "above",
           "category": "postcondition not satisfied"
         }
@@ -206,14 +206,14 @@
       "defect": "A database without a birth record of another one is told as lost.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/birth_edge.rs",
+          "file": "rust/crates/unit-store/src/lineage/birth_edge.rs",
           "find": "if member && rooted { Above::Lost }",
           "replace": "if rooted { Above::Lost }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/birth_edge.rs",
+          "file": "rust/crates/unit-store/src/lineage/birth_edge.rs",
           "function": "above",
           "category": "postcondition not satisfied"
         }

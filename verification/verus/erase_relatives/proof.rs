@@ -15,9 +15,9 @@ mod window;
 #[path = "../../../rust/crates/erase-ledger/src/retirement/head_step.rs"]
 mod head_step;
 
-#[path = "../../../rust/crates/lineage/src/lineage/membership.rs"]
+#[path = "../../../rust/crates/unit-store/src/lineage/membership.rs"]
 mod membership;
-#[path = "../../../rust/crates/lineage/src/lineage/beside_loss.rs"]
+#[path = "../../../rust/crates/unit-store/src/lineage/beside_loss.rs"]
 mod beside_loss;
 #[path = "../../../rust/crates/cell/src/lifecycle/seats/fork_admission.rs"]
 mod fork_admission;

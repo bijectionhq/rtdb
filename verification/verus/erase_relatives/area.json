@@ -2,7 +2,7 @@
   "summary": "Two answers on which the disposal of an issuer ends its erases are never taken back. A retired erase stays retired, because the head of the journal moves only up. No relative joins once none is left: an attempt judges the parent after its edge stands, an edge goes only once its birth is settled, and an ended or closed parent takes no new one. That each step runs in this order, and that the successor of a loss writes nothing before the lost database ended, stays with the callers.",
   "caller_sources": [
     "rust/crates/erase-ledger/src/retirement.rs",
-    "rust/crates/lineage/src/lineage.rs",
+    "rust/crates/unit-store/src/lineage.rs",
     "rust/crates/cell/src/lifecycle/seats/fork.rs"
   ],
   "flags": [
@@ -16,7 +16,7 @@
     "proof::head_step::router_evidence_matches": "rust/crates/erase-ledger/src/retirement/head_step.rs",
     "proof::head_step::settled_mask_admitted": "rust/crates/erase-ledger/src/retirement/head_step.rs",
     "proof::head_step::record_floor_valid": "rust/crates/erase-ledger/src/retirement/head_step.rs",
-    "proof::beside_loss::has_other_reader": "rust/crates/lineage/src/lineage/beside_loss.rs",
+    "proof::beside_loss::has_other_reader": "rust/crates/unit-store/src/lineage/beside_loss.rs",
     "proof::laws::a_retired_erase_stays_retired": "verification/verus/erase_relatives/laws.rs",
     "proof::laws::retirement_preserves_router_evidence": "verification/verus/erase_relatives/laws.rs",
     "proof::laws::the_next_entry_retires": "verification/verus/erase_relatives/laws.rs",
@@ -110,14 +110,14 @@
       "defect": "The look at a lost database passes over an edge whose child is not linked yet.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/beside_loss.rs",
+          "file": "rust/crates/unit-store/src/lineage/beside_loss.rs",
           "find": " || editing || edges\n",
           "replace": " || editing\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/beside_loss.rs",
+          "file": "rust/crates/unit-store/src/lineage/beside_loss.rs",
           "function": "has_other_reader",
           "category": "postcondition not satisfied"
         }
@@ -127,12 +127,12 @@
       "defect": "A fork opens its edge on an issuer after its disposal closed it.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/membership.rs",
+          "file": "rust/crates/unit-store/src/lineage/membership.rs",
           "find": "pub open spec fn opens_spec(spent: bool, closed: bool) -> bool { !spent && !closed }",
           "replace": "pub open spec fn opens_spec(spent: bool, closed: bool) -> bool { !spent }"
         },
         {
-          "file": "rust/crates/lineage/src/lineage/membership.rs",
+          "file": "rust/crates/unit-store/src/lineage/membership.rs",
           "find": "pub fn opens(&self) -> bool { !self.spent && !self.closed }",
           "replace": "pub fn opens(&self) -> bool { !self.spent }"
         }
@@ -149,12 +149,12 @@
       "defect": "The edge of an attempt that can still bear the child goes, and the look then finds nobody.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/membership.rs",
+          "file": "rust/crates/unit-store/src/lineage/membership.rs",
           "find": "ensures out == settled(self.spent, self.birth, self.born is Some && !here)",
           "replace": "ensures out == true"
         },
         {
-          "file": "rust/crates/lineage/src/lineage/membership.rs",
+          "file": "rust/crates/unit-store/src/lineage/membership.rs",
           "find": "        self.spent || !matches!(self.birth, Fate::Open) || (self.born.is_some() && !here)\n",
           "replace": "        true\n"
         }

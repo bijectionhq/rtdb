@@ -8,7 +8,7 @@ mod state_step;
 mod reclamation_step;
 #[path = "../../../rust/crates/fold-persisted/src/history/fence_floors_step.rs"]
 mod fence_floors_step;
-#[path = "../../../rust/crates/lineage/src/lineage/owed_erase_step.rs"]
+#[path = "../../../rust/crates/unit-store/src/lineage/owed_erase_step.rs"]
 mod owed_erase_step;
 #[path = "../../../rust/crates/plan/src/rules/columns_step.rs"]
 mod columns_step;

@@ -4,7 +4,7 @@
 mod archive_step;
 #[path = "../../../rust/crates/adapter-feeds/src/feeds/join_read/join_read_step.rs"]
 mod join_read_step;
-#[path = "../../../rust/crates/lineage/src/lineage/settled_children/settled_children_step.rs"]
+#[path = "../../../rust/crates/unit-store/src/lineage/settled_children/settled_children_step.rs"]
 mod settled_children_step;
 #[path = "../../../rust/crates/adapter-api/src/evidence/failover/failover_w40_step.rs"]
 mod failover_w40_step;

@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/adapter-api/src/evidence/failover.rs",
     "rust/crates/adapter-feeds/src/feeds/join_read.rs",
-    "rust/crates/lineage/src/lineage/settled_children.rs",
+    "rust/crates/unit-store/src/lineage/settled_children.rs",
     "rust/crates/adapter-api/src/typed/submit_stream.rs"
   ],
   "flags": [
@@ -16,7 +16,7 @@
   "required_functions": {
     "proof::archive_step::has_whole_images": "rust/crates/embedded/src/archive/archive_step.rs",
     "proof::join_read_step::uncharged": "rust/crates/adapter-feeds/src/feeds/join_read/join_read_step.rs",
-    "proof::settled_children_step::standing": "rust/crates/lineage/src/lineage/settled_children/settled_children_step.rs",
+    "proof::settled_children_step::standing": "rust/crates/unit-store/src/lineage/settled_children/settled_children_step.rs",
     "proof::failover_w40_step::is_named": "rust/crates/adapter-api/src/evidence/failover/failover_w40_step.rs",
     "proof::submit_stream_w40_step::fields_fit": "rust/crates/adapter-api/src/typed/submit_stream/submit_stream_w40_step.rs",
     "proof::submit_stream_w40_step::applied_fits": "rust/crates/adapter-api/src/typed/submit_stream/submit_stream_w40_step.rs",
@@ -69,14 +69,14 @@
       "defect": "Keeps the log for a successor that was disposed of.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/settled_children/settled_children_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/settled_children/settled_children_step.rs",
           "find": "own_root: _ }) => ChildStanding::Disposed,",
           "replace": "own_root: _ }) => ChildStanding::Unsettled,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/settled_children/settled_children_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/settled_children/settled_children_step.rs",
           "function": "standing",
           "category": "postcondition not satisfied"
         }

@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/lineage/src/lineage/membership.rs"]
+#[path = "../../../rust/crates/unit-store/src/lineage/membership.rs"]
 mod membership;
 
 fn main() {}

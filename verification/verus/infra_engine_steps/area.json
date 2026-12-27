@@ -2,7 +2,7 @@
   "summary": "Pure Verus-verified decision steps carved out of unit_store.rs, lineage.rs, and session/state.rs: recovery shipment and sealer admission, plaintext put and coalesced scan window routing, provider read/list verification, lineage expired-edge/root-pin/family-edge pagination, lost-record and closed-fork gating, and session characteristics/pinning/staging/commit transitions.",
   "caller_sources": [
     "rust/crates/unit-store/src/unit_store.rs",
-    "rust/crates/lineage/src/lineage.rs",
+    "rust/crates/unit-store/src/lineage.rs",
     "rust/crates/session/src/session/state.rs"
   ],
   "flags": [
@@ -33,27 +33,27 @@
     "proof::unit_store_step::list_dispatch": "rust/crates/unit-store/src/unit_store_step.rs",
     "proof::unit_store_step::list_appends_manifest": "rust/crates/unit-store/src/unit_store_step.rs",
     "proof::unit_store_step::valid_register_slice": "rust/crates/unit-store/src/unit_store_step.rs",
-    "proof::lineage_step::expired_edge_step": "rust/crates/lineage/src/lineage/lineage_step.rs",
-    "proof::lineage_step::pin_edge_gate": "rust/crates/lineage/src/lineage/lineage_step.rs",
-    "proof::lineage_step::family_edges_limit": "rust/crates/lineage/src/lineage/lineage_step.rs",
-    "proof::lineage_step::family_edges_precheck": "rust/crates/lineage/src/lineage/lineage_step.rs",
-    "proof::lineage_step::family_page_valid": "rust/crates/lineage/src/lineage/lineage_step.rs",
-    "proof::lineage_step::family_page_visits": "rust/crates/lineage/src/lineage/lineage_step.rs",
-    "proof::lineage_step::live_child_matches": "rust/crates/lineage/src/lineage/lineage_step.rs",
-    "proof::lineage_step::family_edges_next": "rust/crates/lineage/src/lineage/lineage_step.rs",
-    "proof::lineage_step::birth_is_unrecorded": "rust/crates/lineage/src/lineage/lineage_step.rs",
-    "proof::lineage_step::incoming_reference_lost": "rust/crates/lineage/src/lineage/lineage_step.rs",
-    "proof::lineage_step::live_birth_has_signal": "rust/crates/lineage/src/lineage/lineage_step.rs",
-    "proof::lineage_step::live_birth_link_check": "rust/crates/lineage/src/lineage/lineage_step.rs",
-    "proof::lineage_step::lost_record_probe": "rust/crates/lineage/src/lineage/lineage_step.rs",
-    "proof::lineage_step::lost_record_confirmed": "rust/crates/lineage/src/lineage/lineage_step.rs",
-    "proof::lineage_step::register_loss_detected": "rust/crates/lineage/src/lineage/lineage_step.rs",
-    "proof::lineage_step::closed_forks_gate": "rust/crates/lineage/src/lineage/lineage_step.rs",
-    "proof::lineage_step::closed_fork_edge_blocks": "rust/crates/lineage/src/lineage/lineage_step.rs",
-    "proof::lineage_step::recorded_forks_incomplete": "rust/crates/lineage/src/lineage/lineage_step.rs",
-    "proof::lineage_step::recorded_fork_underway_visible": "rust/crates/lineage/src/lineage/lineage_step.rs",
-    "proof::lineage_step::finish_edit_step": "rust/crates/lineage/src/lineage/lineage_step.rs",
-    "proof::lineage_step::ended_parent_outcome": "rust/crates/lineage/src/lineage/lineage_step.rs",
+    "proof::lineage_step::expired_edge_step": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+    "proof::lineage_step::pin_edge_gate": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+    "proof::lineage_step::family_edges_limit": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+    "proof::lineage_step::family_edges_precheck": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+    "proof::lineage_step::family_page_valid": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+    "proof::lineage_step::family_page_visits": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+    "proof::lineage_step::live_child_matches": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+    "proof::lineage_step::family_edges_next": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+    "proof::lineage_step::birth_is_unrecorded": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+    "proof::lineage_step::incoming_reference_lost": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+    "proof::lineage_step::live_birth_has_signal": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+    "proof::lineage_step::live_birth_link_check": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+    "proof::lineage_step::lost_record_probe": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+    "proof::lineage_step::lost_record_confirmed": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+    "proof::lineage_step::register_loss_detected": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+    "proof::lineage_step::closed_forks_gate": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+    "proof::lineage_step::closed_fork_edge_blocks": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+    "proof::lineage_step::recorded_forks_incomplete": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+    "proof::lineage_step::recorded_fork_underway_visible": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+    "proof::lineage_step::finish_edit_step": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+    "proof::lineage_step::ended_parent_outcome": "rust/crates/unit-store/src/lineage/lineage_step.rs",
     "proof::session_state_step::characteristics_needs_live_clock": "rust/crates/session/src/session/state/session_state_step.rs",
     "proof::session_state_step::characteristics_is_noop": "rust/crates/session/src/session/state/session_state_step.rs",
     "proof::session_state_step::next_key_open": "rust/crates/session/src/session/state/session_state_step.rs",
@@ -426,14 +426,14 @@
       "defect": "Unexpired birth edges are treated as errors instead of skipped.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
           "find": "if !is_expired {\n        ExpiredEdgeStep::SkipUnexpired",
           "replace": "if !is_expired {\n        ExpiredEdgeStep::IgnoreAbsent"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
           "function": "expired_edge_step",
           "category": "postcondition not satisfied"
         }
@@ -443,14 +443,14 @@
       "defect": "Root pin opens a new edge on a closed parent.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
           "find": "if unlinked || (!has_edge && !membership_opens) {",
           "replace": "if unlinked {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
           "function": "pin_edge_gate",
           "category": "postcondition not satisfied"
         }
@@ -460,14 +460,14 @@
       "defect": "Family edges limit ignores max_page cap.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
           "find": "if requested < max_page {\n        requested\n    } else {\n        max_page\n    }",
           "replace": "if requested < max_page {\n        requested\n    } else {\n        requested\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
           "function": "family_edges_limit",
           "category": "postcondition not satisfied"
         }
@@ -477,14 +477,14 @@
       "defect": "Family edges proceeds while a child edit is pending.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
           "find": "if has_pending_edit {\n        FamilyEdgesPrecheck::PendingEdit",
           "replace": "if has_pending_edit {\n        FamilyEdgesPrecheck::ZeroLimit"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
           "function": "family_edges_precheck",
           "category": "postcondition not satisfied"
         }
@@ -494,14 +494,14 @@
       "defect": "Family page validation accepts an identical continuation cursor.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
           "find": "entries_len <= limit && !(has_next && next_equals_after)\n}",
           "replace": "entries_len <= limit\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
           "function": "family_page_valid",
           "category": "postcondition not satisfied"
         }
@@ -511,14 +511,14 @@
       "defect": "Empty family page reports zero visits instead of one.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
           "find": "if entries_len == 0 { 1 } else { entries_len }",
           "replace": "if entries_len == 0 { 0 } else { entries_len }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
           "function": "family_page_visits",
           "category": "postcondition not satisfied"
         }
@@ -528,14 +528,14 @@
       "defect": "Live child matching includes unlinked children.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
           "find": "!unlinked && parent_matches\n}",
           "replace": "parent_matches\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
           "function": "live_child_matches",
           "category": "postcondition not satisfied"
         }
@@ -545,14 +545,14 @@
       "defect": "Family edges transitions to disposing without checking pinned edge count.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
           "find": "else if matched == live_children && pinned == edges_len {",
           "replace": "else if matched == live_children {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
           "function": "family_edges_next",
           "category": "postcondition not satisfied"
         }
@@ -562,14 +562,14 @@
       "defect": "Ended lineage register is treated as unrecorded.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
           "find": "!over && !born\n}",
           "replace": "!born\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
           "function": "birth_is_unrecorded",
           "category": "postcondition not satisfied"
         }
@@ -579,14 +579,14 @@
       "defect": "Refused birth still reports a lost incoming reference.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
           "find": "reference_missing && !birth_refused\n}",
           "replace": "reference_missing\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
           "function": "incoming_reference_lost",
           "category": "postcondition not satisfied"
         }
@@ -596,14 +596,14 @@
       "defect": "Live birth ignores child-list entries without a reference.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
           "find": "has_written || listed\n}",
           "replace": "has_written\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
           "function": "live_birth_has_signal",
           "category": "postcondition not satisfied"
         }
@@ -613,14 +613,14 @@
       "defect": "Live birth traverses leads_to even when child is over.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
           "find": "else if born && !over {\n        LiveBirthLinkCheck::CheckLeadsTo",
           "replace": "else if born {\n        LiveBirthLinkCheck::CheckLeadsTo"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
           "function": "live_birth_link_check",
           "category": "postcondition not satisfied"
         }
@@ -630,14 +630,14 @@
       "defect": "List-entry loss probe runs on non-borne fate.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
           "find": "else if found_absent && direct_parent && fate_borne {",
           "replace": "else if found_absent && direct_parent {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
           "function": "lost_record_probe",
           "category": "postcondition not satisfied"
         }
@@ -647,14 +647,14 @@
       "defect": "Lost record is reported even when birth was refused for good.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
           "find": "missing_confirmed && !birth_refused\n}",
           "replace": "missing_confirmed\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
           "function": "lost_record_confirmed",
           "category": "postcondition not satisfied"
         }
@@ -664,14 +664,14 @@
       "defect": "Register loss triggers even when the register is no longer unrecorded.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
           "find": "born_of_none && (found_present || has_root) && still_unrecorded\n}",
           "replace": "born_of_none && (found_present || has_root)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
           "function": "register_loss_detected",
           "category": "postcondition not satisfied"
         }
@@ -681,14 +681,14 @@
       "defect": "Closed forks check inspects edges despite live_children mismatch.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
           "find": "else if has_pending_edit || born_count != live_children {",
           "replace": "else if has_pending_edit {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
           "function": "closed_forks_gate",
           "category": "postcondition not satisfied"
         }
@@ -698,14 +698,14 @@
       "defect": "Invalid edge child UUID fails to block closed-fork completion.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
           "find": "!valid_uuid || (!in_born && !child_unlinked)\n}",
           "replace": "!in_born && !child_unlinked\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
           "function": "closed_fork_edge_blocks",
           "category": "postcondition not satisfied"
         }
@@ -715,14 +715,14 @@
       "defect": "Recorded forks reports incomplete despite a pending child edit.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
           "find": "!has_pending_edit && linked < live_children\n}",
           "replace": "linked < live_children\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
           "function": "recorded_forks_incomplete",
           "category": "postcondition not satisfied"
         }
@@ -732,14 +732,14 @@
       "defect": "Under-way fork list shows a child whose birth was refused.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
           "find": "!already_recorded && !birth_refused\n}",
           "replace": "!already_recorded\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
           "function": "recorded_fork_underway_visible",
           "category": "postcondition not satisfied"
         }
@@ -749,14 +749,14 @@
       "defect": "Moved child edit fails instead of retrying.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
           "find": "} else if moved {\n        FinishEditStep::RetryMoved",
           "replace": "} else if moved {\n        FinishEditStep::FailMalformed"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
           "function": "finish_edit_step",
           "category": "postcondition not satisfied"
         }
@@ -766,14 +766,14 @@
       "defect": "Ended parent admits a link instead of rejecting it.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
           "find": "if is_link {\n        EndedParentOutcome::RejectUnlinked",
           "replace": "if is_link {\n        EndedParentOutcome::AlreadyUnlinked"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
           "function": "ended_parent_outcome",
           "category": "postcondition not satisfied"
         }

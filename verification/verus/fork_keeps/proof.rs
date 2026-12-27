@@ -10,9 +10,9 @@ mod gathering;
 pub use gathering::{Observed, ReadSince};
 #[path = "../../../rust/crates/reclaim/src/reading_order.rs"]
 mod reading_order;
-#[path = "../../../rust/crates/lineage/src/lineage/membership.rs"]
+#[path = "../../../rust/crates/unit-store/src/lineage/membership.rs"]
 mod membership;
-#[path = "../../../rust/crates/lineage/src/lineage/birth_edge.rs"]
+#[path = "../../../rust/crates/unit-store/src/lineage/birth_edge.rs"]
 mod birth_edge;
 #[path = "../../../rust/crates/reclaim/src/counted_roots.rs"]
 mod counted_roots;

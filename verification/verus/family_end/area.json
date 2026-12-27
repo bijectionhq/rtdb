@@ -13,7 +13,7 @@
   ],
   "caller_sources": [
     "rust/crates/erasure/src/passes/collection.rs",
-    "rust/crates/lineage/src/birth_records.rs",
+    "rust/crates/unit-store/src/birth_records.rs",
     "rust/crates/cell/src/lifecycle/region_recovery/partner.rs",
     "rust/crates/cell/src/lifecycle/acts/terminal.rs"
   ],

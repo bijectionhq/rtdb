@@ -4,7 +4,7 @@
 mod execute_step;
 #[path = "../../../rust/crates/resolve/src/resolver/mutation_encoding_step.rs"]
 mod mutation_encoding_step;
-#[path = "../../../rust/crates/lineage/src/birth_records_step.rs"]
+#[path = "../../../rust/crates/unit-store/src/birth_records_step.rs"]
 mod birth_records_step;
 #[path = "../../../rust/crates/keys/src/family_secrets/family_secrets_step.rs"]
 mod family_secrets_step;

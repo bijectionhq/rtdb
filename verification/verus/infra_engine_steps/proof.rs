@@ -3,7 +3,7 @@
 #[path = "../../../rust/crates/unit-store/src/unit_store_step.rs"]
 pub mod unit_store_step;
 
-#[path = "../../../rust/crates/lineage/src/lineage/lineage_step.rs"]
+#[path = "../../../rust/crates/unit-store/src/lineage/lineage_step.rs"]
 pub mod lineage_step;
 
 #[path = "../../../rust/crates/session/src/session/state/session_state_step.rs"]

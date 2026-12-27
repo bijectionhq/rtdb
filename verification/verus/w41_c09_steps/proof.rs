@@ -10,7 +10,7 @@ mod replay_w41_step;
 mod witness_w41_step;
 #[path = "../../../rust/crates/typed-memory/src/memory/snapshot/materialized/materialized_w41_step.rs"]
 mod materialized_w41_step;
-#[path = "../../../rust/crates/lineage/src/lineage/fork_retention/fork_retention_w41_step.rs"]
+#[path = "../../../rust/crates/unit-store/src/lineage/fork_retention/fork_retention_w41_step.rs"]
 mod fork_retention_w41_step;
 #[path = "../../../rust/crates/typed-model/src/model/model_w41_step.rs"]
 mod model_w41_step;

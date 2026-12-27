@@ -8,42 +8,42 @@
     "membership"
   ],
   "caller_sources": [
-    "rust/crates/lineage/src/lineage.rs",
+    "rust/crates/unit-store/src/lineage.rs",
     "rust/crates/erasure/src/passes/collection.rs"
   ],
   "required_functions": {
-    "proof::membership::Membership::ended": "rust/crates/lineage/src/lineage/membership.rs",
-    "proof::membership::Membership::bears": "rust/crates/lineage/src/lineage/membership.rs",
-    "proof::membership::Membership::held": "rust/crates/lineage/src/lineage/membership.rs",
-    "proof::membership::Membership::bear": "rust/crates/lineage/src/lineage/membership.rs",
-    "proof::membership::Membership::opens": "rust/crates/lineage/src/lineage/membership.rs",
-    "proof::membership::Membership::admits": "rust/crates/lineage/src/lineage/membership.rs",
-    "proof::membership::Membership::closes": "rust/crates/lineage/src/lineage/membership.rs",
-    "proof::membership::Membership::close": "rust/crates/lineage/src/lineage/membership.rs",
-    "proof::membership::Membership::settles_edge": "rust/crates/lineage/src/lineage/membership.rs",
-    "proof::membership::Membership::refused_for_good": "rust/crates/lineage/src/lineage/membership.rs",
-    "proof::membership::Membership::settle_birth": "rust/crates/lineage/src/lineage/membership.rs",
-    "proof::membership::Membership::settles_reference": "rust/crates/lineage/src/lineage/membership.rs",
-    "proof::membership::Membership::begin": "rust/crates/lineage/src/lineage/membership.rs",
-    "proof::membership::Membership::finish": "rust/crates/lineage/src/lineage/membership.rs",
-    "proof::membership::Membership::spend": "rust/crates/lineage/src/lineage/membership.rs",
-    "proof::membership::Membership::spend_unborn": "rust/crates/lineage/src/lineage/membership.rs",
-    "proof::membership::Membership::end": "rust/crates/lineage/src/lineage/membership.rs",
-    "proof::membership::Finish::leaves": "rust/crates/lineage/src/lineage/membership.rs"
+    "proof::membership::Membership::ended": "rust/crates/unit-store/src/lineage/membership.rs",
+    "proof::membership::Membership::bears": "rust/crates/unit-store/src/lineage/membership.rs",
+    "proof::membership::Membership::held": "rust/crates/unit-store/src/lineage/membership.rs",
+    "proof::membership::Membership::bear": "rust/crates/unit-store/src/lineage/membership.rs",
+    "proof::membership::Membership::opens": "rust/crates/unit-store/src/lineage/membership.rs",
+    "proof::membership::Membership::admits": "rust/crates/unit-store/src/lineage/membership.rs",
+    "proof::membership::Membership::closes": "rust/crates/unit-store/src/lineage/membership.rs",
+    "proof::membership::Membership::close": "rust/crates/unit-store/src/lineage/membership.rs",
+    "proof::membership::Membership::settles_edge": "rust/crates/unit-store/src/lineage/membership.rs",
+    "proof::membership::Membership::refused_for_good": "rust/crates/unit-store/src/lineage/membership.rs",
+    "proof::membership::Membership::settle_birth": "rust/crates/unit-store/src/lineage/membership.rs",
+    "proof::membership::Membership::settles_reference": "rust/crates/unit-store/src/lineage/membership.rs",
+    "proof::membership::Membership::begin": "rust/crates/unit-store/src/lineage/membership.rs",
+    "proof::membership::Membership::finish": "rust/crates/unit-store/src/lineage/membership.rs",
+    "proof::membership::Membership::spend": "rust/crates/unit-store/src/lineage/membership.rs",
+    "proof::membership::Membership::spend_unborn": "rust/crates/unit-store/src/lineage/membership.rs",
+    "proof::membership::Membership::end": "rust/crates/unit-store/src/lineage/membership.rs",
+    "proof::membership::Finish::leaves": "rust/crates/unit-store/src/lineage/membership.rs"
   },
   "controls": {
     "a_linked_child_loses_its_edge_before_its_root_object": {
       "defect": "A caller closes the edge of a birth that was recorded and whose root object is not stored. The parent lets the files go, and the object of a stalled attempt lands afterwards.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/membership.rs",
+          "file": "rust/crates/unit-store/src/lineage/membership.rs",
           "find": "self.spent || !matches!(self.birth, Fate::Open) || (self.born.is_some() && !here)",
           "replace": "{ let _ = here; self.spent || !matches!(self.birth, Fate::Open) || self.born.is_some() }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/membership.rs",
+          "file": "rust/crates/unit-store/src/lineage/membership.rs",
           "function": "settles_edge",
           "category": "postcondition not satisfied"
         }
@@ -53,14 +53,14 @@
       "defect": "The birth was refused for good and its edge let the files go. A root object that lands late decides it once more, and a retry reports the fork born.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/membership.rs",
+          "file": "rust/crates/unit-store/src/lineage/membership.rs",
           "find": "if self.spent || !matches!(self.birth, Fate::Open) {",
           "replace": "if self.spent || matches!(self.birth, Fate::Borne) {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/membership.rs",
+          "file": "rust/crates/unit-store/src/lineage/membership.rs",
           "function": "settle_birth",
           "category": "postcondition not satisfied"
         }
@@ -70,14 +70,14 @@
       "defect": "An attempt records its parent although the birth was refused for good.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/membership.rs",
+          "file": "rust/crates/unit-store/src/lineage/membership.rs",
           "find": "if self.refused_for_good() {",
           "replace": "if self.spent {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/membership.rs",
+          "file": "rust/crates/unit-store/src/lineage/membership.rs",
           "function": "bear",
           "category": "postcondition not satisfied"
         }
@@ -87,14 +87,14 @@
       "defect": "A caller releases the reference of a child that was born on the owner's catalog, and collection deletes that catalog.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/membership.rs",
+          "file": "rust/crates/unit-store/src/lineage/membership.rs",
           "find": "if self.spent { true } else if self.born.is_some() { !owned }",
           "replace": "if self.spent { true } else if self.born.is_some() { true }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/membership.rs",
+          "file": "rust/crates/unit-store/src/lineage/membership.rs",
           "function": "settles_reference",
           "category": "postcondition not satisfied"
         }
@@ -104,14 +104,14 @@
       "defect": "A fork whose register was lost and written again by a later fork records no birth and has an edge. It is taken for a founder, its reference is released, and collection deletes the catalog it reads.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/membership.rs",
+          "file": "rust/crates/unit-store/src/lineage/membership.rs",
           "find": "{ !owned } else { founded }",
           "replace": "{ !owned } else { let _ = founded; self.held() }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/membership.rs",
+          "file": "rust/crates/unit-store/src/lineage/membership.rs",
           "function": "settles_reference",
           "category": "postcondition not satisfied"
         }
@@ -121,14 +121,14 @@
       "defect": "An attempt whose edge expired links to the closed parent, where no disposal looks for it any more.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/membership.rs",
+          "file": "rust/crates/unit-store/src/lineage/membership.rs",
           "find": "{ !self.spent && (!self.closed || edge) }",
           "replace": "{ let _ = edge; !self.spent }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/membership.rs",
+          "file": "rust/crates/unit-store/src/lineage/membership.rs",
           "function": "admits",
           "category": "postcondition not satisfied"
         }
@@ -138,14 +138,14 @@
       "defect": "A disposal that closed the database before its last fork linked deletes the erase ledger that this fork reads.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/membership.rs",
+          "file": "rust/crates/unit-store/src/lineage/membership.rs",
           "find": "{ self.spent || !self.held() }",
           "replace": "{ self.closed || self.spent || !self.held() }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/membership.rs",
+          "file": "rust/crates/unit-store/src/lineage/membership.rs",
           "function": "closes",
           "category": "postcondition not satisfied"
         }
@@ -155,14 +155,14 @@
       "defect": "A fork that found the parent before its disposal opens its edge after the disposal asked who reads.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/membership.rs",
+          "file": "rust/crates/unit-store/src/lineage/membership.rs",
           "find": "pub fn opens(&self) -> bool { !self.spent && !self.closed }",
           "replace": "pub fn opens(&self) -> bool { !self.spent }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/membership.rs",
+          "file": "rust/crates/unit-store/src/lineage/membership.rs",
           "function": "opens",
           "category": "postcondition not satisfied"
         }
@@ -172,14 +172,14 @@
       "defect": "A closing drops the children that the database counts.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/membership.rs",
+          "file": "rust/crates/unit-store/src/lineage/membership.rs",
           "find": "Some(Membership { closed: true, ..self })",
           "replace": "Some(Membership { closed: true, children: 0, ..self })"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/membership.rs",
+          "file": "rust/crates/unit-store/src/lineage/membership.rs",
           "function": "close",
           "category": "postcondition not satisfied"
         }
@@ -189,14 +189,14 @@
       "defect": "A birth ignores that the id is spent.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/membership.rs",
+          "file": "rust/crates/unit-store/src/lineage/membership.rs",
           "find": "        if self.refused_for_good() {\n            Bearing::Spent\n        } else if self.born.is_none() {",
           "replace": "        if matches!(self.birth, Fate::Never) {\n            Bearing::Spent\n        } else if self.born.is_none() {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/membership.rs",
+          "file": "rust/crates/unit-store/src/lineage/membership.rs",
           "function": "bear",
           "category": "postcondition not satisfied"
         }
@@ -206,14 +206,14 @@
       "defect": "A birth of another parent is taken for a retry.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/membership.rs",
+          "file": "rust/crates/unit-store/src/lineage/membership.rs",
           "find": "            Bearing::Other\n        }\n",
           "replace": "            Bearing::Recorded\n        }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/membership.rs",
+          "file": "rust/crates/unit-store/src/lineage/membership.rs",
           "function": "bear",
           "category": "postcondition not satisfied"
         }
@@ -223,14 +223,14 @@
       "defect": "Only an ended parent refuses a child, not one whose keys are going.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/membership.rs",
+          "file": "rust/crates/unit-store/src/lineage/membership.rs",
           "find": "        if self.spent {\n            Beginning::Spent",
           "replace": "        if self.ended() {\n            Beginning::Spent"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/membership.rs",
+          "file": "rust/crates/unit-store/src/lineage/membership.rs",
           "function": "begin",
           "category": "postcondition not satisfied"
         }
@@ -240,14 +240,14 @@
       "defect": "A second edit starts before the first is finished.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/membership.rs",
+          "file": "rust/crates/unit-store/src/lineage/membership.rs",
           "find": "        } else if self.edit.is_some() {\n            Beginning::Busy\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/membership.rs",
+          "file": "rust/crates/unit-store/src/lineage/membership.rs",
           "function": "begin",
           "category": "postcondition not satisfied"
         }
@@ -257,14 +257,14 @@
       "defect": "A link leaves the count as it was.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/membership.rs",
+          "file": "rust/crates/unit-store/src/lineage/membership.rs",
           "find": "let children = self.children + 1;",
           "replace": "let children = self.children;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/membership.rs",
+          "file": "rust/crates/unit-store/src/lineage/membership.rs",
           "function": "begin",
           "category": "postcondition not satisfied"
         }
@@ -274,14 +274,14 @@
       "defect": "An unlink takes nothing off the count.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/membership.rs",
+          "file": "rust/crates/unit-store/src/lineage/membership.rs",
           "find": "if leaves { self.children - 1 } else { self.children }",
           "replace": "self.children"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/membership.rs",
+          "file": "rust/crates/unit-store/src/lineage/membership.rs",
           "function": "finish",
           "category": "postcondition not satisfied"
         }
@@ -291,14 +291,14 @@
       "defect": "A child that stays is taken off the count.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/membership.rs",
+          "file": "rust/crates/unit-store/src/lineage/membership.rs",
           "find": "Finish::Withdraw | Finish::Leave | Finish::Uncount => true,\n            Finish::Link | Finish::Keep => false,",
           "replace": "Finish::Withdraw | Finish::Leave | Finish::Uncount | Finish::Keep => true,\n            Finish::Link => false,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/membership.rs",
+          "file": "rust/crates/unit-store/src/lineage/membership.rs",
           "function": "leaves",
           "category": "postcondition not satisfied"
         }
@@ -308,14 +308,14 @@
       "defect": "A database ends while a fork edge is open.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/membership.rs",
+          "file": "rust/crates/unit-store/src/lineage/membership.rs",
           "find": "self.children != 0 || self.edit.is_some() || self.edges }",
           "replace": "self.children != 0 || self.edit.is_some() }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/membership.rs",
+          "file": "rust/crates/unit-store/src/lineage/membership.rs",
           "function": "held",
           "category": "postcondition not satisfied"
         }
@@ -325,14 +325,14 @@
       "defect": "A second helper of a refused unlink asks again.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/membership.rs",
+          "file": "rust/crates/unit-store/src/lineage/membership.rs",
           "find": "        } else if answered {\n            Spending::Refused\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/membership.rs",
+          "file": "rust/crates/unit-store/src/lineage/membership.rs",
           "function": "spend",
           "category": "postcondition not satisfied"
         }
@@ -342,14 +342,14 @@
       "defect": "An unlink spends a child that something is linked to.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/membership.rs",
+          "file": "rust/crates/unit-store/src/lineage/membership.rs",
           "find": "        } else if !self.held() {\n            Spending::Spend(",
           "replace": "        } else if unlink.is_some() {\n            Spending::Spend("
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/membership.rs",
+          "file": "rust/crates/unit-store/src/lineage/membership.rs",
           "function": "spend",
           "category": "postcondition not satisfied"
         }
@@ -359,14 +359,14 @@
       "defect": "The refusal of a birth spends an admitted child.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/membership.rs",
+          "file": "rust/crates/unit-store/src/lineage/membership.rs",
           "find": "        } else if self.born.is_some() {\n            Founding::Born\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/membership.rs",
+          "file": "rust/crates/unit-store/src/lineage/membership.rs",
           "function": "spend_unborn",
           "category": "postcondition not satisfied"
         }
@@ -376,14 +376,14 @@
       "defect": "A register ends before its id is spent.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/membership.rs",
+          "file": "rust/crates/unit-store/src/lineage/membership.rs",
           "find": "        } else if !self.spent || self.held() {\n            Ending::Held",
           "replace": "        } else if self.held() {\n            Ending::Held"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/membership.rs",
+          "file": "rust/crates/unit-store/src/lineage/membership.rs",
           "function": "end",
           "category": "postcondition not satisfied"
         }
@@ -393,14 +393,14 @@
       "defect": "`ended` no longer asks for `self.spent`.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/membership.rs",
+          "file": "rust/crates/unit-store/src/lineage/membership.rs",
           "find": "pub fn ended(&self) -> bool { self.spent && self.born.is_none() }",
           "replace": "pub fn ended(&self) -> bool { self.born.is_none() }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/membership.rs",
+          "file": "rust/crates/unit-store/src/lineage/membership.rs",
           "function": "ended",
           "category": "postcondition not satisfied"
         }
@@ -410,14 +410,14 @@
       "defect": "`bears` no longer asks for `self.born.is_some()`.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/membership.rs",
+          "file": "rust/crates/unit-store/src/lineage/membership.rs",
           "find": "pub fn bears(&self) -> bool { self.born.is_some() && !self.spent }",
           "replace": "pub fn bears(&self) -> bool { !self.spent }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/membership.rs",
+          "file": "rust/crates/unit-store/src/lineage/membership.rs",
           "function": "bears",
           "category": "postcondition not satisfied"
         }
@@ -427,14 +427,14 @@
       "defect": "`refused_for_good` wants both sides of `self.spent || matches!(self.birth, Fate::Never)` where one suffices.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/membership.rs",
+          "file": "rust/crates/unit-store/src/lineage/membership.rs",
           "find": "pub fn refused_for_good(&self) -> bool { self.spent || matches!(self.birth, Fate::Never) }",
           "replace": "pub fn refused_for_good(&self) -> bool { self.spent && matches!(self.birth, Fate::Never) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/membership.rs",
+          "file": "rust/crates/unit-store/src/lineage/membership.rs",
           "function": "refused_for_good",
           "category": "postcondition not satisfied"
         }

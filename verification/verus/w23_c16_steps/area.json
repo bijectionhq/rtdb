@@ -5,7 +5,7 @@
     "rust/crates/typed-memory/src/memory/state.rs",
     "rust/crates/cell/src/control/reclamation.rs",
     "rust/crates/fold-persisted/src/history/fence_floors.rs",
-    "rust/crates/lineage/src/lineage/owed_erase.rs",
+    "rust/crates/unit-store/src/lineage/owed_erase.rs",
     "rust/crates/plan/src/rules/columns.rs"
   ],
   "flags": [
@@ -49,14 +49,14 @@
     "proof::fence_floors_step::floor_value": "rust/crates/fold-persisted/src/history/fence_floors_step.rs",
     "proof::fence_floors_step::write_image": "rust/crates/fold-persisted/src/history/fence_floors_step.rs",
     "proof::fence_floors_step::read_image": "rust/crates/fold-persisted/src/history/fence_floors_step.rs",
-    "proof::owed_erase_step::can_cover": "rust/crates/lineage/src/lineage/owed_erase_step.rs",
-    "proof::owed_erase_step::coverage_hint": "rust/crates/lineage/src/lineage/owed_erase_step.rs",
-    "proof::owed_erase_step::record_matches": "rust/crates/lineage/src/lineage/owed_erase_step.rs",
-    "proof::owed_erase_step::checked_record": "rust/crates/lineage/src/lineage/owed_erase_step.rs",
-    "proof::owed_erase_step::incident_source": "rust/crates/lineage/src/lineage/owed_erase_step.rs",
-    "proof::owed_erase_step::unversioned": "rust/crates/lineage/src/lineage/owed_erase_step.rs",
-    "proof::owed_erase_step::flag_entry": "rust/crates/lineage/src/lineage/owed_erase_step.rs",
-    "proof::owed_erase_step::record_value": "rust/crates/lineage/src/lineage/owed_erase_step.rs",
+    "proof::owed_erase_step::can_cover": "rust/crates/unit-store/src/lineage/owed_erase_step.rs",
+    "proof::owed_erase_step::coverage_hint": "rust/crates/unit-store/src/lineage/owed_erase_step.rs",
+    "proof::owed_erase_step::record_matches": "rust/crates/unit-store/src/lineage/owed_erase_step.rs",
+    "proof::owed_erase_step::checked_record": "rust/crates/unit-store/src/lineage/owed_erase_step.rs",
+    "proof::owed_erase_step::incident_source": "rust/crates/unit-store/src/lineage/owed_erase_step.rs",
+    "proof::owed_erase_step::unversioned": "rust/crates/unit-store/src/lineage/owed_erase_step.rs",
+    "proof::owed_erase_step::flag_entry": "rust/crates/unit-store/src/lineage/owed_erase_step.rs",
+    "proof::owed_erase_step::record_value": "rust/crates/unit-store/src/lineage/owed_erase_step.rs",
     "proof::columns_step::checked_plan": "rust/crates/plan/src/rules/columns_step.rs",
     "proof::columns_step::input_column": "rust/crates/plan/src/rules/columns_step.rs",
     "proof::columns_step::row_witness": "rust/crates/plan/src/rules/columns_step.rs",
@@ -644,14 +644,14 @@
       "defect": "Accepts an incident for a different end.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/owed_erase_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/owed_erase_step.rs",
           "find": "    end == observed && flagged >= required\n",
           "replace": "    flagged >= required\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/owed_erase_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/owed_erase_step.rs",
           "function": "can_cover",
           "category": "postcondition not satisfied"
         }
@@ -661,14 +661,14 @@
       "defect": "Approves an empty family at a different end.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/owed_erase_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/owed_erase_step.rs",
           "find": "    if !possible_cover { Some(false) } else if required == 0 { Some(true) } else { None }\n",
           "replace": "    if required == 0 { Some(true) } else { None }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/owed_erase_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/owed_erase_step.rs",
           "function": "coverage_hint",
           "category": "postcondition not satisfied"
         }
@@ -678,14 +678,14 @@
       "defect": "Accepts a record under the wrong database.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/owed_erase_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/owed_erase_step.rs",
           "find": "    stored == expected\n",
           "replace": "    stored != expected\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/owed_erase_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/owed_erase_step.rs",
           "function": "record_matches",
           "category": "postcondition not satisfied"
         }
@@ -695,14 +695,14 @@
       "defect": "Returns the record on a key mismatch.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/owed_erase_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/owed_erase_step.rs",
           "find": "    if valid_key { Ok(record) } else { Err(()) }\n",
           "replace": "    if valid_key { Err(()) } else { Ok(record) }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/owed_erase_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/owed_erase_step.rs",
           "function": "checked_record",
           "category": "postcondition not satisfied"
         }
@@ -712,14 +712,14 @@
       "defect": "Reads the descendant incident in place of its ancestor.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/owed_erase_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/owed_erase_step.rs",
           "find": "    if member == reader { None } else { Some(member) }\n",
           "replace": "    if member == reader { None } else { Some(reader) }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/owed_erase_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/owed_erase_step.rs",
           "function": "incident_source",
           "category": "postcondition not satisfied"
         }
@@ -729,14 +729,14 @@
       "defect": "Loses a present incident along with the store version.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/owed_erase_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/owed_erase_step.rs",
           "find": "    match read { Some((record, _)) => Some(record), None => None }\n",
           "replace": "    None\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/owed_erase_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/owed_erase_step.rs",
           "function": "unversioned",
           "category": "postcondition not satisfied"
         }
@@ -746,14 +746,14 @@
       "defect": "Forgets a relative flag even after the read succeeded.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/owed_erase_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/owed_erase_step.rs",
           "find": "    match record { Some(value) => Some((key, value)), None => None }\n",
           "replace": "    None\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/owed_erase_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/owed_erase_step.rs",
           "function": "flag_entry",
           "category": "postcondition not satisfied"
         }
@@ -763,14 +763,14 @@
       "defect": "Treats a malformed record as a missing one.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/owed_erase_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/owed_erase_step.rs",
           "find": "        Some(Err(_)) => Err(()),\n",
           "replace": "        Some(Err(_)) => Ok(None),\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/owed_erase_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/owed_erase_step.rs",
           "function": "record_value",
           "category": "postcondition not satisfied"
         }

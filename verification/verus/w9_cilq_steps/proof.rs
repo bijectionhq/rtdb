@@ -6,7 +6,7 @@ pub mod witness_step;
 #[path = "../../../rust/crates/query-operators/src/spill_step.rs"]
 pub mod spill_step;
 
-#[path = "../../../rust/crates/lineage/src/lineage/fork_fence/fork_fence_step.rs"]
+#[path = "../../../rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs"]
 pub mod fork_fence_step;
 
 #[path = "../../../rust/crates/cell/src/node_dues/node_dues_step.rs"]

@@ -9,9 +9,9 @@ pub mod plan {
     pub use crate::contract::{Next, Plan};
 }
 
-#[path = "../../../rust/crates/lineage/src/lineage/membership.rs"]
+#[path = "../../../rust/crates/unit-store/src/lineage/membership.rs"]
 pub mod membership;
-#[path = "../../../rust/crates/lineage/src/lineage/child_edit_run.rs"]
+#[path = "../../../rust/crates/unit-store/src/lineage/child_edit_run.rs"]
 mod child_edit_run;
 
 mod laws;

@@ -8,9 +8,9 @@ mod replication_w33_step;
 mod routes_w33_step;
 #[path = "../../../rust/crates/cell/src/head_evidence_w33_step.rs"]
 mod head_evidence_w33_step;
-#[path = "../../../rust/crates/lineage/src/lineage/fork_fence/gate/gate_step.rs"]
+#[path = "../../../rust/crates/unit-store/src/lineage/fork_fence/gate/gate_step.rs"]
 mod gate_step;
-#[path = "../../../rust/crates/lineage/src/lineage/fork_fence/gate/gate_w33_step.rs"]
+#[path = "../../../rust/crates/unit-store/src/lineage/fork_fence/gate/gate_w33_step.rs"]
 mod gate_w33_step;
 #[path = "../../../rust/crates/maintenance/src/merge/merge_w33_step.rs"]
 mod merge_w33_step;

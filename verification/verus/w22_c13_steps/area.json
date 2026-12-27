@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/tx-contract/src/write_intent.rs",
     "rust/crates/cell-registers/src/records/routes/appender.rs",
-    "rust/crates/lineage/src/lineage/unread.rs",
+    "rust/crates/unit-store/src/lineage/unread.rs",
     "rust/crates/tx/src/adapter/fingerprint.rs",
     "rust/crates/blob/src/key.rs",
     "rust/crates/fold-persisted/src/history/scoped_hold.rs"
@@ -34,14 +34,14 @@
     "proof::appender_step::commit_reply": "rust/crates/cell-registers/src/records/routes/appender_step.rs",
     "proof::appender_step::take_attempt": "rust/crates/cell-registers/src/records/routes/appender_step.rs",
     "proof::appender_step::drain_outcome": "rust/crates/cell-registers/src/records/routes/appender_step.rs",
-    "proof::unread_step::covers_pass": "rust/crates/lineage/src/lineage/unread_step.rs",
-    "proof::unread_step::covers_range": "rust/crates/lineage/src/lineage/unread_step.rs",
-    "proof::unread_step::uses_statement": "rust/crates/lineage/src/lineage/unread_step.rs",
-    "proof::unread_step::names_database": "rust/crates/lineage/src/lineage/unread_step.rs",
-    "proof::unread_step::is_ancestor": "rust/crates/lineage/src/lineage/unread_step.rs",
-    "proof::unread_step::carries_loss": "rust/crates/lineage/src/lineage/unread_step.rs",
-    "proof::unread_step::write_needed": "rust/crates/lineage/src/lineage/unread_step.rs",
-    "proof::unread_step::checked_record": "rust/crates/lineage/src/lineage/unread_step.rs",
+    "proof::unread_step::covers_pass": "rust/crates/unit-store/src/lineage/unread_step.rs",
+    "proof::unread_step::covers_range": "rust/crates/unit-store/src/lineage/unread_step.rs",
+    "proof::unread_step::uses_statement": "rust/crates/unit-store/src/lineage/unread_step.rs",
+    "proof::unread_step::names_database": "rust/crates/unit-store/src/lineage/unread_step.rs",
+    "proof::unread_step::is_ancestor": "rust/crates/unit-store/src/lineage/unread_step.rs",
+    "proof::unread_step::carries_loss": "rust/crates/unit-store/src/lineage/unread_step.rs",
+    "proof::unread_step::write_needed": "rust/crates/unit-store/src/lineage/unread_step.rs",
+    "proof::unread_step::checked_record": "rust/crates/unit-store/src/lineage/unread_step.rs",
     "proof::fingerprint_step::field_bytes": "rust/crates/tx/src/adapter/fingerprint_step.rs",
     "proof::fingerprint_step::required_field": "rust/crates/tx/src/adapter/fingerprint_step.rs",
     "proof::fingerprint_step::digest_field": "rust/crates/tx/src/adapter/fingerprint_step.rs",
@@ -387,14 +387,14 @@
       "defect": "Ignores newly discovered relatives.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/unread_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/unread_step.rs",
           "find": "    recorded == end && subset\n",
           "replace": "    recorded == end\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/unread_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/unread_step.rs",
           "function": "covers_pass",
           "category": "postcondition not satisfied"
         }
@@ -404,14 +404,14 @@
       "defect": "Rejects a range sharing the lower endpoint.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/unread_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/unread_step.rs",
           "find": "    low <= from && through <= high\n",
           "replace": "    low < from && through <= high\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/unread_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/unread_step.rs",
           "function": "covers_range",
           "category": "postcondition not satisfied"
         }
@@ -421,14 +421,14 @@
       "defect": "Misses a single destroyed store.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/unread_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/unread_step.rs",
           "find": "    destroyed != 0\n",
           "replace": "    destroyed > 1\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/unread_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/unread_step.rs",
           "function": "uses_statement",
           "category": "postcondition not satisfied"
         }
@@ -438,14 +438,14 @@
       "defect": "Accepts a record under the wrong database.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/unread_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/unread_step.rs",
           "find": "    stored == requested\n",
           "replace": "    stored != requested\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/unread_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/unread_step.rs",
           "function": "names_database",
           "category": "postcondition not satisfied"
         }
@@ -455,14 +455,14 @@
       "defect": "Looks up the database itself as an ancestor.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/unread_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/unread_step.rs",
           "find": "    member != database\n",
           "replace": "    member == database\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/unread_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/unread_step.rs",
           "function": "is_ancestor",
           "category": "postcondition not satisfied"
         }
@@ -472,14 +472,14 @@
       "defect": "Drops the only lost range.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/unread_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/unread_step.rs",
           "find": "    unreadable > 0\n",
           "replace": "    unreadable > 1\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/unread_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/unread_step.rs",
           "function": "carries_loss",
           "category": "postcondition not satisfied"
         }
@@ -489,14 +489,14 @@
       "defect": "Skips the first write.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/unread_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/unread_step.rs",
           "find": "        None => true,\n",
           "replace": "        None => false,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/unread_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/unread_step.rs",
           "function": "write_needed",
           "category": "postcondition not satisfied"
         }
@@ -506,14 +506,14 @@
       "defect": "Returns a mismatched flag.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/unread_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/unread_step.rs",
           "find": "    if names_database(stored, database) { Some(record) } else { None }\n",
           "replace": "    if names_database(stored, database) { None } else { Some(record) }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/unread_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/unread_step.rs",
           "function": "checked_record",
           "category": "postcondition not satisfied"
         }

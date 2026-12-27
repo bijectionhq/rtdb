@@ -2,7 +2,7 @@
   "summary": "Served log exits, deadline reads, lost marks, loss askers, root warnings and per-open root gauges.",
   "caller_sources": [
     "rust/crates/cell-registers/src/records/served_logs.rs",
-    "rust/crates/lineage/src/lineage/lost_mark.rs",
+    "rust/crates/unit-store/src/lineage/lost_mark.rs",
     "rust/crates/log/src/scoped_head/replaced_members.rs",
     "rust/crates/writer/src/pipeline/flush/root_size.rs",
     "rust/crates/writer/src/root_sizes.rs"
@@ -20,14 +20,14 @@
     "proof::roster_step::lease_held": "rust/crates/cell-registers/src/records/roster_step.rs",
     "proof::roster_step::settled_for_node": "rust/crates/cell-registers/src/records/roster_step.rs",
     "proof::exit_limit::exit": "rust/crates/cell-registers/src/records/exit_limit.rs",
-    "proof::lost_mark_step::belongs_to": "rust/crates/lineage/src/lineage/lost_mark_step.rs",
-    "proof::lost_mark_step::same_writer": "rust/crates/lineage/src/lineage/lost_mark_step.rs",
-    "proof::lost_mark_step::same_erase": "rust/crates/lineage/src/lineage/lost_mark_step.rs",
-    "proof::lost_mark_step::same_log": "rust/crates/lineage/src/lineage/lost_mark_step.rs",
-    "proof::lost_mark_step::same_ledger": "rust/crates/lineage/src/lineage/lost_mark_step.rs",
-    "proof::lost_mark_step::repeat_loss": "rust/crates/lineage/src/lineage/lost_mark_step.rs",
-    "proof::lost_mark_step::unsettled": "rust/crates/lineage/src/lineage/lost_mark_step.rs",
-    "proof::lost_mark_step::report": "rust/crates/lineage/src/lineage/lost_mark_step.rs",
+    "proof::lost_mark_step::belongs_to": "rust/crates/unit-store/src/lineage/lost_mark_step.rs",
+    "proof::lost_mark_step::same_writer": "rust/crates/unit-store/src/lineage/lost_mark_step.rs",
+    "proof::lost_mark_step::same_erase": "rust/crates/unit-store/src/lineage/lost_mark_step.rs",
+    "proof::lost_mark_step::same_log": "rust/crates/unit-store/src/lineage/lost_mark_step.rs",
+    "proof::lost_mark_step::same_ledger": "rust/crates/unit-store/src/lineage/lost_mark_step.rs",
+    "proof::lost_mark_step::repeat_loss": "rust/crates/unit-store/src/lineage/lost_mark_step.rs",
+    "proof::lost_mark_step::unsettled": "rust/crates/unit-store/src/lineage/lost_mark_step.rs",
+    "proof::lost_mark_step::report": "rust/crates/unit-store/src/lineage/lost_mark_step.rs",
     "proof::replaced_members_step::increment": "rust/crates/log/src/scoped_head/replaced_members_step.rs",
     "proof::replaced_members_step::next_binding": "rust/crates/log/src/scoped_head/replaced_members_step.rs",
     "proof::replaced_members_step::keep_binding": "rust/crates/log/src/scoped_head/replaced_members_step.rs",
@@ -154,14 +154,14 @@
       "defect": "Accepts another database's incident.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/lost_mark_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/lost_mark_step.rs",
           "find": "    found == requested\n",
           "replace": "    found != requested\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/lost_mark_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/lost_mark_step.rs",
           "function": "belongs_to",
           "category": "postcondition not satisfied"
         }
@@ -171,14 +171,14 @@
       "defect": "Suppresses a loss across distinct writer epochs.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/lost_mark_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/lost_mark_step.rs",
           "find": "    epoch == recorded\n",
           "replace": "    epoch <= recorded\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/lost_mark_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/lost_mark_step.rs",
           "function": "same_writer",
           "category": "postcondition not satisfied"
         }
@@ -188,14 +188,14 @@
       "defect": "Reports absent erases as different.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/lost_mark_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/lost_mark_step.rs",
           "find": "    match (a, b) {\n        (Some(left), Some(right)) => left == right,\n        (None, None) => true,\n        (Some(_), None) | (None, Some(_)) => false,\n    }\n",
           "replace": "    match (a, b) {\n        (Some(left), Some(right)) => left == right,\n        (None, None) => false,\n        (Some(_), None) | (None, Some(_)) => false,\n    }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/lost_mark_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/lost_mark_step.rs",
           "function": "same_erase",
           "category": "postcondition not satisfied"
         }
@@ -205,14 +205,14 @@
       "defect": "Overlooks a change in the told position.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/lost_mark_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/lost_mark_step.rs",
           "find": "    told == prior && same_erase(owed, old_owed)\n",
           "replace": "    same_erase(owed, old_owed)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/lost_mark_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/lost_mark_step.rs",
           "function": "same_log",
           "category": "postcondition not satisfied"
         }
@@ -222,14 +222,14 @@
       "defect": "Ignores a change in retirement.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/lost_mark_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/lost_mark_step.rs",
           "find": "    same_erase(newest, old_newest) && same_erase(retired, old_retired)\n",
           "replace": "    same_erase(newest, old_newest)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/lost_mark_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/lost_mark_step.rs",
           "function": "same_ledger",
           "category": "postcondition not satisfied"
         }
@@ -239,14 +239,14 @@
       "defect": "Suppresses a newly silent loss.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/lost_mark_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/lost_mark_step.rs",
           "find": "    writer && log && ledger && silence && unresolved\n",
           "replace": "    writer && log && ledger && unresolved\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/lost_mark_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/lost_mark_step.rs",
           "function": "repeat_loss",
           "category": "postcondition not satisfied"
         }
@@ -256,14 +256,14 @@
       "defect": "Reports a restored erase as silent.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/lost_mark_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/lost_mark_step.rs",
           "find": "    if undecided { silent } else { None }\n",
           "replace": "    silent\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/lost_mark_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/lost_mark_step.rs",
           "function": "unsettled",
           "category": "postcondition not satisfied"
         }
@@ -273,14 +273,14 @@
       "defect": "Suppresses even the first unresolved incident.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/lost_mark_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/lost_mark_step.rs",
           "find": "    !undecided || !repeated\n",
           "replace": "    !undecided\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/lost_mark_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/lost_mark_step.rs",
           "function": "report",
           "category": "postcondition not satisfied"
         }

@@ -5,7 +5,7 @@
     "rust/crates/typed-engine/src/erase/parts.rs",
     "rust/crates/cell/src/control/pool_kek.rs",
     "rust/crates/fold-persisted/src/history/fork_child.rs",
-    "rust/crates/lineage/src/lineage/body.rs",
+    "rust/crates/unit-store/src/lineage/body.rs",
     "rust/crates/query-operators/src/column_table.rs"
   ],
   "flags": [
@@ -50,14 +50,14 @@
     "proof::fork_child_step::same_valid_time": "rust/crates/fold-persisted/src/history/fork_child_step.rs",
     "proof::fork_child_step::same_times": "rust/crates/fold-persisted/src/history/fork_child_step.rs",
     "proof::fork_child_step::same_cap": "rust/crates/fold-persisted/src/history/fork_child_step.rs",
-    "proof::body_step::key_width": "rust/crates/lineage/src/lineage/body_step.rs",
-    "proof::body_step::is_decimal": "rust/crates/lineage/src/lineage/body_step.rs",
-    "proof::body_step::is_letter": "rust/crates/lineage/src/lineage/body_step.rs",
-    "proof::body_step::nibble": "rust/crates/lineage/src/lineage/body_step.rs",
-    "proof::body_step::combine": "rust/crates/lineage/src/lineage/body_step.rs",
-    "proof::body_step::octet": "rust/crates/lineage/src/lineage/body_step.rs",
-    "proof::body_step::pair_start": "rust/crates/lineage/src/lineage/body_step.rs",
-    "proof::body_step::key_byte": "rust/crates/lineage/src/lineage/body_step.rs",
+    "proof::body_step::key_width": "rust/crates/unit-store/src/lineage/body_step.rs",
+    "proof::body_step::is_decimal": "rust/crates/unit-store/src/lineage/body_step.rs",
+    "proof::body_step::is_letter": "rust/crates/unit-store/src/lineage/body_step.rs",
+    "proof::body_step::nibble": "rust/crates/unit-store/src/lineage/body_step.rs",
+    "proof::body_step::combine": "rust/crates/unit-store/src/lineage/body_step.rs",
+    "proof::body_step::octet": "rust/crates/unit-store/src/lineage/body_step.rs",
+    "proof::body_step::pair_start": "rust/crates/unit-store/src/lineage/body_step.rs",
+    "proof::body_step::key_byte": "rust/crates/unit-store/src/lineage/body_step.rs",
     "proof::column_table_step::captured_shape": "rust/crates/query-operators/src/column_table_step.rs",
     "proof::column_table_step::compatible": "rust/crates/query-operators/src/column_table_step.rs",
     "proof::column_table_step::field_reserve": "rust/crates/query-operators/src/column_table_step.rs",
@@ -663,14 +663,14 @@
       "defect": "Accepts a key with a suffix.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/body_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/body_step.rs",
           "find": "    length == 32\n",
           "replace": "    length >= 32\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/body_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/body_step.rs",
           "function": "key_width",
           "category": "postcondition not satisfied"
         }
@@ -680,14 +680,14 @@
       "defect": "Rejects nine.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/body_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/body_step.rs",
           "find": "    byte >= 48 && byte <= 57\n",
           "replace": "    byte >= 48 && byte < 57\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/body_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/body_step.rs",
           "function": "is_decimal",
           "category": "postcondition not satisfied"
         }
@@ -697,14 +697,14 @@
       "defect": "Accepts g as a hexadecimal letter.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/body_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/body_step.rs",
           "find": "    byte >= 97 && byte <= 102\n",
           "replace": "    byte >= 97 && byte <= 103\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/body_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/body_step.rs",
           "function": "is_letter",
           "category": "postcondition not satisfied"
         }
@@ -714,14 +714,14 @@
       "defect": "Decodes a as nine.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/body_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/body_step.rs",
           "find": "    if is_decimal(byte) { Some(byte - 48) }\n    else if is_letter(byte) { Some(byte - 87) }\n    else { None }\n",
           "replace": "    if is_decimal(byte) { Some(byte - 48) }\n    else if is_letter(byte) { Some(byte - 88) }\n    else { None }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/body_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/body_step.rs",
           "function": "nibble",
           "category": "postcondition not satisfied"
         }
@@ -731,14 +731,14 @@
       "defect": "Reverses the two digits of an octet.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/body_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/body_step.rs",
           "find": "    high * 16 + low\n",
           "replace": "    low * 16 + high\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/body_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/body_step.rs",
           "function": "combine",
           "category": "postcondition not satisfied"
         }
@@ -748,14 +748,14 @@
       "defect": "Maps invalid pairs to a zero byte.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/body_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/body_step.rs",
           "find": "    match (nibble(high), nibble(low)) {\n        (Some(h), Some(l)) => Some(combine(h, l)),\n        _ => None,\n    }\n",
           "replace": "    match (nibble(high), nibble(low)) {\n        (Some(h), Some(l)) => Some(combine(h, l)),\n        _ => Some(0),\n    }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/body_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/body_step.rs",
           "function": "octet",
           "category": "postcondition not satisfied"
         }
@@ -765,14 +765,14 @@
       "defect": "Overlaps adjacent pairs.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/body_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/body_step.rs",
           "find": "    index * 2\n",
           "replace": "    index\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/body_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/body_step.rs",
           "function": "pair_start",
           "category": "postcondition not satisfied"
         }
@@ -782,14 +782,14 @@
       "defect": "Reads the high digit twice.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/body_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/body_step.rs",
           "find": "    let start = pair_start(index);\n    octet(key[start], key[start + 1])\n",
           "replace": "    let start = pair_start(index);\n    octet(key[start], key[start])\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/body_step.rs",
+          "file": "rust/crates/unit-store/src/lineage/body_step.rs",
           "function": "key_byte",
           "category": "postcondition not satisfied"
         }
