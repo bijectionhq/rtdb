@@ -4080,6 +4080,7 @@
         "rtdb_adapter_server::cell::heads::route::pool_watch::pool_watch_step::head_cut": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
         "rtdb_adapter_server::cell::heads::route::pool_watch::pool_watch_step::head_progress": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
         "rtdb_adapter_server::cell::heads::route::pool_watch::pool_watch_step::held_version": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+        "rtdb_adapter_server::cell::heads::route::pool_watch::pool_watch_step::includes_database": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
         "rtdb_adapter_server::cell::heads::route::pool_watch::pool_watch_step::lifecycle": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
         "rtdb_adapter_server::cell::heads::route::pool_watch::pool_watch_step::needs_audience": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
         "rtdb_adapter_server::cell::heads::route::pool_watch::pool_watch_step::notify_due": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
@@ -5591,6 +5592,12 @@
           "file": "rust/crates/adapter-server/src/data/adapter_step.rs",
           "find": "    !local && !speculative && (counted || aggregate) && named",
           "replace": "    !local && !speculative && aggregate && named"
+        },
+        "poll_includes_a_different_database": {
+          "function": "rtdb_adapter_server::cell::heads::route::pool_watch::pool_watch_step::includes_database",
+          "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+          "find": "Some(id) => id == database }",
+          "replace": "Some(id) => id != database }"
         },
         "positive_page_without_seal": {
           "function": "rtdb_adapter_server::verbs::data::reply_step::needs_exact_seal",

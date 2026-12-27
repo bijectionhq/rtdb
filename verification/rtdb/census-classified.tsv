@@ -1305,6 +1305,7 @@ rust/crates/adapter-server/src/cell/heads/route/pool_envelope.rs	pool_envelope	s
 rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs	admit	shell	assembles directory feed fields and maps keeper results to wire answers
 rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs	advance_cursor	shell	authenticates the observed head, links one that head_advances names and takes its cut and its seal
 rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs	apply_feed_change	shell	passes over what reads_change and needs_audience leave out, advances the cursor and publishes the change under the rechecked capability
+rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs	apply_page_changes	shell	applies changes selected by includes_database and forwards the original spill index or the incomplete refusal
 rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs	birth_told	shell	opens the birth of a change that accepts_birth takes, with its version line
 rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs	cell_item_bytes_refusal	shell	assembles directory feed fields and maps keeper results to wire answers
 rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs	check_transport	shell	maps the transport limit and first-item verdict to a feed refusal
@@ -1337,6 +1338,8 @@ rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs	position_bytes	she
 rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs	proves_lost	shell	compares the proof of a loss with its cut
 rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs	publish	shell	puts one change on the page under the rechecked capability and passes the page verdict to notify_due
 rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs	push	shell	accounts for replaced lifecycle fields and delegates page admission to room
+rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs	read_applied	shell	looks up the tail once under sample_tail and retain_sample and passes the fixed start to read_sampled
+rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs	read_sampled	shell	reads the same position again with retry_limit on a spill and returns the feed coordinates only for a complete page
 rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs	reads_change	shell	asks whether the change lies in the intervals and the capability reads it
 rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs	release_directory	shell	assembles directory feed fields and maps keeper results to wire answers
 rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs	release_feed	shell	passes the call on with its own arguments

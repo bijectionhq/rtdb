@@ -114,4 +114,10 @@ theorem follow_is_reported (held entry : Nat) (rest : List Nat) :
 #print axioms follow_is_reported
 #print axioms opening_reaches
 
+theorem link_includes_database (selected : Option Nat) (database : Nat) :
+    includes_database selected database ↔ RTDB.Read.WatchOpening.includesDatabase selected database := by
+  cases selected <;> simp [includes_database, RTDB.Read.WatchOpening.includesDatabase]
+
+#print axioms link_includes_database
+
 end RTDB.Link.watch_opening

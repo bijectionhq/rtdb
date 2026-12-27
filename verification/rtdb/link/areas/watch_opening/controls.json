@@ -1,5 +1,12 @@
 [
   {
+    "name": "poll_omits_pool_changes",
+    "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+    "find": "out == (selected == None || selected == Some(database))",
+    "replace": "out == (selected == Some(database))",
+    "theorem": "link_includes_database"
+  },
+  {
     "name": "a_cursor_uses_another_scope",
     "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
     "find": "cell && pool && scope_id && cut_id && epoch > 0",

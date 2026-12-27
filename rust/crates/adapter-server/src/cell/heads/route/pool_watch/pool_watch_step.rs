@@ -496,3 +496,12 @@ mod tests {
         }
     }
 }
+
+/// A pool poll takes every database. A subscription takes only its own.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (selected == None || selected == Some(database)),
+))]
+// lean-link: watch_opening = RTDB.Read.WatchOpening.includesDatabase
+pub(super) fn includes_database(selected: Option<u128>, database: u128) -> bool {
+    match selected { None => true, Some(id) => id == database }
+}

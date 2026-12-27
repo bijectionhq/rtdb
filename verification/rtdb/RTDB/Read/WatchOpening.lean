@@ -206,4 +206,11 @@ theorem feed_alone_misses_a_commit :
     obtain ⟨position, reported, _⟩ := covers 1 rfl Nat.zero_lt_one
     simp [follow] at reported
 
+def includesDatabase (selected : Option Nat) (database : Nat) : Prop :=
+  selected = none ∨ selected = some database
+
+theorem subscription_isolates_database {selected database : Nat}
+    (taken : includesDatabase (some selected) database) : selected = database := by
+  simpa [includesDatabase] using taken
+
 end RTDB.Read.WatchOpening

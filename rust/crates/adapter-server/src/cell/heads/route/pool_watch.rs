@@ -313,28 +313,16 @@ impl PoolWatch {
         } else {
             start
         };
+        self.read_sampled(read, start).await
+    }
+
+    async fn read_sampled(&self, read: &FeedRead<'_>, start: Option<&FeedPosition>) -> Reply<AppliedPage> {
         let from = start.cloned();
         let mut limit = PER_SOURCE;
         loop {
             let page = read.feed.read_page(read.reader.ranges, start, limit).await.map_err(feed_poll_refusal)?;
             let mut changes = PageChanges::default();
-            let mut full_at = None;
-            for (index, change) in page.changes.iter().enumerate() {
-                if read.database.is_some_and(|db| db != change.db.db) {
-                    continue;
-                }
-                match self
-                    .apply_feed_change(&read.reader, change, None, read.cursors, &mut changes)
-                    .await?
-                {
-                    Applied::Consumed => {}
-                    Applied::AwaitingPredecessor => return Err(incomplete()),
-                    Applied::PageFull => {
-                        full_at = Some(index);
-                        break;
-                    }
-                }
-            }
+            let full_at = self.apply_page_changes(read, &page.changes, &mut changes).await?;
             let Some(index) = full_at else {
                 return Ok(AppliedPage {
                     changes,
@@ -348,6 +336,24 @@ impl PoolWatch {
             debug_assert!(index > 0 && index < limit);
             limit = pool_watch_step::retry_limit(index, limit).ok_or_else(incomplete)?;
         }
+    }
+
+    /// Return the original page index of the first spill, counting even changes outside the subscription.
+    async fn apply_page_changes(
+        &self, read: &FeedRead<'_>, page: &[FeedChange], changes: &mut PageChanges,
+    ) -> Reply<Option<usize>> {
+        let selected = read.database.map(|id| id.as_u128());
+        for (index, change) in page.iter().enumerate() {
+            if !pool_watch_step::includes_database(selected, change.db.db.as_u128()) {
+                continue;
+            }
+            match self.apply_feed_change(&read.reader, change, None, read.cursors, changes).await? {
+                Applied::Consumed => {}
+                Applied::AwaitingPredecessor => return Err(incomplete()),
+                Applied::PageFull => return Ok(Some(index)),
+            }
+        }
+        Ok(None)
     }
 
     fn poll_interval<'a>(
@@ -1176,6 +1182,14 @@ mod page_changes_tests {
             let sent = proto::PoolWatchLifecycle::decode(event.encode_to_vec().as_slice()).unwrap();
             assert_eq!((sent.kind(), sent.detail), (kind, None));
         }
+    }
+
+    #[test]
+    fn only_a_database_subscription_filters_the_feed() {
+        use super::pool_watch_step::includes_database;
+        assert!(includes_database(None, 1));
+        assert!(includes_database(Some(1), 1));
+        assert!(!includes_database(Some(1), (1u128 << 96) | 1));
     }
 
     #[test]
