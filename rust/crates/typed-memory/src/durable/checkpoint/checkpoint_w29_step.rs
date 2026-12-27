@@ -1,4 +1,4 @@
-//! When a mirrored session owes a rotation, and when a probed collection is worth its WAL entry.
+//! When an installed session owes a rotation, and when a probed collection is worth its WAL entry.
 //!
 //! `verification/verus/w29_c11_steps` mounts this file.
 

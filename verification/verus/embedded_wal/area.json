@@ -1,5 +1,5 @@
 {
-  "summary": "A single-writer journal answers only after syncing each possible recovery file. An uncertain write stops the owner.",
+  "summary": "A single writer releases replies after the keeper holds every decision in the group. A checkpoint retires only a held prefix. An uncertain write stops the owner.",
   "caller_sources": ["rust/crates/typed-memory/src/durable.rs", "rust/crates/typed-memory/src/durable/checkpoint.rs", "rust/crates/typed-memory/src/durable/writer.rs", "rust/crates/typed-memory/src/durable/local.rs", "rust/crates/typed-memory/src/durable/local/family.rs", "rust/crates/typed-memory/src/durable/local/family/journal.rs", "rust/crates/typed-memory/src/durable/local/family/delta.rs", "rust/crates/typed-memory/src/durable/local/family/manifest.rs", "rust/crates/typed-memory/src/durable/local/family/manifest/tree.rs", "rust/crates/typed-memory/src/memory/controls.rs"],
   "flags": [
     "--no-external-by-default",
@@ -21,7 +21,7 @@
   "required_functions": {
     "proof::local_step::may_answer": "rust/crates/typed-memory/src/durable/local_step.rs",
     "proof::laws::local_reply_after_turn": "verification/verus/embedded_wal/laws.rs",
-    "proof::laws::local_reply_after_switch": "verification/verus/embedded_wal/laws.rs",
+    "proof::laws::captured_prefix_retains_suffix": "verification/verus/embedded_wal/laws.rs",
     "proof::family_step::begin_family": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
     "proof::family_step::journal_generation": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
     "proof::family_step::receipt_due": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
@@ -49,10 +49,7 @@
     "proof::checkpoint_step::standalone_key": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs",
     "proof::checkpoint_step::capture_ready": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs",
     "proof::laws::capture_preserves_interval": "verification/verus/embedded_wal/laws.rs",
-    "proof::checkpoint_step::may_install": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs",
-    "proof::checkpoint_step::switches": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs",
-    "proof::checkpoint_step::must_stop": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs",
-    "proof::checkpoint_step::covered": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs",
+    "proof::checkpoint_step::covers_prefix": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs",
     "proof::control_step::advances_clock": "rust/crates/typed-memory/src/memory/control_step.rs",
     "proof::clock_step::clock_move": "rust/crates/typed-memory/src/memory/clock_step.rs",
     "proof::clock_step::register_of_clock": "rust/crates/typed-memory/src/memory/clock_step.rs",
@@ -67,22 +64,13 @@
     "proof::control_step::register_head": "rust/crates/typed-memory/src/memory/control_step.rs",
     "proof::control_step::register_motion": "rust/crates/typed-memory/src/memory/control_step.rs",
     "proof::laws::same_collection_on_older_checkpoint": "verification/verus/embedded_wal/laws.rs",
-    "proof::laws::replay_advances_once": "verification/verus/embedded_wal/laws.rs",
-    "proof::laws::live_suffix_never_reenters_prefix": "verification/verus/embedded_wal/laws.rs",
-    "proof::laws::sequence_read_stays_in_frame": "verification/verus/embedded_wal/laws.rs",
     "proof::wal::same_database": "rust/crates/typed-memory/src/durable/wal.rs",
     "proof::wal::local_checkpoint": "rust/crates/typed-memory/src/durable/wal.rs",
     "proof::wal::stamp_matches": "rust/crates/typed-memory/src/durable/wal.rs",
-    "proof::wal::read_width": "rust/crates/typed-memory/src/durable/wal.rs",
-    "proof::wal::frame_end": "rust/crates/typed-memory/src/durable/wal.rs",
-    "proof::wal::covered": "rust/crates/typed-memory/src/durable/wal.rs",
-    "proof::wal::chain": "rust/crates/typed-memory/src/durable/wal.rs",
-    "proof::wal::recovered_sequence": "rust/crates/typed-memory/src/durable/wal.rs",
     "proof::wal::Log::opened": "rust/crates/typed-memory/src/durable/wal.rs",
     "proof::wal::Log::sequence": "rust/crates/typed-memory/src/durable/wal.rs",
     "proof::wal::Log::stopped": "rust/crates/typed-memory/src/durable/wal.rs",
     "proof::wal::Log::next": "rust/crates/typed-memory/src/durable/wal.rs",
-    "proof::wal::Log::mirrored": "rust/crates/typed-memory/src/durable/wal.rs",
     "proof::wal::Log::idle": "rust/crates/typed-memory/src/durable/wal.rs",
     "proof::wal::Log::stop": "rust/crates/typed-memory/src/durable/wal.rs",
     "proof::wal::Log::record": "rust/crates/typed-memory/src/durable/wal.rs",
@@ -90,11 +78,7 @@
     "proof::wal::Log::between_turns": "rust/crates/typed-memory/src/durable/wal.rs",
     "proof::wal::Log::finish_turn": "rust/crates/typed-memory/src/durable/wal.rs",
     "proof::wal::Log::flush": "rust/crates/typed-memory/src/durable/wal.rs",
-    "proof::wal::Log::write_out": "rust/crates/typed-memory/src/durable/wal.rs",
-    "proof::wal::Log::mirror_to": "rust/crates/typed-memory/src/durable/wal.rs",
-    "proof::wal::Log::end_mirror": "rust/crates/typed-memory/src/durable/wal.rs",
-    "proof::wal::Log::complete_publication": "rust/crates/typed-memory/src/durable/wal.rs",
-    "proof::wal::write_synced": "rust/crates/typed-memory/src/durable/wal.rs"
+    "proof::wal::Log::write_out": "rust/crates/typed-memory/src/durable/wal.rs"
   },
   "controls": {
     "drop_last_permitted_turn": {
@@ -237,20 +221,15 @@
       "mutate": [{"file": "rust/crates/typed-memory/src/memory/control_step.rs", "find": "previous < u64::MAX && previous + 1 == current", "replace": "previous < current"}],
       "expect": [{"file": "rust/crates/typed-memory/src/memory/control_step.rs", "function": "register_motion", "category": "postcondition not satisfied"}]
     },
-    "uncertain_rename_answers": {
-      "defect": "The writer keeps serving after publication may have replaced the recovery file.",
-      "mutate": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "find": "if checkpoint_step::must_stop(publication, self.end_mirror(switch)) {", "replace": "if !self.end_mirror(switch) {"}],
-      "expect": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "function": "complete_publication", "category": "postcondition not satisfied"}]
+    "unheld_checkpoint": {
+      "defect": "The writer checkpoints decisions the keeper has not accepted.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs", "find": "    previous <= captured && captured <= accepted && accepted == keeper_end", "replace": "    previous <= captured && captured <= accepted"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs", "function": "covers_prefix", "category": "postcondition not satisfied"}]
     },
-    "cancelled_rotation_advances_checkpoint": {
-      "defect": "A failed copy retires decisions that still belong to the primary file.",
-      "mutate": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "find": "Some((checkpoint_step::covered(publication, previous, captured), retired))", "replace": "Some((captured, retired))"}],
-      "expect": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "function": "complete_publication", "category": "postcondition not satisfied"}]
-    },
-    "failed_copy_retires_erases": {
-      "defect": "A cancelled copy clears captured erases while the previous checkpoint is still installed.",
-      "mutate": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "find": "let retired = if matches!(publication, Publication::Settled) { eligible } else { Vec::new() };", "replace": "let retired = eligible;"}],
-      "expect": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "function": "complete_publication", "category": "postcondition not satisfied"}]
+    "regressing_checkpoint": {
+      "defect": "A checkpoint discards a previously covered prefix.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs", "find": "    previous <= captured && captured <= accepted && accepted == keeper_end", "replace": "    captured <= accepted && accepted == keeper_end"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs", "function": "covers_prefix", "category": "postcondition not satisfied"}]
     },
     "checkpoint_with_an_unrecorded_clock": {
       "defect": "A settled log permits rotation while a clock has yet to reach the journal.",
@@ -292,36 +271,6 @@
       "mutate": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "find": "position == expected_position && same_image", "replace": "same_image"}],
       "expect": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "function": "stamp_matches", "category": "postcondition not satisfied"}]
     },
-    "drop_last_complete_decision": {
-      "defect": "A complete decision ending at EOF is thrown away as a torn tail.",
-      "mutate": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "find": "size > length - payload", "replace": "size >= length - payload"}],
-      "expect": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "function": "frame_end", "category": "postcondition not satisfied"}]
-    },
-    "read_across_frame": {
-      "defect": "The last scratch read consumes bytes of the next frame.",
-      "mutate": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "find": "if remaining < capacity { remaining }", "replace": "if remaining > capacity { remaining }"}],
-      "expect": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "function": "read_width", "category": "postcondition not satisfied"}]
-    },
-    "reapply_checkpoint": {
-      "defect": "The decision at the checkpoint is replayed.",
-      "mutate": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "find": "    number <= checkpoint\n}", "replace": "    number < checkpoint\n}"}],
-      "expect": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "function": "covered", "category": "postcondition not satisfied"}]
-    },
-    "allow_chain_gaps": {
-      "defect": "The reader skips a decision in the middle of the file.",
-      "mutate": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "find": "number == prior + 1", "replace": "number >= prior + 1"}],
-      "expect": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "function": "chain", "category": "postcondition not satisfied"}]
-    },
-    "reject_rotated_successor": {
-      "defect": "The first decision after rotation is rejected.",
-      "mutate": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "find": "number > checkpoint + 1", "replace": "number >= checkpoint + 1"}],
-      "expect": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "function": "chain", "category": "postcondition not satisfied"}]
-    },
-    "rewind_to_covered_tail": {
-      "defect": "A covered WAL tail rolls back the checkpoint sequence.",
-      "mutate": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "find": "Some(last) if last > checkpoint => last,", "replace": "Some(last) => last,"}],
-      "expect": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "function": "recovered_sequence", "category": "postcondition not satisfied"}]
-    },
     "opened_in_group": {
       "defect": "The first decision waits for a group nobody began.",
       "mutate": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "find": "grouping: false,", "replace": "grouping: true,"}],
@@ -342,59 +291,10 @@
       "mutate": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "find": "self.grouping = !self.failed;", "replace": "self.grouping = true;"}],
       "expect": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "function": "begin_group", "category": "postcondition not satisfied"}]
     },
-    "install_drops_group": {
-      "defect": "Installing a mirror abandons the current group.",
-      "mutate": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "find": "self.mirror = Some(mirror);\n    }", "replace": "self.mirror = Some(mirror);\n        self.grouping = false;\n    }"}],
-      "expect": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "function": "mirror_to", "category": "postcondition not satisfied"}]
-    },
-    "promote_wrong_file": {
-      "defect": "A cancelled mirror replaces the recovery stream.",
-      "mutate": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "find": "if switch {\n            self.file = mirror;", "replace": "if !switch {\n            self.file = mirror;"}],
-      "expect": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "function": "end_mirror", "category": "postcondition not satisfied"}]
-    },
-    "mirror_status_inverted": {
-      "defect": "The caller sees a single recovery file while mirroring is active.",
-      "mutate": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "find": "        self.mirror.is_some()\n    }", "replace": "        self.mirror.is_none()\n    }"}],
-      "expect": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "function": "mirrored", "category": "postcondition not satisfied"}]
-    },
-    "absent_mirror_reported_as_ended": {
-      "defect": "Ending an absent mirror reports a successful switch.",
-      "mutate": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "find": "let Some(mirror) = self.mirror.take() else { return false };", "replace": "let Some(mirror) = self.mirror.take() else { return true };"}],
-      "expect": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "function": "end_mirror", "category": "postcondition not satisfied"}]
-    },
-    "failed_sync_answers": {
-      "defect": "A decision is answered although the barrier of the file failed.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/wal.rs",
-          "find": "        if let Err(error) = self.file.barrier() {\n            return Err(Stop::File(error));\n        }\n",
-          "replace": "        let _ = self.file.barrier();\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/wal.rs",
-          "function": "write_out",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "mirror_not_synced": {
-      "defect": "A decision is answered before the mirror, which can become the WAL, holds it.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/wal.rs",
-          "find": "        Ok(()) => file.barrier(),\n",
-          "replace": "        Ok(()) => Ok(()),\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/wal.rs",
-          "function": "write_synced",
-          "category": "postcondition not satisfied"
-        }
-      ]
+    "failed_append_answers": {
+      "defect": "The writer replies despite failed acceptance of the group.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "find": "if let Err(error) = self.file.append(self.sequence, self.buffer.as_slice()) {\n            return Err(Stop::File(error));\n        }", "replace": "let _ = self.file.append(self.sequence, self.buffer.as_slice());"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "function": "write_out", "category": "postcondition not satisfied"}]
     },
     "uncertain_write_goes_on": {
       "defect": "The log goes on after a write that may have been lost.",
@@ -448,8 +348,8 @@
       ]
     },
     "never_idle": {
-      "defect": "A settled single-file log refuses every checkpoint.",
-      "mutate": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "find": "let idle = !self.failed && !self.grouping && self.mirror.is_none() && self.buffer.is_empty();", "replace": "let idle = false;"}],
+      "defect": "A settled journal refuses every checkpoint.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "find": "let idle = !self.failed && !self.grouping && self.buffer.is_empty();", "replace": "let idle = false;"}],
       "expect": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "function": "idle", "category": "postcondition not satisfied"}]
     },
     "capture_with_a_full_buffer": {
@@ -457,8 +357,8 @@
       "mutate": [
         {
           "file": "rust/crates/typed-memory/src/durable/wal.rs",
-          "find": "self.mirror.is_none() && self.buffer.is_empty();",
-          "replace": "self.mirror.is_none();"
+          "find": "!self.grouping && self.buffer.is_empty();",
+          "replace": "!self.grouping;"
         }
       ],
       "expect": [

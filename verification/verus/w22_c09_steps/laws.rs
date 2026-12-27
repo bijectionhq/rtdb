@@ -142,21 +142,10 @@ fn what_was_told_is_read(sequence: u64) {
     assert(restored == sequence);
 }
 
-fn only_a_settled_switch_goes_on(
-    phase: checkpoint_step::Publication, mirrored: bool, previous: u64, captured: u64,
-) {
-    let may_install = checkpoint_step::may_install(phase);
-    let switch = checkpoint_step::switches(phase);
-    let stop = checkpoint_step::must_stop(phase, mirrored);
-    let checkpoint = checkpoint_step::covered(phase, previous, captured);
-    assert(may_install == !switch);
-    assert((switch && !stop) == (mirrored && phase is Settled));
-    if switch && !stop {
-        assert(checkpoint == captured);
-    }
-    if !switch {
-        assert(checkpoint == previous);
-    }
+fn coverage_requires_held_decisions(previous: u64, captured: u64, accepted: u64, keeper_end: u64) {
+    let ready = checkpoint_step::covers_prefix(previous, captured, accepted, keeper_end);
+    assert(previous > captured || accepted < captured || keeper_end != accepted ==> !ready);
+    assert(previous <= captured && captured <= accepted && keeper_end == accepted ==> ready);
 }
 
 }

@@ -120,19 +120,15 @@ fn local_reply_after_turn<F: wal::Medium>(input: wal::Log<F>, clock: Option<Vec<
     assert(ready ==> clock is None && log.answered());
 }
 
-/// A possible rename and a live local reader together require a settled mirror.
-fn local_reply_after_switch<F: wal::Medium>(input: wal::Log<F>, phase: crate::checkpoint_step::Publication,
-    previous: u64, captured: u64)
-    requires input.wf(),
-{
-    let mut log = input;
-    let mirrored = log.mirrored();
-    let switch = crate::checkpoint_step::switches(phase);
-    let published = log.complete_publication(phase, previous, captured, Vec::<u64>::new());
-    let stopped = log.stopped();
-    let ready = crate::local_step::may_answer(Some(stopped));
-    assert(switch && ready ==> mirrored && phase is Settled);
-    assert(switch && ready ==> (published matches Some((at, _)) && at == captured));
+/// Every decision accepted during capture belongs to the replay suffix.
+fn captured_prefix_retains_suffix(previous: u64, captured: u64, accepted: u64, keeper_end: u64, number: u64) {
+    let ready = crate::checkpoint_step::covers_prefix(previous, captured, accepted, keeper_end);
+    if ready {
+        assert(previous <= captured && captured <= keeper_end);
+        assert((captured < number && number <= accepted) == (captured < number && number <= keeper_end));
+        assert((previous < number && number <= accepted) ==
+            ((previous < number && number <= captured) || (captured < number && number <= keeper_end)));
+    }
 }
 
 /// Every attempted write fences a second attempt, even before encoding succeeds.
@@ -156,49 +152,6 @@ fn same_collection_on_older_checkpoint(older: u64, retained: u64, recorded: u64,
     if let Some(target) = live {
         assert(replay == Some(target));
         assert(recorded <= target && requested <= target && target <= head);
-    }
-}
-
-/// Each continuous frame either belongs to the checkpoint or advances the
-/// recovered sequence by exactly one. This includes the first frame after rotation.
-fn replay_advances_once(previous: Option<u64>, number: u64, checkpoint: u64) {
-    let before = wal::recovered_sequence(previous, checkpoint);
-    let chain = wal::chain(previous, number, checkpoint);
-    let covered = wal::covered(number, checkpoint);
-    let after = wal::recovered_sequence(Some(number), checkpoint);
-    if let wal::Chain::Continuous = chain {
-        if covered {
-            assert(before == checkpoint && after == before);
-        } else {
-            assert(after == number && after as int == before as int + 1);
-        }
-    }
-}
-
-/// Once the first live frame is reached, replay cannot discard any more
-/// bytes as checkpointed, including when the preceding number exhausted u64.
-fn live_suffix_never_reenters_prefix(prior: u64, number: u64, checkpoint: u64) {
-    let earlier = wal::covered(prior, checkpoint);
-    let later = wal::covered(number, checkpoint);
-    let chain = wal::chain(Some(prior), number, checkpoint);
-    if !earlier && later {
-        assert(chain is Noncontiguous);
-    }
-    if prior == u64::MAX {
-        assert(chain is Noncontiguous);
-    }
-}
-
-/// A complete frame has room for a sequence precisely when the bounded
-/// sequence read consumes all eight bytes. No short frame reads into its successor.
-fn sequence_read_stays_in_frame(payload: u64, size: u64, length: u64) {
-    let end = wal::frame_end(payload, size, length);
-    if let Some(limit) = end {
-        let width = wal::read_width(size, 8);
-        assert(payload as int + width as int <= limit);
-        assert((width == 8) == (payload as int + 8 <= limit));
-        let remaining = size - width;
-        assert(payload as int + width as int + remaining as int == limit);
     }
 }
 

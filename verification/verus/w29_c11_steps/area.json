@@ -1,5 +1,5 @@
 {
-  "summary": "Pure decisions of commit proofs, mirrored rotations, move admission and parallel decision waves.",
+  "summary": "Pure decisions of commit proofs, checkpoint rotations, move admission and parallel decision waves.",
   "caller_sources": [
     "rust/crates/cell/src/lifecycle/seats/movement.rs",
     "rust/crates/history/src/commit_proof.rs",

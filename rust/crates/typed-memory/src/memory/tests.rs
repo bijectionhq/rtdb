@@ -15861,6 +15861,9 @@ fn a_family_receipt_interrupted_after_keeper_retirement_uses_the_recovery_barrie
     let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
     let id = [1; 16];
     let mut store = LocalFamily::create(rtdb_embedded::Directory::new(&path), id, &[7; 32], || panic!("empty directory"))?;
+    let ledger_extent = |state: &crate::durable::FamilyState| {
+        state.families.journal_controls(&[&state.members[&id]], &mut BTreeMap::new()).unwrap().len()
+    };
     let mut erased = None;
     let offline = path.with_extension("offline");
     let interrupted = store.transaction(|| {
@@ -15875,10 +15878,10 @@ fn a_family_receipt_interrupted_after_keeper_retirement_uses_the_recovery_barrie
         db.reclaim(db.cut().basis.version()).map_err(io::Error::other)?;
         state.families.register_root(&db, None).map_err(io::Error::other)?;
         state.members.insert(id, db);
-        erased = Some(erasures[0]);
+        erased = Some((erasures[0], ledger_extent(state)));
         Ok(())
     });
-    let erase = erased.unwrap();
+    let (erase, admitted) = erased.unwrap();
     assert!(interrupted.is_err());
     assert!(store.erase_status(id, &erase).is_err());
     drop(store);
@@ -15886,6 +15889,7 @@ fn a_family_receipt_interrupted_after_keeper_retirement_uses_the_recovery_barrie
     let store = LocalFamily::open(rtdb_embedded::Directory::new(&path), id, &[7; 32], || Timestamp(900))?;
     let receipt = store.erase_status(id, &erase)?;
     assert!(matches!(&receipt, ErasureState::Purged { observed: Timestamp(900), .. }));
+    assert_eq!(store.observe(ledger_extent)?, admitted, "recovery must fit the exact pre-retirement budget");
     let seq = store.sequence();
     drop(store);
     let reopened = LocalFamily::open(rtdb_embedded::Directory::new(&path), id, &[7; 32], || panic!("already settled"))?;

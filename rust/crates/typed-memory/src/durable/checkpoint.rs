@@ -1,11 +1,12 @@
 //! A checkpoint owns the sequence it covers. A host may attach installation metadata
 //! and copy the retained history without blocking subsequent decisions.
+use rtdb_effects::journal::{Journal, JournalDirectory, Kind};
 use std::{io, num::NonZeroU64, sync::Arc};
 use crate::memory::{MemoryDatabase, RetentionPolicy, family::{WriterImage, WriterMode}};
 use rtdb_value::{codec::CanonicalCodec, coord::TimedCut, timestamp::Timestamp};
 use super::{
-    Checkpoint, Directory, DurableSession, Recovery, checkpoint_step::{self, Publication}, invalid, stored::CheckpointSequence,
-    wal::{self, Medium},
+    Checkpoint, DurableSession, Recovery, checkpoint_step, invalid, stored::CheckpointSequence,
+    wal, local::{self, KeeperMedium},
 };
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -54,104 +55,113 @@ impl<'a> Restored<'a> {
     }
 }
 
-fn save(
-    directory: &impl Directory, format: &[u8; 8], database: [u8; 16], host_key: [u8; 32],
-    sequence: u64, host: &[u8], image: &[u8],
-) -> io::Result<()> {
+fn encode(
+    format: &[u8; 8], database: [u8; 16], host_key: [u8; 32], sequence: u64, host: &[u8], image: &[u8],
+) -> io::Result<Vec<u8>> {
     let mut metadata = rtdb_value::codec::image(&CheckpointSequence { sequence: checkpoint_step::stamped(sequence) });
     metadata.extend_from_slice(host);
-    directory.install(format, Checkpoint { database, host_key, metadata: &metadata, image })
+    let mut bytes = Vec::new();
+    Checkpoint { database, host_key, metadata: &metadata, image }.write(format, &mut bytes)?;
+    Ok(bytes)
 }
 
 pub(super) fn snapshot_bytes(format: &[u8; 8], database: &MemoryDatabase, sequence: u64) -> io::Result<Vec<u8>> {
     let image = database.export_full_snapshot_bytes().map_err(io::Error::other)?;
-    let metadata = rtdb_value::codec::image(&CheckpointSequence { sequence: checkpoint_step::stamped(sequence) });
-    let mut bytes = Vec::new();
-    Checkpoint {
-        database: database.cut().basis.database_id(), host_key: checkpoint_step::standalone_key(),
-        metadata: &metadata, image: &image,
-    }.write(format, &mut bytes)?;
-    Ok(bytes)
+    encode(format, database.cut().basis.database_id(), checkpoint_step::standalone_key(), sequence, &[], &image)
 }
 
-/// Initialize only after the installation has acquired exclusive ownership and checked for missing files.
-pub fn initialize(
-    directory: &impl MirrorDirectory, format: &[u8; 8], id: [u8; 16], host_key: [u8; 32], host: &[u8],
-) -> io::Result<()> {
-    // Sequence zero may only name a fresh root in the locked directory.
-    match directory.read_checkpoint() {
-        Ok(_) => return Err(invalid("checkpoint already exists")),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-        Err(error) => return Err(error),
-    }
-    require!(directory.open_wal()?.1 == 0, "cannot initialize over a nonempty WAL");
-    let mut root = MemoryDatabase::create(id, host_key);
-    root.publication = crate::memory::family::Publication::from_image(Some(WriterImage::first_epoch()));
-    let image = root.export_full_snapshot_bytes().map_err(io::Error::other)?;
-    save(directory, format, id, host_key, 0, host, &image)
+/// A single registered database with an opaque host projection.
+pub struct Installation {
+    journal: Box<dyn Journal>,
+    id: [u8; 16],
+    format: [u8; 8],
 }
 
-/// Open an empty, synced mirror under the directory lock. Before a rename
-/// can take effect the medium must invoke `switching`, even when the rename itself fails.
-pub trait MirrorDirectory: Directory {
-    fn read_checkpoint(&self) -> io::Result<Vec<u8>>;
-    fn open_wal(&self) -> io::Result<(Self::File, u64)>;
-    fn open_mirror(&self) -> io::Result<Self::File>;
-    fn publish_mirror(&self, switching: impl FnOnce()) -> io::Result<()>;
-}
-
-/// The installation directory holds the exclusive lock. Every detached
-/// rotation retains that same lease, format and key until publication ends.
-pub struct Mirror<D> {
-    directory: D,
+pub struct Destination {
     format: [u8; 8],
     key: [u8; 32],
 }
 
-impl<D: MirrorDirectory> Mirror<D> {
-    /// Opening a directory is the only way to obtain its mirrored session.
-    /// The host checks and builds its projection before the first replay step.
-    pub fn open<T: Recovery>(
-        directory: D, format: &[u8; 8],
-        load: impl FnOnce(&MemoryDatabase, [u8; 32], &[u8]) -> Result<T, T::Error>,
+pub type InstalledSession = DurableSession<KeeperMedium, Destination>;
+
+impl Installation {
+    pub fn create(
+        dir: impl JournalDirectory, format: &[u8; 8], id: [u8; 16], wrapping: [u8; 32], host_key: [u8; 32], host: &[u8],
+    ) -> io::Result<Self> {
+        let mut root = MemoryDatabase::create(id, host_key);
+        root.publication = crate::memory::family::Publication::from_image(Some(WriterImage::first_epoch()));
+        let image = root.export_full_snapshot_bytes().map_err(io::Error::other)?;
+        let bytes = encode(format, id, host_key, 0, host, &image)?;
+        let journal = dir.create(Kind::Installation, id, wrapping, &bytes)?;
+        require!(journal.root() == (0, bytes.as_slice()) && journal.end() == 0, "wrong initial checkpoint");
+        Ok(Self { journal, id, format: *format })
+    }
+
+    pub fn open(dir: impl JournalDirectory, format: &[u8; 8], id: [u8; 16], wrapping: [u8; 32]) -> io::Result<Self> {
+        let journal = dir.open(Kind::Installation, id, wrapping)?;
+        Ok(Self { journal, id, format: *format })
+    }
+
+    pub fn recover<T: Recovery>(
+        self, load: impl FnOnce(&MemoryDatabase, [u8; 32], &[u8]) -> Result<T, T::Error>,
         now: impl FnOnce() -> Timestamp,
-    ) -> Result<(DurableSession<D::File, Arc<Self>>, T), T::Error> {
-        let bytes = directory.read_checkpoint()?;
-        let restored = Restored::read(format, &bytes, Opening::Installation)?;
-        let mut target = load(&restored.database, restored.host_key, restored.metadata)?;
-        let (file, length) = directory.open_wal()?;
-        let destination = Arc::new(Self { directory, format: *format, key: restored.host_key });
-        let writer = DurableSession::recover(
-            &destination.directory, file, length, restored.sequence, restored.database, Arc::clone(&destination), &mut target, now,
-        )?;
+    ) -> Result<(InstalledSession, T), T::Error> {
+        let Self { journal, id, format } = self;
+        let Restored { sequence, database, host_key, metadata } =
+            Restored::read(&format, journal.root().1, Opening::Installation)?;
+        require!(database.cut().basis.database_id() == id, "installation identity mismatch");
+        let mut target = load(&database, host_key, metadata)?;
+        let destination = Destination { format, key: host_key };
+        let writer = local::restore(journal, sequence, database, destination, &mut target, now)?;
         Ok((writer, target))
     }
 }
 
-/// Frozen database roots and WAL coverage from the same exclusive turn.
-pub struct Rotation<D> {
-    destination: Arc<Mirror<D>>,
+/// A detached copy has no publication authority. Only the original session
+/// can submit the encoded image, after checking the capture's identity.
+pub struct Rotation {
     identity: Arc<()>,
     cut: TimedCut,
     sequence: u64,
+    format: [u8; 8],
+    key: [u8; 32],
     snapshot: MemoryDatabase,
-    publication: Publication,
+    encoded: Option<Vec<u8>>,
     eligible: Vec<rtdb_value::coord::Version>,
 }
 
-impl<D: MirrorDirectory> Rotation<D> {
+impl Rotation {
     pub fn cut(&self) -> TimedCut { self.cut }
 
-    /// Run outside the writer turn. The original log and mirror both keep accepting decisions
-    /// until finish_rotation runs under the lock, including across the directory sync.
-    pub fn install(&mut self, host: &[u8]) -> io::Result<()> {
+    pub fn encode(&mut self, host: &[u8]) -> io::Result<()> {
         require!(Arc::strong_count(&self.identity) == 2, "checkpoint session closed");
-        require!(checkpoint_step::may_install(self.publication), "checkpoint already published");
+        require!(self.encoded.is_none(), "checkpoint already encoded");
         let image = self.snapshot.export_full_snapshot_bytes().map_err(io::Error::other)?;
-        let Mirror { directory, format, key } = &*self.destination;
-        save(directory, format, self.cut.basis.database_id(), *key, self.sequence, host, &image)?;
-        directory.publish_mirror(|| self.publication = Publication::Uncertain)?;
-        self.publication = Publication::Settled;
+        self.encoded = Some(encode(&self.format, self.cut.basis.database_id(), self.key, self.sequence, host, &image)?);
+        Ok(())
+    }
+}
+
+impl<D> DurableSession<KeeperMedium, D> {
+    pub fn settle_commit(&self, expected: super::Expectation) -> io::Result<super::Settlement> {
+        self.log.file.0.settle(expected)
+    }
+
+    fn publish_prefix(&mut self, through: u64, image: &[u8]) -> io::Result<()> {
+        if !checkpoint_step::covers_prefix(self.checkpoint, through, self.sequence(), self.log.file.0.end()) {
+            self.stop();
+            return Err(invalid("keeper checkpoint coverage mismatch"));
+        }
+        // An oversized image was never offered. The original root and
+        // suffix are intact, so collection can reduce the next capture.
+        if image.len() > self.log.file.0.object_limit() {
+            return Err(io::ErrorKind::FileTooLarge.into());
+        }
+        if let Err(error) = self.log.file.0.checkpoint(through, image) {
+            self.stop();
+            return Err(error);
+        }
+        self.checkpoint = through;
         Ok(())
     }
 }
@@ -161,20 +171,15 @@ impl DurableSession<super::local::KeeperMedium> {
     pub(super) fn checkpoint(&mut self, format: &[u8; 8], now: impl FnOnce() -> Timestamp) -> io::Result<()> {
         require!(self.idle(), "checkpoint requires an idle writer");
         let sequence = self.sequence();
-        require!(self.log.file.0.end() == sequence, "keeper checkpoint coverage mismatch");
         let settled: Vec<_> = self.checkpointable_erases().collect();
         let image = snapshot_bytes(format, &self.database, sequence)?;
-        if let Err(error) = self.log.file.0.checkpoint(&image) {
-            self.stop();
-            return Err(error);
-        }
+        self.publish_prefix(sequence, &image)?;
         self.replaced = self.database.cut().basis.version();
-        self.checkpoint = sequence;
         self.record_barrier(settled, now).map(drop)
     }
 }
 
-impl<F: Medium<Error = io::Error>, D: MirrorDirectory<File = F>> DurableSession<F, Arc<Mirror<D>>> {
+impl DurableSession<KeeperMedium, Destination> {
     /// Rotation can shorten the WAL or discharge a physical obligation.
     /// A retained key alone cannot be released by another identical copy.
     pub fn checkpoint_due(&self, wal_limit: NonZeroU64) -> io::Result<bool> {
@@ -204,7 +209,7 @@ impl<F: Medium<Error = io::Error>, D: MirrorDirectory<File = F>> DurableSession<
 
     /// Physical compaction freezes the exact retained observation interval,
     /// including unpinned cuts. No time, window or collection decision is made.
-    pub fn prepare_rotation(&mut self) -> io::Result<Rotation<D>> {
+    pub fn prepare_rotation(&mut self) -> io::Result<Rotation> {
         require!(self.idle(), "rotation requires an idle writer");
         let cut = self.database.cut();
         let snapshot = self.database.fork_snapshot();
@@ -213,29 +218,26 @@ impl<F: Medium<Error = io::Error>, D: MirrorDirectory<File = F>> DurableSession<
             snapshot.retained_floor().0, snapshot.cut().basis.position(),
         ), "checkpoint changed the retained interval");
         let identity = Arc::new(());
-        self.log.mirror_to(self.destination.directory.open_mirror()?);
         self.rotation = Some(Arc::clone(&identity));
         Ok(Rotation {
-            destination: Arc::clone(&self.destination), identity, cut, sequence: self.sequence(), snapshot, publication: Publication::Copying,
+            format: self.destination.format, key: self.destination.key, identity, cut, sequence: self.sequence(), snapshot, encoded: None,
             eligible: self.checkpointable_erases().collect(),
         })
     }
 
     /// Always called, including after a failure while copying the host projection.
     pub fn finish_rotation(
-        &mut self, rotation: Rotation<D>, now: impl FnOnce() -> Timestamp,
+        &mut self, rotation: Rotation, now: impl FnOnce() -> Timestamp,
     ) -> io::Result<()> {
         if self.stopped() || self.grouping() || !self.rotation.take().is_some_and(|id| Arc::ptr_eq(&id, &rotation.identity)) {
             self.stop();
             return Err(invalid("checkpoint belongs to another rotation"));
         }
-        let (checkpoint, retired) = self.log.complete_publication(
-            rotation.publication, self.checkpoint, rotation.sequence, rotation.eligible,
-        ).ok_or_else(|| io::Error::other("uncertain WAL replacement, reopen database"))?;
-        if matches!(rotation.publication, Publication::Settled) { self.replaced = rotation.cut.basis.version(); }
-        self.checkpoint = checkpoint;
-        // Decisions added during copying and keys released after capture still owe a replacement.
-        self.record_barrier(retired, now).map(drop)
+        let Some(image) = rotation.encoded else { return Ok(()) };
+        self.publish_prefix(rotation.sequence, &image)?;
+        self.replaced = rotation.cut.basis.version();
+        // Decisions accepted during encoding remain in the keeper suffix.
+        self.record_barrier(rotation.eligible, now).map(drop)
     }
 }
 

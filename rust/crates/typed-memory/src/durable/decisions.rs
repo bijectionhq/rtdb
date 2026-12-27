@@ -11,7 +11,7 @@ use logkeeper_durable::segment::{self, prefix};
 pub use logkeeper_durable::segment::Tail;
 use sha2::{Digest as _, Sha256};
 
-use super::{Stamp, invalid, local::family::delta, replay};
+use super::{Stamp, invalid, local::family::delta};
 
 /// The commitment of the next decided body, independent of file segmentation.
 pub fn successor(prior: Stamp, body: &[u8]) -> io::Result<Stamp> {
@@ -96,32 +96,26 @@ pub fn segment(
     Ok(bytes)
 }
 
-fn scan<E: From<io::Error>>(
-    input: impl Read,
-    length: u64,
-    seed: [u8; 32],
-    mut apply: impl FnMut(Stamp, &[u8]) -> Result<(), E>,
-) -> Result<(Stamp, u64), E> {
-    let mut stamp = initial(seed);
-    let recovered = replay::<E>(input, length, 0, |body| {
-        let next = successor(stamp, body)?;
-        apply(stamp, body)?;
-        stamp = next;
-        Ok(stamp)
-    })?;
-    Ok((stamp, recovered.live.end))
-}
-
 /// Replay an immutable extent. Apply only to scratch state and discard it
 /// on failure. The callback receives the predecessor for custody binding.
 pub fn read<E: From<io::Error>>(
-    input: impl Read,
-    length: u64,
+    mut input: impl Read,
+    mut length: u64,
     seed: [u8; 32],
-    apply: impl FnMut(Stamp, &[u8]) -> Result<(), E>,
+    mut apply: impl FnMut(Stamp, &[u8]) -> Result<(), E>,
 ) -> Result<Stamp, E> {
-    let (stamp, live) = scan(input, length, seed, apply)?;
-    require!(live == length, "torn decision segment");
+    let mut stamp = initial(seed);
+    let mut body = Vec::new();
+    while length != 0 {
+        let frame = segment::read(&mut input, length, None, &mut body)?
+            .ok_or_else(|| invalid("torn decision segment"))?;
+        let next = successor(stamp, &body)?;
+        require!(frame.sequence == next.position, "nonconsecutive decision segment");
+        super::require_stamped(next, frame.stamp)?;
+        apply(stamp, &body)?;
+        stamp = next;
+        length = length.checked_sub(frame.bytes).ok_or_else(|| invalid("invalid segment length"))?;
+    }
     Ok(stamp)
 }
 

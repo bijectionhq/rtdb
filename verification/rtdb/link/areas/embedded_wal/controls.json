@@ -308,32 +308,11 @@
     "theorem": "link_capture_ready"
   },
   {
-    "name": "install_after_rename",
+    "name": "permit_unheld_prefix",
     "file": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs",
-    "find": "out == (publication is Copying)",
-    "replace": "out == !(publication is Settled)",
-    "theorem": "link_may_install"
-  },
-  {
-    "name": "skip_the_uncertain_switch",
-    "file": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs",
-    "find": "out == !(publication is Copying)",
-    "replace": "out == (publication is Settled)",
-    "theorem": "link_switches"
-  },
-  {
-    "name": "continue_with_uncertain_rename",
-    "file": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs",
-    "find": "out == (!mirrored || publication is Uncertain)",
-    "replace": "out == !mirrored",
-    "theorem": "link_must_stop"
-  },
-  {
-    "name": "publish_without_settlement",
-    "file": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs",
-    "find": "if publication is Settled { captured } else { previous }",
-    "replace": "if publication is Copying { previous } else { captured }",
-    "theorem": "link_published_checkpoint"
+    "find": "out == (previous <= captured && captured <= accepted && accepted == keeper_end)",
+    "replace": "out == (previous <= captured && captured <= accepted)",
+    "theorem": "link_covers_prefix"
   },
   {
     "name": "replay_on_another_parent",
@@ -411,26 +390,5 @@
     "find": "trailing == 0 && retained <= recorded",
     "replace": "retained <= recorded",
     "theorem": "link_collection_fits"
-  },
-  {
-    "name": "replay_the_checkpoint",
-    "file": "rust/crates/typed-memory/src/durable/wal.rs",
-    "find": "out == (number <= checkpoint)",
-    "replace": "out == (number < checkpoint)",
-    "theorem": "link_covered"
-  },
-  {
-    "name": "permit_duplicate_sequence",
-    "file": "rust/crates/typed-memory/src/durable/wal.rs",
-    "find": "Some(prior) => number as nat == prior as nat + 1,",
-    "replace": "Some(prior) => number as nat == prior as nat,",
-    "theorem": "link_follows_frame"
-  },
-  {
-    "name": "forget_the_covered_head",
-    "file": "rust/crates/typed-memory/src/durable/wal.rs",
-    "find": "Some(prior) => if prior > checkpoint { prior } else { checkpoint },",
-    "replace": "Some(prior) => prior,",
-    "theorem": "link_recovered_sequence_spec"
   }
 ]

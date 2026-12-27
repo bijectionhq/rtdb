@@ -1,8 +1,8 @@
 # Embedded typed storage
 
-[RTDB embedded](../../rust/crates/embedded/src/lib.rs) binds standalone databases and families to Logkeeper's local client, keeper and register.
-The [storage chapter](storage.md) describes the installed profiles. The host-owned concurrent mirror and immutable archive profiles still use passive Logkeeper segments.
-The sections below set the wider target, including simulated media, pre-admission sizing and portable cut evidence.
+[RTDB embedded](../../rust/crates/embedded/src/lib.rs) binds standalone databases, registered installations and families to Logkeeper's local client, keeper and register.
+The [storage chapter](storage.md) describes the installed profiles. A registered database uses the same opaque journal for its checkpoint and uncovered decisions.
+The sections below set the wider target, including pre-admission sizing and portable cut evidence.
 The installed family profile admits 128 MiB images. The standalone keeper limits each stored object to 256 MiB.
 
 ## Composition and admission

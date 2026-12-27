@@ -86,6 +86,8 @@
 -- Each copy span addresses the predecessor record of the same kind, member and cut.
 -- An incomplete or divergent committed prefix prevents opening.
 -- The local profile bounds a reconstructed image at 128 MiB and a checkpoint suffix at 64 turns and 64 MiB.
+-- Admission charges every pending erase its full publication slot before the keeper can replace the prior root.
+-- Dating receipts after retirement or on recovery preserves the encoded extent even when the admitted family fills the image.
 -- Compaction preserves the selected sequence. Each new decision increases it once, including a decision without a head advance.
 -- A durable member retains its root, birth and token key. Every removed identity remains retired.
 -- A new erase, a retirement or a newly ready erasure forces replacement and retirement of the preceding root and suffix.
@@ -93,6 +95,9 @@
 -- Its scope and storage secret stand independently of a retired founder and of all member tokens.
 -- Opening an existing directory never creates it and never promotes a staging image, even if the published image is damaged.
 -- Observation of an installed family does not append or increment the durable generation.
+-- Cached answers hold a shared installation lock from generation validation through copy-out.
+-- Takeover and checkpoint retirement take this same lock exclusively. A mutating turn validates again before delivering an answer.
+-- A detached snapshot becomes the caller's independent copy when delivered.
 -- Mutable authority requires a single family publication even for a stationary edit and an uncertain response.
 -- A family reply requires durable keeper acceptance. Recovery finishes an interrupted full replacement before accepting another turn.
 -- The old image and covered objects must be retired before sampling an erasure witness.
@@ -124,8 +129,11 @@
 -- The live and recovering writer decode the same record and check the same position and ancestry.
 -- A clock may already have been folded for live admission. Recovery installs it before the other effects of its entry.
 -- Only a checkpoint serializes all retained history. Replaying a receipt alone consumes no WAL sequence.
--- A concurrent checkpoint mirrors every decision after its capture until the WAL name is durable.
--- An uncertain rename stops the writer even if the old and new WAL were both synced.
+-- An installation encodes a frozen prefix while later decisions enter the same keeper journal.
+-- Only the capturing writer can install that prefix and the keeper retains every later decision.
+-- An uncertain publication stops the writer until reopen.
+-- Settlement compares the original installation, operation position and digest.
+-- A checkpoint closes physical retries through its covered prefix. Expiry never proves exclusion.
 -- An incremental writer records clock advances even on turns that allocate no position.
 -- A clock decision retires exactly its listed receipts and installs any resulting register change at the recorded witness.
 -- A register decision binds the previous register, including stationary acknowledgements. A firing binds the affected slots.
@@ -138,7 +146,7 @@
 -- Named feed holds and releases survive both WAL reopen and checkpoint replacement before returning success.
 -- A local cursor acknowledgement changes its caller's handle only after durable acceptance.
 -- A due deadline firing survives recovery even when the head position stands still.
--- An embedded writer acknowledges a group only after both the active file and any recovery mirror have crossed their barriers.
+-- An embedded writer acknowledges a group only after the keeper holds every complete decision in order.
 -- A failed barrier stops that writer until a fresh opening and yields no completion.
 -- A pending reply belongs to exactly one writer opening and group even when several groups share the same WAL sequence.
 -- Every admitted answer, including a recorded refusal or retry, requires coverage through its observed sequence.

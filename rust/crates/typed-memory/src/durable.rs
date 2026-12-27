@@ -1,6 +1,6 @@
 //! Passive single-writer journal, shared by standalone and hosted-in-process databases.
 //! A sequence counts decisions, including decisions that leave the cut unchanged.
-use std::io::{self, Read, Write};
+use std::io::{self, Write};
 
 use logkeeper_durable::segment;
 pub use logkeeper_durable::segment::Stamp;
@@ -17,7 +17,7 @@ mod stored;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod wal;
 
-const HEADER: usize = segment::PREFIX - 8;
+
 
 fn invalid(message: &'static str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message)
@@ -32,7 +32,8 @@ macro_rules! require {
 mod checkpoint;
 pub mod archive;
 pub mod decisions;
-pub use checkpoint::{Mirror, MirrorDirectory, Rotation, initialize};
+pub use checkpoint::{Installation, InstalledSession, Rotation};
+pub use rtdb_effects::journal::{AnswerGuard, CommitError, Expectation, Settlement};
 use checkpoint::{Opening, Restored};
 mod writer;
 pub use writer::{
@@ -72,20 +73,9 @@ fn crc(seed: u32, bytes: &[u8]) -> u32 {
 impl<F: wal::Medium> wal::Log<F> {
     pub fn decide(&mut self, stamp: Stamp, body: &[u8]) -> Result<(), wal::Stop<F::Error>> {
         let header = segment::prefix(durable_w29_step::stated_sequence(self.next()), stamp, body);
-        self.record(&header, body)
-    }
-}
-
-pub struct Recovered {
-    pub live: std::ops::Range<u64>,
-    pub sequence: u64,
-}
-
-fn require_chained(previous: Option<u64>, number: u64, checkpoint: u64) -> io::Result<()> {
-    match wal::chain(previous, number, checkpoint) {
-        wal::Chain::Continuous => Ok(()),
-        wal::Chain::Noncontiguous => Err(invalid("noncontiguous WAL")),
-        wal::Chain::MissingPrefix => Err(invalid("missing WAL decisions")),
+        let mut record = header.to_vec();
+        record.extend_from_slice(body);
+        self.record(record)
     }
 }
 
@@ -95,43 +85,6 @@ fn require_stamped(stamp: Stamp, frame: Stamp) -> io::Result<()> {
         "divergent durable decision"
     );
     Ok(())
-}
-
-/// Decode only uncovered decisions. The callback computes the observed stamp
-/// independently. On any failure discard the entire candidate before serving.
-pub fn replay<E: From<io::Error>>(
-    mut wal: impl Read,
-    length: u64,
-    checkpoint: u64,
-    mut apply: impl FnMut(&[u8]) -> Result<Stamp, E>,
-) -> Result<Recovered, E> {
-    let mut live = 0..0;
-    let mut previous: Option<u64> = None;
-    let mut body = Vec::new();
-    // Under the directory lock the file length is fixed. Only a fragment
-    // at that boundary is torn. An earlier short read is an I/O failure.
-    while live.end < length {
-        let Some(frame) = segment::read(&mut wal, length - live.end, Some(checkpoint), &mut body)? else {
-            break;
-        };
-        // Reconcile the reader's extent with the locked file and the decoded
-        // live payload before projecting any decision into the database.
-        let end = wal::frame_end(live.end, frame.bytes, length)
-            .ok_or_else(|| invalid("segment extends beyond measured WAL"))?;
-        let size = frame.bytes.checked_sub(HEADER as u64).ok_or_else(|| invalid("short WAL frame"))?;
-        let width = wal::read_width(size, 8);
-        require!(width == 8, "missing WAL sequence");
-        let number = frame.sequence;
-        require_chained(previous, number, checkpoint)?;
-        previous = Some(number);
-        let covered = wal::covered(number, checkpoint);
-        live = durable_w29_step::live_start(covered, live.start, end)..end;
-        if !covered {
-            require!(durable_w29_step::behind_sequence(size, width) == body.len() as u64, "short WAL payload");
-            require_stamped(apply(&body)?, frame.stamp)?;
-        }
-    }
-    Ok(Recovered { live, sequence: wal::recovered_sequence(previous, checkpoint) })
 }
 
 /// The host owns the checkpoint tag and opaque metadata. The standalone
@@ -174,11 +127,6 @@ impl<'a> Checkpoint<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn frame(bytes: &mut Vec<u8>, sequence: u64, position: u64, digest: [u8; 32], body: &[u8]) {
-        bytes.extend(segment::prefix(sequence, Stamp { position, digest }, body));
-        bytes.extend(body);
-    }
 
     #[test]
     fn durable_prefixes_have_exact_width_and_preserve_the_tail() -> io::Result<()> {
@@ -225,118 +173,9 @@ mod tests {
 
     #[test]
     fn replay_requires_the_position_and_digest_of_every_live_frame() {
-        let mut bytes = Vec::new();
-        frame(&mut bytes, 1, 7, [1; 32], &[1]);
-        frame(&mut bytes, 2, 7, [2; 32], &[2]);
-        let recover = |second: Stamp| {
-            replay::<io::Error>(&bytes[..], bytes.len() as u64, 0, |body| {
-                Ok(if body == [1] { Stamp { position: 7, digest: [1; 32] } } else { second })
-            }).map(|state| state.sequence).map_err(|error| error.to_string())
-        };
-        assert_eq!(recover(Stamp { position: 7, digest: [2; 32] }), Ok(2));
-        assert_eq!(recover(Stamp { position: 8, digest: [2; 32] }), Err("divergent durable decision".into()));
-        let mut changed = [2; 32];
-        changed[31] ^= 1;
-        assert_eq!(recover(Stamp { position: 7, digest: changed }), Err("divergent durable decision".into()));
-    }
-
-    #[test]
-    fn replay_validates_covered_sequences_before_advancing() {
-        let recover = |numbers: &[u64], checkpoint| {
-            let mut bytes = Vec::new();
-            for &number in numbers {
-                frame(&mut bytes, number, 0, [0; 32], &[]);
-            }
-            replay::<io::Error>(&bytes[..], bytes.len() as u64, checkpoint, |_| {
-                Ok(Stamp { position: 0, digest: [0; 32] })
-            }).map(|state| state.sequence).map_err(|error| error.to_string())
-        };
-        assert_eq!(recover(&[], 3), Ok(3));
-        assert_eq!(recover(&[1, 2], 3), Ok(3));
-        assert_eq!(recover(&[4], 3), Ok(4));
-        assert_eq!(recover(&[u64::MAX], u64::MAX), Ok(u64::MAX));
-        assert_eq!(recover(&[0], 3), Err("noncontiguous WAL".into()));
-        assert_eq!(recover(&[1, 3], 3), Err("noncontiguous WAL".into()));
-        assert_eq!(recover(&[5], 3), Err("missing WAL decisions".into()));
-    }
-
-    #[test]
-    fn fragmented_wal_checks_covered_bytes_and_preserves_live_bounds() -> io::Result<()> {
-        let mut bytes = Vec::new();
-        frame(&mut bytes, 1, 0, [0; 32], &vec![7; 16_385]);
-        let start = bytes.len();
-        let body = [1];
-        frame(&mut bytes, 2, 4, [0; 32], &body);
-        let end = bytes.len();
-        let mut torn = [0; HEADER];
-        torn[..8].copy_from_slice(&u64::MAX.to_le_bytes());
-        let checksum = crc(0, &torn[..52]);
-        torn[52..].copy_from_slice(&checksum.to_le_bytes());
-        bytes.extend_from_slice(&torn);
-        bytes.push(1);
-        let length = bytes.len() as u64;
-        for split in [1, 55, 59, 8193, start + 5, start + 63, end - 1, end + 52] {
-            let reader = bytes[..split].chain(&bytes[split..]);
-            let replay = replay::<io::Error>(reader, length, 1, |payload| {
-                assert_eq!(payload, body);
-                Ok(Stamp { position: 4, digest: [0; 32] })
-            })?;
-            assert_eq!(replay.live, start as u64..end as u64);
-            assert_eq!(replay.sequence, 2);
-        }
-        let replay = |wal: &[u8], length, checkpoint| {
-            super::replay::<io::Error>(wal, length, checkpoint, |_| Ok(Stamp { position: 4, digest: [0; 32] }))
-        };
-        assert!(replay(&bytes[..bytes.len() - 1], length, 1).is_err());
-        bytes[start - 1] ^= 1;
-        let error = replay(&bytes, length, 1)
-            .err()
-            .expect("accepted covered corruption");
-        assert_eq!(error.to_string(), "invalid WAL payload CRC");
-
-        bytes.clear();
-        frame(&mut bytes, u64::MAX, 0, [0; 32], &[]);
-        frame(&mut bytes, 0, 0, [0; 32], &[]);
-        let error = replay(&bytes, bytes.len() as u64, u64::MAX)
-            .err()
-            .expect("accepted sequence wrap");
-        assert_eq!(error.to_string(), "noncontiguous WAL");
-        Ok(())
-    }
-}
-
-/// Synchronous publication port for a locked directory. A replacement must
-/// sync a fresh file, rename it, then sync the directory before returning.
-pub trait Directory {
-    type File: Read + Write + wal::Medium<Error = io::Error>;
-
-    fn sync_directory(&self) -> io::Result<()>;
-    fn position(&self, file: &mut Self::File, offset: u64) -> io::Result<()>;
-    fn replace(&self, name: &str, write: impl FnOnce(&mut Self::File) -> io::Result<()>) -> io::Result<Self::File>;
-
-    fn install(&self, format: &[u8; 8], checkpoint: Checkpoint<'_>) -> io::Result<()> {
-        self.replace("checkpoint.bin", |out| checkpoint.write(format, out)).map(drop)
-    }
-
-    /// Reissue every live byte. After an uncertain sync, reading bytes from
-    /// the page cache and syncing the old descriptor alone can lose a decision.
-    fn recover<E: From<io::Error>>(
-        &self, mut file: Self::File, length: u64, checkpoint: u64,
-        apply: impl FnMut(&[u8]) -> Result<Stamp, E>,
-    ) -> Result<wal::Log<Self::File>, E> {
-        use wal::Medium;
-        let recovered = replay(io::BufReader::new(&mut file), length, checkpoint, apply)?;
-        self.sync_directory()?;
-        if length > 0 {
-            self.position(&mut file, recovered.live.start)?;
-            let count = recovered.live.end - recovered.live.start;
-            file = self.replace("wal", |replacement| {
-                let copied = io::copy(&mut file.take(count), replacement)?;
-                require!(copied == count, "short WAL rotation copy");
-                Ok(())
-            })?;
-        }
-        file.barrier()?;
-        Ok(wal::Log::opened(file, recovered.sequence))
+        let expected = Stamp { position: 7, digest: [1; 32] };
+        assert!(require_stamped(expected, expected).is_ok());
+        assert!(require_stamped(expected, Stamp { position: 8, ..expected }).is_err());
+        assert!(require_stamped(expected, Stamp { digest: [2; 32], ..expected }).is_err());
     }
 }

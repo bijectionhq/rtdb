@@ -29,7 +29,7 @@ mod family_step;
 mod family_w29_step;
 use family_step::{FamilyTurn, Moment, Roster};
 
-const DOMAIN: &[u8] = format_tag::named(b"rtdb/typed-memory/durable-family/v16\0");
+const DOMAIN: &[u8] = format_tag::named(b"rtdb/typed-memory/durable-family/v17\0");
 type Id = [u8; 16];
 type Members = BTreeMap<Id, MemoryDatabase>;
 type Opening = BTreeMap<Id, [u8; 32]>;
@@ -492,8 +492,8 @@ fn wrapping_key(scope: Id, storage_key: &[u8; 32]) -> io::Result<[u8; 32]> {
 fn uncertain() -> io::Error { io::Error::other("reopen the family directory after an uncertain turn") }
 
 /// Only the pure preflight of a proposed generation can issue this marker.
-/// A similarly sized I/O error or an oversized post-commit removal receipt
-/// says nothing about whether the original publication reached disk.
+/// A storage error of the same kind says nothing about whether the
+/// original publication reached disk.
 #[derive(Debug)]
 struct FamilyCapacity;
 
@@ -561,18 +561,26 @@ impl<A: FamilyWriters> FamilyJournal<A> {
         owner.date_removals(&state.families, &live, &state.projection(), now)?;
         owner.admit_generation(&state.families, &live);
         owner.stopped = family_step::stops_at(Moment::Opened);
+        // Replay and receipt repair may have yielded the directory.
+        let _delivery = owner.answer_guard()?;
         Ok((owner, state))
     }
 
     pub fn scope(&self) -> Id { self.journal.scope() }
     pub fn sequence(&self) -> u64 { self.journal.sequence() }
+
+    pub fn settle(&self, expected: crate::durable::Expectation) -> io::Result<crate::durable::Settlement> {
+        self.journal.settle(expected)
+    }
     /// Includes a takeover by another process, even at this same sequence.
-    pub fn stopped(&self) -> bool { self.require_certain().is_err() }
+    pub fn stopped(&self) -> bool { self.answer_guard().is_err() }
     pub fn stop(&mut self) { self.stopped = family_step::stops_at(Moment::Ended); }
 
-    /// Refuses an owner that does not know which image the disk holds.
-    fn require_certain(&self) -> io::Result<()> {
-        if family_step::may_go_on(self.stopped) { self.journal.require_current() } else { Err(uncertain()) }
+    /// Hold until the host has copied the answer out of its live directory.
+    /// Release before publication, checkpoint or another open. After a
+    /// mutation, reacquire before returning data to the caller.
+    pub fn answer_guard(&self) -> io::Result<rtdb_effects::journal::AnswerGuard> {
+        if family_step::may_go_on(self.stopped) { self.journal.answer_guard() } else { Err(uncertain()) }
     }
 
     /// Inquire under the same installation lock used for publication.
@@ -581,10 +589,10 @@ impl<A: FamilyWriters> FamilyJournal<A> {
         &self, db: &MemoryDatabase, erase: &[u8; 16],
     ) -> Result<ErasureState, rtdb_value::error::Anomaly> {
         use rtdb_value::error::{Anomaly, Kind, UnavailableKind};
-        if self.stopped() {
-            return Err(Anomaly::from_code(Kind::Unavailable(UnavailableKind::LogUnavailable).code(),
-                "Reopen the family directory after an uncertain turn"));
-        }
+        let _answer = self.answer_guard().map_err(|_| {
+            Anomaly::from_code(Kind::Unavailable(UnavailableKind::LogUnavailable).code(),
+                "Reopen the family directory after an uncertain turn")
+        })?;
         let (id, key) = db.family_opening();
         let opening = db.publication.membership();
         let entry = self.roster.live.get(&id)
@@ -600,7 +608,7 @@ impl<A: FamilyWriters> FamilyJournal<A> {
     /// Compact only the last committed generation. This does not grant
     /// authority to a candidate or advance the transaction sequence.
     pub fn checkpoint(&mut self) -> io::Result<()> {
-        self.require_certain()?;
+        drop(self.answer_guard()?);
         self.stopped = family_step::stops_at(Moment::Staged);
         self.journal.compact()?;
         self.stopped = family_step::stops_at(Moment::Landed);
@@ -699,7 +707,7 @@ impl LocalFamily {
 
     /// No transaction, copy or journal write for a stationary timer.
     pub fn next_reservation(&self) -> io::Result<Option<Timestamp>> {
-        self.owner.require_certain()?;
+        let _answer = self.owner.answer_guard()?;
         Ok(self.state.next_reservation())
     }
 
@@ -712,12 +720,16 @@ impl LocalFamily {
         self.transaction(now, |state| state.expire_reservations(lower, limit))
     }
 
+    pub fn settle(&self, expected: crate::durable::Expectation) -> io::Result<crate::durable::Settlement> {
+        self.owner.settle(expected)
+    }
+
     /// Bound subsequent recovery without publishing a logical transaction.
     pub fn checkpoint(&mut self) -> io::Result<()> { self.owner.checkpoint() }
 
     /// Read the committed evidence without publishing a new generation.
     pub fn erase_status(&self, id: Id, erase: &[u8; 16]) -> io::Result<ErasureState> {
-        self.owner.require_certain()?;
+        let _answer = self.owner.answer_guard()?;
         self.state.erase_status(id, erase)
     }
 
@@ -725,15 +737,22 @@ impl LocalFamily {
     /// retain answer handles internally even through a shared reference, so
     /// this observer cannot alter the installed image. To retain a handle
     /// for a subsequent write, request it inside a transaction instead.
+    /// The callback holds the shared installation lock. Do not reopen or
+    /// mutate this installation from inside the callback.
     pub fn observe<R>(&self, read: impl FnOnce(&FamilyState) -> R) -> io::Result<R> {
-        Ok(read(&self.snapshot()?))
+        let _answer = self.owner.answer_guard()?;
+        Ok(read(&self.state.detached()?))
     }
 
+    /// The shared lock covers the copy. The delivered snapshot belongs
+    /// to the caller and survives later erasures or takeover independently.
     pub fn snapshot(&self) -> io::Result<FamilyState> {
-        self.owner.require_certain()?;
+        let _answer = self.owner.answer_guard()?;
         self.state.detached()
     }
 
+    /// The candidate is detached. Stage replies in the return value of
+    /// `apply` so a racing takeover can suppress them before delivery.
     pub fn transaction<T>(&mut self, now: impl FnOnce() -> Timestamp, apply: impl FnOnce(&mut FamilyState) -> io::Result<T>) -> io::Result<T> {
         let mut candidate = self.snapshot()?;
         let identity = Arc::clone(&candidate.identity);
@@ -742,6 +761,7 @@ impl LocalFamily {
         let next = candidate.detached()?;
         self.owner.publish(&next.families, next.members.iter().map(|(&id, db)| (id, db)), &next.projection(), now)?;
         self.state = next;
+        let _delivery = self.owner.answer_guard()?;
         Ok(answer)
     }
 }
@@ -1085,6 +1105,30 @@ mod tests {
         drop(owner);
         let (_, state) = FamilyDirectory::open(rtdb_embedded::Directory::new(&path), scope, &key, || Timestamp(5))?;
         assert!(state.member(scope).is_some());
+        fs::remove_dir_all(path)
+    }
+
+    #[test]
+    fn takeover_excludes_live_observations_but_preserves_delivered_copies() -> io::Result<()> {
+        let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let (scope, key) = ([1; 16], [2; 32]);
+        let mut old = LocalFamily::create(rtdb_embedded::Directory::new(&path), scope, &key, || Timestamp(1))?;
+        old.transaction(|| Timestamp(2), |state| {
+            state.metadata = b"first".to_vec();
+            Ok(())
+        })?;
+        let copy = old.snapshot()?;
+        assert_eq!(old.observe(|state| state.metadata.clone())?, b"first");
+        let mut next = LocalFamily::open(rtdb_embedded::Directory::new(&path), scope, &key, || Timestamp(3))?;
+        assert!(old.observe::<()>(|_| panic!("stale callback")).is_err());
+        assert!(old.snapshot().is_err());
+        next.transaction(|| Timestamp(4), |state| {
+            state.metadata.clear();
+            Ok(())
+        })?;
+        next.checkpoint()?;
+        assert_eq!(copy.metadata, b"first");
+        assert!(next.observe(|state| state.metadata.is_empty())?);
         fs::remove_dir_all(path)
     }
 

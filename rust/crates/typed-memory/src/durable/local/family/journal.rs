@@ -90,7 +90,11 @@ impl Journal {
         Ok(journal)
     }
 
-    pub(super) fn require_current(&self) -> io::Result<()> { self.storage.ensure_current() }
+    pub(super) fn answer_guard(&self) -> io::Result<rtdb_effects::journal::AnswerGuard> { self.storage.answer_guard() }
+    pub(super) fn settle(&self, expected: crate::durable::Expectation) -> io::Result<crate::durable::Settlement> {
+        self.storage.settle(expected)
+    }
+
     pub(super) fn scope(&self) -> Id { self.scope }
     pub(super) fn sequence(&self) -> u64 { self.sequence }
     pub(super) fn image(&self) -> &Image { &self.image }
@@ -100,7 +104,8 @@ impl Journal {
 
     pub(super) fn compact(&mut self) -> io::Result<()> {
         if journal_step::needs_compaction(self.storage.end(), self.storage.root().0) {
-            self.storage.checkpoint(&root(self.sequence, &self.image)?)?;
+            let through = self.storage.end();
+            self.storage.checkpoint(through, &root(self.sequence, &self.image)?)?;
             self.base = self.sequence;
             self.suffix = 0;
         }

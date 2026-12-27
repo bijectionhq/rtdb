@@ -2,12 +2,12 @@ import Std
 
 namespace RTDB.Recovery.EmbeddedWal
 
-/-- A WAL may start inside a checkpointed prefix or at the first new decision.
-Every later frame must be contiguous, including frames skipped during recovery. -/
+/-- The keeper replays the exact suffix above its installed checkpoint.
+Every decision has the immediate successor ordinal. -/
 def follows (previous : Option Nat) (number checkpoint : Nat) : Prop :=
   match previous with
-  | none => number ≠ 0 ∧ number ≤ checkpoint + 1
-  | some prior => number = prior + 1
+  | none => number = checkpoint + 1
+  | some prior => checkpoint < prior ∧ number = prior + 1
 
 def covered (number checkpoint : Nat) : Prop := number ≤ checkpoint
 
@@ -271,12 +271,6 @@ theorem fenced_family_cannot_advance (current next : Nat) :
     ¬ familySuccessor true current next := by
   simp [familySuccessor]
 
-inductive Publication where
-  | copying
-  | uncertain
-  | settled
-  deriving DecidableEq
-
 /-- Physical publication preserves the complete interval admitted by the
 last logical retention decision, including an oldest cut with no pin. -/
 def captureReady (floor head capturedFloor capturedHead : Nat) : Prop :=
@@ -298,24 +292,17 @@ theorem checkpoint_transparent {α : Type} {floor head capturedFloor capturedHea
 theorem capture_rejects_early_retirement {floor head later : Nat} (advanced : floor < later) :
     ¬ captureReady floor head later head := fun captured => Nat.ne_of_lt advanced captured.1
 
-def mayInstall (phase : Publication) : Prop := phase = .copying
+/-- A checkpoint covers a held prefix bounded by the previous root and
+the accepted decision ordinal. The keeper must agree on the end. -/
+def coversPrefix (previous captured accepted keeperEnd : Nat) : Prop :=
+  previous ≤ captured ∧ captured ≤ accepted ∧ accepted = keeperEnd
 
-def switches (phase : Publication) : Prop := phase = .uncertain ∨ phase = .settled
-
-def mustStop (phase : Publication) (mirrored : Bool) : Prop :=
-  mirrored = false ∨ phase = .uncertain
-
-def publishedCheckpoint (phase : Publication) (previous captured : Nat) : Nat :=
-  match phase with
-  | .settled => captured
-  | .copying | .uncertain => previous
-
-/-- Once a rename is possible the mirror becomes primary.
-Only a settled publication with a mirror may continue serving after the switch. -/
-theorem continued_after_switch (phase : Publication) (mirrored : Bool) :
-    (switches phase ↔ ¬ mayInstall phase) ∧
-      (switches phase ∧ ¬ mustStop phase mirrored ↔ phase = .settled ∧ mirrored = true) := by
-  cases phase <;> cases mirrored <;> simp [switches, mustStop, mayInstall]
+theorem newly_covered {previous captured accepted keeperEnd : Nat}
+    (ready : coversPrefix previous captured accepted keeperEnd) (number : Nat) :
+    (previous < number ∧ number ≤ accepted) ↔
+      (previous < number ∧ number ≤ captured) ∨ (captured < number ∧ number ≤ keeperEnd) := by
+  unfold coversPrefix at ready
+  omega
 
 /-- An in-memory handle has no journal.
 A directory-backed handle can serve only while its journal is live. -/
@@ -325,19 +312,6 @@ def canServe (stopped : Option Bool) : Prop :=
 theorem serve_after_turn (prior failed : Bool) :
     canServe (some (prior || failed)) ↔ prior = false ∧ failed = false := by
   cases prior <;> cases failed <;> simp [canServe]
-
-theorem served_after_switch {phase : Publication} {mirrored stopped : Bool}
-    (switched : switches phase) (fenced : mustStop phase mirrored → stopped = true)
-    (served : canServe (some stopped)) : phase = .settled ∧ mirrored = true := by
-  apply (continued_after_switch phase mirrored).2.mp
-  refine ⟨switched, fun stop => ?_⟩
-  simp [canServe, fenced stop] at served
-
-/-- The newly covered frames form exactly the captured suffix of a settled publication. -/
-theorem newly_covered (phase : Publication) (previous captured number : Nat) :
-    covered number (publishedCheckpoint phase previous captured) ∧ ¬ covered number previous ↔
-      phase = .settled ∧ previous < number ∧ number ≤ captured := by
-  cases phase <;> simp [covered, publishedCheckpoint] <;> omega
 
 def controlHeader (action kind : UInt8) (sameParent sameWitness : Bool) : Prop :=
   action = kind ∧ sameParent = true ∧ sameWitness = true
@@ -587,15 +561,8 @@ theorem older_checkpoint_replays_collection {earlier retained recorded requested
 
 theorem advance {previous : Option Nat} {number checkpoint : Nat}
     (valid : follows previous number checkpoint) :
-    head (some number) checkpoint =
-      head previous checkpoint + (if number ≤ checkpoint then 0 else 1) := by
-  cases previous <;> simp [follows, head] at * <;> split <;> omega
-
-theorem covered_keeps_head {previous : Option Nat} {number checkpoint : Nat}
-    (valid : follows previous number checkpoint) (skip : covered number checkpoint) :
-    head (some number) checkpoint = head previous checkpoint := by
-  unfold covered at skip
-  rw [advance valid, ite_eq_left skip, Nat.add_zero]
+    head (some number) checkpoint = head previous checkpoint + 1 := by
+  cases previous <;> simp [follows, head] at * <;> omega
 
 inductive Scan (checkpoint : Nat) : Option Nat → List Nat → Option Nat → Prop where
   | empty {previous} : Scan checkpoint previous [] previous
@@ -604,19 +571,16 @@ inductive Scan (checkpoint : Nat) : Option Nat → List Nat → Option Nat → P
       Scan checkpoint (some number) rest last →
       Scan checkpoint previous (number :: rest) last
 
-/-- A covered prefix contributes nothing and every live decision advances the
-sequence once, even when it leaves the native database position unchanged. -/
+/-- Each suffix decision advances the sequence once, even when it leaves
+the native database position unchanged. -/
 theorem replay_count {checkpoint : Nat} {previous last : Option Nat} {frames : List Nat}
     (scan : Scan checkpoint previous frames last) :
-    head last checkpoint =
-      head previous checkpoint + (frames.filter fun n => decide (checkpoint < n)).length := by
+    head last checkpoint = head previous checkpoint + frames.length := by
   induction scan with
   | empty => simp
   | @step previous number rest last valid _ ih =>
-    rw [ih, advance valid]
-    by_cases h : checkpoint < number
-    · simp [h, Nat.not_le.mpr h] <;> omega
-    · simp [h, Nat.le_of_not_gt h]
+    rw [ih, advance valid, List.length_cons]
+    omega
 
 /-- The identities here are fresh allocations under the exclusive lock.
 A turn is spent by deferral. Starting the next turn supersedes a lost one,
@@ -631,9 +595,8 @@ theorem single_deferred_turn {active : Option Nat} {turn other : Nat} {stopped p
   obtain ⟨rfl, rfl, rfl⟩ := issued
   simp [canDefer, eq_comm]
 
-/-- A journaled collection remains covered on either side of a checkpoint
-switch. The two physical files may start at different sequence numbers.
-Both scans have to reach the barrier that made the collection observable. -/
+/-- The selected checkpoint and its replay suffix jointly cover the
+through position acknowledged by the keeper. -/
 def inPrefix (checkpoint number : Nat) (frames : List Nat) : Prop :=
   covered number checkpoint ∨ number ∈ frames.filter (fun n => decide (checkpoint < n))
 
@@ -660,14 +623,14 @@ theorem barrier_prefix {checkpoint through number : Nat} {last : Option Nat} {fr
     exact .inr (List.mem_filter.mpr ⟨prefix_contains scan
       (by simpa [head] using live) (Nat.le_trans synced survived), decide_eq_true live⟩)
 
-theorem collection_across_rotation {old new through number : Nat}
-    {left right : Option Nat} {original mirror : List Nat}
+theorem collection_across_rotation {old new through keeperEnd number : Nat}
+    {last : Option Nat} {suffix : List Nat}
+    (ready : coversPrefix old new through keeperEnd)
     (applied : number ≤ through)
-    (before : Scan old none original left) (after : Scan new none mirror right)
-    (both : through ≤ min (head left old) (head right new)) :
-    inPrefix old number original ∧ inPrefix new number mirror :=
-  ⟨barrier_prefix before applied (Nat.le_trans both (Nat.min_le_left _ _)),
-   barrier_prefix after applied (Nat.le_trans both (Nat.min_le_right _ _))⟩
+    (after : Scan new none suffix last)
+    (survived : keeperEnd ≤ head last new) :
+    inPrefix new number suffix :=
+  barrier_prefix after (Nat.le_trans applied (Nat.le_of_eq ready.2.2)) survived
 
 /-- A recorded page is issued as a unit after the exclusive writer barrier.
 The prefix law assumes a valid recovered scan through the acknowledged number. -/

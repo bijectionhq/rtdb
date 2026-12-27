@@ -27,7 +27,8 @@ enum Body {
 
 impl Node {
     fn record(key: Key, bytes: Arc<[u8]>) -> Arc<Self> {
-        let commitment = Sha256::new_with_prefix(b"family/record\0").chain_update(key)
+        // Detached managed checkpoints also need the family format fence.
+        let commitment = Sha256::new_with_prefix(super::super::DOMAIN).chain_update(b"family/record\0").chain_update(key)
             .chain_update(&*bytes).finalize().into();
         Arc::new(Self {
             first: key, last: key, commitment, extent: family_step::manifest_extent(FIXED, bytes.len()),

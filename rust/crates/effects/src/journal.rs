@@ -4,7 +4,7 @@
 use std::io;
 
 #[derive(Clone, Copy)]
-pub enum Kind { Database, Family }
+pub enum Kind { Database, Family, Installation }
 
 pub trait JournalDirectory {
     fn create(self, kind: Kind, id: [u8; 16], key: [u8; 32], image: &[u8]) -> io::Result<Box<dyn Journal>>;
@@ -13,14 +13,105 @@ pub trait JournalDirectory {
 
 pub type Replay<'a> = dyn FnMut(u64, &[u8]) -> io::Result<()> + 'a;
 
+/// Keeps a validated local generation live through the last copy of an
+/// answer. Drop it before opening or mutating this installation.
+#[must_use = "keep the guard until the answer has been copied out"]
+pub struct AnswerGuard {
+    _held: Box<dyn Send + Sync>,
+}
+
+impl AnswerGuard {
+    pub fn new(guard: impl Send + Sync + 'static) -> Self {
+        Self { _held: Box::new(guard) }
+    }
+}
+
 pub trait Journal: Send + Sync {
     /// Refuse a cached observation after another opening takes over.
-    fn ensure_current(&self) -> io::Result<()>;
+    fn answer_guard(&self) -> io::Result<AnswerGuard>;
+    /// Maximum encoded bytes for one decision or one complete checkpoint.
+    fn object_limit(&self) -> usize;
     fn root(&self) -> (u64, &[u8]);
     fn end(&self) -> u64;
-    /// Durably append one record. An uncertain result requires a new open.
-    fn append(&mut self, body: &[u8]) -> io::Result<()>;
-    /// Deliver the entire consecutive suffix after the root.
+    /// One complete sealed decision or an image covering an exact prefix.
+    fn commit(&mut self, write: Write<'_>) -> Result<Held, CommitError>;
+    /// Query the recovered generation without resubmitting the operation.
+    fn settle(&self, expected: Expectation) -> io::Result<Settlement>;
     fn replay(&self, apply: &mut Replay<'_>) -> io::Result<()>;
-    fn checkpoint(&mut self, image: &[u8]) -> io::Result<()>;
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Position {
+    Decision(u64),
+    Checkpoint(u64),
+}
+
+#[derive(Clone, Copy)]
+pub struct Write<'a> {
+    pub position: Position,
+    pub bytes: &'a [u8],
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Expectation {
+    pub installation: [u8; 16],
+    pub position: Position,
+    pub digest: [u8; 32],
+}
+
+/// Checkpoint success includes physical retirement through the named position.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Held(pub Expectation);
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Settlement {
+    Held(Held),
+    Excluded,
+    /// Exact retry evidence has expired. Never infer absence or data loss.
+    Retired,
+}
+
+#[derive(Debug)]
+pub enum CommitError {
+    Refused(io::Error),
+    Unknown(Expectation, io::Error),
+}
+
+impl std::fmt::Display for CommitError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Refused(error) => write!(f, "journal refused the operation: {error}"),
+            Self::Unknown(expected, error) => write!(f, "reopen to settle {:?}: {error}", expected.position),
+        }
+    }
+}
+
+impl std::error::Error for CommitError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(match self { Self::Refused(error) | Self::Unknown(_, error) => error })
+    }
+}
+
+impl dyn Journal + '_ {
+    pub fn append(&mut self, body: &[u8]) -> io::Result<()> {
+        let next = self.end().checked_add(1).ok_or(io::ErrorKind::InvalidData)?;
+        self.publish(Write { position: Position::Decision(next), bytes: body })?;
+        if self.end() != next { return Err(io::ErrorKind::InvalidData.into()); }
+        Ok(())
+    }
+
+    pub fn checkpoint(&mut self, through: u64, image: &[u8]) -> io::Result<()> {
+        let end = self.end();
+        self.publish(Write { position: Position::Checkpoint(through), bytes: image })?;
+        if self.root() != (through, image) || self.end() != end {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        Ok(())
+    }
+
+    fn publish(&mut self, write: Write<'_>) -> io::Result<()> {
+        let Held(receipt) = self.commit(write).map_err(io::Error::other)?;
+        if receipt.position != write.position { return Err(io::ErrorKind::InvalidData.into()); }
+        Ok(())
+    }
 }

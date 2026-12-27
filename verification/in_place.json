@@ -118791,12 +118791,9 @@
         "rtdb_typed_memory::durable::checkpoint::checkpoint_w29_step::rotation_due": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_w29_step.rs",
         "rtdb_typed_memory::durable::checkpoint_step::after": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs",
         "rtdb_typed_memory::durable::checkpoint_step::capture_ready": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs",
-        "rtdb_typed_memory::durable::checkpoint_step::covered": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs",
-        "rtdb_typed_memory::durable::checkpoint_step::may_install": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs",
-        "rtdb_typed_memory::durable::checkpoint_step::must_stop": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs",
+        "rtdb_typed_memory::durable::checkpoint_step::covers_prefix": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs",
         "rtdb_typed_memory::durable::checkpoint_step::stamped": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs",
         "rtdb_typed_memory::durable::checkpoint_step::standalone_key": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs",
-        "rtdb_typed_memory::durable::checkpoint_step::switches": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs",
         "rtdb_typed_memory::durable::checkpoint_step::unstamped": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs",
         "rtdb_typed_memory::durable::durable_w29_step::behind_sequence": "rust/crates/typed-memory/src/durable_w29_step.rs",
         "rtdb_typed_memory::durable::durable_w29_step::divide_bit": "rust/crates/typed-memory/src/durable_w29_step.rs",
@@ -118889,13 +118886,9 @@
         "rtdb_typed_memory::durable::stored::checked_kind": "rust/crates/typed-memory/src/durable/stored.rs",
         "rtdb_typed_memory::durable::wal::Log::begin_group": "rust/crates/typed-memory/src/durable/wal.rs",
         "rtdb_typed_memory::durable::wal::Log::between_turns": "rust/crates/typed-memory/src/durable/wal.rs",
-        "rtdb_typed_memory::durable::wal::Log::complete_publication": "rust/crates/typed-memory/src/durable/wal.rs",
-        "rtdb_typed_memory::durable::wal::Log::end_mirror": "rust/crates/typed-memory/src/durable/wal.rs",
         "rtdb_typed_memory::durable::wal::Log::finish_turn": "rust/crates/typed-memory/src/durable/wal.rs",
         "rtdb_typed_memory::durable::wal::Log::flush": "rust/crates/typed-memory/src/durable/wal.rs",
         "rtdb_typed_memory::durable::wal::Log::idle": "rust/crates/typed-memory/src/durable/wal.rs",
-        "rtdb_typed_memory::durable::wal::Log::mirror_to": "rust/crates/typed-memory/src/durable/wal.rs",
-        "rtdb_typed_memory::durable::wal::Log::mirrored": "rust/crates/typed-memory/src/durable/wal.rs",
         "rtdb_typed_memory::durable::wal::Log::next": "rust/crates/typed-memory/src/durable/wal.rs",
         "rtdb_typed_memory::durable::wal::Log::opened": "rust/crates/typed-memory/src/durable/wal.rs",
         "rtdb_typed_memory::durable::wal::Log::record": "rust/crates/typed-memory/src/durable/wal.rs",
@@ -118903,15 +118896,9 @@
         "rtdb_typed_memory::durable::wal::Log::stop": "rust/crates/typed-memory/src/durable/wal.rs",
         "rtdb_typed_memory::durable::wal::Log::stopped": "rust/crates/typed-memory/src/durable/wal.rs",
         "rtdb_typed_memory::durable::wal::Log::write_out": "rust/crates/typed-memory/src/durable/wal.rs",
-        "rtdb_typed_memory::durable::wal::chain": "rust/crates/typed-memory/src/durable/wal.rs",
-        "rtdb_typed_memory::durable::wal::covered": "rust/crates/typed-memory/src/durable/wal.rs",
-        "rtdb_typed_memory::durable::wal::frame_end": "rust/crates/typed-memory/src/durable/wal.rs",
         "rtdb_typed_memory::durable::wal::local_checkpoint": "rust/crates/typed-memory/src/durable/wal.rs",
-        "rtdb_typed_memory::durable::wal::read_width": "rust/crates/typed-memory/src/durable/wal.rs",
-        "rtdb_typed_memory::durable::wal::recovered_sequence": "rust/crates/typed-memory/src/durable/wal.rs",
         "rtdb_typed_memory::durable::wal::same_database": "rust/crates/typed-memory/src/durable/wal.rs",
         "rtdb_typed_memory::durable::wal::stamp_matches": "rust/crates/typed-memory/src/durable/wal.rs",
-        "rtdb_typed_memory::durable::wal::write_synced": "rust/crates/typed-memory/src/durable/wal.rs",
         "rtdb_typed_memory::durable::writer::writer_step::before_seal": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
         "rtdb_typed_memory::durable::writer::writer_step::decisions_since": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
         "rtdb_typed_memory::durable::writer::writer_step::following": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
@@ -119359,41 +119346,17 @@
           "find": "            self.stop();\n            return Err(FinishError::UnfinishedClock);",
           "replace": "            return Err(FinishError::UnfinishedClock);"
         },
-        "cancelled_rotation_advances_checkpoint": {
-          "function": "rtdb_typed_memory::durable::wal::Log::complete_publication",
-          "file": "rust/crates/typed-memory/src/durable/wal.rs",
-          "find": "Some((checkpoint_step::covered(publication, previous, captured), retired))",
-          "replace": "Some((captured, retired))"
-        },
-        "checkpoint_absent_mirror": {
-          "function": "rtdb_typed_memory::durable::checkpoint_step::must_stop",
-          "file": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs",
-          "find": "matches!(publication, Publication::Uncertain) || !mirrored",
-          "replace": "matches!(publication, Publication::Uncertain)"
-        },
         "checkpoint_lost_sequence": {
           "function": "rtdb_typed_memory::durable::checkpoint_step::unstamped",
           "file": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs",
           "find": "u64::from_le_bytes(bytes)",
           "replace": "0"
         },
-        "checkpoint_lost_switch": {
-          "function": "rtdb_typed_memory::durable::checkpoint_step::switches",
-          "file": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs",
-          "find": "!may_install(publication)",
-          "replace": "matches!(publication, Publication::Settled)"
-        },
         "checkpoint_premature_coverage": {
-          "function": "rtdb_typed_memory::durable::checkpoint_step::covered",
+          "function": "rtdb_typed_memory::durable::checkpoint_step::covers_prefix",
           "file": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs",
-          "find": "if matches!(publication, Publication::Settled) { captured } else { previous }",
-          "replace": "captured"
-        },
-        "checkpoint_repeated_install": {
-          "function": "rtdb_typed_memory::durable::checkpoint_step::may_install",
-          "file": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs",
-          "find": "matches!(publication, Publication::Copying)",
-          "replace": "true"
+          "find": "    previous <= captured && captured <= accepted && accepted == keeper_end",
+          "replace": "    previous <= captured && accepted == keeper_end"
         },
         "checkpoint_standalone_host": {
           "function": "rtdb_typed_memory::durable::checkpoint_step::standalone_key",
@@ -120301,12 +120264,6 @@
           "find": "if !c.same_database || c.position > head",
           "replace": "if c.position > head"
         },
-        "stationary_checkpoint_leaves_erasures_pending": {
-          "function": "rtdb_typed_memory::durable::wal::Log::complete_publication",
-          "file": "rust/crates/typed-memory/src/durable/wal.rs",
-          "find": "let retired = if matches!(publication, Publication::Settled) { eligible }",
-          "replace": "let retired = if matches!(publication, Publication::Settled) && previous < captured { eligible }"
-        },
         "subject_accepts_extra_part": {
           "function": "rtdb_typed_memory::memory::memory_step::subject_start",
           "file": "rust/crates/typed-memory/src/memory/memory_step.rs",
@@ -120360,12 +120317,6 @@
           "file": "rust/crates/typed-memory/src/memory/family_step.rs",
           "find": "    position < floor\n}",
           "replace": "    position <= floor\n}"
-        },
-        "uncertain_rename_answers": {
-          "function": "rtdb_typed_memory::durable::wal::Log::complete_publication",
-          "file": "rust/crates/typed-memory/src/durable/wal.rs",
-          "find": "if checkpoint_step::must_stop(publication, self.end_mirror(switch)) {",
-          "replace": "if !self.end_mirror(switch) {"
         },
         "unordered_member_versions": {
           "function": "rtdb_typed_memory::memory::family_step::increasing_heads",

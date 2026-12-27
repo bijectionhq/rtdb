@@ -838,7 +838,7 @@ An unfiltered child carries the full applicable chain, including through a secon
 The evidence retention rule keeps dense frames from the first retained nonzero cut and one cumulative predecessor for sparse evidence.
 A live receipt can outlast its original frame. Expiry needs a witnessed lower bound and a filtered birth inherits no receipts.
 
-The embedded image formats are `RTDBTMEM` 18 for materialized snapshots and `RTDBTFUL` 18 for full snapshots.
+The embedded image formats are `RTDBTMEM` 18 for materialized snapshots and `RTDBTFUL` 19 for full snapshots.
 Both images authenticate the root's writer discipline and the registered member's checkpoint at capture time. An unclaimed root can still join either kind of directory.
 A registered root requires a registered writer even after a detached copy, checkpoint rotation or WAL replay.
 Individual images carry no live directory lease. Rebinding requires the original discipline and a fresh lease.
@@ -869,14 +869,21 @@ The reported file dates use the later of memory settlement and this sample.
 Clock accuracy remains the caller's responsibility.
 This describes reachable database files, excluding copies kept by other applications, backups and physical device remnants.
 
-An independent installation supplies a locked `Directory`, policy targets and a `Recovery` projection.
-Use `Mirror::open` with the locked installation directory and its checkpoint format.
-The directory provides both the checkpoint and the WAL.
-The session owns the recovered database, the log and the mirror destination together.
-The host can read the installed root and project transitions during recovery but cannot substitute a different engine.
-Recovery validates complete frames, checks the installed position and ancestry, and rewrites the surviving suffix before serving.
+A registered host supplies a private installation, its independent wrapping key, policy targets and a `Recovery` projection.
+Use `Installation::create` once or `Installation::open` on restart, then `recover` with the host loader.
+A registered journal has a distinct installation domain from a standalone database or family.
+Logkeeper selects the checkpoint and recovers the complete consecutive suffix.
+RTDB checks the database, checkpoint position, stamped decisions and ancestry while rebuilding the host projection.
 Discard the entire candidate on a failed opening.
-The installation controls authorization, custody, host metadata, scheduling and media bindings.
+
+Each keeper operation names an installation, a decision ordinal or checkpoint prefix, and a digest.
+A durable reply identifies the held operation.
+A refusal precedes publication.
+For `CommitError::Unknown`, reopen and call `settle` with the original expectation.
+An expired receipt reports `Retired`.
+Only the logical owner can answer older retries from its own evidence.
+The local profile never infers declared loss from a failed read.
+The deterministic simulator supplies file effects to Logkeeper's crash model and shares RTDB's journal and projection code.
 
 Inside the writer lock, call `witness` with the clock lower bound before admission.
 The first decision carries the clock effect, including retired receipt keys and any changed register.
@@ -909,18 +916,18 @@ Protect answer bodies and fused inputs like a snapshot.
 A changed register costs one bounded register image and includes end-of-commit acknowledgements.
 Full and materialized snapshots use version 14 and preserve live grants through their warning interval.
 
-The blocking standalone checkpoint saves the full history and replaces the WAL only after the checkpoint name is durable.
-An installation uses a `MirrorDirectory` for a concurrent full checkpoint.
-Use `checkpoint_due` to poll WAL length and physical erase obligations.
-Offer a witnessed lower bound to `advance_retention` in a separate maintenance turn to enforce an age window. An idle probe with no collection leaves the live clock and WAL unchanged.
-The writer probes on a detached root and journals any necessary collection. A release can make a key eligible at the same floor.
-Call `prepare_rotation` on an idle writer. It preserves all retained cuts and does not consult the clock.
-Copy the host projection for the entire captured interval, including both endpoints. Allow space for this full image while the WAL is mirrored.
-The returned rotation retains the directory lock, identity, format and frozen checkpoint roots from the issuing session.
-Copy immutable host state and install the checkpoint outside the turn, then always call `finish_rotation` under the lock.
-Each decision after capture crosses both file barriers until the directory sync settles the new WAL name.
-Failure before the rename leaves the original WAL active.
-An uncertain rename stops the writer until reopen.
+Both profiles publish a checkpoint through an exact prefix.
+Use `checkpoint_due` to poll decision count and physical erase obligations.
+Offer a witnessed lower bound to `advance_retention` in a separate maintenance turn to enforce an age window.
+An idle probe with no collection leaves the live clock and journal unchanged.
+For a registered installation, call `prepare_rotation` on an idle writer.
+Copy the host projection for the entire captured interval and call `Rotation::encode` outside the writer turn.
+The detached copy holds no publication authority.
+Always call `finish_rotation` under the lock, including after an abandoned copy.
+Only the matching writer may publish the captured prefix.
+Logkeeper retains all decisions added during encoding and retires only covered records and retry receipts.
+An oversized checkpoint is refused before publication and leaves the prior root and suffix intact.
+A failed keeper publication stops the writer until reopen.
 The hosted database shares the typed judge and retention semantics and uses its own replicated storage.
 
 ## Quiescent in-memory family images
@@ -931,7 +938,7 @@ Reopening rebuilds the key index and pending timers and rejects conflicting or p
 The host matches installation terms, including name and audience, against its own receipt.
 Use `Families::replay_fork` to read native standing from the very same publication.
 
-`Families::export_full_snapshot_bytes` uses `RTDBFAMS` 14 to capture the complete live directory, including sealed members, under the caller's exclusive access.
+`Families::export_full_snapshot_bytes` uses `RTDBFAMS` 15 to capture the complete live directory, including sealed members, under the caller's exclusive access.
 It writes the directory once, each root's full erasure ledger once, and each live member's full retained history once.
 A directory binds each member to its live opening. A matching id, ledger contents and head cannot substitute for that binding.
 Use `Families::fork_members` to obtain a new directory together with its detached members. A metadata clone has no authority over engines.
@@ -1036,10 +1043,15 @@ Reopening issues fresh authority even when no logical transaction has occurred.
 The standalone and hosted openings have separate key domains.
 The checkpoint includes an empty membership directory after the last retirement so retries and retired identities survive.
 
-The [family journal](../../rust/crates/typed-memory/src/durable/local/family/journal.rs) derives its wrapping key under `rtdb/typed-memory/durable-family/v16`.
+The [family journal](../../rust/crates/typed-memory/src/durable/local/family/journal.rs) derives its wrapping key under `rtdb/typed-memory/durable-family/v17`.
 One local keeper commits the family checkpoint, optional same-generation receipt and consecutive changes.
 A new family opening takes over at a fresh physical generation even if the logical sequence is stationary.
-Each family observation checks that generation and each publication checks it again under the keeper turn. Superseded handles must reopen.
+Each family observation holds a shared Logkeeper directory lock from generation validation through copying the answer.
+`LocalFamily::observe` holds it through the callback, which must never reopen or mutate the installation.
+A delivered `snapshot` belongs to the caller and falls outside future local erasure.
+Publication, retirement and takeover take the same lock exclusively.
+Hosts release their answer guard before publication and reacquire it before delivering the result.
+Superseded handles must reopen.
 The [manifest](../../rust/crates/typed-memory/src/durable/local/family/manifest.rs) binds an ordered map of directory, member controls, immutable native cuts and host evidence to one digest.
 A delta addresses one key, with a deletion represented separately from a present empty value.
 The [delta codec](../../rust/crates/typed-memory/src/durable/local/family/delta.rs) copies exact spans from that key in the preceding generation and supplies literal changes.
@@ -1057,6 +1069,8 @@ A crash during receipt publication leaves either an undated checkpoint that reco
 All members share the same ordered log.
 
 The encoded family including metadata is limited to 128 MiB.
+Every full erase ledger reserves a fixed-width publication timestamp when it records an erase.
+An undated slot stores a false flag and zero padding, so even at the limit the post-retirement receipt fits without sampling the clock early.
 The [persistent radix tree](../../rust/crates/typed-memory/src/durable/local/family/manifest/tree.rs) splits at the first differing bit of each fixed-width record key.
 Every node caches the record count, encoded extent and digest. A changed leaf replaces just its path to the root, with the same digest as rebuilding the checkpoint in sorted order.
 A native member tracks inserts, replacements at the same position and forgotten cuts since the previous durable decision.

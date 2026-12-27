@@ -1,4 +1,4 @@
-//! Acknowledgement requires the primary and every active mirror to be settled.
+//! An acknowledgement requires the whole group to be held by the keeper.
 #![allow(unexpected_cfgs)]
 #![feature(proc_macro_hygiene)]
 

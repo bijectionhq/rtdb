@@ -12,7 +12,7 @@ use rtdb_value::{
 };
 
 use crate::memory::{DecidedSubmit, MemoryDatabase, MemoryRead, SubmitOrder};
-use super::{Directory, Stamp, invalid, wal::{FinishError, Log, Medium, Stop}};
+use super::{Stamp, invalid, wal::{FinishError, Log, Medium, Stop}};
 use super::stored::{InvalidDecision, checked_kind};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -413,16 +413,6 @@ impl<F: Medium<Error = io::Error>, D> DurableSession<F, D> {
     /// Host projections can observe but never replace the installed root.
     pub fn database(&self) -> &MemoryDatabase { &self.database }
 
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn recover<T: Recovery>(
-        directory: &impl Directory<File = F>, file: F, length: u64, checkpoint: u64, database: MemoryDatabase, destination: D, target: &mut T,
-        now: impl FnOnce() -> Timestamp,
-    ) -> Result<Self, T::Error> {
-        Self::recover_with(checkpoint, database, destination, target, now, |apply| {
-            directory.recover::<T::Error>(file, length, checkpoint, apply)
-        })
-    }
-
     pub(super) fn recover_with<T: Recovery>(
         checkpoint: u64, mut database: MemoryDatabase, destination: D, target: &mut T,
         now: impl FnOnce() -> Timestamp,
@@ -516,8 +506,8 @@ impl<F: Medium<Error = io::Error>, D> DurableSession<F, D> {
         writer_step::session_stopped(self.log.stopped(), self.rotation.as_ref().map(Arc::strong_count))
     }
     pub fn stop(&mut self) { self.log.stop(); }
-    pub fn idle(&self) -> bool { self.log.between_turns(&self.pending) }
-    pub fn copying(&self) -> bool { self.log.mirrored() }
+    pub fn idle(&self) -> bool { self.rotation.is_none() && self.log.between_turns(&self.pending) }
+    pub fn copying(&self) -> bool { self.rotation.is_some() }
     /// A stopped writer refuses admission before the caller runs a turn.
     /// No arbitrary answer can pass as a refusal after a failed barrier.
     #[must_use]
@@ -858,8 +848,7 @@ mod tests {
         struct Sink;
         impl Medium for Sink {
             type Error = io::Error;
-            fn append(&mut self, _: &[u8]) -> io::Result<()> { Ok(()) }
-            fn barrier(&mut self) -> io::Result<()> { Ok(()) }
+            fn append(&mut self, _: u64, _: &[Vec<u8>]) -> io::Result<()> { Ok(()) }
         }
         let managed = MemoryDatabase::create([2; 16], [9; 32]);
         let mut owners = crate::memory::family::ManagedFamilies::default();
@@ -897,8 +886,7 @@ mod tests {
         struct NoFile;
         impl Medium for NoFile {
             type Error = io::Error;
-            fn append(&mut self, _: &[u8]) -> io::Result<()> { panic!("no record was offered") }
-            fn barrier(&mut self) -> io::Result<()> { panic!("no record was offered") }
+            fn append(&mut self, _: u64, _: &[Vec<u8>]) -> io::Result<()> { panic!("no record was offered") }
         }
         for clock_inside_group in [true, false] {
             let mut writer = DurableSession::created(NoFile, MemoryDatabase::create([1; 16], [9; 32]));

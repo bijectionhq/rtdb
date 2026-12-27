@@ -1,4 +1,4 @@
-//! Checkpoint sequence encoding, envelope bounds and mirror publication.
+//! Checkpoint sequence encoding, envelope bounds and keeper prefix coverage.
 
 #[cfg(verus_keep_ghost)]
 use vstd::{
@@ -52,43 +52,26 @@ pub(super) fn capture_ready(floor: u64, head: u64, captured_floor: u64, captured
     floor == captured_floor && head == captured_head
 }
 
-/// Once a rename can take effect the mirror owns subsequent writes.
-/// Only successful publication changes the checkpoint sequence.
-#[derive(Clone, Copy)]
-// lean-link: embedded_wal
-pub(super) enum Publication { Copying, Uncertain, Settled }
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (publication is Copying)))]
-// lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.mayInstall
-pub(super) fn may_install(publication: Publication) -> bool {
-    matches!(publication, Publication::Copying)
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == !(publication is Copying)))]
-// lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.switches
-pub(super) fn switches(publication: Publication) -> bool {
-    !may_install(publication)
-}
-
+/// Keep every decision beyond the captured cut in the keeper's suffix.
+/// The accepted local end must agree with the keeper before retiring bytes.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == (!mirrored || publication is Uncertain),
+    out == (previous <= captured && captured <= accepted && accepted == keeper_end),
 ))]
-// lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.mustStop
-pub(super) fn must_stop(publication: Publication, mirrored: bool) -> bool {
-    matches!(publication, Publication::Uncertain) || !mirrored
+// lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.coversPrefix
+pub(super) fn covers_prefix(previous: u64, captured: u64, accepted: u64, keeper_end: u64) -> bool {
+    previous <= captured && captured <= accepted && accepted == keeper_end
 }
 
-#[cfg(verus_keep_ghost)]
-verus! {
-// lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.publishedCheckpoint
-pub(super) open spec fn published_checkpoint(publication: Publication, previous: u64, captured: u64) -> u64 {
-    if publication is Settled { captured } else { previous }
-}
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == published_checkpoint(publication, previous, captured)))]
-pub(super) fn covered(publication: Publication, previous: u64, captured: u64) -> u64 {
-    if matches!(publication, Publication::Settled) { captured } else { previous }
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn coverage_requires_a_held_non_regressing_prefix() {
+    assert!(covers_prefix(2, 2, 3, 3));
+    assert!(covers_prefix(2, 3, 3, 3));
+    assert!(covers_prefix(0, 0, 0, 0));
+    assert!(!covers_prefix(2, 1, 3, 3));
+    assert!(!covers_prefix(2, 4, 3, 3));
+    assert!(!covers_prefix(2, 2, 3, 2));
+    assert!(!covers_prefix(2, 2, 3, 4));
 }
 
 #[cfg(all(test, not(verus_keep_ghost)))]

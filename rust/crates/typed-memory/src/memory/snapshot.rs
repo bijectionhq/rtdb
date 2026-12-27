@@ -16,7 +16,7 @@ use snapshot_step::Closing;
 const MAGIC: &[u8; 8] = b"RTDBTMEM";
 const FORMAT: u16 = 18;
 const FULL_MAGIC: &[u8; 8] = b"RTDBTFUL";
-const FULL_FORMAT: u16 = 18;
+const FULL_FORMAT: u16 = 19;
 
 struct SnapshotDigest;
 

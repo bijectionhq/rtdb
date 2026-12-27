@@ -30,25 +30,45 @@ const FORMAT: &[u8; 8] = b"RTDBKPR1";
 
 pub(super) mod family;
 
-pub(super) struct KeeperMedium(pub(super) Box<dyn Journal>);
+pub struct KeeperMedium(pub(super) Box<dyn Journal>);
 
 impl Medium for KeeperMedium {
     type Error = io::Error;
 
-    fn append(&mut self, mut bytes: &[u8]) -> io::Result<()> {
-        let mut body = Vec::new();
-        while !bytes.is_empty() {
-            let raw = bytes;
-            let frame = segment::read(&mut bytes, raw.len() as u64, None, &mut body)?
-                .ok_or_else(|| invalid("incomplete typed decision"))?;
-            require!(self.0.end().checked_add(1) == Some(frame.sequence), "unexpected decision ordinal");
-            self.0.append(raw.get(..frame.bytes as usize).ok_or_else(|| invalid("invalid decision size"))?)?;
-        }
+    fn append(&mut self, through: u64, records: &[Vec<u8>]) -> io::Result<()> {
+        require!(self.0.end().checked_add(records.len() as u64) == Some(through), "unexpected decision ordinal");
+        for record in records { self.0.append(record)?; }
         Ok(())
     }
+}
 
-    // Every append already waits for durable acceptance, even in a group.
-    fn barrier(&mut self) -> io::Result<()> { Ok(()) }
+pub(super) fn restore<T: Recovery, D>(
+    keeper: Box<dyn Journal>, sequence: u64, database: MemoryDatabase, destination: D,
+    target: &mut T, now: impl FnOnce() -> Timestamp,
+) -> Result<DurableSession<KeeperMedium, D>, T::Error> {
+    let at = keeper.root().0;
+    require!(at == sequence, "checkpoint ordinal mismatch");
+    DurableSession::recover_with(at, database, destination, target, now, |apply| {
+        let mut body = Vec::new();
+        let mut failed = None;
+        let result = keeper.replay(&mut |ordinal, raw| {
+            let mut bytes = raw;
+            let frame = segment::read(&mut bytes, raw.len() as u64, None, &mut body)?
+                .ok_or_else(|| invalid("incomplete keeper decision"))?;
+            require!(bytes.is_empty() && frame.sequence == ordinal, "misbound keeper decision");
+            match apply(&body) {
+                Ok(stamp) => super::require_stamped(stamp, frame.stamp),
+                Err(error) => {
+                    failed = Some(error);
+                    Err(invalid("decision projection failed"))
+                }
+            }
+        });
+        if let Some(error) = failed { return Err(error); }
+        result?;
+        let end = keeper.end();
+        Ok(super::wal::Log::opened(KeeperMedium(keeper), end))
+    })
 }
 
 fn recover(
@@ -56,21 +76,9 @@ fn recover(
     now: impl FnOnce() -> Timestamp,
 ) -> io::Result<DurableSession<KeeperMedium>> {
     let keeper = dir.open(Kind::Database, id, key)?;
-    let (at, bytes) = keeper.root();
-    let restored = Restored::read(FORMAT, bytes, Opening::Independent { id, key })?;
-    require!(at == restored.sequence, "checkpoint ordinal mismatch");
-    DurableSession::recover_with(at, restored.database, (), target, now, |apply| {
-        let mut body = Vec::new();
-        keeper.replay(&mut |ordinal, raw| {
-            let mut bytes = raw;
-            let frame = segment::read(&mut bytes, raw.len() as u64, None, &mut body)?
-                .ok_or_else(|| invalid("incomplete keeper decision"))?;
-            require!(bytes.is_empty() && frame.sequence == ordinal, "misbound keeper decision");
-            super::require_stamped(apply(&body)?, frame.stamp)
-        })?;
-        let end = keeper.end();
-        Ok(super::wal::Log::opened(KeeperMedium(keeper), end))
-    })
+    let restored = Restored::read(FORMAT, keeper.root().1, Opening::Independent { id, key })?;
+    let Restored { sequence, database, .. } = restored;
+    restore(keeper, sequence, database, (), target, now)
 }
 
 enum Storage {
@@ -130,6 +138,13 @@ impl LocalDatabase {
         Ok(Self { storage: Storage::Durable { journal } })
     }
 
+    pub fn settle(&self, expected: super::Expectation) -> io::Result<super::Settlement> {
+        match &self.storage {
+            Storage::Memory(_) => Err(io::ErrorKind::Unsupported.into()),
+            Storage::Durable { journal } => journal.settle_commit(expected),
+        }
+    }
+
     fn database(&self) -> &MemoryDatabase {
         match &self.storage {
             Storage::Memory(db) => db,
@@ -137,23 +152,24 @@ impl LocalDatabase {
         }
     }
 
-    fn ready(&self) -> io::Result<()> {
-        let stopped = match &self.storage {
-            Storage::Memory(_) => None,
-            Storage::Durable { journal, .. } => {
-                journal.log.file.0.ensure_current()?;
-                Some(journal.stopped())
-            }
+    fn answer_guard(&self) -> io::Result<Option<rtdb_effects::journal::AnswerGuard>> {
+        let (stopped, guard) = match &self.storage {
+            Storage::Memory(_) => (None, None),
+            Storage::Durable { journal, .. } => (Some(journal.stopped()), Some(journal.log.file.0.answer_guard()?)),
         };
         if !local_step::may_answer(stopped) {
             return Err(io::Error::other("uncertain write, reopen local database"));
         }
-        Ok(())
+        Ok(guard)
+    }
+
+    fn ready(&self) -> io::Result<()> {
+        self.answer_guard().map(drop)
     }
 
     /// Includes keeper retirement when this handle owns a directory.
     pub fn erase_status(&self, id: &[u8; 16]) -> io::Result<Result<rtdb_typed::purge::ErasureState, Anomaly>> {
-        self.ready()?;
+        let _answer = self.answer_guard()?;
         Ok(match &self.storage {
             Storage::Memory(db) => db.erase_status(id),
             Storage::Durable { journal, .. } => journal.erase_status(id),
@@ -164,8 +180,14 @@ impl LocalDatabase {
     /// A replacement writer invalidates the handle even if the cut is unchanged.
     /// This observation neither forks the database nor licenses a later write.
     pub fn current_cut(&self) -> io::Result<TimedCut> {
-        self.ready()?;
-        Ok(self.database().cut())
+        self.guard_cut().map(|(cut, _)| cut)
+    }
+
+    /// Keep the returned guard through live answer delivery. Memory-only
+    /// observations need no file lock. Drop before writing or reopening.
+    pub fn guard_cut(&self) -> io::Result<(TimedCut, Option<super::AnswerGuard>)> {
+        let guard = self.answer_guard()?;
+        Ok((self.database().cut(), guard))
     }
 
     /// A snapshot reports only its own memory. Use [`Self::erase_status`] for file removal.
@@ -173,7 +195,7 @@ impl LocalDatabase {
     /// Answers recorded on this copy belong to it alone. Use [`Self::read`] for
     /// observations that a later submission on this writer can present.
     pub fn snapshot(&self) -> io::Result<MemoryDatabase> {
-        self.ready()?;
+        let _answer = self.answer_guard()?;
         Ok(self.database().fork_snapshot())
     }
 
@@ -187,7 +209,7 @@ impl LocalDatabase {
 
     /// Recheck a read under the live writer, including its private cut token.
     pub fn admit_read(&self, read: &MemoryRead) -> io::Result<Result<LocalRead, Anomaly>> {
-        self.ready()?;
+        let _answer = self.answer_guard()?;
         Ok(self.database().admit_read(read).map(|admitted| match &self.storage {
             Storage::Memory(_) => LocalRead::Memory(admitted),
             Storage::Durable { .. } => LocalRead::Durable(DurableRead(admitted)),
@@ -211,10 +233,13 @@ impl LocalDatabase {
         options: ReadOptions, now: Timestamp, clock: Option<WorkClock<'_>>,
     ) -> io::Result<Result<MemoryRead, ReadRefusal>> {
         self.ready()?;
-        match &mut self.storage {
-            Storage::Memory(db) => Ok(db.read_with_options(queries, at, scope, budget, options, now, clock).await),
-            Storage::Durable { journal, .. } => journal.read_with_options(queries, at, scope, budget, options, now, clock).await,
-        }
+        let reply = match &mut self.storage {
+            Storage::Memory(db) => db.read_with_options(queries, at, scope, budget, options, now, clock).await,
+            Storage::Durable { journal, .. } => journal.read_with_options(queries, at, scope, budget, options, now, clock).await?,
+        };
+        // A recorded answer may itself require an exclusive journal turn.
+        let _delivery = self.answer_guard()?;
+        Ok(reply)
     }
 
     /// The outer error is storage. The inner outcome is exactly the native judge's,
@@ -402,6 +427,37 @@ mod tests {
 
     const ID: [u8; 16] = [1; 16];
     const KEY: [u8; 32] = [9; 32];
+
+    #[test]
+    fn exact_decisions_settle_across_reopen_and_expire_only_through_the_checkpoint() -> io::Result<()> {
+        use rtdb_effects::journal::{CommitError, Held, Position, Settlement, Write};
+        let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let dir = || rtdb_embedded::Directory::new(&path);
+        let mut keeper = dir().create(Kind::Installation, ID, KEY, b"initial")?;
+        let first = Write { position: Position::Decision(1), bytes: b"first" };
+        let second = Write { position: Position::Decision(2), bytes: b"second" };
+        let Held(one) = keeper.commit(first).map_err(io::Error::other)?;
+        let Held(two) = keeper.commit(second).map_err(io::Error::other)?;
+        assert_eq!(keeper.commit(first).ok(), Some(Held(one)));
+        assert!(matches!(keeper.commit(Write { bytes: b"other", ..first }), Err(CommitError::Refused(_))));
+        let Held(root) = keeper.commit(Write { position: Position::Checkpoint(1), bytes: b"root" })
+            .map_err(io::Error::other)?;
+        drop(keeper);
+        let keeper = dir().open(Kind::Installation, ID, KEY)?;
+        assert_eq!(keeper.settle(one)?, Settlement::Retired);
+        assert_eq!(keeper.settle(two)?, Settlement::Held(Held(two)));
+        assert_eq!(keeper.settle(root)?, Settlement::Held(Held(root)));
+        let mut other = two;
+        other.digest[0] ^= 1;
+        assert_eq!(keeper.settle(other)?, Settlement::Excluded);
+        other.installation[0] ^= 1;
+        assert!(keeper.settle(other).is_err());
+        let mut tail = Vec::new();
+        keeper.replay(&mut |at, bytes| { tail.push((at, bytes.to_vec())); Ok(()) })?;
+        assert_eq!(tail, [(2, b"second".to_vec())]);
+        drop(keeper);
+        fs::remove_dir_all(path)
+    }
 
     fn suffix(db: &mut LocalDatabase) -> io::Result<Vec<u8>> {
         let mut bytes = Vec::new();

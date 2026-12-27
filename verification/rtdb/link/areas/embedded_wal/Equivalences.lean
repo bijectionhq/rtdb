@@ -54,7 +54,6 @@ theorem local_reply_after_turn (prior failed : Bool) :
 
 #print axioms link_certain
 #print axioms local_reply_after_turn
-#print axioms EmbeddedWal.served_after_switch
 
 theorem link_window_admits (stamp : Int) (opens : Option Int) :
     window_admits stamp opens ↔ EmbeddedWal.windowAdmits stamp opens := by
@@ -291,40 +290,15 @@ theorem link_floor_agrees (observed recorded : Nat) :
 #print axioms link_raises_floor
 #print axioms link_floor_agrees
 
-def publicationOf : Publication → EmbeddedWal.Publication
-  | .Copying => .copying
-  | .Uncertain => .uncertain
-  | .Settled => .settled
-
 theorem link_capture_ready (floor head capturedFloor capturedHead : Nat) :
     capture_ready floor head capturedFloor capturedHead ↔
       EmbeddedWal.captureReady floor head capturedFloor capturedHead := by
   simp [capture_ready, EmbeddedWal.captureReady]
 
-theorem link_may_install (phase : Publication) :
-    may_install phase ↔ EmbeddedWal.mayInstall (publicationOf phase) := by
-  cases phase <;> simp [may_install, EmbeddedWal.mayInstall, publicationOf]
-
-theorem link_switches (phase : Publication) :
-    switches phase ↔ EmbeddedWal.switches (publicationOf phase) := by
-  cases phase <;> simp [switches, EmbeddedWal.switches, publicationOf]
-
-theorem link_must_stop (phase : Publication) (mirrored : Bool) :
-    must_stop phase mirrored ↔ EmbeddedWal.mustStop (publicationOf phase) mirrored := by
-  cases phase <;> cases mirrored <;> simp [must_stop, EmbeddedWal.mustStop, publicationOf]
-
-theorem local_reply_after_switch {phase : Publication} {mirrored stopped : Bool}
-    (switched : switches phase) (fenced : must_stop phase mirrored → stopped = true)
-    (served : certain (some stopped)) : publicationOf phase = .settled ∧ mirrored = true := by
-  exact EmbeddedWal.served_after_switch ((link_switches phase).mp switched)
-    (fun stop => fenced ((link_must_stop phase mirrored).mpr stop)) ((link_certain _).mp served)
-
-#print axioms local_reply_after_switch
-
-theorem link_published_checkpoint (phase : Publication) (previous captured : Nat) :
-    published_checkpoint phase previous captured =
-      EmbeddedWal.publishedCheckpoint (publicationOf phase) previous captured := by
-  cases phase <;> simp [published_checkpoint, EmbeddedWal.publishedCheckpoint, publicationOf]
+theorem link_covers_prefix (previous captured accepted keeperEnd : Nat) :
+    covers_prefix previous captured accepted keeperEnd ↔
+      EmbeddedWal.coversPrefix previous captured accepted keeperEnd := by
+  simp [covers_prefix, EmbeddedWal.coversPrefix, and_assoc]
 
 theorem link_follows (action kind : UInt8) (sameParent sameWitness : Bool) :
     follows action kind sameParent sameWitness ↔
@@ -378,24 +352,9 @@ theorem link_collection_fits (retained recorded requested through trailing : Nat
       EmbeddedWal.collectionFits retained recorded requested through trailing := by
   simp [collection_fits, EmbeddedWal.collectionFits, EmbeddedWal.registerFloor, and_assoc, and_left_comm, and_comm]
 
-theorem link_covered (number checkpoint : Nat) :
-    covered number checkpoint ↔ EmbeddedWal.covered number checkpoint := by
-  simp [covered, EmbeddedWal.covered]
-
-theorem link_follows_frame (previous : Option Nat) (number checkpoint : Nat) :
-    follows_frame previous number checkpoint ↔ EmbeddedWal.follows previous number checkpoint := by
-  cases previous <;> simp [follows_frame, EmbeddedWal.follows] <;> omega
-
-theorem link_recovered_sequence_spec (previous : Option Nat) (checkpoint : Nat) :
-    recovered_sequence_spec previous checkpoint = EmbeddedWal.head previous checkpoint := by
-  cases previous <;> simp [recovered_sequence_spec, EmbeddedWal.head] <;> split <;> omega
-
 #print axioms link_capture_ready
-#print axioms link_may_install
-#print axioms link_switches
-#print axioms link_must_stop
-#print axioms link_published_checkpoint
-#print axioms EmbeddedWal.continued_after_switch
+#print axioms link_covers_prefix
+#print axioms EmbeddedWal.collection_across_rotation
 #print axioms EmbeddedWal.newly_covered
 #print axioms link_follows
 #print axioms link_basis_stands
@@ -412,9 +371,6 @@ theorem link_recovered_sequence_spec (previous : Option Nat) (checkpoint : Nat) 
 #print axioms link_register_floor
 #print axioms link_collection_fits
 #print axioms EmbeddedWal.older_checkpoint_replays_collection
-#print axioms link_covered
-#print axioms link_follows_frame
-#print axioms link_recovered_sequence_spec
 #print axioms EmbeddedWal.replay_count
 
 end RTDB.Link.embedded_wal

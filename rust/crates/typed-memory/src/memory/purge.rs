@@ -1441,7 +1441,10 @@ impl Family {
         snapshot_write!(out, self.erases.len());
         for (&(issuer, at), erase) in self.erases.iter() {
             snapshot_write!(out, (issuer, at, erase.sequence, erase.erased, erase.requested_at, &erase.ids, erase.target));
-            snapshot_write!(out, (erase.erase_by, &erase.units, &erase.tables, erase.held, &erase.kept_totals, erase.members.len(), erase.published_at));
+            // A replacement may fill the entire image budget before the
+            // retirement barrier. Charge the witness slot even while pending.
+            let publication = (erase.published_at.is_some(), erase.published_at.unwrap_or(Timestamp(0)));
+            snapshot_write!(out, (erase.erase_by, &erase.units, &erase.tables, erase.held, &erase.kept_totals, erase.members.len(), publication));
             for (&member_id, status) in &erase.members {
                 let encoded = match status {
                     MemberPurge::Awaiting(_) => None,
@@ -1520,9 +1523,14 @@ impl Family {
         let (issuer, at, sequence, erased, requested_at, ids, target): (
             DatabaseId, Version, usize, TimedCut, Option<Timestamp>, BTreeSet<[u8; 16]>, Timestamp,
         ) = snapshot_read!(input);
-        let (erase_by, units, tables, held, kept_totals, purge_count, published_at): (
-            Timestamp, BTreeSet<UnitDigest>, BTreeSet<TableName>, u64, BTreeSet<KeptTotalIdentity>, usize, Option<Timestamp>,
+        let (erase_by, units, tables, held, kept_totals, purge_count, publication): (
+            Timestamp, BTreeSet<UnitDigest>, BTreeSet<TableName>, u64, BTreeSet<KeptTotalIdentity>, usize, (bool, Timestamp),
         ) = snapshot_read!(input);
+        let published_at = match publication {
+            (true, observed) => Some(observed),
+            (false, Timestamp(0)) => None,
+            (false, _) => return Err(super::snapshot::invalid()),
+        };
         if !purge_step::full_snapshot_erase_valid(
             members.contains_key(&issuer), erased.basis.database_id() == issuer.0,
             erased.basis.position() == at.0, heads.contains_key(&issuer), at.0, heads.get(&issuer).copied().unwrap_or_default(), sequence, epoch, ids.is_empty(),
