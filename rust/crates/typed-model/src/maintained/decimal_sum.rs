@@ -7,26 +7,24 @@
 
 #![allow(unexpected_cfgs)]
 
-use super::{counts::{Refusal, counted}, signed384::Signed384};
+use super::counts::{Refusal, counted};
+use rtdb_value::exact_sum::DecimalSum;
 use crate::model::MAX_DECIMAL_PRECISION;
 #[cfg(verus_keep_ghost)]
-use super::signed384::tens_add;
-#[cfg(verus_keep_ghost)]
-use rtdb_value::tens::{tens, tens_rise};
+use rtdb_value::tens::tens;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// Exact incremental decimal sum with signed retractions.
+/// Maintained scale distribution for a shared exact decimal sum.
 ///
 /// Used in fixed-scale mode by `Reduction::DecimalSum` and `MeasureFold::DecimalSum`
 /// (via [`Self::change`]), and in dynamically widening/contracting scale mode by
 /// `Reduction::Sum` / `Reduction::Average` (via [`Self::change_widening`]).
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub struct DecimalAccumulator {
+pub struct DecimalGroup {
     scale: u8,
-    contributors: i64,
-    total: Signed384,
+    total: DecimalSum,
     /// The rows of each scale from zero to `scale`, or nothing where all rows count at `scale`.
     rows: Vec<i64>,
 }
@@ -51,26 +49,26 @@ pub open spec fn rows_in(rows: Seq<i64>, scale: u8, contributors: i64, at: int) 
     }
 }
 
-/// `number` of the last places of `scale`, counted in the last places of the finest scale that a `u8` names.
-pub open spec fn in_finest(number: int, scale: u8) -> int { number * tens((u8::MAX - scale) as nat) }
+/// A coefficient expressed at the fixed internal scale of the shared sum.
+pub open spec fn in_finest(number: int, scale: u8) -> int { number * tens((MAX_DECIMAL_PRECISION - scale) as nat) }
 
-impl DecimalAccumulator {
+impl DecimalGroup {
     pub closed spec fn at_scale(self) -> u8 { self.scale }
 
-    pub closed spec fn held(self) -> int { self.contributors as int }
+    pub closed spec fn held(self) -> int { self.total.count() }
 
     /// The sum itself, in the last places of the finest scale.
-    pub closed spec fn sum(self) -> int { in_finest(self.total.number(), self.scale) }
+    pub closed spec fn sum(self) -> int { self.total.number() }
 
     pub closed spec fn total_number(self) -> int { self.total.number() }
 
-    pub closed spec fn rows_at(self, at: int) -> int { rows_in(self.rows@, self.scale, self.contributors, at) }
+    pub closed spec fn rows_at(self, at: int) -> int { rows_in(self.rows@, self.scale, self.held() as i64, at) }
 
     pub closed spec fn extra(self) -> int { (8 * self.rows@.len()) as int }
 
     /// The most bytes beside the state itself after a row of `scale` came or left.
     pub closed spec fn room(self, scale: u8) -> int {
-        if self.rows@.len() == 0 && (scale == self.scale || self.contributors == 0) {
+        if self.rows@.len() == 0 && (scale == self.scale || self.held() == 0) {
             0
         } else {
             8 * (1 + if scale > self.scale { scale as int } else { self.scale as int })
@@ -81,13 +79,13 @@ impl DecimalAccumulator {
     closed spec fn always(self) -> bool { self.stands() }
 
     closed spec fn stands(self) -> bool {
-        &&& self.contributors >= 0
-        &&& self.contributors == 0 ==> self.total.number() == 0
+        &&& 0 <= self.held() <= i64::MAX
+        &&& self.held() == 0 ==> self.total.number() == 0
         &&& self.rows@.len() > 0 ==> {
             &&& self.rows@.len() == self.scale + 1
             &&& self.rows@[self.scale as int] > 0
-            &&& self.contributors > 0
-            &&& together(self.rows@) == self.contributors
+            &&& self.held() > 0
+            &&& together(self.rows@) == self.held()
             &&& forall|i: int| 0 <= i < self.rows@.len() ==> #[trigger] self.rows@[i] >= 0
         }
     }
@@ -168,11 +166,11 @@ proof fn one_scale_holds_all(rows: Seq<i64>, at: int)
 }
 
 /// The table of a state holds its rows, also where the state counts them at one scale.
-proof fn the_table_holds_the_rows(state: DecimalAccumulator, len: nat)
+proof fn the_table_holds_the_rows(state: DecimalGroup, len: nat)
     requires state.stands(), len > state.scale,
     ensures
         state.table(len).len() == len,
-        together(state.table(len)) == state.contributors,
+        together(state.table(len)) == state.held(),
         forall|i: int| 0 <= i < len ==> #[trigger] state.table(len)[i] >= 0 && state.table(len)[i] == state.rows_at(i),
 {
     let table = state.table(len);
@@ -189,13 +187,13 @@ proof fn the_table_holds_the_rows(state: DecimalAccumulator, len: nat)
 }
 
 /// The rows after a change: `contributors` together, `next` of them at `scale`, all others as before.
-proof fn the_table_after_a_change(state: DecimalAccumulator, len: nat, scale: u8, next: i64, contributors: i64)
+proof fn the_table_after_a_change(state: DecimalGroup, len: nat, scale: u8, next: i64, contributors: i64)
     requires
         state.stands(),
         len > state.scale,
         len > scale,
         next >= 0,
-        next == state.rows_at(scale as int) + contributors - state.contributors,
+        next == state.rows_at(scale as int) + contributors - state.held(),
     ensures
         state.after(len, scale, next).len() == len,
         together(state.after(len, scale, next)) == contributors,
@@ -215,14 +213,14 @@ proof fn the_table_after_a_change(state: DecimalAccumulator, len: nat, scale: u8
 
 /// The new state stands, and has the rows of the old one with the change.
 proof fn the_new_rows_stand(
-    state: DecimalAccumulator, scale: u8, next: i64, work: u8, contributors: i64, top: u8, rows: Seq<i64>,
+    state: DecimalGroup, scale: u8, next: i64, work: u8, contributors: i64, top: u8, rows: Seq<i64>,
 )
     requires
         state.stands(),
-        state.contributors > 0,
+        state.held() > 0,
         contributors > 0,
         next >= 0,
-        next == state.rows_at(scale as int) + contributors - state.contributors,
+        next == state.rows_at(scale as int) + contributors - state.held(),
         work == if scale > state.scale { scale } else { state.scale },
         next > 0 ==> top == work,
         next == 0 ==> {
@@ -249,7 +247,7 @@ proof fn the_new_rows_stand(
             &&& forall|i: int| 0 <= i < rows.len() ==> #[trigger] rows[i] >= 0
         },
         forall|at: int| #[trigger] rows_in(rows, top, contributors, at)
-            == state.rows_at(at) + if at == scale { contributors - state.contributors } else { 0 },
+            == state.rows_at(at) + if at == scale { contributors - state.held() } else { 0 },
 {
     let len = (work + 1) as nat;
     let after = state.after(len, scale, next);
@@ -273,74 +271,45 @@ proof fn the_new_rows_stand(
         assert forall|i: int| 0 <= i < rows.len() implies #[trigger] rows[i] >= 0 by { assert(after[i] >= 0); }
     }
     assert forall|at: int| #[trigger] rows_in(rows, top, contributors, at)
-        == state.rows_at(at) + if at == scale { contributors - state.contributors } else { 0 } by {
+        == state.rows_at(at) + if at == scale { contributors - state.held() } else { 0 } by {
         if 0 <= at < after.len() { assert(after[at] == if at == scale { next as int } else { state.rows_at(at) }); }
     }
 }
 
 /// A sum that no row is left in has no row of any scale.
-proof fn nobody_is_left(state: DecimalAccumulator, scale: u8, next: i64, work: u8)
+proof fn nobody_is_left(state: DecimalGroup, scale: u8, next: i64, work: u8)
     requires
         state.stands(),
         next >= 0,
-        next == state.rows_at(scale as int) - state.contributors,
+        next == state.rows_at(scale as int) - state.held(),
         work >= scale,
         work >= state.scale,
     ensures
-        forall|at: int| #[trigger] state.rows_at(at) == if at == scale { state.contributors as int } else { 0 },
+        forall|at: int| #[trigger] state.rows_at(at) == if at == scale { state.held() as int } else { 0 },
 {
     let len = (work + 1) as nat;
     let after = state.after(len, scale, next);
     the_table_after_a_change(state, len, scale, next, 0);
     nothing_together_is_nothing_apart(after);
-    assert forall|at: int| #[trigger] state.rows_at(at) == if at == scale { state.contributors as int } else { 0 } by {
+    assert forall|at: int| #[trigger] state.rows_at(at) == if at == scale { state.held() as int } else { 0 } by {
         if 0 <= at < after.len() { assert(after[at] == 0); }
     }
 }
 
 /// Rows that neither come nor leave add nothing.
-proof fn nothing_changes(state: DecimalAccumulator, unscaled: int, delta: i64, scale: u8)
+proof fn nothing_changes(state: DecimalGroup, unscaled: int, delta: i64, scale: u8)
     requires state.stands(),
     ensures
         delta == 0 ==> in_finest(unscaled * delta, scale) == 0,
         state.held() == 0 ==> state.sum() == 0,
 {
-    assert(0 * tens((u8::MAX - scale) as nat) == 0);
-    assert(0 * tens((u8::MAX - state.scale) as nat) == 0);
+    assert(0 * tens((MAX_DECIMAL_PRECISION - scale) as nat) == 0);
+
     if delta == 0 { assert(unscaled * delta == 0) by (nonlinear_arith) requires delta == 0; }
 }
 
-/// A number brought up by `a` places and then by `b`.
-proof fn brought_up_twice(number: int, a: nat, b: nat)
-    ensures (number * tens(a)) * tens(b) == number * tens(a + b),
-{
-    tens_add(a, b);
-    assert((number * tens(a)) * tens(b) == number * (tens(a) * tens(b))) by (nonlinear_arith);
-}
-
-/// The total of a change, told at the scale `top`, is the old total and the term, whatever scale they were added at.
-proof fn the_term_is_added(number: int, from: u8, term: int, scale: u8, work: u8, sum: int, total: int, top: u8)
-    requires
-        from <= work,
-        scale <= work,
-        top <= work,
-        sum == number * tens((work - from) as nat) + term * tens((work - scale) as nat),
-        sum == total * tens((work - top) as nat),
-    ensures in_finest(total, top) == in_finest(number, from) + in_finest(term, scale),
-{
-    let rest = (u8::MAX - work) as nat;
-    brought_up_twice(number, (work - from) as nat, rest);
-    brought_up_twice(term, (work - scale) as nat, rest);
-    brought_up_twice(total, (work - top) as nat, rest);
-    let (held, brought) = (number * tens((work - from) as nat), term * tens((work - scale) as nat));
-    assert((held + brought) * tens(rest) == held * tens(rest) + brought * tens(rest)) by (nonlinear_arith);
-    assert((work - from) as nat + rest == (u8::MAX - from) as nat);
-    assert((work - scale) as nat + rest == (u8::MAX - scale) as nat);
-    assert((work - top) as nat + rest == (u8::MAX - top) as nat);
-}
-
 /// Two states with the same rows and the same sum show the same number at the same scale.
-pub(super) proof fn the_rows_decide_the_answer(tracked one: &DecimalAccumulator, tracked other: &DecimalAccumulator)
+pub(super) proof fn the_rows_decide_the_answer(tracked one: &DecimalGroup, tracked other: &DecimalGroup)
     requires
         one.held() > 0,
         other.held() > 0,
@@ -354,23 +323,18 @@ pub(super) proof fn the_rows_decide_the_answer(tracked one: &DecimalAccumulator,
     use_type_invariant(other);
     assert(one.rows_at(one.scale as int) == other.rows_at(one.scale as int));
     assert(one.rows_at(other.scale as int) == other.rows_at(other.scale as int));
-    let (a, b, unit) = (one.total.number(), other.total.number(), tens((u8::MAX - one.scale) as nat));
-    tens_rise(0, (u8::MAX - one.scale) as nat);
-    assert(a == b) by (nonlinear_arith) requires a * unit == b * unit, unit >= 1;
+
 }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-impl DecimalAccumulator {
+impl DecimalGroup {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out.at_scale() == scale, out.held() == 0, out.sum() == 0, out.extra() == 0, out.room(scale) == 0,
         forall|at: int| #[trigger] out.rows_at(at) == 0,
     ))]
     pub fn new(scale: u8) -> Self {
-        let total = Signed384::zero();
-        #[cfg(verus_keep_ghost)]
-        proof! { assert(0 * tens((u8::MAX - scale) as nat) == 0); }
-        Self { scale, contributors: 0, total, rows: Vec::new() }
+        Self { scale, total: DecimalSum::default(), rows: Vec::new() }
     }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
@@ -379,17 +343,13 @@ impl DecimalAccumulator {
     pub fn contributors(&self) -> i64 {
         #[cfg(verus_keep_ghost)]
         proof! { use_type_invariant(&*self); }
-        self.contributors
+        self.total.contributors() as i64
     }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.at_scale()))]
     pub(super) fn scale(&self) -> u8 { self.scale }
 
-    /// The sum in the last places of its scale.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out.number() == self.total_number(), in_finest(out.number(), self.at_scale()) == self.sum(),
-    ))]
-    pub fn total(&self) -> Signed384 { self.total }
+    pub(super) fn total(&self) -> &DecimalSum { &self.total }
 
     /// The bytes that the state holds beside itself.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.extra()))]
@@ -405,7 +365,7 @@ impl DecimalAccumulator {
         #[cfg(verus_keep_ghost)]
         proof! { use_type_invariant(&*self); }
         if self.rows.is_empty() {
-            if scale == self.scale || self.contributors == 0 { 0 }
+            if scale == self.scale || self.contributors() == 0 { 0 }
             else if scale > self.scale { (scale as u64 + 1) * 8 }
             else { (self.scale as u64 + 1) * 8 }
         } else if scale > self.scale {
@@ -418,7 +378,7 @@ impl DecimalAccumulator {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.rows_at(scale as int)))]
     fn rows_of(&self, scale: u8) -> i64 {
         if self.rows.is_empty() {
-            if scale == self.scale { self.contributors } else { 0 }
+            if scale == self.scale { self.contributors() } else { 0 }
         } else if (scale as usize) < self.rows.len() {
             self.rows[scale as usize]
         } else {
@@ -505,23 +465,8 @@ impl DecimalAccumulator {
         if scale > self.scale || self.scale > MAX_DECIMAL_PRECISION || !self.rows.is_empty() {
             return Err(Refusal::InvalidMeasure);
         }
-        let contributors = counted(self.contributors, delta)?;
-        let total = if contributors == 0 {
-            Signed384::zero()
-        } else {
-            self.total.plus_term(0, unscaled, delta, self.scale - scale).ok_or(Refusal::Overflow)?
-        };
-        #[cfg(verus_keep_ghost)]
-        proof! {
-            if contributors > 0 {
-                assert(total.number() * tens(0) == total.number());
-                the_term_is_added(self.total.number(), self.scale, unscaled * delta, scale, self.scale, total.number(),
-                    total.number(), self.scale);
-            } else {
-                assert(0 * tens((u8::MAX - self.scale) as nat) == 0);
-            }
-        }
-        *self = Self { scale: self.scale, contributors, total, rows: Vec::new() };
+        counted(self.contributors(), delta)?;
+        self.total = self.total.changed(unscaled, scale, delta).ok_or(Refusal::Overflow)?;
         Ok(())
     }
 
@@ -549,31 +494,15 @@ impl DecimalAccumulator {
         if scale > MAX_DECIMAL_PRECISION {
             return Err(Refusal::InvalidMeasure);
         }
-        let contributors = counted(self.contributors, delta)?;
-        if self.rows.is_empty() && (scale == self.scale || self.contributors == 0) {
-            let total = if contributors == 0 {
-                Signed384::zero()
-            } else {
-                self.total.plus_term(0, unscaled, delta, 0).ok_or(Refusal::Overflow)?
-            };
-            #[cfg(verus_keep_ghost)]
-            proof! {
-                if contributors > 0 {
-                    assert(total.number() * tens(0) == total.number());
-                    if self.contributors == 0 {
-                        assert(0 * tens((u8::MAX - self.scale) as nat) == 0);
-                        assert(0 * tens((u8::MAX - scale) as nat) == 0);
-                    }
-                    the_term_is_added(self.total.number(), scale, unscaled * delta, scale, scale, total.number(),
-                        total.number(), scale);
-                }
-            }
-            *self = Self { scale, contributors, total, rows: Vec::new() };
+        let contributors = counted(self.contributors(), delta)?;
+        if self.rows.is_empty() && (scale == self.scale || self.contributors() == 0) {
+            let total = self.total.changed(unscaled, scale, delta).ok_or(Refusal::Overflow)?;
+            *self = Self { scale, total, rows: Vec::new() };
             return Ok(());
         }
         let next = counted(self.rows_of(scale), delta)?;
         let work = if scale > self.scale { scale } else { self.scale };
-        let sum = self.total.plus_term(work - self.scale, unscaled, delta, work - scale).ok_or(Refusal::Overflow)?;
+        let total = self.total.changed(unscaled, scale, delta).ok_or(Refusal::Overflow)?;
         if contributors == 0 {
             #[cfg(verus_keep_ghost)]
             proof! { nobody_is_left(*self, scale, next, work); }
@@ -581,15 +510,13 @@ impl DecimalAccumulator {
             return Ok(());
         }
         let top = if next > 0 { work } else { self.finest_beside(scale) };
-        let total = if top < work { sum.over_ten_to(work - top).ok_or(Refusal::Overflow)? } else { sum };
+        if top < work && !total.fits_scale(top) { return Err(Refusal::Overflow); }
         let rows = self.by_scale(scale, next, top, contributors);
         #[cfg(verus_keep_ghost)]
         proof! {
             the_new_rows_stand(*self, scale, next, work, contributors, top, rows@);
-            assert(sum.number() * tens(0) == sum.number());
-            the_term_is_added(self.total.number(), self.scale, unscaled * delta, scale, work, sum.number(), total.number(), top);
         }
-        *self = Self { scale: top, contributors, total, rows };
+        *self = Self { scale: top, total, rows };
         Ok(())
     }
 }

@@ -916,9 +916,9 @@ pub enum MeasureFold {
     /// Integer and floating contributors share one exact state. See [`LinearSum`].
     Sum(LinearSum),
     /// Exact decimal sum at a uniform declared scale backed by 256-bit
-    /// [`crate::maintained::DecimalAccumulator`] so order-dependent partial
+    /// [`crate::maintained::DecimalGroup`] so order-dependent partial
     /// cancellations stay exact; finishes `Null` on overflow or empty.
-    DecimalSum { acc: crate::maintained::DecimalAccumulator, overflow: bool },
+    DecimalSum { acc: crate::maintained::DecimalGroup, overflow: bool },
     Min(Option<Value>),
     Max(Option<Value>),
 }
@@ -961,7 +961,7 @@ impl MeasureFold {
 
     pub fn decimal_sum(scale: u8) -> Self {
         Self::DecimalSum {
-            acc: crate::maintained::DecimalAccumulator::new(scale),
+            acc: crate::maintained::DecimalGroup::new(scale),
             overflow: false,
         }
     }
@@ -996,7 +996,7 @@ impl MeasureFold {
     }
 
     fn push_decimal(
-        acc: &mut crate::maintained::DecimalAccumulator, overflow: &mut bool, value: &Value, count: i64,
+        acc: &mut crate::maintained::DecimalGroup, overflow: &mut bool, value: &Value, count: i64,
     ) {
         if let Value::Decimal { scale, unscaled } = value && !*overflow && acc.change(*scale, *unscaled, count).is_err() {
             *overflow = true;

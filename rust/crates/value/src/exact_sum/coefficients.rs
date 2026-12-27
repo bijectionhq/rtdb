@@ -22,7 +22,7 @@ use super::state::add_limbs;
 #[derive(Clone, Copy)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct CoefficientSum {
-    limbs: [u64; 6],
+    pub(super) limbs: [u64; 6],
 }
 
 #[cfg(verus_keep_ghost)]

@@ -897,6 +897,9 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- refactor(value): share exact decimal totals across series and maintained groups (unverified)
+  Run `cargo test --locked -p rtdb-value decimal`, `cargo test --locked -p rtdb-typed-model decimal` and `cargo test --locked -p rtdb-typed-engine decimal`. Remount and reprove decimal_sum, decimal_total and number_sum against DecimalGroup and the shared fixed-scale arithmetic.
+
 - fix(flight-sql): delegate admitted show and compile metadata filters once (unverified)
   Run `cargo test --locked -p rtdb-flight-sql metadata`, `cargo test --locked -p rtdb-session control` and `cargo test --locked -p rtdb-host --test flight show_tickets`.
   Exercise readmission at a pinned cut, isolation inside a write transaction, unknown headers and malformed filters on empty catalogs, and update the metadata proof inventory.

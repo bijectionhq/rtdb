@@ -23,6 +23,9 @@ mod answer;
 mod coefficients;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod decimal_words;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod digits;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod exact_sum_w29_step;
@@ -184,10 +187,26 @@ impl CoefficientSum {
 /// accumulated in 384-bit two's-complement arithmetic (`[u64; 6]`). Sums compose
 /// identically under any grouping or order, never allocate per sample, and check
 /// the 38-digit decimal bound only when narrowing to a finished `Decimal`.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct DecimalSum {
     contributors: u64,
-    limbs: [u64; DEC_LIMBS],
+    total: CoefficientSum,
+}
+
+impl Default for DecimalSum {
+    fn default() -> Self { Self { contributors: 0, total: CoefficientSum::zero() } }
+}
+
+#[cfg(verus_keep_ghost)]
+vstd::prelude::verus! {
+impl DecimalSum {
+    pub closed spec fn count(self) -> int { self.contributors as int }
+    pub closed spec fn number(self) -> int {
+        coefficients::written(self.total.limbs@, 6)
+    }
+}
 }
 
 impl DecimalSum {
@@ -195,17 +214,68 @@ impl DecimalSum {
     pub fn add_decimal(&mut self, unscaled: i128, scale: u8) {
         debug_assert!(scale <= DEC_SCALE);
         self.contributors = sum_step::contributors_of(self.contributors, 1);
-        let Some(negative) = digit_step::addend_sign(unscaled) else { return; };
+        let (negative, size) = Self::aligned(unscaled, scale);
+        let term = if negative { negated(size) } else { size };
+        state::add_limbs(&mut self.total.limbs, &term);
+    }
+
+    fn aligned(unscaled: i128, scale: u8) -> (bool, [u64; DEC_LIMBS]) {
+        let Some(negative) = digit_step::addend_sign(unscaled) else { return (false, [0; DEC_LIMBS]); };
         let factor = 10_u128.pow(sum_step::scale_gap(scale));
         let size = digit_step::widened(product::product(unscaled.unsigned_abs(), factor));
-        let addend = if negative { negated(size) } else { size };
-        state::add_limbs(&mut self.limbs, &addend);
+        (negative, size)
+    }
+
+    /// Apply a signed multiplicity without mutating the old sum on refusal.
+    /// A 128-bit magnitude times 10^38 times a 64-bit weight occupies at most 319 bits.
+    pub fn changed(mut self, unscaled: i128, scale: u8, delta: i64) -> Option<Self> {
+        if scale > DEC_SCALE { return None; }
+        self.contributors = self.contributors.checked_add_signed(delta)?;
+        if self.is_empty() { return Some(Self::default()); }
+        let (subtract, size) = Self::aligned(unscaled, scale);
+        let product = decimal_words::scaled(size, delta.unsigned_abs())?;
+        let term = if subtract != (delta < 0) { negated(product) } else { product };
+        let negative = sum_step::is_negative(self.total.limbs[DEC_LIMBS - 1]);
+        state::add_limbs(&mut self.total.limbs, &term);
+        if negative == sum_step::is_negative(term[DEC_LIMBS - 1])
+            && negative != sum_step::is_negative(self.total.limbs[DEC_LIMBS - 1])
+        {
+            return None;
+        }
+        Some(self)
+    }
+
+    /// Lower the fixed-scale coefficient exactly, before narrowing to any output width.
+    fn at_scale(&self, scale: u8) -> Option<CoefficientSum> {
+        let mut places = DEC_SCALE.checked_sub(scale)?;
+        let Some((negative, mut size)) = signed_size(self.total.limbs) else { return Some(CoefficientSum::zero()); };
+        while places > 0 {
+            let digits = places.min(19);
+            let (quotient, remainder) = decimal_words::divided(size, 10u64.pow(u32::from(digits)));
+            if remainder != 0 { return None; }
+            size = quotient;
+            places -= digits;
+        }
+        Some(CoefficientSum { limbs: if negative { negated(size) } else { size } })
+    }
+
+    pub fn fits_scale(&self, scale: u8) -> bool { self.at_scale(scale).is_some() }
+
+    pub fn unscaled_at(&self, scale: u8) -> Option<i128> { self.at_scale(scale)?.integer() }
+
+    /// Round the exact mean once, even when the sum exceeds the decimal output width.
+    pub fn average(&self) -> Option<f64> {
+        if self.is_empty() { return None; }
+        let Some((negative, size)) = signed_size(self.total.limbs) else { return Some(0.0); };
+        let denominator = BigUint::from(self.contributors) * BigUint::from(10_u128.pow(u32::from(DEC_SCALE)));
+        let near = ratio::rounded_ratio(&ratio::of_limbs(&size), &denominator, UNIT);
+        Some(f64::from_bits(answer::with_sign(negative, near)))
     }
 
     /// Merge another decimal sum.
     pub fn merge(&mut self, other: &Self) {
         self.contributors = sum_step::contributors_of(self.contributors, other.contributors);
-        state::add_limbs(&mut self.limbs, &other.limbs);
+        state::add_limbs(&mut self.total.limbs, &other.total.limbs);
     }
 
     pub fn contributors(&self) -> u64 { self.contributors }
@@ -217,7 +287,7 @@ impl DecimalSum {
     /// before narrowing; at most 120 bytes (`<= EXACT_TEXT_BYTES`).
     pub fn exact_text(&self) -> Option<String> {
         if self.is_empty() { return None; }
-        let Some((negative, size)) = signed_size(self.limbs) else { return Some("d:0".to_owned()); };
+        let Some((negative, size)) = signed_size(self.total.limbs) else { return Some("d:0".to_owned()); };
         let digits = ratio::of_limbs(&size).to_str_radix(10);
         let scale = usize::from(DEC_SCALE);
         let (whole, frac) = match sum_step::whole_digits(digits.len(), scale).and_then(|split| digits.split_at_checked(split)) {
@@ -238,7 +308,7 @@ impl DecimalSum {
     /// outside 38 digits.
     pub fn to_decimal_128(&self) -> Option<(i128, u8)> {
         if self.is_empty() { return None; }
-        let Some((negative, size)) = signed_size(self.limbs) else { return Some((0, 0)); };
+        let Some((negative, size)) = signed_size(self.total.limbs) else { return Some((0, 0)); };
         let digits = ratio::of_limbs(&size).to_str_radix(10);
         let trailing = digit_step::zeros_after(digits.len(), digits.trim_end_matches('0').len());
         let (kept, scale) = sum_step::narrowed_digits(digits.len(), trailing)?;
@@ -252,17 +322,6 @@ fn signed_size(limbs: [u64; DEC_LIMBS]) -> Option<(bool, [u64; DEC_LIMBS])> {
     let negative = sum_step::is_negative(limbs[DEC_LIMBS - 1]);
     let size = if negative { negated(limbs) } else { limbs };
     digit_step::signed_or_zero(negative, sum_step::is_zero(&size), size)
-}
-
-/// The mean of `count` decimals whose exact sum is the two's-complement integer `sum` in units of `10^-scale`,
-/// rounded once to IEEE-754 binary64 (ties to even), or `None` without a contributor. `scale` is at most 38.
-pub fn decimal_mean(sum: [u64; DEC_LIMBS], scale: u8, count: u64) -> Option<f64> {
-    debug_assert!(scale <= DEC_SCALE);
-    if count == 0 { return None; }
-    let Some((negative, size)) = signed_size(sum) else { return Some(0.0); };
-    let denominator = BigUint::from(count) * BigUint::from(10_u128.pow(u32::from(scale)));
-    let near = ratio::rounded_ratio(&ratio::of_limbs(&size), &denominator, UNIT);
-    Some(f64::from_bits(answer::with_sign(negative, near)))
 }
 
 #[cfg(test)]
@@ -493,6 +552,23 @@ mod tests {
         let mut min_pair = LinearSum::default();
         min_pair.add_integer(i64::MIN, 2);
         assert_eq!(min_pair.average(), Some(i64::MIN as f64));
+    }
+
+    #[test]
+    fn decimal_weights_match_series_and_retract_without_narrowing() {
+        use super::DecimalSum;
+        let mut series = DecimalSum::default();
+        for _ in 0..3 { series.add_decimal(-125, 2); }
+        let held = DecimalSum::default().changed(-125, 2, 3).unwrap();
+        assert_eq!(series, held);
+        assert_eq!(held.average(), Some(-1.25));
+        assert_eq!(held.unscaled_at(3), Some(-3750));
+        assert!(!held.fits_scale(1));
+        let large = held.changed(i128::MAX, 0, i64::MAX - 3).unwrap();
+        assert_eq!(large.unscaled_at(0), None);
+        assert_eq!(large.changed(i128::MAX, 0, 3 - i64::MAX), Some(held));
+        assert!(held.changed(-125, 2, -4).is_none());
+        assert_eq!(held.changed(-125, 2, -3), Some(DecimalSum::default()));
     }
 
     #[test]

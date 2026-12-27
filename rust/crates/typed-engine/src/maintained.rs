@@ -54,7 +54,7 @@ pub mod vector_top_k;
 
 use rtdb_typed_model::{
     maintained::{
-        counts::{advance, checked_add_u64, checked_mul_u64, counted, next_count}, decimal_sum::DecimalAccumulator,
+        counts::{advance, checked_add_u64, checked_mul_u64, counted, next_count}, decimal_sum::DecimalGroup,
         exact_mean, live_cell, Cell, Refusal,
     },
     model::MAX_DECIMAL_PRECISION,
@@ -515,7 +515,7 @@ enum Accumulator<V> {
     /// The exact sum of integers and doubles, or of decimals of any scale.
     Numeric(NumberSum),
     /// Fixed-scale decimal sum (`Reduction::DecimalSum`).
-    Decimal(DecimalAccumulator),
+    Decimal(DecimalGroup),
     /// The same sum, shown as its mean.
     Average(NumberSum),
     Extreme(BTreeMap<V, i64>),
@@ -527,7 +527,7 @@ impl<V: Ord + Clone> Accumulator<V> {
             Reduction::Count => Self::Count(0),
             Reduction::CountDistinct => Self::Distinct(BTreeMap::new()),
             Reduction::Sum => Self::Numeric(NumberSum::Empty),
-            Reduction::DecimalSum(scale) => Self::Decimal(DecimalAccumulator::new(scale)),
+            Reduction::DecimalSum(scale) => Self::Decimal(DecimalGroup::new(scale)),
             Reduction::Average => Self::Average(NumberSum::Empty),
             Reduction::Min | Reduction::Max => Self::Extreme(BTreeMap::new()),
         }
@@ -1620,7 +1620,7 @@ mod tests {
         }
 
         // Counterexample #2: 6 rows of (10^38 - 1) at scale 0 + transient 10^-38 at scale 38
-        // stays exact in Signed384 and recovers to exact max_dec once 5 big rows & scale-38 row retract.
+        // stays exact in DecimalSum and recovers to exact max_dec once 5 big rows & scale-38 row retract.
         let mut f12_17_big = Groups::<u8, ()>::with_bounds(vec![Reduction::Sum], 8, 8).unwrap();
         f12_17_big.change(1, &[Cell::Decimal { scale: 0, unscaled: max_dec }], 6).unwrap();
         f12_17_big.change(1, &[Cell::Decimal { scale: 38, unscaled: 1 }], 1).unwrap();

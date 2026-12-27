@@ -7,16 +7,11 @@ pub mod decimal_sum;
 pub mod relational;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod shown;
-#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod signed384;
 pub mod text_top_k;
 pub mod top_k;
 
-use rtdb_value::exact_sum::decimal_mean;
-
 pub use counts::Refusal;
-pub(crate) use decimal_sum::DecimalAccumulator;
+pub(crate) use decimal_sum::DecimalGroup;
 pub use relational::{JoinKeyMode, JoinKeyPair, JoinStepSpec};
 pub use text_top_k::{TextAnalyzerKind, TextCandidate, TextCorpusMode, TextQuery, TextStatistics};
 pub use top_k::RankedIndexVersion;
@@ -41,10 +36,10 @@ pub enum Cell<V> {
     Ordered(V),
 }
 
-impl DecimalAccumulator {
+impl DecimalGroup {
     /// The total where a decimal of 38 digits holds it. A fresh read and a live query both ask here.
     pub fn shown(&self) -> Option<(i128, Value)> {
-        let unscaled = self.total().to_i128()?;
+        let unscaled = self.total().unscaled_at(self.scale())?;
         Some((unscaled, Value::decimal(unscaled, u32::from(self.scale()))?))
     }
 
@@ -66,8 +61,7 @@ impl DecimalAccumulator {
 
     /// The mean of the exact sum, rounded once as `rtdb_value::exact_sum` rounds every average.
     pub fn average<V>(&self) -> Result<Cell<V>, Refusal> {
-        let count = u64::try_from(self.contributors()).map_err(|_| Refusal::InvalidMultiplicity)?;
-        live_cell(exact_mean(decimal_mean(self.total().limbs, self.scale(), count)))
+        live_cell(exact_mean(self.total().average()))
     }
 }
 
@@ -81,4 +75,18 @@ pub fn live_cell<V>(sum: Exact) -> Result<Cell<V>, Refusal> {
         Shown::Integer(sum) => Cell::Integer(sum),
         Shown::Double(bits) => Cell::Float(F64(f64::from_bits(bits))),
     })
+}
+
+#[test]
+fn decimal_group_restores_the_finest_remaining_scale() -> Result<(), Refusal> {
+    let mut group = DecimalGroup::new(0);
+    group.change_widening(1, 15, 1)?;
+    group.change_widening(3, 125, 1)?;
+    assert_eq!(group.answer::<()>(), Ok(Cell::Decimal { scale: 3, unscaled: 1625 }));
+    let before = group.clone();
+    assert!(group.change_widening(2, 10, -1).is_err());
+    assert_eq!(group, before);
+    group.change_widening(3, 125, -1)?;
+    assert_eq!(group.answer::<()>(), Ok(Cell::Decimal { scale: 1, unscaled: 15 }));
+    Ok(())
 }

@@ -9,7 +9,7 @@
 #[path = "number_sum_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod number_sum_step;
-use rtdb_typed_model::{maintained::{decimal_sum::DecimalAccumulator, Refusal}, model::MAX_DECIMAL_PRECISION};
+use rtdb_typed_model::{maintained::{decimal_sum::DecimalGroup, Refusal}, model::MAX_DECIMAL_PRECISION};
 use number_sum_step as step;
 
 use rtdb_value::exact_sum::{ExactSum, LinearSum};
@@ -26,7 +26,7 @@ use rtdb_typed_model::maintained::decimal_sum::in_finest;
 pub(super) enum NumberSum {
     Empty,
     Linear(LinearSum),
-    Decimal(DecimalAccumulator),
+    Decimal(DecimalGroup),
 }
 
 /// The kind of a number, as far as the state of its sum depends on it.
@@ -198,7 +198,7 @@ impl NumberSum {
         std::mem::swap(self, &mut held);
         let mut sum = match held {
             NumberSum::Decimal(sum) => sum,
-            NumberSum::Empty => DecimalAccumulator::new(scale),
+            NumberSum::Empty => DecimalGroup::new(scale),
             NumberSum::Linear(linear) => {
                 *self = NumberSum::Linear(linear);
                 return Err(Refusal::InvalidMeasure);
