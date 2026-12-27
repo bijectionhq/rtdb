@@ -3900,9 +3900,9 @@ class HistoryShellTests(ShellCase):
             ("",),
         )
         self.check_rejected_replacements(
-            shell, "restoration folds the kept fork pin before reconstructing metadata",
-            "self.fork_pins.pin_fork(kept.child, PinnedRoot { at: rtdb_value::coord::Lsn(restore.through), root: restore.root })?;",
-            ("let _ = kept;",),
+            shell, "restoration requires the previous marker before recording its link",
+            "if !restore.link().follows(self.restore_links().next(), restore.previous_marker)",
+            ("if false",),
         )
         self.check_rejected_replacements(
             shell, "restore clips definitions only through its selected cut",

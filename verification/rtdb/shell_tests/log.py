@@ -337,14 +337,14 @@ class LogShellTests(ShellCase):
 
     def test_home_restore_records_and_chains_its_marker(self):
         shell = "restore-chain"
-        home = "home's restore records its mark, evicts past MAX_RESTORES with the kept name, and names the kept fork"
-        push = "let next = Restore { position, cap, marker_commit, at, through, root, kept: kept.as_ref().map(|kept| kept.child), scope_change, previous_marker };"
+        home = "home checks the undo interval and predecessor before retaining the bounded restore chain"
+        push = "chain::keep(&mut self.evicted_restore, &mut self.restores, restore, EvictedRestore::of);"
         for law, original, replacement in (
-            (home, "self.kept_names.remove(&unpinned);", ""),
-            (home, push, "let _ = kept;"),
+            (home, "self.undone_restore(position)", "self.undone_restore(at)"),
+            (home, push, ""),
             (home, "if !restore.link().follows(self.restore_links().next(), restore.previous_marker)", "if false"),
             ("an evicted restore keeps its link and names its predecessor", "previous_marker: whole.previous_marker", "previous_marker: None"),
-            (home, "        self.kept_names.insert(child, name);", ""),
+            (home, "self.record_restore(restore);", ""),
             ("a version strictly inside a kept or evicted restore's undone interval is undone, newest first, and the last marker chains",
              "self.newest(Asked::Undone(position))",
              "self.newest(Asked::Undone(0))"),
