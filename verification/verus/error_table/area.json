@@ -1171,6 +1171,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "conflict_leaf_confuses_conflictkind_conflict_conflictkind_optimisticconflict": {
+      "defect": "`conflict_leaf` answers `Some(ConflictLeaf::Writer(WriterConflict::Suspended))` where it must answer `None` for `ConflictKind::Conflict | ConflictKind::OptimisticConflict | ConflictKind::SerializationFailure | ...`.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "find": "| ConflictKind::FencesUnconfirmed | ConflictKind::HoldGated | ConflictKind::FenceRebuildConflict => None,\n    }\n}",
+          "replace": "| ConflictKind::FencesUnconfirmed | ConflictKind::HoldGated | ConflictKind::FenceRebuildConflict => Some(ConflictLeaf::Writer(WriterConflict::Suspended)),\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "function": "conflict_leaf",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

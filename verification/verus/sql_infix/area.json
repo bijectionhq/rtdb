@@ -176,6 +176,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "case_flags_reversed": {
+      "defect": "Requests case folding for case-sensitive patterns.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/infix_step.rs",
+          "find": "if insensitive { \"i\" } else { \"\" }",
+          "replace": "if !insensitive { \"i\" } else { \"\" }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/infix_step.rs",
+          "function": "regex_flags_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

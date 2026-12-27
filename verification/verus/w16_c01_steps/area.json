@@ -796,6 +796,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "frame_expected_wants_both_of_decided_applied": {
+      "defect": "`frame_expected` wants both sides of `decided || applied` where one suffices.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
+          "find": "decided || applied\n}",
+          "replace": "decided && applied\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
+          "function": "frame_expected",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "check_seal_without_quorum": {
+      "defect": "`check_seal` no longer asks for `quorum`.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
+          "find": "if quorum && evidence.is_none() {",
+          "replace": "if evidence.is_none() {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
+          "function": "check_seal",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

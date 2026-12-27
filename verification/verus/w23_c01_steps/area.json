@@ -834,6 +834,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "remember_inverts_blocked": {
+      "defect": "`remember` takes `!blocked` without its negation.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
+          "find": "Some(first) if !blocked => first,",
+          "replace": "Some(first) if blocked => first,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
+          "function": "remember",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "failure_overrides_success": {
+      "defect": "Reports a prior failure even after a successful end.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
+          "find": "(Err(_), Some(error)) => Err(error),",
+          "replace": "(_, Some(error)) => Err(error),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
+          "function": "settled",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

@@ -1040,6 +1040,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "reservation_survives_watermark": {
+      "defect": "Treats a reservation issued at the watermark as live.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/placed_caller_step.rs",
+          "find": "    watermark >= issued\n}",
+          "replace": "    watermark > issued\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/placed_caller_step.rs",
+          "function": "reservation_expired",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

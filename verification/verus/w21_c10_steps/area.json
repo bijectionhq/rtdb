@@ -775,6 +775,57 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "forward_target_without_follows": {
+      "defect": "`forward_target` no longer asks for `follows`.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/agent/pool_acts_step.rs",
+          "find": "if follows && not_here { db } else { None }",
+          "replace": "if not_here { db } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/agent/pool_acts_step.rs",
+          "function": "forward_target",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_attempts_always_0": {
+      "defect": "`writer_attempts` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/agent/pool_acts_step.rs",
+          "find": "pub(super) fn writer_attempts() -> usize { 3 }",
+          "replace": "pub(super) fn writer_attempts() -> usize { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/agent/pool_acts_step.rs",
+          "function": "writer_attempts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "forwarded_confuses_ok_sent_acted_answer": {
+      "defect": "`forwarded` answers `Forward::Done(Err(prior))` where it must answer `Forward::Done(Ok(answer))` for `Ok(Sent::Acted(answer))`.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/agent/pool_acts_step.rs",
+          "find": "pub(super) fn forwarded<A, E>(prior: E, sent: Result<Sent<A, E>, E>) -> Forward<A, E> {\n    match sent {\n        Ok(Sent::Acted(answer)) => Forward::Done(Ok(answer)),",
+          "replace": "pub(super) fn forwarded<A, E>(prior: E, sent: Result<Sent<A, E>, E>) -> Forward<A, E> {\n    match sent {\n        Ok(Sent::Acted(answer)) => Forward::Done(Err(prior)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/agent/pool_acts_step.rs",
+          "function": "forwarded",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

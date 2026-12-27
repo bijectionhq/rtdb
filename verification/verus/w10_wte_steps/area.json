@@ -1647,6 +1647,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "interest_ended_wants_both_of_all_taken_ended": {
+      "defect": "`interest_ended` wants both sides of `all_taken || ended` where one suffices.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/pipeline_step.rs",
+          "find": "all_taken || ended",
+          "replace": "all_taken && ended"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/pipeline_step.rs",
+          "function": "interest_ended",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

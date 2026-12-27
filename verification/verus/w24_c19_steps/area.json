@@ -799,6 +799,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "skip_fresh_visit": {
+      "defect": "Skips descending into a fresh object.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/retirement_seals_step.rs",
+          "find": "else if fresh { Visit::Descend }",
+          "replace": "else if !fresh { Visit::Descend }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/retirement_seals_step.rs",
+          "function": "visit",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

@@ -756,6 +756,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "swap_window_and_aggregate": {
+      "defect": "Assigns a window call the aggregate slot and vice versa.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "if over { window } else { aggregate }",
+          "replace": "if over { aggregate } else { window }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "function": "occurrence_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

@@ -797,6 +797,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "lost_resume_at_limit": {
+      "defect": "Drops the resume timer at the exact scan limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/fired_databases_step.rs",
+          "find": "if examined < limit { None } else { Some(timer) }",
+          "replace": "if examined <= limit { None } else { Some(timer) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_access/fired_databases_step.rs",
+          "function": "stopped_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }
