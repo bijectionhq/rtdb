@@ -907,6 +907,8 @@ Bisect skip list for the final pass: these commits do not compile on their own.
   Run `cargo test --locked -p rtdb-host --test config`, `cargo test --locked -p rtdb-host --test runtime`, `cargo test --locked -p rtdb-host --test spill_limit`, `cargo test --locked -p rtdb-host --test shared_memory` and `cargo test --locked -p rtdb-deploy config`.
   Reconcile the retired bounded YAML proof area and qualify node, worker and ingress fixtures with resolved secrets and rejected non-secret tags.
 
+- tidy(storage): reconcile persisted names after wire cutovers (unverified) — Run `dev/check-static.sh` and `cargo test --locked -p rtdb-cell-registers` at qualification and verify fresh deployment round trips for each reset wire family.
+
 - fix(pg-codec): share typed float and array wire semantics (unverified)
   Run `cargo test --locked -p rtdb-pg-codec --test bind_arguments`, `cargo test --locked -p rtdb-pg-codec --test wire_values`, `cargo test --locked -p rtdb-pg-codec array`, `cargo test --locked -p rtdb-value numeric` and `cargo test --locked -p rtdb-host --test wire float`.
   Reconcile the proof inventory for typed dispatch, array headers, columns, Bind and output framing and requalify the affected Verus areas.
