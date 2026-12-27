@@ -1175,7 +1175,7 @@ The table says what is registered. A run record says what passed.
 | [`frame_bound`](../verus/frame_bound/area.json) | 12 | 8 | `rust/crates/erasure/src/passes/erasure/frame_bound.rs` |
 | [`frame_fill`](../verus/frame_fill/area.json) | 5 | 6 | `rust/crates/query-operators/src/frame_fill.rs` |
 | [`frame_keys`](../verus/frame_keys/area.json) | 7 | 7 | `rust/crates/typed-model/src/count_contributors/ascent.rs` |
-| [`frame_lookup`](../verus/frame_lookup/area.json) | 11 | 15 | `rust/crates/log/src/segment_log/frame_step.rs` |
+| [`frame_lookup`](../verus/frame_lookup/area.json) | 13 | 19 | `rust/crates/log/src/segment_log/frame_step.rs` |
 | [`fresh_cut`](../verus/fresh_cut/area.json) | 21 | 22 | `rust/crates/database/src/view_cache/turns.rs`, `rust/crates/log/src/fresh/joining.rs`, `rust/crates/writer/src/pipeline/fresh/confirm_step.rs` |
 | [`fresh_observation`](../verus/fresh_observation/area.json) | 6 | 6 | `rust/crates/adapter-api/src/evidence/observation.rs`, `rust/crates/value/src/timestamp.rs` |
 | [`fsst_stream`](../verus/fsst_stream/area.json) | 16 | 10 | `rust/crates/format/src/fsst/stream.rs` |

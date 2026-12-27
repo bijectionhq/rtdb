@@ -24332,8 +24332,9 @@ rust/crates/log/src/segment_log/commitment.rs	accepted_row	shell	pairs the selec
 rust/crates/log/src/segment_log/commitment.rs	acknowledged_frame	shell	maps keeper refusals into asks_again, drives the bounded retry and returns opening errors unchanged under seal-evidence
 rust/crates/log/src/segment_log/commitment.rs	anomaly	shell	maps a keeper refusal or returns the opening error
 rust/crates/log/src/segment_log/commitment.rs	birth_evidence	shell	reads the birth batch of the segment that first_segment finds, or uses the scoped register
-rust/crates/log/src/segment_log/commitment.rs	classify_active_puncture	shell	authenticates the checkpoint or walks unique checked predecessors under seal-evidence. sealed_cut, hot_source, lies_above, told and closed_over decide the outcome
+rust/crates/log/src/segment_log/commitment.rs	classify_active_puncture	shell	Checks the observed head and dispatches sealed_puncture_step or hot_source before walking the installed chain.
 rust/crates/log/src/segment_log/commitment.rs	classify_unpinned_frame_batch_refusal	shell	routes an active puncture to head refresh and all other refusals to segment classification
+rust/crates/log/src/segment_log/commitment.rs	closed_puncture	shell	Applies closed_over before classifying a refusal at the authenticated end.
 rust/crates/log/src/segment_log/commitment.rs	committed_page	shell	reads a page and translates the frame_step verdict
 rust/crates/log/src/segment_log/commitment.rs	decode	shell	unpacks stored bytes and decodes the opening
 rust/crates/log/src/segment_log/commitment.rs	encode	shell	calls the record encoder with the stored tag
@@ -24344,15 +24345,18 @@ rust/crates/log/src/segment_log/commitment.rs	fork_birth_ciphertext	shell	reads 
 rust/crates/log/src/segment_log/commitment.rs	fork_birth_evidence	shell	opens the first batch of the segment that first_segment finds and keeps it when is_forked says so, or uses the scoped register
 rust/crates/log/src/segment_log/commitment.rs	frame_batch	shell	passes the call to open_frame_batch and translates its error
 rust/crates/log/src/segment_log/commitment.rs	frame_digest	shell	StoredFrame::opening decides what the bytes hold
+rust/crates/log/src/segment_log/commitment.rs	frame_retry	shell	Projects the keeper refusal and the pinned end into frame_step::asks_again.
 rust/crates/log/src/segment_log/commitment.rs	from	shell	maps packet and opening errors to frame errors
 rust/crates/log/src/segment_log/commitment.rs	invalid	shell	constructs the typed opening error
 rust/crates/log/src/segment_log/commitment.rs	max_overhead	shell	selects the format limit from the header variant
 rust/crates/log/src/segment_log/commitment.rs	observed_frame	shell	opens the pinned frame under the observed seal guard
-rust/crates/log/src/segment_log/commitment.rs	open_frame_batch	shell	authenticates the genesis and drives packet::within_fence, first_page, next, page and append before validating the signed packet under standing
+rust/crates/log/src/segment_log/commitment.rs	open_frame_batch	shell	Checks the genesis and fence and passes packet_openings to SealedFrames::from_validated.
 rust/crates/log/src/segment_log/commitment.rs	open_frame_point	shell	opens one committed page and verifies its signed frame
 rust/crates/log/src/segment_log/commitment.rs	opened	shell	unpacks accepted bytes and decodes the opening
 rust/crates/log/src/segment_log/commitment.rs	opening	shell	dispatches the selected representation to its decoder
 rust/crates/log/src/segment_log/commitment.rs	opening_bytes	shell	dispatches the selected representation to its unpacker
+rust/crates/log/src/segment_log/commitment.rs	packet_openings	shell	Fetches each packet::next page and checks the segment, page bounds and opening commitments.
+rust/crates/log/src/segment_log/commitment.rs	puncture_predecessor	shell	Reads one predecessor, authenticates the link and uses told to interpret an intervening gap.
 rust/crates/log/src/segment_log/commitment.rs	reopen	shell	passes encoded opening and plaintext to the charge codec
 rust/crates/log/src/segment_log/commitment.rs	retained_birth	shell	maps retained history to birth evidence or loss
 rust/crates/log/src/segment_log/commitment.rs	retained_frame	shell	forwards point refusals to the unpinned classifier
@@ -24362,6 +24366,7 @@ rust/crates/log/src/segment_log/commitment.rs	step_predecessor_for_birth	shell	r
 rust/crates/log/src/segment_log/commitment.rs	validate_retained_operation	shell	reports an unsupported extension
 rust/crates/log/src/segment_log/commitment.rs	verify_opening	shell	passes the accepted row to verify_stored_frame
 rust/crates/log/src/segment_log/commitment.rs	verify_stored_frame	shell	checks record and batch commitments then invokes opening verification
+rust/crates/log/src/segment_log/commitment.rs	walk_puncture	shell	Tracks visited segments and follows puncture_step, checking the nominated fence before closed_puncture.
 rust/crates/log/src/segment_log/consumed.rs	acknowledged	shell	Forwards the seat's segment, the chain from below and the receipt expectation to ConsumedTo::sent. The bounded walk remains in below.
 rust/crates/log/src/segment_log/consumed.rs	admits	shell	Projects the checkpoint's segment, base, position and chain into admits_end or admits_named for each receiver.
 rust/crates/log/src/segment_log/consumed.rs	below	shell	walks at most once for each segment of the tail; stands_on says where the walk goes or ends

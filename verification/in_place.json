@@ -67274,6 +67274,8 @@
         "rtdb_log::segment_log::cover::advance_index": "rust/crates/log/src/segment_log/cover.rs",
         "rtdb_log::segment_log::cover::extend": "rust/crates/log/src/segment_log/cover.rs",
         "rtdb_log::segment_log::cover::remaining": "rust/crates/log/src/segment_log/cover.rs",
+        "rtdb_log::segment_log::frame_step::puncture_step": "rust/crates/log/src/segment_log/frame_step.rs",
+        "rtdb_log::segment_log::frame_step::sealed_puncture_step": "rust/crates/log/src/segment_log/frame_step.rs",
         "rtdb_log::segment_log::frame_step::asks_again": "rust/crates/log/src/segment_log/frame_step.rs",
         "rtdb_log::segment_log::frame_step::birth_page": "rust/crates/log/src/segment_log/frame_step.rs",
         "rtdb_log::segment_log::frame_step::closed_over": "rust/crates/log/src/segment_log/frame_step.rs",
@@ -67500,6 +67502,34 @@
         "rtdb_log::writer_seal::codec::finish": "rust/crates/log/src/writer_seal/codec.rs"
       },
       "controls": {
+        "puncture_foreign_cut": {
+          "function": "rtdb_log::segment_log::frame_step::sealed_puncture_step",
+          "file": "rust/crates/log/src/segment_log/frame_step.rs",
+          "find": "if sealed_cut(sealed, same_header, through, cut)",
+          "replace": "if sealed_cut(sealed, same_header, through, through)",
+          "defect": "Accepts a sealed checkpoint for a different cut."
+        },
+        "puncture_revisits_segment": {
+          "function": "rtdb_log::segment_log::frame_step::puncture_step",
+          "file": "rust/crates/log/src/segment_log/frame_step.rs",
+          "find": "if !fresh { return Walk::Cycle; }",
+          "replace": "if !fresh { return Walk::Fence; }",
+          "defect": "Treats a cycle as an authenticated predecessor."
+        },
+        "puncture_loses_gap_base": {
+          "function": "rtdb_log::segment_log::frame_step::puncture_step",
+          "file": "rust/crates/log/src/segment_log/frame_step.rs",
+          "find": "if id != sought => Walk::Read(start),",
+          "replace": "if id != sought => Walk::Read(base),",
+          "defect": "Uses the successor base to judge a lost predecessor."
+        },
+        "puncture_skips_intermediate": {
+          "function": "rtdb_log::segment_log::frame_step::puncture_step",
+          "file": "rust/crates/log/src/segment_log/frame_step.rs",
+          "find": "if id != sought => Walk::Read(start),",
+          "replace": "if id == sought => Walk::Read(start),",
+          "defect": "Skips an intermediate segment and reads past the sought segment."
+        },
         "a_move_allows_an_unfenced_write": {
           "function": "rtdb_log::head_annex::control::write_fence",
           "file": "rust/crates/log/src/head_annex/control.rs",

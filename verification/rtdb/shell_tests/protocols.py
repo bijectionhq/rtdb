@@ -1276,7 +1276,7 @@ class ProtocolsShellTests(ShellCase):
     def test_signed_packet_pages_preserve_the_member_bound(self):
         law = "the signed count and predecessor bound every page before opening"
         for original, changed in (
-            ("packet::Issue::Weaker => Self::Keeper(logkeeper_contract::Cause::Busy),",
+            ("packet::Issue::Weaker => Self::Keeper(logkeeper_proto::Cause::Busy),",
              "packet::Issue::Weaker => Self::Opening(invalid()),"),
             ("packet::next(seal.previous_last.0, seal.last.0, count, openings.len())",
              "packet::next(seal.previous_last.0, seal.last.0, count, 0)"),
@@ -1419,11 +1419,13 @@ class ProtocolsShellTests(ShellCase):
             ("the fresh head authenticates each link or a sealed local checkpoint",
              "cp.genesis() == &segment.genesis.header(),", "true,"),
             ("the fresh head authenticates each link or a sealed local checkpoint",
-             "cp.through.0, cut.through.0,", "cp.through.0, cp.through.0,"),
+             "sealed_puncture_step(checkpoint, cut.through.0)", "sealed_puncture_step(checkpoint, at.0)"),
             ("the fresh head authenticates each link or a sealed local checkpoint",
              "id.0, genesis.id().0, writer == genesis.writer,", "id.0, genesis.id().0, true,"),
             ("the fresh head authenticates each link or a sealed local checkpoint",
-             "if !visited.insert(current.id) { return Err(Cause::Corrupted); }", ""),
+             "visited.insert(current.id), link,", "true, link,"),
+            ("the fresh head authenticates each link or a sealed local checkpoint",
+             "Link::Segment(id.0, base.0)", "Link::Segment(id.0, at.0)"),
             ("the fresh head authenticates each link or a sealed local checkpoint",
              "let dropped = matches!(tombstoned, Cause::Punctured);", "let dropped = true;"),
             ("the fresh head authenticates each link or a sealed local checkpoint",

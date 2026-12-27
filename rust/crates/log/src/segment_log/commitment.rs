@@ -4,6 +4,8 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod commitment_step;
 
+use std::ops::ControlFlow;
+
 use bytes::Bytes;
 use commitment_step::Representation;
 use crate::sealed_frame::{FrameProof, SealedFrame};
@@ -202,6 +204,16 @@ pub(super) fn accepted_row<'a>(page: &'a AcceptedPage, segment: &SegmentRef, at:
     Some((&page.records.get(row)?.1, page.packet(at)?))
 }
 
+fn frame_retry(segment_end: Option<Lsn>, refusal: &logkeeper_proto::Cause, at: Lsn) -> bool {
+    use logkeeper_proto::Cause;
+
+    frame_step::asks_again(segment_end.is_some(), match refusal {
+        Cause::NotFound | Cause::Uncommitted { .. } => frame_step::Withheld::Missing,
+        Cause::Trimmed { base } => frame_step::Withheld::Trimmed(base.0),
+        _ => frame_step::Withheld::Other,
+    }, at.0)
+}
+
 impl crate::DatabaseLog {
     async fn step_predecessor_for_birth(
         &self, current: &SegmentRef,
@@ -266,19 +278,14 @@ impl crate::DatabaseLog {
     pub async fn acknowledged_frame(
         &self, segment: &SegmentRef, at: Lsn, segment_end: Option<Lsn>,
     ) -> Result<crate::HistoryRead<SealedFrame>> {
-        use logkeeper_proto::Cause;
-
         let mut backoff = crate::retry::Backoff::new();
         loop {
             match self.open_frame_point(segment, at, segment_end).await {
                 Ok(batch) => return Ok(crate::HistoryRead::Held(batch)),
-                Err(FrameBatchError::Keeper(refusal)) if frame_step::asks_again(segment_end.is_some(), match &refusal {
-                    Cause::NotFound | Cause::Uncommitted { .. } => frame_step::Withheld::Missing,
-                    Cause::Trimmed { base } => frame_step::Withheld::Trimmed(base.0),
-                    _ => frame_step::Withheld::Other,
-                }, at.0)
-                    && backoff.pause(self.monotonic.as_ref()).await => {}
                 Err(FrameBatchError::Keeper(refusal)) => {
+                    if frame_retry(segment_end, &refusal, at) && backoff.pause(self.monotonic.as_ref()).await {
+                        continue;
+                    }
                     return self.classify_unpinned_frame_batch_refusal(segment, at, segment_end, refusal)
                         .await
                         .map_err(crate::log_anomaly);
@@ -360,7 +367,6 @@ impl crate::DatabaseLog {
     async fn classify_active_puncture<T>(
         &self, segment: &SegmentRef, at: Lsn, tombstoned: logkeeper_proto::Cause,
     ) -> logkeeper_proto::ReadResult<crate::HistoryRead<T>> {
-        use crate::segment_continuity::SegmentContinuation;
         use {logkeeper_contract::CheckpointEvidence, logkeeper_proto::{Head, Cause}};
 
         logkeeper_proto::Cause::refuse_other(self.verifier.now().replication(), segment.members())?;
@@ -369,68 +375,93 @@ impl crate::DatabaseLog {
         }
         let head = self.head().await?;
         self.check_head(&head.value)?;
-        let end = match head.value {
+        match head.value {
             Head::Sealed { cut, proof } => {
-                let Some(cp) = proof.checkpoint() else { return Err(tombstoned.clone()); };
-                if !frame_step::sealed_cut(
+                let checkpoint = proof.checkpoint().map(|cp| (
                     matches!(&cp.evidence, CheckpointEvidence::Sealed { .. }),
-                    cp.genesis() == &segment.genesis.header(), cp.through.0, cut.through.0,
-                ) {
-                    return Err(tombstoned.clone());
-                }
-                cp.through
+                    cp.genesis() == &segment.genesis.header(), cp.through.0,
+                ));
+                let end = frame_step::sealed_puncture_step(checkpoint, cut.through.0).ok_or_else(|| tombstoned.clone())?;
+                self.closed_puncture(segment, at, Lsn(end), tombstoned).await
             }
             Head::Open { segment: id, writer, genesis } => {
                 if !frame_step::hot_source(id.0, genesis.id().0, writer == genesis.writer, log_address::names(&genesis.log_ref, &self.db)) {
                     return Err(Cause::Corrupted);
                 }
-                let mut current = SegmentRef::new(genesis);
-                let mut visited = std::collections::BTreeSet::new();
-                loop {
-                    if !frame_step::lies_above(current.id == segment.id, current.genesis.base.0, at.0) {
-                        return Err(tombstoned.clone());
-                    }
-                    if !visited.insert(current.id) { return Err(Cause::Corrupted); }
-                    match &current.genesis.predecessor {
-                        Predecessor::Segment { id, base, .. } if *id != segment.id => {
-                            let dropped = matches!(tombstoned, Cause::Punctured);
-                            let prior = match self.predecessor_evidence(&current).await? {
-                                crate::HistoryHolding::Segment { segment, .. } => segment,
-                                crate::HistoryHolding::Lost(loss) => return match told(at.0, dropped, Gap::Lost(base.0)) {
-                                    Told::Lost => Ok(crate::HistoryRead::Lost(loss)),
-                                    Told::Released | Told::Refused => Err(tombstoned),
-                                },
-                                crate::HistoryHolding::Released(release) => {
-                                    let (crate::HistoryRelease::BeforeChain { through }
-                                        | crate::HistoryRelease::Trimmed { through }
-                                        | crate::HistoryRelease::Dropped { through, .. }) = release;
-                                    return match told(at.0, dropped, Gap::Released(through.0)) {
-                                        Told::Released => Ok(crate::HistoryRead::Released(release)),
-                                        Told::Lost | Told::Refused => Err(tombstoned),
-                                    };
-                                }
-                            };
-                            if !prior.consistent() { return Err(Cause::Corrupted); }
-                            current.genesis.continuation_of(&prior.genesis, None, Some(self.verifier.as_ref()))
-                                .map_err(|_| Cause::Corrupted)?;
-                            current = prior;
-                        }
-                        Predecessor::Segment { .. } | Predecessor::Checkpoint(_) => {
-                            let fenced = current.genesis.continuation_of(&segment.genesis, None, Some(self.verifier.as_ref()))
-                                .map_err(|_| tombstoned.clone())?;
-                            break fenced.last;
-                        }
-                        Predecessor::Empty { .. } => return Err(tombstoned.clone()),
-                    }
+                self.walk_puncture(SegmentRef::new(genesis), segment, at, tombstoned).await
+            }
+            Head::Ended { .. } => Err(tombstoned),
+        }
+    }
+
+    async fn walk_puncture<T>(
+        &self, mut current: SegmentRef, segment: &SegmentRef, at: Lsn, tombstoned: logkeeper_proto::Cause,
+    ) -> logkeeper_proto::ReadResult<crate::HistoryRead<T>> {
+        use crate::segment_continuity::SegmentContinuation;
+        use frame_step::{Link, Walk};
+
+        let mut visited = std::collections::BTreeSet::new();
+        loop {
+            let link = match &current.genesis.predecessor {
+                Predecessor::Segment { id, base, .. } => Link::Segment(id.0, base.0),
+                Predecessor::Checkpoint(_) => Link::Checkpoint,
+                Predecessor::Empty { .. } => Link::Empty,
+            };
+            match frame_step::puncture_step(
+                current.id.0, segment.id.0, current.genesis.base.0, at.0, visited.insert(current.id), link,
+            ) {
+                Walk::Refused => return Err(tombstoned),
+                Walk::Cycle => return Err(logkeeper_proto::Cause::Corrupted),
+                Walk::Fence => {
+                    let fenced = current.genesis.continuation_of(&segment.genesis, None, Some(self.verifier.as_ref()))
+                        .map_err(|_| tombstoned.clone())?;
+                    return self.closed_puncture(segment, at, fenced.last, tombstoned).await;
+                }
+                Walk::Read(base) => match self.puncture_predecessor(&current, at, base, &tombstoned).await? {
+                    ControlFlow::Continue(prior) => current = prior,
+                    ControlFlow::Break(answer) => return Ok(answer),
+                },
+            }
+        }
+    }
+
+    async fn puncture_predecessor<T>(
+        &self, current: &SegmentRef, at: Lsn, base: u64, tombstoned: &logkeeper_proto::Cause,
+    ) -> logkeeper_proto::ReadResult<ControlFlow<crate::HistoryRead<T>, SegmentRef>> {
+        use crate::segment_continuity::SegmentContinuation;
+        use logkeeper_proto::Cause;
+
+        let dropped = matches!(tombstoned, Cause::Punctured);
+        match self.predecessor_evidence(current).await? {
+            crate::HistoryHolding::Segment { segment: prior, .. } => {
+                if !prior.consistent() { return Err(Cause::Corrupted); }
+                current.genesis.continuation_of(&prior.genesis, None, Some(self.verifier.as_ref()))
+                    .map_err(|_| Cause::Corrupted)?;
+                Ok(ControlFlow::Continue(prior))
+            }
+            crate::HistoryHolding::Lost(loss) => match told(at.0, dropped, Gap::Lost(base)) {
+                Told::Lost => Ok(ControlFlow::Break(crate::HistoryRead::Lost(loss))),
+                Told::Released | Told::Refused => Err(tombstoned.clone()),
+            },
+            crate::HistoryHolding::Released(release) => {
+                let (crate::HistoryRelease::BeforeChain { through }
+                    | crate::HistoryRelease::Trimmed { through }
+                    | crate::HistoryRelease::Dropped { through, .. }) = release;
+                match told(at.0, dropped, Gap::Released(through.0)) {
+                    Told::Released => Ok(ControlFlow::Break(crate::HistoryRead::Released(release))),
+                    Told::Lost | Told::Refused => Err(tombstoned.clone()),
                 }
             }
-            Head::Ended { .. } => return Err(tombstoned.clone()),
-        };
-        if !frame_step::closed_over(at.0, end.0, segment.genesis.last_allowed.0) { return Err(tombstoned.clone()); }
+        }
+    }
+
+    async fn closed_puncture<T>(
+        &self, segment: &SegmentRef, at: Lsn, end: Lsn, tombstoned: logkeeper_proto::Cause,
+    ) -> logkeeper_proto::ReadResult<crate::HistoryRead<T>> {
+        if !frame_step::closed_over(at.0, end.0, segment.genesis.last_allowed.0) { return Err(tombstoned); }
         self.classify_segment_read_refusal(segment, at, Some(end), tombstoned).await
     }
 
-    /// Keep Logkeeper's committed-prefix verification. Decode only the selected RTDB envelope.
     async fn open_frame_point(&self, segment: &SegmentRef, at: Lsn, end: Option<Lsn>)
         -> std::result::Result<SealedFrame, FrameBatchError>
     {
@@ -482,6 +513,14 @@ impl crate::DatabaseLog {
         let seal = batch.seal();
         if !packet::within_fence(seal.last.0, end.map(|end| end.0)) { return Err(invalid().into()); }
         let count = batch.commits().len();
+        let openings = self.packet_openings(segment, at, page, &seal, count).await?;
+        let witness = WriterSeal { genesis: segment.genesis.clone(), seal: Some(seal) };
+        Ok(SealedFrames::from_validated(witness, openings, &batch, self.verifier.now().replication())?)
+    }
+
+    async fn packet_openings(
+        &self, segment: &SegmentRef, at: Lsn, page: AcceptedPage, seal: &BatchSeal, count: usize,
+    ) -> std::result::Result<Vec<FrameOpening>, FrameBatchError> {
         let mut held = packet::first_page(seal.previous_last.0, at.0, page);
         let mut openings = Vec::with_capacity(count);
         while let Some(request) = packet::next(seal.previous_last.0, seal.last.0, count, openings.len())? {
@@ -497,8 +536,7 @@ impl crate::DatabaseLog {
                 Ok(opening)
             })?;
         }
-        let witness = WriterSeal { genesis: segment.genesis.clone(), seal: Some(batch.seal()) };
-        Ok(SealedFrames::from_validated(witness, openings, &batch, self.verifier.now().replication())?)
+        Ok(openings)
     }
 }
 

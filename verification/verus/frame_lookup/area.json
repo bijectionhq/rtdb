@@ -11,6 +11,8 @@
     "rust/crates/log/src/segment_log/commitment.rs"
   ],
   "required_functions": {
+    "proof::frame_step::puncture_step": "rust/crates/log/src/segment_log/frame_step.rs",
+    "proof::frame_step::sealed_puncture_step": "rust/crates/log/src/segment_log/frame_step.rs",
     "proof::frame_step::sealed_cut": "rust/crates/log/src/segment_log/frame_step.rs",
     "proof::frame_step::birth_page": "rust/crates/log/src/segment_log/frame_step.rs",
     "proof::frame_step::hot_source": "rust/crates/log/src/segment_log/frame_step.rs",
@@ -24,6 +26,74 @@
     "proof::laws::a_reader_without_protection_blames_no_writer": "verification/verus/frame_lookup/laws.rs"
   },
   "controls": {
+    "puncture_foreign_cut": {
+      "defect": "Accepts a sealed checkpoint for a different cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/frame_step.rs",
+          "find": "if sealed_cut(sealed, same_header, through, cut)",
+          "replace": "if sealed_cut(sealed, same_header, through, through)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/frame_step.rs",
+          "function": "sealed_puncture_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "puncture_revisits_segment": {
+      "defect": "Treats a cycle as an authenticated predecessor.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/frame_step.rs",
+          "find": "if !fresh { return Walk::Cycle; }",
+          "replace": "if !fresh { return Walk::Fence; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/frame_step.rs",
+          "function": "puncture_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "puncture_loses_gap_base": {
+      "defect": "Uses the successor base to judge a lost predecessor.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/frame_step.rs",
+          "find": "if id != sought => Walk::Read(start),",
+          "replace": "if id != sought => Walk::Read(base),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/frame_step.rs",
+          "function": "puncture_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "puncture_skips_intermediate": {
+      "defect": "Skips an intermediate segment and reads past the sought segment.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/frame_step.rs",
+          "find": "if id != sought => Walk::Read(start),",
+          "replace": "if id == sought => Walk::Read(start),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/frame_step.rs",
+          "function": "puncture_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "incomplete_sealed_cut": {
       "defect": "An unsealed checkpoint settles the nomination.",
       "mutate": [{"file": "rust/crates/log/src/segment_log/frame_step.rs", "find": "through == cut && same_header && sealed", "replace": "through == cut && same_header"}],

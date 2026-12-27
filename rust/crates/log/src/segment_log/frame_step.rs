@@ -79,6 +79,50 @@ pub(super) fn sealed_cut(sealed: bool, same_header: bool, through: u64, cut: u64
     through == cut && same_header && sealed
 }
 
+/// A missing checkpoint or one for a different cut leaves the original refusal in force.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if checkpoint == Some((true, true, cut)) { Some(cut) } else { None },
+))]
+pub(super) fn sealed_puncture_step(checkpoint: Option<(bool, bool, u64)>, cut: u64) -> Option<u64> {
+    let Some((sealed, same_header, through)) = checkpoint else { return None };
+    if sealed_cut(sealed, same_header, through, cut) { Some(through) } else { None }
+}
+
+pub(super) enum Link {
+    Segment(u128, u64),
+    Checkpoint,
+    Empty,
+}
+
+pub(super) enum Walk {
+    Refused,
+    Cycle,
+    Fence,
+    Read(u64),
+}
+
+/// Only descend through distinct segments above the requested position.
+/// A checkpoint or the nominated predecessor requires a fence against the original genesis.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match out {
+        Walk::Refused => current == sought || base <= at || (fresh && link is Empty),
+        Walk::Cycle => current != sought && at < base && !fresh,
+        Walk::Fence => current != sought && at < base && fresh &&
+            (link is Checkpoint || (link matches Link::Segment(id, _) && id == sought)),
+        Walk::Read(from) => current != sought && at < base && fresh &&
+            (link matches Link::Segment(id, start) && id != sought && from == start),
+    },
+))]
+pub(super) fn puncture_step(current: u128, sought: u128, base: u64, at: u64, fresh: bool, link: Link) -> Walk {
+    if !lies_above(current == sought, base, at) { return Walk::Refused; }
+    if !fresh { return Walk::Cycle; }
+    match link {
+        Link::Segment(id, start) if id != sought => Walk::Read(start),
+        Link::Segment(_, _) | Link::Checkpoint => Walk::Fence,
+        Link::Empty => Walk::Refused,
+    }
+}
+
 /// The installed hot head must name the writer and segment of its own genesis.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (segment == opened && same_writer && same_database),
