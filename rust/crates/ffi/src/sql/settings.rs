@@ -1,4 +1,5 @@
 //! What the typed messages of `rtdb.session.v1` say to a session, in the session's own types.
+#![forbid(unsafe_code)]
 
 use rtdb_session::{settings::SettingsUpdate, txn::{ClientKey, TxnCharacteristics}};
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
