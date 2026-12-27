@@ -11,15 +11,15 @@
 #![allow(clippy::ptr_arg, reason = "The contracts speak of the vector that a read keeps.")]
 
 use crate::{filter::ValidSelect, instant::extent};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use crate::{filter::valid::admitted, instant::within, model::ValidTime};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
 /// The first and the last instant, and whether the walk begins at the last.
 pub(super) type Probe = (i64, i64, bool);
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
 
 /// The valid time of a sample: `Sample::into_row`.
@@ -47,12 +47,17 @@ pub open spec fn ahead_of(starts: spec_fn(i64) -> bool, t: i64, ahead: Option<i6
     }
 }
 
+// lean-link: series_window = RTDB.Read.SeriesWindow.beforeNext
+pub open spec fn holds_until_spec(ahead: Option<i64>, commit: i64) -> bool {
+    match ahead { Some(next) => commit < next, None => true }
+}
+
 pub open spec fn listed(times: Seq<i64>) -> spec_fn(i64) -> bool { |at: i64| times.contains(at) }
 
 }
 
 /// Where the read of one series looks, in the order in which it looks.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out.0 matches Some(probe) ==> probe.0 <= probe.1,
         out.1 matches Some(probe) ==> probe.0 <= probe.1,
@@ -89,7 +94,7 @@ pub(super) fn probes(valid: ValidSelect) -> (Option<Probe>, Option<Probe>) {
 }
 
 /// The latest of the instants up to `t`, and the first one behind it.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures back_of(listed(times@), t, out.0), ahead_of(listed(times@), t, out.1),
 ))]
 #[allow(clippy::indexing_slicing, reason = "Verus proves the index in bounds.")]
@@ -97,7 +102,7 @@ pub(super) fn around(times: &Vec<i64>, t: i64) -> (Option<i64>, Option<i64>) {
     let mut back: Option<i64> = None;
     let mut ahead: Option<i64> = None;
     let mut i = 0;
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+    #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             i <= times@.len(),
             back matches Some(found) ==> found <= t && times@.contains(found),
@@ -108,7 +113,7 @@ pub(super) fn around(times: &Vec<i64>, t: i64) -> (Option<i64>, Option<i64>) {
     ))]
     while i < times.len() {
         let at = times[i];
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof! { assert(times@.contains(at)) by { assert(times@[i as int] == at); } }
         if at <= t {
             let nearer = match back { Some(found) => found < at, None => true };
@@ -119,7 +124,7 @@ pub(super) fn around(times: &Vec<i64>, t: i64) -> (Option<i64>, Option<i64>) {
         }
         i += 1;
     }
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof! {
         let starts = listed(times@);
         assert forall|at: i64| #[trigger] starts(at) implies
@@ -136,7 +141,7 @@ pub(super) fn around(times: &Vec<i64>, t: i64) -> (Option<i64>, Option<i64>) {
 
 /// The instants that the answer over one series depends on. A read at an instant depends on the gap between the sample that it
 /// shows and that instant, and the present on the one up to the next sample too.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures forall|at: i64| #[trigger] within(out, at) == match valid {
         ValidSelect::At(t) => at <= t && (back matches Some(found) ==> found <= at),
         ValidSelect::Present(_) => (back matches Some(found) ==> found <= at) && (ahead matches Some(found) ==> at <= found),
@@ -153,13 +158,13 @@ pub(super) fn dependency(valid: ValidSelect, back: Option<i64>, ahead: Option<i6
     }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (exists|at: i64| #[trigger] within(Some(a), at) && within(Some(b), at)),
 ))]
 pub(super) fn touches(a: (i64, i64), b: (i64, i64)) -> bool {
     let first = if a.0 < b.0 { b.0 } else { a.0 };
     let out = first <= a.1 && first <= b.1;
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof! {
         if out { assert(within(Some(a), first) && within(Some(b), first)); }
     }
@@ -167,13 +172,14 @@ pub(super) fn touches(a: (i64, i64), b: (i64, i64)) -> bool {
 }
 
 /// Whether the present answer of one series is still that of `commit`: no sample that the read met begins in between.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
-    ensures forall|starts: spec_fn(i64) -> bool| #[trigger] ahead_of(starts, t, ahead) ==>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == holds_until_spec(ahead, commit),
+        forall|starts: spec_fn(i64) -> bool| #[trigger] ahead_of(starts, t, ahead) ==>
         out == (forall|at: i64| #[trigger] starts(at) && t < at ==> commit < at),
 ))]
 pub(super) fn holds_until(t: i64, ahead: Option<i64>, commit: i64) -> bool {
     let out = match ahead { Some(found) => commit < found, None => true };
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof! {
         assert forall|starts: spec_fn(i64) -> bool| #[trigger] ahead_of(starts, t, ahead) implies
             out == (forall|at: i64| #[trigger] starts(at) && t < at ==> commit < at) by {

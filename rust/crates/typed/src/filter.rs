@@ -46,7 +46,8 @@ pub(crate) mod places;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod unmet;
-mod valid;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub(crate) mod valid;
 
 pub(crate) use {cells::Page, leaf::SpatialTests, mask::masked};
 use meaning::{Address, may_hold};

@@ -197,6 +197,7 @@ import RTDB.Read.EpochView
 import RTDB.Read.EpochSlice
 import RTDB.Read.EpochFold
 import RTDB.Read.SeriesInstant
+import RTDB.Read.SeriesWindow
 import RTDB.Read.SignedCount
 import RTDB.Read.PairedEntries
 import RTDB.Read.PlaceCensus

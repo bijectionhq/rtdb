@@ -1,0 +1,16 @@
+[
+  {
+    "name": "commit_at_read_is_too_early",
+    "file": "rust/crates/typed/src/filter/valid.rs",
+    "find": "Some(first) => commit < first",
+    "replace": "Some(first) => commit <= first",
+    "theorem": "link_before_start"
+  },
+  {
+    "name": "answer_survives_next_sample",
+    "file": "rust/crates/typed/src/read/series/window.rs",
+    "find": "Some(next) => commit < next",
+    "replace": "Some(next) => commit <= next",
+    "theorem": "link_holds_until_spec"
+  }
+]

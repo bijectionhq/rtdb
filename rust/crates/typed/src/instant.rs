@@ -6,6 +6,8 @@ use serde::{Deserialize, Serialize};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod displaced;
 pub(crate) use displaced::extent;
+#[cfg(verus_keep_ghost)]
+pub(crate) use displaced::within;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod masks;
 use masks::Start;

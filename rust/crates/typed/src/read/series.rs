@@ -26,6 +26,7 @@ mod pages;
 mod verdict;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod series_w40_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod window;
 
 use pages::{Named, Pick, Reading, Then};

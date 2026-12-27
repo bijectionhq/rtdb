@@ -6,16 +6,17 @@ use rtdb_index::section::ValidSlice;
 
 use crate::model::ValidTime;
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use crate::filter::instants::meets;
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use crate::model::valid_time::{holds, made, stored_end};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
 /// Which valid times a predicate selects.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 // lean-link: valid_selection
 pub enum ValidSelect {
     All,
@@ -32,7 +33,7 @@ pub enum ValidSelect {
     Present(i64),
 }
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
 
 /// The selection admits a version of this valid time. Lean `RTDB.Read.Visibility.Primary.Valid.admits`.
@@ -51,6 +52,11 @@ pub open spec fn in_window(window: ValidSlice, valid: ValidTime) -> bool {
     valid.from < window.to && window.from < stored_end(valid.to)
 }
 
+// lean-link: series_window = RTDB.Read.SeriesWindow.tooEarly
+pub open spec fn before_start(start: Option<i64>, commit: i64) -> bool {
+    match start { Some(first) => commit < first, None => false }
+}
+
 pub open spec fn spanned(select: ValidSelect) -> ValidSelect {
     match select {
         ValidSelect::Present(from) => ValidSelect::Overlaps(ValidTime { from, to: None }),
@@ -60,10 +66,11 @@ pub open spec fn spanned(select: ValidSelect) -> ValidSelect {
 
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl ValidSelect {
     /// The window that an index is read over. Where it is not empty, it meets the slice of exactly the versions that the
     /// selection admits.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures out.from < out.to ==> forall|valid: ValidTime| made(valid.from, valid.to) is Some
             ==> #[trigger] in_window(out, valid) == admitted(self, valid),
     ))]
@@ -76,7 +83,7 @@ impl ValidSelect {
         }
     }
 
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == admitted(*self, *valid)))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == admitted(*self, *valid)))]
     pub fn admits(&self, valid: &ValidTime) -> bool {
         match self {
             Self::All => true,
@@ -90,7 +97,7 @@ impl ValidSelect {
     }
 
     /// Every version `self` admits, `wider` admits.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures out ==> forall|valid: ValidTime| #[trigger] admitted(*self, valid) ==> admitted(*wider, valid),
     ))]
     pub fn within(&self, wider: &Self) -> bool {
@@ -110,7 +117,7 @@ impl ValidSelect {
     }
 
     /// The same selection with a present stated as the interval it admits.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             out == spanned(*self),
             forall|valid: ValidTime| #[trigger] admitted(out, valid) == admitted(*self, valid),
@@ -122,13 +129,13 @@ impl ValidSelect {
         }
     }
 
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == (*self is Present)))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (*self is Present)))]
     pub fn is_present(&self) -> bool {
         matches!(self, Self::Present(_))
     }
 
     /// The read's instant, where the selection is the present.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures out == match *self { ValidSelect::Present(instant) => Some(instant), _ => None },
     ))]
     pub fn present(&self) -> Option<i64> {
@@ -140,7 +147,7 @@ impl ValidSelect {
 
     /// The selection an `absent` guard is judged with at a commit of time `commit`. From the present's instant on, it
     /// admits no version that the read did not select.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             out == match self { ValidSelect::Present(_) => ValidSelect::At(commit), other => other },
             !(self matches ValidSelect::Present(instant) && commit < instant) ==>
@@ -155,8 +162,10 @@ impl ValidSelect {
 
     /// Whether a commit of time `commit` is ordered before a present selection's instant, where the versions it
     /// selects cannot judge it.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
-        ensures out == (*self matches ValidSelect::Present(instant) && commit < instant),
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            out == (*self matches ValidSelect::Present(instant) && commit < instant),
+            out == before_start(match *self { ValidSelect::Present(t) => Some(t), _ => None }, commit),
     ))]
     pub fn before_present(&self, commit: i64) -> bool {
         match self {
