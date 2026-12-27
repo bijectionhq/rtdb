@@ -1,4 +1,4 @@
-//! Consequences of the decisions used by the lifecycle and error adapters.
+//! Consequences of the decisions used by the lifecycle adapters.
 
 use crate::desk_w50_step::{Tag, encoded};
 use crate::node_heads_w50_step::{check_before_mark, check_after_park};
@@ -46,11 +46,6 @@ proof fn a_published_root_supersedes_an_inherited_birth(root: u64, birth: u64, b
 proof fn receipt_tags_are_injective(a: Tag, b: Tag, byte: u8)
     requires encoded(a, byte), encoded(b, byte),
     ensures a == b,
-{
-}
-
-proof fn the_public_detail_is_independent_of_kind<T>(detail: T, left: T, right: T)
-    ensures chosen(Some(detail), left) == chosen(Some(detail), right),
 {
 }
 

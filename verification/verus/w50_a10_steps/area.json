@@ -1,12 +1,11 @@
 {
-  "summary": "A wake pins the handed version, a roll keeps the prior epoch on failure, and a Drop checks deliverable counters. A terminal fork binds its frontier and time. Receipt tags and public error precedence stay stable.",
+  "summary": "A wake pins the handed version, a roll keeps the prior epoch on failure, and a Drop checks deliverable counters. A terminal fork binds its frontier and time. Receipt tags stay stable.",
   "caller_sources": [
     "rust/crates/cell/src/lifecycle/acts/wake.rs",
     "rust/crates/cell/src/lifecycle/desk.rs",
     "rust/crates/cell/src/lifecycle/node_heads.rs",
     "rust/crates/cell/src/lifecycle/seats/terminal.rs",
-    "rust/crates/cell/src/lifecycle/seats/wake.rs",
-    "rust/crates/value/src/error/class.rs"
+    "rust/crates/cell/src/lifecycle/seats/wake.rs"
   ],
   "flags": [
     "--edition",
@@ -23,14 +22,12 @@
     "proof::terminal_w50_step::fork_version": "rust/crates/cell/src/lifecycle/seats/terminal/terminal_w50_step.rs",
     "proof::terminal_w50_step::published_at": "rust/crates/cell/src/lifecycle/seats/terminal/terminal_w50_step.rs",
     "proof::roll_w50_step::opening": "rust/crates/cell/src/lifecycle/seats/wake/wake_w50_step.rs",
-    "proof::class_w50_step::classify": "rust/crates/value/src/error/class/class_w50_step.rs",
     "proof::laws::handoff_overrides_the_located_version": "verification/verus/w50_a10_steps/laws.rs",
     "proof::laws::a_strayed_writer_keeps_the_prior_epoch": "verification/verus/w50_a10_steps/laws.rs",
     "proof::laws::counter_checks_follow_the_last_delivery_opportunity": "verification/verus/w50_a10_steps/laws.rs",
     "proof::laws::an_inherited_birth_cannot_substitute_for_a_published_root": "verification/verus/w50_a10_steps/laws.rs",
     "proof::laws::a_published_root_supersedes_an_inherited_birth": "verification/verus/w50_a10_steps/laws.rs",
-    "proof::laws::receipt_tags_are_injective": "verification/verus/w50_a10_steps/laws.rs",
-    "proof::laws::the_public_detail_is_independent_of_kind": "verification/verus/w50_a10_steps/laws.rs"
+    "proof::laws::receipt_tags_are_injective": "verification/verus/w50_a10_steps/laws.rs"
   },
   "controls": {
     "w50-a10-seat-version": {

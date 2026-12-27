@@ -1,6 +1,7 @@
 //! Consequences of public identity selection, checksum extension and snapshot reuse.
 
 use crate::{
+    class::caller_action, public,
     durable_w46_step::{appended, bits, ieee, prefix},
     error_w46_step::{Identity, KindName, identifies, selected, wire_name},
     kind::{BusyKind, Kind, Overload},
@@ -16,6 +17,19 @@ proof fn selected_detail_is_reported(detail: Option<Detail>, asked: Detail, kind
     ensures (selected(detail, kind) == Identity::Detail(asked)) == identifies(detail, asked),
 {
     match detail { Some(_) => {}, None => {} }
+}
+
+/// The details that name a caller action fix that action even across different kinds.
+proof fn the_public_detail_is_independent_of_kind(detail: Detail, left: &Kind, right: &Kind)
+    requires
+        detail == public::ASSERT_FAILED || detail == public::INVALID_READ_WITNESS
+        || detail == public::DUPLICATE || detail == public::CAPACITY_EXCEEDED
+        || detail == public::NAME_TAKEN || detail == public::ID_TAKEN
+        || detail == public::WRITER_EPOCH_STALE || detail == public::CUT_RETIRED
+        || detail == public::INCOMPLETE_HISTORY || detail == public::GENERATION_BELOW_FLOOR
+        || detail == public::UNIT_ERASED_SINCE_DECISION || detail == public::OUTCOME_UNKNOWN,
+    ensures caller_action(Some(detail), left) == caller_action(Some(detail), right),
+{
 }
 
 /// An overload without a declared detail still names the particular resource that ran out.

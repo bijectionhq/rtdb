@@ -27,7 +27,8 @@
     "proof::class::classify": "rust/crates/value/src/error/class.rs",
     "proof::public::lookup": "rust/crates/value/src/error/public.rs",
     "proof::public::family_kind": "rust/crates/value/src/error/public.rs",
-    "proof::public::detail": "rust/crates/value/src/error/public.rs"
+    "proof::public::detail": "rust/crates/value/src/error/public.rs",
+    "proof::laws::the_public_detail_is_independent_of_kind": "verification/verus/w46_a09_steps/laws.rs"
   },
   "controls": {
     "w46-a09-error-identity": {
@@ -213,6 +214,23 @@
         {
           "file": "rust/crates/value/src/error/public.rs",
           "function": "detail",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "value-detail-precedence": {
+      "defect": "Claims that dropping a decisive public detail preserves the action.",
+      "mutate": [
+        {
+          "file": "verification/verus/w46_a09_steps/laws.rs",
+          "find": "caller_action(Some(detail), right)",
+          "replace": "caller_action(None, right)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w46_a09_steps/laws.rs",
+          "function": "the_public_detail_is_independent_of_kind",
           "category": "postcondition not satisfied"
         }
       ]
