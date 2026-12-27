@@ -1480,7 +1480,10 @@ impl DatabaseLog {
     pub fn log_ref(&self) -> LogRef { log_address::log_ref(&self.db) }
 
     /// Whether `head` of this database lies in the pool that this log is routed to.
-    pub fn holds_pool(&self, head: &Versioned<Head>) -> bool { head.owner == log_address::group_id(&self.db.pool) }
+    pub fn holds_pool(&self, head: &Versioned<Head>) -> bool {
+        let local = log_address::group_id(&self.db.pool);
+        database_scope_w31_step::holds_group(head.owner.scope == local.scope, head.owner.group == local.group)
+    }
 
     /// Whether `segment` is one of this database, in whatever pool.
     fn owns(&self, segment: &SegmentRef) -> bool { segment.log_ref().same_log(&self.log_ref()) }
@@ -2559,7 +2562,9 @@ impl DatabaseLog {
         let head = self.head().await?;
         if head.value.segment().is_none_or(|open| open.id != segment) { return Ok(None); }
         let annex = HeadAnnex::decode(&head.annex).ok_or(Refusal::Corrupted)?;
-        Ok(annex.has_pending_row_deadline_append().then_some(head.version))
+        Ok(database_scope_w31_step::reservation_version(
+            annex.has_pending_row_deadline_append(), head.version.0,
+        ).map(HeadVersion))
     }
 
     /// The annex that a new segment over the open `head` takes, where `head` reserves a row-deadline append. The reservation is
@@ -2568,7 +2573,9 @@ impl DatabaseLog {
     async fn settle_at_fence(
         &self, head: &Versioned<Head>, next: &Next, rolls: Option<SegmentId>,
     ) -> WriteResult<Option<Bytes>> {
-        if self.scoped_heads().is_none() || !matches!(next, Next::Open { .. }) { return Ok(None); }
+        if !database_scope_w31_step::settles_on_open(self.scoped_heads().is_some(), matches!(next, Next::Open { .. })) {
+            return Ok(None);
+        }
         let Some(segment) = head.value.segment() else { return Ok(None) };
         let mut annex = self.read_annex(head).await?;
         if annex.row_deadline_append.is_none() { return Ok(None); }
@@ -3363,8 +3370,9 @@ async fn observe_key_state(
 
 fn check_head_identity(log: &LogRef, head: &Head) -> ReadResult<()> {
     match head {
-        Head::Open { genesis, segment, writer } if !genesis.log_ref.same_log(log)
-            || genesis.id() != *segment || genesis.writer != *writer => Err(Refusal::InvalidBasis),
+        Head::Open { genesis, segment, writer } if !database_scope_w31_step::hot_identity(
+            genesis.log_ref.same_log(log), genesis.id().0, segment.0, genesis.writer == *writer,
+        ) => Err(Refusal::InvalidBasis),
         Head::Ended { cause: EndCause::Closed { last: Some(last), .. }, .. }
             if !last.log_ref.same_log(log) => Err(Refusal::InvalidBasis),
         _ => Ok(()),

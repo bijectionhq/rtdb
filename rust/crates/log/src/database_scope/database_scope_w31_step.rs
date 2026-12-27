@@ -86,3 +86,31 @@ pub(super) fn fence_request(same_database: bool, consistent: bool) -> FenceReque
         FenceRequest::Corrupt
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (same_domain && same_group),
+))]
+pub(super) fn holds_group(same_domain: bool, same_group: bool) -> bool {
+    same_domain && same_group
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (same_log && opened == segment && same_writer),
+))]
+pub(super) fn hot_identity(same_log: bool, opened: u128, segment: u128, same_writer: bool) -> bool {
+    same_log && opened == segment && same_writer
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if pending { Some(version) } else { None },
+))]
+pub(super) fn reservation_version(pending: bool, version: u64) -> Option<u64> {
+    if pending { Some(version) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (scoped && opening),
+))]
+pub(super) fn settles_on_open(scoped: bool, opening: bool) -> bool {
+    scoped && opening
+}

@@ -546,11 +546,12 @@ impl HeadObservation {
     pub(crate) fn require_source(&self, db: &DbRef, registers: Option<&ScopedHeadRegisters>) -> ReadResult<()> {
         let db = &log_ref(db);
         self.require_database(db)?;
-        match (&self.register, registers) {
-            (Some(read), Some(source)) if read.owner == source.identity && read.object.key() == head_key(db) => Ok(()),
-            (None, None) => Ok(()),
-            _ => Err(Refusal::InvalidBasis),
-        }
+        let held = self.register.as_ref();
+        if scoped_head_w32_step::source_matches(
+            held.is_some(), registers.is_some(),
+            held.zip(registers).is_some_and(|(read, source)| read.owner == source.identity),
+            held.is_some_and(|read| read.object.key() == head_key(db)),
+        ) { Ok(()) } else { Err(Refusal::InvalidBasis) }
     }
 
     /// The tenure selected from the complete stored object, including a private restore view.
@@ -2117,7 +2118,9 @@ fn selected_move(head: &HeadRecord) -> Result<Control, RegisterError> {
 /// fences the live writer for good, so the seal is judged when it reads the head. Logkeeper itself answers for a head at
 /// another version and for one that ended.
 fn admit_move(head: &HeadRecord, envelope: &SealEnvelope, input: Option<&RegisterInput>) -> Result<(), RegisterError> {
-    if !matches!(envelope.next(), Next::Move { .. }) || head.version != envelope.expected() { return Ok(()); }
+    if !scoped_head_w32_step::judges_move(matches!(envelope.next(), Next::Move { .. }), head.version.0, envelope.expected().0) {
+        return Ok(());
+    }
     match &head.head {
         Head::Ended { .. } => Ok(()),
         Head::Open { .. } => Err(judge_refusal("A Move cannot adopt a head with a live writer")),

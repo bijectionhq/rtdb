@@ -75333,7 +75333,15 @@
         "rtdb_log::wall_gap::wall_gap_step::most_passed": "rust/crates/log/src/wall_gap/wall_gap_step.rs",
         "rtdb_log::writer_seal::codec::decode": "rust/crates/log/src/writer_seal/codec.rs",
         "rtdb_log::writer_seal::codec::finish": "rust/crates/log/src/writer_seal/codec.rs",
-        "rtdb_log::served::journal::laws::replay_bytes": "rust/crates/log/src/served/journal/laws.rs"
+        "rtdb_log::served::journal::laws::replay_bytes": "rust/crates/log/src/served/journal/laws.rs",
+        "rtdb_log::database_scope::database_scope_w31_step::holds_group": "rust/crates/log/src/database_scope/database_scope_w31_step.rs",
+        "rtdb_log::database_scope::database_scope_w31_step::hot_identity": "rust/crates/log/src/database_scope/database_scope_w31_step.rs",
+        "rtdb_log::database_scope::database_scope_w31_step::reservation_version": "rust/crates/log/src/database_scope/database_scope_w31_step.rs",
+        "rtdb_log::database_scope::database_scope_w31_step::settles_on_open": "rust/crates/log/src/database_scope/database_scope_w31_step.rs",
+        "rtdb_log::seat::seat_w32_step::terminal_settlement": "rust/crates/log/src/seat/seat_w32_step.rs",
+        "rtdb_log::scoped_head::scoped_head_w32_step::source_matches": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
+        "rtdb_log::scoped_head::scoped_head_w32_step::judges_move": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
+        "rtdb_log::scoped_head::birth_gate::birth_step::initial_slot": "rust/crates/log/src/scoped_head/birth_gate/birth_step.rs"
       },
       "controls": {
         "a_move_allows_an_unfenced_write": {
@@ -78605,6 +78613,54 @@
           "find": "DurablePoint::Checkpoint(cp) => Self::in_checkpoint(segment, &**cp, name, roster),",
           "replace": "DurablePoint::Checkpoint(_) => TailEnd::Unrelated,",
           "defect": "Treats a durable checkpoint for the served segment as unrelated."
+        },
+        "holds_group_ignores_domain": {
+          "function": "rtdb_log::database_scope::database_scope_w31_step::holds_group",
+          "file": "rust/crates/log/src/database_scope/database_scope_w31_step.rs",
+          "find": "same_domain && same_group\n}",
+          "replace": "same_group\n}"
+        },
+        "hot_head_ignores_writer": {
+          "function": "rtdb_log::database_scope::database_scope_w31_step::hot_identity",
+          "file": "rust/crates/log/src/database_scope/database_scope_w31_step.rs",
+          "find": "same_log && opened == segment && same_writer\n}",
+          "replace": "same_log && opened == segment\n}"
+        },
+        "reserve_an_idle_head": {
+          "function": "rtdb_log::database_scope::database_scope_w31_step::reservation_version",
+          "file": "rust/crates/log/src/database_scope/database_scope_w31_step.rs",
+          "find": "if pending { Some(version) } else { None }\n}",
+          "replace": "if pending { None } else { Some(version) }\n}"
+        },
+        "unscoped_seal_settles_reservation": {
+          "function": "rtdb_log::database_scope::database_scope_w31_step::settles_on_open",
+          "file": "rust/crates/log/src/database_scope/database_scope_w31_step.rs",
+          "find": "scoped && opening\n}",
+          "replace": "opening\n}"
+        },
+        "equivocation_retries_settlement": {
+          "function": "rtdb_log::seat::seat_w32_step::terminal_settlement",
+          "file": "rust/crates/log/src/seat/seat_w32_step.rs",
+          "find": "unrecorded || denied || equivocated\n}",
+          "replace": "unrecorded || denied\n}"
+        },
+        "head_read_ignores_register_owner": {
+          "function": "rtdb_log::scoped_head::scoped_head_w32_step::source_matches",
+          "file": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
+          "find": "if observed { scoped && owner && key } else { !scoped }\n}",
+          "replace": "if observed { scoped && key } else { !scoped }\n}"
+        },
+        "judge_move_over_stale_version": {
+          "function": "rtdb_log::scoped_head::scoped_head_w32_step::judges_move",
+          "file": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
+          "find": "moving && held == expected\n}",
+          "replace": "moving\n}"
+        },
+        "birth_in_another_slot": {
+          "function": "rtdb_log::scoped_head::birth_gate::birth_step::initial_slot",
+          "file": "rust/crates/log/src/scoped_head/birth_gate/birth_step.rs",
+          "find": "same_key && birth\n}",
+          "replace": "birth\n}"
         }
       }
     },

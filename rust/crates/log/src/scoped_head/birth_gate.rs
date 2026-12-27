@@ -71,9 +71,10 @@ fn check_marker(raw: &[u8], gate: u64) -> Result<(), RegisterError> {
 impl ScopedHeadRegisters {
     fn initial_log(key: &str, initial: &[u8]) -> Result<LogRef, RegisterError> {
         let (head, ..) = decode(initial).ok_or_else(malformed)?;
-        if key != head_key(&head.log_ref)
-            || !annex_step::birth(head.version.0, matches!(head.head, Head::Sealed { .. }), head.annex.len())
-        {
+        if !birth_step::initial_slot(
+            key == head_key(&head.log_ref),
+            annex_step::birth(head.version.0, matches!(head.head, Head::Sealed { .. }), head.annex.len()),
+        ) {
             return Err(malformed());
         }
         Ok(head.log_ref)

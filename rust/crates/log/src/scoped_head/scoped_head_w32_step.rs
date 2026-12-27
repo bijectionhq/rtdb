@@ -113,3 +113,17 @@ pub(super) fn closes_segment(same_segment: bool, end: u64, at: u64) -> bool {
 pub(super) fn certifies_cut(same_genesis: bool, through: u64, at: u64, same_chain: bool) -> bool {
     same_genesis && through == at && same_chain
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> ((!observed && !scoped) || (observed && scoped && owner && key)),
+))]
+pub(super) fn source_matches(observed: bool, scoped: bool, owner: bool, key: bool) -> bool {
+    if observed { scoped && owner && key } else { !scoped }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (moving && held == expected),
+))]
+pub(super) fn judges_move(moving: bool, held: u64, expected: u64) -> bool {
+    moving && held == expected
+}

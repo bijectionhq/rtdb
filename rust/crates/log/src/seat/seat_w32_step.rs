@@ -88,3 +88,10 @@ pub(super) fn same_opener(same_database: bool, same_writer: bool, same_node: boo
 pub(super) fn seal_unsettled(first_roll: bool, keepers_unknown: bool) -> bool {
     first_roll && keepers_unknown
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (unrecorded || denied || equivocated),
+))]
+pub(super) fn terminal_settlement(unrecorded: bool, denied: bool, equivocated: bool) -> bool {
+    unrecorded || denied || equivocated
+}

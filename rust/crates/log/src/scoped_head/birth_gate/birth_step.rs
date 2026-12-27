@@ -14,3 +14,10 @@ use vstd::prelude::*;
 pub(super) fn marker_stands(marked: u64, gate: u64) -> bool {
     marked <= gate
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (same_key && birth),
+))]
+pub(super) fn initial_slot(same_key: bool, birth: bool) -> bool {
+    same_key && birth
+}

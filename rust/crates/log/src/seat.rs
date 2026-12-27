@@ -194,7 +194,10 @@ pub enum RecoveryError {
 /// A later settlement pass cannot fix missing history, restore storage
 /// permissions, or resolve conflicting signatures. Keep custody and stop.
 pub fn settlement_stops_writer(refusal: &Refusal) -> bool {
-    matches!(refusal, Refusal::EndUnrecorded | Refusal::StorageDenied { .. } | Refusal::Equivocated { .. })
+    seat_w32_step::terminal_settlement(
+        matches!(refusal, Refusal::EndUnrecorded), matches!(refusal, Refusal::StorageDenied { .. }),
+        matches!(refusal, Refusal::Equivocated { .. }),
+    )
 }
 
 impl From<WriteError> for RecoveryError {
