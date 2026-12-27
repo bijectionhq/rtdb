@@ -40,6 +40,7 @@ use rtdb_typed_model::{
     read::{self, AdapterOrigin, AdapterRow, OwnerSectionSource, TypedAnswer},
     submit::columnar::arrow_value_at,
 };
+use rtdb_typed_engine::read as engine_read;
 use rtdb_typed_engine::{
     interest::{RegistrySnapshot, WitnessInterest},
     planning::ShownReceipt,
@@ -149,7 +150,7 @@ impl AdapterRows {
     #[cfg(any(test, feature = "test-support"))]
     pub async fn read_typed_columnar(
         head: &CapturedHead, storage: &DatabaseFiles, queries: &[Query], at: Option<u64>, scope: &ScopeFilter,
-        record_answers: bool, work: impl Into<read::ReadReport>,
+        record_answers: bool, work: impl Into<engine_read::ReadReport>,
     ) -> Result<Self> {
         read_typed_columnar(head, storage, queries, at, scope, record_answers, work).await
     }
@@ -158,7 +159,7 @@ impl AdapterRows {
     #[allow(clippy::too_many_arguments)]
     pub async fn read_typed_columnar_bounded(
         head: &CapturedHead, storage: &DatabaseFiles, queries: &[Query], at: Option<u64>, scope: &ScopeFilter,
-        record_answers: bool, max_page_bytes: Option<u64>, work: impl Into<read::ReadReport>,
+        record_answers: bool, max_page_bytes: Option<u64>, work: impl Into<engine_read::ReadReport>,
     ) -> Result<Self> {
         let cut = crate::ordered_reads::adapter_read_cut(head, storage, at).await?;
         let options = TypedReadOptions {
@@ -173,7 +174,7 @@ impl AdapterRows {
     #[cfg(any(test, feature = "test-support"))]
     pub async fn read_typed_with_zone_map_stats(
         head: &CapturedHead, storage: &DatabaseFiles, queries: &[Query], at: Option<u64>, scope: &ScopeFilter,
-        work: impl Into<read::ReadReport>,
+        work: impl Into<engine_read::ReadReport>,
     ) -> Result<(Self, rtdb_fold_persisted::persisted::ZoneMapPruningStats)> {
         read_typed_with_zone_map_stats(head, storage, queries, at, scope, work).await
     }
@@ -181,7 +182,7 @@ impl AdapterRows {
     #[cfg(any(test, feature = "test-support"))]
     pub async fn read_typed_columnar_with_zone_map_stats(
         head: &CapturedHead, storage: &DatabaseFiles, queries: &[Query], at: Option<u64>, scope: &ScopeFilter,
-        record_answers: bool, work: impl Into<read::ReadReport>,
+        record_answers: bool, work: impl Into<engine_read::ReadReport>,
     ) -> Result<(Self, rtdb_fold_persisted::persisted::ZoneMapPruningStats)> {
         read_typed_columnar_with_zone_map_stats(head, storage, queries, at, scope, record_answers, work).await
     }
@@ -190,14 +191,14 @@ impl AdapterRows {
     #[cfg(any(test, feature = "test-support"))]
     pub async fn read_typed_with_index_stats(
         head: &CapturedHead, storage: &DatabaseFiles, queries: &[Query], at: Option<u64>, scope: &ScopeFilter,
-        options: TypedReadOptions, work: impl Into<read::ReadReport>,
+        options: TypedReadOptions, work: impl Into<engine_read::ReadReport>,
     ) -> Result<(Self, IndexCoverageStats)> {
         read_typed_with_index_stats(head, storage, queries, at, scope, options, work).await
     }
 }
 
 /// Answers `queries` at the head, or at the applied position `at` within the history window.
-pub async fn read_typed(head: &CapturedHead, storage: &DatabaseFiles, queries: &[Query], at: Option<u64>, scope: &ScopeFilter, work: impl Into<read::ReadReport>) -> Result<AdapterRows> {
+pub async fn read_typed(head: &CapturedHead, storage: &DatabaseFiles, queries: &[Query], at: Option<u64>, scope: &ScopeFilter, work: impl Into<engine_read::ReadReport>) -> Result<AdapterRows> {
     let cut = crate::ordered_reads::adapter_read_cut(head, storage, at).await?;
     let options = TypedReadOptions { record_answers: true, ..Default::default() };
     read_typed_at(head, storage, queries, cut, scope, options, None, &work.into()).await
@@ -207,7 +208,7 @@ pub async fn read_typed(head: &CapturedHead, storage: &DatabaseFiles, queries: &
 #[cfg(any(test, feature = "test-support"))]
 pub async fn read_typed_with_zone_map_stats(
     head: &CapturedHead, storage: &DatabaseFiles, queries: &[Query], at: Option<u64>, scope: &ScopeFilter,
-    work: impl Into<read::ReadReport>,
+    work: impl Into<engine_read::ReadReport>,
 ) -> Result<(AdapterRows, rtdb_fold_persisted::persisted::ZoneMapPruningStats)> {
     let cut = crate::ordered_reads::adapter_read_cut(head, storage, at).await?;
     let mut stats = rtdb_fold_persisted::persisted::ZoneMapPruningStats::default();
@@ -222,7 +223,7 @@ pub async fn read_typed_with_zone_map_stats(
 #[cfg(any(test, feature = "test-support"))]
 pub async fn read_typed_columnar(
     head: &CapturedHead, storage: &DatabaseFiles, queries: &[Query], at: Option<u64>, scope: &ScopeFilter,
-    record_answers: bool, work: impl Into<read::ReadReport>,
+    record_answers: bool, work: impl Into<engine_read::ReadReport>,
 ) -> Result<AdapterRows> {
     let cut = crate::ordered_reads::adapter_read_cut(head, storage, at).await?;
     let options = TypedReadOptions { record_answers, prefer_columnar: true, ..Default::default() };
@@ -233,7 +234,7 @@ pub async fn read_typed_columnar(
 #[cfg(any(test, feature = "test-support"))]
 pub async fn read_typed_columnar_with_zone_map_stats(
     head: &CapturedHead, storage: &DatabaseFiles, queries: &[Query], at: Option<u64>, scope: &ScopeFilter,
-    record_answers: bool, work: impl Into<read::ReadReport>,
+    record_answers: bool, work: impl Into<engine_read::ReadReport>,
 ) -> Result<(AdapterRows, rtdb_fold_persisted::persisted::ZoneMapPruningStats)> {
     let cut = crate::ordered_reads::adapter_read_cut(head, storage, at).await?;
     let mut stats = rtdb_fold_persisted::persisted::ZoneMapPruningStats::default();
@@ -248,7 +249,7 @@ pub async fn read_typed_columnar_with_zone_map_stats(
 #[cfg(any(test, feature = "test-support"))]
 pub async fn read_typed_with_index_stats(
     head: &CapturedHead, storage: &DatabaseFiles, queries: &[Query], at: Option<u64>, scope: &ScopeFilter,
-    options: TypedReadOptions, work: impl Into<read::ReadReport>,
+    options: TypedReadOptions, work: impl Into<engine_read::ReadReport>,
 ) -> Result<(AdapterRows, IndexCoverageStats)> {
     let cut = crate::ordered_reads::adapter_read_cut(head, storage, at).await?;
     let mut index_stats = IndexCoverageStats::default();
@@ -280,7 +281,7 @@ async fn seek_limited_ranges(
 pub async fn read_typed_at(
     head: &CapturedHead, storage: &DatabaseFiles, queries: &[Query], cut: Cut,
     scope: &ScopeFilter, options: TypedReadOptions,
-    tokens: Option<&crate::read_tokens::ReadTokens>, work: &read::ReadReport,
+    tokens: Option<&crate::read_tokens::ReadTokens>, work: &engine_read::ReadReport,
 ) -> Result<AdapterRows> {
     read_typed_at_mode_inner(head, storage, queries, cut, scope, options, tokens, work, None, None).await
         .map_err(|error| rtdb_budget::memory::end_of_read(error, matches!(scope, ScopeFilter::Unrestricted)))
@@ -290,14 +291,14 @@ pub async fn read_typed_at(
 async fn read_typed_at_mode_inner(
     head: &CapturedHead, storage: &DatabaseFiles, queries: &[Query], cut: Cut,
     scope: &ScopeFilter, options: TypedReadOptions,
-    tokens: Option<&crate::read_tokens::ReadTokens>, work: &read::ReadReport,
+    tokens: Option<&crate::read_tokens::ReadTokens>, work: &engine_read::ReadReport,
     stats_out: Option<&mut rtdb_fold_persisted::persisted::ZoneMapPruningStats>,
     index_stats_out: Option<&mut IndexCoverageStats>,
 ) -> Result<AdapterRows> {
     require_read_owner(head.fold(), cut.basis)?;
     let head = &head.read_at(cut);
     let TypedReadOptions { record_answers, prefer_columnar, max_page_bytes } = options;
-    read::TypedPages::plan(queries).with_max_page_bytes(max_page_bytes).check()?;
+    engine_read::TypedPages::plan(queries).with_max_page_bytes(max_page_bytes).check()?;
     use rtdb_index::read_token::{AnswerReadToken, TokenPayload};
 
     let observation = observe_physical_read(storage, work, scope);
@@ -313,7 +314,7 @@ async fn read_typed_at_mode_inner(
         }
         None => None,
     };
-    let names = read::TypedPages::plan(read_policy::batch_queries(queries, redemption.as_ref().map(Redemption::queries))).selected_tables();
+    let names = engine_read::TypedPages::plan(read_policy::batch_queries(queries, redemption.as_ref().map(Redemption::queries))).selected_tables();
     let (mut source, definitions) = open_typed_sections(head, storage, scope, &names, &mut admission).await?;
     configure_read(&mut source, observation.is_some(), stats_out.is_some(), index_stats_out.is_some(),
         queries.len(), redemption.is_some(), record_answers);
@@ -343,7 +344,7 @@ async fn read_typed_at_mode_inner(
 }
 
 fn observe_physical_read(
-    storage: &DatabaseFiles, work: &read::ReadReport, scope: &ScopeFilter,
+    storage: &DatabaseFiles, work: &engine_read::ReadReport, scope: &ScopeFilter,
 ) -> Option<(DatabaseFiles, Arc<rtdb_unit_store::cache::ReadIo>)> {
     // A view per evaluation, including shared seeks and answer recording. Never
     // attribute a pool-wide delta to a query or attach raw storage work to a reply.
@@ -376,7 +377,7 @@ fn configure_read(
 #[allow(clippy::too_many_arguments)]
 async fn evaluate_batch(
     source: &mut DurableSections<'_>, admission: &mut ReadBudget, definitions: &BTreeMap<TableName, Defined>,
-    current_incarnation: u64, work: &read::ReadReport, options: TypedReadOptions, queries: &[Query],
+    current_incarnation: u64, work: &engine_read::ReadReport, options: TypedReadOptions, queries: &[Query],
     redemption: Option<&mut Redemption<'_>>,
 ) -> Result<Evaluated> {
     let TypedReadOptions { record_answers, prefer_columnar, max_page_bytes } = options;
@@ -385,7 +386,7 @@ async fn evaluate_batch(
     let storage = source.storage;
     let erasures = source.head.erasure_fingerprint();
     let now = || storage.engine_files().monotonic().now().into_std();
-    let clock = work.enabled().then_some(&now as read::WorkClock<'_>);
+    let clock = work.enabled().then_some(&now as engine_read::WorkClock<'_>);
     let batch = TypedBatch {
         definitions, cut, scope, erasures, incarnation: current_incarnation, clock, report: work,
         max_page_bytes, records: record_answers, columns: prefer_columnar,
@@ -588,7 +589,7 @@ async fn open_typed_sections<'a>(
 
 pub async fn capture_indexed_interest(
     head: &CapturedHead, storage: &DatabaseFiles, cut: Cut, scope: &ScopeFilter,
-    selection: IndexedSelection, positioned: bool, now: Timestamp, _report: &read::ReadReport,
+    selection: IndexedSelection, positioned: bool, now: Timestamp, _report: &engine_read::ReadReport,
 ) -> Result<WitnessInterest> {
     require_read_owner(head.fold(), cut.basis)?;
     let head = &head.read_at(cut);
@@ -923,7 +924,7 @@ impl DurableSections<'_> {
             return Ok(None);
         }
         let reads_cells = self.reads_point_cells(&defined.def.table.table_ref());
-        let Some(plan) = read::PrimaryColumnarPlan::try_new(query, defined, reads_cells, None, access) else { return Ok(None); };
+        let Some(plan) = engine_read::PrimaryColumnarPlan::try_new(query, defined, reads_cells, None, access) else { return Ok(None); };
         let can_record = read.records();
         let now = || self.storage.engine_files().monotonic().now().into_std();
         let started = batch.clock.map(|now| now());
@@ -1068,7 +1069,7 @@ impl SectionSource for DurableSections<'_> {
 
     async fn expiries(
         &self, table: &TableName, range: &KeyRange, wanted: NonZeroUsize, budget: &mut ReadBudget,
-    ) -> Result<read::ExpiryWindow> {
+    ) -> Result<engine_read::ExpiryWindow> {
         let table = rtdb_typed_model::seek::Index::Expires.of(table);
         let captured = self.units.as_ref().ok_or_else(|| broken_read("The typed reader opens the expiry indexes it seeks"))?;
         let mut allowance = RowWindowAllowance::new(wanted);
@@ -1081,7 +1082,7 @@ impl SectionSource for DurableSections<'_> {
             if captured.visible(&table, &history).is_some() { entries.push(key.clone()); }
             last = Some(key);
         }
-        Ok(read::ExpiryWindow { entries, last, examined, exhausted: found.exhausted })
+        Ok(engine_read::ExpiryWindow { entries, last, examined, exhausted: found.exhausted })
     }
 
     async fn keys(&self, index: KeyIndex, table: &TableName, ranges: Vec<KeyRange>, wanted: Option<usize>, budget: &mut ReadBudget)
@@ -1108,15 +1109,15 @@ impl SectionSource for DurableSections<'_> {
         Ok(entries)
     }
 
-    async fn rows(&self, def: &Defined, ranges: Vec<KeyRange>, time: read::RowTime, budget: &mut ReadBudget)
+    async fn rows(&self, def: &Defined, ranges: Vec<KeyRange>, time: engine_read::RowTime, budget: &mut ReadBudget)
         -> Result<Vec<Vec<(VersionId, AdapterRow)>>>
     {
         self.ranked_rows(def, ranges, time.live_at(self.cut.system_time), Holds::Rows, budget).await
     }
 
-    async fn row_units(&self, def: &Defined, ranges: Vec<KeyRange>, budget: &mut ReadBudget) -> Result<Vec<read::RowUnits>> {
+    async fn row_units(&self, def: &Defined, ranges: Vec<KeyRange>, budget: &mut ReadBudget) -> Result<Vec<engine_read::RowUnits>> {
         Ok(self.ranked_rows(def, ranges, Some(self.cut.system_time), Holds::Units, budget).await?.into_iter().flatten()
-            .map(|(version, (row, _))| read::RowUnits { version, valid: row.valid, units: row.units }).collect())
+            .map(|(version, (row, _))| engine_read::RowUnits { version, valid: row.valid, units: row.units }).collect())
     }
 
     async fn primary_rows(
@@ -2383,7 +2384,7 @@ async fn collect_columnar_entries(
     Ok(false)
 }
 
-fn finalize_columnar_slices(plan: &read::PrimaryColumnarPlan<'_>, slices: &mut Vec<ColumnarSlice>) -> Result<()> {
+fn finalize_columnar_slices(plan: &engine_read::PrimaryColumnarPlan<'_>, slices: &mut Vec<ColumnarSlice>) -> Result<()> {
     slices.retain(|slice| plan.admits_slice(&slice.key, &slice.put.place, &slice.valid));
     slices.sort_by(|a, b| plan.compare_slices((&a.key, a.valid.from), (&b.key, b.valid.from)));
     plan.check_order(slices.iter().map(|slice| (slice.key.as_slice(), slice.valid.from)))
@@ -2398,7 +2399,7 @@ fn holds_live_put(events: &[ProjectedEvent<ColumnarPut>], at: i64) -> bool {
 #[allow(clippy::too_many_arguments)]
 async fn columnar_window(
     source: &DurableSections<'_>,
-    plan: &read::PrimaryColumnarPlan<'_>,
+    plan: &engine_read::PrimaryColumnarPlan<'_>,
     walk: &mut PrimaryWalk<'_>,
     visibility: Option<&ScopeTagColumn>,
     access: RowAccess<'_>,
@@ -2496,7 +2497,7 @@ fn record_window_erasure(
 ) -> Result<()> {
     if track_erasure {
         for slice in slices.iter().take(examined_end) {
-            read::PrimaryColumnarPlan::record_erasure(erasure, table, slice.version, &slice.put.units, budget)?;
+            engine_read::PrimaryColumnarPlan::record_erasure(erasure, table, slice.version, &slice.put.units, budget)?;
         }
     }
     Ok(())
@@ -2512,7 +2513,7 @@ fn append_columnar_part(parts: &mut Vec<arrow_array::RecordBatch>, limited: arro
 /// The end of a page before a window that was refused with `error`. A row whose own slices fill a window is one that the
 /// reader may see, so the page ends before it. Any other error is the answer.
 fn page_before(
-    plan: &read::PrimaryColumnarPlan<'_>, error: Anomaly, erasure: Option<rtdb_typed_model::recorded_answer::AnswerErasure>,
+    plan: &engine_read::PrimaryColumnarPlan<'_>, error: Anomaly, erasure: Option<rtdb_typed_model::recorded_answer::AnswerErasure>,
 ) -> Result<(Option<rtdb_typed_model::filter::Keyset>, Option<rtdb_typed_model::recorded_answer::RowEvidence>)> {
     let shown = plan.last_shown();
     if !plan_page_step::ends_before(is_unbounded(&error), shown.is_some()) { return Err(error); }
@@ -2522,7 +2523,7 @@ fn page_before(
 /// The page of `first`, window after window until one ends it. Only a reader whom a label restricts reads more than one.
 async fn eval_primary_columnar(
     source: &DurableSections<'_>,
-    first: &read::PrimaryColumnarPlan<'_>,
+    first: &engine_read::PrimaryColumnarPlan<'_>,
     visibility: Option<&ScopeTagColumn>,
     access: RowAccess<'_>,
     track_erasure: bool,
@@ -2594,7 +2595,7 @@ pub fn project_event_batch_columnar(
     }
     let mut result = build_wire_batch_from_slices(defined, &slices, &needed, false)?;
     if let Some(filter) = filter {
-        result = read::filter_columnar_batch(&result, &defined.def, filter)
+        result = engine_read::filter_columnar_batch(&result, &defined.def, filter)
             .ok_or_else(|| Anomaly::from_code(rtdb_typed_model::errors::INVALID_PREDICATE, "Unsupported columnar filter"))??;
     }
     if let Some(limit) = limit
@@ -3081,7 +3082,7 @@ fn eligible_covering_walk(
     ) {
         return None;
     }
-    let place_access = read::ordered_rows_admitted(&query.predicate, visibility.map(|v| v.column.as_str()), access);
+    let place_access = engine_read::ordered_rows_admitted(&query.predicate, visibility.map(|v| v.column.as_str()), access);
     let split = adapter_read_w29_step::splits_places(access == RowAccess::All, rows, query.predicate.places.len());
     let place_access = adapter_read_w42_step::scan_access(head.fold().snapshot().has_overlays(), rows, place_access, split)?;
     let has_fork_ancestry = !head.fold().meta.ancestors().is_empty() || !head.fold().meta.fork_caps().is_empty();
@@ -4968,7 +4969,7 @@ mod covering_scan_tests {
         let rows = source.rows(&defs[&def.table], us(), rtdb_typed_engine::read::RowTime::Cut, &mut whole).await.unwrap().remove(0);
         assert!(!rows.is_empty());
         assert_eq!(source.row_units(&defs[&def.table], us(), &mut light).await.unwrap(), rows.into_iter()
-            .map(|(version, (row, _))| read::RowUnits { version, valid: row.valid, units: row.units }).collect::<Vec<_>>());
+            .map(|(version, (row, _))| engine_read::RowUnits { version, valid: row.valid, units: row.units }).collect::<Vec<_>>());
         assert!(light.0.charged() < whole.0.charged(), "the columns are not held");
         let labels = BTreeSet::from([b"us".to_vec()]);
         let visibility = ScopeTagColumn { column: "fat_blob".into() };
@@ -5072,7 +5073,7 @@ mod covering_scan_tests {
     /// The work bounds stop on the tied row, just before the end of the range and exactly at it.
     #[tokio::test]
     async fn the_three_ordered_readers_agree_on_every_page_and_deliver_each_row_once() {
-        const WORK: usize = read::SECTION_PAGE_WORK;
+        const WORK: usize = engine_read::SECTION_PAGE_WORK;
         // The residual filter rejects every filler, so only the work bound can end those pages early.
         for (fillers, residual, limits, pages) in [
             (2, false, &[1, 2, 3, 4, 5, 6, 7][..], [None, None]),
