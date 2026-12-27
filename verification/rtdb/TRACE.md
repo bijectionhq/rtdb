@@ -2404,7 +2404,7 @@ The table says what is registered. A run record says what passed.
 | [`w44_a11_steps`](../verus/w44_a11_steps/area.json) | 1 | 1 | `rust/crates/value/src/proto_field_w44_step.rs` |
 | [`w44_a12_steps`](../verus/w44_a12_steps/area.json) | 1 | 1 | `rust/crates/value/src/scratch_w44_step.rs` |
 | [`w44_a13_steps`](../verus/w44_a13_steps/area.json) | 5 | 2 | `rust/crates/value/src/value/value_w44_step.rs` |
-| [`w44_a14_steps`](../verus/w44_a14_steps/area.json) | 7 | 4 | `rust/crates/typed-engine/src/read/answer_step.rs` |
+| [`w44_a14_steps`](../verus/w44_a14_steps/area.json) | 9 | 6 | `rust/crates/typed-engine/src/read/answer_step.rs` |
 | [`w44_a15_steps`](../verus/w44_a15_steps/area.json) | 4 | 2 | `rust/crates/typed-model/src/submit/submit_step.rs` |
 | [`w44_a17_steps`](../verus/w44_a17_steps/area.json) | 4 | 2 | `rust/crates/wire/src/pool_relay/pool_relay_w44_step.rs`, `rust/crates/wire/src/pool_relay_step.rs` |
 | [`w7_db_cell_sql_steps`](../verus/w7_db_cell_sql_steps/area.json) | 98 | 94 | `rust/crates/adapter-api/src/typed_step.rs`, `rust/crates/adapter-feeds/src/feeds/adapter_changes_step.rs`, `rust/crates/cell/src/agent/residency_step.rs`, `rust/crates/database/src/serving/serving_step.rs`, `rust/crates/sql-syntax/src/parser_step.rs` |

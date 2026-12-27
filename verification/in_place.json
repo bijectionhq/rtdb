@@ -141805,12 +141805,14 @@
         "rtdb_typed_engine::read::answer_step::may_order": "rust/crates/typed-engine/src/read/answer_step.rs",
         "rtdb_typed_engine::read::answer_step::needs_batch": "rust/crates/typed-engine/src/read/answer_step.rs",
         "rtdb_typed_engine::read::answer_step::points_at_fact": "rust/crates/typed-engine/src/read/answer_step.rs",
+        "rtdb_typed_engine::read::answer_step::posting_belongs": "rust/crates/typed-engine/src/read/answer_step.rs",
         "rtdb_typed_engine::read::answer_step::registry_matches": "rust/crates/typed-engine/src/read/answer_step.rs",
         "rtdb_typed_engine::read::answer_step::reported": "rust/crates/typed-engine/src/read/answer_step.rs",
         "rtdb_typed_engine::read::answer_step::required_cells": "rust/crates/typed-engine/src/read/answer_step.rs",
         "rtdb_typed_engine::read::answer_step::router_fits": "rust/crates/typed-engine/src/read/answer_step.rs",
         "rtdb_typed_engine::read::answer_step::selector_fits": "rust/crates/typed-engine/src/read/answer_step.rs",
         "rtdb_typed_engine::read::answer_step::statistics_bytes": "rust/crates/typed-engine/src/read/answer_step.rs",
+        "rtdb_typed_engine::read::answer_step::visible": "rust/crates/typed-engine/src/read/answer_step.rs",
         "rtdb_typed_engine::read::answer_step::window_loses": "rust/crates/typed-engine/src/read/answer_step.rs",
         "rtdb_typed_engine::read::arrow_answer::arrow_answer_step::address": "rust/crates/typed-engine/src/read/arrow_answer_step.rs",
         "rtdb_typed_engine::read::arrow_answer::arrow_answer_step::address_width": "rust/crates/typed-engine/src/read/arrow_answer_step.rs",
@@ -142317,6 +142319,20 @@
           "file": "rust/crates/typed-engine/src/judge/arm.rs",
           "find": "            Checked::Duplicate => Together::Duplicate,\n            Checked::Unread => Together::Unread,",
           "replace": "            Checked::Duplicate => Together::Duplicate,\n            Checked::Unread => Together::Duplicate,"
+        },
+        "answer_step_posting_belongs": {
+          "function": "rtdb_typed_engine::read::answer_step::posting_belongs",
+          "file": "rust/crates/typed-engine/src/read/answer_step.rs",
+          "find": "    same_place && inside",
+          "replace": "    inside",
+          "defect": "An entry for another place enters the point read."
+        },
+        "answer_step_visible": {
+          "function": "rtdb_typed_engine::read::answer_step::visible",
+          "file": "rust/crates/typed-engine/src/read/answer_step.rs",
+          "find": "    current && selected && beyond",
+          "replace": "    current && selected",
+          "defect": "A row tied with the cursor is returned twice."
         },
         "block_is_read_over_the_moved_one": {
           "function": "rtdb_typed_engine::judge::bounds::moved::Moved::read_block",

@@ -181,9 +181,19 @@ pub(super) fn needs_batch(is_open: bool, held: usize, start: usize, limit: usize
     is_open && start <= held && held - start <= limit
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> !same_place || !inside))]
+pub(super) fn posting_belongs(same_place: bool, inside: bool) -> bool {
+    same_place && inside
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> !current || !selected || !beyond))]
+pub(super) fn visible(current: bool, selected: bool, beyond: bool) -> bool {
+    current && selected && beyond
+}
+
 #[cfg(test)]
 mod expiry_tests {
-    use super::{can_resume, charge, first_live, needs_batch};
+    use super::{can_resume, charge, first_live, needs_batch, posting_belongs, visible};
 
     #[test]
     fn only_a_charged_window_inside_the_range_can_resume() {
@@ -201,5 +211,15 @@ mod expiry_tests {
         assert!(needs_batch(true, 7, 4, 3));
         assert!(!needs_batch(true, 8, 4, 3));
         assert!(!needs_batch(false, 7, 4, 3));
+    }
+
+    #[test]
+    fn stale_postings_and_cursor_ties_do_not_emit_rows() {
+        assert!(!posting_belongs(false, true));
+        assert!(!posting_belongs(true, false));
+        assert!(!visible(false, true, true));
+        assert!(!visible(true, true, false));
+        assert!(!visible(true, false, true));
+        assert!(visible(true, true, true));
     }
 }
