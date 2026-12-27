@@ -8575,6 +8575,9 @@
       }
     },
     "rust/crates/attachment": {
+      "in_part": [
+        "rust/crates/attachment/src/timer.rs"
+      ],
       "required": {
         "rtdb_attachment::access::AttachmentAccess::admits": "rust/crates/attachment/src/access.rs",
         "rtdb_attachment::access::AttachmentAccess::audience": "rust/crates/attachment/src/access.rs",
@@ -8593,6 +8596,16 @@
         "rtdb_attachment::due::due_step::seal_position": "rust/crates/attachment/src/due/due_step.rs",
         "rtdb_attachment::due::first_step::fires_no_later": "rust/crates/attachment/src/due/first_step.rs",
         "rtdb_attachment::due::first_step::toward_firing_is_lawful": "rust/crates/attachment/src/due/first_step.rs",
+        "rtdb_attachment::due::purpose::AfterErase::destroy_frames": "rust/crates/attachment/src/due/purpose.rs",
+        "rtdb_attachment::due::purpose::AfterErase::issuer": "rust/crates/attachment/src/due/purpose.rs",
+        "rtdb_attachment::due::purpose::AfterErase::review_archive": "rust/crates/attachment/src/due/purpose.rs",
+        "rtdb_attachment::due::purpose::AfterErase::rewrite_condemned": "rust/crates/attachment/src/due/purpose.rs",
+        "rtdb_attachment::due::purpose::AfterErase::router_retirement": "rust/crates/attachment/src/due/purpose.rs",
+        "rtdb_attachment::due::purpose::DuePurpose::due_at": "rust/crates/attachment/src/due/purpose.rs",
+        "rtdb_attachment::due::purpose::DuePurpose::is_pool_level": "rust/crates/attachment/src/due/purpose.rs",
+        "rtdb_attachment::due::purpose::DuePurpose::join": "rust/crates/attachment/src/due/purpose.rs",
+        "rtdb_attachment::due::purpose::DuePurpose::key": "rust/crates/attachment/src/due/purpose.rs",
+        "rtdb_attachment::due::purpose::invitation": "rust/crates/attachment/src/due/purpose.rs",
         "rtdb_attachment::due::report_step::is_below": "rust/crates/attachment/src/due/report_step.rs",
         "rtdb_attachment::due::report_step::report_step": "rust/crates/attachment/src/due/report_step.rs",
         "rtdb_attachment::placement::AttachmentGeneration::continues": "rust/crates/attachment/src/placement.rs",
@@ -8613,6 +8626,7 @@
         "rtdb_attachment::tenant_access::TenantAccess::audience": "rust/crates/attachment/src/tenant_access.rs",
         "rtdb_attachment::tenant_access::TenantAccess::restricted": "rust/crates/attachment/src/tenant_access.rs",
         "rtdb_attachment::tenant_access::TenantAccess::stored": "rust/crates/attachment/src/tenant_access.rs",
+        "rtdb_attachment::timer::DueTarget::is_unsharded": "rust/crates/attachment/src/timer.rs",
         "rtdb_attachment::timer::name_step::decimal": "rust/crates/attachment/src/timer/name_step.rs",
         "rtdb_attachment::timer::name_step::hex_byte": "rust/crates/attachment/src/timer/name_step.rs",
         "rtdb_attachment::timer::name_step::join_digits": "rust/crates/attachment/src/timer/name_step.rs",
@@ -8624,6 +8638,72 @@
         "rtdb_attachment::timer::target_step::target_is_unsharded": "rust/crates/attachment/src/timer/target_step.rs"
       },
       "controls": {
+        "attachment_destroy_frames": {
+          "function": "rtdb_attachment::due::purpose::AfterErase::destroy_frames",
+          "file": "rust/crates/attachment/src/due/purpose.rs",
+          "find": "due_step::follow_up_pair(issuer, member, false)",
+          "replace": "due_step::follow_up_pair(issuer, member, true)"
+        },
+        "attachment_due_at": {
+          "function": "rtdb_attachment::due::purpose::DuePurpose::due_at",
+          "file": "rust/crates/attachment/src/due/purpose.rs",
+          "find": "Self::AfterErase(_) | Self::HeldCopies => Deadline::Immediate,",
+          "replace": "Self::AfterErase(_) | Self::HeldCopies => Deadline::Scheduled(1),"
+        },
+        "attachment_invitation": {
+          "function": "rtdb_attachment::due::purpose::invitation",
+          "file": "rust/crates/attachment/src/due/purpose.rs",
+          "find": "Some((payload, true, true)), None) => Ok(Evidence::Rewrite(payload))",
+          "replace": "Some((payload, true, _)), None) => Ok(Evidence::Rewrite(payload))"
+        },
+        "attachment_is_pool_level": {
+          "function": "rtdb_attachment::due::purpose::DuePurpose::is_pool_level",
+          "file": "rust/crates/attachment/src/due/purpose.rs",
+          "find": "due_step::pool_level(pool_job, review)",
+          "replace": "due_step::pool_level(pool_job, false)"
+        },
+        "attachment_is_unsharded": {
+          "function": "rtdb_attachment::timer::DueTarget::is_unsharded",
+          "file": "rust/crates/attachment/src/timer.rs",
+          "find": "Self::Shard(s) => TargetKind::Shard(s)",
+          "replace": "Self::Shard(_) => TargetKind::Unsharded"
+        },
+        "attachment_issuer": {
+          "function": "rtdb_attachment::due::purpose::AfterErase::issuer",
+          "file": "rust/crates/attachment/src/due/purpose.rs",
+          "find": "due_step::issuer(self.database, rewrite)",
+          "replace": "self.database"
+        },
+        "attachment_join": {
+          "function": "rtdb_attachment::due::purpose::DuePurpose::join",
+          "file": "rust/crates/attachment/src/due/purpose.rs",
+          "find": "if fires_no_later(self.due_at(), other.due_at()) { self } else { other }",
+          "replace": "if fires_no_later(other.due_at(), self.due_at()) { other } else { self }"
+        },
+        "attachment_key": {
+          "function": "rtdb_attachment::due::purpose::DuePurpose::key",
+          "file": "rust/crates/attachment/src/due/purpose.rs",
+          "find": "Self::RowExpiry { .. } => DueKey::RowExpiry,",
+          "replace": "Self::RowExpiry { .. } => DueKey::PinExpiry,"
+        },
+        "attachment_review_archive": {
+          "function": "rtdb_attachment::due::purpose::AfterErase::review_archive",
+          "file": "rust/crates/attachment/src/due/purpose.rs",
+          "find": "Self { position, database, purpose: AfterErasePurpose::ReviewArchive { turn: 0 } }",
+          "replace": "Self { position, database, purpose: AfterErasePurpose::ReviewArchive { turn: 1 } }"
+        },
+        "attachment_rewrite_condemned": {
+          "function": "rtdb_attachment::due::purpose::AfterErase::rewrite_condemned",
+          "file": "rust/crates/attachment/src/due/purpose.rs",
+          "find": "due_step::follow_up_pair(issuer, reader, true)",
+          "replace": "due_step::follow_up_pair(issuer, reader, false)"
+        },
+        "attachment_router_retirement": {
+          "function": "rtdb_attachment::due::purpose::AfterErase::router_retirement",
+          "file": "rust/crates/attachment/src/due/purpose.rs",
+          "find": "Self { position, database, purpose: AfterErasePurpose::RouterRetirement }",
+          "replace": "Self { position, database, purpose: AfterErasePurpose::ReviewArchive { turn: 0 } }"
+        },
         "due_first_step_fires_no_later_strict": {
           "function": "rtdb_attachment::due::first_step::fires_no_later",
           "file": "rust/crates/attachment/src/due/first_step.rs",

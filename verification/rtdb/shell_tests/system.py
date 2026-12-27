@@ -1454,8 +1454,9 @@ class SystemShellTests(ShellCase):
              "    require_home_target(due.target)?;\n    if due.at_micros", "    if due.at_micros"),
             ("Fired-index verification refuses a retired target before standing or forgetting",
              "        rtdb_cell_due::due_runner::row_deadlines::require_home_target(due.timer.target)?;\n", ""),
-            ("Only Home router retirement and condemned rewrites decode as executable erase invitations",
-             "if !owner.is_unsharded() || placed != 0 {", "if placed != 0 {"),
+            ("Only Home follow-ups with matching purpose evidence decode as executable erase invitations",
+             "purpose::invitation(owner.is_unsharded(), placed, owed, rewrite, frames)",
+             "purpose::invitation(true, placed, owed, rewrite, frames)"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 

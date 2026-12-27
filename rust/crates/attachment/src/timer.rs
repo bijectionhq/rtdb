@@ -1,15 +1,21 @@
 //! What a pool stores of one row deadline of a database: its keyed name, where it fires and when.
 
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 #[allow(clippy::indexing_slicing, reason = "The step contracts and loop invariants bound every index.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod name_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+#[path = "timer/target_step.rs"]
 mod target_step;
 
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 use std::fmt;
 
 use rtdb_value::id::TableRef;
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 use serde::{Deserialize, Serialize};
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
 use uuid::Uuid;
 
 use target_step::TargetKind;
@@ -20,16 +26,20 @@ use target_step::TargetKind;
 /// A database of one shard arms `Unsharded`, the absent encoding. A database of shards arms `Shard(giver)`.
 /// Both are hints about the arming owner. A fire resolves the row's place at home's current placement, so a
 /// split, merge or seat transfer can change where the due lands without changing the due.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default, Eq, PartialEq, PartialOrd, Ord, Hash, Serialize, Deserialize))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub enum DueTarget {
     /// Home armed the slot while it owned every place.
-    #[default]
+    #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), default)]
     Unsharded,
     /// The slot was armed by this shard of a database of shards; the owner of the row's place at fire time decides.
     Shard(u32),
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl DueTarget {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (*self is Unsharded)))]
     pub fn is_unsharded(&self) -> bool {
         let kind = match *self { Self::Unsharded => TargetKind::Unsharded, Self::Shard(s) => TargetKind::Shard(s) };
         target_step::target_is_unsharded(kind)
@@ -39,10 +49,13 @@ impl DueTarget {
 /// The name of one deadline slot outside the index: a digest of its row, its role and its event, keyed by the database.
 /// It tells nothing about the row to a reader without the key, and the index at the head resolves it
 /// (`rtdb_row_deadlines::RowDeadlineIndex::named_slot`). The event id alone would not do: it is an unkeyed digest of what armed it.
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
-#[serde(transparent)]
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize, Deserialize))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(transparent))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub struct TimerId(Uuid);
 
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 impl TimerId {
     /// The name that `keyed` is: the digest of a slot under the key of its database, which `rtdb_row_deadlines::TimerNames` takes.
     pub fn of_keyed_name(keyed: [u8; 16]) -> Self { Self(uuid::Builder::from_custom_bytes(keyed).into_uuid()) }
@@ -62,20 +75,22 @@ impl TimerId {
     pub fn of_test(id: u128) -> Self { Self(Uuid::from_u128(id)) }
 }
 
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 impl fmt::Display for TimerId {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { self.0.simple().fmt(f) }
 }
 
 /// What the pool stores about one deadline outside the index of its database. It names no row.
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(deny_unknown_fields))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub struct EventTimer {
     pub id: TimerId,
     pub table: TableRef,
     pub role: String,
     pub at_micros: i64,
     /// Absent for a database of one shard.
-    #[serde(default, skip_serializing_if = "DueTarget::is_unsharded")]
+    #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(default, skip_serializing_if = "DueTarget::is_unsharded"))]
     pub target: DueTarget,
 }
 

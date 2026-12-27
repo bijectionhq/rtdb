@@ -1,5 +1,5 @@
 {
-  "summary": "What a database's stored due report does with an incoming one. Positions order by head version, then a cover below every sealed report, then the log position. A higher sealed report replaces the stored one, an equal or higher cover joins it at its position, a lower sealed report joins a stored cover, and every other report changes nothing. Link area due_report proves the step equal to Lean RTDB.Due.Report.step. fires_no_later says which entry of one duty the join of two sets keeps, where no instant is now; toward_firing_is_lawful makes it a join of rtdb_value::algebra, and link area due_report proves it Lean RTDB.Due.Report.minOpt.",
+  "summary": "What a database's stored due report does with an incoming one. Positions order by head version, then a cover below every sealed report, then the log position. A higher sealed report replaces the stored one, an equal or higher cover joins it at its position, a lower sealed report joins a stored cover, and every other report changes nothing. Link area due_report proves the step equal to Lean RTDB.Due.Report.step. fires_no_later says which entry of one duty the join of two sets keeps, where no instant is now; toward_firing_is_lawful makes it a join of rtdb_value::algebra, and link area due_report proves it Lean RTDB.Due.Report.minOpt. The production purpose selects the merge key, earliest payload, pool routing and ownership of each erase follow-up. Invitation decoding accepts only matching Home evidence.",
   "caller_sources": [
     "rust/crates/attachment/src/due.rs"
   ],
@@ -16,7 +16,18 @@
     "proof::first_step::fires_no_later": "rust/crates/attachment/src/due/first_step.rs",
     "proof::first_step::toward_firing_is_lawful": "rust/crates/attachment/src/due/first_step.rs",
     "proof::laws::the_order_of_covers_is_irrelevant": "verification/verus/due_report/laws.rs",
-    "proof::laws::due_now_stays": "verification/verus/due_report/laws.rs"
+    "proof::laws::due_now_stays": "verification/verus/due_report/laws.rs",
+    "proof::timer::DueTarget::is_unsharded": "rust/crates/attachment/src/timer.rs",
+    "proof::purpose::AfterErase::review_archive": "rust/crates/attachment/src/due/purpose.rs",
+    "proof::purpose::AfterErase::router_retirement": "rust/crates/attachment/src/due/purpose.rs",
+    "proof::purpose::AfterErase::rewrite_condemned": "rust/crates/attachment/src/due/purpose.rs",
+    "proof::purpose::AfterErase::destroy_frames": "rust/crates/attachment/src/due/purpose.rs",
+    "proof::purpose::AfterErase::issuer": "rust/crates/attachment/src/due/purpose.rs",
+    "proof::purpose::invitation": "rust/crates/attachment/src/due/purpose.rs",
+    "proof::purpose::DuePurpose::is_pool_level": "rust/crates/attachment/src/due/purpose.rs",
+    "proof::purpose::DuePurpose::key": "rust/crates/attachment/src/due/purpose.rs",
+    "proof::purpose::DuePurpose::due_at": "rust/crates/attachment/src/due/purpose.rs",
+    "proof::purpose::DuePurpose::join": "rust/crates/attachment/src/due/purpose.rs"
   },
   "controls": {
     "a_cover_outranks_its_seal": {
@@ -83,6 +94,193 @@
         {
           "file": "rust/crates/attachment/src/due/first_step.rs",
           "function": "fires_no_later",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "attachment_is_unsharded": {
+      "defect": "A shard hint is accepted as Home.",
+      "mutate": [
+        {
+          "file": "rust/crates/attachment/src/timer.rs",
+          "find": "Self::Shard(s) => TargetKind::Shard(s)",
+          "replace": "Self::Shard(_) => TargetKind::Unsharded"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/attachment/src/timer.rs",
+          "function": "is_unsharded",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "attachment_review_archive": {
+      "defect": "A new archive review skips the first turn.",
+      "mutate": [
+        {
+          "file": "rust/crates/attachment/src/due/purpose.rs",
+          "find": "Self { position, database, purpose: AfterErasePurpose::ReviewArchive { turn: 0 } }",
+          "replace": "Self { position, database, purpose: AfterErasePurpose::ReviewArchive { turn: 1 } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/attachment/src/due/purpose.rs",
+          "function": "review_archive",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "attachment_router_retirement": {
+      "defect": "Retirement is reported as archive review.",
+      "mutate": [
+        {
+          "file": "rust/crates/attachment/src/due/purpose.rs",
+          "find": "Self { position, database, purpose: AfterErasePurpose::RouterRetirement }",
+          "replace": "Self { position, database, purpose: AfterErasePurpose::ReviewArchive { turn: 0 } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/attachment/src/due/purpose.rs",
+          "function": "router_retirement",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "attachment_rewrite_condemned": {
+      "defect": "The issuer is asked to rewrite instead of the reader.",
+      "mutate": [
+        {
+          "file": "rust/crates/attachment/src/due/purpose.rs",
+          "find": "due_step::follow_up_pair(issuer, reader, true)",
+          "replace": "due_step::follow_up_pair(issuer, reader, false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/attachment/src/due/purpose.rs",
+          "function": "rewrite_condemned",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "attachment_destroy_frames": {
+      "defect": "The member owns the destruction invitation.",
+      "mutate": [
+        {
+          "file": "rust/crates/attachment/src/due/purpose.rs",
+          "find": "due_step::follow_up_pair(issuer, member, false)",
+          "replace": "due_step::follow_up_pair(issuer, member, true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/attachment/src/due/purpose.rs",
+          "function": "destroy_frames",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "attachment_issuer": {
+      "defect": "A condemned rewrite identifies the reader as issuer.",
+      "mutate": [
+        {
+          "file": "rust/crates/attachment/src/due/purpose.rs",
+          "find": "due_step::issuer(self.database, rewrite)",
+          "replace": "self.database"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/attachment/src/due/purpose.rs",
+          "function": "issuer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "attachment_invitation": {
+      "defect": "Rewrites with an empty cell name become executable.",
+      "mutate": [
+        {
+          "file": "rust/crates/attachment/src/due/purpose.rs",
+          "find": "Some((payload, true, true)), None) => Ok(Evidence::Rewrite(payload))",
+          "replace": "Some((payload, true, _)), None) => Ok(Evidence::Rewrite(payload))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/attachment/src/due/purpose.rs",
+          "function": "invitation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "attachment_is_pool_level": {
+      "defect": "An archive review wakes the database.",
+      "mutate": [
+        {
+          "file": "rust/crates/attachment/src/due/purpose.rs",
+          "find": "due_step::pool_level(pool_job, review)",
+          "replace": "due_step::pool_level(pool_job, false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/attachment/src/due/purpose.rs",
+          "function": "is_pool_level",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "attachment_key": {
+      "defect": "A row expiry collides with pin expiry.",
+      "mutate": [
+        {
+          "file": "rust/crates/attachment/src/due/purpose.rs",
+          "find": "Self::RowExpiry { .. } => DueKey::RowExpiry,",
+          "replace": "Self::RowExpiry { .. } => DueKey::PinExpiry,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/attachment/src/due/purpose.rs",
+          "function": "key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "attachment_due_at": {
+      "defect": "Immediate work is deferred to a timestamp.",
+      "mutate": [
+        {
+          "file": "rust/crates/attachment/src/due/purpose.rs",
+          "find": "Self::AfterErase(_) | Self::HeldCopies => Deadline::Immediate,",
+          "replace": "Self::AfterErase(_) | Self::HeldCopies => Deadline::Scheduled(1),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/attachment/src/due/purpose.rs",
+          "function": "due_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "attachment_join": {
+      "defect": "Equal instants lose the first payload.",
+      "mutate": [
+        {
+          "file": "rust/crates/attachment/src/due/purpose.rs",
+          "find": "if fires_no_later(self.due_at(), other.due_at()) { self } else { other }",
+          "replace": "if fires_no_later(other.due_at(), self.due_at()) { other } else { self }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/attachment/src/due/purpose.rs",
+          "function": "join",
           "category": "postcondition not satisfied"
         }
       ]

@@ -533,8 +533,10 @@ rust/crates/attachment/src/access.rs	attachment_access	verus	keep	r-w1-core	Whom
 rust/crates/attachment/src/access.rs	audience_step	verus	keep	r-w0-infra	RTDB.Cell.FixedAudience.Access.admits: an open database admits everyone, a closed one no one, and a restricted one only a proved identity that its birth lists	design	active
 rust/crates/attachment/src/due.rs	due_report	verus	keep	r-w1-core	RTDB.Due.Report.step: a higher seal replaces the stored due report, a cover joins it at its position, a lower seal joins a stored cover, and any other report changes nothing (due_report)	inferred	active
 rust/crates/attachment/src/due.rs	w13_c08_steps	verus	keep	r-w1-core	W13-C08: request encoding, publication, receipt, row selection, append and due decisions (w13_c08_steps)	inferred	active
+rust/crates/attachment/src/due/due_step.rs	due_report	verus	keep	r-w1-core	RTDB.Due.Report.minOpt: identity, routing and deadline selection for the entries of a report (due_report)	design	active
 rust/crates/attachment/src/due/due_step.rs	w13_c08_steps	verus	keep	r-w1-core	W13-C08: request encoding, publication, receipt, row selection, append and due decisions (w13_c08_steps)	design	active
 rust/crates/attachment/src/due/first_step.rs	due_report	verus	keep	r-w1-core	RTDB.Due.Report.minOpt: of two entries of one duty the first to fire stays, and no instant is now (due_report)	design	active
+rust/crates/attachment/src/due/purpose.rs	due_report	verus	keep	r-w1-core	RTDB.Due.Report.minOpt: identity, routing and deadline selection for the entries of a report (due_report)	design	active
 rust/crates/attachment/src/due/report_step.rs	due_report	verus	keep	r-w1-core	RTDB.Due.Report.step: a higher seal replaces the stored due report, a cover joins it at its position, a lower seal joins a stored cover, and any other report changes nothing (due_report)	design	active
 rust/crates/attachment/src/placement.rs	read_selection	verus	keep	r-w1-core	Which head a read takes, which tenure an attachment is of, and whether a push can be of a quorum.	design	active
 rust/crates/attachment/src/read_bound.rs	read_selection	verus	keep	r-w1-core	Where a read may be served, and what a replica must have applied before it answers.	design	active
@@ -545,9 +547,11 @@ rust/crates/attachment/src/tenancy.rs	w41_c03_steps	verus	keep	r-w1-core	W41-C03
 rust/crates/attachment/src/tenancy/tenancy_w41_step.rs	w41_c03_steps	verus	keep	r-w1-core	W41-C03: Pure decisions for the fixed texts of reservation refusals, the files that a creation may find, the places of mutations, the extensions of an attachment, the upkeep of a registered writer, the spans of a track and the names among user settings. (w41_c03_steps)	design	active
 rust/crates/attachment/src/tenant_access.rs	attachment_access	verus	keep	r-w1-core	Whom an attachment admits, the audience of its birth, and whether its node may write.	design	active
 rust/crates/attachment/src/timer.rs	coord_engine_steps	verus	keep	r-w1-core	COORD-ENGINE-STEPS-1..8: pure verified publish_record, registry, membership, writer-erasure and row-deadlines decision steps (coord_engine_steps)	inferred	active
+rust/crates/attachment/src/timer.rs	due_report	verus	keep	r-w1-core	RTDB.Due.Report.minOpt: identity, routing and deadline selection for the entries of a report (due_report)	design	active
 rust/crates/attachment/src/timer.rs	w22_c17_steps	verus	keep	r-w1-core	W22-C17: Generation leases, purge seal framing, Arrow column layouts, timer names, keeper release rounds and disposal coverage. (w22_c17_steps)	inferred	active
 rust/crates/attachment/src/timer/name_step.rs	w22_c17_steps	verus	keep	r-w1-core	W22-C17: Generation leases, purge seal framing, Arrow column layouts, timer names, keeper release rounds and disposal coverage. (w22_c17_steps)	design	active
 rust/crates/attachment/src/timer/target_step.rs	coord_engine_steps	verus	keep	r-w1-core	COORD-ENGINE-STEPS-1..8: pure verified publish_record, registry, membership, writer-erasure and row-deadlines decision steps (coord_engine_steps)	design	active
+rust/crates/attachment/src/timer/target_step.rs	due_report	verus	keep	r-w1-core	RTDB.Due.Report.minOpt: identity, routing and deadline selection for the entries of a report (due_report)	design	active
 rust/crates/auth/src/auth_step.rs	auth_db_engine_steps	verus	keep	r-w1-core	AUTH-DB-ENGINE-STEPS-1..8: pure verified auth, witness, family-state, keyrings and adapter-read decision steps (auth_db_engine_steps)	design	active
 rust/crates/auth/src/lib.rs	auth_db_engine_steps	verus	keep	r-w1-core	AUTH-DB-ENGINE-STEPS-1..8: pure verified auth, witness, family-state, keyrings and adapter-read decision steps (auth_db_engine_steps)	inferred	active
 rust/crates/auth/src/lib.rs	login_rules	verus	keep	r-w10-system	who is let in, and as whom [auth]	design	active
@@ -11400,6 +11404,7 @@ rust/crates/value/src/id/table.rs	answer_footprint	verus	keep	r-w1-core	A held a
 rust/crates/value/src/id/table.rs	batch_key	verus	keep	r-w2-fold	Only the batch table is stream-local and placement excludes it	design	active
 rust/crates/value/src/id/table.rs	bound_erases	verus	keep	r-w2-fold	A walk over the ledger entries of a table hides just what an entry takes from the receiving history	design	active
 rust/crates/value/src/id/table.rs	closed_bounds	verus	keep	r-w2-fold	A receipt that is older than an erase of what it read is not shown, and no other receipt is withheld	design	active
+rust/crates/value/src/id/table.rs	due_report	verus	keep	r-w1-core	RTDB.Due.Report.minOpt: identity, routing and deadline selection for the entries of a report (due_report)	design	active
 rust/crates/value/src/id/table.rs	fair_shares	verus	keep	r-w1-core	What a database gets of a node that others use too (fair_shares)	design	active
 rust/crates/value/src/id/table.rs	fence_line	verus	keep	r-w1-core	A seal takes exactly the lineages that its range names (fence_line)	design	active
 rust/crates/value/src/id/table.rs	lawful_keys	verus	keep	r-w1-core	Lawful orders of the key types: tables by schema and name, databases, erasure units and UUIDs by their bytes (lawful_keys)	design	active
@@ -11959,6 +11964,7 @@ rust/crates/value/src/timestamp.rs	compaction_step	verus	keep	r-w5-compaction	Sh
 rust/crates/value/src/timestamp.rs	cursor_binding	verus	keep	r-w4-query	CURSOR-BINDING-1: a cursor goes on only with the read that made it, at the cut, for the reader and for the request	design	active
 rust/crates/value/src/timestamp.rs	decided_once	verus	keep	r-w1-core	Shared input of decided_once: the signed microseconds of an instant, their distance and the instant after one	inferred	active
 rust/crates/value/src/timestamp.rs	decimal_coefficient	verus	keep	r-w1-core	What the bytes of a decimal coefficient spell, read as an i128 or as a sign (decimal_coefficient)	design	active
+rust/crates/value/src/timestamp.rs	due_report	verus	keep	r-w1-core	RTDB.Due.Report.minOpt: identity, routing and deadline selection for the entries of a report (due_report)	design	active
 rust/crates/value/src/timestamp.rs	equal_keys	verus	keep	r-w4-query	RTDB.Query.KeyHash (Scalar.hash_of_same, matched by reading): numbers that = puts together have one word in a key hash, and a flat key that decides alone separates what = separates (equal_keys)	design	active
 rust/crates/value/src/timestamp.rs	erase_mark	verus	keep	r-w10-system	Shared input of erase_mark: the signed microseconds of an instant, their distance and the instant after one	inferred	active
 rust/crates/value/src/timestamp.rs	error_table	verus	keep	r-w1-core	What was written of a refusal is what is read, an effect that is not said is unknown, and a missing number is never the first case [rtdb-wire]	design	active

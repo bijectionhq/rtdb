@@ -11,6 +11,7 @@ mod due_step;
 mod first_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod report_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod purpose;
 
 use std::collections::BTreeMap;
@@ -91,23 +92,27 @@ impl TryFrom<AfterEraseWire> for AfterErase {
     type Error = &'static str;
 
     fn try_from(wire: AfterEraseWire) -> std::result::Result<Self, Self::Error> {
+        use due_step::Evidence;
+        use purpose::InvalidInvitation;
+
         let AfterEraseWire { position, owed, owner, placed, database, rewrite, frames } = wire;
-        if !owner.is_unsharded() || placed != 0 {
-            return Err("An erase follow-up requires the Home log");
-        }
-        match (owed, rewrite, frames) {
-            (OwedAfterErase::ReviewArchive { turn }, None, None) => {
-                Ok(Self { database, position, purpose: AfterErasePurpose::ReviewArchive { turn } })
-            }
-            (OwedAfterErase::RouterRetirement, None, None) => Ok(Self::router_retirement(database, position)),
-            (OwedAfterErase::RewriteCondemned, Some(rewrite), None) if rewrite.issuer != database && !rewrite.cell.is_empty() => {
-                Ok(Self::rewrite_condemned(rewrite.issuer, position, database, rewrite.cell, Timestamp(rewrite.due_micros)))
-            }
-            (OwedAfterErase::DestroyFrames, None, Some(frames)) => {
-                Ok(Self::destroy_frames(database, position, frames.member, Timestamp(frames.due_micros)))
-            }
-            _ => Err("An erase follow-up lacks its purpose's evidence"),
-        }
+        let rewrite = rewrite.map(|payload| {
+            let distinct = payload.issuer != database;
+            let named = !payload.cell.is_empty();
+            (payload, distinct, named)
+        });
+        let evidence = purpose::invitation(owner.is_unsharded(), placed, owed, rewrite, frames).map_err(|why| match why {
+            InvalidInvitation::NotHome => "An erase follow-up requires the Home log",
+            InvalidInvitation::EvidenceMismatch => "An erase follow-up lacks its purpose's evidence",
+        })?;
+        Ok(match evidence {
+            Evidence::Review(turn) => Self { database, position, purpose: AfterErasePurpose::ReviewArchive { turn } },
+            Evidence::Retire => Self::router_retirement(database, position),
+            Evidence::Rewrite(rewrite) =>
+                Self::rewrite_condemned(rewrite.issuer, position, database, rewrite.cell, Timestamp(rewrite.due_micros)),
+            Evidence::Destroy(frames) =>
+                Self::destroy_frames(database, position, frames.member, Timestamp(frames.due_micros)),
+        })
     }
 }
 
@@ -343,6 +348,25 @@ mod tests {
         let mut bare = payload;
         bare.as_object_mut().unwrap().remove("frames");
         assert_eq!(AfterErase::decode_invitation(&bare.to_string()).unwrap(), None);
+    }
+
+    #[test]
+    fn rewrite_invitations_require_a_distinct_issuer_a_named_cell_and_no_frame_evidence() {
+        let issuer = Uuid::from_u128(1);
+        let reader = Uuid::from_u128(2);
+        let after = AfterErase::rewrite_condemned(issuer, 8, reader, "west".into(), Timestamp(75));
+        let wire = serde_json::to_value(&after).unwrap();
+        assert_eq!(AfterErase::decode_invitation(&wire.to_string()).unwrap(), Some(after));
+        let mut same = wire.clone();
+        same["rewrite"]["issuer"] = serde_json::json!(reader);
+        let mut unnamed = wire.clone();
+        unnamed["rewrite"]["cell"] = "".into();
+        let mut both = wire;
+        both["frames"] = serde_json::json!({ "member": reader, "due_micros": 75 });
+        for invalid in [same, unnamed, both] {
+            assert_eq!(AfterErase::decode_invitation(&invalid.to_string()).unwrap(), None);
+            assert!(serde_json::from_value::<AfterErase>(invalid).is_err());
+        }
     }
 
     #[test]
