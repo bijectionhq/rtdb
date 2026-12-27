@@ -1,6 +1,7 @@
 //! Progress across key sweep pages and adjacent catalog ranges.
 
 use crate::root_w43_step::translated;
+use crate::scope_step::{Prefix, progress};
 use vstd::prelude::*;
 
 verus! {

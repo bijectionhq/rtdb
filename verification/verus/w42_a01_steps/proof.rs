@@ -8,6 +8,9 @@ mod database_scope_w31_step;
 #[path = "../../../rust/crates/log/src/deadline/append_step.rs"]
 mod append_step;
 
+#[path = "../../../rust/crates/log/src/scope_step.rs"]
+mod scope_step;
+
 mod laws;
 
 fn main() {}

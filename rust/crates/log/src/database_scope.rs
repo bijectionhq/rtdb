@@ -1689,11 +1689,12 @@ impl DatabaseLog {
         let page = self.retire_remaining_keys_page(
             inventory, attempted, MAX_KEY_DISCOVERY_PAGE, MAX_TERMINAL_KEY_DELETES_PER_PASS,
         ).await?;
-        if !page.reconciliation_complete { return Ok(NodeKeySweep::Restart); }
-        if let Some(after) = page.next_after {
-            return Ok(NodeKeySweep::Continue { after, saw_work: prior_work || page.saw_work });
+        use crate::scope_step::{Prefix, sweep_prefix};
+        match sweep_prefix(page.reconciliation_complete, page.next_after, prior_work, page.saw_work) {
+            Prefix::Restart => return Ok(NodeKeySweep::Restart),
+            Prefix::Continue(after, saw_work) => return Ok(NodeKeySweep::Continue { after, saw_work }),
+            Prefix::Last => {}
         }
-        if prior_work { return Ok(NodeKeySweep::Restart); }
         match change_step::swept(page.pass()) {
             change_step::Swept::Done => Ok(NodeKeySweep::Clean),
             change_step::Swept::Look if first => {

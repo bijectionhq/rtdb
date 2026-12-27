@@ -2,6 +2,7 @@
 
 use crate::database_scope_w31_step::hot_identity;
 use crate::lib_w42_step as tags;
+use crate::scope_step::{Prefix, progress};
 use vstd::prelude::*;
 
 verus! {
@@ -37,8 +38,8 @@ fn another_segment_loses_both_checks(genesis: u128, current: u128, other: u128)
 proof fn carried_work_requires_another_pass(cursor: u128, prior: bool, saw: bool, last_saw: bool)
     requires prior || saw,
     ensures
-        head::progress(true, Some(cursor), prior, saw) == head::Sweep::Continue(cursor, true),
-        head::progress(true, None::<u128>, prior || saw, last_saw) == head::Sweep::<u128>::Restart,
+        progress(true, Some(cursor), prior, saw) == Prefix::Continue(cursor, true),
+        progress(true, None::<u128>, prior || saw, last_saw) == Prefix::<u128>::Restart,
 {
 }
 

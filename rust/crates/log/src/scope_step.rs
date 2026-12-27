@@ -79,6 +79,48 @@ pub fn terminal_sweep_gate(same_db: bool, has_port: bool) -> TerminalSweepGate {
     }
 }
 
+/// Only a reconciled last page with a quiet prefix can proceed to the final page check.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum Prefix<C> {
+    Restart,
+    Continue(C, bool),
+    Last,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+    pub open spec fn progress<C>(complete: bool, next: Option<C>, prior: bool, work: bool) -> Prefix<C> {
+        match next {
+            Some(cursor) if complete => Prefix::Continue(cursor, prior || work),
+            None if complete && !prior => Prefix::Last,
+            _ => Prefix::Restart,
+        }
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == progress(complete, next, prior, work),
+))]
+pub fn sweep_prefix<C>(complete: bool, next: Option<C>, prior: bool, work: bool) -> Prefix<C> {
+    if !complete { return Prefix::Restart; }
+    if let Some(cursor) = next {
+        return Prefix::Continue(cursor, prior || work);
+    }
+    if prior { Prefix::Restart } else { Prefix::Last }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn sweep_prefix_requires_reconciliation_and_carries_work_until_restart() {
+    assert_eq!(sweep_prefix(false, Some(1), false, false), Prefix::Restart);
+    assert_eq!(sweep_prefix(true, Some(1), false, true), Prefix::Continue(1, true));
+    assert_eq!(sweep_prefix(true, Some(2), true, false), Prefix::Continue(2, true));
+    assert_eq!(sweep_prefix(true, None::<u64>, true, false), Prefix::Restart);
+    assert_eq!(sweep_prefix(true, None::<u64>, false, true), Prefix::Last);
+}
+
 /// Decision after listing an unretired terminal key page.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]

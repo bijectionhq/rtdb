@@ -14,11 +14,28 @@
   "required_functions": {
     "proof::root_w43_step::series_bounds": "rust/crates/fold-persisted/src/catalog/pages/root/root_w43_step.rs",
     "proof::laws::adjacent_ranges_partition_the_series": "verification/verus/w43_a10_steps/laws.rs",
-    "proof::database_scope_w43_step::advance": "rust/crates/log/src/database_scope/database_scope_w43_step.rs",
+    "proof::scope_step::sweep_prefix": "rust/crates/log/src/scope_step.rs",
     "proof::laws::work_survives_a_quiet_page": "verification/verus/w43_a10_steps/laws.rs",
     "proof::laws::last_requires_a_quiet_prefix": "verification/verus/w43_a10_steps/laws.rs"
   },
   "controls": {
+    "w43-a10-forget-prior-work": {
+      "defect": "A quiet page forgets work carried from earlier pages.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scope_step.rs",
+          "find": "return Prefix::Continue(cursor, prior || work);",
+          "replace": "return Prefix::Continue(cursor, work);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scope_step.rs",
+          "function": "sweep_prefix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w43-a10-series-bounds": {
       "defect": "Collapses every nonempty series range to its starting page.",
       "mutate": [

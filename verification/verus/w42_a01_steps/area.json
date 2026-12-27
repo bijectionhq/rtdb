@@ -24,7 +24,7 @@
     "proof::laws::another_segment_loses_both_checks": "verification/verus/w42_a01_steps/laws.rs",
     "proof::laws::one_variant_leaves_unused_tags": "verification/verus/w42_a01_steps/laws.rs",
     "proof::laws::all_tags_still_need_variant_fallbacks": "verification/verus/w42_a01_steps/laws.rs",
-    "proof::database_scope_w42_step::sweep_page": "rust/crates/log/src/database_scope/database_scope_w42_step.rs",
+    "proof::scope_step::sweep_prefix": "rust/crates/log/src/scope_step.rs",
     "proof::laws::carried_work_requires_another_pass": "verification/verus/w42_a01_steps/laws.rs"
   },
   "controls": {

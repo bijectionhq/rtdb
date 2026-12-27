@@ -71491,6 +71491,7 @@
         "rtdb_log::scope_step::resume_precondition": "rust/crates/log/src/scope_step.rs",
         "rtdb_log::scope_step::resume_replayed": "rust/crates/log/src/scope_step.rs",
         "rtdb_log::scope_step::sweep_limits": "rust/crates/log/src/scope_step.rs",
+        "rtdb_log::scope_step::sweep_prefix": "rust/crates/log/src/scope_step.rs",
         "rtdb_log::scope_step::terminal_page_action": "rust/crates/log/src/scope_step.rs",
         "rtdb_log::scope_step::terminal_sweep_gate": "rust/crates/log/src/scope_step.rs",
         "rtdb_log::scope_step::walk_descends": "rust/crates/log/src/scope_step.rs",
@@ -72943,6 +72944,12 @@
           "file": "rust/crates/log/src/scope_step.rs",
           "find": "    let clamped_page = if page_limit < 1 {\n        1",
           "replace": "    let clamped_page = if page_limit < 1 {\n        0"
+        },
+        "scope_step_sweep_prefix_forgets_prior_work": {
+          "function": "rtdb_log::scope_step::sweep_prefix",
+          "file": "rust/crates/log/src/scope_step.rs",
+          "find": "return Prefix::Continue(cursor, prior || work);",
+          "replace": "return Prefix::Continue(cursor, work);"
         },
         "scoped_head_annex_step_birth_admits_oversized_annex": {
           "function": "rtdb_log::scoped_head::annex_step::birth",
