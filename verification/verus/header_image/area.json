@@ -81,8 +81,8 @@
       "mutate": [
         {
           "file": "verification/verus/header_image/proof.rs",
-          "find": "Self(Some(code))",
-          "replace": "Self(None)"
+          "find": "Self(code)",
+          "replace": "Self(Code::Header)"
         }
       ],
       "expect": [
@@ -672,6 +672,91 @@
         {
           "file": "rust/crates/frame-evidence/src/frame_header/opening.rs",
           "function": "decode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "own_history_as_header_error": {
+      "defect": "Reports a malformed header instead of an invalid birth for a self-referential fork.",
+      "mutate": [
+        {
+          "file": "verification/verus/header_image/proof.rs",
+          "find": "    pub fn own_history() -> (out: Anomaly)\n        ensures out.raised_by(Code::InvalidBirth),\n    {\n        Anomaly(Code::InvalidBirth)\n    }",
+          "replace": "    pub fn own_history() -> (out: Anomaly)\n        ensures out.raised_by(Code::InvalidBirth),\n    {\n        Anomaly(Code::Header)\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/header_image/proof.rs",
+          "function": "own_history",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unfit_import_as_header_error": {
+      "defect": "Reports a malformed header instead of an invalid birth for an invalid import.",
+      "mutate": [
+        {
+          "file": "verification/verus/header_image/proof.rs",
+          "find": "    pub fn unfit_import() -> (out: Anomaly)\n        ensures out.raised_by(Code::InvalidBirth),\n    {\n        Anomaly(Code::InvalidBirth)\n    }",
+          "replace": "    pub fn unfit_import() -> (out: Anomaly)\n        ensures out.raised_by(Code::InvalidBirth),\n    {\n        Anomaly(Code::Header)\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/header_image/proof.rs",
+          "function": "unfit_import",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unknown_lineage_policy_as_header_error": {
+      "defect": "Reports a malformed header instead of an invalid birth for an unknown lineage policy.",
+      "mutate": [
+        {
+          "file": "verification/verus/header_image/proof.rs",
+          "find": "    pub fn unknown_lineage_policy() -> (out: Anomaly)\n        ensures out.raised_by(Code::InvalidBirth),\n    {\n        Anomaly(Code::InvalidBirth)\n    }",
+          "replace": "    pub fn unknown_lineage_policy() -> (out: Anomaly)\n        ensures out.raised_by(Code::InvalidBirth),\n    {\n        Anomaly(Code::Header)\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/header_image/proof.rs",
+          "function": "unknown_lineage_policy",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unset_statement_as_header_error": {
+      "defect": "Reports a malformed header instead of an invalid birth for a missing birth statement.",
+      "mutate": [
+        {
+          "file": "verification/verus/header_image/proof.rs",
+          "find": "    pub fn unset_statement() -> (out: Anomaly)\n        ensures out.raised_by(Code::InvalidBirth),\n    {\n        Anomaly(Code::InvalidBirth)\n    }",
+          "replace": "    pub fn unset_statement() -> (out: Anomaly)\n        ensures out.raised_by(Code::InvalidBirth),\n    {\n        Anomaly(Code::Header)\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/header_image/proof.rs",
+          "function": "unset_statement",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unread_birth_as_header_error": {
+      "defect": "Reports a malformed header instead of an invalid birth for an undecodable birth.",
+      "mutate": [
+        {
+          "file": "verification/verus/header_image/proof.rs",
+          "find": "    pub fn unread_birth(_error: FieldError) -> (out: Anomaly)\n        ensures out.raised_by(Code::InvalidBirth),\n    {\n        Anomaly(Code::InvalidBirth)\n    }",
+          "replace": "    pub fn unread_birth(_error: FieldError) -> (out: Anomaly)\n        ensures out.raised_by(Code::InvalidBirth),\n    {\n        Anomaly(Code::Header)\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/header_image/proof.rs",
+          "function": "unread_birth",
           "category": "postcondition not satisfied"
         }
       ]

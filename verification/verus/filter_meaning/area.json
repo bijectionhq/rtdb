@@ -1193,6 +1193,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "field_reads_id": {
+      "defect": "Selects the row identifier instead of the requested field.",
+      "mutate": [
+        {
+          "file": "verification/verus/filter_meaning/leaf.rs",
+          "find": "    crate::filter::Column::Field(*column)\n}",
+          "replace": "    crate::filter::Column::Id\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/filter_meaning/leaf.rs",
+          "function": "field",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

@@ -34,7 +34,7 @@ pub use line::Lsn;
 pub mod errors {
     use vstd::prelude::*;
     verus! {
-        pub enum Code { Extension, Header, Shard, Misaligned, Unmapped }
+        pub enum Code { Extension, Header, Shard, Misaligned, Unmapped, InvalidBirth }
     }
     pub use Code::{
         Extension as FRAME_EXTENSION_UNSUPPORTED, Header as FRAME_HEADER, Shard as SHARD_FRAME_UNSUPPORTED,
@@ -56,15 +56,15 @@ mod carried {
     use vstd::prelude::*;
 
     verus! {
-    pub struct Anomaly(pub Option<Code>);
+    pub struct Anomaly(pub Code);
 
     impl Anomaly {
-        pub open spec fn raised_by(self, code: Code) -> bool { self.0 == Some(code) }
+        pub open spec fn raised_by(self, code: Code) -> bool { self.0 == code }
 
         pub fn from_code<T>(code: Code, _message: T) -> (out: Self)
             ensures out.raised_by(code),
         {
-            Self(Some(code))
+            Self(code)
         }
     }
 
@@ -111,11 +111,35 @@ mod carried {
         Err(malformed())
     }
 
-    pub fn own_history() -> Anomaly { Anomaly(None) }
-    pub fn unfit_import() -> Anomaly { Anomaly(None) }
-    pub fn unknown_lineage_policy() -> Anomaly { Anomaly(None) }
-    pub fn unset_statement() -> Anomaly { Anomaly(None) }
-    pub fn unread_birth(_error: FieldError) -> Anomaly { Anomaly(None) }
+    pub fn own_history() -> (out: Anomaly)
+        ensures out.raised_by(Code::InvalidBirth),
+    {
+        Anomaly(Code::InvalidBirth)
+    }
+
+    pub fn unfit_import() -> (out: Anomaly)
+        ensures out.raised_by(Code::InvalidBirth),
+    {
+        Anomaly(Code::InvalidBirth)
+    }
+
+    pub fn unknown_lineage_policy() -> (out: Anomaly)
+        ensures out.raised_by(Code::InvalidBirth),
+    {
+        Anomaly(Code::InvalidBirth)
+    }
+
+    pub fn unset_statement() -> (out: Anomaly)
+        ensures out.raised_by(Code::InvalidBirth),
+    {
+        Anomaly(Code::InvalidBirth)
+    }
+
+    pub fn unread_birth(_error: FieldError) -> (out: Anomaly)
+        ensures out.raised_by(Code::InvalidBirth),
+    {
+        Anomaly(Code::InvalidBirth)
+    }
 
     pub const MAX_CLOCK_BOUND_US: u64 = 600_000_000;
     pub const MAX_CLOCK_RATE_PPM: u32 = 5_000;
