@@ -34,6 +34,7 @@ mod key_walk;
 mod primary_order;
 pub mod procedure;
 pub mod query;
+pub mod replication;
 pub mod seek;
 pub mod text;
 pub mod temporal_join;
