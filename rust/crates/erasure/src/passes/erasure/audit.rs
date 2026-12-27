@@ -173,27 +173,39 @@ impl<'a> ContentAudit<'a> {
         let erased = source.subjects(self.subjects);
         let attached = self.dependencies.may_hold(table, file, self.closed_units)?;
         let role = content_step::read_role(attached, unnamed);
-        let held = !matches!(role, ReadRole::Subjects);
+        let held = content_step::searches_units(attached, unnamed);
         if content_step::out_of_reach(held, erased.reach(table).is_some()) { return Ok(Read::Clean) }
         let Some(key) = data_key(file)? else { return Ok(Read::Clean) };
         // A later pass may owe unread rows beyond the local erase order even for the same object and cut.
         let name = source.audit_name(table, &key);
-        let name = match role {
+        let name = Self::data_name(role, name);
+        if let Some(known) = self.known(&name) { return Ok(known) }
+        if !self.budget.admit() { return Ok(Read::Unread) }
+        let (holds, unread, pages) = self.read_data(table, slug, file, source, role, &erased).await?;
+        if content_step::leave_open(holds, settles(of_rows(unread.len()))) { return Ok(self.leave_unread(name, table, key, unread, pages)); }
+        Ok(self.settle(name, holds, pages))
+    }
+
+    fn data_name(role: ReadRole, name: String) -> String {
+        match role {
             ReadRole::Below(below) => format!("held-below-{below}:{name}"),
             ReadRole::Attachment => format!("held-attachment:{name}"),
             ReadRole::Whole => format!("held-whole:{name}"),
             ReadRole::Subjects => name,
-        };
-        if let Some(known) = self.known(&name) { return Ok(known) }
-        if !self.budget.admit() { return Ok(Read::Unread) }
+        }
+    }
+
+    async fn read_data(
+        &self, table: &TableRef, slug: &TableSlug, file: &publication::File, source: SourceCut, role: ReadRole, erased: &ErasedSubjects,
+    ) -> Result<(bool, BTreeSet<UnreadRow>, usize)> {
         let trie = CatalogTrie::published(file)?;
         let content = FileContent::new(&self.buffers, &self.memory, slug, &trie, table);
         let mut unread = BTreeSet::new();
-        let held_pages = if held {
+        let held_pages = if !matches!(role, ReadRole::Subjects) {
             let mut found = self.dependencies.held_versions(&content, table, self.closed_units, source).await?;
             if let ReadRole::Below(below) = role { super::plan::keep_below(&mut found, below); }
             if !found.versions.is_empty() {
-                return Ok(self.settle(name, true, found.pages));
+                return Ok((true, unread, found.pages));
             }
             // The rows of a file that is searched whole can be of a history that a restore undid, which has an order of its own.
             let whole = matches!(role, ReadRole::Whole);
@@ -202,10 +214,9 @@ impl<'a> ContentAudit<'a> {
                 erased.slot(table, row.iid, row.version.time, row.version.version, row.version.ordinal).is_some()));
             found.pages
         } else { 0 };
-        let found = content.audit(&erased).await?;
+        let found = content.audit(erased).await?;
         let (holds, pages) = (!found.holding.is_empty(), held_pages + found.read + found.sealed_off);
-        if content_step::leave_open(holds, settles(of_rows(unread.len()))) { return Ok(self.leave_unread(name, table, key, unread, pages)); }
-        Ok(self.settle(name, holds, pages))
+        Ok((holds, unread, pages))
     }
 
     /// Whether `file`, as the root of `head` reads it, holds a row of a closed unit that no entry of `ledgers` names. The
@@ -224,6 +235,15 @@ impl<'a> ContentAudit<'a> {
         if !self.budget.admit() { return Ok(Read::Unread) }
         let trie = CatalogTrie::published(&file.descriptor)?;
         let found = FileContent::new(&self.buffers, &self.memory, slug, &trie, table).shown_versions(self.closed_units, cap).await?;
+        let pages = found.pages;
+        let (missed, unread) = Self::missed_rows(table, source, head, ledgers, found).await?;
+        if content_step::leave_open(missed, settles(of_rows(unread.len()))) { return Ok(self.leave_unread(name, table, key, unread, pages)); }
+        Ok(self.settle(name, missed, pages))
+    }
+
+    async fn missed_rows(
+        table: &TableRef, source: SourceCut, head: &DbHead, ledgers: &mut ReadLedgers<'_>, found: rtdb_fold_persisted::persisted::HeldVersions,
+    ) -> Result<(bool, BTreeSet<UnreadRow>)> {
         let (mut missed, mut unread) = (false, found.unread);
         if content_step::needs_ledger(found.versions.len(), unread.len()) {
             let named = head.source_erasures(ledgers.read().await?);
@@ -237,8 +257,7 @@ impl<'a> ContentAudit<'a> {
             // A row whose units cannot be read counts only where it would be missed if it carried a closed unit.
             unread.retain(|row| source.precedes_erase(&row.version) && unnamed_step::any_missed(&[carrying(row.iid, &row.version)]));
         }
-        if content_step::leave_open(missed, settles(of_rows(unread.len()))) { return Ok(self.leave_unread(name, table, key, unread, found.pages)); }
-        Ok(self.settle(name, missed, found.pages))
+        Ok((missed, unread))
     }
 
     /// Whether an index section beside `file`, read through `store`, holds an entry or a retraction naming a version of a
@@ -762,11 +781,6 @@ impl<'a> ErasureAudit<'a> {
             if content_step::walk_exceeded(seen.len(), SUCCESSOR_CHAIN) {
                 return Err(corrupt(format!("{} links more than {} metadata successors", file.trie_key(), SUCCESSOR_CHAIN * SUCCESSOR_CHAIN)));
             }
-            let replaced_view = if base_metadata == metadata {
-                OwnerView::Stored
-            } else {
-                OwnerView::Patched { metadata_key: metadata.to_string() }
-            };
             for successor in self.storage.units().keys().primary_keyring(&metadata, seal).await?.successors(0) {
                 let patch = read_metadata_patch(self.storage.store().as_ref(), &successor).await?;
                 let next = sealed_object(patch.file.data.as_ref())?.map(|(key, _, _)| key);
@@ -779,21 +793,36 @@ impl<'a> ErasureAudit<'a> {
                     replaced.objects.extend(sections.removed_by(&next_sections));
                     replaced.objects.extend(prior.cloned());
                     replaced.objects.insert(metadata.clone());
-                    if replaced_view == OwnerView::Stored {
-                        for object in file.unit_set.iter().chain(file.index_backfills.iter().flat_map(publication::IndexBackfill::objects)) {
-                            if let Some((key, _, _)) = sealed_object(Some(object))? { replaced.objects.insert(key); }
-                        }
-                    }
-                    for artefact in file.artefacts.iter().filter(|artefact| artefact.metadata.as_ref().map_or(OwnerView::Stored, |record| record.typed_owner_view()) == replaced_view) {
-                        if let Some((object, _, _)) = sealed_object(artefact.object.as_ref())? {
-                            replaced.objects.insert(object);
-                        }
-                    }
+                    replaced.record_derived(file, &base_metadata, &metadata)?;
                 }
                 pending.extend(sealed_object(patch.file.metadata.as_ref())?.map(|(key, seal, _)| (key, seal, next.or_else(|| data.clone()), next_sections)));
             }
         }
         Ok(replaced)
+    }
+}
+
+impl Replaced {
+    fn record_derived(&mut self, file: &publication::File, base_metadata: &ObjectKey, metadata: &ObjectKey) -> Result<()> {
+        let replaced_view = if base_metadata == metadata {
+            OwnerView::Stored
+        } else {
+            OwnerView::Patched { metadata_key: metadata.to_string() }
+        };
+        if replaced_view == OwnerView::Stored { self.record_stored(file)?; }
+        for artefact in file.artefacts.iter().filter(|artefact| artefact.metadata.as_ref().map_or(OwnerView::Stored, |record| record.typed_owner_view()) == replaced_view) {
+            if let Some((object, _, _)) = sealed_object(artefact.object.as_ref())? {
+                self.objects.insert(object);
+            }
+        }
+        Ok(())
+    }
+
+    fn record_stored(&mut self, file: &publication::File) -> Result<()> {
+        for object in file.unit_set.iter().chain(file.index_backfills.iter().flat_map(publication::IndexBackfill::objects)) {
+            if let Some((key, _, _)) = sealed_object(Some(object))? { self.objects.insert(key); }
+        }
+        Ok(())
     }
 }
 

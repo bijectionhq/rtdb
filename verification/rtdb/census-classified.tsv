@@ -12600,7 +12600,7 @@ rust/crates/erasure/src/passes/erasure/audit.rs	checkpoint	shell	writes the pend
 rust/crates/erasure/src/passes/erasure/audit.rs	content_audit	shell	gives each argument its field of a content audit
 rust/crates/erasure/src/passes/erasure/audit.rs	content_file_clean	shell	passes the call to file_clean under its own budget
 rust/crates/erasure/src/passes/erasure/audit.rs	content_holds	shell	compares the answer of data_file with one constant; open callees: data_file (this file)
-rust/crates/erasure/src/passes/erasure/audit.rs	data_file	shell	Reads the view selected by read_role and routes unread rows through owes_reading and leave_open. The page-successors controls bind cache identity, bounds, error propagation and settlement
+rust/crates/erasure/src/passes/erasure/audit.rs	data_file	shell	Routes read_role and searches_units through the source and budget checks before leaving unread rows open or settling the pages returned by read_data
 rust/crates/erasure/src/passes/erasure/audit.rs	emptied_versions	shell	reads each file of a view once within the budget
 rust/crates/erasure/src/passes/erasure/audit.rs	file_clean	shell	compares the answer of data_file with one constant; open callees: data_file (this file)
 rust/crates/erasure/src/passes/erasure/audit.rs	index_section	shell	reads one section once within the budget
@@ -12615,16 +12615,21 @@ rust/crates/erasure/src/passes/erasure/audit.rs	names_subject	shell	asks the sub
 rust/crates/erasure/src/passes/erasure/audit.rs	opens	shell	reads the first byte of an object once within the budget
 rust/crates/erasure/src/passes/erasure/audit.rs	read	shell	reads the ledgers of a chain once and keeps them
 rust/crates/erasure/src/passes/erasure/audit.rs	record_coverage	shell	writes the coverage of each retired and each reached member
-rust/crates/erasure/src/passes/erasure/audit.rs	replaced_by	shell	Walks the primary metadata links under walk_exceeded, collecting the prior data from prior_data and owner-matched artefacts for own_patch under page-successors
+rust/crates/erasure/src/passes/erasure/audit.rs	replaced_by	shell	Walks the primary metadata links under walk_exceeded and passes own_patch replacements and their prior_data to the object inventory
 rust/crates/erasure/src/passes/erasure/audit.rs	roots_digest	shell	hashes the three fields of each root
 rust/crates/erasure/src/passes/erasure/audit.rs	search_shared	shell	searches each retained root of one reader through unnamed_in
 rust/crates/erasure/src/passes/erasure/audit.rs	sections_digest	shell	hashes the key of each section
 rust/crates/erasure/src/passes/erasure/audit.rs	settle	shell	verdict of the verified content_step decides; records the name of the reading
 rust/crates/erasure/src/passes/erasure/audit.rs	unnamed_files	shell	the verified searched_step decides whether a root is asked and how far it was read
 rust/crates/erasure/src/passes/erasure/audit.rs	unnamed_in	shell	is_read of the verified unnamed_step decides for each table and file
-rust/crates/erasure/src/passes/erasure/audit.rs	unnamed_rows	shell	Reads the capped view, requests source ledgers through needs_ledger and projects both decoded and unread candidates into any_missed. The page-successors shell pins the read failures and leave_open before settlement.
+rust/crates/erasure/src/passes/erasure/audit.rs	unnamed_rows	shell	Reads the capped view and uses leave_open on the candidates returned by missed_rows before settlement
 rust/crates/erasure/src/passes/erasure/audit.rs	unread	shell	gathers the unread rows of each file from a field
 rust/crates/erasure/src/passes/erasure/audit.rs	value_bearing	shell	bears_value of the verified content_step decides
+rust/crates/erasure/src/passes/erasure/audit.rs	record_stored	shell	Reads the stored unit set and backfill keys through sealed_object and propagates malformed seals
+rust/crates/erasure/src/passes/erasure/audit.rs	record_derived	shell	Collects sealed artefacts for the replaced owner view and the original indexes only on the stored view
+rust/crates/erasure/src/passes/erasure/audit.rs	missed_rows	shell	Reads source ledgers under needs_ledger and projects decoded and unread rows into any_missed
+rust/crates/erasure/src/passes/erasure/audit.rs	data_name	shell	Formats the cache key for the exact search role and bound returned by read_role
+rust/crates/erasure/src/passes/erasure/audit.rs	read_data	shell	Reads the selected unit range before auditing subjects and retains candidates under owes_reading
 rust/crates/erasure/src/passes/erasure/content.rs	audit	shell	Returns the routed pages or requires the precise routing error to permit a footer read and propagates that reading under page-successors
 rust/crates/erasure/src/passes/erasure/content.rs	emptied_versions	shell	Passes the selected trie to emptied_versions_of and propagates its result under page-successors
 rust/crates/erasure/src/passes/erasure/content.rs	held_versions	shell	passes the call to held_versions_of; open callees: held_versions_of (fold-persisted/src/persisted/page_reader.rs)
