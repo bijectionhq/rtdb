@@ -276,7 +276,7 @@ impl RoutedIngress {
 
 /// Puts the origin's witness on the forwarded response for a routed caller, and strips it otherwise.
 fn set_witness(metadata: &mut MetadataMap, witness: &RelayWitness, report: bool) -> Result<(), Status> {
-    metadata.remove(GATEWAY_RELAY_WITNESS_HEADER);
+    metadata.remove(DELEGATION_HEADER);
     if report {
         set_relay_witness(metadata, witness)?;
     }

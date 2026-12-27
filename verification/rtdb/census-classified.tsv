@@ -12452,7 +12452,7 @@ rust/crates/flight-sql/src/ticket.rs	build_valid_range	shell	thin Flight SQL pro
 rust/crates/flight-sql/src/ticket.rs	decode	shell	thin Flight SQL protocol/ticket/session shell delegating validation and routing decisions to verified flight_step
 rust/crates/flight-sql/src/ticket.rs	decode_empty_ticket	shell	thin Flight SQL protocol/ticket/session shell delegating validation and routing decisions to verified flight_step
 rust/crates/flight-sql/src/ticket.rs	decode_inspect_ticket	shell	thin Flight SQL protocol/ticket/session shell delegating validation and routing decisions to verified flight_step
-rust/crates/flight-sql/src/ticket.rs	decode_member_scope_segment	shell	thin Flight SQL protocol/ticket/session shell delegating validation and routing decisions to verified flight_step
+rust/crates/flight-sql/src/ticket.rs	decode_read_filter_segment	shell	thin Flight SQL protocol/ticket/session shell delegating validation and routing decisions to verified flight_step
 rust/crates/flight-sql/src/ticket.rs	decode_partition_run_ticket	shell	thin Flight SQL protocol/ticket/session shell delegating validation and routing decisions to verified flight_step
 rust/crates/flight-sql/src/ticket.rs	decode_run_ticket	shell	thin Flight SQL protocol/ticket/session shell delegating validation and routing decisions to verified flight_step
 rust/crates/flight-sql/src/ticket.rs	decode_transaction_ticket	shell	thin Flight SQL protocol/ticket/session shell delegating validation and routing decisions to verified flight_step
@@ -12465,13 +12465,13 @@ rust/crates/flight-sql/src/ticket.rs	exact_cut	shell	thin Flight SQL protocol/ti
 rust/crates/flight-sql/src/ticket.rs	fields_bound	shell	ticket_step adds the frame
 rust/crates/flight-sql/src/ticket.rs	from_metadata	shell	thin Flight SQL protocol/ticket/session shell delegating validation and routing decisions to verified flight_step
 rust/crates/flight-sql/src/ticket.rs	hex_bytes	shell	thin Flight SQL protocol/ticket/session shell delegating validation and routing decisions to verified flight_step
-rust/crates/flight-sql/src/ticket.rs	invalid_member_scope	shell	thin Flight SQL protocol/ticket/session shell delegating validation and routing decisions to verified flight_step
+rust/crates/flight-sql/src/ticket.rs	invalid_read_filter	shell	thin Flight SQL protocol/ticket/session shell delegating validation and routing decisions to verified flight_step
 rust/crates/flight-sql/src/ticket.rs	invalid_ticket	shell	thin Flight SQL protocol/ticket/session shell delegating validation and routing decisions to verified flight_step
 rust/crates/flight-sql/src/ticket.rs	kind	shell	thin Flight SQL protocol/ticket/session shell delegating validation and routing decisions to verified flight_step
-rust/crates/flight-sql/src/ticket.rs	member_scope_bound	shell	thin Flight SQL protocol/ticket/session shell delegating validation and routing decisions to verified flight_step
+rust/crates/flight-sql/src/ticket.rs	read_filter_bound	shell	thin Flight SQL protocol/ticket/session shell delegating validation and routing decisions to verified flight_step
 rust/crates/flight-sql/src/ticket.rs	names_bound	shell	ticket_step charges each name
 rust/crates/flight-sql/src/ticket.rs	parse_cut_header	shell	thin Flight SQL protocol/ticket/session shell delegating validation and routing decisions to verified flight_step
-rust/crates/flight-sql/src/ticket.rs	parse_member_scope_header	shell	thin Flight SQL protocol/ticket/session shell delegating validation and routing decisions to verified flight_step
+rust/crates/flight-sql/src/ticket.rs	parse_read_filter_header	shell	thin Flight SQL protocol/ticket/session shell delegating validation and routing decisions to verified flight_step
 rust/crates/flight-sql/src/ticket.rs	parse_signed_micros	shell	thin Flight SQL protocol/ticket/session shell delegating validation and routing decisions to verified flight_step
 rust/crates/flight-sql/src/ticket.rs	parse_valid_at_header	shell	thin Flight SQL protocol/ticket/session shell delegating validation and routing decisions to verified flight_step
 rust/crates/flight-sql/src/ticket.rs	parse_valid_from_header	shell	thin Flight SQL protocol/ticket/session shell delegating validation and routing decisions to verified flight_step
@@ -12488,7 +12488,7 @@ rust/crates/flight-sql/src/ticket.rs	session_binding	shell	thin Flight SQL proto
 rust/crates/flight-sql/src/ticket.rs	single_ascii_header	shell	thin Flight SQL protocol/ticket/session shell delegating validation and routing decisions to verified flight_step
 rust/crates/flight-sql/src/ticket.rs	timestamp	shell	thin Flight SQL protocol/ticket/session shell delegating validation and routing decisions to verified flight_step
 rust/crates/flight-sql/src/ticket.rs	validate	shell	thin Flight SQL protocol/ticket/session shell delegating validation and routing decisions to verified flight_step
-rust/crates/flight-sql/src/ticket.rs	validate_member_scope_set	shell	thin Flight SQL protocol/ticket/session shell delegating validation and routing decisions to verified flight_step
+rust/crates/flight-sql/src/ticket.rs	validate_read_filter_set	shell	thin Flight SQL protocol/ticket/session shell delegating validation and routing decisions to verified flight_step
 rust/crates/flight-sql/src/ticket.rs	validate_run_basis	shell	thin Flight SQL protocol/ticket/session shell delegating validation and routing decisions to verified flight_step
 rust/crates/flight-sql/src/ticket.rs	validate_transaction_query	shell	thin Flight SQL protocol/ticket/session shell delegating validation and routing decisions to verified flight_step
 rust/crates/flight-sql/src/upload.rs	admit	shell	reserves the bytes that transport_charge answers

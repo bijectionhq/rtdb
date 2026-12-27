@@ -333,13 +333,13 @@ impl Session {
     /// Captures a statement read pinned to an optional exact `LogCut` (admitting scoped and
     /// unrestricted readers alike while enforcing `ScopeFilter` and live erasure masks), an
     /// optional default valid-time `AS OF` timestamp or half-open valid-time range, and an
-    /// optional fail-closed member-scope narrowing set.
+    /// optional fail-closed read-filter narrowing set.
     pub async fn capture_statement_read_at(
         &mut self,
         exact_cut: Option<Cut>,
         valid_at: Option<Timestamp>,
         valid_range: Option<rtdb_value::time::Interval>,
-        member_scope: Option<&std::collections::BTreeSet<Vec<u8>>>,
+        read_filter: Option<&std::collections::BTreeSet<Vec<u8>>>,
         cancellation: &CancellationToken,
     ) -> Result<(QueryBasis<QueryCapture<Database>>, StatementRead)> {
         let same_db = match exact_cut {
@@ -349,7 +349,7 @@ impl Session {
         let cut = match (statement_read_step::exact_cut_route(exact_cut.is_some(), same_db), exact_cut) {
             (statement_read_step::ExactCutRoute::DefaultRead, _) | (_, None) => {
                 let (basis, context) = self
-                    .read_context_with_valid_at(valid_at, valid_range, member_scope, cancellation)
+                    .read_context_with_valid_at(valid_at, valid_range, read_filter, cancellation)
                     .await?;
                 return Ok((basis, StatementRead::new(context)));
             }
@@ -377,7 +377,7 @@ impl Session {
             .await?
             .with_default_valid_time(valid_at)?
             .with_default_valid_time_range(valid_range)?
-            .with_narrowed_reader_scope(member_scope)?;
+            .with_narrowed_reader_scope(read_filter)?;
         let context = read.open(Default::default())?;
         Ok((basis, StatementRead::new(context)))
     }

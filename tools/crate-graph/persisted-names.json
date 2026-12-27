@@ -860,7 +860,7 @@
    "rtdb.flight-sql/configuration",
    "rtdb.flight-sql/duplicate-handle",
    "rtdb.flight-sql/invalid-cut-header",
-   "rtdb.flight-sql/invalid-member-scope-header",
+   "rtdb.flight-sql/invalid-read-filter-header",
    "rtdb.flight-sql/invalid-ticket",
    "rtdb.flight-sql/invalid-valid-at-header",
    "rtdb.flight-sql/invalid-valid-time-range-header",

@@ -90,11 +90,11 @@ fn pg_codec_roundtrip_and_bounds_hold(
 /// valid-range hints, require reader scope digests for member scopes, and reject unknown ticket tags.
 fn flight_sql_ticket_and_slice_guards_hold(
     configured_slices: u32, endpoint_count: usize, valid_at_ok: bool,
-    member_scope_ok: bool, has_reader_digest: bool,
+    read_filter_ok: bool, has_reader_digest: bool,
 ) {
     let slices = flight_step::effective_parallel_slices(configured_slices, endpoint_count);
     let conflict_basis = flight_step::run_basis_valid(
-        true, valid_at_ok, true, false, member_scope_ok, has_reader_digest,
+        true, valid_at_ok, true, false, read_filter_ok, has_reader_digest,
     );
     let conflict_headers = flight_step::valid_time_headers_compatible(true, true, false);
     let missing_digest = flight_step::run_basis_valid(false, true, false, true, true, false);

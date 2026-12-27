@@ -76,7 +76,7 @@ use crate::protocol::{
 };
 use rtdb_auth::chain::ChainAdmission;
 use rtdb_grpc::admission::{Admitted, AdmittedRoutes, Route};
-use rtdb_grpc::origin::GATEWAY_RELAY_WITNESS_HEADER;
+use rtdb_grpc::origin::DELEGATION_HEADER;
 use rtdb_identity::network_caps::{CellChannel, RelaySession};
 use rtdb_database::feeds::{AdapterReadDelivery, AdapterReadGrant};
 use rtdb_database::serving::{ServingAttachment, ServingCatalog, check_attachment};
@@ -665,7 +665,7 @@ fn relayed_reply<T>(
 /// ([`relay_witness_header`]); none, more than one, or a malformed one is no witness, and a hop with no witness is
 /// refused (Lean `Relay.dropped_witness_refused`).
 pub(crate) fn relay_witness(metadata: &MetadataMap) -> Option<RelayWitness> {
-    let values = metadata.get_all(GATEWAY_RELAY_WITNESS_HEADER);
+    let values = metadata.get_all(DELEGATION_HEADER);
     let mut values = values.iter();
     let first = values.next().and_then(|value| parse_relay_witness_header(value.to_str().ok()?));
     service_step::single_witness(first, values.next().is_some())
@@ -674,7 +674,7 @@ pub(crate) fn relay_witness(metadata: &MetadataMap) -> Option<RelayWitness> {
 /// Puts `witness` on a routed answer's response metadata, in place of any other.
 pub(crate) fn set_relay_witness(metadata: &mut MetadataMap, witness: &RelayWitness) -> Result<(), Status> {
     let value = relay_witness_header(witness).parse().map_err(|_| relay_read_deadline())?;
-    metadata.insert(GATEWAY_RELAY_WITNESS_HEADER, value);
+    metadata.insert(DELEGATION_HEADER, value);
     Ok(())
 }
 
@@ -975,7 +975,7 @@ impl DataService {
         let session = peer.relay_member(self.ingress().ok_or_else(relay_read_deadline)?.pool()).map_err(pre)?;
         let anchor = RelayAnchor::sample(&self.0.monotonic);
         let mut reply = relay_unary(Verb::PlaceCensus, &admitted, self.0.monotonic.as_ref(), deadline, peer, metadata, body, |mut client, mut request| async move {
-            request.metadata_mut().insert(GATEWAY_RELAY_WITNESS_HEADER, tonic::metadata::MetadataValue::from_static("forward"));
+            request.metadata_mut().insert(DELEGATION_HEADER, tonic::metadata::MetadataValue::from_static("forward"));
             client.place_census(request).await
         }).await?;
         observe_wire_edep(report, reply.get_ref().admitted_edep())?;
@@ -1522,7 +1522,7 @@ impl DataService {
         let checked = RelayAnswer::new(session, witness, anchor, &self.0.monotonic)
             .and_then(|answer| answer.admit(egress));
         let send = service_step::unary_delivery(admitted.routed_delivery(), checked).map_err(|_| relay_read_deadline())?;
-        metadata.remove(GATEWAY_RELAY_WITNESS_HEADER);
+        metadata.remove(DELEGATION_HEADER);
         if let Some(witness) = send {
             set_relay_witness(metadata, &witness)?;
         }
@@ -1695,7 +1695,7 @@ impl DataService {
         let (rest, mut failed) = forwarded_commands(commands);
         let forwarded = futures::stream::once(std::future::ready(first)).chain(rest);
         let mut request = relayed_with_deadline(&metadata, forwarded, self.0.monotonic.as_ref(), deadline, RefusalEffect::NotApplied)?;
-        request.metadata_mut().insert(GATEWAY_RELAY_WITNESS_HEADER, tonic::metadata::MetadataValue::from_static("forward"));
+        request.metadata_mut().insert(DELEGATION_HEADER, tonic::metadata::MetadataValue::from_static("forward"));
         let anchor = RelayAnchor::sample(&self.0.monotonic);
         let mut replies = relayed_reply(run_until(&admitted, self.0.monotonic.as_ref(), deadline, client.changes(request), effect).await, effect)?.into_inner();
         let routed = admitted.routed_delivery();
@@ -1732,11 +1732,11 @@ impl DataService {
                 }));
             }
         }
-        request.metadata_mut().insert(GATEWAY_RELAY_WITNESS_HEADER, tonic::metadata::MetadataValue::from_static("forward"));
+        request.metadata_mut().insert(DELEGATION_HEADER, tonic::metadata::MetadataValue::from_static("forward"));
         let anchor = RelayAnchor::sample(&self.0.monotonic);
         let replies = run_until(&admitted, self.0.monotonic.as_ref(), deadline, client.read(request), RefusalEffect::NotApplied).await?
             .map_err(|error| status_from_external(error, RefusalEffect::NotApplied))?;
-        let wire_witness = if replies.metadata().contains_key(GATEWAY_RELAY_WITNESS_HEADER) {
+        let wire_witness = if replies.metadata().contains_key(DELEGATION_HEADER) {
             let witness = relay_witness(replies.metadata()).ok_or_else(relay_read_deadline)?;
             let answer = RelayAnswer::new(&session, witness, &anchor, &self.0.monotonic).ok_or_else(relay_read_deadline)?;
             Some(answer.admit(egress).ok_or_else(relay_read_deadline)?)
@@ -2461,12 +2461,12 @@ mod tests {
     fn ambiguous_or_malformed_peer_witnesses_are_refused() {
         let mut headers = MetadataMap::new();
         assert!(relay_witness(&headers).is_none());
-        headers.append(GATEWAY_RELAY_WITNESS_HEADER, "123".parse().unwrap());
+        headers.append(DELEGATION_HEADER, "123".parse().unwrap());
         assert!(relay_witness(&headers).is_none());
         let mut headers = MetadataMap::new();
-        headers.append(GATEWAY_RELAY_WITNESS_HEADER, "-1/2/30".parse().unwrap());
+        headers.append(DELEGATION_HEADER, "-1/2/30".parse().unwrap());
         assert_eq!(relay_witness(&headers), Some(RelayWitness { floor_us: -1, ceiling_us: 2, deadline_us: 30 }));
-        headers.append(GATEWAY_RELAY_WITNESS_HEADER, "1/2/30".parse().unwrap());
+        headers.append(DELEGATION_HEADER, "1/2/30".parse().unwrap());
         assert!(relay_witness(&headers).is_none());
         let mut headers = MetadataMap::new();
         set_relay_witness(&mut headers, &RelayWitness { floor_us: 1, ceiling_us: 2, deadline_us: 3 }).unwrap();

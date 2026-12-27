@@ -29,7 +29,7 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_database::delivery::{DeliveryCutoff, DeliveryGrant, egress::{StreamEgress, routed_answer_cutoff}};
 use bijection_effects::{Monotonic, WallClock};
 use rtdb_grpc::admission::{self as admission, AdmittedRoutes, Route};
-use rtdb_grpc::origin::GATEWAY_RELAY_WITNESS_HEADER;
+use rtdb_grpc::origin::DELEGATION_HEADER;
 use rtdb_session::connection::{Caller, CallerOwner};
 use rtdb_session::host::SessionHost;
 use rtdb_session::key_births::{require_home, settle_origin};
@@ -151,7 +151,7 @@ impl NativeCall {
             let witness = database.relay_witness(cutoff).await.map_err(rtdb_wire::grpc::anomaly)?;
             let wire = rtdb_database::delivery::relay_witness_header(&witness)
                 .parse().map_err(|_| Status::internal("Invalid relay witness"))?;
-            headers.insert(GATEWAY_RELAY_WITNESS_HEADER, wire);
+            headers.insert(DELEGATION_HEADER, wire);
         }
         Ok((headers, cutoff))
     }

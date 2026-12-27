@@ -11,7 +11,7 @@ use rtdb_database::{
     feeds::AdapterReadGrant,
     serving::{FamilySubjectGrant, MemberRead, MemberSubjectWork, HostedDatabase},
 };
-use rtdb_grpc::{admission::Admitted, origin::{RequestOrigin, GATEWAY_RELAY_WITNESS_HEADER}};
+use rtdb_grpc::{admission::Admitted, origin::{RequestOrigin, DELEGATION_HEADER}};
 use rtdb_trust::trust_roots::AdmittedCapability;
 use rtdb_typed::{
     erase::binding::{BoundUnit, MemberSubjectPosition, SubjectScan},

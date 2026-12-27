@@ -110,7 +110,7 @@ impl DataService {
                 let session = stream.relay_member(self.ingress().ok_or_else(relay_read_deadline)?.pool()).map_err(pre)?;
                 let anchor = RelayAnchor::sample(&self.0.monotonic);
                 let mut reply = relay_unary(verb, &admitted, self.0.monotonic.as_ref(), controls.deadline, stream, &metadata, body, |client, mut request| {
-                    request.metadata_mut().insert(GATEWAY_RELAY_WITNESS_HEADER, tonic::metadata::MetadataValue::from_static("forward"));
+                    request.metadata_mut().insert(DELEGATION_HEADER, tonic::metadata::MetadataValue::from_static("forward"));
                     peer(client, request)
                 }).await?;
                 self.admit_unary_relay_witness(&admitted, &session, &egress, &anchor, reply.metadata_mut())?;

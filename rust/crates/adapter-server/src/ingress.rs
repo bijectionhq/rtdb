@@ -15,7 +15,7 @@ use crate::data::service::{MAX_MESSAGE_BYTES, RelayAnswer, deadline_exceeded_sta
 use rtdb_database::delivery::RelayWitness;
 use bijection_effects::{RelayAnchor, Tick};
 use rtdb_effects::Effects;
-use rtdb_grpc::origin::{GATEWAY_RELAY_WITNESS_HEADER, set_routed_client};
+use rtdb_grpc::origin::{DELEGATION_HEADER, set_routed_client};
 use rtdb_identity::ingress::{ClientPoolTrust, IngressClient, unauthorized_pool};
 use rtdb_net::NetStream;
 use rtdb_value::{error::{Anomaly, Result}};
@@ -174,11 +174,11 @@ impl RoutedIngress {
                 request.uri().path() == rtdb_adapter_api::data_paths::CHANGES,
             );
             let WitnessHeaders { ask_pool, report_deadline } = ingress_step::witness_headers(
-                watch, request.headers().get(GATEWAY_RELAY_WITNESS_HEADER).map(|value| value == "forward"),
+                watch, request.headers().get(DELEGATION_HEADER).map(|value| value == "forward"),
             );
-            request.headers_mut().remove(GATEWAY_RELAY_WITNESS_HEADER);
+            request.headers_mut().remove(DELEGATION_HEADER);
             if ask_pool {
-                request.headers_mut().insert(GATEWAY_RELAY_WITNESS_HEADER, http::HeaderValue::from_static("forward"));
+                request.headers_mut().insert(DELEGATION_HEADER, http::HeaderValue::from_static("forward"));
             }
             self.forward_routed(RoutedCall {
                 request, client, hint, remote, fence, sent, pool, route, watch, bounded, report_deadline,
@@ -208,7 +208,7 @@ impl RoutedIngress {
             let mut response = Self::send(&mut channel.channel, request, after_handoff, &sent).await?;
             self.admit_answer(&mut response, bounded, &channel.peer, &fence, &anchor, after_handoff)?;
             if !report_deadline {
-                response.headers_mut().remove(GATEWAY_RELAY_WITNESS_HEADER);
+                response.headers_mut().remove(DELEGATION_HEADER);
             }
             Ok(response)
         })
@@ -251,7 +251,7 @@ impl RoutedIngress {
             let anchor = RelayAnchor::sample(&monotonic);
             let response = client.changes(request).await.map_err(|error| lost_open(pin(), error))?;
             let (mut metadata, mut replies, extensions) = response.into_parts();
-            metadata.remove(GATEWAY_RELAY_WITNESS_HEADER);
+            metadata.remove(DELEGATION_HEADER);
             let stream = async_stream::try_stream! {
                 while let Some(reply) = replies.message().await? {
                     yield reply;
@@ -271,7 +271,7 @@ impl RoutedIngress {
         anchor: &RelayAnchor, after_handoff: RefusalEffect,
     ) -> std::result::Result<(), Status> {
         let refused = || unknown_transport_status("The pool did not supply a usable keeper witness for its answer", after_handoff);
-        let mut values = response.headers().get_all(GATEWAY_RELAY_WITNESS_HEADER).iter();
+        let mut values = response.headers().get_all(DELEGATION_HEADER).iter();
         use ingress_step::Answer;
         let value = match ingress_step::answer(
             values.next(), values.next().is_some(), bounded, has_terminal_status(response.headers()),
@@ -288,7 +288,7 @@ impl RoutedIngress {
         let witness = RelayAnswer::new(peer, witness, anchor, self.effects.monotonic())
             .and_then(|answer| answer.admit(fence)).ok_or_else(refused)?;
         let value = rtdb_database::delivery::relay_witness_header(&witness).parse().map_err(|_| refused())?;
-        response.headers_mut().insert(GATEWAY_RELAY_WITNESS_HEADER, value);
+        response.headers_mut().insert(DELEGATION_HEADER, value);
         Ok(())
     }
 

@@ -37717,9 +37717,9 @@
         "rtdb_flight_sql::flight_step::effective_parallel_slices": "rust/crates/flight-sql/src/flight_step.rs",
         "rtdb_flight_sql::flight_step::end_transaction_action": "rust/crates/flight-sql/src/flight_step.rs",
         "rtdb_flight_sql::flight_step::lower_hex_nibble": "rust/crates/flight-sql/src/flight_step.rs",
-        "rtdb_flight_sql::flight_step::member_scope_hex_segment_valid": "rust/crates/flight-sql/src/flight_step.rs",
-        "rtdb_flight_sql::flight_step::member_scope_label_valid": "rust/crates/flight-sql/src/flight_step.rs",
-        "rtdb_flight_sql::flight_step::member_scope_set_valid": "rust/crates/flight-sql/src/flight_step.rs",
+        "rtdb_flight_sql::flight_step::read_filter_hex_segment_valid": "rust/crates/flight-sql/src/flight_step.rs",
+        "rtdb_flight_sql::flight_step::read_filter_label_valid": "rust/crates/flight-sql/src/flight_step.rs",
+        "rtdb_flight_sql::flight_step::read_filter_set_valid": "rust/crates/flight-sql/src/flight_step.rs",
         "rtdb_flight_sql::flight_step::partition_run_admitted": "rust/crates/flight-sql/src/flight_step.rs",
         "rtdb_flight_sql::flight_step::resource_owner_matches": "rust/crates/flight-sql/src/flight_step.rs",
         "rtdb_flight_sql::flight_step::run_basis_valid": "rust/crates/flight-sql/src/flight_step.rs",
@@ -37840,23 +37840,23 @@
         "flight_run_basis_allows_missing_digest": {
           "function": "rtdb_flight_sql::flight_step::run_basis_valid",
           "file": "rust/crates/flight-sql/src/flight_step.rs",
-          "find": "        && (!has_member_scope || (member_scope_ok && has_reader_scope_digest))\n}",
-          "replace": "        && (!has_member_scope || member_scope_ok)\n}"
+          "find": "        && (!has_read_filter || (read_filter_ok && has_reader_scope_digest))\n}",
+          "replace": "        && (!has_read_filter || read_filter_ok)\n}"
         },
         "flight_scope_hex_allows_odd_len": {
-          "function": "rtdb_flight_sql::flight_step::member_scope_hex_segment_valid",
+          "function": "rtdb_flight_sql::flight_step::read_filter_hex_segment_valid",
           "file": "rust/crates/flight-sql/src/flight_step.rs",
           "find": "        && hex_len % 2 == 0\n        && all_lower_hex\n}",
           "replace": "        && all_lower_hex\n}"
         },
         "flight_scope_label_allows_empty": {
-          "function": "rtdb_flight_sql::flight_step::member_scope_label_valid",
+          "function": "rtdb_flight_sql::flight_step::read_filter_label_valid",
           "file": "rust/crates/flight-sql/src/flight_step.rs",
           "find": "    byte_len != 0 && byte_len <= MAX_SCOPE_LABEL_BYTES\n}",
           "replace": "    byte_len <= MAX_SCOPE_LABEL_BYTES\n}"
         },
         "flight_scope_set_allows_empty": {
-          "function": "rtdb_flight_sql::flight_step::member_scope_set_valid",
+          "function": "rtdb_flight_sql::flight_step::read_filter_set_valid",
           "file": "rust/crates/flight-sql/src/flight_step.rs",
           "find": "    len != 0 && len <= MAX_SCOPE_ENTRIES && all_labels_valid\n}",
           "replace": "    len <= MAX_SCOPE_ENTRIES && all_labels_valid\n}"
@@ -37894,8 +37894,8 @@
         "flight_tx_query_ignores_valid_at": {
           "function": "rtdb_flight_sql::flight_step::transaction_query_valid",
           "file": "rust/crates/flight-sql/src/flight_step.rs",
-          "find": "    (!has_valid_at || valid_at_ok) && (!has_member_scope || member_scope_ok)\n}",
-          "replace": "    !has_member_scope || member_scope_ok\n}"
+          "find": "    (!has_valid_at || valid_at_ok) && (!has_read_filter || read_filter_ok)\n}",
+          "replace": "    !has_read_filter || read_filter_ok\n}"
         },
         "flight_valid_time_headers_allow_conflict": {
           "function": "rtdb_flight_sql::flight_step::valid_time_headers_compatible",

@@ -1454,7 +1454,7 @@ The resulting `ReadIndex` names the position that the probe observed, or the app
 A followed attachment accepts the certified cut for its own database through `ReplicaRead::from_read_index` and uses the same exact-applied path as a caller's exact read.
 Its live-floor and family-closure admission also applies to the certified cut.
 The authenticated pool relay admits `Data.Read` under the caller's own credentials.
-The serving process returns a protected page's keeper witness in `x-rtdb-relay-witness` (`floor/ceiling/deadline`, µs of keeper time): a fresh keeper round of the database it read, with the deadline capped from the round's floor.
+The serving process returns a protected page's keeper witness in `x-rtdb-delegation` (`floor/ceiling/deadline`, µs of keeper time): a fresh keeper round of the database it read, with the deadline capped from the round's floor.
 Each relay judges that witness from its own clock sample taken before it sent the request, bounds the result by its authenticated peer's lifetime, spends it on the downstream stream before forwarding any page, and forwards the origin's witness unchanged.
 The anchor retains the issuing monotonic port through the response.
 One boot reading ends the inbound count and starts the outbound allowance.
@@ -2303,7 +2303,7 @@ For base-scan IID-partitionable plans (`Relation::supports_iid_scan_confinement`
 Every other plan is read in one slice, because two runs of it can give their rows in two orders.
 `ReadSettings::default_valid_time` propagates an optional statement default valid-time `AS OF` timestamp (such as Flight SQL's `x-rtdb-valid-at` header) into `ScanBasis::default_valid_time`, governing `TemporalFilter::Default` without overriding explicit `FOR VALID_TIME` clauses or `CURRENT_TIMESTAMP`.
 `ReadSettings::default_valid_time_range` propagates an optional half-open valid-time window `[from, to)` (such as Flight SQL's `x-rtdb-valid-from` / `x-rtdb-valid-to` headers, mutually exclusive with `default_valid_time`) into `ScanBasis::default_valid_time_range`, governing `TemporalFilter::Default` scans without rewriting SQL text or overriding explicit `FOR VALID_TIME` clauses.
-`ScopeFilter::narrow_to_read_labels`, `StatelessAnalyticalReader::with_narrowed_reader_scope`, and `QueryAdmission::with_narrowed_reader_scope` enforce fail-closed read-scope narrowing (such as Flight SQL's `x-rtdb-member-scope` header), intersecting into a covered subset of the caller's admitted `ScopeFilter` and refusing any uncovered label or widening attempt with `ForbiddenKind::OutOfScope` (`PermissionDenied`).
+`ScopeFilter::narrow_to_read_labels`, `StatelessAnalyticalReader::with_narrowed_reader_scope`, and `QueryAdmission::with_narrowed_reader_scope` enforce fail-closed read-scope narrowing (such as Flight SQL's `x-rtdb-read-filter` header), intersecting into a covered subset of the caller's admitted `ScopeFilter` and refusing any uncovered label or widening attempt with `ForbiddenKind::OutOfScope` (`PermissionDenied`).
 
 ## Borrowed binary row pages
 

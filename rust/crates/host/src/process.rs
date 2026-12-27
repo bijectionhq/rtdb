@@ -1576,11 +1576,11 @@ impl rtdb_session::StatelessAnalyticalPort for PoolStatelessAnalyticalPort {
         database: &str,
         principal: &rtdb_auth::Principal,
         cut: Option<rtdb_value::coord::Cut>,
-        member_scope: Option<&std::collections::BTreeSet<Vec<u8>>>,
+        read_filter: Option<&std::collections::BTreeSet<Vec<u8>>>,
         cancellation: &tokio_util::sync::CancellationToken,
     ) -> Result<rtdb_session::OpenedStatelessRead> {
         let mut grant = self.admit_database(database, principal, cancellation).await?;
-        if let Some(requested) = member_scope {
+        if let Some(requested) = read_filter {
             grant.reader_scope = grant.reader_scope.narrow_to_read_labels(requested)?;
         }
         let rtdb_cell::cut_views::BasisRead { reader, read, source, inflight, permit } = cancellation

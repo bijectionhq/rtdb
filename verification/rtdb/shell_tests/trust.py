@@ -1397,7 +1397,7 @@ class TrustShellTests(ShellCase):
             ("each peer unary answer must spend the original connection witness before forwarding",
              "service_step::unary_delivery(admitted.routed_delivery(), checked)", "service_step::unary_delivery(true, checked)"),
             ("each peer unary answer must spend the original connection witness before forwarding",
-             "metadata.remove(GATEWAY_RELAY_WITNESS_HEADER);", ""),
+             "metadata.remove(DELEGATION_HEADER);", ""),
             ("a relayed writer read leaves only under its origin's witness",
              'let egress = egress.ok_or_else(relay_read_deadline)?;', 'let egress = egress.unwrap_or_default();'),
             ('a routed writer read carries a witness no later than its release',

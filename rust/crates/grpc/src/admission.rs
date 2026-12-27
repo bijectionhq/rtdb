@@ -33,7 +33,7 @@ use admission_step::Seat;
 use super::{
     deadline,
     login::{self, Credentials, LoginPlaces},
-    origin::{GATEWAY_RELAY_WITNESS_HEADER, ISOLATED_WATCH_FORWARD, RequestOrigin, routed_origin_refused},
+    origin::{DELEGATION_HEADER, ISOLATED_WATCH_FORWARD, RequestOrigin, routed_origin_refused},
     request_body::{DecodeMemory, RequestMemory},
     status::stopped,
 };
@@ -264,7 +264,7 @@ impl AdmissionLayer {
     async fn admission(&self, headers: &http::HeaderMap, origin: Option<&RequestOrigin>, route: Route) -> Result<Entered, Status> {
         let inner = &self.0;
         let origin = self.origin_for(origin, route)?;
-        let delivery_route = headers.get(GATEWAY_RELAY_WITNESS_HEADER);
+        let delivery_route = headers.get(DELEGATION_HEADER);
         let public = route == Route::Public || route == Route::FamilyRelayCapabilities
             || (route == Route::FamilyMember && origin.relayed
                 && !headers.contains_key(rtdb_auth::CAPABILITY_CHAIN_HEADER));

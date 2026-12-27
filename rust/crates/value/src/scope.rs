@@ -136,8 +136,8 @@ impl ScopeFilter {
             Narrowing::Granted => {
                 return Ok(Self::Scoped { labels: ScopeGrant { read: requested.clone(), write: BTreeSet::new() } });
             }
-            Narrowing::Unnamed => "Member scope narrowing requires non-empty labels",
-            Narrowing::Outside => "Requested member scope exceeds the caller's admitted reader scope",
+            Narrowing::Unnamed => "A read filter requires non-empty labels",
+            Narrowing::Outside => "The requested read filter exceeds the caller's admitted reader scope",
             Narrowing::Public => "Public-only caller cannot narrow into governed member labels",
         };
         Err(Anomaly::from_code(Kind::Forbidden(ForbiddenKind::OutOfScope).code(), refused))

@@ -69,7 +69,7 @@ class ControlPlaneShellTests(ShellCase):
         ):
             self.check_rejected_replacements("reservation-order", law, original, (mutant,))
 
-    def test_family_roster_and_member_scope(self):
+    def test_family_roster_and_read_filter(self):
         for law, original, mutant in (
             ("a bounded roster consumes all bytes and resumes only at its original root",
              ".reject_trailing_bytes()", ".allow_trailing_bytes()"),

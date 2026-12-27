@@ -182,7 +182,7 @@ impl Call {
                 .map_err(|_| Status::unavailable("The Flight answer has no keeper witness to route"))?;
             let witness = attachment.placed().relay_witness(cutoff).await.map_err(status)?;
             let wire = rtdb_database::delivery::relay_witness_header(&witness);
-            headers.insert(rtdb_grpc::origin::GATEWAY_RELAY_WITNESS_HEADER, wire.parse().map_err(arrow)?);
+            headers.insert(rtdb_grpc::origin::DELEGATION_HEADER, wire.parse().map_err(arrow)?);
         }
         Ok((headers, cutoff))
     }
@@ -511,7 +511,7 @@ impl Service {
             }
         }
         let active_call = attachment.as_deref().and_then(|attachment| self.0.node.hold_active_call(attachment)).map(Arc::from);
-        let delivery_route = request.metadata().get(rtdb_grpc::origin::GATEWAY_RELAY_WITNESS_HEADER);
+        let delivery_route = request.metadata().get(rtdb_grpc::origin::DELEGATION_HEADER);
         let isolated_watch = delivery_route.is_some_and(|header| header == rtdb_grpc::origin::ISOLATED_WATCH_FORWARD);
         let trace_parent = request.metadata().get("traceparent")
             .and_then(|value| value.to_str().ok()).and_then(rtdb_observe::parse_traceparent);

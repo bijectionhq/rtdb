@@ -38,7 +38,7 @@ pub const INVALID_VALID_TIME_RANGE_HEADER: Code = Code::new(
     "rtdb.flight-sql/invalid-valid-time-range-header",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
-pub const INVALID_MEMBER_SCOPE_HEADER: Code = Code::new(
-    "rtdb.flight-sql/invalid-member-scope-header",
+pub const INVALID_READ_FILTER_HEADER: Code = Code::new(
+    "rtdb.flight-sql/invalid-read-filter-header",
     Kind::Incorrect(IncorrectKind::Invalid),
 );

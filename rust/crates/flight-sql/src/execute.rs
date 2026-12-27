@@ -32,7 +32,7 @@ enum RedemptionAuth {
     Stateless {
         database: String,
         database_id: DatabaseId,
-        member_scope: Option<BTreeSet<Vec<u8>>>,
+        read_filter: Option<BTreeSet<Vec<u8>>>,
         expected_scope_digest: Option<[u8; 32]>,
     },
 }
@@ -99,14 +99,14 @@ impl Redemption {
             RedemptionAuth::Catalog(_) => service.0.node.admit_retained_statement(
                 &self.context, call.session.caller.principal.as_ref(), &call.cancellation,
             ).await.map_err(status),
-            RedemptionAuth::Stateless { database, database_id, member_scope, expected_scope_digest } =>
-                Self::admit_placed(service, call, database, database_id, member_scope, expected_scope_digest).await,
+            RedemptionAuth::Stateless { database, database_id, read_filter, expected_scope_digest } =>
+                Self::admit_placed(service, call, database, database_id, read_filter, expected_scope_digest).await,
         }
     }
 
     async fn admit_placed(
         service: &Service, call: &Call, database: &str, database_id: &DatabaseId,
-        member_scope: &Option<BTreeSet<Vec<u8>>>, expected_scope_digest: &Option<[u8; 32]>,
+        read_filter: &Option<BTreeSet<Vec<u8>>>, expected_scope_digest: &Option<[u8; 32]>,
     ) -> Result<AnswerRelease, Status> {
         let port = service.0.node.stateless_analytical().ok_or_else(placement_changed)?;
         let grant = port
@@ -116,7 +116,7 @@ impl Redemption {
         if grant.database_id != *database_id {
             return Err(placement_changed());
         }
-        let effective_scope = match member_scope {
+        let effective_scope = match read_filter {
             Some(requested) => grant.reader_scope.narrow_to_read_labels(requested).map_err(status)?,
             None => grant.reader_scope,
         };
@@ -220,7 +220,7 @@ impl Service {
             .prepare_statement_read(None, &token)
             .await
             .map_err(status)?
-            .with_narrowed_reader_scope(hints.member_scope.as_ref())
+            .with_narrowed_reader_scope(hints.read_filter.as_ref())
             .map_err(status)?;
         let prepared = context.binding().prepare(options, source, native.shared_plans())
             .map_err(status)?;
@@ -292,7 +292,7 @@ impl Service {
                 None,
                 hints.valid_at,
                 hints.valid_range,
-                hints.member_scope.as_ref(),
+                hints.read_filter.as_ref(),
                 &call.cancellation,
             )
             .await?
@@ -331,13 +331,13 @@ impl Service {
         snapshot_time: Option<Timestamp>,
         valid_at: Option<Timestamp>,
         valid_range: Option<Interval>,
-        member_scope: Option<&BTreeSet<Vec<u8>>>,
+        read_filter: Option<&BTreeSet<Vec<u8>>>,
         cancellation: &CancellationToken,
     ) -> Result<(StatementAdmission, rtdb_session::OpenedStatelessRead), Status> {
         validate_read_cut(exact_cut, call.session.stateless_database_id())?;
         let port = self.0.node.stateless_analytical().ok_or_else(placement_changed)?;
         let mut opened = port
-            .open_read(database, &call.session.caller.principal, exact_cut, member_scope, cancellation)
+            .open_read(database, &call.session.caller.principal, exact_cut, read_filter, cancellation)
             .await
             .map_err(status)?;
         if !step::database_matches(call.session.stateless_database_id().map(|id| u128::from_be_bytes(id.0)),
@@ -347,7 +347,7 @@ impl Service {
         }
         // Defense in depth: guarantee the opened storage reader's scope is strictly narrowed
         // even if a custom StatelessAnalyticalPort did not pre-narrow before open_at_cut.
-        if let Some(requested) = member_scope {
+        if let Some(requested) = read_filter {
             opened.reader = opened.reader.with_narrowed_reader_scope(requested).map_err(status)?;
             opened.grant.reader_scope = opened.reader.reader_scope().clone();
         }
@@ -441,7 +441,7 @@ impl Service {
         snapshot_time: Option<Timestamp>,
         valid_at: Option<Timestamp>,
         valid_range: Option<Interval>,
-        member_scope: Option<BTreeSet<Vec<u8>>>,
+        read_filter: Option<BTreeSet<Vec<u8>>>,
         resume_token: Option<String>,
         requested: Option<LogCut>,
         prepared: &PreparedSql,
@@ -468,7 +468,7 @@ impl Service {
                     database: database.clone(), sql: sql.clone(), search_path: search_path.clone(),
                     basis: TicketBasis {
                         current_time, timezone: timezone.clone(), snapshot_time, valid_at, valid_range,
-                        cut: Cut::Exact(exact_cut), partition: Some(slice), member_scope: member_scope.clone(),
+                        cut: Cut::Exact(exact_cut), partition: Some(slice), read_filter: read_filter.clone(),
                         reader_scope_digest: Some(reader_scope_digest),
                     },
                     params: params.clone(), columns,
@@ -479,10 +479,10 @@ impl Service {
         }
 
         let cut = match resume_token { Some(token) => Cut::Snapshot(token), None => Cut::Exact(exact_cut) };
-        let committed_scope_digest = member_scope.as_ref().map(|_| reader_scope_digest);
+        let committed_scope_digest = read_filter.as_ref().map(|_| reader_scope_digest);
         let basis = TicketBasis {
             current_time, timezone, snapshot_time, valid_at, valid_range, cut, partition: None,
-            member_scope, reader_scope_digest: committed_scope_digest,
+            read_filter, reader_scope_digest: committed_scope_digest,
         };
         let ticket = Ticket::Run(QueryRun { database, sql, search_path, basis, params, columns });
         Ok((schema, vec![self.encode_endpoint(call, ticket, Vec::new())?]))
@@ -526,7 +526,7 @@ impl Service {
                 None,
                 hints.valid_at,
                 hints.valid_range,
-                hints.member_scope.as_ref(),
+                hints.read_filter.as_ref(),
                 &token,
             )
             .await?;
@@ -548,7 +548,7 @@ impl Service {
             None,
             hints.valid_at,
             hints.valid_range,
-            hints.member_scope.clone(),
+            hints.read_filter.clone(),
             None,
             hints.exact_cut,
             &prepared,
@@ -633,7 +633,7 @@ impl Service {
         let (prepared, basis, context) = loop {
             let planned = async {
                 let (basis, context) = Box::pin(native.capture_statement_read_at(
-                    Some(requested_cut), hints.valid_at, hints.valid_range, hints.member_scope.as_ref(), token,
+                    Some(requested_cut), hints.valid_at, hints.valid_range, hints.read_filter.as_ref(), token,
                 )).await?;
                 let prepared = prepare_read(previous, options, source, context.binding(), native.shared_plans())?;
                 Ok::<_, Anomaly>((prepared, basis, context))
@@ -658,7 +658,7 @@ impl Service {
         let prepared = loop {
             let planned = async {
                 let context = native.prepare_statement_read(None, token).await?
-                    .with_narrowed_reader_scope(hints.member_scope.as_ref())?;
+                    .with_narrowed_reader_scope(hints.read_filter.as_ref())?;
                 prepare_read(previous, options, source, context.binding(), native.shared_plans())
             }.await;
             match planned {
@@ -700,7 +700,7 @@ impl Service {
                 return self.empty_update_endpoints();
             }
             let (basis, context) = Box::pin(native.capture_statement_read_at(
-                None, hints.valid_at, hints.valid_range, hints.member_scope.as_ref(), &token,
+                None, hints.valid_at, hints.valid_range, hints.read_filter.as_ref(), &token,
             )).await.map_err(status)?;
             (prepared, basis, context)
         };
@@ -728,7 +728,7 @@ impl Service {
                 params,
                 columns: schema.1,
                 valid_at: hints.valid_at,
-                member_scope: hints.member_scope.clone(),
+                read_filter: hints.read_filter.clone(),
             });
             return Ok((schema.0, vec![self.encode_endpoint(call, ticket, Vec::new())?]));
         }
@@ -746,7 +746,7 @@ impl Service {
             basis.snapshot_time,
             hints.valid_at,
             hints.valid_range,
-            hints.member_scope.clone(),
+            hints.read_filter.clone(),
             basis.resume_token,
             hints.exact_cut,
             &prepared,
@@ -777,7 +777,7 @@ impl Service {
                 run.basis.snapshot_time,
                 run.basis.valid_at,
                 run.basis.valid_range,
-                run.basis.member_scope.as_ref(),
+                run.basis.read_filter.as_ref(),
                 &token,
             )
             .await?;
@@ -805,7 +805,7 @@ impl Service {
             auth: RedemptionAuth::Stateless {
                 database: run.database.clone(),
                 database_id: opened.grant.database_id,
-                member_scope: run.basis.member_scope.clone(),
+                read_filter: run.basis.read_filter.clone(),
                 expected_scope_digest: run.basis.reader_scope_digest,
             },
             _cancel: cancel,
@@ -899,7 +899,7 @@ impl Service {
         let context = Box::pin(native.admit_statement_read(token)).await.map_err(status)?
             .with_search_path(&query.search_path)
             .with_default_valid_time(query.valid_at).map_err(status)?
-            .with_narrowed_reader_scope(query.member_scope.as_ref()).map_err(status)?
+            .with_narrowed_reader_scope(query.read_filter.as_ref()).map_err(status)?
             .under_trace_parent(call.trace_parent);
         let plans = native.shared_plans().cloned();
         drop(native);
@@ -923,7 +923,7 @@ impl Service {
         )).await.map_err(status)?
             .with_default_valid_time(run.basis.valid_at).map_err(status)?
             .with_default_valid_time_range(run.basis.valid_range).map_err(status)?
-            .with_narrowed_reader_scope(run.basis.member_scope.as_ref()).map_err(status)?
+            .with_narrowed_reader_scope(run.basis.read_filter.as_ref()).map_err(status)?
             .under_trace_parent(call.trace_parent);
         let plans = native.shared_plans().cloned();
         drop(native);
@@ -955,7 +955,7 @@ impl Service {
         )).await.map_err(status)?
             .with_default_valid_time(run.basis.valid_at).map_err(status)?
             .with_default_valid_time_range(run.basis.valid_range).map_err(status)?
-            .with_narrowed_reader_scope(run.basis.member_scope.as_ref()).map_err(status)?
+            .with_narrowed_reader_scope(run.basis.read_filter.as_ref()).map_err(status)?
             .under_trace_parent(call.trace_parent);
         let plans = native.shared_plans().cloned();
         drop(native);
@@ -1305,7 +1305,7 @@ mod tests {
                     valid_range: None,
                     cut: Cut::Exact(cut),
                     partition: Some(slice),
-                    member_scope: None,
+                    read_filter: None,
                     reader_scope_digest: Some(scope_digest),
                 },
                 params: None,
@@ -1379,7 +1379,7 @@ mod tests {
                     valid_range: None,
                     cut: Cut::Exact(cut),
                     partition: Some(slice),
-                    member_scope: None,
+                    read_filter: None,
                     reader_scope_digest: Some(scoped_digest),
                 },
                 params: None,
@@ -1396,7 +1396,7 @@ mod tests {
     }
 
     #[test]
-    fn member_scope_narrowing_commits_effective_digest_and_refuses_widening_fail_closed() {
+    fn read_filter_narrowing_commits_effective_digest_and_refuses_widening_fail_closed() {
         use rtdb_value::scope::{ScopeGrant, ScopeFilter};
 
         let memory = MemoryBudget::new(4 << 20);
@@ -1409,8 +1409,8 @@ mod tests {
             principal_namespace: principal_ns,
         };
 
-        // 1. Unrestricted principal narrowed by x-rtdb-member-scope.
-        let requested_a = crate::parse_member_scope_header("74656e616e743a61").unwrap();
+        // 1. Unrestricted principal narrowed by x-rtdb-read-filter.
+        let requested_a = crate::parse_read_filter_header("74656e616e743a61").unwrap();
         let effective_from_unrestricted = ScopeFilter::Unrestricted
             .narrow_to_read_labels(&requested_a)
             .unwrap();
@@ -1435,7 +1435,7 @@ mod tests {
         assert_eq!(effective_from_broader, effective_from_unrestricted);
 
         // 3. Widening beyond admitted Scoped labels or from PublicOnly fails closed with PermissionDenied.
-        let requested_widened = crate::parse_member_scope_header("74656e616e743a61,74656e616e743a63").unwrap();
+        let requested_widened = crate::parse_read_filter_header("74656e616e743a61,74656e616e743a63").unwrap();
         let widened_err = status(broader.narrow_to_read_labels(&requested_widened).unwrap_err());
         assert_eq!(widened_err.code(), tonic::Code::PermissionDenied);
 
@@ -1462,7 +1462,7 @@ mod tests {
                 valid_range: Some(valid_range),
                 cut: Cut::Exact(cut),
                 partition: Some(slice),
-                member_scope: Some(requested_a.clone()),
+                read_filter: Some(requested_a.clone()),
                 reader_scope_digest: Some(effective_digest),
             },
             params: None,
@@ -1474,7 +1474,7 @@ mod tests {
         };
         assert_eq!(decoded.basis.valid_at, None);
         assert_eq!(decoded.basis.valid_range, Some(valid_range));
-        assert_eq!(decoded.basis.member_scope, Some(requested_a.clone()));
+        assert_eq!(decoded.basis.read_filter, Some(requested_a.clone()));
         assert_eq!(decoded.basis.reader_scope_digest, Some(effective_digest));
 
         // 5. Re-narrowing under a revoked or narrower principal on DoGet fails closed with PermissionDenied.
@@ -1484,7 +1484,7 @@ mod tests {
         });
         let revoked_err = status(
             narrowed_principal
-                .narrow_to_read_labels(decoded.basis.member_scope.as_ref().unwrap())
+                .narrow_to_read_labels(decoded.basis.read_filter.as_ref().unwrap())
                 .unwrap_err(),
         );
         assert_eq!(revoked_err.code(), tonic::Code::PermissionDenied);
