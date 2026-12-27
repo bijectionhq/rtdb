@@ -97,7 +97,7 @@ A member read delegated by a family scan or a descendant probe carries no client
 | `identity.footprint-only-leaf` | An assigned leaf with `Coverage::Cell`, rights only `ReadFootprint` and access Read reads the retained footprint and logical census, in every pool, of each database that names its stable key in the audience, and is refused every other verb. Under a root listed in the engine setting `censusClientRoots` it reads them of every database.
 | `identity.spki-client` | A client's TLS certificate is a self-signed container for its in-memory key, bound by SHA-256 of its SubjectPublicKeyInfo; authority is only a capability chain whose leaf binds that digest and lives at most 5 minutes.
 | `ingress.store-client-security-group` | Each Store entry point (internal NLB or accepted PrivateLink endpoint) admits only its VPC's `store_client` security group.
-| `pool.class-defaults` | The release manifest publishes each pool class's default limits and sizing (`pool_classes`), and `rtdb-pool` runs its class's entry for any limit or size it is not given.
+| `pool.caller-classes` | A deployment names and sizes its own pool classes in `rtdb-pool`'s `pool_classes`. The release manifest publishes one `default` class (`pool_classes`), which `rtdb-pool` runs for any limit or size that neither its root nor its class states.
 | `pool.follower-autoscaling` | A pool's read followers scale on the read demand its nodes publish (`rtdb.pool.bounded_reads.count`, namespace `rtdb.metrics`, dimensions `cell` and `pool`: every caller-bounded read a node routes and every head read its writer certifies) from `followers.min`, zero, to `followers.max`, one follower per `followers.target` band; no root input sets their count, and a follower scaled in drains its relayed reads.
 | `pool.read-followers` | A pool runs read followers under their own read-only role, certified as followers by the issuance function.
 | `route.moved` | A database addressed at a pool it left is refused `Moved{pool, route_generation}`.
@@ -107,14 +107,14 @@ A member read delegated by a family scan or a descendant probe carries no client
 
 Each RTDB source revision has one release manifest addressed by the SHA-256 of the exact published file, written `sha256:<hex>`.
 The publisher encodes the file as UTF-8 JSON with sorted keys and no insignificant whitespace.
-Its schema is link:release-manifest.schema.json[`release-manifest.schema.json`] (`schema_version` 1).
+Its schema is link:release-manifest.schema.json[`release-manifest.schema.json`] (`schema_version` 3).
 It names:
 
 * `rtdb`: the source revision and the release version;
 * `node_image`: the `rtdb` node image for `linux/arm64`, by `repository@sha256` reference and digest, with its capabilities label;
 * `issuer`: the `rtdb-identity-issuer-<version>-linux-arm64.zip` artifact and its SHA-256;
 * `modules`: the module source, the revision, and the git tree of `aws/terraform/rtdb-cell` and `aws/terraform/rtdb-pool` at it;
-* `pool_classes`: each pool class's (`cell`, `installation`) default limits (`quota_bytes`, `max_record_bytes`, `max_open_per_node`), node and worker sizing, and read follower floor, ceiling and target (`followers`: `min`, `max`, `target` bounded reads per second per follower, task `cpu` and `memory`), the `classes` of link:../../aws/terraform/rtdb-pool/pool-classes.json[`rtdb-pool/pool-classes.json`], which `rtdb-pool` runs for any limit or size its root is not given and whose `sources` cite each number;
+* `pool_classes`: the `default` pool class's limits (`quota_bytes`, `max_record_bytes`, `max_open_per_node`), node and worker sizing, and read follower floor, ceiling and target (`followers`: `min`, `max`, `target` bounded reads per second per follower, task `cpu` and `memory`), the `classes` of link:../../aws/terraform/rtdb-pool/pool-classes.json[`rtdb-pool/pool-classes.json`], which `rtdb-pool` runs for any limit or size that neither its root nor its class states and whose `sources` cite each number;
 * `logkeeper`: the Logkeeper revision `Cargo.lock` pins, the upstream `logkeeper-cluster` source of the cell's keeper fleet, and the keeper image digest built from it;
 * `proof`: what RTDB's proofs rest on in Logkeeper, recorded apart from `logkeeper`.
 `proof.logkeeper` is the commit the RTDB Lean package declares in `verification/rtdb/lakefile.lean` (`declared`) and the one its frozen `lake-manifest.json` resolved (`resolved`).

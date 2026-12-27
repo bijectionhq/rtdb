@@ -12,8 +12,8 @@
 #   <pool>-follower  read followers (`rtdb run`, sc-follower-2): each answers the bounded reads its pool's nodes relay
 #                  to it and writes nothing. Its task role, `rtdb.<cell>.<pool>.follower`, is what makes the issuance
 #                  function certify it as a follower (Pass M: the certificate, never the process's configuration, names
-#                  the role). Their count follows the pool's read demand its nodes publish (Bijection R13b), from
-#                  zero to the class's ceiling; no input sets it. Scaled in, a follower drains on SIGTERM.
+#                  the role). Their count follows the pool's read demand its nodes publish (R13b), from
+#                  zero to RTDB's ceiling; no input sets it. Scaled in, a follower drains on SIGTERM.
 # Each joins its account's private subnets and role security groups. Each process runs the cell's launcher over the same
 # deployment document, with its own process section.
 
@@ -63,20 +63,22 @@ locals {
     for zone, id in zipmap(data.aws_availability_zones.current.names, data.aws_availability_zones.current.zone_ids) :
     zone => var.cell.home_zones[id] if contains(keys(var.cell.home_zones), id)
   }
-  # The pool's class entry (pool-classes.json, published in the release manifest as `pool_classes`); what the root is
-  # given overrides its limits and node and worker sizing field by field. Its followers' floor, ceiling, target and
-  # task size are the class's alone: RTDB sizes followers from its pool's read demand, and no root input sets them (R13b).
-  class  = jsondecode(file("${path.module}/pool-classes.json")).classes[var.class]
-  limits = { for name, value in local.class.limits : name => coalesce(var.limits[name], value) }
+  # RTDB's defaults (pool-classes.json, published in the release manifest as `pool_classes`). The pool's class overrides
+  # their limits and node and worker sizing field by field, and what the root is given for this pool overrides both.
+  # The followers' floor, ceiling, target and task size are RTDB's alone: it sizes followers from its pool's read demand,
+  # and no input sets them (R13b).
+  defaults = jsondecode(file("${path.module}/pool-classes.json")).classes.default
+  class    = var.pool_classes[var.class]
+  limits   = { for name, value in local.defaults.limits : name => coalesce(var.limits[name], local.class.limits[name], value) }
   # The Cell's designated recovery node is the one node of its pool (rtdb-cell recovery_node.tf): the pool runs it
   # alone, and a rollout stops it before its successor starts, so two nodes never coordinate recovery passes at once.
   designated = var.cell.recovery_pool == var.pool
   sizing = {
-    node = { for name, value in local.class.node : name => (
-      local.designated && contains(["min", "max"], name) ? 1 : coalesce(var.node[name], value)
+    node = { for name, value in local.defaults.node : name => (
+      local.designated && contains(["min", "max"], name) ? 1 : coalesce(var.node[name], local.class.node[name], value)
     ) }
-    worker    = { for name, value in local.class.worker : name => coalesce(var.worker[name], value) }
-    followers = local.class.followers
+    worker    = { for name, value in local.defaults.worker : name => coalesce(var.worker[name], local.class.worker[name], value) }
+    followers = local.defaults.followers
   }
 
   # The deployment's CloudWatch namespace is shared by the node exporter, the node's IAM grant and the follower
@@ -138,7 +140,7 @@ locals {
           cache: ${local.cache}
           quotaBytes: ${local.limits.quota_bytes}
           maxRecordBytes: ${local.limits.max_record_bytes}
-          poolClass: ${var.class}
+          poolClass: '${var.class}'
           maxHoldings: ${local.limits.max_open_per_node}
           maxNodes: ${local.units.node.size.max}
           followerReadTarget: ${local.sizing.followers.target}
@@ -383,7 +385,7 @@ resource "aws_ecs_service" "unit" {
   # pool's read demand for followers (R13b).
   lifecycle {
     ignore_changes = [desired_count]
-    # The class's sizing, as overridden, still runs at least one node and one worker, followers from zero, and scales no
+    # The sizing, as overridden, still runs at least one node and one worker, followers from zero, and scales no
     # lower than it starts.
     precondition {
       condition     = each.value.size.min >= (each.key == "follower" ? 0 : 1) && each.value.size.max >= max(each.value.size.min, 1) && floor(each.value.size.min) == each.value.size.min && floor(each.value.size.max) == each.value.size.max
@@ -433,14 +435,14 @@ resource "aws_appautoscaling_policy" "unit" {
 }
 
 
-# Read followers scale on their pool's read demand (Bijection R13b; the client sends no demand signal), from zero.
+# Read followers scale on their pool's read demand (R13b; the client sends no demand signal), from zero.
 # Target tracking cannot: it scales a per-capacity metric in proportion to the running count, which from zero stays
 # zero, and its per-capacity metric has no capacity to divide by. Step scaling with exact capacities needs no running
 # count: the number of followers is a function of the pool's demand alone. An alarm with an Auto Scaling action invokes
 # its policy once a minute for as long as it stays in ALARM (CloudWatch alarm actions), so:
 #   demand  ALARM after `demand_minutes` consecutive minutes with at least one bounded read; while it stays there, its
 #           policy sets the count to the band the minute's demand reaches (band k, [k-1, k) followers' worth, sets k;
-#           the last is open), from 1 to the class's ceiling. A lower count waits out its cooldown.
+#           the last is open), from 1 to RTDB's ceiling. A lower count waits out its cooldown.
 #   idle    ALARM after `idle_minutes` consecutive minutes with none (or no node reporting); its policy sets zero.
 # The two alarms are never in ALARM together, and a demand that comes and goes between them moves neither, so the count
 # does not flap. Certified head reads still count while no follower is available, so they can scale the pool from zero.

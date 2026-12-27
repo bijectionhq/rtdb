@@ -19,7 +19,7 @@
     "index.sidecar-sections",
     "ingress.store-client-security-group",
     "node.pgwire-optional",
-    "pool.class-defaults",
+    "pool.caller-classes",
     "pool.follower-autoscaling",
     "pool.read-followers",
     "read.cell-footprint",

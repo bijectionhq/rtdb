@@ -44,7 +44,7 @@ mock_provider "aws" {
 
 variables {
   pool   = "app"
-  class  = "installation"
+  class  = "default"
   image  = "123456789012.dkr.ecr.eu-north-1.amazonaws.com/rtdb@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
   limits = { quota_bytes = 1073741824, max_record_bytes = 1048576 }
   cell = {
@@ -393,15 +393,14 @@ run "a_pools_followers_scale_from_zero_on_the_read_demand_its_nodes_publish" {
   command = apply
   assert {
     condition = (
-      jsondecode(file("pool-classes.json")).classes.installation.followers.min == 0 &&
-      jsondecode(file("pool-classes.json")).classes.cell.followers.min == 0 &&
+      jsondecode(file("pool-classes.json")).classes.default.followers.min == 0 &&
       aws_appautoscaling_target.unit["follower"].min_capacity == 0 &&
-      aws_appautoscaling_target.unit["follower"].max_capacity == jsondecode(file("pool-classes.json")).classes.installation.followers.max &&
+      aws_appautoscaling_target.unit["follower"].max_capacity == jsondecode(file("pool-classes.json")).classes.default.followers.max &&
       aws_ecs_service.unit["follower"].desired_count == 0 &&
-      aws_ecs_task_definition.unit["follower"].memory == tostring(jsondecode(file("pool-classes.json")).classes.installation.followers.memory) &&
-      aws_ecs_task_definition.unit["follower"].cpu == tostring(jsondecode(file("pool-classes.json")).classes.installation.followers.cpu)
+      aws_ecs_task_definition.unit["follower"].memory == tostring(jsondecode(file("pool-classes.json")).classes.default.followers.memory) &&
+      aws_ecs_task_definition.unit["follower"].cpu == tostring(jsondecode(file("pool-classes.json")).classes.default.followers.cpu)
     )
-    error_message = "A pool's follower service starts at zero and runs between zero and its class's ceiling, at its class's task size."
+    error_message = "A pool's follower service starts at zero and runs between zero and RTDB's ceiling, at RTDB's task size."
   }
   assert {
     condition = alltrue([for alarm in [aws_cloudwatch_metric_alarm.follower_demand, aws_cloudwatch_metric_alarm.follower_idle] : (
@@ -441,17 +440,17 @@ run "a_pools_followers_scale_from_zero_on_the_read_demand_its_nodes_publish" {
   }
   assert {
     condition = (
-      length(aws_appautoscaling_policy.follower_demand.step_scaling_policy_configuration[0].step_adjustment) == jsondecode(file("pool-classes.json")).classes.installation.followers.max &&
+      length(aws_appautoscaling_policy.follower_demand.step_scaling_policy_configuration[0].step_adjustment) == jsondecode(file("pool-classes.json")).classes.default.followers.max &&
       alltrue([for step in aws_appautoscaling_policy.follower_demand.step_scaling_policy_configuration[0].step_adjustment : (
-        tonumber(step.metric_interval_lower_bound) == (step.scaling_adjustment - 1) * jsondecode(file("pool-classes.json")).classes.installation.followers.target * 60 &&
-        (step.scaling_adjustment == jsondecode(file("pool-classes.json")).classes.installation.followers.max ?
+        tonumber(step.metric_interval_lower_bound) == (step.scaling_adjustment - 1) * jsondecode(file("pool-classes.json")).classes.default.followers.target * 60 &&
+        (step.scaling_adjustment == jsondecode(file("pool-classes.json")).classes.default.followers.max ?
           step.metric_interval_upper_bound == null || step.metric_interval_upper_bound == "" :
-        tonumber(step.metric_interval_upper_bound) == step.scaling_adjustment * jsondecode(file("pool-classes.json")).classes.installation.followers.target * 60)
+        tonumber(step.metric_interval_upper_bound) == step.scaling_adjustment * jsondecode(file("pool-classes.json")).classes.default.followers.target * 60)
       )]) &&
       [for step in aws_appautoscaling_policy.follower_idle.step_scaling_policy_configuration[0].step_adjustment : step.scaling_adjustment] == [0] &&
       alltrue([for step in aws_appautoscaling_policy.follower_idle.step_scaling_policy_configuration[0].step_adjustment : tonumber(step.metric_interval_upper_bound) == 0])
     )
-    error_message = "Demand sets one follower per class target's band of bounded reads per minute, up to the ceiling; idleness sets none."
+    error_message = "Demand sets one follower per target's band of bounded reads per minute, up to the ceiling; idleness sets none."
   }
   assert {
     condition = (
@@ -501,18 +500,17 @@ run "a_metrics_agent_beside_each_process_can_neither_stop_nor_starve_it" {
   }
   assert {
     condition = alltrue([for role in ["node", "worker", "follower"] : (
-      jsondecode(aws_ecs_task_definition.unit[role].container_definitions)[0].memory == jsondecode(file("pool-classes.json")).classes.installation[role == "follower" ? "followers" : role].memory &&
+      jsondecode(aws_ecs_task_definition.unit[role].container_definitions)[0].memory == jsondecode(file("pool-classes.json")).classes.default[role == "follower" ? "followers" : role].memory &&
       strcontains(aws_ecs_task_definition.unit[role].container_definitions, "http://[::1]:9090/api/v1/otlp/v1/metrics") &&
       jsondecode(aws_iam_role_policy.metrics[role].policy).Statement[0].Resource == var.cell.metrics.workspace_arn
     )])
-    error_message = "Each process keeps its class's memory, exports to its own agent, and may write to the cell's workspace only."
+    error_message = "Each process keeps its own memory, exports to its own agent, and may write to the cell's workspace only."
   }
 }
 
-run "a_pool_given_no_limits_or_sizing_takes_its_classs_published_defaults" {
+run "a_pool_given_no_limits_or_sizing_takes_the_published_defaults" {
   command = apply
   variables {
-    class  = "cell"
     limits = {}
   }
   assert {
@@ -526,20 +524,20 @@ run "a_pool_given_no_limits_or_sizing_takes_its_classs_published_defaults" {
 
   assert {
     condition = (
-      strcontains(aws_ecs_task_definition.unit["node"].container_definitions, "poolClass: cell") &&
-      strcontains(aws_ecs_task_definition.unit["node"].container_definitions, "quotaBytes: ${jsondecode(file("pool-classes.json")).classes.cell.limits.quota_bytes}") &&
-      strcontains(aws_ecs_task_definition.unit["node"].container_definitions, "maxRecordBytes: ${jsondecode(file("pool-classes.json")).classes.cell.limits.max_record_bytes}") &&
-      strcontains(aws_ecs_task_definition.unit["node"].container_definitions, "maxHoldings: ${jsondecode(file("pool-classes.json")).classes.cell.limits.max_open_per_node}") &&
-      strcontains(aws_ecs_task_definition.unit["node"].container_definitions, "maxNodes: ${jsondecode(file("pool-classes.json")).classes.cell.node.max}") &&
-      strcontains(aws_ecs_task_definition.unit["node"].container_definitions, "followerReadTarget: ${jsondecode(file("pool-classes.json")).classes.cell.followers.target}") &&
-      aws_ecs_task_definition.unit["node"].memory == tostring(jsondecode(file("pool-classes.json")).classes.cell.node.memory) &&
-      aws_appautoscaling_target.unit["worker"].min_capacity == jsondecode(file("pool-classes.json")).classes.cell.worker.min
+      strcontains(aws_ecs_task_definition.unit["node"].container_definitions, "poolClass: 'default'") &&
+      strcontains(aws_ecs_task_definition.unit["node"].container_definitions, "quotaBytes: ${jsondecode(file("pool-classes.json")).classes.default.limits.quota_bytes}") &&
+      strcontains(aws_ecs_task_definition.unit["node"].container_definitions, "maxRecordBytes: ${jsondecode(file("pool-classes.json")).classes.default.limits.max_record_bytes}") &&
+      strcontains(aws_ecs_task_definition.unit["node"].container_definitions, "maxHoldings: ${jsondecode(file("pool-classes.json")).classes.default.limits.max_open_per_node}") &&
+      strcontains(aws_ecs_task_definition.unit["node"].container_definitions, "maxNodes: ${jsondecode(file("pool-classes.json")).classes.default.node.max}") &&
+      strcontains(aws_ecs_task_definition.unit["node"].container_definitions, "followerReadTarget: ${jsondecode(file("pool-classes.json")).classes.default.followers.target}") &&
+      aws_ecs_task_definition.unit["node"].memory == tostring(jsondecode(file("pool-classes.json")).classes.default.node.memory) &&
+      aws_appautoscaling_target.unit["worker"].min_capacity == jsondecode(file("pool-classes.json")).classes.default.worker.min
     )
-    error_message = "A pool given no limits or sizing runs its class's entry of pool-classes.json, the defaults the release manifest publishes."
+    error_message = "A pool given no limits or sizing runs the default class of pool-classes.json, which the release manifest publishes."
   }
 }
 
-run "a_pool_overrides_its_classs_defaults_field_by_field" {
+run "a_pool_overrides_the_defaults_field_by_field" {
   command = apply
   variables {
     limits = { quota_bytes = 2147483648 }
@@ -548,20 +546,94 @@ run "a_pool_overrides_its_classs_defaults_field_by_field" {
   assert {
     condition = (
       strcontains(aws_ecs_task_definition.unit["node"].container_definitions, "quotaBytes: 2147483648") &&
-      strcontains(aws_ecs_task_definition.unit["node"].container_definitions, "maxRecordBytes: ${jsondecode(file("pool-classes.json")).classes.installation.limits.max_record_bytes}") &&
+      strcontains(aws_ecs_task_definition.unit["node"].container_definitions, "maxRecordBytes: ${jsondecode(file("pool-classes.json")).classes.default.limits.max_record_bytes}") &&
       strcontains(aws_ecs_task_definition.unit["node"].container_definitions, "maxNodes: 20") &&
-      aws_appautoscaling_target.unit["node"].min_capacity == jsondecode(file("pool-classes.json")).classes.installation.node.min
+      aws_appautoscaling_target.unit["node"].min_capacity == jsondecode(file("pool-classes.json")).classes.default.node.min
     )
-    error_message = "A limit or size the pool root is given replaces only that field of its class's entry."
+    error_message = "A limit or size the pool root is given replaces only that field of its class."
   }
 }
 
-run "a_pool_of_an_unpublished_class_is_refused" {
+run "a_deployment_names_and_sizes_its_own_pool_classes" {
+  command = apply
+  variables {
+    class  = "hot"
+    limits = { quota_bytes = 2147483648 }
+    node   = { max = 20 }
+    pool_classes = {
+      cold = {}
+      hot = {
+        limits = { quota_bytes = 4294967296, max_open_per_node = 768 }
+        node   = { max = 16, memory = 8192 }
+        worker = { min = 4 }
+      }
+    }
+  }
+  assert {
+    condition = (
+      strcontains(aws_ecs_task_definition.unit["node"].container_definitions, "poolClass: 'hot'") &&
+      strcontains(aws_ecs_task_definition.unit["node"].container_definitions, "maxHoldings: 768") &&
+      aws_ecs_task_definition.unit["node"].memory == "8192" &&
+      aws_appautoscaling_target.unit["worker"].min_capacity == 4
+    )
+    error_message = "A pool runs the limits and sizes that its class states."
+  }
+  assert {
+    condition = (
+      strcontains(aws_ecs_task_definition.unit["node"].container_definitions, "quotaBytes: 2147483648") &&
+      strcontains(aws_ecs_task_definition.unit["node"].container_definitions, "maxNodes: 20")
+    )
+    error_message = "What the pool root is given replaces the class's field."
+  }
+  assert {
+    condition = (
+      strcontains(aws_ecs_task_definition.unit["node"].container_definitions, "maxRecordBytes: ${jsondecode(file("pool-classes.json")).classes.default.limits.max_record_bytes}") &&
+      aws_appautoscaling_target.unit["node"].min_capacity == jsondecode(file("pool-classes.json")).classes.default.node.min &&
+      aws_appautoscaling_target.unit["worker"].max_capacity == jsondecode(file("pool-classes.json")).classes.default.worker.max &&
+      aws_appautoscaling_target.unit["follower"].max_capacity == jsondecode(file("pool-classes.json")).classes.default.followers.max
+    )
+    error_message = "A field that neither the pool nor its class states is RTDB's default, as is all follower sizing."
+  }
+}
+
+run "a_pool_of_an_undeclared_class_is_refused" {
   command = plan
   variables {
-    class = "records"
+    class = "hot"
   }
   expect_failures = [var.class]
+}
+
+run "a_malformed_pool_class_name_is_refused" {
+  command = plan
+  variables {
+    pool_classes = { default = {}, "hot/cold" = {} }
+  }
+  expect_failures = [var.pool_classes]
+}
+
+run "a_pool_class_with_a_fractional_limit_is_refused" {
+  command = plan
+  variables {
+    pool_classes = { default = { limits = { quota_bytes = 1.5 } } }
+  }
+  expect_failures = [var.pool_classes]
+}
+
+run "a_pool_class_sized_to_run_no_node_is_refused" {
+  command = plan
+  variables {
+    pool_classes = { default = { node = { min = 0 } } }
+  }
+  expect_failures = [var.pool_classes]
+}
+
+run "a_pool_class_that_scales_below_where_it_starts_is_refused" {
+  command = plan
+  variables {
+    pool_classes = { default = { node = { min = 13 } } }
+  }
+  expect_failures = [aws_ecs_service.unit]
 }
 
 run "a_pool_sized_to_run_no_node_is_refused" {

@@ -23,7 +23,7 @@ def node_config(**labels):
 
 def sample():
     return {
-        "schema_version": 2,
+        "schema_version": 3,
         "rtdb": {"revision": REVISION, "version": "0.1.0"},
         "node_image": {"reference": "registry.example/rtdb@sha256:" + "c" * 64, "digest": "sha256:" + "c" * 64,
                        "platform": "linux/arm64", "capabilities": copy.deepcopy(CAPABILITIES)},
@@ -61,14 +61,14 @@ class ManifestTest(unittest.TestCase):
     def test_the_manifest_address_hashes_the_exact_published_file(self):
         manifest = sample()
         quota = 2**53 + 1
-        manifest["pool_classes"]["cell"]["limits"]["quota_bytes"] = quota
+        manifest["pool_classes"]["default"]["limits"]["quota_bytes"] = quota
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / "out"
             address = release.write_manifest(output, manifest)
             payload = (output / f"rtdb-release-manifest-{address.removeprefix('sha256:')}.json").read_bytes()
             self.assertEqual(payload, canonical(manifest))
             self.assertEqual(address, "sha256:" + hashlib.sha256(payload).hexdigest())
-            self.assertEqual(json.loads(payload)["pool_classes"]["cell"]["limits"]["quota_bytes"], quota)
+            self.assertEqual(json.loads(payload)["pool_classes"]["default"]["limits"]["quota_bytes"], quota)
             self.assertNotEqual(manifest_digest(payload + b"\n"), address)
 
     def test_the_manifest_writer_refuses_an_invalid_document_before_creating_output(self):
@@ -89,18 +89,19 @@ class ManifestTest(unittest.TestCase):
             lambda m: m["node_image"]["capabilities"]["features"].append("Not A Feature"),
             lambda m: m["logkeeper"]["keeper_image"].update(digest="latest"),
             lambda m: m["modules"]["cell"].update(path="aws/terraform/rtdb-cluster"),
-            lambda m: m.update(schema_version=1),
+            lambda m: m.update(schema_version=2),
             lambda m: m.pop("pool_classes"),
-            lambda m: m["pool_classes"].pop("installation"),
-            lambda m: m["pool_classes"]["cell"]["limits"].pop("quota_bytes"),
-            lambda m: m["pool_classes"]["cell"]["limits"].update(max_record_bytes=0),
-            lambda m: m["pool_classes"]["cell"]["node"].update(memory="4096"),
-            lambda m: m["pool_classes"]["cell"].update(sources={}),
-            lambda m: m["pool_classes"]["cell"].pop("followers"),
-            lambda m: m["pool_classes"]["installation"]["followers"].pop("target"),
-            lambda m: m["pool_classes"]["installation"]["followers"].update(min=-1),
-            lambda m: m["pool_classes"]["installation"]["followers"].update(max=0),
-            lambda m: m["pool_classes"]["installation"]["followers"].update(count=2),
+            lambda m: m["pool_classes"].pop("default"),
+            lambda m: m["pool_classes"].update(other=copy.deepcopy(m["pool_classes"]["default"])),
+            lambda m: m["pool_classes"]["default"]["limits"].pop("quota_bytes"),
+            lambda m: m["pool_classes"]["default"]["limits"].update(max_record_bytes=0),
+            lambda m: m["pool_classes"]["default"]["node"].update(memory="4096"),
+            lambda m: m["pool_classes"]["default"].update(sources={}),
+            lambda m: m["pool_classes"]["default"].pop("followers"),
+            lambda m: m["pool_classes"]["default"]["followers"].pop("target"),
+            lambda m: m["pool_classes"]["default"]["followers"].update(min=-1),
+            lambda m: m["pool_classes"]["default"]["followers"].update(max=0),
+            lambda m: m["pool_classes"]["default"]["followers"].update(count=2),
             lambda m: m.pop("proof"),
             lambda m: m["proof"].pop("logkeeper"),
             lambda m: m["proof"]["logkeeper"].update(resolved="HEAD"),
@@ -258,23 +259,23 @@ class ManifestTest(unittest.TestCase):
         self.assertIn("ingress.store-client-security-group", capabilities["features"])
         self.assertIn("cell.pool-agnostic-policy", capabilities["features"])
 
-    def test_every_pool_class_is_published_from_the_pool_modules_one_file_with_a_source_for_each_number(self):
+    def test_the_default_pool_class_is_published_from_the_pool_modules_one_file_with_a_source_for_each_number(self):
         published = json.loads((release.REPOSITORY / release.MODULES["pool"] / release.POOL_CLASSES).read_text())
         classes = release.pool_classes(release.REPOSITORY)
         self.assertEqual(classes, published["classes"])
-        self.assertEqual(sorted(classes), ["cell", "installation"])
-        cited = {f"limits.{name}" for entry in classes.values() for name in entry["limits"]} | {"node", "worker", "followers", "classes"}
+        self.assertEqual(sorted(classes), ["default"])
+        cited = {f"limits.{name}" for entry in classes.values() for name in entry["limits"]} | {"node", "worker", "followers"}
         self.assertEqual(cited, set(published["sources"]))
         manifest = sample()
-        manifest["pool_classes"]["installation"]["worker"].update(min=9, max=8)
+        manifest["pool_classes"]["default"]["worker"].update(min=9, max=8)
         with self.assertRaises(ValueError):
             check(manifest)
         manifest = sample()
-        manifest["pool_classes"]["cell"]["followers"].update(min=13, max=12)
+        manifest["pool_classes"]["default"]["followers"].update(min=13, max=12)
         with self.assertRaises(ValueError):
             check(manifest)
         manifest = sample()
-        manifest["pool_classes"]["installation"]["followers"].update(min=0)
+        manifest["pool_classes"]["default"]["followers"].update(min=0)
         check(manifest)
         self.assertEqual({entry["followers"]["min"] for entry in classes.values()}, {0})
 

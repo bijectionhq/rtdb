@@ -119,16 +119,62 @@ variable "image" {
   }
 }
 
+variable "pool_classes" {
+  description = <<-EOT
+    The deployment's pool classes by name. RTDB gives no meaning to a class's name: it places a database only on a pool of
+    the class its Create names. An entry states the limits and node and worker sizing its pools share; each field not
+    given is the `default` class's of `pool-classes.json`, which the release manifest publishes as `pool_classes`.
+    Pass the same map to every pool of a deployment. An entry states no follower sizing, which is RTDB's alone.
+  EOT
+  type = map(object({
+    limits = optional(object({
+      quota_bytes       = optional(number)
+      max_record_bytes  = optional(number)
+      max_open_per_node = optional(number)
+    }), {})
+    node = optional(object({
+      min    = optional(number)
+      max    = optional(number)
+      cpu    = optional(number)
+      memory = optional(number)
+    }), {})
+    worker = optional(object({
+      min    = optional(number)
+      max    = optional(number)
+      cpu    = optional(number)
+      memory = optional(number)
+    }), {})
+  }))
+  default  = { default = {} }
+  nullable = false
+  validation {
+    condition     = alltrue([for name in keys(var.pool_classes) : can(regex("^[a-z][a-z0-9-]{0,63}$", name))])
+    error_message = "Name each pool class with 1 to 64 lowercase letters, digits or hyphens, starting with a letter."
+  }
+  validation {
+    condition     = alltrue([for class in values(var.pool_classes) : class != null])
+    error_message = "Give each pool class an object; an empty one takes every default."
+  }
+  validation {
+    condition = alltrue(flatten([for class in values(var.pool_classes) : [
+      for group in try([class.limits, class.node, class.worker], []) : [
+        for value in values(group) : value == null ? true : value >= 1 && floor(value) == value
+      ]
+    ]]))
+    error_message = "Give whole positive limits and sizes in each pool class."
+  }
+}
+
 variable "class" {
   description = <<-EOT
-    The pool's class, a key of `pool-classes.json`: `cell` or `installation`. Its entry, which the release manifest
-    publishes as `pool_classes`, gives every limit and sizing this root is not given, so the first pool of a class
-    is sized from RTDB's published defaults; its read followers' floor, ceiling, target and task size are its alone.
+    The pool's class, a key of `pool_classes`. A pool keeps its class for life. The class gives every limit and node and
+    worker size this root is not given.
   EOT
   type        = string
+  nullable    = false
   validation {
-    condition     = contains(keys(jsondecode(file("${path.module}/pool-classes.json")).classes), var.class)
-    error_message = "Name a pool class of pool-classes.json."
+    condition     = contains(keys(var.pool_classes), var.class)
+    error_message = "Name a pool class of pool_classes."
   }
 }
 

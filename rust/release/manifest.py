@@ -2,8 +2,8 @@
 """Assemble and check the release manifest of one RTDB source revision, addressed by its digest (round 28 G5).
 
 The manifest names, for one clean source revision: the node image with its `io.rtdb.capabilities` label, the identity
-issuer artifact, the Terraform module revision (`aws/terraform/rtdb-cell`, `aws/terraform/rtdb-pool`), the pool
-classes' default limits and sizing (`rtdb-pool`'s `pool-classes.json`), the keeper fleet's Logkeeper source and
+issuer artifact, the Terraform module revision (`aws/terraform/rtdb-cell`, `aws/terraform/rtdb-pool`), the
+default pool class's limits and sizing (`rtdb-pool`'s `pool-classes.json`), the keeper fleet's Logkeeper source and
 keeper image, and, apart from those linked and deployed identities, the Logkeeper sources RTDB's proofs rest on: the
 Lean package's declared and resolved commits, the Logkeeper evidence store commit read with its signed history against
 every retained head, and each foreign contract's upstream record state. Its schema is
@@ -160,11 +160,11 @@ def check_evidence(evidence, assumed):
 
 
 def pool_classes(repository):
-    """Every pool class's default limits and sizing, from `rtdb-pool`'s `pool-classes.json` (its `sources` cite each
-    number and stay in the file): what `rtdb-pool` runs for a limit or size it is not given."""
+    """The `default` pool class's limits and sizing, from `rtdb-pool`'s `pool-classes.json` (its `sources` cite each
+    number and stay in the file): what `rtdb-pool` runs for a limit or size that neither its root nor its class states."""
     published = json.loads((repository / MODULES["pool"] / POOL_CLASSES).read_text())
-    if published.get("schema_version") != 1:
-        raise ValueError("pool-classes.json must be schema_version 1")
+    if published.get("schema_version") != 2:
+        raise ValueError("pool-classes.json must be schema_version 2")
     return published["classes"]
 
 
@@ -302,7 +302,7 @@ def assemble(repository, version, node_reference, node_inspection, issuer_path, 
         raise ValueError("the persisted-name declaration pins another Logkeeper revision than Cargo.lock")
     capabilities = declared_capabilities(repository / "rust/release/capabilities.json")
     manifest = {
-        "schema_version": 2,
+        "schema_version": 3,
         "rtdb": {"revision": revision, "version": version},
         "node_image": node_image(node_reference, node_inspection, revision, logkeeper, capabilities),
         "issuer": issuer(issuer_path, version),

@@ -1700,6 +1700,15 @@ A declared loss could also give up the segment before the lost one, when its kee
 If that segment was empty, the loss gave up the records of the segment below it as well, though their keepers were never asked and could hold them all.
 Such a loss is refused now with `rtdb.multi/loss-uncovered`, and nothing is declared.
 
+=== A deployment names its own pool classes
+
+RTDB no longer knows the pool classes `cell` and `installation`.
+
+* `rtdb-pool` takes the deployment's classes in `pool_classes`, and refuses a `class` that the map does not name. The default is one class, `default`. A deployment with other classes passes the same map to every pool root; an empty entry, as in `{cell = {}, installation = {}}`, keeps the sizes of before.
+* `rtdb-cell` `genesis_pools` maps each class to an object of `pool` and `namespace`, no longer to a pool name. The namespaces were `cell` for `cell` and `tenant` for `installation`. State those same ones for a cell that has genesis databases: another namespace allocates new UUIDs and commissions new databases.
+* The release manifest has `schema_version` 3. Its `pool_classes` has the one entry `default`, without `domain`.
+* The capability `pool.class-defaults` is gone, and `pool.caller-classes` is new.
+
 === The balance of a pool class that keeps failing is an incident
 
 Control wrote a failed balance step only to its debug log, so a draining pool could keep its databases without a word.

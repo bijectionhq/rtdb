@@ -550,11 +550,12 @@ The pool's IAM grant and alarms use the namespace from the same deployment docum
 A follower counts nothing and publishes nothing.
 
 Nodes always run, so the demand series exists while the pool has no follower, and the floor is zero (`pool-classes.json` `followers.min`, the release manifest's `pool_classes`).
+A deployment names and sizes its pool classes in `rtdb-pool`'s `pool_classes`, which states no follower sizing: `followers.min`, `followers.max` and `followers.target` are RTDB's for every class.
 While the pool has no follower, `Mover::read_follower` finds none and the node serves every bounded read from its own followed replica.
 
 `rtdb-pool` scales the follower ECS service with two Application Auto Scaling step policies, each setting an exact capacity, on two CloudWatch alarms over that `Sum`:
 
-* *demand*: in ALARM after 3 consecutive minutes with at least one bounded read; its policy sets the count to the band the minute's demand reaches, band `k` being `[k-1, k)` times the class's `followers.target` per second times 60, from 1 to `followers.max` (the last band open);
+* *demand*: in ALARM after 3 consecutive minutes with at least one bounded read; its policy sets the count to the band the minute's demand reaches, band `k` being `[k-1, k)` times `followers.target` per second times 60, from 1 to `followers.max` (the last band open);
 * *idle*: in ALARM after 15 consecutive minutes with none, or with no node reporting; its policy sets 0.
 
 An alarm with an Auto Scaling action invokes its policy once a minute while it stays in ALARM, so the count follows the band as demand moves.

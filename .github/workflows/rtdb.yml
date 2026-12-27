@@ -519,7 +519,7 @@ jobs:
 
   # One release manifest per source revision (round 28 G5), addressed by the SHA-256 of its canonical bytes: it names the
   # node image with its `io.rtdb.capabilities` label, the issuer artifact the tag's `release` job attached, the module
-  # revision (`aws/terraform/rtdb-cell`, `aws/terraform/rtdb-pool`), each pool class's default limits and sizing
+  # revision (`aws/terraform/rtdb-cell`, `aws/terraform/rtdb-pool`), the default pool class's limits and sizing
   # (`rtdb-pool/pool-classes.json`), the Logkeeper module and keeper image the cell module composes, and the Logkeeper
   # sources RTDB's proofs rest on with Logkeeper's signed evidence store records judged at the linked Logkeeper commit.
   # The job fetches that commit by its full hash and the tip of refs/logkeeper/evidence (its tree holds the whole
