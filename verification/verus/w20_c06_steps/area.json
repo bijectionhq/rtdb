@@ -94,7 +94,8 @@
     "proof::laws::refused_totals_lack_what_is_named": "verification/verus/w20_c06_steps/laws.rs",
     "proof::laws::a_deferred_failure_stays_on_its_row": "verification/verus/w20_c06_steps/laws.rs",
     "proof::laws::a_key_column_is_new": "verification/verus/w20_c06_steps/laws.rs",
-    "proof::laws::a_resolved_layout_keeps_its_charge": "verification/verus/w20_c06_steps/laws.rs"
+    "proof::laws::a_resolved_layout_keeps_its_charge": "verification/verus/w20_c06_steps/laws.rs",
+    "proof::reply_step::writer_effect": "rust/crates/adapter-api/src/evidence/reply_step.rs"
   },
   "controls": {
     "join_compaction_uses_later_error": {
@@ -873,6 +874,23 @@
         {
           "file": "rust/crates/fold-persisted/src/census/register_step.rs",
           "function": "stored_totals",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lose_judged_refusal": {
+      "defect": "Makes a judged nonapplication uncertain.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+          "find": "Refusal::NotApplied if !judged => Refusal::MayHaveApplied,",
+          "replace": "Refusal::NotApplied => Refusal::MayHaveApplied,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+          "function": "writer_effect",
           "category": "postcondition not satisfied"
         }
       ]

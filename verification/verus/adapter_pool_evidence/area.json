@@ -31,7 +31,8 @@
     "proof::laws::clock_round_trip": "verification/verus/adapter_pool_evidence/laws.rs",
     "proof::pool_step::in_scope": "rust/crates/adapter-api/src/evidence/pool_step.rs",
     "proof::pool_step::delegated": "rust/crates/adapter-api/src/evidence/pool_step.rs",
-    "proof::pool_step::live": "rust/crates/adapter-api/src/evidence/pool_step.rs"
+    "proof::pool_step::live": "rust/crates/adapter-api/src/evidence/pool_step.rs",
+    "proof::route::receipt_matches": "rust/crates/adapter-api/src/evidence/fork_discard/route.rs"
   },
   "controls": {
     "fork_replay_identity": {
@@ -277,6 +278,23 @@
         {
           "file": "verification/verus/adapter_pool_evidence/laws.rs",
           "function": "strict_scan_binding",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ignore_reservation_digest": {
+      "defect": "Accepts a discard receipt for another reservation with the same decision.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/fork_discard/route.rs",
+          "find": "child && feed && reservation && decision",
+          "replace": "child && feed && decision"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/fork_discard/route.rs",
+          "function": "receipt_matches",
           "category": "postcondition not satisfied"
         }
       ]

@@ -39,7 +39,8 @@
     "proof::laws::a_stored_cell_is_found": "verification/verus/slot_table/laws.rs",
     "proof::slot_table::size_for": "rust/crates/query-operators/src/slot_table.rs",
     "proof::slot_table::SlotTable::slots": "rust/crates/query-operators/src/slot_table.rs",
-    "proof::slot_table::Vacancy::hash": "rust/crates/query-operators/src/slot_table.rs"
+    "proof::slot_table::Vacancy::hash": "rust/crates/query-operators/src/slot_table.rs",
+    "proof::flat_keys_step::read_cell_step": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs"
   },
   "controls": {
     "a_batch_is_sized_as_empty": {
@@ -492,6 +493,23 @@
           "file": "rust/crates/query-operators/src/slot_table.rs",
           "function": "store",
           "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "mask_present_key": {
+      "defect": "Returns the null sentinel for a key explicitly marked valid.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
+          "find": "if is_missing(valid) { null } else { read() }",
+          "replace": "if valid.is_some() { null } else { read() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
+          "function": "read_cell_step",
+          "category": "postcondition not satisfied"
         }
       ]
     }
