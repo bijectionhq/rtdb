@@ -10,15 +10,14 @@ use std::{collections::BTreeMap, sync::Arc};
 use async_trait::async_trait;
 use parking_lot::Mutex;
 use rtdb_value::error::{Anomaly, Kind, Result, UnavailableKind};
-use zeroize::Zeroizing;
 use rtdb_seal::{KeyMaterial, NonceMode, Record, Sealed};
 use super::{DomainMaterial, bind};
 
 use super::{
-    BucketKeyService, BucketPosture, DomainKey, EncryptionContext, KeyBucket, KeyPosture, Medium,
+    BucketKeyService, BucketPosture, KeyBucket, KeyPosture, Keystore, Medium, WrapContext,
     StorageDomain,
 };
-use crate::random_key;
+use crate::{DataKey, KeyFailure, data_key, random_key};
 
 /// How a replace fails at a bucket that other writers and a network stand before.
 #[cfg(test)]
@@ -114,15 +113,15 @@ impl KeyBucket for MemoryBucket {
 
 const MEMORY_KMS: &str = "rtdb/memory-kms/v1";
 
-/// One region's replica of a multi-Region domain key. Replicas made by
+/// A keystore that holds one region's replica of a multi-Region domain key. Replicas made by
 /// `pair` share key material, as KMS multi-Region keys do.
-pub struct MemoryDomainKey {
+pub struct MemoryKeystore {
     entropy: Arc<dyn bijection_effects::Entropy>,
     posture: Mutex<KeyPosture>,
     material: Arc<KeyMaterial<DomainMaterial>>,
 }
 
-impl MemoryDomainKey {
+impl MemoryKeystore {
     pub fn pair(
         key_id: impl Into<String>,
         primary_region: impl Into<String>,
@@ -151,7 +150,7 @@ impl MemoryDomainKey {
         *self.posture.lock() = posture;
     }
 
-    /// A disabled key neither encrypts nor decrypts, as in KMS.
+    /// A disabled key neither wraps nor unwraps, as in KMS.
     fn require_enabled(&self) -> Result<()> {
         if !memory_step::key_disabled(self.posture.lock().enabled) {
             return Ok(());
@@ -164,24 +163,22 @@ impl MemoryDomainKey {
 }
 
 #[async_trait]
-impl DomainKey for MemoryDomainKey {
+impl Keystore for MemoryKeystore {
     async fn posture(&self) -> Result<KeyPosture> {
         Ok(self.posture.lock().clone())
     }
 
-    async fn encrypt(&self, plaintext: &[u8], context: &EncryptionContext) -> Result<Vec<u8>> {
+    async fn wrap(&self, key: &DataKey, context: &WrapContext) -> Result<Vec<u8>> {
         self.require_enabled()?;
-        Ok(Record::seal(&self.material, &bind(MEMORY_KMS, context), NonceMode::Random(self.entropy.as_ref()), plaintext)?
+        Ok(Record::seal(&self.material, &bind(MEMORY_KMS, context), NonceMode::Random(self.entropy.as_ref()), key.as_slice())?
             .into_bytes().to_vec())
     }
 
-    async fn decrypt(
-        &self,
-        ciphertext: &[u8],
-        context: &EncryptionContext,
-    ) -> Result<Zeroizing<Vec<u8>>> {
-        self.require_enabled()?;
-        Record::open(&self.material, &bind(MEMORY_KMS, context), &Sealed::from_bytes(ciphertext.to_vec()))
+    async fn unwrap(&self, wrapped: &[u8], context: &WrapContext) -> std::result::Result<DataKey, KeyFailure> {
+        self.require_enabled().map_err(KeyFailure::Unavailable)?;
+        let opened = Record::open(&self.material, &bind(MEMORY_KMS, context), &Sealed::from_bytes(wrapped.to_vec()))
+            .map_err(KeyFailure::Unavailable)?;
+        data_key(opened.as_slice())
     }
 }
 
@@ -192,16 +189,16 @@ impl BucketKeyService {
         const PRIMARY: &str = "memory-primary";
         const REPLICA: &str = "memory-replica";
         let (primary_key, replica_key) =
-            MemoryDomainKey::pair(format!("memory/{domain}"), PRIMARY, REPLICA, effects.entropy().clone())?;
+            MemoryKeystore::pair(format!("memory/{domain}"), PRIMARY, REPLICA, effects.entropy().clone())?;
         Self::open_with_ceiling(
             domain,
             Medium {
                 bucket: Arc::new(MemoryBucket::new(PRIMARY)),
-                key: Arc::new(primary_key),
+                keystore: Arc::new(primary_key),
             },
             Medium {
                 bucket: Arc::new(MemoryBucket::new(REPLICA)),
-                key: Arc::new(replica_key),
+                keystore: Arc::new(replica_key),
             },
             Qualification { replica_in_step: memory_step::replica_in_step() },
             effects,

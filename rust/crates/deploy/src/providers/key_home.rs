@@ -87,7 +87,7 @@ fn generations(aws: &Aws, bucket: &str, key: &KmsKeyArn) -> Result<Arc<dyn KeyBu
 pub(super) fn medium(aws: &Aws, bucket: &str, key: &KmsKeyArn) -> Result<rtdb_keys::Medium> {
     Ok(rtdb_keys::Medium {
         bucket: generations(aws, bucket, key)?,
-        key: Arc::new(rtdb_s3::key_bucket::KmsDomainKey::new(kms_client(aws, key)?, key.as_str().to_owned())),
+        keystore: Arc::new(rtdb_s3::key_bucket::KmsKeystore::new(kms_client(aws, key)?, key.as_str().to_owned())),
     })
 }
 

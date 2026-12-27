@@ -20827,7 +20827,7 @@ rust/crates/index/src/zone_map.rs	may_match	shell	gates the injected bypass and 
 rust/crates/index/src/zone_map.rs	section_label_bit	shell	hashes the domain, salt, length and label before selecting a bit
 rust/crates/index/src/zone_map.rs	section_label_mask	shell	folds the verified bit union over salted labels
 rust/crates/keys/src/bucket.rs	answer	shell	carries out the one step that make_run asks for
-rust/crates/keys/src/bucket.rs	bind	shell	adds each pair of the encryption context to the binding
+rust/crates/keys/src/bucket.rs	bind	shell	adds each pair of the wrap context to the binding
 rust/crates/keys/src/bucket.rs	check	shell	reads the posture of both media; media_step decides the drift
 rust/crates/keys/src/bucket.rs	derive	shell	one HKDF call; its error becomes an envelope error; open callees: hkdf_sha256 (crypto/src/symmetric.rs)
 rust/crates/keys/src/bucket.rs	derived_key	shell	unwraps the master through unwrap_master and passes it to derive; open callees: unwrap_master (this file)
@@ -20837,7 +20837,7 @@ rust/crates/keys/src/bucket.rs	medium	shell	names the medium of a region
 rust/crates/keys/src/bucket.rs	new	shell	passes the name to bucket_step::names_domain and words the refusal
 rust/crates/keys/src/bucket.rs	object	shell	passes the domain and the generation to object_name
 rust/crates/keys/src/bucket.rs	object_name	shell	formats the name of one key object
-rust/crates/keys/src/bucket.rs	open	shell	passes its arguments to a constructor, or decrypts one stored master and copies its 32 bytes
+rust/crates/keys/src/bucket.rs	open	shell	passes its arguments to a constructor, or asks the keystore for one stored master
 rust/crates/keys/src/bucket.rs	open_with_ceiling	shell	builds the service as drifted and requalifies it
 rust/crates/keys/src/bucket.rs	pair_drift	shell	words the drift that media_step::drift finds
 rust/crates/keys/src/bucket.rs	qualification	shell	reads the drift under its lock; bucket_step::is_in_step decides
@@ -20855,8 +20855,6 @@ rust/crates/keys/src/bucket/file.rs	blocking	shell	runs one blocking operation t
 rust/crates/keys/src/bucket/file.rs	create	shell	file calls, error texts and task hand-off of the key medium; its rules on names, modes, sizes and outcomes are proved in file_step
 rust/crates/keys/src/bucket/file.rs	create_file	shell	file calls, error texts and task hand-off of the key medium; its rules on names, modes, sizes and outcomes are proved in file_step
 rust/crates/keys/src/bucket/file.rs	create_key	shell	file calls, error texts and task hand-off of the key medium; its rules on names, modes, sizes and outcomes are proved in file_step
-rust/crates/keys/src/bucket/file.rs	decrypt	shell	one Record::open call, which decides whether the record is authentic; open callees: open (this file), bind (keys/src/bucket.rs)
-rust/crates/keys/src/bucket/file.rs	encrypt	shell	one Record::seal call; open callees: bind (keys/src/bucket.rs)
 rust/crates/keys/src/bucket/file.rs	ensure_directory	shell	file calls, error texts and task hand-off of the key medium; its rules on names, modes, sizes and outcomes are proved in file_step
 rust/crates/keys/src/bucket/file.rs	files	shell	file calls, error texts and task hand-off of the key medium; its rules on names, modes, sizes and outcomes are proved in file_step
 rust/crates/keys/src/bucket/file.rs	get	shell	file calls, error texts and task hand-off of the key medium; its rules on names, modes, sizes and outcomes are proved in file_step
@@ -20873,10 +20871,10 @@ rust/crates/keys/src/bucket/file.rs	replace_file	shell	file calls, error texts a
 rust/crates/keys/src/bucket/file.rs	sync_policy	shell	file calls, error texts and task hand-off of the key medium; its rules on names, modes, sizes and outcomes are proved in file_step
 rust/crates/keys/src/bucket/file.rs	task_failure	shell	file calls, error texts and task hand-off of the key medium; its rules on names, modes, sizes and outcomes are proved in file_step
 rust/crates/keys/src/bucket/file.rs	temp_prefix	shell	file calls, error texts and task hand-off of the key medium; its rules on names, modes, sizes and outcomes are proved in file_step
+rust/crates/keys/src/bucket/file.rs	unwrap	shell	one Record::open call, which decides whether the record is authentic; data_key takes only a whole key; open callees: open (this file), bind (keys/src/bucket.rs)
+rust/crates/keys/src/bucket/file.rs	wrap	shell	one Record::seal call; open callees: bind (keys/src/bucket.rs)
 rust/crates/keys/src/bucket/file.rs	write_temp	shell	file calls, error texts and task hand-off of the key medium; its rules on names, modes, sizes and outcomes are proved in file_step
 rust/crates/keys/src/bucket/memory.rs	create	shell	inserts the admitted bytes while holding the name lock
-rust/crates/keys/src/bucket/memory.rs	decrypt	shell	one require_enabled call, which decides whether the key may be used, then one Record::open call, which decides whether the record is authentic; open callees: require_enabled (this file), bind (keys/src/bucket.rs)
-rust/crates/keys/src/bucket/memory.rs	encrypt	shell	one require_enabled call, which decides whether the key may be used, then one Record::seal call; open callees: require_enabled (this file), bind (keys/src/bucket.rs)
 rust/crates/keys/src/bucket/memory.rs	get	shell	one lookup under the lock
 rust/crates/keys/src/bucket/memory.rs	memory	shell	opens the service with two regional media and the replication ceiling
 rust/crates/keys/src/bucket/memory.rs	names	shell	copies the names of the map
@@ -20884,6 +20882,8 @@ rust/crates/keys/src/bucket/memory.rs	new	shell	constructs a memory bucket with 
 rust/crates/keys/src/bucket/memory.rs	pair	shell	constructs regional replicas with common key material and initial posture
 rust/crates/keys/src/bucket/memory.rs	replace	shell	performs the replacement between the simulated contention and reply loss points
 rust/crates/keys/src/bucket/memory.rs	require_enabled	shell	maps a disabled key to the unavailable anomaly
+rust/crates/keys/src/bucket/memory.rs	unwrap	shell	one require_enabled call, which decides whether the key may be used, then one Record::open call, which decides whether the record is authentic; data_key takes only a whole key; open callees: require_enabled (this file), bind (keys/src/bucket.rs)
+rust/crates/keys/src/bucket/memory.rs	wrap	shell	one require_enabled call, which decides whether the key may be used, then one Record::seal call; open callees: require_enabled (this file), bind (keys/src/bucket.rs)
 rust/crates/keys/src/claims.rs	invalid	shell	Forwards the token rejection to invalid_claim, which constructs the typed INVALID_CLAIM anomaly.
 rust/crates/keys/src/claims.rs	invalid_claim	shell	constructs INVALID_CLAIM with fixed wording
 rust/crates/keys/src/compartment.rs	cold_object_scope	shell	Streams the fixed scope prefix and unmodified object key through SHA-256.
@@ -21508,6 +21508,7 @@ rust/crates/keys/src/pool_lineage.rs	unwrap	shell	opens the authenticated envelo
 rust/crates/keys/src/pool_lineage.rs	valid_pool	shell	splits the bounded path and passes both components to valid_pair
 rust/crates/keys/src/pool_lineage.rs	wrap	shell	loads the sealing key and joins the authenticated header to the sealed bytes
 rust/crates/keys/src/pool_lineage.rs	wrapping_key	shell	feeds the domain label and context into the HMAC provider
+rust/crates/keys/src/service.rs	data_key	shell	service_step::fill_key takes only a whole key
 rust/crates/keys/src/service.rs	default	shell	a new identity
 rust/crates/keys/src/service.rs	destroy_generation	shell	awaits the registered destruction callback for this generation
 rust/crates/keys/src/service.rs	faulty	shell	wraps the service in the fault injector of the test builds
@@ -21517,7 +21518,7 @@ rust/crates/keys/src/service.rs	from	shell	gives each failure its own error code
 rust/crates/keys/src/service.rs	new	shell	service_step::next_identity advances the counter in one atomic update
 rust/crates/keys/src/service.rs	random_key	shell	fills a data key from the entropy port and propagates its failure
 rust/crates/keys/src/service.rs	record_key_failure	shell	names an erased generation by the code of the view, and passes on every other failure
-rust/crates/keys/src/service.rs	unwrap_wrapped_key	shell	opens the envelope, and service_step::fill_key takes only a whole key
+rust/crates/keys/src/service.rs	unwrap_wrapped_key	shell	opens the envelope, and data_key takes only a whole key
 rust/crates/keys/src/service.rs	wrap_with_key	shell	one Record::seal call
 rust/crates/lang/src/aggregate.rs	avg_or_stat_output	shell	constructs the fixed floating result type
 rust/crates/lang/src/aggregate.rs	avg_output	shell	maps average to a retained duration, float or typed refusal
@@ -29471,13 +29472,13 @@ rust/crates/s3/src/blob_store.rs	verify_owned_upload	shell	thin S3 blob-store wr
 rust/crates/s3/src/blob_store.rs	version_markers_echo_match	shell	thin S3 blob-store wrapper delegating pure range, error, pagination, and upload checks to blob_store_step
 rust/crates/s3/src/blob_store.rs	version_prefix_entries_match	shell	thin S3 blob-store wrapper delegating pure range, error, pagination, and upload checks to blob_store_step
 rust/crates/s3/src/blob_store.rs	version_request_matches	shell	thin S3 blob-store wrapper delegating pure range, error, pagination, and upload checks to blob_store_step
-rust/crates/s3/src/key_bucket.rs	context	shell	copies the encryption context into the map of the SDK
-rust/crates/s3/src/key_bucket.rs	decrypt	shell	one call of KMS; an answer without a plaintext is refused
-rust/crates/s3/src/key_bucket.rs	encrypt	shell	one call of KMS; an answer without a ciphertext is refused
+rust/crates/s3/src/key_bucket.rs	context	shell	copies the wrap context into the map of the SDK
 rust/crates/s3/src/key_bucket.rs	posture	shell	one call of KMS; posture_of reads its answer
 rust/crates/s3/src/key_bucket.rs	posture_of	shell	copies the answer of KMS; spans_regions, serves and is_symmetric decide
 rust/crates/s3/src/key_bucket.rs	region_of	shell	cuts the ARN at region_span
 rust/crates/s3/src/key_bucket.rs	unavailable	shell	names the code of a failed call with the text of its error
+rust/crates/s3/src/key_bucket.rs	unwrap	shell	one call of KMS; an answer without a plaintext is refused, and data_key takes only a whole key
+rust/crates/s3/src/key_bucket.rs	wrap	shell	one call of KMS; an answer without a ciphertext is refused
 rust/crates/s3/src/lib.rs	new	shell	Binds the bucket to the default S3 addressing mode.
 rust/crates/s3/src/lib.rs	object_prefix	shell	Parses the configured key and executes the root composition plan.
 rust/crates/s3/src/lib.rs	open	shell	passes the call to blob_store::open_provider

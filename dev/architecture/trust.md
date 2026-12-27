@@ -142,6 +142,26 @@ The retired `assert-reader-scope` right is refused in rights masks and names.
 `rtdb-tls` owns PEM key-material loading and the certificate path validation used by RTDB's node identity and outbound HTTPS client.
 No application-specific issuer topology and no Store-writer fence grant live in RTDB.
 
+## What Trust does not interpret
+
+An application that embeds RTDB owns its principals, its grants, the authority of its reactions and its delegation policies.
+Trust checks storage access: a verified right on an exact database birth, and whether an authority that was recorded still holds.
+Two values of the caller cross that boundary, and Trust carries both without reading them:
+
+| Value | Made by | What Trust does with it |
+|---|---|---|
+| `receipt_namespace::OwnerId` | `rtdb_auth::receipt_owner` | It is the namespace of the owner's receipts. Trust knows no account, subject or key behind it. |
+| `consumer`, `attempt` and `effect` of `authorization::RecordedUse` | The caller that acts on a committed write | Each must have a nonzero byte. The writer's firing gate passes the enrollment, the firing and the selected effect of a reaction. |
+
+`authorize_recorded_write` answers one question: whether the authority that admitted a committed write still holds under one observation.
+It answers Admitted, Revoked or Lagging, and it fails on evidence of another event, birth, realm or authority.
+What the caller does with a revoked or lagging write is the caller's own rule: `rtdb-host` maps the answer to the writer's `SourceClass`.
+
+Trust still holds more than coarse storage access.
+The `Access` bits name the acts of the lifecycle API, a chain carries up to seven delegations, `copy_publication` binds a client's consent to one copy, and `receipt_namespace::candidate_for_capability` and `candidate_for_configured` still encode accounts and grants.
+The first three are wire or signed formats that clients and Control use today.
+No production code calls the last two, and only their proofs keep them.
+
 ## Node identity and client TLS
 
 A process keeps one key for its life and obtains its certificate from the cell's issuance function; `rtdb_identity::Renewal`, one Active Object per process, renews it over the same key (24-hour certificates, inside the short-lived CA's 7-day limit) and installs each renewal into every consumer that copied the chain before it counts.

@@ -196,13 +196,13 @@ pub struct RegionalKeyHome {
 
 #[cfg(feature = "test-support")]
 pub async fn regional_key_home(domain: &str, serving: &str, recovery: &str) -> Result<RegionalKeyHome> {
-    use crate::{BucketKeyService, Medium, RegionalGenerations, StorageDomain, bucket::{MemoryBucket, MemoryDomainKey}};
+    use crate::{BucketKeyService, Medium, RegionalGenerations, StorageDomain, bucket::{MemoryBucket, MemoryKeystore}};
 
     let effects = rtdb_effects::system::effects();
     let storage = StorageDomain::new(domain)?;
     let refused = |error: keyhome::Error| rtdb_value::error::Anomaly::from_code(crate::errors::KEY_HOME, error.to_string());
-    let (serving_key, recovery_key) = MemoryDomainKey::pair("memory/domain", serving, recovery, effects.entropy().clone())?;
-    let medium = |region: &str, key: MemoryDomainKey| Medium { bucket: Arc::new(MemoryBucket::new(region)), key: Arc::new(key) };
+    let (serving_key, recovery_key) = MemoryKeystore::pair("memory/domain", serving, recovery, effects.entropy().clone())?;
+    let medium = |region: &str, key: MemoryKeystore| Medium { bucket: Arc::new(MemoryBucket::new(region)), keystore: Arc::new(key) };
     let (primary, replica) = (medium(serving, serving_key), medium(recovery, recovery_key));
     let (generations, retirement) =
         BucketKeyService::open(storage.clone(), primary, replica.clone(), &effects).await?.with_retirement();

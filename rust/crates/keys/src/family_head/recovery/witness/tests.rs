@@ -824,10 +824,10 @@ mod tenures {
 
 /// The serving and recovery regions' media of one storage domain.
 fn regional_media() -> (crate::Medium, crate::Medium) {
-    let (serving_key, recovery_key) = crate::bucket::MemoryDomainKey::pair("memory/domain", SERVING, RECOVERY, rtdb_effects::system::entropy()).unwrap();
+    let (serving_key, recovery_key) = crate::bucket::MemoryKeystore::pair("memory/domain", SERVING, RECOVERY, rtdb_effects::system::entropy()).unwrap();
     (
-        crate::Medium { bucket: Arc::new(crate::bucket::MemoryBucket::new(SERVING)), key: Arc::new(serving_key) },
-        crate::Medium { bucket: Arc::new(crate::bucket::MemoryBucket::new(RECOVERY)), key: Arc::new(recovery_key) },
+        crate::Medium { bucket: Arc::new(crate::bucket::MemoryBucket::new(SERVING)), keystore: Arc::new(serving_key) },
+        crate::Medium { bucket: Arc::new(crate::bucket::MemoryBucket::new(RECOVERY)), keystore: Arc::new(recovery_key) },
     )
 }
 

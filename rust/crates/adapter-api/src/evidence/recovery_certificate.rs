@@ -14,8 +14,7 @@ use rtdb_crypto::signed::{Signable, Signed, SigningDomain};
 use rtdb_trust::capability::{PoolSigner, PoolSignerSlot};
 use rtdb_crypto::PublicKey;
 use rtdb_keys::{
-    Generation,
-    family_head::recovery::{Bucket, ClosureLink, IssuerMark, RegionalKey, Window},
+    family_head::recovery::{Bucket, ClosureLink, Generation, IssuerMark, RegionalKey, Window},
 };
 use rtdb_value::{
     error::{Anomaly, Code, IncorrectKind, Kind, NotFoundKind, Result},

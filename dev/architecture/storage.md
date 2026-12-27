@@ -149,6 +149,35 @@ The hosted family receipt includes every settled member job's physical work, aud
 It counts each log once, after all of that log's puncture obligations are accounted for.
 The family settlement time is the latest witnessed settlement when every member supplied one.
 
+## The keystore port
+
+`rtdb_keys::keystore::Keystore` is all that RTDB asks of whoever holds a storage domain's wrapping key.
+It reports the posture of that key, wraps one 32-byte key and unwraps it again.
+The wrapping key never enters RTDB, and the port has no call that creates, rotates or destroys it.
+
+| Implementation | Where its key is | Who opens it |
+|---|---|---|
+| `rtdb_s3::key_bucket::KmsKeystore` | A multi-Region KMS key | A cloud deployment |
+| `rtdb_keys::bucket::FileKeystore` | A local key file | A local deployment |
+| `rtdb_keys::bucket::MemoryKeystore` | Memory | Tests and memory media |
+
+The context of a call is associated data, so a wrapped key opens only under the context that it was wrapped under.
+It holds the storage domain, the space and the generation.
+It names no tenant, no parent key and no record of how the host came by its key.
+`unwrap` answers with a whole key or a typed `KeyFailure`: bytes that open to anything but 32 bytes are `InvalidEnvelope`, and every other failure is `Unavailable`.
+
+A keystore sees only the master keys of generations through this port.
+`BucketKeyService` makes a master, has the serving region's keystore wrap it, keeps the same wrapped bytes in both key buckets and destroys them there.
+The keystore of either region's `Medium` opens those bytes.
+It wraps the data keys itself under that master, so `KeyService` is RTDB's own ledger of generations and not a port of the host's custody.
+Lineage keys take another way to KMS, through Logkeeper's `keyhome::Kms`.
+
+The `wrap` and `unwrap` callbacks of the C ABI (`rtdb-ffi` `keystore.rs`) have the same shape: a key id, a context and one 32-byte directory key.
+They are a separate bridge and do not implement this trait, because `rtdb-ffi` opens an embedded directory and no storage domain.
+
+The family-head protocol is no part of the port.
+It moves the state of a fork family between regions, it uses `KeyService` and the lineage keys as any other caller does, and generation wrapping depends on nothing in `family_head`.
+
 ## Object names and mounted spaces
 
 The [path owner](../../rust/crates/blob/src/key/path.rs) checks one byte grammar for both whole object names and single directory entries.
@@ -238,7 +267,7 @@ During a primary outage those passes refuse `rtdb.storage/key-home-busy`, delete
 An absence at the secondary is confirmed at the primary before it is reported as a missing keyring.
 Both key buckets are unversioned, and their policies deny versioning, Object Lock and replication, so a tombstone or a puncture leaves no readable copy behind it.
 The deployment decides which key service a process may open, and no setting waives it.
-A cloud deployment opens `BucketKeyService::open`, which reads the posture of both buckets and both domain keys before it makes any key, and refuses `rtdb.crypt/key-media-drift` on a bucket that keeps versions, replicates, locks objects or shares the other's region, and on keys that are not enabled replicas of one multi-Region key.
+A cloud deployment opens `BucketKeyService::open`, which reads the posture of both buckets and both keystores before it makes any key, and refuses `rtdb.crypt/key-media-drift` on a bucket that keeps versions, replicates, locks objects or shares the other's region, and on keys that are not enabled replicas of one multi-Region key.
 The posture is read at open only; the bucket policies keep it from changing afterwards.
 Nobody is denied `s3:PutBucketPolicy` or `s3:DeleteBucketPolicy` on a key bucket, and either right can remove those denials.
 Premise X-9 therefore covers every principal that holds one of them, not only the role that applies the module.

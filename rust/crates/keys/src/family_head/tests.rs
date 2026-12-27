@@ -442,7 +442,7 @@ async fn a_rebuilt_group_is_sealed_over_its_own_standing_erase() {
 #[tokio::test]
 async fn replica_settlement_requires_the_committed_frozen_inventory_and_its_exact_buckets() {
     use std::num::NonZeroU64;
-    use crate::Generation;
+    use crate::family_head::recovery::Generation;
     use super::recovery::{
         Bucket, BucketSettlement, CertificateBody, ErasureAddress, Object, RecoveryCustody, RegionalKey,
         RegionalSettlement, ReplicaJournal, ReplicaSettlement, custody::RegionalCustody,

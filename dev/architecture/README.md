@@ -185,6 +185,7 @@ It also owns sealed log wire records and verifies their evidence, using lineage 
 What makes one is a free function, and `rtdb-log` re-exports the types alone, so only a crate with an edge to `rtdb-log-release` can make one.
 `rtdb-log`'s `database_scope` binds Logkeeper access to a pool and database.
 Its `segment_log` reads retained segments and appends through the writer seat.
+`rtdb-keys` declares the injected `Keystore` port, which wraps and unwraps one 32-byte key under a key of the host, and `rtdb-s3` implements it over KMS.
 `rtdb-keys` owns `KeyService` (`GenerationState::{Live, Destroyed, Absent}`), `KeyRetirement`, the test-support fault decorator `FaultyKeyService` (`KeyRetirement::faulty`), dense per-database `DatabaseKeys` (`destroy_series` requires a `CondemnedSeries`), publication `UnitKeyrings`, `SecretVault`, lineage secret derivation, claims and protected-read token key custody.
 `rtdb-scratch` owns always-sealed local scratch storage over `rtdb-seal::Frames` under a process-only ephemeral key source.
 `rtdb-unit-store` owns `UnitStore` (opened only by `UnitStore::open_provider`, which consumes `OpenedProvider`'s private `UnitSpace`), deterministic `Frames` unit sealing, `PlaintextTier`, upload tagging (`UploadTag` / `claims`) and due-armed fork-staged unit publication, unit names, page overlays, object retirement and the erasable log record payload codec.
@@ -231,6 +232,7 @@ Its Smithy adapter admits AWS SDK requests only under exact pinned HTTPS origins
 `rtdb-identity::network_caps` issues scoped capabilities for membership gossip, the job and cache endpoints, and admitted Cell peer channels.
 `rtdb-net::tls` owns PEM encoding and key-material loading and the certificate path validation used by outbound HTTPS and node identity.
 `rtdb-trust` owns capability proofs, rights, root observations and signing custody ports.
+It takes the owner of a receipt namespace as an opaque `OwnerId`, which `rtdb-auth` makes from the authenticated principal.
 `rtdb-identity` owns node certificate identity, renewal, trust-anchor configuration and the mapping from validated node certificates to subjects.
 Its `cell_authority` is what a client uses to verify which writers and keepers a cell's CAs certify, over Logkeeper's own certificate reader.
 It also owns the Logkeeper subject codec and reserved keeper pool.

@@ -34,9 +34,8 @@ use parking_lot::Mutex;
 use rtdb_effects::plan::{drive, lent};
 use rtdb_seal::{Binding, KeySource};
 use rtdb_value::{error::{Anomaly, BusyKind, Kind, Result}, ordered_hex::hex_bytes};
-use zeroize::Zeroizing;
 
-use crate::{key_state::KeyState, keyrings::leases::{Held, KeyReads, LeaseUse, Leases, UNLEASED}, lease_run};
+use crate::{key_state::KeyState, keystore::{KeyPosture, Keystore, WrapContext}, keyrings::leases::{Held, KeyReads, LeaseUse, Leases, UNLEASED}, lease_run};
 
 use {
     crate::{
@@ -62,8 +61,8 @@ mod stored_key;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod bucket_step;
 
-pub use file::{FileBucket, FileDomainKey};
-pub use memory::{MemoryBucket, MemoryDomainKey};
+pub use file::{FileBucket, FileKeystore};
+pub use memory::{MemoryBucket, MemoryKeystore};
 
 use end_runs::Region;
 use stored_key::StoredKey;
@@ -104,7 +103,7 @@ impl KeySource for DomainMaterial {
     const DOMAIN: &'static str = "rtdb/keys/local-domain-key/v1";
 }
 
-fn bind(label: &'static str, context: &EncryptionContext) -> Binding {
+fn bind(label: &'static str, context: &WrapContext) -> Binding {
     context.iter().fold(Binding::new(label), |binding, (key, value)| {
         binding.with_str(key).with_str(value)
     })
@@ -150,21 +149,6 @@ pub(crate) fn pair_drift(primary: &BucketPosture, replica: &BucketPosture) -> Ve
     drift
 }
 
-/// What a provider reports about one domain key in one region.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct KeyPosture {
-    /// Multi-Region keys share this id in every region.
-    pub key_id: String,
-    pub region: String,
-    pub multi_region: bool,
-    pub enabled: bool,
-    /// A symmetric `ENCRYPT_DECRYPT` key.
-    pub symmetric: bool,
-}
-
-/// KMS encryption context, bound to every stored generation.
-pub type EncryptionContext = BTreeMap<&'static str, String>;
-
 /// One key bucket. Object bytes never leave the bucket except through `get`.
 #[async_trait]
 pub trait KeyBucket: Send + Sync {
@@ -177,23 +161,11 @@ pub trait KeyBucket: Send + Sync {
     async fn replace(&self, name: &str, bytes: &[u8]) -> Result<()>;
 }
 
-/// A storage domain's KMS key in one region.
-#[async_trait]
-pub trait DomainKey: Send + Sync {
-    async fn posture(&self) -> Result<KeyPosture>;
-    async fn encrypt(&self, plaintext: &[u8], context: &EncryptionContext) -> Result<Vec<u8>>;
-    async fn decrypt(
-        &self,
-        ciphertext: &[u8],
-        context: &EncryptionContext,
-    ) -> Result<Zeroizing<Vec<u8>>>;
-}
-
-/// A bucket and the domain key's replica in the same region.
+/// A bucket and the keystore that wraps its generations, in the same region.
 #[derive(Clone)]
 pub struct Medium {
     pub bucket: Arc<dyn KeyBucket>,
-    pub key: Arc<dyn DomainKey>,
+    pub keystore: Arc<dyn Keystore>,
 }
 
 /// `KeyService` for one storage domain on a primary and a replica key bucket.
@@ -267,8 +239,8 @@ impl BucketKeyService {
             self.replica.bucket.posture().await?,
         );
         let (primary_key, replica_key) = (
-            self.primary.key.posture().await?,
-            self.replica.key.posture().await?,
+            self.primary.keystore.posture().await?,
+            self.replica.keystore.posture().await?,
         );
         let mut drift = pair_drift(&primary, &replica);
         for (role, key, bucket) in [
@@ -307,8 +279,8 @@ impl BucketKeyService {
         object_name(&self.domain, generation)
     }
 
-    fn context(&self, generation: ServiceGeneration) -> EncryptionContext {
-        encryption_context(&self.domain, generation)
+    fn context(&self, generation: ServiceGeneration) -> WrapContext {
+        wrap_context(&self.domain, generation)
     }
 
     async fn master(
@@ -337,7 +309,7 @@ fn object_name(domain: &StorageDomain, generation: ServiceGeneration) -> String 
     format!("keys/{domain}/{series}{}/{:020}", hex_bytes(&generation.space.0), generation.generation)
 }
 
-fn encryption_context(domain: &StorageDomain, generation: ServiceGeneration) -> EncryptionContext {
+fn wrap_context(domain: &StorageDomain, generation: ServiceGeneration) -> WrapContext {
     BTreeMap::from([
         ("domain", domain.to_string()),
         ("database_id", hex_bytes(&generation.space.0)),
@@ -374,15 +346,7 @@ impl KeyReads for MasterReads<'_> {
     }
 
     async fn open(&self, wrapped: Vec<u8>) -> std::result::Result<(DataKey, Duration), KeyFailure> {
-        let plaintext = self.medium.key.decrypt(&wrapped, &encryption_context(self.domain, self.generation)).await
-            .map_err(KeyFailure::Unavailable)?;
-        let bytes: &[u8; 32] = plaintext.as_slice().try_into()
-            .map_err(|_| KeyFailure::InvalidEnvelope(Anomaly::from_code(
-                crate::errors::KEY_OBJECT,
-                "A stored generation does not decrypt to a 32-byte key",
-            )))?;
-        let mut master = DataKey::new([0; 32]);
-        master.copy_from_slice(bytes);
+        let master = self.medium.keystore.unwrap(&wrapped, &wrap_context(self.domain, self.generation)).await?;
         Ok((master, UNLEASED))
     }
 }
@@ -440,7 +404,7 @@ impl MakePort<'_> {
             }
             What::Offer => {
                 let master = random_key(service.entropy())?;
-                let wrapped = service.primary.key.encrypt(&*master, &service.context(self.generation)).await?;
+                let wrapped = service.primary.keystore.wrap(&master, &service.context(self.generation)).await?;
                 self.kept = stored_key::live(&wrapped);
                 Told::Bound(service.primary.bucket.create(&self.name, &self.kept).await?)
             }
@@ -621,11 +585,11 @@ mod tests {
 
         let host = rtdb_effects::system::effects();
         let effects = rtdb_effects::Effects::new(host.monotonic().clone(), host.wall().clone(), Arc::new(Refuse), None);
-        let (primary, replica) = MemoryDomainKey::pair("k", "eu-north-1", "eu-west-1", host.entropy().clone()).unwrap();
+        let (primary, replica) = MemoryKeystore::pair("k", "eu-north-1", "eu-west-1", host.entropy().clone()).unwrap();
         let service = BucketKeyService::open(
             StorageDomain::new("d").unwrap(),
-            Medium { bucket: Arc::new(MemoryBucket::new("eu-north-1")), key: Arc::new(primary) },
-            Medium { bucket: Arc::new(MemoryBucket::new("eu-west-1")), key: Arc::new(replica) },
+            Medium { bucket: Arc::new(MemoryBucket::new("eu-north-1")), keystore: Arc::new(primary) },
+            Medium { bucket: Arc::new(MemoryBucket::new("eu-west-1")), keystore: Arc::new(replica) },
             &effects,
         ).await.unwrap();
         let generation = ServiceGeneration::token(SpaceId([1; 32]), 1);
@@ -665,14 +629,14 @@ mod tests {
             (clean, KeyPosture { key_id: "another".into(), ..key }, false),
         ];
         for (bucket_posture, key_posture, admitted) in cases {
-            let (primary, replica) = MemoryDomainKey::pair("k", serving, recovery, rtdb_effects::system::entropy()).unwrap();
+            let (primary, replica) = MemoryKeystore::pair("k", serving, recovery, rtdb_effects::system::entropy()).unwrap();
             let bucket = MemoryBucket::new(recovery);
             bucket.set_posture(bucket_posture.clone());
             replica.set_posture(key_posture.clone());
             let opened = BucketKeyService::open(
                 StorageDomain::new("d").unwrap(),
-                Medium { bucket: Arc::new(MemoryBucket::new(serving)), key: Arc::new(primary) },
-                Medium { bucket: Arc::new(bucket), key: Arc::new(replica) },
+                Medium { bucket: Arc::new(MemoryBucket::new(serving)), keystore: Arc::new(primary) },
+                Medium { bucket: Arc::new(bucket), keystore: Arc::new(replica) },
                 &rtdb_effects::system::effects(),
             ).await;
             match opened {
@@ -684,11 +648,11 @@ mod tests {
 
     #[tokio::test]
     async fn a_regional_reader_derives_from_its_region_alone_and_nothing_once_destroyed() {
-        let (primary_key, replica_key) = MemoryDomainKey::pair("k", "eu-north-1", "eu-west-1", rtdb_effects::system::entropy()).unwrap();
-        let replica = Medium { bucket: Arc::new(MemoryBucket::new("eu-west-1")), key: Arc::new(replica_key) };
+        let (primary_key, replica_key) = MemoryKeystore::pair("k", "eu-north-1", "eu-west-1", rtdb_effects::system::entropy()).unwrap();
+        let replica = Medium { bucket: Arc::new(MemoryBucket::new("eu-west-1")), keystore: Arc::new(replica_key) };
         let domain = StorageDomain::new("d").unwrap();
         let service = BucketKeyService::open(
-            domain.clone(), Medium { bucket: Arc::new(MemoryBucket::new("eu-north-1")), key: Arc::new(primary_key) },
+            domain.clone(), Medium { bucket: Arc::new(MemoryBucket::new("eu-north-1")), keystore: Arc::new(primary_key) },
             replica.clone(),
             &rtdb_effects::system::effects(),
         ).await.unwrap();
@@ -714,18 +678,18 @@ mod tests {
         service: BucketKeyService,
         primary: Arc<MemoryBucket>,
         replica: Arc<MemoryBucket>,
-        primary_key: Arc<MemoryDomainKey>,
+        primary_key: Arc<MemoryKeystore>,
     }
 
     impl Media {
         async fn open() -> Self {
-            let (primary_key, replica_key) = MemoryDomainKey::pair("k", "eu-north-1", "eu-west-1", rtdb_effects::system::entropy()).unwrap();
+            let (primary_key, replica_key) = MemoryKeystore::pair("k", "eu-north-1", "eu-west-1", rtdb_effects::system::entropy()).unwrap();
             let (primary, replica) = (Arc::new(MemoryBucket::new("eu-north-1")), Arc::new(MemoryBucket::new("eu-west-1")));
             let primary_key = Arc::new(primary_key);
             let service = BucketKeyService::open(
                 StorageDomain::new("d").unwrap(),
-                Medium { bucket: primary.clone(), key: primary_key.clone() },
-                Medium { bucket: replica.clone(), key: Arc::new(replica_key) },
+                Medium { bucket: primary.clone(), keystore: primary_key.clone() },
+                Medium { bucket: replica.clone(), keystore: Arc::new(replica_key) },
                 &rtdb_effects::system::effects(),
             ).await.unwrap();
             Self { service, primary, replica, primary_key }
@@ -780,7 +744,7 @@ mod tests {
         assert!(media.service.create(next).await.is_err());
         assert_eq!(media.service.state(next).await.unwrap(), GenerationState::Absent);
         let reader = RegionalGenerations::open(
-            StorageDomain::new("d").unwrap(), Medium { bucket: media.primary.clone(), key: media.primary_key.clone() },
+            StorageDomain::new("d").unwrap(), Medium { bucket: media.primary.clone(), keystore: media.primary_key.clone() },
             &rtdb_effects::system::effects(),
         );
         assert!(matches!(reader.derived_key(GENERATION, b"purpose", b"binding").await, Err(KeyFailure::Unavailable(_))));
@@ -793,9 +757,9 @@ mod tests {
     #[tokio::test]
     async fn destruction_on_another_service_takes_effect_when_the_master_lease_ends() {
         let domain = StorageDomain::new("d").unwrap();
-        let (primary_key, replica_key) = MemoryDomainKey::pair("k", "eu-north-1", "eu-west-1", rtdb_effects::system::entropy()).unwrap();
-        let primary = Medium { bucket: Arc::new(MemoryBucket::new("eu-north-1")), key: Arc::new(primary_key) };
-        let replica = Medium { bucket: Arc::new(MemoryBucket::new("eu-west-1")), key: Arc::new(replica_key) };
+        let (primary_key, replica_key) = MemoryKeystore::pair("k", "eu-north-1", "eu-west-1", rtdb_effects::system::entropy()).unwrap();
+        let primary = Medium { bucket: Arc::new(MemoryBucket::new("eu-north-1")), keystore: Arc::new(primary_key) };
+        let replica = Medium { bucket: Arc::new(MemoryBucket::new("eu-west-1")), keystore: Arc::new(replica_key) };
         let writer = BucketKeyService::open(domain.clone(), primary.clone(), replica.clone(), &rtdb_effects::system::effects()).await.unwrap();
         let mut reader = BucketKeyService::open(domain, replica, primary, &rtdb_effects::system::effects()).await.unwrap();
         let clock = Arc::new(crate::memory::ManualLeaseClock::default());

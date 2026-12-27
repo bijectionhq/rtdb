@@ -7,9 +7,8 @@ use aws_sdk_kms::{
     primitives::Blob,
     types::{KeyMetadata, KeySpec, KeyState, KeyUsageType},
 };
-use rtdb_keys::bucket::{DomainKey, EncryptionContext, KeyPosture};
+use rtdb_keys::{DataKey, KeyFailure, data_key, keystore::{KeyPosture, Keystore, WrapContext}};
 use rtdb_value::error::{Anomaly, Code, Result};
-use zeroize::Zeroizing;
 
 use crate::acts;
 
@@ -40,13 +39,13 @@ fn posture_of(metadata: &KeyMetadata) -> KeyPosture {
     }
 }
 
-/// One region's replica of a storage domain's multi-Region KMS key.
-pub struct KmsDomainKey {
+/// A keystore over one region's replica of a storage domain's multi-Region KMS key.
+pub struct KmsKeystore {
     client: aws_sdk_kms::Client,
     key_arn: String,
 }
 
-impl KmsDomainKey {
+impl KmsKeystore {
     /// `client` must be configured for the region `key_arn` names.
     pub fn new(client: aws_sdk_kms::Client, key_arn: impl rtdb_value::error::Wording) -> Self {
         Self {
@@ -55,7 +54,7 @@ impl KmsDomainKey {
         }
     }
 
-    fn context(context: &EncryptionContext) -> HashMap<String, String> {
+    fn context(context: &WrapContext) -> HashMap<String, String> {
         context
             .iter()
             .map(|(key, value)| ((*key).to_owned(), value.clone()))
@@ -64,7 +63,7 @@ impl KmsDomainKey {
 }
 
 #[async_trait]
-impl DomainKey for KmsDomainKey {
+impl Keystore for KmsKeystore {
     async fn posture(&self) -> Result<KeyPosture> {
         let output = acts::describe_key(&self.client)
             .key_id(&self.key_arn)
@@ -77,10 +76,10 @@ impl DomainKey for KmsDomainKey {
             .ok_or_else(|| Anomaly::from_code(crate::errors::DOMAIN_KEY_ANSWER, "KMS described no key metadata"))
     }
 
-    async fn encrypt(&self, plaintext: &[u8], context: &EncryptionContext) -> Result<Vec<u8>> {
+    async fn wrap(&self, key: &DataKey, context: &WrapContext) -> Result<Vec<u8>> {
         let output = acts::encrypt(&self.client)
             .key_id(&self.key_arn)
-            .plaintext(Blob::new(plaintext.to_vec()))
+            .plaintext(Blob::new(key.to_vec()))
             .set_encryption_context(Some(Self::context(context)))
             .send()
             .await
@@ -91,21 +90,17 @@ impl DomainKey for KmsDomainKey {
             .ok_or_else(|| Anomaly::from_code(crate::errors::DOMAIN_KEY_ANSWER, "KMS returned no ciphertext"))
     }
 
-    async fn decrypt(
-        &self,
-        ciphertext: &[u8],
-        context: &EncryptionContext,
-    ) -> Result<Zeroizing<Vec<u8>>> {
+    async fn unwrap(&self, wrapped: &[u8], context: &WrapContext) -> std::result::Result<DataKey, KeyFailure> {
         let output = acts::decrypt(&self.client)
             .key_id(&self.key_arn)
-            .ciphertext_blob(Blob::new(ciphertext.to_vec()))
+            .ciphertext_blob(Blob::new(wrapped.to_vec()))
             .set_encryption_context(Some(Self::context(context)))
             .send()
             .await
-            .map_err(|error| unavailable(crate::errors::DOMAIN_KEY, error))?;
-        output
-            .plaintext()
-            .map(|blob| Zeroizing::new(blob.as_ref().to_vec()))
-            .ok_or_else(|| Anomaly::from_code(crate::errors::DOMAIN_KEY_ANSWER, "KMS returned no plaintext"))
+            .map_err(|error| KeyFailure::Unavailable(unavailable(crate::errors::DOMAIN_KEY, error)))?;
+        let plaintext = output.plaintext().ok_or_else(|| {
+            KeyFailure::Unavailable(Anomaly::from_code(crate::errors::DOMAIN_KEY_ANSWER, "KMS returned no plaintext"))
+        })?;
+        data_key(plaintext.as_ref())
     }
 }

@@ -214,6 +214,17 @@ pub(crate) fn wrap_with_key(master: &DataKey, key: &DataKey, context: &[u8], ent
         .into_bytes().to_vec())
 }
 
+/// The key that an unwrapped record holds. Bytes of any other length are no key.
+pub fn data_key(bytes: &[u8]) -> std::result::Result<DataKey, KeyFailure> {
+    let mut key = DataKey::new([0; 32]);
+    if !service_step::fill_key(bytes, &mut key) {
+        return Err(KeyFailure::InvalidEnvelope(
+            Anomaly::from_code(crate::errors::KEY_OBJECT, "A wrapped data key must contain 32 bytes"),
+        ));
+    }
+    Ok(key)
+}
+
 pub(crate) fn unwrap_wrapped_key(
     master: &DataKey,
     wrapped: &[u8],
@@ -223,13 +234,7 @@ pub(crate) fn unwrap_wrapped_key(
     let binding = Binding::new("rtdb/keys/wrapped-data-key/v1").with_part(context);
     let sealed = Sealed::from_bytes(wrapped.to_vec());
     let bytes = Record::open(&master, &binding, &sealed).map_err(KeyFailure::InvalidEnvelope)?;
-    let mut key = DataKey::new([0; 32]);
-    if !service_step::fill_key(bytes.as_slice(), &mut key) {
-        return Err(KeyFailure::InvalidEnvelope(
-            Anomaly::from_code(crate::errors::KEY_OBJECT, "A wrapped data key must contain 32 bytes"),
-        ));
-    }
-    Ok(key)
+    data_key(bytes.as_slice())
 }
 
 /// Records under an erased generation are unreadable under the current view.

@@ -18,7 +18,6 @@ pub mod database_secret;
 pub mod family_head;
 #[cfg(any(test, feature = "test-support"))]
 pub mod faulty;
-pub use family_head::recovery::Generation;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod key_state;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -28,6 +27,7 @@ mod kek_run;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod lease_run;
 pub mod keyrings;
+pub mod keystore;
 pub mod lineage;
 pub mod memory;
 pub mod names;
@@ -36,13 +36,14 @@ pub mod service;
 pub mod tokens;
 
 pub use bucket::{
-    BucketKeyService, BucketPosture, DomainKey, KeyBucket, KeyPosture, Medium, RegionalGenerations, StorageDomain,
+    BucketKeyService, BucketPosture, KeyBucket, Medium, RegionalGenerations, StorageDomain,
 };
 #[cfg(any(test, feature = "test-support"))]
 pub use faulty::FaultyKeyService;
 pub use service::{
     GenerationState, KeyFailure, KeyRetirement, KeyService,
-    Qualification, ServiceId, DataKey, random_key, record_key_failure,
+    Qualification, ServiceId, DataKey, data_key, random_key, record_key_failure,
 };
+pub use keystore::{KeyPosture, Keystore, WrapContext};
 
 pub mod errors;

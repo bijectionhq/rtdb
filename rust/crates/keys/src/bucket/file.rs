@@ -33,10 +33,10 @@ use super::{DomainMaterial, bind};
 mod file_step;
 
 use super::{
-    BucketKeyService, BucketPosture, DomainKey, EncryptionContext, KeyBucket, KeyPosture, Medium,
+    BucketKeyService, BucketPosture, KeyBucket, KeyPosture, Keystore, Medium, WrapContext,
     StorageDomain,
 };
-use crate::{DataKey, random_key, service::Qualification};
+use crate::{DataKey, KeyFailure, data_key, random_key, service::Qualification};
 use bijection_effects::{Entropy, Monotonic, run_offloaded};
 use logkeeper_durable::{Disk, SyncPolicy, Synced, sync_directory};
 
@@ -61,7 +61,7 @@ impl BucketKeyService {
             let medium = |directory: &str, region: &str| -> Result<Medium> {
                 Ok(Medium {
                     bucket: Arc::new(FileBucket::open(root.join(directory), region, runtime.clone())?),
-                    key: Arc::new(FileDomainKey::open(&key, region, entropy.clone())?),
+                    keystore: Arc::new(FileKeystore::open(&key, region, entropy.clone())?),
                 })
             };
             Ok((medium("primary", PRIMARY_REGION)?, medium("replica", REPLICA_REGION)?))
@@ -135,16 +135,16 @@ impl KeyBucket for FileBucket {
     }
 }
 
-/// The domain key as a local 32-byte file. Every region label opened on the
+/// A keystore whose domain key is a local 32-byte file. Every region label opened on the
 /// same file shares its material, as a multi-Region KMS key does.
-pub struct FileDomainKey {
+pub struct FileKeystore {
     entropy: Arc<dyn Entropy>,
     key_id: String,
     region: String,
     material: KeyMaterial<DomainMaterial>,
 }
 
-impl FileDomainKey {
+impl FileKeystore {
     /// Reads the key file, or creates it with mode 0600 if absent. Refuses a
     /// file of the wrong size or, on Unix, one readable by group or others.
     pub fn open(path: &Path, region: impl Into<String>, entropy: Arc<dyn Entropy>) -> Result<Self> {
@@ -164,7 +164,7 @@ impl FileDomainKey {
 }
 
 #[async_trait]
-impl DomainKey for FileDomainKey {
+impl Keystore for FileKeystore {
     async fn posture(&self) -> Result<KeyPosture> {
         Ok(KeyPosture {
             key_id: self.key_id.clone(),
@@ -175,17 +175,15 @@ impl DomainKey for FileDomainKey {
         })
     }
 
-    async fn encrypt(&self, plaintext: &[u8], context: &EncryptionContext) -> Result<Vec<u8>> {
-        Ok(Record::seal(&self.material, &bind(FILE_KMS, context), NonceMode::Random(self.entropy.as_ref()), plaintext)?
+    async fn wrap(&self, key: &DataKey, context: &WrapContext) -> Result<Vec<u8>> {
+        Ok(Record::seal(&self.material, &bind(FILE_KMS, context), NonceMode::Random(self.entropy.as_ref()), key.as_slice())?
             .into_bytes().to_vec())
     }
 
-    async fn decrypt(
-        &self,
-        ciphertext: &[u8],
-        context: &EncryptionContext,
-    ) -> Result<Zeroizing<Vec<u8>>> {
-        Record::open(&self.material, &bind(FILE_KMS, context), &Sealed::from_bytes(ciphertext.to_vec()))
+    async fn unwrap(&self, wrapped: &[u8], context: &WrapContext) -> std::result::Result<DataKey, KeyFailure> {
+        let opened = Record::open(&self.material, &bind(FILE_KMS, context), &Sealed::from_bytes(wrapped.to_vec()))
+            .map_err(KeyFailure::Unavailable)?;
+        data_key(opened.as_slice())
     }
 }
 
