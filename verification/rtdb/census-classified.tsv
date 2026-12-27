@@ -24945,6 +24945,7 @@ rust/crates/log/src/seat.rs	demand_database	shell	thin adapter delegating to log
 rust/crates/log/src/seat.rs	drop	shell	turn::leaves_nothing decides; thin structural adapter
 rust/crates/log/src/seat.rs	empty_predecessor	shell	Applies empty_link and Logkeeper chain-base equality before projecting the segment or checkpoint predecessor.
 rust/crates/log/src/seat.rs	fence_seen	shell	turn::standing, selection::select, selection::prior_roll decides; thin structural adapter
+rust/crates/log/src/seat.rs	finish_roll	shell	Installs the writer returned by reseal through the bound or unbound port, or restores the failed capability and records its loss.
 rust/crates/log/src/seat.rs	floor	shell	selection::prior_roll, selection::between decides; thin structural adapter
 rust/crates/log/src/seat.rs	forget	shell	turn::dropped_prefix decides; thin structural adapter
 rust/crates/log/src/seat.rs	from	shell	thin adapter delegating to log contract or runtime primitives
@@ -24995,10 +24996,12 @@ rust/crates/log/src/seat.rs	propose_witness_ceiling	shell	thin predicate/accesso
 rust/crates/log/src/seat.rs	proposes_no_ceiling	shell	thin predicate/accessor over log state
 rust/crates/log/src/seat.rs	publish_resumed_stand	shell	turn::after_reseal decides; thin structural adapter
 rust/crates/log/src/seat.rs	publish_rolled_stand	shell	turn::dropped_prefix decides; thin structural adapter
+rust/crates/log/src/seat.rs	query_answer	shell	Projects keeper replies and refusals into classify_unfenced_query and maps its verdict to Asked.
 rust/crates/log/src/seat.rs	reading	shell	thin adapter delegating to log contract or runtime primitives
 rust/crates/log/src/seat.rs	ready	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/seat.rs	recover_append	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/seat.rs	recover_via_head	shell	seat_step::live_resumption_valid decides; thin async I/O shell over log ports
+rust/crates/log/src/seat.rs	recover_via_reseal	shell	Keeps votes before reseal and follows after_reseal through retry_reseal or recovery from the scoped head.
 rust/crates/log/src/seat.rs	register_rolled_segment	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/seat.rs	register_segment	shell	turn::registered decides; thin async I/O shell over log ports
 rust/crates/log/src/seat.rs	release_hold	shell	thin adapter delegating to log contract or runtime primitives
@@ -25009,9 +25012,12 @@ rust/crates/log/src/seat.rs	reseal	shell	thin structural dispatch over log state
 rust/crates/log/src/seat.rs	reseal_forced	shell	turn::must_leave decides; thin structural adapter
 rust/crates/log/src/seat.rs	resumed	shell	thin adapter delegating to log contract or runtime primitives
 rust/crates/log/src/seat.rs	retained_claims	shell	turn::standing, selection::select, selection::prior_roll decides; thin structural adapter
+rust/crates/log/src/seat.rs	retry_reseal	shell	Executes the pause, head read handoff or terminal error selected by after_reseal and marks a terminal fence before observing the failure.
 rust/crates/log/src/seat.rs	rewrite_pending	shell	thin structural dispatch over log state and verified helpers
 rust/crates/log/src/seat.rs	roll	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/seat.rs	roll_claims	shell	Checks standing and the cell fence before passing the retained count and settlement binding to leaves_claims_unsettled.
 rust/crates/log/src/seat.rs	roll_due	shell	thin log engine shell
+rust/crates/log/src/seat.rs	roll_from	shell	Drains sends under the exclusive lock, checks prior_roll or roll_claims, reseals and disarms the guard on roll_concluded.
 rust/crates/log/src/seat.rs	roll_onward	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/seat.rs	rolled_end	shell	selection::between, turn::tenure_holds decides; thin structural adapter
 rust/crates/log/src/seat.rs	same_opening	shell	thin predicate/accessor over log state
@@ -25037,6 +25043,7 @@ rust/crates/log/src/seat.rs	standing	shell	turn::standing, selection::select, se
 rust/crates/log/src/seat.rs	store_votes	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/seat.rs	tenure_signer	shell	thin adapter delegating to log contract or runtime primitives
 rust/crates/log/src/seat.rs	truncate_pending	shell	thin structural dispatch over log state and verified helpers
+rust/crates/log/src/seat.rs	unfenced	shell	Samples the stand before querying and gives the reply and the later fence observation to authority::unfenced.
 rust/crates/log/src/seat.rs	unknown_seen	shell	turn::standing, selection::select, selection::prior_roll decides; thin structural adapter
 rust/crates/log/src/seat.rs	verify_loss_link	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/seat.rs	wait_for_pipeline_room	shell	thin async I/O shell delegating to head, segment, or keeper ports

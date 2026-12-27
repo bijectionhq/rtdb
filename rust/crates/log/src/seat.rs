@@ -1225,11 +1225,7 @@ impl Seat {
         let stand = self.stand();
         if stand.fence_seen() { return Ok(false); }
         let answer = reads.query(&stand.segment).await;
-        let asked = match &answer {
-            Ok(query) if !query.fenced => Asked::Open,
-            Ok(_) | Err(Refusal::Fenced) => Asked::Fenced,
-            Err(_) => Asked::Silent,
-        };
+        let asked = Self::query_answer(&answer);
         match unfenced(asked, stand.fence_seen()) {
             Unfenced::Yes => Ok(true),
             Unfenced::Over => {
@@ -1238,6 +1234,19 @@ impl Seat {
             }
             Unfenced::No => Ok(false),
             Unfenced::Unknown => answer.map(|_| false),
+        }
+    }
+
+    fn query_answer(answer: &ReadResult<logkeeper_contract::Query>) -> Asked {
+        use crate::seat_step::{QueryClass, classify_unfenced_query};
+        let class = match answer {
+            Ok(query) => classify_unfenced_query(true, query.fenced, false),
+            Err(error) => classify_unfenced_query(false, false, matches!(error, Refusal::Fenced)),
+        };
+        match class {
+            QueryClass::Open => Asked::Open,
+            QueryClass::Fenced => Asked::Fenced,
+            QueryClass::Silent => Asked::Silent,
         }
     }
 
@@ -1321,19 +1330,7 @@ impl Seat {
         if stand.segment.id != from {
             return stand.prior_roll(from).map_err(RecoveryError::Write);
         }
-        match stand.standing(false) {
-            Standing::Open => {}
-            Standing::Fenced => return Err(Refusal::Fenced.into()),
-            Standing::Doubtful => return Err(WriteError::unknown(UnknownCause::Append).into()),
-        }
-        if let Some(authority) = &self.cell_write_fence {
-            observed(&stand, admitted_by_cell(authority.as_ref(), &stand.segment).await)?;
-        }
-        let claims = stand.retained_claims();
-        let origin = self.settlement_origin.get();
-        if seat_w32_step::leaves_claims_unsettled(origin.is_some(), claims.len()) {
-            return Err(Refusal::Busy.into());
-        }
+        let (claims, origin) = self.roll_claims(&stand).await?;
         self.store_votes(&stand).await;
         let writer = held.take().ok_or(WriteError::Definite(Refusal::Fenced))?;
         let mut guard = RollGuard(Some((&stand, &claims)));
@@ -1341,10 +1338,40 @@ impl Seat {
             Some((log, _)) => log.reseal(writer, checkpoint).await,
             None => writer.reseal(checkpoint.map(RootedCheckpoint::into_checkpoint)).await,
         };
-        let result = match resealed {
+        let result = self.finish_roll(&mut held, &stand, &claims, origin, resealed).await;
+        if seat_w32_step::roll_concluded(held.is_some(), stand.fence_seen()) {
+            guard.0 = None;
+        }
+        result
+    }
+
+    async fn roll_claims(
+        &self, stand: &Stand,
+    ) -> Result<(Vec<RetainedClaim>, Option<&(DatabaseLog, u64)>), RecoveryError> {
+        match stand.standing(false) {
+            Standing::Open => {}
+            Standing::Fenced => return Err(Refusal::Fenced.into()),
+            Standing::Doubtful => return Err(WriteError::unknown(UnknownCause::Append).into()),
+        }
+        if let Some(authority) = &self.cell_write_fence {
+            observed(stand, admitted_by_cell(authority.as_ref(), &stand.segment).await)?;
+        }
+        let claims = stand.retained_claims();
+        let origin = self.settlement_origin.get();
+        if seat_w32_step::leaves_claims_unsettled(origin.is_some(), claims.len()) {
+            return Err(Refusal::Busy.into());
+        }
+        Ok((claims, origin))
+    }
+
+    async fn finish_roll(
+        &self, held: &mut Option<Box<dyn Writer>>, stand: &Stand, claims: &[RetainedClaim],
+        origin: Option<&(DatabaseLog, u64)>, resealed: Result<Box<dyn Writer>, logkeeper_contract::ResealFailed>,
+    ) -> Result<Lsn, RecoveryError> {
+        match resealed {
             Ok(fresh) => match origin {
-                Some((log, epoch)) => self.install_settled(log, *epoch, &mut held, &stand, fresh, &claims).await,
-                None => self.install_rolled(&mut held, &stand, fresh, Vec::new(), None).await.map_err(RecoveryError::Write),
+                Some((log, epoch)) => self.install_settled(log, *epoch, held, stand, fresh, claims).await,
+                None => self.install_rolled(held, stand, fresh, Vec::new(), None).await.map_err(RecoveryError::Write),
             },
             Err(failed) => {
                 *held = failed.writer;
@@ -1354,11 +1381,7 @@ impl Seat {
                 }
                 self.observed(Err(failed.error)).map_err(RecoveryError::Write)
             }
-        };
-        if seat_w32_step::roll_concluded(held.is_some(), stand.fence_seen()) {
-            guard.0 = None;
         }
-        result
     }
 
     /// SL′: settles the unacknowledged appends of `from`, live first ([`Self::settle_live`]): when a quorum holds every
@@ -1422,20 +1445,30 @@ impl Seat {
                 }
                 Err(failed) => {
                     *held = failed.writer;
-                    match turn::after_reseal(answer_of(&failed.error), held.is_some()) {
-                        Onward::Again => self.pause_or_observed(log, stand, &mut backoff, failed.error).await?,
-                        Onward::ReadHead => break,
-                        Onward::Stop => return observed(&stand, Err(failed.error)).map_err(RecoveryError::Write),
-                        Onward::StopFenced => {
-                            stand.mark_fenced();
-                            return observed(&stand, Err(failed.error)).map_err(RecoveryError::Write);
-                        }
-                    }
+                    let onward = turn::after_reseal(answer_of(&failed.error), held.is_some());
+                    if !self.retry_reseal(log, stand, &mut backoff, failed.error, onward).await? { break; }
                 }
             }
         }
         log.scoped_heads().ok_or(Refusal::Fenced)?;
         self.recover_via_head(log, held, stand, epoch, from, claims).await
+    }
+
+    async fn retry_reseal(
+        &self, log: &DatabaseLog, stand: &Stand, backoff: &mut crate::retry::Backoff, error: WriteError, onward: Onward,
+    ) -> Result<bool, RecoveryError> {
+        match onward {
+            Onward::Again => {
+                self.pause_or_observed(log, stand, backoff, error).await?;
+                Ok(true)
+            }
+            Onward::ReadHead => Ok(false),
+            Onward::Stop => observed(stand, Err(error)).map_err(RecoveryError::Write),
+            Onward::StopFenced => {
+                stand.mark_fenced();
+                observed(stand, Err(error)).map_err(RecoveryError::Write)
+            }
+        }
     }
 
     fn select_recovery_head(
