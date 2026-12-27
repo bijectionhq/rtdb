@@ -762,16 +762,16 @@ class TransactionShellTests(ShellCase):
         ):
             self.check_rejected_replacements("held-image-erasure", law, original, (mutant,))
 
-    def test_embedded_retained_hold_capture_seeks_only_selected_unit_postings(self):
-        law = "embedded retained hold capture seeks only the selected unit posting prefixes"
-        for original, mutant in (
-            ("Self::hold_state_tables(&state, digests, units, closed,",
-             "Self::hold_state_tables(&state, closed.clone(), units, closed,"),
-            ("self.unit_row_keys(units).into_iter().filter_map(move |key| self.rows.get(&key))",
-             "self.rows.values()"),
-            ("for event in table.unit_events(&digests)", "for event in table.rows.values().flatten()"),
-            ("self.unit_keys.range(unit.0.to_vec()..).take_while(move |key| key.starts_with(&unit.0))",
-             "self.unit_keys.range(unit.0.to_vec()..).take_while(move |_| true)"),
+    def test_embedded_purge_checks_unit_postings_and_event_membership(self):
+        for law, original, mutant in (
+            ("embedded purge visits the selected unit prefixes and checks actual event membership",
+             'self.unit_keys.range(unit.0.to_vec()..).take_while(move |key| key.starts_with(&unit.0))', 'self.unit_keys.range(unit.0.to_vec()..)'),
+            ("embedded purge visits the selected unit prefixes and checks actual event membership",
+             'self.unit_row_keys(units).into_iter().filter_map(move |key| self.rows.get(&key))', 'self.rows.values()'),
+            ("embedded purge visits the selected unit prefixes and checks actual event membership",
+             'self.unit_events(units).filter(move |event| event.erased(units))', 'self.unit_events(units)'),
+            ("embedded purge visits the selected unit prefixes and checks actual event membership",
+             'for key in table.unit_row_keys(units) {', 'for key in table.rows.keys().cloned() {'),
         ):
             self.check_rejected_replacements("held-image-erasure", law, original, (mutant,))
 
@@ -1689,10 +1689,16 @@ class TransactionShellTests(ShellCase):
              ""),
             ("LW replay requires the exact recorded anchor-owner verdict",
              "if recorded != expected { return Err(invalid_record()); }", "if false { return Err(invalid_record()); }"),
-            ("LW embedded shares exact probe admission before recording evidence",
-             "check_probe_batch(bindings, &results).map_err(|_| Refusal::EvidenceUnavailable)?;", ""),
-            ("LW embedded proves linked membership and checks labels before reading the exact retained point",
-             "!visibility.admits_write_label(&binding.place)", "false"),
+            ("embedded unit evidence follows the requested postings and excludes masked versions",
+             'data.posted_keys(&rtdb_typed_engine::seek::unit_entries(unit))', 'BTreeSet::new()'),
+            ("embedded unit evidence follows the requested postings and excludes masked versions",
+             'units.extend(events.iter().filter(|event| !event.erased(erased))', 'units.extend(events.iter()'),
+            ("embedded unit evidence follows the requested postings and excludes masked versions",
+             '!carried.is_disjoint(requested)', 'true'),
+            ("embedded erasure reaches exactly retained members whose lineage includes the issuer",
+             'purge_step::history_retained(member.lease.strong_count())\n            && self.lineage(**id)', 'true\n            && self.lineage(**id)'),
+            ("embedded erasure reaches exactly retained members whose lineage includes the issuer",
+             'self.lineage(**id).any(|(ancestor, _)| ancestor == issuer)', 'true'),
         ):
             self.check_rejected_replacements("unit-lineage-attach", law, original, (mutant,))
 
@@ -5515,10 +5521,12 @@ class TransactionShellTests(ShellCase):
              "after.generation_floors().purged()"),
             ("a write below its current generation floor never commits",
              "publication.map(|live| live.0), units", "None, units"),
-            ("embedded adjudication checks the same generation evidence at its ordered time",
-             "lease.and_then(|lease| lease.at(time))", "None"),
-            ("embedded adjudication checks the same generation evidence at its ordered time",
-             "&view, visibility, admitted, at.lower, |request|", "&view, visibility, admitted, time, |request|"),
+            ("embedded adjudication carries the ordered timestamp and witnessed lower bound through both settlement paths",
+             '&view, visibility, admitted, at.lower, |request|', '&view, visibility, admitted, time, |request|'),
+            ("embedded adjudication carries the ordered timestamp and witnessed lower bound through both settlement paths",
+             'previous && time.0 <= previous', 'previous && time.0 < previous'),
+            ("embedded adjudication carries the ordered timestamp and witnessed lower bound through both settlement paths",
+             'self.check_pin_fence(&principal, &request.retry_key, request.within)?;', ''),
             ("the ordered generation decision uses a live clock observation",
              "request.publication_live_until().map(|t| t.0), request.has_generation_lease()", "request.publication_live_until().map(|t| t.0), false"),
         ):

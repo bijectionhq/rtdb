@@ -468,6 +468,14 @@ The place-census rules keep both checks.
 After fc67ca8a07e, point reads no longer report copy-on-erase custody.
 The read-reply-edep rules check the retained state and mask, both refusal reports, and the independent custody_at maximum.
 
+## Embedded family and erasure checks
+
+The transition to opaque scope keys in 1792720c188 removed binding proposals, descendant probes and generation leases from embedded adjudication.
+The remaining checks follow the admitted clock and lower bound, mask, requested unit versions and retained descendants.
+After fc67ca8a07e, purge still seeks the selected posting prefixes and filters events by membership, without collecting held copies.
+Filtered fork reservations left in fed3e8e9556.
+The direct fork route checks the child and registers its birth against the retained parent cut.
+
 ## Size of a reviewed shell
 
 `shell_gate.py` checks the source patterns that `shells/*.json` requires or forbids.

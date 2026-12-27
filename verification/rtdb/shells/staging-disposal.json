@@ -1,9 +1,11 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/typed-memory/src/memory/family/transition.rs"],
+      "paths": [
+        "rust/crates/typed-memory/src/memory/family/transition.rs"
+      ],
       "require": {
-        "discard checks the actual fork child and preserves an attached route": "ForkReservation::Born\\(child\\) => self\\.discard_born\\(id, child\\),\\s+\\}\\s+\\}\\s+fn discard_born\\(&mut self, id: Id, child: &mut MemoryDatabase\\) -> Result<Discard, Anomaly> \\{\\s+let attached = match self\\.route\\(id\\) \\{\\s+Some\\(MemberRoute::Reserved\\) => Some\\(false\\),\\s+Some\\(MemberRoute::Attached\\) => Some\\(true\\),\\s+Some\\(MemberRoute::Direct\\) \\| None => None,\\s+\\};\\s+match transition_step::born_discard\\(\\s+u128::from_be_bytes\\(id\\), u128::from_be_bytes\\(child\\.id\\), self\\.root\\(id\\)\\.map\\(u128::from_be_bytes\\), attached,\\s+\\) \\{\\s+BornDiscard::WrongChild => Err\\(invalid\\(\"[^\"]+\"\\)\\),\\s+BornDiscard::NoReservation => Err\\(invalid\\(\"[^\"]+\"\\)\\),\\s+BornDiscard::KeepAttached => Ok\\(Discard::AttachSelected\\),\\s+BornDiscard::End => \\{\\s+self\\.retire_member\\(child\\)\\?;\\s+Ok\\(Discard::Ended\\)\\s+\\}\\s+\\}\\s+\\}"
+        "embedded fork publication registers the checked child at the retained parent cut": "let ForkOrder \\{ child, feed_key \\} = order;\\s+self\\.require_published\\(parent\\.id\\)\\?;\\s+self\\.check_member\\(parent\\)\\?;\\s+self\\.check_child\\(child\\.id\\)\\?;\\s+self\\.check_turn\\(\\)\\?;\\s+let source = FamilyCut \\{ database: parent\\.id, position: at, time: parent\\.retained\\(at\\)\\?\\.time \\};\\s+let db = \\{\\s+let mut family = parent\\.erasures\\.lock\\(\\)\\.expect\\(\"memory erase ledger\"\\);\\s+parent\\.fork_with_birth_locked\\(child\\.id, at, child\\.token_key, &mut family, now\\)\\?\\s+\\};\\s+self\\.begin\\(\\)\\?\\.register\\(&db, Birth::Fork \\{ source, feed_key \\}\\)\\?;"
       }
     },
     {
