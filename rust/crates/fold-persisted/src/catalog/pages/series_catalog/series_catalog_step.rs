@@ -96,3 +96,36 @@ pub(super) fn prefix_mask(depth: u16, index: u16) -> u8 {
 pub(super) fn resident_bytes(empty: bool, charge: usize) -> usize {
     if empty { 0 } else { charge }
 }
+
+/// A short part may terminate either a record or a value directory.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> last || length == width,
+))]
+pub(super) fn accepts_part(last: bool, length: usize, width: usize) -> bool {
+    last || matches!(after_chunk(true, 0, length, width), Some(true))
+}
+
+/// The first part already owns its buffer. Reserve full interior parts and the actual tail.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out as int == if middle * width + tail > usize::MAX { usize::MAX as int } else { middle * width + tail },
+))]
+pub(super) fn overflow_room(middle: usize, width: usize, tail: usize) -> usize {
+    held_with(middle.saturating_mul(width), tail)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out as int == if 2 * bytes > usize::MAX { usize::MAX as int } else { 2 * bytes },
+))]
+pub(super) fn patch_charge(bytes: usize) -> usize {
+    held_with(bytes, bytes)
+}
+
+/// Only resident bytes carry forward. The current scratch space must also fit at this step.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.0 as int == if prior + resident > usize::MAX { usize::MAX as int } else { prior + resident },
+    out.1 as int == if prior + resident + scratch > usize::MAX { usize::MAX as int } else { prior + resident + scratch },
+))]
+pub(super) fn read_charge(prior: usize, resident: usize, scratch: usize) -> (usize, usize) {
+    let held = held_with(prior, resident);
+    (held, held_with(held, scratch))
+}

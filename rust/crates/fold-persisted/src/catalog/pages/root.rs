@@ -613,7 +613,7 @@ impl BoundedCatalog {
     }
 
     fn series_budget(&self) -> &Arc<rtdb_budget::memory::MemoryBudget> {
-        self.store.memory.as_ref().map_or(&self.cache.reads, |memory| memory.series_budget())
+        root_step::series_memory(self.store.memory.as_ref().map(|memory| memory.series_budget()), &self.cache.reads)
     }
 
     pub async fn localize_fork_pages(&self) -> Result<Self> {

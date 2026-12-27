@@ -30,6 +30,10 @@
     "proof::join_read_step::ends_answer": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
     "proof::join_read_step::directed": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
     "proof::join_read_step::is_over_account": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
+    "proof::series_catalog_step::read_charge": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+    "proof::series_catalog_step::patch_charge": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+    "proof::series_catalog_step::overflow_room": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+    "proof::series_catalog_step::accepts_part": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
     "proof::series_catalog_step::resident_bytes": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
     "proof::series_catalog_step::is_filled": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
     "proof::series_catalog_step::exceeds_width": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
@@ -267,6 +271,74 @@
         {
           "file": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
           "function": "is_over_account",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fold-series-catalog-step-read-charge": {
+      "defect": "Checks scratch against the total before adding the current page.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+          "find": "(held, held_with(held, scratch))",
+          "replace": "(held, held_with(prior, scratch))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+          "function": "read_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fold-series-catalog-step-patch-charge": {
+      "defect": "Reserves one copy while the patch and output coexist.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+          "find": "    held_with(bytes, bytes)",
+          "replace": "    held_with(bytes, 0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+          "function": "patch_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fold-series-catalog-step-overflow-room": {
+      "defect": "Omits the last part from the assembled buffer.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+          "find": "held_with(middle.saturating_mul(width), tail)",
+          "replace": "middle.saturating_mul(width)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+          "function": "overflow_room",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fold-series-catalog-step-accepts-part": {
+      "defect": "Accepts a short interior part.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+          "find": "last || matches!(after_chunk(true, 0, length, width), Some(true))",
+          "replace": "last || matches!(after_chunk(true, 0, length, width), Some(_))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+          "function": "accepts_part",
           "category": "postcondition not satisfied"
         }
       ]

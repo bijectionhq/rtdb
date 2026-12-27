@@ -34220,6 +34220,7 @@
         "rtdb_fold_persisted::catalog::pages::root_step::schema_next_oid_or_max": "rust/crates/fold-persisted/src/catalog/pages/root_step.rs",
         "rtdb_fold_persisted::catalog::pages::root_step::schema_page_is_empty": "rust/crates/fold-persisted/src/catalog/pages/root_step.rs",
         "rtdb_fold_persisted::catalog::pages::root_step::schema_payload_step": "rust/crates/fold-persisted/src/catalog/pages/root_step.rs",
+        "rtdb_fold_persisted::catalog::pages::root_step::series_memory": "rust/crates/fold-persisted/src/catalog/pages/root_step.rs",
         "rtdb_fold_persisted::catalog::pages::root_step::shift_is_noop": "rust/crates/fold-persisted/src/catalog/pages/root_step.rs",
         "rtdb_fold_persisted::catalog::pages::root_step::shift_start_valid": "rust/crates/fold-persisted/src/catalog/pages/root_step.rs",
         "rtdb_fold_persisted::catalog::pages::section_sizes::section_sizes_w43_step::series_bytes": "rust/crates/fold-persisted/src/catalog/pages/section_sizes_w43_step.rs",
@@ -34240,6 +34241,7 @@
         "rtdb_fold_persisted::catalog::pages::series::series_w43_step::may_install": "rust/crates/fold-persisted/src/catalog/pages/series/series_w43_step.rs",
         "rtdb_fold_persisted::catalog::pages::series::series_w43_step::page_change": "rust/crates/fold-persisted/src/catalog/pages/series/series_w43_step.rs",
         "rtdb_fold_persisted::catalog::pages::series::series_w43_step::revision": "rust/crates/fold-persisted/src/catalog/pages/series/series_w43_step.rs",
+        "rtdb_fold_persisted::catalog::pages::series_catalog::series_catalog_step::accepts_part": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
         "rtdb_fold_persisted::catalog::pages::series_catalog::series_catalog_step::after_chunk": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
         "rtdb_fold_persisted::catalog::pages::series_catalog::series_catalog_step::exceeds_width": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
         "rtdb_fold_persisted::catalog::pages::series_catalog::series_catalog_step::held_with": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
@@ -34248,7 +34250,10 @@
         "rtdb_fold_persisted::catalog::pages::series_catalog::series_catalog_step::may_append_record": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
         "rtdb_fold_persisted::catalog::pages::series_catalog::series_catalog_step::may_open": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
         "rtdb_fold_persisted::catalog::pages::series_catalog::series_catalog_step::needs_level": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+        "rtdb_fold_persisted::catalog::pages::series_catalog::series_catalog_step::overflow_room": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+        "rtdb_fold_persisted::catalog::pages::series_catalog::series_catalog_step::patch_charge": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
         "rtdb_fold_persisted::catalog::pages::series_catalog::series_catalog_step::prefix_mask": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+        "rtdb_fold_persisted::catalog::pages::series_catalog::series_catalog_step::read_charge": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
         "rtdb_fold_persisted::catalog::pages::series_catalog::series_catalog_step::resident_bytes": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
         "rtdb_fold_persisted::catalog::pages::series_catalog::series_catalog_w43_step::bit": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_w43_step.rs",
         "rtdb_fold_persisted::catalog::pages::series_catalog::series_catalog_w43_step::branch_mask": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_w43_step.rs",
@@ -37048,6 +37053,12 @@
           "find": "else if requested { Compaction::InspectSeries }",
           "replace": "else if requested { Compaction::Keep }"
         },
+        "fold-root-step-series-memory": {
+          "function": "rtdb_fold_persisted::catalog::pages::root_step::series_memory",
+          "file": "rust/crates/fold-persisted/src/catalog/pages/root_step.rs",
+          "find": "Some(memory) => memory,\n        None => cache,",
+          "replace": "Some(_) => cache,\n        None => cache,"
+        },
         "fold-router-rows-step-phase-name": {
           "function": "rtdb_fold_persisted::router_rows::router_rows_step::phase_name",
           "file": "rust/crates/fold-persisted/src/router_rows/router_rows_step.rs",
@@ -37065,6 +37076,30 @@
           "file": "rust/crates/fold-persisted/src/catalog/pages/section_sizes/section_step.rs",
           "find": "RootSection::InstantSeries => \"instant_series\",",
           "replace": "RootSection::InstantSeries => \"text_counts\","
+        },
+        "fold-series-catalog-step-accepts-part": {
+          "function": "rtdb_fold_persisted::catalog::pages::series_catalog::series_catalog_step::accepts_part",
+          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+          "find": "last || matches!(after_chunk(true, 0, length, width), Some(true))",
+          "replace": "last || matches!(after_chunk(true, 0, length, width), Some(_))"
+        },
+        "fold-series-catalog-step-overflow-room": {
+          "function": "rtdb_fold_persisted::catalog::pages::series_catalog::series_catalog_step::overflow_room",
+          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+          "find": "held_with(middle.saturating_mul(width), tail)",
+          "replace": "middle.saturating_mul(width)"
+        },
+        "fold-series-catalog-step-patch-charge": {
+          "function": "rtdb_fold_persisted::catalog::pages::series_catalog::series_catalog_step::patch_charge",
+          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+          "find": "    held_with(bytes, bytes)",
+          "replace": "    held_with(bytes, 0)"
+        },
+        "fold-series-catalog-step-read-charge": {
+          "function": "rtdb_fold_persisted::catalog::pages::series_catalog::series_catalog_step::read_charge",
+          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+          "find": "(held, held_with(held, scratch))",
+          "replace": "(held, held_with(prior, scratch))"
         },
         "fold-series-catalog-step-resident-bytes": {
           "function": "rtdb_fold_persisted::catalog::pages::series_catalog::series_catalog_step::resident_bytes",

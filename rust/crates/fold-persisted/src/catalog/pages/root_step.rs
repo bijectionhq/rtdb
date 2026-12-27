@@ -210,3 +210,14 @@ mod tests {
         assert_eq!(super::schema_payload_step(Some(&[1, 2])), Some([1, 2].as_slice()));
     }
 }
+
+/// Use the node budget when opening a bounded head. Detached catalogs use the read cache.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match node { Some(memory) => memory, None => cache },
+))]
+pub(super) fn series_memory<'a, T>(node: Option<&'a T>, cache: &'a T) -> &'a T {
+    match node {
+        Some(memory) => memory,
+        None => cache,
+    }
+}

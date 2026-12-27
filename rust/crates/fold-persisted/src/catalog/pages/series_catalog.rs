@@ -274,7 +274,7 @@ impl SeriesCatalog {
     pub(super) fn localized(&self, root: &mut RootImage, values: &SeriesPages, budget: &Arc<MemoryBudget>) -> Result<Self> {
         // Rebuilding the radix keeps both the record patch and encoded pages
         // alive. Once built, each output page owns just its stored length.
-        let _patch = budget.reserve(self.held_bytes().saturating_mul(2))?;
+        let _patch = budget.reserve(step::patch_charge(self.held_bytes()))?;
         let mut next = Self::default().revised(root, self.index.clone(), values, values.ids().copied().collect())?;
         for (page, raw) in next.pending.clone().iter() {
             next.pending.insert(*page, Buffered::hold(raw.clone(), budget.reserve(raw.len())?));
@@ -357,7 +357,7 @@ impl SeriesCatalog {
             let raw = self.pending.get(&page).ok_or_else(|| corrupt("Unprepared series metadata shift"))?;
             // A shift replaces fixed-width child names and digests.
             let retained = budget.reserve(raw.len())?;
-            let _scratch = budget.reserve(raw.len().saturating_mul(2))?;
+            let _scratch = budget.reserve(step::patch_charge(raw.len()))?;
             let mut node = Node::open(page, raw)?;
             node.shift_children(&moved, &shift)?;
             let bytes = encode(&node)?;
@@ -416,8 +416,9 @@ impl Reader<'_> {
     // Only the current block needs its decode scratch. The index and wire
     // records accumulated so far must still fit when the next block opens.
     fn admit(&mut self, resident: usize, scratch: usize) -> Result<()> {
-        self.held = step::held_with(self.held, resident);
-        if let Some(memory) = &self.store.memory { memory.require(step::held_with(self.held, scratch), None)?; }
+        let (held, peak) = step::read_charge(self.held, resident, scratch);
+        self.held = held;
+        if let Some(memory) = &self.store.memory { memory.require(peak, None)?; }
         Ok(())
     }
 
@@ -457,14 +458,14 @@ impl Reader<'_> {
         let tail = self.open(last, BITS + 1).await?;
         match (&mut node, &tail) {
             (Node::Record(bytes), Node::Record(end)) if bytes.len() == CHUNK => {
-                let more = middle.len().saturating_mul(CHUNK).saturating_add(end.len());
+                let more = step::overflow_room(middle.len(), CHUNK, end.len());
                 self.admit(more, 0)?;
                 bytes.reserve_exact(more);
             }
             (Node::Value(id, length, count, pages), Node::Value(other, size, refs, end))
                 if (*id, *length, *count) == (*other, *size, *refs) && pages.len() == FANOUT =>
             {
-                let more = middle.len().saturating_mul(FANOUT).saturating_add(end.len());
+                let more = step::overflow_room(middle.len(), FANOUT, end.len());
                 self.admit(more.saturating_mul(std::mem::size_of::<PageRef>()), 0)?;
                 pages.reserve_exact(more);
             }
@@ -480,7 +481,7 @@ impl Reader<'_> {
     fn append_part(node: &mut Node, part: Node, last: bool) -> Result<()> {
         match (node, part) {
             (Node::Record(bytes), Node::Record(chunk)) if step::may_append_record(bytes.len(), CHUNK) => {
-                if !last && step::after_chunk(true, 0, chunk.len(), CHUNK) != Some(true) { return Err(corrupt("Short interior series chunk")); }
+                if !step::accepts_part(last, chunk.len(), CHUNK) { return Err(corrupt("Short interior series chunk")); }
                 bytes.extend(chunk);
             }
             (Node::Value(id, length, count, pages), Node::Value(other, size, refs, chunk))
@@ -488,7 +489,7 @@ impl Reader<'_> {
                     (*id, *length, *count) == (other, size, refs), pages.len(), chunk.len(), FANOUT,
                 ) =>
             {
-                if !last && step::after_chunk(true, 0, chunk.len(), FANOUT) != Some(true) { return Err(corrupt("Short interior value directory")); }
+                if !step::accepts_part(last, chunk.len(), FANOUT) { return Err(corrupt("Short interior value directory")); }
                 pages.extend(chunk);
             }
             _ => return Err(corrupt("Inconsistent series overflow pages")),
@@ -503,6 +504,14 @@ fn series_catalog_page_and_record_boundaries() {
     assert!(step::exceeds_width(WIDTH + 1, WIDTH));
     assert!(step::may_append_record(2 * CHUNK, CHUNK));
     assert!(!step::may_append_record(2 * CHUNK - 1, CHUNK));
+    assert!(step::accepts_part(true, 1, CHUNK));
+    assert!(!step::accepts_part(false, FANOUT - 1, FANOUT));
+    assert!(step::accepts_part(false, FANOUT, FANOUT));
+    assert_eq!(step::overflow_room(2, CHUNK, 7), 2 * CHUNK + 7);
+    assert_eq!(step::overflow_room(usize::MAX, FANOUT, 1), usize::MAX);
+    assert_eq!(step::patch_charge(usize::MAX / 2 + 1), usize::MAX);
+    assert_eq!(step::read_charge(10, 5, 3), (15, 18));
+    assert_eq!(step::read_charge(1, 2, usize::MAX), (3, usize::MAX));
 }
 
 #[test]
