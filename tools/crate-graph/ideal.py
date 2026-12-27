@@ -65,7 +65,7 @@ LOCAL_LOG_USES = {
 }
 # What the C library takes above Foundation: the embedded composition with its wire contract and policies, and the engine,
 # its database in memory, the session and the owner principal of its ephemeral database.
-FFI_USES = {'adapter-api', 'embedded', 'engine', 'engine-memory', 'session', 'trust', 'typed-memory'}
+FFI_USES = {'adapter-api', 'embedded', 'engine', 'engine-memory', 'session', 'trust'}
 # Crates of the Logkeeper repository that do not carry its name.
 LOGKEEPER_REPOSITORY = {'bijection-effects', 'bijection-primitives', 'dst-engine', 'fault-sites', 'keyhome'}
 LOWER_LAYERS = {

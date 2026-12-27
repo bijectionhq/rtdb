@@ -680,7 +680,7 @@ The host registers those measurements with the telemetry provider.
   No production build (the `rtdb` binary, `rtdb-ffi`, `rtdb-embedded`, `rtdb-identity-issuer`) enables a `sim`, `test-support`, `test-fixtures`, `buggify` or `deterministic` feature, nor depends on `logkeeper-testkit`, `rtdb-conformance`, `rtdb-testkit` or `rtdb-sim`.
   A bare `cargo build` at the root leaves out `rtdb-acceptance`, `rtdb-conformance` and the two simulation harnesses `rtdb-sim` and `rtdb-testkit` (`default-members`), whose dependencies would turn these features on for every crate that they share.
   `rtdb-embedded` declares `sim` and `test-support` for the tests of its consumers, and `tools/crate-graph/production_features.py` checks that nothing else in it reaches them.
-  Of the two process roots `rtdb` and `rtdb-ffi`, only `rtdb-ffi` may depend on `rtdb-embedded` and `rtdb-typed-memory`.
+  Of the two process roots `rtdb` and `rtdb-ffi`, only `rtdb-ffi` may depend on `rtdb-embedded`, and neither depends on `rtdb-typed-memory`.
 - `rtdb-host::meters` registers with `rtdb-telemetry` what the crates that the process assembles count of themselves.
 
 **Forbidden knowledge.** Keep database policy and reusable service implementations with their owning libraries, outside process assembly.
@@ -716,7 +716,7 @@ The host registers those measurements with the telemetry provider.
 - `rtdb-cli` takes only `rtdb-adapter-api`, `rtdb-cell-evidence`, `rtdb-deploy`, `rtdb-deploy-config`, `rtdb-effects`, `rtdb-host`, `rtdb-iam` and `rtdb-value`.
   It constructs the destruction record locally and reaches the cell through `rtdb_deploy::operator`.
 - `rtdb-host` and `rtdb-ffi` may use `rtdb-engine`, and `rtdb-ffi` alone `rtdb-engine-memory`.
-- `rtdb-ffi` takes above the passive bands only `rtdb-embedded`, `rtdb-adapter-api` and `rtdb-typed-memory` for its durable database, and `rtdb-engine`, `rtdb-engine-memory`, `rtdb-trust` and `rtdb-session` for its ephemeral one.
+- `rtdb-ffi` takes above the passive bands only `rtdb-embedded` and `rtdb-adapter-api` for its durable database, and `rtdb-engine`, `rtdb-engine-memory`, `rtdb-trust` and `rtdb-session` for its ephemeral one.
   It links no host, cell, account code, protocol server or network client, through any other crate either.
   `tools/crate-graph/ideal.py` holds `rtdb-ffi` and `rtdb-embedded` to their forbidden edges over everything that they link.
   No crate depends on it under any kind, because a C library is a leaf.

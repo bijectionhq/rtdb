@@ -276,11 +276,12 @@ class Architecture(unittest.TestCase):
         for name in sorted(ideal.MAP.keys() - {'rtdb-ffi'}):
             for kind in ('normal', 'build', 'dev'):
                 self.assertFalse(ideal.permits(name, 'rtdb-ffi', kind), f'{kind} {name} -> rtdb-ffi')
-        for name in ('embedded', 'adapter-api', 'typed-memory', 'engine', 'engine-memory', 'session', 'trust', 'value'):
+        for name in ('embedded', 'adapter-api', 'engine', 'engine-memory', 'session', 'trust', 'value'):
             self.assertTrue(ideal.permits('rtdb-ffi', f'rtdb-{name}', 'normal'), name)
         self.assertTrue(ideal.permits('rtdb-engine-memory', 'rtdb-engine', 'normal'))
         self.assertFalse(ideal.permits('rtdb-engine', 'rtdb-engine-memory', 'dev'))
-        for name in ('adapter-server', 'auth', 'cell', 'database', 'deploy', 'flight-sql', 'grpc', 'host', 'native-api', 'net', 'pgwire', 's3'):
+        for name in ('adapter-server', 'auth', 'cell', 'database', 'deploy', 'flight-sql', 'grpc', 'host', 'native-api', 'net', 'pgwire', 's3',
+                     'typed-engine', 'typed-memory'):
             for kind in ('normal', 'build'):
                 self.assertFalse(ideal.permits('rtdb-ffi', f'rtdb-{name}', kind), f'{kind} rtdb-ffi -> rtdb-{name}')
 

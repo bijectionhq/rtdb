@@ -4750,7 +4750,6 @@ dependencies = [
  "rtdb-ipc",
  "rtdb-session",
  "rtdb-trust",
- "rtdb-typed-memory",
  "rtdb-typed-model",
  "rtdb-value",
  "rtdb-wire",

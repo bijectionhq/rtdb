@@ -9,8 +9,7 @@ use std::{fs::File, future::Future, io, pin::pin, sync::Arc, task::{Context, Pol
 use parking_lot::Mutex;
 use rtdb_adapter_api::typed::table_versions::cut_to_wire;
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_embedded::{EmbeddedConfig, EmbeddedDatabase, Lifetime, OpenError, WhenAbsent};
-use rtdb_typed_memory::durable::{MAX_IMAGE_LIMIT, SweepFailure};
+use rtdb_embedded::{EmbeddedConfig, EmbeddedDatabase, Lifetime, MAX_IMAGE_LIMIT, OpenError, SweepFailure, WhenAbsent};
 use rtdb_value::{coord::DatabaseId, error::Anomaly, hash::Digest, timestamp::Timestamp};
 use crate::{errors, fault::{Answer, Effect, Fault, Standing}, handles::{Handle, Reply, Room}, keystore::Bridge, wire};
 
