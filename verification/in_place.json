@@ -103678,6 +103678,7 @@
         "rtdb_typed_memory::memory::purge_step::inherits_decision_step": "rust/crates/typed-memory/src/memory/purge_step.rs",
         "rtdb_typed_memory::memory::purge_step::latest_key_target": "rust/crates/typed-memory/src/memory/purge_step.rs",
         "rtdb_typed_memory::memory::purge_step::member_is_open": "rust/crates/typed-memory/src/memory/purge_step.rs",
+        "rtdb_typed_memory::memory::purge_step::publication_slot": "rust/crates/typed-memory/src/memory/purge_step.rs",
         "rtdb_typed_memory::memory::purge_step::purge_settled_event_excluded": "rust/crates/typed-memory/src/memory/purge_step.rs",
         "rtdb_typed_memory::memory::purge_step::reached_since_erase": "rust/crates/typed-memory/src/memory/purge_step.rs",
         "rtdb_typed_memory::memory::purge_step::receipt_backed": "rust/crates/typed-memory/src/memory/purge_step.rs",
@@ -103750,6 +103751,7 @@
         "rtdb_typed_memory::memory::retention_step::later_time": "rust/crates/typed-memory/src/memory/retention_step.rs",
         "rtdb_typed_memory::memory::retention_step::next_time": "rust/crates/typed-memory/src/memory/retention_step.rs",
         "rtdb_typed_memory::memory::retention_step::observed_time": "rust/crates/typed-memory/src/memory/retention_step.rs",
+        "rtdb_typed_memory::memory::retention_step::pin_expiry": "rust/crates/typed-memory/src/memory/retention_step.rs",
         "rtdb_typed_memory::memory::retention_step::reclaim_requested_valid": "rust/crates/typed-memory/src/memory/retention_step.rs",
         "rtdb_typed_memory::memory::retention_step::refused_pin_record": "rust/crates/typed-memory/src/memory/retention_step.rs",
         "rtdb_typed_memory::memory::retention_step::release_pin_action": "rust/crates/typed-memory/src/memory/retention_step.rs",
@@ -107473,6 +107475,20 @@
           "find": "if same_table { Some(candidate) } else { None }",
           "replace": "if !same_table { Some(candidate) } else { None }",
           "defect": "Returns the first series of a neighbouring table at the end of a seek."
+        },
+        "embedded_publication_slot": {
+          "function": "rtdb_typed_memory::memory::purge_step::publication_slot",
+          "file": "rust/crates/typed-memory/src/memory/purge_step.rs",
+          "find": "Some(stamp) => (true, stamp),",
+          "replace": "Some(stamp) => (stamp != 0, stamp),",
+          "defect": "Loses evidence of a publication observed at epoch zero."
+        },
+        "embedded_pin_expiry": {
+          "function": "rtdb_typed_memory::memory::retention_step::pin_expiry",
+          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+          "find": "if !live { return PinExpiry::Remove; }",
+          "replace": "if !live && arming.is_none() { return PinExpiry::Remove; }",
+          "defect": "Allows an expired arming to refuse its request when its fence lapses."
         }
       }
     },

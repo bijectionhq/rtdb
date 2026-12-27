@@ -478,3 +478,42 @@ pub fn should_end_floor_commit(names_keys_at_floor: bool, tells_no_more: bool) -
 pub fn census_scope_admitted(has_all_row_access: bool) -> bool {
     has_all_row_access
 }
+
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum PinExpiry {
+    Remove,
+    Keep,
+    Refuse([u8; 32]),
+}
+
+/// Only a live arming can settle a request when its fence lapses.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Remove <==> !live,
+    live ==> out == (match arming {
+        Some((request, true)) => PinExpiry::Refuse(request),
+        Some((_, false)) | None => PinExpiry::Keep,
+    }),
+))]
+pub(super) fn pin_expiry(live: bool, arming: Option<([u8; 32], bool)>) -> PinExpiry {
+    if !live { return PinExpiry::Remove; }
+    match arming {
+        Some((request, true)) => PinExpiry::Refuse(request),
+        Some((_, false)) | None => PinExpiry::Keep,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn expired_arming_cannot_refuse_a_request() {
+        let request = [7; 32];
+        assert_eq!(pin_expiry(false, Some((request, true))), PinExpiry::Remove);
+        assert_eq!(pin_expiry(true, Some((request, true))), PinExpiry::Refuse(request));
+        assert_eq!(pin_expiry(true, Some((request, false))), PinExpiry::Keep);
+        assert_eq!(pin_expiry(true, None), PinExpiry::Keep);
+    }
+}

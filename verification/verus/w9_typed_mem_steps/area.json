@@ -116,6 +116,7 @@
     "proof::purge_step::single_snapshot_allowed": "rust/crates/typed-memory/src/memory/purge_step.rs",
     "proof::purge_step::snapshot_erase_entry_valid": "rust/crates/typed-memory/src/memory/purge_step.rs",
     "proof::purge_step::full_snapshot_erase_valid": "rust/crates/typed-memory/src/memory/purge_step.rs",
+    "proof::purge_step::publication_slot": "rust/crates/typed-memory/src/memory/purge_step.rs",
     "proof::purge_step::settled_observed_time_valid": "rust/crates/typed-memory/src/memory/purge_step.rs",
     "proof::recorded_answer_step::needs_table_erasure": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs"
   },

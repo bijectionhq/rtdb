@@ -237,7 +237,7 @@ impl DecidedSubmit {
 }
 
 impl MemoryDatabase {
-    pub(crate) fn install_decided(&mut self, decided: &DecidedSubmit) -> Result<SubmitOrder, Refusal> {
+    fn admit_installation(&mut self, decided: &DecidedSubmit) -> Result<Timestamp, Refusal> {
         let unavailable = |_: Anomaly| Refusal::EvidenceUnavailable;
         self.check_fault("submit").map_err(unavailable)?;
         let head = decided.head();
@@ -265,6 +265,12 @@ impl MemoryDatabase {
         ) {
             return Err(regressed(self));
         }
+        Ok(time)
+    }
+
+    pub(crate) fn install_decided(&mut self, decided: &DecidedSubmit) -> Result<SubmitOrder, Refusal> {
+        let time = self.admit_installation(decided)?;
+        let unavailable = |_: Anomaly| Refusal::EvidenceUnavailable;
         self.reservations.admit(self.id, decided.principal, None, time).map_err(|_| Refusal::EvidenceUnavailable)?;
         let family = Arc::clone(&self.erasures);
         let mut family = family.lock().expect("memory erase ledger");

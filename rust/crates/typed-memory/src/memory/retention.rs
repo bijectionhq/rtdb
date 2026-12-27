@@ -355,23 +355,29 @@ impl Retention {
 
     /// Expire holds before settling the still-live requests past their fence.
     fn expire(&mut self) {
+        use retention_step::PinExpiry;
+        let bound = self.lapse_bound();
         let mut expired = Vec::new();
         let mut past = BTreeSet::new();
         for (name, pin) in self.holds.iter() {
-            if !pin.holds(self.lapse_bound()) {
-                expired.push(name.clone());
-            } else if let Some(arming) = pin.settling && past_fence(arming, self.lapse_bound()) {
-                past.insert(arming.request);
+            let arming = pin.settling.map(|arm| (arm.request, past_fence(arm, bound)));
+            match retention_step::pin_expiry(pin.holds(bound), arming) {
+                PinExpiry::Remove => expired.push(name.clone()),
+                PinExpiry::Refuse(request) => { past.insert(request); }
+                PinExpiry::Keep => {}
             }
         }
         for name in expired { self.remove(&name); }
-        let bound = self.lapse_bound();
         self.closed.prune(bound);
+        self.prune_refusals(bound);
+        for request in past { self.settle_refused(&request); }
+    }
+
+    fn prune_refusals(&mut self, bound: Option<WitnessedLower>) {
         // Keep the shared root when the witness moves without crossing a fence.
         if self.refused.values().any(|until| rtdb_domain::lapse::lapsed(*until, bound)) {
             self.refused.retain(|_, until| !rtdb_domain::lapse::lapsed(*until, bound));
         }
-        for request in past { self.settle_refused(&request); }
     }
 
     /// Ends the pins that stand above `cap`, whose system time is `cap_time`, as the hosted register does

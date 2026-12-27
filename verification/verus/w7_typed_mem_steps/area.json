@@ -111,7 +111,8 @@
     "proof::submissions_step::resolution_scope": "rust/crates/typed-memory/src/memory/submissions_step.rs",
     "proof::submissions_step::spent_turn": "rust/crates/typed-memory/src/memory/submissions_step.rs",
     "proof::source_step::take_read_turn": "rust/crates/typed-memory/src/memory/source_step.rs",
-    "proof::source_step::series_candidate": "rust/crates/typed-memory/src/memory/source_step.rs"
+    "proof::source_step::series_candidate": "rust/crates/typed-memory/src/memory/source_step.rs",
+    "proof::retention_step::pin_expiry": "rust/crates/typed-memory/src/memory/retention_step.rs"
   },
   "controls": {
     "capture_despite_forked_ancestry": {

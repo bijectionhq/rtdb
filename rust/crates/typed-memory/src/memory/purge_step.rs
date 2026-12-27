@@ -341,3 +341,27 @@ pub fn full_snapshot_erase_valid(
 pub fn settled_observed_time_valid(observed: i64, erased_time: i64) -> bool {
     observed >= erased_time
 }
+
+/// A pending publication reserves the same slot as an observed timestamp of zero.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.0 == observed.is_some(),
+    out.1 == (match observed { Some(stamp) => stamp, None => 0i64 }),
+))]
+pub(super) fn publication_slot(observed: Option<i64>) -> (bool, i64) {
+    match observed {
+        Some(stamp) => (true, stamp),
+        None => (false, 0),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pending_publication_is_distinct_from_epoch_zero() {
+        assert_eq!(publication_slot(None), (false, 0));
+        assert_eq!(publication_slot(Some(0)), (true, 0));
+        assert_eq!(publication_slot(Some(i64::MIN)), (true, i64::MIN));
+    }
+}

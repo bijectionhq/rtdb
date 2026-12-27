@@ -1198,7 +1198,8 @@ impl Family {
             snapshot_write!(out, (issuer, at, erase.sequence, erase.erased, erase.requested_at, &erase.ids, erase.target));
             // A replacement may fill the entire image budget before the
             // retirement barrier. Charge the witness slot even while pending.
-            let publication = (erase.published_at.is_some(), erase.published_at.unwrap_or(Timestamp(0)));
+            let (published, stamp) = purge_step::publication_slot(erase.published_at.map(|at| at.0));
+            let publication = (published, Timestamp(stamp));
             snapshot_write!(out, (erase.erase_by, &erase.units, &erase.tables, &erase.kept_totals, erase.members.len(), publication));
             for (&member_id, status) in &erase.members {
                 let encoded = match status {
