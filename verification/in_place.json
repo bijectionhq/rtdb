@@ -550,6 +550,12 @@
           "find": "if status_in_head { AnswerRead::Told } else { AnswerRead::Open }\n}",
           "replace": "AnswerRead::Told\n}"
         },
+        "a_registry_gap_starts_on_its_first_record": {
+          "function": "rtdb_adapter_api::evidence::certificate::certificate_step::registry_base",
+          "file": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+          "find": "Some(first - 1)",
+          "replace": "Some(first)"
+        },
         "a_request_that_stopped_is_whole": {
           "function": "rtdb_adapter_api::whole_stream::step::request_step",
           "file": "rust/crates/adapter-api/src/whole_stream/step.rs",
@@ -4782,6 +4788,12 @@
           "file": "rust/crates/adapter-server/src/protocol/decode/order_step.rs",
           "find": "if ask.after >= through { return",
           "replace": "if ask.after > through { return"
+        },
+        "a_fenced_receipt_validates": {
+          "function": "rtdb_adapter_server::protocol::native::native_step::validates",
+          "file": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
+          "find": "if fences || requested != actual",
+          "replace": "if requested != actual"
         },
         "a_foreign_hint_advances_home": {
           "function": "rtdb_adapter_server::cell::heads::route::page_step::may_advance_home",
@@ -35670,6 +35682,12 @@
           "find": "(Self::Passing { again: false }, PassNews::Ended) => (Self::Resting, false),",
           "replace": "(Self::Passing { again: false }, PassNews::Ended) => (Self::Passing { again: false }, true),"
         },
+        "a_credential_lives_through_its_fence": {
+          "function": "rtdb_effects::relay::relay_witness::RelayWitness::credential_margin_us",
+          "file": "rust/crates/effects/src/relay_witness.rs",
+          "find": "fence_us as i128 - hi as i128 - 1",
+          "replace": "fence_us as i128 - hi as i128"
+        },
         "a_full_bucket_keeps_an_extra_key": {
           "function": "rtdb_effects::recent_counts::window::needs_victim",
           "file": "rust/crates/effects/src/recent_counts/window.rs",
@@ -35700,6 +35718,30 @@
           "find": "first is Done ==> out is Done,",
           "replace": "first is Done ==> out is Ask,"
         },
+        "a_relay_caps_from_the_ceiling": {
+          "function": "rtdb_effects::relay::relay_witness::RelayWitness::capped",
+          "file": "rust/crates/effects/src/relay_witness.rs",
+          "find": "arm_deadline(Some(floor_us), remaining_us)",
+          "replace": "arm_deadline(Some(ceiling_us), remaining_us)"
+        },
+        "a_relay_judges_the_uncarried_ceiling": {
+          "function": "rtdb_effects::relay::relay_witness::RelayWitness::judge",
+          "file": "rust/crates/effects/src/relay_witness.rs",
+          "find": "arm_deadline(Some(self.ceiling_us), elapsed_us), self.deadline_us)",
+          "replace": "Some(self.ceiling_us), self.deadline_us)"
+        },
+        "a_relay_returns_the_uncarried_window": {
+          "function": "rtdb_effects::relay::relay_witness::RelayWitness::left_us",
+          "file": "rust/crates/effects/src/relay_witness.rs",
+          "find": "self.deadline_us as i128 - hi as i128",
+          "replace": "self.deadline_us as i128 - self.ceiling_us as i128"
+        },
+        "a_release_takes_the_longer_margin": {
+          "function": "rtdb_effects::relay::relay_witness::RelayWitness::release_margin_us",
+          "file": "rust/crates/effects/src/relay_witness.rs",
+          "find": "if answer <= peer",
+          "replace": "if answer >= peer"
+        },
         "a_report_during_a_pass_is_lost": {
           "function": "rtdb_effects::actor::passes::Passes::turn",
           "file": "rust/crates/effects/src/actor/passes.rs",
@@ -35723,6 +35765,12 @@
           "file": "rust/crates/effects/src/effects_step.rs",
           "find": "Some(text) => text,",
           "replace": "Some(_) => \"unknown failure\","
+        },
+        "a_stream_keeps_the_earlier_deadline": {
+          "function": "rtdb_effects::relay::relay_witness::RelayWitness::meet",
+          "file": "rust/crates/effects/src/relay_witness.rs",
+          "find": "deadline_us: later.deadline_us",
+          "replace": "deadline_us: self.deadline_us"
         },
         "a_total_wraps": {
           "function": "rtdb_effects::recent_counts::window::add",
@@ -55803,6 +55851,7 @@
         "rtdb_frame_evidence::frame_header::coordinates::FrameCoordinates::earlier_cut": "rust/crates/frame-evidence/src/frame_header/coordinates.rs",
         "rtdb_frame_evidence::frame_header::coordinates::FrameCoordinates::lsn": "rust/crates/frame-evidence/src/frame_header/coordinates.rs",
         "rtdb_frame_evidence::frame_header::coordinates::FrameCoordinates::own_lsn": "rust/crates/frame-evidence/src/frame_header/coordinates.rs",
+        "rtdb_frame_evidence::frame_header::coordinates::FrameCoordinates::place": "rust/crates/frame-evidence/src/frame_header/line_place.rs",
         "rtdb_frame_evidence::frame_header::coordinates::FrameCoordinates::require_aligned": "rust/crates/frame-evidence/src/frame_header/coordinates.rs",
         "rtdb_frame_evidence::frame_header::coordinates::FrameCoordinates::version": "rust/crates/frame-evidence/src/frame_header/coordinates.rs",
         "rtdb_frame_evidence::frame_header::coordinates::FrameStream::ordinal": "rust/crates/frame-evidence/src/frame_header/coordinates.rs",
@@ -55883,7 +55932,6 @@
         "rtdb_frame_evidence::frame_header::layout::read_places": "rust/crates/frame-evidence/src/frame_header/layout.rs",
         "rtdb_frame_evidence::frame_header::layout::read_sheet": "rust/crates/frame-evidence/src/frame_header/layout.rs",
         "rtdb_frame_evidence::frame_header::layout::without_a_front": "rust/crates/frame-evidence/src/frame_header/layout.rs",
-        "rtdb_frame_evidence::frame_header::line_place::FrameCoordinates::place": "rust/crates/frame-evidence/src/frame_header/line_place.rs",
         "rtdb_frame_evidence::frame_header::local::LocalHeader::coordinates": "rust/crates/frame-evidence/src/frame_header/local.rs",
         "rtdb_frame_evidence::frame_header::local::LocalHeader::digest": "rust/crates/frame-evidence/src/frame_header/local.rs",
         "rtdb_frame_evidence::frame_header::local::LocalHeader::encode": "rust/crates/frame-evidence/src/frame_header/local.rs",
@@ -56060,6 +56108,12 @@
           "find": "        self.segment\n",
           "replace": "        SegmentId(0)\n"
         },
+        "a_signature_alone_proves_commitment": {
+          "function": "rtdb_frame_evidence::writer_evidence::check::CommitEvidence::is_committed",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/check.rs",
+          "find": "Self::SignedOnly => false",
+          "replace": "Self::SignedOnly => true"
+        },
         "an-extension-is-a-malformed-header": {
           "function": "rtdb_frame_evidence::frame_header::extension_unsupported",
           "file": "rust/crates/frame-evidence/src/frame_header.rs",
@@ -56085,11 +56139,29 @@
           "replace": "            Self::Submit => true,\n            Self::Register => true,",
           "defect": "A submit that made no version passes for one behind the decision that made it."
         },
+        "every_local_frame_witnesses_a_version": {
+          "function": "rtdb_frame_evidence::frame_header::header::FrameHeader::witnesses_version",
+          "file": "rust/crates/frame-evidence/src/frame_header/header.rs",
+          "find": "Self::Local(header) => header.witnesses_version()",
+          "replace": "Self::Local(_) => true"
+        },
+        "every_local_place_is_an_opening": {
+          "function": "rtdb_frame_evidence::frame_header::local::LocalHeader::place",
+          "file": "rust/crates/frame-evidence/src/frame_header/local.rs",
+          "find": "fn place(&self) -> LocalPlace { self.place }",
+          "replace": "fn place(&self) -> LocalPlace { LocalPlace::Opening }"
+        },
         "half_a_commitment_is_found": {
           "function": "rtdb_frame_evidence::audit::placed::contains_at",
           "file": "rust/crates/frame-evidence/src/audit/placed.rs",
           "find": "    while at < needle.len() {",
           "replace": "    while at < needle.len() / 2 {"
+        },
+        "local_coordinates_drop_the_offset": {
+          "function": "rtdb_frame_evidence::frame_header::local::LocalHeader::coordinates",
+          "file": "rust/crates/frame-evidence/src/frame_header/local.rs",
+          "find": "fn coordinates(&self) -> FrameCoordinates {\n        FrameCoordinates { stream: FrameStream::Home, offset: self.offset, ordinal: self.ordinal }",
+          "replace": "fn coordinates(&self) -> FrameCoordinates {\n        FrameCoordinates { stream: FrameStream::Home, offset: 0, ordinal: self.ordinal }"
         },
         "local_header_a_register_is_evidence_of_a_version": {
           "function": "rtdb_frame_evidence::frame_header::local::LocalHeader::witnesses_version",
@@ -56145,6 +56217,54 @@
           "file": "rust/crates/frame-evidence/src/retained_step.rs",
           "find": "previous > birth",
           "replace": "previous >= birth"
+        },
+        "the_largest_forward_offset_is_refused": {
+          "function": "rtdb_frame_evidence::frame_header::local::distance",
+          "file": "rust/crates/frame-evidence/src/frame_header/local.rs",
+          "find": "if ahead <= i64::MAX as u64",
+          "replace": "if ahead < i64::MAX as u64"
+        },
+        "the_line_loses_its_ordinal": {
+          "function": "rtdb_frame_evidence::frame_header::coordinates::FrameCoordinates::place",
+          "file": "rust/crates/frame-evidence/src/frame_header/line_place.rs",
+          "find": "offset: self.offset, ordinal: self.ordinal",
+          "replace": "offset: self.offset, ordinal: 0"
+        },
+        "the_local_digest_is_zero": {
+          "function": "rtdb_frame_evidence::frame_header::local::LocalHeader::digest",
+          "file": "rust/crates/frame-evidence/src/frame_header/local.rs",
+          "find": "fn digest(&self) -> [u8; 32] { self.digest }",
+          "replace": "fn digest(&self) -> [u8; 32] { [0; 32] }"
+        },
+        "the_local_encoder_appends_an_extra_byte": {
+          "function": "rtdb_frame_evidence::frame_header::local::LocalHeader::encode",
+          "file": "rust/crates/frame-evidence/src/frame_header/local.rs",
+          "find": "        out.into_bytes()",
+          "replace": "        out.tag(0);\n        out.into_bytes()"
+        },
+        "the_local_ordinal_is_zero": {
+          "function": "rtdb_frame_evidence::frame_header::local::LocalHeader::ordinal",
+          "file": "rust/crates/frame-evidence/src/frame_header/local.rs",
+          "find": "-> u32 { self.ordinal }",
+          "replace": "-> u32 { 0 }"
+        },
+        "the_local_reader_drops_the_ordinal": {
+          "function": "rtdb_frame_evidence::frame_header::local::read",
+          "file": "rust/crates/frame-evidence/src/frame_header/local.rs",
+          "find": "place, offset, ordinal, digest: front.digest",
+          "replace": "place, offset, ordinal: 0, digest: front.digest"
+        },
+        "the_local_segment_is_zero": {
+          "function": "rtdb_frame_evidence::frame_header::local::LocalHeader::segment",
+          "file": "rust/crates/frame-evidence/src/frame_header/local.rs",
+          "find": "fn segment(&self) -> SegmentId { self.segment }",
+          "replace": "fn segment(&self) -> SegmentId { SegmentId(0) }"
+        },
+        "the_submit_tag_reads_as_register": {
+          "function": "rtdb_frame_evidence::frame_header::local::LocalPlace::of_tag",
+          "file": "rust/crates/frame-evidence/src/frame_header/local.rs",
+          "find": "1 => DecisionKind::Submit",
+          "replace": "1 => DecisionKind::Register"
         },
         "w12_chain_page_finish_allows_empty_more": {
           "function": "rtdb_frame_evidence::chain_page::ChainPage::finish",
@@ -61874,6 +61994,12 @@
           "file": "rust/crates/history/src/lineage/birth.rs",
           "find": "            ForkStart::Ordinary { child, .. } => child,",
           "replace": "            ForkStart::Ordinary { .. } => DatabaseId([0; 16]),"
+        },
+        "a_fork_opens_at_the_second_position": {
+          "function": "rtdb_history::lineage::birth::ForkedBirth::opens_line",
+          "file": "rust/crates/history/src/lineage/birth.rs",
+          "find": "self.import_cut().is_some() || position != 1",
+          "replace": "self.import_cut().is_some() || position != 2"
         },
         "a_fork_signs_other_terms": {
           "function": "rtdb_history::lineage::birth::ForkedBirth::terms",
@@ -71077,8 +71203,8 @@
         "like_forgets_dotless_i": {
           "function": "rtdb_lang::like_step::i_variant",
           "file": "rust/crates/lang/src/like_step.rs",
-          "find": "matches!(ch, 'I' | 'i' | '\u0130' | '\u0131')",
-          "replace": "matches!(ch, 'I' | 'i' | '\u0130')"
+          "find": "matches!(ch, 'I' | 'i' | 'İ' | 'ı')",
+          "replace": "matches!(ch, 'I' | 'i' | 'İ')"
         },
         "like_rejects_case_member": {
           "function": "rtdb_lang::like_step::in_class",
@@ -72691,8 +72817,8 @@
         "w21_c14_like_i_variant": {
           "function": "rtdb_lang::like_step::i_variant",
           "file": "rust/crates/lang/src/like_step.rs",
-          "find": "matches!(ch, 'I' | 'i' | '\u0130' | '\u0131')",
-          "replace": "matches!(ch, 'i' | '\u0130' | '\u0131')"
+          "find": "matches!(ch, 'I' | 'i' | 'İ' | 'ı')",
+          "replace": "matches!(ch, 'i' | 'İ' | 'ı')"
         },
         "w21_c14_like_in_class": {
           "function": "rtdb_lang::like_step::in_class",
@@ -104937,8 +105063,8 @@
         "a_final_sigma_uses_the_medial_character": {
           "function": "rtdb_text::letters::letters_step::sigma",
           "file": "rust/crates/text/src/letters/letters_step.rs",
-          "find": "if ends_word(cased_before, cased_after) { '\u03c2' }",
-          "replace": "if ends_word(cased_before, cased_after) { '\u03c3' }"
+          "find": "if ends_word(cased_before, cased_after) { 'ς' }",
+          "replace": "if ends_word(cased_before, cased_after) { 'σ' }"
         },
         "a_frequency_band_excludes_its_first_count": {
           "function": "rtdb_text::score::counts::CountBand::contains",
@@ -114916,6 +115042,12 @@
           "file": "rust/crates/typed/src/query/ranked/ranked_step.rs",
           "find": "RankedPageOrder::SpatialRegion => true,",
           "replace": "RankedPageOrder::SpatialRegion => matches!(resume, None | Some(Some(true))),"
+        },
+        "a_finite_window_admits_an_open_probe": {
+          "function": "rtdb_typed::temporal_join::join_step::inside",
+          "file": "rust/crates/typed/src/temporal_join/join_step.rs",
+          "find": "(Some(_), None) => false",
+          "replace": "(Some(_), None) => true"
         },
         "a_first_double_needs_no_room": {
           "function": "rtdb_typed::maintained::number_sum::NumberSum::room_for",
@@ -138322,6 +138454,12 @@
           "file": "rust/crates/writer/src/pipeline/bound_reclaim/walk_step.rs",
           "find": "    matches!(put_in_marker_table, Some(true))\n",
           "replace": "    put_in_marker_table.is_some()\n"
+        },
+        "collection_runs_again_at_the_effective_floor": {
+          "function": "rtdb_writer::pipeline::floor_raise::raise_step::collection_owed",
+          "file": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
+          "find": "collected < end && collected < in_force",
+          "replace": "collected < end && collected <= in_force"
         },
         "conflict_window_accepts_a_residual_key": {
           "function": "rtdb_writer::speculation::conflict_window::window_step::rebase_complete",
