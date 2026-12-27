@@ -1306,9 +1306,21 @@
       "model": "LogClientConcurrency",
       "test": "rust/crates/log/src/held_votes.rs::the_latest_acknowledged_end_is_the_one_kept"
     },
+    "rust/crates/log/src/scoped_head.rs::head_birth": {
+      "test": "rust/crates/log/src/scoped_head/birth_gate.rs::a_reader_of_stored_bytes_sees_the_public_head_of_an_unfinished_birth_and_a_pending_restore"
+    },
+    "rust/crates/log/src/scoped_head.rs::selected": {
+      "test": "rust/crates/log/src/keeper/tier/tests.rs::a_private_restore_seals_and_rolls_under_its_own_turn"
+    },
     "rust/crates/log/src/scoped_head.rs::write_head": {
       "model": "LogClientConcurrency",
       "test": "rust/crates/log/src/scoped_head.rs::direct_head_updates_require_the_exact_annex_successor"
+    },
+    "rust/crates/log/src/scoped_head/register.rs::get": {
+      "test": "rust/crates/log/src/scoped_head/birth_gate.rs::competing_writers_finish_an_interrupted_birth_that_readers_only_show"
+    },
+    "rust/crates/log/src/scoped_head/register.rs::put_seal": {
+      "test": "rust/crates/log/src/keeper/tier/tests.rs::a_drop_ends_the_restore_that_it_was_judged_over_however_far_it_came_and_no_other"
     },
     "rust/crates/log/src/scoped_head/seal_preparations.rs::prepare_seal_record": {
       "model": "LogClientConcurrency",
@@ -1321,6 +1333,9 @@
     "rust/crates/log/src/scoped_head/replaced.rs::public": {
       "model": "LogClientConcurrency",
       "test": "rust/crates/log/src/keeper/tier/tests.rs::only_the_public_resume_can_install_and_replay_after_a_restore_withdraws"
+    },
+    "rust/crates/log/src/scoped_head/replaced.rs::release": {
+      "test": "rust/crates/log/src/scoped_head.rs::home_move_seal_binds_the_selected_control_and_preserves_the_annex"
     },
     "rust/crates/log/src/seat.rs::exclusive": {
       "model": "LogClientConcurrency",
