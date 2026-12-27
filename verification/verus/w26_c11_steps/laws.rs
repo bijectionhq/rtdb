@@ -7,9 +7,13 @@ use vstd::prelude::*;
 
 verus! {
 
-proof fn removing_a_row_or_its_table_stops_every_later_lookup(table: bool, row: bool, drop_table: bool)
-    ensures !removals_step::visible(table || drop_table, row || !drop_table),
-{
+fn the_sweep_stops_exactly_after_the_last_deadline(next: usize, count: usize) {
+    if removals_step::pending(next, count) {
+        let after = removals_step::advance(next, count);
+        let more = removals_step::pending(after, count);
+        assert(after == next + 1);
+        assert(!more <==> next + 1 == count);
+    }
 }
 
 proof fn a_due_entry_stays_due(deadline: i64, commit: i64, later: i64)

@@ -55,7 +55,7 @@
     "proof::compared_step::conflict": "rust/crates/tx/src/replay/compared_step.rs",
     "proof::compared_step::head_differences": "rust/crates/tx/src/replay/compared_step.rs",
     "proof::compared_step::replay_failure": "rust/crates/tx/src/replay/compared_step.rs",
-    "proof::laws::removing_a_row_or_its_table_stops_every_later_lookup": "verification/verus/w26_c11_steps/laws.rs",
+    "proof::laws::the_sweep_stops_exactly_after_the_last_deadline": "verification/verus/w26_c11_steps/laws.rs",
     "proof::laws::a_due_entry_stays_due": "verification/verus/w26_c11_steps/laws.rs",
     "proof::laws::swapping_the_first_different_bytes_reverses_their_order": "verification/verus/w26_c11_steps/laws.rs",
     "proof::laws::equal_identifiers_tie_at_the_end": "verification/verus/w26_c11_steps/laws.rs",
@@ -720,6 +720,23 @@
           "file": "rust/crates/tx/src/replay/compared_step.rs",
           "function": "replay_failure",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c11_sweep_rechecks_cursor": {
+      "defect": "Checks the old cursor again after consuming the last deadline.",
+      "mutate": [
+        {
+          "file": "verification/verus/w26_c11_steps/laws.rs",
+          "find": "let more = removals_step::pending(after, count);",
+          "replace": "let more = removals_step::pending(next, count);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w26_c11_steps/laws.rs",
+          "function": "the_sweep_stops_exactly_after_the_last_deadline",
+          "category": "assertion failed"
         }
       ]
     }
