@@ -1,7 +1,7 @@
-"""Hold `contracts/topology.json` to the Terraform of the cell.
+"""Hold `contracts/topology.json` to the Terraform of the cell and pool.
 
-The manifest is what a consumer outside this repository may read of RTDB's infrastructure: the module that it may apply,
-the outputs of that module, and what the module holds whatever its inputs are. It names no source of an invariant, because
+The manifest is what a consumer outside this repository may read of RTDB's infrastructure: the modules it may apply,
+their outputs, and what each module holds whatever its inputs are. It names no source of an invariant, because
 a rule may move with any commit. The sources are named here. An id names the weakness that its invariant keeps out.
 
 This check reads text and builds nothing. It refuses
@@ -34,7 +34,11 @@ MODULE_KEYS = ["id", "module_path", "outputs"]
 INVARIANT_KEYS = ["id", "module", "summary", "status"]
 
 CELL = "aws/terraform/rtdb-cell"
-MODULES = {"rtdb-cell": CELL}
+POOL = "aws/terraform/rtdb-pool"
+MODULES = {"rtdb-cell": CELL, "rtdb-pool": POOL}
+POOL_MAIN = f"{POOL}/main.tf"
+POOL_IAM = f"{POOL}/iam.tf"
+POOL_CLASSES = f"{POOL}/pool-classes.json"
 STORAGE = f"{CELL}/storage.tf"
 GRANTS = f"{CELL}/grants.tf"
 RECOVERY = f"{CELL}/recovery_node.tf"
@@ -283,7 +287,7 @@ SERVING_COPIES = has(RECOVERY, """
         Resource = [local.serving_recovery_arn]
       }""")
 
-INVARIANTS = {
+CELL_RULES = {
     "ingress-ends-tls-at-balancer": (
         only("aws_lb_listener", "ingress"),
         block(INGRESS, 'resource "aws_lb_listener" "ingress"',
@@ -571,6 +575,59 @@ keep_memory_off_disk() {
 }
 
 
+def pool_defaults(tree):
+    """The published class supplies all four sets of defaults read by the pool."""
+    try:
+        defaults = json.loads(tree.read(POOL_CLASSES) or "")["classes"]["default"]
+    except (ValueError, KeyError, TypeError):
+        yield f"{POOL_CLASSES} has no default class"
+        return
+    for name in ("limits", "node", "worker", "followers"):
+        if not isinstance(defaults, dict) or not isinstance(defaults.get(name), dict) or not defaults[name]:
+            yield f"{POOL_CLASSES} has no defaults for {name}"
+
+
+POOL_RULES = {
+    "pool-class-defaults-bypassed": (
+        pool_defaults,
+        has(POOL_MAIN,
+            'published = jsondecode(file("${path.module}/pool-classes.json"))',
+            "defaults = local.published.classes.default",
+            "limits = { for name, value in local.defaults.limits : name => coalesce(var.limits[name], local.class.limits[name], value) }",
+            "node = { for name, value in local.defaults.node : name => (",
+            "coalesce(var.node[name], local.class.node[name], value)",
+            "worker = { for name, value in local.defaults.worker : name => coalesce(var.worker[name], local.class.worker[name], value) }",
+            "followers = local.defaults.followers"),
+    ),
+    "pool-service-runs-wrong-task": (
+        only("aws_ecs_service", "unit"),
+        only("aws_ecs_task_definition", "unit"),
+        has(POOL_MAIN, """units = {
+            node = { size = local.sizing.node, role_name = "rtdb.${local.cell}.${var.pool}.node" }
+            worker = { size = local.sizing.worker, role_name = "rtdb.${local.cell}.${var.pool}.worker" }
+            follower = { size = local.sizing.followers, role_name = "rtdb.${local.cell}.${var.pool}.follower" }
+        }"""),
+        block(POOL_MAIN, 'resource "aws_ecs_task_definition" "unit"',
+              "for_each = local.units", 'requires_compatibilities = ["FARGATE"]'),
+        block(POOL_MAIN, 'resource "aws_ecs_service" "unit"',
+              "for_each = local.units", "task_definition = aws_ecs_task_definition.unit[each.key].arn",
+              'launch_type = "FARGATE"'),
+    ),
+    "pool-task-uses-another-role": (
+        block(POOL_IAM, 'resource "aws_iam_role" "unit"',
+              "for_each = local.units", "name = each.value.role_name", "assume_role_policy = local.task_trust"),
+        block(POOL_IAM, 'resource "aws_iam_role" "member_execution"',
+              "for_each = local.member ? local.units : {}", "assume_role_policy = local.task_trust"),
+        block(POOL_MAIN, 'resource "aws_ecs_task_definition" "unit"',
+              "task_role_arn = aws_iam_role.unit[each.key].arn",
+              "execution_role_arn = local.member ? aws_iam_role.member_execution[each.key].arn : var.cell.process.execution_roles[each.key]"),
+    ),
+}
+
+INVARIANTS = {name: (module, rules) for module, entries in (("rtdb-cell", CELL_RULES), ("rtdb-pool", POOL_RULES))
+              for name, rules in entries.items()}
+
+
 def rows_of(rows, keys):
     return isinstance(rows, list) and all(isinstance(row, dict) and list(row) == keys for row in rows)
 
@@ -591,6 +648,8 @@ def form_problems(manifest):
     for row in manifest["invariants"]:
         if row["module"] not in MODULES:
             yield f"{row['id']}: {row['module']} is no module of the manifest"
+        elif row["id"] in INVARIANTS and INVARIANTS[row["id"]][0] != row["module"]:
+            yield f"{row['id']}: the rule belongs to another module"
         if row["status"] != "enforced":
             yield f"{row['id']}: its status is {row['status']}, and this check enforces it"
         if re.search(r"/|\.(?:tf|tftpl|hcl|sh|json)\b", row["summary"]):
@@ -612,13 +671,19 @@ def problems(manifest, read, files):
     published = {row["id"] for row in manifest["invariants"]}
     found += [f"{name} is published, and no rule here holds it" for name in sorted(published - INVARIANTS.keys())]
     found += [f"{name} has a rule here, and the manifest leaves it out" for name in sorted(INVARIANTS.keys() - published)]
-    for name, rules in INVARIANTS.items():
-        found += [f"{name}: {problem}" for rule in rules for problem in rule(tree)]
+    trees = {module: Tree(read, [path for path in files if path.startswith(directory + "/")])
+             for module, directory in MODULES.items()}
+    for name, (module, rules) in INVARIANTS.items():
+        found += [f"{name}: {problem}" for rule in rules for problem in rule(trees[module])]
     return found
 
 
 # One edit of a source for each weakness, which must draw the refusal of the invariant that it names.
 CONTROLS = (
+    ("pool-class-defaults-bypassed", POOL_CLASSES, '"default": {', '"other": {'),
+    ("pool-class-defaults-bypassed", POOL_MAIN, "followers = local.defaults.followers", "followers = local.class.followers"),
+    ("pool-service-runs-wrong-task", POOL_MAIN, "aws_ecs_task_definition.unit[each.key].arn", 'aws_ecs_task_definition.unit["node"].arn'),
+    ("pool-task-uses-another-role", POOL_MAIN, "aws_iam_role.unit[each.key].arn", 'aws_iam_role.unit["worker"].arn'),
     ("ingress-ends-tls-at-balancer", INGRESS, '  protocol          = "TCP"\n  default_action', '  protocol          = "TLS"\n  default_action'),
     ("keeper-disk-is-plaintext", FLEET, "      encrypted = true", "      encrypted = false"),
     ("keeper-groups-share-a-zone", FLEET, '    key                 = "LogkeeperZone"\n    value               = each.key',
@@ -690,7 +755,9 @@ def selftest(manifest, read, files):
         ("has the outputs", judge(lambda changed: changed["modules"][0]["outputs"].pop())),
         ("has the outputs", judge(**{outputs: (read(outputs) or "") + '\noutput "bucket" {\n  value = 1\n}\n'})),
         ("not sorted", judge(lambda changed: changed["invariants"].reverse())),
-        ("is no module", judge(first(module="rtdb-pool"))),
+        ("is no module", judge(first(module="unknown"))),
+        ("belongs to another module", judge(first(module="rtdb-pool"))),
+        ("has the outputs", judge(lambda changed: changed["modules"][1]["outputs"].pop())),
         ("its status is", judge(first(status="planned"))),
         ("names a path", judge(first(summary="As ingress.tf has it."))),
         ("no rule here holds it", judge(first(id="a-new-weakness"))),
@@ -716,7 +783,7 @@ def main():
         print(f"topology-contract: {MANIFEST} does not exist", file=sys.stderr)
         return 1
     manifest = json.loads(text)
-    files = [path.relative_to(root) for path in sorted((root / CELL).rglob("*.tf"))]
+    files = [path.relative_to(root) for directory in MODULES.values() for path in sorted((root / directory).rglob("*.tf"))]
     files = [path.as_posix() for path in files if not {"tests", ".terraform"} & set(path.parts)]
     if options.selftest:
         selftest(manifest, read, files)

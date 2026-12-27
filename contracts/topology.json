@@ -14,6 +14,13 @@
         "health_outputs",
         "recovery_partner_endpoint"
       ]
+    },
+    {
+      "id": "rtdb-pool",
+      "module_path": "aws/terraform/rtdb-pool",
+      "outputs": [
+        "pool"
+      ]
     }
   ],
   "invariants": [
@@ -99,6 +106,24 @@
       "id": "key-writer-is-anyone",
       "module": "rtdb-cell",
       "summary": "Every key bucket denies a put to each principal outside the cell's own writer roles.",
+      "status": "enforced"
+    },
+    {
+      "id": "pool-class-defaults-bypassed",
+      "module": "rtdb-pool",
+      "summary": "The published default class supplies pool limits and node and worker sizing defaults, and determines follower sizing.",
+      "status": "enforced"
+    },
+    {
+      "id": "pool-service-runs-wrong-task",
+      "module": "rtdb-pool",
+      "summary": "Each node, worker and follower ECS service uses the Fargate task definition for its own process role.",
+      "status": "enforced"
+    },
+    {
+      "id": "pool-task-uses-another-role",
+      "module": "rtdb-pool",
+      "summary": "Each process has its own IAM task role and uses the execution role for that process in the account running the pool.",
       "status": "enforced"
     },
     {
