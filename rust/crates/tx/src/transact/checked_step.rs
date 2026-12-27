@@ -6,6 +6,14 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// Read the request time only for a recorded erasure with a stated deadline.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures !out <==> (!records_erasure || !deadline),
+))]
+pub(super) fn needs_erase_request(records_erasure: bool, deadline: bool) -> bool {
+    records_erasure && deadline
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 pub open spec fn before_floor(committed: i64, floor: i64) -> bool { committed < floor }

@@ -35206,6 +35206,11 @@ rust/crates/tx/src/transact/candidate/tally.rs	remember_erased	shell	saves the f
 rust/crates/tx/src/transact/candidate/tally.rs	tallied	shell	looks up grouped constraints for tally admission
 rust/crates/tx/src/transact/candidate/tally.rs	tolerant	shell	aligns missing columns with the read history using own_prefix and filters generation evidence through keep_version
 rust/crates/tx/src/transact/checked.rs	after	shell	checks posting before append and reports early recorded commits after the shared record check
+rust/crates/tx/src/transact/checked.rs	check	shell	Run custody, section and record shape checks in order and pass the checked RecordOrder to adapter replay.
+rust/crates/tx/src/transact/checked.rs	check_row_addresses	shell	Compare a shared section with the record position and receipt database through addresses_match.
+rust/crates/tx/src/transact/checked.rs	check_text_erase	shell	Collect erased tables and pass their coverage, schema admission and timed cut to text_erase_allowed.
+rust/crates/tx/src/transact/checked.rs	check_text_updates	shell	Look up the write schema and submit its admission and timed cut to text_section_allowed.
+rust/crates/tx/src/transact/checked.rs	erasure_statement	shell	Use needs_erase_request before reading the requested time and pass the timestamps to is_erasure_stated.
 rust/crates/tx/src/transact/checked.rs	evidence_not_read	shell	formats the missing read and attaches only the table selected by visible_table
 rust/crates/tx/src/transact/checked.rs	left	shell	installs declared placements on the supplied snapshot and metadata
 rust/crates/tx/src/transact/checked.rs	stored_contradiction	shell	logs the incident and attaches the contradiction message to its typed code

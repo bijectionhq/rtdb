@@ -1075,7 +1075,7 @@ class HistoryShellTests(ShellCase):
              'masks.resolution_parts(issuer, erased_at).map(|first| first.erase_by.0)',
              ('masks.resolution_parts(issuer, position).map(|first| first.erase_by.0)',)),
             ("a follower holds no configuration: it checks that an erase's stated deadline lies at or after its commit, and never recomputes it (K11)",
-             'if records_erasure && receipt.erasure.is_some() { tx.erase_requested()? } else { None };',
+             'if step::needs_erase_request(records_erasure, receipt.erasure.is_some()) { tx.erase_requested()? } else { None };',
              ('None;',)),
             ("a follower holds no configuration: it checks that an erase's stated deadline lies at or after its commit, and never recomputes it (K11)",
              'receipt.erasure.map(|deadline| deadline.0), records_erasure, receipt.system_time.0,',

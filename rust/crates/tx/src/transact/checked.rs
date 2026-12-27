@@ -140,14 +140,41 @@ fn check(before: &HeadState, position: u64, tx: &ResolvedTransact, occasion: Occ
     tx.check_owner_sections()?;
     let receipt = &tx.receipt;
     let has_erase = tx.effects.iter().any(Effect::is_erase);
+    let erasure_stated = erasure_statement(tx)?;
+    check_text_updates(before, tx)?;
+    check_text_erase(before, tx, has_erase)?;
+    check_row_addresses(position, tx)?;
+    let order = crate::model::RecordOrder::check(
+        before.cut(), position, receipt.timed_cut(), receipt.is_request_local(),
+        before.meta.census_fold().moment_time(), tx.census_moment,
+    ).ok_or_else(invalid_record)?;
+    let refused = matches!(&receipt.outcome, Outcome::Refused { .. });
+    if !erasure_stated
+        || !record_shape::is_outcome_kept(refused, !tx.metadata.is_empty(), tx.adapter_frame.is_some(), !tx.effects.is_empty())
+    {
+        return Err(invalid_record());
+    }
+    // A typed refusal can carry R95 reclamation. The frame check verifies its exact effects.
+    let records = Records::of(&order);
+    super::adapter_resolve::check_record(tx, before, order, occasion)?;
+    Ok(records)
+}
+
+fn erasure_statement(tx: &ResolvedTransact) -> Result<bool> {
+    let receipt = &tx.receipt;
     // An erase's receipt states the deadline of the bound in force at its commit, which a follower holds no configuration to
     // recompute and never needs to: it checks that an erase states one, no other record does, and that it lies at or after
     // the time it runs from, which is the commit's or the earlier one the erase was asked for at.
     let records_erasure = tx.effects.iter().any(Effect::records_erasure);
-    let asked = if records_erasure && receipt.erasure.is_some() { tx.erase_requested()? } else { None };
+    let asked = if step::needs_erase_request(records_erasure, receipt.erasure.is_some()) { tx.erase_requested()? } else { None };
     let erasure_stated = record_shape::is_erasure_stated(
         receipt.erasure.map(|deadline| deadline.0), records_erasure, receipt.system_time.0, asked.map(|asked| asked.0),
     );
+    Ok(erasure_stated)
+}
+
+fn check_text_updates(before: &HeadState, tx: &ResolvedTransact) -> Result<()> {
+    let receipt = &tx.receipt;
     if let Some(updates) = tx.text_writes() {
         use rtdb_fold_persisted::sections::TextWriteUpdates;
         use rtdb_value::schema::Schema;
@@ -160,6 +187,11 @@ fn check(before: &HeadState, position: u64, tx: &ResolvedTransact, occasion: Occ
             return Err(invalid_record());
         }
     }
+    Ok(())
+}
+
+fn check_text_erase(before: &HeadState, tx: &ResolvedTransact, has_erase: bool) -> Result<()> {
+    let receipt = &tx.receipt;
     if let Some(evidence) = tx.text_erase() {
         use rtdb_fold_persisted::sections::TextEraseCorrections;
         use rtdb_value::schema::Schema;
@@ -176,6 +208,11 @@ fn check(before: &HeadState, position: u64, tx: &ResolvedTransact, occasion: Occ
             return Err(invalid_record());
         }
     }
+    Ok(())
+}
+
+fn check_row_addresses(position: u64, tx: &ResolvedTransact) -> Result<()> {
+    let receipt = &tx.receipt;
     // The addresses a share or an adopted copy carries are the commit's own (SHARD-v2 R61): a record never applies the addresses of
     // another version or another database.
     if tx.row_addresses().is_some_and(|addresses| {
@@ -185,20 +222,7 @@ fn check(before: &HeadState, position: u64, tx: &ResolvedTransact, occasion: Occ
     }) {
         return Err(invalid_record());
     }
-    let order = crate::model::RecordOrder::check(
-        before.cut(), position, receipt.timed_cut(), receipt.is_request_local(),
-        before.meta.census_fold().moment_time(), tx.census_moment,
-    ).ok_or_else(invalid_record)?;
-    let refused = matches!(&receipt.outcome, Outcome::Refused { .. });
-    if !erasure_stated
-        || !record_shape::is_outcome_kept(refused, !tx.metadata.is_empty(), tx.adapter_frame.is_some(), !tx.effects.is_empty())
-    {
-        return Err(invalid_record());
-    }
-    // A typed refusal can carry R95 reclamation. The frame check verifies its exact effects.
-    let records = Records::of(&order);
-    super::adapter_resolve::check_record(tx, before, order, occasion)?;
-    Ok(records)
+    Ok(())
 }
 
 #[cfg(test)]

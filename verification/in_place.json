@@ -105338,6 +105338,7 @@
         "rtdb_tx::transact::candidate_step::tighten_valid_floor": "rust/crates/tx/src/transact/candidate_step.rs",
         "rtdb_tx::transact::candidate_step::ttl_allowed": "rust/crates/tx/src/transact/candidate_step.rs",
         "rtdb_tx::transact::candidate_step::visibility_declare_action": "rust/crates/tx/src/transact/candidate_step.rs",
+        "rtdb_tx::transact::checked::checked_step::needs_erase_request": "rust/crates/tx/src/transact/checked_step.rs",
         "rtdb_tx::transact::checked::checked_step::contradiction_message": "rust/crates/tx/src/transact/checked_step.rs",
         "rtdb_tx::transact::checked::checked_step::early": "rust/crates/tx/src/transact/checked_step.rs",
         "rtdb_tx::transact::checked::checked_step::evidence_message": "rust/crates/tx/src/transact/checked_step.rs",
@@ -105715,6 +105716,12 @@
         "rtdb_tx::unexplained::unexplained_step::tally": "rust/crates/tx/src/unexplained_step.rs"
       },
       "controls": {
+        "tx_needs_erase_request": {
+          "function": "rtdb_tx::transact::checked::checked_step::needs_erase_request",
+          "file": "rust/crates/tx/src/transact/checked_step.rs",
+          "find": "    records_erasure && deadline\n",
+          "replace": "    records_erasure || deadline\n"
+        },
         "tx_put_target": {
           "function": "rtdb_tx::transact::adapter_resolve::replay::change_step::put_target",
           "file": "rust/crates/tx/src/transact/adapter_resolve/replay/change_step.rs",
