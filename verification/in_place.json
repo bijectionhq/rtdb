@@ -43070,6 +43070,7 @@
         "rtdb_fold_persisted::catalog::pages::section_sizes::section_step::section_page": "rust/crates/fold-persisted/src/catalog/pages/section_sizes/section_step.rs",
         "rtdb_fold_persisted::catalog::pages::section_sizes::section_step::takes_of": "rust/crates/fold-persisted/src/catalog/pages/section_sizes/section_step.rs",
         "rtdb_fold_persisted::catalog::pages::series::series_w40_step::is_paged": "rust/crates/fold-persisted/src/catalog/pages/series/series_w40_step.rs",
+        "rtdb_fold_persisted::catalog::pages::series::series_w40_step::occurrences": "rust/crates/fold-persisted/src/catalog/pages/series/series_w40_step.rs",
         "rtdb_fold_persisted::catalog::pages::series::series_w40_step::part_of": "rust/crates/fold-persisted/src/catalog/pages/series/series_w40_step.rs",
         "rtdb_fold_persisted::catalog::pages::series::series_w40_step::scratch": "rust/crates/fold-persisted/src/catalog/pages/series/series_w40_step.rs",
         "rtdb_fold_persisted::catalog::pages::series::series_w40_step::taken": "rust/crates/fold-persisted/src/catalog/pages/series/series_w40_step.rs",
@@ -43081,6 +43082,7 @@
         "rtdb_fold_persisted::catalog::pages::series_catalog::series_catalog_step::lacks_register": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
         "rtdb_fold_persisted::catalog::pages::series_catalog::series_catalog_step::may_open": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
         "rtdb_fold_persisted::catalog::pages::series_catalog::series_catalog_step::needs_level": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+        "rtdb_fold_persisted::catalog::pages::series_catalog::series_catalog_step::prefix_mask": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
         "rtdb_fold_persisted::catalog::pages::sketch_images::drop_list::sketch_drops": "rust/crates/fold-persisted/src/catalog/pages/sketch_images/drop_list.rs",
         "rtdb_fold_persisted::catalog::pages::sketch_images::drop_list::with_all": "rust/crates/fold-persisted/src/catalog/pages/sketch_images/drop_list.rs",
         "rtdb_fold_persisted::catalog::pages::sketch_images::drop_list::with_table": "rust/crates/fold-persisted/src/catalog/pages/sketch_images/drop_list.rs",
@@ -45959,6 +45961,20 @@
           "file": "rust/crates/fold-persisted/src/history/text_epochs/erase_path.rs",
           "find": "pub(super) fn same_place(same_table: bool, same_bytes: bool) -> bool { same_table && same_bytes }",
           "replace": "pub(super) fn same_place(same_table: bool, same_bytes: bool) -> bool { let _ = same_bytes; same_table }"
+        },
+        "series_occurrences_refuses_exact_removal": {
+          "function": "rtdb_fold_persisted::catalog::pages::series::series_w40_step::occurrences",
+          "file": "rust/crates/fold-persisted/src/catalog/pages/series/series_w40_step.rs",
+          "find": "if removed > held { return None; }",
+          "replace": "if removed >= held { return None; }",
+          "defect": "Refuses to replace all the occurrences held by a dirty set."
+        },
+        "series_prefix_loses_full_byte": {
+          "function": "rtdb_fold_persisted::catalog::pages::series_catalog::series_catalog_step::prefix_mask",
+          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+          "find": "else if end >= first + 8 { 255 }",
+          "replace": "else if end >= first + 8 { 0 }",
+          "defect": "Clears a byte entirely covered by the radix prefix."
         },
         "settling_a_prefix_leaves_it_unsettled": {
           "function": "rtdb_fold_persisted::persisted::visible::scan::Scan::with_settlement",
