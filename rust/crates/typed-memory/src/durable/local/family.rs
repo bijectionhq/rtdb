@@ -398,7 +398,7 @@ struct Member {
     root: Id,
     birth: u64,
     cut: TimedCut,
-    outstanding: Option<Version>,
+    erases: crate::memory::JournalErases,
 }
 
 /// This cursor follows the *installed* roster. A token key, birth and root
@@ -422,11 +422,11 @@ impl Published {
             require!(family_step::member_head(
                 cut.basis.database_id() == id, families.head_at(id, families.epoch()), cut.basis.position(),
             ), "family publication head mismatch");
-            let outstanding = db.checkpoint_erases().last_key_value().map(|(at, _)| *at);
+            let erases = db.journal_erases();
             families.check_member(db).map_err(io::Error::other)?;
             let opening = db.publication.membership();
             let admission = families.fork_admission(id);
-            require!(live.insert(id, Member { opening, route, admission, key, origin, root, birth, cut, outstanding }).is_none(), "repeated family member");
+            require!(live.insert(id, Member { opening, route, admission, key, origin, root, birth, cut, erases }).is_none(), "repeated family member");
         }
         require!(family_step::roster_is_whole(members.len(), live.len(), families.len()), "incomplete family publication");
         Ok(Self { epoch: families.epoch(), live, retired: families.retirements().clone() })
@@ -472,12 +472,12 @@ impl Published {
         require!(!self.retired.contains_key(id), "retired family identity reopened");
         if before.live.contains_key(id) { return Ok(false); }
         require!(family_w29_step::birth_is_new(next.birth, before.epoch), "family birth precedes prior publication");
-        Ok(next.outstanding.is_some())
+        Ok(next.erases.outstanding.is_some())
     }
 }
 
 impl Member {
-    /// Whether this member waits for a newer erase than `prior`, the same member in the publication before.
+    /// An inherited purge can discard payloads or keys while a sibling still holds up the issuer's receipt.
     fn succeeds(&self, prior: &Self) -> io::Result<bool> {
         require!(family_step::member_identity(
             self.key == prior.key && self.origin == prior.origin,
@@ -494,7 +494,9 @@ impl Member {
         require!(family_step::member_motion(
             prior.cut.basis.position(), self.cut.basis.position(), self.cut == prior.cut,
         ), "family member rewound its head");
-        Ok(family_w29_step::erase_is_newer(prior.outstanding.map(|at| at.0), self.outstanding.map(|at| at.0)))
+        Ok(self.erases.discarded_since(&prior.erases) || family_w29_step::erase_is_newer(
+            prior.erases.outstanding.map(|at| at.0), self.erases.outstanding.map(|at| at.0),
+        ))
     }
 }
 

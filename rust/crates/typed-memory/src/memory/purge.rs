@@ -292,6 +292,21 @@ enum MemberPurge {
     Settled { observed: Timestamp, work: PurgeWork },
 }
 
+/// Ledger entries stay in the family.
+/// A member can settle once per erase and can only release the keys of a settled erase.
+#[derive(Default)]
+pub(crate) struct JournalErases {
+    pub(crate) outstanding: Option<Version>,
+    inherited: usize,
+    keyless: usize,
+}
+
+impl JournalErases {
+    pub(crate) fn discarded_since(&self, prior: &Self) -> bool {
+        self.inherited > prior.inherited || self.keyless > prior.keyless
+    }
+}
+
 impl MemberPurge {
     fn awaiting_live(&self) -> bool {
         purge_step::awaiting_member(match self {
@@ -994,6 +1009,23 @@ impl MemoryDatabase {
             if !purge_w29_step::owes_receipt(owner == issuer, work.published_at.is_some()) { return None; }
             work.ids.first().map(|id| (at, *id))
         }).collect()
+    }
+
+    /// The newest receipt this issuer owes and the progress of this member in the shared ledger.
+    pub(crate) fn journal_erases(&self) -> JournalErases {
+        let family = self.erasures.lock().expect("memory erase ledger");
+        let own = DatabaseId(self.id);
+        let mut progress = JournalErases::default();
+        for (&(issuer, at), erase) in family.erases.iter() {
+            if purge_w29_step::owes_receipt(issuer == own, erase.published_at.is_some()) {
+                progress.outstanding = Some(at);
+            }
+            if let Some(MemberPurge::Settled { work, .. }) = erase.members.get(&own) {
+                if issuer != own { progress.inherited += 1; }
+                if work.names_keys.is_none() { progress.keyless += 1; }
+            }
+        }
+        progress
     }
 
     /// Whether `issuer` may publish the receipt of an erase of `owner` now: it still owes it, and nothing of the erase is left

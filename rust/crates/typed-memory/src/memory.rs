@@ -82,6 +82,7 @@ mod memory_w33_step;
 mod memory_w40_step;
 mod place_census;
 mod purge;
+pub(crate) use purge::JournalErases;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod purge_step;
 mod reads;

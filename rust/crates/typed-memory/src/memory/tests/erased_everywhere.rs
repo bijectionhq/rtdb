@@ -60,7 +60,7 @@ fn found(bytes: &[u8]) -> Vec<&'static str> {
 }
 
 /// A receipt is stored as JSON, which writes a byte string as a list of numbers.
-fn holds(bytes: &[u8], marker: &str) -> bool {
+pub(super) fn holds(bytes: &[u8], marker: &str) -> bool {
     let listed = marker.bytes().map(|byte| byte.to_string()).collect::<Vec<_>>().join(",");
     [marker, &listed].iter().any(|form| bytes.windows(form.len()).any(|window| window == form.as_bytes()))
 }

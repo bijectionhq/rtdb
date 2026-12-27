@@ -1,4 +1,4 @@
-use super::{MemoryDatabase, Mutation, apply, complete, definition, erase_unit, put, table, text};
+use super::{MemoryDatabase, Mutation, apply, complete, definition, erase_unit, erased_everywhere::holds, put, table, text};
 use crate::memory::{family::{Families, ManagedFamilies}, snapshot::encode_cut};
 use crate::durable::{FamilyDirectory, FamilyMetadata, ManagedCheckpoint};
 use std::{collections::BTreeMap, io};
@@ -14,8 +14,6 @@ fn bodies(db: &MemoryDatabase, at: u64) -> Answer<AdapterRow> {
     let read = complete(db.read(&[query], Some(at), &ScopeFilter::Unrestricted, 4 << 20, Timestamp(250), None)).unwrap();
     read.result.answers.into_iter().next().unwrap().answer
 }
-
-fn holds(bytes: &[u8], text: &str) -> bool { bytes.windows(text.len()).any(|window| window == text.as_bytes()) }
 
 fn reopened(db: &MemoryDatabase) -> MemoryDatabase {
     let bytes = db.export_full_snapshot_bytes().unwrap();
@@ -53,10 +51,11 @@ fn a_full_snapshot_grows_with_the_changed_rows_and_not_with_the_table() {
     assert!(genesis_at(GENESIS).ptr_eq(genesis_at(GENESIS + 200)), "the restored cuts share the row that no update changed");
 }
 
-fn publish(owner: &mut FamilyDirectory, families: &mut Families, db: &MemoryDatabase) -> io::Result<()> {
-    families.begin().unwrap().observe(db.id, db.head, db.retained_floor().0).unwrap();
+fn publish(owner: &mut FamilyDirectory, families: &mut Families, members: &[&MemoryDatabase]) -> io::Result<()> {
+    let mut turn = families.begin().unwrap();
+    for &db in members { turn.observe(db.id, db.head, db.retained_floor().0).unwrap(); }
     let metadata = FamilyMetadata::changes(families, Vec::new(), BTreeMap::new());
-    owner.publish(families, [(db.id, db)], &metadata, || Timestamp(250))?;
+    owner.publish(families, members.iter().map(|&db| (db.id, db)), &metadata, || Timestamp(250))?;
     Ok(())
 }
 
@@ -86,7 +85,7 @@ fn family_journal_shares_retained_rows_and_removes_erased_content_from_base_and_
     apply(&mut db, 203, vec![Mutation::Delete {
         table: table(), place: b"one".to_vec(), id: vec![3], units: [unit.as_bytes().to_vec()].into(),
     }]);
-    publish(&mut owner, &mut families, &db)?;
+    publish(&mut owner, &mut families, &[&db])?;
     drop(owner);
 
     let (mut owner, state) = FamilyDirectory::open(directory(), id, &storage_key, || Timestamp(203))?;
@@ -99,9 +98,9 @@ fn family_journal_shares_retained_rows_and_removes_erased_content_from_base_and_
     let erased = ["basesecret", "editsecret", unit];
     for marker in erased { assert!(holds(&before, marker), "{marker}"); }
     apply(db, 204, vec![erase_unit(unit.as_bytes())]);
-    publish(&mut owner, &mut families, db)?;
+    publish(&mut owner, &mut families, &[db])?;
     apply(db, 205, vec![put(2, "update 205", b"unit/updates")]);
-    publish(&mut owner, &mut families, db)?;
+    publish(&mut owner, &mut families, &[db])?;
     let exported = families.export_full_snapshot_bytes([&*db]).unwrap();
     drop(owner);
 
@@ -127,6 +126,54 @@ fn family_journal_shares_retained_rows_and_removes_erased_content_from_base_and_
         let row = |at: u64| restored.history[&at].state.tables[&table()].rows.get(&key).unwrap();
         assert!(row(1).ptr_eq(row(205)));
     }
+    drop(owner);
+    std::fs::remove_dir_all(path)
+}
+
+#[test]
+fn a_fork_retires_its_journal_payloads_and_keys_while_the_issuer_still_holds_keys() -> io::Result<()> {
+    use crate::memory::{ForkShare, family::KeptCopy};
+
+    let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+    let directory = || rtdb_local_log::Directory::new(&path);
+    let (parent, child) = ([1; 16], [2; 16]);
+    let unit = "unit/linkedsubject";
+    let child_key = "privatechildkey";
+    let mut root = MemoryDatabase::create(parent, KEY);
+    apply(&mut root, 1, vec![definition(), put(1, "inheritedsecret", unit.as_bytes())]);
+    let mut families = Families::default();
+    families.register_root(&root, None).unwrap();
+    let mut branch = families.fork(
+        &root, root.head, KeptCopy { id: child, token_key: [8; 32] }, ForkShare::Branch(None),
+    ).unwrap();
+    families.attach_fork(&branch).unwrap();
+    let Mutation::Put { table, mut row } = put(2, "childsecret", unit.as_bytes()) else { unreachable!() };
+    row.id = child_key.as_bytes().to_vec();
+    apply(&mut branch, 3, vec![Mutation::Put { table, row }]);
+    families.begin().unwrap().observe(child, branch.head, branch.retained_floor().0).unwrap();
+    let mut owner = FamilyDirectory::create(
+        directory(), parent, &[7; 32], &families, [(parent, &root), (child, &branch)], &FamilyMetadata::default(), || Timestamp(3),
+    )?;
+    let before = owner.journal_bytes()?;
+    for marker in ["inheritedsecret", "childsecret", unit, child_key] { assert!(holds(&before, marker), "{marker}"); }
+    apply(&mut root, 4, vec![erase_unit(unit.as_bytes())]);
+    publish(&mut owner, &mut families, &[&root, &branch])?;
+    assert!(branch.has_pending_settlement());
+    branch.purge(Timestamp(5)).unwrap();
+    publish(&mut owner, &mut families, &[&root, &branch])?;
+    let purged = owner.journal_bytes()?;
+    for marker in ["inheritedsecret", "childsecret", unit] { assert!(!holds(&purged, marker), "{marker}"); }
+    assert!(holds(&purged, child_key));
+    branch.reclaim(Version(branch.head)).unwrap();
+    publish(&mut owner, &mut families, &[&root, &branch])?;
+    assert!(root.ready_for_publication().is_empty());
+    assert!(!holds(&owner.journal_bytes()?, child_key));
+    drop(owner);
+
+    let (owner, state) = FamilyDirectory::open(directory(), parent, &[7; 32], || Timestamp(6))?;
+    let restored = state.member(child).unwrap();
+    assert_eq!(restored.retained_floor(), Version(branch.head));
+    assert_eq!(bodies(restored, branch.head), bodies(&branch, branch.head));
     drop(owner);
     std::fs::remove_dir_all(path)
 }
