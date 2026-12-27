@@ -20263,6 +20263,7 @@ rust/crates/history/src/history_pin.rs	account_refusal	shell	Anomaly formatting,
 rust/crates/history/src/history_pin.rs	after_settlement	shell	Anomaly formatting, SHA-256 naming, and collection adapter delegating pin rules to pin_charge and contracted history_pin steps
 rust/crates/history/src/history_pin.rs	apply	shell	Dispatch over the two kinds of fence; history_pin_w29_step says whether the end moves
 rust/crates/history/src/history_pin.rs	capacity_refusal	shell	Anomaly formatting, SHA-256 naming, and collection adapter delegating pin rules to pin_charge and contracted history_pin steps
+rust/crates/history/src/history_pin.rs	charged	shell	Passes the typed witness through floor and delegates the charge to policy::charged.
 rust/crates/history/src/history_pin.rs	check_arm	shell	Anomaly formatting, SHA-256 naming, and collection adapter delegating pin rules to pin_charge and contracted history_pin steps
 rust/crates/history/src/history_pin.rs	check_window	shell	Anomaly formatting, SHA-256 naming, and collection adapter delegating pin rules to pin_charge and contracted history_pin steps
 rust/crates/history/src/history_pin.rs	class_mut	shell	Anomaly formatting, SHA-256 naming, and collection adapter delegating pin rules to pin_charge and contracted history_pin steps
@@ -20278,6 +20279,7 @@ rust/crates/history/src/history_pin.rs	extend_refusal	shell	Writes the end that 
 rust/crates/history/src/history_pin.rs	extend_tombstone	shell	Writes the end that history_pin_w29_step::extends_fence admits, and takes out a tombstone that lapsed
 rust/crates/history/src/history_pin.rs	feed_pin_name	shell	Anomaly formatting, SHA-256 naming, and collection adapter delegating pin rules to pin_charge and contracted history_pin steps
 rust/crates/history/src/history_pin.rs	feed_renewal	shell	Anomaly formatting, SHA-256 naming, and collection adapter delegating pin rules to pin_charge and contracted history_pin steps
+rust/crates/history/src/history_pin.rs	floor	shell	Projects an optional WitnessedLower to its already widened timestamp in microseconds.
 rust/crates/history/src/history_pin.rs	fold_cursor_pin	shell	Anomaly formatting, SHA-256 naming, and collection adapter delegating pin rules to pin_charge and contracted history_pin steps
 rust/crates/history/src/history_pin.rs	fold_pin	shell	Anomaly formatting, SHA-256 naming, and collection adapter delegating pin rules to pin_charge and contracted history_pin steps
 rust/crates/history/src/history_pin.rs	free	shell	Anomaly formatting, SHA-256 naming, and collection adapter delegating pin rules to pin_charge and contracted history_pin steps
@@ -20290,6 +20292,7 @@ rust/crates/history/src/history_pin.rs	name	shell	History pin formatting, SHA-25
 rust/crates/history/src/history_pin.rs	of	shell	History pin formatting, SHA-256 naming, and collection adapter delegating pin rules to history_pin_step, pin_charge, and contracted history_pin steps
 rust/crates/history/src/history_pin.rs	of_class	shell	Anomaly formatting, SHA-256 naming, and collection adapter delegating pin rules to pin_charge and contracted history_pin steps
 rust/crates/history/src/history_pin.rs	other_account	shell	Anomaly formatting, SHA-256 naming, and collection adapter delegating pin rules to pin_charge and contracted history_pin steps
+rust/crates/history/src/history_pin.rs	past_fence	shell	Projects the arming fence and delegates the expiry judgment to rtdb_domain::lapse::lapsed.
 rust/crates/history/src/history_pin.rs	placement_stands_until	shell	Anomaly formatting, SHA-256 naming, and collection adapter delegating pin rules to pin_charge and contracted history_pin steps
 rust/crates/history/src/history_pin.rs	prune	shell	Anomaly formatting, SHA-256 naming, and collection adapter delegating pin rules to pin_charge and contracted history_pin steps
 rust/crates/history/src/history_pin.rs	read	shell	Anomaly formatting, SHA-256 naming, and collection adapter delegating pin rules to pin_charge and contracted history_pin steps

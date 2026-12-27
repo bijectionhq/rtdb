@@ -11,6 +11,7 @@ use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
 verus! {
 /// `expires` lies after the end that is known. A fence without one takes the first that is seen.
+// lean-link: pin_charge = RTDB.Core.PinSettlement.Closed.holds
 pub open spec fn ends_later(known: Option<i64>, expires: i64) -> bool {
     match known {
         Some(end) => end < expires,

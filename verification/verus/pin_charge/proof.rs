@@ -13,6 +13,8 @@ pub mod error;
 mod history_pin_follow_step;
 #[path = "../../../rust/crates/history/src/history_pin_order_step.rs"]
 mod history_pin_order_step;
+#[path = "../../../rust/crates/history/src/history_pin_w29_step.rs"]
+mod history_pin_w29_step;
 #[path = "../../../rust/crates/history/src/history_pin/policy.rs"]
 mod policy;
 
@@ -20,6 +22,7 @@ mod policy;
 mod budget;
 #[path = "../../../rust/crates/history/src/pin_charge.rs"]
 mod production;
+use production as pin_charge;
 mod laws;
 
 fn main() {}

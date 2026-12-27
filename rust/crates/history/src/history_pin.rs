@@ -18,7 +18,8 @@ pub use policy::{
 #[cfg(verus_keep_ghost)]
 pub use policy::{goes_on, handed_over, holds_no_less, one_hold, owned};
 use policy::{
-    acknowledges, first_end, first_to_hold, fits_window, is_feed_hold, keeps_account, longer, merge_closed_until, renewed, supersedes,
+    CursorAsk, Payer, Refused, charges, closed_pin_holds, cursor_asks, enroll, first_end, first_to_hold, fits_window,
+    is_feed_hold, keeps_account, longer, merge_closed_until, place,
 };
 
 use crate::{history_pin_step, pin_charge};
@@ -110,6 +111,7 @@ impl PinOccupancy {
     /// that still holds. The register's admission ([`fold_pin`]) counts by the same rule.
     pub fn of<'a>(pins: impl IntoIterator<Item = &'a HistoryPinState>, witnessed: Option<WitnessedLower>) -> Self {
         let pins: Vec<_> = pins.into_iter().copied().collect();
+        let witnessed = floor(witnessed);
         let live = |class| charges(&pins, Payer::Class(class), None, witnessed);
         Self { read: live(PinClass::Read), durable: live(PinClass::Durable), system: live(PinClass::System) }
     }
@@ -255,7 +257,7 @@ impl PinRegister {
         let accounts = asked.iter().map(|asked| PinAccountOccupancy {
             holder: asked.holder.clone(),
             quota: asked.account.quota,
-            live: charges(&states, Payer::Account(asked.account.id), None, witnessed),
+            live: charges(&states, Payer::Account(asked.account.id), None, floor(witnessed)),
         }).collect();
         let holding = HoldingPins::of(pins.into_iter().filter(|(_, pin)| pin.holds(witnessed)).map(|(name, pin)| (0, name, *pin)));
         Self { limits, occupancy, accounts, holding }
@@ -478,23 +480,10 @@ pub fn fold_pin<'a>(
     limits: PinLimits, witnessed: Option<WitnessedLower>,
 ) -> Result<HistoryPinState> {
     let (held, pins) = live_membership(name, pins, witnessed);
-    place(held, pin, &pins, limits, witnessed).map_err(|refused| match refused {
+    place(held, pin, &pins, limits, floor(witnessed)).map_err(|refused| match refused {
         Refused::OtherHold => Anomaly::from_code(CONFLICT, "A pin of that name holds another time").with_context("pin", name.into()),
         refused => refusal_of(refused, name, pin, witnessed),
     })
-}
-
-/// Why a register does not take a pin.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-enum Refused {
-    /// The name has a live pin that is another hold.
-    OtherHold,
-    OtherAccount,
-    AccountFull(PinAccount),
-    /// The witness has passed the end of the pin.
-    Ended,
-    ClassFull,
 }
 
 /// The refusal that the holder of `name` reads.
@@ -509,168 +498,28 @@ fn refusal_of(refused: Refused, name: &str, pin: HistoryPinState, witnessed: Opt
     }
 }
 
-/// Whose slots are counted.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-enum Payer {
-    Class(PinClass),
-    Account([u8; 32]),
-}
-
-#[cfg(verus_keep_ghost)]
-verus! {
-
-/// `pin` is counted among the slots of `payer`.
-spec fn pays(pin: HistoryPinState, payer: Payer) -> bool {
-    match payer {
-        Payer::Class(class) => pin.class == class,
-        Payer::Account(id) => pin.account matches Some(account) && account.id@ == id@,
-    }
-}
-
-/// `pin` takes a slot from a new pin that is armed with `asking`.
-pub open spec fn takes_slot(pin: HistoryPinState, asking: Option<PinSettling>, witnessed: Option<WitnessedLower>) -> bool {
-    !WitnessedLower::passed(pin.expires, witnessed) && !handed_over(pin.settling, asking)
-}
-
-/// How many of `pins` take a slot of `payer`.
-spec fn slots(pins: Seq<HistoryPinState>, payer: Payer, asking: Option<PinSettling>, witnessed: Option<WitnessedLower>) -> nat
-    decreases pins.len(),
-{
-    if pins.len() == 0 { 0 } else {
-        slots(pins.drop_last(), payer, asking, witnessed)
-            + if pays(pins.last(), payer) && takes_slot(pins.last(), asking, witnessed) { 1nat } else { 0nat }
-    }
-}
-
-/// The account of `pin`, if it names one, has a slot for it beside `pins`.
-spec fn account_fits(pin: HistoryPinState, pins: Seq<HistoryPinState>, witnessed: Option<WitnessedLower>) -> bool {
-    pin.account matches Some(account)
-        ==> slots(pins, Payer::Account(account.id), pin.settling, witnessed) + 1 <= account.quota
-}
-
-/// The class of `pin` has a slot for it beside `pins`.
-spec fn class_fits(pin: HistoryPinState, pins: Seq<HistoryPinState>, limits: PinLimits, witnessed: Option<WitnessedLower>) -> bool {
-    slots(pins, Payer::Class(pin.class), pin.settling, witnessed) + 1 <= limits.granted(pin.class)
-}
-
-} // verus!
-
-/// How many of `pins` are [`charged`] to `payer` against a new pin armed with `asking`. With `asking` `None` it is the
-/// occupancy that an operator's register read answers with.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == slots(pins@, payer, asking, witnessed), out <= pins@.len()))]
-#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
-fn charges(pins: &[HistoryPinState], payer: Payer, asking: Option<PinSettling>, witnessed: Option<WitnessedLower>) -> usize {
-    let mut count = 0;
-    let mut next = 0;
-    #[cfg_attr(verus_keep_ghost, verus_spec(
-        invariant
-            count <= next <= pins@.len(),
-            count == slots(pins@.take(next as int), payer, asking, witnessed),
-        decreases pins@.len() - next,
-    ))]
-    while next < pins.len() {
-        let pin = &pins[next];
-        #[cfg(verus_keep_ghost)]
-        proof! {
-            let seen = pins@.take(next + 1);
-            assert(seen.drop_last() =~= pins@.take(next as int));
-            assert(seen.last() == pins@[next as int]);
-        }
-        count = pin_charge::count_step(count, is_paid_by(pin, payer), charged(pin, asking, witnessed));
-        next += 1;
-    }
-    #[cfg(verus_keep_ghost)]
-    proof! { assert(pins@.take(pins@.len() as int) =~= pins@); }
-    count
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == pays(*pin, payer)))]
-fn is_paid_by(pin: &HistoryPinState, payer: Payer) -> bool {
-    match payer {
-        Payer::Class(class) => pin.class.number() == class.number(),
-        Payer::Account(id) => {
-            let Some(held) = pin.account else { return false };
-            let named = held.id == id;
-            #[cfg(verus_keep_ghost)]
-            proof! { assert(named == (held.id@ =~= id@)); }
-            named
-        }
-    }
-}
-
-/// Admits a pin that is new to the register: first against its quota account, if it names one, so that a pin past its account's
-/// quota is refused with the account's name, then at its end, then against its class (`Budget.classes_admit_one`,
-/// `Budget.slots quota`). It is the one admission of a feed pin ([`fold_pin`]) and of a cursor enrollment ([`fold_cursor_pin`]).
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is Ok <==> account_fits(*pin, pins@, witnessed) && !WitnessedLower::passed(pin.expires, witnessed) && class_fits(*pin, pins@, limits, witnessed),
-    match out {
-        Ok(()) => true,
-        Err(Refused::AccountFull(account)) => pin.account == Some(account) && !account_fits(*pin, pins@, witnessed),
-        Err(Refused::Ended) => WitnessedLower::passed(pin.expires, witnessed),
-        Err(Refused::ClassFull) => !class_fits(*pin, pins@, limits, witnessed),
-        Err(_) => false,
-    },
-))]
-fn take_slot(
-    pin: &HistoryPinState, pins: &[HistoryPinState], limits: PinLimits, witnessed: Option<WitnessedLower>,
-) -> std::result::Result<(), Refused> {
-    if let Some(account) = pin.account {
-        let held = charges(pins, Payer::Account(account.id), pin.settling, witnessed);
-        if !pin_charge::admits(held, account.quota as usize) { return Err(Refused::AccountFull(account)); }
-    }
-    if !pin.holds(witnessed) { return Err(Refused::Ended); }
-    let held = charges(pins, Payer::Class(pin.class), pin.settling, witnessed);
-    if !pin_charge::admits(held, limits.of(pin.class)) { return Err(Refused::ClassFull); }
-    Ok(())
-}
-
-/// What the register holds under the name of `pin` once `pin` is recorded. `held` is the live pin of that name, and `pins` are all
-/// that the register holds. A renewal needs no slot, since the hold has one.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    held is None ==> match out {
-        Ok(new) => new == pin && account_fits(pin, pins@, witnessed) && class_fits(pin, pins@, limits, witnessed)
-            && !WitnessedLower::passed(pin.expires, witnessed),
-        Err(refused) => !(refused is OtherHold) && !(refused is OtherAccount)
-            && !(account_fits(pin, pins@, witnessed) && class_fits(pin, pins@, limits, witnessed) && !WitnessedLower::passed(pin.expires, witnessed)),
-    },
-    held matches Some(held) ==> match out {
-        // The hold keeps its cut, its class and its account, and ends no sooner.
-        Ok(new) => one_hold(held, pin) && new.time == held.time && new.class == held.class && new.account == held.account
-            && held.expires.0 <= new.expires.0 && pin.expires.0 <= new.expires.0,
-        Err(Refused::OtherHold) => !one_hold(held, pin),
-        Err(Refused::OtherAccount) => pin.account is Some && pin.account != held.account,
-        Err(_) => false,
-    },
-))]
-fn place(
-    held: Option<HistoryPinState>, pin: HistoryPinState, pins: &[HistoryPinState], limits: PinLimits, witnessed: Option<WitnessedLower>,
-) -> std::result::Result<HistoryPinState, Refused> {
-    let Some(held) = held else {
-        return match take_slot(&pin, pins, limits, witnessed) { Ok(()) => Ok(pin), Err(refused) => Err(refused) };
-    };
-    let Some(new) = renewed(held, pin) else { return Err(Refused::OtherHold) };
-    if keeps_account(held.account, pin.account) { Ok(new) } else { Err(Refused::OtherAccount) }
-}
-
 /// The one charge rule of the pin register: whether the held `pin` takes a slot against a new pin armed with `asking`
 /// (`None` when no new pin asks, as for [`PinOccupancy::of`]). A pin charges while it holds, unless the new pin's own
 /// request hands it over: the held pin is released by that request's commit and the new pin is a placement freed by its
 /// refusal, so whichever way the request settles (its receipt, or its fence as a refusal) exactly one of the two survives
 /// ([`settle_pin`]). A new pin armed on the request's commit takes nothing over: on a commit both would be freed, on a
-/// refusal both would stay. The class budget and the account quota ([`take_slot`]) and the
+/// refusal both would stay. The class budget and the account quota (`policy::take_slot`) and the
 /// operator's register ([`PinRegister`]) count by this rule alone. It is RTDB.Core.PinCharge `charged`:
 /// a placement pays what its request's commit would leave (`placement_charge`).
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == takes_slot(*pin, asking, witnessed),
+    out == (!WitnessedLower::passed(pin.expires, witnessed) && !handed_over(pin.settling, asking)),
 ))]
 pub fn charged(pin: &HistoryPinState, asking: Option<PinSettling>, witnessed: Option<WitnessedLower>) -> bool {
-    let placement = match asking { Some(arm) => matches!(arm.on, SettlesOn::Refusal), None => false };
-    let releases = match (pin.settling, asking) {
-        (Some(held), Some(ask)) => held.names(&ask.request) && matches!(held.on, SettlesOn::Commit),
-        _ => false,
-    };
-    pin_charge::charged(pin.holds(witnessed), placement, releases)
+    policy::charged(pin, asking, floor(witnessed))
+}
+
+/// Only an already widened lower bound supplies a register floor.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == match witnessed {
+    Some(lo) => Some(lo.at().0),
+    None => None,
+}))]
+fn floor(witnessed: Option<WitnessedLower>) -> Option<i64> {
+    match witnessed { Some(lo) => Some(lo.as_timestamp().0), None => None }
 }
 
 /// The refusal of a pin that would take its account past its quota, naming the account and the refused pin.
@@ -687,69 +536,6 @@ pub fn refused_account(refusal: &Anomaly) -> Option<[u8; 32]> {
     rtdb_value::ordered_hex::parse_hex_bytes(refusal.context.get("pin-account")?.as_str()?)
 }
 
-/// What a record of a cursor pin asks of the register.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-enum CursorAsk {
-    /// A new enrollment, first of its name or in the place of the live one.
-    Enrolls,
-    /// The live enrollment goes on to a later commit.
-    Moves,
-}
-
-/// What the record `pin` at `position` asks, with the live pin `held` of its name, or `None` where a cursor pin can ask no such
-/// thing. A cursor enrollment is owned by its live consumer and lapses within ten minutes, so it is always a read hold, and no
-/// request settles it.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is Some ==> {
-        &&& pin.cursor_started is Some && pin.settling is None && pin.class is Read && !WitnessedLower::passed(pin.expires, witnessed)
-        &&& pin.after matches Some(after) && after < position
-        &&& held matches Some(held) ==> held.account == pin.account
-    },
-    out matches Some(CursorAsk::Enrolls) ==> pin.at == Some(position),
-    out matches Some(CursorAsk::Moves) ==> pin.at matches Some(enrolled) && enrolled < position
-        // It stays the enrollment that it was, with its end, and never goes back.
-        && (held matches Some(held) && goes_on(held, pin) && held.at == pin.at && held.expires == pin.expires),
-))]
-fn cursor_asks(
-    held: Option<HistoryPinState>, pin: HistoryPinState, position: u64, witnessed: Option<WitnessedLower>,
-) -> Option<CursorAsk> {
-    let (Some(after), Some(enrolled)) = (pin.after, pin.at) else { return None };
-    let read = matches!(pin.class, PinClass::Read);
-    if !history_pin_order_step::is_enrollment(pin.cursor_started.is_some(), pin.settling.is_some(), read, after, position)
-        || enrolled > position || !pin.holds(witnessed)
-    {
-        return None;
-    }
-    let same_account = match held {
-        Some(held) => held.account.is_some() == pin.account.is_some() && keeps_account(held.account, pin.account),
-        None => true,
-    };
-    if !same_account { return None; }
-    if history_pin_follow_step::is_first_record(enrolled, position) { return Some(CursorAsk::Enrolls); }
-    match held { Some(held) if acknowledges(held, pin) => Some(CursorAsk::Moves), _ => None }
-}
-
-/// Whether the enrollment `pin` is taken: in the slot of the live enrollment that it supersedes, or in a slot of its own.
-///
-/// SHARD-v2 R62: a consumer near its pin's lapse enrolls a fresh hold at its current cursor. The new hold starts above the old
-/// one's cut, so the floor never moves down and no gap opens, and it has its own fixed window: the old hold's deadline is dropped
-/// with it, never extended.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    held is None ==> (out is Ok <==> account_fits(*pin, pins@, witnessed) && !WitnessedLower::passed(pin.expires, witnessed)
-        && class_fits(*pin, pins@, limits, witnessed)),
-    held matches Some(held) ==> (out is Ok ==> goes_on(held, *pin) && held.expires.0 <= pin.expires.0),
-    held matches Some(held) ==> (out matches Err(refused) ==> refused is OtherHold),
-))]
-fn enroll(
-    held: Option<HistoryPinState>, pin: &HistoryPinState, pins: &[HistoryPinState], limits: PinLimits, witnessed: Option<WitnessedLower>,
-) -> std::result::Result<(), Refused> {
-    match held {
-        None => take_slot(pin, pins, limits, witnessed),
-        Some(held) => if supersedes(held, *pin) { Ok(()) } else { Err(Refused::OtherHold) },
-    }
-}
-
 /// Replays a cursor enrollment or a move of that same generation in the shared pin register.
 pub fn fold_cursor_pin<'a>(
     name: &str, pin: HistoryPinState, pins: impl IntoIterator<Item = (&'a String, &'a HistoryPinState)>, limits: PinLimits,
@@ -757,6 +543,7 @@ pub fn fold_cursor_pin<'a>(
 ) -> Result<HistoryPinState> {
     let refuse = |refused| refusal_of(refused, name, pin, witnessed);
     let (held, pins) = live_membership(name, pins, witnessed);
+    let witnessed = floor(witnessed);
     match (cursor_asks(held, pin, position, witnessed), pin.cursor_started) {
         (Some(CursorAsk::Moves), _) => {}
         (Some(CursorAsk::Enrolls), Some(started)) => {
@@ -895,7 +682,7 @@ impl ClosedPins {
     }
 
     pub fn holds(&self, name: &str, lo: Option<WitnessedLower>) -> bool {
-        history_pin_rule_step::is_closed(self.0.get(name).map(|until| closed_pin_holds(*until, lo)))
+        history_pin_rule_step::is_closed(self.0.get(name).map(|until| closed_pin_holds(*until, floor(lo))))
     }
 
     /// One judgment for hosted and local admission. A closed name takes
@@ -905,7 +692,7 @@ impl ClosedPins {
         refused: impl FnOnce(&[u8; 32]) -> Option<Timestamp>,
     ) -> Result<Option<PinRejection>> {
         check_arm(settling, lo)?;
-        if let Some(&known) = self.0.get(name).filter(|known| closed_pin_holds(**known, lo)) {
+        if let Some(&known) = self.0.get(name).filter(|known| closed_pin_holds(**known, floor(lo))) {
             return Ok(Some(closed_rejection(name, known, expires, settling)));
         }
         Ok(settling.and_then(|arm| refused_rejection(name, arm, refused(&arm.request), expires, lo)))
@@ -915,7 +702,7 @@ impl ClosedPins {
     fn extend_tombstone(&mut self, name: &str, expires: Timestamp, lo: Option<WitnessedLower>) -> bool {
         let Some(end) = self.0.get_mut(name) else { return false };
         let known = end.map(|known| known.0);
-        if !history_pin_w29_step::extends_fence(closed_pin_holds(*end, lo), known, expires.0) { return false; }
+        if !history_pin_w29_step::extends_fence(closed_pin_holds(*end, floor(lo)), known, expires.0) { return false; }
         *end = Some(expires);
         if rtdb_domain::lapse::lapsed(expires, lo) { self.0.remove(name); }
         true
@@ -925,7 +712,7 @@ impl ClosedPins {
         if !history_pin_step::closed_pins_prune_needed(lo.is_some()) { return; }
         let Some(lo) = lo else { return };
         let expired: Vec<_> = self.0.iter()
-            .filter(|(_, until)| !closed_pin_holds(**until, Some(lo)))
+            .filter(|(_, until)| !closed_pin_holds(**until, floor(Some(lo))))
             .map(|(name, _)| name.clone()).collect();
         for name in expired {
             self.0.remove(&name);
@@ -982,12 +769,6 @@ fn refused_rejection(
             .then_some(PinExpiry::Refused { request: arm.request, expires }),
         before: history_pin_w29_step::earliest_end(Some(end.0), Some(arm.fence.0)).map(Timestamp),
     })
-}
-
-/// Whether a closed-pin tombstone with optional witnessed expiry `until` still holds at `witnessed_lo`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (until matches Some(end) ==> !WitnessedLower::passed(end, witnessed_lo))))]
-fn closed_pin_holds(until: Option<Timestamp>, witnessed_lo: Option<WitnessedLower>) -> bool {
-    match until { Some(until) => !rtdb_domain::lapse::lapsed(until, witnessed_lo), None => true }
 }
 
 /// The tombstone a new closed-pin tombstone evicts, if any: none while the map admits one more under
@@ -1058,6 +839,18 @@ mod tests {
     const ONE_EACH: PinLimits = PinLimits { read: 1, durable: 1, system: 1 };
 
     fn at_least(time: Timestamp) -> Option<WitnessedLower> { Some(WitnessedLower::from_persisted_widened(time)) }
+
+    #[test]
+    fn register_expiry_agrees_with_the_domain_at_both_ends_of_time() {
+        for end in [i64::MIN, -1, 0, 1, i64::MAX] {
+            for witness in [None, at_least(Timestamp(i64::MIN)), at_least(Timestamp(0)), at_least(Timestamp(i64::MAX))] {
+                assert_eq!(
+                    closed_pin_holds(Some(Timestamp(end)), floor(witness)),
+                    !rtdb_domain::lapse::lapsed(Timestamp(end), witness),
+                );
+            }
+        }
+    }
 
     #[test]
     fn a_window_refusal_names_the_earliest_end_only_to_a_pin_that_ends_too_early() {
@@ -1441,9 +1234,9 @@ mod tests {
     #[test]
     fn closed_pin_tombstones_merge_lapse_and_evict_deterministically() {
         assert!(closed_pin_holds(None, None));
-        assert!(closed_pin_holds(None, at_least(Timestamp(1_000))));
-        assert!(closed_pin_holds(Some(Timestamp(50)), at_least(Timestamp(49))));
-        assert!(!closed_pin_holds(Some(Timestamp(50)), at_least(Timestamp(50))));
+        assert!(closed_pin_holds(None, Some(1_000)));
+        assert!(closed_pin_holds(Some(Timestamp(50)), Some(49)));
+        assert!(!closed_pin_holds(Some(Timestamp(50)), Some(50)));
 
         assert_eq!(merge_closed_until(None, Some(Timestamp(50))), Some(Timestamp(50)));
         assert_eq!(merge_closed_until(Some(Timestamp(50)), None), Some(Timestamp(50)));

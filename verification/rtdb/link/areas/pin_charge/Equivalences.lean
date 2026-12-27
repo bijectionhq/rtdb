@@ -5,6 +5,12 @@ namespace RTDB.Link.pin_charge
 
 open RTDB.Core.PinCharge
 
+/-- At the equality boundary the witness has already ended the hold.
+An absent witness cannot end it. -/
+theorem link_ends_later (lo : Option Int) (expiry : Int) :
+    ends_later lo expiry ↔ RTDB.Core.PinSettlement.Closed.holds lo (some expiry) = true := by
+  cases lo <;> simp [ends_later, RTDB.Core.PinSettlement.Closed.holds, Logkeeper.Lease.liveAt_iff]
+
 theorem link_charged_spec (live placement ends : Bool) :
     charged_spec live placement ends ↔ charged live placement ends = true := by
   cases live <;> cases placement <;> cases ends <;> simp [charged_spec, charged]

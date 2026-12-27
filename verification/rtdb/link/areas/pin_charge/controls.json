@@ -1,5 +1,12 @@
 [
   {
+    "name": "hold_survives_equality",
+    "file": "rust/crates/history/src/history_pin_w29_step.rs",
+    "find": "pub open spec fn ends_later(known: Option<i64>, expires: i64) -> bool {\n    match known {\n        Some(end) => end < expires,",
+    "replace": "pub open spec fn ends_later(known: Option<i64>, expires: i64) -> bool {\n    match known {\n        Some(end) => end <= expires,",
+    "theorem": "link_ends_later"
+  },
+  {
     "name": "count_unselected",
     "file": "rust/crates/history/src/pin_charge.rs",
     "find": "count as int + if selected && charged { 1int } else { 0int }",
