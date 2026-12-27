@@ -13598,8 +13598,9 @@ rust/crates/fold-persisted/src/catalog/pages.rs	admitted	shell	thin catalog-page
 rust/crates/fold-persisted/src/catalog/pages.rs	changes_to	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
 rust/crates/fold-persisted/src/catalog/pages.rs	check_published_cold_targets	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
 rust/crates/fold-persisted/src/catalog/pages.rs	check_published_file_evidence	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
-rust/crates/fold-persisted/src/catalog/pages.rs	collect_delta_aux_edges	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
+rust/crates/fold-persisted/src/catalog/pages.rs	collect_delta_aux_edges	shell	Collects schema, stats, series and sketch dependencies present in the delta.
 rust/crates/fold-persisted/src/catalog/pages.rs	collect_delta_root_edges	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
+rust/crates/fold-persisted/src/catalog/pages.rs	collect_delta_schema_edges	shell	Checks each supplied extent and decodes only the complete image selected by schema_payload_step.
 rust/crates/fold-persisted/src/catalog/pages.rs	collect_delta_table_edges	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
 rust/crates/fold-persisted/src/catalog/pages.rs	corrupt	shell	puts one fixed error code and its text together; its caller has already refused
 rust/crates/fold-persisted/src/catalog/pages.rs	decide	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
@@ -16515,7 +16516,8 @@ rust/crates/fold-persisted/src/persisted/timeseries_store/revisions.rs	reuse	she
 rust/crates/fold-persisted/src/persisted/timeseries_store/revisions.rs	values	shell	borrows payloads in key order
 rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention.rs	address	shell	gives back what `new`, `table_ref` answer for its own arguments and fields
 rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention.rs	append_run	shell	appends a nonempty run as a versioned block
-rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention.rs	capped_valid_time	shell	retains capped slots and passes their ends to the edit filter
+rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention.rs	capped_edits	shell	Replays edits in ordinal order through keep_capped_edit, tracking earlier puts in this version.
+rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention.rs	capped_valid_time	shell	Collects surviving sample ends and applies retention_step to each capped edit batch.
 rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention.rs	close_at	shell	records the places, labels and table marks of removed samples
 rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention.rs	ended_slots	shell	Projects the matching delta and any absorbed base into slot evidence, selecting starts through in_extent under series-slots.
 rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention.rs	erased_slots	shell	Looks up the block by series and index. On a miss with an erasure predicate it charges decode_charge before caching the erased positions.
@@ -16532,7 +16534,8 @@ rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention.rs	of
 rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention.rs	open_sample_block	shell	Uses same_block for a cache hit, preserves the cached block on a zone miss, and applies grow_scratch before caching the mask picked by cache_mask.
 rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention.rs	pack_settled	shell	packs runs in block order according to the settled run placement
 rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention.rs	removes_kept_start	shell	looks for an ended or retained put within the nonempty clipped range
-rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention.rs	retain_samples	shell	reuses unchanged blocks and re-encodes filtered slots
+rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention.rs	retain_samples	shell	Assembles retained blocks in order and replaces only stores whose blocks changed.
+rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention.rs	retained_block	shell	Filters whole slots and applies retention_step to remove, reuse or rebuild the block.
 rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention.rs	retained_samples	shell	combines held blocks with their matching events and rejects duplicate starts
 rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention.rs	rewrite_excluding	shell	forwards the closure set without a loss observer
 rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention.rs	seek	shell	Uses standing at the admitted cut and passes the selected block's creation version and slot to versioned_at. checked_slot binds the result to the instant.

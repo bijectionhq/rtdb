@@ -3,6 +3,7 @@
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod sample_retention_step;
+use sample_retention_step::Retention;
 
 use super::{AdmittedCut, InstantSeriesKey, InstantSeriesManifest, PersistedTimeSeriesBlock, SlotEnd, held_by_the_head, invalid};
 use rtdb_format::timeseries::{RoaringBitmap, VersionedRetractions};
@@ -298,19 +299,30 @@ impl InstantSeriesManifest {
             true
         })?;
         for (&version, old) in self.events.iter() {
-            let mut edits = old.clone();
-            let mut put = BTreeMap::<InstantSeriesKey, BTreeSet<i64>>::new();
-            for (&ordinal, edit) in old.iter() {
-                let mut candidate = edit.clone();
-                if !Self::keep_capped_edit(&mut candidate, version, limit, &mut put, &ended) {
-                    edits.remove(&ordinal);
-                } else if candidate != *edit { edits.insert(ordinal, candidate); }
+            let edits = Self::capped_edits(old, version, limit, &ended);
+            match sample_retention_step::retention_step(edits.is_empty(), edits == *old) {
+                Retention::Remove => next.events.remove(&version),
+                Retention::Reuse => {}
+                Retention::Replace => { next.events.insert(version, edits); }
             }
-            if edits.is_empty() { next.events.remove(&version); }
-            else if edits != *old { next.events.insert(version, edits); }
         }
         next.recount_feed();
         Ok(next)
+    }
+
+    fn capped_edits(
+        old: &super::Revisions<u64, Edit>, version: Version, limit: i64,
+        ended: &BTreeMap<InstantSeriesKey, BTreeSet<(Version, i64)>>,
+    ) -> super::Revisions<u64, Edit> {
+        let mut edits = old.clone();
+        let mut put = BTreeMap::new();
+        for (&ordinal, edit) in old.iter() {
+            let mut candidate = edit.clone();
+            if !Self::keep_capped_edit(&mut candidate, version, limit, &mut put, ended) {
+                edits.remove(&ordinal);
+            } else if candidate != *edit { edits.insert(ordinal, candidate); }
+        }
+        edits
     }
 
     fn keep_capped_edit(
@@ -348,14 +360,9 @@ impl InstantSeriesManifest {
         for (key, store) in self.series.iter() {
             let mut retained = Vec::with_capacity(store.blocks.len());
             for block in store.blocks.iter() {
-                let mut slots = block.transaction_slots()?;
-                slots.retain(|(origin, row, end)| keep(key, *origin, row, *end));
-                if slots.is_empty() { continue; }
-                retained.push(if sample_retention_step::unchanged(slots.len(), block.row_count) {
-                    block.clone()
-                } else {
-                    PersistedTimeSeriesBlock::from_slots(block.created_at, self.retained_floor(), slots)?
-                });
+                if let Some(block) = block.retained_block(self.retained_floor(), |origin, row, end| keep(key, origin, row, end))? {
+                    retained.push(block);
+                }
             }
             if retained.iter().eq(store.blocks.iter()) { continue; }
             let mut replacement = super::PersistedTimeSeriesStore::default();
@@ -369,6 +376,17 @@ impl InstantSeriesManifest {
 }
 
 impl PersistedTimeSeriesBlock {
+    fn retained_block(&self, floor: Version, mut keep: impl FnMut(Version, &Sample, SlotEnd) -> bool) -> Result<Option<Self>> {
+        let mut slots = self.transaction_slots()?;
+        slots.retain(|(origin, row, end)| keep(*origin, row, *end));
+        let same = sample_retention_step::unchanged(slots.len(), self.row_count);
+        match sample_retention_step::retention_step(slots.is_empty(), same) {
+            Retention::Remove => Ok(None),
+            Retention::Reuse => Ok(Some(self.clone())),
+            Retention::Replace => Self::from_slots(self.created_at, floor, slots).map(Some),
+        }
+    }
+
     fn transaction_slots(&self) -> Result<Vec<(Version, Sample, SlotEnd)>> {
         self.validate()?;
         let decoded = self.sample_block(held_by_the_head)?;

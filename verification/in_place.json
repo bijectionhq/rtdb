@@ -33787,6 +33787,7 @@
         "rtdb_fold_persisted::catalog::pages::root::root_w39_step::slice_of": "rust/crates/fold-persisted/src/catalog/pages/root/root_w39_step.rs",
         "rtdb_fold_persisted::catalog::pages::root::root_w39_step::slices_hold": "rust/crates/fold-persisted/src/catalog/pages/root/root_w39_step.rs",
         "rtdb_fold_persisted::catalog::pages::root::root_w43_step::series_bounds": "rust/crates/fold-persisted/src/catalog/pages/root/root_w43_step.rs",
+        "rtdb_fold_persisted::catalog::pages::root_step::schema_payload_step": "rust/crates/fold-persisted/src/catalog/pages/root_step.rs",
         "rtdb_fold_persisted::catalog::pages::root_step::delta_base_valid": "rust/crates/fold-persisted/src/catalog/pages/root_step.rs",
         "rtdb_fold_persisted::catalog::pages::root_step::head_child_count_matches": "rust/crates/fold-persisted/src/catalog/pages/root_step.rs",
         "rtdb_fold_persisted::catalog::pages::root_step::head_sections_state": "rust/crates/fold-persisted/src/catalog/pages/root_step.rs",
@@ -35257,6 +35258,7 @@
         "rtdb_fold_persisted::persisted::timeseries_store::sample_retention::displaced::capped_end": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/displaced.rs",
         "rtdb_fold_persisted::persisted::timeseries_store::sample_retention::displaced::capped_point": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/displaced.rs",
         "rtdb_fold_persisted::persisted::timeseries_store::sample_retention::displaced::last_instant": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/displaced.rs",
+        "rtdb_fold_persisted::persisted::timeseries_store::sample_retention::sample_retention_step::retention_step": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
         "rtdb_fold_persisted::persisted::timeseries_store::sample_retention::sample_retention_step::cache_mask": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
         "rtdb_fold_persisted::persisted::timeseries_store::sample_retention::sample_retention_step::checked_slot": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
         "rtdb_fold_persisted::persisted::timeseries_store::sample_retention::sample_retention_step::decode_charge": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
@@ -35683,6 +35685,13 @@
           "file": "rust/crates/fold-persisted/src/history/custody_edep/stamp.rs",
           "find": "if matches!(line.rise(at, stamp), Rise::Twice) { AtBirth::Raises }",
           "replace": "if matches!(line.rise(at, stamp), Rise::Late) { AtBirth::Raises }"
+        },
+        "series_reuses_removed_block": {
+          "function": "rtdb_fold_persisted::persisted::timeseries_store::sample_retention::sample_retention_step::retention_step",
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
+          "find": "if empty { return Retention::Remove; }",
+          "replace": "if empty { return Retention::Reuse; }",
+          "defect": "Keeps the original samples or edits after filtering removed every entry."
         },
         "a_block_reuses_its_successor": {
           "function": "rtdb_fold_persisted::persisted::timeseries_store::sample_retention::sample_retention_step::same_block",
@@ -37193,6 +37202,13 @@
           "find": "    if micros <= i64::MAX as u128 {\n        micros as i64\n    } else {\n        i64::MAX\n    }",
           "replace": "    if micros <= i64::MAX as u128 {\n        micros as i64\n    } else {\n        0\n    }",
           "defect": "Clamps oversized history window to 0 instead of i64::MAX."
+        },
+        "catalog_reads_empty_schema": {
+          "function": "rtdb_fold_persisted::catalog::pages::root_step::schema_payload_step",
+          "file": "rust/crates/fold-persisted/src/catalog/pages/root_step.rs",
+          "find": "Some(bytes) if !bytes.is_empty() => Some(bytes),",
+          "replace": "Some(bytes) => Some(bytes),",
+          "defect": "Sends a complete but empty schema image to the decoder."
         },
         "w11_rt_delta_base_or": {
           "function": "rtdb_fold_persisted::catalog::pages::root_step::delta_base_valid",

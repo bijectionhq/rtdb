@@ -15,6 +15,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::sample_retention_step::retention_step": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
     "proof::sample_retention_step::same_block": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
     "proof::sample_retention_step::checked_slot": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
     "proof::laws::a_cached_slot_keeps_its_instant_and_origin": "verification/verus/w19_c11_steps/laws.rs",
@@ -80,6 +81,23 @@
     "proof::table_versions_step::was_written": "rust/crates/fold-persisted/src/history/table_versions/table_versions_step.rs"
   },
   "controls": {
+    "series_reuses_removed_block": {
+      "defect": "Keeps the original samples or edits after filtering removed every entry.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
+          "find": "if empty { return Retention::Remove; }",
+          "replace": "if empty { return Retention::Reuse; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
+          "function": "retention_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_later_block_reuses_an_earlier_mask": {
       "defect": "The cursor treats any earlier block as a cache hit.",
       "mutate": [

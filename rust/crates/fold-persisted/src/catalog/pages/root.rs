@@ -844,7 +844,10 @@ impl BoundedCatalog {
         }
         let (schema, stats) = (&self.root.schema_page.bytes, &self.root.stats_page.bytes);
         named_tables(
-            if schema.is_empty() { SchemaPage::default() } else { decode_schema(schema)? },
+            match root_step::schema_payload_step(Some(schema)) {
+                Some(bytes) => decode_schema(bytes)?,
+                None => SchemaPage::default(),
+            },
             if stats.is_empty() { StatsPage::default() } else { decode(stats)? },
         )?;
         let codec = self.store.codec;

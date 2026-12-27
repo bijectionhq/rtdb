@@ -218,18 +218,7 @@ fn collect_delta_aux_edges(
     dependencies: &TopDependencies<PageRef>,
     edges: &mut BTreeMap<ObjectName, Vec<ObjectRef>>,
 ) -> Result<()> {
-    let mut schema = Some(Vec::new());
-    for (slot, &page) in dependencies.schema.iter().enumerate() {
-        let Some(bytes) = delta_bytes(pages, page)? else {
-            // Unchanged slices are in the base root. Only a full delta can decode the entire entry.
-            schema = None;
-            continue;
-        };
-        root::require_schema_extent(slot, dependencies.schema.len(), bytes.len())?;
-        if let Some(all) = &mut schema { all.extend_from_slice(bytes); }
-        edges.insert(page.name, Vec::new());
-    }
-    if let Some(bytes) = schema.filter(|bytes| !bytes.is_empty()) { decode_schema(&bytes)?; }
+    collect_delta_schema_edges(pages, &dependencies.schema, edges)?;
     if let Some(page) = dependencies.stats && delta_page::<StatsPage>(pages, page)?.is_some() {
         edges.insert(page.name, Vec::new());
     }
@@ -241,6 +230,25 @@ fn collect_delta_aux_edges(
             edges.insert(page.name, Vec::new());
         }
     }
+    Ok(())
+}
+
+#[cfg(any(test, feature = "test-support"))]
+fn collect_delta_schema_edges(
+    pages: &BTreeMap<ObjectName, &Bytes>, slices: &[PageRef], edges: &mut BTreeMap<ObjectName, Vec<ObjectRef>>,
+) -> Result<()> {
+    let mut schema = Some(Vec::new());
+    for (slot, &page) in slices.iter().enumerate() {
+        let Some(bytes) = delta_bytes(pages, page)? else {
+            // Unchanged slices are in the base root. Still validate each later slice in the delta.
+            schema = None;
+            continue;
+        };
+        root::require_schema_extent(slot, slices.len(), bytes.len())?;
+        if let Some(all) = &mut schema { all.extend_from_slice(bytes); }
+        edges.insert(page.name, Vec::new());
+    }
+    if let Some(bytes) = root_step::schema_payload_step(schema.as_deref()) { decode_schema(bytes)?; }
     Ok(())
 }
 

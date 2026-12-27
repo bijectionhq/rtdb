@@ -11,6 +11,21 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// Decode exactly the bytes of a complete, nonempty image.
+/// A delta that borrows any slice from the base has no complete image.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match image {
+        Some(bytes) if bytes@.len() > 0 => Some(bytes),
+        _ => None,
+    },
+))]
+pub(super) fn schema_payload_step(image: Option<&[u8]>) -> Option<&[u8]> {
+    match image {
+        Some(bytes) if !bytes.is_empty() => Some(bytes),
+        _ => None,
+    }
+}
+
 /// There is no empty slice, and a short slice must finish the image.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out <==> (slot < count && 0 < bytes <= width && (bytes == width || slot + 1 == count)),
@@ -183,5 +198,15 @@ pub fn schema_next_oid_or_max(next_oid: Option<u32>) -> u32 {
     match next_oid {
         Some(v) => v,
         None => u32::MAX,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn only_a_complete_nonempty_schema_is_decoded() {
+        assert_eq!(super::schema_payload_step(None), None);
+        assert_eq!(super::schema_payload_step(Some(&[])), None);
+        assert_eq!(super::schema_payload_step(Some(&[1, 2])), Some([1, 2].as_slice()));
     }
 }

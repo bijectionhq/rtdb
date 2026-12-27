@@ -80,6 +80,26 @@ pub(crate) fn nonempty(first: i64, last: i64) -> bool {
     first <= last
 }
 
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Retention {
+    Remove,
+    Reuse,
+    Replace,
+}
+
+/// A filtered block or edit batch with no survivors must disappear even when it started empty.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Remove <==> empty,
+    out is Reuse <==> !empty && same,
+    out is Replace <==> !empty && !same,
+))]
+pub(super) fn retention_step(empty: bool, same: bool) -> Retention {
+    if empty { return Retention::Remove; }
+    if same { Retention::Reuse } else { Retention::Replace }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires kept <= original,
     ensures out == (kept == original),
@@ -136,6 +156,14 @@ pub(crate) fn in_extent(first: i64, last: i64, instant: i64) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_nonempty_unchanged_batch_is_reused() {
+        assert_eq!(retention_step(true, true), Retention::Remove);
+        assert_eq!(retention_step(true, false), Retention::Remove);
+        assert_eq!(retention_step(false, true), Retention::Reuse);
+        assert_eq!(retention_step(false, false), Retention::Replace);
+    }
 
     #[test]
     fn a_repeated_slot_number_does_not_identify_a_block_or_an_instant() {
