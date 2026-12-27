@@ -1,0 +1,229 @@
+{
+  "summary": "Series selection, erasure charges, history lookup and cursor bounds for adapter change pages.",
+  "caller_sources": [
+    "rust/crates/adapter-feeds/src/feeds/adapter_changes.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::change_policy::applied": "rust/crates/adapter-feeds/src/feeds/change_policy.rs",
+    "proof::change_policy::erase_end_bytes": "rust/crates/adapter-feeds/src/feeds/change_policy.rs",
+    "proof::change_policy::inspect_tombstone": "rust/crates/adapter-feeds/src/feeds/change_policy.rs",
+    "proof::change_policy::named_histories": "rust/crates/adapter-feeds/src/feeds/change_policy.rs",
+    "proof::change_policy::outside_cells": "rust/crates/adapter-feeds/src/feeds/change_policy.rs",
+    "proof::change_policy::restore_time_position": "rust/crates/adapter-feeds/src/feeds/change_policy.rs",
+    "proof::change_policy::scan_count": "rust/crates/adapter-feeds/src/feeds/change_policy.rs",
+    "proof::change_policy::scan_receipt": "rust/crates/adapter-feeds/src/feeds/change_policy.rs",
+    "proof::change_policy::series_interest": "rust/crates/adapter-feeds/src/feeds/change_policy.rs",
+    "proof::change_policy::series_marked": "rust/crates/adapter-feeds/src/feeds/change_policy.rs",
+    "proof::change_policy::touch_bytes": "rust/crates/adapter-feeds/src/feeds/change_policy.rs",
+    "proof::change_policy::window_since": "rust/crates/adapter-feeds/src/feeds/change_policy.rs"
+  },
+  "controls": {
+    "accept_projected_series_interest": {
+      "defect": "A column projection receives series edits.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-feeds/src/feeds/change_policy.rs",
+          "find": "    !cells && match columns { Some(n) => n == 0, None => true }",
+          "replace": "    !cells"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-feeds/src/feeds/change_policy.rs",
+          "function": "series_interest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "admit_missing_cell_identity": {
+      "defect": "A missing cell identity passes the ownership check.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-feeds/src/feeds/change_policy.rs",
+          "find": "    match owned { Some(inside) => !inside, None => true }",
+          "replace": "    match owned { Some(inside) => !inside, None => false }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-feeds/src/feeds/change_policy.rs",
+          "function": "outside_cells",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ignore_ordered_feed_progress": {
+      "defect": "The change cursor falls behind the ordering position.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-feeds/src/feeds/change_policy.rs",
+          "find": "    if ordering > cut { ordering } else { cut }",
+          "replace": "    cut"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-feeds/src/feeds/change_policy.rs",
+          "function": "applied",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "inspect_covered_tombstone": {
+      "defect": "A covered tombstone is inspected again.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-feeds/src/feeds/change_policy.rs",
+          "find": "    hidden && !covered",
+          "replace": "    hidden"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-feeds/src/feeds/change_policy.rs",
+          "function": "inspect_tombstone",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "look_up_genesis_restore_time": {
+      "defect": "Genesis triggers a restore time lookup.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-feeds/src/feeds/change_policy.rs",
+          "find": "    if cap > 0 { Some(cap) } else { None }",
+          "replace": "    Some(cap)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-feeds/src/feeds/change_policy.rs",
+          "function": "restore_time_position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "omit_erase_key_terminator": {
+      "defect": "The erase end omits its terminator.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-feeds/src/feeds/change_policy.rs",
+          "find": "    if !erase { 0 } else if key == usize::MAX { key } else { key + 1 }",
+          "replace": "    if erase { key } else { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-feeds/src/feeds/change_policy.rs",
+          "function": "erase_end_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "omit_feed_touch_overhead": {
+      "defect": "The charge omits the per-touch overhead.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-feeds/src/feeds/change_policy.rs",
+          "find": "    if end > usize::MAX - key || overhead > usize::MAX - key - end {\n        usize::MAX\n    } else {\n        key + end + overhead\n    }",
+          "replace": "    if end > usize::MAX - key { usize::MAX } else { key + end }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-feeds/src/feeds/change_policy.rs",
+          "function": "touch_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "read_unsigned_hold_by_name": {
+      "defect": "An unsigned hold uses named history.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-feeds/src/feeds/change_policy.rs",
+          "find": "    signed || (typed && !hold)",
+          "replace": "    signed || typed"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-feeds/src/feeds/change_policy.rs",
+          "function": "named_histories",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reuse_receipt_across_commits": {
+      "defect": "The next commit inherits the cursor receipt.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-feeds/src/feeds/change_policy.rs",
+          "find": "    if at == after { receipt } else { None }",
+          "replace": "    receipt"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-feeds/src/feeds/change_policy.rs",
+          "function": "scan_receipt",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "skip_equal_series_mark": {
+      "defect": "The mark excludes its own version.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-feeds/src/feeds/change_policy.rs",
+          "find": "    match mark { Some(at) => at >= version, None => false }",
+          "replace": "    match mark { Some(at) => at > version, None => false }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-feeds/src/feeds/change_policy.rs",
+          "function": "series_marked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "skip_first_feed_version": {
+      "defect": "The exclusive bound skips the first requested version.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-feeds/src/feeds/change_policy.rs",
+          "find": "    if first == 0 { 0 } else { first - 1 }",
+          "replace": "    first"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-feeds/src/feeds/change_policy.rs",
+          "function": "window_since",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "underscan_empty_owner_request": {
+      "defect": "A zero request loses its lookahead.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-feeds/src/feeds/change_policy.rs",
+          "find": "    if requested == 0 { 2 } else if requested == usize::MAX { requested } else { requested + 1 }",
+          "replace": "    if requested == usize::MAX { requested } else { requested + 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-feeds/src/feeds/change_policy.rs",
+          "function": "scan_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
