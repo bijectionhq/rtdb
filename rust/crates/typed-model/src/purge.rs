@@ -348,7 +348,7 @@ pub enum PurgeReport {
 }
 
 impl PurgeEvidence {
-    /// Only a complete durable report with distributed key custody can support a destruction certificate.
+    /// A destruction certificate requires a complete durable report and distributed attestation.
     pub fn attests_destruction(&self, erased: Cut, requested: Option<Timestamp>, observed: Timestamp) -> bool {
         let attested = self.erasure_assurance == Some(rtdb_domain::erasure_assurance::ErasureAssurance::DistributedAttested);
         let report = attested.then(|| self.report_at(erased, requested, observed)).flatten();

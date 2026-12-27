@@ -21,7 +21,7 @@ use super::publish_run::{self, Ask, Decided, Refusal, Told};
 use super::{Anomaly, ConflictKind, DecisionScope, GuardedWrite, Kind, PublicationAdmission, Receipt, RequestKind, Timestamp, TransactState, TransactionOrder, WriterCore, no_writer};
 
 /// Retire only allocations absent from the installed Home staging root and claimed through this epoch.
-/// The custody owner brackets each settled payload with witnessed lease writes before removing it.
+/// The collection ledger brackets each settled payload with witnessed lease writes before removing it.
 pub(super) async fn retire_unheld_payloads(
     store: &Arc<UnitStore>, database: Uuid, epoch: u64, lineage: rtdb_keys::names::LineageId, root: &StagingRoot,
     time: &rtdb_log::KeeperTime,
@@ -50,7 +50,7 @@ pub(super) async fn retire_unheld_payloads(
 
 impl WriterCore {
     /// The caller holds the single-log order point after settling all ambiguous appends.
-    /// Compare custody with the installed root so a prepared edit, lost reply or older checkpoint cannot retire a live part.
+    /// Compare staged allocations with the installed root so a prepared edit, lost reply or older checkpoint cannot retire a live part.
     pub(in crate::pipeline) async fn retire_staged_payload_keys(&self) -> Result<()> {
         let authority = self.flush_read().settled_authority()?.ok_or_else(no_writer)?;
         let _ = self.flush_read().policy_head(authority).await?;
