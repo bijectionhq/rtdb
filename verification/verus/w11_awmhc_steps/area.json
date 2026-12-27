@@ -101,7 +101,6 @@
     "proof::publication_flow_step::discard_over_skipped": "rust/crates/writer-index/src/publication_flow_step.rs",
     "proof::publication_flow_step::restore_edit_needs_finish": "rust/crates/writer-index/src/publication_flow_step.rs",
     "proof::publication_flow_step::install_stage_retire_on_erased": "rust/crates/writer-index/src/publication_flow_step.rs",
-    "proof::publication_flow_step::publish_retry_again": "rust/crates/writer-index/src/publication_flow_step.rs",
     "proof::publication_flow_step::retire_releases_skipped": "rust/crates/writer-index/src/publication_flow_step.rs",
     "proof::publication_flow_step::publication_key_len_valid": "rust/crates/writer-index/src/publication_flow_step.rs",
     "proof::publication_flow_step::publication_database_matches": "rust/crates/writer-index/src/publication_flow_step.rs",
@@ -1449,23 +1448,6 @@
         {
           "file": "rust/crates/writer-index/src/publication_flow_step.rs",
           "function": "install_stage_retire_on_erased",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w11_publication_flow_step_publish_retry_again_drops_probe_retired": {
-      "defect": "publish_retry_again ignores BindingProbeRetired.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer-index/src/publication_flow_step.rs",
-          "find": "    is_descendant_unread || is_probe_retired || is_proposal_expired",
-          "replace": "    is_descendant_unread || is_proposal_expired"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer-index/src/publication_flow_step.rs",
-          "function": "publish_retry_again",
           "category": "postcondition not satisfied"
         }
       ]

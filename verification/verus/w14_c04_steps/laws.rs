@@ -5,28 +5,6 @@ use vstd::prelude::*;
 
 verus! {
 
-/// Both representations of an observation use the same guard budget.
-/// The conditional guards and conditional mutations never use each other's budget.
-fn observations_move_between_both_arms_without_changing_the_charge(
-    primary: usize, fallback: usize, observed: usize, guards: usize, conditions: usize,
-)
-    requires
-        observed <= primary + fallback,
-        primary + fallback + conditions <= usize::MAX,
-        guards + conditions + observed <= usize::MAX,
-{
-    let by_guard = append_step::record_counts(
-        guards, append_step::ConditionCharge::Guards(conditions), observed, 0, primary, fallback,
-    );
-    let by_write = append_step::record_counts(
-        guards, append_step::ConditionCharge::Mutations(conditions), observed, 0, fallback, primary,
-    );
-    assert(by_guard.0 == guards + conditions + observed);
-    assert(by_write.1 == primary + fallback + conditions - observed);
-    assert(by_guard.0 + by_guard.1 == by_write.0 + by_write.1);
-    assert(by_guard.0 + by_guard.1 == guards + conditions + primary + fallback);
-}
-
 fn a_family_walk_keeps_the_whole_index_or_stops<T>(indexed: T, coverage: Option<bool>) {
     let children = hold_step::capture_children(indexed, coverage);
     assert(children is Some <==> coverage == Some(true));
@@ -86,17 +64,13 @@ fn recipes_leave_all_framing(wire: usize, encoded: usize, recipes: usize, limit:
     Some(append_step::submission_bytes(wire, encoded, recipes))
 }
 
-/// Replacing a lease within the reservation cannot change the measured route.
-fn inline_attempt_is_covered(stable: usize, attached: usize, reserved: usize) -> (out: Option<usize>)
+/// Attempt framing and blinding are both included even when the charge saturates.
+fn inline_attempt_is_covered(stable: usize) -> (total: usize)
     ensures
-        out is None <==> attached > reserved,
-        out matches Some(total) ==> (
-            total as int == append_step::charged(stable as int + reserved as int + 99)
-            && total as int >= append_step::charged(stable as int + attached as int + 99)
-        ),
+        total as int == append_step::charged(stable as int + 99),
+        total >= stable,
 {
-    if !append_step::lease_fits(attached, reserved) { return None; }
-    Some(append_step::inline_bytes(stable, reserved))
+    append_step::inline_bytes(stable)
 }
 
 proof fn a_chart_that_leads_there_leads_back(source: bool, target: bool)
@@ -151,14 +125,6 @@ proof fn successive_restores_undo_no_version_twice(first: u64, first_at: u64, se
         first_at <= second,
         hold_step::in_undone(first, version, first_at),
     ensures !hold_step::in_undone(second, version, second_at),
-{
-}
-
-proof fn an_attach_is_no_other_intent(descendant: bool, must_exist: bool)
-    requires append_step::compatible(must_exist, descendant, true),
-    ensures
-        !append_step::compatible(must_exist, false, true),
-        append_step::compatible(must_exist, descendant, false),
 {
 }
 

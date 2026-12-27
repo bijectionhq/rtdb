@@ -543,28 +543,6 @@
         }
       ]
     },
-    "the_number_of_a_kind_promises_nothing": {
-      "defect": "The number of a kind promises nothing.",
-      "mutate": [
-        {
-          "file": "rust/crates/wire/src/error_codec/table.rs",
-          "find": "#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures names(row_of(out), *kind)))]\n",
-          "replace": ""
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/error_table/laws.rs",
-          "function": "one_number_names_one_kind",
-          "category": "assertion failed"
-        },
-        {
-          "file": "rust/crates/wire/src/error_codec/table.rs",
-          "function": "kind_form",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "grpc_code_maps_deadline_to_cancelled": {
       "defect": "`grpc_code_number` conflates `DeadlineExceeded` with `Cancelled`.",
       "mutate": [

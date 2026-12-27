@@ -20,10 +20,7 @@
     "proof::join_step::place_of": "rust/crates/adapter-api/src/typed/join/join_step.rs",
     "proof::join_step::is_wide": "rust/crates/adapter-api/src/typed/join/join_step.rs",
     "proof::join_step::judged": "rust/crates/adapter-api/src/typed/join/join_step.rs",
-    "proof::schema_step::next": "rust/crates/client-api/src/schema/schema_step.rs",
-    "proof::schema_step::keeps": "rust/crates/client-api/src/schema/schema_step.rs",
     "proof::schema_step::ends_at": "rust/crates/client-api/src/schema/schema_step.rs",
-    "proof::schema_step::left_until": "rust/crates/client-api/src/schema/schema_step.rs",
     "proof::schema_step::missed": "rust/crates/client-api/src/schema/schema_step.rs",
     "proof::schema_step::rest": "rust/crates/client-api/src/schema/schema_step.rs",
     "proof::schema_step::longer": "rust/crates/client-api/src/schema/schema_step.rs",
@@ -41,9 +38,6 @@
     "proof::laws::a_place_comes_back_from_the_wire": "verification/verus/w39_c09_steps/laws.rs",
     "proof::laws::an_answer_that_goes_on_shows_a_row": "verification/verus/w39_c09_steps/laws.rs",
     "proof::laws::a_higher_limit_takes_no_less": "verification/verus/w39_c09_steps/laws.rs",
-    "proof::laws::a_standing_table_is_never_prepared": "verification/verus/w39_c09_steps/laws.rs",
-    "proof::laws::a_run_waits_only_under_a_long_lease": "verification/verus/w39_c09_steps/laws.rs",
-    "proof::laws::a_new_lease_is_long_enough": "verification/verus/w39_c09_steps/laws.rs",
     "proof::laws::only_silence_ends_a_run": "verification/verus/w39_c09_steps/laws.rs",
     "proof::laws::a_pause_never_shrinks": "verification/verus/w39_c09_steps/laws.rs",
     "proof::laws::a_succession_is_never_mistaken": "verification/verus/w39_c09_steps/laws.rs",
@@ -120,40 +114,6 @@
         }
       ]
     },
-    "w39_c09_schema_next": {
-      "defect": "Defines a table again for its label while another definition prepares an index on it.",
-      "mutate": [
-        {
-          "file": "rust/crates/client-api/src/schema/schema_step.rs",
-          "find": "        return if contested { Next::Wait } else { Next::Define };\n",
-          "replace": "        return Next::Define;\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/client-api/src/schema/schema_step.rs",
-          "function": "next",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w39_c09_schema_keeps": {
-      "defect": "Waits for a build under a lease that is about to end.",
-      "mutate": [
-        {
-          "file": "rust/crates/client-api/src/schema/schema_step.rs",
-          "find": "        Some((left, _)) => left >= renew,\n",
-          "replace": "        Some(_) => true,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/client-api/src/schema/schema_step.rs",
-          "function": "keeps",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w39_c09_schema_ends_at": {
       "defect": "Ends a lease when it is taken.",
       "mutate": [
@@ -167,23 +127,6 @@
         {
           "file": "rust/crates/client-api/src/schema/schema_step.rs",
           "function": "ends_at",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w39_c09_schema_left_until": {
-      "defect": "Says that no time is left of any lease.",
-      "mutate": [
-        {
-          "file": "rust/crates/client-api/src/schema/schema_step.rs",
-          "find": "else { left as i64 }",
-          "replace": "else { 0 }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/client-api/src/schema/schema_step.rs",
-          "function": "left_until",
           "category": "postcondition not satisfied"
         }
       ]

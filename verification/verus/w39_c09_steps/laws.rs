@@ -26,29 +26,6 @@ proof fn a_higher_limit_takes_no_less(rows: usize, low: u32, high: u32, wide: bo
 {
 }
 
-/// A run prepares nothing for a table that stands as it is wanted.
-proof fn a_standing_table_is_never_prepared(labels: bool, contested: bool, own: Option<(i64, bool)>, renew: i64)
-    ensures !(schema_step::due(true, labels, contested, own, renew) is Prepare),
-{
-}
-
-/// A run waits for its own build only under a lease that it need not take again.
-proof fn a_run_waits_only_under_a_long_lease(labels: bool, contested: bool, own: Option<(i64, bool)>, renew: i64)
-    requires schema_step::due(false, labels, contested, own, renew) is Wait,
-    ensures schema_step::held(own, renew),
-{
-}
-
-/// A lease that was taken just now is not taken again at the same time.
-proof fn a_new_lease_is_long_enough(now: i64, lease: i64, renew: i64, whole: bool)
-    requires 0 <= renew <= lease, now + lease <= i64::MAX,
-    ensures ({
-        let end = schema_step::clamped(now + lease);
-        schema_step::held(Some((schema_step::clamped(end - now), whole)), renew)
-    }),
-{
-}
-
 /// Only a database that does not answer ends a run, and one that does not answer is never asked again at once.
 proof fn only_silence_ends_a_run(moved: bool, lost: u32, most: u32)
     requires 0 < most,

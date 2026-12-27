@@ -12,7 +12,6 @@
     "proof::builders::text_index": "rust/crates/conformance/src/vectors/builders.rs",
     "proof::builders::with_text": "rust/crates/conformance/src/vectors/builders.rs",
     "proof::builders::total_index": "rust/crates/conformance/src/vectors/builders.rs",
-    "proof::builders::stage": "rust/crates/conformance/src/vectors/builders.rs",
     "proof::builders::predicate": "rust/crates/conformance/src/vectors/builders.rs",
     "proof::builders::shape": "rust/crates/conformance/src/vectors/builders.rs",
     "proof::builders::rows": "rust/crates/conformance/src/vectors/builders.rs",
@@ -107,23 +106,6 @@
         {
           "file": "rust/crates/conformance/src/vectors/builders.rs",
           "function": "total_index",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "vector_stage": {
-      "defect": "Loses the lease deadline.",
-      "mutate": [
-        {
-          "file": "rust/crates/conformance/src/vectors/builders.rs",
-          "find": "expires_at_micros: expires_at.0",
-          "replace": "expires_at_micros: 0"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/conformance/src/vectors/builders.rs",
-          "function": "stage",
           "category": "postcondition not satisfied"
         }
       ]

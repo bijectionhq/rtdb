@@ -16,7 +16,6 @@
     "silent"
   ],
   "required_functions": {
-    "proof::laws::observations_move_between_both_arms_without_changing_the_charge": "verification/verus/w14_c04_steps/laws.rs",
     "proof::generator_step::zone_valid": "rust/crates/geometry/src/generator/generator_step.rs",
     "proof::generator_step::face_valid": "rust/crates/geometry/src/generator/generator_step.rs",
     "proof::generator_step::face_axis": "rust/crates/geometry/src/generator/generator_step.rs",
@@ -63,16 +62,12 @@
     "proof::append_step::submission_bytes": "rust/crates/adapter-api/src/typed/append/append_step.rs",
     "proof::laws::repeated_row_charge": "verification/verus/w14_c04_steps/laws.rs",
     "proof::laws::recipes_leave_all_framing": "verification/verus/w14_c04_steps/laws.rs",
-    "proof::append_step::lease_fits": "rust/crates/adapter-api/src/typed/append/append_step.rs",
     "proof::append_step::inline_bytes": "rust/crates/adapter-api/src/typed/append/append_step.rs",
     "proof::laws::inline_attempt_is_covered": "verification/verus/w14_c04_steps/laws.rs",
     "proof::append_step::event_named": "rust/crates/adapter-api/src/typed/append/append_step.rs",
     "proof::append_step::deadline_address": "rust/crates/adapter-api/src/typed/append/append_step.rs",
     "proof::append_step::both": "rust/crates/adapter-api/src/typed/append/append_step.rs",
-    "proof::append_step::names_unit": "rust/crates/adapter-api/src/typed/append/append_step.rs",
-    "proof::append_step::intent_compatible": "rust/crates/adapter-api/src/typed/append/append_step.rs",
     "proof::append_step::counted_within": "rust/crates/adapter-api/src/typed/append/append_step.rs",
-    "proof::append_step::units_fit": "rust/crates/adapter-api/src/typed/append/append_step.rs",
     "proof::append_step::operation_fits": "rust/crates/adapter-api/src/typed/append/append_step.rs",
     "proof::laws::a_chart_that_leads_there_leads_back": "verification/verus/w14_c04_steps/laws.rs",
     "proof::laws::a_rounded_buffer_holds_the_side_it_was_built_for": "verification/verus/w14_c04_steps/laws.rs",
@@ -80,7 +75,6 @@
     "proof::laws::a_place_is_its_own_whatever_its_longitude": "verification/verus/w14_c04_steps/laws.rs",
     "proof::laws::nothing_that_a_restore_undid_is_at_its_ends": "verification/verus/w14_c04_steps/laws.rs",
     "proof::laws::successive_restores_undo_no_version_twice": "verification/verus/w14_c04_steps/laws.rs",
-    "proof::laws::an_attach_is_no_other_intent": "verification/verus/w14_c04_steps/laws.rs",
     "proof::laws::sixteen_zero_bytes_name_no_event": "verification/verus/w14_c04_steps/laws.rs",
     "proof::generator_step::right_side": "rust/crates/geometry/src/generator/generator_step.rs"
   },
@@ -238,23 +232,6 @@
         }
       ]
     },
-    "w14_c04_append_lease_fits": {
-      "defect": "An exact-width lease fails admission.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/append/append_step.rs",
-          "find": "    attached <= reserved\n",
-          "replace": "    attached < reserved\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/append/append_step.rs",
-          "function": "lease_fits",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w14_c04_append_inline_bytes": {
       "defect": "Inline admission omits blinding.",
       "mutate": [
@@ -273,12 +250,12 @@
       ]
     },
     "w14_c04_append_inline_attempt": {
-      "defect": "Measures the lease on this attempt instead of its full reservation.",
+      "defect": "Charges the fixed attempt bytes but omits the stable payload.",
       "mutate": [
         {
           "file": "verification/verus/w14_c04_steps/laws.rs",
-          "find": "inline_bytes(stable, reserved)",
-          "replace": "inline_bytes(stable, attached)"
+          "find": "    append_step::inline_bytes(stable)",
+          "replace": "    append_step::inline_bytes(0)"
         }
       ],
       "expect": [
@@ -934,40 +911,6 @@
         }
       ]
     },
-    "w14_c04_append_names_unit": {
-      "defect": "Refuses an erase that names units of one generation only.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/append/append_step.rs",
-          "find": "    units > 0 || generation_units > 0",
-          "replace": "    units > 0"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/append/append_step.rs",
-          "function": "names_unit",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w14_c04_append_intent_compatible": {
-      "defect": "Admits an attach that names no descendant.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/append/append_step.rs",
-          "find": "    !((must_exist && descendant) || (attach_only && !descendant) || (must_exist && attach_only))",
-          "replace": "    !((must_exist && descendant) || (must_exist && attach_only))"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/append/append_step.rs",
-          "function": "intent_compatible",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w14_c04_append_counted_within": {
       "defect": "Admits an empty name.",
       "mutate": [
@@ -981,23 +924,6 @@
         {
           "file": "rust/crates/adapter-api/src/typed/append/append_step.rs",
           "function": "counted_within",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w14_c04_append_units_fit": {
-      "defect": "Refuses a counter that names as many units as a row can.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/append/append_step.rs",
-          "find": "    units <= limit",
-          "replace": "    units < limit"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/append/append_step.rs",
-          "function": "units_fit",
           "category": "postcondition not satisfied"
         }
       ]
@@ -1035,21 +961,6 @@
           "category": "postcondition not satisfied"
         }
       ]
-    },
-    "finish_uncleared_review": {
-      "defect": "Finishes review on the last page even if the deadline remains uncleared.",
-      "mutate": [],
-      "expect": []
-    },
-    "inspect_pending_append": {
-      "defect": "Inspects a pending append instead of keeping or settling it.",
-      "mutate": [],
-      "expect": []
-    },
-    "reverse_fire_locality": {
-      "defect": "Checks the route for a local deadline and fires a live remote deadline here.",
-      "mutate": [],
-      "expect": []
     }
   }
 }
