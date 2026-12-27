@@ -260,7 +260,14 @@ pub fn walk<T: Node, E, F: Fn(&T, &T) -> Result<Option<Order>, E> + Copy>(left: 
     match step(left, right) {
         Ok(Some(order)) => return Ok(order),
         Ok(None) => {}
-        Err(refusal) => return Err(refusal),
+        Err(refusal) => {
+            let out = Err(refusal);
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert(out matches Err(r) && call_ensures(step, (left, right), Err::<Option<Order>, E>(r)));
+            }
+            return out;
+        }
     }
     let (many, more) = (left.count(), right.count());
     let mut at = 0;

@@ -28,7 +28,7 @@ proof fn a_created_unit_is_found_by_the_next_carrier(
 proof fn a_live_unit_is_never_replaced(
     point: BindingPoint, intent: BindingIntent, state: BindingState, out: Result<BindingDecision, BindingRefusal>,
 )
-    requires decided(point, intent, state, out), state is Live, state->Live_0 != intent.names_unit(),
+    requires decided(point, intent, state, out), state matches BindingState::Live(live) && live != intent.names_unit(),
     ensures out is Err,
 {
 }

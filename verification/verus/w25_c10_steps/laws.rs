@@ -48,6 +48,7 @@ proof fn a_partial_count_overflows_only_with_the_whole(total: i64, flushed: Opti
 proof fn integers_stand_by_value(left: i128, right: i128)
     ensures heights(height(Number::Integer(left)), height(Number::Integer(right))) == int_order(left as int, right as int),
 {
+    broadcast use vstd::arithmetic::mul::group_mul_basics;
 }
 
 /// The order of any two numbers, seen from the other side, is the reverse.

@@ -255,6 +255,7 @@ pub fn identify(nodes: &[ValueNode<'_>], at: usize, out: &mut Identity) {
         let (head, rest) = (tree.head, heads_from(tree.members, 0));
         codes_join(seq![head], rest);
         assert(seq![head].drop_first() =~= Seq::<Shown>::empty());
+        assert(codes(Seq::<Shown>::empty()) == Seq::<u8>::empty());
         assert(codes(seq![head]) =~= code(head));
         assert(out@ + codes(rest) =~= old(out)@ + codes(heads(tree)));
     }

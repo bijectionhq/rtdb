@@ -151,6 +151,7 @@ proof fn decimals_go_by_height(left: int, left_scale: int, right: int, right_sca
             == heights(decimal_height(left, left_scale), decimal_height(right, right_scale)),
     decreases if right_scale <= left_scale { 0int } else { 1 },
 {
+    broadcast use vstd::arithmetic::mul::group_mul_basics;
     assert(ten_to(0) == 1);
     if left_scale < right_scale {
         decimals_go_by_height(right, right_scale, left, left_scale);
@@ -190,6 +191,7 @@ proof fn integers_beside_doubles_go_by_height(value: int, bits: u64)
 proof fn decimals_beside_doubles_go_by_height(unscaled: int, places: int, bits: u64)
     ensures decimal_float_order(unscaled, places, bits) == heights(decimal_height(unscaled, places), double_height(bits)),
 {
+    broadcast use vstd::arithmetic::mul::group_mul_basics;
 }
 
 /// The size of a finite double grows with its bits.
@@ -261,6 +263,7 @@ pub proof fn numbers_stand_in_one_order<'a>(rest: Rest<'a>, a: OrderKey<'a>, b: 
         exchanges(place_rule(rest), KeyHead::Key(a), KeyHead::Key(b)),
         chains(place_rule(rest), KeyHead::Key(a), KeyHead::Key(b), KeyHead::Key(c)),
 {
+    broadcast use vstd::arithmetic::mul::group_mul_basics;
     let rule = place_rule(rest);
     let place = |x: OrderKey<'a>, y: OrderKey<'a>| rule(KeyHead::Key(x), KeyHead::Key(y)) == Some(heights(key_height(x), key_height(y)));
     assert(place(a, b));
