@@ -79,8 +79,8 @@ impl Reduction {
         let Shape::InstantSeries { ids, prefix: None, direction: SeriesDirection::Ascending, limit: 0, after: None, .. } = &query.shape
             else { return Err(invalid_predicate("A series fold takes one complete ascending range")); };
         let support = self.support()?;
-        if ids.len() != 1 || !query.predicate.closed_places().is_some_and(|places| places.len() == 1)
-            || !matches!(query.predicate.valid, ValidSelect::Overlaps(window) if (window.from, window.to) == (support.0, Some(support.1)))
+        if !series_query_w40_step::is_one_series(ids.len(), query.predicate.closed_places().map(|places| places.len()))
+            || !matches!(query.predicate.valid, ValidSelect::Overlaps(window) if series_query_w40_step::is_support(window.from, window.to, support))
         {
             return Err(invalid_predicate("Select one place and series over the operator's complete support"));
         }

@@ -82,6 +82,18 @@ pub(super) fn is_measured(count: usize, most: usize) -> bool {
     count > 0 && count <= most
 }
 
+/// A fold reads one series at one known place.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (ids == 1 && places == Some(1))))]
+pub(super) fn is_one_series(ids: usize, places: Option<usize>) -> bool {
+    ids == 1 && matches!(places, Some(1))
+}
+
+/// The selected window must cover exactly the support of the reduction.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (from == support.0 && to == Some(support.1))))]
+pub(super) fn is_support(from: i64, to: Option<i64>, support: (i64, i64)) -> bool {
+    from == support.0 && match to { Some(end) => end == support.1, None => false }
+}
+
 /// Whether a group at `at` comes strictly after the one before it.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> (last matches Some(last) && at <= last)))]
 pub(super) fn follows(last: Option<i64>, at: i64) -> bool {

@@ -15,29 +15,31 @@
     "silent"
   ],
   "required_functions": {
-    "proof::messages_step::is_same": "rust/crates/client/src/admin/messages/messages_step.rs",
-    "proof::messages_step::is_pair": "rust/crates/client/src/admin/messages/messages_step.rs",
-    "proof::messages_step::is_proof": "rust/crates/client/src/admin/messages/messages_step.rs",
-    "proof::messages_step::ends_each": "rust/crates/client/src/admin/messages/messages_step.rs",
-    "proof::messages_step::accounts_for": "rust/crates/client/src/admin/messages/messages_step.rs",
-    "proof::answers_w39_step::epochs": "rust/crates/client/src/answers/answers_w39_step.rs",
-    "proof::answers_w39_step::is_checked": "rust/crates/client/src/answers/answers_w39_step.rs",
-    "proof::answers_w39_step::is_unmoved": "rust/crates/client/src/answers/answers_w39_step.rs",
-    "proof::answers_w39_step::answers_join": "rust/crates/client/src/answers/answers_w39_step.rs",
+    "proof::messages_w40_step::is_same": "rust/crates/client/src/admin/messages/messages_w40_step.rs",
+    "proof::messages_w40_step::is_pair": "rust/crates/client/src/admin/messages/messages_w40_step.rs",
+    "proof::messages_w40_step::is_proof": "rust/crates/client/src/admin/messages/messages_w40_step.rs",
+    "proof::messages_w40_step::ends_each": "rust/crates/client/src/admin/messages/messages_w40_step.rs",
+    "proof::messages_w40_step::accounts_for": "rust/crates/client/src/admin/messages/messages_w40_step.rs",
     "proof::budget_step::total": "rust/crates/fold-persisted/src/persisted/timeseries_store/budget/budget_step.rs",
     "proof::budget_step::directory_bytes": "rust/crates/fold-persisted/src/persisted/timeseries_store/budget/budget_step.rs",
     "proof::budget_step::is_projected": "rust/crates/fold-persisted/src/persisted/timeseries_store/budget/budget_step.rs",
     "proof::settled_children_step::is_among": "rust/crates/log/src/settled_children/settled_children_step.rs",
     "proof::settled_children_step::is_exact": "rust/crates/log/src/settled_children/settled_children_step.rs",
     "proof::settled_children_step::verdict": "rust/crates/log/src/settled_children/settled_children_step.rs",
-    "proof::series_query_step::takes_measures": "rust/crates/typed/src/series_query/series_query_step.rs",
-    "proof::series_query_step::is_one_series": "rust/crates/typed/src/series_query/series_query_step.rs",
-    "proof::series_query_step::is_support": "rust/crates/typed/src/series_query/series_query_step.rs",
-    "proof::series_query_step::follows": "rust/crates/typed/src/series_query/series_query_step.rs",
-    "proof::series_query_step::ends_at_edge": "rust/crates/typed/src/series_query/series_query_step.rs",
-    "proof::series_query_step::is_count": "rust/crates/typed/src/series_query/series_query_step.rs",
-    "proof::series_query_step::apart": "rust/crates/typed/src/series_query/series_query_step.rs",
-    "proof::series_query_step::held": "rust/crates/typed/src/series_query/series_query_step.rs",
+    "proof::answers_w40_step::versions": "rust/crates/client/src/answers/answers_w40_step.rs",
+    "proof::answers_w40_step::is_unchanged": "rust/crates/client/src/answers/answers_w40_step.rs",
+    "proof::answers_step::is_whole": "rust/crates/client/src/answers/answers_step.rs",
+    "proof::answers_step::fits": "rust/crates/client/src/answers/answers_step.rs",
+    "proof::series_query_w40_step::takes_span": "rust/crates/typed/src/series_query/series_query_w40_step.rs",
+    "proof::series_query_w40_step::is_measured": "rust/crates/typed/src/series_query/series_query_w40_step.rs",
+    "proof::series_query_w40_step::is_one_series": "rust/crates/typed/src/series_query/series_query_w40_step.rs",
+    "proof::series_query_w40_step::is_support": "rust/crates/typed/src/series_query/series_query_w40_step.rs",
+    "proof::series_query_w40_step::follows": "rust/crates/typed/src/series_query/series_query_w40_step.rs",
+    "proof::series_query_w40_step::ends_inside": "rust/crates/typed/src/series_query/series_query_w40_step.rs",
+    "proof::series_query_w40_step::is_numeric": "rust/crates/typed/src/series_query/series_query_w40_step.rs",
+    "proof::series_query_w40_step::fits": "rust/crates/typed/src/series_query/series_query_w40_step.rs",
+    "proof::series_query_w40_step::distance": "rust/crates/typed/src/series_query/series_query_w40_step.rs",
+    "proof::series_query_w40_step::is_reading": "rust/crates/typed/src/series_query/series_query_w40_step.rs",
     "proof::laws::an_undone_head_fits_one_order": "verification/verus/w39_c07_steps/laws.rs",
     "proof::laws::a_silent_page_checked_nothing": "verification/verus/w39_c07_steps/laws.rs",
     "proof::laws::told_epochs_are_compared_or_refused": "verification/verus/w39_c07_steps/laws.rs",
@@ -148,6 +150,40 @@
         {
           "file": "rust/crates/log/src/settled_children/settled_children_step.rs",
           "function": "verdict",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c07_series_query_is_one_series": {
+      "defect": "Admits a fold over several series.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/series_query/series_query_w40_step.rs",
+          "find": "ids == 1 && matches!(places, Some(1))",
+          "replace": "ids >= 1 && matches!(places, Some(1))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/series_query/series_query_w40_step.rs",
+          "function": "is_one_series",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c07_series_query_is_support": {
+      "defect": "Admits a window past the support.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/series_query/series_query_w40_step.rs",
+          "find": "Some(end) => end == support.1",
+          "replace": "Some(end) => end >= support.1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/series_query/series_query_w40_step.rs",
+          "function": "is_support",
           "category": "postcondition not satisfied"
         }
       ]

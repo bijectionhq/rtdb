@@ -114902,7 +114902,9 @@
         "rtdb_typed::series_query::series_query_w40_step::follows": "rust/crates/typed/src/series_query/series_query_w40_step.rs",
         "rtdb_typed::series_query::series_query_w40_step::is_measured": "rust/crates/typed/src/series_query/series_query_w40_step.rs",
         "rtdb_typed::series_query::series_query_w40_step::is_numeric": "rust/crates/typed/src/series_query/series_query_w40_step.rs",
+        "rtdb_typed::series_query::series_query_w40_step::is_one_series": "rust/crates/typed/src/series_query/series_query_w40_step.rs",
         "rtdb_typed::series_query::series_query_w40_step::is_reading": "rust/crates/typed/src/series_query/series_query_w40_step.rs",
+        "rtdb_typed::series_query::series_query_w40_step::is_support": "rust/crates/typed/src/series_query/series_query_w40_step.rs",
         "rtdb_typed::series_query::series_query_w40_step::takes_span": "rust/crates/typed/src/series_query/series_query_w40_step.rs",
         "rtdb_typed::series_resample::series_resample_step::accepts": "rust/crates/typed/src/series_resample_step.rs",
         "rtdb_typed::series_resample::series_resample_step::after": "rust/crates/typed/src/series_resample_step.rs",
@@ -123839,6 +123841,18 @@
           "file": "rust/crates/typed/src/series_query/series_query_w40_step.rs",
           "find": "        Some(last) => last < at,",
           "replace": "        Some(last) => last <= at,"
+        },
+        "w39-c07-series-query-is-one-series": {
+          "function": "rtdb_typed::series_query::series_query_w40_step::is_one_series",
+          "file": "rust/crates/typed/src/series_query/series_query_w40_step.rs",
+          "find": "ids == 1 && matches!(places, Some(1))",
+          "replace": "ids >= 1 && matches!(places, Some(1))"
+        },
+        "w39-c07-series-query-is-support": {
+          "function": "rtdb_typed::series_query::series_query_w40_step::is_support",
+          "file": "rust/crates/typed/src/series_query/series_query_w40_step.rs",
+          "find": "Some(end) => end == support.1",
+          "replace": "Some(end) => end >= support.1"
         },
         "w40-c02-series-query-is-measured": {
           "function": "rtdb_typed::series_query::series_query_w40_step::is_measured",
