@@ -409,6 +409,16 @@ mod tests {
     }
 
     #[test]
+    fn a_join_needs_two_inputs_and_its_own_strategy() {
+        use projection_step::{Lowering, Planned, operator_step, shape_step};
+        let input = Arc::new(Relation::unit());
+        let join = Relation::join(input.clone(), input, JoinKind::Cross, None).unwrap();
+        assert!(matches!(shape_step(join.node()), Lowering::Join));
+        assert_eq!(join.children().len(), 2);
+        assert!(operator_step(join.node(), Planned::<(), (), (), (), ()>::Plain).is_none());
+    }
+
+    #[test]
     fn projection_keeps_extension_and_timestamp_layout() {
         let input = Arc::new(Relation::unit());
         let plan = PhysicalNode::lower(Arc::new(Relation::new(Schema::default(), RelationNode::Extend {
@@ -417,6 +427,8 @@ mod tests {
         assert!(matches!(plan.operator(), PhysicalOperator::Extend { .. }));
         let timestamp = LogicalType::Scalar(ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) });
         assert_eq!(WindowKeyLayout::bind(&timestamp.maybe()), Some(WindowKeyLayout::Timestamp(TimeUnit::Microsecond, true)));
+        let local = LogicalType::Scalar(ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: None });
+        assert_eq!(WindowKeyLayout::bind(&local), Some(WindowKeyLayout::Timestamp(TimeUnit::Microsecond, false)));
         assert_eq!(WindowKeyLayout::bind(&LogicalType::Scalar(ScalarType::I64)), Some(WindowKeyLayout::I64));
     }
 

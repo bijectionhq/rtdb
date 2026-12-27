@@ -75421,6 +75421,12 @@
           "find": "BinaryOp::GtEq => Compared::GreaterOrEqual",
           "replace": "BinaryOp::GtEq => Compared::Greater"
         },
+        "physical_join_loses_its_strategy": {
+          "function": "rtdb_plan::physical::projection_step::shape_step",
+          "file": "rust/crates/plan/src/physical/projection_step.rs",
+          "find": "Node::Join { .. } => Lowering::Join,",
+          "replace": "Node::Join { .. } => Lowering::Binary,"
+        },
         "physical_label_drops_correlation": {
           "function": "rtdb_plan::physical_step::mark_name_step",
           "file": "rust/crates/plan/src/physical_step.rs",
@@ -75445,11 +75451,23 @@
           "find": "OrderSource::Project(projections) => Some(OrderStep::Trace { projections, extends: false })",
           "replace": "OrderSource::Project(projections) => Some(OrderStep::Trace { projections, extends: true })"
         },
+        "physical_projection_accepts_mismatched_strategy": {
+          "function": "rtdb_plan::physical::projection_step::operator_step",
+          "file": "rust/crates/plan/src/physical/projection_step.rs",
+          "find": "Some(Op::Effect { dispatch, args, output }),\n        _ => None,",
+          "replace": "Some(Op::Effect { dispatch, args, output }),\n        (Node::Join { .. }, Planned::Plain) => Some(Op::Distinct),\n        _ => None,"
+        },
         "physical_projection_replaces_extend": {
           "function": "rtdb_plan::physical::projection_step::operator_step",
           "file": "rust/crates/plan/src/physical/projection_step.rs",
           "find": "Some(Op::Extend { expressions })",
           "replace": "Some(Op::Project { expressions })"
+        },
+        "physical_window_key_assumes_zone": {
+          "function": "rtdb_plan::physical::projection_step::layout_step",
+          "file": "rust/crates/plan/src/physical/projection_step.rs",
+          "find": "Layout::Timestamp(*unit, timezone.is_some())",
+          "replace": "Layout::Timestamp(*unit, true)"
         },
         "physical_window_key_truncates_i64": {
           "function": "rtdb_plan::physical::projection_step::layout_step",
@@ -75919,6 +75937,12 @@
           "file": "rust/crates/plan/src/rules_step.rs",
           "find": "    Some((left.child, right.child))",
           "replace": "    Some((right.child, left.child))"
+        },
+        "plan_rewrite_rebuilds_an_unchanged_unary": {
+          "function": "rtdb_plan::rewrite::edges::changed_inputs_step",
+          "file": "rust/crates/plan/src/rewrite/edges.rs",
+          "find": "Some(child) => Some(ChildInputs::One(child)),\n            None => None,",
+          "replace": "Some(child) => Some(ChildInputs::One(child)),\n            None => Some(ChildInputs::Leaf),"
         },
         "plan_rewrite_reuses_changed_parent": {
           "function": "rtdb_plan::rewrite::edges::parent_step",

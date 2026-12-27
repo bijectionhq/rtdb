@@ -36,19 +36,19 @@ pub(super) enum Lowering<S, E, I, K> {
     Binary,
 }
 
-/// Ordinary shapes follow the full input walk, including both edges of a lexical binding.
+/// Every lowering consumes exactly the edges of the full input walk, including both edges of a lexical binding.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match out {
+        Lowering::Scan(_) | Lowering::Leaf => node.inputs().len() == 0,
+        Lowering::Filter(_) | Lowering::Window(_, _) | Lowering::Unary => node.inputs().len() == 1,
+        Lowering::Join | Lowering::Binary => node.inputs().len() == 2,
+    },
     match node {
         Node::Scan(scan) => out == Lowering::Scan(scan),
         Node::Filter { predicate, .. } => out == Lowering::Filter(predicate),
         Node::Window { partition_by, order_by, .. } => out == Lowering::Window(partition_by, order_by),
         Node::Join { .. } => out is Join,
-        _ => match out {
-            Lowering::Leaf => node.inputs().len() == 0,
-            Lowering::Unary => node.inputs().len() == 1,
-            Lowering::Binary => node.inputs().len() == 2,
-            _ => false,
-        },
+        _ => out is Leaf || out is Unary || out is Binary,
     },
 ))]
 pub(super) fn shape_step<R, E, F, P, O, S, N, J, A, G, I, K, W, U, B, D, L>(

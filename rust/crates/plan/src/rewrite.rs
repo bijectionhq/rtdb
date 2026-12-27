@@ -61,6 +61,14 @@ mod tests {
     use crate::JoinKind;
 
     #[test]
+    fn reusing_the_only_child_preserves_the_parent() {
+        let input = Arc::new(Relation::unit());
+        let parent = Arc::new(input.limit(None, Some(crate::Expr::Literal(rtdb_value::value::Value::I64(1)))).unwrap());
+        let unchanged = with_children(&parent, |child| Ok(child.clone())).unwrap();
+        assert!(Arc::ptr_eq(&parent, &unchanged));
+    }
+
+    #[test]
     fn a_rewrite_keeps_the_unchanged_side_and_only_reuses_an_unchanged_parent() {
         let left = Arc::new(Relation::unit());
         let right = Arc::new(Relation::unit());
