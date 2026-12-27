@@ -5,7 +5,7 @@ use async_trait::async_trait;
 use bijection_effects::{Monotonic, Tick};
 use futures::{FutureExt, StreamExt, channel::mpsc, future::BoxFuture};
 use rtdb_adapter_api::{data::v1::{self as proto, changes_reply::Outcome}, status};
-use rtdb_client_api::{CursorEnd, Feed, InterestEvent, InterestPage, InterestStream, Notice};
+use rtdb_client_api::{COMMANDS_IN_FLIGHT, CursorEnd, Feed, InterestEvent, InterestPage, InterestStream, Notice};
 use rtdb_typed::{changes::ChangeGroup, interest::{ChangeProjection, Selection}};
 use rtdb_value::{coord::{DatabaseId, Version}, error::Anomaly};
 use tonic::Streaming;
@@ -39,7 +39,8 @@ impl Replies {
 pub(crate) struct SharedFeed {
     clock: Arc<dyn Monotonic>,
     patience: Duration,
-    commands: mpsc::UnboundedSender<proto::ChangesCommand>,
+    /// It has room for every command that the peer has not answered.
+    commands: mpsc::Sender<proto::ChangesCommand>,
     replies: Replies,
     /// When the next answer is due. None while nothing was asked.
     due: Option<Tick>,
@@ -61,15 +62,17 @@ impl SharedFeed {
     pub(crate) fn new(
         id: DatabaseId, after: Version, clock: Arc<dyn Monotonic>, patience: Duration, open: impl FnOnce(Commands) -> BoxFuture<'static, Opened>,
     ) -> Self {
-        let (commands, rest) = mpsc::unbounded();
+        let (commands, rest) = mpsc::channel(COMMANDS_IN_FLIGHT);
         let due = Some(clock.now() + patience);
         // The feed lives for as long as its commands do not end, which is as long as their sender.
         let replies = Replies::Opening(open(rest.boxed()).fuse().boxed());
         Self { clock, patience, commands, replies, due, cursor: SharedCursor { id, after, followed: BTreeMap::new(), asked: BTreeSet::new() } }
     }
 
-    /// A feed that has ended takes no command, and says so in its next notice.
-    fn send(&self, command: proto::ChangesCommand) { let _ended = self.commands.unbounded_send(command); }
+    /// A feed that has ended takes no command, and says so in its next notice. One that is sent more than it has room for ends.
+    fn send(&mut self, command: proto::ChangesCommand) {
+        if self.commands.try_send(command).is_err_and(|refused| refused.is_full()) { self.commands.close_channel(); }
+    }
 
     async fn hear(&mut self) -> Option<Notice> {
         let Self { clock, replies, due, .. } = self;
@@ -142,14 +145,20 @@ impl SharedCursor {
             }
             Outcome::Unregistered(id) => {
                 self.followed.remove(&id);
-                None
+                Some(Notice::Unregistered { id })
             }
             Outcome::Page(page) => self.page(&page)?,
             Outcome::Restored(restored) => Some(Notice::Ended(CursorEnd::Restored(answers::restore(&restored)?))),
             Outcome::Refusal(refusal) => told(end(self.id, Some(refusal))),
             Outcome::AuthorityRefused(proto::AuthorityRefused { refusal, .. }) => told(end(self.id, refusal)),
-            // The authority lapsed. The next feed has a fresh one, and says so if that is refused too.
-            Outcome::Ended(_) | Outcome::AuthorityEnded(_) => Some(Notice::Broken(ended())),
+            Outcome::Ended(proto::InterestEnded { id, refusal }) => {
+                let refusal = refusal.ok_or_else(malformed)?;
+                if matches!(refusal.reason, Some(proto::refusal::Reason::Unauthorized(_))) { return Ok(Some(Notice::Broken(ended()))); }
+                self.followed.remove(&id).ok_or_else(malformed)?;
+                Some(Notice::Dropped { id, anomaly: status::refused(&refusal) })
+            }
+            // The one authority of the feed lapsed. The next feed has a fresh one, and says so if that is refused too.
+            Outcome::AuthorityEnded(_) => Some(Notice::Broken(ended())),
             Outcome::AuthorityUnregistered(_) | Outcome::IndexedPage(_) | Outcome::RegistryChanged(_) => return Err(malformed()),
             Outcome::FloorsAdvanced(_) | Outcome::RetainedFloorAdvanced(_) | Outcome::WitnessInvalidated(_)
             | Outcome::CursorPinned(_) | Outcome::CursorPinLapsing(_) | Outcome::CursorAcknowledged(_)
@@ -231,6 +240,30 @@ mod tests {
         assert_eq!(feed.hear(registered(2, 3)), Some(Notice::Registered { id: 2, after: Version(3) }));
         let lapsed = proto::InterestEnded { id: 2, refusal: Some(refusal(Reason::Unauthorized(Default::default()))) };
         assert!(matches!(feed.hear(reply(Outcome::Ended(lapsed))), Some(Notice::Broken(_))));
+    }
+
+    #[test]
+    fn an_interest_that_ends_for_a_reason_of_its_own_leaves_the_others() {
+        let mut feed = cursor(3, &[1, 2]);
+        for id in [1, 2] { feed.hear(registered(id, 3)); }
+        let ended = proto::InterestEnded { id: 1, refusal: Some(refusal(Reason::InvalidRequest(Default::default()))) };
+        assert!(matches!(feed.hear(reply(Outcome::Ended(ended.clone()))), Some(Notice::Dropped { id: 1, .. })));
+        assert!(matches!(feed.hear(page(3, 8, whole())), Some(Notice::Page(_))));
+        assert_eq!(feed.hear(reply(Outcome::Unregistered(2))), Some(Notice::Unregistered { id: 2 }));
+        assert!(matches!(feed.hear(reply(Outcome::Ended(ended))), Some(Notice::Failed(_))));
+    }
+
+    #[tokio::test]
+    async fn a_command_past_the_room_of_the_feed_ends_it() {
+        let (taken, commands) = futures::channel::oneshot::channel();
+        let mut feed = SharedFeed::new(ID, Version(3), Arc::new(crate::test_clock::TestClock), Duration::from_secs(1), |rest| {
+            let _ = taken.send(rest);
+            futures::future::pending().boxed()
+        });
+        for id in 0..=COMMANDS_IN_FLIGHT as u64 { feed.unregister(id); }
+        assert!(!feed.commands.is_closed(), "the sender has a place of its own");
+        feed.unregister(100);
+        assert_eq!(commands.await.unwrap().count().await, COMMANDS_IN_FLIGHT + 1);
     }
 
     #[test]

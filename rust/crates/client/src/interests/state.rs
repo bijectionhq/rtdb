@@ -1,8 +1,8 @@
 //! What the followers of one hub share: which selections are on the stream, and the commits that not all of them have read.
 use std::{collections::{BTreeMap, BTreeSet, VecDeque}, sync::Arc};
 
-use rtdb_client_api::{ChangeEvent, CursorEnd, Feed, Follow, InterestPage, Rebuild};
-use rtdb_typed::{changes::ChangeGroup, interest::Selection};
+use rtdb_client_api::{COMMANDS_IN_FLIGHT, ChangeEvent, CursorEnd, Feed, Follow, InterestPage, Rebuild};
+use rtdb_typed::{changes::{ChangeAction, ChangeGroup, series_event_bytes}, interest::Selection, model::Row};
 use rtdb_value::{coord::{TimedCut, Version}, error::{Anomaly, IncorrectKind, Kind}};
 use tokio::sync::Notify;
 
@@ -10,6 +10,9 @@ use super::{Followed, FollowedPage};
 
 /// The commits that are kept for a follower which does not read. One that is further behind reads the history itself.
 const KEPT_COMMITS: usize = 256;
+
+/// What all kept commits of a hub may hold. Over it, the selection that holds the most lets go of its oldest ones first.
+pub(super) const KEPT_BYTES: usize = 32 << 20;
 
 pub(super) type Commit = Arc<ChangeGroup<ChangeEvent>>;
 
@@ -37,13 +40,20 @@ struct Seat {
     outages: u64,
     /// Set until the follower says where it goes on.
     expired: Option<Rebuild>,
+    /// The version that its follower waits for, whether or not something changes before.
+    awaits: Option<Version>,
 }
+
+/// A commit that some follower has not read, and what it holds.
+struct Kept { commit: Commit, bytes: usize }
 
 struct Interest {
     key: Vec<u8>,
     selection: Selection,
     cover: Cover,
-    commits: VecDeque<Commit>,
+    commits: VecDeque<Kept>,
+    /// What the commits hold together.
+    bytes: usize,
     seats: BTreeMap<u64, Seat>,
     news: Arc<Notify>,
 }
@@ -81,15 +91,20 @@ pub(super) struct State {
     cut: Option<TimedCut>,
     /// The interests whose registration the open stream has not answered.
     unanswered: BTreeSet<u64>,
-    orders: Vec<Order>,
-    /// The interests with a follower that waits for a version without a change.
-    awaited: BTreeSet<(Version, u64)>,
+    /// What was asked and not sent yet.
+    orders: VecDeque<Order>,
+    /// The orders that the open stream has not answered. It takes no more than [`COMMANDS_IN_FLIGHT`].
+    in_flight: usize,
+    /// The seats, each with its interest, that wait for a version without a change.
+    awaited: BTreeSet<(Version, u64, u64)>,
     outages: u64,
     outage: Option<Anomaly>,
 }
 
 impl Interest {
-    fn later(&self, cursor: Version) -> impl Iterator<Item = &Commit> { self.commits.iter().filter(move |commit| commit.at > cursor) }
+    fn later(&self, cursor: Version) -> impl Iterator<Item = &Commit> {
+        self.commits.iter().map(|kept| &kept.commit).filter(move |commit| commit.at > cursor)
+    }
 
     /// Whether everything after the cursor, up to the position of the stream, is nothing.
     fn quiet_after(&self, cursor: Version) -> bool {
@@ -106,16 +121,44 @@ impl Interest {
 
     /// Lets go of the commits that no follower still has to read, and of the oldest where there are too many.
     fn trim(&mut self) {
-        while let Some(oldest) = self.commits.front().map(|commit| commit.at) {
+        while let Some(oldest) = self.commits.front().map(|kept| kept.commit.at) {
             if self.commits.len() <= KEPT_COMMITS && self.seats.values().any(|seat| seat.cursor < oldest) { return; }
-            self.commits.pop_front();
-            if let Cover::From(from) = &mut self.cover { *from = (*from).max(oldest); }
+            self.forget_oldest();
         }
+    }
+
+    fn keep(&mut self, commit: ChangeGroup<ChangeEvent>) {
+        let bytes = commit.events.iter().map(held_bytes).sum();
+        self.bytes += bytes;
+        self.commits.push_back(Kept { commit: Arc::new(commit), bytes });
+    }
+
+    /// Lets go of the oldest commit, and says what it held. A follower that has not read it reads the history itself.
+    fn forget_oldest(&mut self) -> Option<usize> {
+        let Kept { commit, bytes } = self.commits.pop_front()?;
+        self.bytes -= bytes;
+        if let Cover::From(from) = &mut self.cover { *from = (*from).max(commit.at); }
+        Some(bytes)
     }
 
     fn uncover(&mut self) {
         self.cover = Cover::Asked;
         self.commits.clear();
+        self.bytes = 0;
+    }
+}
+
+/// What an event holds in memory.
+fn held_bytes(event: &ChangeEvent) -> usize {
+    size_of::<ChangeEvent>() + match event {
+        ChangeEvent::Row { change, .. } => change.place.len() + change.id.len() + change.before.iter().map(Row::held_bytes).sum::<usize>()
+            + match &change.action {
+                ChangeAction::Put(image) => image.held_bytes(),
+                ChangeAction::InstantSeries(edit) => series_event_bytes(edit),
+                ChangeAction::Touched | ChangeAction::Delete | ChangeAction::Erased | ChangeAction::ErasedAddress | ChangeAction::Schema => 0,
+            },
+        ChangeEvent::ErasedRange { place, id, end, .. } => place.len() + id.len() + end.as_ref().map_or(0, Vec::len),
+        ChangeEvent::Unnamed { .. } => 0,
     }
 }
 
@@ -130,7 +173,7 @@ impl State {
     /// Takes a seat at a selection. `key` names it, so that equal selections are registered once.
     pub(super) fn join(&mut self, key: Vec<u8>, selection: Selection, after: Version, shared: bool) -> (Place, Arc<Notify>) {
         let seat = self.number();
-        let taken = Seat { cursor: after, era: self.era, outages: self.outages, expired: None };
+        let taken = Seat { cursor: after, era: self.era, outages: self.outages, expired: None, awaits: None };
         let known = self.keys.get(&key).copied();
         if let Some(id) = known && let Some(interest) = self.interests.get_mut(&id) {
             interest.seats.insert(seat, taken);
@@ -140,12 +183,12 @@ impl State {
         let cover = if shared { Cover::Asked } else { Cover::Alone };
         if shared {
             self.unanswered.insert(id);
-            self.orders.push(Order::Register(id, selection.clone()));
+            self.orders.push_back(Order::Register(id, selection.clone()));
         }
         let news = Arc::new(Notify::new());
         self.keys.insert(key.clone(), id);
         self.interests.insert(id, Interest {
-            key, selection, cover, commits: VecDeque::new(), seats: BTreeMap::from([(seat, taken)]), news: Arc::clone(&news),
+            key, selection, cover, commits: VecDeque::new(), bytes: 0, seats: BTreeMap::from([(seat, taken)]), news: Arc::clone(&news),
         });
         (Place { interest: id, seat }, news)
     }
@@ -153,7 +196,9 @@ impl State {
     /// Gives up a seat. True if it was the last one of the hub, whose stream then ends.
     pub(super) fn leave(&mut self, place: Place) -> bool {
         let Some(interest) = self.interests.get_mut(&place.interest) else { return self.interests.is_empty() };
-        interest.seats.remove(&place.seat);
+        if let Some(until) = interest.seats.remove(&place.seat).and_then(|seat| seat.awaits) {
+            self.awaited.remove(&(until, place.interest, place.seat));
+        }
         if !interest.seats.is_empty() {
             interest.trim();
             return false;
@@ -164,7 +209,7 @@ impl State {
         let orders = self.orders.len();
         self.orders.retain(|order| !matches!(order, Order::Register(id, _) if *id == place.interest));
         // What was never sent, or refused, has nothing to end.
-        if gone.cover != Cover::Alone && self.orders.len() == orders { self.orders.push(Order::Unregister(place.interest)); }
+        if gone.cover != Cover::Alone && self.orders.len() == orders { self.orders.push_back(Order::Unregister(place.interest)); }
         if !self.interests.is_empty() { return false; }
         self.begin_era(None);
         true
@@ -211,8 +256,15 @@ impl State {
             self.attend(place);
             return Look::Broken(self.outage.clone().unwrap_or_else(vacant));
         }
-        if let Some(until) = until { self.awaited.insert((until, place.interest)); }
+        if let Some(until) = until { self.await_version(place, until); }
         Look::Wait
+    }
+
+    /// A seat waits for one version at a time, so a wait that was dropped leaves nothing behind.
+    fn await_version(&mut self, place: Place, until: Version) {
+        let Some(seat) = self.interests.get_mut(&place.interest).and_then(|interest| interest.seats.get_mut(&place.seat)) else { return };
+        if let Some(earlier) = seat.awaits.replace(until) { self.awaited.remove(&(earlier, place.interest, place.seat)); }
+        self.awaited.insert((until, place.interest, place.seat));
     }
 
     /// The kept commits after a cursor. They count as read.
@@ -239,7 +291,7 @@ impl State {
     /// Says where a follower goes on after a read of its own.
     pub(super) fn resume(&mut self, place: Place, at: Version) {
         let (era, outages) = (self.era, self.outages);
-        self.seat(place, |seat| *seat = Seat { cursor: at, era, outages, expired: None });
+        self.seat(place, |seat| *seat = Seat { cursor: at, era, outages, expired: None, awaits: seat.awaits });
     }
 
     fn end(&mut self, place: Place, era: u64, end: CursorEnd) {
@@ -265,20 +317,29 @@ impl State {
         Some(Followed::Ended(end))
     }
 
-    /// A stream is opened: where it starts, and the interests that it registers. It goes on where the last one of this run broke,
-    /// and otherwise starts at the cursor of the follower that waits.
-    pub(super) fn open(&mut self, place: Place) -> Option<(Version, Vec<(u64, Selection)>)> {
+    /// A stream is opened, and every interest is registered anew. The answer is where it starts. It goes on where the last one of
+    /// this run broke, and otherwise starts at the cursor of the follower that waits.
+    pub(super) fn open(&mut self, place: Place) -> Option<Version> {
         let cursor = self.taken(place)?.1.cursor;
-        self.orders.clear();
+        self.in_flight = 0;
         self.unanswered = self.interests.keys().copied().collect();
         for interest in self.interests.values_mut().filter(|interest| interest.cover == Cover::Alone) { interest.cover = Cover::Asked; }
-        let asked = self.interests.iter().map(|(&id, interest)| (id, interest.selection.clone())).collect();
-        Some((*self.position.get_or_insert(cursor), asked))
+        self.orders = self.interests.iter().map(|(&id, interest)| Order::Register(id, interest.selection.clone())).collect();
+        Some(*self.position.get_or_insert(cursor))
     }
 
-    pub(super) fn orders(&mut self) -> Vec<Order> { std::mem::take(&mut self.orders) }
+    /// The orders that the stream has credit for, the oldest first.
+    pub(super) fn orders(&mut self) -> Vec<Order> {
+        let sent = self.orders.len().min(COMMANDS_IN_FLIGHT.saturating_sub(self.in_flight));
+        self.in_flight += sent;
+        self.orders.drain(..sent).collect()
+    }
+
+    /// The stream answered an order, which gives its credit back.
+    pub(super) fn answered_order(&mut self) { self.in_flight = self.in_flight.saturating_sub(1); }
 
     pub(super) fn registered(&mut self, id: u64, after: Version) {
+        self.answered_order();
         self.unanswered.remove(&id);
         let Some(interest) = self.interests.get_mut(&id) else { return };
         if interest.cover == Cover::Asked { interest.cover = Cover::From(after); }
@@ -287,7 +348,18 @@ impl State {
 
     /// The stream does not take the interest, so each of its followers asks the database, which either serves it or says why not.
     pub(super) fn refused(&mut self, id: u64) {
+        self.answered_order();
         self.unanswered.remove(&id);
+        self.set_apart(id);
+    }
+
+    /// The stream carried the interest up to where it stands.
+    pub(super) fn dropped(&mut self, id: u64) {
+        if let Some((position, interest)) = self.position.zip(self.interests.get_mut(&id)) { interest.catch_up(self.era, position); }
+        self.set_apart(id);
+    }
+
+    fn set_apart(&mut self, id: u64) {
         let Some(interest) = self.interests.get_mut(&id) else { return };
         interest.uncover();
         interest.cover = Cover::Alone;
@@ -308,20 +380,35 @@ impl State {
             for event in events { parts.entry(event.interest).or_default().push(event.event); }
             for (id, events) in parts {
                 let Some(interest) = self.interests.get_mut(&id).filter(|interest| matches!(interest.cover, Cover::From(_))) else { continue };
-                interest.commits.push_back(Arc::new(ChangeGroup { at, events }));
+                interest.keep(ChangeGroup { at, events });
                 touched.insert(id);
             }
         }
         let position = page.through.basis.version();
         (self.position, self.cut) = (Some(position), Some(page.through));
-        while let Some((_, id)) = self.awaited.first().copied().filter(|(until, _)| *until <= position) {
+        while let Some((_, id, seat)) = self.awaited.first().copied().filter(|(until, ..)| *until <= position) {
             self.awaited.pop_first();
-            if let Some(interest) = self.interests.get(&id) { interest.news.notify_waiters(); }
-        }
-        for id in touched {
             let Some(interest) = self.interests.get_mut(&id) else { continue };
-            interest.trim();
+            if let Some(seat) = interest.seats.get_mut(&seat) { seat.awaits = None; }
             interest.news.notify_waiters();
+        }
+        for id in &touched {
+            if let Some(interest) = self.interests.get_mut(id) { interest.trim(); }
+        }
+        self.make_room();
+        for id in &touched {
+            if let Some(interest) = self.interests.get(id) { interest.news.notify_waiters(); }
+        }
+    }
+
+    /// Lets go of commits until the rest fits [`KEPT_BYTES`]. Those who lose one read the history at their own pace.
+    fn make_room(&mut self) {
+        let held: usize = self.interests.values().map(|interest| interest.bytes).sum();
+        let mut over = held.saturating_sub(KEPT_BYTES);
+        while over > 0 {
+            let Some(largest) = self.interests.values_mut().max_by_key(|interest| interest.bytes) else { return };
+            let Some(freed) = largest.forget_oldest() else { return };
+            over = over.saturating_sub(freed);
         }
     }
 

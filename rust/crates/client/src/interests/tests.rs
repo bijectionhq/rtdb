@@ -4,8 +4,8 @@ use async_trait::async_trait;
 use bijection_effects::{Entropy, EntropyFailed};
 use futures::{FutureExt, StreamExt, channel::mpsc, join, poll};
 use rtdb_client_api::{
-    ChangeEvent, ChangePage, Decision, Feed, Follow, InterestEvent, InterestPage, JoinRequest, JoinedPage, Pin, ReadPage, ReadRequest, Rebuild, Schema, SchemaError,
-    SchemaStatus, SubmitError,
+    COMMANDS_IN_FLIGHT, ChangeEvent, ChangePage, Decision, Feed, Follow, InterestEvent, InterestPage, JoinRequest, JoinedPage, Pin,
+    ReadPage, ReadRequest, Rebuild, Schema, SchemaError, SchemaStatus, SubmitError,
 };
 use rtdb_history::history_pin::RaisedFloor;
 use rtdb_typed::{changes::{ChangeGroup, LastRestore}, interest::ChangeProjection, model::TableName, submit::Submit};
@@ -313,6 +313,60 @@ async fn a_follower_that_does_not_read_keeps_a_bounded_number_of_commits() {
     setup.database.feeds.lock().push_back(direct(100));
     assert_eq!(commits(idle.next().await), [100]);
     assert_eq!(commits(idle.next().await), (101..=300).collect::<Vec<_>>());
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_selection_that_holds_the_most_is_the_one_that_reads_the_history() {
+    let setup = Setup::new();
+    let [mut large, mut small, mut driver] = ["notes", "tasks", "users"].map(|table| setup.hub.follow(selection(table), Version(3)));
+    assert!(driver.next().now_or_never().is_none());
+    let ids = setup.registered();
+    for &id in &ids { setup.say(registered(id, 3)); }
+    for (at, id, bytes) in [(4, ids[0], state::KEPT_BYTES / 4 * 3), (5, ids[1], state::KEPT_BYTES / 2)] {
+        let event = ChangeEvent::ErasedRange { table: TableName::new("app", "notes").unwrap(), place: vec![0; bytes], id: Vec::new(), end: None };
+        let commits = vec![ChangeGroup { at: Version(at), events: vec![InterestEvent { interest: id, event }] }];
+        setup.say(Notice::Page(InterestPage { through: cut(at), commits }));
+    }
+    assert!(driver.next().now_or_never().is_none());
+    assert_eq!(commits(small.next().await), [5]);
+    assert!(setup.database.asked.lock().is_empty());
+    setup.database.feeds.lock().push_back(direct(4));
+    assert_eq!(commits(large.next().await), [4]);
+    assert_eq!(*setup.database.asked.lock(), [3]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_order_past_the_credit_of_the_stream_waits_for_an_answer() {
+    let setup = Setup::new();
+    let mut followers: Vec<_> = (0..COMMANDS_IN_FLIGHT + 2).map(|at| setup.hub.follow(selection(&format!("t{at}")), Version(3))).collect();
+    assert!(followers[0].next().now_or_never().is_none());
+    let sent = setup.registered();
+    assert_eq!(sent.len(), COMMANDS_IN_FLIGHT);
+    drop(followers.remove(1));
+    assert!(followers[0].next().now_or_never().is_none());
+    assert!(setup.asked().is_empty(), "every credit is out");
+    setup.say(registered(sent[0], 3));
+    setup.say(Notice::Refused { id: sent[2], anomaly: outage() });
+    setup.say(registered(sent[3], 3));
+    assert!(followers[0].next().now_or_never().is_none());
+    let asked = setup.asked();
+    assert!(matches!(asked[..], [Asked::Register(_), Asked::Register(_), Asked::Unregister(id)] if id == sent[1]), "{asked:?}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_interest_that_the_stream_drops_goes_on_apart_and_the_others_stay() {
+    let setup = Setup::new();
+    let (mut one, mut two) = (setup.hub.follow(selection("notes"), Version(3)), setup.hub.follow(selection("tasks"), Version(3)));
+    assert!(one.next().now_or_never().is_none());
+    let ids = setup.registered();
+    for &id in &ids { setup.say(registered(id, 3)); }
+    setup.say(page(6, &[]));
+    setup.say(Notice::Dropped { id: ids[0], anomaly: outage() });
+    setup.say(page(8, &[ids[1]]));
+    assert_eq!(commits(two.next().await), [8]);
+    setup.database.feeds.lock().push_back(direct(9));
+    assert_eq!(commits(one.next().await), [9]);
+    assert_eq!(*setup.database.asked.lock(), [6]);
 }
 
 #[tokio::test(start_paused = true)]

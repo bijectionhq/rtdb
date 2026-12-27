@@ -351,15 +351,17 @@ A wait that is kept and not polled can hold up the others, so a caller polls it 
 | What happens | What a follower sees |
 | --- | --- |
 | Its cursor lies before what the feed tells of the selection | It reads the gap with `Database::changes`, and joins after that. |
-| It reads slowly | The hub keeps up to 256 commits of a selection for it, and the rest is a gap. |
+| It reads slowly | The hub keeps up to 256 commits of a selection for it, and 32 MiB for all selections together. The rest is a gap. |
 | The feed breaks | Nothing. The next one opens where the last page ended, under the pauses of a call. |
 | No feed opens in four sends | Every wait fails, and the next wait tries again. |
 | A restore undid the cursor | `Restored`. It goes on from `at` by itself, and is registered again. |
 | Nothing can tell what follows the cursor | `Expired`, until the reader has read again and says where it goes on. |
-| The cell takes no more interests on the feed | A feed of its own. |
+| The cell takes no more interests on the feed, or ends one of them | A feed of its own. The others stay. |
 
 Only the followers that stood where the feed ended take its word for a restore or an expiry. Every other one asks about its own cursor.
 A page counts for a selection only after the open feed has answered its registration.
+A slow reader holds up neither the feed nor the others. Over 32 MiB the selection that holds the most lets go of its oldest commits, and its reader asks for them at its own pace.
+At most 64 commands wait for an answer of the cell (`COMMANDS_IN_FLIGHT`). Each answer gives one credit back, and what was asked beyond them waits in the hub, at most one order for each selection.
 The last follower of a selection ends its interest, and the last one of the hub ends the feed, so that an idle process holds no stream.
 
 `rtdb-client-api` declares the stream as `InterestSource` and `InterestStream`, without a transport.

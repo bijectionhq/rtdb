@@ -186,24 +186,23 @@ impl Hub {
         self.hear(stream, notice);
     }
 
-    /// Opens a stream where there is none for this run, and otherwise sends what was asked since the last notice.
+    /// Opens a stream where there is none for this run, and sends what was asked, as far as its credit goes. The rest follows as
+    /// the answers come.
     fn order(&self, stream: &mut Stream, place: Place) {
         let Some(source) = &self.source else { return };
         let mut state = self.state.lock();
-        if let Some((era, open)) = &mut stream.open && *era == state.era() {
-            for order in state.orders() {
-                match order {
-                    Order::Register(id, selection) => open.register(id, &selection),
-                    Order::Unregister(id) => open.unregister(id),
-                }
-            }
-            return;
+        if !stream.open.as_ref().is_some_and(|(era, _)| *era == state.era()) {
+            let Some(after) = state.open(place) else { return };
+            stream.stands_since = None;
+            stream.open = Some((state.era(), source.open(after)));
         }
-        let Some((after, interests)) = state.open(place) else { return };
-        let mut open = source.open(after);
-        for (id, selection) in &interests { open.register(*id, selection); }
-        stream.stands_since = None;
-        stream.open = Some((state.era(), open));
+        let Some((_, open)) = &mut stream.open else { return };
+        for order in state.orders() {
+            match order {
+                Order::Register(id, selection) => open.register(id, &selection),
+                Order::Unregister(id) => open.unregister(id),
+            }
+        }
     }
 
     fn hear(&self, stream: &mut Stream, notice: Notice) {
@@ -214,6 +213,8 @@ impl Hub {
                 state.registered(id, after);
             }
             Notice::Refused { id, .. } => state.refused(id),
+            Notice::Unregistered { .. } => state.answered_order(),
+            Notice::Dropped { id, .. } => state.dropped(id),
             Notice::Page(page) => state.told(page),
             Notice::Ended(end) => {
                 *stream = Stream::default();

@@ -23,13 +23,17 @@ pub trait InterestSource: Send + Sync {
     fn learn(&self, anomaly: &Anomaly);
 }
 
+/// The commands that a stream takes ahead of its answers. Each of [`Notice::Registered`], [`Notice::Refused`] and
+/// [`Notice::Unregistered`] gives one back. A stream that is sent more breaks.
+pub const COMMANDS_IN_FLIGHT: usize = 64;
+
 /// An open stream. Its pages follow one another without a gap, and each covers every interest that was registered before it.
 #[async_trait]
 pub trait InterestStream: Send {
     /// Adds an interest under a number that the stream has not had. [`Notice::Registered`] or [`Notice::Refused`] answers it.
     fn register(&mut self, id: u64, selection: &Selection);
 
-    /// Ends an interest. A page that is on its way can still name it.
+    /// Ends an interest. A page that is on its way can still name it, until [`Notice::Unregistered`].
     fn unregister(&mut self, id: u64);
 
     /// Waits for the next notice. A future that is dropped loses none.
@@ -42,6 +46,10 @@ pub enum Notice {
     Registered { id: u64, after: Version },
     /// The interest is not on the stream, which goes on without it.
     Refused { id: u64, anomaly: Anomaly },
+    /// No later page names the interest, which was unregistered.
+    Unregistered { id: u64 },
+    /// The stream carried the interest up to here, and goes on without it.
+    Dropped { id: u64, anomaly: Anomaly },
     Page(InterestPage),
     /// The cursor of the stream goes no further.
     Ended(CursorEnd),

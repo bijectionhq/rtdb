@@ -33,7 +33,7 @@ pub use analytics::{AnalyticalReader, ArrowPage, ArrowScan, Fetched, read_arrow_
 pub use decision::{Applied, Decision, Settlement, SubmitError, closing_request};
 pub use evidence::{CommitReceipt, CutRecord, CutWriter, VerifiedCut, Verify};
 pub use feed::{ChangeEvent, ChangePage, Feed, Follow, Rebuild};
-pub use interests::{CursorEnd, InterestEvent, InterestPage, InterestSource, InterestStream, Notice};
+pub use interests::{COMMANDS_IN_FLIGHT, CursorEnd, InterestEvent, InterestPage, InterestSource, InterestStream, Notice};
 pub use read::{Answered, Ask, Continuation, JoinRequest, JoinedPage, ReadAt, ReadPage, ReadRequest};
 pub use schema::{IndexBuild, Schema, SchemaError, SchemaStatus, TableSchema, TableState};
 pub use view::{ViewPage, ViewRequest};
