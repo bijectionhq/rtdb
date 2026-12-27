@@ -19,12 +19,10 @@ use dst_engine::{Broken, Choices, Flow, Look, World};
 use logkeeper_effects::Skew;
 use rtdb_auth::{AccountIncarnation, AuthConfig, ROOT_USERNAME};
 use rtdb_columnar::read_value;
-use rtdb_effects::{
-    deterministic::{
+use rtdb_guidance::FaultMutation;
+use rtdb_effects::deterministic::{
         CallFault, CallPolicy, DEFAULT_EPOCH, FaultPlan, ProcessIdentity, Seed, SiteFilter,
         StreamPolicy, TraceOutcome,
-    },
-    guidance::FaultMutation,
 };
 use rtdb_host::{
     assemble::assemble,

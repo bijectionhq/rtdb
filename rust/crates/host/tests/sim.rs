@@ -15,6 +15,7 @@ mod seed;
 #[path = "support/shrink.rs"]
 mod shrink;
 
+use rtdb_guidance as _;
 use std::{
     collections::{BTreeMap, BTreeSet},
     num::NonZeroU32,

@@ -214,7 +214,7 @@ class SpotFleet(unittest.TestCase):
         self.assertEqual(len(fleet["shrink_commands"]), 1)
         cmd = fleet["shrink_commands"][0]
         self.assertIn("-p rtdb-sim --test sim_tree", cmd)
-        self.assertIn("rtdb-effects/sancov", cmd)
+        self.assertIn("rtdb-guidance/sancov", cmd)
 
 
 if __name__ == "__main__":

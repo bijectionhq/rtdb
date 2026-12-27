@@ -11319,3 +11319,6 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
 
 - **refactor(session): put basis tokens on the wire and scoped images behind the database port (unverified)**
   Owes `cargo test --locked -p rtdb-wire basis`, `cargo test --locked -p rtdb-database scope_filter`, `cargo test --locked -p rtdb-format fragment`, session and FFI token round trips and row_image proofs. Check packed message IDs and canonical byte equality.
+
+- **refactor(guidance): keep coverage callbacks in a simulation support crate (unverified)**
+  Owes guidance unit tests, host and sim DST callback linkage with sancov, vopr_tree, production graph checks, unsafe inventory and proof ownership refresh. Also verify the wire base64 lock entry with a locked build.

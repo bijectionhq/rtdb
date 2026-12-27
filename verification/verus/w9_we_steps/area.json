@@ -1,7 +1,7 @@
 {
   "summary": "Pure Verus-verified state machines and decision steps carved out of effects (guidance, deterministic), erasure (passes/erasure/plan, passes/erasure), and writer (pipeline/cut_evidence, pipeline/writer/decisions, pipeline/writer/submission).",
   "caller_sources": [
-    "rust/crates/effects/src/guidance.rs",
+    "rust/crates/guidance/src/lib.rs",
     "rust/crates/effects/src/deterministic.rs",
     "rust/crates/erasure/src/passes/erasure/plan.rs",
     "rust/crates/erasure/src/passes/erasure.rs",
@@ -27,20 +27,20 @@
     "proof::erasure_step::disposal_credit": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
     "proof::laws::retirement_needs_disposal": "verification/verus/w9_we_steps/laws.rs",
     "proof::laws::disposal_pays_only_its_own_terminal_position": "verification/verus/w9_we_steps/laws.rs",
-    "proof::guidance_step::afl_bucket": "rust/crates/effects/src/guidance_step.rs",
-    "proof::guidance_step::merge_edge_slot": "rust/crates/effects/src/guidance_step.rs",
-    "proof::guidance_step::edge_is_novel": "rust/crates/effects/src/guidance_step.rs",
-    "proof::guidance_step::clamp_deduper_capacity": "rust/crates/effects/src/guidance_step.rs",
-    "proof::guidance_step::clamp_max_visits": "rust/crates/effects/src/guidance_step.rs",
-    "proof::guidance_step::deduper_observe_step": "rust/crates/effects/src/guidance_step.rs",
-    "proof::guidance_step::deduper_should_evict": "rust/crates/effects/src/guidance_step.rs",
-    "proof::guidance_step::deduper_weight_kind": "rust/crates/effects/src/guidance_step.rs",
-    "proof::guidance_step::extremity_max_step": "rust/crates/effects/src/guidance_step.rs",
-    "proof::guidance_step::extremity_min_step": "rust/crates/effects/src/guidance_step.rs",
-    "proof::guidance_step::corpus_should_truncate": "rust/crates/effects/src/guidance_step.rs",
-    "proof::guidance_step::fault_mutation_slot": "rust/crates/effects/src/guidance_step.rs",
-    "proof::guidance_step::is_json_whitespace": "rust/crates/effects/src/guidance_step.rs",
-    "proof::guidance_step::is_json_value_delimiter": "rust/crates/effects/src/guidance_step.rs",
+    "proof::guidance_step::afl_bucket": "rust/crates/guidance/src/guidance_step.rs",
+    "proof::guidance_step::merge_edge_slot": "rust/crates/guidance/src/guidance_step.rs",
+    "proof::guidance_step::edge_is_novel": "rust/crates/guidance/src/guidance_step.rs",
+    "proof::guidance_step::clamp_deduper_capacity": "rust/crates/guidance/src/guidance_step.rs",
+    "proof::guidance_step::clamp_max_visits": "rust/crates/guidance/src/guidance_step.rs",
+    "proof::guidance_step::deduper_observe_step": "rust/crates/guidance/src/guidance_step.rs",
+    "proof::guidance_step::deduper_should_evict": "rust/crates/guidance/src/guidance_step.rs",
+    "proof::guidance_step::deduper_weight_kind": "rust/crates/guidance/src/guidance_step.rs",
+    "proof::guidance_step::extremity_max_step": "rust/crates/guidance/src/guidance_step.rs",
+    "proof::guidance_step::extremity_min_step": "rust/crates/guidance/src/guidance_step.rs",
+    "proof::guidance_step::corpus_should_truncate": "rust/crates/guidance/src/guidance_step.rs",
+    "proof::guidance_step::fault_mutation_slot": "rust/crates/guidance/src/guidance_step.rs",
+    "proof::guidance_step::is_json_whitespace": "rust/crates/guidance/src/guidance_step.rs",
+    "proof::guidance_step::is_json_value_delimiter": "rust/crates/guidance/src/guidance_step.rs",
     "proof::deterministic_step::saturating_add_u32": "rust/crates/effects/src/deterministic_step.rs",
     "proof::deterministic_step::occurrence_matches": "rust/crates/effects/src/deterministic_step.rs",
     "proof::deterministic_step::site_filter_matches": "rust/crates/effects/src/deterministic_step.rs",
@@ -149,14 +149,14 @@
       "defect": "afl_bucket maps zero hits to bucket 1 instead of 0.",
       "mutate": [
         {
-          "file": "rust/crates/effects/src/guidance_step.rs",
+          "file": "rust/crates/guidance/src/guidance_step.rs",
           "find": "pub const fn afl_bucket(count: u8) -> u8 {\n    if count == 0 {\n        0\n",
           "replace": "pub const fn afl_bucket(count: u8) -> u8 {\n    if count == 0 {\n        1\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/effects/src/guidance_step.rs",
+          "file": "rust/crates/guidance/src/guidance_step.rs",
           "function": "afl_bucket",
           "category": "postcondition not satisfied"
         }
@@ -166,14 +166,14 @@
       "defect": "merge_edge_slot reports Unchanged when a new bucket bit is set on an existing edge.",
       "mutate": [
         {
-          "file": "rust/crates/effects/src/guidance_step.rs",
+          "file": "rust/crates/guidance/src/guidance_step.rs",
           "find": "    } else if (dst & bucket) == 0 {\n        (dst | bucket, EdgeMergeKind::NewBucket)\n",
           "replace": "    } else if (dst & bucket) == 0 {\n        (dst | bucket, EdgeMergeKind::Unchanged)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/effects/src/guidance_step.rs",
+          "file": "rust/crates/guidance/src/guidance_step.rs",
           "function": "merge_edge_slot",
           "category": "postcondition not satisfied"
         }
@@ -183,14 +183,14 @@
       "defect": "edge_is_novel ignores newly discovered buckets.",
       "mutate": [
         {
-          "file": "rust/crates/effects/src/guidance_step.rs",
+          "file": "rust/crates/guidance/src/guidance_step.rs",
           "find": "pub const fn edge_is_novel(new_edges: usize, new_buckets: usize) -> bool {\n    new_edges > 0 || new_buckets > 0\n}",
           "replace": "pub const fn edge_is_novel(new_edges: usize, new_buckets: usize) -> bool {\n    new_edges > 0\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/effects/src/guidance_step.rs",
+          "file": "rust/crates/guidance/src/guidance_step.rs",
           "function": "edge_is_novel",
           "category": "postcondition not satisfied"
         }
@@ -200,14 +200,14 @@
       "defect": "clamp_deduper_capacity returns 0 when limit is 0.",
       "mutate": [
         {
-          "file": "rust/crates/effects/src/guidance_step.rs",
+          "file": "rust/crates/guidance/src/guidance_step.rs",
           "find": "pub fn clamp_deduper_capacity(limit: usize) -> usize {\n    if limit == 0 { 1 } else { limit }\n}",
           "replace": "pub fn clamp_deduper_capacity(limit: usize) -> usize {\n    limit\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/effects/src/guidance_step.rs",
+          "file": "rust/crates/guidance/src/guidance_step.rs",
           "function": "clamp_deduper_capacity",
           "category": "postcondition not satisfied"
         }
@@ -217,14 +217,14 @@
       "defect": "clamp_max_visits returns 0 when limit is 0.",
       "mutate": [
         {
-          "file": "rust/crates/effects/src/guidance_step.rs",
+          "file": "rust/crates/guidance/src/guidance_step.rs",
           "find": "pub fn clamp_max_visits(limit: u32) -> u32 {\n    if limit == 0 { 1 } else { limit }\n}",
           "replace": "pub fn clamp_max_visits(limit: u32) -> u32 {\n    limit\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/effects/src/guidance_step.rs",
+          "file": "rust/crates/guidance/src/guidance_step.rs",
           "function": "clamp_max_visits",
           "category": "postcondition not satisfied"
         }
@@ -234,14 +234,14 @@
       "defect": "deduper_observe_step decays instead of suppressing once visit count exceeds max_visits.",
       "mutate": [
         {
-          "file": "rust/crates/effects/src/guidance_step.rs",
+          "file": "rust/crates/guidance/src/guidance_step.rs",
           "find": "        if next > max_visits {\n            DeduperAction::Suppress { visit_count: next }\n",
           "replace": "        if next > max_visits {\n            DeduperAction::Decay { visit_count: next }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/effects/src/guidance_step.rs",
+          "file": "rust/crates/guidance/src/guidance_step.rs",
           "function": "deduper_observe_step",
           "category": "postcondition not satisfied"
         }
@@ -251,14 +251,14 @@
       "defect": "deduper_should_evict uses strict > instead of >= max_entries.",
       "mutate": [
         {
-          "file": "rust/crates/effects/src/guidance_step.rs",
+          "file": "rust/crates/guidance/src/guidance_step.rs",
           "find": "pub fn deduper_should_evict(tracked: usize, max_entries: usize) -> bool {\n    tracked >= max_entries\n}",
           "replace": "pub fn deduper_should_evict(tracked: usize, max_entries: usize) -> bool {\n    tracked > max_entries\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/effects/src/guidance_step.rs",
+          "file": "rust/crates/guidance/src/guidance_step.rs",
           "function": "deduper_should_evict",
           "category": "postcondition not satisfied"
         }
@@ -268,14 +268,14 @@
       "defect": "deduper_weight_kind suppresses when visit_count equals max_visits.",
       "mutate": [
         {
-          "file": "rust/crates/effects/src/guidance_step.rs",
+          "file": "rust/crates/guidance/src/guidance_step.rs",
           "find": "    } else if visit_count <= max_visits {\n        DeduperWeightKind::Decayed\n",
           "replace": "    } else if visit_count < max_visits {\n        DeduperWeightKind::Decayed\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/effects/src/guidance_step.rs",
+          "file": "rust/crates/guidance/src/guidance_step.rs",
           "function": "deduper_weight_kind",
           "category": "postcondition not satisfied"
         }
@@ -285,14 +285,14 @@
       "defect": "extremity_max_step marks an equal candidate as Improved.",
       "mutate": [
         {
-          "file": "rust/crates/effects/src/guidance_step.rs",
+          "file": "rust/crates/guidance/src/guidance_step.rs",
           "find": "            if candidate > p {\n                ExtremityUpdate::Improved\n",
           "replace": "            if candidate >= p {\n                ExtremityUpdate::Improved\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/effects/src/guidance_step.rs",
+          "file": "rust/crates/guidance/src/guidance_step.rs",
           "function": "extremity_max_step",
           "category": "postcondition not satisfied"
         }
@@ -302,14 +302,14 @@
       "defect": "extremity_min_step marks an equal candidate as Improved.",
       "mutate": [
         {
-          "file": "rust/crates/effects/src/guidance_step.rs",
+          "file": "rust/crates/guidance/src/guidance_step.rs",
           "find": "            if candidate < p {\n                ExtremityUpdate::Improved\n",
           "replace": "            if candidate <= p {\n                ExtremityUpdate::Improved\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/effects/src/guidance_step.rs",
+          "file": "rust/crates/guidance/src/guidance_step.rs",
           "function": "extremity_min_step",
           "category": "postcondition not satisfied"
         }
@@ -319,14 +319,14 @@
       "defect": "corpus_should_truncate truncates even when max_entries is 0 (unbounded).",
       "mutate": [
         {
-          "file": "rust/crates/effects/src/guidance_step.rs",
+          "file": "rust/crates/guidance/src/guidance_step.rs",
           "find": "pub fn corpus_should_truncate(len: usize, max_entries: usize) -> bool {\n    max_entries > 0 && len > max_entries\n}",
           "replace": "pub fn corpus_should_truncate(len: usize, max_entries: usize) -> bool {\n    len > max_entries\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/effects/src/guidance_step.rs",
+          "file": "rust/crates/guidance/src/guidance_step.rs",
           "function": "corpus_should_truncate",
           "category": "postcondition not satisfied"
         }
@@ -336,14 +336,14 @@
       "defect": "fault_mutation_slot computes idx % 6 instead of idx % 7.",
       "mutate": [
         {
-          "file": "rust/crates/effects/src/guidance_step.rs",
+          "file": "rust/crates/guidance/src/guidance_step.rs",
           "find": "pub const fn fault_mutation_slot(idx: usize) -> usize {\n    idx % 7\n}",
           "replace": "pub const fn fault_mutation_slot(idx: usize) -> usize {\n    idx % 6\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/effects/src/guidance_step.rs",
+          "file": "rust/crates/guidance/src/guidance_step.rs",
           "function": "fault_mutation_slot",
           "category": "postcondition not satisfied"
         }
@@ -353,14 +353,14 @@
       "defect": "is_json_whitespace drops carriage return.",
       "mutate": [
         {
-          "file": "rust/crates/effects/src/guidance_step.rs",
+          "file": "rust/crates/guidance/src/guidance_step.rs",
           "find": "pub fn is_json_whitespace(b: u8) -> bool {\n    b == b' ' || b == b'\\t' || b == b'\\n' || b == b'\\r'\n}",
           "replace": "pub fn is_json_whitespace(b: u8) -> bool {\n    b == b' ' || b == b'\\t' || b == b'\\n'\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/effects/src/guidance_step.rs",
+          "file": "rust/crates/guidance/src/guidance_step.rs",
           "function": "is_json_whitespace",
           "category": "postcondition not satisfied"
         }
@@ -370,14 +370,14 @@
       "defect": "is_json_value_delimiter drops closing bracket ']'.",
       "mutate": [
         {
-          "file": "rust/crates/effects/src/guidance_step.rs",
+          "file": "rust/crates/guidance/src/guidance_step.rs",
           "find": "pub fn is_json_value_delimiter(b: u8) -> bool {\n    b == b',' || b == b'}' || b == b']' || is_json_whitespace(b)\n}",
           "replace": "pub fn is_json_value_delimiter(b: u8) -> bool {\n    b == b',' || b == b'}' || is_json_whitespace(b)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/effects/src/guidance_step.rs",
+          "file": "rust/crates/guidance/src/guidance_step.rs",
           "function": "is_json_value_delimiter",
           "category": "postcondition not satisfied"
         }

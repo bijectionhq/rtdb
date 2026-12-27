@@ -178,7 +178,7 @@ def shrink_command(worker, failure):
     if worker["fast_crypto"]:
         features.append("dst-fast-crypto")
     if worker.get("sancov"):
-        features.append("rtdb-effects/sancov")
+        features.append("rtdb-guidance/sancov")
     cmd = ["env", "-u", "RTDB_DST_MASK", "RTDB_DST_NO_SHRINK=0",
            "RTDB_DST_FLEET_SHARD=1", f"RTDB_DST_SEED={failure['seed']}"]
     if "adaptive_steps" in failure:

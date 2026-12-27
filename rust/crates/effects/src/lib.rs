@@ -30,9 +30,6 @@ mod deterministic_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod effects_step;
 pub mod entropy;
-pub mod guidance;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod guidance_step;
 pub mod manual;
 pub mod panics;
 pub mod plan;

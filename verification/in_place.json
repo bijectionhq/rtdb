@@ -35768,20 +35768,20 @@
         "rtdb_effects::effects_step::timed_wait": "rust/crates/effects/src/effects_step.rs",
         "rtdb_effects::effects_step::wall_second": "rust/crates/effects/src/effects_step.rs",
         "rtdb_effects::entropy::layout::uuid_v4": "rust/crates/effects/src/entropy/layout.rs",
-        "rtdb_effects::guidance_step::afl_bucket": "rust/crates/effects/src/guidance_step.rs",
-        "rtdb_effects::guidance_step::clamp_deduper_capacity": "rust/crates/effects/src/guidance_step.rs",
-        "rtdb_effects::guidance_step::clamp_max_visits": "rust/crates/effects/src/guidance_step.rs",
-        "rtdb_effects::guidance_step::corpus_should_truncate": "rust/crates/effects/src/guidance_step.rs",
-        "rtdb_effects::guidance_step::deduper_observe_step": "rust/crates/effects/src/guidance_step.rs",
-        "rtdb_effects::guidance_step::deduper_should_evict": "rust/crates/effects/src/guidance_step.rs",
-        "rtdb_effects::guidance_step::deduper_weight_kind": "rust/crates/effects/src/guidance_step.rs",
-        "rtdb_effects::guidance_step::edge_is_novel": "rust/crates/effects/src/guidance_step.rs",
-        "rtdb_effects::guidance_step::extremity_max_step": "rust/crates/effects/src/guidance_step.rs",
-        "rtdb_effects::guidance_step::extremity_min_step": "rust/crates/effects/src/guidance_step.rs",
-        "rtdb_effects::guidance_step::fault_mutation_slot": "rust/crates/effects/src/guidance_step.rs",
-        "rtdb_effects::guidance_step::is_json_value_delimiter": "rust/crates/effects/src/guidance_step.rs",
-        "rtdb_effects::guidance_step::is_json_whitespace": "rust/crates/effects/src/guidance_step.rs",
-        "rtdb_effects::guidance_step::merge_edge_slot": "rust/crates/effects/src/guidance_step.rs",
+        "rtdb_guidance::guidance_step::afl_bucket": "rust/crates/guidance/src/guidance_step.rs",
+        "rtdb_guidance::guidance_step::clamp_deduper_capacity": "rust/crates/guidance/src/guidance_step.rs",
+        "rtdb_guidance::guidance_step::clamp_max_visits": "rust/crates/guidance/src/guidance_step.rs",
+        "rtdb_guidance::guidance_step::corpus_should_truncate": "rust/crates/guidance/src/guidance_step.rs",
+        "rtdb_guidance::guidance_step::deduper_observe_step": "rust/crates/guidance/src/guidance_step.rs",
+        "rtdb_guidance::guidance_step::deduper_should_evict": "rust/crates/guidance/src/guidance_step.rs",
+        "rtdb_guidance::guidance_step::deduper_weight_kind": "rust/crates/guidance/src/guidance_step.rs",
+        "rtdb_guidance::guidance_step::edge_is_novel": "rust/crates/guidance/src/guidance_step.rs",
+        "rtdb_guidance::guidance_step::extremity_max_step": "rust/crates/guidance/src/guidance_step.rs",
+        "rtdb_guidance::guidance_step::extremity_min_step": "rust/crates/guidance/src/guidance_step.rs",
+        "rtdb_guidance::guidance_step::fault_mutation_slot": "rust/crates/guidance/src/guidance_step.rs",
+        "rtdb_guidance::guidance_step::is_json_value_delimiter": "rust/crates/guidance/src/guidance_step.rs",
+        "rtdb_guidance::guidance_step::is_json_whitespace": "rust/crates/guidance/src/guidance_step.rs",
+        "rtdb_guidance::guidance_step::merge_edge_slot": "rust/crates/guidance/src/guidance_step.rs",
         "rtdb_effects::journal::journal_step::ends_with": "rust/crates/effects/src/journal_step.rs",
         "rtdb_effects::journal::journal_step::holds_checkpoint": "rust/crates/effects/src/journal_step.rs",
         "rtdb_effects::journal::journal_step::is_root": "rust/crates/effects/src/journal_step.rs",
@@ -36371,86 +36371,86 @@
           "replace": "    tick_micros >= start_micros && tick_micros <= end_micros\n}"
         },
         "w9_guidance_afl_bucket_zero_nonzero": {
-          "function": "rtdb_effects::guidance_step::afl_bucket",
-          "file": "rust/crates/effects/src/guidance_step.rs",
+          "function": "rtdb_guidance::guidance_step::afl_bucket",
+          "file": "rust/crates/guidance/src/guidance_step.rs",
           "find": "pub const fn afl_bucket(count: u8) -> u8 {\n    if count == 0 {\n        0\n",
           "replace": "pub const fn afl_bucket(count: u8) -> u8 {\n    if count == 0 {\n        1\n"
         },
         "w9_guidance_clamp_deduper_capacity_allows_zero": {
-          "function": "rtdb_effects::guidance_step::clamp_deduper_capacity",
-          "file": "rust/crates/effects/src/guidance_step.rs",
+          "function": "rtdb_guidance::guidance_step::clamp_deduper_capacity",
+          "file": "rust/crates/guidance/src/guidance_step.rs",
           "find": "pub fn clamp_deduper_capacity(limit: usize) -> usize {\n    if limit == 0 { 1 } else { limit }\n}",
           "replace": "pub fn clamp_deduper_capacity(limit: usize) -> usize {\n    limit\n}"
         },
         "w9_guidance_clamp_max_visits_allows_zero": {
-          "function": "rtdb_effects::guidance_step::clamp_max_visits",
-          "file": "rust/crates/effects/src/guidance_step.rs",
+          "function": "rtdb_guidance::guidance_step::clamp_max_visits",
+          "file": "rust/crates/guidance/src/guidance_step.rs",
           "find": "pub fn clamp_max_visits(limit: u32) -> u32 {\n    if limit == 0 { 1 } else { limit }\n}",
           "replace": "pub fn clamp_max_visits(limit: u32) -> u32 {\n    limit\n}"
         },
         "w9_guidance_corpus_truncate_ignores_zero_cap": {
-          "function": "rtdb_effects::guidance_step::corpus_should_truncate",
-          "file": "rust/crates/effects/src/guidance_step.rs",
+          "function": "rtdb_guidance::guidance_step::corpus_should_truncate",
+          "file": "rust/crates/guidance/src/guidance_step.rs",
           "find": "pub fn corpus_should_truncate(len: usize, max_entries: usize) -> bool {\n    max_entries > 0 && len > max_entries\n}",
           "replace": "pub fn corpus_should_truncate(len: usize, max_entries: usize) -> bool {\n    len > max_entries\n}"
         },
         "w9_guidance_deduper_observe_skips_suppress": {
-          "function": "rtdb_effects::guidance_step::deduper_observe_step",
-          "file": "rust/crates/effects/src/guidance_step.rs",
+          "function": "rtdb_guidance::guidance_step::deduper_observe_step",
+          "file": "rust/crates/guidance/src/guidance_step.rs",
           "find": "        if next > max_visits {\n            DeduperAction::Suppress { visit_count: next }\n",
           "replace": "        if next > max_visits {\n            DeduperAction::Decay { visit_count: next }\n"
         },
         "w9_guidance_deduper_should_evict_off_by_one": {
-          "function": "rtdb_effects::guidance_step::deduper_should_evict",
-          "file": "rust/crates/effects/src/guidance_step.rs",
+          "function": "rtdb_guidance::guidance_step::deduper_should_evict",
+          "file": "rust/crates/guidance/src/guidance_step.rs",
           "find": "pub fn deduper_should_evict(tracked: usize, max_entries: usize) -> bool {\n    tracked >= max_entries\n}",
           "replace": "pub fn deduper_should_evict(tracked: usize, max_entries: usize) -> bool {\n    tracked > max_entries\n}"
         },
         "w9_guidance_deduper_weight_suppresses_at_limit": {
-          "function": "rtdb_effects::guidance_step::deduper_weight_kind",
-          "file": "rust/crates/effects/src/guidance_step.rs",
+          "function": "rtdb_guidance::guidance_step::deduper_weight_kind",
+          "file": "rust/crates/guidance/src/guidance_step.rs",
           "find": "    } else if visit_count <= max_visits {\n        DeduperWeightKind::Decayed\n",
           "replace": "    } else if visit_count < max_visits {\n        DeduperWeightKind::Decayed\n"
         },
         "w9_guidance_edge_is_novel_ignores_buckets": {
-          "function": "rtdb_effects::guidance_step::edge_is_novel",
-          "file": "rust/crates/effects/src/guidance_step.rs",
+          "function": "rtdb_guidance::guidance_step::edge_is_novel",
+          "file": "rust/crates/guidance/src/guidance_step.rs",
           "find": "pub const fn edge_is_novel(new_edges: usize, new_buckets: usize) -> bool {\n    new_edges > 0 || new_buckets > 0\n}",
           "replace": "pub const fn edge_is_novel(new_edges: usize, new_buckets: usize) -> bool {\n    new_edges > 0\n}"
         },
         "w9_guidance_extremity_max_marks_equal_improved": {
-          "function": "rtdb_effects::guidance_step::extremity_max_step",
-          "file": "rust/crates/effects/src/guidance_step.rs",
+          "function": "rtdb_guidance::guidance_step::extremity_max_step",
+          "file": "rust/crates/guidance/src/guidance_step.rs",
           "find": "            if candidate > p {\n                ExtremityUpdate::Improved\n",
           "replace": "            if candidate >= p {\n                ExtremityUpdate::Improved\n"
         },
         "w9_guidance_extremity_min_marks_equal_improved": {
-          "function": "rtdb_effects::guidance_step::extremity_min_step",
-          "file": "rust/crates/effects/src/guidance_step.rs",
+          "function": "rtdb_guidance::guidance_step::extremity_min_step",
+          "file": "rust/crates/guidance/src/guidance_step.rs",
           "find": "            if candidate < p {\n                ExtremityUpdate::Improved\n",
           "replace": "            if candidate <= p {\n                ExtremityUpdate::Improved\n"
         },
         "w9_guidance_fault_mutation_slot_wrong_mod": {
-          "function": "rtdb_effects::guidance_step::fault_mutation_slot",
-          "file": "rust/crates/effects/src/guidance_step.rs",
+          "function": "rtdb_guidance::guidance_step::fault_mutation_slot",
+          "file": "rust/crates/guidance/src/guidance_step.rs",
           "find": "pub const fn fault_mutation_slot(idx: usize) -> usize {\n    idx % 7\n}",
           "replace": "pub const fn fault_mutation_slot(idx: usize) -> usize {\n    idx % 6\n}"
         },
         "w9_guidance_json_delim_drops_bracket": {
-          "function": "rtdb_effects::guidance_step::is_json_value_delimiter",
-          "file": "rust/crates/effects/src/guidance_step.rs",
+          "function": "rtdb_guidance::guidance_step::is_json_value_delimiter",
+          "file": "rust/crates/guidance/src/guidance_step.rs",
           "find": "pub fn is_json_value_delimiter(b: u8) -> bool {\n    b == b',' || b == b'}' || b == b']' || is_json_whitespace(b)\n}",
           "replace": "pub fn is_json_value_delimiter(b: u8) -> bool {\n    b == b',' || b == b'}' || is_json_whitespace(b)\n}"
         },
         "w9_guidance_json_ws_drops_cr": {
-          "function": "rtdb_effects::guidance_step::is_json_whitespace",
-          "file": "rust/crates/effects/src/guidance_step.rs",
+          "function": "rtdb_guidance::guidance_step::is_json_whitespace",
+          "file": "rust/crates/guidance/src/guidance_step.rs",
           "find": "pub fn is_json_whitespace(b: u8) -> bool {\n    b == b' ' || b == b'\\t' || b == b'\\n' || b == b'\\r'\n}",
           "replace": "pub fn is_json_whitespace(b: u8) -> bool {\n    b == b' ' || b == b'\\t' || b == b'\\n'\n}"
         },
         "w9_guidance_merge_edge_slot_ignores_new_bucket": {
-          "function": "rtdb_effects::guidance_step::merge_edge_slot",
-          "file": "rust/crates/effects/src/guidance_step.rs",
+          "function": "rtdb_guidance::guidance_step::merge_edge_slot",
+          "file": "rust/crates/guidance/src/guidance_step.rs",
           "find": "    } else if (dst & bucket) == 0 {\n        (dst | bucket, EdgeMergeKind::NewBucket)\n",
           "replace": "    } else if (dst & bucket) == 0 {\n        (dst | bucket, EdgeMergeKind::Unchanged)\n"
         }

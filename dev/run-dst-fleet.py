@@ -115,7 +115,7 @@ def feature_args(buggify: bool, fast_crypto: bool, sancov: bool = False) -> list
     if fast_crypto:
         features.append("dst-fast-crypto")
     if sancov:
-        features.append("rtdb-effects/sancov")
+        features.append("rtdb-guidance/sancov")
     return ["--features", ",".join(features)] if features else []
 
 
@@ -1220,7 +1220,7 @@ def argument_parser() -> argparse.ArgumentParser:
     build.add_argument("--binaries-dir", type=Path, metavar="DIR", help="Run binaries staged by --build-only without building")
     parser.add_argument("--buggify", dest="buggify", action="store_true", default=True, help="Enable rtdb-buggify/buggify (default)")
     parser.add_argument("--fast-crypto", action="store_true", help="Enable dst-fast-crypto for eligible sweep seeds")
-    parser.add_argument("--sancov", action="store_true", help="Enable rtdb-effects/sancov and LLVM PC-guard coverage instrumentation")
+    parser.add_argument("--sancov", action="store_true", help="Enable rtdb-guidance/sancov and LLVM PC-guard coverage instrumentation")
     parser.add_argument("--no-buggify", dest="buggify", action="store_false", help="Disable rtdb-buggify/buggify")
     parser.add_argument("--regression-corpus", action="store_true", help="Run pinned regression & RAW replay corpus")
     parser.add_argument("--receipt", type=Path, default=None, help="Write aggregated fleet receipt JSON to PATH")

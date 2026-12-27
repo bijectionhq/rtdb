@@ -26,6 +26,7 @@
 
 include!("support/allocator.rs");
 
+use rtdb_guidance as _;
 use std::{
     collections::{BTreeMap, BTreeSet},
     io,

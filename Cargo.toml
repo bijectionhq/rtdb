@@ -54,6 +54,7 @@ default-members = [
     "rust/crates/geometry",
     "rust/crates/grpc",
     "rust/crates/head-look",
+    "rust/crates/guidance",
     "rust/crates/history",
     "rust/crates/host",
     "rust/crates/iam",
@@ -163,6 +164,7 @@ rtdb-frame-evidence = { path = "rust/crates/frame-evidence" }
 rtdb-format = { path = "rust/crates/format" }
 rtdb-ipc = { path = "rust/crates/ipc" }
 rtdb-geometry = { path = "rust/crates/geometry" }
+rtdb-guidance = { path = "rust/crates/guidance" }
 rtdb-history = { path = "rust/crates/history" }
 rtdb-seal = { path = "rust/crates/seal" }
 rtdb-blob = { path = "rust/crates/blob" }

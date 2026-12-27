@@ -1,8 +1,8 @@
-//! Pure Verus-verified state machines and decision rules for `effects/src/guidance.rs`:
+//! Pure Verus-verified state machines and decision rules for `guidance/src/lib.rs`:
 //! AFL++ logarithmic hit-count bucketing, edge-slot novelty merges, bounded semantic state
 //! deduplication, numeric extremity watermarks, corpus truncation, and JSON tokenization guards.
 //!
-//! `verification/verus/w9_we_steps` mounts this file and `rust/crates/effects` verifies it in place.
+//! `verification/verus/w9_we_steps` mounts this file and `rust/crates/guidance` verifies it in place.
 
 #![allow(unexpected_cfgs)]
 

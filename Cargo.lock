@@ -4979,6 +4979,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "rtdb-guidance"
+version = "0.1.0"
+dependencies = [
+ "rtdb-effects",
+]
+
+[[package]]
 name = "rtdb-head-look"
 version = "0.1.0"
 dependencies = [
@@ -5075,6 +5082,7 @@ dependencies = [
  "rtdb-format",
  "rtdb-frame-evidence",
  "rtdb-grpc",
+ "rtdb-guidance",
  "rtdb-history",
  "rtdb-host",
  "rtdb-identity",
@@ -6102,6 +6110,7 @@ dependencies = [
  "rtdb-domain",
  "rtdb-effects",
  "rtdb-embedded",
+ "rtdb-guidance",
  "rtdb-history",
  "rtdb-host",
  "rtdb-log",
@@ -6447,6 +6456,7 @@ dependencies = [
  "rtdb-effects",
  "rtdb-frame-evidence",
  "rtdb-geometry",
+ "rtdb-guidance",
  "rtdb-history",
  "rtdb-index",
  "rtdb-index-witness",
@@ -6535,6 +6545,7 @@ dependencies = [
 name = "rtdb-wire"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "bytes",
  "prost",
  "prost-build",

@@ -7,7 +7,7 @@ use std::{
     time::{Duration, Instant as WallInstant},
 };
 
-use rtdb_effects::guidance::{
+use rtdb_guidance::{
     BranchLineage, BranchStep, EdgeBitmap, ExtremityTracker, FaultMutation, FrontierCorpus,
     FrontierRecord, METRIC_MAX_BRANCH_DEPTH, METRIC_MAX_PINNED_CUTS, METRIC_MAX_RETRIES,
     METRIC_MAX_UNCOLLECTED_TOMBSTONES, SemanticHasher, StateDeduper, StateNovelty, log2_bucket,
@@ -3281,7 +3281,7 @@ fn run_cow_tree_explorer_with_options(
         };
         corpus.merge_bounded(
             FrontierCorpus {
-                version: rtdb_effects::guidance::FRONTIER_CORPUS_VERSION,
+                version: rtdb_guidance::FRONTIER_CORPUS_VERSION,
                 records: frontier_records.clone(),
             },
             MAX_FRONTIER,

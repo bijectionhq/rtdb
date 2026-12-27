@@ -10,6 +10,10 @@
 //! `__sanitizer_cov_trace_pc_guard_init` and `__sanitizer_cov_trace_pc_guard` hooks backed by a
 //! lock-free 64 KiB edge bitmap. Default and production builds do not emit those symbols.
 
+#![allow(unexpected_cfgs)]
+#![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
+#![deny(unsafe_code)]
+
 use std::{
     collections::{BTreeMap, VecDeque},
     fmt,
@@ -21,9 +25,12 @@ use std::{
 #[cfg(feature = "sancov")]
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering};
 
-use crate::deterministic::replay;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod guidance_step;
+
+use rtdb_effects::deterministic::replay;
 use crate::guidance_step::{
-    self, DeduperAction, DeduperWeightKind, EdgeMergeKind, ExtremityUpdate,
+    DeduperAction, DeduperWeightKind, EdgeMergeKind, ExtremityUpdate,
 };
 
 /// 64 KiB AFL++-style edge bitmap size (must be a power of two).
@@ -241,7 +248,7 @@ pub unsafe extern "C" fn __sanitizer_cov_trace_pc_guard(guard: *mut u32) {
     }
 }
 
-/// Returns `true` when compiled with the opt-in `rtdb-effects/sancov` feature.
+/// Returns `true` when compiled with the opt-in `rtdb-guidance/sancov` feature.
 pub const fn sancov_is_compiled() -> bool {
     cfg!(feature = "sancov")
 }

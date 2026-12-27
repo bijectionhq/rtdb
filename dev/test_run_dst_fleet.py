@@ -174,7 +174,7 @@ class FleetTests(unittest.TestCase):
         self.assertTrue(parser.parse_args(["--sancov"]).sancov)
         self.assertEqual(
             fleet.feature_args(True, False, True),
-            ["--features", "rtdb-buggify/buggify,rtdb-effects/sancov"],
+            ["--features", "rtdb-buggify/buggify,rtdb-guidance/sancov"],
         )
         binary = fleet.staged_binary(Path("bin"), "sim_tree", "dst", True, False, True)
         self.assertEqual(binary.name, "sim_tree-dst-buggify-sancov")
