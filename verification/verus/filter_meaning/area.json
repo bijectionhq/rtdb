@@ -39,6 +39,13 @@
     "rust/crates/typed-model/src/query/tuple_expr.rs"
   ],
   "required_functions": {
+    "proof::cells::units": "verification/verus/filter_meaning/cells.rs",
+    "proof::cells::matches_span": "verification/verus/filter_meaning/cells.rs",
+    "proof::cells::valid": "verification/verus/filter_meaning/cells.rs",
+    "proof::cells::of": "verification/verus/filter_meaning/cells.rs",
+    "proof::cells::has_value": "verification/verus/filter_meaning/cells.rs",
+    "proof::cells::length": "verification/verus/filter_meaning/cells.rs",
+    "proof::cells::array": "verification/verus/filter_meaning/cells.rs",
     "proof::leaf::text_begins": "verification/verus/filter_meaning/leaf.rs",
     "proof::cells::numeric_order": "verification/verus/filter_meaning/cells.rs",
     "proof::cells::compared_at": "verification/verus/filter_meaning/cells.rs",
@@ -118,6 +125,41 @@
     "proof::leaf::null_cell": "verification/verus/filter_meaning/leaf.rs"
   },
   "controls": {
+    "cells_unchecked_lists": {
+      "defect": "A page with the wrong number of spans is accepted.",
+      "mutate": [{"file": "verification/verus/filter_meaning/cells.rs", "find": "if lists.spans.len() != page.count || page.unit_rows.len() != page.count {\n        return Err(Refused::Column);", "replace": "if lists.spans.len() != page.count || page.unit_rows.len() != page.count {\n        return Ok(lists);"}],
+      "expect": [{"file": "verification/verus/filter_meaning/cells.rs", "function": "units", "category": "postcondition not satisfied"}]
+    },
+    "cells_unchecked_span": {
+      "defect": "A span outside the child array is accepted.",
+      "mutate": [{"file": "verification/verus/filter_meaning/cells.rs", "find": "if start > end || end > units.members.len() || items.len() != end - start {\n        return false;", "replace": "if start > end || end > units.members.len() || items.len() != end - start {\n        return true;"}],
+      "expect": [{"file": "verification/verus/filter_meaning/cells.rs", "function": "matches_span", "category": "postcondition not satisfied"}]
+    },
+    "cells_inverted_bitmap": {
+      "defect": "The reader reverses the validity bits.",
+      "mutate": [{"file": "verification/verus/filter_meaning/cells.rs", "find": "    Some(Mask { held })", "replace": "    Some(flipped(&Mask { held }))"}],
+      "expect": [{"file": "verification/verus/filter_meaning/cells.rs", "function": "valid", "category": "postcondition not satisfied"}]
+    },
+    "cells_wrong_column": {
+      "defect": "A successful lookup returns the id column regardless of the request.",
+      "mutate": [{"file": "verification/verus/filter_meaning/cells.rs", "find": "    Ok(cells)\n}", "replace": "    Ok(Cells::Ids(page.ids))\n}"}],
+      "expect": [{"file": "verification/verus/filter_meaning/cells.rs", "function": "of", "category": "postcondition not satisfied"}]
+    },
+    "cells_missing_numbers": {
+      "defect": "Every integer and instant is reported missing.",
+      "mutate": [{"file": "verification/verus/filter_meaning/cells.rs", "find": "Cells::Integers(v) | Cells::Instants(v) => v[at].is_some(),", "replace": "Cells::Integers(_) | Cells::Instants(_) => false,"}],
+      "expect": [{"file": "verification/verus/filter_meaning/cells.rs", "function": "has_value", "category": "postcondition not satisfied"}]
+    },
+    "cells_short_flags": {
+      "defect": "A boolean column reports no rows.",
+      "mutate": [{"file": "verification/verus/filter_meaning/cells.rs", "find": "Cells::Flags(v) => v.len(),", "replace": "Cells::Flags(_) => 0,"}],
+      "expect": [{"file": "verification/verus/filter_meaning/cells.rs", "function": "length", "category": "postcondition not satisfied"}]
+    },
+    "cells_wrong_expiry": {
+      "defect": "The expiry lookup reads the validity end.",
+      "mutate": [{"file": "verification/verus/filter_meaning/cells.rs", "find": "Column::Expires => match page.expires { Some(v) => Some(Array::Typed(Cells::Instants(v))), None => None },\n        Column::Field(n) => if *n", "replace": "Column::Expires => match page.ends { Some(v) => Some(Array::Typed(Cells::Instants(v))), None => None },\n        Column::Field(n) => if *n"}],
+      "expect": [{"file": "verification/verus/filter_meaning/cells.rs", "function": "array", "category": "postcondition not satisfied"}]
+    },
     "text_begins_wrong_result": {
       "defect": "A text fails to match itself as a prefix.",
       "mutate": [{"file": "verification/verus/filter_meaning/leaf.rs", "find": "if end > text.unicode_len()", "replace": "if end >= text.unicode_len()"}],

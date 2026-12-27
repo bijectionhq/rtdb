@@ -17,7 +17,36 @@ pub enum Refused { Unsupported, Column }
 
 pub type Result<T> = core::result::Result<T, Refused>;
 
-pub struct Page<'a> { pub held: &'a u64, pub count: usize }
+/// A passive view of a batch. Field numbers index the schema, including absent fields.
+/// The logical unit lists accompany their physical child array so that a sliced span can be checked.
+pub struct Page<'a> {
+    pub count: usize,
+    pub ids: &'a Vec<Option<Vec<u8>>>,
+    pub starts: &'a Vec<Option<i64>>,
+    pub ends: Option<&'a Vec<Option<i64>>>,
+    pub expires: Option<&'a Vec<Option<i64>>>,
+    pub fields: &'a Vec<Option<Array<'a>>>,
+    pub unit_rows: &'a Vec<Vec<Value>>,
+    pub spans: &'a Vec<(usize, usize)>,
+    pub members: &'a Vec<Option<Vec<u8>>>,
+}
+
+/// A field outside the comparison kernels still has a null bitmap.
+#[derive(Clone, Copy)]
+pub enum Array<'a> {
+    Typed(Cells<'a>),
+    Other(&'a Vec<Value>),
+}
+
+impl<'a> Array<'a> {
+    pub open spec fn count(self) -> nat {
+        match self { Array::Typed(cells) => cells.count(), Array::Other(values) => values@.len() }
+    }
+
+    pub open spec fn at(self, i: int) -> Value {
+        match self { Array::Typed(cells) => cells.at(i), Array::Other(values) => values@[i] }
+    }
+}
 
 pub struct Mask { held: Vec<bool> }
 
@@ -27,27 +56,34 @@ impl Mask {
 
 pub closed spec fn rows(page: Page) -> nat { page.count as nat }
 
-pub uninterp spec fn id_of(page: Page, i: int) -> Vec<u8>;
+pub open spec fn units_of(page: Page, i: int) -> Vec<Value> { page.unit_rows@[i] }
 
-pub uninterp spec fn units_of(page: Page, i: int) -> Vec<Value>;
+pub open spec fn array_of<'a>(page: Page<'a>, column: Column) -> Option<Array<'a>> {
+    match column {
+        Column::Id => Some(Array::Typed(Cells::Ids(page.ids))),
+        Column::Units => None,
+        Column::ValidFrom => Some(Array::Typed(Cells::Starts(page.starts))),
+        Column::ValidTo => match page.ends { Some(v) => Some(Array::Typed(Cells::Instants(v))), None => None },
+        Column::Expires => match page.expires { Some(v) => Some(Array::Typed(Cells::Instants(v))), None => None },
+        Column::Field(n) => if n < page.fields@.len() { page.fields@[n as int] } else { None },
+    }
+}
 
-/// `None` for a row that is valid from the first instant.
-pub uninterp spec fn start_of(page: Page, i: int) -> Option<i64>;
-
-/// Every other column, and `Null` where the row has no value or the batch lacks the column.
-pub uninterp spec fn cell_of(page: Page, column: Column, i: int) -> Value;
-
-/// The columns of row `i`.
+/// The wire schema gives every row an id, a list of units and a start, including the unbounded start.
 pub open spec fn row(page: Page, i: int) -> spec_fn(Column) -> Value {
     |column: Column| match column {
-        Column::Id => Value::Id(id_of(page, i)),
+        Column::Id => Value::Id(page.ids@[i]->Some_0),
         Column::Units => Value::List(units_of(page, i)),
-        Column::ValidFrom => Value::Timestamp(match start_of(page, i) { Some(start) => start, None => i64::MIN }),
-        _ => cell_of(page, column, i),
+        Column::ValidFrom => Value::Timestamp(match page.starts@[i] { Some(start) => start, None => i64::MIN }),
+        _ => match array_of(page, column) {
+            Some(data) => if data.count() == rows(page) { data.at(i) } else { Value::Null },
+            None => Value::Null,
+        },
     }
 }
 
 /// Arrow's arrays are vectors here, and a null is `None`. A float is its bits.
+#[derive(Clone, Copy)]
 pub enum Cells<'a> {
     Flags(&'a Vec<Option<bool>>),
     Integers(&'a Vec<Option<i64>>),
@@ -282,22 +318,108 @@ pub fn marked<F: Fn(usize) -> bool>(page: &Page<'_>, test: F) -> (out: Mask)
     Mask { held }
 }
 
-#[verifier::external_body]
+fn array<'a>(page: &Page<'a>, column: &Column) -> (out: Option<Array<'a>>)
+    ensures out == array_of(*page, *column),
+{
+    match column {
+        Column::Id => Some(Array::Typed(Cells::Ids(page.ids))),
+        Column::Units => None,
+        Column::ValidFrom => Some(Array::Typed(Cells::Starts(page.starts))),
+        Column::ValidTo => match page.ends { Some(v) => Some(Array::Typed(Cells::Instants(v))), None => None },
+        Column::Expires => match page.expires { Some(v) => Some(Array::Typed(Cells::Instants(v))), None => None },
+        Column::Field(n) => if *n < page.fields.len() as u64 { page.fields[*n as usize] } else { None },
+    }
+}
+
+fn length(data: &Array<'_>) -> (out: usize)
+    ensures out == data.count(),
+{
+    match data {
+        Array::Typed(cells) => match cells {
+            Cells::Flags(v) => v.len(),
+            Cells::Integers(v) | Cells::Instants(v) | Cells::Starts(v) => v.len(),
+            Cells::Decimals { own, .. } => own.len(),
+            Cells::Floats(v) => v.len(),
+            Cells::Texts(v) => v.len(),
+            Cells::Bytes(v) | Cells::Ids(v) => v.len(),
+        },
+        Array::Other(values) => values.len(),
+    }
+}
+
+fn has_value(data: &Array<'_>, at: usize) -> (out: bool)
+    requires at < data.count(),
+    ensures out == !null(data.at(at as int)),
+{
+    match data {
+        Array::Typed(cells) => match cells {
+            Cells::Flags(v) => v[at].is_some(),
+            Cells::Integers(v) | Cells::Instants(v) => v[at].is_some(),
+            Cells::Decimals { own, .. } => own[at].is_some(),
+            Cells::Floats(v) => v[at].is_some(),
+            Cells::Texts(v) => v[at].is_some(),
+            Cells::Bytes(v) | Cells::Ids(v) => v[at].is_some(),
+            Cells::Starts(_) => true,
+        },
+        Array::Other(values) => !matches!(&values[at], Value::Null),
+    }
+}
+
 pub fn of<'a>(page: &Page<'a>, column: &Column) -> (out: Result<Cells<'a>>)
     ensures out matches Ok(cells) ==> cells.count() == rows(*page)
         && forall|i: int| 0 <= i < rows(*page) ==> #[trigger] cells.at(i) == row(*page, i)(*column),
 {
-    unimplemented!()
+    let cells = match array(page, column) {
+        Some(Array::Typed(data)) => data,
+        Some(Array::Other(_)) => return Err(unsupported()),
+        None => return Err(Refused::Column),
+    };
+    if length(&Array::Typed(cells)) != page.count { return Err(Refused::Column); }
+    if let Column::Id = column {
+        let mut i = 0usize;
+        while i < page.count
+            invariant
+                page.ids@.len() == page.count,
+                i <= page.count,
+                forall|j: int| 0 <= j < i ==> (#[trigger] page.ids@[j]) is Some,
+            decreases page.count - i,
+        {
+            if page.ids[i].is_none() { return Err(Refused::Column); }
+            i += 1;
+        }
+    }
+    assert forall|i: int| 0 <= i < rows(*page) implies #[trigger] cells.at(i) == row(*page, i)(*column) by {
+        match column {
+            Column::Id => { assert(page.ids@[i] is Some); },
+            Column::ValidFrom => {},
+            _ => { assert(array_of(*page, *column) == Some(Array::Typed(cells))); },
+        }
+    }
+    Ok(cells)
 }
 
-#[verifier::external_body]
 pub fn valid(page: &Page<'_>, column: &Column) -> (out: Option<Mask>)
     requires !(*column is ValidFrom),
     ensures
         out matches Some(mask) ==> mask.bits() == Seq::new(rows(*page), |i: int| !null(row(*page, i)(*column))),
         out is None ==> forall|i: int| 0 <= i < rows(*page) ==> null(#[trigger] row(*page, i)(*column)),
 {
-    unimplemented!()
+    if matches!(column, Column::Id | Column::Units) {
+        let mask = filled(page, true);
+        assert(mask.bits() =~= Seq::new(rows(*page), |i: int| !null(row(*page, i)(*column))));
+        return Some(mask);
+    }
+    let data = match array(page, column) {
+        Some(data) => data,
+        None => return None,
+    };
+    if length(&data) != page.count { return None; }
+    let held = collect(page.count, |at: usize| -> (bit: bool)
+        requires at < data.count(),
+        ensures bit == !null(data.at(at as int)),
+    { has_value(&data, at) });
+    assert(held@ =~= Seq::new(rows(*page), |i: int| !null(row(*page, i)(*column))));
+    Some(Mask { held })
 }
 
 pub fn read<T: Copy>(cells: &Vec<Option<T>>, at: usize) -> (out: Option<T>)
@@ -381,12 +503,63 @@ pub fn compared(op: Compare, cells: &Cells<'_>, value: &Value) -> (out: Result<M
     Ok(Mask { held })
 }
 
-#[verifier::external_body]
+/// Check one physical span against the binary values of the corresponding logical list.
+/// A sliced batch can start anywhere in the child array.
+fn matches_span(units: &Units<'_>, at: usize, items: &Vec<Value>) -> (out: bool)
+    requires at < units.spans@.len(),
+    ensures out ==> {
+        let (start, end) = units.spans@[at as int];
+        start <= end <= units.members@.len() && units.shows(items@, at as int)
+    },
+{
+    let (start, end) = units.spans[at];
+    if start > end || end > units.members.len() || items.len() != end - start {
+        return false;
+    }
+    let mut i = 0usize;
+    while i < items.len()
+        invariant
+            start <= end <= units.members@.len(),
+            items@.len() == end - start,
+            i <= items@.len(),
+            forall|j: int| 0 <= j < i ==> #[trigger] units.shows_one(items@, start as int, j),
+        decreases items@.len() - i,
+    {
+        match (&items[i], &units.members[start + i]) {
+            (Value::Binary(bytes), Some(own)) => {
+                if !crate::byte_match::same_bytes(bytes.as_slice(), own.as_slice()) { return false; }
+            },
+            _ => return false,
+        }
+        assert(units.shows_one(items@, start as int, i as int));
+        i += 1;
+    }
+    true
+}
+
 pub fn units<'a>(page: &Page<'a>) -> (out: Result<Units<'a>>)
     ensures out matches Ok(units) ==> units.well() && units.spans@.len() == rows(*page)
         && forall|i: int| 0 <= i < rows(*page) ==> #[trigger] units.shows(units_of(*page, i)@, i),
 {
-    unimplemented!()
+    let lists = Units { spans: page.spans, members: page.members };
+    if lists.spans.len() != page.count || page.unit_rows.len() != page.count {
+        return Err(Refused::Column);
+    }
+    let mut at = 0usize;
+    while at < page.count
+        invariant
+            at <= page.count,
+            lists.spans@.len() == page.count,
+            page.unit_rows@.len() == page.count,
+            forall|i: int| 0 <= i < at ==> (#[trigger] lists.spans@[i]).0 <= lists.spans@[i].1 <= lists.members@.len(),
+            forall|i: int| 0 <= i < at ==> #[trigger] lists.shows(units_of(*page, i)@, i),
+        decreases page.count - at,
+    {
+        if !matches_span(&lists, at, &page.unit_rows[at]) { return Err(Refused::Column); }
+        at += 1;
+    }
+    assert(lists.well());
+    Ok(lists)
 }
 
 pub fn span(units: &Units<'_>, at: usize) -> (out: (usize, usize))

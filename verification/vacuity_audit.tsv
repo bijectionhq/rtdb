@@ -27,4 +27,3 @@ trust	rust/crates/scalar/src/byte_order_keys.rs	accepted	byte_strings_compare_le
 trust	rust/crates/value/src/foreign/serde_json.rs	accepted	ForeignValue	verification/rtdb/TRACE.md#The types `serde_json::Value` and `uuid::Uuid` exist	It says that the type exists, and nothing else.
 trust	rust/crates/value/src/foreign/uuid.rs	accepted	ForeignUuid	verification/rtdb/TRACE.md#The types `serde_json::Value` and `uuid::Uuid` exist	It says that the type exists, and nothing else.
 trust	rust/crates/scalar/src/text_order.rs	accepted	texts_compare_by_their_bytes	verification/rtdb/TRACE.md#The library compares `String` and `str` lexicographically by their bytes	Documented by the standard library.
-trust	verification/verus/filter_meaning/cells.rs	accepted	of units valid	verification/rtdb/TRACE.md#The array of a column holds the values of the rows	Column lookup, validity and list offsets depend on the wire schema and the Arrow batch.
