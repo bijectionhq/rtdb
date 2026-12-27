@@ -51,7 +51,7 @@
     },
     "lose_dependent": {
       "defect": "Apply and Mark visit the input twice and never see their dependent plan.",
-      "mutate": [{"file": "rust/crates/plan/src/relation/relation_node.rs", "find": "ChildInputs::Pair(input, dependent)", "replace": "ChildInputs::Pair(input, input)"}],
+      "mutate": [{"file": "rust/crates/plan/src/relation/relation_node.rs", "find": "=> ChildInputs::Pair(input, dependent),", "replace": "=> ChildInputs::Pair(input, input),"}],
       "expect": [{"file": "rust/crates/plan/src/relation/relation_node.rs", "function": "child_inputs", "category": "postcondition not satisfied"}]
     },
     "reverse_borrowed_children": {

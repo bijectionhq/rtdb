@@ -83939,8 +83939,8 @@
         "plan_lose_dependent": {
           "function": "rtdb_plan::relation::relation_node::RelationNode::child_inputs",
           "file": "rust/crates/plan/src/relation/relation_node.rs",
-          "find": "ChildInputs::Pair(input, dependent)",
-          "replace": "ChildInputs::Pair(input, input)"
+          "find": "=> ChildInputs::Pair(input, dependent),",
+          "replace": "=> ChildInputs::Pair(input, input),"
         },
         "plan_reverse_borrowed_children": {
           "function": "rtdb_plan::relation::relation_node::RelationNode::push_edges",
