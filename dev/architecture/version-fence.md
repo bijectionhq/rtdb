@@ -85,6 +85,8 @@ A database's own position in that layout is never read or replaced, so each proc
 | Purge receipts, masking marks | the same envelope, 1 | `log` `terminal_register::read` |
 | Due queue, fired dues, row deadlines | the same envelope, one number for each value type | `cell-due`, `row-deadlines` |
 | Independent database checkpoint | `RTDBKPR1` | `typed-memory` `LocalDatabase::open` |
+| Embedded image root, sealed image | `rtdb/embedded/root/v1`, `rtdb/embedded/image/v1`, as the bound context of the seal | `embedded` `images.rs` |
+| Embedded segment opening | `rtdb/embedded/opening/v1` | `embedded` `record.rs` |
 | Memory snapshot | `RTDBTMEM` 18, `RTDBTFUL` 19 | `typed-memory` `snapshot.rs` |
 | Linked family image | `RTDBFAMS` 15 | `typed-memory` `Families::from_full_snapshot_bytes` |
 | Portable session | 1 | `session` `portable.rs` |

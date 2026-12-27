@@ -350,8 +350,10 @@ Its serving surface speaks lower-band types: typed adapter submit options are `r
 
 The cell, session and protocols use `rtdb-database` for its serving and placement contracts.
 `rtdb-database` uses Trust's `AnswerRelease`, the authority each answer page its delivery handoffs and connection egress accept consumes.
-`rtdb-embedded` binds a local writer cache to `logkeeper-local`. The host passes the directory to the passive writer through the [journal port](../../rust/crates/effects/src/journal.rs).
-The typed engine uses the concrete adapter only in tests and examples.
+`rtdb-embedded` is the [embedded composition](embedded.md): it opens the passive typed writer over `logkeeper-local`, and owns the log's client, clock, checkpoint images and session.
+It supplies the [decision log](../../rust/crates/history/src/decision_log.rs) of a standalone database and the [journal](../../rust/crates/effects/src/journal.rs) of an installation or a family.
+It may use `rtdb-typed-memory`, Foundation's `rtdb-effects`, `rtdb-history`, `rtdb-typed` and `rtdb-value`, and Logkeeper's client, contract and local log.
+The typed engine knows only the two ports, and uses the composition in tests and examples.
 `rtdb-typed-memory` uses Foundation, including the shared judge and read models in `rtdb-typed` and the signed sections in `rtdb-index`.
 Conformance drives `rtdb-typed-memory` through its typed entry points, and Adapter API and Host use it in tests.
 Host tests supply `MemoryDatabase` to the differential scenarios in `rtdb-database` under its `test-support` feature.

@@ -1,7 +1,7 @@
 //! One passive incremental writer per independent database. Its owner serializes turns and
 //! withholds replies until the group barrier. The engine is the sole interpreter of WAL effects.
 use std::{collections::BTreeMap, io, sync::Arc};
-use rtdb_typed::{purge::ErasureState, submit::{Evidence, Head}};
+use rtdb_typed::{purge::ErasureState, submit::{Evidence, Head, Mutation, Submit}};
 use bincode::Options as _;
 use rtdb_history::{frame_header::DecisionKind, history_pin::RaisedFloor};
 use rtdb_value::codec::{image, read_image};
@@ -205,6 +205,26 @@ struct PreparedTurn {
     proposal: MemoryDatabase,
     decision: Submission,
     after: Option<WitnessedLower>,
+    root: Root,
+}
+
+/// Which limit the next checkpoint has to keep. A database at its limit still ends lives, or it could never become smaller.
+#[derive(Clone, Copy)]
+enum Root {
+    Grows,
+    /// The decision only removes, or folds a time.
+    Keeps,
+}
+
+impl Root {
+    fn after(request: &Submit, decision: &Submission) -> Self {
+        // Both arms: which one the judge chose does not matter to a limit.
+        let mut operations = request.ops.iter().chain(request.alternative.iter().flat_map(|alternative| &alternative.on_false));
+        let removes = operations.all(|operation| matches!(operation,
+            Mutation::Delete { .. } | Mutation::Retract { .. } | Mutation::DropTable { .. } | Mutation::Erase(_)
+            | Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_)));
+        if removes || decision.kind() == (SubmissionKind::Applied { erased: true }) { Self::Keeps } else { Self::Grows }
+    }
 }
 
 /// A host can reconstruct its projection from these results and its own opaque metadata.
@@ -525,7 +545,7 @@ impl<F: Medium<Error = io::Error>, D> DurableSession<F, D> {
             return Err(invalid("publication outside the captured erase ledger"));
         }
         let bytes = bincode::serialize(&(&retired, now())).map_err(io::Error::other)?;
-        let installed = self.publish(Decision::Publication(&bytes), &[])?;
+        let installed = self.publish(Decision::Publication(&bytes), &[], Root::Keeps)?;
         for at in retired { self.outstanding.remove(&at); }
         Ok(Some(installed))
     }
@@ -631,23 +651,27 @@ impl<F: Medium<Error = io::Error>, D> DurableSession<F, D> {
         self.log.fail_sync = fail;
     }
 
-    fn admit(&mut self, next: &MemoryDatabase, host_bytes: usize, sealed_bytes: usize) -> io::Result<()> {
-        let limit = self.log.file.object_limit();
+    fn admit(&mut self, next: &MemoryDatabase, host_bytes: usize, sealed_bytes: usize, root: Root) -> io::Result<()> {
+        let limit = self.log.file.record_limit();
         if sealed_bytes.checked_add(logkeeper_durable::segment::PREFIX).is_none_or(|length| length > limit) {
             return Err(io::ErrorKind::FileTooLarge.into());
         }
+        let limit = match root {
+            Root::Grows => self.log.file.growth_limit(),
+            Root::Keeps => self.log.file.object_limit(),
+        };
         let available = super::checkpoint::image_limit(limit, host_bytes)?;
         self.image_size.admit(next, available)
     }
 
-    fn publish(&mut self, decision: Decision<'_>, host: &[u8]) -> io::Result<(Transition, Installed)> {
-        self.publish_projected(decision, host, self.checkpoint_host_bytes)
+    fn publish(&mut self, decision: Decision<'_>, host: &[u8], root: Root) -> io::Result<(Transition, Installed)> {
+        self.publish_projected(decision, host, self.checkpoint_host_bytes, root)
     }
 
     // Stage installation on a detached root, then expose the result only once the log took it.
     // The identical decoder runs on reopen. A group holds the serialization lock until end_group.
     fn publish_projected(
-        &mut self, decision: Decision<'_>, host: &[u8], checkpoint_host_bytes: usize,
+        &mut self, decision: Decision<'_>, host: &[u8], checkpoint_host_bytes: usize, root: Root,
     ) -> io::Result<(Transition, Installed)> {
         let mut declined = false;
         let result = (|| {
@@ -663,7 +687,7 @@ impl<F: Medium<Error = io::Error>, D> DurableSession<F, D> {
             // A standalone witness was already admitted before it became
             // visible to the turn. No other effect has entered the log yet.
             if !witness {
-                self.admit(&next, checkpoint_host_bytes, entry.len()).inspect_err(|error| {
+                self.admit(&next, checkpoint_host_bytes, entry.len(), root).inspect_err(|error| {
                     declined = error.kind() == io::ErrorKind::FileTooLarge;
                 })?;
             }
@@ -697,7 +721,7 @@ impl<F: Medium<Error = io::Error>, D> DurableSession<F, D> {
         let mut entry = Decision::Witness.encode(&clock, &[])?;
         let sequence = self.log.next().ok_or_else(|| invalid("WAL sequence exhausted"))?;
         self.database.seal_entry(sequence, &mut entry).map_err(io::Error::other)?;
-        self.admit(&next, self.checkpoint_host_bytes, entry.len())?;
+        self.admit(&next, self.checkpoint_host_bytes, entry.len(), Root::Keeps)?;
         next.publication = self.database.publication.clone();
         self.database = next;
         self.pending = Some(clock);
@@ -711,12 +735,12 @@ impl<F: Medium<Error = io::Error>, D> DurableSession<F, D> {
     /// Writes what the turn owes before its answer leaves.
     fn settle(&mut self, effect: Option<Decision<'_>>) -> io::Result<Transition> {
         require!(!self.stopped(), "stopped WAL writer");
-        let decision = match writer_step::owed(self.pending.is_some(), effect) {
+        let (decision, root) = match writer_step::owed(self.pending.is_some(), effect) {
             Owed::Nothing => return self.database.unchanged_since(self.database.cut()),
-            Owed::Clock => Decision::Witness,
-            Owed::Effect(decision) => decision,
+            Owed::Clock => (Decision::Witness, Root::Keeps),
+            Owed::Effect(decision) => (decision, Root::Grows),
         };
-        let (step, _) = self.publish(decision, &[])?;
+        let (step, _) = self.publish(decision, &[], root)?;
         if step.advanced() {
             self.stop();
             return Err(invalid("stationary settlement took a position"));
@@ -751,7 +775,8 @@ impl<F: Medium<Error = io::Error>, D> DurableSession<F, D> {
             Judged::Decided(answer, record) => (answer, record),
         };
         let decision = Submission::checked(record, &answer, proposal.cut()).inspect_err(|_| self.stop())?;
-        let turn = PreparedTurn { proposal, decision, after };
+        let root = Root::after(prepared.request(), &decision);
+        let turn = PreparedTurn { proposal, decision, after, root };
         let projection = match project(&turn.decision) {
             Ok(projection) => projection,
             Err(error) => {
@@ -765,7 +790,7 @@ impl<F: Medium<Error = io::Error>, D> DurableSession<F, D> {
     fn publish_turn<T>(
         &mut self, turn: PreparedTurn, projection: Projection<T>,
     ) -> io::Result<Published<T>> {
-        let PreparedTurn { mut proposal, decision: proposed, after } = turn;
+        let PreparedTurn { mut proposal, decision: proposed, after, root } = turn;
         let clock = writer_step::following_clock(match after {
             Some(lower) => proposal.journal_clock(lower.as_timestamp()).map_err(io::Error::other)?,
             None => None,
@@ -777,7 +802,7 @@ impl<F: Medium<Error = io::Error>, D> DurableSession<F, D> {
         let encoded = proposed.record.encode().map_err(io::Error::other)?;
         let decision = Decision::Submit { record: &encoded, after: &clock, collection: &collection };
         let (transition, Installed::Submission { decision, answer, raised }) =
-            self.publish_projected(decision, &projection.metadata, projection.checkpoint_host_bytes)? else { unreachable!() };
+            self.publish_projected(decision, &projection.metadata, projection.checkpoint_host_bytes, root)? else { unreachable!() };
         if decision.kind != proposed.kind || decision.record != proposed.record {
             self.stop();
             return Err(invalid("published submission differs from proposal"));
@@ -814,7 +839,7 @@ impl<F: Medium<Error = io::Error>, D> DurableSession<F, D> {
                         return Err(error);
                     }
                 };
-                self.publish_projected(Decision::Register(&record), host, bound)?.0
+                self.publish_projected(Decision::Register(&record), host, bound, Root::Grows)?.0
             }
             None => self.database.unchanged_since(before)?,
         };
@@ -859,7 +884,7 @@ impl<F: Medium<Error = io::Error>, D> DurableSession<F, D> {
     pub fn fire(&mut self) -> io::Result<Result<(), Anomaly>> {
         require!(!self.stopped(), "stopped WAL writer");
         match self.database.journal_firing() {
-            Ok(Some(record)) => self.publish(Decision::Firing(&record), &[]).map(|_| Ok(())),
+            Ok(Some(record)) => self.publish(Decision::Firing(&record), &[], Root::Keeps).map(|_| Ok(())),
             Ok(None) => Ok(Ok(())),
             Err(error) => Ok(Err(error)),
         }
@@ -871,7 +896,7 @@ impl<F: Medium<Error = io::Error>, D> DurableSession<F, D> {
             Ok(record) => record,
             Err(error) => return Ok(Err(error)),
         };
-        let (_, Installed::Collection(raised)) = self.publish(Decision::Collection(&record), &[])? else { unreachable!() };
+        let (_, Installed::Collection(raised)) = self.publish(Decision::Collection(&record), &[], Root::Keeps)? else { unreachable!() };
         Ok(Ok(raised))
     }
 }

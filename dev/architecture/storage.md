@@ -819,7 +819,8 @@ Exposure compares that same family revision and the live bucket authority.
 
 ## Embedded single-writer storage
 
-The passive owner is [rtdb-typed-memory](../../rust/crates/typed-memory/src/durable.rs).
+A host opens a standalone database as [`EmbeddedDatabase`](embedded.md), which owns the clock, the log and its maintenance.
+The passive owner below it is [rtdb-typed-memory](../../rust/crates/typed-memory/src/durable.rs).
 The [standalone example](../../rust/crates/typed-memory/examples/local.rs) creates a table, checkpoints it, writes a row, reopens and reads its changes without a server.
 Use `LocalDatabase::memory` for volatile use.
 For durable databases and families pass `rtdb_embedded::Directory::new(path)` to `create` once under an existing parent, then to `open` with the same identity and secret key.
@@ -848,7 +849,8 @@ Only the [checkpoint](../../rust/crates/typed-memory/src/durable/checkpoint.rs) 
 The standalone checkpoint format is `RTDBKPR1`.
 The [embedded adapter](../../rust/crates/embedded/src/lib.rs) holds an exclusive lease on the cached database.
 It binds the caller's identity and key to a local Logkeeper installation, whose keeper and register select the committed suffix.
-Each decision occupies one physical ordinal. Recovery requires exact agreement with the checkpoint sequence and verifies the replayed stamp before serving.
+A standalone database keeps one signed frame for each decision in [log segments](embedded.md#the-decision-log), and its image beside the log under a key of its own.
+Recovery requires that the signed header, the sealed body and the step from the last decision agree, and verifies the replayed stamp before serving.
 A retained opening applies `History::selection` to local and inherited restore intervals before comparing the cut with the floor.
 An unfiltered child carries the full applicable chain, including through a second fork. Filtered history begins at birth.
 The evidence retention rule keeps dense frames from the first retained nonzero cut and one cumulative predecessor for sparse evidence.
@@ -861,7 +863,7 @@ Individual images carry no live directory lease. Rebinding requires the original
 Installation recovery requires a registered image. Independent recovery accepts standalone or unclaimed roots.
 The engine rejects older directories and never upgrades them in place.
 Checkpoint before dropping old WAL bytes and allow room for a second copy during recovery.
-The local keeper encrypts image and suffix objects. They retain old data until collection and checkpoint.
+The images and the frames are encrypted. They retain old data until collection and checkpoint.
 There is no protection against rollback of a directory, replicated durability, distributed family erasure, background expiry service or automatic failover.
 A process that loses a barrier must reopen and retry with the same key.
 After failed creation, inspect the directory before choosing a new one.

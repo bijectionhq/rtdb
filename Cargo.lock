@@ -4242,10 +4242,24 @@ dependencies = [
 name = "rtdb-embedded"
 version = "0.1.0"
 dependencies = [
+ "bijection-effects",
+ "bytes",
+ "keyhome",
+ "logkeeper",
+ "logkeeper-contract",
  "logkeeper-durable",
+ "logkeeper-keeper",
  "logkeeper-local",
+ "parking_lot",
  "rtdb-effects",
+ "rtdb-history",
+ "rtdb-typed",
+ "rtdb-typed-memory",
+ "rtdb-value",
  "sha2 0.10.9",
+ "tempfile",
+ "tokio",
+ "zeroize",
 ]
 
 [[package]]

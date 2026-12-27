@@ -1,10 +1,11 @@
 //! A passive writer receives a journal from its host. The host chooses the
 //! installation and media. The journal orders opaque decisions and completes
 //! physical retirement before acknowledging the replacement checkpoint.
+//! A standalone database keeps typed decisions through `rtdb_history::decision_log` instead.
 use std::io;
 
 #[derive(Clone, Copy)]
-pub enum Kind { Database, Family, Installation, Attachment }
+pub enum Kind { Family, Installation, Attachment }
 
 pub trait JournalDirectory {
     fn create(self, kind: Kind, id: [u8; 16], key: [u8; 32], image: &[u8]) -> io::Result<Box<dyn Journal>>;

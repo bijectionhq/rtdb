@@ -62,6 +62,12 @@ pub trait Medium: Sized {
     /// Upper bound for each complete framed decision or replacement root.
     fn object_limit(&self) -> usize;
 
+    /// The bound of one framed decision, where a decision may be less than a root.
+    fn record_limit(&self) -> usize { self.object_limit() }
+
+    /// The bound of a root behind a decision that adds to the database, where the host set one.
+    fn growth_limit(&self) -> usize { self.object_limit() }
+
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out is Ok ==> holds(*final(self)) == holds(*old(self)) + records@ && settled(*final(self)),
     ))]

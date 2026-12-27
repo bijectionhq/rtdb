@@ -70,12 +70,26 @@
 -- All live histories in one lineage share the reopened erase ledger, including outstanding masks and pending settlement obligations.
 -- Independently opened copies share no mutable histories or obligations.
 -- A standalone database opens one exclusive RTDB cache over one Logkeeper installation.
+-- A session lock refuses a second opening at once. The head register alone decides which opening may write, and every live answer asks it first.
+-- A standalone log takes whole decisions. Each has a kind, the tip before it and the tip behind it: a sequence, a version and a stationary ordinal.
+-- The signed header of each frame states the kind and the ordinal. A stationary frame is no evidence that its version was committed.
+-- The first frame of each segment names the tip that the segment goes on from.
+-- A barrier is held, refused for good, unknown or certified as lost. An unknown outcome stops the writer and leaves a claim that a later opening settles.
+-- A standalone checkpoint makes the image and its root durable, selects them in the head register, retires the keys of the covered segments, drops the segments and waits for the signed removal, in this order.
+-- The next opening completes an interrupted checkpoint before it answers.
+-- A standalone database is limited to the image size that its host set, 256 MiB by default and never more than 1 GiB. A decision that adds to a larger image is refused before it is appended.
+-- A decision that only removes, or folds a time, keeps to the largest limit alone.
+-- A host clock that jumps ahead by more than 24 hours is reported and held back. Decisions go on from the last durable time.
+-- While the clock is held back, no sweep, deadline firing or age window removes anything. A requested erase does not wait.
+-- The clock counts again once an administrator or a time that an authority signed confirms it.
+-- A replica keeps its applied cut and scoped cursor in its data database. The decision that installs a page writes both with the rows.
+-- A cut, a page and a cursor carry no erasure epoch.
 -- Every family observation compares the installed writer generation with the last acknowledged selection.
 -- Takeover authenticates the head and selects a fresh physical generation even when the logical sequence is stationary.
 -- A family writer compares its generation under the same Logkeeper turn before append, replacement or retirement.
 -- The old handle loses authority on mismatch and must reopen.
 -- Its keeper and register select the root and complete ordered suffix. The caller retains the scope and secret.
--- Database decision sequences equal physical ordinals. Family receipts consume an ordinal while preserving the generation.
+-- Installation decision sequences equal physical ordinals. Family receipts consume an ordinal while preserving the generation.
 -- One encrypted journal binds family membership, live keys, histories, obligations and opaque host metadata in each generation.
 -- Every opening mints a fresh publication identity for the directory and all live members.
 -- A publication requires this exact predecessor on the roster, host projection and every continuing member, even if its timed cut did not advance.

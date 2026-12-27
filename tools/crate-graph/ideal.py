@@ -38,6 +38,10 @@ PLUGINS = {'sql-indexes'}
 QUERY_CORE = set(BANDS['Query engine'].split()) - {'sql', 'xtql', 'resolve'} - PLUGINS
 PROTOCOL_CONTRACTS = {'adapter-api', 'xtdb-wire'}
 
+EMBEDDED_USES = {
+    'rtdb-effects', 'rtdb-history', 'rtdb-typed', 'rtdb-typed-memory', 'rtdb-value',
+    'logkeeper', 'logkeeper-contract', 'logkeeper-durable', 'logkeeper-local',
+}
 LOWER_LAYERS = {
     'Foundation': {'Foundation'},
     'Storage and log': {'Foundation'},
@@ -169,9 +173,11 @@ def points_upward(src, dst):
 
 
 def permits(src_crate, dst_crate, kind):
-    # Only the directory adapter opens a local Logkeeper installation.
+    # Only the embedded composition opens a local Logkeeper installation. It joins the typed writer to that log, so it takes
+    # the writer and what the two share. The keeper itself stays behind `logkeeper-local`, and tests reach its simulated disk.
     if src_crate == 'rtdb-embedded':
-        return kind == 'normal' and dst_crate in {'rtdb-effects', 'logkeeper-local', 'logkeeper-durable'}
+        return (kind == 'normal' and dst_crate in EMBEDDED_USES
+                or kind == 'dev' and dst_crate == 'logkeeper-keeper')
     if dst_crate == 'logkeeper-local':
         return False
     source, target = MAP[src_crate], MAP[dst_crate]

@@ -1,18 +1,22 @@
 //! Single-process RTDB. No background task, network, clock or implicit retention policy.
-use std::io;
+//! The host supplies the log ([`rtdb_history::decision_log`]), and every decision goes into it whole.
+use std::{io, sync::Arc};
 #[cfg(test)]
 use std::fs;
 
 use logkeeper_durable::segment;
-use rtdb_effects::journal::{CommitError, Held, Journal, JournalDirectory, Kind, Position, Write};
+use rtdb_effects::journal::{AnswerGuard, CommitError, Held, Journal, Position, Write};
 use super::DecisionOutcome;
-use rtdb_history::history_pin::{FeedPinRequest, PinAccount, PinTerms, RaisedFloor};
+use rtdb_history::{
+    certificate::SealedFrame, decision_log::{Claim, CreateLog, Decision, DecisionLog, OpenLog, Refusal as LogRefusal, Settled, Tip},
+    frame_header::DecisionKind, history_pin::{FeedPinRequest, PinAccount, PinTerms, RaisedFloor},
+};
 use rtdb_typed::{
     changes::ChangeCursor, generation_floor::GenerationLease, query::Query, read::{ReadRefusal, WorkClock},
     submit::{Evidence, Head, Refusal, Submit},
 };
 use rtdb_value::{
-    coord::{TimedCut, Version}, error::Anomaly, hash::Digest,
+    codec::read_image, coord::{TimedCut, Version}, error::Anomaly, hash::Digest,
     labels::{DecisionVisibility, ReaderScope}, lapse::WitnessedLower, timestamp::Timestamp,
 };
 
@@ -29,8 +33,14 @@ use local_w29_step::PageEnd;
 
 const FORMAT: &[u8; 8] = b"RTDBKPR1";
 
+/// The largest checkpoint image of a standalone database, unless its host sets another limit.
+pub const DEFAULT_IMAGE_LIMIT: usize = 256 << 20;
+/// The largest limit that a host can set.
+pub const MAX_IMAGE_LIMIT: usize = 1 << 30;
+
 pub(super) mod family;
 
+/// The journal of a registered installation. Its host projection is opaque, so its entries are too.
 pub struct KeeperMedium(pub(super) Box<dyn Journal>);
 
 #[derive(Debug)]
@@ -78,6 +88,72 @@ impl KeeperMedium {
             }
         }
         Ok(())
+    }
+}
+
+/// Hands the frames of a standalone database to its log as decisions. `tip` is behind the last frame that the log took, held
+/// or not.
+pub(super) struct LogMedium {
+    pub(super) log: Box<dyn DecisionLog>,
+    tip: Tip,
+    image_limit: usize,
+    /// Every answer that is still being delivered has a clone.
+    answers: Arc<()>,
+}
+
+impl LogMedium {
+    fn new(log: Box<dyn DecisionLog>) -> Self {
+        let tip = log.tip();
+        Self { log, tip, image_limit: DEFAULT_IMAGE_LIMIT, answers: Arc::new(()) }
+    }
+
+    /// Whether the log holds every decision up to `sequence`, and none after it.
+    pub(super) fn holds(&self, sequence: u64) -> bool {
+        self.tip == self.log.tip() && self.tip.sequence == sequence
+    }
+
+    fn answer_guard(&self) -> io::Result<AnswerGuard> {
+        Ok(AnswerGuard::new((self.log.answer_guard()?, Arc::clone(&self.answers))))
+    }
+
+    pub(super) fn answering(&self) -> bool { Arc::strong_count(&self.answers) > 1 }
+}
+
+/// The first byte of a journal entry says what it decided. Its frame names the version that it leaves behind.
+fn decision_kind(entry: &[u8]) -> io::Result<DecisionKind> {
+    entry.get(..1).and_then(|tag| read_image(tag).ok()).ok_or_else(|| invalid("unknown or empty WAL decision"))
+}
+
+impl Medium for LogMedium {
+    type Error = io::Error;
+
+    fn object_limit(&self) -> usize { MAX_IMAGE_LIMIT }
+    fn record_limit(&self) -> usize { self.log.append_limit() }
+    fn growth_limit(&self) -> usize { self.image_limit }
+
+    /// One append of the log carries all the records, so they are durable together or not at all.
+    fn append(&mut self, through: u64, records: &[Vec<u8>]) -> io::Result<()> {
+        let mut body = Vec::new();
+        for record in records {
+            let mut bytes = record.as_slice();
+            let frame = segment::read(&mut bytes, record.len() as u64, None, &mut body)?
+                .ok_or_else(|| invalid("incomplete typed decision"))?;
+            let decision = Decision::new(self.tip, decision_kind(&body)?, Version(frame.stamp.position), record)
+                .ok_or_else(|| io::Error::other(LogRefusal::OutOfOrder))?;
+            require!(bytes.is_empty() && decision.next().sequence == frame.sequence, "unexpected decision ordinal");
+            self.log.append(decision).map_err(io::Error::other)?;
+            self.tip = decision.next();
+        }
+        require!(self.tip.sequence == through, "unexpected decision ordinal");
+        match self.log.barrier() {
+            Settled::Held(tip) => {
+                require!(tip == self.tip, "the log holds another tip");
+                Ok(())
+            }
+            Settled::Refused(refusal) => Err(io::Error::other(refusal)),
+            Settled::Unknown(_) => Err(io::Error::other("uncertain write, reopen local database")),
+            Settled::Lost(_) => Err(io::Error::other("the log lost the decision")),
+        }
     }
 }
 
@@ -131,18 +207,44 @@ pub(super) fn restore<T: Recovery, D>(
 }
 
 fn recover(
-    dir: impl JournalDirectory, id: [u8; 16], key: [u8; 32], target: &mut impl Recovery<Error = io::Error>,
+    dir: impl OpenLog, id: [u8; 16], key: [u8; 32], target: &mut impl Recovery<Error = io::Error>,
     now: impl FnOnce() -> Timestamp,
-) -> io::Result<DurableSession<KeeperMedium>> {
-    let keeper = dir.open(Kind::Database, id, key)?;
-    let restored = Restored::read(FORMAT, keeper.root().1, Opening::Independent { id, key })?;
-    let Restored { sequence, database, .. } = restored;
-    restore(keeper, sequence, database, (), target, now)
+) -> io::Result<DurableSession<LogMedium>> {
+    let log = dir.open(id, key)?;
+    let (root, bytes) = log.root();
+    let restored = Restored::read(FORMAT, bytes, Opening::Independent { id, key })?;
+    require!(
+        root.sequence == restored.sequence && root.version == restored.database.cut().basis.version(),
+        "checkpoint tip mismatch"
+    );
+    DurableSession::recover_with(root.sequence, restored.database, (), target, now, |apply| {
+        let mut body = Vec::new();
+        let mut tip = root;
+        log.replay(&mut |decision| {
+            let raw = decision.body();
+            let mut bytes = raw;
+            let frame = segment::read(&mut bytes, raw.len() as u64, None, &mut body)?
+                .ok_or_else(|| invalid("incomplete keeper decision"))?;
+            // The signed header of a frame and its sealed body say the same, and each decision follows the last one.
+            let stated = Decision::new(tip, decision_kind(&body)?, Version(frame.stamp.position), raw);
+            require!(
+                bytes.is_empty() && decision.next().sequence == frame.sequence && stated.is_some_and(|stated| {
+                    stated.kind() == decision.kind() && stated.prior() == decision.prior() && stated.next() == decision.next()
+                }),
+                "misbound keeper decision"
+            );
+            super::require_stamped(apply(&body)?, frame.stamp)?;
+            tip = decision.next();
+            Ok(())
+        })?;
+        require!(tip == log.tip(), "incomplete keeper suffix");
+        Ok(super::wal::Log::opened(LogMedium::new(log), tip.sequence))
+    })
 }
 
 enum Storage {
     Memory(MemoryDatabase),
-    Durable { journal: DurableSession<KeeperMedium> },
+    Durable { journal: DurableSession<LogMedium> },
 }
 
 /// Admission by a ready, locked durable writer. The read can be historical.
@@ -183,24 +285,64 @@ impl LocalDatabase {
     }
 
     /// Create a new directory under an existing parent. Never initialize on open.
-    pub fn create(dir: impl JournalDirectory, id: [u8; 16], key: [u8; 32]) -> io::Result<Self> {
+    pub fn create(dir: impl CreateLog, id: [u8; 16], key: [u8; 32]) -> io::Result<Self> {
         let database = MemoryDatabase::create(id, key);
         let image = snapshot_bytes(FORMAT, &database, 0)?;
-        let keeper = dir.create(Kind::Database, id, key, &image)?;
-        let journal = DurableSession::created(KeeperMedium(keeper), database);
+        let log = dir.create(id, key, Tip::birth(database.cut().basis.version()), &image)?;
+        let journal = DurableSession::created(LogMedium::new(log), database);
         Ok(Self { storage: Storage::Durable { journal } })
     }
 
     /// Read the caller's Store clock only if recovery must date prefix retirement.
-    pub fn open(dir: impl JournalDirectory, id: [u8; 16], key: [u8; 32], now: impl FnOnce() -> Timestamp) -> io::Result<Self> {
+    pub fn open(dir: impl OpenLog, id: [u8; 16], key: [u8; 32], now: impl FnOnce() -> Timestamp) -> io::Result<Self> {
         let journal = recover(dir, id, key, &mut (), now)?;
         Ok(Self { storage: Storage::Durable { journal } })
     }
 
-    pub fn settle(&self, expected: super::Expectation) -> io::Result<super::Settlement> {
+    /// How large a checkpoint image may become, [`DEFAULT_IMAGE_LIMIT`] unless it is set and at most [`MAX_IMAGE_LIMIT`]. A
+    /// decision that adds to the database is refused as [`io::ErrorKind::FileTooLarge`] where the next image would be larger,
+    /// and the writer goes on. What only removes is admitted up to the largest limit.
+    pub fn limit_image(&mut self, limit: usize) -> io::Result<()> {
+        require!(limit <= MAX_IMAGE_LIMIT, "image limit above the largest");
+        match &mut self.storage {
+            Storage::Memory(_) => Err(io::ErrorKind::Unsupported.into()),
+            Storage::Durable { journal } => {
+                journal.log.file.image_limit = limit;
+                Ok(())
+            }
+        }
+    }
+
+    fn log(&self) -> io::Result<&dyn DecisionLog> {
         match &self.storage {
             Storage::Memory(_) => Err(io::ErrorKind::Unsupported.into()),
-            Storage::Durable { journal } => journal.settle_commit(expected),
+            Storage::Durable { journal } => Ok(&*journal.log.file.log),
+        }
+    }
+
+    /// The last decision that the log holds.
+    pub fn tip(&self) -> io::Result<Tip> { Ok(self.log()?.tip()) }
+
+    /// The decision that stopped this writer, if nobody knows its outcome. Ask a new opening for it with [`Self::settle`].
+    pub fn unsettled(&self) -> Option<Claim> { self.log().ok().and_then(|log| log.unsettled()).cloned() }
+
+    /// What became of a decision whose outcome was unknown to an earlier opening.
+    pub fn settle(&self, claim: &Claim) -> io::Result<Settled> {
+        self.ready()?;
+        self.log()?.settle(claim)
+    }
+
+    /// The newest signed frame that shows a version was committed, and where it stands. A verifier needs no body for it.
+    pub fn witness(&self) -> io::Result<(Tip, SealedFrame)> {
+        self.ready()?;
+        self.log()?.witness()
+    }
+
+    /// Whether a checkpoint would erase something that is owed, or shorten a long log.
+    pub fn checkpoint_due(&self) -> bool {
+        match &self.storage {
+            Storage::Memory(_) => false,
+            Storage::Durable { journal } => journal.erase_checkpoint_due() || journal.log.file.log.compaction_due(),
         }
     }
 
@@ -211,10 +353,10 @@ impl LocalDatabase {
         }
     }
 
-    fn answer_guard(&self) -> io::Result<Option<rtdb_effects::journal::AnswerGuard>> {
+    fn answer_guard(&self) -> io::Result<Option<AnswerGuard>> {
         let (stopped, guard) = match &self.storage {
             Storage::Memory(_) => (None, None),
-            Storage::Durable { journal, .. } => (Some(journal.stopped()), Some(journal.log.file.0.answer_guard()?)),
+            Storage::Durable { journal, .. } => (Some(journal.stopped()), Some(journal.log.file.answer_guard()?)),
         };
         if !local_step::may_answer(stopped) {
             return Err(io::Error::other("uncertain write, reopen local database"));
@@ -308,7 +450,15 @@ impl LocalDatabase {
     pub fn submit(&mut self, request: &Submit, principal: Digest, visibility: &DecisionVisibility, time: Timestamp)
         -> io::Result<Result<Evidence, Refusal>>
     {
-        Ok(self.order(request, principal, visibility, time, None)?.unticketed())
+        Ok(self.order(request, principal, visibility, time, None, None)?.unticketed())
+    }
+
+    /// Submit at a physical time, and record that time as witnessed. One decision carries both.
+    pub fn submit_witnessed(&mut self, request: &Submit, principal: Digest, visibility: &DecisionVisibility, now: Timestamp)
+        -> io::Result<Result<Evidence, Refusal>>
+    {
+        let witness = WitnessedLower::from_persisted_widened(now);
+        Ok(self.order(request, principal, visibility, now, Some(witness), None)?.unticketed())
     }
 
     /// Submit with custody evidence issued for this database. The lease and the
@@ -317,22 +467,22 @@ impl LocalDatabase {
         &mut self, request: &Submit, principal: Digest, visibility: &DecisionVisibility,
         time: Timestamp, lease: &GenerationLease,
     ) -> io::Result<SubmitOrder> {
-        self.order(request, principal, visibility, time, Some(lease))
+        self.order(request, principal, visibility, time, None, Some(lease))
     }
 
     fn order(
         &mut self, request: &Submit, principal: Digest, visibility: &DecisionVisibility,
-        time: Timestamp, lease: Option<&GenerationLease>,
+        time: Timestamp, witness: Option<WitnessedLower>, lease: Option<&GenerationLease>,
     ) -> io::Result<SubmitOrder> {
         self.ready()?;
-        let at = self.database().submission_time(time, None);
+        let at = self.database().submission_time(time, witness);
         let prepared = match self.database().prepare_order(request, principal, at, false) {
             Ok(prepared) => prepared,
             Err(reason) => return Ok(SubmitOrder::Refused(reason)),
         };
         let input = LocalSubmission {
             authority: crate::memory::family::register::Mutation::Standalone,
-            predecessor: self.database().cut(), prepared: &prepared, principal, visibility, stamp: time, witness: None, cover: None, lease, epochs: None,
+            predecessor: self.database().cut(), prepared: &prepared, principal, visibility, stamp: time, witness, cover: None, lease, epochs: None,
         };
         self.publish(input)
     }
@@ -466,7 +616,7 @@ impl LocalDatabase {
         self.register(|db| db.release_cursor_pin(pin, time))
     }
 
-    /// Logkeeper selects the replacement and retires the covered objects.
+    /// The log selects the new image, retires the keys of what it covers, drops it and waits for the signed removal.
     /// Sample the caller's Store clock only after that retirement completes.
     pub fn checkpoint(&mut self, now: impl FnOnce() -> Timestamp) -> io::Result<()> {
         self.ready()?;
@@ -489,10 +639,10 @@ mod tests {
 
     #[test]
     fn exact_decisions_settle_across_reopen_and_expire_only_through_the_checkpoint() -> io::Result<()> {
-        use rtdb_effects::journal::{CommitError, Held, Position, Settlement, Write};
+        use rtdb_effects::journal::{CommitError, Held, JournalDirectory, Kind, Position, Settlement, Write};
         let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
         let dir = || rtdb_embedded::Directory::new(&path);
-        let mut keeper = dir().create(Kind::Installation, ID, KEY, b"initial")?;
+        let mut keeper = JournalDirectory::create(dir(), Kind::Installation, ID, KEY, b"initial")?;
         let first = Write { position: Position::Decision(1), bytes: b"first" };
         let second = Write { position: Position::Decision(2), bytes: b"second" };
         let Held(one) = keeper.commit(first).map_err(io::Error::other)?;
@@ -502,7 +652,7 @@ mod tests {
         let Held(root) = keeper.commit(Write { position: Position::Checkpoint(1), bytes: b"root" })
             .map_err(io::Error::other)?;
         drop(keeper);
-        let keeper = dir().open(Kind::Installation, ID, KEY)?;
+        let keeper = JournalDirectory::open(dir(), Kind::Installation, ID, KEY)?;
         assert_eq!(keeper.settle(one)?, Settlement::Retired);
         assert_eq!(keeper.settle(two)?, Settlement::Held(Held(two)));
         assert_eq!(keeper.settle(root)?, Settlement::Held(Held(root)));
@@ -512,7 +662,7 @@ mod tests {
         other.installation[0] ^= 1;
         assert!(keeper.settle(other).is_err());
         let separate = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
-        let mut independent = rtdb_embedded::Directory::new(&separate).create(Kind::Installation, ID, KEY, b"initial")?;
+        let mut independent = JournalDirectory::create(rtdb_embedded::Directory::new(&separate), Kind::Installation, ID, KEY, b"initial")?;
         assert_eq!(independent.settle(one).unwrap_err().kind(), io::ErrorKind::InvalidInput);
         let Held(another) = independent.commit(first).map_err(io::Error::other)?;
         assert_eq!(one.installation, another.installation);
@@ -531,11 +681,11 @@ mod tests {
 
     fn suffix(db: &mut LocalDatabase) -> io::Result<Vec<u8>> {
         let mut bytes = Vec::new();
-        session(db).log.file.0.replay(&mut |_, body| { bytes.extend_from_slice(body); Ok(()) })?;
+        session(db).log.file.log.replay(&mut |decision| { bytes.extend_from_slice(decision.body()); Ok(()) })?;
         Ok(bytes)
     }
 
-    fn session(db: &mut LocalDatabase) -> &mut DurableSession<KeeperMedium> {
+    fn session(db: &mut LocalDatabase) -> &mut DurableSession<LogMedium> {
         let Storage::Durable { journal, .. } = &mut db.storage else { panic!("expected a directory") };
         journal
     }
@@ -564,7 +714,7 @@ mod tests {
 
     #[test]
     fn interrupted_group_discloses_only_each_turn_and_reopens_the_uncertain_decision() -> io::Result<()> {
-        use rtdb_effects::journal::Settlement;
+        use rtdb_effects::journal::{JournalDirectory, Kind, Settlement};
 
         struct LoseSecond(KeeperMedium);
         impl Medium for LoseSecond {
@@ -582,7 +732,7 @@ mod tests {
         let dir = || rtdb_embedded::Directory::new(&path);
         let database = MemoryDatabase::create(ID, KEY);
         let image = snapshot_bytes(FORMAT, &database, 0)?;
-        let keeper = dir().create(Kind::Database, ID, KEY, &image)?;
+        let keeper = JournalDirectory::create(dir(), Kind::Installation, ID, KEY, &image)?;
         let mut writer = DurableSession::created(LoseSecond(KeeperMedium(keeper)), database);
         assert!(writer.begin_group());
         let first = writer.begin_reply()?;
@@ -612,8 +762,8 @@ mod tests {
         };
         assert_eq!(failed.discard(tail)?, [DecisionOutcome::Unattempted(4)]);
         drop(writer);
-        let mut reopened = LocalDatabase::open(dir(), ID, KEY, || Timestamp(100))?;
-        assert_eq!(session(&mut reopened).sequence(), 2);
+        let reopened = JournalDirectory::open(dir(), Kind::Installation, ID, KEY)?;
+        assert_eq!(reopened.end(), 2);
         assert_eq!(reopened.settle(*expected)?, Settlement::Held(Held(*expected)));
         drop(reopened);
         fs::remove_dir_all(path)
@@ -1057,6 +1207,10 @@ mod tests {
         let first = LocalDatabase::create(rtdb_embedded::Directory::new(&path), ID, KEY)?;
         let cut = first.snapshot()?.cut();
         assert_eq!(first.current_cut()?, cut);
+        assert!(LocalDatabase::open(rtdb_embedded::Directory::new(&path), ID, KEY, || Timestamp(0)).is_err());
+        assert_eq!(first.current_cut()?, cut);
+        // Without the session lock the head register alone says who the writer is.
+        fs::remove_file(path.join("session.lock"))?;
         let second = LocalDatabase::open(rtdb_embedded::Directory::new(&path), ID, KEY, || Timestamp(0))?;
         assert!(first.current_cut().is_err());
         assert_eq!(second.current_cut()?, cut);
@@ -1297,11 +1451,12 @@ mod tests {
         // Reinstall the undated root in an isolated keeper to model interruption
         // after prefix retirement but before the stationary receipt.
         let Storage::Durable { journal } = &db.storage else { unreachable!() };
-        let (_, image) = journal.log.file.0.root();
+        let (_, image) = journal.log.file.log.root();
         let restored = Restored::read(FORMAT, image, Opening::Independent { id: ID, key: KEY })?;
         let replica = path.join("interrupted");
         let initial = snapshot_bytes(FORMAT, &restored.database, 0)?;
-        drop(rtdb_embedded::Directory::new(&replica).create(Kind::Database, ID, KEY, &initial)?);
+        let tip = Tip::birth(restored.database.cut().basis.version());
+        drop(CreateLog::create(rtdb_embedded::Directory::new(&replica), ID, KEY, tip, &initial)?);
         drop(db);
         let mut db = LocalDatabase::open(rtdb_embedded::Directory::new(&replica), ID, KEY, || Timestamp(200))?;
         let repaired = db.erase_status(id)?.unwrap();
@@ -1320,12 +1475,15 @@ mod tests {
         let mut db = LocalDatabase::create(rtdb_embedded::Directory::new(&path), ID, KEY)?;
         let _ = submit(&mut db);
         drop(db);
-        let mut keeper = rtdb_embedded::Directory::new(&path).open(Kind::Database, ID, KEY)?;
-        keeper.append(b"invalid typed frame")?;
-        drop(keeper);
+        let reopen = || OpenLog::open(rtdb_embedded::Directory::new(&path), ID, KEY);
+        let mut log = reopen()?;
+        let tip = log.tip();
+        log.append(Decision::new(tip, DecisionKind::Submit, Version(tip.version.0 + 1), b"invalid typed frame").unwrap()).unwrap();
+        assert!(matches!(log.barrier(), Settled::Held(held) if held.sequence == 2));
+        drop(log);
         assert!(LocalDatabase::open(rtdb_embedded::Directory::new(&path), ID, KEY, || Timestamp(100)).is_err());
-        assert_eq!(rtdb_embedded::Directory::new(&path).open(Kind::Database, ID, KEY)?.end(), 2);
-        fs::remove_file(path.join("cache.lock"))?;
+        assert_eq!(reopen()?.tip().sequence, 2);
+        fs::remove_dir_all(path.join("log"))?;
         assert!(LocalDatabase::open(rtdb_embedded::Directory::new(&path), ID, KEY, || Timestamp(100)).is_err());
         fs::remove_dir_all(path)
     }

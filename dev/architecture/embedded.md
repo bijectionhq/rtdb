@@ -1,9 +1,40 @@
 # Embedded typed storage
 
-[RTDB embedded](../../rust/crates/embedded/src/lib.rs) binds standalone databases, registered installations and families to Logkeeper's local client, keeper and register.
-The [storage chapter](storage.md) describes the installed profiles. A registered database uses the same opaque journal for its checkpoint and uncovered decisions.
-The sections below set the wider target, including pre-admission sizing and portable cut evidence.
-The installed family profile admits 128 MiB images. The standalone keeper limits each stored object to 256 MiB.
+[RTDB embedded](../../rust/crates/embedded/src/lib.rs) binds databases to Logkeeper's local client, keeper and register, in one of two ways.
+A standalone database keeps its decisions in log segments with signed frames, through the [decision log](../../rust/crates/history/src/decision_log.rs).
+A registered installation or a family keeps opaque images in the [journal](../../rust/crates/effects/src/journal.rs), which the [storage chapter](storage.md) describes.
+The sections below hold for the standalone database unless they name an installation.
+The installed family profile admits 128 MiB images. The opaque journal limits each stored object to 256 MiB.
+
+## The decision log
+
+`DecisionLog` is the port between the typed writer and the log.
+It carries whole decisions: the kind, the tip before and the tip behind, and the bytes.
+A tip is the decision sequence, the logical version and the stationary ordinal, which counts the decisions since that version was taken.
+Every barrier has one of four outcomes.
+
+| Outcome | Meaning |
+| --- | --- |
+| Held | Every decision up to the tip is durable |
+| Refused | Nothing of the barrier is in the log, and nothing of it ever will be |
+| Unknown | The writer stops, and the claim names what a later opening has to settle |
+| Lost | The log certifies that it lost the append |
+
+The claim holds the originating segment, the append expectation and the tip.
+A new opening seals the originating segment first, so its `settle` always has an answer.
+A checkpoint retires the claim along with the segment, and from then on only the retry identity of the submission answers.
+
+`EmbeddedDatabase::open_local` opens a directory and `open_memory` a simulated disk, through the same code.
+Three things keep two owners apart, and each does one job.
+
+| Part | Job |
+| --- | --- |
+| `session.lock` | Tells a second opening at once that the database is open |
+| Head register | Decides who may write, and every live answer asks it first |
+| Keeper lock | Keeps two processes from the keeper's files |
+
+A lost session lock costs an answer and never a decision.
+An existing directory without its log or its images never opens as an empty database.
 
 ## Composition and admission
 
@@ -16,8 +47,10 @@ Only the lengths of identical immutable history entries can be reused across adm
 The installation contributes a bound for all its metadata after replay and at each new projection, including any growth possible during collection.
 A rotation freezes the bound with the snapshot and refuses a larger host encoding.
 The framed decision and the complete checkpoint must each fit the keeper object limit.
+A standalone decision fits one append of the log, which is less than an image.
 Capacity refusal leaves the writer live and settles any previously witnessed clock separately.
-Use 256 MiB by default and refuse configurations above 1 GiB.
+A standalone image is limited to 256 MiB by default, and a configuration above 1 GiB is refused.
+A submission that only deletes, retracts, drops, sweeps or erases keeps to the 1 GiB alone, so a full database can become smaller.
 These are design limits for the whole-image implementation, pending measurement.
 Do not infer a maximum single append from them.
 Every decision must independently fit the selected keeper's batch and record limits.
@@ -30,6 +63,7 @@ The adapter binds both the installation and incarnation to each retry expectatio
 Settlement on another store fails before consulting the receipt window, even if its database ID and bytes coincide.
 Simulated installations have a separate namespace and keep the case's initial incarnation draw through recovery.
 Each segment has a genesis with a fresh writer, selected predecessor and retained checkpoint reference.
+The first frame of a segment is its opening, which names the tip that the segment goes on from.
 One native decision occupies one frame.
 A grouped barrier covers several complete frames.
 A reply for any one of them requires the entire claimed batch to be held.
@@ -40,24 +74,27 @@ Discarding it against its failed group exposes the held decisions, uncertain or 
 The host can ask the reopened journal to settle the exact uncertain expectation.
 This physical settlement confers no authority to release the lost logical answer.
 
+The [public header](../../rust/crates/history/src/frame_header/decision_kind.rs) of a standalone frame carries the decision kind and the stationary ordinal, and the frame commitment covers it.
+So a verifier refuses a stationary frame as evidence for a version without reading the body.
+
 The canonical body starts with the existing [decision kind](../../rust/crates/typed-memory/src/durable/stored.rs), the prior logical version and the resulting logical version.
 It binds the database, schema generation, decision fingerprint, result commitment and exact typed payload.
 The opaque record commitment covers that entire encoding.
 The installation's Store metadata remains an opaque field where admitted by the typed codec.
 A log position is always relative to its segment and must travel with the segment identity.
 
-| Tag | Payload | Version rule |
-| --- | --- | --- |
-| 1 Submit | Decided transaction, including ordered refusal, retry outcome and row versions | Next version |
-| 2 Register | Pin, cursor, retention or writer registration | Current version |
-| 3 Answers | Recorded read and prepared answer bodies | Current version |
-| 4 Firing | Deadline transition and resulting obligations | Current version |
-| 5 Collection | Physical collection and retained evidence | Current version |
-| 6 Witness | Settlement observations and dates | Current version |
-| 7 Publication | Selected publication, including stationary acknowledgements | Current version |
+| Tag | Payload | Version rule | Ordinal |
+| --- | --- | --- | --- |
+| 1 Submit | Decided transaction, including ordered refusal, retry outcome and row versions | A later version | Zero |
+| 2 Register | Pin, cursor, retention or writer registration | Current version, or the next where a hold takes a position | One more, or zero at the next version |
+| 3 Answers | Recorded read and prepared answer bodies | Current version | One more |
+| 4 Firing | Deadline transition and resulting obligations | Current version | One more |
+| 5 Collection | Physical collection and retained evidence | Current version | One more |
+| 6 Witness | Settlement observations and dates | Current version | One more |
+| 7 Publication | Selected publication, including stationary acknowledgements | Current version | One more |
 
 Opening requires the genesis, batch seal, frame opening and commitment path of the [history certificate](../../rust/crates/history/src/certificate.rs).
-Only a Submit or a selected checkpoint genesis may witness a database version.
+Only a Submit or the opening of a segment may witness a database version.
 A stationary frame may be necessary for recovery without becoming that witness.
 Replay starts at the authenticated checkpoint boundary, checks each predecessor and expected result, and discards the entire candidate on disagreement.
 Neither recovery nor replica application invokes the application or its guest code.
@@ -72,10 +109,14 @@ The correction of an earlier valid interval appends a new system observation.
 The same committed changes feed indexes, maintained views and the scoped delta stream.
 
 A scoped projection includes only visible places and the rows, labels and unit handles released to that enrolled scope.
-Translate revisions, cursors and erasure epochs into that scope's namespace before export.
+Translate revisions and cursors into that scope's namespace before export.
+A cut, a page and a row version carry no erasure epoch.
+An erase reaches a replica as the withdrawal of what it removed.
 A hidden mutation must leave visible contents, revisions, metadata, chunk addresses and continuation unchanged.
 A loss of visibility removes the old visible version even when no replacement row is releasable.
-Install the page and next cursor atomically.
+The applied cut and the scoped cursor are one row of the replica's data database, in a table that only the installation of a page writes.
+One decision puts the rows of the page and that row, so one barrier makes both durable.
+After an unknown outcome the next opening reads the row, which says whether the page is there.
 
 | [Index kind](index.md) | State that must follow writes and erasure |
 | --- | --- |
@@ -84,6 +125,20 @@ Install the page and next cursor atomically.
 | Vector | Vectors, router generation, model binding, filter fields and calibration |
 | Spatial | Geometry, partitions, bounds and exact residual inputs |
 
+The engine in memory states what it serves in [`capability`](../../rust/crates/embedded/src/capability.rs).
+
+| Kind | Typed memory | How it answers |
+| --- | --- | --- |
+| Ordered | Present | Range over the key order |
+| Total | Present | Maintained counts and sums of a group |
+| Spatial | Present | Index candidates with an exact residual test |
+| Text | Present | Ranked postings with scoped statistics |
+| Vector | Present | Exact scan of the vectors that the filter admits |
+| Maintained view | Missing | |
+| Restore | Out of scope | A family directory orders the lifecycle of its members |
+
+A missing kind refuses at Program admission. It never falls back to a scan.
+
 Scope admission precedes chunk creation, index observation and comparison.
 Purge covers the index head and retained sections, including learned router generations when present.
 
@@ -91,7 +146,16 @@ Purge covers the index head and retained sections, including learned router gene
 
 Capture a complete retained image at one held frame boundary.
 Retain writes after that boundary until the successor genesis refers to the exact image and covered version.
-Use fresh custody for the image, settle the new root, then remove predecessor files and retire keys in [Logkeeper's order](https://github.com/bijectionhq/logkeeper/blob/main/docs/endgame/LOCAL.md#checkpoint-and-trim).
+A standalone checkpoint has five steps, and a later one never starts before the earlier one is durable.
+
+1. Write the image under a fresh key, and then the root that holds this key.
+2. Reseal the log onto a segment whose genesis names the root. The head register selects it.
+3. Retire the keys of every segment that the image covers.
+4. Drop these segments at the keeper.
+5. Wait for the signed `Dropped`, and then remove the earlier images and roots.
+
+The key goes before the bytes, so a crash between the two leaves bytes that nothing opens.
+The next opening finds what an interrupted checkpoint left and completes the steps before it answers.
 A requested erase immediately starts this protocol even when periodic compaction is disabled.
 Erasure remains pending through retirement of all dependent segments, keys, cached chunks, retained answers and outbox copies.
 A failed step retains the evidence needed to resume it.
@@ -105,8 +169,13 @@ A checkpoint retiring eligible erases changes the epoch before any further answe
 The host supplies time and a keystore callback.
 The effective local time is the maximum of the last held sample and the host observation.
 A backward clock stalls time.
-A forward jump counts as elapsed time and a jump over 24 hours records a diagnostic.
-An explicit erase never waits for a new tick.
+A forward jump of up to 24 hours counts as elapsed time.
+A longer one is held back: the clock reading reports it as a diagnostic, and time goes on from the last held sample at the pace of the monotonic clock.
+Decisions go on meanwhile.
+Every erasure that a lifetime triggers is held back as well: expiry sweeps, deadline firings and the collection of an age window.
+A database that was closed for more than 24 hours looks the same from inside the process.
+An administrator confirms the clock, or the host does with a time that an authority signed, and the host's clock has to be within ten minutes of it.
+A requested erase never waits for the clock.
 The replica compares local time to the authority's signed issue time at synchronization.
 The wrapping key stays outside the directory.
 
@@ -120,12 +189,12 @@ RTDB owns their versions, indexes and recovery.
 | --- | --- |
 | Installation | Identity, program and environment references, data database binding, configuration and grant revisions |
 | Enrollment | Device and actor binding, custody handle, scope, validity and revocation |
-| Replica | Applied cut, scoped cursor, retained chunks, revision map and outstanding withdrawals |
+| Replica | Retained chunks, revision map and outstanding withdrawals |
 | Intent | Original signed request, logical insert identities, prerequisites, rebase decisions and unresolved receipts |
 | Work | Task leases, outbox requests, provider observations, unknown effects and inquiry evidence |
 | Retirement | Outstanding reader and replica holds, erase acknowledgements, key retirement and removal evidence |
 
-The data database holds canonical application rows.
+The data database holds canonical application rows, and the applied cut and scoped cursor of a replica beside them.
 A cross-database change cannot claim an atomic commit from two independent barriers.
 Record the obligation first, carry its stable identifier into the data decision and confirm it from retained data evidence.
 A restart settles the original identity before advancing the ledger.

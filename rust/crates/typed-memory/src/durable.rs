@@ -43,7 +43,7 @@ pub use writer::{
 mod maintenance;
 pub use maintenance::{ExpiryPage, SweepFailure, Swept};
 mod local;
-pub use local::{DurableRead, LocalDatabase, LocalRead};
+pub use local::{DEFAULT_IMAGE_LIMIT, DurableRead, LocalDatabase, LocalRead, MAX_IMAGE_LIMIT};
 pub use local::family::{FamilyDirectory, FamilyMetadata, FamilyState, LocalFamily, ManagedCheckpoint, ManagedFamilyDirectory};
 
 // IEEE CRC-32. Protect the length independently so a flipped length cannot

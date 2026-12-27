@@ -95,15 +95,20 @@ class Architecture(unittest.TestCase):
 
     def test_only_the_directory_adapter_opens_local_logkeeper(self):
         packages = {name: package() for name in ideal.MAP}
-        packages['rtdb-embedded'] = package([('effects', None), ('log', None)])
-        for name in ('logkeeper-local', 'logkeeper-durable', 'logkeeper-keeper'):
+        packages['rtdb-embedded'] = package([
+            ('effects', None), ('history', None), ('typed', None), ('typed-memory', None), ('value', None), ('log', None),
+            ('typed-memory', 'dev'),
+        ])
+        for name in ('logkeeper', 'logkeeper-contract', 'logkeeper-local', 'logkeeper-durable', 'logkeeper-keeper'):
             packages['rtdb-embedded']['dependencies'].append(dict(name=name, kind=None))
+        packages['rtdb-embedded']['dependencies'].append(dict(name='logkeeper-keeper', kind='dev'))
         packages['rtdb-conformance'] = package([('embedded', None)])
         packages['rtdb-host'] = package([('embedded', 'dev'), ('embedded', 'build')])
         packages['rtdb-typed-memory'] = package([('embedded', 'dev'), ('embedded', None)])
         packages['rtdb-typed-memory']['dependencies'].append(dict(name='logkeeper-local', kind='dev'))
         self.assertEqual(ideal.inversions(packages), {
             ('normal', 'rtdb-embedded', 'rtdb-log'),
+            ('dev', 'rtdb-embedded', 'rtdb-typed-memory'),
             ('normal', 'rtdb-embedded', 'logkeeper-keeper'),
             ('build', 'rtdb-host', 'rtdb-embedded'),
             ('normal', 'rtdb-typed-memory', 'rtdb-embedded'),

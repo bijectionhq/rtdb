@@ -1,0 +1,375 @@
+//! One typed database with its log, its clock and its budget.
+use std::{fmt, io, path::Path};
+
+use logkeeper::NodePorts;
+use logkeeper_local::InstallationId;
+use rtdb_history::{
+    certificate::SealedFrame,
+    decision_log::{Claim, CreateLog, DecisionLog, OpenLog, Settled, Tip},
+    history_pin::{FeedPinRequest, PinAccount, PinTerms, RaisedFloor},
+};
+use rtdb_typed::{
+    changes::ChangeCursor,
+    purge::ErasureState,
+    query::Query,
+    read::{ReadRefusal, WorkClock},
+    submit::{Evidence, Refusal, Submit},
+};
+use rtdb_typed_memory::{
+    durable::{AnswerGuard, DEFAULT_IMAGE_LIMIT, LocalDatabase, MAX_IMAGE_LIMIT, SweepFailure, Swept},
+    memory::{CursorPin, MemoryDatabase, MemoryRead, ReadOptions, RetentionPolicy},
+};
+use rtdb_value::{
+    coord::{TimedCut, Version}, error::Anomaly, hash::Digest, labels::{DecisionVisibility, ReaderScope}, timestamp::Timestamp,
+};
+
+use crate::{
+    client::{Client, ClockReading}, log::{self, EmbeddedLog, Opened}, own_installation, replica,
+    site::{self, AlreadyOpen, Site},
+};
+
+/// What an opening does where there is no database.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum WhenAbsent {
+    #[default]
+    Create,
+    /// For a host that knows that the database was there.
+    Refuse,
+}
+
+#[derive(Clone)]
+pub struct EmbeddedConfig {
+    pub id: [u8; 16],
+    /// Opens everything that the database keeps. The host stores it elsewhere. A database without its key is lost.
+    pub key: [u8; 32],
+    /// The product's name for this installation. A database opens under the name that it was created with. `None` takes one
+    /// from the identity of the database.
+    pub installation: Option<InstallationId>,
+    /// The largest checkpoint image that a decision may lead to, at most [`MAX_IMAGE_LIMIT`]. An image is the whole database.
+    pub image_limit: usize,
+    pub when_absent: WhenAbsent,
+    /// The host's clocks and randomness.
+    pub effects: NodePorts,
+}
+
+impl EmbeddedConfig {
+    pub fn new(id: [u8; 16], key: [u8; 32]) -> Self {
+        Self {
+            id, key, installation: None, image_limit: DEFAULT_IMAGE_LIMIT, when_absent: WhenAbsent::default(),
+            effects: NodePorts::host(),
+        }
+    }
+}
+
+#[derive(Debug)]
+pub enum OpenError {
+    /// Another process or another handle has the database.
+    AlreadyOpen,
+    /// There is no database, and the host asked for none to be created.
+    Absent,
+    /// The host asked for a larger image than [`MAX_IMAGE_LIMIT`].
+    ImageLimit { asked: usize },
+    Storage(io::Error),
+}
+
+impl From<io::Error> for OpenError {
+    fn from(error: io::Error) -> Self {
+        if error.get_ref().is_some_and(|inner| inner.is::<AlreadyOpen>()) { return Self::AlreadyOpen; }
+        Self::Storage(error)
+    }
+}
+
+impl fmt::Display for OpenError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::AlreadyOpen => fmt::Display::fmt(&AlreadyOpen, formatter),
+            Self::Absent => formatter.write_str("there is no such database"),
+            Self::ImageLimit { asked } => write!(formatter, "an image limit of {asked} bytes is above {MAX_IMAGE_LIMIT}"),
+            Self::Storage(error) => fmt::Display::fmt(error, formatter),
+        }
+    }
+}
+
+impl std::error::Error for OpenError {}
+
+/// Why a submission has no outcome. What the judge refuses is an outcome, and so not here.
+#[derive(Debug)]
+pub enum SubmitError {
+    /// The submission names the table that only [`EmbeddedDatabase::install_page`] writes.
+    Reserved,
+    /// The checkpoint image would grow above its limit, or the decision is larger than one append. Nothing was decided, and
+    /// the database goes on. A submission that only removes is still admitted.
+    TooLarge,
+    /// Nobody knows whether the decision is durable, and this handle stopped. Open the database again, and then ask with
+    /// [`EmbeddedDatabase::settle`] or submit the same request once more.
+    Unknown(Box<Claim>),
+    Storage(io::Error),
+}
+
+impl fmt::Display for SubmitError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Reserved => formatter.write_str("the submission names a reserved table"),
+            Self::TooLarge => formatter.write_str("the database has no room for the submission"),
+            Self::Unknown(_) => formatter.write_str("the outcome of the submission is unknown"),
+            Self::Storage(error) => fmt::Display::fmt(error, formatter),
+        }
+    }
+}
+
+impl std::error::Error for SubmitError {}
+
+/// A durable outcome.
+#[derive(Debug)]
+pub struct Decided {
+    pub outcome: Result<Evidence, Refusal>,
+    /// Why the physical part of an erase has not ended. The erase is decided and hides its rows, [`EmbeddedDatabase::erase_status`]
+    /// says that it is pending, and the next submission, checkpoint or opening goes on with it.
+    pub interrupted: Option<io::Error>,
+}
+
+impl Decided {
+    /// Whether the submission changed the database, now or when it was first decided.
+    pub fn applied(&self) -> bool { matches!(self.outcome, Ok(Evidence::Applied { .. })) }
+}
+
+/// Work that ends the life of data because its time is over.
+#[derive(Debug)]
+pub enum Lifetime<T> {
+    Done(T),
+    /// The host's clock jumped by more than 24 hours. Until [`EmbeddedDatabase::confirm_clock`] nothing is removed on its word.
+    HeldBack(ClockReading),
+}
+
+/// Gives a passive writer the log of `site`, and keeps the client of that log.
+struct Creating<'a> {
+    site: Site,
+    installation: InstallationId,
+    effects: NodePorts,
+    client: &'a mut Option<Client>,
+}
+
+impl CreateLog for Creating<'_> {
+    fn create(self, id: [u8; 16], key: [u8; 32], tip: Tip, image: &[u8]) -> io::Result<Box<dyn DecisionLog>> {
+        let Opened { log, client } = log::create(self.site, id, &key, self.installation, self.effects, tip, image)?;
+        *self.client = Some(client);
+        Ok(Box::new(log))
+    }
+}
+
+struct Ready(EmbeddedLog);
+
+impl OpenLog for Ready {
+    fn open(self, _: [u8; 16], _: [u8; 32]) -> io::Result<Box<dyn DecisionLog>> { Ok(Box::new(self.0)) }
+}
+
+/// One database that this process owns. Every call ends on the caller's thread, also inside a runtime.
+///
+/// A database goes by the time that its log signs. That time never goes back. If the host's clock jumps by more than 24
+/// hours, decisions go on from the last time, and what would remove data because its time is over is held back
+/// ([`Lifetime`]). A database that was closed for longer than that looks the same, so its host confirms the clock once.
+/// An erase that somebody asked for never waits for the clock.
+pub struct EmbeddedDatabase {
+    /// Before the client, so that the log ends first.
+    local: LocalDatabase,
+    client: Client,
+    effects: NodePorts,
+}
+
+impl EmbeddedDatabase {
+    /// Opens the database in `dir`, or creates it there. The parent has to exist.
+    pub fn open_local(dir: impl AsRef<Path>, config: EmbeddedConfig) -> Result<Self, OpenError> {
+        let dir = dir.as_ref();
+        Self::open_site(config, || site::present(dir), || site::create(dir), || site::open(dir))
+    }
+
+    /// The same database over Logkeeper's simulated disk.
+    #[cfg(feature = "sim")]
+    pub fn open_memory(simulation: &crate::Simulation, config: EmbeddedConfig) -> Result<Self, OpenError> {
+        Self::open_site(config, || Ok(simulation.present()), || simulation.create(), || simulation.open())
+    }
+
+    fn open_site(
+        config: EmbeddedConfig, present: impl FnOnce() -> io::Result<bool>, create: impl FnOnce() -> io::Result<Site>,
+        open: impl FnOnce() -> io::Result<Site>,
+    ) -> Result<Self, OpenError> {
+        let EmbeddedConfig { id, key, installation, image_limit, when_absent, effects } = config;
+        if image_limit > MAX_IMAGE_LIMIT { return Err(OpenError::ImageLimit { asked: image_limit }); }
+        let installation = installation.map_or_else(|| own_installation(&id), Ok)?;
+        let (mut local, client) = if present()? {
+            let Opened { log, client } = log::open(open()?, id, &key, installation, effects.clone())?;
+            let clock = client.stopwatch()?;
+            (LocalDatabase::open(Ready(log), id, key, || clock.now())?, client)
+        } else if when_absent == WhenAbsent::Create {
+            let mut client = None;
+            let site = create()?;
+            let creating = Creating { site, installation, effects: effects.clone(), client: &mut client };
+            let local = LocalDatabase::create(creating, id, key)?;
+            (local, client.ok_or_else(|| io::Error::other("the new log has no client"))?)
+        } else {
+            return Err(OpenError::Absent);
+        };
+        local.limit_image(image_limit)?;
+        Ok(Self { local, client, effects })
+    }
+
+    /// The newest cut. Asks the head register first whether this handle still has the log, like every other answer.
+    pub fn cut(&self) -> io::Result<TimedCut> { self.local.current_cut() }
+
+    /// The newest cut, for an answer that is still to be delivered. No other opening gets the database while the guard lives,
+    /// and no checkpoint runs.
+    pub fn guard_cut(&self) -> io::Result<(TimedCut, Option<AnswerGuard>)> { self.local.guard_cut() }
+
+    /// A detached copy with every read of the typed engine. It shares what it can with the database.
+    pub fn snapshot(&self) -> io::Result<MemoryDatabase> { self.local.snapshot() }
+
+    /// Reads at `at`, or at the newest cut. An answer that is recorded is durable before it is returned.
+    pub async fn read(
+        &mut self, queries: &[Query], at: Option<u64>, scope: &ReaderScope, budget: usize, options: ReadOptions,
+        clock: Option<WorkClock<'_>>,
+    ) -> io::Result<Result<MemoryRead, ReadRefusal>> {
+        let now = self.client.clock()?.now;
+        self.local.read_with_options(queries, at, scope, budget, options, now, clock).await
+    }
+
+    /// Decides one request, and returns once the decision is durable. The same request again, also after another opening, has
+    /// the same outcome.
+    ///
+    /// After an erase this also waits until the log signed that the erased bytes are gone, unless a pin of the history
+    /// keeps them.
+    pub fn submit(&mut self, request: &Submit, principal: Digest, visibility: &DecisionVisibility) -> Result<Decided, SubmitError> {
+        if replica::is_named(request) { return Err(SubmitError::Reserved); }
+        self.decide(request, principal, visibility)
+    }
+
+    pub(crate) fn decide(
+        &mut self, request: &Submit, principal: Digest, visibility: &DecisionVisibility,
+    ) -> Result<Decided, SubmitError> {
+        self.compact().map_err(SubmitError::Storage)?;
+        let now = self.client.clock().map_err(SubmitError::Storage)?.now;
+        let outcome = self.local.submit_witnessed(request, principal, visibility, now).map_err(|error| {
+            match self.local.unsettled() {
+                Some(claim) => SubmitError::Unknown(Box::new(claim)),
+                None if error.kind() == io::ErrorKind::FileTooLarge => SubmitError::TooLarge,
+                None => SubmitError::Storage(error),
+            }
+        })?;
+        let interrupted = match &outcome {
+            Ok(Evidence::Applied { head, erasures, .. }) if self.owes(erasures) => self.erase_through(head.cut.through).err(),
+            _ => None,
+        };
+        Ok(Decided { outcome, interrupted })
+    }
+
+    fn owes(&self, erasures: &[[u8; 16]]) -> bool {
+        erasures.iter().any(|id| matches!(self.local.erase_status(id), Ok(Ok(ErasureState::Pending { .. }))))
+    }
+
+    /// The history up to the erase has what it erased, so that goes first.
+    fn erase_through(&mut self, erase: Version) -> io::Result<()> {
+        self.local.reclaim(erase)?.map_err(io::Error::other)?;
+        if self.local.checkpoint_due() { self.checkpoint() } else { Ok(()) }
+    }
+
+    /// Runs a checkpoint that is due, unless an answer is still being delivered.
+    fn compact(&mut self) -> io::Result<()> {
+        if !self.local.checkpoint_due() { return Ok(()); }
+        match self.checkpoint() {
+            Err(error) if error.kind() == io::ErrorKind::ResourceBusy => Ok(()),
+            done => done,
+        }
+    }
+
+    /// Writes the database as one image, makes it the root of the log and erases what it covers: the keys, then the records.
+    /// Returns once the keeper signed that they are gone. A failure stops this handle, and the next opening goes on.
+    ///
+    /// A [`Claim`] on a decision that the image covers cannot be settled any more. The retry identity still answers.
+    pub fn checkpoint(&mut self) -> io::Result<()> {
+        let clock = self.client.stopwatch()?;
+        self.local.checkpoint(|| clock.now())
+    }
+
+    /// Whether the next submission runs a checkpoint first. A host can run it earlier, while nobody waits.
+    pub fn checkpoint_due(&self) -> bool { self.local.checkpoint_due() }
+
+    pub fn erase_status(&self, id: &[u8; 16]) -> io::Result<Result<ErasureState, Anomaly>> { self.local.erase_status(id) }
+
+    /// Removes one page of rows whose time is over. Call again while the next expiry is due.
+    pub fn sweep(&mut self) -> io::Result<Lifetime<Result<Swept, SweepFailure>>> {
+        self.compact()?;
+        let mut nonce = [0; 24];
+        self.effects.entropy.fill_bytes(&mut nonce).map_err(|error| io::Error::other(format!("{error:?}")))?;
+        self.at_end_of_life(|local, now| local.sweep_expired(now, nonce))
+    }
+
+    /// Fires every deadline that is due.
+    pub fn fire(&mut self) -> io::Result<Lifetime<Result<(), Anomaly>>> {
+        self.compact()?;
+        self.at_end_of_life(LocalDatabase::fire_due_deadlines)
+    }
+
+    /// Collects the history that `policy` does not keep.
+    pub fn collect(&mut self, policy: RetentionPolicy) -> io::Result<Lifetime<Result<RaisedFloor<TimedCut>, Anomaly>>> {
+        self.compact()?;
+        self.at_end_of_life(|local, now| {
+            local.witness_time(now)?;
+            local.reclaim_window(policy)
+        })
+    }
+
+    fn at_end_of_life<T>(
+        &mut self, work: impl FnOnce(&mut LocalDatabase, Timestamp) -> io::Result<T>,
+    ) -> io::Result<Lifetime<T>> {
+        let reading = self.client.clock()?;
+        if reading.withheld.is_some() { return Ok(Lifetime::HeldBack(reading)); }
+        work(&mut self.local, reading.now).map(Lifetime::Done)
+    }
+
+    pub fn pin_feed(
+        &mut self, request: FeedPinRequest, principal: &[u8], terms: PinTerms,
+    ) -> io::Result<Result<TimedCut, Anomaly>> {
+        let now = self.client.clock()?.now;
+        self.local.pin_feed(request, principal, terms, now)
+    }
+
+    pub fn release_feed_pin(&mut self, client: u64, principal: &[u8]) -> io::Result<Result<(), Anomaly>> {
+        let now = self.client.clock()?.now;
+        self.local.release_feed_pin(client, principal, now)
+    }
+
+    pub fn enroll_cursor(
+        &mut self, cursor: ChangeCursor, client: u64, principal: &[u8], account: Option<PinAccount>,
+    ) -> io::Result<Result<CursorPin, Anomaly>> {
+        let now = self.client.clock()?.now;
+        self.local.enroll_cursor(cursor, client, principal, now, account)
+    }
+
+    pub fn advance_cursor_pin(&mut self, pin: &mut CursorPin, cursor: ChangeCursor) -> io::Result<Result<(), Anomaly>> {
+        let now = self.client.clock()?.now;
+        self.local.advance_cursor_pin(pin, cursor, now)
+    }
+
+    pub fn release_cursor_pin(&mut self, pin: CursorPin) -> io::Result<Result<(), Anomaly>> {
+        let now = self.client.clock()?.now;
+        self.local.release_cursor_pin(pin, now)
+    }
+
+    /// The last decision that the log holds.
+    pub fn tip(&self) -> io::Result<Tip> { self.local.tip() }
+
+    /// The newest signed frame that shows that a version was committed, with its place. `rtdb_history::certificate::single_log`
+    /// checks it without its body.
+    pub fn evidence(&self) -> io::Result<(Tip, SealedFrame)> { self.local.witness() }
+
+    /// The decision that stopped this handle, if nobody knows its outcome.
+    pub fn unsettled(&self) -> Option<Claim> { self.local.unsettled() }
+
+    /// What became of a decision whose outcome was unknown to an earlier handle.
+    pub fn settle(&self, claim: &Claim) -> io::Result<Settled> { self.local.settle(claim) }
+
+    pub fn clock(&self) -> io::Result<ClockReading> { self.client.clock() }
+
+    /// Goes by the host's clock again if that is within ten minutes of `about`, and returns whether it does. `about` is from
+    /// an administrator, or a time that the host checked in what an authority signed. It is never the host's own clock.
+    pub fn confirm_clock(&self, about: Timestamp) -> bool { self.client.confirm_clock(about) }
+}

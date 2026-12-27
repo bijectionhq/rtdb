@@ -6,11 +6,37 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+# The same database over Logkeeper's simulated disk.
+sim = ["logkeeper-local/sim"]
+# Interrupted writes of the opaque journal.
+test-support = []
+
 [dependencies]
+bijection-effects.workspace = true
+bytes.workspace = true
+keyhome.workspace = true
+logkeeper.workspace = true
+logkeeper-contract.workspace = true
 logkeeper-durable.workspace = true
 logkeeper-local.workspace = true
+parking_lot.workspace = true
 rtdb-effects.workspace = true
+rtdb-history.workspace = true
+rtdb-typed.workspace = true
+rtdb-typed-memory.workspace = true
+rtdb-value.workspace = true
 sha2.workspace = true
+tokio.workspace = true
+zeroize.workspace = true
 
-[features]
-test-support = []
+[dev-dependencies]
+logkeeper-keeper = { workspace = true, features = ["sim"] }
+tempfile.workspace = true
+
+[[test]]
+name = "power_loss"
+required-features = ["sim"]
+
+[lints]
+workspace = true

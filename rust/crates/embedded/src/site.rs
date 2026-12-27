@@ -1,0 +1,265 @@
+//! Where one database is: its session, its log and its images.
+//!
+//! | Path | Holds |
+//! |---|---|
+//! | `session.lock` | a lock for as long as the database is open |
+//! | `creating` | nothing, and only until the creation is complete |
+//! | `log/` | Logkeeper's local log |
+//! | `images/` | the checkpoint images and their roots, all sealed |
+//!
+//! The session lock keeps two processes from one database, and says so at once. Who may write is decided by the head register
+//! of the log alone. A lock that the system lost costs an answer, never a decision.
+use std::{fmt, fs::{self, DirBuilder, File, OpenOptions, TryLockError}, io::{self, Write as _}, path::{Path, PathBuf}, sync::Arc};
+
+use logkeeper_durable::{Disk, SyncPolicy, sync_directory};
+#[cfg(feature = "sim")]
+use logkeeper_local::LocalMemory;
+
+const LOCK: &str = "session.lock";
+const CREATING: &str = "creating";
+const LOG: &str = "log";
+const IMAGES: &str = "images";
+const STAGED: &str = ".next";
+
+/// Another process, or another handle of this one, has the database open.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AlreadyOpen;
+
+impl fmt::Display for AlreadyOpen {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result { formatter.write_str("the database is already open") }
+}
+
+impl std::error::Error for AlreadyOpen {}
+
+impl From<AlreadyOpen> for io::Error {
+    fn from(error: AlreadyOpen) -> Self { Self::new(io::ErrorKind::ResourceBusy, error) }
+}
+
+/// Keeps every other opening out until the last clone is gone.
+pub(crate) type Session = Arc<dyn Send + Sync>;
+
+/// Small named files that are replaced whole.
+pub(crate) trait Files: Send + Sync {
+    /// The bytes and the name are durable when this returns.
+    fn put(&self, name: &str, bytes: &[u8]) -> io::Result<()>;
+    fn get(&self, name: &str) -> io::Result<Vec<u8>>;
+    fn names(&self) -> io::Result<Vec<String>>;
+    /// The name is gone for good when this returns.
+    fn remove(&self, name: &str) -> io::Result<()>;
+}
+
+pub(crate) enum Medium {
+    Directory(PathBuf),
+    #[cfg(feature = "sim")]
+    Memory(LocalMemory),
+}
+
+/// One site, held by this opening.
+pub(crate) struct Site {
+    pub(crate) session: Session,
+    pub(crate) medium: Medium,
+    pub(crate) files: Arc<dyn Files>,
+    creation: Creation,
+}
+
+enum Creation {
+    Directory(PathBuf),
+    #[cfg(feature = "sim")]
+    Memory(crate::simulation::Simulation),
+}
+
+impl Site {
+    /// The database exists from here on.
+    pub(crate) fn created(&self) -> io::Result<()> {
+        match &self.creation {
+            Creation::Directory(path) => {
+                fs::remove_file(path.join(CREATING))?;
+                sync_directory(path, SyncPolicy::Full)
+            }
+            #[cfg(feature = "sim")]
+            Creation::Memory(simulation) => {
+                simulation.created();
+                Ok(())
+            }
+        }
+    }
+
+    #[cfg(feature = "sim")]
+    pub(crate) fn simulated(
+        session: Session, memory: LocalMemory, files: Arc<dyn Files>, simulation: crate::simulation::Simulation,
+    ) -> Self {
+        Self { session, medium: Medium::Memory(memory), files, creation: Creation::Memory(simulation) }
+    }
+}
+
+/// Whether `path` holds a database. A directory with anything else in it does too: nothing is created over it, and it does
+/// not open.
+pub(crate) fn present(path: &Path) -> io::Result<bool> {
+    if !path.try_exists()? { return Ok(false); }
+    if path.join(CREATING).try_exists()? { return Ok(false); }
+    for entry in fs::read_dir(path)? {
+        if entry?.file_name() != LOCK { return Ok(true); }
+    }
+    Ok(false)
+}
+
+fn private_dir(path: &Path) -> io::Result<()> {
+    #[cfg_attr(not(unix), allow(unused_mut))]
+    let mut builder = DirBuilder::new();
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    builder.create(path)
+}
+
+fn private_file() -> OpenOptions {
+    let mut options = OpenOptions::new();
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    options.read(true).write(true).create(true).truncate(false);
+    options
+}
+
+fn lock(path: &Path) -> io::Result<Session> {
+    let file: File = private_file().open(path.join(LOCK))?;
+    match file.try_lock() {
+        Ok(()) => Ok(Arc::new(file)),
+        Err(TryLockError::WouldBlock) => Err(AlreadyOpen.into()),
+        Err(TryLockError::Error(error)) => Err(error),
+    }
+}
+
+/// Makes an empty site under an existing parent, or empties one whose creation was interrupted.
+pub(crate) fn create(path: &Path) -> io::Result<Site> {
+    if present(path)? { return Err(io::ErrorKind::AlreadyExists.into()); }
+    match private_dir(path) {
+        Err(error) if error.kind() != io::ErrorKind::AlreadyExists => return Err(error),
+        _ => {}
+    }
+    let path = path.canonicalize()?;
+    sync_directory(path.parent().ok_or(io::ErrorKind::InvalidInput)?, SyncPolicy::Full)?;
+    let session = lock(&path)?;
+    // Another opening can have finished one before this one had the lock.
+    if present(&path)? { return Err(io::ErrorKind::AlreadyExists.into()); }
+    private_file().open(path.join(CREATING))?;
+    sync_directory(&path, SyncPolicy::Full)?;
+    for name in [LOG, IMAGES] {
+        match fs::remove_dir_all(path.join(name)) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+            _ => {}
+        }
+    }
+    private_dir(&path.join(IMAGES))?;
+    sync_directory(&path, SyncPolicy::Full)?;
+    Ok(directory(path, session))
+}
+
+pub(crate) fn open(path: &Path) -> io::Result<Site> {
+    let path = path.canonicalize()?;
+    if !present(&path)? { return Err(io::ErrorKind::NotFound.into()); }
+    // Logkeeper makes a log where there is none. A database that lost its log must not get a new one.
+    for name in [LOG, IMAGES] {
+        if !path.join(name).is_dir() {
+            return Err(io::Error::new(io::ErrorKind::NotFound, format!("the database has no {name} directory")));
+        }
+    }
+    let session = lock(&path)?;
+    Ok(directory(path, session))
+}
+
+fn directory(path: PathBuf, session: Session) -> Site {
+    Site {
+        session, medium: Medium::Directory(path.join(LOG)), files: Arc::new(ImageDirectory(path.join(IMAGES))),
+        creation: Creation::Directory(path),
+    }
+}
+
+struct ImageDirectory(PathBuf);
+
+impl Files for ImageDirectory {
+    fn put(&self, name: &str, bytes: &[u8]) -> io::Result<()> {
+        let mut options = private_file();
+        options.truncate(true);
+        let mut written = Disk(SyncPolicy::Full).create(&options, self.0.join(format!("{name}{STAGED}")), self.0.join(name))?;
+        written.file().write_all(bytes)?;
+        written.sync()?.publish()?.settle()?;
+        Ok(())
+    }
+
+    fn get(&self, name: &str) -> io::Result<Vec<u8>> { fs::read(self.0.join(name)) }
+
+    fn names(&self) -> io::Result<Vec<String>> {
+        fs::read_dir(&self.0)?.map(|entry| {
+            entry?.file_name().into_string().map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "foreign image name"))
+        }).collect()
+    }
+
+    fn remove(&self, name: &str) -> io::Result<()> {
+        fs::remove_file(self.0.join(name))?;
+        sync_directory(&self.0, SyncPolicy::Full)
+    }
+}
+
+/// The same files in memory.
+#[cfg(any(test, feature = "sim"))]
+#[derive(Default)]
+pub(crate) struct Shelf(parking_lot::Mutex<std::collections::BTreeMap<String, Vec<u8>>>);
+
+#[cfg(any(test, feature = "sim"))]
+impl Shelf {
+    pub(crate) fn holds(&self, bytes: &[u8]) -> bool {
+        !bytes.is_empty() && self.0.lock().values().any(|file| file.windows(bytes.len()).any(|window| window == bytes))
+    }
+}
+
+#[cfg(any(test, feature = "sim"))]
+impl Files for Shelf {
+    fn put(&self, name: &str, bytes: &[u8]) -> io::Result<()> {
+        self.0.lock().insert(name.into(), bytes.into());
+        Ok(())
+    }
+
+    fn get(&self, name: &str) -> io::Result<Vec<u8>> {
+        self.0.lock().get(name).cloned().ok_or_else(|| io::ErrorKind::NotFound.into())
+    }
+
+    fn names(&self) -> io::Result<Vec<String>> { Ok(self.0.lock().keys().cloned().collect()) }
+
+    fn remove(&self, name: &str) -> io::Result<()> {
+        self.0.lock().remove(name).map(drop).ok_or_else(|| io::ErrorKind::NotFound.into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_site_is_made_once_and_an_interrupted_creation_starts_again() {
+        let parent = tempfile::tempdir().unwrap();
+        let path = parent.path().join("db");
+        assert!(!present(&path).unwrap());
+        let site = create(&path).unwrap();
+        site.files.put("a", b"left over").unwrap();
+        assert_eq!(io::Error::from(AlreadyOpen).kind(), create(&path).err().unwrap().kind());
+        drop(site);
+        assert_eq!(open(&path).err().unwrap().kind(), io::ErrorKind::NotFound);
+
+        let site = create(&path).unwrap();
+        assert_eq!(site.files.names().unwrap(), [] as [String; 0]);
+        fs::create_dir(path.join(LOG)).unwrap();
+        site.created().unwrap();
+        assert!(open(&path).err().unwrap().get_ref().unwrap().is::<AlreadyOpen>());
+        drop(site);
+        assert!(open(&path).is_ok());
+        assert_eq!(create(&path).err().unwrap().kind(), io::ErrorKind::AlreadyExists);
+    }
+
+    #[test]
+    fn nothing_is_created_over_a_foreign_directory() {
+        let parent = tempfile::tempdir().unwrap();
+        fs::write(parent.path().join("notes"), b"mine").unwrap();
+        assert_eq!(create(parent.path()).err().unwrap().kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(open(parent.path()).err().unwrap().kind(), io::ErrorKind::NotFound);
+        assert_eq!(fs::read_dir(parent.path()).unwrap().count(), 1);
+    }
+}

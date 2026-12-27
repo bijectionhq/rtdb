@@ -1,0 +1,240 @@
+//! One database in a directory.
+mod common;
+
+use std::{collections::BTreeSet, fs, path::Path};
+
+use common::*;
+use rtdb_embedded::{
+    Decided, EmbeddedConfig, EmbeddedDatabase, Lifetime, OpenError, SubmitError, WhenAbsent, replica::{InstallError, Page, Position},
+};
+use rtdb_history::certificate::single_log;
+use rtdb_typed::{model::TableName, purge::ErasureState, submit::{Evidence, Mutation, Submit}};
+use rtdb_typed_memory::durable::MAX_IMAGE_LIMIT;
+use rtdb_value::{coord::Version, labels::DecisionVisibility, timestamp::Timestamp};
+
+fn decide(database: &mut EmbeddedDatabase, request: &Submit) -> Decided {
+    let decided = database.submit(request, PRINCIPAL, &DecisionVisibility::unrestricted()).unwrap();
+    assert!(decided.applied(), "{:?}", decided.outcome);
+    assert!(decided.interrupted.is_none(), "{:?}", decided.interrupted);
+    decided
+}
+
+fn existing(config: EmbeddedConfig) -> EmbeddedConfig { EmbeddedConfig { when_absent: WhenAbsent::Refuse, ..config } }
+
+#[test]
+fn a_reopened_database_has_every_decision_and_its_receipts() {
+    let parent = tempfile::tempdir().unwrap();
+    let path = parent.path().join("db");
+    let mut database = EmbeddedDatabase::open_local(&path, config()).unwrap();
+    decide(&mut database, &request(1, vec![define(), put(1, "a")]));
+    let second = request(2, vec![put(2, "b")]);
+    let first_time = decide(&mut database, &second).outcome;
+    let (cut, tip) = (database.cut().unwrap(), database.tip().unwrap());
+    drop(database);
+
+    let mut database = EmbeddedDatabase::open_local(&path, existing(config())).unwrap();
+    assert_eq!((database.cut().unwrap(), database.tip().unwrap()), (cut, tip));
+    assert_eq!(texts(&database), ["a", "b"]);
+    assert_eq!(decide(&mut database, &second).outcome, first_time);
+    assert_eq!(database.cut().unwrap(), cut);
+    database.checkpoint().unwrap();
+    drop(database);
+
+    let mut database = EmbeddedDatabase::open_local(&path, existing(config())).unwrap();
+    assert_eq!(database.cut().unwrap(), cut);
+    assert_eq!(decide(&mut database, &second).outcome, first_time);
+    decide(&mut database, &request(3, vec![put(3, "c")]));
+    assert_eq!(texts(&database), ["a", "b", "c"]);
+}
+
+#[test]
+fn a_database_is_open_once_and_only_its_own_key_opens_it() {
+    let parent = tempfile::tempdir().unwrap();
+    let path = parent.path().join("db");
+    assert!(matches!(EmbeddedDatabase::open_local(&path, existing(config())), Err(OpenError::Absent)));
+    assert!(!path.exists());
+    let database = EmbeddedDatabase::open_local(&path, config()).unwrap();
+    assert!(matches!(EmbeddedDatabase::open_local(&path, config()), Err(OpenError::AlreadyOpen)));
+    // An answer that is still being delivered keeps the others out as well.
+    let (_, guard) = database.guard_cut().unwrap();
+    drop(database);
+    assert!(matches!(EmbeddedDatabase::open_local(&path, config()), Err(OpenError::AlreadyOpen)));
+    drop(guard);
+    assert!(matches!(
+        EmbeddedDatabase::open_local(&path, EmbeddedConfig { key: [8; 32], ..config() }), Err(OpenError::Storage(_))
+    ));
+    assert!(matches!(
+        EmbeddedDatabase::open_local(&path, EmbeddedConfig { id: [8; 16], ..config() }), Err(OpenError::Storage(_))
+    ));
+    assert!(EmbeddedDatabase::open_local(&path, existing(config())).is_ok());
+}
+
+#[test]
+fn the_evidence_shows_the_newest_version_also_behind_a_stationary_decision() {
+    let parent = tempfile::tempdir().unwrap();
+    let path = parent.path().join("db");
+    let mut database = EmbeddedDatabase::open_local(&path, config()).unwrap();
+    decide(&mut database, &request(1, vec![define(), put(1, "a")]));
+    let (shown, frame) = database.evidence().unwrap();
+    assert_eq!(shown.version, Version(1));
+    let position = single_log(&frame, ID, 1).unwrap();
+    assert!(single_log(&frame, ID, 2).is_err());
+    assert!(single_log(&frame, [8; 16], 1).is_err());
+
+    // Folding a time is a decision that leaves the version as it is.
+    assert!(matches!(database.fire().unwrap(), Lifetime::Done(Ok(()))));
+    let tip = database.tip().unwrap();
+    assert!(tip.sequence > shown.sequence && tip.version == shown.version && tip.ordinal > 0);
+    let (behind, frame) = database.evidence().unwrap();
+    assert_eq!((behind, single_log(&frame, ID, 1).unwrap()), (shown, position));
+    drop(database);
+
+    let database = EmbeddedDatabase::open_local(&path, config()).unwrap();
+    let (opened, frame) = database.evidence().unwrap();
+    assert_eq!(opened, tip);
+    assert!(single_log(&frame, ID, 1).unwrap() > position);
+}
+
+/// Everything that is in the files below `path`. A file without bytes is a lock.
+fn contents(path: &Path) -> BTreeSet<Vec<u8>> {
+    let mut found = BTreeSet::new();
+    for entry in fs::read_dir(path).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() { found.extend(contents(&path)); } else { found.insert(fs::read(path).unwrap()); }
+    }
+    found.remove(&Vec::new());
+    found
+}
+
+#[test]
+fn an_erase_leaves_no_key_and_no_image_from_before_it() {
+    let parent = tempfile::tempdir().unwrap();
+    let path = parent.path().join("db");
+    let mut database = EmbeddedDatabase::open_local(&path, config()).unwrap();
+    decide(&mut database, &request(1, vec![define(), put(1, "kept"), put_of(2, "a secret", b"unit/ada")]));
+    database.checkpoint().unwrap();
+    decide(&mut database, &request(2, vec![put_of(3, "another secret", b"unit/ada")]));
+    let holding = ["log/keys-primary", "log/keys-secondary", "images"];
+    let before = holding.map(|name| contents(&path.join(name)));
+    assert!(before.iter().all(|files| !files.is_empty()));
+
+    let Ok(Evidence::Applied { erasures, .. }) = decide(&mut database, &request(3, vec![erase(b"unit/ada")])).outcome else {
+        panic!("applied");
+    };
+    assert_eq!(texts(&database), ["kept"]);
+    assert!(matches!(database.erase_status(&erasures[0]).unwrap().unwrap(), ErasureState::Purged { .. }));
+    for (name, before) in holding.iter().zip(before) {
+        assert!(contents(&path.join(name)).is_disjoint(&before), "{name} still has something from before the erase");
+    }
+    drop(database);
+
+    let database = EmbeddedDatabase::open_local(&path, existing(config())).unwrap();
+    assert_eq!(texts(&database), ["kept"]);
+    assert!(matches!(database.erase_status(&erasures[0]).unwrap().unwrap(), ErasureState::Purged { .. }));
+}
+
+#[test]
+fn an_erase_waits_for_an_answer_that_is_still_being_delivered_and_then_ends() {
+    let parent = tempfile::tempdir().unwrap();
+    let mut database = EmbeddedDatabase::open_local(parent.path().join("db"), config()).unwrap();
+    decide(&mut database, &request(1, vec![define(), put_of(1, "a secret", b"unit/ada")]));
+    let (_, guard) = database.guard_cut().unwrap();
+    let decided = database.submit(&request(2, vec![erase(b"unit/ada")]), PRINCIPAL, &DecisionVisibility::unrestricted()).unwrap();
+    assert_eq!(decided.interrupted.map(|error| error.kind()), Some(std::io::ErrorKind::ResourceBusy));
+    let Ok(Evidence::Applied { erasures, .. }) = decided.outcome else { panic!("applied") };
+    assert!(matches!(database.erase_status(&erasures[0]).unwrap().unwrap(), ErasureState::Pending { .. }));
+    drop(guard);
+    decide(&mut database, &request(3, vec![put(2, "next")]));
+    assert!(matches!(database.erase_status(&erasures[0]).unwrap().unwrap(), ErasureState::Purged { .. }));
+}
+
+#[test]
+fn a_clock_that_jumps_by_more_than_a_day_ends_no_lifetime_until_it_is_confirmed() {
+    let parent = tempfile::tempdir().unwrap();
+    let dial = Dial::at(START);
+    let mut database = EmbeddedDatabase::open_local(parent.path().join("db"), at(&dial)).unwrap();
+    decide(&mut database, &request(1, vec![
+        define(), put_until(1, "short", START + HOUR), put_of(2, "a secret", b"unit/ada"),
+    ]));
+
+    dial.set(START + 2 * DAY);
+    let Lifetime::HeldBack(reading) = database.sweep().unwrap() else { panic!("the sweep believed the clock") };
+    assert_eq!(reading.withheld, Some(Timestamp(START + 2 * DAY)));
+    assert!(reading.now < Timestamp(START + HOUR));
+    assert!(matches!(database.fire().unwrap(), Lifetime::HeldBack(_)));
+    decide(&mut database, &request(2, vec![put(3, "meanwhile")]));
+    assert!(database.cut().unwrap().system_time < Timestamp(START + HOUR));
+
+    let Ok(Evidence::Applied { erasures, .. }) = decide(&mut database, &request(3, vec![erase(b"unit/ada")])).outcome else {
+        panic!("applied");
+    };
+    assert!(matches!(database.erase_status(&erasures[0]).unwrap().unwrap(), ErasureState::Purged { .. }));
+    assert_eq!(texts(&database), ["short", "meanwhile"]);
+
+    assert!(!database.confirm_clock(Timestamp(START + 2 * DAY + HOUR)));
+    assert!(matches!(database.sweep().unwrap(), Lifetime::HeldBack(_)));
+    assert!(database.confirm_clock(Timestamp(START + 2 * DAY + MINUTE)));
+    let Lifetime::Done(Ok(swept)) = database.sweep().unwrap() else { panic!("the clock is confirmed") };
+    assert!(swept.cut.is_some());
+    assert_eq!(texts(&database), ["meanwhile"]);
+}
+
+fn position(at: u8) -> Position { Position { cut: vec![at; 24], cursor: vec![at, at] } }
+
+#[test]
+fn a_page_and_the_position_behind_it_are_one_decision() {
+    let parent = tempfile::tempdir().unwrap();
+    let path = parent.path().join("db");
+    let mut database = EmbeddedDatabase::open_local(&path, config()).unwrap();
+    assert_eq!(wait(database.position()).unwrap(), None);
+    let page = |tag: u8, after: Option<u8>, ops| Page {
+        after: after.map(position), position: position(tag), rows: request(tag, ops),
+    };
+    assert!(wait(database.install_page(page(1, None, vec![define(), put(1, "a")]), PRINCIPAL)).unwrap().applied());
+    assert_eq!(database.cut().unwrap().basis.version(), Version(1));
+    assert_eq!(wait(database.position()).unwrap(), Some(position(1)));
+
+    let elsewhere = wait(database.install_page(page(3, Some(2), vec![put(3, "c")]), PRINCIPAL));
+    assert!(matches!(elsewhere, Err(InstallError::Elsewhere { position: Some(found) }) if found == position(1)));
+    let unknown = Mutation::Put { table: TableName::new("app", "nothing").unwrap(), row: row(3, "c") };
+    assert!(!wait(database.install_page(page(2, Some(1), vec![put(2, "b"), unknown]), PRINCIPAL)).unwrap().applied());
+    assert_eq!(wait(database.position()).unwrap(), Some(position(1)));
+    assert_eq!(texts(&database), ["a"]);
+
+    // A page without changes still moves the position.
+    assert!(wait(database.install_page(page(4, Some(1), vec![]), PRINCIPAL)).unwrap().applied());
+    drop(database);
+    let mut database = EmbeddedDatabase::open_local(&path, existing(config())).unwrap();
+    assert_eq!(wait(database.position()).unwrap(), Some(position(4)));
+
+    let reserved = Mutation::DropTable { table: TableName::new("sys", "replica_position").unwrap(), permit: [1; 32] };
+    let direct = database.submit(&request(5, vec![reserved.clone()]), PRINCIPAL, &DecisionVisibility::unrestricted());
+    assert!(matches!(direct, Err(SubmitError::Reserved)));
+    let inside = wait(database.install_page(page(5, Some(4), vec![reserved]), PRINCIPAL));
+    assert!(matches!(inside, Err(InstallError::Submit(SubmitError::Reserved))));
+}
+
+#[test]
+fn a_database_at_its_limit_refuses_to_grow_and_goes_on() {
+    let parent = tempfile::tempdir().unwrap();
+    let path = parent.path().join("db");
+    let limit = MAX_IMAGE_LIMIT + 1;
+    assert!(matches!(
+        EmbeddedDatabase::open_local(&path, EmbeddedConfig { image_limit: limit, ..config() }),
+        Err(OpenError::ImageLimit { asked }) if asked == limit
+    ));
+    assert!(!path.exists());
+    let mut database = EmbeddedDatabase::open_local(&path, config()).unwrap();
+    decide(&mut database, &request(1, vec![define(), put(1, "a")]));
+    drop(database);
+
+    let mut database = EmbeddedDatabase::open_local(&path, EmbeddedConfig { image_limit: 1, ..config() }).unwrap();
+    let cut = database.cut().unwrap();
+    let more = request(2, vec![put(2, "b")]);
+    let refused = database.submit(&more, PRINCIPAL, &DecisionVisibility::unrestricted());
+    assert!(matches!(refused, Err(SubmitError::TooLarge)));
+    assert_eq!(database.cut().unwrap(), cut);
+    let delete = Mutation::Delete { table: table(), place: PLACE.to_vec(), id: vec![1], units: Default::default() };
+    decide(&mut database, &request(3, vec![delete]));
+    assert_eq!(texts(&database), [] as [String; 0]);
+}

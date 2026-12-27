@@ -182,15 +182,23 @@ impl<D> DurableSession<KeeperMedium, D> {
     }
 }
 
-impl DurableSession<super::local::KeeperMedium> {
-    /// Only date removal once the keeper has retired the entire covered prefix.
+impl DurableSession<local::LogMedium> {
+    /// Only date removal once the log has signed the removal of the entire covered prefix.
     pub(super) fn checkpoint(&mut self, format: &[u8; 8], now: impl FnOnce() -> Timestamp) -> io::Result<()> {
         require!(self.idle(), "checkpoint requires an idle writer");
         let sequence = self.sequence();
+        require!(self.log.file.holds(sequence), "log checkpoint coverage mismatch");
+        if self.log.file.answering() {
+            return Err(io::Error::new(io::ErrorKind::ResourceBusy, "an answer is still being delivered"));
+        }
         let settled: Vec<_> = self.checkpointable_erases().collect();
         let image = snapshot_bytes(format, &self.database, sequence)?;
-        self.publish_prefix(sequence, &image)?;
+        if let Err(error) = self.log.file.log.checkpoint(&image) {
+            self.stop();
+            return Err(error);
+        }
         self.replaced = self.database.cut().basis.version();
+        self.checkpoint = sequence;
         self.record_barrier(settled, now).map(drop)
     }
 }

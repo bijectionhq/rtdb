@@ -202,7 +202,7 @@ class StorageShellTests(ShellCase):
             ("coverage advances only after the keeper settles the held prefix",
              "self.log.file.0.checkpoint(through, image)", "self.log.file.0.checkpoint(self.sequence(), image)"),
             ("a blocking checkpoint dates only the retired prefix",
-             "self.publish_prefix(sequence, &image)?;", ""),
+             "if let Err(error) = self.log.file.log.checkpoint(&image) {", "if let Err(error) = Ok::<(), io::Error>(()) {"),
             ("a blocking checkpoint dates only the retired prefix",
              "let settled: Vec<_> = self.checkpointable_erases().collect();", "let settled: Vec<_> = Vec::new();"),
             ("rotation captures full history under the original identity",
@@ -250,7 +250,7 @@ class StorageShellTests(ShellCase):
             ("a submission tests the actual database positions and clocks",
              "after.basis.position(), after.system_time.0,", "after.basis.position(), before.system_time.0,"),
             ("retirement follows the sealed publication decision",
-             "self.publish(Decision::Publication(&bytes), &[])?", "self.publish(Decision::Collection(&bytes), &[])?"),
+             "self.publish(Decision::Publication(&bytes), &[], Root::Keeps)?", "self.publish(Decision::Collection(&bytes), &[], Root::Keeps)?"),
         ):
             with self.subTest(law=law):
                 self.check_rejected_replacements("embedded-wal", law, original, (mutant,))
