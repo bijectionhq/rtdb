@@ -135,6 +135,7 @@ rule TypedPointCoverSeeksEveryRankedMatch {
     -- A box meets it where a position of it lies between the box's meridians and parallels, sides included.
     -- Each edge's part between the box's meridians reaches the latitudes between its ends and its plane's vertex, so no side is densified.
     -- An edge between opposite meridians passes the nearer pole, and an edge ends at its vertices exactly.
+    -- Across the antimeridian each comparison uses the original endpoint longitudes and the original edge plane at the seam.
     -- Reversing an edge preserves its box contacts and coverage, including when its longitude span rounds to half a turn.
     -- Whether an edge passes a corner of the box, or its highest point a parallel, is decided exactly on the directions of the positions, so a box that only touches an edge meets it.
     -- Indexed, prepared and portable evaluation share the closed box for intersection, disjointness and coverage by a box, including their converses.
@@ -221,10 +222,11 @@ rule TypedSpatialInterestsMatchBothImages {
 
 rule TypedSpatialJoinPairsEachLeftFactWithItsRightMatches {
     -- A join reads one left spatial page of at most 32 facts, every column, by its own area, labels, staged edits and continuation.
-    -- Each left fact's stored geometry becomes the region of one ordinary right spatial read at the same cut.
+    -- Each nonempty stored left geometry becomes the region of one ordinary right spatial read at the same cut.
     -- The right geometry is the first operand of the join relation and the left geometry is the second, independently of the left selection.
     -- The relation defaults to Intersects and any other relation combined with a distance is refused before reading.
-    -- A left fact without geometry pairs nothing, and an unreadable stored left geometry refuses the join with the stored-geometry fault and the left row's ID and place.
+    -- A missing or empty left geometry skips the right read and retains an empty right page with the right predicate's footprint and no cursor.
+    -- An unreadable stored left geometry refuses the join with the stored-geometry fault and the left row's ID and place.
     -- An invalid stored point or malformed region identifies that left fact, and exhausting the geometry work allowance while preparing its region refuses the read as a limit.
     -- Each side keeps its cover, its exact predicate, its once-per-read shape, its visibility, staged edits, valid time and erasure, and its own derived footprint.
     -- Pairs follow the left page's order, then each right read's leaf order, and a page holds at most its limit of pairs.
@@ -245,7 +247,8 @@ rule TypedNearestJoinListsEachRankedFactsNearestRightFacts {
     -- A correlated nearest read ranks one left page of 1 to 32 facts by text, exact vector or spatial index, with its own labels, staged edits and continuation, reading every column and returning the caller's projection.
     -- For each left fact, in rank order, the point or geometry in its origin column is the centre of one ordinary right Near or NearGeometry read at the same cut, of at most per (1 to 64) facts within the closed geodesic radius, nearest first, ties in the index's order.
     -- The origin is a point or geometry column; a non-spatial column refuses the read before any fact is read.
-    -- An invalid stored point or a stored geometry that cannot be prepared as an origin refuses the read with the stored-geometry fault and the left row's ID and place.
+    -- An invalid stored point or malformed geometry origin refuses the read with the stored-geometry fault and the left row's ID and place.
+    -- Exhausting the work or allocation allowance while preparing the stored origin refuses the read with the row-count limit.
     -- A left fact whose origin is null or an empty geometry (such as POINT EMPTY) has an empty right page with no cursor: no location is distinct from no neighbour.
     -- A right page's cursor is set exactly when another fact lies within the radius; it is evidence of more, never a continuation.
     -- Every right read completes, so a page ends after its last left fact and its cursor resumes the left ranking alone, with no skip and no right position.

@@ -322,6 +322,7 @@
 -- A nearest join lists for each left row its nearest right rows, up to its count or all within the radius. Rows at one distance are ordered by the rest of their position, so ties at the count are decided the same way on every read.
 -- A byte ceiling that would cut such a list short refuses the page, because no page reads the rest of it.
 -- Spatial and nearest joins share one byte ceiling across the left page and all right pages, including the footprints of empty probes.
+-- A join that exceeds the ceiling refuses before the next query runs, even when its left ranking has no rows.
 -- The left ranking supplies full rows for probes and cursor validation, but only the projected left rows returned on this page count toward the ceiling.
 -- Before requesting evidence, the validated dependency and barrier graph, disclosure, policy, valid time and staging determine any static order and its exact receipt without probing statistics or sending materialized counts.
 -- A structural decision carries no read authority or cut.
@@ -1575,6 +1576,7 @@ entity SealedSnapshotRead {
 -- Neither the estimate nor losing alternatives enter the adapter protocol.
 -- JoinWork partitions the admitted rows examined across the left read and completed right probes.
 -- A missing probe key contributes no right read, while an executed empty probe contributes one.
+-- On refusal the join reports work from all completed sides and any partial side in its own query slot, even when preparing a probe or charging the answer fails.
 -- Change feeds filter the keys and images of protected events as well as their row payloads.
 -- A live typed Changes page applies the ReadProtected right of each registered or renewed interest, independently of the stream opener.
 -- A live typed Changes page, with the witness invalidations it drains, is released jointly by every live interest's authority after its snapshot, never by the stream opener's.

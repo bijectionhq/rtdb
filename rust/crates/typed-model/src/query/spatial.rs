@@ -290,40 +290,35 @@ fn prepare_region(wkb: &[u8], relation: SpatialRelation, distance_m: Option<F64>
     if !spatial_step::prepare_intersects_valid(wkb.len(), distance_m.is_some(), distance_m.is_none_or(distance)) {
         return Err("Invalid spatial coordinates, distance, or WKB size".into());
     }
-    prepare_intersects(wkb, relation, distance_m, &mut GeometryWork::default()).map_err(|refusal| refusal.to_string())
-}
-
-pub(super) fn prepare_near_geometry(wkb: &[u8], radius_m: Option<F64>, work: &mut GeometryWork) -> Result<Area, String> {
-    if !spatial_step::prepare_intersects_valid(wkb.len(), radius_m.is_some(), radius_m.is_none_or(distance)) {
-        return Err("Invalid spatial coordinates, distance, or WKB size".into());
-    }
-    let radius_m = radius_m.map_or(f64::INFINITY, |radius| radius.0);
-    let declaration = GeometryDeclaration { space: GeometrySpace::wgs84_xy(), size: Size::Large };
-    let origin = decode_with_work(wkb, &declaration.space, &declaration.limits(), work)
-        .map_err(|refusal| refusal.to_string())?;
-    if origin.is_empty() {
-        return Ok(Area::Distance { centre: None, origin: None, radius_m });
-    }
-    if let Coords::Point(position) = origin.coords {
-        return Area::distance(position, radius_m);
-    }
-    let origin = PreparedGeometry::new(origin, Preparation::Topology, work)
-        .map_err(|refusal| refusal.to_string())?;
-    Ok(Area::Distance { centre: None, origin: Some(origin), radius_m })
-}
-
-pub(super) fn prepare_intersects(
-    wkb: &[u8], relation: SpatialRelation, distance_m: Option<F64>, work: &mut GeometryWork,
-) -> Result<Area, GeometryRefusal> {
-    let declaration = GeometryDeclaration { space: GeometrySpace::wgs84_xy(), size: Size::Large };
-    let region = decode_with_work(wkb, &declaration.space, &declaration.limits(), work)?;
-    if region.is_empty() { return Ok(Area::Empty); }
-    let region = PreparedGeometry::new(region, Preparation::Topology, work)?;
+    let Some(region) = prepare_operand(wkb, &mut GeometryWork::default()).map_err(|refusal| refusal.to_string())? else {
+        return Ok(Area::Empty);
+    };
     let predicate = match distance_m {
         Some(distance) => RegionPredicate::Distance(distance.0),
         None => RegionPredicate::Topology(relation),
     };
     Ok(Area::Region { region, predicate })
+}
+
+fn prepare_near_geometry(wkb: &[u8], radius_m: Option<F64>, work: &mut GeometryWork) -> Result<Area, String> {
+    if !spatial_step::prepare_intersects_valid(wkb.len(), radius_m.is_some(), radius_m.is_none_or(distance)) {
+        return Err("Invalid spatial coordinates, distance, or WKB size".into());
+    }
+    let radius_m = radius_m.map_or(f64::INFINITY, |radius| radius.0);
+    let origin = prepare_operand(wkb, work).map_err(|refusal| refusal.to_string())?;
+    let centre = origin.as_ref().and_then(|shape| match shape.coords {
+        Coords::Point(position) => Some(position),
+        _ => None,
+    });
+    Ok(Area::Distance { centre, origin, radius_m })
+}
+
+/// Keep the typed refusal until the caller knows whether this is a request or a stored operand.
+pub(super) fn prepare_operand(wkb: &[u8], work: &mut GeometryWork) -> Result<Option<PreparedGeometry>, GeometryRefusal> {
+    let declaration = GeometryDeclaration { space: GeometrySpace::wgs84_xy(), size: Size::Large };
+    let geometry = decode_with_work(wkb, &declaration.space, &declaration.limits(), work)?;
+    if geometry.is_empty() { return Ok(None); }
+    PreparedGeometry::new(geometry, Preparation::Topology, work).map(Some)
 }
 
 pub enum BoxRelation {

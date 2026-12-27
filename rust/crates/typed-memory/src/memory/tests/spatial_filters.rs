@@ -417,8 +417,11 @@ fn both_joins_share_one_ceiling_across_the_left_and_two_right_pages() {
     ] {
         let request = Query { shape, ..text() };
         let bounded = |cap| complete(db.read_bounded(
-            std::slice::from_ref(&request), None, &ScopeFilter::Unrestricted, 1 << 24, Some(cap), Timestamp(20), None,
+            std::slice::from_ref(&request), None, &ScopeFilter::Unrestricted, 1 << 24, Some(cap), Timestamp(20), Some(&std::time::Instant::now),
         ));
+        let Err(zero) = bounded(0) else { panic!("zero ceiling") };
+        assert!(zero.reason.code.is(&rtdb_typed_model::errors::INVALID_PREDICATE));
+        assert!(zero.work.is_empty());
         let mut wide = bounded(1 << 23).unwrap();
         let answer = &mut wide.result.answers[0];
         let Answer::Joined { left, right, .. } = &mut answer.answer else { panic!("joined page") };
@@ -432,7 +435,97 @@ fn both_joins_share_one_ceiling_across_the_left_and_two_right_pages() {
         }
         let Err(refusal) = bounded(high) else { panic!("the second probe cannot fit") };
         assert!(refusal.reason.code.is(&rtdb_typed_model::errors::READ_PAGE_BYTES));
+        assert_eq!(refusal.work.len(), 1);
+        assert_eq!(refusal.work[0].rows_examined, 4);
+        assert_eq!(refusal.work[0].rows_returned, 0);
+        assert!(refusal.work[0].join.is_none());
+
+        let Err(left_only) = bounded(1) else { panic!("left footprint exceeds one byte") };
+        assert!(left_only.reason.code.is(&rtdb_typed_model::errors::READ_PAGE_BYTES));
+        assert_eq!(left_only.work[0].rows_examined, 2);
     }
+}
+
+fn nearest_location() -> Query {
+    use rtdb_typed_model::query::JoinRight;
+
+    let right = JoinRight { predicate: text().predicate, index: "geo".into(), project: Projection::All, staged: Staged::default() };
+    let left = Shape::Spatial {
+        index: "geo".into(), area: SpatialArea::Knn { lon: F64(0.0), lat: F64(0.0) },
+        project: Projection::All, limit: 1, after: None,
+    };
+    Query {
+        shape: Shape::NearestJoin { left: Box::new(left), origin: "location".into(), right, radius_m: F64(1.0), per: 1, after: None },
+        ..text()
+    }
+}
+
+#[test]
+fn an_oversized_empty_nearest_join_stops_the_batch_before_the_next_read() {
+    use rtdb_typed_model::read::AnswerCharge;
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    apply(&mut db, 1, vec![Mutation::Define(definition_with_locations(true))]);
+    apply(&mut db, 2, vec![put_scoped_vector(location(1, 0.0, "fox", 1, b"a"))]);
+    let mut nearest = nearest_location();
+    nearest.predicate.places = [b"absent".to_vec()].into();
+    let queries = [nearest, Query { shape: Shape::Count, ..text() }];
+    let bounded = |cap| complete(db.read_bounded(
+        &queries, None, &ScopeFilter::Unrestricted, 1 << 24, Some(cap), Timestamp(20), Some(&std::time::Instant::now),
+    ));
+    let wide = bounded(1 << 23).unwrap();
+    let answer = &wide.result.answers[0].answer;
+    let Answer::Joined { left, right, .. } = answer else { panic!("joined page") };
+    assert!(left.rows.is_empty() && right.is_empty());
+    let mut charge = AnswerCharge::new(Some(u64::MAX));
+    charge.materialized(answer, None);
+    let exact = u64::MAX - charge.remaining().unwrap();
+    assert_eq!(bounded(exact).unwrap().result.answers[1].answer, Answer::Count(1));
+    let Err(refusal) = bounded(exact - 1) else { panic!("empty footprint exceeds the ceiling") };
+    assert!(refusal.reason.code.is(&rtdb_typed_model::errors::READ_PAGE_BYTES));
+    assert_eq!(refusal.work.len(), 2);
+    assert_eq!(refusal.work[0].access, AccessPath::Spatial);
+    assert_eq!(refusal.work[1].access, AccessPath::NoAccess);
+}
+
+#[test]
+fn a_nearest_join_keeps_left_work_when_the_origin_is_empty_or_corrupt() {
+    use rtdb_typed_model::read::AnswerCharge;
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    let mut def = definition_with_locations(false);
+    def.columns.iter_mut().find(|c| c.name == "location").unwrap().ty = ColumnType::Geometry;
+    def.columns.push(ColumnDef { name: "point".into(), ty: ColumnType::Point, nullable: true, backfill: None });
+    def.indexes.push(IndexDef { name: "geo".into(), kind: IndexKind::Spatial { column: "point".into(), filter_fields: vec![] } });
+    apply(&mut db, 1, vec![Mutation::Define(def)]);
+    let mut row = geometry_row();
+    row.columns.insert("point".into(), Value::Point { lon: F64(0.0), lat: F64(0.0) });
+    let empty = Geometry::new(Kind::Point, Coords::Empty, GeometrySpace::wgs84_xy()).wkb();
+    row.columns.insert("location".into(), Value::Geometry(empty));
+    apply(&mut db, 2, vec![put_scoped_vector(row.clone())]);
+    let request = nearest_location();
+    let bounded = |db: &MemoryDatabase, cap| complete(db.read_bounded(
+        std::slice::from_ref(&request), None, &ScopeFilter::Unrestricted, 1 << 24, Some(cap), Timestamp(20), Some(&std::time::Instant::now),
+    ));
+    let wide = bounded(&db, 1 << 23).unwrap();
+    let answer = &wide.result.answers[0].answer;
+    let Answer::Joined { left, right, .. } = answer else { panic!("joined page") };
+    assert_eq!((left.rows.len(), right.len()), (1, 1));
+    assert!(right[0].rows.is_empty() && right[0].resume.is_none());
+    assert_eq!(right[0].footprint.places, request.predicate.places);
+    assert_eq!(wide.result.work[0].join.unwrap().right_probes, 0);
+    let mut charge = AnswerCharge::new(Some(u64::MAX));
+    charge.materialized(answer, None);
+    let exact = u64::MAX - charge.remaining().unwrap();
+    let Err(short) = bounded(&db, exact - 1) else { panic!("empty right footprint must fit") };
+    assert!(short.reason.code.is(&rtdb_typed_model::errors::READ_PAGE_BYTES));
+    assert_eq!(short.work[0].rows_examined, 1);
+    damage_location(&mut db, &row);
+    let Err(corrupt) = bounded(&db, 1 << 23) else { panic!("unreadable origin") };
+    assert!(corrupt.reason.code.is(&rtdb_typed_model::errors::STORED_GEOMETRY));
+    assert_eq!(corrupt.reason.context["row-id"], "01");
+    assert_eq!(corrupt.work[0].rows_examined, 1);
+    assert_eq!(corrupt.work[0].rows_returned, 0);
 }
 
 #[test]

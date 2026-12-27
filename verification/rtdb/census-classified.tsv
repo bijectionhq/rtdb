@@ -19141,7 +19141,6 @@ rust/crates/geometry/src/predicates/box_relation.rs	outside	shell	left_out decid
 rust/crates/geometry/src/predicates/box_relation.rs	parts	shell	names each end of a part by the vertex or the side that it is
 rust/crates/geometry/src/predicates/box_relation.rs	side	shell	names the direction of a side on the equator
 rust/crates/geometry/src/predicates/box_relation.rs	within	shell	meridian_within and holds decide
-rust/crates/geometry/src/predicates/box_relation.rs	wrap	shell	takes a longitude into one turn
 rust/crates/geometry/src/predicates/collection.rs	by_member	shell	member_asks decides on each member and in_either joins their classifications
 rust/crates/geometry/src/predicates/collection.rs	classify	shell	traces_union decides whether the union is traced and settled what it says; asks the uncertain members until one has the position
 rust/crates/geometry/src/predicates/collection.rs	is_held	shell	charges and compares each held member until one is equal
@@ -39227,8 +39226,8 @@ rust/crates/typed-model/src/query/spatial.rs	point_leaf	shell	thin spatial query
 rust/crates/typed-model/src/query/spatial.rs	posting_meeting	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
 rust/crates/typed-model/src/query/spatial.rs	prepare	shell	Dispatches each spatial area to its box, centre, geometry or region preparation routine.
 rust/crates/typed-model/src/query/spatial.rs	prepare_centre	shell	Passes coordinate and radius validity to admits_centre and constructs the admitted distance origin.
-rust/crates/typed-model/src/query/spatial.rs	prepare_intersects	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
 rust/crates/typed-model/src/query/spatial.rs	prepare_near_geometry	shell	Checks size and radius with prepare_intersects_valid, decodes WGS84 WKB and selects an empty, point or prepared geometry distance origin.
+rust/crates/typed-model/src/query/spatial.rs	prepare_operand	shell	decodes and prepares a nonempty WGS84 WKB operand while preserving typed GeometryRefusal limits
 rust/crates/typed-model/src/query/spatial.rs	prepare_region	shell	Checks relation and WKB admission before preparing the region with a fresh geometry budget.
 rust/crates/typed-model/src/query/spatial.rs	prepare_within	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
 rust/crates/typed-model/src/query/spatial.rs	prepared_shape_score	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step

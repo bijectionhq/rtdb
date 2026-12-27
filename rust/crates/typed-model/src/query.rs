@@ -1221,9 +1221,7 @@ mod tests {
         }
     }
 
-    #[test]
-    fn both_spatial_joins_identify_the_left_row_that_holds_unreadable_geometry() {
-        let (mut left, _) = row(&[0x0a, 0xff], &[7], 1, "");
+    fn spatial_joins() -> (Query, Query) {
         let area = SpatialArea::Near { lon: F64(0.0), lat: F64(0.0), radius_m: F64(500.0) };
         let right = JoinRight {
             predicate: query(Shape::Count).predicate, index: "by_shape".into(), project: Projection::All, staged: Staged::default(),
@@ -1236,6 +1234,45 @@ mod tests {
             left: Box::new(Shape::Spatial { index: "by_point".into(), area, project: Projection::All, limit: 1, after: None }),
             origin: "shape".into(), right, radius_m: F64(500.0), per: 1, after: None,
         });
+        (join, nearest)
+    }
+
+    #[test]
+    fn empty_stored_geometries_skip_both_probes_and_nonempty_ones_keep_their_origin() {
+        use rtdb_geometry::{Coords, Geometry, GeometrySpace, Kind};
+
+        let (join, nearest) = spatial_joins();
+        let (mut left, _) = row(b"a", b"p", 1, "");
+        for kind in [Kind::Point, Kind::Polygon] {
+            let empty = Geometry::new(kind, Coords::Empty, GeometrySpace::wgs84_xy()).wkb();
+            left.columns.insert("shape".into(), Value::Geometry(empty));
+            assert!(join.join_right(&left, "shape", None, 1).unwrap().is_none());
+            assert!(nearest.nearest_right(&left).unwrap().is_none());
+        }
+        let radius_m = F64(500.0);
+        for (kind, coords) in [
+            (Kind::Point, Coords::Point([1.0, 2.0])),
+            (Kind::LineString, Coords::Points(vec![[1.0, 2.0], [3.0, 4.0]])),
+        ] {
+            let wkb = Geometry::new(kind, coords, GeometrySpace::wgs84_xy()).wkb();
+            left.columns.insert("shape".into(), Value::Geometry(wkb.clone()));
+            let probe = join.join_right(&left, "shape", None, 1).unwrap().unwrap();
+            assert!(matches!(probe.shape, Shape::Spatial { area: SpatialArea::Intersects { wkb: region, .. }, .. } if region == wkb));
+            let probe = nearest.nearest_right(&left).unwrap().unwrap();
+            let Shape::Spatial { area, .. } = probe.shape else { panic!("expected a spatial probe") };
+            let expected = if kind == Kind::Point {
+                SpatialArea::Near { lon: F64(1.0), lat: F64(2.0), radius_m }
+            } else {
+                SpatialArea::NearGeometry { wkb, radius_m: Some(radius_m) }
+            };
+            assert_eq!(area, expected);
+        }
+    }
+
+    #[test]
+    fn both_spatial_joins_identify_the_left_row_that_holds_unreadable_geometry() {
+        let (join, nearest) = spatial_joins();
+        let (mut left, _) = row(&[0x0a, 0xff], &[7], 1, "");
         for value in [
             Value::Geometry(vec![1, 2, 3]),
             Value::Point { lon: F64(f64::NAN), lat: F64(0.0) },

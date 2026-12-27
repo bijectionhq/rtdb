@@ -150,12 +150,9 @@ fn holds_none(geometry: &PreparedGeometry, points: &[Point], work: &mut Geometry
     Ok(true)
 }
 
-/// The box as one unwrapped longitude interval `[west, east]`, `east` past
-/// 180 where it crosses the antimeridian, and its latitudes.
+/// The box with both meridians as written, even when it crosses the seam.
 #[derive(Clone, Copy)]
 struct Lune {
-    /// The longitudes of the two meridians as the box names them.
-    sides: [f64; 2],
     west: f64,
     east: f64,
     south: f64,
@@ -164,44 +161,52 @@ struct Lune {
 
 impl Lune {
     fn of(area: BoxRegion) -> Self {
-        let east = if area.west > area.east { area.east + 360.0 } else { area.east };
-        Self { sides: [area.west, area.east], west: area.west, east, south: area.south, north: area.north }
+        Self { west: area.west, east: area.east, south: area.south, north: area.north }
     }
 
     /// The position farthest from the box's sides, which is the box itself
     /// where the box is one position.
     fn middle(&self) -> Pos {
-        let longitude = (self.west + self.east) / 2.0;
-        [if longitude > 180.0 { longitude - 360.0 } else { longitude }, (self.south + self.north) / 2.0]
+        let middle = (self.west + self.east) / 2.0;
+        let longitude = if self.west > self.east { middle - 180.0_f64.copysign(middle) } else { middle };
+        [longitude, (self.south + self.north) / 2.0]
     }
 
-    fn every_longitude(&self) -> bool { every_longitude(self.sides[0], self.sides[1]) }
+    fn every_longitude(&self) -> bool { every_longitude(self.west, self.east) }
 
     fn is_globe(&self) -> bool {
         step::whole_globe(self.every_longitude(), self.south == -90.0, self.north == 90.0)
     }
 
-    /// The parts of `[from, to]`, an unwrapped longitude interval, between the
-    /// box's meridians.
+    /// Clip in the original turn. Only the seam itself can meet a copy of
+    /// a side from another turn, and its two names are exactly representable.
     fn clip(&self, from: f64, to: f64) -> Vec<(f64, f64)> {
         if self.every_longitude() {
             return vec![(from, to)];
         }
-        box_sides::clip(self.sides[0], self.sides[1], from, to)
+        let clip = |lo, hi| box_sides::clip(self.west, self.east, lo, hi);
+        if from <= to { return clip(from, to); }
+        let mut parts = clip(from, 180.0);
+        parts.extend(clip(-180.0, to));
+        parts
     }
 
-    /// The parts of an arc between the box's meridians, each by its two ends.
+    /// The seam cuts the longitude interval alone. At an interior cut the
+    /// original arc plane decides the latitude, just as at a box side.
     fn parts(&self, arc: &Arc) -> Vec<[End; 2]> {
-        let (start, stop) = (End::vertex(arc.west, arc.from.1), End::vertex(arc.east, arc.to.1));
-        self.clip(arc.from.0, arc.to.0).into_iter().map(|(low, high)| [
-            if low == arc.from.0 { start } else { End::side(self.sides[0]) },
-            if high == arc.to.0 { stop } else { End::side(self.sides[1]) },
-        ]).collect()
+        let end = |longitude: f64| {
+            let at = |x: f64| longitude == x || longitude.abs() == 180.0 && x.abs() == 180.0;
+            if at(arc.from.0) { End::vertex(arc.west, arc.from.1) }
+            else if at(arc.to.0) { End::vertex(arc.east, arc.to.1) }
+            else { End::side(longitude) }
+        };
+        self.clip(arc.from.0, arc.to.0).into_iter().map(|(low, high)| [end(low), end(high)]).collect()
     }
 
-    /// Whether all of `[from, to]` lies between the box's meridians.
+    /// A crossing interval is covered only if both closed pieces are covered.
     fn keeps(&self, from: f64, to: f64) -> bool {
-        self.every_longitude() || box_sides::keeps(self.sides[0], self.sides[1], from, to)
+        let keeps = |lo, hi| box_sides::keeps(self.west, self.east, lo, hi);
+        self.every_longitude() || if from <= to { keeps(from, to) } else { keeps(from, 180.0) && keeps(-180.0, to) }
     }
 
     /// One position in each part of the box's complement. A band around
@@ -225,11 +230,13 @@ impl Lune {
     /// this lies in the gap rests on `direction`, which must not turn two
     /// neighbouring longitudes round. No contract says so yet.
     fn beside(&self, work: &mut GeometryWork) -> Result<Option<Point>, GeometryRefusal> {
-        let gap = 360.0 - (self.east - self.west);
+        let gap = if self.west > self.east { self.west - self.east } else { 360.0 - (self.east - self.west) };
         if gap >= 1.0 {
-            return Ok(Some(Point::vertex(direction([wrap(self.east + gap / 2.0), 0.0]))));
+            // Only a derived sample point needs wrapping.
+            let middle = shorter_way(0.0, self.east + gap / 2.0);
+            return Ok(Some(Point::vertex(direction([middle, 0.0]))));
         }
-        let [west, east] = self.sides.map(|longitude| Point::vertex(direction([longitude, 0.0])));
+        let [west, east] = [self.west, self.east].map(|longitude| Point::vertex(direction([longitude, 0.0])));
         if arcs::coincide(&west, &east, work)? {
             return Ok(None);
         }
@@ -263,7 +270,7 @@ impl End {
 }
 
 /// An arc whose plane misses the poles, from its western end to its eastern
-/// one, each as a direction and as (unwrapped longitude, latitude).
+/// one, each as a direction and as (original longitude, latitude).
 struct Arc {
     west: Vector,
     east: Vector,
@@ -321,7 +328,7 @@ fn height(latitude: f64) -> f64 {
 /// misses the poles.
 enum Run {
     /// Latitudes `[from, to]` along one meridian, which the edge's ends may
-    /// name by unwrapped longitudes a rounding apart, `west` and `east`.
+    /// name by longitudes a rounding apart, `west` and `east`.
     Meridian { west: f64, east: f64, from: f64, to: f64 },
     Arc(Arc),
 }
@@ -384,31 +391,23 @@ fn between_poles(p: Pos, q: Pos, work: &mut GeometryWork) -> Result<Vec<Run>, Ge
         let pole = if arcs::descent(a, b, a, work)? < 0 { 90.0 } else { -90.0 };
         return Ok(vec![meridian(p[0], p[1], pole), meridian(q[0], pole, q[1])]);
     }
-    // Near a half turn the exact orientation decides which way to unwrap.
-    // Shift the larger longitude so a small offset from zero survives rounding.
-    let (from, to) = if !near_half_turn {
-        (p[0], shorter_way(p[0], q[0]))
-    } else if eastward > 0 && q[0] < p[0] || eastward < 0 && q[0] > p[0] {
-        let turn = if eastward > 0 { crate::boxes::TURN } else { -crate::boxes::TURN };
-        if p[0].abs() >= q[0].abs() { (p[0] - turn, q[0]) } else { (p[0], q[0] + turn) }
-    } else {
-        (p[0], q[0])
-    };
-    if !leaves_its_meridian(eastward, from, to) {
-        // The ends' longitudes differ by less than their directions resolve.
-        return Ok(vec![Run::Meridian { west: from.min(to), east: from.max(to), from: p[1], to: q[1] }]);
+    // A turn against the written order crosses the seam unless the
+    // directions of neighbouring meridians have rounded past each other.
+    // Near half a turn only the exact sign can distinguish the two routes.
+    let ordered = leaves_its_meridian(eastward, p[0], q[0]);
+    if eastward == 0 || !ordered && !near_half_turn && (p[0] - q[0]).abs() <= 180.0 {
+        let (west, east) = (p[0].min(q[0]), p[0].max(q[0]));
+        if west == -180.0 && east == 180.0 {
+            return Ok(vec![meridian(west, p[1], q[1])]);
+        }
+        return Ok(vec![Run::Meridian { west, east, from: p[1], to: q[1] }]);
     }
-    let (start, end) = ((from, p[1]), (to, q[1]));
+    let (start, end) = ((p[0], p[1]), (q[0], q[1]));
     Ok(vec![Run::Arc(if eastward > 0 {
         Arc { west: a, east: b, from: start, to: end }
     } else {
         Arc { west: b, east: a, from: end, to: start }
     })])
-}
-
-fn wrap(longitude: f64) -> f64 {
-    let wrapped = (longitude + 180.0).rem_euclid(360.0) - 180.0;
-    if wrapped == -180.0 && longitude > 0.0 { 180.0 } else { wrapped }
 }
 
 enum Piece {
@@ -628,6 +627,53 @@ mod tests {
             }
         }
         Ok(())
+    }
+
+    fn check_both_orders(p: Pos, q: Pos, region: BoxRegion, expected: (bool, bool)) -> Result<(), GeometryRefusal> {
+        let relation = |ends: [Pos; 2]| -> Result<_, GeometryRefusal> {
+            let line = prepared(Kind::LineString, Coords::Points(ends.to_vec()));
+            let work = &mut GeometryWork::default();
+            Ok((box_intersects(&line, region, work)?, box_covers(&line, region, work)?))
+        };
+        let forward = relation([p, q])?;
+        assert_eq!(forward, relation([q, p])?, "{p:?} {q:?}");
+        assert_eq!(forward, expected, "{p:?} {q:?}");
+        Ok(())
+    }
+
+    #[test]
+    fn crossing_arcs_keep_every_bit_of_both_longitudes() -> Result<(), GeometryRefusal> {
+        let u = 360.0_f64.next_up() - 360.0;
+        let x = 90.0_f64.next_up();
+        for (west, east, outside) in [
+            (180.0, -18.2 * u, area(-17.8 * u, -1.0, 10.0, 1.0)),
+            (179.0, -1.5 - 0.2 * u, area(-1.5 + 0.2 * u, -1.0, 10.0, 1.0)),
+            (x, -x, area(90.0, -1.0, 90.0, 1.0)),
+        ] {
+            let (p, q) = ([west, 0.0], [east, 0.0]);
+            check_both_orders(p, q, outside, (false, false))?;
+            check_both_orders(p, q, area(west, 0.0, east, 0.0), (true, true))?;
+            check_both_orders(p, q, area(west, 0.0, east.next_down(), 0.0), (true, false))?;
+            check_both_orders(p, q, area(east, 0.0, east, 0.0), (true, false))?;
+            check_both_orders([-west, 0.0], [-east, 0.0], area(-outside.east, -1.0, -outside.west, 1.0), (false, false))?;
+        }
+        check_both_orders([180.0, 0.0], [-18.2 * u, 0.0], area(-180.0, 0.0, -18.2 * u, 0.0), (true, true))
+    }
+
+    #[test]
+    fn seam_cuts_compare_latitudes_on_the_original_plane() -> Result<(), GeometryRefusal> {
+        let (p, q) = ([170.0, 30.0], [-170.0, -30.0]);
+        for seam in [-180.0, 180.0] {
+            check_both_orders(p, q, area(seam, 0.0, seam, 0.0), (true, false))?;
+            check_both_orders(p, q, area(seam, 1e-14, seam, 30.0), (false, false))?;
+            check_both_orders([180.0, 1.0], [-180.0, 2.0], area(seam, 1.0, seam, 2.0), (true, true))?;
+        }
+        check_both_orders(p, q, area(179.0, 0.0, -179.0, 0.0), (true, false))?;
+        check_both_orders(p, q, area(-175.0, -1.0, 175.0, 1.0), (false, false))?;
+        check_both_orders(p, q, area(170.0, -30.0, -170.0, 30.0), (true, true))?;
+        let (p, q) = ([170.0, 45.0], [-170.0, 45.0]);
+        check_both_orders(p, q, area(170.0, 45.0, -170.0, 45.4), (true, false))?;
+        check_both_orders(p, q, area(170.0, 45.0, -170.0, 45.5), (true, true))
     }
 
     #[test]

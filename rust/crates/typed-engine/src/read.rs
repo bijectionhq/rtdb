@@ -956,14 +956,29 @@ async fn evaluate_item<S: SectionSource>(
     cut: Cut, scope: &ScopeFilter, erasures: [u8; 32], incarnation: u64, clock: Option<WorkClock<'_>>, report: &ReadReport,
     max_page_bytes: Option<u64>,
 ) -> Result<ReadResult> {
-    if matches!(query.shape, Shape::SpatialJoin { .. }) {
-        join_answer(captured, admission, definitions, query, cut, scope, erasures, incarnation, clock, report, max_page_bytes).await
-    } else if matches!(query.shape, Shape::NearestJoin { .. }) {
-        nearest_answer(captured, admission, definitions, query, cut, scope, erasures, incarnation, clock, report, max_page_bytes).await
-    } else {
-        Box::pin(evaluate_pages(
+    // Keep every completed side until the entire join succeeds, including
+    // projection, cursor validation and charging the final page.
+    let mut parts = Vec::new();
+    let result = match &query.shape {
+        Shape::SpatialJoin { .. } => join_answer(
+            captured, admission, definitions, query, cut, scope, erasures, incarnation, clock, &mut parts, max_page_bytes,
+        ).await,
+        Shape::NearestJoin { .. } => nearest_answer(
+            captured, admission, definitions, query, cut, scope, erasures, incarnation, clock, &mut parts, max_page_bytes,
+        ).await,
+        _ => return Box::pin(evaluate_pages(
             captured, admission, definitions, std::slice::from_ref(query), cut, scope, erasures, incarnation, clock, report, max_page_bytes,
-        )).await
+        )).await,
+    };
+    match result {
+        Ok(answer) => {
+            let work = join_work(clock.is_some(), parts, &answer.answer);
+            Ok(ReadResult { answers: vec![answer], fuse_inputs: BTreeMap::new(), work })
+        }
+        Err(error) => {
+            record_refused(clock.is_some(), parts, report);
+            Err(error)
+        }
     }
 }
 
@@ -1112,10 +1127,8 @@ async fn evaluate_fused<S: SectionSource>(
     Ok(ReadResult { answers, fuse_inputs, work: merged_work })
 }
 
-/// Tells the work of a join of which a read was refused: the parts that ended, then what the refused one did.
-fn record_refused(clocked: bool, mut parts: Vec<QueryWork>, refused: &ReadReport, report: &ReadReport) {
-    if !clocked { return; }
-    parts.extend(refused.refused());
+/// Report one item for a refused join, including any partially executed side.
+fn record_refused(clocked: bool, parts: Vec<QueryWork>, report: &ReadReport) {
     if bound_step::reports_parts(clocked, parts.len()) { report.record(&[QueryWork::joined(parts.into_iter())]); }
 }
 
@@ -1253,14 +1266,14 @@ fn check_join_bytes(bytes: &AnswerCharge, max_page_bytes: Option<u64>) -> Result
 async fn spatial_right_read<S: SectionSource>(
     captured: &mut S, admission: &mut S::Budget, definitions: &BTreeMap<TableName, Defined>, probe: Option<&Query>,
     predicate: &Predicate, (remaining, limit): (usize, u32), cut: Cut, scope: &ScopeFilter, erasures: [u8; 32], incarnation: u64,
-    clock: Option<WorkClock<'_>>, report: &ReadReport, remaining_bytes: Option<u64>, max_page_bytes: Option<u64>,
+    clock: Option<WorkClock<'_>>, remaining_bytes: Option<u64>, max_page_bytes: Option<u64>,
     parts: &mut Vec<QueryWork>,
 ) -> Result<RankedPage<AdapterRow>> {
     let Some(probe) = probe else {
         return Ok(RankedPage { rows: Vec::new(), resume: None, footprint: predicate.into(), meta: None });
     };
     let side = join_side(
-        captured, admission, definitions, probe, cut, scope, erasures, incarnation, clock, report, remaining_bytes, max_page_bytes, parts,
+        captured, admission, definitions, probe, cut, scope, erasures, incarnation, clock, remaining_bytes, max_page_bytes, parts,
     ).await?;
     spatial_right_page(side, probe, cut, remaining, limit)
 }
@@ -1279,25 +1292,26 @@ fn charge_spatial_pairs(
 #[allow(clippy::too_many_arguments)]
 async fn join_answer<S: SectionSource>(
     captured: &mut S, admission: &mut S::Budget, definitions: &BTreeMap<TableName, Defined>, query: &Query,
-    cut: Cut, scope: &ScopeFilter, erasures: [u8; 32], incarnation: u64, clock: Option<WorkClock<'_>>, report: &ReadReport,
+    cut: Cut, scope: &ScopeFilter, erasures: [u8; 32], incarnation: u64, clock: Option<WorkClock<'_>>, parts: &mut Vec<QueryWork>,
     max_page_bytes: Option<u64>,
-) -> Result<ReadResult> {
+) -> Result<TypedAnswer> {
     let Shape::SpatialJoin { index, right, project, limit, after, .. } = &query.shape else { return Err(rtdb_typed_model::query::other_shape()) };
     let left_def = &definitions.get(&query.predicate.table).ok_or_else(|| unknown_table(&query.predicate.table))?.def;
     let right_def = &definitions.get(&right.predicate.table).ok_or_else(|| unknown_table(&right.predicate.table))?.def;
     let binding = spatial_binding(captured, query, (left_def, right_def), cut, scope, erasures, incarnation)?;
     let column = spatial_column(left_def, index)?;
-    let mut parts = Vec::new();
     let mut bytes = AnswerCharge::new(max_page_bytes);
+    check_join_bytes(&bytes, max_page_bytes)?;
     let mut answer = join_side(
         captured, admission, definitions, &query.join_left().map_err(invalid_predicate)?, cut, scope, erasures, incarnation, clock,
-        report, None, max_page_bytes, &mut parts,
+        None, max_page_bytes, parts,
     ).await?.ok_or_else(|| invalid_predicate("A spatial join's left side has no answer"))?;
     let mut page = spatial_left_page(&mut answer)?;
     // The full ranking is input to the join. Only the final join cursor carries a continuation.
-    bytes.ranked(&page.footprint, None, page.meta.as_ref());
     let cursors = SpatialCursors { binding, identities: left_identities(&page, admission)?, cut };
     let skip = cursors.first_fact(after.as_ref())?;
+    bytes.ranked(&page.footprint, None, page.meta.as_ref());
+    check_join_bytes(&bytes, max_page_bytes)?;
     let rows = page.rows.split_off(skip);
     let mut right_after = after.as_ref().and_then(|after| after.right.clone());
     let mut remaining = *limit as usize;
@@ -1309,7 +1323,7 @@ async fn join_answer<S: SectionSource>(
         if max_page_bytes.is_some() { bytes.hold(rtdb_typed_model::query::checked_row_page_bytes(&projected)); }
         let right_page = spatial_right_read(
             captured, admission, definitions, probe.as_ref(), &right.predicate, (remaining, *limit), cut, scope, erasures, incarnation,
-            clock, report, bytes.remaining(), max_page_bytes, &mut parts,
+            clock, bytes.remaining(), max_page_bytes, parts,
         ).await?;
         remaining = charge_spatial_pairs(&mut bytes, &right_page, remaining, max_page_bytes)?;
         let dense = right_page.resume.clone();
@@ -1331,8 +1345,7 @@ async fn join_answer<S: SectionSource>(
     answer.answer = Answer::Joined { left: page, right: pages, right_def: Box::new(right_def.clone()), resume };
     answer.section_footprint = None;
     answer.row_erasure = None;
-    let work = join_work(clock.is_some(), parts, &answer.answer);
-    Ok(ReadResult { answers: vec![answer], fuse_inputs: BTreeMap::new(), work })
+    Ok(answer)
 }
 
 /// The digest that a cursor of the nearest join `query` belongs to, over the request, its reader and the two projections it
@@ -1375,12 +1388,12 @@ fn nearest_resume(binding: &Sha256, cut: Cut, left: Option<rtdb_typed_model::que
     })
 }
 
-/// One side read of a join, whose work joins `parts`. A refused one tells the work of the whole join.
+/// Append the work of one side to the join, even if the side itself refuses.
 /// The left ranking uses the workspace budget alone so a byte cap cannot change which fact a skip names.
 #[allow(clippy::too_many_arguments)]
 async fn join_side<S: SectionSource>(
     captured: &mut S, admission: &mut S::Budget, definitions: &BTreeMap<TableName, Defined>, query: &Query,
-    cut: Cut, scope: &ScopeFilter, erasures: [u8; 32], incarnation: u64, clock: Option<WorkClock<'_>>, report: &ReadReport,
+    cut: Cut, scope: &ScopeFilter, erasures: [u8; 32], incarnation: u64, clock: Option<WorkClock<'_>>,
     remaining_bytes: Option<u64>, max_page_bytes: Option<u64>, parts: &mut Vec<QueryWork>,
 ) -> Result<Option<TypedAnswer>> {
     let exceeded = || rtdb_typed_model::errors::read_page_bytes_exceeded(read_w32_step::told_ceiling(max_page_bytes));
@@ -1392,7 +1405,7 @@ async fn join_side<S: SectionSource>(
     )).await {
         Ok(read) => read,
         Err(error) => {
-            record_refused(clock.is_some(), std::mem::take(parts), &sub_report, report);
+            parts.extend(sub_report.refused());
             if error.code.is(&rtdb_typed_model::errors::READ_PAGE_BYTES) { return Err(exceeded()); }
             return Err(error);
         }
@@ -1448,23 +1461,24 @@ fn nearest_right_page(
 #[allow(clippy::too_many_arguments)]
 async fn nearest_answer<S: SectionSource>(
     captured: &mut S, admission: &mut S::Budget, definitions: &BTreeMap<TableName, Defined>, query: &Query,
-    cut: Cut, scope: &ScopeFilter, erasures: [u8; 32], incarnation: u64, clock: Option<WorkClock<'_>>, report: &ReadReport,
+    cut: Cut, scope: &ScopeFilter, erasures: [u8; 32], incarnation: u64, clock: Option<WorkClock<'_>>, parts: &mut Vec<QueryWork>,
     max_page_bytes: Option<u64>,
-) -> Result<ReadResult> {
+) -> Result<TypedAnswer> {
     let Shape::NearestJoin { left, right, per, .. } = &query.shape else { return Err(rtdb_typed_model::query::other_shape()) };
     let left_def = &definitions.get(&query.predicate.table).ok_or_else(|| unknown_table(&query.predicate.table))?.def;
     let right_def = &definitions.get(&right.predicate.table).ok_or_else(|| unknown_table(&right.predicate.table))?.def;
     let binding = nearest_binding(captured, query, (left_def, right_def), cut, scope, erasures, incarnation)?;
-    let mut parts = Vec::new();
     let mut bytes = AnswerCharge::new(max_page_bytes);
+    check_join_bytes(&bytes, max_page_bytes)?;
     let mut answer = join_side(
         captured, admission, definitions, &query.nearest_left().map_err(invalid_predicate)?, cut, scope, erasures, incarnation, clock,
-        report, None, max_page_bytes, &mut parts,
+        None, max_page_bytes, parts,
     ).await?.ok_or_else(|| invalid_predicate("A correlated nearest read's left side has no answer"))?;
     let mut page = nearest_left_page(&mut answer)?;
     let resume = nearest_resume(&binding, cut, page.resume.take());
     bytes.ranked(&page.footprint, None, page.meta.as_ref());
     bytes.join(resume.as_ref());
+    check_join_bytes(&bytes, max_page_bytes)?;
     let mut pages = Vec::with_capacity(page.rows.len());
     let mut kept = Vec::with_capacity(page.rows.len());
     for ((row, origin), score) in page.rows {
@@ -1474,7 +1488,7 @@ async fn nearest_answer<S: SectionSource>(
         kept.push(((projected, origin), score));
         let side = if let Some(probe) = probe {
             join_side(
-                captured, admission, definitions, &probe, cut, scope, erasures, incarnation, clock, report, bytes.remaining(), max_page_bytes, &mut parts,
+                captured, admission, definitions, &probe, cut, scope, erasures, incarnation, clock, bytes.remaining(), max_page_bytes, parts,
             ).await?.map(|answer| answer.answer)
         } else {
             Some(Answer::Ranked(RankedPage { rows: Vec::new(), resume: None, footprint: (&right.predicate).into(), meta: None }))
@@ -1485,8 +1499,7 @@ async fn nearest_answer<S: SectionSource>(
     answer.answer = Answer::Joined { left: page, right: pages, right_def: Box::new(right_def.clone()), resume };
     answer.section_footprint = None;
     answer.row_erasure = None;
-    let work = join_work(clock.is_some(), parts, &answer.answer);
-    Ok(ReadResult { answers: vec![answer], fuse_inputs: BTreeMap::new(), work })
+    Ok(answer)
 }
 
 #[allow(clippy::indexing_slicing, reason = "Each number counts `queries`, and every list it indexes has an entry for each query, as `work` has under a clock; `table_vis` has one for each of `names`.")]

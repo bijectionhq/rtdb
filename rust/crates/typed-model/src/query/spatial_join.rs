@@ -22,13 +22,13 @@
 //! of at most [`NEAREST_PER`] facts. Each right read is complete, so a page
 //! always ends after its last left fact and resumes the left ranking alone.
 
-use rtdb_geometry::{GeometryWork, TierBound};
+use rtdb_geometry::{Coords, GeometryWork, TierBound, predicates::prepared::PreparedGeometry};
 use serde::{Deserialize, Serialize};
 
 use rtdb_value::{coord::Cut, error::Result as ReadResult};
 
 use super::spatial::{
-    Area, MAX_WKB_BYTES, SpatialRelation, geometry_limit, ground_point, of_row, point, prepare_intersects, prepare_near_geometry,
+    MAX_WKB_BYTES, geometry_limit, ground_point, of_row, point, prepare_operand,
 };
 use super::{Nearness, Projection, Query, RankedCursor, Shape, SpatialArea, Staged, answer_admission as admission, check_ranked_cut};
 use crate::{
@@ -150,21 +150,18 @@ fn left_ranking(left: &Shape) -> Option<LeftRanking<'_>> {
 }
 
 fn geometry_origin(wkb: &[u8], radius_m: F64, work: &mut GeometryWork) -> ReadResult<Option<SpatialArea>> {
-    // Use the right probe's work limit here, while we still know the left row.
-    let prepared = prepare_near_geometry(wkb, Some(radius_m), work)
-        .map_err(|detail| rtdb_value::error::Anomaly::from_code(crate::errors::STORED_GEOMETRY, detail))?;
-    if let Area::Distance { origin: None, .. } = prepared { return Ok(None); }
-    if let Area::Distance { centre: Some([lon, lat]), .. } = prepared {
+    let Some(origin) = stored_region(wkb, work)? else { return Ok(None) };
+    if let Coords::Point([lon, lat]) = origin.coords {
         return Ok(Some(SpatialArea::Near { lon: F64(lon), lat: F64(lat), radius_m }));
     }
     Ok(Some(SpatialArea::NearGeometry { wkb: wkb.to_vec(), radius_m: Some(radius_m) }))
 }
 
 /// Prepare the stored operand with the same work allowance as its right probe.
-fn stored_region(wkb: &[u8], relation: SpatialRelation, distance_m: Option<F64>, work: &mut GeometryWork) -> ReadResult<()> {
+fn stored_region(wkb: &[u8], work: &mut GeometryWork) -> ReadResult<Option<PreparedGeometry>> {
     let corrupt = |detail: String| rtdb_value::error::Anomaly::from_code(crate::errors::STORED_GEOMETRY, detail);
     if wkb.len() > MAX_WKB_BYTES { return Err(corrupt("A stored join geometry exceeds the WKB size limit".into())); }
-    prepare_intersects(wkb, relation, distance_m, work).map(drop).map_err(|refusal| {
+    prepare_operand(wkb, work).map_err(|refusal| {
         if refusal.bound.is_some_and(|bound| matches!(bound.kind, TierBound::WorkSteps | TierBound::AllocatedBytes)) {
             geometry_limit(refusal)
         } else {
@@ -190,7 +187,7 @@ impl Query {
     }
 
     /// The right read of one left fact's stored geometry, at most `limit`
-    /// matches from `after`. None when the fact holds no geometry there.
+    /// matches from `after`. None for a missing or empty geometry.
     pub fn join_right(&self, row: &Row, column: &str, after: Option<RankedCursor>, limit: u32) -> ReadResult<Option<Query>> {
         let Shape::SpatialJoin { right, relation, distance_m, .. } = &self.shape else { return Err(super::other_shape()) };
         relation.check_distance(*distance_m).map_err(crate::read::invalid_predicate)?;
@@ -207,8 +204,9 @@ impl Query {
                 ground_point([lon.0, lat.0]).wkb()
             }
             Some(Value::Geometry(wkb)) => {
-                stored_region(wkb, *relation, *distance_m, &mut GeometryWork::default())
-                    .map_err(|refusal| of_row(refusal, row))?;
+                if stored_region(wkb, &mut GeometryWork::default()).map_err(|refusal| of_row(refusal, row))?.is_none() {
+                    return Ok(None);
+                }
                 wkb.clone()
             }
             _ => return Ok(None),
@@ -365,8 +363,13 @@ fn a_stored_origin_that_exhausts_probe_preparation_is_not_a_bad_request() {
     use rtdb_value::error::{IncorrectKind, Kind, LimitKind};
 
     assert!(super::spatial::stored_geometry(&wkb).is_ok());
-    let refused = stored_region(&wkb, SpatialRelation::Intersects, None, &mut GeometryWork::with_limits(0, 0)).unwrap_err();
-    assert!(refused.is(&Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::RowCount))));
-    let refused = geometry_origin(&wkb, F64(10.0), &mut GeometryWork::with_limits(0, 0)).unwrap_err();
-    assert!(refused.code.is(&crate::errors::STORED_GEOMETRY));
+    for (steps, bytes) in [(0, usize::MAX), (usize::MAX, 0)] {
+        let limit = Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::RowCount));
+        let Err(refused) = stored_region(&wkb, &mut GeometryWork::with_limits(steps, bytes)) else {
+            panic!("stored region exceeded its allowance");
+        };
+        assert!(refused.is(&limit));
+        let refused = geometry_origin(&wkb, F64(10.0), &mut GeometryWork::with_limits(steps, bytes)).unwrap_err();
+        assert!(refused.is(&limit));
+    }
 }
