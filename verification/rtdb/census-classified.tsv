@@ -30424,7 +30424,9 @@ rust/crates/served/src/served/ledger/rows.rs	standing	shell	keeps its contract i
 rust/crates/served/src/served/ledger/rows.rs	state	shell	keeps its contract in place: reads the state of a row
 rust/crates/served/src/served/ledger/rows.rs	step	shell	keeps its contract in place: hands each kind of record to its transition
 rust/crates/served/src/served/ledger/tail_end.rs	in_checkpoint	shell	keeps its contract in place: asks tail_end_step::names_served of the segment that a checkpoint names
+rust/crates/served/src/served/ledger/tail_end.rs	in_durable	shell	Maps an empty cut to Unrelated and forwards a checkpoint unchanged to in_checkpoint, which uses names_served.
 rust/crates/served/src/served/ledger/tail_end.rs	in_head	shell	keeps its contract in place: asks tail_end_step::names_served of the segment that a head names, and hands any other head to its predecessor or basis
+rust/crates/served/src/served/ledger/tail_end.rs	in_loss	shell	Projects the checkpoint and its seal bit for loss_source, checks the selected seal with names_served and copies the frontier, end or predecessor roster.
 rust/crates/served/src/served/ledger/tail_end.rs	in_predecessor	shell	keeps its contract in place: asks tail_end_step::names_served of the segment that a predecessor names
 rust/crates/served/src/served/ledger/tail_end.rs	judged	shell	keeps its contract in place: asks tail_end_step::covers of a recorded end and names each other end's settlement
 rust/crates/served/src/served/ledger/tail_end.rs	judged_for	shell	keeps its contract in place: judges the claim of a tail that is not settled

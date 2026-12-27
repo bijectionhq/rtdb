@@ -15,6 +15,7 @@
   "required_functions": {
     "proof::tail_end_step::names_served": "rust/crates/served/src/served/ledger/tail_end/tail_end_step.rs",
     "proof::tail_end_step::covers": "rust/crates/served/src/served/ledger/tail_end/tail_end_step.rs",
+    "proof::tail_end_step::loss_source": "rust/crates/served/src/served/ledger/tail_end/tail_end_step.rs",
     "proof::pool_w38_step::retention": "rust/crates/domain/src/pool/pool_w38_step.rs",
     "proof::pool_w38_step::room": "rust/crates/domain/src/pool/pool_w38_step.rs",
     "proof::due_step::undisposed": "rust/crates/reclaim/src/due/due_step.rs",
@@ -56,6 +57,23 @@
         {
           "file": "rust/crates/served/src/served/ledger/tail_end/tail_end_step.rs",
           "function": "covers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w38_c07_tail_loss_source": {
+      "defect": "Treats a committed checkpoint as a seal of the predecessor.",
+      "mutate": [
+        {
+          "file": "rust/crates/served/src/served/ledger/tail_end/tail_end_step.rs",
+          "find": "        Some((true, cp)) => LossSource::InspectSeal(cp),\n        Some((false, _)) | None => LossSource::Walk,",
+          "replace": "        Some((_, cp)) => LossSource::InspectSeal(cp),\n        None => LossSource::Walk,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/served/src/served/ledger/tail_end/tail_end_step.rs",
+          "function": "loss_source",
           "category": "postcondition not satisfied"
         }
       ]

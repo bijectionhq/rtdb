@@ -138591,6 +138591,7 @@
         "rtdb_served::served::ledger::tail_end::TailEnd::judged_for": "rust/crates/served/src/served/ledger/tail_end.rs",
         "rtdb_served::served::ledger::tail_end::TailSettled::recorded": "rust/crates/served/src/served/ledger/tail_end.rs",
         "rtdb_served::served::ledger::tail_end::tail_end_step::covers": "rust/crates/served/src/served/ledger/tail_end/tail_end_step.rs",
+        "rtdb_served::served::ledger::tail_end::tail_end_step::loss_source": "rust/crates/served/src/served/ledger/tail_end/tail_end_step.rs",
         "rtdb_served::served::ledger::tail_end::tail_end_step::names_served": "rust/crates/served/src/served/ledger/tail_end/tail_end_step.rs",
         "rtdb_served::served::served_step::cancelled": "rust/crates/served/src/served/served_step.rs",
         "rtdb_served::served::served_step::database_bytes": "rust/crates/served/src/served/served_step.rs",
@@ -138705,9 +138706,9 @@
         "w37_c01_tail_in_loss": {
           "function": "rtdb_served::served::ledger::tail_end::TailEnd::in_loss",
           "file": "rust/crates/served/src/served/ledger/tail_end.rs",
-          "find": "return TailEnd::Lost { frontier: durable.through() };",
-          "replace": "return TailEnd::Survives;",
-          "defect": "Keeps every claim above the end that a checkpoint records."
+          "find": "LossSource::Frontier => return TailEnd::Lost { frontier: durable.through() },",
+          "replace": "LossSource::Frontier => return TailEnd::Survives,",
+          "defect": "Keeps every claim on the lost segment, including claims above the durable frontier."
         },
         "w37_c01_tail_in_predecessor": {
           "function": "rtdb_served::served::ledger::tail_end::TailEnd::in_predecessor",
@@ -139170,6 +139171,13 @@
           "find": "pub(super) fn covers(claim: u64, end: u64) -> bool {\n    claim <= end\n",
           "replace": "pub(super) fn covers(claim: u64, end: u64) -> bool {\n    claim < end\n",
           "defect": "Leaves the claim at the very end open."
+        },
+        "w38_c07_tail_loss_source": {
+          "function": "rtdb_served::served::ledger::tail_end::tail_end_step::loss_source",
+          "file": "rust/crates/served/src/served/ledger/tail_end/tail_end_step.rs",
+          "find": "        Some((true, cp)) => LossSource::InspectSeal(cp),\n        Some((false, _)) | None => LossSource::Walk,",
+          "replace": "        Some((_, cp)) => LossSource::InspectSeal(cp),\n        None => LossSource::Walk,",
+          "defect": "Treats a committed checkpoint as a seal of the predecessor."
         },
         "w38_c07_tail_names_served": {
           "function": "rtdb_served::served::ledger::tail_end::tail_end_step::names_served",

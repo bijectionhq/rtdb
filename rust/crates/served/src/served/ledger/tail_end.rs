@@ -7,6 +7,7 @@ use vstd::prelude::*;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod tail_end_step;
+use tail_end_step::LossSource;
 
 /// What a head, or a genesis predecessor on its lineage, says of the segment
 /// a reader served from.
@@ -233,7 +234,6 @@ impl TailEnd {
     /// - Another one, over a `Sealed` checkpoint of `segment`: its recorded end. The lost segment had replaced it, and its
     ///   keepers may all be gone.
     /// - Another one: further back, at the lost segment.
-    #[cfg_attr(not(verus_keep_ghost), allow(clippy::collapsible_if, reason = "The body takes one condition at a time, as its contract does."))]
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires
             forall|h: &SegmentHeader| #[trigger] call_requires(name, (h,)),
@@ -243,16 +243,19 @@ impl TailEnd {
     pub(crate) fn in_loss<N: Fn(&SegmentHeader) -> SegmentId, R: Fn(&Vec<Member>) -> Vec<Member>>(
         segment: SegmentId, durable: &DurablePoint, certificate: &LossCertificate, name: N, roster: R,
     ) -> Self {
-        if tail_end_step::names_served(certificate.segment.0, segment.0) {
-            return TailEnd::Lost { frontier: durable.through() };
-        }
-        if let DurablePoint::Checkpoint(cp) = durable {
-            if matches!(cp.evidence, CheckpointEvidence::Sealed { .. }) {
+        let checkpoint = match durable {
+            DurablePoint::Empty => None,
+            DurablePoint::Checkpoint(cp) => Some((matches!(cp.evidence, CheckpointEvidence::Sealed { .. }), &**cp)),
+        };
+        match tail_end_step::loss_source(certificate.segment.0, segment.0, checkpoint) {
+            LossSource::Frontier => return TailEnd::Lost { frontier: durable.through() },
+            LossSource::InspectSeal(cp) => {
                 let id = name(cp.genesis());
                 if tail_end_step::names_served(id.0, segment.0) {
                     return TailEnd::Through { end: cp.through };
                 }
             }
+            LossSource::Walk => {}
         }
         TailEnd::Before { segment: certificate.segment, members: roster(&certificate.members) }
     }
