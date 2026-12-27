@@ -74,6 +74,125 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "accept_earlier_position": {
+      "defect": "Accepts an earlier grant and rejects a later grant.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-engine/src/judge/mutation_policy.rs",
+          "find": "granted < next",
+          "replace": "granted > next"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-engine/src/judge/mutation_policy.rs",
+          "function": "regresses_position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ignore_placement_mode": {
+      "defect": "Permits a system definition without placement by place.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-engine/src/judge/mutation_policy.rs",
+          "find": "exact && by_place && !staged_or_partial",
+          "replace": "exact && !staged_or_partial"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-engine/src/judge/mutation_policy.rs",
+          "function": "system_definition",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "skip_erase_append": {
+      "defect": "Validates an erase-only mutation without an append.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-engine/src/judge/mutation_policy.rs",
+          "find": "cancelled == 0 && erasures == 0",
+          "replace": "cancelled == 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-engine/src/judge/mutation_policy.rs",
+          "function": "may_validate_without_append",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "allow_unnamed_series": {
+      "defect": "Allows an unnamed edit of a series.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-engine/src/judge/mutation_policy.rs",
+          "find": "!series || unnamed",
+          "replace": "!series"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-engine/src/judge/mutation_policy.rs",
+          "function": "invalid_series_edit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "allow_zero_delta_id": {
+      "defect": "Accepts zero as a delta identifier.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-engine/src/judge/mutation_policy.rs",
+          "find": "id == 0 || id > maximum",
+          "replace": "id > maximum"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-engine/src/judge/mutation_policy.rs",
+          "function": "invalid_delta_address",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "copy_retention_image": {
+      "defect": "Copies a retention image outside the system table.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-engine/src/judge/mutation_policy.rs",
+          "find": "!retention && !system",
+          "replace": "!system"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-engine/src/judge/mutation_policy.rs",
+          "function": "copyable_image",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "miss_single_split_erase": {
+      "defect": "Overlooks a single erasure in a multipart mutation.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-engine/src/judge/mutation_policy.rs",
+          "find": "in_parts && erasures != 0",
+          "replace": "in_parts && erasures > 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-engine/src/judge/mutation_policy.rs",
+          "function": "splits_erase",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }
