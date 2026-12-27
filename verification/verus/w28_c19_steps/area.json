@@ -1,9 +1,8 @@
 {
-  "summary": "Pure decisions of the successor view, client refusals at the node, disclosure of a fork's attach state, names of row deadlines and signer custody failures.",
+  "summary": "Pure decisions of the successor view, client refusals at the node, names of row deadlines and signer custody failures.",
   "caller_sources": [
     "rust/crates/catalog/src/successors.rs",
     "rust/crates/cell/src/edge/front.rs",
-    "rust/crates/cell/src/head_access/fork_attachable.rs",
     "rust/crates/history/src/row_deadline/role.rs",
     "rust/crates/host/src/due_signing.rs"
   ],
@@ -19,9 +18,6 @@
     "proof::front_step::names_pool": "rust/crates/cell/src/edge/front_step.rs",
     "proof::front_step::required": "rust/crates/cell/src/edge/front_step.rs",
     "proof::front_step::admitted": "rust/crates/cell/src/edge/front_step.rs",
-    "proof::fork_attachable_step::may_look": "rust/crates/cell/src/head_access/fork_attachable_step.rs",
-    "proof::fork_attachable_step::heard_failure": "rust/crates/cell/src/head_access/fork_attachable_step.rs",
-    "proof::fork_attachable_step::hears": "rust/crates/cell/src/head_access/fork_attachable_step.rs",
     "proof::role::role_step::is_digit": "rust/crates/history/src/row_deadline/role_step.rs",
     "proof::role::role_step::is_letter": "rust/crates/history/src/row_deadline/role_step.rs",
     "proof::role::role_step::is_mark": "rust/crates/history/src/row_deadline/role_step.rs",
@@ -30,8 +26,6 @@
     "proof::role::valid_role": "rust/crates/history/src/row_deadline/role.rs",
     "proof::laws::another_pool_learns_no_protocol": "verification/verus/w28_c19_steps/laws.rs",
     "proof::laws::an_admitted_protocol_is_served": "verification/verus/w28_c19_steps/laws.rs",
-    "proof::laws::an_uncovered_caller_hears_nothing": "verification/verus/w28_c19_steps/laws.rs",
-    "proof::laws::a_look_through_the_route_is_answered": "verification/verus/w28_c19_steps/laws.rs",
     "proof::laws::a_role_byte_separates_nothing": "verification/verus/w28_c19_steps/laws.rs",
     "proof::laws::a_told_denial_was_a_denial": "verification/verus/w28_c19_steps/laws.rs"
   },
@@ -100,57 +94,6 @@
         {
           "file": "rust/crates/cell/src/edge/front_step.rs",
           "function": "admitted",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w28_c19_fork_attachable_may_look": {
-      "defect": "Never looks for a fork without a route.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/head_access/fork_attachable_step.rs",
-          "find": "        None => true,\n",
-          "replace": "        None => false,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/head_access/fork_attachable_step.rs",
-          "function": "may_look",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w28_c19_fork_attachable_heard_failure": {
-      "defect": "Hides a failed read from a covered caller.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/head_access/fork_attachable_step.rs",
-          "find": "pub(super) fn heard_failure<E>(covered: bool, failure: E) -> Option<E> {\n    if covered { Some(failure) } else { None }\n",
-          "replace": "pub(super) fn heard_failure<E>(covered: bool, failure: E) -> Option<E> {\n    if covered { None } else { Some(failure) }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/head_access/fork_attachable_step.rs",
-          "function": "heard_failure",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w28_c19_fork_attachable_hears": {
-      "defect": "Tells a caller without a grant that the database was not reserved.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/head_access/fork_attachable_step.rs",
-          "find": "        (false, _) => Heard::Nothing,\n",
-          "replace": "        (false, _) => Heard::NotReserved,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/head_access/fork_attachable_step.rs",
-          "function": "hears",
           "category": "postcondition not satisfied"
         }
       ]

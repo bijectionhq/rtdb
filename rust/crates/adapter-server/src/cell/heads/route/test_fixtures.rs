@@ -98,10 +98,6 @@ pub(super) struct EmptyAdvanceSource {
 
 #[async_trait::async_trait]
 impl rtdb_pool_feed::KeeperAdvanceSource for EmptyAdvanceSource {
-    fn admits_replay_bounds(&self, after: &rtdb_pool_feed::RangeCursor, through: &rtdb_pool_feed::RangeCursor) -> bool {
-        after == through && after.at.as_slice() == 0u64.to_be_bytes().as_slice()
-    }
-
     async fn lookup(
         &self,
         selection: &[rtdb_log::feed_key::FeedInterval],

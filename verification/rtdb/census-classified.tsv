@@ -1182,7 +1182,6 @@ rust/crates/adapter-server/src/cell/heads/route.rs	opened_scope	shell	thin cell-
 rust/crates/adapter-server/src/cell/heads/route.rs	outside_ceiling	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
 rust/crates/adapter-server/src/cell/heads/route.rs	pending_row_dues	shell	passes the call on with its own arguments; open callees: read_pending_row_dues (adapter-server/src/cell/heads/route/row_deadlines.rs)
 rust/crates/adapter-server/src/cell/heads/route.rs	placed_scope	shell	puts each value in the field that names it; open callees: cell (adapter-server/src/data/adapter/publication.rs)
-rust/crates/adapter-server/src/cell/heads/route.rs	pool_head_replay	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
 rust/crates/adapter-server/src/cell/heads/route.rs	reaches_cell	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
 rust/crates/adapter-server/src/cell/heads/route.rs	read_fork_filter_opening	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
 rust/crates/adapter-server/src/cell/heads/route.rs	readable_address	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
@@ -1241,7 +1240,6 @@ rust/crates/adapter-server/src/cell/heads/route/footprint.rs	retained_history_fl
 rust/crates/adapter-server/src/cell/heads/route/footprint.rs	seal	shell	seals with the signer, if one is held
 rust/crates/adapter-server/src/cell/heads/route/footprint.rs	seal_retained	shell	seals with the signer, if one is held
 rust/crates/adapter-server/src/cell/heads/route/footprint.rs	told_bound	shell	gives each bound its wire form and reason
-rust/crates/adapter-server/src/cell/heads/route/fork_attachable.rs	fork_attachable	shell	Renders the attach state returned by HeadAccess, withholding unknown states, then renews the release for the returned pool and birth key
 rust/crates/adapter-server/src/cell/heads/route/owner_counters.rs	counter_archive	shell	opens the owner archive through the installed sealed reader and maps the storage error
 rust/crates/adapter-server/src/cell/heads/route/owner_counters.rs	incomplete	shell	constructs the typed IncompleteHistory refusal for an unreadable wake cursor or binding
 rust/crates/adapter-server/src/cell/heads/route/owner_counters.rs	pending_owner_counter_wakes	shell	Opens and seals archive cursors under counter_reach, counter_writer and counter_resume, then checks the serving epoch and confirm_reader before release
@@ -1318,7 +1316,6 @@ rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs	push	shell	account
 rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs	read_applied	shell	reads the sampled live or replay window, dispatches each selected change and rereads the same window with retry_limit on a byte spill
 rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs	release_directory	shell	assembles directory feed fields and maps keeper results to wire answers
 rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs	release_feed	shell	passes the call on with its own arguments
-rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs	replay_heads	shell	opens the admitted replay, maps replay_end to the intersected loss or encoded remainder and releases the checked reply
 rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs	request_position	shell	checks the prior cell and interval coverage before borrowing the cursor
 rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs	require_reach	shell	projects read evidence and maps pool_reach to the existing refusal kinds
 rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs	row_dues	shell	reads each fired index within due_limit and silence_left, records unread names, clears deadlines and renders the surviving events under their closure
@@ -1569,7 +1566,6 @@ rust/crates/adapter-server/src/cell/service.rs	dispatch_lifecycle_core	shell	Cel
 rust/crates/adapter-server/src/cell/service.rs	dispatch_public_and_watch	shell	Cell gRPC service routing, admission, and transport shell delegating call/dispatch/validation/watch decisions to call_step and service_step
 rust/crates/adapter-server/src/cell/service.rs	feed_position	shell	Cell gRPC service routing, admission, and transport shell delegating call/dispatch/validation/watch decisions to call_step and service_step
 rust/crates/adapter-server/src/cell/service.rs	fired_deadlines	shell	Cell gRPC service routing, admission, and transport shell delegating call/dispatch/validation/watch decisions to call_step and service_step
-rust/crates/adapter-server/src/cell/service.rs	fork_attachable	shell	Cell gRPC service routing, admission, and transport shell delegating call/dispatch/validation/watch decisions to call_step and service_step
 rust/crates/adapter-server/src/cell/service.rs	fork_filter_opening	shell	Cell gRPC service routing, admission, and transport shell delegating call/dispatch/validation/watch decisions to call_step and service_step
 rust/crates/adapter-server/src/cell/service.rs	grant_roots	shell	Cell gRPC service routing, admission, and transport shell delegating call/dispatch/validation/watch decisions to call_step and service_step
 rust/crates/adapter-server/src/cell/service.rs	heads	shell	Cell gRPC service routing, admission, and transport shell delegating call/dispatch/validation/watch decisions to call_step and service_step
@@ -1580,7 +1576,6 @@ rust/crates/adapter-server/src/cell/service.rs	open_watch_subscription	shell	Cel
 rust/crates/adapter-server/src/cell/service.rs	parse_rotation	shell	Cell gRPC service routing, admission, and transport shell delegating call/dispatch/validation/watch decisions to call_step and service_step
 rust/crates/adapter-server/src/cell/service.rs	pending_owner_counter_wakes	shell	Cell gRPC service routing, admission, and transport shell delegating call/dispatch/validation/watch decisions to call_step and service_step
 rust/crates/adapter-server/src/cell/service.rs	pool_envelope	shell	Cell gRPC service routing, admission, and transport shell delegating call/dispatch/validation/watch decisions to call_step and service_step
-rust/crates/adapter-server/src/cell/service.rs	pool_head_replay	shell	Cell gRPC service routing, admission, and transport shell delegating call/dispatch/validation/watch decisions to call_step and service_step
 rust/crates/adapter-server/src/cell/service.rs	pool_watch	shell	Cell gRPC service routing, admission, and transport shell delegating call/dispatch/validation/watch decisions to call_step and service_step
 rust/crates/adapter-server/src/cell/service.rs	refusal	shell	Cell gRPC service routing, admission, and transport shell delegating call/dispatch/validation/watch decisions to call_step and service_step
 rust/crates/adapter-server/src/cell/service.rs	released	shell	passes the call on with its own arguments; open callees: released_reply (adapter-server/src/protocol/release.rs)
@@ -2468,7 +2463,6 @@ rust/crates/adapter-server/src/verbs.rs	finish_sealed_changes_reply	shell	thin v
 rust/crates/adapter-server/src/verbs.rs	fired_deadlines	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-server/src/verbs.rs	floors_rose	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-server/src/verbs.rs	fork	shell	decodes the fork, renders the authenticated child end separately from a refusal and passes each birth through lifecycle::forked
-rust/crates/adapter-server/src/verbs.rs	fork_attachable	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-server/src/verbs.rs	fork_filter_opening	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-server/src/verbs.rs	grant_roots	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-server/src/verbs.rs	handoff	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
@@ -2480,7 +2474,6 @@ rust/crates/adapter-server/src/verbs.rs	next	shell	thin verb dispatch wrapper de
 rust/crates/adapter-server/src/verbs.rs	pin_feed	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-server/src/verbs.rs	pin_feed_refusal_reason	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-server/src/verbs.rs	pool_envelope	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
-rust/crates/adapter-server/src/verbs.rs	pool_head_replay	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-server/src/verbs.rs	pool_watch	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-server/src/verbs.rs	pool_watch_reply	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-server/src/verbs.rs	raise_floor	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
@@ -4492,7 +4485,6 @@ rust/crates/cell-records/src/records/ended.rs	was_born_with	shell	is_same_digest
 rust/crates/cell-records/src/records/ended.rs	was_ordered_by	shell	is_same_digest of the verified ended_step decides
 rust/crates/cell-records/src/records/fork.rs	attach_start	shell	asks fork_step::attach_start about the phase and attach_end_step::is_own
 rust/crates/cell-records/src/records/fork.rs	attach_step	shell	asks fork_step::attach_step about the phase
-rust/crates/cell-records/src/records/fork.rs	attach_told	shell	asks fork_step::attach_told about the phase
 rust/crates/cell-records/src/records/fork.rs	binding	shell	looks up what an attach bound
 rust/crates/cell-records/src/records/fork.rs	end_attach_as_read	shell	carries out the verdict of attach_end_step::end_move
 rust/crates/cell-records/src/records/fork.rs	end_fork_attach	shell	ends the attach and gives up the placement that it held
@@ -5780,15 +5772,8 @@ rust/crates/cell/src/head_access/footprint.rs	retained_footprint	shell	Collects 
 rust/crates/cell/src/head_access/footprint.rs	root_bytes	shell	Searches the candidate root keys for the first exact object
 rust/crates/cell/src/head_access/footprint.rs	visit	shell	Deduplicates keys, reads physical sizes and applies the bounded counting rules
 rust/crates/cell/src/head_access/footprint.rs	walk	shell	Streams the reachable index before its files and stops at the inventory limit or a failed traversal
-rust/crates/cell/src/head_access/fork_attachable.rs	born_fork	shell	reads the route and the head; may_look, heard_failure and hears of the verified step decide what the caller hears
-rust/crates/cell/src/head_access/fork_attachable.rs	disposed_fork	shell	asks told_end and shows the kept pool of the ended fork
-rust/crates/cell/src/head_access/fork_attachable.rs	fork_admits	shell	Projects the child vote for fork_audience and reads the parent binding only when asked
-rust/crates/cell/src/head_access/fork_attachable.rs	fork_attachable	shell	reads the birth record, disposition and audience in order; fork_admits decides whether the caller is admitted
-rust/crates/cell/src/head_access/fork_attachable.rs	fork_reservation_route	shell	Reads the authorized parent then the child and passes the exact source, birth key and stored pool to reservation_pool
-rust/crates/cell/src/head_access/fork_attachable.rs	route_covered	shell	asks the grant for the pool that the route names
-rust/crates/cell/src/head_access/fork_attachable.rs	settled_head	shell	projects an End for attach_told
-rust/crates/cell/src/head_access/fork_attachable.rs	under_head	shell	names what stands under the head for attach_told
-rust/crates/cell/src/head_access/fork_attachable.rs	unread	shell	returns the error or Unknown as heard_failure answers
+rust/crates/cell/src/head_access/fork_reservation.rs	fork_admits	shell	Projects the child vote for fork_audience and reads the parent binding only when asked
+rust/crates/cell/src/head_access/fork_reservation.rs	fork_reservation_route	shell	Reads the authorized parent then the child and passes the exact source, birth key and stored pool to reservation_pool
 rust/crates/cell/src/head_access/listed_deadlines.rs	by_database	shell	Groups listed indices by database in key order.
 rust/crates/cell/src/head_access/listed_deadlines.rs	clear_deadlines	shell	Collects each judgement and restores listed order after obtaining the region.
 rust/crates/cell/src/head_access/listed_deadlines.rs	clear_rows	shell	Filters masked and ended rows before the final family check.
@@ -19987,7 +19972,6 @@ rust/crates/host/src/logging/template.rs	unsupported	shell	puts one error togeth
 rust/crates/host/src/logging/template.rs	uses_counter	shell	looks for a counter among the nodes
 rust/crates/host/src/logging/template.rs	value	shell	gives one field of the event as JSON
 rust/crates/host/src/logging/template.rs	whole_literal	shell	regex_char decides what each character does
-rust/crates/host/src/logkeeper_logs.rs	admits_replay_bounds	shell	checked_replay_bounds decides
 rust/crates/host/src/logkeeper_logs.rs	bound	shell	gives a process without a member certificate the read-only ports alone
 rust/crates/host/src/logkeeper_logs.rs	carry_out	shell	does the one act that the core decided on, and tells how it ended
 rust/crates/host/src/logkeeper_logs.rs	checked_replay_bounds	shell	reads both cursors of a replay and refuses a ceiling of another replay; require_ascending compares them
@@ -27562,7 +27546,6 @@ rust/crates/query-operators/src/spill.rs	reader	shell	thin spill wrapper delegat
 rust/crates/query-operators/src/spill.rs	reader_blocking	shell	thin spill wrapper delegating pure framing, scratch-bound, record-header, and fragment decisions to spill_step
 rust/crates/query-operators/src/spill.rs	reassemble_fragments	shell	thin spill wrapper delegating pure framing, scratch-bound, record-header, and fragment decisions to spill_step
 rust/crates/query-operators/src/spill.rs	reassemble_multi_fragments	shell	thin spill wrapper delegating pure framing, scratch-bound, record-header, and fragment decisions to spill_step
-rust/crates/query-operators/src/spill.rs	replay_fault	shell	thin spill wrapper delegating pure framing, scratch-bound, record-header, and fragment decisions to spill_step
 rust/crates/query-operators/src/spill.rs	retained_bytes	shell	thin spill wrapper delegating pure framing, scratch-bound, record-header, and fragment decisions to spill_step
 rust/crates/query-operators/src/spill.rs	rewind	shell	thin spill wrapper delegating pure framing, scratch-bound, record-header, and fragment decisions to spill_step
 rust/crates/query-operators/src/spill.rs	scratch	shell	thin spill wrapper delegating pure framing, scratch-bound, record-header, and fragment decisions to spill_step

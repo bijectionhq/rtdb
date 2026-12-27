@@ -16,7 +16,7 @@ use rtdb_auth::{AccessTarget, LabelCoverage, Principal, Right, TrustRootLookup};
 use rtdb_cell::head_access::{AdmittedDatabase, Binding, FootprintAudience, ForkFilterReader, ForkOpening, HeadAccess, SealedChangesReader, Served};
 use rtdb_cell_records::records::Pool;
 use rtdb_history::continuation::Continuation;
-use crate::protocol::decode::cell::{DecodedArmedDeadlines, DecodedFeedPosition, DecodedFiredDeadlines, DecodedHeadsRequest, DecodedPoolHeadReplay, DecodedPoolWatch, DecodedRestoreChain, DecodedSealsAfter, DecodedWriterContinuation, HeadQuery};
+use crate::protocol::decode::cell::{DecodedArmedDeadlines, DecodedFeedPosition, DecodedFiredDeadlines, DecodedHeadsRequest, DecodedPoolWatch, DecodedRestoreChain, DecodedSealsAfter, DecodedWriterContinuation, HeadQuery};
 use crate::protocol::decode::data::{CensusQuery, DecodedPendingRowDues, DecodedWakeupDebt, DecodedSealedChanges, DecodedSealedRead, FootprintQuery};
 use rtdb_value::coord::DatabaseId;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
@@ -59,7 +59,6 @@ mod lasting_step;
 mod unjudged;
 mod database_end;
 pub(crate) use database_end::SignedEnd;
-mod fork_attachable;
 mod footprint;
 pub use footprint::FloorsSealer;
 mod route_feed;
@@ -579,11 +578,6 @@ impl BoundHeads {
     pub async fn pool_watch(&self, request: DecodedPoolWatch) -> Reply<(Cleared<proto::PoolWatchPage>, AnswerRelease)> {
         let watch = self.feed_watch()?;
         watch.poll(&self.heads, &self.principal, request).await
-    }
-
-    pub async fn pool_head_replay(&self, request: DecodedPoolHeadReplay) -> Reply<(proto::PoolHeadReplayPage, AnswerRelease)> {
-        let watch = self.feed_watch()?;
-        watch.replay_heads(&self.heads, &self.principal, request).await
     }
 
     pub async fn subscribe_feed(

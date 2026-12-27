@@ -17,7 +17,7 @@
     "proof::told_step::feed_told": "rust/crates/adapter-server/src/cell/heads/route/told_step.rs",
     "proof::laws::what_nobody_knows_is_no_end": "verification/verus/directory_told/laws.rs",
     "proof::laws::a_reader_of_some_rows_gets_no_error": "verification/verus/directory_told/laws.rs",
-    "proof::laws::a_fault_of_the_keepers_is_not_the_callers": "verification/verus/directory_told/laws.rs"
+    "proof::laws::only_corruption_is_lost_history": "verification/verus/directory_told/laws.rs"
   },
   "controls": {
     "a_database_that_nothing_sealed_is_told_as_ended": {
@@ -88,13 +88,13 @@
         }
       ]
     },
-    "a_mistake_of_this_node_is_told_as_the_callers": {
-      "defect": "A request that this node built wrongly is told as a mistake of the caller.",
+    "a_mistake_of_this_node_is_told_as_lost_history": {
+      "defect": "A request that this node built wrongly is told as lost history.",
       "mutate": [
         {
           "file": "rust/crates/adapter-server/src/cell/heads/route/told_step.rs",
           "find": "        FeedFault::Malformed => FeedTold::Internal,",
-          "replace": "        FeedFault::Malformed => FeedTold::InvalidRequest,"
+          "replace": "        FeedFault::Malformed => FeedTold::IncompleteHistory,"
         }
       ],
       "expect": [

@@ -26,7 +26,7 @@ use rtdb_cell_records::seal_history::{HistoryError, HistoryStart, SealHistory};
 mod audience;
 pub use audience::{AdmittedDatabase, FootprintAudience, ForkOpening};
 pub mod ended;
-pub mod fork_attachable;
+mod fork_reservation;
 use ended::{OwnHead, ReadThrough};
 mod remote_idle_beacon;
 pub use remote_idle_beacon::RemoteIdleBeacon;

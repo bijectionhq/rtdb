@@ -4284,7 +4284,6 @@
         "rtdb_adapter_server::cell::heads::route::pool_watch::pool_watch_step::predecessor": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
         "rtdb_adapter_server::cell::heads::route::pool_watch::pool_watch_step::ranges_present": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
         "rtdb_adapter_server::cell::heads::route::pool_watch::pool_watch_step::read_grant": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
-        "rtdb_adapter_server::cell::heads::route::pool_watch::pool_watch_step::replay_end": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
         "rtdb_adapter_server::cell::heads::route::pool_watch::pool_watch_step::resume_allowed": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
         "rtdb_adapter_server::cell::heads::route::pool_watch::pool_watch_step::retry_head": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
         "rtdb_adapter_server::cell::heads::route::pool_watch::pool_watch_step::retry_limit": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
@@ -4648,7 +4647,6 @@
         "rtdb_adapter_server::protocol::decode::order_step::is_inline_seal": "rust/crates/adapter-server/src/protocol/decode/order_step.rs",
         "rtdb_adapter_server::protocol::decode::order_step::pin_order": "rust/crates/adapter-server/src/protocol/decode/order_step.rs",
         "rtdb_adapter_server::protocol::decode::order_step::redemption_fault": "rust/crates/adapter-server/src/protocol/decode/order_step.rs",
-        "rtdb_adapter_server::protocol::decode::order_step::replay_fault": "rust/crates/adapter-server/src/protocol/decode/order_step.rs",
         "rtdb_adapter_server::protocol::decode::order_step::reservation_pair": "rust/crates/adapter-server/src/protocol/decode/order_step.rs",
         "rtdb_adapter_server::protocol::decode::order_step::splits": "rust/crates/adapter-server/src/protocol/decode/order_step.rs",
         "rtdb_adapter_server::protocol::fences::fences_step::digit": "rust/crates/adapter-server/src/protocol/fences_step.rs",
@@ -7316,12 +7314,6 @@
           "file": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
           "find": "    units <= limit\n}",
           "replace": "    units < limit\n}"
-        },
-        "watch_replay_completes_early": {
-          "function": "rtdb_adapter_server::cell::heads::route::pool_watch::pool_watch_step::replay_end",
-          "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
-          "find": "if more { Ok(ReplayEnd::Continue) } else { Ok(ReplayEnd::Complete) }",
-          "replace": "Ok(ReplayEnd::Complete)"
         },
         "watch_retries_without_progress": {
           "function": "rtdb_adapter_server::cell::heads::route::pool_watch::pool_watch_step::retry_limit",
@@ -12594,9 +12586,6 @@
         "rtdb_cell::head_access::footprint::footprint_step::matched_size": "rust/crates/cell/src/head_access/footprint_step.rs",
         "rtdb_cell::head_access::footprint::footprint_step::root_position": "rust/crates/cell/src/head_access/footprint_step.rs",
         "rtdb_cell::head_access::footprint::footprint_step::same_size": "rust/crates/cell/src/head_access/footprint_step.rs",
-        "rtdb_cell::head_access::fork_attachable::step::heard_failure": "rust/crates/cell/src/head_access/fork_attachable_step.rs",
-        "rtdb_cell::head_access::fork_attachable::step::hears": "rust/crates/cell/src/head_access/fork_attachable_step.rs",
-        "rtdb_cell::head_access::fork_attachable::step::may_look": "rust/crates/cell/src/head_access/fork_attachable_step.rs",
         "rtdb_cell::head_access::head_access_step::archive_floor_raises": "rust/crates/cell/src/head_access/head_access_step.rs",
         "rtdb_cell::head_access::head_access_step::archive_owner": "rust/crates/cell/src/head_access/head_access_step.rs",
         "rtdb_cell::head_access::head_access_step::counter_owner": "rust/crates/cell/src/head_access/head_access_step.rs",
@@ -19452,24 +19441,6 @@
           "replace": "        Some(_) => None,\n",
           "defect": "Starts the pauses over after each try."
         },
-        "w28_c19_fork_attachable_heard_failure": {
-          "function": "rtdb_cell::head_access::fork_attachable::step::heard_failure",
-          "file": "rust/crates/cell/src/head_access/fork_attachable_step.rs",
-          "find": "pub(super) fn heard_failure<E>(covered: bool, failure: E) -> Option<E> {\n    if covered { Some(failure) } else { None }\n",
-          "replace": "pub(super) fn heard_failure<E>(covered: bool, failure: E) -> Option<E> {\n    if covered { None } else { Some(failure) }\n"
-        },
-        "w28_c19_fork_attachable_hears": {
-          "function": "rtdb_cell::head_access::fork_attachable::step::hears",
-          "file": "rust/crates/cell/src/head_access/fork_attachable_step.rs",
-          "find": "        (false, _) => Heard::Nothing,\n",
-          "replace": "        (false, _) => Heard::NotReserved,\n"
-        },
-        "w28_c19_fork_attachable_may_look": {
-          "function": "rtdb_cell::head_access::fork_attachable::step::may_look",
-          "file": "rust/crates/cell/src/head_access/fork_attachable_step.rs",
-          "find": "        None => true,\n",
-          "replace": "        None => false,\n"
-        },
         "w28_c19_front_admitted": {
           "function": "rtdb_cell::edge::front::front_step::admitted",
           "file": "rust/crates/cell/src/edge/front_step.rs",
@@ -21981,18 +21952,14 @@
         "rtdb_cell_records::records::fork::attach_end_step::next_attempt": "rust/crates/cell-records/src/records/fork/attach_end_step.rs",
         "rtdb_cell_records::records::fork::attach_end_step::withdraws": "rust/crates/cell-records/src/records/fork/attach_end_step.rs",
         "rtdb_cell_records::records::fork_step::a_binding_is_written_once": "rust/crates/cell-records/src/records/fork_step.rs",
-        "rtdb_cell_records::records::fork_step::a_final_answer_stays_final": "rust/crates/cell-records/src/records/fork_step.rs",
         "rtdb_cell_records::records::fork_step::a_given_up_fork_was_never_attached": "rust/crates/cell-records/src/records/fork_step.rs",
         "rtdb_cell_records::records::fork_step::a_lost_fork_is_never_called_spent": "rust/crates/cell-records/src/records/fork_step.rs",
-        "rtdb_cell_records::records::fork_step::a_reader_hears_what_an_attach_would_find": "rust/crates/cell-records/src/records/fork_step.rs",
         "rtdb_cell_records::records::fork_step::an_attach_that_goes_on_is_published_or_ended": "rust/crates/cell-records/src/records/fork_step.rs",
         "rtdb_cell_records::records::fork_step::an_end_is_told_only_where_it_is_recorded": "rust/crates/cell-records/src/records/fork_step.rs",
         "rtdb_cell_records::records::fork_step::an_ended_attach_stays_ended": "rust/crates/cell-records/src/records/fork_step.rs",
-        "rtdb_cell_records::records::fork_step::an_ended_head_is_a_final_answer": "rust/crates/cell-records/src/records/fork_step.rs",
         "rtdb_cell_records::records::fork_step::another_ones_fork_is_told_as_none": "rust/crates/cell-records/src/records/fork_step.rs",
         "rtdb_cell_records::records::fork_step::attach_start": "rust/crates/cell-records/src/records/fork_step.rs",
         "rtdb_cell_records::records::fork_step::attach_step": "rust/crates/cell-records/src/records/fork_step.rs",
-        "rtdb_cell_records::records::fork_step::attach_told": "rust/crates/cell-records/src/records/fork_step.rs",
         "rtdb_cell_records::records::fork_step::fork_audience": "rust/crates/cell-records/src/records/fork_step.rs",
         "rtdb_cell_records::records::fork_step::may_follow": "rust/crates/cell-records/src/records/fork_step.rs",
         "rtdb_cell_records::records::fork_step::never_attached": "rust/crates/cell-records/src/records/fork_step.rs",

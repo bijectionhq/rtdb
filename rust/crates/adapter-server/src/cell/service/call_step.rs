@@ -23,7 +23,6 @@ pub(super) enum CellCall {
     RotateGrantRoot,
     FeedPosition,
     PoolWatch,
-    PoolHeadReplay,
     ArmedDeadlines,
     PendingOwnerCounterWakes,
     FiredDeadlines,
@@ -31,7 +30,6 @@ pub(super) enum CellCall {
     WriterContinuation,
     Route,
     DatabaseEnd,
-    ForkAttachable,
     RouteChanges,
     RouteSnapshot,
     PoolEnvelope,
@@ -94,9 +92,9 @@ pub(super) open spec fn audience(call: CellCall) -> OpenTo {
         CellCall::GrantRoots | CellCall::RotateGrantRoot => OpenTo::Anybody,
         CellCall::PoolEnvelope => OpenTo::AnyCapability,
         CellCall::WatchSession | CellCall::Heads | CellCall::SealsAfter | CellCall::RestoreChain | CellCall::ForkFilterOpening
-        | CellCall::FeedPosition | CellCall::PoolWatch | CellCall::PoolHeadReplay | CellCall::ArmedDeadlines
+        | CellCall::FeedPosition | CellCall::PoolWatch | CellCall::ArmedDeadlines
         | CellCall::PendingOwnerCounterWakes | CellCall::FiredDeadlines | CellCall::ServingScope
-        | CellCall::WriterContinuation | CellCall::Route | CellCall::DatabaseEnd | CellCall::ForkAttachable | CellCall::RouteChanges | CellCall::RouteSnapshot
+        | CellCall::WriterContinuation | CellCall::Route | CellCall::DatabaseEnd | CellCall::RouteChanges | CellCall::RouteSnapshot
         | CellCall::ConfirmScopes => OpenTo::Readers,
         CellCall::Create | CellCall::Drop | CellCall::Fork | CellCall::DiscardFork | CellCall::Attach | CellCall::Restore
         | CellCall::SealTerminal | CellCall::Suspend | CellCall::ReadSuspension | CellCall::ListForks | CellCall::Resume => OpenTo::Lifecycle,
@@ -111,9 +109,9 @@ pub(super) fn open_to(call: CellCall) -> OpenTo {
         CellCall::GrantRoots | CellCall::RotateGrantRoot => OpenTo::Anybody,
         CellCall::PoolEnvelope => OpenTo::AnyCapability,
         CellCall::WatchSession | CellCall::Heads | CellCall::SealsAfter | CellCall::RestoreChain | CellCall::ForkFilterOpening
-        | CellCall::FeedPosition | CellCall::PoolWatch | CellCall::PoolHeadReplay | CellCall::ArmedDeadlines
+        | CellCall::FeedPosition | CellCall::PoolWatch | CellCall::ArmedDeadlines
         | CellCall::PendingOwnerCounterWakes | CellCall::FiredDeadlines | CellCall::ServingScope
-        | CellCall::WriterContinuation | CellCall::Route | CellCall::DatabaseEnd | CellCall::ForkAttachable | CellCall::RouteChanges | CellCall::RouteSnapshot
+        | CellCall::WriterContinuation | CellCall::Route | CellCall::DatabaseEnd | CellCall::RouteChanges | CellCall::RouteSnapshot
         | CellCall::ConfirmScopes => OpenTo::Readers,
         CellCall::Create | CellCall::Drop | CellCall::Fork | CellCall::DiscardFork | CellCall::Attach | CellCall::Restore
         | CellCall::SealTerminal | CellCall::Suspend | CellCall::ReadSuspension | CellCall::ListForks | CellCall::Resume => OpenTo::Lifecycle,

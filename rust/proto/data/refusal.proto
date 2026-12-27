@@ -19,8 +19,8 @@ enum PinClass {
 }
 
 message Refusal {
-  reserved 96, 111;
-  reserved "invalid_reservation_descriptor", "escrow_denied";
+  reserved 55, 96, 111;
+  reserved "pool_head_replay_history_lost", "invalid_reservation_descriptor", "escrow_denied";
   reserved 125 to 128, 130 to 133;
   reserved "slice_coordinate_malformed", "iid_collision", "shard_moved", "tenancy_cut",
       "tenancy_tenure", "tenancy_unseated", "tenancy_claim_missing", "tenancy_claim_outside";
@@ -79,8 +79,6 @@ message Refusal {
     optional double expected_calibration_bound = 1;
   }
 
-  reserved 55;
-  reserved "pool_head_replay_history_lost";
   // The key's decision was recorded at position, and its answer was since erased
   // or undone by a restore. A Submit answers AnswerErased instead;
   // a lookup by key gets this. It is final for the key: no retry gets the answer

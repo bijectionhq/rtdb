@@ -1666,7 +1666,7 @@ This section records how release is gated, the endgame in which every release sp
     `ListFenceEnrollments` reports disposal observed at database heads, so it revalidates the principal and releases the listing under the same stable actor that selected the lineage.
   - `ArmedDeadlines` and `FiredDeadlines` check the admitted pool and every disclosed database birth again after selection.
     Even an empty page needs a directory release.
-    `FeedPosition`, `PoolWatch` and `PoolHeadReplay` release the selected intervals after observation.
+    `FeedPosition` and `PoolWatch` release the selected intervals after observation.
   - `DatabaseRoute` releases the confirmed route under the capability's destination ceiling and birth coverage or the configured whole read.
     `RouteChanges` and `RouteSnapshot` require a fresh whole-cell journal permit, including for a cursor floor.
   - `RetainedFloor`, `RestorableFloors`, `RetainedFootprint` and `LogicalCensus` from the exact footprint permit or the configured grant on the bound name that `FootprintGrant::release` obtains after each observation.

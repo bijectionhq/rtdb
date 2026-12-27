@@ -1,6 +1,6 @@
 //! The passive tonic gRPC service `rtdb.cell.v1.Cell` (Pass N §3.3): the cell's lifecycle actions, its directory
-//! reads (heads, seals after a cut, restore chains, fork-filter openings, grant roots, the pool feed's position, poll
-//! and head replay, serving scopes) and the watch session that carries database subscriptions and the pool feed,
+//! reads (heads, seals after a cut, restore chains, fork-filter openings, grant roots, the pool feed's position and
+//! poll, serving scopes) and the watch session that carries database subscriptions and the pool feed,
 //! served on the pool's one HTTP/2 listener behind the shared admission ([`rtdb_grpc::admission`]).
 //!
 //! Each RPC decodes its typed request, binds the cell route it drives to the admitted principal (and, for a directory
@@ -105,7 +105,6 @@ const CELL_CALLS: &[(&str, CellCall)] = &[
     (cell_paths::ROTATE_GRANT_ROOT, CellCall::RotateGrantRoot),
     (cell_paths::FEED_POSITION, CellCall::FeedPosition),
     (cell_paths::POOL_WATCH, CellCall::PoolWatch),
-    (cell_paths::POOL_HEAD_REPLAY, CellCall::PoolHeadReplay),
     (cell_paths::ARMED_DEADLINES, CellCall::ArmedDeadlines),
     (cell_paths::PENDING_OWNER_COUNTER_WAKES, CellCall::PendingOwnerCounterWakes),
     (cell_paths::FIRED_DEADLINES, CellCall::FiredDeadlines),
@@ -113,7 +112,6 @@ const CELL_CALLS: &[(&str, CellCall)] = &[
     (cell_paths::WRITER_CONTINUATION, CellCall::WriterContinuation),
     (cell_paths::ROUTE, CellCall::Route),
     (cell_paths::DATABASE_END, CellCall::DatabaseEnd),
-    (cell_paths::FORK_ATTACHABLE, CellCall::ForkAttachable),
     (cell_paths::ROUTE_CHANGES, CellCall::RouteChanges),
     (cell_paths::ROUTE_SNAPSHOT, CellCall::RouteSnapshot),
     (cell_paths::POOL_ENVELOPE, CellCall::PoolEnvelope),
@@ -141,30 +139,28 @@ const CELL_CALL_ORDINALS: &[(CellCall, u8)] = &[
     (CellCall::ForkFilterOpening, 6),
     (CellCall::FeedPosition, 7),
     (CellCall::PoolWatch, 8),
-    (CellCall::PoolHeadReplay, 9),
-    (CellCall::ArmedDeadlines, 10),
-    (CellCall::PendingOwnerCounterWakes, 11),
-    (CellCall::FiredDeadlines, 12),
-    (CellCall::ServingScope, 13),
-    (CellCall::WriterContinuation, 14),
-    (CellCall::ConfirmScopes, 15),
-    (CellCall::Route, 16),
-    (CellCall::DatabaseEnd, 17),
-    (CellCall::ForkAttachable, 18),
-    (CellCall::RouteChanges, 19),
-    (CellCall::RouteSnapshot, 20),
-    (CellCall::PoolEnvelope, 21),
-    (CellCall::Create, 22),
-    (CellCall::Drop, 23),
-    (CellCall::Fork, 24),
-    (CellCall::DiscardFork, 25),
-    (CellCall::Attach, 26),
-    (CellCall::Restore, 27),
-    (CellCall::SealTerminal, 28),
-    (CellCall::Suspend, 29),
-    (CellCall::ReadSuspension, 30),
-    (CellCall::ListForks, 31),
-    (CellCall::Resume, 32),
+    (CellCall::ArmedDeadlines, 9),
+    (CellCall::PendingOwnerCounterWakes, 10),
+    (CellCall::FiredDeadlines, 11),
+    (CellCall::ServingScope, 12),
+    (CellCall::WriterContinuation, 13),
+    (CellCall::ConfirmScopes, 14),
+    (CellCall::Route, 15),
+    (CellCall::DatabaseEnd, 16),
+    (CellCall::RouteChanges, 17),
+    (CellCall::RouteSnapshot, 18),
+    (CellCall::PoolEnvelope, 19),
+    (CellCall::Create, 20),
+    (CellCall::Drop, 21),
+    (CellCall::Fork, 22),
+    (CellCall::DiscardFork, 23),
+    (CellCall::Attach, 24),
+    (CellCall::Restore, 25),
+    (CellCall::SealTerminal, 26),
+    (CellCall::Suspend, 27),
+    (CellCall::ReadSuspension, 28),
+    (CellCall::ListForks, 29),
+    (CellCall::Resume, 30),
 ];
 
 fn lookup_cell_call(path: &str) -> Option<CellCall> {
@@ -174,7 +170,7 @@ fn lookup_cell_call(path: &str) -> Option<CellCall> {
 fn cell_call_ordinal(call: CellCall) -> u8 {
     match CELL_CALL_ORDINALS.iter().find(|&&(known, _)| known == call) {
         Some(&(_, ordinal)) => ordinal,
-        None => 34,
+        None => 31,
     }
 }
 
@@ -331,16 +327,6 @@ impl CellService {
         self.released(run(&admitted, verbs::pool_watch(&backend, body), RefusalEffect::NotApplied).await??)
     }
 
-    /// One page of a replay of the pool's retained head transitions.
-    async fn pool_head_replay(&self, request: Request<proto::PoolHeadReplayRequest>) -> Result<Response<proto::PoolHeadReplayReply>, Status> {
-        let admitted = Admitted::of(&request)?;
-        capability_admits(&admitted, CellCall::PoolHeadReplay)?;
-        let body = request.into_inner();
-        let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
-        let backend = self.directory(&admitted, body.writer_epoch)?;
-        self.released(run(&admitted, verbs::pool_head_replay(&backend, body), RefusalEffect::NotApplied).await??)
-    }
-
     /// One page of the pool's armed row deadlines.
     async fn armed_deadlines(&self, request: Request<proto::ArmedDeadlinesRequest>) -> Result<Response<proto::ArmedDeadlinesReply>, Status> {
         let admitted = Admitted::of(&request)?;
@@ -423,16 +409,6 @@ impl CellService {
         let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
         let backend = self.directory(&admitted, None)?;
         self.released(run(&admitted, verbs::database_end(&backend, body), RefusalEffect::NotApplied).await??)
-    }
-
-    /// Whether a reserved fork can still be attached. It changes nothing.
-    async fn fork_attachable(&self, request: Request<proto::ForkAttachableRequest>) -> Result<Response<proto::ForkAttachableReply>, Status> {
-        let admitted = Admitted::of(&request)?;
-        capability_admits(&admitted, CellCall::ForkAttachable)?;
-        let body = request.into_inner();
-        let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
-        let backend = self.directory(&admitted, None)?;
-        self.released(run(&admitted, verbs::fork_attachable(&backend, body), RefusalEffect::NotApplied).await??)
     }
 
     /// The serving pool's limits and headroom, under any capability of the cell; bound to no writer epoch.
@@ -712,7 +688,6 @@ fn dispatch_directory_core(service: CellService, call: CellCall, request: http::
         CellCall::ForkFilterOpening => unary_route!(service, request, fork_filter_opening, proto::ForkFilterOpeningRequest, proto::ForkFilterOpeningReply),
         CellCall::FeedPosition => unary_route!(service, request, feed_position, proto::FeedPositionRequest, proto::FeedPositionReply),
         CellCall::PoolWatch => unary_route!(service, request, pool_watch, proto::PoolWatchRequest, proto::PoolWatchReply),
-        CellCall::PoolHeadReplay => unary_route!(service, request, pool_head_replay, proto::PoolHeadReplayRequest, proto::PoolHeadReplayReply),
         _ => Box::pin(async move { Ok(unimplemented()) }),
     }
 }
@@ -733,7 +708,6 @@ fn dispatch_directory_routing(service: CellService, call: CellCall, request: htt
     match call {
         CellCall::Route => unary_route!(service, request, database_route, proto::RouteRequest, proto::RouteReply),
         CellCall::DatabaseEnd => unary_route!(service, request, database_end, proto::DatabaseEndRequest, proto::DatabaseEndReply),
-        CellCall::ForkAttachable => unary_route!(service, request, fork_attachable, proto::ForkAttachableRequest, proto::ForkAttachableReply),
         CellCall::RouteChanges => unary_route!(service, request, route_changes, proto::RouteChangesRequest, proto::RouteChangesReply),
         CellCall::RouteSnapshot => unary_route!(service, request, route_snapshot, proto::RouteSnapshotRequest, proto::RouteSnapshotReply),
         CellCall::PoolEnvelope => unary_route!(service, request, pool_envelope, proto::PoolEnvelopeRequest, proto::PoolEnvelopeReply),
@@ -768,13 +742,12 @@ fn dispatch_lifecycle_control(service: CellService, call: CellCall, request: htt
 mod tests {
     use super::*;
 
-    const DIRECTORY: [&str; 19] = [
+    const DIRECTORY: [&str; 17] = [
         cell_paths::HEADS, cell_paths::SEALS_AFTER, cell_paths::RESTORE_CHAIN, cell_paths::FORK_FILTER_OPENING,
-        cell_paths::FEED_POSITION, cell_paths::POOL_WATCH, cell_paths::POOL_HEAD_REPLAY,
+        cell_paths::FEED_POSITION, cell_paths::POOL_WATCH,
         cell_paths::ARMED_DEADLINES, cell_paths::PENDING_OWNER_COUNTER_WAKES, cell_paths::FIRED_DEADLINES, cell_paths::SERVING_SCOPE, cell_paths::ROUTE,
         cell_paths::ROUTE_CHANGES, cell_paths::ROUTE_SNAPSHOT, cell_paths::POOL_ENVELOPE,
         cell_paths::CONFIRM_SCOPES, cell_paths::WRITER_CONTINUATION, cell_paths::DATABASE_END,
-        cell_paths::FORK_ATTACHABLE,
     ];
     const LIFECYCLE: [&str; 11] = [
         cell_paths::CREATE, cell_paths::DROP, cell_paths::FORK, cell_paths::DISCARD_FORK, cell_paths::ATTACH,

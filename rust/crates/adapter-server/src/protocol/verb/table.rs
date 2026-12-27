@@ -72,7 +72,6 @@ pub enum Verb {
     RotateGrantRoot,
     FeedPosition,
     PoolWatch,
-    PoolHeadReplay,
     ArmedDeadlines,
     PendingOwnerCounterWakes,
     FiredDeadlines,
@@ -80,7 +79,6 @@ pub enum Verb {
     WriterContinuation,
     Route,
     DatabaseEnd,
-    ForkAttachable,
     RetirePool,
     RouteChanges,
     RouteSnapshot,
@@ -147,9 +145,9 @@ pub(crate) fn work(verb: Verb) -> Work {
         | Verb::Capabilities | Verb::ReadCellRecovery | Verb::ReadSurvivingRecoveryCertificate | Verb::GetCellAccount
         | Verb::ListCellAccounts | Verb::ResolveFenceActor | Verb::ReadFenceRebuild | Verb::WatchSession
         | Verb::Heads | Verb::SealsAfter | Verb::RestoreChain | Verb::ForkFilterOpening | Verb::GrantRoots
-        | Verb::FeedPosition | Verb::PoolWatch | Verb::PoolHeadReplay | Verb::ArmedDeadlines
+        | Verb::FeedPosition | Verb::PoolWatch | Verb::ArmedDeadlines
         | Verb::PendingOwnerCounterWakes | Verb::FiredDeadlines | Verb::ServingScope | Verb::WriterContinuation
-        | Verb::Route | Verb::DatabaseEnd | Verb::ForkAttachable | Verb::RouteChanges | Verb::RouteSnapshot | Verb::PoolEnvelope | Verb::ConfirmScopes
+        | Verb::Route | Verb::DatabaseEnd | Verb::RouteChanges | Verb::RouteSnapshot | Verb::PoolEnvelope | Verb::ConfirmScopes
         | Verb::ReadSuspension | Verb::ListForks | Verb::ReadGrantRoots => Work::Reads,
     }
 }

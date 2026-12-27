@@ -31,26 +31,6 @@ pub(super) enum Applied {
     PageFull,
 }
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) enum ReplayEnd {
-    Continue,
-    Complete,
-}
-
-/// A lost range takes precedence even over a page at the replay ceiling.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == match gap {
-        Some(lost) => Err(lost),
-        None => Ok(if more { ReplayEnd::Continue } else { ReplayEnd::Complete }),
-    },
-))]
-pub(super) fn replay_end<G>(gap: Option<G>, more: bool) -> Result<ReplayEnd, G> {
-    if let Some(lost) = gap { return Err(lost); }
-    if more { Ok(ReplayEnd::Continue) } else { Ok(ReplayEnd::Complete) }
-}
-
 /// The first item fits or is refused. A spill can only follow a nonempty prefix.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures (out is Some) <==> (0 < index < limit),
@@ -433,12 +413,7 @@ mod tests {
     }
 
     #[test]
-    fn replay_refuses_a_gap_even_at_the_ceiling_and_only_retries_a_strict_prefix() {
-        for more in [false, true] {
-            assert_eq!(replay_end(Some(42), more), Err(42));
-        }
-        assert_eq!(replay_end(None::<u8>, true), Ok(ReplayEnd::Continue));
-        assert_eq!(replay_end(None::<u8>, false), Ok(ReplayEnd::Complete));
+    fn a_full_page_only_retries_a_strict_prefix() {
         assert_eq!(retry_limit(0, 64), None);
         assert_eq!(retry_limit(64, 64), None);
         assert_eq!(retry_limit(63, 64), Some(63));

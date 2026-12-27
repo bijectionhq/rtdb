@@ -76,7 +76,6 @@ pub mod cell_paths {
     pub const ROTATE_GRANT_ROOT: &str = "/rtdb.cell.v1.Cell/RotateGrantRoot";
     pub const FEED_POSITION: &str = "/rtdb.cell.v1.Cell/FeedPosition";
     pub const POOL_WATCH: &str = "/rtdb.cell.v1.Cell/PoolWatch";
-    pub const POOL_HEAD_REPLAY: &str = "/rtdb.cell.v1.Cell/PoolHeadReplay";
     pub const ARMED_DEADLINES: &str = "/rtdb.cell.v1.Cell/ArmedDeadlines";
     pub const PENDING_OWNER_COUNTER_WAKES: &str = "/rtdb.cell.v1.Cell/PendingOwnerCounterWakes";
     pub const FIRED_DEADLINES: &str = "/rtdb.cell.v1.Cell/FiredDeadlines";
@@ -84,7 +83,6 @@ pub mod cell_paths {
     pub const WRITER_CONTINUATION: &str = "/rtdb.cell.v1.Cell/WriterContinuation";
     pub const ROUTE: &str = "/rtdb.cell.v1.Cell/Route";
     pub const DATABASE_END: &str = "/rtdb.cell.v1.Cell/DatabaseEnd";
-    pub const FORK_ATTACHABLE: &str = "/rtdb.cell.v1.Cell/ForkAttachable";
     pub const ROUTE_CHANGES: &str = "/rtdb.cell.v1.Cell/RouteChanges";
     pub const ROUTE_SNAPSHOT: &str = "/rtdb.cell.v1.Cell/RouteSnapshot";
     pub const POOL_ENVELOPE: &str = "/rtdb.cell.v1.Cell/PoolEnvelope";
@@ -383,7 +381,6 @@ where
         /// One poll of the pool feed.
         pool_watch, cell_paths::POOL_WATCH, cell::PoolWatchRequest, cell::PoolWatchReply
     );
-    unary!(pool_head_replay, cell_paths::POOL_HEAD_REPLAY, cell::PoolHeadReplayRequest, cell::PoolHeadReplayReply);
     unary!(
         /// One page of the pool's armed row deadlines by due time and row selection.
         armed_deadlines, cell_paths::ARMED_DEADLINES, cell::ArmedDeadlinesRequest, cell::ArmedDeadlinesReply
@@ -407,10 +404,6 @@ where
         /// What the pool that answers states of how a database ended. Check it with
         /// [`crate::evidence::database_end::verify_end_stated_by_pool`]. It is no permission to delete.
         database_end, cell_paths::DATABASE_END, cell::DatabaseEndRequest, cell::DatabaseEndReply
-    );
-    unary!(
-        /// Whether a reserved fork can still be attached. `ATTACHABLE` held when it was read and reserves nothing.
-        fork_attachable, cell_paths::FORK_ATTACHABLE, cell::ForkAttachableRequest, cell::ForkAttachableReply
     );
     unary!(
         /// One pool's route changes after an exclusive pool-local cursor, under Read on the cell.
@@ -582,14 +575,12 @@ mod tests {
         client.rotate_grant_root(cell::RotateGrantRootRequest::default()).await.unwrap_err();
         client.feed_position(cell::FeedPositionRequest::default()).await.unwrap_err();
         client.pool_watch(cell::PoolWatchRequest::default()).await.unwrap_err();
-        client.pool_head_replay(cell::PoolHeadReplayRequest::default()).await.unwrap_err();
         client.armed_deadlines(cell::ArmedDeadlinesRequest::default()).await.unwrap_err();
         client.fired_deadlines(cell::FiredDeadlinesRequest::default()).await.unwrap_err();
         client.serving_scope(cell::ServingScopeRequest::default()).await.unwrap_err();
         client.writer_continuation(cell::WriterContinuationRequest::default()).await.unwrap_err();
         client.database_route(cell::RouteRequest::default()).await.unwrap_err();
         client.database_end(cell::DatabaseEndRequest::default()).await.unwrap_err();
-        client.fork_attachable(cell::ForkAttachableRequest::default()).await.unwrap_err();
         client.route_changes(cell::RouteChangesRequest::default()).await.unwrap_err();
         client.route_snapshot(cell::RouteSnapshotRequest::default()).await.unwrap_err();
         client.pool_envelope(cell::PoolEnvelopeRequest::default()).await.unwrap_err();
@@ -609,7 +600,7 @@ mod tests {
             cell_paths::WATCH_SESSION, cell_paths::HEADS, cell_paths::SEALS_AFTER, cell_paths::RESTORE_CHAIN,
             cell_paths::FORK_FILTER_OPENING, cell_paths::GRANT_ROOTS,
             cell_paths::ROTATE_GRANT_ROOT, cell_paths::FEED_POSITION, cell_paths::POOL_WATCH,
-            cell_paths::POOL_HEAD_REPLAY, cell_paths::ARMED_DEADLINES, cell_paths::FIRED_DEADLINES, cell_paths::SERVING_SCOPE, cell_paths::WRITER_CONTINUATION, cell_paths::ROUTE, cell_paths::DATABASE_END, cell_paths::FORK_ATTACHABLE, cell_paths::ROUTE_CHANGES, cell_paths::ROUTE_SNAPSHOT, cell_paths::POOL_ENVELOPE,  cell_paths::CONFIRM_SCOPES,
+            cell_paths::ARMED_DEADLINES, cell_paths::FIRED_DEADLINES, cell_paths::SERVING_SCOPE, cell_paths::WRITER_CONTINUATION, cell_paths::ROUTE, cell_paths::DATABASE_END, cell_paths::ROUTE_CHANGES, cell_paths::ROUTE_SNAPSHOT, cell_paths::POOL_ENVELOPE,  cell_paths::CONFIRM_SCOPES,
             cell_paths::CREATE,
             cell_paths::DROP, cell_paths::FORK, cell_paths::DISCARD_FORK, cell_paths::ATTACH, cell_paths::RESTORE,
             cell_paths::SEAL_TERMINAL, cell_paths::SUSPEND, cell_paths::READ_SUSPENSION, cell_paths::LIST_FORKS, cell_paths::RESUME,

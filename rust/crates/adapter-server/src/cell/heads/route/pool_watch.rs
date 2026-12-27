@@ -15,7 +15,7 @@ use crate::protocol::{decode::cell::PoolWatchSelection, seal_evidence::decode};
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_pool_feed::{
     Claim, Continuity, FeedChange, FeedChangeKind, FeedEndKind, FeedHorizons, FeedPageEnd, FeedPollError, FeedPosition,
-    HeadSweeps, PoolFeed, PoolFeedVerifier, ResetReason, SealStep, WatchTime,
+    HeadSweeps, PoolFeed, PoolFeedVerifier, SealStep, WatchTime,
 };
 use bijection_effects::{Monotonic, WallClock};
 use rtdb_log::{feed_key::FeedInterval, scoped_head::HeadProjection};
@@ -29,7 +29,7 @@ use rtdb_value::key_range::KeyRange;
 
 use super::{page_step::{Room, room}, reach_step::{PoolHeld, PoolReach, pool_reach}, told_step::{FeedFault, FeedTold, feed_told}};
 use super::*;
-use pool_watch_step::{Applied, ReplayEnd, TerminalFrame};
+use pool_watch_step::{Applied, TerminalFrame};
 
 const PER_SOURCE: usize = 64;
 const CHANGE_BYTES: usize = 4 * 1024 * 1024;
@@ -150,17 +150,12 @@ struct ReadPage {
 /// undelivered change, so a reader resuming from it loses nothing.
 struct AppliedPage {
     changes: PageChanges,
-    /// The position the read started after. Absent for a replay, whose request names it.
+    /// The position the read started after.
     from: Option<FeedPosition>,
     position: FeedPosition,
     continuity: Continuity,
     end: FeedPageEnd,
     horizons: FeedHorizons,
-}
-
-enum FeedWindow<'a> {
-    Live(Option<&'a FeedPosition>),
-    Replay(rtdb_pool_feed::FeedReplay<'a>),
 }
 
 /// Whom changes are applied for, and within which intervals.
@@ -295,111 +290,27 @@ impl PoolWatch {
         Ok((read.closure.over(read.page), release))
     }
 
-    pub(in crate::cell::heads::route) async fn replay_heads(
-        &self,
-        node: &NodeHeads,
-        principal: &Principal,
-        request: DecodedPoolHeadReplay,
-    ) -> Reply<(proto::PoolHeadReplayPage, AnswerRelease)> {
-        let range = request.interval;
-        let ranges = std::slice::from_ref(&range);
-        let target_ranges = key_ranges(ranges)?;
-        let capability = self.admit(node, principal, request.pool.as_str(), AccessTarget::Feed(&target_ranges))?;
-        let cell = node.access.cell();
-        if request.cell.as_str() != cell {
-            return Err(Reason::Forbidden(Empty {}));
-        }
-        let feed = node
-            .access
-            .pool_feed(&self.pool)
-            .ok_or(Reason::Unavailable(Empty {}))?;
-        let verifier = node
-            .access
-            .feed_verifier(&self.pool).await
-            .map_err(|error| refusal(&error))?
-            .ok_or(Reason::Unavailable(Empty {}))?;
-        let replay = rtdb_pool_feed::FeedReplay {
-            after: &request.after_position,
-            continuation: request.resume.as_ref(),
-            through: &request.through_position,
-        };
-        let cursors = DatabaseCursors::new();
-        let read = FeedRead {
-            feed,
-            reader: FeedReader { node, principal, capability: &capability, verifier: &verifier, ranges },
-            database: None,
-            cursors: &cursors,
-        };
-        let page = self.read_applied(&read, FeedWindow::Replay(replay)).await?;
-        let gap = match &page.continuity {
-            Continuity::Continuous => None,
-            Continuity::Reset { reason: ResetReason::Gap { range: lost, .. } } => Some(lost),
-        };
-        let end = match pool_watch_step::replay_end(gap, page.end == FeedPageEnd::More) {
-            Ok(end) => end,
-            Err(lost) => {
-                lost.interval.intersect(&range).ok_or_else(incomplete)?;
-                return Err(expired());
-            }
-        };
-        let encoded = Bytes::from(page.position.encode().map_err(|error| refusal(&error))?);
-        let remainder = match end {
-            ReplayEnd::Continue => proto::pool_head_replay_page::Remainder::Continuation(encoded.clone()),
-            ReplayEnd::Complete => proto::pool_head_replay_page::Remainder::Complete(Empty {}),
-        };
-        let selection = proto::FeedKeyInterval { start: range.start.into(), end: range.end.map(Into::into) };
-        let position = proto::PoolWatchPosition {
-            cell: cell.into(),
-            pool: self.pool.clone(),
-            intervals: vec![selection.clone()],
-            root_set_version: self.roots.versions().cell,
-            feed_position: encoded,
-        };
-        let mut changes = page.changes;
-        let wire_changes = std::mem::take(&mut changes.by_database).into_values().map(|c| c.value).collect();
-        let shard_horizons = wire_horizons(&page.horizons, &HeadSweeps::new());
-        let reply = proto::PoolHeadReplayPage {
-            from: Some(request.after),
-            through: Some(request.through),
-            interval: Some(selection),
-            changes: wire_changes,
-            remainder: Some(remainder),
-            shard_horizons,
-            position: Some(position),
-        };
-        changes.check_transport(prost::encoding::message::encoded_len(1, &reply))?;
-        let release = self.release_feed(node, node.renewed(principal).await?, &target_ranges)?;
-        Ok((reply, release))
-    }
-
     /// Reads one feed page from `start` and applies its changes. A page that fills before its
     /// last change is read again with a smaller limit, so the returned position never passes a
     /// change the page does not carry.
-    async fn read_applied(&self, read: &FeedRead<'_>, window: FeedWindow<'_>) -> Reply<AppliedPage> {
+    async fn read_applied(&self, read: &FeedRead<'_>, start: Option<&FeedPosition>) -> Reply<AppliedPage> {
         let sampled;
-        let window = match window {
-            FeedWindow::Live(start) if pool_feed::sample_tail(start.map(FeedPosition::is_empty)) => {
-                sampled = read.feed.lookup(read.reader.ranges).await.map_err(feed_poll_refusal)?;
-                if !pool_feed::retain_sample(sampled.is_empty()) {
-                    return Ok(AppliedPage {
-                        changes: PageChanges::default(), from: Some(sampled.clone()), position: sampled, continuity: Continuity::Continuous,
-                        end: FeedPageEnd::CaughtUp, horizons: FeedHorizons::new(),
-                    });
-                }
-                FeedWindow::Live(Some(&sampled))
+        let start = if pool_feed::sample_tail(start.map(FeedPosition::is_empty)) {
+            sampled = read.feed.lookup(read.reader.ranges).await.map_err(feed_poll_refusal)?;
+            if !pool_feed::retain_sample(sampled.is_empty()) {
+                return Ok(AppliedPage {
+                    changes: PageChanges::default(), from: Some(sampled.clone()), position: sampled, continuity: Continuity::Continuous,
+                    end: FeedPageEnd::CaughtUp, horizons: FeedHorizons::new(),
+                });
             }
-            opened => opened,
+            Some(&sampled)
+        } else {
+            start
         };
-        let from = match &window {
-            FeedWindow::Live(start) => start.cloned(),
-            FeedWindow::Replay(_) => None,
-        };
+        let from = start.cloned();
         let mut limit = PER_SOURCE;
         loop {
-            let page = match &window {
-                FeedWindow::Live(start) => read.feed.read_page(read.reader.ranges, *start, limit).await,
-                FeedWindow::Replay(replay) => read.feed.read_replay_page(read.reader.ranges, replay, limit).await,
-            }.map_err(feed_poll_refusal)?;
+            let page = read.feed.read_page(read.reader.ranges, start, limit).await.map_err(feed_poll_refusal)?;
             let mut changes = PageChanges::default();
             let mut full_at = None;
             for (index, change) in page.changes.iter().enumerate() {
@@ -469,7 +380,7 @@ impl PoolWatch {
                 database,
                 cursors,
             };
-            let applied = self.read_applied(&read, FeedWindow::Live(prior_pos)).await?;
+            let applied = self.read_applied(&read, prior_pos).await?;
             if let Continuity::Reset { .. } = applied.continuity {
                 return Err(expired());
             }
@@ -1116,7 +1027,6 @@ fn keeper_fault(refused: &rtdb_log::physical::Refusal) -> FeedFault {
 
 fn feed_poll_refusal(error: FeedPollError) -> Reason {
     let (fault, refused) = match error {
-        FeedPollError::InvalidReplaySpan => (FeedFault::Span, None),
         FeedPollError::MalformedFrame { .. } => (FeedFault::Corrupted, None),
         FeedPollError::KeeperRefused(refused) => (keeper_fault(&refused), Some(refused)),
     };
@@ -1126,7 +1036,6 @@ fn feed_poll_refusal(error: FeedPollError) -> Reason {
 /// What the caller of a feed is told of `fault`. `None` tells it the error of the keepers.
 fn feed_reason(fault: FeedFault) -> Option<Reason> {
     Some(match feed_told(fault) {
-        FeedTold::InvalidRequest => Reason::InvalidRequest(Default::default()),
         FeedTold::IncompleteHistory => incomplete(),
         FeedTold::Internal => Reason::Internal(Empty {}),
         FeedTold::Forbidden => Reason::Forbidden(Empty {}),

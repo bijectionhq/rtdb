@@ -7,7 +7,7 @@ use std::time::Duration;
 use logkeeper::{Condition, KeeperSet, Log, LogConfig, MemoryRegisters, Objects};
 use logkeeper::locator::head_key;
 use logkeeper_contract::{
-    DbRef, EMPTY_CHAIN, Ending, FetchedRoot, Head, Lsn, Next, NodeId, Refusal, RootBasis, Scope, chain_base, root_digest,
+    EMPTY_CHAIN, Ending, FetchedRoot, Head, Lsn, Next, NodeId, Refusal, RootBasis, Scope, chain_base, root_digest,
 };
 use logkeeper_testkit::{MemoryKeepers, MemorySegmentKeys};
 use prost::Message as _;
@@ -937,18 +937,6 @@ async fn pool_watch_refuses_a_database_reader_before_any_log_reads() {
     };
     let answer = backend.pool_watch(selection.clone().try_into().unwrap()).await.map(|(page, _)| page.split().0);
     assert_eq!(answer, Err(Reason::Forbidden(Empty {})));
-    let sampled = proto::PoolWatchPosition {
-        cell: "cell".into(), pool: selection.pool.clone(), intervals: selection.intervals.clone(),
-        feed_position: rtdb_pool_feed::FeedPosition::default().encode().unwrap().into(), ..Default::default()
-    };
-    let replay = proto::PoolHeadReplayRequest {
-        pool: selection.pool.clone(),
-        interval: selection.intervals.first().cloned(),
-        after: Some(sampled.clone()),
-        through: Some(sampled),
-        ..Default::default()
-    };
-    assert_eq!(backend.pool_head_replay(replay.try_into().unwrap()).await.map(|(page, _)| page), Err(Reason::Forbidden(Empty {})));
     assert!(matches!(backend.subscribe_feed(selection.try_into().unwrap(), MemoryBudget::new(32 << 20)).await, Err(Reason::Forbidden(_))));
     assert_eq!(fixture.take(), (BTreeMap::new(), BTreeMap::new()));
 }
@@ -1018,19 +1006,6 @@ fn pool_feed_resumes_a_sampled_position_and_reads_on_a_range_signal() {
         pool: "pool".into(), intervals: intervals.clone(),
         writer_epoch: None,
     }.try_into().unwrap()).await.unwrap().0;
-    let replay = proto::PoolHeadReplayRequest {
-        pool: "pool".into(), interval: intervals.first().cloned(), through: Some(position.clone()), ..Default::default()
-    };
-    assert!(DecodedPoolHeadReplay::try_from(replay.clone()).is_err(), "a replay without a start answers nothing, never an empty page");
-    let replay = proto::PoolHeadReplayRequest { after: Some(position.clone()), ..replay };
-    let (empty, release) = backend.pool_head_replay(replay.clone().try_into().unwrap()).await.unwrap();
-    let [window, _] = release.windows() else { panic!("empty replay must carry the selection window and its root freshness") };
-    assert!(window.allowance <= Duration::from_micros(DUE_TICKET_MICROS as u64));
-    assert_eq!(empty.from, replay.after);
-    assert!(empty.changes.is_empty());
-    assert_eq!(empty.remainder, Some(proto::pool_head_replay_page::Remainder::Complete(Empty {})));
-    let outside = proto::FeedKeyInterval { start: Bytes::from_static(b"b"), end: Some(Bytes::from_static(b"c")) };
-    assert!(DecodedPoolHeadReplay::try_from(proto::PoolHeadReplayRequest { interval: Some(outside), ..replay }).is_err());
     let mut subscription = backend.subscribe_feed(proto::PoolWatchRequest {
         owner_counters: false,
         pool: "pool".into(), intervals, position: Some(position), databases: Vec::new(),
@@ -1071,10 +1046,6 @@ async fn pool_feed_repairs_expired_keeper_range_inline_and_reports_refused_gap_a
 
     #[async_trait::async_trait]
     impl KeeperAdvanceSource for RepairSource {
-        fn admits_replay_bounds(&self, after: &RangeCursor, through: &RangeCursor) -> bool {
-            after.range_id == through.range_id && after.at <= through.at
-        }
-
         async fn lookup(&self, _selection: &[rtdb_log::feed_key::FeedInterval]) -> std::result::Result<Vec<RangeRef>, Refusal> {
             Ok(vec![RangeRef {
                 range_id: self.range_id.clone(),
@@ -1518,59 +1489,6 @@ async fn an_armed_deadline_page_says_nothing_of_the_database_of_another_tenant()
             unjudged_databases: Vec::new(), unjudged_databases_count: Some(0), unnamed_entries: Some(0),
         });
     }
-}
-
-#[tokio::test]
-async fn a_reader_of_a_reserved_fork_hears_whether_an_attach_can_still_take_it() {
-    use proto::ForkAttachState as State;
-    use rtdb_cell_records::records::{ForkDisposition, ForkSource};
-    use rtdb_database::attached::TenantAccess;
-    use rtdb_trust::capability::{Coverage, LabelCoverage};
-
-    let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
-    let fixture = Fixture::with_registers(DueStore::new(store.clone()));
-    let issue = route_feed_chains(&fixture, store).await;
-    let open = fixture.bind_with_birth_access("open", 91, Some(TenantAccess::Open)).await;
-    let closed = fixture.bind_with_birth_access("closed", 92, Some(TenantAccess::Hidden)).await;
-    let (cell, pool) = (Cell::new("cell"), Pool::new("pool"));
-    let records = fixture.registers.control_records();
-    let prepared = async |n: u128, parent: Db, born: bool| {
-        let child = Db(Uuid::from_u128(n));
-        let cut = rtdb_value::coord::TerminalCut { position: 0, time_micros: None };
-        let birth = NamedRecord {
-            fork_source: Some(ForkSource { parent, cut }), fork_reservation_pool: Some(pool.clone()),
-            ..NamedRecord::at_birth(None, Some(rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()))
-        };
-        records.create_named(&cell, child, &birth).await.unwrap();
-        if born { fixture.log.birth(&address(child), logkeeper_contract::Birth::empty(address(child).db, empty_root())).await.unwrap(); }
-        child
-    };
-    let ask = async |db: Db, coverage: Coverage, right: Right| {
-        let asked = crate::protocol::decode::cell::DecodedForkAttachable { database: DatabaseId::from(db.0), birth_key: db.0.as_bytes().to_vec() };
-        Arc::clone(&fixture.heads).bind(issue(coverage, RightSet::only(right)), None).fork_attachable(asked).await.map(|(state, _)| state)
-    };
-    let unknown = || Err(Reason::Unauthorized(Default::default()));
-
-    let fork = prepared(93, open, true).await;
-    assert_eq!(ask(fork, Coverage::Cell, Right::Read).await, Ok(State::Attachable));
-    let own = |birth_key: &[u8]| Coverage::Database { id: fork.0.into_bytes(), birth_key: birth_key.to_vec(), labels: LabelCoverage::All };
-    assert_eq!(ask(fork, own(fork.0.as_bytes()), Right::Read).await, Ok(State::Attachable));
-    assert_eq!(ask(fork, own(b"other"), Right::Read).await, unknown());
-    assert_eq!(ask(fork, Coverage::Cell, Right::ReadFootprint).await, unknown());
-    assert_eq!(ask(prepared(94, closed, true).await, Coverage::Cell, Right::Read).await, unknown());
-    assert_eq!(ask(Db(Uuid::from_u128(95)), Coverage::Cell, Right::Read).await, unknown());
-    assert_eq!(ask(prepared(96, open, false).await, Coverage::Cell, Right::Read).await, Err(Reason::Unavailable(Empty {})));
-
-    records.put_fork_disposition(&pool, fork, None, &ForkDisposition::Expired).await.unwrap();
-    assert_eq!(ask(fork, Coverage::Cell, Right::Read).await, Ok(State::Expired));
-
-    let ended = prepared(97, open, true).await;
-    let log = fixture.logs.of(&pool).await.unwrap().database(ended.0);
-    let hot = log.seal(log.head().await.unwrap().version, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap().into_head();
-    log.seal_terminal_at(hot.version, Next::End(Ending::Terminal { expected_end: Lsn(0), memo: Bytes::new() }), Bytes::from_static(b"{}")).await.unwrap();
-    assert_eq!(ask(ended, Coverage::Cell, Right::Read).await, Ok(State::Ended));
-
-    assert_eq!(ask(fixture.create("plain", 98).await, Coverage::Cell, Right::Read).await, Ok(State::NotReserved));
 }
 
 #[tokio::test]
@@ -3336,129 +3254,6 @@ async fn seals_after_refuses_starts_inside_undone_or_retired_history() {
     assert_eq!(route.seals_after(retired_genesis.try_into().unwrap()).await.map(|(page, _)| page), Err(expected_retired));
 }
 
-/// Two keeper ranges over the reader's interval `[a, b)`: `expiring` (`[a, a\x80)`) whose live
-/// reads below `floor` expire, and `steady` (`[a\x80, b)`) that never has an advance.
-struct ScriptedRanges {
-    expiring: rtdb_pool_feed::RangeId,
-    steady: rtdb_pool_feed::RangeId,
-    floor: u64,
-    sampled_tail: std::sync::atomic::AtomicU64,
-    live: std::sync::Mutex<BTreeMap<u64, rtdb_pool_feed::KeeperAdvance>>,
-    replayed: std::sync::Mutex<Option<Vec<rtdb_pool_feed::KeeperAdvance>>>,
-    replays: std::sync::Mutex<Vec<rtdb_pool_feed::RangeCursor>>,
-}
-
-impl ScriptedRanges {
-    fn new(floor: u64) -> Self {
-        let range = |start: &[u8], end: &[u8]| rtdb_pool_feed::RangeId {
-            interval: rtdb_log::feed_key::FeedInterval { start: start.to_vec(), end: Some(end.to_vec()) },
-            birth_view: 3,
-        };
-        Self {
-            expiring: range(b"a", b"a\x80"),
-            steady: range(b"a\x80", b"b"),
-            floor,
-            sampled_tail: std::sync::atomic::AtomicU64::new(1),
-            live: Default::default(),
-            replayed: Default::default(),
-            replays: Default::default(),
-        }
-    }
-
-    fn at(range_id: &rtdb_pool_feed::RangeId, seq: u64) -> rtdb_pool_feed::RangeCursor {
-        rtdb_pool_feed::RangeCursor { range_id: range_id.clone(), at: seq.to_be_bytes().to_vec() }
-    }
-}
-
-#[async_trait::async_trait]
-impl rtdb_pool_feed::KeeperAdvanceSource for ScriptedRanges {
-    fn admits_replay_bounds(&self, after: &rtdb_pool_feed::RangeCursor, through: &rtdb_pool_feed::RangeCursor) -> bool {
-        after.range_id == through.range_id && after.at <= through.at
-    }
-
-    async fn lookup(
-        &self,
-        _selection: &[rtdb_log::feed_key::FeedInterval],
-    ) -> std::result::Result<Vec<rtdb_pool_feed::RangeRef>, Refusal> {
-        Ok([&self.expiring, &self.steady]
-            .into_iter()
-            .map(|range_id| {
-                let seq = if *range_id == self.expiring { self.sampled_tail.load(Ordering::Relaxed) } else { 1 };
-                rtdb_pool_feed::RangeRef { range_id: range_id.clone(), start_cursor: Self::at(range_id, seq) }
-            })
-            .collect())
-    }
-
-    async fn read(
-        &self,
-        cursor: &rtdb_pool_feed::RangeCursor,
-        _limit: usize,
-    ) -> std::result::Result<rtdb_pool_feed::RangePage, rtdb_pool_feed::ReadRangeError> {
-        use rtdb_pool_feed::{RangePage, RangePageEnd, ReadRangeError};
-        let idle = || RangePage { complete_through_us: None, entries: Vec::new(), end: RangePageEnd::More { next_cursor: cursor.clone() } };
-        if cursor.range_id == self.steady {
-            return Ok(idle());
-        }
-        assert_eq!(cursor.range_id, self.expiring);
-        let seq = u64::from_be_bytes(cursor.at.as_slice().try_into().unwrap());
-        if let Some(advance) = self.live.lock().unwrap().get(&seq).cloned() {
-            return Ok(RangePage {
-                complete_through_us: None,
-                entries: vec![advance],
-                end: RangePageEnd::More { next_cursor: Self::at(&self.expiring, seq + 1) },
-            });
-        }
-        if seq < self.floor {
-            return Err(ReadRangeError::CursorExpired { keeper_floor: self.floor.to_be_bytes().to_vec() });
-        }
-        Ok(idle())
-    }
-
-    async fn replay(
-        &self,
-        cursor: &rtdb_pool_feed::RangeCursor,
-        span: &rtdb_pool_feed::ReplaySpan<'_>,
-    ) -> std::result::Result<rtdb_pool_feed::ReplayOutcome, rtdb_pool_feed::ReadRangeError> {
-        use rtdb_pool_feed::{RangePage, RangePageEnd, ReplayGap, ReplayOutcome};
-        assert_eq!(cursor.range_id, self.expiring, "only the expired range is replayed");
-        self.replays.lock().unwrap().push(cursor.clone());
-        let seq = u64::from_be_bytes(cursor.at.as_slice().try_into().unwrap());
-        let ceiling = u64::from_be_bytes(span.to.as_deref().unwrap().try_into().unwrap());
-        assert!(seq < ceiling);
-        if let Some(advance) = self.live.lock().unwrap().get(&seq).cloned() {
-            return Ok(ReplayOutcome::Page {
-                examined: 1,
-                page: RangePage {
-                    entries: vec![advance], complete_through_us: None,
-                    end: RangePageEnd::More { next_cursor: Self::at(&self.expiring, seq + 1) },
-                },
-            });
-        }
-        Ok(match self.replayed.lock().unwrap().clone() {
-            Some(entries) => ReplayOutcome::Page {
-                examined: entries.len(),
-                page: RangePage {
-                    complete_through_us: None,
-                    entries,
-                    end: RangePageEnd::More { next_cursor: Self::at(&self.expiring, ceiling) },
-                },
-            },
-            None => ReplayOutcome::ReplayRefused {
-                gap: ReplayGap { range: cursor.range_id.clone(), from: cursor.at.clone(), to: ceiling.to_be_bytes().to_vec() },
-            },
-        })
-    }
-
-    async fn await_advance(
-        &self,
-        _cursor: &rtdb_pool_feed::RangeCursor,
-        bound: std::time::Duration,
-    ) -> std::result::Result<rtdb_pool_feed::AdvanceWait, rtdb_pool_feed::ReadRangeError> {
-        tokio::time::sleep(bound).await;
-        Ok(rtdb_pool_feed::AdvanceWait::Elapsed)
-    }
-}
-
 /// A capability-chain reader of the feed interval `[a, b)` in `pool`.
 pub(super) async fn feed_range_reader(fixture: &Fixture, store: rtdb_blob::RegisterSpace) -> Arc<Principal> {
     use rtdb_cell_records::grant_roots::GrantRoots;
@@ -3740,198 +3535,6 @@ use rtdb_row_deadlines::{DueTarget, RowDeadlineIndex, RowDeadlineTimer};
     assert_eq!(due.owner, Some(0));
     assert_eq!(due.lineage_id.as_deref(), Some(due.scope.as_ref().unwrap().r#ref.as_ref().unwrap().database_id.as_ref()), "a founder names its own family");
     assert_eq!(last.remainder, Some(Remainder::Complete(Empty {})));
-}
-
-/// The hot advance of `db` whose seal covers `at`.
-async fn hot_advance(
-    fixture: &Fixture,
-    db_address: &DbRef,
-    writer: &dyn logkeeper_contract::Writer,
-    at: u64,
-) -> (rtdb_pool_feed::KeeperAdvance, logkeeper_contract::BatchSeal) {
-    let segment = writer.segment();
-    let seal = writer.committed_seal_holding(Lsn(at)).unwrap();
-    let verifier = fixture.heads.access.feed_verifier("pool").await.unwrap().unwrap();
-    let observed = verifier.current_head(db_address).await.unwrap();
-    let advance = rtdb_pool_feed::KeeperAdvance {
-        db: db_address.clone(),
-        feed_key: segment.genesis.feed_key.clone().into(),
-        head_version: observed.head.version.0,
-        head: observed.head.value.clone(),
-        annex_bytes: observed.head.annex.clone(),
-        standing: Ok(rtdb_pool_feed::FeedStanding::Serving),
-        previous_fired_root: None,
-        source_id: 29,
-        source_seq: at,
-        seal: Some((Arc::new(segment.genesis.clone()), seal)),
-        birth: Ok(None),
-    };
-    (advance, seal)
-}
-
-#[tokio::test]
-async fn pool_head_replay_repairs_only_through_the_sample_then_the_watch_resumes() {
-    use proto::pool_head_replay_page::Remainder;
-    use rtdb_pool_feed::{FeedPosition, PoolFeedVerifier, SealStep};
-
-    let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
-    let source = Arc::new(ScriptedRanges::new(5));
-    let fixture = Fixture::with_advance_source(DueStore::new(store.clone()), None, source.clone());
-    let db = fixture.create("orders", u128::from(b'a') << 120).await;
-    let db_address = address(db);
-    let (hot, writer) = fixture.log.seal(logkeeper_contract::SealEnvelope::new(&db_address, logkeeper_contract::HeadVersion(1), Next::Hot { checkpoint: None, last_allowed: None }))
-        .await.unwrap().into_parts();
-    let segment = hot.value.segment().unwrap();
-    let writer = writer.unwrap();
-    for at in 1_u64..=4 {
-        writer.send(Lsn(at), vec![evidence_record(writer.segment().id, &at.to_be_bytes())]).unwrap().await.unwrap();
-    }
-    let (repaired, repaired_seal) = hot_advance(&fixture, &db_address, writer.as_ref(), 4).await;
-    assert_eq!(repaired_seal.previous_last, Lsn(3));
-    *source.replayed.lock().unwrap() = Some(vec![repaired]);
-
-    let verifier: PoolFeedVerifier = fixture.heads.access.feed_verifier("pool").await.unwrap().unwrap();
-    let observed = verifier.current_head(&db_address).await.unwrap();
-    let database_id = query(db).database_id;
-    let held_seal = writer.committed_seal_holding(Lsn(1)).unwrap();
-    let held = proto::PoolWatchDatabaseCursor {
-        database_id: database_id.clone(),
-        head: Some(super::pool_watch::wire_head(&observed, &db_address, &database_id).unwrap()),
-        committed: Some(proto::Cut { database_id: database_id.clone(), position: Some(1), time_micros: Some(1) }),
-        last: Some(seal_evidence(&segment.genesis, Some(&held_seal), proto::SealKind::Covering)),
-    };
-    let genesis = Arc::new(segment.genesis.clone());
-    let feed_key: Bytes = segment.genesis.feed_key.clone().into();
-    let inside = writer.committed_seal_holding(Lsn(3)).unwrap();
-    assert_eq!(
-        super::pool_watch::seal_step(&verifier, &held, &feed_key, &genesis, &inside).await,
-        Ok(SealStep::Advance),
-        "stop at the exact link even when keeper history already extends beyond the notification",
-    );
-    assert_eq!(
-        super::pool_watch::seal_step(&verifier, &held, &feed_key, &genesis, &repaired_seal).await,
-        Ok(SealStep::Advance),
-        "the hot writer's seal chain verifies from the held seal through the retained segment after keeper replay",
-    );
-
-    let backend = Arc::clone(&fixture.heads).bind(feed_range_reader(&fixture, store).await, None);
-    let interval = proto::FeedKeyInterval { start: Bytes::from_static(b"a"), end: Some(Bytes::from_static(b"b")) };
-    let after = backend.feed_position(proto::FeedPositionRequest {
-        pool: "pool".into(), intervals: vec![interval.clone()], ..Default::default()
-    }.try_into().unwrap()).await.unwrap().0;
-    source.sampled_tail.store(5, Ordering::Relaxed);
-    let through = backend.feed_position(proto::FeedPositionRequest {
-        pool: "pool".into(), intervals: vec![interval.clone()], ..Default::default()
-    }.try_into().unwrap()).await.unwrap().0;
-    writer.send(Lsn(5), vec![evidence_record(writer.segment().id, &5u64.to_be_bytes())]).unwrap().await.unwrap();
-    let (next, next_seal) = hot_advance(&fixture, &db_address, writer.as_ref(), 5).await;
-    source.live.lock().unwrap().insert(5, next);
-    let request = proto::PoolHeadReplayRequest {
-        pool: "pool".into(), interval: Some(interval.clone()), after: Some(after.clone()), through: Some(through.clone()),
-        continuation: None,
-        writer_epoch: None,
-    };
-
-    let equal = backend.pool_head_replay(proto::PoolHeadReplayRequest {
-        after: Some(through.clone()), ..request.clone()
-    }.try_into().unwrap()).await.unwrap().0;
-    assert!(equal.changes.is_empty());
-    assert_eq!(equal.remainder, Some(Remainder::Complete(Empty {})));
-    let inverted = backend.pool_head_replay(proto::PoolHeadReplayRequest {
-        after: Some(through), through: Some(after.clone()), ..request.clone()
-    }.try_into().unwrap()).await.map(|(page, _)| page);
-    assert_eq!(inverted, Err(Reason::InvalidRequest(Default::default())));
-    assert!(source.replays.lock().unwrap().is_empty());
-
-    let page = backend.pool_head_replay(request.clone().try_into().unwrap()).await.unwrap().0;
-    assert_eq!(page.from, request.after);
-    assert_eq!(page.remainder, Some(Remainder::Complete(Empty {})));
-    assert_eq!(*source.replays.lock().unwrap(), vec![ScriptedRanges::at(&source.expiring, 1)]);
-    let [change] = page.changes.as_slice() else { panic!("expected the repaired advance: {:?}", page.changes) };
-    assert_eq!(change.database_id, database_id);
-    assert_eq!(change.committed.as_ref().unwrap().position.unwrap(), 4);
-    let replayed_cursor = change.cursor.clone().unwrap();
-    assert!(decode(replayed_cursor.last.as_ref().unwrap(), None).unwrap().1.unwrap().reseals(&repaired_seal));
-
-    let position = page.position.clone().expect("a replay page carries the repaired position");
-    assert_ne!(position.feed_position, after.feed_position);
-    assert_eq!(position.intervals, vec![interval.clone()]);
-    let repaired_position = FeedPosition::decode(&position.feed_position).unwrap();
-    assert_eq!(
-        repaired_position.cursors,
-        vec![ScriptedRanges::at(&source.expiring, 5), ScriptedRanges::at(&source.steady, 1)],
-        "only the expired range moves; the steady range keeps its cursor",
-    );
-
-    let resumed = backend.pool_watch(proto::PoolWatchRequest {
-        owner_counters: false,
-        pool: "pool".into(), intervals: vec![interval.clone()], position: Some(position.clone()),
-        databases: vec![replayed_cursor], ..Default::default()
-    }.try_into().unwrap()).await.unwrap().0.split().0;
-    assert_eq!(resumed.from_feed_position, position.feed_position);
-    assert_eq!(source.replays.lock().unwrap().len(), 1, "the repaired position needs no second repair");
-    let [change] = resumed.changes.as_slice() else { panic!("expected the next live advance: {:?}", resumed.changes) };
-    assert_eq!(change.committed.as_ref().unwrap().position.unwrap(), 5);
-    let live = change.cursor.as_ref().unwrap().last.as_ref().unwrap();
-    assert!(decode(live, None).unwrap().1.unwrap().reseals(&next_seal));
-    assert_eq!(
-        FeedPosition::decode(&resumed.position.unwrap().feed_position).unwrap().cursors,
-        vec![ScriptedRanges::at(&source.expiring, 6), ScriptedRanges::at(&source.steady, 1)],
-    );
-}
-
-#[tokio::test]
-async fn pool_head_replay_delivers_the_changes_before_a_gap_as_more_then_refuses_only_the_lost_range() {
-    use proto::pool_head_replay_page::Remainder;
-    use rtdb_pool_feed::FeedPosition;
-
-    let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
-    let source = Arc::new(ScriptedRanges::new(5));
-    let fixture = Fixture::with_advance_source(DueStore::new(store.clone()), None, source.clone());
-    let db = fixture.create("orders", u128::from(b'a') << 120).await;
-    let db_address = address(db);
-    let (_, writer) = fixture.log.seal(logkeeper_contract::SealEnvelope::new(&db_address, logkeeper_contract::HeadVersion(1), Next::Hot { checkpoint: None, last_allowed: None }))
-        .await.unwrap().into_parts();
-    let writer = writer.unwrap();
-    writer.send(Lsn(1), vec![evidence_record(writer.segment().id, &1u64.to_be_bytes())]).unwrap().await.unwrap();
-    let (first, first_seal) = hot_advance(&fixture, &db_address, writer.as_ref(), 1).await;
-    source.live.lock().unwrap().insert(1, first);
-
-    let backend = Arc::clone(&fixture.heads).bind(feed_range_reader(&fixture, store).await, None);
-    let interval = proto::FeedKeyInterval { start: Bytes::from_static(b"a"), end: Some(Bytes::from_static(b"b")) };
-    let after = backend.feed_position(proto::FeedPositionRequest {
-        pool: "pool".into(), intervals: vec![interval.clone()], ..Default::default()
-    }.try_into().unwrap()).await.unwrap().0;
-    source.sampled_tail.store(5, Ordering::Relaxed);
-    let through = backend.feed_position(proto::FeedPositionRequest {
-        pool: "pool".into(), intervals: vec![interval.clone()], ..Default::default()
-    }.try_into().unwrap()).await.unwrap().0;
-    let request = proto::PoolHeadReplayRequest {
-        pool: "pool".into(), interval: Some(interval.clone()), after: Some(after), through: Some(through),
-        continuation: None,
-        writer_epoch: None,
-    };
-
-    let page = backend.pool_head_replay(request.clone().try_into().unwrap()).await.unwrap().0;
-    let [change] = page.changes.as_slice() else { panic!("expected the change before the gap: {:?}", page.changes) };
-    assert_eq!(change.committed.as_ref().unwrap().position.unwrap(), 1);
-    assert!(decode(change.cursor.as_ref().unwrap().last.as_ref().unwrap(), None).unwrap().1.unwrap().reseals(&first_seal));
-    let Some(Remainder::Continuation(continuation)) = page.remainder.clone() else {
-        panic!("a page stopped by a gap is never complete: {:?}", page.remainder)
-    };
-    assert_eq!(Some(&continuation), page.position.as_ref().map(|position| &position.feed_position));
-    assert_eq!(
-        FeedPosition::decode(&continuation).unwrap().cursors,
-        vec![ScriptedRanges::at(&source.expiring, 2), ScriptedRanges::at(&source.steady, 1)],
-    );
-
-    let lost = backend.pool_head_replay(proto::PoolHeadReplayRequest { continuation: Some(continuation), ..request }.try_into().unwrap()).await.map(|(page, _)| page);
-    assert_eq!(
-        *source.replays.lock().unwrap(),
-        vec![ScriptedRanges::at(&source.expiring, 1), ScriptedRanges::at(&source.expiring, 2), ScriptedRanges::at(&source.expiring, 2)],
-        "each replay starts at the exact held cursor and never past the gap",
-    );
-    assert_eq!(lost, Err(Reason::CursorExpired(proto::refusal::CursorExpired::default())));
 }
 
 #[tokio::test]

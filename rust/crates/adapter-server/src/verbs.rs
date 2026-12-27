@@ -27,8 +27,8 @@ use futures::{Stream, StreamExt, stream::BoxStream};
 use tonic::Status;
 
 use crate::protocol::decode::cell::{
-    DecodedArmedDeadlines, DecodedAttach, DecodedConfirmScopes, DecodedCreate, DecodedDatabaseEnd, DecodedDirectoryDatabase, DecodedDrop, DecodedForkAttachable,
-    DecodedFeedPosition, DecodedFiredDeadlines, DecodedFork, DecodedForkFilterOpeningRequest, DecodedGrantRoots, DecodedHeadsRequest, DecodedPoolHeadReplay, DecodedPoolWatch,
+    DecodedArmedDeadlines, DecodedAttach, DecodedConfirmScopes, DecodedCreate, DecodedDatabaseEnd, DecodedDirectoryDatabase, DecodedDrop,
+    DecodedFeedPosition, DecodedFiredDeadlines, DecodedFork, DecodedForkFilterOpeningRequest, DecodedGrantRoots, DecodedHeadsRequest, DecodedPoolWatch,
     DecodedListForks, DecodedReadSuspension, DecodedRestore, DecodedRestoreChain, DecodedResume, DecodedRouteChanges, DecodedRouteSnapshot, DecodedSealTerminal, DecodedSealsAfter,
     DecodedSuspend, DecodedWriterContinuation, LifecycleDecodeError,
 };
@@ -1294,23 +1294,6 @@ pub async fn database_route(
     }))
 }
 
-/// Whether a reserved fork can still be attached.
-pub async fn fork_attachable(
-    backend: &BoundHeads,
-    request: proto::ForkAttachableRequest,
-) -> Result<UnaryAnswer<proto::ForkAttachableReply>, Status> {
-    use proto::fork_attachable_reply::Outcome;
-    let asked = DecodedForkAttachable::try_from(request)?;
-    let database_id = Bytes::copy_from_slice(&asked.database.0);
-    Ok(UnaryAnswer::from_unerasable(backend.fork_attachable(asked).await, NoErasable::Directory, |answer| {
-        let outcome = match answer {
-            Ok(state) => Outcome::State(state as i32),
-            Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::ForkAttachable, reason, true)),
-        };
-        proto::ForkAttachableReply { database_id, outcome: Some(outcome) }
-    }))
-}
-
 /// What the pool that answers states of how a database ended.
 pub async fn database_end(
     backend: &BoundHeads,
@@ -1629,20 +1612,6 @@ pub async fn pool_watch(
 ) -> Result<UnaryAnswer<proto::PoolWatchReply>, Status> {
     let decoded = DecodedPoolWatch::try_from(request)?;
     Ok(UnaryAnswer::from_read(backend.pool_watch(decoded).await, pool_watch_reply))
-}
-
-pub async fn pool_head_replay(
-    backend: &BoundHeads, request: proto::PoolHeadReplayRequest,
-) -> Result<UnaryAnswer<proto::PoolHeadReplayReply>, Status> {
-    use proto::pool_head_replay_reply::Outcome;
-    let decoded = DecodedPoolHeadReplay::try_from(request)?;
-    Ok(UnaryAnswer::from_unerasable(backend.pool_head_replay(decoded).await, NoErasable::Directory, |answer| {
-        let outcome = match answer {
-            Ok(page) => Outcome::Page(page),
-            Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::PoolHeadReplay, reason, true)),
-        };
-        proto::PoolHeadReplayReply { outcome: Some(outcome) }
-    }))
 }
 
 /// One page of the pool's armed row deadlines (`rtdb.cell.v1` `ArmedDeadlines`).

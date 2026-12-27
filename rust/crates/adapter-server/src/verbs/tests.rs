@@ -3198,44 +3198,6 @@ fn heads_validation_refuses_the_reserved_retired_head_tag() {
 }
 
 #[test]
-fn pool_head_replay_names_one_interval_and_requires_a_sampled_horizon() {
-    let interval = proto::FeedKeyInterval { start: Bytes::from_static(b"a"), end: Some(Bytes::from_static(b"b")) };
-    let through = proto::PoolWatchPosition {
-        cell: "c".into(), pool: "p".into(), intervals: vec![interval.clone()],
-        feed_position: rtdb_pool_feed::FeedPosition::default().encode().unwrap().into(), ..Default::default()
-    };
-    let after = through.clone();
-    let request = proto::PoolHeadReplayRequest {
-        pool: "p".into(), interval: Some(interval.clone()), after: Some(after.clone()), through: Some(through.clone()),
-        continuation: None, writer_epoch: None,
-    };
-    let decoded = DecodedPoolHeadReplay::try_from(request.clone()).unwrap();
-    assert!(decoded.resume.is_none());
-    assert_eq!(decoded.through, through);
-    assert!(DecodedPoolHeadReplay::try_from(proto::PoolHeadReplayRequest { through: None, ..request.clone() }).is_err());
-    assert!(DecodedPoolHeadReplay::try_from(proto::PoolHeadReplayRequest { after: None, ..request.clone() }).is_err());
-    assert!(DecodedPoolHeadReplay::try_from(proto::PoolHeadReplayRequest {
-        after: None, continuation: Some(through.feed_position.clone()), ..request.clone()
-    }).is_err(), "a continuation stands in for no start");
-    let mut invalid = request.clone();
-    invalid.after.as_mut().unwrap().feed_position.clear();
-    assert!(DecodedPoolHeadReplay::try_from(invalid).is_err(), "nor does a start without a position");
-    let mut invalid = request.clone();
-    invalid.through.as_mut().unwrap().feed_position.clear();
-    assert!(DecodedPoolHeadReplay::try_from(invalid).is_err());
-    let mut invalid = request.clone();
-    invalid.through.as_mut().unwrap().intervals[0].start = Bytes::from_static(b"0");
-    assert!(DecodedPoolHeadReplay::try_from(invalid).is_err());
-    assert!(DecodedPoolHeadReplay::try_from(proto::PoolHeadReplayRequest {
-        continuation: Some(Bytes::from_static(b"not a feed position")), ..request.clone()
-    }).is_err());
-    let continued = DecodedPoolHeadReplay::try_from(proto::PoolHeadReplayRequest {
-        continuation: Some(through.feed_position.clone()), ..request.clone()
-    }).unwrap();
-    assert!(continued.resume.unwrap().is_empty());
-}
-
-#[test]
 fn append_envelope_capability_returns_the_admission_contract() {
     let reply = verbs::capabilities();
     assert_eq!(reply.append_envelope, Some(APPEND_ENVELOPE));

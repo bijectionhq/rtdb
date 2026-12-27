@@ -12,7 +12,7 @@ use vstd::prelude::*;
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const WATCH_REPLY_RESERVE_OVERHEAD: usize = 512;
 
-/// Dispatch group partitioning the 35 `CellCall` RPCs into bounded routing tables.
+/// Dispatch group partitioning the 33 `CellCall` RPCs into bounded routing tables.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
@@ -43,26 +43,26 @@ pub enum WatchFrameDelivery {
     Released,
 }
 
-/// Maps a dense `CellCall` ordinal (`0..35`) to its bounded dispatch group.
+/// Maps a dense `CellCall` ordinal (`0..33`) to its bounded dispatch group.
 #[cfg_attr(verus_keep_ghost, verus_spec(group =>
     ensures
         group is PublicAndWatch <==> ordinal <= 2u8,
-        group is DirectoryCore <==> (ordinal >= 3u8 && ordinal <= 9u8),
-        group is DirectoryControl <==> (ordinal >= 10u8 && ordinal <= 15u8),
-        group is DirectoryRouting <==> (ordinal >= 16u8 && ordinal <= 21u8),
-        group is LifecycleCore <==> (ordinal >= 22u8 && ordinal <= 28u8),
-        group is LifecycleControl <==> ordinal >= 29u8,
+        group is DirectoryCore <==> (ordinal >= 3u8 && ordinal <= 8u8),
+        group is DirectoryControl <==> (ordinal >= 9u8 && ordinal <= 14u8),
+        group is DirectoryRouting <==> (ordinal >= 15u8 && ordinal <= 19u8),
+        group is LifecycleCore <==> (ordinal >= 20u8 && ordinal <= 26u8),
+        group is LifecycleControl <==> ordinal >= 27u8,
 ))]
 pub fn call_dispatch_group(ordinal: u8) -> CellDispatchGroup {
     if ordinal <= 2 {
         CellDispatchGroup::PublicAndWatch
-    } else if ordinal <= 9 {
+    } else if ordinal <= 8 {
         CellDispatchGroup::DirectoryCore
-    } else if ordinal <= 15 {
+    } else if ordinal <= 14 {
         CellDispatchGroup::DirectoryControl
-    } else if ordinal <= 21 {
+    } else if ordinal <= 19 {
         CellDispatchGroup::DirectoryRouting
-    } else if ordinal <= 28 {
+    } else if ordinal <= 26 {
         CellDispatchGroup::LifecycleCore
     } else {
         CellDispatchGroup::LifecycleControl

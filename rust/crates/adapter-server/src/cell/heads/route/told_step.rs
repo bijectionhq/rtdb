@@ -83,8 +83,6 @@ pub(super) fn dues_told(unopened: Unopened, every_row: bool) -> DuesTold {
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum FeedFault {
-    /// The caller asked for a span that the feed cannot replay.
-    Span,
     /// The keepers hold bytes that are not what was written.
     Corrupted,
     /// The keepers refused this node's own request as malformed.
@@ -100,7 +98,6 @@ pub(super) enum FeedFault {
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum FeedTold {
-    InvalidRequest,
     IncompleteHistory,
     Internal,
     Forbidden,
@@ -108,16 +105,14 @@ pub(super) enum FeedTold {
     Error,
 }
 
-/// Only a caller's own mistake is told as one, and lost history is always told as lost.
+/// Lost history is always told as lost, and a request that this node formed wrongly is told as its own fault.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is InvalidRequest <==> fault is Span,
     out is IncompleteHistory <==> fault is Corrupted,
     out is Internal <==> fault is Malformed,
     out is Forbidden <==> fault is NotInScope,
 ))]
 pub(super) fn feed_told(fault: FeedFault) -> FeedTold {
     match fault {
-        FeedFault::Span => FeedTold::InvalidRequest,
         FeedFault::Corrupted => FeedTold::IncompleteHistory,
         FeedFault::Malformed => FeedTold::Internal,
         FeedFault::NotInScope => FeedTold::Forbidden,

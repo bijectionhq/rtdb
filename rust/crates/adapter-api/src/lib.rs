@@ -219,22 +219,6 @@ pub mod cell {
             }
         }
     }
-
-    #[cfg(test)]
-    #[test]
-    fn replay_exposes_no_separate_continuation_message() {
-        use prost::Message;
-        use prost_types::FileDescriptorSet;
-
-        let descriptor = include_bytes!(concat!(env!("OUT_DIR"), "/adapter-descriptor.bin"));
-        let files = FileDescriptorSet::decode(descriptor.as_slice()).unwrap();
-        let messages: Vec<_> = files.file.iter()
-            .filter(|file| file.package() == "rtdb.cell.v1")
-            .flat_map(|file| file.message_type.iter().map(|message| message.name()))
-            .collect();
-        assert!(messages.contains(&"PoolHeadReplayPage"));
-        assert!(!messages.contains(&"PoolHeadReplayContinuation"));
-    }
 }
 
 pub mod maintenance {

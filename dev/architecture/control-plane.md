@@ -1491,22 +1491,13 @@ The statement costs one signature per delivered page.
 It does not prove that the page left nothing out: a keeper range's list of advances is its owner's word, and no quorum signs it.
 A pool that has no signer yet sends pages without a statement, and one whose signer is not open on the node ends the feed as unavailable, to resume from the last position.
 Database subscription cursors fit the encoded Subscribe frame even with maximum credentials and cut fields.
-A first watch or replay change may exceed the change page byte target and settle alone.
+A first watch change may exceed the change page byte target and settle alone.
 A later change that cannot fit remains beyond the settled prefix.
 If the page needs a narrower source read, it keeps the original keeper starting sample.
 If a change itself exceeds the transport ceiling, a definite page-byte refusal names the database, head version and keeper source position of the admitted transition.
 Route snapshots and armed and fired deadline discovery size continuations from their register positions and protobuf metadata.
-An incomplete `PoolHeadReplayPage` copies the opaque `FeedPosition` bytes from its `position` into `continuation`, and a resume request sends those bytes back unchanged.
-The adapter admits the exact replay selection and decodes that continuation once before dispatch.
-Cell reads each admitted retained range only through its sampled ceiling.
-The request names its start, and one without it is refused: an empty complete page says that nothing changed in the span, never that the pool holds no database.
-Equal endpoints complete without a keeper read.
-An inverted comparable span or a nested continuation used as the ceiling is refused before a keeper read.
-The retained path uses the bounded coordinate read and returns no acceptance-time watermark from the live tail.
-It completes only when each range reaches the sampled cursor, and reports a scoped gap where it cannot prove the selected historical transition or a range rollover.
-The sampled topology is Logkeeper's control-stream topology.
 Keyed row feeds open the database's wakeup layout independently and a replaced layout generation gives `LayoutGenerationStale` so the consumer can re-sample.
-R48 gives pool watch and head replay pages a horizon vector keyed by keeper range interval and birth view.
+R48 gives pool watch pages a horizon vector keyed by keeper range interval and birth view.
 The feed samples only ranges intersecting the union of the requested intervals and uses a keeper's inclusive acceptance-time watermark once the delivered cursor has drained that range.
 A selection is complete through the minimum of the certified timestamps across its intersecting ranges.
 An uncovered part of the selection or a relevant range with no timestamp leaves completeness unknown.

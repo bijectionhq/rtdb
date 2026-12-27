@@ -22,9 +22,9 @@ The same rule holds for authority and keys, and their records state what is cut 
 
 ## What is there today
 
-The six gRPC services declare 110 RPCs in `rust/proto/`, counted on 2026-12-27.
-`rtdb.data.v1.Data` has 38, `rtdb.cell.v1.Cell` 33, `rtdb.operator.v1.Operator` 27, `rtdb.v1.Rtdb` 5, `rtdb.admin.v1.Admin` 6 and `rtdb.maintenance.v1.Maintenance` 1.
-The internal `rtdb.peer.v1.PeerPort` has one more, which makes 111.
+The six gRPC services declare 108 RPCs in `rust/proto/`, counted on 2026-12-27.
+`rtdb.data.v1.Data` has 38, `rtdb.cell.v1.Cell` 31, `rtdb.operator.v1.Operator` 27, `rtdb.v1.Rtdb` 5, `rtdb.admin.v1.Admin` 6 and `rtdb.maintenance.v1.Maintenance` 1.
+The internal `rtdb.peer.v1.PeerPort` has one more, which makes 109.
 
 ## The six primitives
 
@@ -68,11 +68,11 @@ No primitive names a pool, a member, a shard or a route.
 | Today | Endgame |
 | --- | --- |
 | `Create`, `Drop`, `Fork`, `DiscardFork`, `Attach`, `Restore`, `SealTerminal`, `Suspend`, `Resume` | Database. |
-| `ReadSuspension`, `ListForks`, `Heads`, `SealsAfter`, `RestoreChain`, `ForkFilterOpening`, `ServingScope`, `ForkAttachable`, `ConfirmScopes`, `WriterContinuation` | Read, over the system table of databases. |
+| `ReadSuspension`, `ListForks`, `Heads`, `SealsAfter`, `RestoreChain`, `ForkFilterOpening`, `ServingScope`, `ConfirmScopes`, `WriterContinuation` | Read, over the system table of databases. |
 | `DatabaseEnd` | Attest. |
 | `WatchSession` | Watch, as its transport. |
 | `ArmedDeadlines`, `FiredDeadlines`, `PendingOwnerCounterWakes` | Read over the table of pending deadlines, then Watch. The caller names databases or a feed-key interval, never a pool. |
-| `PoolWatch`, `PoolHeadReplay`, `FeedPosition`, `Route`, `RouteChanges`, `RouteSnapshot`, `PoolEnvelope` | Peer. The [router](#the-router) is their only reader. |
+| `PoolWatch`, `FeedPosition`, `Route`, `RouteChanges`, `RouteSnapshot`, `PoolEnvelope` | Peer. The [router](#the-router) is their only reader. |
 | `GrantRoots`, `RotateGrantRoot` | Operator surface. |
 
 ### The other services

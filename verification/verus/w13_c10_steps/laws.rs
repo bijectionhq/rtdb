@@ -125,17 +125,13 @@ fn terminal_reencodes<G: Copy, B: Copy>(exact: bool, genesis: G, seal: Option<B>
 }
 
 /// A spill strictly reduces the read without admitting the first deferred item.
-fn replay_bounds(index: usize, limit: usize, gap: Option<u64>, more: bool) {
+fn retry_bounds(index: usize, limit: usize) {
     let retry = watch::retry_limit(index, limit);
     if let Some(smaller) = retry {
         assert(0 < smaller && smaller == index && smaller < limit);
         let again = watch::retry_limit(index, smaller);
         assert(again is None);
     }
-    let end = watch::replay_end(gap, more);
-    assert((end == Ok(watch::ReplayEnd::Complete)) <==> (gap is None && !more));
-    assert((end == Ok(watch::ReplayEnd::Continue)) <==> (gap is None && more));
-    assert(gap matches Some(lost) ==> end == Err(lost));
 }
 
 /// A final silent database stops the next probe even when the page still has room.

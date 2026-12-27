@@ -20,12 +20,12 @@ pub(crate) fn a_reader_of_some_rows_gets_no_error(unopened: Unopened) {
     assert(!(out is Error));
 }
 
-/// No fault of the keepers is told as a mistake of the caller.
-pub(crate) fn a_fault_of_the_keepers_is_not_the_callers(fault: FeedFault)
-    requires !(fault is Span),
+/// Only bytes that are not what was written are told as lost history.
+pub(crate) fn only_corruption_is_lost_history(fault: FeedFault)
+    requires !(fault is Corrupted),
 {
     let out = feed_told(fault);
-    assert(!(out is InvalidRequest));
+    assert(!(out is IncompleteHistory));
 }
 
 }

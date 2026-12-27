@@ -1,6 +1,6 @@
-//! What the refusals, disclosures and names of the five callers give together.
+//! What the refusals and names of the four callers give together.
 
-use crate::{due_signing_step, fork_attachable_step, front_step, role};
+use crate::{due_signing_step, front_step, role};
 use vstd::prelude::*;
 
 verus! {
@@ -18,22 +18,6 @@ proof fn an_admitted_protocol_is_served<T>(own_pool: Option<bool>, served: Optio
     ensures
         own_pool == Some(true),
         front_step::present(served, front_step::Refusal::Unserved) == front_step::admission(own_pool, served),
-{
-}
-
-/// A caller whose grant does not cover the fork hears the same of a reserved one, of another one and of an unread head.
-proof fn an_uncovered_caller_hears_nothing<E>(one: bool, other: bool, failure: E)
-    ensures
-        fork_attachable_step::heard(false, one) == fork_attachable_step::heard(false, other),
-        fork_attachable_step::heard(false, one) is Nothing,
-        fork_attachable_step::disclosed(false, failure) is None,
-{
-}
-
-/// Where the route's pool holds the head, no look is made that the answer would have to withhold.
-proof fn a_look_through_the_route_is_answered(covered: bool, reserved: bool)
-    ensures
-        fork_attachable_step::looks(Some(covered)) <==> !(fork_attachable_step::heard(covered, reserved) is Nothing),
 {
 }
 

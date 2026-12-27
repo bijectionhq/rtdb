@@ -26,53 +26,6 @@ message FeedPositionReply {
   }
 }
 
-// PoolHeadReplay. Served by a node of pool. A writer epoch is refused Forbidden.
-// Replay the retained public transitions in (after, through] for one exact interval.
-// After is a position the caller holds, and through is a sampled feed_position.
-// Both are required: a replay without a start is refused as an invalid request.
-// A replay answers only transitions, never which databases a pool holds.
-// A keeper range of after that has expired is repaired server-side; the page's position carries the repaired cursor.
-// A replay whose interval lost history is refused CursorExpired without an end: list the heads again.
-
-message PoolHeadReplayRequest {
-  string pool = 1;
-  rtdb.data.v1.FeedKeyInterval interval = 2;
-  PoolWatchPosition after = 3;
-  PoolWatchPosition through = 4;
-  reserved 5;
-  reserved "keeper_floor";
-  // The continuation of an earlier page of this replay; when set, the replay resumes there instead of at after.
-  optional bytes continuation = 6;
-  optional uint64 writer_epoch = 7;
-}
-
-message PoolHeadReplayReply {
-  oneof outcome {
-    PoolHeadReplayPage page = 1;
-    rtdb.data.v1.Refusal refusal = 2;
-  }
-}
-
-message PoolHeadReplayPage {
-  PoolWatchPosition from = 1;
-  PoolWatchPosition through = 2;
-  // A database can appear more than once. Its transitions are in publication order.
-  repeated PoolWatchChange changes = 3;
-  oneof remainder {
-    // More remains: the opaque position after the last delivered change, sent back as the request's continuation.
-    bytes continuation = 4;
-    // Every change through the sampled horizon has been delivered.
-    rtdb.data.v1.Empty complete = 5;
-  }
-  rtdb.data.v1.FeedKeyInterval interval = 6;
-  reserved 7;
-  reserved "repaired_keeper";
-  // The position after the last delivered change, with any expired keeper range repaired.
-  // After a complete page, the watch resumes from it, never from after.
-  PoolWatchPosition position = 8;
-  repeated PoolFeedShardHorizon shard_horizons = 9;
-}
-
 // ArmedDeadlines. Served by a node of pool. A writer epoch is refused Forbidden.
 // One page of the pool's armed row deadlines across its databases: deadlines
 // set and not yet fired, read from the due queue's per-shard time index, whose

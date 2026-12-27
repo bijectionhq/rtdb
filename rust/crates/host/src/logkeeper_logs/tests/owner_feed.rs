@@ -221,7 +221,6 @@ async fn keeper_owner_feed_replay_refuses_substituted_nested_and_inverted_ceilin
     ] {
         let after = RangeCursor { range_id: start.range_id.clone(), at };
         let ceiling = RangeCursor { range_id: start.range_id.clone(), at: through };
-        assert!(!owner.logs.admits_replay_bounds(&after, &ceiling));
         let span = ReplaySpan { to: Some(ceiling.at), limit: 1, selection: &owner.selection };
         assert_eq!(owner.logs.replay(&after, &span).await,
             Err(ReadRangeError::MalformedFrame { detail: expected.into() }));

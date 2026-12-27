@@ -31,7 +31,6 @@
 
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
-use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -650,9 +649,6 @@ pub trait KeeperAdvanceSource: Send + Sync {
         limit: usize,
     ) -> std::result::Result<RangePage, ReadRangeError>;
 
-    /// Checks the range's exclusive start and inclusive sampled ceiling without keeper I/O.
-    fn admits_replay_bounds(&self, after: &RangeCursor, through: &RangeCursor) -> bool;
-
     /// Bounded replay from `cursor`'s exact source vector over `span`.
     async fn replay(
         &self,
@@ -716,14 +712,6 @@ pub struct PoolFeed {
     source: Arc<dyn KeeperAdvanceSource>,
 }
 
-/// A span of retained changes. It always names its start: without one the span would be empty and complete, and a reader
-/// that has seen nothing would take that answer for "nothing is there".
-pub struct FeedReplay<'a> {
-    pub after: &'a FeedPosition,
-    pub continuation: Option<&'a FeedPosition>,
-    pub through: &'a FeedPosition,
-}
-
 impl PoolFeed {
     pub fn new(source: Arc<dyn KeeperAdvanceSource>) -> Self {
         Self { source }
@@ -769,114 +757,6 @@ impl PoolFeed {
         let ranges = self.source.lookup(selection).await.map_err(FeedPollError::KeeperRefused)?;
         initial_position_from_lookup(selection, ranges)
             .map_err(|detail| FeedPollError::MalformedFrame { detail })
-    }
-
-    /// Consumes a prefix of the sampled retained span. A live read or watermark cannot extend it.
-    pub async fn read_replay_page(
-        &self,
-        selection: &[FeedInterval],
-        replay: &FeedReplay<'_>,
-        limit: usize,
-    ) -> std::result::Result<FeedPage, FeedPollError> {
-        let through = replay.through;
-        if !through.pending_merges.is_empty() {
-            return Err(FeedPollError::InvalidReplaySpan);
-        }
-        let start = replay.continuation.unwrap_or(replay.after);
-        // Check every comparable endpoint before routing any range, including the original start
-        // when a continuation is supplied. The source owns the cursor encoding and comparison.
-        for position in [Some(through), Some(replay.after), replay.continuation].into_iter().flatten() {
-            let mut ids = BTreeSet::new();
-            for cursor in position.cursors.iter().chain(&position.pending_merges) {
-                if !ids.insert(&cursor.range_id) || !intersects_selection(&cursor.range_id.interval, selection) {
-                    return Err(FeedPollError::InvalidReplaySpan);
-                }
-                if let Some(end) = through.cursors.iter().find(|end| end.range_id == cursor.range_id)
-                    && !self.source.admits_replay_bounds(cursor, end)
-                {
-                    return Err(FeedPollError::InvalidReplaySpan);
-                }
-            }
-        }
-
-        let mut position = start.clone();
-        let mut changes = Vec::new();
-        let mut continuity = Continuity::Continuous;
-        let mut remaining = page_step::page_budget(limit);
-        let mut advanced = false;
-        if start != through {
-            // These are keeper control ranges. A changed vector can only close the span with
-            // retained rollover evidence from the keeper.
-            let uncovered = start.pending_merges.first()
-                .or_else(|| start.cursors.iter().find(|cursor| {
-                    !through.cursors.iter().any(|end| end.range_id == cursor.range_id)
-                }))
-                .or_else(|| through.cursors.iter().find(|end| {
-                    !start.cursors.iter().any(|cursor| cursor.range_id == end.range_id)
-                }));
-            if let Some(cursor) = uncovered {
-                continuity = Continuity::Reset { reason: ResetReason::Gap {
-                    range: cursor.range_id.clone(), from: cursor.at.clone(), to: Vec::new(),
-                }};
-            } else {
-                for cursor in &mut position.cursors {
-                    let end = through.cursors.iter().find(|end| end.range_id == cursor.range_id)
-                        .ok_or(FeedPollError::InvalidReplaySpan)?;
-                    if rtdb_effects::buggify!("pool_feed::delay_bounded_replay") {
-                        rtdb_effects::yield_now().await;
-                    }
-                    while remaining > 0 && &*cursor != end {
-                        let span = ReplaySpan { to: Some(end.at.clone()), limit: remaining, selection };
-                        let (page, scanned) = match self.source.replay(cursor, &span).await {
-                            Ok(ReplayOutcome::Page { page, examined }) => (page, examined),
-                            Ok(ReplayOutcome::ReplayRefused { gap }) => {
-                                if gap.range != cursor.range_id || gap.from != cursor.at || gap.to != end.at {
-                                    return Err(FeedPollError::MalformedFrame {
-                                        detail: "Keeper replay gap is outside the sampled span".into(),
-                                    });
-                                }
-                                if !advanced {
-                                    continuity = Continuity::Reset { reason: ResetReason::Gap {
-                                        range: gap.range, from: gap.from, to: gap.to,
-                                    }};
-                                }
-                                let horizons = page_horizons(&position, &FeedHorizons::new());
-                                return Ok(FeedPage { changes, position, continuity, end: FeedPageEnd::More, horizons });
-                            }
-                            Err(ReadRangeError::MalformedFrame { detail }) => return Err(FeedPollError::MalformedFrame { detail }),
-                            Err(ReadRangeError::KeeperRefused(refusal)) => return Err(FeedPollError::KeeperRefused(refusal)),
-                            Err(ReadRangeError::CursorExpired { .. }) => return Err(FeedPollError::MalformedFrame {
-                                detail: "Bounded replay returned CursorExpired instead of a gap".into(),
-                            }),
-                        };
-                        let RangePage { entries, end: page_end, .. } = page;
-                        let RangePageEnd::More { next_cursor } = page_end else {
-                            return Err(FeedPollError::MalformedFrame { detail: "Bounded replay crossed a keeper range".into() });
-                        };
-                        if scanned < entries.len() || scanned > remaining || next_cursor == *cursor
-                            || scanned == 0 && next_cursor != *end
-                            || next_cursor.range_id != cursor.range_id || !self.source.admits_replay_bounds(&next_cursor, end)
-                        {
-                            return Err(FeedPollError::MalformedFrame { detail: "Invalid bounded keeper replay prefix".into() });
-                        }
-                        decode_advances(selection, entries, &mut changes)?;
-                        remaining -= scanned;
-                        *cursor = next_cursor;
-                        advanced = true;
-                    }
-                }
-            }
-        }
-        let complete = matches!(continuity, Continuity::Continuous)
-            && position.cursors.iter().all(|cursor| through.cursors.contains(cursor));
-        // Equivalent coverage can arrive in a different order from the sampled ceiling.
-        if complete && position != *through {
-            position = through.clone();
-        }
-        Ok(FeedPage {
-            changes, horizons: page_horizons(&position, &FeedHorizons::new()), position, continuity,
-            end: if complete { FeedPageEnd::CaughtUp } else { FeedPageEnd::More },
-        })
     }
 
     /// Reads one [`FeedPage`] for `interval` starting at `position` (clients ask only by
@@ -1029,7 +909,6 @@ impl PoolFeed {
 /// Error from a single [`PoolFeed::read_page`] attempt.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FeedPollError {
-    InvalidReplaySpan,
     KeeperRefused(Refusal),
     MalformedFrame { detail: String },
 }
@@ -1232,7 +1111,7 @@ impl<F> FeedDesk<F> {
     fn refused(&mut self, error: FeedPollError) -> FeedNews {
         let end = match error {
             FeedPollError::MalformedFrame { detail } => FeedEnd::MalformedFrame { detail },
-            FeedPollError::InvalidReplaySpan | FeedPollError::KeeperRefused(Refusal::Malformed) => FeedEnd::MalformedRequest,
+            FeedPollError::KeeperRefused(Refusal::Malformed) => FeedEnd::MalformedRequest,
             FeedPollError::KeeperRefused(Refusal::NotInScope) => FeedEnd::NotInScope,
             FeedPollError::KeeperRefused(Refusal::Corrupted) => FeedEnd::Corrupted,
             FeedPollError::KeeperRefused(Refusal::StorageDenied { operation, object }) => {
@@ -1721,10 +1600,6 @@ mod tests {
 
     #[async_trait]
     impl KeeperAdvanceSource for MockSource {
-        fn admits_replay_bounds(&self, after: &RangeCursor, through: &RangeCursor) -> bool {
-            after.range_id == through.range_id && cursor_seq(&after.at) <= cursor_seq(&through.at)
-        }
-
         async fn lookup(&self, selection: &[FeedInterval]) -> std::result::Result<Vec<RangeRef>, Refusal> {
             Ok(self
                 .initial
@@ -2036,26 +1911,6 @@ mod tests {
         assert_eq!(page.position.pending_merges, [cursor(&blocked, 11)]);
         assert_eq!(*source.read_log.lock(), [(ready, 9), (live, 6)]);
         assert_eq!(page.end, FeedPageEnd::CaughtUp);
-    }
-
-    #[tokio::test]
-    async fn completion_restores_sample_order_but_cannot_hide_a_duplicate_original_start() {
-        let selection = [interval(b"a", None)];
-        let left = range_id(b"a", Some(b"m"), 1);
-        let right = range_id(b"m", None, 1);
-        let through = FeedPosition::new(vec![cursor(&right, 7), cursor(&left, 3)]);
-        let resume = FeedPosition::new(vec![cursor(&left, 3), cursor(&right, 7)]);
-        let duplicate = FeedPosition::new(vec![cursor(&left, 1), cursor(&left, 2)]);
-        let source = Arc::new(MockSource::new(Vec::new(), BTreeMap::new()));
-        let feed = PoolFeed::new(source.clone());
-        let replay = FeedReplay { after: &resume, continuation: Some(&resume), through: &through };
-        let page = feed.read_replay_page(&selection, &replay, 1).await.unwrap();
-        assert_eq!(page.position, through);
-        assert_eq!(page.end, FeedPageEnd::CaughtUp);
-        let invalid = FeedReplay { after: &duplicate, ..replay };
-        assert!(matches!(feed.read_replay_page(&selection, &invalid, 1).await, Err(FeedPollError::InvalidReplaySpan)));
-        assert!(source.replay_log.lock().is_empty());
-        assert!(source.read_log.lock().is_empty());
     }
 
     #[test]
@@ -2381,35 +2236,6 @@ mod tests {
         assert_eq!(replays[0].0, pred);
         assert_eq!(replays[0].1, 2, "replay must start from exact cursor 2, never skipping to live_floor 6");
         assert!(replays.iter().any(|(r, from, _)| r == &s1 && *from == 1));
-    }
-
-    #[tokio::test]
-    async fn sampled_keeper_split_or_merge_without_rollover_evidence_keeps_the_gap() {
-        let selection = [interval(b"a", Some(b"z"))];
-        let predecessor = range_id(b"a", Some(b"z"), 1);
-        let left = range_id(b"a", Some(b"m"), 2);
-        let right = range_id(b"m", Some(b"z"), 2);
-        let merged = range_id(b"a", Some(b"z"), 3);
-        let split = vec![cursor(&left, 1), cursor(&right, 1)];
-        let source = Arc::new(MockSource::new(Vec::new(), BTreeMap::new()));
-        let feed = PoolFeed::new(source.clone());
-        for (start, end, lost) in [
-            (vec![cursor(&predecessor, 9)], split.clone(), predecessor),
-            (split, vec![cursor(&merged, 1)], left),
-        ] {
-            let after = FeedPosition::new(start);
-            let through = FeedPosition::new(end);
-            let replay = FeedReplay { after: &after, through: &through, continuation: None };
-            let page = feed.read_replay_page(&selection, &replay, 16).await.unwrap();
-            assert_eq!(page.continuity, Continuity::Reset {
-                reason: ResetReason::Gap { range: lost, from: after.cursors[0].at.clone(), to: Vec::new() },
-            });
-            assert_eq!(page.position, after);
-            assert_eq!(page.end, FeedPageEnd::More);
-            assert!(page.changes.is_empty());
-        }
-        assert!(source.read_log.lock().is_empty());
-        assert!(source.replay_log.lock().is_empty());
     }
 
     #[tokio::test]
@@ -2743,36 +2569,6 @@ mod tests {
             }),
         );
         assert_eq!(*source.read_log.lock(), vec![(range, 1)]);
-    }
-
-    #[tokio::test]
-    async fn replay_pages_stop_at_the_sampled_cursor_after_an_append() {
-        let selection = [interval(b"\x00", None)];
-        let range = range_id(b"\x00", None, 1);
-        let retained = MockRange::new(1, vec![advance(b"\x10", 1, 1, 1), advance(b"\x10", 2, 1, 2)]);
-        let source = Arc::new(MockSource::new(
-            vec![range_ref(&range, 3)], BTreeMap::from([(range.clone(), retained)]),
-        ));
-        let feed = PoolFeed::new(source.clone());
-        let after = FeedPosition::new(vec![cursor(&range, 1)]);
-        let through = feed.lookup(&selection).await.unwrap();
-        source.ranges.lock().get_mut(&range).unwrap().entries.push(advance(b"\x10", 3, 1, 3));
-
-        let replay = FeedReplay { after: &after, continuation: None, through: &through };
-        let first = feed.read_replay_page(&selection, &replay, 1).await.unwrap();
-        assert_eq!(first.end, FeedPageEnd::More);
-        assert_eq!(first.changes.iter().map(|change| change.source_seq).collect::<Vec<_>>(), vec![1]);
-
-        let replay = FeedReplay { continuation: Some(&first.position), ..replay };
-        let last = feed.read_replay_page(&selection, &replay, 1).await.unwrap();
-        assert_eq!(last.end, FeedPageEnd::CaughtUp);
-        assert_eq!(last.position, through);
-        assert_eq!(last.changes.iter().map(|change| change.source_seq).collect::<Vec<_>>(), vec![2]);
-        assert!(source.read_log.lock().is_empty());
-        assert_eq!(*source.replay_log.lock(), vec![(range.clone(), 1, Some(3)), (range, 2, Some(3))]);
-
-        let watch = feed.read_page(&selection, Some(&last.position), 1).await.unwrap();
-        assert_eq!(watch.changes.iter().map(|change| change.source_seq).collect::<Vec<_>>(), vec![3]);
     }
 
     #[tokio::test]

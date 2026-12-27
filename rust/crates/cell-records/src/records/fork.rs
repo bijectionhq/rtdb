@@ -2,7 +2,7 @@
 
 use std::ops::ControlFlow;
 
-use super::{*, fork_step::{AttachHead, AttachStart, AttachStep, AttachTold, Phase, Reservation, may_follow}};
+use super::{*, fork_step::{AttachStart, AttachStep, Phase, Reservation, may_follow}};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod attach_end_step;
@@ -142,11 +142,6 @@ pub fn attach_start(
 ) -> AttachStart {
     let own = attach_end_step::is_own(disposition.and_then(ForkDisposition::binding).map(|binding| binding.owner == *reservation));
     fork_step::attach_start(disposition.map(ForkDisposition::phase), own, held, recorded)
-}
-
-/// What a reader hears of a reserved fork whose disposition was read before its head.
-pub fn attach_told(disposition: Option<&ForkDisposition>, head: AttachHead) -> AttachTold {
-    fork_step::attach_told(disposition.map(ForkDisposition::phase), head)
 }
 
 impl ControlRecords {

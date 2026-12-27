@@ -38,7 +38,7 @@ proof fn tx_model_floor_and_guard_sound(position: u64, floor: u64, claims_len: u
 {
 }
 
-/// Cell service dispatch partitions all 35 call ordinals into disjoint bounded groups,
+/// Cell service dispatch partitions all 33 call ordinals into disjoint bounded groups,
 /// refuses zero writer epochs on owner-counter wake requests, and saturates watch reply
 /// reservations above the 512-byte overhead floor.
 proof fn cell_service_dispatch_and_limits_sound(

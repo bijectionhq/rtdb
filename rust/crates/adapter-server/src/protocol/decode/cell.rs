@@ -27,7 +27,6 @@ use super::cell_step::{
     split_child_distinct, writer_continuation_restored_valid,
 };
 use super::order_step::{
-    ReplayEnd, ReplayFault, replay_fault,
     ArmedAsk, ArmedFault, Audience, CursorFault, Fired, MAX_ROW_KEY_PREFIX, SealBytes, armed_fault, audience, cursor_fault, ends_a_parent, fired,
     is_inline_seal, reservation_pair, splits,
 };
@@ -174,24 +173,6 @@ fn fork_reservation(
     require_at_most(feed_key.len(), rtdb_log::feed_key::MAX_FEED_KEY, proto::refusal::LimitKind::FeedKeyBytes, "adapter feed key is too long")?;
     let cut = TerminalCut { position: cut.position, time_micros: cut.time_micros };
     Ok((child, ForkSource { parent: parent_db, cut }))
-}
-
-/// A question whether a reserved fork, which was born with `birth_key`, can still be attached.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct DecodedForkAttachable {
-    pub database: DatabaseId,
-    pub birth_key: Vec<u8>,
-}
-
-impl TryFrom<proto::ForkAttachableRequest> for DecodedForkAttachable {
-    type Error = Status;
-
-    fn try_from(request: proto::ForkAttachableRequest) -> Result<Self, Status> {
-        let database = decode_database_id(&request.database_id)?;
-        let bound = rtdb_log::feed_key::MAX_FEED_KEY;
-        require_at_most(request.birth_key.len(), bound, proto::refusal::LimitKind::FeedKeyBytes, "the birth key is too long")?;
-        Ok(Self { database, birth_key: rtdb_log::feed_key::at_birth(&request.birth_key, database.uuid()) })
-    }
 }
 
 /// A question for the end of a database, which was born with `birth_key`.
@@ -394,17 +375,6 @@ pub(crate) fn feed_interval(interval: &proto::FeedKeyInterval) -> FeedInterval {
     FeedInterval { start: interval.start.to_vec(), end: interval.end.as_ref().map(|end| end.to_vec()) }
 }
 
-pub struct DecodedPoolHeadReplay {
-    pub pool: Pool,
-    pub cell: Cell,
-    pub interval: FeedInterval,
-    pub resume: Option<FeedPosition>,
-    pub after_position: FeedPosition,
-    pub through_position: FeedPosition,
-    pub after: proto::PoolWatchPosition,
-    pub through: proto::PoolWatchPosition,
-}
-
 #[derive(Debug)]
 pub struct DecodedWatchPosition {
     pub cell: Cell,
@@ -482,46 +452,6 @@ impl TryFrom<proto::PoolWatchRequest> for DecodedPoolWatch {
             },
             databases: request.databases,
             owner_counters: request.owner_counters,
-        })
-    }
-}
-
-impl TryFrom<proto::PoolHeadReplayRequest> for DecodedPoolHeadReplay {
-    type Error = Status;
-
-    fn try_from(request: proto::PoolHeadReplayRequest) -> Result<Self, Status> {
-        use crate::protocol::fields::{pool_feed_scope, pool_watch_position};
-
-        let selection = request.interval.ok_or_else(|| invalid_request_status("missing head replay interval"))?;
-        pool_feed_scope(&request.pool, std::slice::from_ref(&selection))?;
-        let through = request.through.ok_or_else(|| invalid_request_status("missing head replay horizon"))?;
-        let after = request.after.ok_or_else(|| invalid_request_status("missing head replay start"))?;
-        let (start, end) = (pool_watch_position(&request.pool, &after)?, pool_watch_position(&request.pool, &through)?);
-        let side = |position: &proto::PoolWatchPosition, cursor: &Option<FeedPosition>| ReplayEnd {
-            of_cell: position.cell == through.cell,
-            of_interval: position.intervals.as_slice() == std::slice::from_ref(&selection),
-            positioned: cursor.is_some(),
-        };
-        let fault = replay_fault(side(&after, &start), side(&through, &end));
-        let (after_position, through_position) = match (fault, start, end) {
-            (None, Some(start), Some(end)) => (start, end),
-            (Some(ReplayFault::OtherSelection), ..) => return Err(invalid_request_status("replay requires positions for the exact pool head interval")),
-            (Some(ReplayFault::NoStart), ..) | (None, None, _) => return Err(invalid_request_status("head replay after must be a feed position")),
-            (Some(ReplayFault::NoHorizon), ..) | (None, _, None) => return Err(invalid_request_status("head replay through must be a sampled horizon")),
-        };
-        let resume = match request.continuation {
-            Some(bytes) => Some(FeedPosition::decode(&bytes).map_err(|_| invalid_request_status("invalid head replay continuation"))?),
-            None => None,
-        };
-        Ok(Self {
-            pool: Pool::new(request.pool),
-            cell: Cell::new(through.cell.clone()),
-            interval: feed_interval(&selection),
-            resume,
-            after_position,
-            through_position,
-            after,
-            through,
         })
     }
 }

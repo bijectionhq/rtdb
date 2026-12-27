@@ -3415,39 +3415,10 @@ class ControlPlaneShellTests(ShellCase):
     def test_a_cell_byte_spill_keeps_the_initial_live_keeper_sample(self):
         self.check_rejected_replacements(
             "pool-feed", "a byte spill narrows the original live keeper sample",
-            "FeedWindow::Live(Some(&sampled))", ("FeedWindow::Live(None)",),
+            "            Some(&sampled)\n        } else {", ("            None\n        } else {",),
         )
 
-    def test_pool_head_replay_uses_the_admitted_sample(self):
-        stays_at_ceiling = "bounded replay uses only the sampled retained span and completes only at its ceiling"
-        self.check_rejected_replacements(
-            "pool-feed", stays_at_ceiling, "to: Some(end.at.clone()), limit: remaining, selection",
-            ("to: None, limit: remaining, selection", "to: Some(cursor.at.clone()), limit: remaining, selection"),
-        )
-        self.check_rejected_replacements(
-            "pool-feed", stays_at_ceiling, "&& position.cursors.iter().all(|cursor| through.cursors.contains(cursor));",
-            (";",),
-        )
-        self.check_rejected_replacements(
-            "pool-feed", "replay passes the admitted original start and sampled ceiling to Cell",
-            "through: &request.through_position,", ("through: &request.after_position,",),
-        )
-        self.check_rejected_replacements(
-            "pool-feed", "a replay without a start is refused before dispatch",
-            'request.after.ok_or_else(|| invalid_request_status("missing head replay start"))?', ("request.after.unwrap_or_default()",),
-        )
-        self.check_rejected_replacements(
-            "pool-feed", "bounded replay checks each comparable endpoint against the ceiling before any retained read",
-            "&& !self.source.admits_replay_bounds(cursor, end)", ("&& false",),
-        )
-        self.check_rejected_replacements(
-            "pool-feed", "bounded replay validates returned progress before decoding and settlement",
-            "remaining -= scanned;", ("remaining -= changes.len();",),
-        )
-        self.check_rejected_replacements(
-            "pool-feed", "bounded replay settles a proved prefix before a later gap",
-            "if !advanced {", ("if true {",),
-        )
+    def test_keeper_replay_keeps_its_exact_ceiling(self):
         self.check_rejected_replacements(
             "pool-feed", "keeper replay validates the exact nested ceiling and source order before routing",
             "after.owner == through.owner && after.generation == through.generation && after.seq > through.seq", ("false",),
@@ -3510,69 +3481,21 @@ class ControlPlaneShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "pool-feed",
-            "replay never reports Complete while undelivered changes remain",
-            "ReplayEnd::Continue => proto::pool_head_replay_page::Remainder::Continuation(encoded.clone()),",
-            ("ReplayEnd::Continue => proto::pool_head_replay_page::Remainder::Complete(Empty {}),",),
-        )
-        self.check_rejected_replacements(
-            "pool-feed",
-            "replay never reports Complete while undelivered changes remain",
-            "pool_watch_step::replay_end(gap, page.end == FeedPageEnd::More)",
-            ("pool_watch_step::replay_end(gap, false)",),
-        )
-        self.check_rejected_replacements(
-            "pool-feed",
-            "replay never reports Complete while undelivered changes remain",
+            "a poll page never stands past a change it does not carry",
             "limit = pool_watch_step::retry_limit(index, limit).ok_or_else(incomplete)?;",
-            ("let _ = index;\n            return Ok(AppliedPage { changes, position: page.position, continuity: page.continuity, end: page.end });",),
+            ("let _ = index;\n            return Ok(AppliedPage { changes, from, horizons: page.horizons, position: page.position, continuity: page.continuity, end: page.end });",),
         )
         self.check_rejected_replacements(
             "pool-feed",
-            "replay never reports Complete while undelivered changes remain",
+            "a poll page never stands past a change it does not carry",
             "Applied::AwaitingPredecessor => return Err(incomplete()),",
             ("Applied::AwaitingPredecessor => {}", "Applied::AwaitingPredecessor => continue,"),
-        )
-        self.check_rejected_replacements(
-            "pool-feed",
-            "replay ends the cursor only on a Reset whose gap meets the interval",
-            "lost.interval.intersect(&range).ok_or_else(incomplete)?;",
-            ("",),
-        )
-        self.check_rejected_replacements(
-            "pool-feed",
-            "replay ends the cursor only on a Reset whose gap meets the interval",
-            "Continuity::Reset { reason: ResetReason::Gap { range: lost, .. } } => Some(lost),",
-            ("Continuity::Reset { .. } => None,",),
         )
         self.check_forbidden_replacements(
             "pool-feed",
             "an advance that awaits its predecessor ends the cursor",
             "Applied::AwaitingPredecessor => return Err(incomplete()),",
             ("Applied::AwaitingPredecessor => return Err(expired()),",),
-        )
-        self.check_rejected_replacements(
-            "pool-feed",
-            "expired-range replay returns a resumable repaired position",
-            "position: Some(position),\n        };\n        changes.check_transport",
-            ("position: None,\n        };\n        changes.check_transport",),
-        )
-        self.check_rejected_replacements(
-            "pool-feed",
-            "expired-range replay returns a resumable repaired position",
-            "let encoded = Bytes::from(page.position.encode()",
-            ("let encoded = Bytes::from(start_pos.clone().unwrap_or_default().encode()",),
-        )
-        self.check_rejected_replacements(
-            "pool-feed",
-            "replay starts at the decoded continuation when it is present",
-            'Some(bytes) => Some(FeedPosition::decode(&bytes).map_err(|_| invalid_request_status("invalid head replay continuation"))?),',
-            ("Some(_) => None,",),
-        )
-        self.check_rejected_replacements(
-            "pool-feed",
-            "replay passes the admitted original start and sampled ceiling to Cell",
-            "continuation: request.resume.as_ref(),",
-            ("continuation: None,",),
         )
         full_law = "a full subscription page is delivered at the position it was read from, never past its undelivered changes"
         self.check_rejected_replacements(

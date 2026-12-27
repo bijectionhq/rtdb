@@ -1312,7 +1312,7 @@ entity FollowedDatabase {
     -- A database that no page ever named and no reader asked for is not followed: its discovery stays the range owner's word.
     -- A streaming pool feed takes at most 1024 databases by id, reads the head of each at once after its position and then once a period, and delivers the first head it reads.
     -- It serves one only if the head answers and a database subscription would (`covered_birth`: the database's audience and the capability's Read on its birth) and its birth lies in the feed's intervals.
-    -- A page tells an advance only of a database whose audience admits the reader, by the same question, and leaves another out without a word. PoolWatch and PoolHeadReplay do the same.
+    -- A page tells an advance only of a database whose audience admits the reader, by the same question, and leaves another out without a word. PoolWatch does the same.
     -- An audience never changes after the birth is published, so one answer that admits stands for the feed's life. One that does not is asked again: a reserved fork is hidden until its attach.
     -- It answers `not_covered` alike for a database that is absent, serves in another pool, lies outside the intervals or is not the reader's, all of them at the end of one sweep.
     -- A database that no page names either way could not be read yet. No completeness claim speaks of it.
@@ -1351,33 +1351,6 @@ entity NodeAdvanceReads {
     }
 }
 
-entity PoolHeadReplayPage {
-    -- One answer to pool_head_replay: the changes it carries, and the position after the last of them.
-    undelivered_remains: Boolean
-    complete: Boolean
-    position: FeedPosition?
-    history_loss: Boolean
-    feed_reset: Boolean
-    gap_meets_interval: Boolean
-
-    invariant NeverCompleteWhileChangesRemain {
-        -- A page that stopped early (its limit, a full page, or a gap it surfaces next) is never complete; it carries its position as the continuation.
-        -- The continuation bytes are the opaque FeedPosition encoding also carried by the page's position.
-        not (complete and undelivered_remains)
-    }
-
-    invariant PositionNeverPassesAnUndeliveredChange {
-        -- Every page carries the position after its last delivered change, with any expired keeper range repaired; the watch resumes there, never from the request's after.
-        history_loss or position != null
-    }
-
-    invariant HistoryLossOnlyOnReset {
-        -- Replay refuses with history loss only when the feed reports a reset whose gap meets the requested interval.
-        -- The refusal is CursorExpired without an end, so the reader lists the heads again.
-        history_loss implies (feed_reset and gap_meets_interval)
-    }
-}
-
 entity PoolFeedShardHorizon {
     -- One entry per live or pending keeper range in the selection, identified by its interval and birth view.
     intersects_selection: Boolean
@@ -1396,7 +1369,7 @@ entity PoolFeedShardHorizon {
     -- `rtdb_pool_feed::HeadSweeps` (Verus `feed_freshness`): the range owner's word is passed on only up to the start of the last sweep that read every followed head and found each one delivered.
     -- The start is taken back by the error of two clocks, so a change that any clock within its bounds saw acknowledged by then is one the sweep read.
     -- The claim is about the time of acknowledgement: a later page can carry a change with an earlier commit time, and no later sweep corrects a claim.
-    -- A poll and a head replay read no heads and claim nothing.
+    -- A poll reads no heads and claims nothing.
 
     invariant ClaimNamesItsDatabases {
         (complete_through_us != null) = (named_in_pages != null)
@@ -1562,7 +1535,7 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- On Data and Cell the LogicalCensus, RetainedFootprint, RetainedFloor and RestorableFloors routes require ReadFootprint on the whole target before opening counts, bytes, floors or redirects.
 -- An unauthorized entry carries only its requested identity and the Unauthorized refusal with NotApplied.
 -- Directory storage or routing failures while resolving a footprint target carry Unavailable without target evidence.
--- The pool feed, feed position and head replay are bound to no writer epoch, and naming one is refused Forbidden.
+-- The pool feed and feed position are bound to no writer epoch, and naming one is refused Forbidden.
 -- A watch session is the bidirectional WatchSession call: it needs a keyed client certificate on a direct connection, binds no writer epoch, and refuses a pool-feed selection naming one InvalidRequest.
 -- The pool feed is a watch-session subscription; PoolWatch is one poll of it.
 -- An ended head is told as dropped only where its End is a drop. A terminal seal is told as continued, a split as split and a loss as lost, by the same reading of the End as every other answer.
@@ -2512,9 +2485,6 @@ rule AttachPublishesAReservedFork {
     -- A generic unbound drop or an unrelated terminal head cannot supply the selected discard evidence.
     -- Physical settlement of a staging attempt confers no disposition or head authority.
     -- Attach claims the fork's original principal and retry key against discard.
-    -- Cell/ForkAttachable says whether a reserved fork can still be attached, by the decision that Attach follows (fork_step::attach_step). It writes nothing.
-    -- It answers a capability with Read on the fork, whose audience decides, or that of its parent before the attach gave the fork one. Everybody else is refused alike.
-    -- "Attachable" held when it was read and reserves nothing. Attached, ended, expired and discarded are final, and no other answer is.
     -- The claim records the publication pool before the attach changes anything, and only a pool that is open and shares the preparation pool's class and storage domain is recorded. A retry that names another pool follows the recorded one.
     -- If that pool closes before the attach reserved it, the fork is published in its preparation pool.
     -- An attach is Claimed until it holds its name, and then Attaching. Nothing of the fork moves and no pool is reserved for it before that.
@@ -3861,19 +3831,12 @@ rule PoolFeedExpandDrainedSuccessors {
 rule PoolFeedLosslessRepairOrReset {
     -- FeedPosition admits a typed pool and distinct ordered request intervals before lookup.
     -- The adapter checks feed authority over those intervals and returns them in the position it opens.
-    -- PoolHeadReplay admits an exact pool, cell and interval across its starting and sampled horizon positions.
-    -- An explicit continuation takes precedence over the starting position and is decoded before replay.
-    -- A request without a starting position is refused, also when it carries a continuation, so an empty complete page never stands for an inventory of the pool.
-    -- Equal source positions give an empty Complete, and an inverted comparable span refuses before keeper I/O.
-    -- Each retained range read uses the admitted sampled ceiling, and no live read may extend that span.
-    -- Complete requires proved positions at the sampled ceiling for every selected range.
-    -- Complete returns the sampled ceiling in its original order even when the continuation listed the same cursors in another order.
-    -- A range transition without an exact retained opening leaves a gap over its intersection with the replay selection.
+    -- A range transition without an exact retained opening leaves a gap over its intersection with the selection.
     -- The compared range identities and birth views belong to the Logkeeper control stream.
     -- Keeper repair keeps the exact original ceiling across continuation pages and checks that ceiling before source work.
     -- A continuation cannot serve as a ceiling, and the ceiling's source vector must cover the starting vector.
     -- A selected replay coordinate without the historical transition and seal is a gap at the last proved position.
-    -- A first projected watch or replay change larger than the page byte target settles alone if it fits the hard transport limit.
+    -- A first projected watch change larger than the page byte target settles alone if it fits the hard transport limit.
     -- A nonfitting later change stays beyond the delivered boundary.
     -- Narrowing a live page on a byte spill keeps its original keeper starting sample.
     -- A projected change larger than the hard transport limit is a definite page-byte refusal naming the admitted transition.

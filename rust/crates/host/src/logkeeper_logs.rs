@@ -894,12 +894,6 @@ impl KeeperAdvanceSource for LogkeeperLogs {
         Ok(RangePage { entries, end, complete_through_us: complete_through })
     }
 
-    fn admits_replay_bounds(&self, after: &RangeCursor, through: &RangeCursor) -> bool {
-        let scope = Scope { cell: self.cell_id.clone(), pool: self.own.clone() };
-        after.range_id == through.range_id
-            && checked_replay_bounds(&scope, &after.range_id, &after.at, &through.at).is_ok()
-    }
-
     async fn replay(
         &self,
         cursor: &RangeCursor,

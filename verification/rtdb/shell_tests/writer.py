@@ -4320,7 +4320,7 @@ class WriterShellTests(ShellCase):
         # A cell directory read that woke its database, or bound a lifecycle route, before dispatch would refuse a
         # suspended database's evidence; one that dropped its typed writer epoch would read outside its binding.
         for verb in ("heads", "seals_after", "restore_chain", "fork_filter_opening", "feed_position", "pool_watch",
-                     "pool_head_replay", "serving_scope", "confirm_scopes"):
+                     "serving_scope", "confirm_scopes"):
             dispatch = (f"let backend = self.directory(&admitted, body.writer_epoch)?;\n"
                         f"        self.released(run(&admitted, verbs::{verb}(")
             self.check_rejected_replacements(
