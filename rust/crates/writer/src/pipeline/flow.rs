@@ -53,9 +53,10 @@ impl Flow {
         let duration = now.saturating_duration_since(old.started);
         let reclaimed = old.bytes.saturating_sub(bytes);
         let total = now.saturating_duration_since(old.cut_started);
-        if !finished {
+        let (continues, record) = flow_step::phase_effects(finished, success);
+        if continues {
             self.phase = Some(Phase { started: now, cut_started: old.cut_started, bytes });
-        } else if success {
+        } else if record {
             self.publication = total.max(self.publication.mul_f64(0.75));
         }
         tracing::debug!(target: "rtdb::writer::flow", phase, success, finished,

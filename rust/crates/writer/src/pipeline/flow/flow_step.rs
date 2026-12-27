@@ -56,6 +56,11 @@ pub open spec fn cuts_early(above: int, span: int, taken: u32, limit: u32) -> bo
     taken == 0 || (taken < limit && above * limit >= span * taken)
 }
 
+// lean-link: writer_flow = RTDB.Writer.Flow.recordsDuration
+pub open spec fn records_duration(finished: bool, success: bool) -> bool {
+    finished && success
+}
+
 } // verus!
 
 /// The estimate after one more observation. It takes a rise at once and closes a quarter of a fall.
@@ -207,4 +212,14 @@ pub(super) fn cut_due<F: FnOnce() -> u32>(normal: u64, early: u64, live: u64, li
     if taken == 0 { return true; }
     if taken >= limit { return false; }
     reaches_share(live - early, normal - early, taken, limit)
+}
+
+/// Continue timing an unfinished cut. Only a successful completion supplies a duration.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out.0 == !finished,
+        out.1 == records_duration(finished, success),
+))]
+pub(super) fn phase_effects(finished: bool, success: bool) -> (bool, bool) {
+    (!finished, finished && success)
 }

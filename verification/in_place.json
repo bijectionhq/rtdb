@@ -137809,6 +137809,7 @@
         "rtdb_writer::pipeline::flow::flow_step::free_room": "rust/crates/writer/src/pipeline/flow/flow_step.rs",
         "rtdb_writer::pipeline::flow::flow_step::group_window": "rust/crates/writer/src/pipeline/flow/flow_step.rs",
         "rtdb_writer::pipeline::flow::flow_step::how_many": "rust/crates/writer/src/pipeline/flow/flow_step.rs",
+        "rtdb_writer::pipeline::flow::flow_step::phase_effects": "rust/crates/writer/src/pipeline/flow/flow_step.rs",
         "rtdb_writer::pipeline::flow::flow_step::rated": "rust/crates/writer/src/pipeline/flow/flow_step.rs",
         "rtdb_writer::pipeline::flow::flow_step::reaches_share": "rust/crates/writer/src/pipeline/flow/flow_step.rs",
         "rtdb_writer::pipeline::flow::flow_step::sampled": "rust/crates/writer/src/pipeline/flow/flow_step.rs",
@@ -142775,6 +142776,13 @@
           "file": "rust/crates/writer/src/pipeline/writer/stages/answer.rs",
           "find": "cut.database.same(self.cut.database) && self.cut.version.0 < cut.version.0",
           "replace": "cut.database.same(self.cut.database) && self.cut.version.0 <= cut.version.0"
+        },
+        "writer_phase_effects": {
+          "function": "rtdb_writer::pipeline::flow::flow_step::phase_effects",
+          "file": "rust/crates/writer/src/pipeline/flow/flow_step.rs",
+          "find": "(!finished, finished && success)",
+          "replace": "(!finished, finished)",
+          "defect": "A failed publication changes the duration estimate."
         }
       }
     },

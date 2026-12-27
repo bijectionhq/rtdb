@@ -33,5 +33,12 @@
     "find": "{ normal - (arriving - normal) }",
     "replace": "{ normal - (normal as nat) / 2 }",
     "theorem": "link_cut_threshold_spec"
+  },
+  {
+    "name": "failed_cut_records_duration",
+    "file": "rust/crates/writer/src/pipeline/flow/flow_step.rs",
+    "find": "    finished && success\n}",
+    "replace": "    finished\n}",
+    "theorem": "link_records_duration"
   }
 ]

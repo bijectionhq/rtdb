@@ -5,6 +5,13 @@ namespace RTDB.Link.writer_flow
 
 open RTDB.Writer
 
+theorem link_records_duration (finished success : Bool) :
+    records_duration finished success ↔ Flow.recordsDuration finished success := by
+  simp [records_duration, Flow.recordsDuration]
+
+#print axioms link_records_duration
+#print axioms Flow.failed_cut_keeps_estimate
+
 theorem link_margin_of (budget each : Nat) :
     margin_of budget each = Flow.margin budget each := by
   simp only [margin_of, Flow.margin]

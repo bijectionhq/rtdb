@@ -7,6 +7,14 @@ Catalog admission still accounts for the bytes actually retained by the group.
 
 namespace RTDB.Writer.Flow
 
+def recordsDuration (finished success : Bool) : Bool := finished && success
+
+theorem failed_cut_keeps_estimate (finished : Bool) :
+    recordsDuration finished false = false := by
+  simp [recordsDuration]
+
+#print axioms failed_cut_keeps_estimate
+
 def margin (budget each : Nat) : Nat := max (budget / 8) (min each (budget / 4))
 
 def free (budget used each : Nat) : Nat := budget - margin budget each - used
