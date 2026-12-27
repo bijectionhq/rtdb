@@ -153,30 +153,6 @@ pub(super) fn operation_fits(bytes: usize, limit: usize) -> bool {
     bytes <= limit
 }
 
-/// A request for preparation carries no evidence. A prepared scope names its log, cut and tuples together.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (
-        (width == 0 && through == 0 && tuples == 0)
-        || (width == 32 && through > 0 && tuples > 0)
-    ),
-))]
-// lean-link: submit_order = RTDB.Transaction.Submission.scopeFrame
-pub(super) fn scope_admitted(width: usize, through: u64, tuples: usize) -> bool {
-    if tuples == 0 {
-        width == 0 && through == 0
-    } else {
-        width == 32 && through != 0
-    }
-}
-
-/// Shared rows pay for the tuple itself and both holder populations.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == charged(prior as int + held + final_count),
-))]
-pub(super) fn tuple_charge(prior: usize, held: usize, final_count: usize) -> usize {
-    prior.saturating_add(held).saturating_add(final_count)
-}
-
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum ConditionCharge {
     Guards(usize),

@@ -35,58 +35,6 @@ pub enum DeleteCoverage {
     All,
 }
 
-/// Whether a scoped unique address is well-formed: a table of the application, non-empty index name,
-/// and non-empty scope bounded by `max_key_bytes`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (of_application && index_len > 0 && scope_len > 0 && scope_len <= max_key_bytes),
-))]
-pub fn valid_scoped_address(
-    of_application: bool,
-    index_len: usize,
-    scope_len: usize,
-    max_key_bytes: usize,
-) -> bool {
-    of_application && index_len > 0 && scope_len > 0 && scope_len <= max_key_bytes
-}
-
-/// Whether a held `ScopedUnique` header is admissible before inspecting individual tuples.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (address_valid && held_through > 0 && tuples_len > 0),
-))]
-pub fn valid_scoped_header(address_valid: bool, held_through: u64, tuples_len: usize) -> bool {
-    address_valid && held_through > 0 && tuples_len > 0
-}
-
-/// Whether a predecessor `ScopedHolder` carries a valid bounded id and nonzero position.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (id_len > 0 && id_len <= max_key_bytes && position > 0),
-))]
-pub fn valid_scoped_holder(id_len: usize, max_key_bytes: usize, position: u64) -> bool {
-    id_len > 0 && id_len <= max_key_bytes && position > 0
-}
-
-/// Whether a `ScopedFinalHolder` carries a valid bounded id.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (id_len > 0 && id_len <= max_key_bytes),
-))]
-pub fn valid_scoped_final_holder(id_len: usize, max_key_bytes: usize) -> bool {
-    id_len > 0 && id_len <= max_key_bytes
-}
-
-/// Whether a `ScopedTuple`'s values and ascending holder lists are well-formed.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (values_len > 0 && holders_ascend && holders_valid && finals_ascend && finals_valid),
-))]
-pub fn valid_scoped_tuple(
-    values_len: usize,
-    holders_ascend: bool,
-    holders_valid: bool,
-    finals_ascend: bool,
-    finals_valid: bool,
-) -> bool {
-    values_len > 0 && holders_ascend && holders_valid && finals_ascend && finals_valid
-}
-
 /// Whether a split `(place, id)` sweep key has non-empty parts within `max_key_bytes`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (place_len > 0 && place_len <= max_key_bytes && id_len > 0 && id_len <= max_key_bytes),

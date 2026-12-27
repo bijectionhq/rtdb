@@ -41,7 +41,7 @@ fn page_event(reason: &Reason) -> Event {
         | InvalidPredicate(_) | RowPageUnbounded(_) | MemberIpv4(_) | UnitIdTooShort(_) | ErasedAggregateField(_)
         | VectorWork(_) | LimitExceeded(_) | InvalidRequest(_) | Unsupported(_) | ReservationDisabled(_)
         | StagingExhausted(_) | ErasureBehind(_) | Overloaded(_) | SpanBusy(_) | ReservationStockExhausted(_)
-        | ScopedEvidenceMoved(_) | UnitErasedSinceDecision(_) | FounderUndeclared(_) | UnknownTable(_)
+        | UnitErasedSinceDecision(_) | FounderUndeclared(_) | UnknownTable(_)
         | CutUnsealable(_) | Withdrawn(_) | NoBirthPool(_) | Unindexed(_) | IncompleteHistory(_)
         | NotSeat(_) | NotResident(_) | VectorUncalibrated(_) | CertificateRequired(_) | CursorExpired(_)
         | BackupErased(_) | Conflict(_)

@@ -121,11 +121,6 @@
     "proof::submit_step::fence_lineage_matches": "rust/crates/typed/src/submit/submit_step.rs",
     "proof::submit_step::is_fence_only": "rust/crates/typed/src/submit/submit_step.rs",
     "proof::submit_step::requires_actor": "rust/crates/typed/src/submit/submit_step.rs",
-    "proof::submit_step::valid_scoped_address": "rust/crates/typed/src/submit/submit_step.rs",
-    "proof::submit_step::valid_scoped_final_holder": "rust/crates/typed/src/submit/submit_step.rs",
-    "proof::submit_step::valid_scoped_header": "rust/crates/typed/src/submit/submit_step.rs",
-    "proof::submit_step::valid_scoped_holder": "rust/crates/typed/src/submit/submit_step.rs",
-    "proof::submit_step::valid_scoped_tuple": "rust/crates/typed/src/submit/submit_step.rs",
     "proof::submit_step::valid_seed_page": "rust/crates/typed/src/submit/submit_step.rs",
     "proof::submit_step::valid_sweep_key_parts": "rust/crates/typed/src/submit/submit_step.rs"
   },
@@ -517,91 +512,6 @@
         {
           "file": "rust/crates/typed-memory/src/memory/memory_step.rs",
           "function": "visibility_admission",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "submit_scoped_address_allows_an_engine_table": {
-      "defect": "A table of the engine passes scoped unique address validation.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/submit/submit_step.rs",
-          "find": ") -> bool {\n    of_application && index_len > 0 && scope_len > 0 && scope_len <= max_key_bytes\n}",
-          "replace": ") -> bool {\n    index_len > 0 && scope_len > 0 && scope_len <= max_key_bytes\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/submit/submit_step.rs",
-          "function": "valid_scoped_address",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "submit_scoped_header_allows_zero_through": {
-      "defect": "A zero held_through position passes scoped unique header validation.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/submit/submit_step.rs",
-          "find": ") -> bool {\n    address_valid && held_through > 0 && tuples_len > 0\n}",
-          "replace": ") -> bool {\n    address_valid && tuples_len > 0\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/submit/submit_step.rs",
-          "function": "valid_scoped_header",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "submit_scoped_holder_allows_zero_position": {
-      "defect": "A zero holder position passes scoped holder validation.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/submit/submit_step.rs",
-          "find": ") -> bool {\n    id_len > 0 && id_len <= max_key_bytes && position > 0\n}",
-          "replace": ") -> bool {\n    id_len > 0 && id_len <= max_key_bytes\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/submit/submit_step.rs",
-          "function": "valid_scoped_holder",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "submit_scoped_final_holder_allows_empty_id": {
-      "defect": "An empty final holder id passes validation.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/submit/submit_step.rs",
-          "find": ") -> bool {\n    id_len > 0 && id_len <= max_key_bytes\n}",
-          "replace": ") -> bool {\n    id_len <= max_key_bytes\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/submit/submit_step.rs",
-          "function": "valid_scoped_final_holder",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "submit_scoped_tuple_ignores_finals_ascend": {
-      "defect": "Non-ascending final holders pass scoped tuple validation.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/submit/submit_step.rs",
-          "find": ") -> bool {\n    values_len > 0 && holders_ascend && holders_valid && finals_ascend && finals_valid\n}",
-          "replace": ") -> bool {\n    values_len > 0 && holders_ascend && holders_valid && finals_valid\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/submit/submit_step.rs",
-          "function": "valid_scoped_tuple",
           "category": "postcondition not satisfied"
         }
       ]

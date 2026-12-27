@@ -4,8 +4,8 @@ use std::collections::BTreeSet;
 use crate::{
     erase::binding::{BindingEvidence, BindingRef},
     keyed::{Contained, Grouped, Members, Shown, Tables},
-    read_pieces::{all_read, asks_again, binding, closed, holders, names_unread, of_table, scoped, seen},
-    submit::{Key, Refusal, ScopedHolderRead, UniqueRead},
+    read_pieces::{all_read, asks_again, binding, closed, holders, names_unread, of_table, seen},
+    submit::{Key, Refusal, UniqueRead},
 };
 use vstd::prelude::*;
 
@@ -66,19 +66,18 @@ fn a_copy_waits_for_each_destination<T, K, V, M: Tables<K, V>, S: Grouped<T>>(as
 
 // LAW: what was not read of the bindings and holders is refused by a refusal that has it read. The caller of the write never hears it.
 fn an_unread_holder_is_asked_again<
-    B: Tables<BindingRef, BindingEvidence>, U: Tables<UniqueRead, u64>, V, H: Tables<ScopedHolderRead, V>,
-    N: FnOnce() -> (BindingRef, Key), C: FnOnce() -> BTreeSet<UniqueRead>, D: FnOnce() -> BTreeSet<ScopedHolderRead>,
+    B: Tables<BindingRef, BindingEvidence>, U: Tables<UniqueRead, u64>,
+    N: FnOnce() -> (BindingRef, Key), C: FnOnce() -> BTreeSet<UniqueRead>,
 >(
-    bindings: &B, counts: &U, scopes: &H, point: &BindingRef, unique: &UniqueRead, holder: &ScopedHolderRead, named: N, counted: C, held: D,
+    bindings: &B, counts: &U, point: &BindingRef, unique: &UniqueRead, named: N, counted: C,
 ) -> (out: Result<(), Refusal>)
-    requires call_requires(named, ()), call_requires(counted, ()), call_requires(held, ()),
+    requires call_requires(named, ()), call_requires(counted, ()),
     ensures
         out matches Err(refusal) ==> asks_again(refusal),
-        out is Ok ==> bindings.held(*point) is Some && counts.held(*unique) is Some && scopes.held(*holder) is Some,
+        out is Ok ==> bindings.held(*point) is Some && counts.held(*unique) is Some,
 {
     if let Err(refusal) = binding(bindings, point, named) { return Err(refusal); }
-    if let Err(refusal) = holders(counts, unique, counted) { return Err(refusal); }
-    match scoped(scopes, holder, held) {
+    match holders(counts, unique, counted) {
         Ok(_) => Ok(()),
         Err(refusal) => Err(refusal),
     }

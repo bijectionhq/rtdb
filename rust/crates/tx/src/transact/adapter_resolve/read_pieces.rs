@@ -9,7 +9,7 @@
 
 use std::collections::BTreeSet;
 
-use rtdb_typed::{erase::binding::{BindingEvidence, BindingRef}, submit::{ChangeError, IndexedGuardError, Key, Refusal, ScopedHolderRead, UniqueRead}};
+use rtdb_typed::{erase::binding::{BindingEvidence, BindingRef}, submit::{ChangeError, IndexedGuardError, Key, Refusal, UniqueRead}};
 use rtdb_value::keyed::{Grouped, Members, Tables};
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use rtdb_value::keyed::{Contained, Shown};
@@ -21,7 +21,7 @@ verus! {
 
 /// The refusals that say only that a piece was not read. None of them is an answer to the caller of the write.
 pub(super) open spec fn asks_again(refusal: Refusal) -> bool {
-    refusal is EvidenceUnavailable || refusal is BindingUnread || refusal is UniqueUnread || refusal is ScopedHoldersUnread
+    refusal is EvidenceUnavailable || refusal is BindingUnread || refusal is UniqueUnread
 }
 
 /// `shown` has the rows of `rows`, each once and in their order.
@@ -293,23 +293,6 @@ pub(super) fn holders<M: Tables<UniqueRead, u64>, F: FnOnce() -> BTreeSet<Unique
     match read.get(asked) {
         Some(held) => Ok(*held),
         None => Err(Refusal::UniqueUnread(named())),
-    }
-}
-
-/// The holder of a scoped value, or the refusal that names the holder to read.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
-    requires call_requires(named, ()),
-    ensures match read.held(*asked) {
-        Some(held) => out matches Ok(said) && *said == held,
-        None => out matches Err(Refusal::ScopedHoldersUnread(unread)) && call_ensures(named, (), unread),
-    },
-))]
-pub(super) fn scoped<'a, V, M: Tables<ScopedHolderRead, V>, F: FnOnce() -> BTreeSet<ScopedHolderRead>>(
-    read: &'a M, asked: &ScopedHolderRead, named: F,
-) -> Result<&'a V, Refusal> {
-    match read.get(asked) {
-        Some(held) => Ok(held),
-        None => Err(Refusal::ScopedHoldersUnread(named())),
     }
 }
 

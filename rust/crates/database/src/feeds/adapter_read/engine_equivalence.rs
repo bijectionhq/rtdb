@@ -1872,63 +1872,6 @@ pub fn a_ranked_page_tells_nothing_of_a_hidden_row<R: Reference>() {
     });
 }
 
-pub fn scoped_uniqueness_gets_one_decision<R: Reference>() {
-    use rtdb_typed::{
-        model::{IndexDef, IndexKind, PLACE as BY_PLACE},
-        submit::{Branch, Condition, ScopedFinalHolder, ScopedHolder, ScopedTuple, ScopedUnique, SubmitSite},
-    };
-    use rtdb_value::{coord::{DatabaseId, LogCut, LogId}, scope::{ScopeGrant, ScopeTagColumn}};
-
-    run(R::create(*ID.as_bytes()), async |mut pair| {
-        let claims = TableName::new("sys", "family_claim_registry").unwrap();
-        let Mutation::Define(mut def) = define(false) else { unreachable!() };
-        def.table = claims.clone();
-        def.indexes = vec![IndexDef { name: "by_seq".into(), kind: IndexKind::Ordered { columns: vec!["seq".into()] } }];
-        let claim = |id, seq| {
-            let Mutation::Put { row, .. } = put(id, seq, None) else { unreachable!() };
-            Mutation::Put { table: claims.clone(), row }
-        };
-        pair.apply(vec![Mutation::DefineGoverned { def, visibility: ScopeTagColumn { column: BY_PLACE.into() } }]).await;
-        let first = pair.apply(vec![claim(1, 10)]).await;
-        let current = pair.apply(vec![claim(1, 10)]).await;
-
-        let custody = ScopedHolder::custody_digest([]);
-        let id = |id: u32| id.to_be_bytes().to_vec();
-        let held = |through, holder: Option<u64>, finals: &[u32], seq| Condition::ScopedUnique(ScopedUnique::new(
-            claims.clone(), "by_seq".into(), PLACE.to_vec(),
-            LogCut { log: LogId::of(DatabaseId(*ID.as_bytes())), through: Version(through) },
-            vec![ScopedTuple {
-                values: vec![Value::Int64(seq)],
-                holders: holder.map(|position| ScopedHolder {
-                    id: id(1), database: *ID.as_bytes(), position, valid_from: i64::MIN, valid_to: None, custody,
-                }).into_iter().collect(),
-                final_holders: finals.iter().map(|holder| ScopedFinalHolder { id: id(*holder), custody }).collect(),
-            }],
-        ).unwrap());
-        let awaiting = Condition::ScopedUnique(ScopedUnique::awaiting(claims.clone(), "by_seq".into(), PLACE.to_vec()).unwrap());
-        let stranger = ScopeFilter::scoped(ScopeGrant { read: [b"two".to_vec()].into(), write: [PLACE.to_vec()].into() }).for_decision();
-        let every = DecisionScope::unrestricted();
-        let moved = || Err(Refusal::ScopedEvidenceMoved.at(SubmitSite::Condition));
-        for (caller, condition, seq, expected) in [
-            (&every, awaiting, 20, moved()),
-            (&every, held(current, Some(first), &[1, 2], 10), 10, moved()),
-            (&every, held(current, None, &[2], 10), 10, moved()),
-            (&every, held(current, Some(current), &[2], 10), 10, moved()),
-            (&stranger, held(current, Some(current), &[1, 2], 10), 10, Err(Refusal::ConstraintAboveWriter.at(SubmitSite::Condition))),
-            (&every, held(current, Some(current), &[1, 2], 10), 10, Ok(Branch::Alternative)),
-            (&every, held(current, None, &[2], 20), 20, Ok(Branch::Primary)),
-        ] {
-            let alternative = Alternative { condition, on_false: vec![claim(3, 30)] };
-            let answer = pair.submit_as(caller, vec![claim(2, seq)], vec![], Some(alternative)).await;
-            match (answer, expected) {
-                (Evidence::Applied { branch, .. }, Ok(expected)) => assert_eq!(branch, expected),
-                (answer, Err(refusal)) => assert_eq!(answer, Evidence::Unrecorded(refusal)),
-                (answer, expected) => panic!("expected {expected:?}, received {answer:?}"),
-            }
-        }
-    });
-}
-
 /// A document is put again with an expiry after the read. The same words keep the answer until the document ends, and no sweep
 /// and no other commit tells of its end.
 pub fn a_text_answer_ends_with_a_document_put_again_since_the_read<R: Reference>() {

@@ -3,8 +3,7 @@
 //! Covers single-key probe dispatch, guard table scan skipping, unchanged-at-head short
 //! circuiting, empty history validation, expiring-row window bounds and qualification,
 //! unit-binding closure, receipt context validation, expiry timestamp clamping, unique
-//! slice upper bounds, scoped holder admission, layout witness context/unchanged checks,
-//! answer replay event triggers, and ended-deadline triggers.
+//! slice upper bounds, layout witness context/unchanged checks, answer replay event triggers, and ended-deadline triggers.
 //!
 //! `verification/verus/w11_ttqel_steps` mounts this file and `rust/crates/typed-memory` verifies it in place.
 
@@ -133,15 +132,6 @@ pub(crate) fn unique_slice_upper_bound(time: i64) -> i64 {
     } else {
         i64::MAX
     }
-}
-
-/// Whether an overlapping row qualifies as a live scoped holder at the queried instant.
-#[cfg_attr(verus_keep_ghost, verus_spec(ok =>
-    ensures
-        ok <==> (valid_contains && live_at_time),
-))]
-pub(crate) fn scoped_holder_admitted(valid_contains: bool, live_at_time: bool) -> bool {
-    valid_contains && live_at_time
 }
 
 /// Whether a retained event before the answer's cut may have invalidated the recorded answer.

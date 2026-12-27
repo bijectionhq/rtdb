@@ -93,7 +93,6 @@
     "proof::native_step::data_frame": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
     "proof::laws::data_writer_admission": "verification/verus/w13_c10_steps/laws.rs",
     "proof::native_step::ordered_transaction": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
-    "proof::native_step::awaiting_claim": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
     "proof::native_step::has_bindings": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
     "proof::native_step::unit_limit": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
     "proof::native_step::distinct_entries": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
@@ -956,23 +955,6 @@
         {
           "file": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
           "function": "ordered_transaction",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w13_c10_native_awaiting_claim": {
-      "defect": "awaiting_claim returns `log_bytes == 0 && tuples == 0` instead of enforcing its decision rule.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
-          "find": "    log_bytes == 0 && through == 0 && tuples == 0\n}",
-          "replace": "    log_bytes == 0 && tuples == 0\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
-          "function": "awaiting_claim",
           "category": "postcondition not satisfied"
         }
       ]

@@ -434,7 +434,6 @@ fn lower_condition(condition: &proto::alternative::Condition) -> Result<tx::Cond
             tx::Condition::Guards(tx::AssertionGroup::new(guards).ok_or_else(invalid)?)
         }
         Condition::RequireUnique(condition) => tx::Condition::RequireUnique(lower_unique(condition)?),
-        Condition::ScopedUnique(condition) => tx::Condition::ScopedUnique(lower_scoped_unique(condition)?),
         Condition::RequireUniqueAll(group) => {
             let tuples = group.tuples.iter().map(lower_unique).collect::<Result<Vec<_>, _>>()?;
             tx::Condition::RequireUniqueAll(tx::UniqueGroup::new(tuples).ok_or_else(invalid)?)
@@ -444,38 +443,6 @@ fn lower_condition(condition: &proto::alternative::Condition) -> Result<tx::Cond
             tx::Condition::Adds(tx::BoundedAddGroup::new(adds).ok_or_else(invalid)?)
         }
     })
-}
-
-fn lower_scoped_unique(condition: &proto::ScopedUnique) -> Result<tx::ScopedUnique, Status> {
-    let invalid = || invalid_request_status("invalid adapter submission");
-    let tuples = condition.tuples.iter().map(|tuple| {
-        let holders = tuple.holders.iter().map(rtdb_adapter_api::carried::holder).map(|holder| Ok(tx::ScopedHolder {
-            id: holder.id.to_vec(),
-            database: holder.database.as_ref().try_into().map_err(|_| invalid())?,
-            position: holder.position,
-            valid_from: holder.valid_from,
-            valid_to: holder.valid_to,
-            custody: holder.custody.as_ref().try_into().map_err(|_| invalid())?,
-        })).collect::<Result<_, Status>>()?;
-        let values = tuple.values.iter().map(|value| typed_wire::value(Some(value))).collect::<Result<_, _>>()?;
-        let final_holders = tuple.final_holders.iter().map(|holder| Ok(tx::ScopedFinalHolder {
-            id: holder.id.to_vec(),
-            custody: holder.custody.as_ref().try_into().map_err(|_| invalid())?,
-        })).collect::<Result<_, Status>>()?;
-        Ok(tx::ScopedTuple { values, holders, final_holders })
-    }).collect::<Result<_, Status>>()?;
-    let table = typed_wire::table(condition.table.as_ref())?;
-    let index = condition.index.clone();
-    let scope = condition.scope.to_vec();
-    let claim = if native_step::awaiting_claim(condition.held_log.len(), condition.held_through, condition.tuples.len()) {
-        tx::ScopedUnique::awaiting(table, index, scope)
-    } else {
-        tx::ScopedUnique::new(table, index, scope, rtdb_value::coord::LogCut {
-            log: rtdb_value::coord::LogId::from_bytes(condition.held_log.as_ref().try_into().map_err(|_| invalid())?),
-            through: rtdb_value::coord::Version(condition.held_through),
-        }, tuples)
-    };
-    claim.ok_or_else(invalid)
 }
 
 fn lower_unique(wire: &proto::UniqueCondition) -> Result<tx::UniqueCondition, Status> {

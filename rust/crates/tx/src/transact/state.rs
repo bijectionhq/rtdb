@@ -404,8 +404,7 @@ fn check_rebindable_alternative(
             tables.insert(add.table.clone());
             true
         }),
-        Condition::RequireUnique(_) | Condition::RequireUniqueAll(_)
-        | Condition::ScopedUnique(_) => false,
+        Condition::RequireUnique(_) | Condition::RequireUniqueAll(_) => false,
     }
 }
 

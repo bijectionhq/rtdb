@@ -17,7 +17,6 @@
     "proof::read_pieces::selection": "rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs",
     "proof::read_pieces::binding": "rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs",
     "proof::read_pieces::holders": "rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs",
-    "proof::read_pieces::scoped": "rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs",
     "proof::read_pieces::closed": "rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs",
     "proof::read_pieces::all_read": "rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs",
     "proof::laws::a_row_that_is_not_there_was_read": "verification/verus/read_pieces/laws.rs",
@@ -193,23 +192,6 @@
         {
           "file": "rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs",
           "function": "holders",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "an_unread_scope_is_not_named": {
-      "defect": "A holder that was not read is refused without its name.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs",
-          "find": "None => Err(Refusal::ScopedHoldersUnread(named())),",
-          "replace": "None => Err(Refusal::EvidenceUnavailable),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs",
-          "function": "scoped",
           "category": "postcondition not satisfied"
         }
       ]

@@ -6,14 +6,14 @@ use rtdb_index::total::Overflow;
 use rtdb_typed::{
     fence::FenceIncarnation,
     model::{self, ColumnDef, ColumnType, FieldType, Row, TableDef, TableName, ValidTime, Value},
-    submit::{BoundedAdd, BoundedAddGroup, Condition, EraseUnits, HeldUnit, HistoryWindow, HoldAt, Instant, Mutation, PutRow, RowDeadlineEdit, ScopedTuple, ScopedUnique, Submit, Term, UniqueCondition},
+    submit::{BoundedAdd, BoundedAddGroup, Condition, EraseUnits, HeldUnit, HistoryWindow, HoldAt, Instant, Mutation, PutRow, RowDeadlineEdit, Submit, Term, UniqueCondition},
 };
 use rtdb_typed::erase::binding::BindingRef;
 use rtdb_value::{coord::{DatabaseId, LogId}, retry_identity::RetryIdentity, timestamp::Timestamp, key_id::GenerationUnit};
 use rtdb_wire::told::{holds::{Placement, placed}, reach::{Reach, reach}, unit::{Unit, UnitForm, unit_form}};
 use rtdb_wire::status::Status;
 
-use crate::{carried::{self, HolderRow}, status::field_refused};
+use crate::{carried, status::field_refused};
 use super::{definition_to_wire, guard_to_wire, invalid, proto, rows, SpeculativeGeneration, speculative_generation_to_wire, prepare_index_to_wire, table_to_wire};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -124,7 +124,6 @@ pub(super) fn condition_to_wire(condition: &Condition) -> Result<proto::alternat
             guards: group.guards().iter().map(guard_to_wire).collect::<Result<_, _>>()?,
         }),
         Condition::RequireUnique(condition) => Wire::RequireUnique(unique_to_wire(condition)),
-        Condition::ScopedUnique(condition) => Wire::ScopedUnique(scoped_unique_to_wire(condition)),
         Condition::RequireUniqueAll(group) => Wire::RequireUniqueAll(proto::UniqueGroup {
             tuples: group.tuples().iter().map(unique_to_wire).collect(),
         }),
@@ -137,36 +136,6 @@ fn adds_to_wire(group: &BoundedAddGroup) -> Result<proto::BoundedAddGroup, Statu
         return Err(invalid("procedure requires shard-local dispatch"));
     }
     Ok(proto::BoundedAddGroup { adds: group.adds().iter().map(add_to_wire).collect() })
-}
-
-fn scoped_unique_to_wire(condition: &ScopedUnique) -> proto::ScopedUnique {
-    let held = condition.held();
-    proto::ScopedUnique {
-        table: Some(table_to_wire(condition.table())),
-        index: condition.index().into(),
-        scope: condition.scope().to_vec().into(),
-        held_log: held.map(|(cut, _)| cut.log.bytes().to_vec().into()).unwrap_or_default(),
-        held_through: submit_step::held_through(held.map(|(cut, _)| cut.through.0)),
-        tuples: held.into_iter().flat_map(|(_, tuples)| tuples).map(scoped_tuple_to_wire).collect(),
-    }
-}
-
-fn scoped_tuple_to_wire(tuple: &ScopedTuple) -> proto::scoped_unique::Tuple {
-    proto::scoped_unique::Tuple {
-        values: tuple.values.iter().map(super::value_to_wire).collect(),
-        holders: tuple.holders.iter().map(|holder| carried::holder_message(HolderRow {
-            id: holder.id.clone().into(),
-            database: holder.database.to_vec().into(),
-            position: holder.position,
-            valid_from: holder.valid_from,
-            valid_to: holder.valid_to,
-            custody: holder.custody.to_vec().into(),
-        })).collect(),
-        final_holders: tuple.final_holders.iter().map(|holder| proto::scoped_unique::FinalHolder {
-            id: holder.id.clone().into(),
-            custody: holder.custody.to_vec().into(),
-        }).collect(),
-    }
 }
 
 fn generation_unit_to_wire(unit: GenerationUnit) -> proto::GenerationUnit {

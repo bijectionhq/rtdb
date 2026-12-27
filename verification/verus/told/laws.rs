@@ -538,19 +538,6 @@ fn a_footprint_keeps_what_was_read(
     assert(*told.count_digest == sent.count_digest && *told.aggregate_digest == sent.aggregate_digest);
 }
 
-/// Who holds a unique name is told whole, on the wire and in the log.
-fn a_holder_crosses_whole(row: carried::HolderRow, stored: kept_fields::HolderRow) {
-    let ghost sent = row;
-    let wire = carried::holder_message(row);
-    let told = carried::holder(&wire);
-    assert(*told.id == sent.id && *told.database == sent.database && *told.custody == sent.custody);
-    assert(told.position == sent.position && told.valid_from == sent.valid_from && told.valid_to == sent.valid_to);
-    let ghost sent = stored;
-    let told = kept_fields::holder(kept_fields::holder_message(stored));
-    assert(told.id == Some(sent.id) && told.database == Some(sent.database) && told.custody == Some(sent.custody));
-    assert(told.position == Some(sent.position) && told.valid_from == Some(sent.valid_from) && told.valid_to == sent.valid_to);
-}
-
 /// What a total takes off for expired rows is counted once, at the version and the time where they settled.
 fn a_grouped_expiry_settles_where_it_did(row: folded_fields::CarryRow) {
     let ghost sent = row;

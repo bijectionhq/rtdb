@@ -162,7 +162,6 @@
     "proof::predecessor_step::receipt_context_matches": "rust/crates/typed-memory/src/memory/predecessor_step.rs",
     "proof::predecessor_step::expiry_lookup_time_clamped": "rust/crates/typed-memory/src/memory/predecessor_step.rs",
     "proof::predecessor_step::unique_slice_upper_bound": "rust/crates/typed-memory/src/memory/predecessor_step.rs",
-    "proof::predecessor_step::scoped_holder_admitted": "rust/crates/typed-memory/src/memory/predecessor_step.rs",
     "proof::predecessor_step::answer_event_triggers_replay": "rust/crates/typed-memory/src/memory/predecessor_step.rs",
     "proof::predecessor_step::ended_deadlines_triggered": "rust/crates/typed-memory/src/memory/predecessor_step.rs",
     "proof::laws::mark_step_invariants_hold": "verification/verus/w11_ttqel_steps/laws.rs",
@@ -2529,23 +2528,6 @@
         {
           "file": "rust/crates/typed-memory/src/memory/predecessor_step.rs",
           "function": "unique_slice_upper_bound",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w11_pred_scoped_holder_ignores_live": {
-      "defect": "Admits expired scoped holder.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/predecessor_step.rs",
-          "find": "    valid_contains && live_at_time\n}",
-          "replace": "    valid_contains\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/predecessor_step.rs",
-          "function": "scoped_holder_admitted",
           "category": "postcondition not satisfied"
         }
       ]

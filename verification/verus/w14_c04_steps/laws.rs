@@ -27,14 +27,6 @@ fn observations_move_between_both_arms_without_changing_the_charge(
     assert(by_guard.0 + by_guard.1 == guards + conditions + primary + fallback);
 }
 
-fn scoped_tuples_charge_each_side_once(tuples: usize, old_holders: usize, final_holders: usize) {
-    let count = append_step::tuple_charge(tuples, old_holders, final_holders);
-    let charged = append_step::record_counts(
-        0, append_step::ConditionCharge::Mutations(count), 0, 0, 0, 0,
-    );
-    assert(charged.0 == 0 && charged.1 == append_step::charged(tuples as int + old_holders + final_holders));
-}
-
 fn a_family_walk_keeps_the_whole_index_or_stops<T>(indexed: T, coverage: Option<bool>) {
     let children = hold_step::capture_children(indexed, coverage);
     assert(children is Some <==> coverage == Some(true));

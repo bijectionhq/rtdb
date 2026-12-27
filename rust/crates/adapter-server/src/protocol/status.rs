@@ -223,7 +223,7 @@ fn class(reason: &Reason) -> Class {
         Reason::Unsupported(_) | Reason::ReservationDisabled(_) => Class::Unsupported,
         Reason::StagingExhausted(_) | Reason::ErasureBehind(_) | Reason::Overloaded(_) | Reason::SpanBusy(_)
         | Reason::ReservationStockExhausted(_) => Class::Exhausted,
-        Reason::ScopedEvidenceMoved(_) | Reason::UnitErasedSinceDecision(_) | Reason::EraseRetired(_)
+        Reason::UnitErasedSinceDecision(_) | Reason::EraseRetired(_)
         | Reason::ReadOvertaken(_) => Class::Overtaken,
         Reason::FounderUndeclared(_) | Reason::UnknownTable(_) | Reason::CutRetired(_) | Reason::CutUnsealable(_) =>
             Class::Absent,

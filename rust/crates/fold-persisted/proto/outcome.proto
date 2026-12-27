@@ -1358,35 +1358,6 @@ message UniqueGroup {
   repeated UniqueCondition tuples = 1;
 }
 
-message ScopedUnique {
-  message Holder {
-    optional bytes id = 1;
-    optional bytes database = 2;
-    optional uint64 position = 3;
-    optional sint64 valid_from = 4;
-    optional sint64 valid_to = 5;
-    optional bytes custody = 6;
-  }
-  message FinalHolder {
-    optional bytes id = 1;
-    optional bytes custody = 2;
-  }
-  message Tuple {
-    repeated TypedValue values = 1;
-    repeated Holder holders = 2;
-    // The final population used to seal the reply, in holder id order.
-    repeated FinalHolder final_holders = 3;
-  }
-  optional TypedTable table = 1;
-  optional string index = 2;
-  optional bytes scope = 3;
-  // Omit the tuples and held cut to request preparation after mandatory local uniqueness.
-  // This state cannot publish either arm.
-  repeated Tuple tuples = 4;
-  optional bytes held_log = 5;
-  optional uint64 held_through = 6;
-}
-
 // A declared change interest, or its end. The deadline names it.
 message InterestEdit {
   message Places { repeated bytes place = 1; }
@@ -1533,14 +1504,13 @@ message Alternative {
     // Identity for receipt comparison only. Never executable after decoding.
     optional bytes procedure_digest = 2;
   }
-  reserved 5, 7;
-  reserved "fits_bound", "admitted_bound_fit";
+  reserved 5, 7, 8;
+  reserved "fits_bound", "admitted_bound_fit", "scoped_unique";
   oneof condition {
     Guards guards = 1;
     Adds adds = 2;
     UniqueCondition require_unique = 4;
     UniqueGroup require_unique_all = 6;
-    ScopedUnique scoped_unique = 8;
   }
   repeated Mutation on_false = 3;
 }

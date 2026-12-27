@@ -651,20 +651,6 @@ impl Predecessor for PredecessorView<'_> {
         self.note_unique_holder_units(&request.table, data, &read, &range, temporal);
         Ok(count)
     }
-    fn scoped_holder(&self, read: &rtdb_typed::submit::ScopedHolderRead)
-        -> Result<Option<(rtdb_typed::submit::ScopedHolder, Row)>, Refusal>
-    {
-        let Some(data) = self.db.state.tables.get(&read.table) else { return Ok(None); };
-        let Some(events) = data.rows.get(&read.key) else { return Ok(None); };
-        let instant = ValidTime { from: read.time.0, to: read.time.0.checked_add(1) };
-        let held = data.overlapping(events, instant, self.erased)
-            .find_map(|(row, event)| {
-                predecessor_step::scoped_holder_admitted(row.valid.contains(read.time.0), row.live_at(read.time.0))
-                    .then(|| (rtdb_typed::submit::ScopedHolder::of(&row, event.owner, event.at), row.into_owned()))
-            });
-        self.note(&read.table, held.as_ref().map(|(_, row)| row));
-        Ok(held)
-    }
 
     fn visible(&self, table: &TableName, predicate: &Predicate) -> Result<Vec<Cow<'_, Row>>, Refusal> {
         let Some(data) = self.db.state.tables.get(table) else { return Ok(Vec::new()); };

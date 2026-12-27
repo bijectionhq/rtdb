@@ -70,13 +70,6 @@ pub(crate) fn ordered_transaction(fences: bool, custody: bool) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (log_bytes == 0 && through == 0 && tuples == 0),
-))]
-pub(crate) fn awaiting_claim(log_bytes: usize, through: u64, tuples: usize) -> bool {
-    log_bytes == 0 && through == 0 && tuples == 0
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (count != 0),
 ))]
 pub(crate) fn has_bindings(count: usize) -> bool {

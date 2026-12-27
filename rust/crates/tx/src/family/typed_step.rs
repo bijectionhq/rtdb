@@ -2,7 +2,7 @@
 //!
 //! Covers index-option consistency, membership selector exclusivity,
 //! place-set union selector classification, stage owner & global key bounds, mutation & write
-//! wire-shape gates, scoped uniqueness awaiting detection, and folded expiry bounds.
+//! wire-shape gates, and folded expiry bounds.
 //!
 //! `verification/verus/w8_tx_steps` mounts this file and `rust/crates/tx` verifies it in place.
 
@@ -189,19 +189,6 @@ pub fn define_mutation_kind(uncovered_empty: bool, has_visibility: bool) -> Defi
 ))]
 pub fn prepare_index_coverage_valid(has_visibility: bool, uncovered_empty: bool) -> bool {
     !has_visibility && uncovered_empty
-}
-
-/// Whether a wire `ScopedUnique` represents an awaiting address (no held log, through, or tuples).
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out == (!has_held_log && !has_held_through && tuples_empty),
-))]
-pub fn scoped_unique_is_awaiting(
-    has_held_log: bool,
-    has_held_through: bool,
-    tuples_empty: bool,
-) -> bool {
-    !has_held_log && !has_held_through && tuples_empty
 }
 
 /// Whether a `Submit` carries any request premises (guards or alternative condition).

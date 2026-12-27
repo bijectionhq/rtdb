@@ -110,15 +110,6 @@ proof fn budget_add_deduct_roundtrip(a: u64, b: u64)
 {
 }
 
-/// Scoped unique final outcome prioritizes unread counts over unread holders over evidence movement.
-proof fn scoped_final_priority_partition(unread_counts: bool, unread_holders: bool, evidence_matches: bool)
-    ensures
-        !(unread_counts && (!unread_counts && unread_holders)),
-        !(unread_counts && (!unread_counts && !unread_holders && !evidence_matches)),
-        !((!unread_counts && unread_holders) && (!unread_counts && !unread_holders && !evidence_matches)),
-{
-}
-
 /// Checked counter add verdicts partition inverted bounds from other mutation rejections.
 proof fn checked_add_bounds_disjoint_from_ok(instant_series: bool, min: i64, max: i64)
     requires

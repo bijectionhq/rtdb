@@ -23,7 +23,6 @@
     "proof::family_typed_step::outer_bound_debits_allowed": "rust/crates/tx/src/family/typed_step.rs",
     "proof::family_typed_step::define_mutation_kind": "rust/crates/tx/src/family/typed_step.rs",
     "proof::family_typed_step::prepare_index_coverage_valid": "rust/crates/tx/src/family/typed_step.rs",
-    "proof::family_typed_step::scoped_unique_is_awaiting": "rust/crates/tx/src/family/typed_step.rs",
     "proof::family_typed_step::has_request_premises": "rust/crates/tx/src/family/typed_step.rs",
     "proof::family_typed_step::cancelled_deadline_valid": "rust/crates/tx/src/family/typed_step.rs",
     "proof::family_typed_step::staged_indexes_unique": "rust/crates/tx/src/family/typed_step.rs",
@@ -250,23 +249,6 @@
         {
           "file": "rust/crates/tx/src/family/typed_step.rs",
           "function": "prepare_index_coverage_valid",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "family_typed_step_scoped_unique_is_awaiting_breaks_postcondition": {
-      "defect": "ScopedUnique awaiting check ignores held tuples.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/family/typed_step.rs",
-          "find": "    !has_held_log && !has_held_through && tuples_empty\n}",
-          "replace": "    !has_held_log && !has_held_through\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/family/typed_step.rs",
-          "function": "scoped_unique_is_awaiting",
           "category": "postcondition not satisfied"
         }
       ]

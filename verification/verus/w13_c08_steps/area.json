@@ -31,7 +31,6 @@
     "proof::publication_step::fragment_allowed": "rust/crates/tx/src/publication/publication_step.rs",
     "proof::publication_step::writer_control": "rust/crates/tx/src/publication/publication_step.rs",
     "proof::publication_step::reads_condition": "rust/crates/tx/src/publication/publication_step.rs",
-    "proof::publication_step::scope_admitted": "rust/crates/tx/src/publication/publication_step.rs",
     "proof::publication_step::use_catalog": "rust/crates/tx/src/publication/publication_step.rs",
     "proof::publication_step::placement": "rust/crates/tx/src/publication/publication_step.rs",
     "proof::publication_step::reads_arms": "rust/crates/tx/src/publication/publication_step.rs",
@@ -80,7 +79,6 @@
     "proof::due_step::cover": "rust/crates/writer/src/due/due_step.rs",
     "proof::due_step::seal_position": "rust/crates/writer/src/due/due_step.rs",
     "proof::laws::a_reusable_absence_has_a_bounded_scan_but_no_new_guard_basis": "verification/verus/w13_c08_steps/laws.rs",
-    "proof::laws::scoped_publication_needs_home": "verification/verus/w13_c08_steps/laws.rs",
     "proof::laws::consumed_stock_stays_blocked": "verification/verus/w13_c08_steps/laws.rs",
     "proof::laws::larger_groups_keep_offload": "verification/verus/w13_c08_steps/laws.rs",
     "proof::laws::committed_suffix_monotone": "verification/verus/w13_c08_steps/laws.rs",
@@ -344,23 +342,6 @@
         {
           "file": "rust/crates/tx/src/publication/publication_step.rs",
           "function": "reads_condition",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w13_c08_publication_step_scope_admitted": {
-      "defect": "Admits scoped uniqueness outside Home.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/publication/publication_step.rs",
-          "find": "    home || !scoped_unique\n}",
-          "replace": "    home || scoped_unique\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/publication/publication_step.rs",
-          "function": "scope_admitted",
           "category": "postcondition not satisfied"
         }
       ]

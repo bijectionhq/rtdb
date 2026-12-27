@@ -42,7 +42,7 @@ impl RefusalClass {
             | Refusal::At { .. } | Refusal::ReservationDeferred { .. } | Refusal::CapacityExceeded(_) | Refusal::Unauthorized
             | Refusal::Unsupported { .. } | Refusal::BoundUnread { .. } | Refusal::HoldDestinationsUnread(_)
             | Refusal::Duplicate { .. } | Refusal::ConstraintAboveWriter | Refusal::UniqueUnread(_)
-            | Refusal::ScopedHoldersUnread(_) | Refusal::ScopedEvidenceMoved | Refusal::ArmObservationsUnread(_)
+            | Refusal::ArmObservationsUnread(_)
             | Refusal::IncarnationChanged | Refusal::UnitIdTooShort
             | Refusal::HoldUnfound { .. } => refusal.bound_denial().is_some().then_some(Self::Capacity),
         }

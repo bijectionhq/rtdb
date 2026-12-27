@@ -124,12 +124,6 @@ pub mod data {
             use super::Empty;
             pub enum Dependency { Derived(Vec<u8>), PlaceWide(Empty), Unwitnessed(Empty) }
         }
-        pub mod scoped_unique {
-            pub struct Holder {
-                pub id: Vec<u8>, pub database: Vec<u8>, pub position: u64, pub valid_from: i64, pub valid_to: Option<i64>,
-                pub custody: Vec<u8>,
-            }
-        }
         pub struct ChangesRestored { pub cap: Option<u64>, pub at: Option<u64>, pub cap_time_micros: Option<i64> }
     }
 }
@@ -288,12 +282,6 @@ pub mod kept {
     pub struct Predicate {
         pub table: Option<TypedTable>, pub places: Vec<Vec<u8>>, pub families: Vec<Vec<u8>>, pub valid: Option<ValidSelect>,
         pub filter: Option<Filter>,
-    }
-    pub mod scoped_unique {
-        pub struct Holder {
-            pub id: Option<Vec<u8>>, pub database: Option<Vec<u8>>, pub position: Option<u64>, pub valid_from: Option<i64>,
-            pub valid_to: Option<i64>, pub custody: Option<Vec<u8>>,
-        }
     }
     pub struct HoldRetain {
         pub id: Option<Vec<u8>>, pub owner: Option<Vec<u8>>, pub basis: Option<Cut>, pub valid_at: Option<i64>,

@@ -16,16 +16,6 @@ fn a_reusable_absence_has_a_bounded_scan_but_no_new_guard_basis(
     }
 }
 
-proof fn scoped_publication_needs_home(home: bool, unique: bool, owner: u32, home_owner: u32, erase: u64)
-    requires
-        home == (owner == home_owner),
-        unique,
-        publication_step::scope_allows(home, unique),
-    ensures
-        due_step::home_scope(owner, home_owner, erase) <==> erase == 0,
-{
-}
-
 proof fn consumed_stock_stays_blocked(intent: bool, refused: bool, expired: bool)
     requires receipts_step::consumes(intent, refused),
     ensures

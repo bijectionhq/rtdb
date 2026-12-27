@@ -3,7 +3,7 @@
 use super::{*, predecessor_step::{Copied, GuardSeek, closed_unit, copied, marker_told, seek_of, unless_it_waits}, read_pieces};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod view_step;
-use rtdb_typed::submit::{ScopedHolder, ScopedHolderRead, WitnessError};
+use rtdb_typed::submit::WitnessError;
 use rtdb_value::{lookup, walks};
 use crate::transact::left_counts::LeftCounts;
 
@@ -218,7 +218,6 @@ pub(super) struct ViewPredecessor<'view, 'reads> {
     binding_adoption: Option<std::sync::Arc<rtdb_typed::erase::binding::AdoptionEvidence>>,
     expiry_versions: BTreeMap<(TableName, Vec<u8>), rtdb_index::projection::VersionId>,
     pub(super) unique_counts: BTreeMap<UniqueRead, u64>,
-    scoped_holders: BTreeMap<ScopedHolderRead, Option<(ScopedHolder, typed::Row)>>,
     sought: BTreeMap<Predicate, Vec<typed::Row>>,
     changes: BTreeMap<(Predicate, Version), std::result::Result<TableChanges, ChangeError>>,
     indexed_guards: BTreeMap<(Predicate, Option<Version>), std::result::Result<IndexedGuardSelection, IndexedGuardError>>,
@@ -316,7 +315,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
             bindings: BTreeMap::new(),
             binding_time: Default::default(),
             binding_adoption: request.binding_adoption.clone(),
-            unique_counts: BTreeMap::new(), scoped_holders: BTreeMap::new(), sought: BTreeMap::new(),
+            unique_counts: BTreeMap::new(), sought: BTreeMap::new(),
             changes: BTreeMap::new(), indexed_guards: BTreeMap::new(), witnesses: BTreeMap::new(), answers: BTreeMap::new(), unit_versions: Vec::new(), unnamed_versions: BTreeMap::new(), erased: BTreeMap::new(), not_known: BTreeSet::new(),
             hold_family: request.hold_family.clone(), family_lookup: Default::default(),
             coverage: BTreeMap::new(), deadlines: BTreeMap::new(), asked: BTreeMap::new(), row_ends: Default::default(),
@@ -806,26 +805,6 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
         read_bound_rows(view, &self.definitions, keys, &mut self.rows)
     }
 
-    pub(super) fn read_scoped_holders(&mut self, keys: BTreeSet<ScopedHolderRead>) -> Result<()> {
-        let view = self.view;
-        let rows = all_read(keys.into_iter().map(|read| {
-            let defined = self.definitions.get(&read.table).ok_or_else(invalid_record)?;
-            let table = read.table.table_ref();
-            let iid = view.reads.entity_iid(&table, &entity_id(&read.key))?;
-            let history = unmasked(view, &table, view.reads.believed(&table, iid, view.cut.system_time)?);
-            let visible = cells::visible_versions(defined, &read.key, history.iter().map(Cow::as_ref), |_| true)?;
-            let current = visible.into_iter().find(|(_, row)| row.valid.contains(read.time.0) && row.live_at(read.time.0))
-                .map(|(event, row)| {
-                    let StoredOperation::Put(stored) = &event.operation else { return Err(invalid_record()); };
-                    let basis = cells::written_basis(stored).ok_or_else(invalid_record)?;
-                    Ok((ScopedHolder::of(&row, basis.database_id(), basis.position()), row))
-                }).transpose()?;
-            Ok((read, current))
-        }))?;
-        self.scoped_holders.extend(rows);
-        Ok(())
-    }
-
     pub(super) fn read_hold_destinations(&mut self, keys: BTreeSet<Vec<u8>>) -> Result<()> {
         let table = typed::retention_hold_definition().table;
         let defined = self.definitions.get(&table).ok_or_else(invalid_record)?;
@@ -1002,10 +981,6 @@ impl Predecessor for ViewPredecessor<'_, '_> {
 
     fn unique_holders(&self, read: &UniqueRead) -> std::result::Result<u64, Refusal> {
         read_pieces::holders(&self.unique_counts, read, || BTreeSet::from([read.clone()]))
-    }
-
-    fn scoped_holder(&self, read: &ScopedHolderRead) -> std::result::Result<Option<(ScopedHolder, typed::Row)>, Refusal> {
-        read_pieces::scoped(&self.scoped_holders, read, || BTreeSet::from([read.clone()])).cloned()
     }
 
     fn visible(&self, table: &TableName, predicate: &Predicate) -> std::result::Result<Vec<Cow<'_, typed::Row>>, Refusal> {

@@ -12,11 +12,7 @@
   "required_functions": {
     "proof::arm::mandatory": "rust/crates/typed/src/judge/arm.rs",
     "proof::arm::chosen": "rust/crates/typed/src/judge/arm.rs",
-    "proof::arm::after_scope": "rust/crates/typed/src/judge/arm.rs",
-    "proof::arm::after_pass": "rust/crates/typed/src/judge/arm.rs",
-    "proof::arm::takes": "rust/crates/typed/src/judge/arm.rs",
     "proof::arm::binds_later": "rust/crates/typed/src/judge/arm.rs",
-    "proof::laws::only_the_candidate_can_switch": "verification/verus/submit_order/laws.rs",
     "proof::laws::deferred_bindings_require_a_choice": "verification/verus/submit_order/laws.rs",
     "proof::page::is_alone": "rust/crates/typed/src/submit/page.rs",
     "proof::page::is_filled": "rust/crates/typed/src/submit/page.rs",
@@ -59,57 +55,6 @@
         {
           "file": "rust/crates/typed/src/judge/arm.rs",
           "function": "chosen",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "switch_during_binding": {
-      "defect": "Changed evidence sends a binding pass to the alternative.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/judge/arm.rs",
-          "find": "Pass::ScopedPrimary => if fits { Next::Primary } else { Next::Moved }",
-          "replace": "Pass::ScopedPrimary => if fits { Next::Primary } else { Next::Alternative }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/judge/arm.rs",
-          "function": "after_scope",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "skip_candidate": {
-      "defect": "The mandatory pass goes directly to binding without checking the candidate.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/judge/arm.rs",
-          "find": "if held { AfterPass::Go(Pass::ScopedCandidate) }",
-          "replace": "if held { AfterPass::Go(Pass::ScopedPrimary) }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/judge/arm.rs",
-          "function": "after_pass",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "skip_a_scoped_table": {
-      "defect": "The candidate pass omits a table that contributes to its conditions.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/judge/arm.rs",
-          "find": "Reach::Table { scoped } => scoped,",
-          "replace": "Reach::Table { scoped } => !scoped,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/judge/arm.rs",
-          "function": "takes",
           "category": "postcondition not satisfied"
         }
       ]

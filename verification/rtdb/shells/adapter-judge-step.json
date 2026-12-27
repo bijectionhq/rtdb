@@ -122,7 +122,7 @@
         "rust/crates/typed/src/judge.rs"
       ],
       "require": {
-        "submit work counts only reached guards and mutations": "(?s)fn guard_conflict<.*?if let Some\\(work\\) = view\\.work \\{ work\\.guard_checked\\(\\); \\}.*?fn materialize<.*?for \\(mutation, op\\) in ops\\.iter\\(\\)\\.enumerate\\(\\) \\{\\s*mutation_starts\\.push\\(\\(op, writes\\.len\\(\\)\\)\\);\\s*let reach = materialization\\.tables\\.map_or\\(Reach::Any, \\|tables\\| reach\\(op, tables\\)\\);\\s*if !arm::takes\\(materialization\\.tables\\.is_none\\(\\), reach\\) \\{\\s*continue;\\s*\\}\\s*if\\ let\\ Some\\(work\\)\\ =\\ judged\\.work && !matches!\\(op, Mutation::Observe\\(_\\)\\)\\ \\{\\ work\\.mutation_checked\\(\\);\\ \\}"
+        "submit work counts only reached guards and mutations": "(?s)fn guard_conflict<.*?if let Some\\(work\\) = view\\.work \\{ work\\.guard_checked\\(\\); \\}.*?fn materialize<.*?for \\(mutation, op\\) in ops\\.iter\\(\\)\\.enumerate\\(\\) \\{\\s*mutation_starts\\.push\\(\\(op, writes\\.len\\(\\)\\)\\);\\s*if\\ let\\ Some\\(work\\)\\ =\\ judged\\.work && !matches!\\(op, Mutation::Observe\\(_\\)\\)\\ \\{\\ work\\.mutation_checked\\(\\);\\ \\}"
       }
     },
     {

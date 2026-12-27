@@ -169,12 +169,11 @@ fn undecided(refusal: &Refusal) -> Option<SubmitError> {
 /// The error in the place of a refusal that the same request may not meet again.
 fn passing(cause: &Refusal) -> Option<SubmitError> {
     match cause {
-        Refusal::BindingParked | Refusal::ReservationDeferred { .. } | Refusal::ScopedEvidenceMoved => {
+        Refusal::BindingParked | Refusal::ReservationDeferred { .. } => {
             not_applied(Kind::Busy(BusyKind::Busy), "Another decision came between")
         }
         Refusal::EvidenceUnavailable | Refusal::BindingUnread { .. } | Refusal::DescendantBindingUnread { .. } | Refusal::BoundUnread { .. }
-        | Refusal::HoldDestinationsUnread(_) | Refusal::UniqueUnread(_) | Refusal::ScopedHoldersUnread(_)
-        | Refusal::ArmObservationsUnread(_) =>
+        | Refusal::HoldDestinationsUnread(_) | Refusal::UniqueUnread(_) | Refusal::ArmObservationsUnread(_) =>
             not_applied(Kind::Unavailable(UnavailableKind::Unavailable), "The evidence of the decision could not be read"),
         // `undecided` has answered these.
         Refusal::KeyExpired | Refusal::RetryUnverifiable { .. } | Refusal::InvalidKey | Refusal::StoredContradiction { .. }

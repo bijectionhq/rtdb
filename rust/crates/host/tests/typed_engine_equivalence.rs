@@ -206,11 +206,6 @@ fn a_ranked_page_tells_nothing_of_a_hidden_row() {
 }
 
 #[test]
-fn scoped_uniqueness_gets_one_decision() {
-    engine_equivalence::scoped_uniqueness_gets_one_decision::<Embedded>();
-}
-
-#[test]
 fn ordered_pages_over_rewritten_rows() {
     engine_equivalence::ordered_pages_over_rewritten_rows::<Embedded>(false);
 }

@@ -896,6 +896,11 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- refactor(typed,adapter-api,tx,proto)!: a unique condition names no holder, and ScopedUnique is gone (2026-12-27, by reading). Nothing was compiled, linted, tested or proved, and `protoc` did not read the changed messages.
+  Owes `cargo test --locked` of `rtdb-typed`, `rtdb-adapter-api`, `rtdb-adapter-server`, `rtdb-tx`, `rtdb-typed-memory`, `rtdb-client-api`, `rtdb-client`, `rtdb-database`, `rtdb-fold-persisted` and `rtdb-writer pipeline::tests::adapter`, `cargo test --locked -p rtdb-host --test typed_engine_equivalence`, and `cargo check --locked -p rtdb-conformance --features adapter --all-targets`.
+  Owes the Verus areas `read_pieces`, `submit_order`, `told`, `typed_engine_steps`, `typed_fold_core_steps`, `w8_tx_steps`, `w11_ttqel_steps`, `w12_ta_steps`, `w13_c08_steps`, `w13_c10_steps`, `w14_c04_steps` and `w15_c10_steps` with their controls, and the in-place proofs of `rtdb-typed`, `rtdb-adapter-api`, `rtdb-adapter-server`, `rtdb-tx` and `rtdb-typed-memory`.
+  Owes `lake build` of `RTDB.Transaction.Submission` and of the link area `submit_order`, and `python3 verification/rtdb/shell_gate.py` with `--selftest`, because the rules `adapter-judge-step`, `adapter-window`, `bound-attribution`, `bound-judge`, `recorded-request` and `staged-publication` were rewritten by hand.
+  Owes a new pin of `outcome.proto` and of `rtdb.fold.TxBatch` in `placed-only-descriptors-frozen.json`. The pin of `outcome.proto` was not checked before the change. Owes also a new `census.tsv` and `inventory.tsv`.
 - refactor(local-log,embedded,typed-memory)!: the store of an embedded database is a crate below the typed writer (2026-12-27, by reading). Nothing was compiled, linted, tested or proved.
   Owes `cargo test --locked` of `rtdb-local-log`, `rtdb-embedded` and `rtdb-typed-memory`, the first two also with `--features sim` and with `--features test-support`, of `rtdb-ffi`, `rtdb-conformance` and `rtdb-sim`, and `cargo metadata --locked`, because `Cargo.lock` was edited by hand.
   Owes the Verus areas `w32_c04`, `w32_c05`, `w32_c07`, `w32_c08`, `w32_c09`, `w33_c02`, `w33_c06`, `w33_c08`, `w33_c09`, `w34_c07` and `w37_c02`, whose source paths moved, and the regenerated census, inventory and trace.

@@ -146,8 +146,6 @@
     "proof::carried::selected_message": "rust/crates/adapter-api/src/carried.rs",
     "proof::carried::footprint": "rust/crates/adapter-api/src/carried.rs",
     "proof::carried::footprint_message": "rust/crates/adapter-api/src/carried.rs",
-    "proof::carried::holder": "rust/crates/adapter-api/src/carried.rs",
-    "proof::carried::holder_message": "rust/crates/adapter-api/src/carried.rs",
     "proof::kept_fields::bound": "rust/crates/tx/src/family/kept_fields.rs",
     "proof::kept_fields::bound_message": "rust/crates/tx/src/family/kept_fields.rs",
     "proof::kept_fields::retract": "rust/crates/tx/src/family/kept_fields.rs",
@@ -173,8 +171,6 @@
     "proof::kept_fields::hold_step_message": "rust/crates/tx/src/family/kept_fields.rs",
     "proof::kept_fields::guarded": "rust/crates/tx/src/family/kept_fields.rs",
     "proof::kept_fields::guarded_message": "rust/crates/tx/src/family/kept_fields.rs",
-    "proof::kept_fields::holder": "rust/crates/tx/src/family/kept_fields.rs",
-    "proof::kept_fields::holder_message": "rust/crates/tx/src/family/kept_fields.rs",
     "proof::checkpoint::write_coefficient": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
     "proof::checkpoint::coefficient": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
     "proof::folded_fields::issuer_numbers": "rust/crates/fold-persisted/src/history/folded_fields.rs",
@@ -295,7 +291,6 @@
     "proof::laws::a_guard_watches_what_was_named": "verification/verus/told/laws.rs",
     "proof::laws::a_feed_selects_what_was_named": "verification/verus/told/laws.rs",
     "proof::laws::a_footprint_keeps_what_was_read": "verification/verus/told/laws.rs",
-    "proof::laws::a_holder_crosses_whole": "verification/verus/told/laws.rs",
     "proof::laws::grouped_coefficient_round_trip": "verification/verus/told/laws.rs",
     "proof::laws::grouped_coefficient_canonical": "verification/verus/told/laws.rs",
     "proof::laws::a_grouped_expiry_settles_where_it_did": "verification/verus/told/laws.rs",
@@ -3801,40 +3796,6 @@
         }
       ]
     },
-    "a_holder_is_named_by_its_custody": {
-      "defect": "The holder of a unique name is read with the digest of its units as its id.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/carried.rs",
-          "find": "HolderForm { id, database, position: *position,",
-          "replace": "HolderForm { id: custody, database, position: *position,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/carried.rs",
-          "function": "holder",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_holder_never_ends_on_the_wire": {
-      "defect": "A holder whose time ends is sent as one that holds the name for good.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/carried.rs",
-          "find": "    Holder { id, database, position, valid_from, valid_to, custody }",
-          "replace": "    Holder { id, database, position, valid_from, valid_to: None, custody }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/carried.rs",
-          "function": "holder_message",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "a_stored_guard_watches_families_as_places": {
       "defect": "A stored guard takes the families for its places.",
       "mutate": [
@@ -3869,40 +3830,6 @@
         }
       ]
     },
-    "a_stored_holder_ends_when_it_starts": {
-      "defect": "A stored holder ends at the time from which it holds the name.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/family/kept_fields.rs",
-          "find": "    HolderFields { id, database, position, valid_from, valid_to, custody }",
-          "replace": "    HolderFields { id, database, position, valid_from, valid_to: valid_from, custody }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/family/kept_fields.rs",
-          "function": "holder",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_stored_holder_never_ends": {
-      "defect": "A holder whose time ends is stored as one that holds the name for good.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/family/kept_fields.rs",
-          "find": "valid_from: Some(valid_from), valid_to, custody",
-          "replace": "valid_from: Some(valid_from), valid_to: None, custody"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/family/kept_fields.rs",
-          "function": "holder_message",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "the_reader_of_a_selection_promises_nothing": {
       "defect": "The reader of a selection does not say which places it names.",
       "mutate": [
@@ -3933,23 +3860,6 @@
         {
           "file": "verification/verus/told/laws.rs",
           "function": "a_footprint_keeps_what_was_read",
-          "category": "assertion failed"
-        }
-      ]
-    },
-    "the_reader_of_a_holder_promises_nothing": {
-      "defect": "The reader of a stored holder does not say when it ends.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/family/kept_fields.rs",
-          "find": "    out.valid_to == wire.valid_to, out.custody == wire.custody,",
-          "replace": "    out.custody == wire.custody,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/told/laws.rs",
-          "function": "a_holder_crosses_whole",
           "category": "assertion failed"
         }
       ]

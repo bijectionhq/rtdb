@@ -25,7 +25,7 @@ use crate::{
         changes_open, erase_units::Spared, history_window::{End, Start}, index_def::{total::{Bound as BoundOfTotal, Limit}, Total}, instant_series_edit::{span, Span}, sealed_range, valid_time_bound::Bound,
         BoundedAdd, ChangesOpen, ChangesRestored, Cut, Empty, EraseUnits, FieldDelta, HistoryWindow, Hold, NamedCut, PinFeedRequest,
         RaiseFloorRequest, ReadFootprint, Retract, SealedRange, UnitBindingRef, ValidTimeBound,
-        read_footprint::Dependency, scoped_unique::Holder, ChangeColumns, Filter, Predicate, Selection, Table, ValidSelect,
+        read_footprint::Dependency, ChangeColumns, Filter, Predicate, Selection, Table, ValidSelect,
     },
 };
 
@@ -66,27 +66,6 @@ pub struct FootprintRow {
     pub may_be_sampled: bool,
     pub count_digest: Option<Bytes>,
     pub aggregate_digest: Option<Bytes>,
-}
-
-/// A row that holds a unique name, as the sender of a scoped decision read it.
-#[derive(Clone, Copy)]
-pub struct HolderForm<'a> {
-    pub id: &'a Bytes,
-    pub database: &'a Bytes,
-    pub position: u64,
-    pub valid_from: i64,
-    pub valid_to: Option<i64>,
-    pub custody: &'a Bytes,
-}
-
-/// The same as its writer has it.
-pub struct HolderRow {
-    pub id: Bytes,
-    pub database: Bytes,
-    pub position: u64,
-    pub valid_from: i64,
-    pub valid_to: Option<i64>,
-    pub custody: Bytes,
 }
 
 #[derive(Clone, Copy)]
@@ -682,23 +661,4 @@ pub fn footprint_message(table: Table, row: FootprintRow, dependency: Dependency
         count_contributor_digest: count_digest, aggregate_contributor_digest: aggregate_digest, edep_evidence: None,
         text_scores_may_be_sampled: Some(may_be_sampled), dependency: Some(dependency),
     }
-}
-
-/// The judge compares each part with the row that holds the name now. A lost position or time matches no holder.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
-    *out.id == wire.id, *out.database == wire.database, out.position == wire.position, out.valid_from == wire.valid_from,
-    out.valid_to == wire.valid_to, *out.custody == wire.custody,
-))]
-pub fn holder(wire: &Holder) -> HolderForm<'_> {
-    let Holder { id, database, position, valid_from, valid_to, custody } = wire;
-    HolderForm { id, database, position: *position, valid_from: *valid_from, valid_to: *valid_to, custody }
-}
-
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
-    out.id == row.id, out.database == row.database, out.position == row.position, out.valid_from == row.valid_from,
-    out.valid_to == row.valid_to, out.custody == row.custody,
-))]
-pub fn holder_message(row: HolderRow) -> Holder {
-    let HolderRow { id, database, position, valid_from, valid_to, custody } = row;
-    Holder { id, database, position, valid_from, valid_to, custody }
 }

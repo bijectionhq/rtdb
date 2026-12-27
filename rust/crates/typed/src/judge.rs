@@ -10,8 +10,7 @@ use crate::client_write::{self, Admitted};
 use crate::generation_floor::{GenerationFloors, LiveGenerations};
 use rtdb_index::{lifecycle::{Preparation, SectionCoverage, StageLease, stage_live_at}, total::Overflow};
 use crate::submit::{edit_time::written, interest::InterestEdit, sorts::Ask};
-use crate::submit::{ExpiredEvent, ScopedHolder, ScopedHolderRead, ScopedUnique, SubmitWork, UniqueCondition, UniqueRead, WitnessError};
-use crate::query::tuple_expr::compare_values;
+use crate::submit::{ExpiredEvent, SubmitWork, UniqueCondition, UniqueRead, WitnessError};
 use crate::{
     erase::{hold_cover::covered, open_units::{Barred, open_in_ledger}, SOURCE_ID, held_attachments, held_image, valid_held_attachments},
     filter::{Predicate, ValidSelect, places::each_pair},
@@ -62,7 +61,7 @@ mod bounds;
 pub mod own_write;
 pub use bounds::{StoredRows, goes_uncounted, settle_erased, stays_charged};
 
-use arm::{AfterPass, Checked, Next, Pass, Reach, Together};
+use arm::{Checked, Together};
 use guard_reads::{Claim, Places, reads, registry_at};
 use own_write::{Ended, OwnTable};
 use removals::{Names, Takes};
@@ -907,7 +906,7 @@ fn selected<V: Predecessor>(view: &AtCommit<'_, V>, head: Head, submit: &Submit)
     let conditional_writes = match &alternative.condition {
         Condition::Guards(group) => conditional_assertions(view, head, group.guards(), submit.guards.len(), &written)?,
         Condition::Adds(group) => conditional_adds(view, group).map_err(|cause| cause.at(SubmitSite::Condition))?,
-        Condition::RequireUnique(_) | Condition::RequireUniqueAll(_) | Condition::ScopedUnique(_) => Some(Vec::new()),
+        Condition::RequireUnique(_) | Condition::RequireUniqueAll(_) => Some(Vec::new()),
     };
     Ok(match conditional_writes {
         Some(writes) => Candidate::Primary(writes),
@@ -1540,35 +1539,6 @@ fn labelled(overlay: &Overlay<'_, impl Predecessor>, write: &Write, mutation: us
     }
 }
 
-/// The pass over an arm, and the tables whose edits it takes where it does not take them all.
-struct Materialization<'a> {
-    pass: Pass,
-    tables: Option<&'a BTreeSet<&'a TableName>>,
-}
-
-impl Materialization<'_> {
-    fn whole(pass: Pass) -> Self { Self { pass, tables: None } }
-}
-
-/// Which rows an operation can change, for a pass that judges conditions over `tables` alone.
-fn reach(op: &Mutation, tables: &BTreeSet<&TableName>) -> Reach {
-    let table = match op {
-        Mutation::Define(def) | Mutation::DefineGoverned { def, .. }
-        | Mutation::DefineWithCoverage { def, .. } | Mutation::PrepareIndex { def, .. } => &def.table,
-        Mutation::DropTable { table, .. } | Mutation::Put { table, .. }
-        | Mutation::PutBound { table, .. } | Mutation::Delete { table, .. }
-        | Mutation::Retract { table, .. } => table,
-        Mutation::InstantSeries(edit) => &edit.table,
-        Mutation::Delta(d) => &d.table,
-        Mutation::Add(add) => &add.table,
-        Mutation::Erase(_) | Mutation::RequireUnique(_) => return Reach::Any,
-        Mutation::ExpireIndexStage(_) | Mutation::RowDeadline(_) | Mutation::Interest(_)
-        | Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::SeedBound(_) | Mutation::Fence(_) | Mutation::SetGlobal { .. }
-        | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_) | Mutation::Observe(_) => return Reach::None,
-    };
-    Reach::Table { scoped: tables.contains(table) }
-}
-
 fn judge_arm<V: Predecessor>(
     judged: &AtCommit<'_, V>, submit: &Submit, candidate: Candidate,
     identity: BatchIdentity<'_>, reclaims: &mut bounds::Reclaims,
@@ -1579,46 +1549,14 @@ fn judge_arm<V: Predecessor>(
             submit.selected_ops(Branch::Alternative).ok_or(Refusal::EvidenceUnavailable)?),
         Candidate::Sweep(writes) => (Branch::Primary, writes, &[][..]),
     };
-    let selected = if branch == Branch::Primary && let Some(scope) = submit.scoped_unique() {
-        let mut tables = ops.iter().filter_map(|op| match op {
-            Mutation::RequireUnique(condition) => Some(&condition.table),
-            _ => None,
-        }).collect::<BTreeSet<_>>();
-        let mut pass = Pass::MandatoryLocal;
-        loop {
-            let binds = pass == Pass::ScopedPrimary;
-            let outcome = materialize(judged, submit, branch, initial.clone(), ops, identity, reclaims, !binds,
-                Materialization { pass, tables: (!binds).then_some(&tables) });
-            let outcome = match outcome { Ok(outcome) => outcome, Err(cause) => break Err(cause) };
-            pass = match (arm::after_pass(pass, outcome.is_some(), scope.held().is_some()), outcome) {
-                (AfterPass::Take, Some(outcome)) => break Ok(outcome),
-                (AfterPass::Go(next), _) => next,
-                (AfterPass::Moved, _) => {
-                    require_observed_arm(judged, judged.view.head(), submit, Branch::Primary)?;
-                    break Err(Refusal::ScopedEvidenceMoved.at(SubmitSite::Condition));
-                }
-                (AfterPass::Take | AfterPass::Impossible, _) => break Err(Refusal::EvidenceUnavailable),
-            };
-            tables.insert(scope.table());
-        }
-    } else {
-        // Only a mandatory local pass or a scoped candidate stops without a decision.
-        let finish = |outcome: Option<BatchOutcome>| match arm::after_pass(Pass::Ordinary, outcome.is_some(), false) {
-            AfterPass::Take => outcome.ok_or(Refusal::EvidenceUnavailable),
-            _ => Err(Refusal::EvidenceUnavailable),
-        };
-        let defer_bindings = arm::binds_later(branch == Branch::Primary, submit.alternative.is_some(),
-            !submit.unique_conditions().is_empty(),
-            ops.iter().any(|op| !op.binding_refs().is_empty()));
-        let conditions = defer_bindings.then(|| initial.clone());
-        let selected = materialize(judged, submit, branch, initial, ops, identity, reclaims, defer_bindings,
-            Materialization::whole(Pass::Ordinary)).and_then(finish);
-        match (conditions, selected) {
-            (Some(initial), Ok(BatchOutcome::Writes { branch: Branch::Primary, .. })) =>
-                materialize(judged, submit, branch, initial, ops, identity, reclaims, false,
-                    Materialization::whole(Pass::Ordinary)).and_then(finish),
-            (_, outcome) => outcome,
-        }
+    let defer_bindings = arm::binds_later(branch == Branch::Primary, submit.alternative.is_some(),
+        !submit.unique_conditions().is_empty(),
+        ops.iter().any(|op| !op.binding_refs().is_empty()));
+    let conditions = defer_bindings.then(|| initial.clone());
+    let selected = match (conditions, materialize(judged, submit, branch, initial, ops, identity, reclaims, defer_bindings)) {
+        (Some(initial), Ok(BatchOutcome::Writes { branch: Branch::Primary, .. })) =>
+            materialize(judged, submit, branch, initial, ops, identity, reclaims, false),
+        (_, outcome) => outcome,
     };
     selected.map_err(|cause| match cause {
         Refusal::DescendantBindingUnread { bindings, .. } => Refusal::DescendantBindingUnread { bindings, branch },
@@ -1902,8 +1840,8 @@ fn take_ends(view: &impl Predecessor, writes: &mut [Write]) -> Result<(), Refusa
 
 fn materialize<'v, V: Predecessor>(
     judged: &'v AtCommit<'v, V>, submit: &Submit, branch: Branch, initial: Vec<Write>, ops: &[Mutation],
-    identity: BatchIdentity<'_>, reclaims: &mut bounds::Reclaims, defer_bindings: bool, materialization: Materialization<'_>,
-) -> Result<Option<BatchOutcome>, Refusal> {
+    identity: BatchIdentity<'_>, reclaims: &mut bounds::Reclaims, defer_bindings: bool,
+) -> Result<BatchOutcome, Refusal> {
     let condition = submit.selected_adds(branch);
     let view = judged.view;
     if ops.iter().flat_map(Mutation::binding_refs)
@@ -1950,8 +1888,6 @@ fn materialize<'v, V: Predecessor>(
     let mut binding_verdicts = Vec::new();
     for (mutation, op) in ops.iter().enumerate() {
         mutation_starts.push((op, writes.len()));
-        let reach = materialization.tables.map_or(Reach::Any, |tables| reach(op, tables));
-        if !arm::takes(materialization.tables.is_none(), reach) { continue; }
         if let Some(work) = judged.work && !matches!(op, Mutation::Observe(_)) { work.mutation_checked(); }
         let ordinal = u32::try_from(mutation).map_err(|_| Refusal::InvalidMutation { mutation })?;
         let mut emitted = Vec::new();
@@ -2350,33 +2286,15 @@ fn materialize<'v, V: Predecessor>(
         Together::Unread => return Err(Refusal::UniqueUnread(unique.unread)),
         Together::Duplicate | Together::Refused => return Err(unique.cause.unwrap_or(Refusal::EvidenceUnavailable)),
     }
-    if materialization.pass == Pass::MandatoryLocal { return Ok(None); }
     if branch == Branch::Primary
         && let Some(Alternative { condition, .. }) = &submit.alternative
     {
-        if let Condition::ScopedUnique(scope) = condition {
-            let head = view.head();
-            let (cut, tuples) = scope.held().ok_or_else(|| Refusal::ScopedEvidenceMoved.at(SubmitSite::Condition))?;
-            let fits = scoped_unique_fits(&overlay, scope, cut, tuples).map_err(|cause| cause.at(SubmitSite::Condition))?;
-            match arm::after_scope(materialization.pass, fits) {
-                Next::Primary => {}
-                Next::Again => {
-                    require_observed_arm(judged, head, submit, Branch::Primary)?;
-                    return Ok(None);
-                }
-                Next::Alternative => {
-                    require_observed_arm(judged, head, submit, Branch::Alternative)?;
-                    return judge_arm(judged, submit, Candidate::Alternative, identity, reclaims).map(Some);
-                }
-                Next::Moved => return Err(Refusal::ScopedEvidenceMoved.at(SubmitSite::Condition)),
-            }
-        }
         let tuples = condition.unique_conditions().iter().map(|tuple| (tuple, 0));
         let unique = UniqueChecks::of(&mut changed_holders, tuples, |check| check == Checked::Refused);
         match arm::chosen(&unique.checks) {
             Together::Hold => {}
             Together::Unread => return Err(Refusal::UniqueUnread(unique.unread)),
-            Together::Duplicate => return judge_arm(judged, submit, Candidate::Alternative, identity, reclaims).map(Some),
+            Together::Duplicate => return judge_arm(judged, submit, Candidate::Alternative, identity, reclaims),
             Together::Refused => return Err(unique.cause.unwrap_or(Refusal::EvidenceUnavailable).at(SubmitSite::Condition)),
         }
     }
@@ -2443,7 +2361,7 @@ fn materialize<'v, V: Predecessor>(
     };
     let bounded = match bounds::spend(judged, &ordered, reclaims) {
         Ok(bounds::Spend::Writes(bounded)) => bounded,
-        Ok(bounds::Spend::Refused(cause)) => return Ok(Some(BatchOutcome::Refused(cause.at(branch.into())))),
+        Ok(bounds::Spend::Refused(cause)) => return Ok(BatchOutcome::Refused(cause.at(branch.into()))),
         Err(cause) => return Err(cause),
     };
     writes.extend(bounded);
@@ -2454,37 +2372,19 @@ fn materialize<'v, V: Predecessor>(
         let ordinal = u32::try_from(mutation).map_err(|_| Refusal::InvalidMutation { mutation })?;
         condition_adds.push(AddResult { mutation_ordinal: ordinal, effective_delta: add.delta });
     }
-    Ok(Some(BatchOutcome::Writes {
+    Ok(BatchOutcome::Writes {
         branch, writes, bindings: binding_verdicts, adds, condition_adds, row_deadlines,
         cancelled, erasures, retained_copies, rows_owed: left.map_or(0, |left| left.versions), copies_ahead,
-    }))
+    })
 }
 
-/// One value for each column of a unique index at one place, asked at the time of a commit.
-struct UniqueTuple<'a> {
-    columns: &'a [String],
-    place: &'a [u8],
-    values: &'a [Value],
-    time: i64,
-}
-
-impl<'a> UniqueTuple<'a> {
-    /// The tuple, where each value is one that its column can store.
-    fn admitted(def: &TableDef, columns: &'a [String], place: &'a [u8], values: &'a [Value], time: i64) -> Option<Self> {
-        let stored = |name: &String, value: &Value| def.column(name)
-            .is_some_and(|column| column.ty.admits(value) || value.is_null() && column.nullable);
-        decision_step::unique_tuple_admitted(
-            columns.len(), values.len(), columns.iter().zip(values).all(|(name, value)| stored(name, value)),
-        ).then_some(Self { columns, place, values, time })
-    }
-
-    /// Values tie here where their keys are one, so a row holds the tuple exactly where its entry lies under the
-    /// tuple's prefix.
-    fn held_by(&self, row: &Row) -> bool {
-        let all_eq = self.columns.iter().zip(self.values)
-            .all(|(column, value)| compare_values(match row.columns.get(column) { Some(v) => v, None => &Value::Null }, value).is_eq());
-        decision_step::unique_tuple_held(row.valid.contains(self.time), row.live_at(self.time), row.place == self.place, all_eq)
-    }
+/// Whether `values` name one tuple of `columns`, where each value is one that its column can store.
+fn admits_tuple(def: &TableDef, columns: &[String], values: &[Value]) -> bool {
+    let stored = |name: &String, value: &Value| def.column(name)
+        .is_some_and(|column| column.ty.admits(value) || value.is_null() && column.nullable);
+    decision_step::unique_tuple_admitted(
+        columns.len(), values.len(), columns.iter().zip(values).all(|(name, value)| stored(name, value)),
+    )
 }
 
 /// The keys that a batch changed, by the tuple that each held or holds. A batch can ask many unique conditions, and each reads
@@ -2627,7 +2527,7 @@ fn check_unique<V: Predecessor>(changed: &mut ChangedHolders<'_, '_, V>, conditi
     let (index, projection, sliced) = resolve_unique_index(overlay, table, &def, index, mutation)?;
     let IndexKind::Ordered { columns } = &index.kind else { return Err(invalid()); };
     if place.is_empty() || place.len() > MAX_KEY_BYTES { return Err(invalid()); }
-    UniqueTuple::admitted(&def, columns, place, values, time).ok_or_else(invalid)?;
+    if !admits_tuple(&def, columns, values) { return Err(invalid()); }
     let prefix = crate::seek::ordered_tuple_key(place, values).ok_or_else(invalid)?;
     let label_column = overlay.label_column(table);
     let label = stated_unique_label(label_column, columns, place, values);
@@ -2640,158 +2540,6 @@ fn check_unique<V: Predecessor>(changed: &mut ChangedHolders<'_, '_, V>, conditi
         table: table.clone(), index: index.name.clone(), mutation: Some(mutation),
     }); }
     Ok(())
-}
-
-fn collect_scoped_additions<'a>(
-    changed: &BTreeMap<&'a [u8], &'a Vec<Row>>,
-    scope_place: &[u8],
-    columns: &[String],
-    time: i64,
-) -> Result<BTreeMap<Vec<u8>, BTreeMap<&'a [u8], Digest>>, Refusal> {
-    let invalid = || Refusal::InvalidMutation { mutation: 0 };
-    let mut additions = BTreeMap::<_, BTreeMap<&'a [u8], Digest>>::new();
-    for after in changed.values() {
-        if let Some(row) = after.iter().find(|row| row.valid.contains(time) && row.live_at(time) && row.place.as_slice() == scope_place) {
-            let values: Vec<_> = columns.iter().map(|column| match row.columns.get(column) {
-                Some(v) => v.clone(),
-                None => Value::Null,
-            }).collect();
-            let prefix = crate::seek::ordered_tuple_key(scope_place, &values).ok_or_else(invalid)?;
-            additions.entry(prefix).or_default().insert(row.id.as_slice(), ScopedHolder::row_custody(row));
-        }
-    }
-    Ok(additions)
-}
-
-fn check_one_scoped_holder<'a, V: Predecessor>(
-    predecessor: &V,
-    table: &TableName,
-    scope_place: &[u8],
-    time: i64,
-    wanted: &UniqueTuple<'_>,
-    held: &'a ScopedHolder,
-    changed: &BTreeMap<&[u8], &Vec<Row>>,
-    final_holders: &mut BTreeMap<&'a [u8], Digest>,
-    unread_holders: &mut BTreeSet<ScopedHolderRead>,
-) -> Result<(), Refusal> {
-    let key = row_key(scope_place, &held.id);
-    let read = ScopedHolderRead { table: table.clone(), key: key.clone(), time: Timestamp(time) };
-    match predecessor.scoped_holder(&read) {
-        Ok(found) => {
-            let valid = matches!(found, Some((stamp, row)) if stamp == *held && wanted.held_by(&row));
-            match decision_step::scoped_holder_decision(valid, changed.contains_key(key.as_slice())) {
-                decision_step::ScopedHolderAction::Moved => return Err(Refusal::ScopedEvidenceMoved),
-                decision_step::ScopedHolderAction::KeepHolder => { final_holders.insert(held.id.as_slice(), held.custody); }
-                decision_step::ScopedHolderAction::DropChanged => {}
-            }
-        }
-        Err(Refusal::ScopedHoldersUnread(reads)) => unread_holders.extend(reads),
-        Err(cause) => return Err(cause),
-    }
-    Ok(())
-}
-
-fn check_scoped_holders<'a, V: Predecessor>(
-    predecessor: &V,
-    table: &TableName,
-    scope_place: &[u8],
-    time: i64,
-    wanted: &UniqueTuple<'_>,
-    holders: &'a [ScopedHolder],
-    changed: &BTreeMap<&[u8], &Vec<Row>>,
-    final_holders: &mut BTreeMap<&'a [u8], Digest>,
-    unread_holders: &mut BTreeSet<ScopedHolderRead>,
-) -> Result<(), Refusal> {
-    for held in holders {
-        check_one_scoped_holder(predecessor, table, scope_place, time, wanted, held, changed, final_holders, unread_holders)?;
-    }
-    Ok(())
-}
-
-fn check_scoped_tuple<'a, V: Predecessor>(
-    predecessor: &V,
-    def: &TableDef,
-    columns: &[String],
-    projection: Digest,
-    scope: &ScopedUnique,
-    time: i64,
-    tuple: &'a crate::submit::ScopedTuple,
-    changed: &BTreeMap<&[u8], &Vec<Row>>,
-    additions: &BTreeMap<Vec<u8>, BTreeMap<&'a [u8], Digest>>,
-    unread_counts: &mut BTreeSet<UniqueRead>,
-    unread_holders: &mut BTreeSet<ScopedHolderRead>,
-) -> Result<(bool, bool), Refusal> {
-    let invalid = || Refusal::InvalidMutation { mutation: 0 };
-    let wanted = UniqueTuple::admitted(def, columns, scope.scope(), &tuple.values, time).ok_or_else(invalid)?;
-    let prefix = crate::seek::ordered_tuple_key(scope.scope(), &tuple.values).ok_or_else(invalid)?;
-    let read = UniqueRead { table: scope.table().clone(), projection, prefix: prefix.clone(), time: Timestamp(time), sliced: crate::index_projection::ordered_slices(def) };
-    match predecessor.unique_holders(&read) {
-        Ok(count) if count == tuple.holders.len() as u64 => {}
-        Ok(_) => return Err(Refusal::ScopedEvidenceMoved),
-        Err(Refusal::UniqueUnread(reads)) => { unread_counts.extend(reads); return Ok((true, true)); }
-        Err(cause) => return Err(cause),
-    }
-    let mut final_holders = match additions.get(&prefix) { Some(map) => map.clone(), None => BTreeMap::new() };
-    check_scoped_holders(predecessor, scope.table(), scope.scope(), time, &wanted, &tuple.holders, changed, &mut final_holders, unread_holders)?;
-    let evidence_matches = final_holders.iter().map(|(id, custody)| (*id, *custody))
-        .eq(tuple.final_holders.iter().map(|holder| (holder.id.as_slice(), holder.custody)));
-    Ok((evidence_matches, final_holders.len() <= 1))
-}
-
-fn precheck_scoped_unique<V: Predecessor>(
-    overlay: &Overlay<'_, V>,
-    scope: &ScopedUnique,
-    held: rtdb_value::coord::LogCut,
-) -> Result<(TableDef, Vec<String>, Digest), Refusal> {
-    use crate::{index_projection, model::{IndexKind, PLACE}};
-    let table = scope.table();
-    let invalid = || Refusal::InvalidMutation { mutation: 0 };
-    overlay.view.visibility.require(true, Some(scope.scope())).map_err(|_| Refusal::ConstraintAboveWriter)?;
-    let predecessor = overlay.view.view;
-    let cut_moved = held.order(predecessor.head().cut).is_none_or(std::cmp::Ordering::is_gt);
-    let def_gen_moved = predecessor.global_generation(&crate::submit::GlobalRef::Definition(table.clone()))
-        .is_none_or(|generation| generation > held.through);
-    match decision_step::scoped_unique_cut_valid(overlay.defs.contains_key(table), cut_moved, def_gen_moved, overlay.label_column(table) == Some(PLACE)) {
-        decision_step::ScopedPrecheck::Ok => {}
-        decision_step::ScopedPrecheck::InvalidMutation => return Err(invalid()),
-        decision_step::ScopedPrecheck::EvidenceMoved => return Err(Refusal::ScopedEvidenceMoved),
-    }
-    let def = overlay.defined(table)?;
-    let index = def.index(scope.index()).ok_or_else(invalid)?;
-    let IndexKind::Ordered { columns } = &index.kind else { return Err(invalid()); };
-    let projection = index_projection::projection(&def, index, &[]).ok_or_else(invalid)?.identity();
-    let columns = columns.clone();
-    Ok((def, columns, projection))
-}
-
-/// The signed count establishes completeness, including the empty set.
-/// Held holder stamps and row images establish identity, live eligibility and custody at the assigned instant.
-fn scoped_unique_fits<V: Predecessor>(
-    overlay: &Overlay<'_, V>, scope: &ScopedUnique, held: rtdb_value::coord::LogCut, tuples: &[crate::submit::ScopedTuple],
-) -> Result<bool, Refusal> {
-    let table = scope.table();
-    let (def, columns, projection) = precheck_scoped_unique(overlay, scope, held)?;
-    let time = overlay.view.time;
-    let changed: BTreeMap<_, _> = overlay.rows.range((table.clone(), Vec::new())..)
-        .take_while(|((name, _), _)| name == table)
-        .map(|((_, key), after)| (key.as_slice(), after)).collect();
-    let additions = collect_scoped_additions(&changed, scope.scope(), &columns, time)?;
-    let (mut unread_counts, mut unread_holders) = (BTreeSet::new(), BTreeSet::new());
-    let (mut evidence_matches, mut fits) = (true, true);
-    for tuple in tuples {
-        let (matched, tuple_fits) = check_scoped_tuple(
-            overlay.view.view, &def, &columns, projection, scope, time, tuple, &changed, &additions,
-            &mut unread_counts, &mut unread_holders,
-        )?;
-        evidence_matches &= matched;
-        fits &= tuple_fits;
-    }
-    match decision_step::scoped_final_outcome(!unread_counts.is_empty(), !unread_holders.is_empty(), evidence_matches, fits) {
-        decision_step::ScopedFinalVerdict::UnreadCounts => Err(Refusal::UniqueUnread(unread_counts)),
-        decision_step::ScopedFinalVerdict::UnreadHolders => Err(Refusal::ScopedHoldersUnread(unread_holders)),
-        decision_step::ScopedFinalVerdict::EvidenceMoved => Err(Refusal::ScopedEvidenceMoved),
-        decision_step::ScopedFinalVerdict::Fits(fits) => Ok(fits),
-    }
 }
 
 fn collect_folded_ended_rows<'w, V: Predecessor>(

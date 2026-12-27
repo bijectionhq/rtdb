@@ -1,5 +1,5 @@
 {
-  "summary": "Pure Verus-verified decision steps carved out of fold-core/src/erasure/mask.rs, typed/src/filter.rs, typed/src/maintained/relational.rs, and typed/src/judge.rs: ledger boundary pruning and projection modes, filter/predicate admission and keyset shape validation, multiway maintained join/intermediate admission and budget/two-pass scheduling, and judge submission/overlay/scoped-unique/counter admission rules.",
+  "summary": "Pure Verus-verified decision steps carved out of fold-core/src/erasure/mask.rs, typed/src/filter.rs, typed/src/maintained/relational.rs, and typed/src/judge.rs: ledger boundary pruning and projection modes, filter/predicate admission and keyset shape validation, multiway maintained join/intermediate admission and budget/two-pass scheduling, and judge submission/overlay/counter admission rules.",
   "caller_sources": [
     "rust/crates/fold-core/src/erasure/mask.rs",
     "rust/crates/typed/src/filter.rs",
@@ -83,14 +83,10 @@
     "proof::decision_step::row_deadline_edit_valid": "rust/crates/typed/src/judge/decision_step.rs",
     "proof::decision_step::counter_value_verdict": "rust/crates/typed/src/judge/decision_step.rs",
     "proof::decision_step::unique_tuple_admitted": "rust/crates/typed/src/judge/decision_step.rs",
-    "proof::decision_step::unique_tuple_held": "rust/crates/typed/src/judge/decision_step.rs",
     "proof::decision_step::unique_schema_table_fresh": "rust/crates/typed/src/judge/decision_step.rs",
     "proof::decision_step::own_table_of_name": "rust/crates/typed/src/judge/decision_step.rs",
     "proof::decision_step::overlay_replace_reads_prior": "rust/crates/typed/src/judge/decision_step.rs",
     "proof::decision_step::removal_units_valid": "rust/crates/typed/src/judge/decision_step.rs",
-    "proof::decision_step::scoped_unique_cut_valid": "rust/crates/typed/src/judge/decision_step.rs",
-    "proof::decision_step::scoped_holder_decision": "rust/crates/typed/src/judge/decision_step.rs",
-    "proof::decision_step::scoped_final_outcome": "rust/crates/typed/src/judge/decision_step.rs",
     "proof::decision_step::folded_expiry_write_included": "rust/crates/typed/src/judge/decision_step.rs",
     "proof::decision_step::owner_counter_add_valid": "rust/crates/typed/src/judge/decision_step.rs",
     "proof::decision_step::owner_counter_settle_valid": "rust/crates/typed/src/judge/decision_step.rs",
@@ -104,7 +100,6 @@
     "proof::laws::term_budget_monotone_bound": "verification/verus/typed_fold_core_steps/laws.rs",
     "proof::laws::group_two_pass_exact_once": "verification/verus/typed_fold_core_steps/laws.rs",
     "proof::laws::budget_add_deduct_roundtrip": "verification/verus/typed_fold_core_steps/laws.rs",
-    "proof::laws::scoped_final_priority_partition": "verification/verus/typed_fold_core_steps/laws.rs",
     "proof::laws::checked_add_bounds_disjoint_from_ok": "verification/verus/typed_fold_core_steps/laws.rs"
   },
   "controls": {
@@ -1349,23 +1344,6 @@
         }
       ]
     },
-    "unique_tuple_held_ignores_live": {
-      "defect": "Counts an expired row as holding a unique tuple.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/judge/decision_step.rs",
-          "find": "    valid_contains && live_at && same_place && all_eq\n}",
-          "replace": "    valid_contains && same_place && all_eq\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/judge/decision_step.rs",
-          "function": "unique_tuple_held",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "unique_schema_table_fresh_drops_branch_site": {
       "defect": "Refuses duplicate schema op without branch site when alternative exists.",
       "mutate": [
@@ -1430,57 +1408,6 @@
         {
           "file": "rust/crates/typed/src/judge/decision_step.rs",
           "function": "removal_units_valid",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "scoped_unique_cut_valid_ignores_gen_moved": {
-      "defect": "Accepts scoped evidence after definition generation moved.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/judge/decision_step.rs",
-          "find": "} else if cut_moved || def_gen_moved {\n        ScopedPrecheck::EvidenceMoved",
-          "replace": "} else if cut_moved {\n        ScopedPrecheck::EvidenceMoved"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/judge/decision_step.rs",
-          "function": "scoped_unique_cut_valid",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "scoped_holder_decision_keeps_changed": {
-      "defect": "Retains a holder whose row was modified by this batch.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/judge/decision_step.rs",
-          "find": "} else if holder_changed {\n        ScopedHolderAction::DropChanged",
-          "replace": "} else if holder_changed {\n        ScopedHolderAction::KeepHolder"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/judge/decision_step.rs",
-          "function": "scoped_holder_decision",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "scoped_final_outcome_ignores_evidence_mismatch": {
-      "defect": "Returns Fits even when evidence_matches is false.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/judge/decision_step.rs",
-          "find": "} else if !evidence_matches {\n        ScopedFinalVerdict::EvidenceMoved",
-          "replace": "} else if !evidence_matches {\n        ScopedFinalVerdict::Fits(fits)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/judge/decision_step.rs",
-          "function": "scoped_final_outcome",
           "category": "postcondition not satisfied"
         }
       ]

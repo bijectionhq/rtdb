@@ -23,11 +23,11 @@ message Refusal {
   reserved 125 to 128, 130 to 133;
   reserved "slice_coordinate_malformed", "iid_collision", "shard_moved", "tenancy_cut",
       "tenancy_tenure", "tenancy_unseated", "tenancy_claim_missing", "tenancy_claim_outside";
-  reserved 56, 75, 84, 87, 113, 114, 116, 119, 120, 123, 135, 136, 145 to 147, 177;
+  reserved 56, 75, 84, 87, 113, 114, 116, 119, 120, 123, 135, 136, 145 to 147, 158, 177;
   reserved "pool_head_replay_history_loss", "grant_root_rotation_stale", "stage_held", "publication_moved",
       "fences_unconfirmed", "fences_unenrolled", "fence_lineage_superseded", "global_changed", "binding_closed",
       "binding_conflict", "registry_owners", "binding_proposal_expired", "publication_abandoned", "staged_erased",
-      "staged_restored", "hold_unfound";
+      "staged_restored", "hold_unfound", "scoped_evidence_moved";
   reserved 129, 142, 143, 151, 155, 166, 174;
   reserved "wakeup_firing_not_pending", "key_column_changed", "layout_generation_stale", "wakeup_authority_revoked",
       "wakeup_sources_retired", "history_lost", "nothing_lost";
@@ -934,8 +934,6 @@ message Refusal {
     // NOT_APPLIED: the answering node's configured access policy differs from the cell's recorded revision. The
     // deployment must change; a client alerts and does not retry.
     Empty configuration_drift = 157;
-    // NOT_APPLIED: prepare the scoped verdict again from the current holder evidence.
-    Empty scoped_evidence_moved = 158;
     // Positive unit key absence. Does not settle an in-flight write.
     Empty key_missing = 160;
     // MAY_HAVE_APPLIED: the key's original birth ended in a declared loss, and the history that survived holds no receipt

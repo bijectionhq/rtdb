@@ -594,7 +594,6 @@ fn adapter_needs_reads(adapter: &AdapterSubmission) -> bool {
         .any(|op| matches!(op, rtdb_typed::submit::Mutation::RequireUnique(_)));
     model_step::adapter_reads_for_decision(
         !adapter.submit.unique_conditions().is_empty(),
-        adapter.submit.scoped_unique().is_some(),
         require_unique_op,
     )
 }

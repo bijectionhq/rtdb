@@ -168,7 +168,6 @@ Reserved are `rtdb`, `store`, `xt`, `information_schema` and `pg_catalog`, and `
 A SQL statement, a bulk load and a native `Transact` therefore write tables of `public` alone, or of a schema whose name is no such identifier.
 
 The tables that RTDB keeps for itself left `sys` for `rtdb`: `rtdb.held`, `rtdb.unit_bindings`, `rtdb.unit_lineage_attachments`, `rtdb.bounds` with the other tables of the bounds, and `rtdb._tables`.
-A scoped-unique address can name a table of any schema of its caller, and an archived relation too.
 Names are stored, so reset the databases.
 
 === RTDB tells the stored size of each table, and no declared groups
@@ -368,6 +367,13 @@ A cell ingress refuses `FamilyMemberPage` and `DescendantBindingProbe` to a clie
 Send one `Read` with a query for the subjects of a family: the ingress and the pools join its members.
 `DescendantBindingProbeRequest.routed` is gone.
 The four calls and their messages left `rtdb.data.v1` for `rtdb.peer.family.v1.Family`, which only the nodes of one cell call.
+
+=== A unique condition names no holder
+
+`Alternative.scoped_unique` is gone, with the message `ScopedUnique` and the refusal `scoped_evidence_moved`. Their numbers are reserved.
+Use `require_unique` or `require_unique_all`: RTDB counts the holders of each tuple at the commit.
+A caller that needs the holders themselves reads the index, and guards the rows that it read in the same batch.
+The stored record of a transaction changed: reset the databases.
 
 === RTDB keeps no register of a caller's fences
 

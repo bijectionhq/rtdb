@@ -6,15 +6,6 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-#[cfg(verus_keep_ghost)]
-verus! {
-
-pub(crate) open spec fn scope_allows(home: bool, scoped_unique: bool) -> bool {
-    scoped_unique ==> home
-}
-
-} // verus!
-
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         number is None ==> out is None,
@@ -61,14 +52,6 @@ pub(crate) fn writer_control(sweep: bool, reclaim: bool, seed: bool, expire: boo
 ))]
 pub(crate) fn reads_condition(guards: usize, condition: bool) -> bool {
     guards != 0 || condition
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out <==> (scope_allows(home, scoped_unique)),
-))]
-pub(crate) fn scope_admitted(home: bool, scoped_unique: bool) -> bool {
-    home || !scoped_unique
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

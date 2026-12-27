@@ -17,7 +17,6 @@ pub mod submit {
 
     pub struct Key { pub bytes: Vec<u8> }
     pub struct UniqueRead { pub prefix: Vec<u8> }
-    pub struct ScopedHolderRead { pub key: Vec<u8> }
 
     #[derive(Clone, Copy)]
     pub enum ChangeError { Retired { floor: Version }, Unavailable }
@@ -28,7 +27,6 @@ pub mod submit {
         KeyConflict,
         BindingUnread { binding: BindingRef, carrier: Key },
         UniqueUnread(BTreeSet<UniqueRead>),
-        ScopedHoldersUnread(BTreeSet<ScopedHolderRead>),
         HoldDestinationsUnread(BTreeSet<Vec<u8>>),
         EvidenceUnavailable,
     }

@@ -12,7 +12,7 @@ use rtdb_value::scope::{ScopeTagColumn};
 use rtdb_value::{coord::Version, error::Result, timestamp::Timestamp};
 
 use super::typed_step::{self, DefineMutationKind, IndexOptionsVerdict, UnionSelectorVerdict};
-use super::{array, each_once, invalid, known, listed, kept_fields::{self, AddFields, BindingFlags, DeltaFields, Ends, HolderRow, PutTimes, SelectorRow, TotalForm, ValidEnds}, proto, required, unboxed};
+use super::{array, each_once, invalid, known, listed, kept_fields::{self, AddFields, BindingFlags, DeltaFields, Ends, PutTimes, SelectorRow, TotalForm, ValidEnds}, proto, required, unboxed};
 use super::column_types::{column_type, column_type_said};
 pub(crate) use super::stored_deadlines::{cancelled_deadline, row_deadline, row_deadline_cancelled};
 use super::stored_deadlines::{address_said, cancelled_schedule_said, row_deadline_address, row_deadline_cancelled_said, row_deadline_edit, row_deadline_edit_said, row_deadline_said};
@@ -23,7 +23,7 @@ pub(crate) use super::words::{branch, window as history_window};
 use super::proto::{erase_units::Spared, typed_index_def::total::Limit, typed_table_def::VisibleBy, write::delete::Valid};
 use rtdb_wire::told::reach::{limit_of, reach, Reach};
 use rtdb_typed::submit::interest::{ChangeInterest, InterestEdit};
-use rtdb_typed::submit::{BoundGroup, ExpiredEvent, ScopedFinalHolder, ScopedHolder, ScopedTuple, ScopedUnique, UniqueCondition, UniqueGroup};
+use rtdb_typed::submit::{BoundGroup, ExpiredEvent, UniqueCondition, UniqueGroup};
 use rtdb_typed::submit::{AddResult, Alternative, AssertionGroup, Blinding, BoundedAdd, BoundedAddGroup, Branch, Condition, DeleteValidTime, EraseUnits, Guard, HeldUnit, HistoryWindow, Hold, HoldAt, Instant, Lineage, Mutation, PutRow, RowDeadlineCancelled, RowDeadlineEdit, RowDeadlineEdited, Submit, Term, VersionAt, Write};
 use rtdb_typed::filter::{IndexedMembership, MembershipInterval, MembershipIntervalSet, MembershipRegistry, MembershipSelector, PlaceSetSelector, PlaceSetUnion};
 use rtdb_index::lifecycle::StageLease;
@@ -1056,64 +1056,6 @@ fn unique_of(condition: proto::UniqueCondition) -> Result<UniqueCondition> {
     })
 }
 
-fn scoped_unique(condition: &ScopedUnique) -> proto::ScopedUnique {
-    proto::ScopedUnique {
-        table: Some(table(condition.table())),
-        index: Some(condition.index().into()),
-        scope: Some(condition.scope().into()),
-        held_log: condition.held().map(|(cut, _)| cut.log.bytes().to_vec()),
-        held_through: condition.held().map(|(cut, _)| cut.through.0),
-        tuples: condition.held().into_iter().flat_map(|(_, tuples)| tuples).map(|tuple| proto::scoped_unique::Tuple {
-            values: tuple.values.iter().map(value).collect(),
-            holders: tuple.holders.iter().map(|holder| kept_fields::holder_message(HolderRow {
-                id: holder.id.clone(),
-                database: holder.database.to_vec(),
-                position: holder.position,
-                valid_from: holder.valid_from,
-                valid_to: holder.valid_to,
-                custody: holder.custody.to_vec(),
-            })).collect(),
-            final_holders: tuple.final_holders.iter().map(|holder| proto::scoped_unique::FinalHolder {
-                id: Some(holder.id.clone()),
-                custody: Some(holder.custody.to_vec()),
-            }).collect(),
-        }).collect(),
-    }
-}
-
-fn scoped_unique_of(condition: proto::ScopedUnique) -> Result<ScopedUnique> {
-    let tuples = condition.tuples.into_iter().map(|tuple| {
-        let holders = tuple.holders.into_iter().map(kept_fields::holder).map(|holder| Ok(ScopedHolder {
-            id: required(holder.id, "a scoped holder id")?,
-            database: required(holder.database, "a scoped holder database")?.try_into()
-                .map_err(|_| invalid("A scoped holder database is 16 bytes"))?,
-            position: required(holder.position, "a scoped holder position")?,
-            valid_from: required(holder.valid_from, "a scoped holder valid start")?,
-            valid_to: holder.valid_to,
-            custody: required(holder.custody, "a scoped holder's custody digest")?.try_into()
-                .map_err(|_| invalid("A scoped holder custody digest is 32 bytes"))?,
-        })).collect::<Result<_>>()?;
-        let final_holders = tuple.final_holders.into_iter().map(|holder| Ok(ScopedFinalHolder {
-            id: required(holder.id, "a final scoped holder id")?,
-            custody: required(holder.custody, "a final scoped holder's custody digest")?.try_into()
-                .map_err(|_| invalid("A scoped holder custody digest is 32 bytes"))?,
-        })).collect::<Result<_>>()?;
-        Ok(ScopedTuple { values: values_of(tuple.values)?, holders, final_holders })
-    }).collect::<Result<Vec<_>>>()?;
-    let table = table_name_of(condition.table)?;
-    let index = required(condition.index, "a scoped claim index")?;
-    let scope = required(condition.scope, "a claim scope")?;
-    if typed_step::scoped_unique_is_awaiting(condition.held_log.is_some(), condition.held_through.is_some(), tuples.is_empty()) {
-        return ScopedUnique::awaiting(table, index, scope).ok_or_else(|| invalid("Invalid scoped uniqueness address"));
-    }
-    let held_at = rtdb_value::coord::LogCut {
-        log: rtdb_value::coord::LogId::from_bytes(required(condition.held_log, "a scoped claim log")?.try_into()
-            .map_err(|_| invalid("A scoped claim log is 32 bytes"))?),
-        through: rtdb_value::coord::Version(required(condition.held_through, "a scoped held position")?),
-    };
-    ScopedUnique::new(table, index, scope, held_at, tuples).ok_or_else(|| invalid("Invalid scoped uniqueness condition"))
-}
-
 fn alternative(alternative: &Alternative) -> proto::Alternative {
     proto::Alternative {
         condition: Some(condition(&alternative.condition)),
@@ -1158,7 +1100,6 @@ pub(crate) fn condition(condition: &Condition) -> proto::alternative::Condition 
         Condition::RequireUniqueAll(group) => ProtoCondition::RequireUniqueAll(proto::UniqueGroup {
             tuples: group.tuples().iter().map(unique).collect(),
         }),
-        Condition::ScopedUnique(condition) => ProtoCondition::ScopedUnique(scoped_unique(condition)),
     }
 }
 
@@ -1174,7 +1115,6 @@ pub(crate) fn condition_of(condition: proto::alternative::Condition) -> Result<C
             UniqueGroup::new(group.tuples.into_iter().map(unique_of).collect::<Result<_>>()?)
                 .ok_or_else(|| invalid("An adapter uniqueness group is non-empty"))?,
         ),
-        ProtoCondition::ScopedUnique(condition) => Condition::ScopedUnique(scoped_unique_of(condition)?),
         ProtoCondition::Adds(group) => {
             let adds = BoundedAddGroup::new(group.adds.into_iter().map(bounded_add_of).collect::<Result<_>>()?)
                 .ok_or_else(|| invalid("An adapter counter group names distinct cells that refuse overflow"))?;

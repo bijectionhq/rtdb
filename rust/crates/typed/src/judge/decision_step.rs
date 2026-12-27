@@ -77,37 +77,6 @@ pub enum SchemaOpVerdict {
     RefuseAtBranch,
 }
 
-/// Precheck verdict in `scoped_unique_fits`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum ScopedPrecheck {
-    Ok,
-    InvalidMutation,
-    EvidenceMoved,
-}
-
-/// Per-holder retention decision in `scoped_unique_fits`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum ScopedHolderAction {
-    Moved,
-    KeepHolder,
-    DropChanged,
-}
-
-/// Final priority verdict of `scoped_unique_fits`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum ScopedFinalVerdict {
-    UnreadCounts,
-    UnreadHolders,
-    EvidenceMoved,
-    Fits(bool),
-}
-
 /// Write variant tag inspected by `folded_expiry`.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
@@ -276,27 +245,13 @@ pub fn counter_value_verdict(kind: CounterCellKind, value: i64) -> CounterValueV
     }
 }
 
-/// Whether a unique index tuple's arity and column types are admitted (`UniqueTuple::admitted`).
+/// Whether a unique index tuple's arity and column types are admitted (`admits_tuple`).
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out <==> (cols_len == vals_len && all_stored),
 ))]
 pub fn unique_tuple_admitted(cols_len: usize, vals_len: usize, all_stored: bool) -> bool {
     cols_len == vals_len && all_stored
-}
-
-/// Whether a row holds a unique tuple at the commit instant (`UniqueTuple::held_by`).
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out <==> (valid_contains && live_at && same_place && all_eq),
-))]
-pub fn unique_tuple_held(
-    valid_contains: bool,
-    live_at: bool,
-    same_place: bool,
-    all_eq: bool,
-) -> bool {
-    valid_contains && live_at && same_place && all_eq
 }
 
 /// Duplicate schema-table detection across arms in `unique_schema_ops`.
@@ -341,74 +296,6 @@ pub fn overlay_replace_reads_prior(valid_is_always: bool) -> bool {
 ))]
 pub fn removal_units_valid(admitted_row_units: bool, any_bad_unit: bool) -> bool {
     admitted_row_units && !any_bad_unit
-}
-
-/// Precheck for `scoped_unique_fits` before reading index counts and holders.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out is InvalidMutation <==> (def_changed || (!cut_moved && !def_gen_moved && !label_is_place)),
-        out is EvidenceMoved <==> (!def_changed && (cut_moved || def_gen_moved)),
-        out is Ok <==> (!def_changed && !cut_moved && !def_gen_moved && label_is_place),
-))]
-pub fn scoped_unique_cut_valid(
-    def_changed: bool,
-    cut_moved: bool,
-    def_gen_moved: bool,
-    label_is_place: bool,
-) -> ScopedPrecheck {
-    if def_changed {
-        ScopedPrecheck::InvalidMutation
-    } else if cut_moved || def_gen_moved {
-        ScopedPrecheck::EvidenceMoved
-    } else if !label_is_place {
-        ScopedPrecheck::InvalidMutation
-    } else {
-        ScopedPrecheck::Ok
-    }
-}
-
-/// Per-holder retention rule inside `scoped_unique_fits`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out is Moved <==> !holder_valid,
-        out is KeepHolder <==> (holder_valid && !holder_changed),
-        out is DropChanged <==> (holder_valid && holder_changed),
-))]
-pub fn scoped_holder_decision(holder_valid: bool, holder_changed: bool) -> ScopedHolderAction {
-    if !holder_valid {
-        ScopedHolderAction::Moved
-    } else if holder_changed {
-        ScopedHolderAction::DropChanged
-    } else {
-        ScopedHolderAction::KeepHolder
-    }
-}
-
-/// Final priority verdict for `scoped_unique_fits`: unread counts precede unread holders,
-/// which precede moved evidence, before returning whether every tuple fits (`<= 1`).
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out is UnreadCounts <==> unread_counts,
-        out is UnreadHolders <==> (!unread_counts && unread_holders),
-        out is EvidenceMoved <==> (!unread_counts && !unread_holders && !evidence_matches),
-        out is Fits <==> (!unread_counts && !unread_holders && evidence_matches),
-        out matches ScopedFinalVerdict::Fits(v) ==> v == fits,
-))]
-pub fn scoped_final_outcome(
-    unread_counts: bool,
-    unread_holders: bool,
-    evidence_matches: bool,
-    fits: bool,
-) -> ScopedFinalVerdict {
-    if unread_counts {
-        ScopedFinalVerdict::UnreadCounts
-    } else if unread_holders {
-        ScopedFinalVerdict::UnreadHolders
-    } else if !evidence_matches {
-        ScopedFinalVerdict::EvidenceMoved
-    } else {
-        ScopedFinalVerdict::Fits(fits)
-    }
 }
 
 /// Whether a write ends a potentially expired row tracked by `folded_expiry`.

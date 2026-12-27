@@ -234,13 +234,13 @@
         }
       ]
     },
-    "w12_model_step_adapter_reads_for_decision_ignores_scoped_unique": {
-      "defect": "adapter_reads_for_decision ignores has_scoped_unique.",
+    "w12_model_step_adapter_reads_for_decision_ignores_require_unique": {
+      "defect": "adapter_reads_for_decision ignores has_require_unique_op.",
       "mutate": [
         {
           "file": "rust/crates/tx/src/model/model_step.rs",
-          "find": "    has_unique_conditions || has_scoped_unique || has_require_unique_op",
-          "replace": "    has_unique_conditions || has_require_unique_op"
+          "find": "    has_unique_conditions || has_require_unique_op\n}",
+          "replace": "    has_unique_conditions\n}"
         }
       ],
       "expect": [

@@ -182,7 +182,7 @@ impl Part {
     pub fn guards(&self) -> impl Iterator<Item = &Guard> {
         let condition = match self.condition.as_ref() {
             Some(Condition::Guards(group)) => Some(group.guards()),
-            Some(Condition::Adds(_) | Condition::RequireUnique(_) | Condition::RequireUniqueAll(_) | Condition::ScopedUnique(_)) | None => None,
+            Some(Condition::Adds(_) | Condition::RequireUnique(_) | Condition::RequireUniqueAll(_)) | None => None,
         };
         self.guards.iter().chain(publication_step::stage_guards(condition))
     }
@@ -254,7 +254,7 @@ impl Part {
     fn condition_adds(&self) -> &[BoundedAdd] {
         match self.condition.as_ref() {
             Some(Condition::Adds(group)) => group.adds(),
-            Some(Condition::Guards(_) | Condition::RequireUnique(_) | Condition::RequireUniqueAll(_) | Condition::ScopedUnique(_)) | None => &[],
+            Some(Condition::Guards(_) | Condition::RequireUnique(_) | Condition::RequireUniqueAll(_)) | None => &[],
         }
     }
 
@@ -265,9 +265,6 @@ impl Part {
 
     /// Validate both arms and condition adds before admitting durable bytes.
     pub fn validate_cell(&self, snapshot: &Snapshot, scope: PartCell) -> Result<(), PartError> {
-        if !publication_step::scope_admitted(scope == PartCell::HOME, matches!(self.condition, Some(Condition::ScopedUnique(_)))) {
-            return Err(PartError::CellMismatch);
-        }
         let placed = PlacementClass::PlaceBy { column: KEY_PLACE_COLUMN.into() };
         Self::check_cell(snapshot, scope, self.ops(), self.condition_adds(), |table| stage_class(snapshot, scope, table, &placed))
     }
@@ -306,9 +303,6 @@ impl Part {
 
     /// Recheck a durable part under the complete publication's catalog declarations.
     pub fn validate_publish_cell(&self, snapshot: &Snapshot, scope: PartCell, placements: &PublicationPlacements) -> Result<(), PartError> {
-        if !publication_step::scope_admitted(scope == PartCell::HOME, matches!(self.condition, Some(Condition::ScopedUnique(_)))) {
-            return Err(PartError::CellMismatch);
-        }
         Self::check_cell(snapshot, scope, &self.primary, self.condition_adds(), |table| {
             publication_step::placement(placements.primary.get(table), snapshot.placement(table))
         })?;
@@ -411,7 +405,7 @@ fn share(condition: &Condition) -> Share {
     match condition {
         Condition::Guards(_) => Share::Guards,
         Condition::Adds(_) => Share::Adds,
-        Condition::RequireUnique(_) | Condition::RequireUniqueAll(_) | Condition::ScopedUnique(_) => Share::Whole,
+        Condition::RequireUnique(_) | Condition::RequireUniqueAll(_) => Share::Whole,
     }
 }
 
@@ -622,30 +616,6 @@ mod tests {
         });
         let group = UniqueGroup::new(tuples.into()).unwrap();
         assert_staged_condition_joined(table, Condition::RequireUniqueAll(group));
-    }
-
-    #[test]
-    fn staged_scoped_uniqueness_binds_the_held_incarnation() {
-        use rtdb_typed::{model::Value, submit::{ScopedFinalHolder, ScopedHolder, ScopedTuple, ScopedUnique}};
-
-        let table = TableName::new("sys", "family_claim_registry").unwrap();
-        let scoped = |position| Condition::ScopedUnique(ScopedUnique::new(
-            table.clone(), "by_name".into(), b"scope".to_vec(),
-            rtdb_value::coord::LogCut { log: LogId::of(rtdb_value::coord::DatabaseId([1; 16])), through: rtdb_value::coord::Version(2) },
-            vec![ScopedTuple {
-                values: vec![Value::Utf8("name".into())],
-                holders: vec![ScopedHolder {
-                    id: b"holder".to_vec(), database: [1; 16], position,
-                    valid_from: i64::MIN, valid_to: None, custody: [2; 32],
-                }],
-                final_holders: vec![ScopedFinalHolder { id: b"holder".to_vec(), custody: [2; 32] }],
-            }],
-        ).unwrap());
-        let part = |position| Part::fragment(vec![], vec![], Some(scoped(position)), vec![]).unwrap();
-        let one = part(1);
-        let another = part(2);
-        assert_ne!(one.encode(), another.encode());
-        assert_staged_condition_joined(table.clone(), scoped(1));
     }
 
     #[test]

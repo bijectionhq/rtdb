@@ -132,6 +132,15 @@ What is left:
 - **A batch above `SUBMIT_BATCH` has to become two.** Only the staging stock and the log record limited the parts of a publication together.
 - **`rtdb-client` sends a batch as it is** ([client.md](client.md)). The hosted adapter shares the session, queue and reply admission with it. These paths are unverified.
 
+## One kind of unique condition
+
+`Alternative` asks for a unique tuple with `require_unique` or `require_unique_all`, and the judge counts the holders itself.
+`ScopedUnique` is gone from the wire, the judge and the record of a transaction (built, unverified).
+Its caller read the holders of a scope at a cut, sent them with a custody commitment for each, and named the holders that had to remain after the batch.
+That was the custody protocol of one application, carried out by the storage.
+A caller that has to know who held a tuple reads the index and guards the rows that it read, in the same batch.
+Its field number and the refusal `scoped_evidence_moved` are reserved.
+
 ## What the names hide
 
 Not every word that sounds like Bijection is Bijection's. These stay.

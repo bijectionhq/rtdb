@@ -67,7 +67,6 @@
     "proof::submit_step::units_fit": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
     "proof::submit_step::cell_fits": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
     "proof::submit_step::valid_start": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
-    "proof::submit_step::held_through": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
     "proof::values_step::grown": "rust/crates/tx/src/values/values_step.rs",
     "proof::values_step::slots": "rust/crates/tx/src/values/values_step.rs",
     "proof::values_step::slots_beyond": "rust/crates/tx/src/values/values_step.rs",
@@ -699,23 +698,6 @@
         {
           "file": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
           "function": "valid_start",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w15_c10_submit_step_held_through": {
-      "defect": "Drops the position that evidence states.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
-          "find": "        Some(through) => through,",
-          "replace": "        Some(_) => 0,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
-          "function": "held_through",
           "category": "postcondition not satisfied"
         }
       ]

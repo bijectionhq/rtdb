@@ -184,7 +184,6 @@ fn submit_refusal(database: DatabaseId, refusal: &tx::Refusal) -> proto::refusal
         tx::Refusal::BindingConflict { mutation, current, binding_ref_index, .. } => {
             binding_conflict(mutation, binding_ref_index, Standing::Unit(current.bytes().into()))
         }
-        tx::Refusal::ScopedEvidenceMoved => Reason::ScopedEvidenceMoved(Empty {}),
         tx::Refusal::IncarnationChanged => Reason::IncarnationChanged(Empty {}),
         tx::Refusal::UnitIdTooShort => Reason::UnitIdTooShort(proto::Empty {}),
         tx::Refusal::HoldUnfound { mutation, ref places } => Reason::Conflict(refusal::Conflict {
@@ -195,7 +194,6 @@ fn submit_refusal(database: DatabaseId, refusal: &tx::Refusal) -> proto::refusal
         tx::Refusal::Fence(_) | tx::Refusal::EvidenceUnavailable => unresolved(Gap::MissingEvidence),
         tx::Refusal::BoundUnread { .. } => unresolved(Gap::Bound),
         tx::Refusal::UniqueUnread(_) => unresolved(Gap::Unique),
-        tx::Refusal::ScopedHoldersUnread(_) => unresolved(Gap::ScopedHolders),
         tx::Refusal::ArmObservationsUnread(_) => unresolved(Gap::ArmObservations),
         tx::Refusal::HoldDestinationsUnread(_) => unresolved(Gap::HoldDestinations),
         tx::Refusal::BindingUnread { .. } => unresolved(Gap::Binding),
@@ -373,7 +371,6 @@ fn submit_refusal_received(reason: &Reason) -> Result<Option<tx::Refusal>, Statu
         Reason::CapacityExceeded(cause) => return capacity_received(cause),
         Reason::Forbidden(_) => tx::Refusal::Unauthorized,
         Reason::Unsupported(cause) => tx::Refusal::Unsupported { feature: cause.feature.clone().into() },
-        Reason::ScopedEvidenceMoved(_) => tx::Refusal::ScopedEvidenceMoved,
         Reason::IncarnationChanged(_) => tx::Refusal::IncarnationChanged,
         Reason::UnitIdTooShort(_) => tx::Refusal::UnitIdTooShort,
         _ => return Ok(None),

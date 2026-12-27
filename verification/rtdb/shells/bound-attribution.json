@@ -6,7 +6,7 @@
       ],
       "require": {
         "submitted ordinals precede skips and exclude maintenance": "(?s)for \\(mutation, op\\) in ops\\.iter\\(\\)\\.enumerate\\(\\) \\{\\s*mutation_starts\\.push\\(\\(op, writes\\.len\\(\\)\\)\\);.*?let arm_end = writes\\.len\\(\\);\\s*let folded = folded_expiry.*?writes: writes\\.get\\(\\.\\.arm_end\\)\\.ok_or\\(Refusal::EvidenceUnavailable\\)\\?, mutation_starts: &mutation_starts, condition, branch,",
-        "an above-bound reply records the chosen arm at its decided cut": "return\\s+Ok\\(Some\\(BatchOutcome::Refused\\(cause\\.at\\(branch\\.into\\(\\)\\)\\)\\)\\)"
+        "an above-bound reply records the chosen arm at its decided cut": "return\\s+Ok\\(BatchOutcome::Refused\\(cause\\.at\\(branch\\.into\\(\\)\\)\\)\\)"
       }
     },
     {
