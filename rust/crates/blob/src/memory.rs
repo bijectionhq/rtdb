@@ -1,11 +1,10 @@
 //! RTDB's simulated physical versions, retention clock and upload fences.
-//! The shared Memory owns all live bytes and performs the conditional mutations.
+//! Each immutable payload travels with its tag and physical version across snapshot forks.
 use std::{collections::BTreeMap, ops::Range, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
-use bijection_object_store::{Condition, Memory, ObjectStore, Objects, RegisterError};
+use bijection_object_store::Condition;
 use bytes::Bytes;
-use futures::FutureExt;
 use parking_lot::Mutex;
 use rtdb_value::{position::{ObjectNamespace, PhysicalObjectVersion}, timestamp::Timestamp};
 use uuid::Uuid;
@@ -30,6 +29,7 @@ enum Creator {
 
 #[derive(Clone)]
 struct Version {
+    bytes: Bytes,
     meta: BlobMeta,
     hold: Option<Timestamp>,
     creator: Option<Creator>,
@@ -44,19 +44,11 @@ enum Stage {
 
 #[derive(Clone, Default)]
 struct State {
-    bytes: Arc<Memory>,
     versions: BTreeMap<ObjectKey, Version>,
     stages: BTreeMap<Uuid, (ObjectKey, Stage)>,
     forks: BTreeMap<Uuid, ForkUploadToken>,
     sequence: u64,
     now: i64,
-}
-
-// Only the foundation's immediate memory port is polled under the snapshot lock.
-// No simulator task may interleave a physical write and its version evidence.
-fn immediate<T>(key: &ObjectKey, work: impl Future<Output = std::result::Result<T, RegisterError>>) -> Result<T> {
-    work.now_or_never().ok_or_else(|| Error::Task("Memory suspended within a snapshot".into()))?
-        .map_err(|error| provider::failure(key.as_str(), error))
 }
 
 impl State {
@@ -65,31 +57,8 @@ impl State {
         Ok(self.sequence)
     }
 
-    fn get(&self, key: &ObjectKey) -> Result<(Bytes, Tag)> {
-        immediate(key, self.bytes.get(key.as_str()))?.ok_or_else(|| Error::MissingObject(key.to_string()))
-    }
-
     fn version(&self, key: &ObjectKey) -> Result<&Version> {
         self.versions.get(key).ok_or_else(|| Error::MissingObject(key.to_string()))
-    }
-
-    fn writable(&mut self) -> Result<&Memory> {
-        if Arc::strong_count(&self.bytes) > 1 {
-            let copy = Memory::default();
-            for key in self.versions.keys() {
-                immediate(key, copy.put(key.as_str(), self.get(key)?.0))?;
-            }
-            self.bytes = Arc::new(copy);
-        }
-        Ok(&self.bytes)
-    }
-
-    fn remove(&mut self, key: &ObjectKey) -> Result<()> {
-        self.writable()?;
-        let (_, generation) = self.get(key)?;
-        immediate(key, self.bytes.delete(key.as_str(), Some(generation)))?;
-        self.versions.remove(key);
-        Ok(())
     }
 
     fn owned(&self, key: &ObjectKey, creator: Creator) -> Option<BlobMeta> {
@@ -125,6 +94,9 @@ impl MemoryBlobStore {
     fn write(
         &self, state: &mut State, key: &ObjectKey, bytes: Bytes, condition: Condition, creator: Option<Creator>,
     ) -> Result<Tag> {
+        if !condition.holds(state.versions.get(key).map(|version| &version.meta.tag)) {
+            return Err(Error::RegisterChanged { key: key.to_string() });
+        }
         let revision = state.next()?;
         let size = bytes.len() as u64;
         let digest = sha256(&bytes);
@@ -138,9 +110,7 @@ impl MemoryBlobStore {
         };
         let meta = BlobMeta { key: key.clone(), size, tag: tag.clone(), version: Some(version),
             sha256: (!matches!(self.tags, Tags::ReadBack)).then_some(digest) };
-        let hold = None;
-        immediate(key, state.writable()?.put_if(key.as_str(), bytes, condition))?;
-        state.versions.insert(key.clone(), Version { meta, hold, creator });
+        state.versions.insert(key.clone(), Version { bytes, meta, hold: None, creator });
         Ok(tag)
     }
 
@@ -218,18 +188,18 @@ impl BlobStore for MemoryBlobStore {
     }
 
     async fn replace(&self, key: &ObjectKey, tag: &Tag, bytes: Bytes) -> Result<ReplaceOutcome> {
-        let mut state = self.state.lock();
-        if !state.versions.get(key).is_some_and(|v| &v.meta.tag == tag) { return Ok(ReplaceOutcome::Conflict); }
-        state.writable()?;
-        let generation = state.get(key)?.1;
-        self.write(&mut state, key, bytes, Condition::Matches(generation), None).map(ReplaceOutcome::Replaced)
+        match self.write(&mut self.state.lock(), key, bytes, Condition::Matches(tag.clone()), None) {
+            Ok(tag) => Ok(ReplaceOutcome::Replaced(tag)),
+            Err(Error::RegisterChanged { .. }) => Ok(ReplaceOutcome::Conflict),
+            Err(error) => Err(error),
+        }
     }
 
     async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<DeleteOutcome> {
         let mut state = self.state.lock();
         let Some(version) = state.versions.get(key) else { return Ok(DeleteOutcome::Missing) };
         if version.meta.tag != *tag { return Ok(DeleteOutcome::Conflict); }
-        state.remove(key)?;
+        state.versions.remove(key);
         Ok(DeleteOutcome::Deleted)
     }
 
@@ -247,7 +217,7 @@ impl BlobStore for MemoryBlobStore {
         if let Some(lease) = ctx.lease() { lease.check()?; }
         let state = self.state.lock();
         let Some(version) = state.versions.get(key) else { return Ok(None) };
-        Ok(Some((state.get(key)?.0, version.meta.tag.clone())))
+        Ok(Some((version.bytes.clone(), version.meta.tag.clone())))
     }
 
     async fn list_page(&self, prefix: Option<&ObjectKey>, after: Option<&ListContinuation>, limit: usize, ctx: &ReadContext) -> Result<ListPage> {
@@ -336,8 +306,8 @@ impl BlobStore for MemoryBlobStore {
         let state = self.state.lock();
         let owned = state.owned(token.key(), Creator::Fork(token.clone()));
         if let Some(meta) = &owned {
-            let bytes = state.get(token.key())?.0;
-            if expected.check(token.key(), sha256(&bytes), meta.size).is_err() { return Ok(token.reply(expected, None)); }
+            let bytes = &state.version(token.key())?.bytes;
+            if expected.check(token.key(), sha256(bytes), meta.size).is_err() { return Ok(token.reply(expected, None)); }
         }
         Ok(token.reply(expected, owned))
     }
@@ -351,7 +321,7 @@ impl BlobRetirement for MemoryBlobStore {
         let mut state = self.state.lock();
         if let Some(version) = state.versions.get(key) {
             if let Some(until) = version.hold.filter(|t| t.0 > state.now) { return Ok(EraseOutcome::Held { until }); }
-            state.remove(key)?;
+            state.versions.remove(key);
         }
         Ok(EraseOutcome::Settled)
     }
@@ -369,15 +339,14 @@ impl VersionInventory for MemoryBlobStore {
 
     async fn observe_read(&self, key: &ObjectKey, range: Option<Range<u64>>) -> Result<(Bytes, Option<PhysicalObjectVersion>)> {
         let state = self.state.lock();
-        let meta = &state.version(key)?.meta;
+        let version = state.version(key)?;
+        let meta = &version.meta;
         let bytes = match range {
-            None => state.get(key)?.0,
+            None => version.bytes.clone(),
             Some(r) if r.start > r.end || r.end > meta.size => return Err(Error::InvalidRange {
                 key: key.to_string(), start: r.start, end: r.end, length: meta.size,
             }),
-            Some(r) if r.is_empty() => Bytes::new(),
-            Some(r) => immediate(key, state.bytes.range_get(key.as_str(), r))?
-                .ok_or_else(|| Error::MissingObject(key.to_string()))?,
+            Some(r) => version.bytes.slice(r.start as usize..r.end as usize),
         };
         Ok((bytes, meta.version.clone()))
     }
@@ -418,6 +387,19 @@ mod tests {
         let fork = source.fork_snapshot();
         source.erase(&key).await.unwrap();
         assert_eq!(fork.get_tagged(&key, &ReadContext::foreground()).await.unwrap(), Some((bytes, tag)));
+    }
+
+    #[tokio::test]
+    async fn snapshot_checks_the_tag_of_its_own_payload() {
+        let source = MemoryBlobStore::content_tagged("snapshot");
+        let key = ObjectKey::new("a").unwrap();
+        let original = Bytes::from_static(b"first");
+        let CreateOutcome::Created(tag) = source.create(&key, original.clone()).await.unwrap() else { panic!() };
+        let fork = source.fork_snapshot();
+        let ReplaceOutcome::Replaced(next) = source.replace(&key, &tag, Bytes::from_static(b"next")).await.unwrap() else { panic!() };
+        assert!(matches!(fork.replace(&key, &next, Bytes::new()).await.unwrap(), ReplaceOutcome::Conflict));
+        assert_eq!(fork.get_tagged(&key, &ReadContext::foreground()).await.unwrap(), Some((original, tag.clone())));
+        assert!(matches!(fork.replace(&key, &tag, Bytes::new()).await.unwrap(), ReplaceOutcome::Replaced(_)));
     }
 
     #[tokio::test]

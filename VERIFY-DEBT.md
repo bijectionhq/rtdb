@@ -900,6 +900,8 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 - feat(contracts): cover pool tasks, roles and class defaults in topology (unverified)
   Run `python3 -I -B dev/lint-topology-contract.py --selftest` and `python3 -I -B dev/lint-topology-contract.py`, then the cell and pool mocked Terraform tests. The checker and its negative controls were edited only.
 
+- fix(blob): keep test providers out of production memory storage (unverified) — Run `cargo test --locked -p rtdb-blob memory` and `cargo test --locked -p rtdb-blob provider` after the shared provider pin lands.
+
 - refactor(flight-sql): share analytical serving settings with host (unverified)
   Run `cargo test --locked -p rtdb-host --features flight-sql analytical` and `cargo test --locked -p rtdb-flight-sql analytical`, host Flight partition tests and host without servers. Refresh w11_cchb_steps after removal of the mirrored reader tag.
 

@@ -14,7 +14,7 @@ test-support = ["rtdb-effects/deterministic"]
 verus = ["bijection-object-store/verus", "logkeeper-effects/verus", "logkeeper-proto/verus", "rtdb-budget/verus", "rtdb-effects/verus", "rtdb-value/verus"]
 
 [dependencies]
-bijection-object-store = { workspace = true, features = ["test-support"] }
+bijection-object-store.workspace = true
 rtdb-buggify.workspace = true
 logkeeper-effects.workspace = true
 logkeeper-proto.workspace = true
@@ -34,6 +34,7 @@ tokio-util = { workspace = true, features = ["rt"] }
 uuid.workspace = true
 
 [dev-dependencies]
+bijection-object-store = { workspace = true, features = ["test-support"] }
 tempfile.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "test-util"] }
 rtdb-effects = { workspace = true, features = ["deterministic"] }
