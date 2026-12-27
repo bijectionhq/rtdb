@@ -76,6 +76,24 @@ An adapter passes only unobserved, retryable failures to the session and retains
 Of a `Moved` the client keeps only the highest route generation, and sends it with each later request, so that the router passes over a route that it cached before the move.
 A database that the cell does not have, and one in a pool that the client's certificate does not grant, are refused alike.
 
+### Administration
+
+`AdminClient` gives the orders of `rtdb.admin.v1` for one account: create, fork, suspend, resume, restore and delete.
+Its types are those of the caller's world, and no message of `rtdb.cell.v1`, route, grant root or serving scope confirmation reaches the caller.
+
+An order to create goes to the pool that the host configured as its entry.
+Every other order names its database by its id, as a read does, and the router of the cell finds the pool.
+The account is proved by the certificate of the connection or by a password. A capability administers nothing.
+
+Every order can be given again as it was and gets the first answer, so the client repeats it like a call that has the same effect however often it is sent.
+A create and a delete are told apart by their database, and the others by an `OrderKey`, which begins with its time and which RTDB forgets about a day after it.
+The caller writes the key down first, because only that key finds out what became of an order whose client is gone.
+An error says whether any send of the order may have had an effect.
+
+A suspension is kept as it was answered: a resume, a restore and a delete are ordered over it.
+A restore and a delete also carry what the owner of the legal holds decided, about exactly one database.
+An answer about another database, name or key is not an answer.
+
 ### Narrowed tokens
 
 `narrow_read_token` turns the capability of a delegate into a token for the reads of one database.

@@ -3,10 +3,10 @@ use std::{future::Future, time::Duration};
 
 use bijection_effects::Entropy;
 use parking_lot::Mutex;
-use rtdb_value::{coord::DatabaseId, error::Anomaly};
+use rtdb_value::{coord::DatabaseId, error::{Anomaly, OutcomeEffect}};
 use rtdb_wire::grpc::pool::DatabaseTarget;
 
-use crate::{SubmissionFootprint, SubmissionQueue, SubmissionTurn, retry::{Sends, may_repeat}};
+use crate::{Effects, SubmissionFootprint, SubmissionQueue, SubmissionTurn, retry::{self, Sends, may_repeat}};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod session_step;
@@ -37,6 +37,26 @@ impl DatabaseSession {
         let Some((_, generation)) = anomaly.moved_to() else { return };
         let mut told = self.told.lock();
         *told = Some(session_step::raised(*told, generation));
+    }
+
+    /// A call that has the same effect however often it is sent. Its error says whether an earlier send may have had one.
+    pub(crate) async fn repeated<T, F>(&self, effects: &Effects, send: impl Fn() -> F) -> Result<T, Anomaly>
+    where
+        F: Future<Output = Result<T, Anomaly>>,
+    {
+        let mut sends = Sends::new();
+        let mut effect = OutcomeEffect::NotApplied;
+        loop {
+            let anomaly = match send().await {
+                Ok(answer) => return Ok(answer),
+                Err(anomaly) => retry::after(effect, anomaly),
+            };
+            self.learn(&anomaly);
+            if !may_repeat(&anomaly) { return Err(anomaly); }
+            effect = anomaly.effect();
+            let Some(pause) = sends.pause(&anomaly, &*effects.entropy) else { return Err(anomaly) };
+            effects.clock.sleep(pause).await;
+        }
     }
 
     /// Repeat a read with no side effect. Each attempt can race two copies at

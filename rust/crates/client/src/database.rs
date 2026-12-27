@@ -104,31 +104,12 @@ impl HostedDatabase {
         }
     }
 
-    /// Waits before the next send, or gives the error back if there is none.
-    async fn pause(&self, sends: &mut Sends, anomaly: Anomaly) -> Result<(), Anomaly> {
-        let effects = &self.connections.effects;
-        let Some(pause) = sends.pause(&anomaly, &*effects.entropy) else { return Err(anomaly) };
-        effects.clock.sleep(pause).await;
-        Ok(())
-    }
-
     /// A call that has the same effect however often it is sent.
     pub(crate) async fn repeated<T, F>(&self, send: impl Fn() -> F) -> Result<T, Anomaly>
     where
         F: Future<Output = Result<T, Anomaly>>,
     {
-        let mut sends = Sends::new();
-        let mut effect = OutcomeEffect::NotApplied;
-        loop {
-            let anomaly = match send().await {
-                Ok(answer) => return Ok(answer),
-                Err(anomaly) => retry::after(effect, anomaly),
-            };
-            self.session.learn(&anomaly);
-            if !retry::may_repeat(&anomaly) { return Err(anomaly); }
-            effect = anomaly.effect();
-            self.pause(&mut sends, anomaly).await?;
-        }
+        self.session.repeated(&self.connections.effects, send).await
     }
 
     async fn read_once(&self, asked: &ReadRequest, message: &proto::ReadRequest, lane: Lane) -> Result<ReadPage, Anomaly> {

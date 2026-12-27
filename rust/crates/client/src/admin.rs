@@ -1,0 +1,359 @@
+//! The life of the databases of a cell, for the account that administers them.
+//!
+//! [`AdminClient`] speaks `rtdb.admin.v1`. Every order names its database by its id, and the router of the cell finds the pool.
+//! An order can be sent again as it was, and then gets the same answer, so a lost answer is asked for once more here.
+mod messages;
+
+use std::{future::Future, sync::Arc, time::Duration};
+
+use base64::{Engine as _, engine::general_purpose::STANDARD};
+use rtdb_domain::names::{CellName, PoolName};
+use rtdb_value::{
+    coord::{DatabaseId, Version},
+    error::Anomaly,
+    timestamp::Timestamp,
+};
+use rtdb_wire::{admin::v1 as proto, grpc::pool::{target, target_database}};
+use tonic::{Request, Response, Status, metadata::AsciiMetadataValue};
+
+use crate::{DatabaseSession, answers::{self, invalid}, connections::{AdminCalls, Connections}};
+
+/// The account under which the orders are given.
+///
+/// An account that the certificate of the connection proves needs no login. A capability administers no database.
+#[derive(Clone)]
+pub struct Login(AsciiMetadataValue);
+
+impl std::fmt::Debug for Login {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { formatter.write_str("Login(..)") }
+}
+
+impl Login {
+    pub fn password(user: &str, secret: &str) -> Result<Self, Anomaly> {
+        if user.is_empty() || user.contains(':') { return Err(invalid("The name of an account is not empty and has no colon")); }
+        let mut value = AsciiMetadataValue::try_from(format!("Basic {}", STANDARD.encode(format!("{user}:{secret}"))))
+            .map_err(|_| invalid("The login cannot be sent"))?;
+        value.set_sensitive(true);
+        Ok(Self(value))
+    }
+}
+
+pub struct AdminConfig {
+    /// `None` for an account that the certificate of the connection proves.
+    pub login: Option<Login>,
+    /// The pool that takes an order to create, because a database that does not exist yet has none. It need not be the pool
+    /// that serves the database afterwards.
+    pub entry: PoolName,
+    /// How long one send may take.
+    pub patience: Duration,
+}
+
+/// Names one order of one account. The same order under the same key gets the first answer, for about a day after its time.
+///
+/// Write it down before the order is given: whoever finds the order undecided gives it again under this key.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct OrderKey(Vec<u8>);
+
+impl OrderKey {
+    const SHORTEST: usize = 16;
+    const LONGEST: usize = 64;
+
+    /// The key begins with its time. RTDB forgets it by that time, so a key made long before its first use may be refused.
+    pub fn new(made_at: Timestamp, drawn: [u8; 16]) -> Result<Self, Anomaly> {
+        let millis = u64::try_from(made_at.0 / 1_000).map_err(|_| invalid("A key is made after 1970"))?;
+        Ok(Self([&millis.to_be_bytes()[..], &drawn].concat()))
+    }
+
+    pub fn from_bytes(bytes: Vec<u8>) -> Result<Self, Anomaly> {
+        if (Self::SHORTEST..=Self::LONGEST).contains(&bytes.len()) { Ok(Self(bytes)) } else { Err(invalid("A key has 16 to 64 bytes")) }
+    }
+
+    pub fn as_bytes(&self) -> &[u8] { &self.0 }
+}
+
+/// Where a database is served, and the epoch of its writer there.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Serving {
+    pub database: DatabaseId,
+    pub writer_epoch: u64,
+    pub pool: PoolName,
+    pub cell: CellName,
+}
+
+/// A version of a database that the order names elsewhere.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Standing {
+    pub version: Version,
+    /// Absent where nothing up to the version has a time.
+    pub time: Option<Timestamp>,
+}
+
+/// One suspension for good. A resume, a restore and a delete are ordered over it, so keep it as it was answered.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Suspension {
+    /// The writer that was stopped.
+    pub stopped: Serving,
+    pub key: OrderKey,
+    /// The head that the suspension fixed. Only an erase can commit after it.
+    pub fence: Standing,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CreateDatabase {
+    pub name: String,
+    /// The id under which the database is born. The caller chooses it, so that a lost answer leaves no second database.
+    pub database: DatabaseId,
+    /// Signed into the birth of the database. RTDB gives it no meaning.
+    pub statement: [u8; 32],
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ForkDatabase {
+    pub key: OrderKey,
+    pub parent: DatabaseId,
+    /// The last version of the parent that the child takes over.
+    pub at: Version,
+    pub name: String,
+    /// The id of the child, which no database had before.
+    pub child: DatabaseId,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SuspendDatabase {
+    pub key: OrderKey,
+    pub database: DatabaseId,
+    pub writer_epoch: u64,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ResumeDatabase {
+    pub key: OrderKey,
+    pub suspension: Suspension,
+    /// The fence, or the later head that an erase left. The order is refused at another head.
+    pub expected_head: Standing,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Resumed {
+    pub serving: Serving,
+    pub head: Standing,
+}
+
+/// The word of the owner of the legal holds that none stood while the suspension stood, for this database and no other.
+///
+/// A restore undoes commits, and a hold is a commit. RTDB cannot check the word and orders nothing without it.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct NoHoldStands(pub DatabaseId);
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RestoreDatabase {
+    pub key: OrderKey,
+    pub suspension: Suspension,
+    pub to: Standing,
+    /// Keeps the undone head as a fork under this name. `None` discards it.
+    pub keep_undone_as: Option<String>,
+    pub holds: NoHoldStands,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Restored {
+    pub serving: Serving,
+    /// `None` for a restore to the head, which undoes nothing and leaves the suspension.
+    pub rewind: Option<Rewind>,
+    pub kept: Option<DatabaseId>,
+}
+
+/// What a restore undid. Feeds that cross it are told of it.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Rewind {
+    /// The last version that is visible afterwards.
+    pub through: Standing,
+    /// The version of the record of the restore.
+    pub at: Version,
+}
+
+/// What the owner of the legal holds decided about the end of one database, read while the suspension stood.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct HoldDecision {
+    pub dropped: DatabaseId,
+    /// The id in the owner's own records. It differs from `dropped` where that database continues a lost one.
+    pub listed: DatabaseId,
+    /// The restore that hides the head, where one does.
+    pub hidden_restore: Option<[u8; 32]>,
+    pub holds: Holds,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Holds {
+    /// None stood at `at` of the database that records them. `fence` is the version that the suspension fixed.
+    NoneStood { register: DatabaseId, at: Version, fence: Option<Version> },
+    /// A signed statement with this digest released those that stood.
+    Released { statement: [u8; 32], fence: Option<Version> },
+    /// None can apply to this database.
+    TargetOnly,
+    /// The parent of the branch recorded the end of the branch, and none stood at `at` of the parent.
+    ParentEnded { parent: DatabaseId, at: Version },
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct DeleteDatabase {
+    pub name: String,
+    pub holds: HoldDecision,
+    /// The epoch that the suspension stopped.
+    pub writer_epoch: u64,
+    /// Gives up the owner counters that the database still owes. The order is refused without it while one is owed.
+    pub owed_counters_abandoned: bool,
+}
+
+/// RTDB's record of the end of a database. It is not a signature.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ErasureProof {
+    /// The encoded `rtdb.adapter.v1.Dropped`.
+    pub record: Vec<u8>,
+    /// When the data of the database is unreadable at the latest.
+    pub unreadable_by: Option<Timestamp>,
+}
+
+/// Gives the orders of one account to one cell.
+pub struct AdminClient {
+    connections: Arc<Connections>,
+    config: AdminConfig,
+}
+
+impl AdminClient {
+    pub fn new(connections: Arc<Connections>, config: AdminConfig) -> Self { Self { connections, config } }
+
+    /// Makes a database under this name and id, or finds the one that was made so before.
+    pub async fn create_database(&self, order: &CreateDatabase) -> Result<Serving, Anomaly> {
+        let message = messages::create(order);
+        let session = DatabaseSession::new(order.database);
+        let made = self.ordered(&session, || {
+            let mut request = Request::new(message.clone());
+            target(&mut request, &self.config.entry);
+            self.send(request, |mut client, request| async move { client.create_database(request).await })
+        }).await?;
+        messages::named(order.database, &order.name, made)
+    }
+
+    /// Branches a database at one of its versions. The parent goes on unchanged.
+    pub async fn fork_database(&self, order: &ForkDatabase) -> Result<Serving, Anomaly> {
+        let message = messages::fork(order);
+        let session = DatabaseSession::new(order.parent);
+        let made = self.ordered(&session, || {
+            let request = addressed(&session, message.clone());
+            self.send(request, |mut client, request| async move { client.fork_database(request).await })
+        }).await?;
+        messages::named(order.child, &order.name, made)
+    }
+
+    /// Stops every commit but an erase. Reads go on.
+    pub async fn suspend_database(&self, order: &SuspendDatabase) -> Result<Suspension, Anomaly> {
+        let message = messages::suspend(order);
+        let session = DatabaseSession::new(order.database);
+        let told = self.ordered(&session, || {
+            let request = addressed(&session, message.clone());
+            self.send(request, |mut client, request| async move { client.suspend_database(request).await })
+        }).await?;
+        messages::suspended(order, told)
+    }
+
+    /// Lifts exactly this suspension, and lets a new writer go on from the head.
+    pub async fn resume_database(&self, order: &ResumeDatabase) -> Result<Resumed, Anomaly> {
+        let message = messages::resume(order);
+        let session = DatabaseSession::new(order.suspension.stopped.database);
+        let told = self.ordered(&session, || {
+            let request = addressed(&session, message.clone());
+            self.send(request, |mut client, request| async move { client.resume_database(request).await })
+        }).await?;
+        messages::resumed(order.suspension.stopped.database, told)
+    }
+
+    /// Takes a suspended database back to one of its versions. It keeps its id and its name.
+    pub async fn restore_database(&self, order: &RestoreDatabase) -> Result<Restored, Anomaly> {
+        let message = messages::restore(order);
+        let session = DatabaseSession::new(order.suspension.stopped.database);
+        let told = self.ordered(&session, || {
+            let request = addressed(&session, message.clone());
+            self.send(request, |mut client, request| async move { client.restore_database(request).await })
+        }).await?;
+        messages::restored(order, told)
+    }
+
+    /// Ends a suspended database for good. Its name serves nothing afterwards.
+    pub async fn delete_database(&self, order: &DeleteDatabase) -> Result<ErasureProof, Anomaly> {
+        let message = messages::delete(order);
+        let session = DatabaseSession::new(order.holds.dropped);
+        let told = self.ordered(&session, || {
+            let request = addressed(&session, message.clone());
+            self.send(request, |mut client, request| async move { client.delete_database(request).await })
+        }).await?;
+        messages::deleted(order, told)
+    }
+
+    async fn ordered<T, F>(&self, session: &DatabaseSession, send: impl Fn() -> F) -> Result<T, Anomaly>
+    where
+        F: Future<Output = Result<T, Anomaly>>,
+    {
+        session.repeated(&self.connections.effects, send).await
+    }
+
+    async fn send<M, T, F>(&self, mut request: Request<M>, call: impl FnOnce(AdminCalls, Request<M>) -> F) -> Result<T, Anomaly>
+    where
+        F: Future<Output = Result<Response<T>, Status>>,
+    {
+        if let Some(Login(value)) = &self.config.login { request.metadata_mut().insert("authorization", value.clone()); }
+        let client = self.connections.admin(self.connections.turn());
+        tokio::select! {
+            biased;
+            answer = call(client, request) => answer.map(Response::into_inner).map_err(answers::failed),
+            () = self.connections.effects.clock.sleep(self.config.patience) => Err(answers::unanswered()),
+        }
+    }
+}
+
+fn addressed<M>(session: &DatabaseSession, message: M) -> Request<M> {
+    let mut request = Request::new(message);
+    target_database(&mut request, session.target(), None);
+    request
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_login_is_sent_as_basic_and_never_printed() {
+        let login = Login::password("std", "secret:with colon").unwrap();
+        assert_eq!(login.0.as_bytes(), format!("Basic {}", STANDARD.encode("std:secret:with colon")).as_bytes());
+        assert_eq!(format!("{login:?}"), "Login(..)");
+        assert!(login.0.is_sensitive());
+        for user in ["", "a:b"] { assert!(Login::password(user, "secret").is_err()); }
+    }
+
+    #[test]
+    fn a_key_begins_with_its_time_in_milliseconds() {
+        let key = OrderKey::new(Timestamp(1_700_000_000_123_456), [5; 16]).unwrap();
+        assert_eq!(key.as_bytes()[..8], 1_700_000_000_123u64.to_be_bytes());
+        assert_eq!(key.as_bytes()[8..], [5; 16]);
+        assert_eq!(OrderKey::from_bytes(key.as_bytes().to_vec()).unwrap(), key);
+        assert!(OrderKey::new(Timestamp(-1_000), [5; 16]).is_err());
+        for (length, fits) in [(15, false), (16, true), (64, true), (65, false)] {
+            assert_eq!(OrderKey::from_bytes(vec![1; length]).is_ok(), fits);
+        }
+    }
+
+    #[test]
+    fn an_order_names_its_database_and_the_move_that_was_told() {
+        use rtdb_wire::grpc::pool::DATABASE_TARGET_HEADER;
+        let session = DatabaseSession::new(DatabaseId([7; 16]));
+        let sent = |session: &DatabaseSession| {
+            addressed(session, ()).metadata().get_bin(DATABASE_TARGET_HEADER).unwrap().to_bytes().unwrap().to_vec()
+        };
+        let first = sent(&session);
+        assert_eq!(first[..16], [7; 16]);
+        session.learn(&Anomaly::moved("home", 9));
+        let second = sent(&session);
+        assert_ne!(first, second);
+        assert_eq!(second[second.len() - 8..], 9u64.to_be_bytes());
+    }
+}

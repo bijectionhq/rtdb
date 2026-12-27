@@ -2,7 +2,7 @@
 use std::{net::SocketAddr, sync::{Arc, atomic::{AtomicUsize, Ordering}}, time::Duration};
 
 use bijection_effects::{Entropy, Monotonic};
-use rtdb_adapter_api::DataClient;
+use rtdb_adapter_api::{AdminClient, DataClient};
 use rtdb_value::error::{Anomaly, IncorrectKind, Kind};
 use tonic::transport::{Channel, ClientTlsConfig, Endpoint};
 
@@ -107,6 +107,9 @@ impl Channels {
     pub fn feed(&self) -> Channel { self.feeds.channel(self.feeds.turn()) }
 }
 
+/// The calls of `rtdb.admin.v1` over one connection.
+pub(crate) type AdminCalls = AdminClient<Channel>;
+
 /// The connections of a process to one cell. All its databases there share them and the budget of second copies.
 pub struct Connections {
     channels: Channels,
@@ -125,6 +128,8 @@ impl Connections {
     pub(crate) fn turn(&self) -> Lane { self.channels.calls.turn() }
 
     pub(crate) fn call(&self, lane: Lane) -> DataClient<Channel> { DataClient::new(self.channels.calls.channel(lane)).max_decoding_message_size(MAX_ANSWER_BYTES) }
+
+    pub(crate) fn admin(&self, lane: Lane) -> AdminCalls { AdminClient::new(self.channels.calls.channel(lane)) }
 
     pub(crate) fn feed(&self) -> DataClient<Channel> { DataClient::new(self.channels.feed()).max_decoding_message_size(MAX_ANSWER_BYTES) }
 }

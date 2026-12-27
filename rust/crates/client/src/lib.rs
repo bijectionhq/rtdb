@@ -1,6 +1,6 @@
 //! The client of a hosted RTDB database.
 //!
-//! [`HostedDatabase`] answers `rtdb_client_api::Database` over `rtdb.data.v1`. This crate owns everything between the caller and
+//! [`HostedDatabase`] answers `rtdb_client_api::Database` over `rtdb.data.v1`, and [`admin::AdminClient`] gives the orders of `rtdb.admin.v1`. This crate owns everything between the caller and
 //! the cell: the connections, the second copy of a slow read, the order of submissions, the change feed and the retries.
 //! [`HostedArchive`] answers `rtdb_client_api::archive::ArchiveSource` for the custodian of a copy.
 //! `dev/architecture/client.md` states what it promises. It reads no clock of its own: time and randomness come with [`Effects`].
@@ -10,6 +10,7 @@
 #![cfg_attr(not(test), deny(clippy::disallowed_methods))]
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
+pub mod admin;
 mod answers;
 mod archive;
 mod arrow;

@@ -1,0 +1,211 @@
+//! The orders and their answers as `rtdb.admin.v1` carries them.
+//!
+//! An answer about another database, or one without what the schema requires, settles nothing.
+use rtdb_domain::names::{CellName, PoolName};
+use rtdb_value::{coord::{DatabaseId, Version}, error::Anomaly, timestamp::Timestamp};
+use rtdb_wire::admission::v1::{HoldDecision as WireHolds, hold_decision::{Decision, NoneStands, ParentEnd, Released, TargetOnly}};
+
+use super::{
+    CreateDatabase, DeleteDatabase, ErasureProof, ForkDatabase, HoldDecision, Holds, Restored, RestoreDatabase, ResumeDatabase, Resumed,
+    Rewind, Serving, Standing, SuspendDatabase, Suspension, proto,
+};
+use crate::answers::malformed;
+
+pub(super) fn create(order: &CreateDatabase) -> proto::CreateDatabaseRequest {
+    proto::CreateDatabaseRequest {
+        name: order.name.clone(), database_id: Some(order.database.0.to_vec()), statement: order.statement.to_vec(),
+    }
+}
+
+pub(super) fn fork(order: &ForkDatabase) -> proto::ForkDatabaseRequest {
+    proto::ForkDatabaseRequest {
+        retry_key: order.key.as_bytes().to_vec(), parent_database_id: order.parent.0.to_vec(), at: Some(order.at.0),
+        name: order.name.clone(), database_id: order.child.0.to_vec(),
+    }
+}
+
+pub(super) fn suspend(order: &SuspendDatabase) -> proto::SuspendDatabaseRequest {
+    proto::SuspendDatabaseRequest {
+        retry_key: order.key.as_bytes().to_vec(),
+        scope: Some(proto::ScopeRef { database_id: order.database.0.to_vec(), writer_epoch: order.writer_epoch }),
+    }
+}
+
+pub(super) fn resume(order: &ResumeDatabase) -> proto::ResumeDatabaseRequest {
+    proto::ResumeDatabaseRequest {
+        retry_key: order.key.as_bytes().to_vec(), suspension: Some(suspension(&order.suspension)),
+        expected_head: Some(cut(order.suspension.stopped.database, order.expected_head)),
+    }
+}
+
+pub(super) fn restore(order: &RestoreDatabase) -> proto::RestoreDatabaseRequest {
+    use proto::restore_holds::{Decision, NoneStands};
+    proto::RestoreDatabaseRequest {
+        retry_key: order.key.as_bytes().to_vec(), suspension: Some(suspension(&order.suspension)),
+        to: Some(cut(order.suspension.stopped.database, order.to)), keep_undone_as: order.keep_undone_as.clone(),
+        holds: Some(proto::RestoreHolds {
+            restored_database_id: order.holds.0.0.to_vec(), decision: Some(Decision::NoneStands(NoneStands {})),
+        }),
+    }
+}
+
+pub(super) fn delete(order: &DeleteDatabase) -> proto::DeleteDatabaseRequest {
+    proto::DeleteDatabaseRequest {
+        name: order.name.clone(), holds: Some(holds(&order.holds)), writer_epoch: order.writer_epoch,
+        owed_counters_abandoned: order.owed_counters_abandoned,
+    }
+}
+
+fn holds(decided: &HoldDecision) -> WireHolds {
+    let decision = match &decided.holds {
+        Holds::NoneStood { register, at, fence } => Decision::NoneStands(NoneStands {
+            database_id: register.0.to_vec(), position: Some(at.0), fence_version: fence.map(|version| version.0),
+        }),
+        Holds::Released { statement, fence } => Decision::Released(Released {
+            statement_digest: statement.to_vec(), fence_version: fence.map(|version| version.0),
+        }),
+        Holds::TargetOnly => Decision::TargetOnly(TargetOnly {}),
+        Holds::ParentEnded { parent, at } => Decision::ParentEnd(ParentEnd { database_id: parent.0.to_vec(), position: Some(at.0) }),
+    };
+    WireHolds {
+        dropped_database_id: decided.dropped.0.to_vec(), listed_database_id: decided.listed.0.to_vec(),
+        hidden_restore_id: decided.hidden_restore.map(|id| id.to_vec()), decision: Some(decision),
+    }
+}
+
+fn suspension(suspension: &Suspension) -> proto::Suspension {
+    let stopped = &suspension.stopped;
+    proto::Suspension {
+        scope: Some(proto::ServingScope {
+            r#ref: Some(proto::ScopeRef { database_id: stopped.database.0.to_vec(), writer_epoch: stopped.writer_epoch }),
+            pool: stopped.pool.to_string(), cell: stopped.cell.to_string(),
+        }),
+        retry_key: suspension.key.as_bytes().to_vec(), fence: Some(cut(stopped.database, suspension.fence)),
+    }
+}
+
+fn cut(database: DatabaseId, at: Standing) -> proto::Cut {
+    proto::Cut { database_id: database.0.to_vec(), position: Some(at.version.0), time_micros: at.time.map(|time| time.0) }
+}
+
+pub(super) fn named(database: DatabaseId, name: &str, told: proto::NamedDatabase) -> Result<Serving, Anomaly> {
+    if told.name != name || told.database_id != database.0 { return Err(malformed()); }
+    serving(database, told.scope)
+}
+
+pub(super) fn suspended(order: &SuspendDatabase, told: proto::Suspension) -> Result<Suspension, Anomaly> {
+    if told.retry_key != order.key.as_bytes() { return Err(malformed()); }
+    Ok(Suspension {
+        stopped: serving(order.database, told.scope)?, key: order.key.clone(), fence: standing(order.database, told.fence)?,
+    })
+}
+
+pub(super) fn resumed(database: DatabaseId, told: proto::ResumedDatabase) -> Result<Resumed, Anomaly> {
+    Ok(Resumed { serving: serving(database, told.scope)?, head: standing(database, told.head)? })
+}
+
+pub(super) fn restored(order: &RestoreDatabase, told: proto::RestoredDatabase) -> Result<Restored, Anomaly> {
+    let kept = told.kept_database_id.map(|id| id.try_into().map(DatabaseId).map_err(|_| malformed())).transpose()?;
+    // A head that was to be kept is not discarded without a word, and one that was to be discarded is not kept unnoticed.
+    if told.rewind.is_some() && kept.is_some() != order.keep_undone_as.is_some() { return Err(malformed()); }
+    Ok(Restored {
+        serving: serving(order.suspension.stopped.database, told.scope)?,
+        rewind: told.rewind.map(|rewind| Rewind {
+            through: Standing { version: Version(rewind.through), time: rewind.through_time_micros.map(Timestamp) }, at: Version(rewind.at),
+        }),
+        kept,
+    })
+}
+
+pub(super) fn deleted(order: &DeleteDatabase, told: proto::ErasureProof) -> Result<ErasureProof, Anomaly> {
+    if told.name != order.name || told.proof.is_empty() { return Err(malformed()); }
+    Ok(ErasureProof { record: told.proof, unreadable_by: told.unreadable_by_micros.map(Timestamp) })
+}
+
+fn serving(database: DatabaseId, told: Option<proto::ServingScope>) -> Result<Serving, Anomaly> {
+    let told = told.ok_or_else(malformed)?;
+    let scope = told.r#ref.ok_or_else(malformed)?;
+    if scope.database_id != database.0 { return Err(malformed()); }
+    Ok(Serving {
+        database, writer_epoch: scope.writer_epoch,
+        pool: PoolName::try_from(told.pool).map_err(|_| malformed())?, cell: CellName::try_from(told.cell).map_err(|_| malformed())?,
+    })
+}
+
+fn standing(database: DatabaseId, told: Option<proto::Cut>) -> Result<Standing, Anomaly> {
+    let told = told.ok_or_else(malformed)?;
+    if told.database_id != database.0 { return Err(malformed()); }
+    Ok(Standing { version: Version(told.position.ok_or_else(malformed)?), time: told.time_micros.map(Timestamp) })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::admin::{NoHoldStands, OrderKey};
+
+    const DB: DatabaseId = DatabaseId([7; 16]);
+
+    fn key() -> OrderKey { OrderKey::from_bytes(vec![3; 24]).unwrap() }
+
+    fn scope(database: DatabaseId) -> Option<proto::ServingScope> {
+        Some(proto::ServingScope {
+            r#ref: Some(proto::ScopeRef { database_id: database.0.to_vec(), writer_epoch: 4 }), pool: "pool-a".into(), cell: "cell-a".into(),
+        })
+    }
+
+    fn order() -> SuspendDatabase { SuspendDatabase { key: key(), database: DB, writer_epoch: 4 } }
+
+    fn answer() -> proto::Suspension {
+        proto::Suspension { scope: scope(DB), retry_key: key().as_bytes().to_vec(), fence: Some(cut(DB, Standing { version: Version(0), time: None })) }
+    }
+
+    #[test]
+    fn a_suspension_goes_back_as_it_was_answered() {
+        let told = suspended(&order(), answer()).unwrap();
+        assert_eq!(suspension(&told), answer());
+        let head = Standing { version: Version(9), time: Some(Timestamp(-3)) };
+        let sent = resume(&ResumeDatabase { key: key(), suspension: told, expected_head: head });
+        assert_eq!(standing(DB, sent.expected_head), Ok(head));
+        assert_eq!(sent.suspension, Some(answer()));
+    }
+
+    #[test]
+    fn an_answer_about_another_database_or_order_settles_nothing() {
+        let other = DatabaseId([8; 16]);
+        for told in [
+            proto::Suspension { scope: scope(other), ..answer() }, proto::Suspension { scope: None, ..answer() },
+            proto::Suspension { retry_key: vec![4; 24], ..answer() }, proto::Suspension { fence: None, ..answer() },
+            proto::Suspension { fence: Some(proto::Cut { position: None, ..cut(DB, Standing { version: Version(1), time: None }) }), ..answer() },
+        ] {
+            assert_eq!(suspended(&order(), told), Err(malformed()));
+        }
+        let named_as = |name: &str, id: DatabaseId| proto::NamedDatabase { name: name.into(), basis: None, database_id: id.0.to_vec(), scope: scope(id) };
+        assert_eq!(named(DB, "app", named_as("app", DB)).unwrap().writer_epoch, 4);
+        assert_eq!(named(DB, "app", named_as("app", other)), Err(malformed()));
+        assert_eq!(named(DB, "app", named_as("other", DB)), Err(malformed()));
+    }
+
+    #[test]
+    fn a_restore_says_what_became_of_the_undone_head() {
+        let restore = |keep: Option<&str>| RestoreDatabase {
+            key: key(), suspension: suspended(&order(), answer()).unwrap(), to: Standing { version: Version(2), time: None },
+            keep_undone_as: keep.map(str::to_owned), holds: NoHoldStands(DB),
+        };
+        let rewind = || Some(proto::restored_database::Rewind { through: 2, at: 12, through_time_micros: Some(5) });
+        let told = |rewind, kept: Option<DatabaseId>| proto::RestoredDatabase { scope: scope(DB), rewind, kept_database_id: kept.map(|id| id.0.to_vec()) };
+        let kept = DatabaseId([9; 16]);
+        assert_eq!(restored(&restore(Some("undone")), told(rewind(), Some(kept))).unwrap().kept, Some(kept));
+        assert_eq!(restored(&restore(None), told(rewind(), None)).unwrap().rewind.unwrap().at, Version(12));
+        assert_eq!(restored(&restore(None), told(rewind(), Some(kept))), Err(malformed()));
+        assert_eq!(restored(&restore(Some("undone")), told(rewind(), None)), Err(malformed()));
+        assert_eq!(restored(&restore(Some("undone")), told(None, None)).unwrap().rewind, None);
+    }
+
+    #[test]
+    fn a_hold_decision_names_the_version_zero() {
+        let decided = |holds| super::holds(&HoldDecision { dropped: DB, listed: DB, hidden_restore: None, holds });
+        let none = decided(Holds::NoneStood { register: DB, at: Version(0), fence: Some(Version(0)) });
+        assert!(matches!(none.decision, Some(Decision::NoneStands(NoneStands { position: Some(0), fence_version: Some(0), .. }))));
+        assert!(matches!(decided(Holds::TargetOnly).decision, Some(Decision::TargetOnly(_))));
+    }
+}
