@@ -2370,6 +2370,12 @@ The table says what is registered. A run record says what passed.
 | [`w47_a14_steps`](../verus/w47_a14_steps/area.json) | 8 | 4 | `rust/crates/erasure/src/passes/erasure/patch/patch_w47_step.rs`, `rust/crates/fold-persisted/src/persisted/timeseries_store/values/values_w47_step.rs` |
 | [`w47_a19_steps`](../verus/w47_a19_steps/area.json) | 5 | 2 | `rust/crates/embedded/src/database/database_w47_step.rs` |
 | [`w48_a04_steps`](../verus/w48_a04_steps/area.json) | 8 | 4 | `rust/crates/fold-persisted/src/persisted/read_set/reader_w48_step.rs` |
+| [`w49_a01_steps`](../verus/w49_a01_steps/area.json) | 5 | 2 | `rust/crates/log/src/staging_w49_step.rs`, `rust/crates/tx/src/transact/adapter_resolve/replay/replay_w49_step.rs` |
+| [`w49_a02_steps`](../verus/w49_a02_steps/area.json) | 2 | 1 | `rust/crates/client/src/evidence/verifier/verifier_w49_step.rs` |
+| [`w49_a03_steps`](../verus/w49_a03_steps/area.json) | 3 | 1 | `rust/crates/cell-registers/src/feed_standing/feed_standing_w49_step.rs` |
+| [`w49_a05_steps`](../verus/w49_a05_steps/area.json) | 3 | 1 | `rust/crates/cell-registers/src/probe/probe_w49_step.rs` |
+| [`w49_a07_steps`](../verus/w49_a07_steps/area.json) | 9 | 2 | `rust/crates/cell-custody/src/logkeeper_logs/commit_reads/commit_reads_w49_step.rs`, `rust/crates/client/src/answers/answers_w49_step.rs`, `rust/crates/keys/src/keyrings/lineage_secrets/lineage_secrets_w49_step.rs` |
+| [`w49_a08_steps`](../verus/w49_a08_steps/area.json) | 12 | 7 | `rust/crates/cell/src/lifecycle/desk/admission/admission_w49_step.rs`, `rust/crates/embedded/src/scrub/offline/offline_w49_step.rs` |
 | [`w7_db_cell_sql_steps`](../verus/w7_db_cell_sql_steps/area.json) | 97 | 93 | `rust/crates/adapter-api/src/typed_step.rs`, `rust/crates/adapter-feeds/src/feeds/adapter_changes_step.rs`, `rust/crates/cell/src/agent/residency_step.rs`, `rust/crates/database/src/serving/serving_step.rs`, `rust/crates/sql-syntax/src/parser_step.rs` |
 | [`w7_geometry_steps`](../verus/w7_geometry_steps/area.json) | 70 | 62 | `rust/crates/geometry/src/admission_step.rs`, `rust/crates/geometry/src/arcs/arc_step.rs`, `rust/crates/geometry/src/encounters/time_step.rs`, `rust/crates/geometry/src/union/contributions.rs` |
 | [`w7_query_plan_steps`](../verus/w7_query_plan_steps/area.json) | 95 | 97 | `rust/crates/lang/src/arithmetic_step.rs`, `rust/crates/plan/src/catalog_step.rs`, `rust/crates/plan/src/decorrelate_step.rs`, `rust/crates/query-operators/src/batch_join_step.rs`, `rust/crates/query-operators/src/batch_keys_step.rs`, `rust/crates/query/src/snapshot_step.rs` |
