@@ -188,8 +188,8 @@ impl EndedNodes {
                 Some(Err(error)) => {
                     tracing::warn!(node = %node.as_str(), ?act, code = error.code.name, "Ended node log step refused");
                     let blocked = error.retry() == Retry::Never;
-                    if blocked || failure.is_none() { failure = Some(error); }
-                    if blocked { Told::Blocked } else { Told::Not }
+                    failure = Some(ended_nodes_step::remember(failure, error, blocked));
+                    ended_nodes_step::answer(blocked, Told::Blocked, Told::Not)
                 }
                 None => {
                     tracing::warn!(node = %node.as_str(), ?act, "No answer to ended node log step");
@@ -198,11 +198,7 @@ impl EndedNodes {
             };
             Ok::<_, Infallible>((told, failure))
         }).await;
-        // A permitted give-up can pass a transient miss and still finish the plan.
-        match (end, failure) {
-            (Err(_), Some(error)) => Err(error),
-            (end, _) => Ok(end),
-        }
+        ended_nodes_step::settled(end, failure)
     }
 
     async fn carry_out(&self, node: &NodeId, logs: &EndedNodeLogs, claims: &Revocations, act: Act) -> Result<Told> {

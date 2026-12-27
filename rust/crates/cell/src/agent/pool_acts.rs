@@ -122,6 +122,25 @@ impl PoolActs {
         })?
     }
 
+    /// Each node marks its own doubt, and no later one takes it back.
+    async fn forward_act(
+        &self, db: Db, act: &LifecycleAct, (acts, presence): (&LifecycleActs, &NodePresence),
+        budget: &DispatchBudget, mut end: Anomaly,
+    ) -> Result<LifecycleOutcome> {
+        let attempts = step::writer_attempts();
+        for _ in 0..attempts {
+            let sent = self.send_to_writer(db, act, acts, presence, budget).await;
+            match step::forwarded(end, sent) {
+                step::Forward::Done(answer) => return answer,
+                step::Forward::Refused { prior, cause, again } => {
+                    end = prior.then(cause);
+                    if !again { break; }
+                }
+            }
+        }
+        Err(end)
+    }
+
     async fn read_at_writer(
         &self, read: LifecycleRead, writer: KeyDigest, presence: &NodePresence, budget: &DispatchBudget,
     ) -> Result<LifecycleReadAnswer> {
@@ -144,21 +163,12 @@ impl ActDispatcher for PoolActs {
         let (acts, presence) = self.local(pool)?;
         match acts.act_within(act.clone(), Some(budget)).await {
             Ok(outcome) => Ok(outcome),
-            Err(error) if error.is_not_here() && act.follows_pool_writer() => {
-                let Some(db) = act.db() else { return Err(error) };
-                // Each node marks its own doubt, and no later one takes it back.
-                let mut end = error;
-                for _ in 0..3 {
-                    match self.send_to_writer(db, &act, &acts, &presence, budget).await {
-                        Ok(Sent::Acted(outcome)) => return Ok(outcome),
-                        Ok(Sent::NotHere(refusal)) => end = end.then(refusal),
-                        Ok(Sent::NoWriter) => break,
-                        Err(error) => return Err(end.then(error)),
-                    }
-                }
-                Err(end)
+            Err(error) => {
+                let Some(db) = step::forward_target(error.is_not_here(), act.follows_pool_writer(), act.db()) else {
+                    return Err(error);
+                };
+                self.forward_act(db, &act, (&acts, &presence), budget, error).await
             }
-            Err(error) => Err(error),
         }
     }
 

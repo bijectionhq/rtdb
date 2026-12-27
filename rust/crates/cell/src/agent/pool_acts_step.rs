@@ -118,3 +118,38 @@ pub(crate) fn read_answer<A, R, E>(reply: Reply<A, R, E>) -> Option<Result<R, E>
         Reply::Acted(_) | Reply::Other => None,
     }
 }
+
+/// Only a local miss on a writer-following, named act can spend a forwarding attempt.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if not_here && follows { db } else { None },
+))]
+pub(super) fn forward_target<D>(not_here: bool, follows: bool, db: Option<D>) -> Option<D> {
+    if follows && not_here { db } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == 3))]
+pub(super) fn writer_attempts() -> usize { 3 }
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Forward<A, E> {
+    Done(Result<A, E>),
+    Refused { prior: E, cause: E, again: bool },
+}
+
+/// Only a writer that has moved can be followed again. Both refusal paths retain the cause.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match sent {
+        Ok(Sent::Acted(answer)) => Forward::Done(Ok(answer)),
+        Ok(Sent::NoWriter) => Forward::Done(Err(prior)),
+        Ok(Sent::NotHere(cause)) => Forward::Refused { prior, cause, again: true },
+        Err(cause) => Forward::Refused { prior, cause, again: false },
+    },
+))]
+pub(super) fn forwarded<A, E>(prior: E, sent: Result<Sent<A, E>, E>) -> Forward<A, E> {
+    match sent {
+        Ok(Sent::Acted(answer)) => Forward::Done(Ok(answer)),
+        Ok(Sent::NoWriter) => Forward::Done(Err(prior)),
+        Ok(Sent::NotHere(cause)) => Forward::Refused { prior, cause, again: true },
+        Err(cause) => Forward::Refused { prior, cause, again: false },
+    }
+}

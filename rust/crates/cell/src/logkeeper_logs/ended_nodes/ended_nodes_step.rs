@@ -56,3 +56,28 @@ pub(super) fn tells_operator(told: bool, elapsed: u128, least: u128) -> bool {
 pub(super) fn answer<T>(done: bool, yes: T, no: T) -> T {
     if done { yes } else { no }
 }
+
+/// A permanent refusal supersedes every earlier failure. Otherwise retain the first one.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if blocked || prior is None { current } else { prior->Some_0 },
+))]
+pub(super) fn remember<E>(prior: Option<E>, current: E, blocked: bool) -> E {
+    match prior {
+        Some(first) if !blocked => first,
+        _ => current,
+    }
+}
+
+/// A permitted give-up can pass a transient miss and still finish the plan.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures match (end, failure) {
+        (Err(_), Some(e)) => out == Err::<Result<(), S>, E>(e),
+        _ => out == Ok::<Result<(), S>, E>(end),
+    },
+))]
+pub(super) fn settled<S, E>(end: Result<(), S>, failure: Option<E>) -> Result<Result<(), S>, E> {
+    match (end, failure) {
+        (Err(_), Some(error)) => Err(error),
+        (end, _) => Ok(end),
+    }
+}

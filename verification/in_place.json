@@ -11925,6 +11925,8 @@
         "rtdb_cell::agent::pass_step::left_after": "rust/crates/cell/src/agent/pass_step.rs",
         "rtdb_cell::agent::pass_step::left_when": "rust/crates/cell/src/agent/pass_step.rs",
         "rtdb_cell::agent::pool_acts::pool_acts_step::act_answer": "rust/crates/cell/src/agent/pool_acts_step.rs",
+        "rtdb_cell::agent::pool_acts::pool_acts_step::forward_target": "rust/crates/cell/src/agent/pool_acts_step.rs",
+        "rtdb_cell::agent::pool_acts::pool_acts_step::forwarded": "rust/crates/cell/src/agent/pool_acts_step.rs",
         "rtdb_cell::agent::pool_acts::pool_acts_step::local_pair": "rust/crates/cell/src/agent/pool_acts_step.rs",
         "rtdb_cell::agent::pool_acts::pool_acts_step::missing": "rust/crates/cell/src/agent/pool_acts_step.rs",
         "rtdb_cell::agent::pool_acts::pool_acts_step::read_answer": "rust/crates/cell/src/agent/pool_acts_step.rs",
@@ -11932,6 +11934,7 @@
         "rtdb_cell::agent::pool_acts::pool_acts_step::read_writer": "rust/crates/cell/src/agent/pool_acts_step.rs",
         "rtdb_cell::agent::pool_acts::pool_acts_step::refused": "rust/crates/cell/src/agent/pool_acts_step.rs",
         "rtdb_cell::agent::pool_acts::pool_acts_step::resolve": "rust/crates/cell/src/agent/pool_acts_step.rs",
+        "rtdb_cell::agent::pool_acts::pool_acts_step::writer_attempts": "rust/crates/cell/src/agent/pool_acts_step.rs",
         "rtdb_cell::agent::queue_step::Queue::admit": "rust/crates/cell/src/agent/queue_step.rs",
         "rtdb_cell::agent::queue_step::Queue::empty": "rust/crates/cell/src/agent/queue_step.rs",
         "rtdb_cell::agent::queue_step::Queue::end": "rust/crates/cell/src/agent/queue_step.rs",
@@ -12867,6 +12870,8 @@
         "rtdb_cell::logkeeper_logs::ended_nodes::ended_nodes_step::answer": "rust/crates/cell/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
         "rtdb_cell::logkeeper_logs::ended_nodes::ended_nodes_step::has_lasted": "rust/crates/cell/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
         "rtdb_cell::logkeeper_logs::ended_nodes::ended_nodes_step::is_named": "rust/crates/cell/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
+        "rtdb_cell::logkeeper_logs::ended_nodes::ended_nodes_step::remember": "rust/crates/cell/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
+        "rtdb_cell::logkeeper_logs::ended_nodes::ended_nodes_step::settled": "rust/crates/cell/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
         "rtdb_cell::logkeeper_logs::ended_nodes::ended_nodes_step::tells_operator": "rust/crates/cell/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
         "rtdb_cell::logkeeper_logs::ended_nodes::ended_nodes_step::turn_of": "rust/crates/cell/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
         "rtdb_cell::logkeeper_logs::give_up::GiveUp::on": "rust/crates/cell/src/logkeeper_logs/give_up.rs",
@@ -13546,6 +13551,18 @@
           "find": "(Self::Resting, CadenceSource::Due) => Some(1),",
           "replace": "(Self::Resting, CadenceSource::Due) => Some(0),"
         },
+        "cell_ended_nodes_step_remember": {
+          "function": "rtdb_cell::logkeeper_logs::ended_nodes::ended_nodes_step::remember",
+          "file": "rust/crates/cell/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
+          "find": "Some(first) if !blocked => first",
+          "replace": "Some(first) => first"
+        },
+        "cell_ended_nodes_step_settled": {
+          "function": "rtdb_cell::logkeeper_logs::ended_nodes::ended_nodes_step::settled",
+          "file": "rust/crates/cell/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
+          "find": "(Err(_), Some(error)) => Err(error),",
+          "replace": "(_, Some(error)) => Err(error),"
+        },
         "cell_full_pool_admits_another_connection": {
           "function": "rtdb_cell::edge::opening_step::reserve_connection",
           "file": "rust/crates/cell/src/edge/opening_step.rs",
@@ -13617,6 +13634,24 @@
           "file": "rust/crates/cell/src/edge/opening_step.rs",
           "find": "= (offers_pgwire, pgwire) {",
           "replace": "= (offers_pgwire && !offers_grpc, pgwire) {"
+        },
+        "cell_pool_acts_step_forward_target": {
+          "function": "rtdb_cell::agent::pool_acts::pool_acts_step::forward_target",
+          "file": "rust/crates/cell/src/agent/pool_acts_step.rs",
+          "find": "if follows && not_here { db }",
+          "replace": "if follows { db }"
+        },
+        "cell_pool_acts_step_forwarded": {
+          "function": "rtdb_cell::agent::pool_acts::pool_acts_step::forwarded",
+          "file": "rust/crates/cell/src/agent/pool_acts_step.rs",
+          "find": "        Err(cause) => Forward::Refused { prior, cause, again: false },\n    }\n}",
+          "replace": "        Err(cause) => Forward::Refused { prior, cause, again: true },\n    }\n}"
+        },
+        "cell_pool_acts_step_writer_attempts": {
+          "function": "rtdb_cell::agent::pool_acts::pool_acts_step::writer_attempts",
+          "file": "rust/crates/cell/src/agent/pool_acts_step.rs",
+          "find": "fn writer_attempts() -> usize { 3 }",
+          "replace": "fn writer_attempts() -> usize { 4 }"
         },
         "cell_rate_sample_boundary": {
           "function": "rtdb_cell::control::balancer::balancer_step::rate_sample",
