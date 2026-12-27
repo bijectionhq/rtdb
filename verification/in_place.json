@@ -32510,8 +32510,8 @@
     },
     "rust/crates/file-rewrite": {
       "required": {
+        "rtdb_file_rewrite::findings::findings_step::rewrite_text": "rust/crates/file-rewrite/src/findings/findings_step.rs",
         "rtdb_file_rewrite::findings::findings_step::unit_details": "rust/crates/file-rewrite/src/findings/findings_step.rs",
-        "rtdb_file_rewrite::findings::rewrite_text": "rust/crates/file-rewrite/src/findings.rs",
         "rtdb_file_rewrite::held_units::held_units_step::finish_row": "rust/crates/file-rewrite/src/held_units_step.rs",
         "rtdb_file_rewrite::held_units::held_units_step::has_evidence": "rust/crates/file-rewrite/src/held_units_step.rs",
         "rtdb_file_rewrite::held_units::held_units_step::has_misses": "rust/crates/file-rewrite/src/held_units_step.rs",
@@ -32595,8 +32595,8 @@
           "replace": "Due { unit, erase_by: 1 }"
         },
         "file_rewrite_rewrite_text": {
-          "function": "rtdb_file_rewrite::findings::rewrite_text",
-          "file": "rust/crates/file-rewrite/src/findings.rs",
+          "function": "rtdb_file_rewrite::findings::findings_step::rewrite_text",
+          "file": "rust/crates/file-rewrite/src/findings/findings_step.rs",
           "find": "EvidenceRewrite::Merge => merge, EvidenceRewrite::Erase => erase",
           "replace": "EvidenceRewrite::Merge => erase, EvidenceRewrite::Erase => merge"
         },

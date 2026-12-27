@@ -56,6 +56,7 @@
     "proof::failure_step::can_blame": "rust/crates/maintenance/src/failure/failure_step.rs",
     "proof::failure_step::specific_refusal": "rust/crates/maintenance/src/failure/failure_step.rs",
     "proof::failure_step::file_evidence": "rust/crates/maintenance/src/failure/failure_step.rs",
+    "proof::findings_step::rewrite_text": "rust/crates/file-rewrite/src/findings/findings_step.rs",
     "proof::findings_step::unit_details": "rust/crates/file-rewrite/src/findings/findings_step.rs",
     "proof::failure_step::unjudged_removal": "rust/crates/maintenance/src/failure/failure_step.rs",
     "proof::failure_step::unread_details": "rust/crates/maintenance/src/failure/failure_step.rs",
@@ -724,6 +725,23 @@
         {
           "file": "rust/crates/maintenance/src/failure/failure_step.rs",
           "function": "file_evidence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "file_rewrite_rewrite_text": {
+      "defect": "Swaps the merge and erase explanations of missing unit evidence.",
+      "mutate": [
+        {
+          "file": "rust/crates/file-rewrite/src/findings/findings_step.rs",
+          "find": "EvidenceRewrite::Merge => merge, EvidenceRewrite::Erase => erase",
+          "replace": "EvidenceRewrite::Merge => erase, EvidenceRewrite::Erase => merge"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/file-rewrite/src/findings/findings_step.rs",
+          "function": "rewrite_text",
           "category": "postcondition not satisfied"
         }
       ]

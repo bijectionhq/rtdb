@@ -7,6 +7,7 @@ use rtdb_value::{id::TableRef, key_id::KeyId};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod findings_step;
+pub use findings_step::EvidenceRewrite;
 
 /// Reports of a page that holds rows outside the time bounds that its file records, one for each time a rewrite meets such a
 /// page. The merge that finds one writes a file with right bounds, so a file is reported until its merge is published.
@@ -72,24 +73,6 @@ impl std::fmt::Display for OutgrownPatch {
     }
 }
 
-/// Which rewrite read the rows.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum EvidenceRewrite {
-    /// A merge reads every row, leaves out what an erase on record closes, and writes new evidence.
-    Merge,
-    /// The patch of an erase reads the pages that the erase reached, compares the filter alone, and keeps the evidence.
-    Erase,
-}
-
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_spec(out =>
-    ensures by is Merge ==> out == merge, by is Erase ==> out == erase,
-))]
-fn rewrite_text<T>(by: EvidenceRewrite, merge: T, erase: T) -> T {
-    match by { EvidenceRewrite::Merge => merge, EvidenceRewrite::Erase => erase }
-}
-
 /// Units that a file's rows carry and its unit evidence leaves out. An erase of such a unit may have passed the file over.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
@@ -126,7 +109,7 @@ impl std::fmt::Display for MissedUnits {
         write!(formatter, "The unit filter or the unit set of {} of table {} leaves out units of {} rows. An erase of such a unit may \
             have passed the file over, and a purge receipt for it may have been false. ",
             self.file, self.table.schema_and_table(), self.rows)?;
-        let (closed, open, end) = rewrite_text(self.by,
+        let (closed, open, end) = findings_step::rewrite_text(self.by,
             (
                 "Erases on record close these units, and this rewrite leaves out their content",
                 "No erase on record closes these. Their content stays. A retired erase is not on record, so erase again each one that has \

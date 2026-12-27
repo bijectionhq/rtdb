@@ -13548,7 +13548,7 @@ rust/crates/eval/src/selection.rs	iter	shell	opens the walk that whole_span, sin
 rust/crates/eval/src/selection.rs	next	shell	gives the row of span_row or listed_row, then moves on by span_after
 rust/crates/ffi-core/src/sql/settings.rs	characteristics	shell	projects the access mode of the wire and refuses a missing one
 rust/crates/ffi-ephemeral/src/lib.rs	rtdb_abi_v8	shell	returns the static ephemeral ABI table supplied by rtdb_ffi_core
-rust/crates/file-rewrite/src/findings.rs	fmt	shell	Formats page and unit incidents with the unit lists selected by findings_step::unit_details
+rust/crates/file-rewrite/src/findings.rs	fmt	shell	Formats incidents with the explanation selected by rewrite_text and the unit lists selected by unit_details.
 rust/crates/file-rewrite/src/findings.rs	incident	shell	names the metric, the code and the database of a finding
 rust/crates/file-rewrite/src/held_units.rs	hold_to	shell	Applies the row fold and inserts missed digests in the selected sets.
 rust/crates/file-rewrite/src/held_units.rs	hold_to_page	shell	Decodes the page only when has_evidence permits it and passes the units selected by readable_units to hold_to.
