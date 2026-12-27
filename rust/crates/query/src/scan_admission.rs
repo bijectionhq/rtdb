@@ -119,6 +119,12 @@ impl ScanAdmission {
         if let Some(iids) = Self::inferred_iids(&scan, source, parameters) {
             scan.access.restrict(iids);
         }
+        // Parameter binding can reveal a point lookup after claim selection.
+        if scan.access.points().is_some()
+            && scan.access.claim().is_some_and(|claim| claim.kind == rtdb_format::spatial_index_spec::SPATIAL_KIND)
+        {
+            scan.access.set_claim(None);
+        }
         Ok(scan)
     }
 }

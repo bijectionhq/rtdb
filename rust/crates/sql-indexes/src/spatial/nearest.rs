@@ -11,22 +11,21 @@ pub(super) async fn read(
     order_key: &Expr, payload: &SpatialClaimPayload, declaration: &IndexDeclaration, partition: &PartitionReadContext<'_>,
 ) -> Result<IndexAnswer> {
     let (column, probe) = distance_probe(order_key).ok_or_else(invalid_claim)?;
-    let same_probe = match (probe, &payload.region) {
-        (Expr::Literal(Value::Binary(bytes)), Fixed::Literal(SpatialLiteral::Binary(region))) => bytes == region,
-        (Expr::Parameter { index, .. }, Fixed::Parameter(parameter)) => *index == parameter.0,
-        _ => false,
-    };
-    if !same_probe || payload.radius.is_some()
+    if probe != payload.region
         || !matches!(&payload.operation, Fixed::Literal(SpatialLiteral::Text(name)) if name == "nearest")
     {
         return Err(invalid_claim());
     }
-    let held = capture(partition, declaration, 0, &home_range(None)).await?;
+    let Some(max_radius) = radius_of(payload, partition.parameters)? else { return Ok(IndexAnswer::Primary); };
+    if payload.radius.is_some() && Predicate::parse("within_distance", max_radius, false).is_err() {
+        return Ok(IndexAnswer::Primary);
+    }
     let mut charge = partition.partition.admission()?;
-    let target = match resolve(&payload.region, partition.parameters)? {
-        Some(SpatialLiteral::Binary(bytes)) => Origin::prepare(bytes, charge.as_mut()),
-        _ => None,
-    };
+    let target = Origin::prepare(&payload.region, partition.parameters, charge.as_mut())?;
+    if target.is_none() && matches!(payload.region, Region::Wkb(_)) {
+        return Ok(IndexAnswer::Primary);
+    }
+    let held = capture(partition, declaration, 0, &home_range(None)).await?;
     let filters = payload.bind_filters(partition.parameters)?;
     charge.charge((filters.len() * (size_of::<Vec<Atom>>() + size_of::<Vec<AtomRef<'_>>>())) as u64)?;
     let mut owned = Vec::with_capacity(filters.len());
@@ -45,26 +44,16 @@ pub(super) async fn read(
     }
     let rings = Rings {
         held, bounds: partition.bounds, now: partition.index_clock(), population: partition.population,
-        filters: owned, target, charge, scanned: Vec::new(), seen: BTreeSet::new(),
+        filters: owned, target, max_radius, charge, scanned: Vec::new(), seen: BTreeSet::new(),
         pending: Vec::new(), next: Some(0.0), lower: 0.0,
     };
     let cancelled = Arc::clone(&partition.cancelled);
-    let stream = futures::stream::try_unfold((rings, None), move |(mut rings, frontier)| {
-        if let Some(bound) = frontier {
-            return std::future::ready(Ok(Some((OrderedStep::Frontier(bound), (rings, None)))));
+    Ok(rings.into_answer(column, move || {
+        if cancelled() {
+            return Err(Anomaly::from_code(crate::errors::CANCELLED, "SQL spatial read cancelled"));
         }
-        let next = rings.advance(|| {
-            if cancelled() {
-                return Err(Anomaly::from_code(crate::errors::CANCELLED, "SQL spatial read cancelled"));
-            }
-            Ok(())
-        });
-        std::future::ready(next.map(|entry| entry.map(|entry| {
-            let frontier = rings.frontier();
-            (OrderedStep::Entry(entry), (rings, frontier))
-        })))
-    });
-    Ok(IndexAnswer::OrderedNonNull { column, stream: Box::pin(stream) })
+        Ok(())
+    }))
 }
 
 struct Origin {
@@ -73,15 +62,15 @@ struct Origin {
 }
 
 impl Origin {
-    fn prepare(bytes: &[u8], charge: &mut dyn ReadCharge) -> Option<Self> {
-        let lease = charge.budget().try_reserve(WORK_BYTES)?;
+    fn prepare(region: &Region, parameters: &BoundParameters, charge: &mut dyn ReadCharge) -> Result<Option<Self>> {
+        let Some(lease) = charge.budget().try_reserve(WORK_BYTES) else { return Ok(None); };
         let mut work = GeometryWork::with_limits(WORK_STEPS, WORK_BYTES);
-        let location = Location::decode(bytes, &mut work).ok()?;
-        if location.geometry.is_empty() { return None; }
-        let geometry = PreparedGeometry::new(location.geometry, Preparation::Topology, &mut work).ok()?;
+        let Some(location) = region.location(parameters, &mut work)? else { return Ok(None); };
+        if location.geometry.is_empty() { return Ok(None); }
+        let Ok(geometry) = PreparedGeometry::new(location.geometry, Preparation::Topology, &mut work) else { return Ok(None); };
         drop(lease);
-        charge.charge(geometry.retained_bytes() as u64).ok()?;
-        Some(Self { geometry, work })
+        if charge.charge(geometry.retained_bytes() as u64).is_err() { return Ok(None); }
+        Ok(Some(Self { geometry, work }))
     }
 
     fn cover(&mut self, radius: f64) -> Option<Vec<LeafRange>> {
@@ -94,6 +83,24 @@ impl Origin {
     }
 }
 
+/// SQL keys include even class markers and the empty key. Every integer
+/// gap must remain available to a later ring, even between two odd keys.
+fn join_ranges(scanned: &mut Vec<LeafRange>, ranges: &[LeafRange], charge: &mut dyn ReadCharge) -> Result<()> {
+    let extra = (scanned.len() + ranges.len()).saturating_sub(scanned.capacity());
+    if extra != 0 {
+        charge.charge((extra * size_of::<LeafRange>()) as u64)?;
+        scanned.reserve_exact(ranges.len());
+    }
+    scanned.extend_from_slice(ranges);
+    scanned.sort_unstable_by_key(|range| range.first);
+    scanned.dedup_by(|range, open| {
+        if range.first > open.last.saturating_add(1) { return false; }
+        open.last = open.last.max(range.last);
+        true
+    });
+    Ok(())
+}
+
 /// One passive cursor per captured partition. The first successful nomination of
 /// an IID has the best bound across all its versions, places and covering cells.
 struct Rings {
@@ -103,6 +110,7 @@ struct Rings {
     population: IndexPopulation,
     filters: Vec<Vec<Atom>>,
     target: Option<Origin>,
+    max_radius: Option<f64>,
     charge: Box<dyn ReadCharge>,
     scanned: Vec<LeafRange>,
     seen: BTreeSet<Iid>,
@@ -112,6 +120,21 @@ struct Rings {
 }
 
 impl Rings {
+    fn into_answer(self, column: rtdb_plan::ColumnId, check: impl Fn() -> Result<()> + Send + 'static) -> IndexAnswer {
+        let null_suffix = self.max_radius.is_none().then_some(column);
+        let stream = futures::stream::try_unfold((self, None), move |(mut rings, frontier)| {
+            if let Some(bound) = frontier {
+                return std::future::ready(Ok(Some((OrderedStep::Frontier(bound), (rings, None)))));
+            }
+            let next = rings.advance(&check);
+            std::future::ready(next.map(|entry| entry.map(|entry| {
+                let frontier = rings.frontier();
+                (OrderedStep::Entry(entry), (rings, frontier))
+            })))
+        });
+        IndexAnswer::OrderedWithFrontiers { null_suffix, stream: Box::pin(stream) }
+    }
+
     /// Let the sort stop at the current radius without pulling the next ring into memory.
     fn frontier(&self) -> Option<OrderBound> {
         if !self.pending.is_empty() { return None; }
@@ -134,7 +157,8 @@ impl Rings {
     fn expand(&mut self, lower: f64, check: &impl Fn() -> Result<()>) -> Result<()> {
         check()?;
         self.lower = lower;
-        let radius = if lower == 0.0 { 100.0 } else { lower * 4.0 };
+        let proposed = if lower == 0.0 { 100.0 } else { lower * 4.0 };
+        let radius = self.max_radius.map_or(proposed, |cap| cap.min(proposed));
         let cover = self.target.as_mut().and_then(|target| {
             if radius >= MAX_POINT_DISTANCE_METRES { return None; }
             let _workspace = self.charge.budget().try_reserve(WORK_BYTES)?;
@@ -142,19 +166,14 @@ impl Rings {
         });
         // A failed or exhausted preparation drains the complement at the last
         // certified bound. This also reaches typed empties, whose score is NULL.
-        self.next = cover.as_ref().map(|_| radius);
+        self.next = (cover.is_some() && self.max_radius.is_none_or(|cap| radius < cap)).then_some(radius);
         let ranges = cover.unwrap_or_else(|| vec![LeafRange { first: 0, last: i64::MAX as u64 }]);
         // Subtracting disjoint intervals can add at most one fragment per old interval.
         let slots = ranges.len() + self.scanned.len();
         let _scratch = self.charge.budget().reserve(4 * slots * size_of::<LeafRange>())?;
         let fresh = uncovered(&ranges, &self.scanned);
         if self.next.is_some() {
-            let previous = self.scanned.capacity();
-            self.scanned.extend(ranges);
-            self.scanned = LeafRange::union(std::mem::take(&mut self.scanned));
-            let capacity = self.scanned.capacity();
-            let bytes = (capacity.abs_diff(previous) * size_of::<LeafRange>()) as u64;
-            if capacity > previous { self.charge.charge(bytes)?; } else { self.charge.release(bytes); }
+            join_ranges(&mut self.scanned, &ranges, self.charge.as_mut())?;
         }
         let filters: Vec<Vec<_>> = self.filters.iter().map(|list| list.iter().map(Atom::borrowed).collect()).collect();
         let read = self.held.read();
@@ -220,7 +239,8 @@ mod tests {
         let origin = Geometry::new(Kind::Point, Coords::Point([0., 0.]), GeometrySpace::wgs84_xy());
         let bytes = SpatialValue::Geometry(&origin.wkb()).encode().unwrap();
         let mut charge = rtdb_query_scan::side_index::read_charge(memory).unwrap();
-        let target = Origin::prepare(&bytes, charge.as_mut());
+        let region = Region::Tagged(Fixed::Literal(SpatialLiteral::Binary(bytes)));
+        let target = Origin::prepare(&region, &BoundParameters::empty(), charge.as_mut()).unwrap();
         let cell = |x| Some(point_key(&[x, 0.], Some(0.)).unwrap());
         let entries = vec![
             posting(1, cell(90.), 1), posting(2, cell(0.), 2), posting(3, None, 1),
@@ -232,7 +252,55 @@ mod tests {
             held: Box::new(held), bounds: TemporalBounds::default(), now: 10,
             population: IndexPopulation::Residual(Some((Iid([1; 16]), Iid([6; 16])))),
             filters: vec![if filtered { vec![Atom::Integer(1)] } else { vec![] }],
-            target, charge, scanned: vec![], seen: BTreeSet::new(), pending: vec![], next: Some(0.), lower: 0.,
+            target, max_radius: None, charge, scanned: vec![], seen: BTreeSet::new(), pending: vec![], next: Some(0.), lower: 0.,
+        }
+    }
+
+    #[test]
+    fn joined_sql_ranges_keep_even_gaps_and_charge_before_growth() {
+        let span = |first, last| LeafRange { first, last };
+        let empty = empty_key() as u64;
+        assert_eq!(empty % 2, 0);
+        let mut scanned = Vec::new();
+        let mut tiny = rtdb_query_scan::side_index::read_charge(&MemoryBudget::new(size_of::<LeafRange>() - 1)).unwrap();
+        assert!(join_ranges(&mut scanned, &[span(1, 1)], tiny.as_mut()).is_err());
+        assert_eq!(scanned.capacity(), 0);
+        let memory = MemoryBudget::new(1 << 20);
+        let mut charge = rtdb_query_scan::side_index::read_charge(&memory).unwrap();
+        join_ranges(&mut scanned, &[span(3, 5), span(1, 1), span(empty + 1, empty + 1), span(empty - 1, empty - 1)], charge.as_mut()).unwrap();
+        assert_eq!(uncovered(&[span(1, 5), span(empty - 1, empty + 1)], &scanned), [span(2, 2), span(empty, empty)]);
+        join_ranges(&mut scanned, &[span(2, 3), span(4, 6), span(empty, empty)], charge.as_mut()).unwrap();
+        assert_eq!(scanned, [span(1, 6), span(empty - 1, empty + 1)]);
+        assert!(memory.used_bytes() >= scanned.capacity() * size_of::<LeafRange>());
+    }
+
+    #[test]
+    fn only_uncapped_distance_ordering_needs_a_primary_null_suffix() {
+        let memory = MemoryBudget::new(32 << 20);
+        let column = rtdb_plan::ColumnId(3);
+        for (cap, expected) in [(None, Some(column)), (Some(0.), None), (Some(400.), None)] {
+            let mut rings = cursor(&memory, false);
+            rings.max_radius = cap;
+            let IndexAnswer::OrderedWithFrontiers { null_suffix, .. } = rings.into_answer(column, || Ok(()))
+                else { panic!("expected distance rings") };
+            assert_eq!(null_suffix, expected);
+        }
+    }
+
+    #[test]
+    fn capped_rings_end_at_the_closed_radius_even_when_the_sort_wants_more() {
+        let memory = MemoryBudget::new(32 << 20);
+        for (cap, last_lower) in [(0., 0.), (40., 0.), (100., 0.), (101., 100.), (1200., 400.)] {
+            let mut rings = cursor(&memory, true);
+            rings.max_radius = Some(cap);
+            let mut ids = Vec::new();
+            while let Some(entry) = rings.advance(|| Ok(())).unwrap() {
+                ids.push(entry.iid.0[0]);
+            }
+            assert_eq!(ids, [3, 4]);
+            assert_eq!(rings.lower, last_lower);
+            assert!(rings.next.is_none());
+            assert!(rings.frontier().is_none());
         }
     }
 

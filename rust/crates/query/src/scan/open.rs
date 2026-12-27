@@ -120,41 +120,46 @@ impl ScanCursor {
                     .filter(|decl| decl.kind == claim.kind && decl.generation == claim.declaration_generation)
                     .ok_or_else(|| rtdb_fold_persisted::index::section_missing(&scan.table.name.table))?;
                 let generation = partition.definition(&scan.table.name.table).map_or(0, |definition| definition.generation);
-                if !rtdb_query_scan::index_holds_shown_rows(snapshot, &scan, bounds, generation) {
-                    if let Some(analysis) = &execution.analysis {
-                        analysis.record_scan_path(AccessPathSelection::primary_path(&scan))?;
-                    }
-                    let mut read = partition_read(scan.clone(), &execution, snapshot, storage, bounds,
-                        pushdowns.clone(), canonical_entity_iids)?;
-                    read.confined = confined;
-                    exact_scans.push_back(PartitionScan::projected(read, Arc::clone(&observation), None, join_filter.clone()));
-                    continue;
-                }
                 // A nomination whose row has expired witnesses no rank, exactly as one a predicate discards.
                 let population = if may_expire || pushdowns.is_some() || !scan.predicates.is_empty() || scan.access.points().is_some() {
                     IndexPopulation::Residual(confined)
                 } else {
                     IndexPopulation::Unfiltered(confined)
                 };
-                let capture = PartitionCapture { partition, storage, memory: &execution.context.memory };
-                let read_context = PartitionReadContext {
-                    population,
-                    partition: &capture,
-                    bounds,
-                    parameters,
-                    memory: &execution.context.memory,
-                    cancelled: {
-                        let token = execution.context.cancellation.clone();
-                        Arc::new(move || token.is_cancelled())
-                    },
-                    text_scorer: ordered_text_scorer(claim, &execution)?,
+                let answer = if rtdb_query_scan::index_holds_shown_rows(snapshot, &scan, bounds, generation) {
+                    let capture = PartitionCapture { partition, storage, memory: &execution.context.memory };
+                    let read_context = PartitionReadContext {
+                        population,
+                        partition: &capture,
+                        bounds,
+                        parameters,
+                        memory: &execution.context.memory,
+                        cancelled: {
+                            let token = execution.context.cancellation.clone();
+                            Arc::new(move || token.is_cancelled())
+                        },
+                        text_scorer: ordered_text_scorer(claim, &execution)?,
+                    };
+                    reader.read(claim, &declaration, &read_context).await?
+                } else {
+                    IndexAnswer::Primary
                 };
-                let (stream, sparse) = match reader.read(claim, &declaration, &read_context).await? {
+                let (stream, sparse) = match answer {
+                    IndexAnswer::Primary => {
+                        if let Some(analysis) = &execution.analysis {
+                            analysis.record_scan_path(AccessPathSelection::primary_path(&scan))?;
+                        }
+                        let mut read = partition_read(scan.clone(), &execution, snapshot, storage, bounds,
+                            pushdowns.clone(), canonical_entity_iids)?;
+                        read.confined = confined;
+                        exact_scans.push_back(PartitionScan::projected(read, Arc::clone(&observation), None, join_filter.clone()));
+                        continue;
+                    }
                     IndexAnswer::Ordered(stream) if matches!(claim.shape, ClaimShape::Ordered { .. }) =>
                         (stream.map_ok(OrderedStep::Entry).boxed(), None),
-                    IndexAnswer::OrderedNonNull { stream, column }
+                    IndexAnswer::OrderedWithFrontiers { stream, null_suffix }
                         if matches!(claim.shape, ClaimShape::Ordered { descending: false, nulls_first: false, .. }) =>
-                            (stream, Some(column)),
+                            (stream, null_suffix),
                     IndexAnswer::Candidates(candidates) => {
                         if let Some(analysis) = &execution.analysis {
                             analysis.record_scan_path(ScanPath::Claimed)?;
@@ -180,7 +185,7 @@ impl ScanCursor {
                         }
                         continue;
                     }
-                    IndexAnswer::Ordered(_) | IndexAnswer::OrderedNonNull { .. } => {
+                    IndexAnswer::Ordered(_) | IndexAnswer::OrderedWithFrontiers { .. } => {
                         return Err(invalid(crate::errors::KIND_MISMATCH, "Index bounds do not match the scan order"));
                     }
                 };

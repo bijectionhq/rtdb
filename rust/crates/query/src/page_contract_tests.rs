@@ -159,6 +159,28 @@ async fn zero_limit_without_offset_does_not_advance_its_input() {
 }
 
 #[tokio::test]
+async fn zero_fetch_does_not_open_a_child_with_an_invalid_limit() {
+    let execution = execution(1);
+    let child = Arc::new(Relation::new(schema(), RelationNode::Limit {
+        input: table(&[1]), offset: None, fetch: Some(Expr::Literal(Value::I64(-1))),
+    }).unwrap());
+    for sorted in [false, true] {
+        let input = Arc::clone(&child);
+        let fetch = Some(Expr::Literal(Value::I64(0)));
+        let node = if sorted {
+            RelationNode::SortLimit {
+                input, offset: None, fetch,
+                order_by: vec![SortExpr { expr: schema().fields()[0].expression(), descending: false, nulls_first: false }],
+            }
+        } else {
+            RelationNode::Limit { input, offset: None, fetch }
+        };
+        let mut cursor = open(Arc::new(Relation::new(schema(), node).unwrap()), &execution).await;
+        assert!(cursor.next_batch().await.unwrap().is_none());
+    }
+}
+
+#[tokio::test]
 async fn zero_limit_with_positive_offset_consumes_complete_pages_until_the_offset() {
     let execution = execution(1);
     let (input,polls) = input(vec![vec![0,1,2,3],vec![4,5,6,7],vec![8,9,10,11],vec![12]],&execution);

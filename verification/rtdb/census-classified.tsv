@@ -45492,3 +45492,11 @@ rust/crates/xtql/src/literal.rs	utc_instant	shell	complete abbreviated UTC dates
 rust/crates/xtql/src/literal.rs	value	shell	dispatch scalar EDN forms and tagged values
 rust/crates/xtql/src/literal.rs	within_limit	shell	thin XTQL EDN/literal/cast shell delegating pure validation and variant decisions to verified xtql_step
 rust/crates/xtql/src/literal.rs	zoned_instant	shell	select the requested zone representation after parsing
+rust/crates/lang/src/functions/spatial.rs	envelope_area	shell	builds a valid WGS84 envelope polygon without antimeridian inversion or antipodal edges
+rust/crates/lang/src/functions/spatial.rs	envelope_bounds	shell	computes minimal longitude span and great-elliptic latitude bounds for ST_Envelope
+rust/crates/lang/src/functions/spatial.rs	envelope_side	shell	subdivides an envelope edge at safe angular steps
+rust/crates/lang/src/functions/spatial.rs	longitude	shell	normalizes a longitude into the canonical WGS84 range
+rust/crates/query-operators/src/batches.rs	empty	shell	constructs an empty batch cursor for zero-limit short-circuits
+rust/crates/sql-indexes/src/spatial.rs	location	shell	resolves a tagged spatial binary or ST_GeomFromWKB parameter at execution time
+rust/crates/sql-indexes/src/spatial/nearest.rs	into_answer	shell	turns an expanding-ring kNN stream into an Ordered or OrderedNonNull IndexAnswer
+rust/crates/sql-indexes/src/spatial/nearest.rs	join_ranges	shell	merges 1-adjacent SQL spatial key ranges without skipping even keys

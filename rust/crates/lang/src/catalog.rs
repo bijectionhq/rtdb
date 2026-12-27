@@ -125,6 +125,7 @@ const SCALAR_CANONICAL_NAMES: &[(ScalarId, &str)] = &[
     (ScalarId::StCrosses, "st_crosses"), (ScalarId::StOverlaps, "st_overlaps"), (ScalarId::StEquals, "st_equals"),
     (ScalarId::StDWithin, "st_dwithin"), (ScalarId::StCentroid, "st_centroid"), (ScalarId::StEnvelope, "st_envelope"),
     (ScalarId::StGeomFromWkb, "st_geomfromwkb"), (ScalarId::StAsWkb, "st_aswkb"),
+    (ScalarId::StDisjoint, "st_disjoint"), (ScalarId::StPerimeter, "st_perimeter"),
     (ScalarId::StDistance, "st_distance"), (ScalarId::StArea, "st_area"), (ScalarId::StLength, "st_length"),
     (ScalarId::StAsText, "st_astext"), (ScalarId::StGeomFromText, "st_geomfromtext"),
     (ScalarId::Random, "random"), (ScalarId::GenRandomUuid, "gen_random_uuid"), (ScalarId::Sleep, "sleep"),

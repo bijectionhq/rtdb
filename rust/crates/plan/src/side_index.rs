@@ -107,7 +107,8 @@ fn literal_top_k(offset: Option<&Expr>, fetch: Option<&Expr>) -> Option<usize> {
         Expr::Literal(value) => rtdb_value::numeric::integer(value),
         _ => None,
     };
-    literal_rows(offset.map(rows), fetch.and_then(rows))
+    let fetch = fetch.and_then(rows).filter(|&count| count > 0);
+    literal_rows(offset.map(rows), fetch)
 }
 
 fn attach_claims_inner(
@@ -159,7 +160,7 @@ fn claim_scan(
         columns: &scan.columns,
         predicates: &scan.predicates,
         order_by: order.map(|(keys, _)| keys),
-        bounded_sort,
+        bounded_sort: bounded_sort && scan.access.points().is_none(),
         top_k: scan_rows(scan.predicates.len(), scan.access.points().is_some(), order.and_then(|(_, count)| count)),
         declarations: declarations.unwrap_or_default(),
     };
@@ -448,7 +449,7 @@ mod tests {
         let declarations = BTreeMap::from([(table, vec![declaration])]);
         let RelationNode::SortLimit { input, order_by, offset, fetch } = top_k.node() else { panic!() };
         let filtered = Arc::new(Arc::clone(input).filter(Expr::Literal(Value::Bool(true))).unwrap());
-        for (limit, expected) in [(fetch.clone(), 1), (None, 0)] {
+        for (limit, expected) in [(fetch.clone(), 1), (Some(Expr::Literal(Value::I64(0))), 0), (None, 0)] {
             let sorted = Arc::new(Relation::new(filtered.schema().clone(), RelationNode::SortLimit {
                 input: Arc::clone(&filtered), order_by: order_by.clone(), offset: offset.clone(), fetch: limit,
             }).unwrap());
@@ -459,6 +460,17 @@ mod tests {
             let RelationNode::Scan(scan) = input.node() else { panic!() };
             assert_eq!(scan.access.claim().unwrap().payload, [0, expected]);
         }
+        let RelationNode::Project { input: child, expressions } = input.node() else { panic!() };
+        let RelationNode::Scan(scan) = child.node() else { panic!() };
+        let mut points = scan.clone();
+        points.access = ScanAccess::from_points(Some([rtdb_value::id::Iid([1; 16])].into()));
+        let keys = translate_order(order_by, expressions);
+        let restricted = claim_scan(
+            &Arc::new(Relation::scan(points.clone()).unwrap()), &points, &[&provider],
+            Some(&declarations[&points.table.name]), Some((&keys, Some(1))), true,
+        ).unwrap();
+        let RelationNode::Scan(scan) = restricted.node() else { panic!() };
+        assert_eq!(scan.access.claim().unwrap().payload, [0, 0]);
         let attached = attach_claims(top_k, &[&provider], &declarations).unwrap();
         let replaced = StaticProvider { kind: KindId::literal("search"), claim: None };
         let cleared = attach_claims(Arc::clone(&attached), &[&replaced], &declarations).unwrap();

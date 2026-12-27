@@ -33,6 +33,9 @@ entity SpatialPostings {
 
 value SpatialClaimOperands {
     -- The region, operation and radius of a spatial_match or positive ST predicate conjunct are resolved at the read.
+    -- A fixed target may be a tagged literal or parameter or ST_GeomFromWKB of a literal or parameter.
+    -- The latter is tagged and admitted at execution, with a primary read on refusal so the original scalar determines the error.
+    -- For within_distance, spatial_match also accepts the operation literal before the region.
     -- A stored right operand exchanges Contains with Within and Covers with CoveredBy.
     -- Intersects, Touches, Crosses, Overlaps, Equals and DWithin retain their operation in either order.
     -- Null operands propagate null and empty geometries follow the exact topology rules.
@@ -74,10 +77,14 @@ rule SpatialCandidatesNarrowExactResolution {
     -- An operation without a usable cover visits every indexed non-null location.
     -- Exact refinement rechecks all SQL predicates on the resolved rows at the same cut.
     -- A bounded ascending distance sort with nulls last may seek expanding covers around a fixed geometry.
+    -- A primary point lookup takes precedence even when the keys become known only at parameter binding.
+    -- A positive DWithin or within_distance conjunct for the same column and target caps the final ring at its inclusive radius and excludes nulls.
+    -- With a different target or another bounded region on that column, a narrowing scan takes precedence over unbounded distance ordering.
+    -- The interval union preserves every integer gap, including an even key between odd endpoints, and charges retained growth before allocation.
     -- Each ring seeks the intervals outside all previous covers and the first ring also seeks residuals.
     -- The previous successful radius bounds unseen distances from below, including when preparation fails and the reader drains the remaining keys.
     -- An empty geometry has a posting and a null score.
-    -- A null column has no posting, so a separate primary scan supplies only null occurrences at the same cut.
+    -- A null column has no posting, so an uncapped distance scan obtains null occurrences from a separate primary scan at the same cut.
     -- The indexed stream supplies only present occurrences, even when both kinds share an IID.
     -- Only the final sort can stop the stream after exact evaluation, residual filtering and tie comparison.
     when: SpatialScanExecuted(postings, snapshot, candidates, visible_matches)

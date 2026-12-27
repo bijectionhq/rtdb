@@ -319,6 +319,53 @@ async fn sql_spatial_orders_resolved_distances_then_nulls_and_rechecks_inline_fi
         let sql = format!("SELECT _id FROM places ORDER BY ST_Distance(shape, ?) {order}, _id LIMIT 2");
         assert_eq!(ordered(session.query_sql(&sql, vec![point(0.)]).await.unwrap()).await, expected);
     }
+    let Value::Binary(tagged) = point(0.) else { panic!() };
+    let raw = Value::Binary(tagged[1..].to_vec());
+    let by_distance = "ORDER BY ST_Distance(shape, ST_GeomFromWKB($1)), _id";
+    for (condition, limit, expected, path) in [
+        ("", 2, vec![4, 5], Some("side-index")),
+        ("WHERE ST_DWithin(shape, ST_GeomFromWKB($1), 1200)", 20, vec![4, 5, 6], Some("side-index")),
+        ("WHERE spatial_match(shape, ST_GeomFromWKB($1), 'within_distance', 0)", 20, vec![4], Some("side-index")),
+        ("WHERE spatial_match(shape, 'within_distance', ST_GeomFromWKB($1), 1200)", 20, vec![4, 5, 6], Some("side-index")),
+        ("WHERE ST_Intersects(shape, ST_GeomFromWKB($1))", 20, vec![4], Some("side-index")),
+        ("WHERE _id = 1", 1, vec![1], Some("points")),
+        ("WHERE ST_Intersects(shape, ST_GeomFromWKB($1))", 0, vec![], None),
+    ] {
+        let sql = format!("SELECT _id FROM places {condition} {by_distance} LIMIT {limit}");
+        assert_eq!(ordered(session.query_sql(&sql, vec![raw.clone()]).await.unwrap()).await, expected, "{sql}");
+        let mut explain = session.query_sql(&format!("EXPLAIN ANALYZE {sql}"), vec![raw.clone()]).await.unwrap();
+        let mut paths = Vec::new();
+        while let Some(batch) = explain.next_batch().await.unwrap() {
+            let batch = batch.as_record_batch();
+            for row in 0..batch.num_rows() {
+                if let Value::Struct(scan) = read_value(batch.schema().field(2), batch.column(2).as_ref(), row).unwrap() {
+                    paths.push(scan.get("scan_access_path").cloned().unwrap_or(Value::Null));
+                }
+            }
+        }
+        assert_eq!(paths, [path.map_or(Value::Null, |p| Value::Utf8(p.into()))], "{sql}");
+    }
+    async fn malformed(session: &mut Session, sql: &str) -> rtdb_value::error::Anomaly {
+        match session.query_sql(sql, vec![Value::Binary(vec![9])]).await {
+            Err(error) => error,
+            Ok(mut cursor) => loop {
+                match cursor.next_batch().await {
+                    Err(error) => break error,
+                    Ok(Some(_)) => continue,
+                    Ok(None) => panic!("missing ST_GeomFromWKB error for {sql}"),
+                }
+            },
+        }
+    }
+    let failure = malformed(&mut session, "SELECT ST_GeomFromWKB(?)").await;
+    for sql in [
+        "SELECT _id FROM places WHERE ST_Intersects(shape, ST_GeomFromWKB(?))",
+        "SELECT _id FROM places ORDER BY ST_Distance(shape, ST_GeomFromWKB(?)) LIMIT 2",
+    ] {
+        let error = malformed(&mut session, sql).await;
+        assert_eq!(error.code, failure.code);
+        assert_eq!(error.message, failure.message);
+    }
     let all_null = "SELECT _id FROM places ORDER BY ST_Distance(shape, ?), _id LIMIT 3 OFFSET 1";
     assert_eq!(ordered(session.query_sql(all_null, vec![empty.clone()]).await.unwrap()).await, [2, 3, 4]);
     let near = "SELECT _id FROM places WHERE ST_DWithin(?, shape, ?) AND district = 1";

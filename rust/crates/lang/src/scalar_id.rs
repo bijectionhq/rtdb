@@ -63,7 +63,7 @@ pub enum ScalarId {
     SpatialMatch, SpatialDistance,
     StContains, StIntersects, StWithin, StDistance, StArea, StLength, StAsText, StGeomFromText,
     StCoveredBy, StCovers, StTouches, StCrosses, StOverlaps, StEquals, StDWithin,
-    StCentroid, StEnvelope, StGeomFromWkb, StAsWkb,
+    StCentroid, StEnvelope, StGeomFromWkb, StAsWkb, StDisjoint, StPerimeter,
     // Volatile & effects
     Random, GenRandomUuid,
     Sleep,

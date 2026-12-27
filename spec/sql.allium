@@ -17,11 +17,17 @@
 -- Row and Arrow execution resolve statement settings from the bound plan and argument row before constructing the execution context.
 -- Splitting an ordered input into Arrow batches preserves the arrival order of tied Top-K survivors and the multiplicity and order of primitive join matches.
 -- ST_Distance and two-argument spatial_distance measure symmetric WGS84 distance in metres.
--- ST_Length measures linear support in metres and ST_Area measures polygonal support in square metres.
+-- ST_Length measures linear support in metres, ST_Perimeter measures polygonal boundary in metres and ST_Area measures polygonal support in square metres.
 -- These measurements return null for absent or empty geometry and zero for nonempty support of insufficient dimension.
+-- ST_Disjoint is the complement of ST_Intersects for present geometries, including empties, and propagates null.
 -- ST_Centroid and ST_Envelope return tagged geometry in the input space.
+-- ST_Envelope takes the shortest circular longitude span covering the geometry and includes great elliptic edge extrema and enclosed poles.
+-- Empty input yields an empty polygon, a single location yields a point and a single meridian or parallel yields a line through the samples.
+-- Area envelopes use short arcs, with inward-bowing sides moved toward the equator to keep the box covered.
+-- A full turn forms a band or cap, and the whole Earth is represented by two hemispheres in a collection.
 -- ST_GeomFromWKB admits ISO WKB as WGS84 XY and ST_AsWKB exports canonical geometry bytes without position metadata.
 -- A bounded sort may request ordered candidates through a filter, but a filter removes permission to stop at a posting count.
+-- A zero fetch requests no bounded index ordering and opens no input when the offset is zero.
 -- Top-K reuses vacated source slots and charges survivor gathering during compaction and fallback.
 -- A sort that preserves semantic page boundaries reads to the end of its input before emitting its limited prefix, even when a remaining-order bound would let an ordinary Top-K heap stop early.
 -- Primitive joins link null build rows in the reserved ordinal array and follow them only under the join's null equality rule.

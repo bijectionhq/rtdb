@@ -89,13 +89,15 @@ pub type OrderedSteps = BoxStream<'static, Result<OrderedStep>>;
 /// Exact SQL access only. A recall-only probe cannot supply either answer.
 /// Visibility and residual evaluation stay with the scan.
 pub enum IndexAnswer {
+    /// A bound operand cannot safely narrow the scan. Evaluate the original expressions on primary rows.
+    Primary,
     /// Covers every qualifying IID, allowing false positives. Empty certifies no match.
     Candidates(CandidateIids),
     /// One nomination per IID across windows, with sound remaining bounds for the requested order.
     Ordered(OrderedStream),
-    /// The order expression is NULL on a missing or NULL column, which has no posting.
-    /// Resolve non-null occurrences from the stream and merge a separate primary NULL suffix.
-    OrderedNonNull { stream: OrderedSteps, column: crate::ColumnId },
+    /// A producer may announce bounds between nominations. A sparse order
+    /// needs a primary NULL suffix only when the predicates admit NULLs.
+    OrderedWithFrontiers { stream: OrderedSteps, null_suffix: Option<crate::ColumnId> },
 }
 
 /// Which signed nominations can witness a rank before row resolution.

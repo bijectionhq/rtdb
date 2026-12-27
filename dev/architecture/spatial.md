@@ -49,16 +49,26 @@ Signed sections use the shared file repair and erasure path.
 
 `ST_Distance` and two-argument `spatial_distance` measure either operand order on WGS84.
 A literal limit and an ascending first distance key with nulls last permit an ordered claim for a literal or bound target.
-A filter preserves that opportunity while clearing the posting count cutoff.
+A fixed probe may wrap a raw WKB literal or parameter in `ST_GeomFromWKB`.
+The claim records this distinction and the reader returns to the primary scan when it cannot admit the probe.
+A filter clears the posting count cutoff.
+A positive `ST_DWithin` or `within_distance` on the same column and probe caps the stream at the closed radius and eliminates the primary null suffix.
+Other bounded regions on the column take precedence over unbounded distance ordering.
+A point lookup takes precedence at planning and after parameter binding.
 The reader holds the captured sections and seeks fresh class and cell intervals in expanding rings, starting at 100 metres and growing fourfold.
 The first ring includes residual postings and every ring tests inline filters before admitting a distinct IID.
 The preceding closed radius bounds the next nominations, with IID ordering within a ring.
 Exhausting the cover budget or reaching the global distance bound drains all remaining keys, including empties.
-The executor filters indexed windows to present occurrences and merges a lazy null-only primary scan, so historical occurrences of one IID stay disjoint.
+For uncapped reads the executor filters indexed windows to present occurrences and merges a lazy null-only primary scan, so historical occurrences of one IID stay disjoint.
 The final SQL sort evaluates exact distances, ties, offset and fetch.
 
-`ST_Area` and `ST_Length` measure square metres and metres respectively and share the null-on-empty distance rule.
-`ST_Centroid` computes the centre of the highest-dimensional support and `ST_Envelope` bounds stored longitude and latitude coordinates.
+`ST_Area` measures square metres, while `ST_Length` and `ST_Perimeter` measure linear support and polygon boundaries in metres.
+All three share the null-on-empty distance rule.
+`ST_Disjoint` tests the complement of intersection and has no narrowing cover.
+`ST_Centroid` computes the centre of the highest-dimensional support.
+`ST_Envelope` uses circular longitude bounds and great elliptic latitude extrema.
+Its area edges cover the box even where arcs bend toward a pole.
+A band has no artificial meridian edge, and the whole Earth uses two hemispheres in a geometry collection.
 `ST_GeomFromWKB` admits ISO WKB as WGS84 XY and `ST_AsWKB` returns canonical bytes, dropping observation metadata.
 
 `SpatialImage::Tagged` posts a dedicated empty key, unlike null, which has no SQL posting.

@@ -12,7 +12,7 @@ use rtdb_plan::index_read::{IndexAnswer, IndexPopulation, IndexReader, Partition
 use rtdb_value::{
     error::{Anomaly, Result}, id::{Iid, TableRef},
     index_key::{KeyRange, ordered_place, prefix_range, skip_ordered_field, split_instant, split_ordered_place_cow, split_wide_field, successor},
-    numeric, time::TemporalBounds, value::Value,
+    numeric, spatial_geometry::SpatialValue, time::TemporalBounds, value::Value,
 };
 
 use crate::common::{
@@ -218,10 +218,48 @@ fn alternatives(expr: &Expr, column: &str, context: &ClaimContext<'_>) -> Option
     Some(values)
 }
 
+/// Keep the constructor in the claim. The same parameter can mean either
+/// tagged geometry or raw ISO WKB, and those probes are not interchangeable.
+#[derive(Clone, Debug, PartialEq)]
+enum Region {
+    Tagged(Operand),
+    Wkb(Operand),
+}
+
+impl Region {
+    fn of(expr: &Expr) -> Option<Self> {
+        match expr {
+            Expr::Call { dispatch, args, .. } if dispatch.scalar_id() == ScalarId::StGeomFromWkb => {
+                let [raw] = args.as_slice() else { return None; };
+                Some(Self::Wkb(operand(raw)?))
+            }
+            Expr::Literal(Value::Binary(_)) | Expr::Parameter { .. } => Some(Self::Tagged(operand(expr)?)),
+            _ => None,
+        }
+    }
+
+    fn location(&self, parameters: &BoundParameters, work: &mut GeometryWork) -> Result<Option<Location>> {
+        let (Self::Tagged(value) | Self::Wkb(value)) = self;
+        let Some(SpatialLiteral::Binary(bytes)) = resolve(value, parameters)? else { return Ok(None); };
+        let tagged;
+        let input = match self {
+            Self::Tagged(_) => bytes,
+            Self::Wkb(_) => {
+                if work.allocate(bytes.len().saturating_add(1)).is_err() { return Ok(None); }
+                let Ok(encoded) = SpatialValue::Geometry(bytes).encode() else { return Ok(None); };
+                tagged = encoded;
+                &tagged
+            }
+        };
+        // Refusing a speculative decode leaves the scalar to report its own error.
+        Ok(Location::decode(input, work).ok())
+    }
+}
+
 /// The operands of a claimed spatial predicate, resolved at read time.
 #[derive(Clone, Debug, PartialEq)]
 struct SpatialClaimPayload {
-    region: Operand,
+    region: Region,
     operation: Operand,
     radius: Option<Operand>,
     /// One list per declared column in payload order. An empty list leaves that column unconstrained.
@@ -230,8 +268,12 @@ struct SpatialClaimPayload {
 
 impl SpatialClaimPayload {
     fn encode(&self) -> Vec<u8> {
-        let mut out = vec![3, u8::from(self.radius.is_some())];
-        encode_operand(&self.region, &mut out);
+        let (tag, operand) = match &self.region {
+            Region::Tagged(value) => (0, value),
+            Region::Wkb(value) => (1, value),
+        };
+        let mut out = vec![4, u8::from(self.radius.is_some()), tag];
+        encode_operand(operand, &mut out);
         encode_operand(&self.operation, &mut out);
         if let Some(radius) = &self.radius {
             encode_operand(radius, &mut out);
@@ -248,11 +290,15 @@ impl SpatialClaimPayload {
 
     fn decode(mut bytes: &[u8], width: usize) -> Result<Self> {
         let has_radius = match read_array::<2>(&mut bytes)? {
-            [3, 0] => false,
-            [3, 1] => true,
+            [4, 0] => false,
+            [4, 1] => true,
             _ => return Err(invalid_claim()),
         };
-        let region = decode_operand(&mut bytes)?;
+        let region = match read_array::<1>(&mut bytes)? {
+            [0] => Region::Tagged(decode_operand(&mut bytes)?),
+            [1] => Region::Wkb(decode_operand(&mut bytes)?),
+            _ => return Err(invalid_claim()),
+        };
         let operation = decode_operand(&mut bytes)?;
         let radius = if has_radius { Some(decode_operand(&mut bytes)?) } else { None };
         let mut filters = Vec::new();
@@ -278,7 +324,11 @@ impl SpatialClaimPayload {
             let names_radius = spatial_step::names_radius(args.len())?;
             let [Expr::Column { id, .. }, region, operation, rest @ ..] = args.as_slice() else { return None; };
             if context.column_name(*id)? != column { return None; }
-            (operand(region)?, operand(operation)?, if names_radius { Some(operand(rest.first()?)?) } else { None })
+            let (region, operation) = match (region, operation) {
+                (Expr::Literal(Value::Utf8(name)), _) if name == "within_distance" => (operation, region),
+                _ => (region, operation),
+            };
+            (Region::of(region)?, operand(operation)?, if names_radius { Some(operand(rest.first()?)?) } else { None })
         } else {
             let [left, right, rest @ ..] = args.as_slice() else { return None; };
             let (id, region, reversed) = indexed_pair(left, right)?;
@@ -301,9 +351,9 @@ impl SpatialClaimPayload {
                 (false, []) => None,
                 _ => return None,
             };
-            (operand(region)?, Fixed::Literal(SpatialLiteral::Text(name.into())), radius)
+            (Region::of(region)?, Fixed::Literal(SpatialLiteral::Text(name.into())), radius)
         };
-        Some(Self { region, operation, radius, filters: inline_filters(declaration, context) })
+        Some(Self { region, operation, radius, filters: Vec::new() })
     }
 
     fn bind_filters<'a>(&'a self, parameters: &'a BoundParameters) -> Result<Vec<Vec<AtomRef<'a>>>> {
@@ -330,7 +380,7 @@ fn inline_filters(declaration: &IndexDeclaration, context: &ClaimContext<'_>) ->
     }).collect()
 }
 
-fn distance_probe(expr: &Expr) -> Option<(rtdb_plan::ColumnId, &Expr)> {
+fn distance_probe(expr: &Expr) -> Option<(rtdb_plan::ColumnId, Region)> {
     let Expr::Call { dispatch, args, .. } = expr else { return None; };
     let [a, b, rest @ ..] = args.as_slice() else { return None; };
     let (id, probe, reversed) = indexed_pair(a, b)?;
@@ -340,21 +390,15 @@ fn distance_probe(expr: &Expr) -> Option<(rtdb_plan::ColumnId, &Expr)> {
             if !reversed && matches!(metric.as_str(), "wgs84_geometry_m" | "wgs84_reported_center_m") => {}
         _ => return None,
     }
-    matches!(probe, Expr::Literal(Value::Binary(_)) | Expr::Parameter { .. }).then_some((id, probe))
+    Some((id, Region::of(probe)?))
 }
 
-fn order_claim(context: &ClaimContext<'_>, declaration: &IndexDeclaration) -> Option<AccessClaim> {
+fn order_claim(context: &ClaimContext<'_>, declaration: &IndexDeclaration) -> Option<(ClaimShape, Region)> {
     let first = context.order_by?.first()?;
     if first.descending || first.nulls_first || !context.bounded_sort { return None; }
     let (id, probe) = distance_probe(&first.expr)?;
     if context.column_name(id)? != declaration.columns.first()? { return None; }
-    let payload = SpatialClaimPayload {
-        region: operand(probe)?,
-        operation: Fixed::Literal(SpatialLiteral::Text("nearest".into())),
-        radius: None,
-        filters: inline_filters(declaration, context),
-    };
-    Some(claim(declaration, ordered_shape(first), 15, payload.encode()))
+    Some((ordered_shape(first), probe))
 }
 
 pub struct SpatialClaimProvider;
@@ -365,10 +409,38 @@ impl ClaimProvider for SpatialClaimProvider {
     fn propose(&self, context: &ClaimContext<'_>) -> Vec<AccessClaim> {
         let mut claims = Vec::new();
         for declaration in declarations(context, SPATIAL_KIND) {
-            claims.extend(order_claim(context, declaration));
-            if let Some(payload) = conjuncts(context.predicates).find_map(|expr| SpatialClaimPayload::of(expr, declaration, context)) {
-                claims.push(claim(declaration, ClaimShape::Narrow, 25, payload.encode()));
+            let order = order_claim(context, declaration);
+            let mut narrow = None;
+            let mut unrestricted = None;
+            let mut radius = None;
+            for expr in conjuncts(context.predicates) {
+                let Some(payload) = SpatialClaimPayload::of(expr, declaration, context) else { continue; };
+                if let Fixed::Literal(SpatialLiteral::Text(name)) = &payload.operation {
+                    if name == "within_distance" && payload.radius.is_some()
+                        && order.as_ref().is_some_and(|(_, probe)| *probe == payload.region)
+                    {
+                        radius = payload.radius;
+                        break;
+                    }
+                    if matches!(name.as_str(), "disjoint" | "all") {
+                        unrestricted.get_or_insert(payload);
+                        continue;
+                    }
+                }
+                narrow = Some(payload);
             }
+            // A same-probe radius bounds the ordered stream. For any other
+            // spatial restriction, sort the bounded candidates exactly.
+            let (shape, cost, mut payload) = if let Some((shape, region)) = order.filter(|_| radius.is_some() || narrow.is_none()) {
+                let operation = Fixed::Literal(SpatialLiteral::Text("nearest".into()));
+                (shape, 15, SpatialClaimPayload { region, operation, radius, filters: Vec::new() })
+            } else if let Some(payload) = narrow.or(unrestricted) {
+                (ClaimShape::Narrow, 25, payload)
+            } else {
+                continue;
+            };
+            payload.filters = inline_filters(declaration, context);
+            claims.push(claim(declaration, shape, cost, payload.encode()));
         }
         claims
     }
@@ -380,15 +452,16 @@ pub struct SpatialReader;
 fn cover(
     payload: &SpatialClaimPayload, parameters: &BoundParameters, memory: &Arc<MemoryBudget>,
 ) -> Result<Option<Vec<rtdb_geometry::KeyRange>>> {
-    let (Some(SpatialLiteral::Binary(region)), Some(SpatialLiteral::Text(operation))) =
-        (resolve(&payload.region, parameters)?, resolve(&payload.operation, parameters)?)
-    else { return Ok(None); };
+    let Some(SpatialLiteral::Text(operation)) = resolve(&payload.operation, parameters)? else { return Ok(None); };
     let Some(radius) = radius_of(payload, parameters)? else { return Ok(None); };
     let Ok(predicate) = Predicate::parse(operation, radius, false) else { return Ok(None); };
     if !spatial_step::coverable(predicate.cover_predicate().is_some(), matches!(predicate, Predicate::Nearest { .. })) {
         return Ok(None);
     }
-    Ok(region_cover(region, predicate, memory))
+    let Some(_lease) = memory.try_reserve(WORK_BYTES) else { return Ok(None); };
+    let mut work = GeometryWork::with_limits(WORK_STEPS, WORK_BYTES);
+    let Some(region) = payload.region.location(parameters, &mut work)? else { return Ok(None); };
+    Ok(region_cover(region, predicate, &mut work))
 }
 
 /// The radius of a claim, where null names none. None if its operand is no radius at all.
@@ -402,13 +475,10 @@ fn radius_of(payload: &SpatialClaimPayload, parameters: &BoundParameters) -> Res
 }
 
 /// The cover of `region` within the budget of one read. Without one the read visits every key.
-fn region_cover(region: &[u8], predicate: Predicate, memory: &Arc<MemoryBudget>) -> Option<Vec<rtdb_geometry::KeyRange>> {
-    let _work_reservation = memory.try_reserve(WORK_BYTES)?;
-    let mut work = GeometryWork::with_limits(WORK_STEPS, WORK_BYTES);
-    let region = Location::decode(region, &mut work).ok()?;
+fn region_cover(region: Location, predicate: Predicate, work: &mut GeometryWork) -> Option<Vec<rtdb_geometry::KeyRange>> {
     predicate.validate_region(&region).ok()?;
-    let prepared = predicate.prepare_geometry(region.geometry, &mut work, |_, _| Ok(())).ok()?;
-    predicate.cover(&prepared, &mut work).ok().flatten()
+    let prepared = predicate.prepare_geometry(region.geometry, work, |_, _| Ok(())).ok()?;
+    predicate.cover(&prepared, work).ok().flatten()
 }
 
 /// A contiguous key range per covered cell interval, followed by the residual prefix.
@@ -510,6 +580,9 @@ impl IndexReader for SpatialReader {
             ClaimShape::Narrow => {}
         }
         let cover = cover(&payload, partition.parameters, partition.memory)?;
+        if cover.is_none() && matches!(payload.region, Region::Wkb(_)) {
+            return Ok(IndexAnswer::Primary);
+        }
         let filters = payload.bind_filters(partition.parameters)?;
         let home_range = home_range(cover.as_deref());
         let held = capture(partition, declaration, 0, &home_range).await?;
@@ -760,7 +833,7 @@ mod tests {
                 let [claim] = proposed.as_slice() else { panic!("no claim for {scalar:?}") };
                 assert_eq!(claim.shape, ClaimShape::Narrow);
                 let payload = SpatialClaimPayload::decode(&claim.payload, 1).unwrap();
-                assert_eq!(payload.region, Fixed::Parameter(ParameterIndex(0)));
+                assert_eq!(payload.region, Region::Tagged(Fixed::Parameter(ParameterIndex(0))));
                 assert_eq!(payload.operation, Fixed::Literal(SpatialLiteral::Text(name.into())));
                 assert_eq!(payload.radius, within.then_some(Fixed::Parameter(ParameterIndex(2))));
                 assert_eq!(payload.filters, filters);
@@ -768,8 +841,50 @@ mod tests {
                 assert!(claims(&[Expr::binary(BinaryOp::Or, call, zone.clone())], None, false).is_empty());
             }
         }
+        let wrapped = Expr::call(ScalarId::StGeomFromWkb, vec![probe.clone()]).unwrap();
+        let other = parameter(3, ScalarType::Binary);
+        let radius = parameter(2, ScalarType::F64);
+        let operation = Expr::Literal(Value::Utf8("within_distance".into()));
+        let distance = |target: &Expr| [SortExpr {
+            expr: Expr::call(ScalarId::StDistance, vec![column.clone(), target.clone()]).unwrap(),
+            descending: false, nulls_first: false,
+        }];
+        for target in [&probe, &wrapped] {
+            let order = distance(target);
+            let area = Expr::call(ScalarId::StWithin, vec![column.clone(), other.clone()]).unwrap();
+            for pred in [
+                Expr::call(ScalarId::StDWithin, vec![target.clone(), column.clone(), radius.clone()]).unwrap(),
+                Expr::call(ScalarId::SpatialMatch, vec![column.clone(), target.clone(), operation.clone(), radius.clone()]).unwrap(),
+                Expr::call(ScalarId::SpatialMatch, vec![column.clone(), operation.clone(), target.clone(), radius.clone()]).unwrap(),
+            ] {
+                let both = Expr::binary(BinaryOp::And, area.clone(), pred.clone());
+                let proposed = claims(&[zone.clone(), both], Some(&order), true);
+                let [claim] = proposed.as_slice() else { panic!("expected capped nearest") };
+                assert_eq!(claim.shape, ordered_shape(&order[0]));
+                let payload = SpatialClaimPayload::decode(&claim.payload, 1).unwrap();
+                assert_eq!(payload.region, Region::of(target).unwrap());
+                assert_eq!(payload.filters, filters);
+                assert_eq!(payload.radius, Some(Fixed::Parameter(ParameterIndex(2))));
+                let proposed = claims(&[pred], Some(&distance(&other)), true);
+                let [claim] = proposed.as_slice() else { panic!("expected region scan") };
+                assert_eq!(claim.shape, ClaimShape::Narrow);
+                assert_eq!(SpatialClaimPayload::decode(&claim.payload, 1).unwrap().region, payload.region);
+            }
+            for scalar in [ScalarId::StWithin, ScalarId::StCoveredBy, ScalarId::StIntersects] {
+                let pred = Expr::call(scalar, vec![column.clone(), target.clone()]).unwrap();
+                let proposed = claims(&[pred], Some(&order), true);
+                let [claim] = proposed.as_slice() else { panic!("expected bounded region") };
+                assert_eq!(claim.shape, ClaimShape::Narrow);
+                assert_eq!(SpatialClaimPayload::decode(&claim.payload, 1).unwrap().region, Region::of(target).unwrap());
+            }
+        }
+        let pred = Expr::call(ScalarId::StDWithin, vec![column.clone(), wrapped.clone(), radius]).unwrap();
+        let proposed = claims(&[pred], Some(&distance(&probe)), true);
+        assert!(matches!(proposed.as_slice(), [AccessClaim { shape: ClaimShape::Narrow, .. }]));
+        let varying = Expr::call(ScalarId::StGeomFromWkb, vec![column.clone()]).unwrap();
+        assert!(claims(&[], Some(&distance(&varying)), true).is_empty());
         for scalar in [ScalarId::StDistance, ScalarId::SpatialDistance] {
-            for target in [probe.clone(), Expr::Literal(Value::Binary(vec![0, 1, 3, 0, 0, 0, 0, 0, 0, 0]))] {
+            for target in [probe.clone(), wrapped.clone(), Expr::Literal(Value::Binary(vec![0, 1, 3, 0, 0, 0, 0, 0, 0, 0]))] {
                 for args in [vec![column.clone(), target.clone()], vec![target.clone(), column.clone()]] {
                     let expr = Expr::call(scalar, args).unwrap();
                     let order = |descending, nulls_first| [SortExpr { expr: expr.clone(), descending, nulls_first }];
@@ -779,7 +894,7 @@ mod tests {
                         assert_eq!(claim.shape, ordered_shape(&order(false, false)[0]));
                         let payload = SpatialClaimPayload::decode(&claim.payload, 1).unwrap();
                         assert_eq!(payload.filters[0].is_empty(), predicates.is_empty());
-                        assert_eq!(Some(payload.region), operand(&target));
+                        assert_eq!(Some(payload.region), Region::of(&target));
                         assert!(claims(&predicates, Some(&order(false, false)), false).is_empty());
                         assert!(claims(&predicates, Some(&order(true, false)), true).is_empty());
                         assert!(claims(&predicates, Some(&order(false, true)), true).is_empty());
@@ -789,6 +904,30 @@ mod tests {
             let varying = Expr::call(scalar, vec![column.clone(), column.clone()]).unwrap();
             let order = [SortExpr { expr: varying, descending: false, nulls_first: false }];
             assert!(claims(&[], Some(&order), true).is_empty());
+        }
+    }
+
+    #[test]
+    fn wkb_probes_bind_raw_bytes_and_leave_constructor_failures_for_sql() {
+        use rtdb_geometry::{Coords, Geometry, GeometrySpace, Kind};
+        let raw = Geometry::new(Kind::Point, Coords::Point([179., 5.]), GeometrySpace::wgs84_xy()).wkb();
+        let tagged = SpatialValue::Geometry(&raw).encode().unwrap();
+        let memory = MemoryBudget::new(32 << 20);
+        let probe = |region| SpatialClaimPayload {
+            region, operation: Fixed::Literal(SpatialLiteral::Text("intersects".into())), radius: None, filters: vec![],
+        };
+        let literal = probe(Region::Tagged(Fixed::Literal(SpatialLiteral::Binary(tagged))));
+        let expected = cover(&literal, &BoundParameters::empty(), &memory).unwrap().unwrap();
+        assert!(!expected.is_empty());
+        let target = Expr::call(ScalarId::StGeomFromWkb, vec![Expr::Literal(Value::Binary(raw.clone()))]).unwrap();
+        let wrapped = probe(Region::of(&target).unwrap());
+        assert_eq!(cover(&wrapped, &BoundParameters::empty(), &memory).unwrap().unwrap(), expected);
+        let parameter = probe(Region::Wkb(Fixed::Parameter(ParameterIndex(0))));
+        let payload = SpatialClaimPayload::decode(&parameter.encode(), 0).unwrap();
+        let bind = |value| BoundParameters::bind(&[], vec![value]).unwrap();
+        assert_eq!(cover(&payload, &bind(Value::Binary(raw)), &memory).unwrap().unwrap(), expected);
+        for bad in [Value::Binary(vec![9]), Value::Null, Value::Binary(vec![])] {
+            assert!(cover(&payload, &bind(bad), &memory).unwrap().is_none());
         }
     }
 
@@ -873,7 +1012,7 @@ mod tests {
     #[test]
     fn spatial_claim_payloads_round_trip_literals_parameters_and_an_optional_radius() {
         let within = SpatialClaimPayload {
-            region: Fixed::Literal(SpatialLiteral::Binary(vec![0, 1, 2])),
+            region: Region::Tagged(Fixed::Literal(SpatialLiteral::Binary(vec![0, 1, 2]))),
             operation: Fixed::Literal(SpatialLiteral::Text("within_distance".into())),
             radius: Some(Fixed::Parameter(ParameterIndex(3))),
             filters: vec![vec![], vec![Fixed::Literal(Atom::Text("east".into())), Fixed::Parameter(ParameterIndex(1))]],
@@ -885,7 +1024,7 @@ mod tests {
         assert!(SpatialClaimPayload::decode(&truncated, 2).is_err());
         assert!(within.bind_filters(&BoundParameters::empty()).is_err());
         let intersects = SpatialClaimPayload {
-            region: Fixed::Parameter(ParameterIndex(0)),
+            region: Region::Tagged(Fixed::Parameter(ParameterIndex(0))),
             operation: Fixed::Literal(SpatialLiteral::Text("intersects".into())),
             radius: None,
             filters: vec![],
@@ -893,7 +1032,7 @@ mod tests {
         assert_eq!(SpatialClaimPayload::decode(&intersects.encode(), 0).unwrap(), intersects);
         assert!(SpatialClaimPayload::decode(&intersects.encode(), 1).is_err());
         let mut extended = intersects.encode();
-        encode_operand(&intersects.region, &mut extended);
+        encode_operand(&intersects.operation, &mut extended);
         assert!(SpatialClaimPayload::decode(&extended, 0).is_err());
         assert!(SpatialClaimPayload::decode(&[], 0).is_err());
         assert!(SpatialClaimPayload::decode(&[1, 9], 0).is_err());
