@@ -165,6 +165,13 @@ theorem link_moves_on (after through : Nat) (inside same : Bool) :
     moves_on after through inside same ↔ FeedPage.movesOn after through inside same := by
   cases inside <;> cases same <;> simp [moves_on, FeedPage.movesOn]
 
+theorem link_receipt_admitted (afterCursor backwards : Bool) :
+    receipt_admitted afterCursor backwards ↔ FeedPage.receiptAdmitted afterCursor backwards := by
+  cases afterCursor <;> cases backwards <;> simp [receipt_admitted, FeedPage.receiptAdmitted]
+
+#print axioms link_receipt_admitted
+#print axioms FeedPage.receipt_after_cursor
+
 theorem link_is_owed (position after : Nat) (past : Option Bool) :
     is_owed position after past ↔ FeedPage.owed position after past := by
   cases past with

@@ -163,7 +163,8 @@
     "proof::laws::a_rewrite_takes_no_series_that_the_feed_named": "verification/verus/feed_delivery/laws.rs",
     "proof::laws::an_erased_sample_leaves_no_series_and_no_key": "verification/verus/feed_delivery/laws.rs",
     "proof::laws::a_cursor_leaves_the_rest_of_its_commit": "verification/verus/feed_delivery/laws.rs",
-    "proof::delivery::expired_by_version": "rust/crates/typed/src/changes/delivery.rs"
+    "proof::delivery::expired_by_version": "rust/crates/typed/src/changes/delivery.rs",
+    "proof::delivery::receipt_admitted": "rust/crates/typed/src/changes/delivery.rs"
   },
   "controls": {
     "range_changes_end": {
@@ -1727,6 +1728,23 @@
         {
           "file": "rust/crates/database/src/feeds/page_start.rs",
           "function": "of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "typed_receipt_admitted": {
+      "defect": "Admits a decreasing key within one commit.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/delivery.rs",
+          "find": "    after_cursor && !backwards\n}",
+          "replace": "    after_cursor\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/delivery.rs",
+          "function": "receipt_admitted",
           "category": "postcondition not satisfied"
         }
       ]

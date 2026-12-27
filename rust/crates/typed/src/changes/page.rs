@@ -107,6 +107,29 @@ pub struct Admitted {
     pub deliveries: usize,
 }
 
+fn admit_entries<K: Copy + Ord>(
+    entries: impl Iterator<Item = Result<Option<K>, InvalidPage>>,
+    at: u64, after: u64, resume: Option<K>, limit: Option<usize>, deliveries: &mut usize,
+) -> Result<Option<K>, InvalidPage> {
+    let mut last = None;
+    for entry in entries {
+        match (limit, entry?) {
+            (None, None) => {}
+            (Some(most), Some(key)) => {
+                let owed = delivery::owed(at, after, resume.map(|start| key > start));
+                if !delivery::receipt_admitted(owed, last.is_some_and(|prior| key < prior)) {
+                    return Err(InvalidPage::Receipt);
+                }
+                *deliveries = delivery::charge(*deliveries, most, last == Some(key))
+                    .ok_or(InvalidPage::DeliveryLimit)?;
+                last = Some(key);
+            }
+            (None, Some(_)) | (Some(_), None) => return Err(InvalidPage::Receipt),
+        }
+    }
+    Ok(last)
+}
+
 impl Window {
     /// Each inner iterator is a nonempty group. Its entries name a delivery
     /// on a positioned page and carry no position on a whole-commit page.
@@ -133,23 +156,7 @@ impl Window {
                 return Err(InvalidPage::Group);
             }
             previous = Some(at);
-            last = None;
-            for entry in entries {
-                match (limit, entry?) {
-                    (None, None) => {}
-                    (Some(most), Some(key)) => {
-                        if !delivery::owed(at, after, resume.map(|start| key > start))
-                            || last.is_some_and(|prior| key < prior)
-                        {
-                            return Err(InvalidPage::Receipt);
-                        }
-                        deliveries = delivery::charge(deliveries, most, last == Some(key))
-                            .ok_or(InvalidPage::DeliveryLimit)?;
-                        last = Some(key);
-                    }
-                    (None, Some(_)) | (Some(_), None) => return Err(InvalidPage::Receipt),
-                }
-            }
+            last = admit_entries(entries, at, after, resume, limit, &mut deliveries)?;
         }
         let stops = delivery::stops_within(limit.is_some(), previous, through, last == end);
         if !page_admit_step::end_admitted(end.is_some(), stops) {
@@ -299,6 +306,8 @@ mod tests {
         assert_eq!(run(&[(7, &[1, 1])], 7, end, 1),
             Ok(Admitted { complete_through: 6, advances: true, deliveries: 1 }));
         assert_eq!(run(&[(7, &[0])], 7, None, 1), Err(InvalidPage::Receipt));
+        assert_eq!(run(&[(7, &[2]), (8, &[1, 1])], 8, end, 2),
+            Ok(Admitted { complete_through: 7, advances: true, deliveries: 2 }));
         assert_eq!(run(&[(7, &[2, 1])], 7, end, 2), Err(InvalidPage::Receipt));
         assert_eq!(run(&[(7, &[1, 2])], 7, None, 1), Err(InvalidPage::DeliveryLimit));
         assert_eq!(run(&[(7, &[1]), (8, &[1])], 8, end, 1), Err(InvalidPage::DeliveryLimit));

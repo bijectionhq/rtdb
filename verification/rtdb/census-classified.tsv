@@ -36934,6 +36934,8 @@ rust/crates/typed/src/changes/assembly.rs	retained	shell	Projects the held tail'
 rust/crates/typed/src/changes/events.rs	admits_reader	shell	maps the reader scope to the unrestricted case for changes_step::marker_visible
 rust/crates/typed/src/changes/hash_range.rs	new	shell	changes_step::keyed_place_valid and keyed_step::key_admitted decide; builds the selection of one place
 rust/crates/typed/src/changes/hash_range.rs	place	shell	borrows the single place installed by KeyedSelection::new
+rust/crates/typed/src/changes/page.rs	admit	shell	checks window and group bounds with delivery and page_admit_step, threads the delivery count and reconciles the final cursor
+rust/crates/typed/src/changes/page.rs	admit_entries	shell	projects cursor and prior key comparisons into owed and receipt_admitted, then charges each accepted delivery with charge
 rust/crates/typed/src/changes/page.rs	admit_evidence	shell	reads the claim, the images and the transition of an entry and passes them to page_evidence_step
 rust/crates/typed/src/changes/page.rs	admit_fragment	shell	compares neighbouring fragments; fragments_agree and fragment_admitted decide
 rust/crates/typed/src/changes/page.rs	admit_shape	shell	reads the action and the address of an event and passes each fact to page_evidence_step

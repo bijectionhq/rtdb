@@ -41,6 +41,16 @@ open RTDB.Read.Changes RTDB.Read.WholeAnswer
 /-- A delivery at `at_` lies after the cursor. `past` compares it with the delivery the cursor names, if any. -/
 def owed (at_ after : Nat) (past : Option Bool) : Prop := after < at_ ∨ (at_ = after ∧ past = some true)
 
+/-- Key order restarts at each group, while the cursor is exclusive across the page. -/
+def receiptAdmitted (afterCursor backwards : Bool) : Prop :=
+  afterCursor = true ∧ backwards = false
+
+theorem receipt_after_cursor (position after : Nat) (past : Option Bool)
+    (due : Bool) (cursor : due = true ↔ owed position after past) (key prior : Nat) :
+    receiptAdmitted due (decide (key < prior)) ↔
+      (after < position ∨ (position = after ∧ past = some true)) ∧ prior ≤ key := by
+  simp [receiptAdmitted, cursor, owed]
+
 /-- The caller resolves the page maximum before this fold. A repeated
 fragment of one delivery never consumes a second slot, even at capacity. -/
 def charge (used limit : Nat) (fragment accepted : Bool) (next : Nat) : Prop :=

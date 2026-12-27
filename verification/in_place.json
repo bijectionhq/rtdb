@@ -112965,6 +112965,7 @@
         "rtdb_typed::changes::delivery::owed": "rust/crates/typed/src/changes/delivery.rs",
         "rtdb_typed::changes::delivery::page_window": "rust/crates/typed/src/changes/delivery.rs",
         "rtdb_typed::changes::delivery::partly_shown": "rust/crates/typed/src/changes/delivery.rs",
+        "rtdb_typed::changes::delivery::receipt_admitted": "rust/crates/typed/src/changes/delivery.rs",
         "rtdb_typed::changes::delivery::restore_step": "rust/crates/typed/src/changes/delivery.rs",
         "rtdb_typed::changes::delivery::shortens": "rust/crates/typed/src/changes/delivery.rs",
         "rtdb_typed::changes::delivery::stops_within": "rust/crates/typed/src/changes/delivery.rs",
@@ -124968,6 +124969,12 @@
           "file": "rust/crates/typed/src/recorded_answer/recorded_answer_step.rs",
           "find": "!hidden && !captured_rows",
           "replace": "!captured_rows"
+        },
+        "typed_receipt_admitted": {
+          "function": "rtdb_typed::changes::delivery::receipt_admitted",
+          "file": "rust/crates/typed/src/changes/delivery.rs",
+          "find": "    after_cursor && !backwards\n}",
+          "replace": "    after_cursor\n}"
         }
       }
     },

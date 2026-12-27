@@ -344,3 +344,10 @@ pub(super) fn shortens(current: Option<u64>, offered: u64) -> bool {
 pub(super) fn would_truncate(kept: usize, limit: usize) -> bool {
     limit <= kept
 }
+
+/// A fragment may repeat the previous key in this group, but the cursor itself is excluded.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (after_cursor && !backwards)))]
+// lean-link: feed_delivery = RTDB.Read.FeedPage.receiptAdmitted
+pub(super) fn receipt_admitted(after_cursor: bool, backwards: bool) -> bool {
+    after_cursor && !backwards
+}

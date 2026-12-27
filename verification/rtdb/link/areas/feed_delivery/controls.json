@@ -1,5 +1,12 @@
 [
   {
+    "name": "a_group_rewinds_after_the_cursor",
+    "file": "rust/crates/typed/src/changes/delivery.rs",
+    "find": "out == (after_cursor && !backwards)",
+    "replace": "out == after_cursor",
+    "theorem": "link_receipt_admitted"
+  },
+  {
     "name": "partial_group_releases_its_own_invalidation",
     "file": "rust/crates/typed/src/interest/scan.rs",
     "find": "commit < position || (commit == position && !inside)",
