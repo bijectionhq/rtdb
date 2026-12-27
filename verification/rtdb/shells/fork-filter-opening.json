@@ -23,7 +23,7 @@
         "rust/crates/fold-persisted/src/durable_roots.rs"
       ],
       "require": {
-        "the root codec serializes the filter digest and ciphertext": "filter_digest:\\s+filtered\\.filter_digest,\\s+filter_len:\\s+u32::try_from\\(filtered\\.sealed_filter\\.len\\(\\)\\)\\.map_err\\([\\s\\S]*?if\\s+let\\s+Some\\(filtered\\)\\s+=\\s+\\&fork\\.filtered\\s+\\{\\s+bytes\\.put_slice\\(\\&filtered\\.sealed_filter\\);"
+        "a fork writes its checked parent or shared catalog without a filter payload": "fn encode_fork_bare\\(bytes: \\&mut BytesMut, fork: \\&ForkRoot\\) \\-> Result<\\(\\)> \\{\\s*fork\\.check_catalog\\(\\)\\?;\\s*bytes\\.put_u8\\(FORK\\);\\s*bytes\\.put_u64\\(crate::sections::FOLD_ENCODER\\);\\s*let catalog = match \\&fork\\.shared \\{\\s*None => stored::BirthImage::Parent,\\s*Some\\(shared\\) => stored::BirthImage::Shared \\{\\s*owner: shared\\.owner\\.into_bytes\\(\\), digest: shared\\.digest, time: shared\\.time\\.0,\\s*\\},\\s*\\};\\s*bytes\\.put_slice\\(\\&image\\(\\&stored::ForkBirth \\{\\s*parent: fork\\.parent\\.into_bytes\\(\\), at: fork\\.at, frontier: fork\\.frontier\\.0, root: fork\\.root, depth: fork\\.depth,\\s*window: window_micros\\(fork\\.window\\)\\?, birth_time: fork\\.birth_time\\.0, terms: stored_terms\\(fork\\.terms\\),\\s*cut: stored_cut\\(fork\\.cut\\), image: catalog,\\s*\\}\\)\\);\\s*Ok\\(\\(\\)\\)\\s*\\}"
       }
     },
     {

@@ -2999,27 +2999,29 @@ class WriterShellTests(ShellCase):
             "frame-address", "the puncture of a staged selection names the address it was staged at",
             "address: birth_address(fork)?, sealed", ("address: FrameAddress::birth(Lsn(fork.at + 1)), sealed",),
         )
+
+    def test_parent_and_shared_birth_images_have_no_staged_selection(self):
         self.check_rejected_replacements(
-            "frame-address", "a key home that does not answer never says that a selection is closed",
-            "root_evidence::staged_opening(reply.map_err(|error| destroyed(error, |cause| cause.code == rtdb_blob::error::UNIT_UNREADABLE)))",
-            ("Ok(false)", "root_evidence::staged_opening(reply.map_err(|error| destroyed(error, |_| true)))"),
+            "fork-filter-opening", "a fork writes its checked parent or shared catalog without a filter payload",
+            "image: catalog,", ("image: stored::BirthImage::Parent,",),
         )
-        self.check_rejected_replacements(
-            "frame-address", "only an unreadable unit can settle a failed selection puncture",
-            "punctured(reply, |error| error.code == rtdb_blob::error::UNIT_UNREADABLE)",
-            ("Ok(())", "punctured(reply, |_| true)", "punctured(reply, |error| error.code == rtdb_blob::error::UNIT_KEY_MISSING)"),
-        )
-        for original, replacement in (
-            ("image.owner.as_u128(), image.sealed_filter.len()", "child.as_u128(), 1"),
-            ("selection(fork.parent.as_u128(), child.as_u128(), image)", "selection(fork.parent.as_u128(), fork.parent.as_u128(), image)"),
-            ("lineage_of(store, owner)", "lineage_of(store, fork.parent)"),
-            ("LineageId(founder.into_bytes()), owner", "LineageId(founder.into_bytes()), fork.parent"),
-            ("address: fork.birth_address()?", "address: FrameAddress::birth(Lsn(fork.at))"),
+        for law, original, mutants in (
+            ("the fork line starts at zero over its inherited frontier",
+             "aligned_at(Lsn(0), self.frontier)", ("aligned_at(Lsn(0), Version(self.at))",)),
+            ("fork images accept only the complete parent or shared catalog and no trailing selection",
+             "stored::BirthImage::Parent if bytes.is_empty()", ("stored::BirthImage::Parent",)),
+            ("fork images accept only the complete parent or shared catalog and no trailing selection",
+             "stored::BirthImage::Shared { owner, digest, time } if bytes.is_empty()", ("stored::BirthImage::Shared { owner, digest, time }",)),
+            ("fork images accept only the complete parent or shared catalog and no trailing selection",
+             "fork.check_catalog()?;\n                Ok(Self::Fork(fork))", ("Ok(Self::Fork(fork))",)),
+            ("the fork basis checks both the parent log and its position",
+             "fork.at, parent.log_ref.log.0, parent.through.0", ("fork.at, parent.log_ref.log.0, fork.at",)),
         ):
-            self.check_rejected_replacements(
-                "frame-address", "the sealed selection belongs to the filtered child and its birth address",
-                original, (replacement,),
-            )
+            self.check_rejected_replacements("frame-address", law, original, mutants)
+        self.check_forbidden_replacements(
+            "frame-address", "the retired staged selection is reachable from a fork root",
+            "pub struct ForkRoot {", ("pub struct ForkRoot {\n    pub sealed_filter: Bytes,",),
+        )
 
     def test_only_a_fork_at_a_point_is_sealed_above_its_log_position(self):
         shell = "frame-address"

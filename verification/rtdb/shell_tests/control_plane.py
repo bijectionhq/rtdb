@@ -5418,10 +5418,10 @@ class ControlPlaneShellTests(ShellCase):
              "point.cut.basis.version != source_version"),
             ("each split binds every child's fork lineage and signed birth to the selected source and filter",
              "if point.filter.map(|digest| digest.0) != Some(*filter_digest) {", "if false {"),
-            ("the filtered birth names both the parent and the child",
-             "birth.owner.as_u128(), birth", "child.as_u128(), birth"),
-            ("the filtered birth names both the parent and the child",
-             "self.parent.as_u128(), parent.as_u128(), child.as_u128()", "parent.as_u128(), parent.as_u128(), child.as_u128()"),
+            ("a shared catalog preserves its owner and is judged against the named parent",
+             "image.owner == self.parent", "true"),
+            ("a shared catalog preserves its owner and is judged against the named parent",
+             "self.shared.as_ref().map(|image| image.owner).unwrap_or(self.parent)", "self.parent"),
         ):
             self.check_rejected_replacements("terminal-split", law, original, (replacement,))
 
