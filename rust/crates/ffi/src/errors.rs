@@ -99,10 +99,6 @@ pub(crate) const TASK: Code = Code::new(
     "rtdb.ffi/task",
     Kind::Fault(FaultKind::Internal),
 );
-pub(crate) const TEMPDIR: Code = Code::new(
-    "rtdb.ffi/tempdir",
-    Kind::Unavailable(UnavailableKind::Unavailable),
-);
 pub(crate) const TX_CONTROL_AS_SQL: Code = Code::new(
     "rtdb.ffi/tx-control-as-sql",
     Kind::Incorrect(IncorrectKind::Invalid),

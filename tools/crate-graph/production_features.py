@@ -37,9 +37,9 @@ SIM_FEATURES = frozenset({
     "test-support", "test-fixtures", "test-util", "testing", "test-key",
 })
 TEST_PACKAGES = frozenset({"logkeeper-testkit", "rtdb-conformance", "rtdb-sim"})
-# Memory media host an ephemeral in-process cell: the embedding library may carry them, the `rtdb` binary may not.
+# Memory media hold an ephemeral in-process database: the embedding library may carry them, the `rtdb` binary may not.
 EMBEDDING_FREE = frozenset({"rtdb-cli"})
-EMBEDDING_ONLY = frozenset({("rtdb-host", "memory"), ("rtdb-log", "memory")})
+EMBEDDING_ONLY = frozenset({("rtdb-engine", "memory"), ("rtdb-host", "memory"), ("rtdb-log", "memory")})
 # The durable in-process engine, which only the embedding library ships.
 EMBEDDED_ENGINE = frozenset({"rtdb-embedded", "rtdb-typed-memory"})
 

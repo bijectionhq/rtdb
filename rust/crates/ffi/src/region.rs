@@ -3,58 +3,34 @@
 use std::{future::Future, sync::{Arc, atomic::{AtomicBool, Ordering}}};
 use parking_lot::{Mutex, RwLock, RwLockReadGuard};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_host::handle::{Attachment, HostHandle};
-use rtdb_host::memory::MemoryMedia;
-use rtdb_host::ServerHandle;
-use rtdb_scratch::LocalDirectory;
+use rtdb_engine::memory::MemoryDatabase;
+use rtdb_session::node_runtime::Node;
 use rtdb_value::error::{Anomaly, Result};
-use tokio::runtime::Runtime;
+use tokio::{runtime::Runtime, task::JoinHandle};
 use crate::{fault::{Answer, Effect, Fault, Standing}, held::HeldReads};
-
-struct EphemeralResources {
-    control: HostHandle,
-    control_driver: tokio::task::JoinHandle<Result<()>>,
-    _media: MemoryMedia,
-    _cache_dir: LocalDirectory,
-}
-
-impl EphemeralResources {
-    async fn close(self) -> Result<()> {
-        self.control.shutdown();
-        self.control_driver.await.map_err(|error| Anomaly::from_code(crate::errors::TASK, rtdb_effects::task_stopped(&error)))?
-    }
-}
-
-struct RunningNode {
-    attachment: Attachment,
-    driver: tokio::task::JoinHandle<Result<()>>,
-    ephemeral: EphemeralResources,
-}
 
 struct Admission { closing: AtomicBool, calls: RwLock<()> }
 
 pub(crate) struct EmbeddedRegion {
-    pub server: ServerHandle,
-    /// The attached database's name in the cell, and the catalog name its sessions open under.
+    database: MemoryDatabase,
+    /// The name that the caller gave the database, and the only one its sessions open.
     name: String,
-    catalog: String,
     runtime: Runtime,
-    handle: HostHandle,
     /// The reads that the region's sessions and cursors keep, which one task of `runtime` judges.
     pub(crate) held: Arc<HeldReads>,
     standing: Arc<Standing>,
-    /// The attached database, the node's running driver, and its memory media, until closed.
-    node: Mutex<Option<RunningNode>>,
+    /// The task that runs the database, until closed.
+    driver: Mutex<Option<JoinHandle<Result<()>>>>,
     admission: Admission,
     _reservation: Arc<MemoryReservation>,
 }
 
 impl EmbeddedRegion {
-    /// Takes no configuration document and assembles a cell of one over a
-    /// fresh, undecorated [`MemoryMedia::new`] on system effects, attaching `name` in-process.
+    /// Bears a fresh database in memory on the system's clock, and serves it under `name`.
     pub(crate) fn open_ephemeral(name: &str, memory_bytes: usize) -> Result<Arc<Self>> {
         blocking_caller()?;
         keep_memory_out_of_dumps()?;
+        if !is_database_name(name) { return Err(super::invalid("A database name has 1 to 255 bytes and no control character, '#' or '/'")); }
         if memory_bytes == 0 { return Err(super::invalid("A positive allocation limit is required")); }
         rtdb_engine::process_runtime::remove_abandoned_files();
         let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -62,77 +38,33 @@ impl EmbeddedRegion {
             .enable_all()
             .build()
             .map_err(|error| Anomaly::from_code(crate::errors::RUNTIME, error.to_string()))?;
-        let name = name.to_owned();
-        let (handle, attachment, driver, ephemeral) = Self::run_on(&runtime, move || async move {
-            let effects = rtdb_effects::system::effects();
-            let now = effects.wall().now().to_system_time().unwrap_or(std::time::SystemTime::UNIX_EPOCH);
-            let media = MemoryMedia::new(effects)?;
-            let cache_dir = LocalDirectory::create()
-                .map_err(|error| Anomaly::from_code(crate::errors::TEMPDIR, error.to_string()))?;
-            let spec = media.embedded_node_spec(cache_dir.path(), memory_bytes, now)?;
-            let providers = media.providers("local").await?;
-            let control_providers = media.control_providers().await?;
-            let (control, control_driver) = rtdb_host::assemble::assemble(media.embedded_control_spec(), control_providers).await?;
-            let control_driver = tokio::spawn(control_driver.run());
-            let started = async {
-                control.lifecycle().serving().await?;
-                let (handle, driver) = rtdb_host::assemble::assemble(spec, providers).await?;
-                let driver = tokio::spawn(driver.run());
-                match handle.attach(&name).await {
-                    Ok(attachment) => Ok((handle, attachment, driver)),
-                    Err(error) => {
-                        handle.kill();
-                        let _ = driver.await;
-                        Err(error)
-                    }
-                }
-            }.await;
-            let ephemeral = EphemeralResources { control, control_driver, _media: media, _cache_dir: cache_dir };
-            match started {
-                Ok((handle, attachment, driver)) => Ok((handle, attachment, driver, ephemeral)),
+        let (database, driver, reservation) = Self::run_on(&runtime, move || async move {
+            let (database, driver) = rtdb_engine::memory::open(rtdb_effects::system::effects(), memory_bytes).await?;
+            let driver = tokio::spawn(driver.run());
+            let served = database.serving().await
+                .and_then(|()| database.node().memory().reserve(std::mem::size_of::<Self>() + 8192));
+            match served {
+                Ok(reservation) => Ok((database, driver, reservation)),
                 Err(error) => {
-                    let _ = ephemeral.close().await;
+                    database.shutdown();
+                    let _ = driver.await;
                     Err(error)
                 }
             }
         })?;
-        Self::finish_open(runtime, handle, attachment, driver, ephemeral)
-    }
-
-    fn finish_open(
-        runtime: Runtime,
-        handle: HostHandle,
-        attachment: Attachment,
-        driver: tokio::task::JoinHandle<Result<()>>,
-        ephemeral: EphemeralResources,
-    ) -> Result<Arc<Self>> {
-        let server = attachment.session().clone();
-        let served = runtime.block_on(handle.lifecycle().serving()).and_then(|_| {
-            server.node().memory().reserve(std::mem::size_of::<Self>() + 8192)
-        });
-        let reservation = match served {
-            Ok(reservation) => reservation,
-            Err(error) => {
-                drop(attachment);
-                handle.shutdown();
-                let _ = runtime.block_on(driver);
-                let _ = runtime.block_on(ephemeral.close());
-                return Err(error);
-            }
-        };
-        let (name, catalog) = (attachment.name().to_owned(), attachment.catalog().to_owned());
         let held = Arc::new(HeldReads::default());
         let judged = Arc::clone(&held);
         // It ends with the runtime.
-        drop(runtime.spawn(rtdb_session::judge_in_rounds(server.node().monotonic(), move || judged.judgements())));
+        drop(runtime.spawn(rtdb_session::judge_in_rounds(database.node().monotonic(), move || judged.judgements())));
         Ok(Arc::new(Self {
-            server, name, catalog, runtime, handle, held, standing: Arc::default(),
-            node: Mutex::new(Some(RunningNode { attachment, driver, ephemeral })),
+            database, name: name.to_owned(), runtime, held, standing: Arc::default(),
+            driver: Mutex::new(Some(driver)),
             admission: Admission { closing: AtomicBool::new(false), calls: RwLock::new(()) },
             _reservation: reservation,
         }))
     }
-    pub(crate) fn memory(&self) -> &Arc<MemoryBudget> { self.server.node().memory() }
+    pub(crate) fn node(&self) -> &Node { self.database.node() }
+    pub(crate) fn memory(&self) -> &Arc<MemoryBudget> { self.node().memory() }
     pub(crate) fn standing(&self) -> &Arc<Standing> { &self.standing }
     /// Runs a call that writes nothing which outlives its session.
     pub(crate) fn reads<T>(&self, act: impl FnOnce() -> Answer<T>) -> Answer<T> { self.admit(Effect::Reads, act) }
@@ -146,15 +78,15 @@ impl EmbeddedRegion {
             act()
         })
     }
-    /// The catalog name a session opens `name` under: only the attached database is served.
+    /// The catalog name a session opens `name` under: the region serves one database.
     pub(crate) fn catalog(&self, name: &str) -> Result<&str> {
-        if name == self.name { Ok(&self.catalog) }
+        if name == self.name { Ok(self.database.catalog()) }
         else { Err(rtdb_session::catalog_not_admitted()) }
     }
     /// Where every database of the region stands, and what its memory holds.
     pub(crate) fn status(&self) -> Result<crate::wire::DatabaseStatus> {
         let memory = self.memory();
-        let node = self.server.node().clone();
+        let node = self.node().clone();
         let snapshot = node.catalog().open_database_map();
         let bound = snapshot.keys().try_fold(4096, |size, name| super::add(size, super::add(1024, super::mul(16, name.len())?)?))?;
         let _names = memory.reserve(bound)?;
@@ -201,25 +133,26 @@ impl EmbeddedRegion {
             else { Anomaly::from_code(crate::errors::TASK, rtdb_effects::task_stopped(&error)) }
         })?
     }
-    /// Cancels admitted work and waits for it, then releases the database and drains the node.
+    /// Cancels admitted work and waits for it, then for the end of the database.
     pub(crate) fn close(&self) -> Result<()> {
         blocking_caller()?;
         self.admission.closing.store(true, Ordering::Release);
-        self.server.shutdown();
+        self.database.shutdown();
         let _drained = self.admission.calls.write();
-        if let Some(RunningNode { attachment, driver, ephemeral }) = self.node.lock().take() {
-            drop(attachment);
-            self.handle.shutdown();
+        if let Some(driver) = self.driver.lock().take() {
             self.run(move || async move {
-                let node_result = driver.await.map_err(|error| Anomaly::from_code(crate::errors::TASK, rtdb_effects::task_stopped(&error))).and_then(|result| result);
-                let control_result = ephemeral.close().await;
-                node_result.and(control_result)
+                driver.await.map_err(|error| Anomaly::from_code(crate::errors::TASK, rtdb_effects::task_stopped(&error)))?
             })?;
         }
         Ok(())
     }
 }
 impl Drop for EmbeddedRegion { fn drop(&mut self) { let _ = self.close(); } }
+
+/// Whether a database can have this name. A hosted database takes the same ones.
+fn is_database_name(name: &str) -> bool {
+    (1..=255).contains(&name.len()) && !name.chars().any(|letter| letter.is_control() || matches!(letter, '#' | '/'))
+}
 
 pub(crate) struct DatabaseHandle(pub Arc<EmbeddedRegion>);
 impl Drop for DatabaseHandle { fn drop(&mut self) { let _ = self.0.close(); } }
@@ -232,4 +165,15 @@ pub(crate) fn keep_memory_out_of_dumps() -> Result<()> {
 pub(crate) fn blocking_caller() -> Result<()> {
     if tokio::runtime::Handle::try_current().is_ok() { return Err(super::invalid("Blocking FFI calls must originate outside a Tokio runtime")); }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_database_name;
+
+    #[test]
+    fn a_database_name_is_short_and_has_no_separator() {
+        assert!(is_database_name("orders") && is_database_name("Grüße") && is_database_name(&"a".repeat(255)));
+        for name in ["", "a/b", "a#b", "a\nb", &"a".repeat(256)] { assert!(!is_database_name(name), "{name:?}"); }
+    }
 }

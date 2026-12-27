@@ -149,9 +149,8 @@ A caller that needs evidence for a third party reads it through `rtdb-adapter-ap
 
 `rtdb-client-api` is Foundation, and depends on `rtdb-typed`, `rtdb-history` and `rtdb-value`.
 `rtdb-client` is a protocol client.
-`rtdb-embedded` and `rtdb-ffi` never depend on `rtdb-client`, `tonic` or `hyper`, under any dependency kind; `tools/crate-graph/ideal.py` forbids each edge.
-`rtdb-ffi` still reaches tonic through `rtdb-adapter-api` and `rtdb-host`, and `rtdb-embedded` still reaches `h2` and `rustls` through Logkeeper's network client.
-Neither is new.
+`rtdb-embedded` and `rtdb-ffi` never link `rtdb-client`, `tonic` or `hyper`, directly or through another crate; `tools/crate-graph/ideal.py` refuses each.
+Both still reach `h2` and `rustls` through Logkeeper's network client.
 
 ## What is still open
 

@@ -494,13 +494,15 @@ Flight SQL and pgwire obtain SQL control classifications, result schemas and cur
   The host assembles memory media, and a node presents its own identity on client listeners.
 - `rtdb-engine` opens the session node of a process with the built-in side indexes and their scalars, and owns the stack size and the start-up sweep of temporary directories of such a process.
   It knows no cell, account, listener or provider, and `rtdb-host` serves its node from a cell.
+  Its `memory` feature adds `memory::open`: one database over in-process keepers and memory objects, with its writer and its erasure and due work, for a process that has no cell.
+  Only `rtdb-ffi` and tests enable that feature.
 - `rtdb-ffi` is the C ABI of the embedded library, and opens no listener.
   Its durable database is one directory over `rtdb-embedded`, with typed writes, queries and settlement.
-  Its ephemeral database is a node over `rtdb-host`'s `MemoryMedia`, and uses `rtdb-session` for SQL classification, preparation, Arrow results and writes.
-- `rtdb-deploy` supplies the configured node's spec and providers, and `rtdb-host` supplies the ephemeral node settings over its own memory media.
+  Its ephemeral database is one `rtdb_engine::memory` database, which belongs to no cell, and uses `rtdb-session` for SQL classification, preparation, Arrow results and writes.
+- `rtdb-deploy` supplies the configured node's spec and providers, and `rtdb-host` supplies the node settings of a test cell over its own memory media.
 - `rtdb-host` decodes a process's engine settings, connects cell and session ports to listeners, and manages startup, exporters and teardown over the `Providers` it is given; one `HostDriver` Active Object supervises each process and alone writes its `HostLifecycle` Monitor Object, and its passive `HostHandle` drains, kills and attaches databases.
   `assemble(ProcessSpec, Providers)` is the one way to obtain a running process; `Providers` is the only thing that differs between production and test, and `MemoryMedia` builds one cell's shared memory media and each process's `Providers` over them.
-  Memory media sit behind `rtdb-host`'s `memory` feature, which only `rtdb-ffi` and tests enable.
+  Memory media sit behind `rtdb-host`'s `memory` feature, which only tests enable.
   Only `rtdb-log/memory` and tests pull the keeper implementation into the hosted log crate for an in-process keeper set.
   Virtual-clock keepers (`MemoryMedia::simulated`, over `rtdb-log/sim` and `logkeeper-keeper/sim`) sit behind `sim` for deterministic simulation and tests.
   No production build (the `rtdb` binary, `rtdb-ffi`, `rtdb-embedded`, `rtdb-identity-issuer`) enables a `sim`, `test-support`, `test-fixtures`, `buggify` or `deterministic` feature, nor depends on `logkeeper-testkit`, `rtdb-conformance` or `rtdb-sim`.
@@ -515,10 +517,11 @@ Flight SQL and pgwire obtain SQL control classifications, result schemas and cur
 The only incoming edges to Roots are the exceptions below.
 
 **Allowed dependencies.** Process roots can assemble parts from every lower layer, including concrete providers.
-- `rtdb-cli`, `rtdb-ffi`, `rtdb-deploy`, `rtdb-sim` and the bench workspace's `rtdb-filesystem-observer` may use `rtdb-host` for shared process startup and teardown.
+- `rtdb-cli`, `rtdb-deploy`, `rtdb-sim` and the bench workspace's `rtdb-filesystem-observer` may use `rtdb-host` for shared process startup and teardown.
 - `rtdb-host`, `rtdb-cli` and `rtdb-ffi` may use `rtdb-engine`.
-- `rtdb-ffi` takes above Foundation only `rtdb-embedded`, `rtdb-adapter-api` and `rtdb-typed-memory` for its durable database, and `rtdb-engine`, `rtdb-host`, `rtdb-session` and `rtdb-scratch` for its ephemeral one.
-  It names no protocol server, no network client, `rtdb-auth`, `rtdb-cell` or storage provider itself.
+- `rtdb-ffi` takes above Foundation only `rtdb-embedded`, `rtdb-adapter-api` and `rtdb-typed-memory` for its durable database, and `rtdb-engine`, `rtdb-principal` and `rtdb-session` for its ephemeral one.
+  It links no host, cell, account code, protocol server or network client, through any other crate either.
+  `tools/crate-graph/ideal.py` holds `rtdb-ffi` and `rtdb-embedded` to their forbidden edges over everything that they link.
   No crate depends on it under any kind, because a C library is a leaf.
 - The `rtdb-acceptance` test harness may use other Roots except `rtdb-ffi` through dev-dependencies to exercise real assembly.
 - A crate's dev-dependency on itself is not an edge: it only turns on the crate's own features (such as `test-support`) for its integration tests, which Cargo builds without `cfg(test)`, so the checker exempts exactly that self dev-dependency and nothing else.
@@ -545,7 +548,14 @@ The layer permissions alone would admit some of them, so each is its own rule in
 | `rtdb-embedded` | `rtdb-client` | An application that embeds RTDB links no network client. |
 | `rtdb-embedded` | `tonic` | An application that embeds RTDB links no network client. |
 | `rtdb-ffi` | `hyper` | An application that embeds RTDB links no network client. |
+| `rtdb-ffi` | `rtdb-auth` | An application that embeds RTDB links no server, no cell and no account code. |
+| `rtdb-ffi` | `rtdb-cell` | An application that embeds RTDB links no server, no cell and no account code. |
 | `rtdb-ffi` | `rtdb-client` | An application that embeds RTDB links no network client. |
+| `rtdb-ffi` | `rtdb-flight-sql` | An application that embeds RTDB links no server, no cell and no account code. |
+| `rtdb-ffi` | `rtdb-grpc` | An application that embeds RTDB links no server, no cell and no account code. |
+| `rtdb-ffi` | `rtdb-host` | An application that embeds RTDB links no server, no cell and no account code. |
+| `rtdb-ffi` | `rtdb-outbound` | An application that embeds RTDB links no network client. |
+| `rtdb-ffi` | `rtdb-pgwire` | An application that embeds RTDB links no server, no cell and no account code. |
 | `rtdb-ffi` | `tonic` | An application that embeds RTDB links no network client. |
 | `rtdb-flight-sql` | `rtdb-catalog` | The session provides the protocol translator's read ports. |
 | `rtdb-flight-sql` | `rtdb-cow-tree` | The session provides the protocol translator's read ports. |

@@ -156,9 +156,9 @@ class Architecture(unittest.TestCase):
         for name in sorted(ideal.MAP.keys() - {'rtdb-ffi'}):
             for kind in ('normal', 'build', 'dev'):
                 self.assertFalse(ideal.permits(name, 'rtdb-ffi', kind), f'{kind} {name} -> rtdb-ffi')
-        for name in ('embedded', 'adapter-api', 'typed-memory', 'host', 'session', 'value'):
+        for name in ('embedded', 'adapter-api', 'typed-memory', 'engine', 'principal', 'session', 'value'):
             self.assertTrue(ideal.permits('rtdb-ffi', f'rtdb-{name}', 'normal'), name)
-        for name in ('adapter-server', 'auth', 'cell', 'database', 'deploy', 'flight-sql', 'grpc', 'native-api', 'net', 'pgwire', 's3'):
+        for name in ('adapter-server', 'auth', 'cell', 'database', 'deploy', 'flight-sql', 'grpc', 'host', 'native-api', 'net', 'pgwire', 's3'):
             for kind in ('normal', 'build'):
                 self.assertFalse(ideal.permits('rtdb-ffi', f'rtdb-{name}', kind), f'{kind} rtdb-ffi -> rtdb-{name}')
 
@@ -265,7 +265,14 @@ class Architecture(unittest.TestCase):
             ('rtdb-embedded', 'rtdb-client'),
             ('rtdb-embedded', 'tonic'),
             ('rtdb-ffi', 'hyper'),
+            ('rtdb-ffi', 'rtdb-auth'),
+            ('rtdb-ffi', 'rtdb-cell'),
             ('rtdb-ffi', 'rtdb-client'),
+            ('rtdb-ffi', 'rtdb-flight-sql'),
+            ('rtdb-ffi', 'rtdb-grpc'),
+            ('rtdb-ffi', 'rtdb-host'),
+            ('rtdb-ffi', 'rtdb-outbound'),
+            ('rtdb-ffi', 'rtdb-pgwire'),
             ('rtdb-ffi', 'tonic'),
             ('rtdb-flight-sql', 'rtdb-catalog'),
             ('rtdb-flight-sql', 'rtdb-cow-tree'),
@@ -407,6 +414,32 @@ class Architecture(unittest.TestCase):
             ideal.forbidden_edges(packages, meta),
             {('normal', 'rtdb-sql-indexes', 'tokio')},
         )
+
+    def test_an_embedded_artifact_answers_for_everything_that_it_links(self):
+        def manifest(name, *dependencies, features=()):
+            return {'id': f'ws:{name}', 'name': name, 'features': dict(features), 'dependencies': [
+                dict(name=dst, kind=kind, optional=optional, features=list(enabled))
+                for dst, kind, optional, enabled in dependencies]}
+
+        def found(enabled, resolve=None):
+            packages = {name: manifest(name) for name in ideal.MAP}
+            packages['rtdb-ffi'] = manifest('rtdb-ffi', ('rtdb-engine', None, False, enabled))
+            packages['rtdb-engine'] = manifest(
+                'rtdb-engine', ('rtdb-host', None, True, ()), ('rtdb-cell', 'dev', False, ()),
+                ('tonic', None, True, ()), ('relay', None, False, ()),
+                features={'served': ['dep:rtdb-host'], 'wired': ['dep:tonic']})
+            meta = {'workspace_members': [pkg['id'] for pkg in packages.values()],
+                    'packages': [*packages.values(), {'id': 'ext:relay', 'name': 'relay'}, {'id': 'ext:hyper', 'name': 'hyper'}],
+                    'resolve': resolve}
+            return ideal.forbidden_edges(packages, meta)
+
+        self.assertEqual(found(()), set())
+        self.assertEqual(found(('served',)), {('normal', 'rtdb-ffi', 'rtdb-host')})
+        self.assertEqual(found(('wired',)), {('normal', 'rtdb-ffi', 'tonic')})
+        self.assertEqual(found((), {'nodes': [
+            {'id': 'ws:rtdb-engine', 'deps': [{'pkg': 'ext:relay', 'dep_kinds': [{'kind': None}]}]},
+            {'id': 'ext:relay', 'deps': [{'pkg': 'ext:hyper', 'dep_kinds': [{'kind': None}]}]},
+        ]}), {('normal', 'rtdb-ffi', 'hyper')})
 
     def test_literal_path_cannot_mount_another_package_in_any_configuration(self):
         with tempfile.TemporaryDirectory() as temp:

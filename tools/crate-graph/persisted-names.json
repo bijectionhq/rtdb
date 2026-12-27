@@ -853,7 +853,6 @@
    "rtdb.ffi/runtime",
    "rtdb.ffi/serving-scope",
    "rtdb.ffi/task",
-   "rtdb.ffi/tempdir",
    "rtdb.ffi/tx-control-as-sql",
    "rtdb.flight-sql/columns-changed",
    "rtdb.flight-sql/configuration",

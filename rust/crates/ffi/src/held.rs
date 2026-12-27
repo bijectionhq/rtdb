@@ -81,7 +81,7 @@ mod tests {
     use std::time::Duration;
 
     use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
-    use rtdb_host::{assemble::assemble, memory::MemoryMedia};
+    use rtdb_principal::Principal;
     use rtdb_session::{HeldJudgement, StatementOptions, restart::Snapshot, session::TransactionStatus};
 
     use super::*;
@@ -97,34 +97,26 @@ mod tests {
     }
 
     /// The region itself has a runtime of its own on the system's clock, so this runs what it keeps for idle callers over a
-    /// whole cell on virtual time: Control, a node, its keepers and an erase that waits its real time.
+    /// database on virtual time, with its keepers and an erase that waits its real time.
     #[test]
     fn an_erase_that_runs_out_while_an_embedded_caller_is_idle_takes_its_transaction_and_its_cursor() {
         let det = DeterministicEffects::new(Seed(15), FaultPlan::empty()).unwrap();
         let effects = det.effects();
         det.block_on(Box::pin(async move {
             let clock = Arc::clone(effects.monotonic());
-            let now = effects.wall().now().to_system_time().unwrap();
-            let media = MemoryMedia::simulated(effects, Default::default()).unwrap();
-            let cache = rtdb_scratch::LocalDirectory::create().unwrap();
-            let (control, driver) = assemble(media.embedded_control_spec(), media.control_providers().await.unwrap()).await.unwrap();
-            let controls = tokio::spawn(driver.run());
-            control.lifecycle().serving().await.unwrap();
-            let spec = media.embedded_node_spec(cache.path(), 512 << 20, now).unwrap();
-            let (node, driver) = assemble(spec, media.providers("local").await.unwrap()).await.unwrap();
+            let (database, driver) = rtdb_engine::memory::open_simulated(effects, 512 << 20).await.unwrap();
             let serves = tokio::spawn(driver.run());
-            let attachment = node.attach("held").await.unwrap();
-            let server = attachment.session().clone();
+            database.serving().await.unwrap();
             let open = || {
-                let principal = server.authenticator().authenticate_default_trust().unwrap();
-                let mut session = server.node().session(attachment.catalog(), principal).unwrap();
+                let principal = Principal::embedded_owner(database.node().memory()).unwrap();
+                let mut session = database.node().session(database.catalog(), principal).unwrap();
                 session.state_mut().finish_opening();
                 session
             };
 
             let held = Arc::new(HeldReads::default());
             let judged = Arc::clone(&held);
-            let judges = tokio::spawn(rtdb_session::judge_in_rounds(server.node().monotonic(), move || judged.judgements()));
+            let judges = tokio::spawn(rtdb_session::judge_in_rounds(database.node().monotonic(), move || judged.judgements()));
             let mut eraser = open();
             write(&mut eraser, "INSERT INTO docs (_id, v) VALUES (1, 'one'), (2, 'two')").await;
 
@@ -169,11 +161,9 @@ mod tests {
                 assert_eq!(session.state().status(), TransactionStatus::Reading, "a new transaction reads on");
             }
             judges.abort();
-            drop((transaction, cursor, reader, eraser, server, attachment));
-            node.shutdown();
+            drop((transaction, cursor, reader, eraser));
+            database.shutdown();
             serves.await.unwrap().unwrap();
-            control.shutdown();
-            controls.await.unwrap().unwrap();
         }));
     }
 }

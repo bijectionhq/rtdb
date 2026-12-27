@@ -8,6 +8,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import cg
+import production_features
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent.parent
@@ -43,9 +44,9 @@ EMBEDDED_USES = {
     'rtdb-client-api', 'rtdb-effects', 'rtdb-history', 'rtdb-typed', 'rtdb-typed-memory', 'rtdb-value',
     'bijection-effects', 'keyhome', 'logkeeper', 'logkeeper-contract', 'logkeeper-durable', 'logkeeper-local',
 }
-# What the C library takes above Foundation: the embedded composition with its wire contract and policies, and the host and
-# session of its ephemeral database. It reaches no protocol server, no account code and no cell by itself.
-FFI_USES = {'adapter-api', 'embedded', 'engine', 'host', 'scratch', 'session', 'typed-memory'}
+# What the C library takes above Foundation: the embedded composition with its wire contract and policies, and the engine,
+# the session and the owner principal of its ephemeral database.
+FFI_USES = {'adapter-api', 'embedded', 'engine', 'principal', 'session', 'typed-memory'}
 # Crates of the Logkeeper repository that do not carry its name.
 LOGKEEPER_REPOSITORY = {'bijection-effects', 'bijection-primitives', 'dst-engine', 'fault-sites', 'keyhome'}
 LOWER_LAYERS = {
@@ -109,7 +110,7 @@ USES = {
     'grpc': 'net tx',  # The HTTP/2 listener serves NetStream connections.
     'native-api': 'grpc keys tx',
     'deploy': 'host',
-    'ffi': 'engine host',
+    'ffi': 'engine',
     'host': 'engine',
     'sim': 'host',
     'cli': 'deploy engine host',
@@ -137,7 +138,14 @@ FORBIDDEN = {
     ('rtdb-embedded', 'rtdb-client'): 'An application that embeds RTDB links no network client.',
     ('rtdb-embedded', 'tonic'): 'An application that embeds RTDB links no network client.',
     ('rtdb-ffi', 'hyper'): 'An application that embeds RTDB links no network client.',
+    ('rtdb-ffi', 'rtdb-auth'): 'An application that embeds RTDB links no server, no cell and no account code.',
+    ('rtdb-ffi', 'rtdb-cell'): 'An application that embeds RTDB links no server, no cell and no account code.',
     ('rtdb-ffi', 'rtdb-client'): 'An application that embeds RTDB links no network client.',
+    ('rtdb-ffi', 'rtdb-flight-sql'): 'An application that embeds RTDB links no server, no cell and no account code.',
+    ('rtdb-ffi', 'rtdb-grpc'): 'An application that embeds RTDB links no server, no cell and no account code.',
+    ('rtdb-ffi', 'rtdb-host'): 'An application that embeds RTDB links no server, no cell and no account code.',
+    ('rtdb-ffi', 'rtdb-outbound'): 'An application that embeds RTDB links no network client.',
+    ('rtdb-ffi', 'rtdb-pgwire'): 'An application that embeds RTDB links no server, no cell and no account code.',
     ('rtdb-ffi', 'tonic'): 'An application that embeds RTDB links no network client.',
     ('rtdb-flight-sql', 'rtdb-catalog'): "The session provides the protocol translator's read ports.",
     ('rtdb-flight-sql', 'rtdb-cow-tree'): "The session provides the protocol translator's read ports.",
@@ -183,6 +191,10 @@ FORBIDDEN = {
     ('rtdb-session', 'rtdb-store'): 'The database serving layer owns access to stored objects.',
     ('rtdb-session', 'rtdb-writer'): "The database serving layer provides session's read and write ports.",
 }
+
+# The libraries that another process links. Their forbidden edges bind everything that they link, through any crate of the
+# workspace and any feature that such a crate enables, and not only the edges of their own manifests.
+EMBEDDED_ARTIFACTS = ('rtdb-embedded', 'rtdb-ffi')
 
 # Logkeeper's client and contract, which no production code of these crates may take by an edge of its own. `rtdb_log` is
 # their one way to it: `rtdb_log::physical` lists the contract types that they still read. A test may build the evidence it
@@ -283,7 +295,11 @@ def forbidden_edges(packages, meta=None):
     found = {(dep['kind'] or 'normal', src, dep['name'])
              for src, package in packages.items()
              for dep in package['dependencies'] if (src, dep['name']) in FORBIDDEN}
-    if not meta or not meta.get('resolve'):
+    if not meta:
+        return found
+    linked = {src: production_features.closure(packages, src)[1] for src in EMBEDDED_ARTIFACTS if src in packages}
+    found |= {('normal', src, dst) for src, reached in linked.items() for dst in reached if (src, dst) in FORBIDDEN}
+    if not meta.get('resolve'):
         return found
     workspace_ids = set(meta.get('workspace_members', ()))
     by_id = {pkg['id']: pkg for pkg in meta.get('packages', ())}
@@ -292,18 +308,19 @@ def forbidden_edges(packages, meta=None):
         forbidden_external = {dst for s, dst in FORBIDDEN if s == src and dst not in MAP}
         if not forbidden_external:
             continue
-        node = nodes.get(package.get('id'))
-        if not node:
-            continue
         dep_kinds = {}
         for dep in package['dependencies']:
             dep_kinds.setdefault(dep['name'], set()).add(dep['kind'] or 'normal')
-        for edge in node.get('deps', ()):
-            dep_id = edge['pkg']
+        edges = [(edge['pkg'], {dk.get('kind') or 'normal' for dk in edge.get('dep_kinds', ())})
+                 for edge in nodes.get(package.get('id'), {}).get('deps', ())]
+        # An embedded artifact also answers for the external crates that the workspace crates below it link.
+        for name in linked.get(src, set()) & packages.keys() - {src}:
+            edges += [(edge['pkg'], {'normal'}) for edge in nodes.get(packages[name].get('id'), {}).get('deps', ())
+                      if by_id.get(edge['pkg'], {}).get('name') in linked[src]]
+        for dep_id, kinds in edges:
             if dep_id in workspace_ids or dep_id not in by_id:
                 continue
-            dep_name = by_id[dep_id]['name']
-            kinds = {dk.get('kind') or 'normal' for dk in edge.get('dep_kinds', ())} or dep_kinds.get(dep_name) or {'normal'}
+            kinds = kinds or dep_kinds.get(by_id[dep_id]['name']) or {'normal'}
             seen = {dep_id}
             queue = [dep_id]
             while queue:

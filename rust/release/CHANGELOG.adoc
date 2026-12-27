@@ -178,7 +178,9 @@ The library exports `rtdb_abi_v7` and no longer `rtdb_abi_v6`, so a binding for 
 
 * A slot returns 0 done, 1 refused, 2 unknown or 3 failed. After a 2 the database has stopped: close it, open it again and settle the write with `commit_settle`.
 * `database_open` opens a durable database in a private directory, under a key that the host's keystore wraps. It takes typed writes and queries, and no SQL.
-* `database_open_ephemeral` still opens a database in memory that answers SQL.
+* `database_open_ephemeral` still opens a database in memory that answers SQL. The library runs it without a node or a cell, and contains no server code.
+** It needs at least 128 MiB, and refuses less with `rtdb.node/invalid-memory-budget`. A name that no database can have is refused with `rtdb.ffi/invalid-argument`.
+** `rtdb.ffi/tempdir` is gone, and so is the build feature `cloudwatch` of `rtdb-ffi`.
 * An error is an `rtdb.embedded.v1.Error`, which has the `rtdb.error.v1.Error` of before in its field `error`.
 * Text and messages are passed as an `RtdbSlice`.
 * `database_attach` and `database_attach_scoped` are gone, with the ports, the logins and the principals of a node. A program that needs those runs the `rtdb` binary and connects to it.

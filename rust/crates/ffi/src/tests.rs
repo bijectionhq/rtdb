@@ -4,6 +4,7 @@ use arrow_array::{Array, Int64Array, RecordBatch, StructArray, ffi::from_ffi};
 use arrow_schema::{DataType, Field, Schema};
 use rtdb_columnar::FundedBatch;
 use rtdb_budget::memory::MemoryBudget;
+use rtdb_trust::{Right, RightSet};
 use super::*;
 
 fn abi() -> &'static RtdbAbiV7 {
@@ -95,7 +96,7 @@ fn an_ephemeral_database_takes_sql_writes_and_reads_them_back_until_its_region_c
     let database = found.databases.iter().find(|database| database.name == native.catalog()).expect("the status names the database");
     assert!(database.cut.as_ref().unwrap().position > Some(0));
     assert!(found.memory_used_bytes > 0);
-    assert_eq!(found.memory_limit_bytes, 512 << 20);
+    assert_eq!(found.memory_limit_bytes, 256 << 20, "half of the memory is for the work of the sessions");
     ok(unsafe { (abi().release)(status, &mut error) }, error);
 
     let mut session = 0;
@@ -298,23 +299,17 @@ impl Native {
 
     /// The catalog name the node attached this database under.
     fn catalog(&self) -> String { handles::database(self.database).unwrap().0.catalog(&self.name).unwrap().to_owned() }
-    /// Reopens the same database as its tenant with an explicit configured grant.
-    fn admit_session_rights(&mut self, rights: rtdb_auth::RightSet) {
-        use rtdb_auth::{AuthConfig, Authenticator, Method, MethodRule, PasswordHash, PolicyGrant, ROOT_USERNAME};
+    /// Opens another session on the same database, for an account that has only `rights`.
+    fn admit_session_rights(&mut self, rights: RightSet) {
+        use rtdb_principal::{AccessPolicy, AccountIdentity, AccountProof, ConfiguredAuthority, Principal};
 
         let session = handles::session(self.session).unwrap();
         let region = Arc::clone(&session.region);
-        let memory = Arc::clone(region.memory());
-        let principal = region.run(move || async move {
-            let password = "ffi-fixture-owner";
-            let authenticator = Authenticator::open(AuthConfig::UserList {
-                users: [(ROOT_USERNAME.into(), rtdb_auth::LocalAccount::new(PasswordHash::bcrypt(password)?, rtdb_auth::AccountIncarnation::new([1; 16]).unwrap()))].into(),
-                rules: vec![MethodRule::any(Method::Password)],
-                grants: [(ROOT_USERNAME.into(), [("*".into(), PolicyGrant::rights(rights))].into())].into(),
-            }, memory, rtdb_effects::system::monotonic(), None).await?;
-            authenticator.verify_password(ROOT_USERNAME, password).await
-        }).unwrap();
-        let connection = region.server.node().session(self.catalog(), principal).unwrap();
+        let principal = Principal::configured(ConfiguredAuthority {
+            account: AccountIdentity::root().unwrap(), policy: AccessPolicy::new(rights, Default::default()),
+            proof: AccountProof::EmbeddedOwner, refresh: None, cell: None, entry: None,
+        }, region.memory()).unwrap();
+        let connection = region.node().session(self.catalog(), principal).unwrap();
         let session = crate::statement::SessionHandle::new(region, connection, &self.name, "ffi-test").unwrap();
         self.retained.push(self.session);
         self.session = handles::insert(Handle::Session(session)).unwrap();
@@ -362,8 +357,6 @@ impl Drop for Native {
 
 #[test]
 fn adbc_system_table_endpoints_keep_declared_schema_and_conformed_null_buffers() {
-    use rtdb_auth::{Right, RightSet};
-
     let mut native = Native::open_ephemeral();
     let sql = "SELECT _valid_from,_valid_time FROM pg_catalog.pg_namespace LIMIT 1";
     let operation = native.operation();
@@ -470,7 +463,7 @@ fn c_cursor_rechecks_the_producing_attachment_before_arrow_release() {
             |batch| {
                 let owners = arrow::export_declared_batch(batch, cursor.region.memory())?;
                 if detached {
-                    let node = cursor.region.server.node().clone();
+                    let node = cursor.region.node().clone();
                     let database = native.catalog();
                     cursor.region.run(move || async move { node.detach_local(database).await })?;
                 }
@@ -1525,8 +1518,6 @@ fn adbc_statement_replacement_keeps_the_previous_lease_during_admission() {
 
 #[test]
 fn show_latest_submitted_after_async_submit_does_not_await_a_future_token() {
-    use rtdb_auth::{Right, RightSet};
-
     let mut native = Native::open_ephemeral();
     native.admit_session_rights(RightSet::only(Right::Read).with(Right::Write).with(Right::ReadProtected));
     let session = handles::session(native.session).unwrap();
@@ -1564,7 +1555,7 @@ fn concurrent_close_cancels_admitted_work_before_joining() {
     let waiting = Arc::clone(&region); let barrier = Arc::new(Barrier::new(2)); let entered = Arc::clone(&barrier);
     let thread = std::thread::spawn(move || {
         let _admitted = waiting.enter().unwrap();
-        let token = waiting.server.node().cancellation().child_token();
+        let token = waiting.node().cancellation().child_token();
         entered.wait();
         waiting.run(move || async move { token.cancelled().await; Ok(()) }).unwrap();
     });

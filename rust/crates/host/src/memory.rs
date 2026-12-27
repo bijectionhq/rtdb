@@ -376,7 +376,7 @@ impl MemoryMedia {
         }
     }
 
-    /// Settings for the single node of an ephemeral embedded cell.
+    /// Settings for the single node of an ephemeral cell, whose tests reach it in-process.
     pub fn embedded_node_spec(
         &self, cache_dir: &Path, allocation_limit_bytes: usize, now: SystemTime,
     ) -> Result<ProcessSpec> {
@@ -384,7 +384,7 @@ impl MemoryMedia {
             crate::config::yaml::parse_yaml("compactor: {threads: 0}")?,
             now,
         )?;
-        // The embedding reaches its node in-process, so the node runs no client service and binds no client front.
+        // Its tests reach the node in-process, so the node runs no client service and binds no client front.
         configuration.pgwire = None;
         configuration.grpc = None;
         configuration.auth = rtdb_auth::AuthConfig::InsecureLocalRoot;

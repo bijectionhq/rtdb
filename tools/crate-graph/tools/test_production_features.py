@@ -22,7 +22,8 @@ def meta(**packages):
 def clean(**extra):
     return dict(
         {"rtdb-cli": ([dep("rtdb-host")], {"cloudwatch": ["rtdb-host/cloudwatch"]}),
-         "rtdb-ffi": ([dep("rtdb-host", ["memory"])], {}),
+         "rtdb-ffi": ([dep("rtdb-engine", ["memory"])], {}),
+         "rtdb-engine": ([dep("rtdb-log", optional=True)], {"memory": ["dep:rtdb-log", "rtdb-log/memory"]}),
          "rtdb-embedded": ([dep("rtdb-typed-memory"), dep("logkeeper-local")],
                            {"sim": ["logkeeper-local/sim"], "test-support": []}),
          "rtdb-identity-issuer": ([dep("rtdb-identity")], {}),
@@ -46,9 +47,17 @@ class ProductionFeatures(unittest.TestCase):
             "rtdb-cli reaches memory media feature rtdb-log/memory",
         ])
 
+    def test_the_binary_enabling_the_database_in_memory_is_refused(self):
+        packages = clean()
+        packages["rtdb-host"][0].append(dep("rtdb-engine", ["memory"]))
+        self.assertEqual(production_features.problems(meta(**packages)), [
+            "rtdb-cli reaches memory media feature rtdb-engine/memory",
+            "rtdb-cli reaches memory media feature rtdb-log/memory",
+        ])
+
     def test_a_feature_chain_into_logkeeper_sim_is_refused_for_every_root(self):
         packages = clean()
-        packages["rtdb-host"][1]["memory"] = ["rtdb-log/sim"]
+        packages["rtdb-engine"][1]["memory"] = ["rtdb-log/sim"]
         found = production_features.problems(meta(**packages))
         self.assertIn("rtdb-ffi reaches simulation or test feature logkeeper-keeper/sim", found)
         self.assertIn("rtdb-ffi reaches simulation or test feature rtdb-log/sim", found)
