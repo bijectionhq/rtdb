@@ -152,6 +152,14 @@ class Architecture(unittest.TestCase):
             ('dev', 'rtdb-typed-memory', 'logkeeper-local'),
         })
 
+    def test_another_repository_reaches_the_storage_model_through_the_facade(self):
+        target = '## Internal crates\n**Internal to RTDB.** ' + ', '.join(f'`{name}`' for name in sorted(ideal.INTERNAL)) + '.'
+        rows = [f'{name}\t{repo}\tpinned' for name, repo in sorted(ideal.INTERNAL_DEBT)]
+        self.assertEqual(ideal.check_internal(target, '\n'.join(['# comment', *rows, 'rtdb-typed\tanother\tpinned'])), [])
+        self.assertEqual(len(ideal.check_internal(target, '\n'.join([*rows, 'rtdb-history\tanother\tpinned']))), 1)
+        self.assertEqual(len(ideal.check_internal(target, '\n'.join(rows[1:]))), 1)
+        self.assertEqual(len(ideal.check_internal('', '\n'.join(rows))), len(ideal.INTERNAL))
+
     def test_the_c_library_is_a_leaf_that_takes_no_server_crate(self):
         for name in sorted(ideal.MAP.keys() - {'rtdb-ffi'}):
             for kind in ('normal', 'build', 'dev'):

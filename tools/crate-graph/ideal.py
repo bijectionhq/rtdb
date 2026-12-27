@@ -13,6 +13,7 @@ import production_features
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent.parent
 ALLOW = HERE / 'inversions.allow'
+CONSUMERS = HERE / 'external-consumers'
 TARGET = REPO / 'dev/architecture/README.md'
 
 BANDS = {
@@ -120,6 +121,14 @@ USES = {crate: set(deps.split()) for crate, deps in USES.items()}
 # consumer trusts, so an edge from any other crate would let that crate make one too.
 EXCLUSIVE = {
     'log-release': {'log', 'reclaim-ledger'},
+}
+# Foundation crates that own the storage model. Another repository reaches an archive, a pin or a replication cursor through
+# `rtdb-client-api`, and names neither crate.
+INTERNAL = {'rtdb-derivation', 'rtdb-history'}
+# The consumers in `external-consumers` that still do, until they move to the facade. A row that is gone there goes here too.
+INTERNAL_DEBT = {
+    ('rtdb-derivation', 'bijectionhq/bijection'),
+    ('rtdb-history', 'bijectionhq/bijection'),
 }
 PROTOCOL_SERVERS = set(BANDS['Protocols'].split()) - PROTOCOL_CONTRACTS - PROTOCOL_CLIENTS
 
@@ -511,6 +520,24 @@ def check_doc(target, allowed):
     return problems
 
 
+def check_internal(target, consumers):
+    """Hold other repositories, as far as `external-consumers` lists them, to the facades over the internal crates."""
+    listed = set()
+    section = None
+    for line in target.splitlines():
+        if line.startswith('## '):
+            section = line[3:]
+        if section == 'Internal crates' and line.startswith('**Internal to RTDB.**'):
+            listed.update(re.findall(r'`(rtdb-[\w-]+)`', line))
+    rows = {tuple(line.split('\t')[:2]) for line in consumers.splitlines() if line.strip() and not line.startswith('#')}
+    used = {row for row in rows if row[0] in INTERNAL}
+    problems = [f'internal {name} differs between {TARGET.name} and ideal.py' for name in sorted(INTERNAL ^ listed)]
+    problems += [f'{repo} uses {name}, which is internal to RTDB: take rtdb-client-api::archive'
+                 for name, repo in sorted(used - INTERNAL_DEBT)]
+    problems += [f'{repo} no longer uses {name}: remove it from INTERNAL_DEBT' for name, repo in sorted(INTERNAL_DEBT - used)]
+    return problems
+
+
 def resolved_metadata():
     return json.loads(subprocess.check_output(
         ['cargo', 'metadata', '--locked', '--format-version', '1'],
@@ -523,7 +550,9 @@ def check_main(meta):
     allowed = read_allow(ALLOW)
     found = inversions(packages) | forbidden_edges(packages, meta) | quarantined_edges(packages) | path_inversions(packages, REPO)
     import third_party  # it reads the deciding crates of `purity`, which imports this module
-    problems = check(packages, found, allowed) + check_doc(TARGET.read_text(), allowed) + third_party.check(packages)
+    target = TARGET.read_text()
+    problems = (check(packages, found, allowed) + check_doc(target, allowed) + check_internal(target, CONSUMERS.read_text())
+                + third_party.check(packages))
     for problem in problems:
         print('crate-graph:', problem)
     return int(bool(problems))

@@ -56,6 +56,7 @@ The receiver checks continuity, dependency retention, each turn and the exact ta
 A publication source holds release authority through a synchronous callback.
 The local implementation uses the admitted owner guard.
 A hosted client additionally requires current authority from the installation after authenticating the response.
+[`rtdb-client-api::archive`](client.md#archives-and-replication) is the facade over both, for a custodian outside RTDB.
 Loss of that authority preserves the checkpoint and cannot establish a history gap.
 Verify against the admitted cell, pool and signer activation before decoding.
 This statement authenticates what the serving pool said.

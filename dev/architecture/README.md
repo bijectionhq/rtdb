@@ -115,6 +115,7 @@ Its `id` module owns `TableIids` and `RowIids`, and delegates keyed derivation t
 It owns the one error vocabulary: the `Kind` tree, the `Code` an owner declares bound to one kind in its `errors.rs`, and `Anomaly`, whose `code` is that typed `Code`; `Kind::code` names each kind's own `rtdb.error/<family>-<leaf>` code, which is the only code any carriage writes or decodes.
 Its default features are empty, and Arrow-backed values opt in via `arrow`.
 `rtdb-client-api` owns the interface `Database` that the embedded and the hosted database both answer ([client.md](client.md)). It holds no runtime, clock or transport.
+Its module `archive` is the facade over `rtdb-derivation` and `rtdb-history::archive`: what a custodian of copies in another repository asks, with no type of those crates in its signatures outside `archive::provider` and `archive::register`.
 `rtdb-codec-derive` is the derive of `rtdb_value::codec::CanonicalCodec`. A new stored record of fixed fields, lists and variants derives it, and its owner checks after the read what else it demands.
 `rtdb-domain` owns cluster, deployment cell, tenancy and authorization identities, including the account states shared by cell administration and certificate admission, and the kinds of key home that the key service states and a purge receipt repeats.
 Its `claim` module owns the `ClaimReads` accumulator for one transaction's reads.
@@ -129,11 +130,11 @@ It has a name of its own, so a workspace that links RTDB keeps the `arrow-ipc` o
 The shared crate `bijection_effects` owns the one runtime port every core crate takes: timers and waits (`Monotonic`, `Tick`), CPU offload, owned tasks and joins that poll in argument order, randomness draws (`Entropy`), the boot-clock reading that keeps counting through suspend, and host wall readings (`WallClock`, `WallTime`), which decide nothing.
 `rtdb-effects` owns RTDB's assembly of that port: the root-assembled `Effects` bundle, the thread CPU meter (`CpuMeter`), the production bundle (`system`, over Logkeeper's `Host`, the only code that names it), and the paused-runtime builder `DeterministicEffects`.
 Its `actor` module owns the one loop of an Active Object over a pure core: `contract::ActorCore` (one message in, the next state and the effects to start out), `drive`, which holds the state and every running effect, `run_passes`, which drives the `passes` core for work that falls due and is taken up one pass at a time, `exclusive::ExclusiveCore` and `drive_exclusive` for an actor that does one act at a time on what it alone holds, where the state orders the sources it listens to and says which of them end an act early, and for tests `tla`, which writes the transitions of a core as a TLA+ module.
-`rtdb-derivation` owns passive population maintenance, checkpoint images, the private closure protocol, portable archive objects, and the custody inventory and lifecycle of derived copies.
+`rtdb-derivation` owns passive population maintenance, checkpoint images, the private closure protocol, portable archive objects, and the custody inventory and lifecycle of derived copies. It is [internal to RTDB](#internal-crates).
 No engine crate holds derived-copy custody: `rtdb-typed` keeps only the observation contract that a copy reads, and `rtdb-database` follows the physical log.
 It depends on Foundation and the dependency-free immutable segment codec in `logkeeper-durable`.
 The storage adapter implements its journal and closure ports without granting access to the rest of the database.
-`rtdb-history` owns the ordered entry sections, passive register contracts, canonical birth, fork selection and authenticated opening, history pins, physical erasure time bounds, row-deadline slots, and the change-position postings shared by persisted and embedded history.
+`rtdb-history` owns the ordered entry sections, passive register contracts, canonical birth, fork selection and authenticated opening, history pins, physical erasure time bounds, row-deadline slots, and the change-position postings shared by persisted and embedded history. It is [internal to RTDB](#internal-crates).
 `rtdb-format` owns the trie encoding and layout, table storage keys, the immutable copy-on-write page codec, and the structural `log_record` envelope and dedicated turn edit codec.
 It also owns funded batch IPC framing, Arrow IPC page layout, funded diagnostics and their persisted JSON encoding.
 `rtdb-geometry` owns the pure geometry kernel, coordinate spaces, WKB codec, exact and prepared predicates, envelopes, measures and spatial cover keys.
@@ -373,7 +374,7 @@ The cell, session and protocols use `rtdb-database` for its serving and placemen
 `rtdb-database` uses Trust's `AnswerRelease`, the authority each answer page its delivery handoffs and connection egress accept consumes.
 `rtdb-embedded` is the [embedded composition](embedded.md): it opens the standalone, registered or linked typed writer over `logkeeper-local` and binds its clock, recovery, publication and guarded observation contracts.
 It supplies the [decision log](../../rust/crates/history/src/decision_log.rs) of a standalone database and the [journal](../../rust/crates/effects/src/journal.rs) of an installation or a family.
-It answers `rtdb-client-api::Database` with its `Session`.
+It answers `rtdb-client-api::Database` and `rtdb-client-api::archive::ArchiveSource` with its `Session`, and `ArchiveJournal` with its `DirectoryJournal`.
 It may use `rtdb-typed-memory`, Foundation's `rtdb-client-api`, `rtdb-effects`, `rtdb-history`, `rtdb-typed` and `rtdb-value`, and Logkeeper's client, contract, local log and publication barriers, its `keyhome` for sealing images, and the port traits of `bijection-effects`.
 The crate-graph check refuses it every other crate of the Logkeeper repository, whatever its name.
 It takes the runtime of its worker from `rtdb-effects::system`, and never names Logkeeper's `Host`.
@@ -453,7 +454,7 @@ The adapter bindings share the internal `protocol` module for request checks, re
 `rtdb-adapter-api` generates and owns the `rtdb.data.v1`, `rtdb.cell.v1`, `rtdb.operator.v1` and `rtdb.maintenance.v1` messages.
 `rtdb-analytical-client` uses the Data bindings and shared field admission from `rtdb-wire` for one exact-cut PrimaryRows query.
 It depends on Foundation alone, leaving transport and delivery to the consumer.
-`rtdb-client` answers `rtdb-client-api::Database` over `rtdb.data.v1` ([client.md](client.md)). It owns its connections, second copies, order of submissions, feeds and retries.
+`rtdb-client` answers `rtdb-client-api::Database` over `rtdb.data.v1` ([client.md](client.md)). It owns its connections, second copies, order of submissions, feeds and retries. Its `HostedArchive` answers `ArchiveSource` over `ObserveTransitions`, under a pool signature and the release authority of the installation.
 It uses Foundation, `rtdb-adapter-api` for the messages and their codecs, and the name of the capability header from `rtdb-trust`.
 Control alone serves `Operator` and data nodes receive its internal maintenance calls on the peer plane.
 The service schemas publicly import their domain messages from `rust/proto/data/` and `rust/proto/cell/`.
@@ -605,6 +606,16 @@ The layer permissions alone would admit some of them, so each is its own rule in
 | `rtdb-session` | `rtdb-row-deadlines` | The database serving layer provides session's read and write ports. |
 | `rtdb-session` | `rtdb-store` | The database serving layer owns access to stored objects. |
 | `rtdb-session` | `rtdb-writer` | The database serving layer provides session's read and write ports. |
+
+## Internal crates
+
+These crates own the storage model, and only RTDB links them.
+Another repository reads and keeps archives through `rtdb-client-api::archive`, and names a pin or a floor by the types that `rtdb-client-api` exports.
+
+**Internal to RTDB.** `rtdb-derivation`, `rtdb-history`.
+
+`tools/crate-graph/external-consumers` lists what other repositories pin.
+`ideal.py` refuses a row for an internal crate, except those in its `INTERNAL_DEBT`: Bijection still pins both until it moves to the facade.
 
 ## Logkeeper quarantine
 

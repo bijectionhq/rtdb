@@ -2,10 +2,12 @@
 //!
 //! `rtdb-embedded` answers [`Database`] from a directory of this process, and `rtdb-client` from a cell over gRPC.
 //! A handle is bound to one database and one authority when it is made, so no call names either.
+//! [`archive`] is what a custodian of copies asks beside it.
 //! `dev/architecture/client.md` states the contract. This crate holds no runtime, no clock and no transport.
 #![forbid(unsafe_code)]
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
+pub mod archive;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod client_api_step;
 mod decision;
@@ -13,7 +15,6 @@ mod feed;
 mod read;
 
 use async_trait::async_trait;
-use rtdb_history::history_pin::{PinClass, RaisedFloor};
 use rtdb_typed::submit::{EraseUnits, Mutation, Refusal, Submit};
 use rtdb_value::{
     coord::{DatabaseId, LogId, TimedCut, Version},
@@ -25,6 +26,8 @@ use rtdb_value::{
 pub use decision::{Applied, Decision, Settlement, SubmitError, closing_request};
 pub use feed::{ChangeEvent, ChangePage, Feed, Follow, Rebuild};
 pub use read::{Answered, Ask, Continuation, ReadAt, ReadPage, ReadRequest};
+/// What a [`Pin`] and [`Database::raise_floor`] speak of, so that a caller names no storage crate.
+pub use rtdb_history::history_pin::{FloorClamp, PinClass, RaisedFloor};
 
 /// A hold on the history after one version, under a name of the caller's choice.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

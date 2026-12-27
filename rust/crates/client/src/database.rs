@@ -40,8 +40,8 @@ pub struct HostedConfig {
 /// Submissions of one handle that meet are decided in the order in which they were made, and the others are in flight together.
 /// Two handles of one database have no order between them.
 pub struct HostedDatabase {
-    connections: Arc<Connections>,
-    config: HostedConfig,
+    pub(crate) connections: Arc<Connections>,
+    pub(crate) config: HostedConfig,
     session: DatabaseSession,
     idle: IdleFeeds,
 }
@@ -80,7 +80,7 @@ impl HostedDatabase {
         Self { session: DatabaseSession::new(config.id), connections, config, idle: IdleFeeds(Mutex::default()) }
     }
 
-    fn id_bytes(&self) -> Bytes { Bytes::copy_from_slice(&self.config.id.0) }
+    pub(crate) fn id_bytes(&self) -> Bytes { Bytes::copy_from_slice(&self.config.id.0) }
 
     fn now(&self) -> Tick { self.connections.effects.clock.now() }
 
@@ -88,7 +88,7 @@ impl HostedDatabase {
         target_database(request, self.session.target(), None);
     }
 
-    async fn admitted<T>(&self, message: T) -> Result<Request<T>, Anomaly> {
+    pub(crate) async fn admitted<T>(&self, message: T) -> Result<Request<T>, Anomaly> {
         let chain = self.config.credentials.chain().await?;
         let mut request = Request::new(message);
         credentials::admit(&mut request, chain.as_ref());
@@ -96,7 +96,7 @@ impl HostedDatabase {
         Ok(request)
     }
 
-    async fn in_time<T>(&self, call: impl Future<Output = Result<T, Anomaly>>) -> Result<T, Anomaly> {
+    pub(crate) async fn in_time<T>(&self, call: impl Future<Output = Result<T, Anomaly>>) -> Result<T, Anomaly> {
         tokio::select! {
             biased;
             answer = call => answer,
@@ -113,7 +113,7 @@ impl HostedDatabase {
     }
 
     /// A call that has the same effect however often it is sent.
-    async fn repeated<T, F>(&self, send: impl Fn() -> F) -> Result<T, Anomaly>
+    pub(crate) async fn repeated<T, F>(&self, send: impl Fn() -> F) -> Result<T, Anomaly>
     where
         F: Future<Output = Result<T, Anomaly>>,
     {

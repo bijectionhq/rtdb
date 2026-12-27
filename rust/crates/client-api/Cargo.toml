@@ -8,9 +8,12 @@ publish.workspace = true
 
 [dependencies]
 async-trait.workspace = true
+rtdb-derivation.workspace = true
+rtdb-effects.workspace = true
 rtdb-history.workspace = true
 rtdb-typed.workspace = true
 rtdb-value.workspace = true
+serde.workspace = true
 
 [lints]
 workspace = true

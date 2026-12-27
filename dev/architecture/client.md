@@ -166,9 +166,40 @@ The client trusts the server that TLS authenticated.
 It checks that a reply names its database, its cut and its cursor, and does not verify the signatures of certificates and seals.
 A caller that needs evidence for a third party reads it through `rtdb-adapter-api::evidence`.
 
+## Archives and replication
+
+`rtdb-client-api::archive` is for the custodian of physical copies: a point-in-time archive, a replica, a published population.
+It is private to that custodian. A reader of a copy gets neither its cursor nor its erasure units.
+
+An `ArchiveSource` lends what a database holds at one cut, and an `ArchiveHandle` asks it.
+The answer goes to a callback that runs while the source holds still, so what the callback publishes is still true when it is published.
+The callback calls neither the source nor its handle again.
+
+| Object | What it is |
+| --- | --- |
+| `ArchiveHandle` | Asks for a snapshot of a scope, for what follows a cursor, for the units that are erased by now, and for the revision of the erasures. |
+| `ReplicationCursor` | Where a copy stands. It is opaque, and is stored beside the copy. |
+| `ArchiveCatalog`, `ArchiveCut` | The order of the sealed objects of an archive, and one restorable point in it. |
+| `ArchiveSink` | Where the host keeps those objects, each under its digest. |
+| `ArchiveJournal` | The one private image of a derived copy. `publish` replaces it only while no unit of it is erased. |
+| `ArchiveCustody` | Every copy that an erasure still has to reach, and what is owed to each. |
+| `ArchiveError` | Why there was no answer. None of its reasons advances a copy. |
+
+`ArchiveCatalog` hands out a new catalog only once the object that it names is stored.
+`archive::register` is the conditional register that excludes two publications from each other.
+`archive::provider` is for the crates that implement a source, and a custodian uses nothing in it.
+
+Only an unrestricted authority reads an archive.
+
+- The embedded `Session` answers under its own lock. `DirectoryJournal` keeps the image of a copy in a directory of its own.
+- `HostedArchive` sends `ObserveTransitions` ([read.md](read.md#private-transition-observations)) with a fresh challenge for each send.
+  It verifies the statement of the admitted pool before it decodes anything, and it never sends again because of a reply that it could not verify.
+  The cell holds nothing after its reply, so the installation supplies a `ReleaseAuthority`: it names the epoch of the writer that the release stands on, and holds the release until the callback has returned.
+
 ## What may depend on what
 
-`rtdb-client-api` is Foundation, and depends on `rtdb-typed`, `rtdb-history` and `rtdb-value`.
+`rtdb-client-api` is Foundation, and depends on `rtdb-derivation`, `rtdb-effects`, `rtdb-history`, `rtdb-typed` and `rtdb-value`.
+Another repository links neither `rtdb-derivation` nor `rtdb-history` ([internal crates](README.md#internal-crates)).
 `rtdb-client` is a protocol client.
 `rtdb-embedded` and `rtdb-ffi` never link `rtdb-client`, `tonic` or `hyper`, directly or through another crate; `tools/crate-graph/ideal.py` refuses each.
 Both still reach `h2` and `rustls` through Logkeeper's network client.
@@ -177,4 +208,6 @@ Both still reach `h2` and `rustls` through Logkeeper's network client.
 
 - The installation adapter uses the shared channels, database session, queue, feed windows and reply decoders.
   It supplies the authority and signature policy, runs the multiplexed watch tasks and owns the tenant-specific operations beyond `Database`.
+- Bijection does not use the archive facade yet, and still pins `rtdb-derivation` and `rtdb-history`.
+- `ArchiveHandle` does not end a copy that was never published, and does not maintain a population.
 - No test runs both implementations through one suite against a cell. The hosted one is tested only in its parts.

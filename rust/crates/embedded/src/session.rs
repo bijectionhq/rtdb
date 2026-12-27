@@ -63,6 +63,11 @@ impl Session {
         done
     }
 
+    pub(crate) fn scope(&self) -> &ScopeFilter { &self.scope }
+
+    /// Looks at the database without waking who follows it.
+    pub(crate) fn held<T>(&self, look: impl FnOnce(&EmbeddedDatabase) -> T) -> T { look(&self.shared.database.lock()) }
+
     fn decide(&self, request: &Submit) -> Result<Decision, SubmitError> {
         require_log(self.shared.id, request)?;
         let visibility = self.scope.clone().for_decision();
