@@ -515,17 +515,6 @@ pub struct ForkPublication {
     /// claim can finish it without the caller ([`ControlRecords::open_attaches_page`]).
     pub placement: Pool,
     pub birth_bytes: Vec<u8>,
-    pub export: Option<ExportedSource>,
-}
-
-/// Authenticated with the exact first publication and its immutable audience.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ExportedSource {
-    pub source: ForkSource,
-    pub birth_key: Vec<u8>,
-    pub pool: Pool,
-    pub provenance: Vec<u8>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

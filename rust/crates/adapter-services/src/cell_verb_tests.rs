@@ -30,8 +30,8 @@ async fn each_answered_birth_contributes_a_window_to_the_footprint_batch() {
     let request = proto::RetainedFootprintRequest {
         databases: vec![query(first), query(second)],
     };
-    let (_, release) = crate::verbs::retained_footprint(&route, request).await.unwrap().into_parts();
-    assert_eq!(release.unwrap().windows().len(), 4);
+    let (_, checked) = crate::verbs::retained_footprint(&route, request).await.unwrap().into_parts();
+    assert!(checked.is_some());
 }
 
 #[tokio::test]
@@ -96,8 +96,8 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
     let route = fixture.heads.clone();
     let bound = route.bind(principal.clone(), None);
     let table = proto::Table { schema: "app".into(), name: "orders".into() };
-    let (heads_reply, release) = bound.heads(crate::protocol::decode::cell::DecodedHeadsRequest::unchallenged(vec![DatabaseId(allowed.0.into_bytes()).into()])).await.into_parts();
-    assert!(release.is_none());
+    let (heads_reply, checked) = bound.heads(crate::protocol::decode::cell::DecodedHeadsRequest::unchallenged(vec![DatabaseId(allowed.0.into_bytes()).into()])).await.into_parts();
+    assert!(checked.is_none());
     assert!(matches!(
         heads_reply[0].head.as_ref(),
         Some(proto::head_evidence::Head::Refusal(proto::Refusal { reason: Some(Reason::Unauthorized(_)), .. }))
@@ -112,8 +112,8 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
     let request = proto::RetainedFootprintRequest {
         databases: vec![query(allowed), proto::HeadQuery { database_id: malformed.clone(), incarnation_name: None }, query(denied)],
     };
-    let (reply, release) = crate::verbs::retained_footprint(&bound, request).await.unwrap().into_parts();
-    assert_eq!(release.unwrap().windows().len(), 2);
+    let (reply, checked) = crate::verbs::retained_footprint(&bound, request).await.unwrap().into_parts();
+    assert!(checked.is_some());
     let Some(proto::retained_footprint_reply::Outcome::Read(answer)) = reply.outcome else { panic!("{reply:?}") };
     let answer = answer.databases;
     assert_eq!(answer.len(), 3);
@@ -128,8 +128,8 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
         database: DatabaseId::from_slice(&query(db).database_id).unwrap(),
         expected_head_version: std::num::NonZeroU64::new(expected_head_version),
     };
-    let (entries, release) = bound.table_storage_totals(vec![lookup(allowed, current), lookup(denied, current)]).await.into_parts();
-    assert_eq!(release.unwrap().windows().len(), 2);
+    let (entries, checked) = bound.table_storage_totals(vec![lookup(allowed, current), lookup(denied, current)]).await.into_parts();
+    assert!(checked.is_some());
     use proto::table_storage_totals_entry::Outcome as TotalsOutcome;
     assert_eq!(entries.len(), 2);
     assert_eq!(entries[0].database_id, query(allowed).database_id);
@@ -145,8 +145,8 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
     assert!(tables.tables.is_empty(), "no table has a live row");
     assert!(matches!(entries[1].outcome.as_ref(), Some(TotalsOutcome::Refusal(proto::Refusal { reason: Some(Reason::Unauthorized(_)), .. }))));
 
-    let (entries, release) = bound.table_storage_totals(vec![lookup(allowed, current + 1)]).await.into_parts();
-    assert_eq!(release.unwrap().windows().len(), 2);
+    let (entries, checked) = bound.table_storage_totals(vec![lookup(allowed, current + 1)]).await.into_parts();
+    assert!(checked.is_some());
     assert!(matches!(entries[0].outcome.as_ref(), Some(TotalsOutcome::HeadChanged(changed))
         if changed.current_head_version == current && changed.held.is_none()
             && changed.current_cut == Some(proto::Cut { database_id: query(allowed).database_id, position: Some(0), time_micros: None })));
@@ -164,11 +164,11 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
     let not_applied = proto::Refusal::new(Reason::Unauthorized(Default::default()), crate::protocol::RefusalEffect::NotApplied);
     for denied_principal in [beside, empty_labels] {
         let denied = route.bind(denied_principal, None);
-        let (totals, release) = denied.table_storage_totals(vec![lookup(allowed, current)]).await.into_parts();
-        assert!(release.is_none());
+        let (totals, checked) = denied.table_storage_totals(vec![lookup(allowed, current)]).await.into_parts();
+        assert!(checked.is_none());
         assert_eq!(totals[0].outcome, Some(TotalsOutcome::Refusal(not_applied.clone())));
-        let (footprint, release) = denied.retained_footprint(vec![footprint_query(allowed)]).await.into_parts();
-        assert!(release.is_none());
+        let (footprint, checked) = denied.retained_footprint(vec![footprint_query(allowed)]).await.into_parts();
+        assert!(checked.is_none());
         assert_eq!(footprint[0].outcome, Some(Outcome::Refusal(not_applied.clone())));
         let id = DatabaseId(allowed.0.into_bytes());
         assert_eq!(denied.retained_floor(id).await.err(), Some(Reason::Unauthorized(Default::default())));
@@ -270,8 +270,7 @@ async fn restricted_deadline_discovery_refuses_before_cursors_or_watch_pages() {
     };
     let unrestricted = issue(Coverage::Cell, RightSet::only(Right::Read).with(Right::ReadProtected));
     let opened = Arc::clone(&fixture.heads).bind(unrestricted, None);
-    let (page, release) = opened.armed_deadlines(armed.clone().try_into().unwrap()).await.unwrap();
-    assert_eq!(release.windows().len(), 2);
+    let page = opened.armed_deadlines(armed.clone().try_into().unwrap()).await.unwrap();
     let page = page.split().0;
     let [deadline] = page.deadlines.as_slice() else { panic!("expected the armed deadline") };
     assert_eq!(deadline.address.as_ref().unwrap().row_key.as_ref(), timer.row_key.as_slice());
@@ -434,7 +433,7 @@ async fn head_evidence_exposes_last_restore_and_seals_after_refuses_undone_inter
         through: Some(proto::Cut { database_id: id.clone(), position: Some(2), time_micros: Some(2) }),
         writer_epoch: None,
     };
-    assert_eq!(route.seals_after(from_genesis.clone().try_into().unwrap()).await.unwrap().0.entries.len(), 2, "positions at or below cap stay readable");
+    assert_eq!(route.seals_after(from_genesis.clone().try_into().unwrap()).await.unwrap().entries.len(), 2, "positions at or below cap stay readable");
 
     let expected_first_undone = Reason::Undone(proto::refusal::Undone {
         restored_marker: Some(proto::Cut { database_id: id.clone(), position: Some(5), time_micros: Some(2) }),
@@ -445,7 +444,7 @@ async fn head_evidence_exposes_last_restore_and_seals_after_refuses_undone_inter
         through: Some(proto::Cut { database_id: id.clone(), position: Some(4), time_micros: None }),
         ..from_genesis.clone()
     };
-    assert_eq!(route.seals_after(through_undone.try_into().unwrap()).await.map(|(page, _)| page), Err(expected_first_undone.clone()));
+    assert_eq!(route.seals_after(through_undone.try_into().unwrap()).await, Err(expected_first_undone.clone()));
     // `start` inside (2, 5) refuses Undone.
     let start_undone = proto::SealsAfterRequest {
         database_id: id.clone(),
@@ -453,7 +452,7 @@ async fn head_evidence_exposes_last_restore_and_seals_after_refuses_undone_inter
         through: Some(proto::Cut { database_id: id.clone(), position: Some(5), time_micros: None }),
         writer_epoch: None,
     };
-    assert_eq!(route.seals_after(start_undone.try_into().unwrap()).await.map(|(page, _)| page), Err(expected_first_undone));
+    assert_eq!(route.seals_after(start_undone.try_into().unwrap()).await, Err(expected_first_undone));
 
     // Nested second restore: append 6 and Restored at 7, publish marker=7, cap=1, previous_marker=5.
     writer.send(Lsn(6), vec![evidence_record(writer.segment().id, &6_u64.to_be_bytes())]).unwrap().await.unwrap();
@@ -487,18 +486,18 @@ async fn head_evidence_exposes_last_restore_and_seals_after_refuses_undone_inter
         cap: Some(proto::Cut { database_id: id.clone(), position: Some(1), time_micros: Some(1) }),
     });
     // Previously readable cap position 2 and old marker 5 now both refuse Undone under (1, 7).
-    assert_eq!(route.seals_after(from_genesis.clone().try_into().unwrap()).await.map(|(page, _)| page), Err(expected_second_undone.clone()));
+    assert_eq!(route.seals_after(from_genesis.clone().try_into().unwrap()).await, Err(expected_second_undone.clone()));
     let at_old_marker = proto::SealsAfterRequest {
         through: Some(proto::Cut { database_id: id.clone(), position: Some(5), time_micros: None }),
         ..from_genesis.clone()
     };
-    assert_eq!(route.seals_after(at_old_marker.try_into().unwrap()).await.map(|(page, _)| page), Err(expected_second_undone));
+    assert_eq!(route.seals_after(at_old_marker.try_into().unwrap()).await, Err(expected_second_undone));
     // Position 1 (at new cap) stays readable.
     let at_new_cap = proto::SealsAfterRequest {
         through: Some(proto::Cut { database_id: id, position: Some(1), time_micros: Some(1) }),
         ..from_genesis
     };
-    assert_eq!(route.seals_after(at_new_cap.try_into().unwrap()).await.unwrap().0.entries.len(), 1);
+    assert_eq!(route.seals_after(at_new_cap.try_into().unwrap()).await.unwrap().entries.len(), 1);
 }
 
 #[tokio::test]
@@ -579,7 +578,7 @@ async fn two_restore_chain_verifies_back_to_birth_or_floor_and_rejects_tampering
     let denied = fixture.heads.clone().bind(reader(&["other"]).await, None);
 
     assert_eq!(
-        denied.restore_chain(proto::RestoreChainRequest { database_id: id.clone(), from_marker: None, writer_epoch: None }.try_into().unwrap()).await.map(|(page, _)| page),
+        denied.restore_chain(proto::RestoreChainRequest { database_id: id.clone(), from_marker: None, writer_epoch: None }.try_into().unwrap()).await,
         Err(crate::protocol::gone(proto::refusal::GoneCause::Unspecified)),
     );
     let bad_marker = proto::RestoreChainRequest { database_id: id.clone(), from_marker: Some(0), writer_epoch: None };
@@ -602,7 +601,7 @@ async fn two_restore_chain_verifies_back_to_birth_or_floor_and_rejects_tampering
 
     // restore_chain returns both openings back to End::Birth and verifies end to end.
     let full_req = DecodedRestoreChain::try_from(proto::RestoreChainRequest { database_id: id.clone(), from_marker: None, writer_epoch: None }).unwrap();
-    let page = route.restore_chain(full_req).await.unwrap().0;
+    let page = route.restore_chain(full_req).await.unwrap();
     crate::verbs::directory::restore_chain_reply(full_req, &page, &rtdb_frame_evidence::frame_facts::AlignedFacts).unwrap();
     assert_eq!(page.entries.len(), 2);
     assert_eq!(page.end, Some(End::Birth(Empty {})));
@@ -617,7 +616,7 @@ async fn two_restore_chain_verifies_back_to_birth_or_floor_and_rejects_tampering
 
     // Starting at the earlier marker returns the remaining tail back to End::Birth.
     let tail_req = DecodedRestoreChain::try_from(proto::RestoreChainRequest { database_id: id.clone(), from_marker: Some(4), writer_epoch: None }).unwrap();
-    let tail = route.restore_chain(tail_req).await.unwrap().0;
+    let tail = route.restore_chain(tail_req).await.unwrap();
     crate::verbs::directory::restore_chain_reply(tail_req, &tail, &rtdb_frame_evidence::frame_facts::AlignedFacts).unwrap();
     assert_eq!(tail.entries.len(), 1);
     assert_eq!(tail.end, Some(End::Birth(Empty {})));
@@ -650,10 +649,10 @@ async fn two_restore_chain_verifies_back_to_birth_or_floor_and_rejects_tampering
     let capable = fixture.heads.clone().bind(over(db.0), None);
     let told = capable.heads(crate::protocol::decode::cell::DecodedHeadsRequest::unchallenged(vec![DatabaseId(db.0.into_bytes()).into()])).await.into_parts().0;
     assert_eq!(told, heads);
-    assert_eq!(capable.restore_chain(full_req).await.map(|(page, _)| page), Ok(page.clone()));
-    assert_eq!(capable.restore_chain(tail_req).await.map(|(page, _)| page), Ok(tail.clone()));
+    assert_eq!(capable.restore_chain(full_req).await, Ok(page.clone()));
+    assert_eq!(capable.restore_chain(tail_req).await, Ok(tail.clone()));
     let foreign = fixture.heads.clone().bind(over(Uuid::from_u128(44)), None);
-    assert_eq!(foreign.restore_chain(full_req).await.map(|(page, _)| page), Err(Reason::Unauthorized(Default::default())));
+    assert_eq!(foreign.restore_chain(full_req).await, Err(Reason::Unauthorized(Default::default())));
 
     let mut after_birth = page.clone();
     after_birth.entries.push(page.entries[1].clone());
@@ -691,7 +690,7 @@ async fn two_restore_chain_verifies_back_to_birth_or_floor_and_rejects_tampering
 
     // Raising the restorable floor above marker 4 ends the chain with typed End::Floor carrying authenticated floor evidence.
     log.raise_restorable_floor(log.observe_head().await.unwrap(), RestorableFloor { position: 6, time_micros: Some(6) }, logkeeper_contract::Lsn(6)).await.unwrap();
-    let floored_page = route.restore_chain(full_req).await.unwrap().0;
+    let floored_page = route.restore_chain(full_req).await.unwrap();
     crate::verbs::directory::restore_chain_reply(full_req, &floored_page, &rtdb_frame_evidence::frame_facts::AlignedFacts).unwrap();
     assert_eq!(floored_page.entries.len(), 1);
     let Some(End::Floor(floor)) = &floored_page.end else {
@@ -727,9 +726,9 @@ async fn retained_floor_answers_the_live_floor_and_pending_collection() {
     let denied = fixture.heads.clone().bind(reader(&["other"]).await, None);
     assert_eq!(denied.retained_floor(DatabaseId::from_slice(&id).unwrap()).await.err(), Some(Reason::Unauthorized(Default::default())));
     let route = fixture.heads.clone().bind(footprint_reader(&["orders"]).await, None);
-    let (reply, release) = crate::verbs::retained_floor(&route, proto::RetainedFloorRequest { database_id: id.clone() })
+    let (reply, checked) = crate::verbs::retained_floor(&route, proto::RetainedFloorRequest { database_id: id.clone() })
         .await.unwrap().into_parts();
-    assert!(release.unwrap().windows().is_empty());
+    assert!(checked.is_some());
     assert_eq!(reply.database_id, id);
     let Some(proto::retained_floor_reply::Outcome::Retained(retained)) = reply.outcome else { panic!("expected retained floor") };
     assert_eq!(retained.floor, Some(proto::Cut { database_id: id, position: Some(1), time_micros: Some(5) }));
@@ -821,7 +820,7 @@ async fn restorable_floors_key_every_incarnation_of_the_restore_chain_and_are_lo
     let chain_request = crate::protocol::decode::cell::DecodedRestoreChain::try_from(
         proto::RestoreChainRequest { database_id: id.clone(), from_marker: None, writer_epoch: None },
     ).unwrap();
-    let chain = route.restore_chain(chain_request).await.unwrap().0;
+    let chain = route.restore_chain(chain_request).await.unwrap();
     crate::verbs::directory::restore_chain_reply(chain_request, &chain, &rtdb_frame_evidence::frame_facts::AlignedFacts).unwrap();
     let chain_markers = |page: &proto::RestoreChainPage| page.entries.iter().map(|entry| {
         let opening = entry.opening.as_ref().unwrap();
@@ -834,7 +833,7 @@ async fn restorable_floors_key_every_incarnation_of_the_restore_chain_and_are_lo
         through: Some(proto::Cut { database_id: id.clone(), position: Some(through), time_micros: None }),
         writer_epoch: None,
     };
-    assert_eq!(route.seals_after(seals_request(7).try_into().unwrap()).await.unwrap().0.entries.len(), 7);
+    assert_eq!(route.seals_after(seals_request(7).try_into().unwrap()).await.unwrap().entries.len(), 7);
     let Err(Reason::Undone(undone)) = route.seals_after(seals_request(6).try_into().unwrap()).await else {
         panic!("LSN 6 has version 7 inside the undone interval");
     };
@@ -850,8 +849,7 @@ async fn restorable_floors_key_every_incarnation_of_the_restore_chain_and_are_lo
         .collect::<Vec<_>>();
 
     // The floor 0 lies at or below both caps: every incarnation, live and retired, takes it.
-    let (floors, release) = route.restorable_floors(DatabaseId::from_slice(&id).unwrap()).await.unwrap();
-    assert!(release.windows().is_empty());
+    let floors = route.restorable_floors(DatabaseId::from_slice(&id).unwrap()).await.unwrap();
     crate::verbs::directory::restorable_floors_reply(&id, &floors).unwrap();
     assert_eq!(keyed(&floors), vec![
         (restored_at(7), None, Some(0)),
@@ -863,12 +861,11 @@ async fn restorable_floors_key_every_incarnation_of_the_restore_chain_and_are_lo
     // Raised to 6, above both caps: the live incarnation takes the floor, the incarnation the restore at 7 retired
     // takes that restore's cap, and birth, retired at 4, lies wholly below the floor and is not listed.
     log.raise_restorable_floor(log.observe_head().await.unwrap(), RestorableFloor { position: 6, time_micros: Some(6) }, logkeeper_contract::Lsn(6)).await.unwrap();
-    let (floors, release) = route.restorable_floors(DatabaseId::from_slice(&id).unwrap()).await.unwrap();
-    assert!(release.windows().is_empty());
+    let floors = route.restorable_floors(DatabaseId::from_slice(&id).unwrap()).await.unwrap();
     crate::verbs::directory::restorable_floors_reply(&id, &floors).unwrap();
     assert_eq!(floors.database_floor, cut(6));
     assert_eq!(keyed(&floors), vec![(restored_at(7), None, Some(6)), (restored_at(4), retired(7, 8, 1), Some(1))]);
-    let chain = route.restore_chain(chain_request).await.unwrap().0;
+    let chain = route.restore_chain(chain_request).await.unwrap();
     crate::verbs::directory::restore_chain_reply(chain_request, &chain, &rtdb_frame_evidence::frame_facts::AlignedFacts).unwrap();
     assert_eq!(chain_markers(&chain), vec![(7, 8)]);
     let Some(proto::restore_chain_page::End::Floor(floor)) = chain.end else { panic!("the older restore is below the floor") };
@@ -887,8 +884,7 @@ async fn restorable_floors_key_every_incarnation_of_the_restore_chain_and_are_lo
     rtdb_lineage::lineage::record_child(
         store.as_ref(), db.0, child, rtdb_lineage::lineage::Birth::Fork { at: 5, as_of: Some(5) }, None, rtdb_lineage::lineage::BornOn::default(),
     ).await.unwrap();
-    let (floors, release) = route.restorable_floors(DatabaseId::from_slice(&id).unwrap()).await.unwrap();
-    assert!(release.windows().is_empty());
+    let floors = route.restorable_floors(DatabaseId::from_slice(&id).unwrap()).await.unwrap();
     crate::verbs::directory::restorable_floors_reply(&id, &floors).unwrap();
     assert_eq!(floors.database_floor, cut(6));
     assert_eq!(keyed(&floors), vec![(restored_at(7), None, Some(5)), (restored_at(4), retired(7, 8, 1), Some(1))]);

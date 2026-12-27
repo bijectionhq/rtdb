@@ -23,7 +23,6 @@ verus = [
 ]
 
 [dependencies]
-rtdb-delivery.workspace = true
 rtdb-reclaim.workspace = true
 rtdb-buggify.workspace = true
 logkeeper-effects.workspace = true

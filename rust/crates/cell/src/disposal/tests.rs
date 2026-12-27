@@ -323,7 +323,6 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
             owner: rtdb_cell_registers::standing::ReceiptKey { issued_at_millis: 1, principal: "user".into(), key: "fork".into() },
             placement: pool.clone(),
             birth_bytes: Vec::new(),
-            export: None,
         };
         let records = registers.control_records();
         records.put_fork_disposition(location, db, None, &ForkDisposition::Claimed { binding: binding.clone() }).await.unwrap();

@@ -70,7 +70,7 @@ impl PoolWatch {
         let by_id = selection.follow;
         let intervals_wire: Vec<_> = ranges.iter().cloned().map(super::subscription::store_interval).collect();
         let pool = self.pool.clone();
-        let (tx, rx) = mpsc::channel::<Reply<(Cleared<proto::PoolWatchPage>, AnswerRelease)>>(4);
+        let (tx, rx) = mpsc::channel::<Reply<Cleared<proto::PoolWatchPage>>>(4);
         let cancellation = CancellationToken::new();
         let cancel_on_drop = cancellation.clone().drop_guard();
 
@@ -242,7 +242,7 @@ struct HeadSweep {
     pool: String,
     memory: Arc<MemoryBudget>,
     state: Arc<tokio::sync::Mutex<FeedState>>,
-    tx: mpsc::Sender<Reply<(Cleared<proto::PoolWatchPage>, AnswerRelease)>>,
+    tx: mpsc::Sender<Reply<Cleared<proto::PoolWatchPage>>>,
     /// The databases the reader asked for by id.
     by_id: BTreeSet<uuid::Uuid>,
 }
@@ -515,7 +515,7 @@ struct Delivery<'a> {
     position_memory: &'a mut Option<Arc<MemoryReservation>>,
     cursors: &'a mut DatabaseCursors,
     pages: &'a mut u64,
-    tx: &'a mpsc::Sender<Reply<(Cleared<proto::PoolWatchPage>, AnswerRelease)>>,
+    tx: &'a mpsc::Sender<Reply<Cleared<proto::PoolWatchPage>>>,
     shard_horizons: Vec<proto::PoolFeedShardHorizon>,
     /// The databases asked for by id that this page says are not covered.
     not_covered: Vec<Bytes>,
@@ -558,8 +558,8 @@ async fn deliver(to: Delivery<'_>, changes: PageChanges, from: Option<&FeedPosit
         renewed = Renewed::within(principal, RENEWAL_PATIENCE, watch.monotonic.as_ref(), watch.wall.as_ref()) => renewed,
         () = tx.closed() => return false,
     };
-    let release = match renewed.map_err(|error| refusal(&error)).and_then(|renewed| watch.release_feed(node, renewed, target_ranges)) {
-        Ok(release) => release,
+    match renewed.map_err(|error| refusal(&error)).and_then(|renewed| watch.release_feed(node, renewed, target_ranges)) {
+        Ok(()) => {},
         Err(reason) => {
             let _ = tx.send(Err(reason)).await;
             return false;
@@ -603,5 +603,5 @@ async fn deliver(to: Delivery<'_>, changes: PageChanges, from: Option<&FeedPosit
         );
     }
     *pages += 1;
-    tx.send(Ok((closure.over(page), release))).await.is_ok()
+    tx.send(Ok(closure.over(page))).await.is_ok()
 }

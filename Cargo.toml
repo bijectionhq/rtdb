@@ -35,10 +35,8 @@ default-members = [
     "rust/crates/cow-tree",
     "rust/crates/crypto",
     "rust/crates/database",
-    "rust/crates/delivery",
     "rust/crates/deploy",
     "rust/crates/deploy-config",
-    "rust/crates/derivation",
     "rust/crates/domain",
     "rust/crates/dr-recovery",
     "rust/crates/dues",
@@ -197,7 +195,6 @@ rtdb-restore-plan = { path = "rust/crates/restore-plan" }
 rtdb-unit-store = { path = "rust/crates/unit-store" }
 rtdb-reclaim-ledger = { path = "rust/crates/reclaim-ledger" }
 rtdb-lineage = { path = "rust/crates/lineage" }
-rtdb-delivery = { path = "rust/crates/delivery" }
 rtdb-identity = { path = "rust/crates/identity" }
 rtdb-identity-aws = { path = "rust/crates/identity-aws" }
 rtdb-observe = { path = "rust/crates/observe" }
@@ -282,7 +279,6 @@ rtdb-database = { path = "rust/crates/database" }
 rtdb-embedded = { path = "rust/crates/embedded" }
 rtdb-sim = { path = "rust/crates/sim" }
 rtdb-testkit = { path = "rust/crates/testkit" }
-rtdb-derivation = { path = "rust/crates/derivation" }
 rtdb-typed-memory = { path = "rust/crates/typed-memory" }
 rtdb-deploy = { path = "rust/crates/deploy" }
 rtdb-deploy-config = { path = "rust/crates/deploy-config" }

@@ -11,8 +11,6 @@ pub(super) struct UnaryRequest<R> {
     pub(super) body: R,
     pub(super) _charge: Option<Arc<MemoryReservation>>,
     pub(super) controls: RequestControls,
-    /// The answer egress of the call, which a relayed read spends its release on.
-    pub(super) egress: Option<Arc<StreamEgress>>,
 }
 
 pub(super) struct WriterRoute {
@@ -51,7 +49,6 @@ impl DataService {
         self.require_features(request.metadata())?;
         let admitted = Admitted::of(&request)?;
         let controls = self.admit_controls(&admitted, request.metadata(), unary_step::read_limited(budget))?;
-        let egress = request.extensions().get::<Arc<StreamEgress>>().cloned();
         let (metadata, _, body) = request.into_parts();
         let _charge = if unary_step::needs_size(budget) {
             let (limit, reservation) = unary_step::charge_plan(budget, body.encoded_len());
@@ -62,7 +59,7 @@ impl DataService {
         } else {
             None
         };
-        Ok(UnaryRequest { admitted, metadata, body, _charge, controls, egress })
+        Ok(UnaryRequest { admitted, metadata, body, _charge, controls })
     }
 
     /// The local reply leaves only as a [`UnaryAnswer`]: under the caller's read authority, with its closure check or
@@ -81,7 +78,7 @@ impl DataService {
         P: Future<Output = Result<Response<T>, Status>>,
     {
         let verb = Verb::Read;
-        let UnaryRequest { admitted, metadata, body, _charge, controls, egress } = request;
+        let UnaryRequest { admitted, metadata, body, _charge, controls } = request;
         let (name, epoch, expected) = address(&body);
         match self.at_writer(&admitted, name, epoch).await? {
             Placed::Here(call, _held) => {
@@ -90,28 +87,25 @@ impl DataService {
                 let database = call.database().clone();
                 let answer = run_until(&admitted, self.0.monotonic.as_ref(), controls.deadline, local(call, body, admitted.clone()), relay_effect(verb)).await??;
                 let witness = if let Some(origin) = unary_step::outgoing_witness(admitted.routed_delivery(), &database) {
-                    let cutoff = answer.relay_cutoff(Arc::clone(&self.0.monotonic), Arc::clone(&self.0.wall))
-                        .ok_or_else(relay_read_deadline)?;
-                    Some(origin_witness(origin.serving(), &cutoff).await?)
+                    Some(origin_witness(origin.serving()).await?)
                 } else {
                     None
                 };
                 self.check_read(&admitted, &database)?;
-                let mut reply = Response::new(released_reply(answer, Arc::clone(&self.0.monotonic), Arc::clone(&self.0.wall))?);
+                let mut reply = Response::new(answer.into_reply());
                 if let Some(witness) = witness {
                     set_relay_witness(reply.metadata_mut(), &witness)?;
                 }
                 Ok(reply)
             }
             Placed::Peer(stream) => {
-                let egress = egress.ok_or_else(relay_read_deadline)?;
                 let session = stream.relay_member(self.ingress().ok_or_else(relay_read_deadline)?.pool()).map_err(pre)?;
                 let anchor = RelayAnchor::sample(&self.0.monotonic);
                 let mut reply = relay_unary(verb, &admitted, self.0.monotonic.as_ref(), controls.deadline, stream, &metadata, body, |client, mut request| {
                     request.metadata_mut().insert(DELEGATION_HEADER, tonic::metadata::MetadataValue::from_static("forward"));
                     peer(client, request)
                 }).await?;
-                self.admit_unary_relay_witness(&admitted, &session, &egress, &anchor, reply.metadata_mut())?;
+                self.admit_unary_relay_witness(&admitted, &session, &anchor, reply.metadata_mut())?;
                 Ok(reply)
             }
         }
@@ -171,7 +165,7 @@ impl DataService {
     {
         self.unary_directory(verb, request, None, |heads, body, _| async move {
             let answer = local(heads, body).await?;
-            released_reply(answer, Arc::clone(&self.0.monotonic), Arc::clone(&self.0.wall))
+            Ok(answer.into_reply())
         }).await
     }
 

@@ -11817,6 +11817,17 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   Run `cargo test --locked -p rtdb-client connections`, `cargo test --locked -p rtdb-client evidence` and `cargo test --locked -p rtdb-testkit --test hosted`.
   Verify the standalone HTTPS setup and compare account and member receipt addresses with server-issued decisions across rotations.
 
+- refactor(read): retire external copy custody and plaintext handoff (unverified)
+  Cut #64a, 2026-12-27. Source and diff review only.
+  Check the hand-edited workspace lockfile and crate graph, regenerate the Cell bindings and verify the hand-edited persisted-name census for the removed Attach fields, consent message, encoding and errors.
+  Run `cargo test --locked -p rtdb-client attach_encodes_only_the_requested_audience`, `cargo test --locked -p rtdb-adapter-services an_inherited_attach_needs_no_read` and `cargo test --locked -p rtdb-trust page_checks_require_a_fresh_permit_and_unexpired_chain`.
+  Run `cargo test --locked -p rtdb-sim --test facade changes_resume_from_a_read_cut_after_restart`, `cargo test --locked -p rtdb-database an_answer_whose_closure_advanced_never_clears_even_when_rendered` and `cargo test --locked -p rtdb-adapter-services only_expired_authorities_lapse_on_a_shared_page`.
+  Run `cargo test --locked -p rtdb-adapter-services relayed_frames_require_the_origin_witness_and_forward_it_unchanged` and `cargo test --locked -p rtdb-host --test flight exact_replica_mid_stream_erasure_and_revocation_abort_delivery`.
+  Exercise read and stream cancellation, revocation, missed erases, stalled clients and truncated responses across gRPC, Flight, pgwire and FFI.
+  Check database backup and restore, local journal checksums and inherited fork audience restrictions.
+  Retire obsolete verification mounts and authorization-checker roots, refresh the proof inventory and re-establish read-boundary guarantees without transport-time plaintext deadlines.
+  External copy erasure, publication settlement and disclosure after the database answers are consumer obligations.
+
 - tidy(typed): execution leaves the data types that carry it (unverified)
 - refactor(typed)!: the typed model is a contract and its execution is a query engine crate (unverified)
   Run `cargo test --locked -p rtdb-typed-model -p rtdb-typed-engine -p rtdb-typed-memory -p rtdb-embedded`, `cargo check --locked --workspace --all-targets` and `python3 tools/crate-graph/ideal.py`.

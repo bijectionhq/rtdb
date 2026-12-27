@@ -17,11 +17,11 @@ impl ArchiveSource {
         Self { heads: Arc::clone(&routes.heads), pool: routes.ingress.pool().to_owned(), database }
     }
 
-    /// The witness of a fresh keeper round of the archive's log, with `cutoff`'s remaining window capped from its floor.
-    pub(super) async fn witness(&self, cutoff: &DeliveryCutoff) -> Result<RelayWitness, Status> {
+    /// The witness of a fresh keeper round of the archive's log, for the next peer.
+    pub(super) async fn witness(&self) -> Result<RelayWitness, Status> {
         let (floor, ceiling) = self.heads.access()
             .archive_round(&self.pool, uuid::Uuid::from_bytes(self.database.0)).await.map_err(pre)?;
-        cutoff.relay_witness(floor, ceiling).ok_or_else(relay_read_deadline)
+        rtdb_database::delivery::origin_witness(floor, ceiling).ok_or_else(relay_read_deadline)
     }
 }
 
@@ -41,10 +41,9 @@ impl DataService {
         let Some(answer) = answer else { return Err(refused) };
         let mut metadata = MetadataMap::new();
         if admitted.routed_delivery() {
-            let cutoff = answer.relay_cutoff(Arc::clone(&self.0.monotonic), Arc::clone(&self.0.wall)).ok_or_else(relay_read_deadline)?;
-            set_relay_witness(&mut metadata, &source.witness(&cutoff).await?)?;
+            set_relay_witness(&mut metadata, &source.witness().await?)?;
         }
-        let reply = released_reply(answer, Arc::clone(&self.0.monotonic), Arc::clone(&self.0.wall))?;
+        let reply = answer.into_reply();
         let mut response = Response::new(futures::stream::once(std::future::ready(Ok(reply))).boxed());
         *response.metadata_mut() = metadata;
         Ok(response)
@@ -67,7 +66,7 @@ impl DataService {
             FeedWitness::Unrouted
         };
         let mut replies = released_feed(self.sealed_pages(admitted.clone(), open, range, deadline),
-            Arc::clone(&self.0.monotonic), Arc::clone(&self.0.wall), witness);
+            witness);
         let monotonic = Arc::clone(&self.0.monotonic);
         Ok(Box::pin(async_stream::try_stream! {
             let _charged = charged;

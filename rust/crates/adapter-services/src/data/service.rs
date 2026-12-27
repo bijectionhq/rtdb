@@ -6,8 +6,7 @@
 //! through pool ingress, which may relay a writer call to the writer's node over [`rtdb_adapter_api::DataClient`]),
 //! binds the call to that database under the admitted principal and the request's `writer_epoch`, and answers through
 //! the unary executors or a streaming protocol driver. Bound replies are re-checked against the call's
-//! attachment before it leaves, and every read page is handed to the connection's answer egress under its custody
-//! delivery grant.
+//! attachment before it leaves.
 
 use crate::protocol::charge;
 use rtdb_adapter_server::{streaming_route, unary_route};
@@ -54,7 +53,7 @@ use futures::{Stream, StreamExt, TryStreamExt as _, stream::BoxStream};
 use prost::Message;
 use rtdb_adapter_api::DataClient;
 use rtdb_wire::data_paths;
-use rtdb_auth::{AnswerRelease, Right};
+use rtdb_auth::Right;
 use rtdb_domain::traffic_lane::HEADER as TRAFFIC_LANE_HEADER;
 use rtdb_budget::{
     memory::MemoryReservation,
@@ -62,14 +61,13 @@ use rtdb_budget::{
 };
 use rtdb_attachment::read_bound::ReadConsistency;
 use rtdb_domain::relay::relay_witness::RelayWitness;
-use rtdb_delivery::egress::StreamEgress;
-use rtdb_database::delivery::{DeliveryCutoff, DeliveryGrant, cleared::Cleared, egress::{AdmitAnswer, routed_answer_cutoff, stream::ReleasedFrames}, parse_relay_witness_header, relay_witness_header};
+use rtdb_database::delivery::{parse_relay_witness_header, relay_witness_header};
 use crate::cell::heads::route::{BoundHeads, NodeHeads, OwnerFeedOpen, OwnerFeedPort};
 use crate::verbs;
 use crate::protocol::{
     continuation, DecodedSubmit, ReadStream, RefusalEffect, Verb, effect_for,
     change_feed::FeedFrame,
-    release::{UnaryAnswer, released_reply},
+    release::UnaryAnswer,
     renewed::Renewed,
     proto::{self, SubmitRequest, refusal::Reason},
     status::{
@@ -81,7 +79,7 @@ use rtdb_auth::chain::ChainAdmission;
 use rtdb_grpc::admission::{Admitted, AdmittedRoutes, Route};
 use rtdb_grpc::origin::DELEGATION_HEADER;
 use rtdb_identity::network_caps::{CellChannel, RelaySession};
-use rtdb_database::delivery::adapter::{AdapterReadDelivery, AdapterReadGrant};
+use rtdb_database::delivery::adapter::AdapterReadDelivery;
 use rtdb_database::serving::{ServingAttachment, ServingCatalog, check_attachment};
 use logkeeper_effects::{Monotonic, RelayAnchor, Tick, WallClock};
 use rtdb_typed_engine::read::ReadReport;
@@ -115,10 +113,8 @@ struct LocalRead {
     service: DataService,
     admitted: Admitted,
     release: Arc<ReadCall>,
-    egress: Arc<StreamEgress>,
     deadline: Option<Tick>,
     delivery: PageDelivery,
-    announced: page_release::Announced,
     _held: Held,
 }
 
@@ -168,10 +164,10 @@ pub struct DataService(Arc<Inner>);
 
 impl LocalRead {
     fn replies(
-        self, first: proto::ReadReply, first_grant: Option<AdapterReadGrant>, eligible: bool, mut replies: Replies<proto::ReadReply>,
+        self, first: proto::ReadReply, first_view: Option<Arc<dyn AdapterReadDelivery>>, eligible: bool, mut replies: Replies<proto::ReadReply>,
     ) -> Replies<proto::ReadReply> {
         Box::pin(async_stream::try_stream! {
-            self.release_first(first_grant, eligible).await?;
+            self.release_first(first_view, eligible).await?;
             self.trace_page(&first);
             yield first;
             while let Some(reply) = self.next_page(&mut replies).await? {
@@ -180,13 +176,13 @@ impl LocalRead {
         })
     }
 
-    async fn release_first(&self, first_grant: Option<AdapterReadGrant>, eligible: bool) -> Result<(), Status> {
+    async fn release_first(&self, first_view: Option<Arc<dyn AdapterReadDelivery>>, eligible: bool) -> Result<(), Status> {
         let database = self.release.database();
         let bound = self.release.database_id();
         let service = &self.service;
         let scoped = self.release.writer_epoch.is_some();
-        if let Some(grant) = first_grant {
-            service.release_page(&self.admitted, &self.release, &self.egress, grant, &self.announced).await?;
+        if let Some(view) = first_view {
+            service.check_page(&self.admitted, &self.release, view.as_ref()).await?;
             // With zero followers the serving writer must still publish
             // demand. Certified pages counted at ReadIndex never enter here.
             if service_step::counts_writer_certified_demand(eligible, database.catalog().is_some(), service.read_indexes().is_some())
@@ -212,8 +208,7 @@ impl LocalRead {
         let view = self.delivery.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
         match read_handoff(view, read_reply_kind(&reply)) {
             Handoff::Grant(view) => {
-                let grant = read_grant(&self.admitted, view.as_ref()).await?;
-                service.release_page(&self.admitted, &self.release, &self.egress, grant, &self.announced).await?;
+                service.check_page(&self.admitted, &self.release, view.as_ref()).await?;
                 self.trace_page(&reply);
             }
             Handoff::Refusal => service.check_replica_delivery(&self.admitted, self.release.database()).await?,
@@ -477,38 +472,32 @@ pub(crate) enum FeedWitness {
     /// The feed is not routed: its frames carry no witness.
     Unrouted,
     /// This node serves the feed for a routed caller: each control reply and each released batch carries a fresh keeper
-    /// round of the database it reads, with that frame's window capped from the round's floor.
+    /// round of the database it reads.
     Origin(Arc<dyn Serves>),
     /// This node serves the feed from the archive of a sealed database for a routed caller: as [`Self::Origin`], with the
     /// keeper round of the log that the archive keeps.
     Archive(sealed::ArchiveSource),
 }
 
-/// A change feed's frames as its own HTTP/2 stream carries them: a control reply as it comes, and each frame of a released
-/// batch only while the batch's release lasts, checked as the response body pulls it into the stream. A control frame
-/// that carries an answer is refused, since only a release lets one in.
+/// Distinguish control messages from checked change pages.
 fn released_feed(
-    mut feed: Replies<FeedFrame>, monotonic: Arc<dyn Monotonic>, wall: Arc<dyn WallClock>, witness: FeedWitness,
+    mut feed: Replies<FeedFrame>, witness: FeedWitness,
 ) -> Replies<Delivery> {
     Box::pin(async_stream::try_stream! {
         while let Some(frame) = feed.next().await {
             match frame? {
                 FeedFrame::Control(reply) => {
                     if crate::protocol::change_feed::answers(&reply) {
-                        Err(internal_status("A change feed answer reached its stream without a release", RefusalEffect::NotApplied))?;
+                        Err(internal_status("A change feed answer was sent as a control message", RefusalEffect::NotApplied))?;
                     }
-                    let window = DeliveryCutoff::answer_window(Arc::clone(&monotonic), Arc::clone(&wall));
-                    let source = frame_witness(&witness, &window).await?;
+                    let source = frame_witness(&witness).await?;
                     let witness = service_step::frame_delivery(source, None)
                         .map_err(|_| relay_read_deadline())?;
                     yield Delivery { reply, witness };
                 }
-                FeedFrame::Released(replies, release) => {
-                    let mut frames = ReleasedFrames::cleared(replies, release, Arc::clone(&monotonic), Arc::clone(&wall))
-                        .map_err(|error| status_from_anomaly(error, RefusalEffect::NotApplied))?;
-                    let source = frame_witness(&witness, frames.cutoff()).await?;
-                    while let Some(reply) = frames.next_frame() {
-                        let reply = reply.map_err(|error| status_from_anomaly(error, RefusalEffect::NotApplied))?;
+                FeedFrame::Released(replies) => {
+                    let source = frame_witness(&witness).await?;
+                    for reply in replies.into_value() {
                         let witness = service_step::frame_delivery(source.clone(), None)
                             .map_err(|_| relay_read_deadline())?;
                         yield Delivery { reply, witness };
@@ -519,15 +508,15 @@ fn released_feed(
     })
 }
 
-/// Sample the serving keeper once per control window or released batch, before pulling any frame.
+/// Sample the serving keeper once per control reply or checked batch.
 async fn frame_witness(
-    witness: &FeedWitness, window: &DeliveryCutoff,
+    witness: &FeedWitness,
 ) -> Result<service_step::FrameSource<RelayWitness>, Status> {
     use service_step::FrameSource;
     Ok(match witness {
         FeedWitness::Unrouted => FrameSource::Unrouted,
-        FeedWitness::Origin(database) => FrameSource::Origin(origin_witness(database.serving(), window).await?),
-        FeedWitness::Archive(source) => FrameSource::Origin(source.witness(window).await?),
+        FeedWitness::Origin(database) => FrameSource::Origin(origin_witness(database.serving()).await?),
+        FeedWitness::Archive(source) => FrameSource::Origin(source.witness().await?),
     })
 }
 
@@ -558,7 +547,7 @@ pub(crate) fn forwarded_commands<T: Send + 'static>(
 /// routed downstream receives the origin's witness unchanged.
 pub(crate) fn relayed_feed(
     mut replies: Replies<Delivery>, session: RelaySession, anchor: RelayAnchor,
-    monotonic: Arc<dyn Monotonic>, wall: Arc<dyn WallClock>, routed: bool,
+    monotonic: Arc<dyn Monotonic>, routed: bool,
 ) -> Replies<Delivery> {
     Box::pin(async_stream::try_stream! {
         let mut held: Option<RelayWitness> = None;
@@ -567,43 +556,14 @@ pub(crate) fn relayed_feed(
             let arrived = witness.ok_or_else(relay_read_deadline)?;
             let judged = held.map_or(arrived, |held| held.meet(&arrived));
             held = Some(judged);
-            let release = AnswerRelease::relayed(session.answer(), &judged, &anchor, &monotonic)
-                .ok_or_else(relay_read_deadline)?;
-            let mut frames = ReleasedFrames::cleared(
-                Cleared::relayed(vec![reply], &judged), release, Arc::clone(&monotonic), Arc::clone(&wall),
-            ).map_err(|error| status_from_anomaly(error, RefusalEffect::NotApplied))?;
+            check_relay(&session, judged, &anchor, &monotonic).ok_or_else(relay_read_deadline)?;
             let source = if routed { service_step::FrameSource::Forward } else { service_step::FrameSource::Unrouted };
             let witness = service_step::frame_delivery(source, Some(arrived)).map_err(|_| relay_read_deadline())?;
-            let reply = frames.next_frame().ok_or_else(relay_read_deadline)?
-                .map_err(|error| status_from_anomaly(error, RefusalEffect::NotApplied))?;
             yield Delivery { reply, witness };
         }
     })
 }
 
-/// The custody delivery grant of the page a read is about to hand off; a read with no delivery fence is refused.
-async fn read_grant(admitted: &Admitted, view: &dyn AdapterReadDelivery) -> Result<AdapterReadGrant, Status> {
-    let grant = run(admitted, view.grant(admitted.cancellation()), RefusalEffect::NotApplied).await?.map_err(pre)?;
-    if !grant.is_bounded() {
-        return Err(unavailable_status("The adapter read has no delivery fence", RefusalEffect::NotApplied));
-    }
-    Ok(grant)
-}
-
-/// Hands a page to the connection's answer egress under its custody grant, consuming the `release` authority for it,
-/// and, on a routed call, under the routed cutoff.
-fn handoff(
-    egress: &StreamEgress, grant: DeliveryGrant, release: AnswerRelease, cutoff: Option<DeliveryCutoff>,
-) -> Result<(), Status> {
-    egress.admit(grant, release, cutoff).map_err(pre)
-}
-
-/// The caller's current Read authority over one page the read is about to hand off.
-async fn read_release(admitted: &Admitted, call: &ReadCall) -> Result<AnswerRelease, Status> {
-    run(admitted, call.answer_release(), RefusalEffect::NotApplied).await?
-        .map_err(|reason| status_from_refusal(settled_refusal(reason),
-            "The current Read authority cannot release the page"))
-}
 
 fn needed(feature: &str) -> Needed {
     match feature {
@@ -755,39 +715,17 @@ pub(crate) fn set_relay_witness(metadata: &mut MetadataMap, witness: &RelayWitne
     Ok(())
 }
 
-/// The witness a routed answer served here carries: a fresh keeper round of `database`, joined after the request
-/// arrived, with `cutoff`'s remaining window capped from its floor (`HostedDatabase::relay_witness`).
-pub(crate) async fn origin_witness(
-    database: &rtdb_database::serving::HostedDatabase, cutoff: &DeliveryCutoff,
-) -> Result<RelayWitness, Status> {
-    database.relay_witness(cutoff).await.map_err(pre)
+pub(crate) async fn origin_witness(database: &rtdb_database::serving::HostedDatabase) -> Result<RelayWitness, Status> {
+    database.relay_witness().await.map_err(pre)
 }
 
-/// One authenticated answer, judged by the origin's witness it carries, and that witness for the next hop.
-pub(crate) struct RelayAnswer {
-    pub(crate) release: AnswerRelease,
-    pub(crate) cutoff: DeliveryCutoff,
-    pub(crate) witness: RelayWitness,
-}
-
-impl RelayAnswer {
-    /// Judges `witness` carried forward from `anchor`, this hop's sample before it sent the request, and the peer's
-    /// certificate as a credential on that same carried witness ([`AnswerRelease::relayed`]); `None` unless
-    /// Logkeeper's rule says "not yet" and the credential is live. The cutoff is monotonic-only: no host wall clock
-    /// bounds a relayed answer ([`DeliveryCutoff::relayed_window`]).
-    pub(crate) fn new(
-        peer: &RelaySession, witness: RelayWitness, anchor: &RelayAnchor, monotonic: &Arc<dyn Monotonic>,
-    ) -> Option<Self> {
-        let release = AnswerRelease::relayed(peer.answer(), &witness, anchor, monotonic)?;
-        let cutoff = DeliveryCutoff::relayed_window(Arc::clone(monotonic))?.bounded_by(&release)?;
-        Some(Self { release, cutoff, witness })
-    }
-
-    /// Spends the release on this hop's egress, and returns the origin's witness, unchanged, for a routed downstream.
-    pub(crate) fn admit(self, egress: &StreamEgress) -> Option<RelayWitness> {
-        egress.admit_relay(self.release, self.cutoff).ok()?;
-        Some(self.witness)
-    }
+/// Judge the peer credential and origin witness together at receipt.
+pub(crate) fn check_relay(
+    peer: &RelaySession, witness: RelayWitness, anchor: &RelayAnchor, monotonic: &Arc<dyn Monotonic>,
+) -> Option<RelayWitness> {
+    let (_, _, counted) = anchor.observe(monotonic)?;
+    rtdb_domain::relay::release_allowance(&witness, counted, peer.answer().credential_fence_us())?;
+    Some(witness)
 }
 
 fn relay_read_deadline() -> Status {
@@ -1343,20 +1281,19 @@ impl DataService {
         if admitted.principal().reader_scope(&request.get_ref().database) != ScopeFilter::Unrestricted {
             return Err(unsupported_status(rtdb_trust::principal::ROW_VISIBILITY, "Typed reads require unrestricted row visibility"));
         }
-        let egress = rtdb_grpc::router::require_egress(request.extensions())?.clone();
         let (request_metadata, _, mut body) = request.into_parts();
         let continues = rtdb_adapter_api::typed::continues(&body.queries);
         body.check_bytes(body.encoded_len())?;
         let resume_bytes = body.resume_bytes();
         let bytes = read_reservation(read_request_bytes(&mut body), resume_bytes)?;
         let charged = charge(admitted.memory(), bytes, 1)?;
-        let response = self.route_read(admitted, request_metadata, body, egress, report, deadline).await?;
+        let response = self.route_read(admitted, request_metadata, body, report, deadline).await?;
         Ok(response.map(|replies| Self::read_replies(replies, controls, charged, report.clone(), continues)))
     }
 
     async fn route_read(
         &self, admitted: Admitted, request_metadata: MetadataMap, body: proto::ReadRequest,
-        egress: Arc<StreamEgress>, report: &ReadReport, deadline: Option<Tick>,
+        report: &ReadReport, deadline: Option<Tick>,
     ) -> Result<Response<Replies<proto::ReadReply>>, Status> {
         let (request, opening) = self.routed_request(&body, report, deadline)?;
         let read_index = peer_read_index(admitted.origin().relayed, &request_metadata, &request)?;
@@ -1371,9 +1308,9 @@ impl DataService {
             Err(refused) => return self.archived_read(&admitted, request, refused, deadline).await,
             Ok(ReadPlaced::Here(reading, held)) => (reading, held),
             Ok(ReadPlaced::Peer(peer, index)) =>
-                return self.relay_read(admitted, &egress, peer, request_metadata, body, request.at.into(), index, report.clone(), deadline).await,
+                return self.relay_read(admitted, peer, request_metadata, body, request.at.into(), index, report.clone(), deadline).await,
         };
-        self.local_read(admitted, egress, deadline, request, reading, held, opening, eligible).await
+        self.local_read(admitted, deadline, request, reading, held, opening, eligible).await
     }
 
     fn routed_request(
@@ -1391,7 +1328,7 @@ impl DataService {
     }
 
     async fn local_read(
-        &self, admitted: Admitted, egress: Arc<StreamEgress>, deadline: Option<Tick>, request: DecodedRead,
+        &self, admitted: Admitted, deadline: Option<Tick>, request: DecodedRead,
         reading: ReadCall, held: Held, opening: bool, eligible: bool,
     ) -> Result<Response<Replies<proto::ReadReply>>, Status> {
         use call_step::{Handoff, read_handoff};
@@ -1417,21 +1354,19 @@ impl DataService {
             return Err(status);
         }
         let first_view = delivery.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
-        let (announced, first_grant) = match read_handoff(first_view.as_ref(), read_reply_kind(&first)) {
-            Handoff::Grant(view) => {
-                let grant = read_grant(&admitted, view.as_ref()).await?;
-                (self.announce_page(&admitted, &release, &grant).await?, Some(grant))
-            }
-            Handoff::Refusal => (self.announce_refusal(&admitted, &release).await?, None),
+        let first_view = match read_handoff(first_view, read_reply_kind(&first)) {
+            Handoff::Grant(view) => Some(view),
+            Handoff::Refusal => None,
             Handoff::Fault => return Err(ungranted()),
         };
+        let announced = self.announce(&admitted, &release).await?;
         let mut metadata = MetadataMap::new();
         announced.attach(&mut metadata)?;
         self.stamp_opening(&admitted, deadline, release.database(), &announced, opening, &mut first).await?;
         let local = LocalRead {
-            service: self.clone(), admitted, release, egress, deadline, delivery, announced, _held: held,
+            service: self.clone(), admitted, release, deadline, delivery, _held: held,
         };
-        let replies = local.replies(first, first_grant, eligible, replies);
+        let replies = local.replies(first, first_view, eligible, replies);
         let mut response = Response::new(replies);
         *response.metadata_mut() = metadata;
         Ok(response)
@@ -1508,11 +1443,10 @@ impl DataService {
     }
 
     fn admit_unary_relay_witness(
-        &self, admitted: &Admitted, session: &RelaySession, egress: &StreamEgress, anchor: &RelayAnchor, metadata: &mut MetadataMap,
+        &self, admitted: &Admitted, session: &RelaySession, anchor: &RelayAnchor, metadata: &mut MetadataMap,
     ) -> Result<(), Status> {
         let witness = relay_witness(metadata).ok_or_else(relay_read_deadline)?;
-        let checked = RelayAnswer::new(session, witness, anchor, &self.0.monotonic)
-            .and_then(|answer| answer.admit(egress));
+        let checked = check_relay(session, witness, anchor, &self.0.monotonic);
         let send = service_step::unary_delivery(admitted.routed_delivery(), checked).map_err(|_| relay_read_deadline())?;
         metadata.remove(DELEGATION_HEADER);
         if let Some(witness) = send {
@@ -1634,7 +1568,7 @@ impl DataService {
         let witness = self.feed_witness(&admitted, || self.0.catalog.serving_database(open.database.0)
             .map(|attachment| Arc::new(attachment) as Arc<dyn Serves>))?;
         let mut replies = released_feed(verbs::change_feed(open.database, open, Arc::new(port), commands, memory),
-            Arc::clone(&self.0.monotonic), Arc::clone(&self.0.wall), witness);
+            witness);
         let monotonic = Arc::clone(&self.0.monotonic);
         let replies: Replies<Delivery> = Box::pin(async_stream::try_stream! {
             while let Some(reply) = next_until(&admitted, monotonic.as_ref(), deadline, &mut replies, RefusalEffect::NotApplied).await? {
@@ -1662,7 +1596,7 @@ impl DataService {
         let memory = crate::protocol::change_feed::change_feed_memory(admitted.memory());
         let witness = self.feed_witness(&admitted, || Some(Arc::new(reading.clone()) as Arc<dyn Serves>))?;
         let mut replies = released_feed(verbs::change_feed(bound, open, Arc::new(port), commands, memory),
-            Arc::clone(&self.0.monotonic), Arc::clone(&self.0.wall), witness);
+            witness);
         let service = self.clone();
         let replies: Replies<Delivery> = Box::pin(async_stream::try_stream! {
             let _held = held;
@@ -1714,14 +1648,14 @@ impl DataService {
             }
         };
         let released = relayed_feed(Box::pin(replies), session, anchor,
-            Arc::clone(&self.0.monotonic), Arc::clone(&self.0.wall), routed);
+            Arc::clone(&self.0.monotonic), routed);
         Ok(Response::new(released))
     }
 
-    /// Relays a read to its serving peer and installs that peer's delivery cutoff before forwarding pages.
+    /// Relays a read and checks its serving peer's witness before forwarding pages.
     #[allow(clippy::too_many_arguments)]
     async fn relay_read(
-        &self, admitted: Admitted, egress: &StreamEgress, peer: CellChannel, metadata: MetadataMap,
+        &self, admitted: Admitted, peer: CellChannel, metadata: MetadataMap,
         body: proto::ReadRequest, asked: ReadCut, index: Option<CertifiedCut>, report: ReadReport, deadline: Option<Tick>,
     ) -> Result<Response<Replies<proto::ReadReply>>, Status> {
         let session = peer.read_relay(self.ingress().ok_or_else(relay_read_deadline)?.pool()).map_err(pre)?;
@@ -1743,8 +1677,7 @@ impl DataService {
             .map_err(|error| status_from_external(error, RefusalEffect::NotApplied))?;
         let wire_witness = if replies.metadata().contains_key(DELEGATION_HEADER) {
             let witness = relay_witness(replies.metadata()).ok_or_else(relay_read_deadline)?;
-            let answer = RelayAnswer::new(&session, witness, &anchor, &self.0.monotonic).ok_or_else(relay_read_deadline)?;
-            Some(answer.admit(egress).ok_or_else(relay_read_deadline)?)
+            Some(check_relay(&session, witness, &anchor, &self.0.monotonic).ok_or_else(relay_read_deadline)?)
         } else {
             None
         };
@@ -2016,10 +1949,6 @@ rtdb_adapter_server::http_service!(DataService);
 
 impl DataService {
     fn dispatch(&self, request: http::Request<Body>) -> rtdb_adapter_server::dispatch::HttpReply {
-        if let Err(status) = rtdb_grpc::router::require_egress(request.extensions()) {
-            let refused = Self::refusal(request.uri().path(), status);
-            return Box::pin(async move { Ok(refused.into_http()) });
-        }
         let service = self.clone();
         match request.uri().path() {
             data_paths::READ => streaming_route!(
@@ -2101,7 +2030,6 @@ mod tests {
     async fn floor_advances_cannot_enter_the_feed_as_control_frames() {
         use proto::changes_reply::Outcome;
 
-        let effects = rtdb_effects::system::effects();
         for outcome in [
             Outcome::FloorsAdvanced(proto::RestorableFloorsAdvanced {
                 at: 7, floors: Some(proto::RestorableFloors::default()), interests: vec![1],
@@ -2114,7 +2042,7 @@ mod tests {
                 database_id: to_wire(DatabaseId([4; 16])), outcome: Some(outcome),
             });
             let feed = futures::stream::iter([Ok(frame)]).boxed();
-            let mut replies = released_feed(feed, Arc::clone(effects.monotonic()), Arc::clone(effects.wall()), FeedWitness::Unrouted);
+            let mut replies = released_feed(feed, FeedWitness::Unrouted);
             let error = replies.next().await.unwrap().unwrap_err();
             assert_eq!(error.code(), tonic::Code::Internal);
             let refusal = crate::protocol::status::decode_status_refusal(&error).unwrap();
@@ -2158,35 +2086,22 @@ mod tests {
     /// the window, whatever this host's wall clock reads. The window is monotonic-only.
     #[tokio::test]
     async fn relay_requires_a_live_carried_witness_and_a_live_peer_credential() {
-        use std::time::Duration;
-        use logkeeper_effects::SuspendSample;
-
         let peer = relay_session().await;
         let monotonic = rtdb_effects::system::monotonic();
         let anchor = RelayAnchor::sample(&monotonic);
         let witness = |deadline_us| RelayWitness { floor_us: 0, ceiling_us: 0, deadline_us };
-        let mint = |deadline_us| AnswerRelease::relayed(peer.answer(), &witness(deadline_us), &anchor, &monotonic);
+        let mint = |deadline_us| check_relay(&peer, witness(deadline_us), &anchor, &monotonic);
         assert!(mint(0).is_none(), "a deadline at the floor is past");
         let late = RelayWitness { floor_us: 40_000_000, ceiling_us: 41_000_000, deadline_us: 35_000_000 };
-        assert!(AnswerRelease::relayed(peer.answer(), &late, &anchor, &monotonic).is_none());
-        let short = mint(5_000_000).unwrap().windows()[0].allowance;
-        assert!(short <= Duration::from_millis(3_334) && short > Duration::from_secs(3));
-        let open = mint(i64::MAX).unwrap();
-        assert_eq!(open.windows()[0].allowance, Duration::from_secs(30));
-        let other = rtdb_effects::system::monotonic();
-        assert!(DeliveryCutoff::relayed_window(other).unwrap().bounded_by(&open).is_none());
-        assert!(DeliveryCutoff::relayed_window(Arc::clone(&monotonic)).unwrap().bounded_by(&open).is_some());
-        assert!(matches!(open.windows()[0].clock, SuspendSample::ThroughSuspend(_)), "no wall clock bounds a relayed release");
+        assert!(check_relay(&peer, late, &anchor, &monotonic).is_none());
+        assert!(mint(5_000_000).is_some());
         let unbounded = RelayWitness { floor_us: 0, ceiling_us: i64::MAX, deadline_us: i64::MAX };
-        assert!(AnswerRelease::relayed(peer.answer(), &unbounded, &anchor, &monotonic).is_none());
+        assert!(check_relay(&peer, unbounded, &anchor, &monotonic).is_none());
 
         let not_after = peer.answer().credential_fence_us();
         let expired = RelayWitness { floor_us: not_after - 1, ceiling_us: not_after, deadline_us: i64::MAX };
-        assert!(AnswerRelease::relayed(peer.answer(), &expired, &anchor, &monotonic).is_none(),
+        assert!(check_relay(&peer, expired, &anchor, &monotonic).is_none(),
             "a certificate whose end the carried witness does not place in the future releases nothing");
-        let ending = RelayWitness { floor_us: not_after - 3_000_000, ceiling_us: not_after - 3_000_000, deadline_us: i64::MAX };
-        let window = AnswerRelease::relayed(peer.answer(), &ending, &anchor, &monotonic).unwrap().windows()[0].allowance;
-        assert!(window < Duration::from_secs(2) && window > Duration::from_secs(1), "the credential shortens the window: {window:?}");
     }
 
     #[tokio::test]
@@ -2203,7 +2118,7 @@ mod tests {
         });
         let monotonic = rtdb_effects::system::monotonic();
         let feed = |frames, routed| relayed_feed(futures::stream::iter(frames).boxed(), session.clone(),
-            RelayAnchor::sample(&monotonic), Arc::clone(&monotonic), rtdb_effects::system::wall(), routed);
+            RelayAnchor::sample(&monotonic), Arc::clone(&monotonic), routed);
         for bad in [None, Some(past)] {
             let mut replies = feed(vec![frame(Some(open)), frame(bad), frame(Some(open))], false);
             assert_eq!(replies.next().await.unwrap().unwrap().witness, None);

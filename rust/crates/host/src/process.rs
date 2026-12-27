@@ -1509,7 +1509,7 @@ impl rtdb_session::StatelessAnalyticalPort for PoolStatelessAnalyticalPort {
             .admit(database, principal.tenant_member(), principal.capability())
             .await
             .map_err(|_| rtdb_session::catalog_not_admitted())?;
-        let (reader_scope, release) = if let Some(capability) = principal.capability() {
+        let reader_scope = if let Some(capability) = principal.capability() {
             if capability.cell() != &self.cell {
                 return Err(rtdb_session::catalog_not_admitted());
             }
@@ -1528,22 +1528,18 @@ impl rtdb_session::StatelessAnalyticalPort for PoolStatelessAnalyticalPort {
                 )
                 .map_err(|_| rtdb_session::catalog_not_admitted())?;
             let scope = permit.reader_scope().clone();
-            let release = permit.into_answer_release(capability, self.monotonic.now(), now)?;
-            (scope, release)
+            permit.check_page(capability, self.monotonic.now(), now)?;
+            scope
         } else {
             let scope = principal
                 .authorize_scoped(database, rtdb_auth::Right::Read)
                 .map_err(|_| rtdb_session::catalog_not_admitted())?;
-            let release = principal
-                .configured_read(database)
-                .map_err(|_| rtdb_session::catalog_not_admitted())?
-                .into_answer_release();
-            (scope, release)
+            principal.configured_read(database).map_err(|_| rtdb_session::catalog_not_admitted())?;
+            scope
         };
         Ok(rtdb_session::StatelessDatabaseGrant {
             database_id: db_id,
             reader_scope,
-            release,
         })
     }
 

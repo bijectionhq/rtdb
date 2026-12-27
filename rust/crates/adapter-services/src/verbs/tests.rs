@@ -1006,7 +1006,6 @@ impl change_feed::ChangeFeedPort for FeedBackend {
         if let Some((cap, at)) = self.restored {
             return Ok(change_feed::FeedPage::Read(
                 Cleared::fixture(RowChangeResponse::Restored { cap, at, cap_time_micros: Some(5) }), Default::default(),
-                fixture_release(),
             ));
         }
         let head = *self.head.borrow();
@@ -1040,7 +1039,7 @@ impl change_feed::ChangeFeedPort for FeedBackend {
             after: read.after, through: Some(cut(head)), groups, rows: Vec::new(), sealed: None,
             after_event: None, through_event: None,
             range_completeness: Vec::new(), inherited: None, left_out: None,
-        })), self.witness_advances(read.interests, head), fixture_release()))
+        })), self.witness_advances(read.interests, head)))
     }
 
     async fn advanced(&self, read: change_feed::FeedRead<'_, Self::Authority>, _witnessed: Option<u64>) -> Outcome<()> {
@@ -1064,7 +1063,7 @@ impl change_feed::ChangeFeedPort for FeedBackend {
     /// The interests whose chain reads the floors; sealed with the marker `sealed`.
     async fn floors_for(
         &self, floors: &mut proto::RestorableFloors, interests: &crate::protocol::interests::InterestIndex<Vec<u8>>,
-    ) -> Option<(Vec<u64>, AnswerRelease)> {
+    ) -> Option<Vec<u64>> {
         let grants = self.grants.lock().unwrap();
         let mut admitted = interests.active_authorities()
             .filter(|(_, chain, _)| grants.get(*chain).is_some_and(|grant| grant.reads_floors))
@@ -1072,7 +1071,7 @@ impl change_feed::ChangeFeedPort for FeedBackend {
         admitted.sort_unstable();
         if admitted.is_empty() { return None; }
         floors.seal = Bytes::from_static(b"sealed");
-        Some((admitted, fixture_release()))
+        Some(admitted)
     }
 
     async fn retained_floor(&self) -> Outcome<Option<proto::RetainedFloor>> {
@@ -1089,7 +1088,7 @@ impl change_feed::ChangeFeedPort for FeedBackend {
     async fn retained_floor_for(
         &self, retained: &mut proto::RetainedFloor, interests: &crate::protocol::interests::InterestIndex<Vec<u8>>,
         registered: Option<u64>,
-    ) -> Option<(Vec<u64>, AnswerRelease)> {
+    ) -> Option<Vec<u64>> {
         let grants = self.grants.lock().unwrap();
         let mut admitted = interests.active_authorities()
             .filter(|(_, chain, _)| grants.get(*chain).is_some_and(|grant| grant.reads_floors))
@@ -1098,7 +1097,7 @@ impl change_feed::ChangeFeedPort for FeedBackend {
         admitted.sort_unstable();
         if admitted.is_empty() { return None; }
         retained.seal = Bytes::from_static(b"sealed-retained");
-        Some((admitted, fixture_release()))
+        Some(admitted)
     }
 }
 
@@ -1147,7 +1146,7 @@ fn open_feed(backend: &FeedBackend, open: proto::ChangesOpen, memory: usize) -> 
                 assert!(!change_feed::answers(&reply));
                 vec![Ok(reply)]
             }
-            Ok(change_feed::FeedFrame::Released(replies, _)) => {
+            Ok(change_feed::FeedFrame::Released(replies)) => {
                 let (replies, _) = replies.split();
                 assert!(replies.iter().all(change_feed::answers));
                 replies.into_iter().map(Ok).collect()
@@ -1308,7 +1307,7 @@ async fn a_feed_page_leaves_under_its_release_and_every_other_reply_as_control()
     register(&commands, 11, at_home());
     let Some(Ok(change_feed::FeedFrame::Control(registered))) = frames.next().await else { panic!("the interest registers as control") };
     assert!(matches!(registered.outcome, Some(Outcome::Registered(_))));
-    let Some(Ok(change_feed::FeedFrame::Released(page, _))) = frames.next().await else { panic!("the page leaves under its release") };
+    let Some(Ok(change_feed::FeedFrame::Released(page))) = frames.next().await else { panic!("the page leaves under its release") };
     let (page, _) = page.split();
     assert!(matches!(page.as_slice(), [proto::ChangesReply { outcome: Some(Outcome::Page(_)), .. }]));
     assert!(page.iter().all(change_feed::answers));
@@ -2903,7 +2902,7 @@ where
     }));
     verbs::watch_session(commands, memory, subscribe).map(|result| {
         let (id, frame) = result?;
-        crate::cell::service::watch_reply(id, frame, rtdb_effects::system::monotonic(), rtdb_effects::system::wall())
+        Ok(crate::cell::service::watch_reply(id, frame))
     }).boxed()
 }
 
@@ -2963,7 +2962,7 @@ async fn one_watch_session_routes_database_subscriptions() {
             };
             futures::future::ready(Ok(WatchSubscription {
                 database_id: request.database_id,
-                events: stream::iter([Ok((event, fixture_release()))]).chain(stream::pending()).boxed(),
+                events: stream::iter([Ok(event)]).chain(stream::pending()).boxed(),
             }))
         },
     );
@@ -3070,7 +3069,7 @@ async fn a_full_watch_session_refuses_new_registrations_with_watch_session_bytes
     assert_eq!(reply.subscription_id, 1);
     assert!(matches!(reply.outcome, Some(Reply::Subscribed(_))));
 
-    events_tx.unbounded_send(Ok((changed_event(21, 12), fixture_release()))).unwrap();
+    events_tx.unbounded_send(Ok(changed_event(21, 12))).unwrap();
     let reply = output.next().await.unwrap().unwrap();
     assert_eq!(reply.subscription_id, 1);
     assert_eq!(reply.outcome, Some(Reply::Event(changed_event(21, 12))));
@@ -3089,7 +3088,7 @@ async fn a_full_watch_session_refuses_new_registrations_with_watch_session_bytes
     assert_eq!(reply.outcome, Some(Reply::Refusal(proto::Refusal::new(expected, RefusalEffect::NotApplied))));
 
     for position in [13, 14] {
-        events_tx.unbounded_send(Ok((changed_event(21, position), fixture_release()))).unwrap();
+        events_tx.unbounded_send(Ok(changed_event(21, position))).unwrap();
         let reply = output.next().await.unwrap().unwrap();
         assert_eq!(reply.subscription_id, 1);
         assert_eq!(reply.outcome, Some(Reply::Event(changed_event(21, position))));
@@ -3138,7 +3137,7 @@ async fn watch_session_mid_stream_budget_exhaustion_refuses_only_that_registrati
     assert!(poll!(output.next()).is_pending());
     assert!(exhausted_tx.is_closed());
 
-    healthy_tx.unbounded_send(Ok((changed_event(21, 12), fixture_release()))).unwrap();
+    healthy_tx.unbounded_send(Ok(changed_event(21, 12))).unwrap();
     let reply = output.next().await.unwrap().unwrap();
     assert_eq!(reply.subscription_id, 1);
     assert_eq!(reply.outcome, Some(Reply::Event(changed_event(21, 12))));
@@ -3179,7 +3178,7 @@ async fn an_unrefused_watch_registration_persists_across_many_events_until_unsub
     assert!(matches!(reply.outcome, Some(Reply::Subscribed(_))));
 
     for position in 12..76 {
-        events_tx.unbounded_send(Ok((changed_event(21, position), fixture_release()))).unwrap();
+        events_tx.unbounded_send(Ok(changed_event(21, position))).unwrap();
         let reply = output.next().await.unwrap().unwrap();
         assert_eq!(reply.subscription_id, 1);
         assert_eq!(reply.outcome, Some(Reply::Event(changed_event(21, position))));
@@ -3187,7 +3186,7 @@ async fn an_unrefused_watch_registration_persists_across_many_events_until_unsub
     }
     assert!(poll!(output.next()).is_pending());
 
-    events_tx.unbounded_send(Ok((changed_event(21, 76), fixture_release()))).unwrap();
+    events_tx.unbounded_send(Ok(changed_event(21, 76))).unwrap();
     let reply = output.next().await.unwrap().unwrap();
     assert_eq!(reply.subscription_id, 1);
     assert_eq!(reply.outcome, Some(Reply::Event(changed_event(21, 76))));
@@ -3359,11 +3358,11 @@ fn a_page_of_a_sealed_range_carries_an_exact_seal_of_its_cut_and_a_refusal_ends_
 
     for invalid in [None, Some(seal(3, proto::SealKind::Covering)), Some(seal(4, proto::SealKind::Exact))] {
         let answer = Ok(RowChangeResponse::Page(page(invalid)));
-        assert_eq!(sealed_feed_step(range, &Default::default(), answer.map(|response| (Cleared::fixture(SealedChangeResponse::Rows(response)), interests(), fixture_release()))).err().unwrap().code(), tonic::Code::Internal);
+        assert_eq!(sealed_feed_step(range, &Default::default(), answer.map(|response| (Cleared::fixture(SealedChangeResponse::Rows(response)), interests()))).err().unwrap().code(), tonic::Code::Internal);
     }
 
     let answer = Ok(RowChangeResponse::Page(page(Some(seal(3, proto::SealKind::Exact)))));
-    let reply = sealed_feed_step(range, &Default::default(), answer.map(|response| (Cleared::fixture(SealedChangeResponse::Rows(response)), interests(), fixture_release()))).unwrap();
+    let reply = sealed_feed_step(range, &Default::default(), answer.map(|response| (Cleared::fixture(SealedChangeResponse::Rows(response)), interests()))).unwrap();
     assert!(reply.next.is_none(), "the page ends at the version the range was asked to");
     assert!(reply.frame.control().is_none(), "a sealed page leaves only under its release");
     let reply = reply.reply().unwrap().clone();
@@ -3398,9 +3397,9 @@ fn a_page_of_a_sealed_range_carries_an_exact_seal_of_its_cut_and_a_refusal_ends_
         guard_index: None,
     });
     let restored = Ok(RowChangeResponse::Restored { cap: 1, at: 2, cap_time_micros: None });
-    assert!(sealed_feed_step(range, &Default::default(), restored.map(|response| (Cleared::fixture(SealedChangeResponse::Rows(response)), interests(), fixture_release()))).is_ok(), "a cursor in [cap, at) gets the marker");
+    assert!(sealed_feed_step(range, &Default::default(), restored.map(|response| (Cleared::fixture(SealedChangeResponse::Rows(response)), interests()))).is_ok(), "a cursor in [cap, at) gets the marker");
     let outside = Ok(RowChangeResponse::Restored { cap: 2, at: 3, cap_time_micros: None });
-    assert_eq!(sealed_feed_step(range, &Default::default(), outside.map(|response| (Cleared::fixture(SealedChangeResponse::Rows(response)), interests(), fixture_release()))).err().unwrap().code(), tonic::Code::Internal);
+    assert_eq!(sealed_feed_step(range, &Default::default(), outside.map(|response| (Cleared::fixture(SealedChangeResponse::Rows(response)), interests()))).err().unwrap().code(), tonic::Code::Internal);
     let ended = sealed_feed_step(range, &Default::default(), Err(expired.clone())).unwrap();
     assert!(ended.next.is_none());
     let reply = ended.frame.control().expect("a refusal carries no answer and takes no release");
@@ -3820,9 +3819,4 @@ fn adapter_read_page_validates_clock_bounds_evidence() {
         ..page
     };
     assert!(data::read_page(&excessive_rate, 0, false).is_err());
-}
-
-#[cfg(test)]
-fn fixture_release() -> rtdb_trust::release::AnswerRelease {
-    rtdb_trust::principal::Principal::embedded_owner(&rtdb_budget::memory::MemoryBudget::new(1 << 20)).unwrap().configured_read("fixture").unwrap().into_answer_release()
 }

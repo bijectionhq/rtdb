@@ -1693,7 +1693,7 @@ rule CreateRecordsClass {
     -- A create names its class (data when unset), and the create-only birth binding records it in the name-binding register before the pool name binds the database.
     -- An ordinary Create records the authenticated creator and the request's explicit restricted audience in the same immutable birth binding as the class.
     -- Host pool selection reserves that same audience with the database id, and retry equality binds the audience.
-    -- A first Attach checks ownership of the preparation receipt and restricts its audience to members already admitted by the source.
+    -- Attach checks preparation ownership and requires the inherited audience and ceilings.
     -- First publication records the exact admitted audience with the new binding, and a different audience conflicts on retry.
     -- A fork remains hidden until first publication.
     -- Explicit Open publication requires separate authority, so it refuses on this provisioning surface.

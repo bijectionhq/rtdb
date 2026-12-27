@@ -1,15 +1,14 @@
 //! What a suite that has only `rtdb-sim` and `rtdb-client-api` can rely on.
-use std::{sync::Arc, time::Duration};
+use std::time::Duration;
 
 use rtdb_client_api::{
     Database, Decision, Feed, Follow, ReadAt, ReadPage, ReadRequest, Schema, SchemaError, Settlement, SubmitError, TableSchema,
-    archive::{Advance, ArchiveError, ArchiveHandle, ArchiveScope},
 };
 use rtdb_sim::{Call, CallEnd, DiskFaults, EffectKind, EffectTrace, FaultProfile, LinkFaults, PerMille, SimConfig, SimDatabase, SimError, SimHandle};
 use rtdb_typed_model::{
     filter::{Predicate, ValidSelect}, interest::{ChangeProjection, Selection},
     model::{ColumnDef, ColumnType, TableDef, TableName, Value}, query::{Answer, Projection, Query, Shape},
-    submit::{EraseUnits, Mutation, PutRow, Submit, Term},
+    submit::{Mutation, PutRow, Submit, Term},
 };
 use {rtdb_value::coord::{LogId, Version}, rtdb_domain::retry_identity::RetryIdentity};
 
@@ -162,6 +161,24 @@ async fn a_lost_answer_is_unknown_and_a_cut_link_applies_nothing() {
 }
 
 #[tokio::test]
+async fn changes_resume_from_a_read_cut_after_restart() {
+    let simulation = SimDatabase::open(SimConfig::new(64)).unwrap();
+    let database = simulation.handle();
+    submit(&database, 1, vec![define(), put(1, "a")]).await.unwrap();
+    let snapshot = database.read(&notes()).await.unwrap();
+    let written = submit(&database, 2, vec![put(2, "b")]).await.unwrap();
+    simulation.faults().crash();
+    simulation.faults().restart().unwrap();
+    let follow = Follow { selection: selection(), after: snapshot.cut.basis.version(), limit_commits: 1 };
+    let Feed::Page(page) = database.changes(&follow).await.unwrap() else { panic!("expected changes after the snapshot") };
+    assert_eq!(page.through.basis.version(), written);
+    assert_eq!(texts(&snapshot), ["a"]);
+    let mut after = texts(&database.read(&notes()).await.unwrap());
+    after.sort();
+    assert_eq!(after, ["a", "b"]);
+}
+
+#[tokio::test]
 async fn a_follower_hears_of_a_commit_and_of_a_crash() {
     let simulation = SimDatabase::open(SimConfig::new(9)).unwrap();
     let database = simulation.handle();
@@ -175,32 +192,6 @@ async fn a_follower_hears_of_a_commit_and_of_a_crash() {
     assert_eq!(page.through.basis.version(), written);
     let (told, ()) = tokio::join!(async { database.changes(&follow(written)).await }, async { simulation.faults().crash() });
     assert!(told.is_err());
-}
-
-#[tokio::test]
-async fn an_archive_is_followed_through_a_crash_and_an_erasure() {
-    let simulation = SimDatabase::open(SimConfig::new(11)).unwrap();
-    let (database, faults) = (simulation.handle(), simulation.faults());
-    submit(&database, 1, vec![define(), put(1, "a")]).await.unwrap();
-    let archive = ArchiveHandle::new(Arc::new(database.clone()));
-    let scope = ArchiveScope::of([(&table(), PLACE)]);
-    let (cursor, rows) = archive.snapshot(&scope, |copy| (copy.cursor, copy.rows.len())).await.unwrap();
-    assert_eq!(rows, 1);
-
-    faults.set_profile(with_link(LinkFaults { lost_answer: PerMille::ALWAYS, ..LinkFaults::default() }));
-    let mut delivered = false;
-    assert_eq!(archive.snapshot(&scope, |_| delivered = true).await, Err(ArchiveError::Unavailable));
-    assert!(!delivered);
-    faults.calm();
-
-    faults.crash();
-    faults.restart().unwrap();
-    let next = submit(&database, 2, vec![put(2, "b")]).await.unwrap();
-    let Advance::Changes { cursor, turns } = archive.advance(&cursor, None, |told| told).await.unwrap() else { panic!("changes") };
-    assert_eq!((cursor.version(), turns.len()), (next, 1));
-    let erase = Mutation::Erase(EraseUnits { units: [vec![1]].into(), permit: [1; 32], hold: None, requested_at: None });
-    submit(&database, 3, vec![erase]).await.unwrap();
-    assert!(matches!(archive.advance(&cursor, None, |told| told).await.unwrap(), Advance::Erased(units) if units.len() == 1));
 }
 
 #[tokio::test]

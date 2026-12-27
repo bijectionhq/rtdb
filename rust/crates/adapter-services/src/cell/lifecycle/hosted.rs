@@ -356,7 +356,6 @@ impl LifecycleApi {
 
     /// Refuses a fork, and the discard of one, to a grant that only copies and may not copy `parent`. Once disposal has deleted
     /// the records of `parent`, only a repeat of the caller's own order passes, as in [`Self::require_reach_or_own_order`].
-    /// A fresh Attach names no parent, so only Control asks for its parent.
     async fn require_copy_parent(
         &self, verb: Verb, capability: Option<&AdmittedCapability>, actor: Option<&TenantSelector>, parent: Db,
         key: &ReceiptKey, order: OwnOrder<'_>,
@@ -613,24 +612,10 @@ impl LifecycleApi {
                 }
             }
             Publication::Attach(req) => {
-                use crate::protocol::decode::cell::AttachAudience;
-                use rtdb_cell::lifecycle::placement::PlacedAttachAudience;
-                use rtdb_cell::lifecycle::copy_export::CopyExportProof;
-
                 Self::require_own_name(capability, req.name.as_ref()).map_err(before)?;
                 let reservation = req.fork_retry_key.receipt_key(caller.principal());
                 self.require_attach_parent(creator, capability, &req, &reservation).await?;
-                let audience = match req.audience {
-                    AttachAudience::Inherited(additional) => PlacedAttachAudience::Inherited {
-                        audience: audience(additional).map_err(|error| before(refusal(&error)))?, proof,
-                    },
-                    AttachAudience::Fresh { audience, consent } => {
-                        PlacedAttachAudience::Fresh { audience, proof: CopyExportProof {
-                            actor: proof.actor, subject_public_key: consent.subject_public_key, signed_chain: proof.signed_chain,
-                            signed_consent: consent.signed_statement,
-                        } }
-                    }
-                };
+                let audience = audience(req.audience).map_err(|error| before(refusal(&error)))?;
                 let request = rtdb_cell::lifecycle::placement::PlacedAttach {
                     child: req.child,
                     source: req.source,
@@ -638,6 +623,7 @@ impl LifecycleApi {
                     name: req.name,
                     reservation,
                     audience,
+                    proof,
                     ceilings: req.ceilings,
                 };
                 match self.placement.attach(request).await {

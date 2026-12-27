@@ -2,8 +2,6 @@
 //! A sequence counts decisions, including decisions that leave the cut unchanged.
 use std::io::{self, Write};
 
-use rtdb_derivation::frame::crc;
-pub use rtdb_derivation::frame::Stamp;
 use rtdb_value::codec::{CanonicalCodec, image};
 
 #[path = "durable/checkpoint/checkpoint_step.rs"]
@@ -14,7 +12,33 @@ mod stored;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod wal;
 
+/// The IEEE CRC-32 of `bytes` behind the bytes whose checksum is `seed`. The checksum of nothing is 0.
+#[allow(clippy::indexing_slicing, reason = "The low byte indexes a table of 256 entries.")]
+fn crc(seed: u32, bytes: &[u8]) -> u32 {
+    const TABLE: [u32; 256] = {
+        let mut table = [0; 256];
+        let mut index = 0;
+        while index < 256 {
+            let mut entry = index as u32;
+            let mut bit = 0;
+            while bit < 8 {
+                entry = if entry & 1 == 1 { (entry >> 1) ^ 0xedb8_8320 } else { entry >> 1 };
+                bit += 1;
+            }
+            table[index] = entry;
+            index += 1;
+        }
+        table
+    };
+    !bytes.iter().fold(!seed, |sum, byte| (sum >> 8) ^ TABLE[usize::from(sum as u8 ^ byte)])
+}
 
+/// A position in a chain of decisions, and the digest of the chain up to it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Stamp {
+    pub position: u64,
+    pub digest: [u8; 32],
+}
 
 fn invalid(message: &'static str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message)
@@ -28,7 +52,6 @@ macro_rules! require {
 
 mod checkpoint;
 pub mod transitions;
-pub mod derivation;
 pub mod decisions;
 pub use checkpoint::{AnswerEpoch, Installation, InstalledSession, ReceiptFailure, Rotation, RotationError};
 use checkpoint::{Opening, Restored};

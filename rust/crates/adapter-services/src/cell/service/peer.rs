@@ -67,7 +67,7 @@ impl PeerDirectory {
         let body = request.into_inner();
         let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
         let backend = self.0.directory(&admitted, body.writer_epoch)?;
-        self.0.released(run(&admitted, verbs::feed_position(&backend, body), RefusalEffect::NotApplied).await??)
+        self.0.response(run(&admitted, verbs::feed_position(&backend, body), RefusalEffect::NotApplied).await??)
     }
 
     /// One poll of the pool feed.
@@ -77,7 +77,7 @@ impl PeerDirectory {
         let body = request.into_inner();
         let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
         let backend = self.0.directory(&admitted, body.writer_epoch)?;
-        self.0.released(run(&admitted, verbs::pool_watch(&backend, body), RefusalEffect::NotApplied).await??)
+        self.0.response(run(&admitted, verbs::pool_watch(&backend, body), RefusalEffect::NotApplied).await??)
     }
 
     /// Where one database lives: its pool and route generation, from the cell's route register.
@@ -87,7 +87,7 @@ impl PeerDirectory {
         let body = request.into_inner();
         let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
         let backend = self.0.directory(&admitted, None)?;
-        self.0.released(run(&admitted, verbs::database_route(&backend, body), RefusalEffect::NotApplied).await??)
+        self.0.response(run(&admitted, verbs::database_route(&backend, body), RefusalEffect::NotApplied).await??)
     }
 
     /// One pool's route changes after an exclusive pool-local cursor, under Read on the cell.
@@ -97,7 +97,7 @@ impl PeerDirectory {
         let body = request.into_inner();
         let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
         let backend = self.0.directory(&admitted, None)?;
-        self.0.released(run(&admitted, verbs::route_changes(&backend, body), RefusalEffect::NotApplied).await??)
+        self.0.response(run(&admitted, verbs::route_changes(&backend, body), RefusalEffect::NotApplied).await??)
     }
 
     /// One page of routes in the selected pool, under Read on the cell.
@@ -107,7 +107,7 @@ impl PeerDirectory {
         let body = request.into_inner();
         let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
         let backend = self.0.directory(&admitted, None)?;
-        self.0.released(run(&admitted, verbs::route_snapshot(&backend, body), RefusalEffect::NotApplied).await??)
+        self.0.response(run(&admitted, verbs::route_snapshot(&backend, body), RefusalEffect::NotApplied).await??)
     }
 
     /// The serving pool's limits and headroom, under any capability of the cell; bound to no writer epoch.
@@ -126,7 +126,7 @@ mod tests {
 
     #[tokio::test]
     async fn every_directory_path_has_a_private_handler_and_mark_stays_on_its_own_session() {
-        let directory = CellService::new(Default::default(), None, rtdb_effects::system::monotonic(), rtdb_effects::system::wall()).peer_directory();
+        let directory = CellService::new(Default::default(), None, rtdb_effects::system::wall()).peer_directory();
         for path in peer_paths::DIRECTORY {
             assert!(rtdb_wire::pool_relay::ingress_only_path(path));
             assert_eq!(PeerDirectory::route(path), Some(Route::Ordinary));

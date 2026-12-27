@@ -13,7 +13,6 @@ use arrow_schema::{ArrowError, DataType, Field, Schema, TimeUnit as ArrowTime};
 use rtdb_auth::Right;
 use rtdb_history::lineage::RestoreMark;
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_database::delivery::DeliveryCutoff;
 use rtdb_adapter_feeds::feeds::{Reach, ChangeImages, ChangeKind, ChangeOrder, ChangePage, ChangeRow, Changes};
 use rtdb_session::{MaterializedDelivery, node_runtime::Database};
 use rtdb_value::{
@@ -47,7 +46,6 @@ struct OpenedChanges {
     deliver_rows: bool,
     delivery: MaterializedDelivery,
     headers: tonic::metadata::MetadataMap,
-    cutoff: Option<DeliveryCutoff>,
 }
 
 impl NativeService {
@@ -74,12 +72,12 @@ impl NativeService {
         let images = change.images;
         let (page, delivery) = admitted.changes(change, call.memory()).await.map_err(rtdb_wire::grpc::anomaly)?;
         self.check_attachment(call, database)?;
-        let initial = delivery.grant().await.map_err(rtdb_wire::grpc::anomaly)?;
-        let (headers, cutoff) = call
-            .delivery_headers(initial.transport_deadline(), true, Some(database.serving().placed().as_ref()))
+        delivery.grant().await.map_err(rtdb_wire::grpc::anomaly)?;
+        let headers = call
+            .delivery_headers(Some(database.serving().placed().as_ref()))
             .await
             .map_err(status::map_status)?;
-        Ok(OpenedChanges { page, images, deliver_rows, delivery, headers, cutoff })
+        Ok(OpenedChanges { page, images, deliver_rows, delivery, headers })
     }
 
     async fn applied_changes(
@@ -89,25 +87,24 @@ impl NativeService {
         request: proto::ChangesRequest,
     ) -> Result<Response<Output<proto::ChangesFrame>>, Status> {
         let observe_positions = request.observe_applied_positions;
-        let OpenedChanges { page, images, deliver_rows, delivery, headers, cutoff } =
+        let OpenedChanges { page, images, deliver_rows, delivery, headers } =
             self.open_changes(&call, &database, request).await?;
         let schema = change_schema(observe_positions);
         let service = self.clone();
         let memory = Arc::clone(call.memory());
         let stream: Output<proto::ChangesFrame> = Box::pin(async_stream::try_stream! {
             let through = page.through;
-            let handoff = || async {
-                let grant = delivery.grant().await.map_err(rtdb_wire::grpc::anomaly)?;
+            let check_page = || async {
+                delivery.grant().await.map_err(rtdb_wire::grpc::anomaly)?;
                 service.renew_caller(&call).await?;
-                let release = service.check_query_delivery(&call, &database)?;
-                call.handoff(grant, release, cutoff.clone()).map_err(status::map_status)
+                service.check_query_delivery(&call, &database)
             };
             let mut encoder = wire::Encoder::new(&schema, &memory).map_err(status::map_status)?;
             let schema_frame = changes_ipc(wire::schema_data(&schema, &memory).map_err(status::map_status)?, &memory)?;
-            handoff().await?;
+            check_page().await?;
             yield schema_frame;
             if let Some(mark) = page.restored {
-                handoff().await?;
+                check_page().await?;
                 yield restored_frame(through.database_id(), mark);
             }
             for group in page.groups {
@@ -116,12 +113,12 @@ impl NativeService {
                     let batch = change_batch(&row, group.cut, images, observe_positions, &schema, &memory)?;
                     for frame in encoder.batch(&batch, &memory).map_err(status::map_status)? {
                         let frame = changes_ipc(frame, &memory)?;
-                        handoff().await?;
+                        check_page().await?;
                         yield frame;
                     }
                 }
             }
-            handoff().await?;
+            check_page().await?;
             yield change_trailer(through, page.coverage.reach());
         });
         let mut response = Response::new(stream);

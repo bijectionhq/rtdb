@@ -15,7 +15,7 @@ mod verb_step;
 use hosted::{Acts, LifecycleApi};
 pub use reads::BoundLifecycleReads;
 pub use verb_step::Verb;
-use verb_step::{FreshCopy, Gate, copies_to_fresh_audience, gate, needed};
+use verb_step::{Gate, gate, needed};
 use crate::protocol::decode::admin::{DecodedDatabaseFork, DecodedDatabaseRestore};
 use crate::protocol::decode::cell::{drop_statement, DecodedAttach, DecodedCreate, DecodedDrop, DecodedFork, DecodedRestore, DecodedResume, DecodedSealTerminal, DecodedSuspend};
 
@@ -95,7 +95,7 @@ impl Request {
             Self::Publish(Publication::Create(_)) => Verb::Create,
             Self::Drop(_) => Verb::Drop,
             Self::Fork(_) | Self::DiscardFork(_) => self.fork_verb(),
-            Self::Publish(Publication::Attach(request)) => verb_step::attachment(matches!(&request.audience, crate::protocol::decode::cell::AttachAudience::Fresh { .. })),
+            Self::Publish(Publication::Attach(_)) => Verb::Attach,
             Self::Restore(_) => Verb::Restore,
             Self::SealTerminal(request) => verb_step::terminal(request.evidence.split_children.len()),
             Self::Suspend(_) | Self::Resume(_) => self.standing_verb(),
@@ -156,20 +156,6 @@ impl BoundLifecycle {
     async fn run(&self, request: Request) -> Ordered<Done> {
         let verb = request.verb();
         self.admit(verb).map_err(Refused::before_order)?;
-        if let Some(capability) = &self.capability {
-            // An inherited audience only narrows the one of the source, and the answer names no row, so `admit` is enough for it.
-            if matches!(verb, Verb::CopyAttach)
-                && !copies_to_fresh_audience(FreshCopy {
-                    reads: capability.rights().contains(rtdb_auth::Right::Read),
-                    every_row: capability.reader_scope() == rtdb_domain::scope::ScopeFilter::Unrestricted,
-                    // Control decides a birth-gated Export at the exact source birth.
-                    exports: capability.held_rights().contains(rtdb_auth::Right::Export),
-                    export_access: capability.access().is_some_and(rtdb_trust::access::Access::admits_copy_export),
-                })
-            {
-                return Err(Refused::before_order(Reason::Forbidden(Empty {})));
-            }
-        }
         self.api.dispatch(&self.caller, Some(&self.creator), self.capability.as_ref(), request).await
     }
 }

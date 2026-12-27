@@ -250,7 +250,7 @@ impl Node {
     /// Re-admits a retained statement's read for `principal`, into the release of one page of its answer.
     pub async fn admit_retained_statement(
         &self, read: &crate::StatementRead, principal: &Principal, cancellation: &CancellationToken,
-    ) -> Result<rtdb_trust::release::AnswerRelease> {
+    ) -> Result<()> {
         self.admit_retained_catalog(&read.0.catalog, principal, cancellation).await
     }
 

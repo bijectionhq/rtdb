@@ -15,25 +15,16 @@
 -- The embedded writer issues section continuations only at the selected database and position.
 -- Embedded and hosted readers compare the authenticated cursor cut to the independently selected cut before resuming the query.
 -- A projection retains the erasure units of all delivered images, including removed rows. Only an intersecting closure invalidates that population.
--- Transition observation is private to the custody owner.
--- The signed wire image binds one head and closure revision, including transferred and retired ledger coverage.
--- Every hosted answer carries the source writer and birth, even for reconciliation with no emitted images.
--- Except for a replacement verdict, its paired tip must name that same source.
--- A grant cannot combine captures after either component changes.
--- Pending erasure lookups refuse with ErasureBehind, grant no release and say nothing about collection.
--- Exceeding a transition capture or wire budget reports resource exhaustion. Malformed requests stay invalid.
+-- An unavailable erasure observation refuses the read.
 -- Baseline binds the sorted nonempty table and place selection, catalog, exact ancestry and carried unit dependencies.
 -- Resume opens that same selection against a single captured frontier and emits complete paired images at each retained position.
 -- A quiet position still advances the suffix and the catalog travels on change.
 -- Reconciliation returns only intersecting unit closures, including retired ledger entries.
 -- Collection permits reconciliation only with matching durable birth and never permits a fabricated suffix.
 -- Unknown coverage or absent required evidence refuses the observation.
--- The writer admits unrestricted protected read and export at the database birth and retains the delivery guard through handoff.
 -- A pool statement binds the database, epoch, selection, fresh challenge and entire answer before any client decodes it.
 -- Every authenticated transition answer binds the captured head, including when a requested prefix ends earlier.
 -- An admitted suffix covers every position from the exact predecessor through the selected target, with nondecreasing timestamps.
--- A publication source holds current authority through synchronous delivery.
--- A past signed fact cannot satisfy that hold and losing authority carries no evidence of collection.
 -- An embedded relational statement reads the frozen head under exactly its authorized places.
 -- A mounted relation resolves against the frozen catalog and requires visibility by place.
 -- Final ordering counts its permutation, current column and stable-sort scratch against the same operator budget.
@@ -468,7 +459,7 @@
 -- rtdb.sys.retained_footprint and rtdb.sys.table_storage_totals admit batches of database keys.
 -- rtdb.sys.restorable_floors and rtdb.sys.retained_floor take one database identity.
 -- All four directory tables check footprint authority before exposing any result.
--- Hosted and embedded Data serving share capture and plaintext delivery admission.
+-- Hosted and embedded Data serving recheck access and the captured erasure basis.
 -- The C cursor re-admits the producing session and held statement after preparing each schema or row batch, before assigning the C output.
 -- Losing the producing attachment before that claim withholds both cached schema and prepared row buffers.
 -- rtdb-typed-memory supplies MemoryDatabase's retained state and admitted reader scope to the shared typed paging and token evidence logic.
@@ -2175,23 +2166,19 @@ entity ReadIndexBatch {
 
 entity RelayedRead {
     -- Authenticated pool relays admit data reads under the original caller's credentials.
-    -- Before forwarding a bounded page, each relay spends a release from the server certificate on the connection that answered for the requested pool.
-    -- The serving process carries its keeper witness on the wire: the floor and ceiling of a keeper round it joined after its release check, and a deadline capped from that floor.
+    -- The responding connection authenticates the requested pool.
+    -- The serving process supplies the floor and ceiling of its keeper round with a deadline capped from the floor.
     -- The relay refuses a page or a join-order plan that lies at another cut than the read asks, below the cut that the writer certified for the read, or in another database than that cut.
     -- The relay judges that witness carried forward from its own clock sample taken before it sent the request (Logkeeper WitnessedTime.Relay), and forwards it unchanged.
     -- Even with zero transit delay, uncertainty spanning the entire remaining window prevents a NotYet verdict.
     -- The opening ceiling remains separate from this delivery deadline.
-    -- The same monotonic port must own the request, reply observation, release window and consuming transport.
-    -- The reply boot sample ends the inbound count and starts the outbound allowance.
-    -- Missing boot evidence or a replacement clock refuses delivery, even with numerically ordered samples.
-    -- The exclusive deadline is bounded by the carried witness, the peer credential on that witness and thirty seconds from the local sample.
-    -- A missing, ambiguous, malformed or past witness cannot release a page.
+    -- The relay checks the peer certificate against the witness and refuses missing, ambiguous or expired evidence.
+    -- This observation gives no deadline for a consumer's use of the answer.
     forwarded_page: Boolean
-    has_live_serving_deadline: Boolean
-    downstream_deadline_installed: Boolean
+    peer_witness_checked: Boolean
 
-    invariant ForwardedPagesStayWithinServingDeadline {
-        forwarded_page implies (has_live_serving_deadline and downstream_deadline_installed)
+    invariant ForwardedPagesRequirePeerWitness {
+        forwarded_page implies peer_witness_checked
     }
 }
 
@@ -2330,33 +2317,20 @@ entity FollowedRead {
     -- An already queued page has no socket effect at the deadline.
     -- A peer terminal seal consumes a host read authority bound to that operation before reading storage.
     -- Its read authority admits no staging, ordering or answer release and cannot pass to a sibling call or a delayed continuation.
-    -- Every answer page handed to a client transport, on any protocol, consumes one release minted for it from the caller's authority re-admitted for that page.
+    -- RTDB checks the caller's authority and erasure basis at the read boundary.
     -- A relay proves the serving member on the authenticated channel, including a placed same-pool read follower for a Read.
     -- A fresh connection must prove its own server before its replies can enter the client stream.
-    -- A page that reads several databases is released under each of their authorities, and its transport ends at the earliest of their windows.
-    -- A page whose authority no longer holds is refused before any of its bytes leave.
-    -- Flight SQL action replies carry no database answer and take no release.
-    -- A sealed page is released by the caller's authority re-confirmed after the read, and Place, which reads no row, takes no release.
-    -- A native page takes its release only while the attachment it was read from is still served here and no erase that followed the read reaches it, whether the caller reads all rows or the rows of its labels, on the database itself or on an exact replica.
-    -- Every successful Heads or ConfirmScopes entry contributes its release after confirmation, including any recovery coverage.
-    -- Seal history, restore chains, fork openings and serving scopes recheck the answering pool and the caller's authority over the database after observation.
-    -- Pending row dues, including restore results, spend the caller's current database release.
+    -- Each database contributing to a page requires current authority.
+    -- A native read also checks that the attachment still serves the captured basis.
+    -- Directory entries and sealed history recheck the answering pool and grant.
     -- Armed and fired deadline pages require current unrestricted Read in their pool and feed coverage of every disclosed birth, even when the selection yields no entries.
     -- Feed positions and pool polls require current Read over the selected intervals.
     -- A database route is released after confirming the destination under the caller's grant, and journal changes, cursor floors and snapshots require current whole-cell authority.
-    -- Every database watch event and every pool feed page carries its own release from observation through queuing to delivery, including each fragment of a split page.
-    -- A lapsed queued release ends the stream before the answer enters it.
-    -- Subscription acknowledgements, plain refusals, public grant roots and pool capacity carry no database answer.
-    -- RetainedFloor, RestorableFloors, RetainedFootprint and TableStorageTotals consume a whole-database ReadFootprint release minted after each observation.
+    -- Watch events and pool feed pages recheck authority before entering the queue.
+    -- RetainedFloor, RestorableFloors, RetainedFootprint and TableStorageTotals require whole-database ReadFootprint.
     -- A capability requires a current Permit on the exact birth in its pool, and a configured principal requires its current whole grant on the bound name.
-    -- A batch joins every answered entry's release, including unknown bounds and changed heads, and preserves refusal entries without giving them a release.
-    -- A refusal-only batch carries no answer and spends no release.
-    -- Each call's answers are fenced on its own stream: a lapsed answer ends only the stream that carried it, never the other calls of its connection.
-    -- A long-lived answer stream is released per stream: each page's frames enter their stream only until the earliest window of the page's release, and at most one answer window from it, lapses.
-    -- Each routed Changes frame carries its own exclusive deadline, inherited from its batch or one window for a control.
-    -- Each hop consumes a new relayed release for that frame and refuses a frame with no live deadline.
-    -- The final hop removes the deadline and a later batch may outlive an earlier batch's window.
-    -- A frame that entered its stream before its window lapsed may still reach the socket after it, bounded by the stream's send buffer and one encoded chunk.
+    -- A batch retains refusals alongside the entries whose checks passed.
+    -- A routed Changes batch carries the origin keeper witness for peer validation.
     -- A node relays the original request with one read index from the writer, bound to the exact database and cut.
     -- Only a same-pool member can relay a read index.
     -- min_cut is the least cut for at_least and the exact position for exact.
@@ -3086,7 +3060,7 @@ entity ReadWithVersions {
 -- This upper bound on the opening start is independent of the folded floor and is never reusable for a later opening.
 -- With a fleet observation, every cut-bearing `ReadPage` (including Genesis reads, ordinary committed reads with zero idle beacons, `ReadWithEpoch`, `StrictScan`, speculative reads, and reads of a sealed database) carries conservative X-7 `ClockBoundsEvidence` derived from `DatabaseLog::fleet_clock_bounds()` (`policy_floor ∪ observed_clock_bounds`), sealed by the pool's `PoolSigner` under `"rtdb.data.v1/clock-bounds/v1"` binding `(activation, cell, pool, database_id, cut_position, cut_time_micros, bounds)` on capability routes and left unsealed on configured-principal routes. Capability routes fail closed (`Unavailable`) if bounds or the pool signer are absent or invalid.
 -- A stateless analytical reader (`StatelessAnalyticalReader`) opens any retained cut directly from shared sealed storage (`UnitStore` + `rtdb-read-tiers`) under a dedicated analytical memory budget and isolated `BufferPool` cache budget, never contending with or evicting an OLTP writer's RAM budget.
--- On a `StatelessAnalytical` node with no pre-attached writer catalog, `StatelessAnalyticalPort` authorizes pool databases on demand and opens each read as a `CutView` through `CutViews` and `Node::admit_analytical_statement`, re-verifying birth identity and caller `AnswerRelease` on every delivered batch.
+-- On a `StatelessAnalytical` node with no pre-attached writer catalog, `StatelessAnalyticalPort` authorizes pool databases on demand and opens each read as a `CutView` through `CutViews` and `Node::admit_analytical_statement`, re-verifying birth identity and caller access on every delivered batch.
 -- Such a node runs only under an analytical reader certificate (`PoolRole::AnalyticalReader`), which starts nothing else and sends no cell act.
 -- It holds no writer tenure and no Logkeeper write seat, enforces the caller's explicit `ScopeFilter` and live lineage erasure mask on every read, refuses erasure-mask advancement with `rtdb/erased-since-basis`, and refuses every write or mutation with a typed refusal anomaly.
 -- Uniform 128-bit `IidRange` partitioning divides `[Iid::MIN, Iid::MAX]` into N exact disjoint contiguous slices whose union equals the full keyspace, pushes `iid_range` into `PartitionRead::confined` (intersected with any shard share) for row-independent stored base-table scans to prune disjoint files and pages at scan time, and falls back to deterministic batch slicing for non-base plans with zero duplication or loss.

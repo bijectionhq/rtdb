@@ -214,8 +214,7 @@ pub enum LifecycleRequest {
         placement: Pool,
         reservation_receipt: ReceiptKey,
         audience: rtdb_domain::tenant::TenantSelectors,
-        /// The extensions this Attach declares: a fresh audience carries only these; inherited history keeps its
-        /// source's, which a declaration never widens.
+        /// A declaration cannot widen the source's ceilings.
         ceilings: rtdb_domain::tenant::ExplicitCeilings,
     },
     DiscardFork {

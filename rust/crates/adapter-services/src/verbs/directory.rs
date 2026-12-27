@@ -77,7 +77,7 @@ pub(super) async fn release_scope(
         Outcome::Scope(scope) => {
             let database = rtdb_value::coord::DatabaseId::from_slice(&reply.database_id).ok_or_else(invalid)?;
             match backend.release_scope(database, scope).await {
-                Ok(release) => Ok(UnaryAnswer::cleared(Cleared::unerasable(reply, NoErasable::Directory), release)),
+                Ok(()) => Ok(UnaryAnswer::cleared(Cleared::unerasable(reply, NoErasable::Directory))),
                 Err(reason) => Ok(UnaryAnswer::refused(refused_scope(reply.database_id, verb, reason))),
             }
         }

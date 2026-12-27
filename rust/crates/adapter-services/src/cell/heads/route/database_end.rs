@@ -3,7 +3,6 @@
 use bytes::Bytes;
 use rtdb_reclaim_ledger::collection::{LostCut, PinsLost};
 use rtdb_adapter_api::evidence::database_end::{EndStatedByPool, SharedCut, StatedCause, birth_key_digest, sign_database_end};
-use rtdb_auth::AnswerRelease;
 use rtdb_cell::head_access::ended::{END_DISAGREES_TOTAL, EndAnswer, StatedEnd};
 use rtdb_cell_registers::{errors::TERMINAL_EVIDENCE_UNSETTLED, records::DatabaseEnd};
 use rtdb_trust::authorization::DirectoryRead;
@@ -33,7 +32,7 @@ fn wire_cut(cut: LostCut) -> proto::LostCut {
 impl BoundHeads {
     /// What this pool states of how the database ended, as a signed envelope, and `None` while it lives. A capability hears
     /// it where a route question would tell it the end. A node that cannot report a contradiction signs nothing.
-    pub(crate) async fn database_end(&self, asked: DecodedDatabaseEnd) -> Reply<(Option<SignedEnd>, AnswerRelease)> {
+    pub(crate) async fn database_end(&self, asked: DecodedDatabaseEnd) -> Reply<Option<SignedEnd>> {
         let DecodedDatabaseEnd { database, birth_key, challenge } = asked;
         let access = &self.heads.access;
         let capability = self.principal.capability().ok_or(Reason::Unauthorized(Default::default()))?;
@@ -85,7 +84,7 @@ impl BoundHeads {
         };
         let pool = rtdb_domain::names::PoolName::try_from(pool.as_str().to_owned())
             .map_err(|_| Reason::Unauthorized(Default::default()))?;
-        let release = watch.release_directory(&self.heads, self.renewed().await?, DirectoryRead::Route { pool: &pool, id: database.0, birth_key: &birth_key })?;
-        Ok((end, release))
+        watch.release_directory(&self.heads, self.renewed().await?, DirectoryRead::Route { pool: &pool, id: database.0, birth_key: &birth_key })?;
+        Ok(end)
     }
 }

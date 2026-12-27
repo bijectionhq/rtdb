@@ -12,7 +12,6 @@ use rtdb_trust::principal::Principal;
 use rtdb_trust::{
     authorization::{Authorized, DatabaseTarget},
     capability::LabelCoverage,
-    release::AnswerRelease,
     rights::{Right, RightSet, WritePath, WriteUse},
 };
 use rtdb_attachment::access::AttachmentAccess;
@@ -38,21 +37,19 @@ mod authority;
 pub(crate) use authority::DatabaseAdmission;
 
 impl DatabaseAdmission {
-    /// The release of one answer page of `database`, given only while that attachment is the current one of its name.
-    /// Every page that this node reads from its own databases is released here.
-    pub(crate) fn release_page(self, principal: &Principal, database: &Arc<Database>, node: &Node) -> Result<AnswerRelease> {
-        node.catalog().with_current_attachment(database, || self.into_answer_release(principal, database.name(), node))
+    /// Check that the attachment and the caller's authority are still current.
+    pub(crate) fn release_page(self, principal: &Principal, database: &Arc<Database>, node: &Node) -> Result<()> {
+        node.catalog().with_current_attachment(database, || self.check_access(principal, database.name(), node))
     }
 
-    /// Consumes `principal`'s current Read admission of `database` into the release of one answer page: a capability
-    /// permit bounded by its own window from `node`'s clocks, or the configured account's current grant.
-    fn into_answer_release(self, principal: &Principal, database: &str, node: &Node) -> Result<AnswerRelease> {
+    /// Check the exact capability or the configured account's current grant.
+    fn check_access(self, principal: &Principal, database: &str, node: &Node) -> Result<()> {
         match self {
             Self::Capability(permit) => {
                 let capability = principal.capability().ok_or_else(catalog_not_admitted)?;
-                permit.into_answer_release(capability, node.monotonic().now(), WallTime::from_micros(node.now().0))
+                permit.check_page(capability, node.monotonic().now(), WallTime::from_micros(node.now().0))
             }
-            Self::Configured(_) => Ok(principal.configured_read(database)?.into_answer_release()),
+            Self::Configured(_) => principal.configured_read(database).map(drop),
         }
     }
 }
@@ -71,8 +68,8 @@ impl ReplicaAdmission<'_> {
     }
 
     /// Consumes this admission into the release of one answer page.
-    pub fn into_answer_release(self) -> Result<AnswerRelease> {
-        self.authority.into_answer_release(self.principal, self.database, self.node)
+    pub fn check_page(self) -> Result<()> {
+        self.authority.check_access(self.principal, self.database, self.node)
     }
 }
 
@@ -278,7 +275,7 @@ impl Admitted<'_> {
     }
 
     /// Consumes this admission, still attached and advanced now, into the release of one query or change page.
-    pub fn into_answer_release(self) -> Result<AnswerRelease> {
+    pub fn check_page(self) -> Result<()> {
         let ports = &self.ports;
         self.current_authority()?.release_page(ports.principal, ports.database, ports.node)
     }

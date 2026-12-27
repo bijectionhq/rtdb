@@ -10,7 +10,6 @@ use crate::{
     CellName, CellTrustAnchors, Credentials, PoolName,
     answers::{from_database, invalid, malformed},
     api::{Anomaly, CommitProof, DatabaseId, Timestamp, Version},
-    grants::Signer,
 };
 
 mod encode;
@@ -102,7 +101,6 @@ pub struct Fork {
 pub enum Publication<'a> {
     Preparer,
     Restricted(&'a Audience),
-    Fresh(&'a Audience, &'a dyn Signer),
 }
 
 pub enum Cause {

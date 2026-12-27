@@ -14,7 +14,6 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_plan::TableBinding;
 use rtdb_query_operators::{expression_execution::ExpressionContext, spill::{SpillFile, SpillReader, SpillRegion}};
-use rtdb_delivery::delivery::{PlaintextDelivery, PlaintextView};
 use rtdb_domain::region_answer::RegionServed;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
@@ -253,27 +252,21 @@ pub enum Unguarded {
 
 #[derive(Clone)]
 struct QueryDelivery {
-    plaintext: Arc<PlaintextView>,
     guard: DeliveryGuard,
     held: Arc<HeldJudgement>,
 }
 
 impl QueryDelivery {
-    async fn grant(
+    async fn check(
         &self, cancellation: &CancellationToken, owner: &CancellationToken,
-    ) -> Result<PlaintextDelivery> {
+    ) -> Result<()> {
         check_cancellation(cancellation, owner)?;
-        let mut grant = owner.run_until_cancelled(cancellation.run_until_cancelled(self.plaintext.grant()))
-            .await.flatten().ok_or_else(cancelled)??;
         if let DeliveryGuard::Judged(guard) = &self.guard {
             let began = self.held.begins();
-            let region = owner.run_until_cancelled(guard.check(cancellation)).await.ok_or_else(cancelled)??;
+            owner.run_until_cancelled(cancellation.run_until_cancelled(guard.check(cancellation))).await.flatten().ok_or_else(cancelled)??;
             self.held.served(began);
-            grant = grant.judged(region);
         }
-        check_cancellation(cancellation, owner)?;
-        grant.check()?;
-        Ok(grant)
+        check_cancellation(cancellation, owner)
     }
 
     /// Runs `work`, which holds rows of the read, while the guard keeps serving the read.
@@ -298,8 +291,8 @@ impl MaterializedDelivery {
     /// What judges the grants of this result.
     pub fn guard(&self) -> &DeliveryGuard { &self.delivery.guard }
 
-    pub async fn grant(&self) -> Result<PlaintextDelivery> {
-        self.delivery.grant(&self.cancellation, &self.owner_cancellation).await
+    pub async fn check(&self) -> Result<()> {
+        self.delivery.check(&self.cancellation, &self.owner_cancellation).await
     }
 }
 
@@ -343,8 +336,7 @@ impl QueryContext {
         let monotonic = host.monotonic.clone().unwrap_or_else(|| Arc::clone(catalog.monotonic()));
         let spill = Arc::new(SpillRegion::new(Arc::clone(&monotonic), options.spill_limit_bytes)?);
         let held = Arc::new(HeldJudgement::new(Arc::clone(&monotonic)));
-        let plaintext = PlaintextView::new(Arc::clone(&memory), monotonic, host.wall.clone());
-        let delivery = QueryDelivery { plaintext, guard: delivery_guard, held };
+        let delivery = QueryDelivery { guard: delivery_guard, held };
         let Observation { observer, tracer, parent, application_name, cpu } = observation;
         let mut tracing = QueryTracing { observer, tracer, parent, application_name: None };
         if context_step::should_reserve_application_name(tracing.query_tracer().is_some(), application_name.is_some()) {
@@ -444,7 +436,7 @@ impl QueryContext {
         let work = Box::pin(work);
         let _source = self.enter_reading()?;
         let answer = self.read_while_served(work).await?;
-        self.grant_delivery().await?;
+        self.check_guard().await?;
         Ok(answer)
     }
 
@@ -527,16 +519,13 @@ impl QueryContext {
         })
     }
 
-    pub async fn delivery_grant(self: &Arc<Self>) -> Result<PlaintextDelivery> {
-        let view = self.catalog.held_view();
-        let active_ctx = rtdb_unit_store::ReadContext::foreground().with_held_view(view.clone());
-        let _read_guard = self.read_ctx.enter(active_ctx);
-        let grant = self.grant_delivery().await?;
-        Ok(grant.holding(view, None))
+    pub async fn check_delivery(self: &Arc<Self>) -> Result<()> {
+        let _source = self.enter_reading()?;
+        self.check_guard().await
     }
 
-    async fn grant_delivery(&self) -> Result<PlaintextDelivery> {
-        self.delivery.grant(&self.cancellation, &self.owner_cancellation).await
+    async fn check_guard(&self) -> Result<()> {
+        self.delivery.check(&self.cancellation, &self.owner_cancellation).await
     }
 
     /// When an idle transport must judge the read it holds again ([`Self::judge_held`]).
@@ -647,7 +636,7 @@ fn outer_bindings_past_addressable_memory_are_a_program_limit() {
 
 #[cfg(test)]
 #[tokio::test]
-async fn a_lazy_grant_keeps_the_files_of_the_read_and_a_materialized_one_lets_them_go() -> Result<()> {
+async fn a_materialized_result_rechecks_its_guard_without_pinning_the_source_files() -> Result<()> {
     use rtdb_catalog::{TableCatalog, TrieCatalog};
     use rtdb_fold_persisted::live::LiveIndex;
 
@@ -669,12 +658,11 @@ async fn a_lazy_grant_keeps_the_files_of_the_read_and_a_materialized_one_lets_th
         Ok(vec![1, 2])
     }).await;
     assert!(matches!(partial, Err(error) if error.code == cancelled().code));
-    let lazy = context.delivery_grant().await?;
-    let (_, delivery) = context.materialize(async { Ok(()) }).await?;
+    context.check_delivery().await?;
     assert!(source.upgrade().is_some());
-    drop(lazy);
+    let (_, delivery) = context.materialize(async { Ok(()) }).await?;
     assert!(source.upgrade().is_none());
-    drop(delivery.grant().await?);
+    delivery.check().await?;
     Ok(())
 }
 

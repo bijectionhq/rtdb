@@ -598,8 +598,6 @@ impl Runner for Adapter {
             fork_retry_key: key,
             name: Some(name.clone()),
             audience: None,
-            fresh_audience: None,
-            fresh_publication_consent: None,
         };
         let request = self.request(cell::AssignmentRequest { order: Some(Order::Attach(attach)) });
         let reply = self.admin.apply_assignment(request).await?.into_inner();

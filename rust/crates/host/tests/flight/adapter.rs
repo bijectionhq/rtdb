@@ -2808,44 +2808,6 @@ use rtdb_adapter_services::data::service::DataRoutes;
     }
 }
 
-#[tokio::test]
-async fn every_data_rpc_refuses_a_request_without_an_egress_fence() {
-    use rtdb_adapter_services::data::service::DataService;
-    use tonic::{body::Body, server::NamedService};
-    use tower::Service;
-
-    let running = Running::start(None, FlightTransport::default()).await;
-    let service = DataService::new(running.node.serving_catalog(), running.node.monotonic(), Arc::clone(running.node.clock()), DataRoutes::Catalog, None, std::time::Duration::from_secs(300));
-    unfenced(service.family(), include_str!("../../../../proto/rtdb.peer.family.v1.proto")).await;
-    unfenced(service, include_str!("../../../../proto/rtdb.data.v1.proto")).await;
-    running.stop().await;
-
-    async fn unfenced<S>(mut service: S, contract: &str)
-    where
-        S: Service<http::Request<Body>, Response = http::Response<Body>, Error = std::convert::Infallible> + NamedService,
-    {
-        let methods: Vec<_> = contract.lines()
-            .filter_map(|line| line.trim_start().strip_prefix("rpc "))
-            .map(|rpc| rpc.split_once('(').unwrap().0)
-            .collect();
-        assert!(!methods.is_empty());
-        for method in methods {
-            let request = http::Request::builder()
-                .uri(format!("/{}/{method}", S::NAME))
-                .body(Body::empty())
-                .unwrap();
-            let response = service.call(request).await.unwrap();
-            let status = tonic::Status::from_header_map(response.headers()).unwrap();
-            assert_eq!(status.code(), tonic::Code::PermissionDenied, "{method}");
-            let failure = rtdb_wire::grpc::decode_status_anomaly(&status).unwrap();
-            let keyed = method == "Submit";
-            let expected = if keyed { rtdb_value::error::OutcomeEffect::MayHaveApplied } else { rtdb_value::error::OutcomeEffect::NotApplied };
-            assert_eq!(failure.effect(), expected, "{method}");
-            assert_eq!(failure.message.as_deref(), Some("The request has no answer-egress fence"));
-        }
-    }
-}
-
 #[path = "strict_scan.rs"]
 mod strict_scan;
 

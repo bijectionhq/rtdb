@@ -443,8 +443,6 @@ async fn hosted_create_requires_cell_wide_recover_and_the_chain_creator_can_read
         fork_retry_key: fork_retry_key.into(),
         name: None,
         audience: None,
-        fresh_audience: None,
-        fresh_publication_consent: None,
     };
     let Some(Answer::Attached(reply)) = client.apply_assignment(with_chain(assign(Order::Attach(attach.clone())), &shape)).await.unwrap().into_inner().result
         else { panic!("expected attach outcome") };
@@ -452,23 +450,10 @@ async fn hosted_create_requires_cell_wide_recover_and_the_chain_creator_can_read
         if matches!(refusal.reason, Some(Reason::Forbidden(_)))));
     let publish_access = Access::from_bits(Access::READ.bits() | Access::SHAPE.bits()).unwrap();
     let publish = assignment_chain(&signer, holder, Coverage::Cell, rights, publish_access, now);
-    let Some(Answer::Attached(reply)) = client.apply_assignment(with_chain(assign(Order::Attach(attach.clone())), &publish)).await.unwrap().into_inner().result
+    let Some(Answer::Attached(reply)) = client.apply_assignment(with_chain(assign(Order::Attach(attach)), &publish)).await.unwrap().into_inner().result
         else { panic!("expected attach outcome") };
     assert!(matches!(reply.outcome, Some(proto::attach_reply::Outcome::Refusal(refusal))
         if matches!(refusal.reason, Some(Reason::ForkReservationMissing(_)))));
-    let mut fresh = attach;
-    fresh.fresh_audience = Some(proto::CapabilityAudience {
-        keys: vec![proto::AdmittedKey {
-            key: Some(proto::CapabilityKey { cell: "cell".into(), key_digest: vec![1; 32].into() }), erase: false, export: false,
-        }],
-    });
-    fresh.fresh_publication_consent = Some(proto::CopyPublicationConsent {
-        subject_public_key: Vec::new().into(), signed_statement: Vec::new().into(),
-    });
-    let Some(Answer::Attached(reply)) = client.apply_assignment(with_chain(assign(Order::Attach(fresh)), &publish)).await.unwrap().into_inner().result
-        else { panic!("expected attach outcome") };
-    assert!(matches!(reply.outcome, Some(proto::attach_reply::Outcome::Refusal(refusal))
-        if matches!(refusal.reason, Some(Reason::Forbidden(_)))));
     let successor = proto::SealTerminalRequest {
         database_id: create.database_id.clone(),
         retry_key: create.retry_key.clone(),

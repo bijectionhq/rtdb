@@ -425,14 +425,13 @@ impl CursorHandle {
         let token = self.token.clone();
         let session = Arc::clone(&self.session);
         let cursor = Arc::clone(self);
-        let grant = self.region.run(move || async move {
+        self.region.run(move || async move {
             token.run_until_cancelled(async {
-                session.session().await?.grant_retained_delivery(&read, &token).await
+                session.session().await?.check_retained_delivery(&read, &token).await
             }).await.ok_or_else(|| cursor.ended())?
         })?;
         if self.token.is_cancelled() { return Err(self.ended()); }
         let mut state = self.state.lock();
-        grant.check()?;
         Ok(accept(state.as_mut().map_err(|ended| ended.clone())?))
     }
 

@@ -50,7 +50,6 @@ rtdb-served.workspace = true
 rtdb-adapter-feeds.workspace = true
 rtdb-cell-records.workspace = true
 rtdb-seal-history.workspace = true
-rtdb-delivery.workspace = true
 rtdb-buggify.workspace = true
 rtdb-cell-bridge.workspace = true
 rtdb-attachment.workspace = true

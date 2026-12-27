@@ -34,20 +34,20 @@ pub(crate) fn ends_in_order(ended: bool, inner: Option<bool>) -> bool {
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Unread {
     Polling,
-    CheckEgress,
+    WithinLimit,
     Release,
 }
 
-/// A pending poll has no idle interval. At the limit the body goes even if the grant is live.
+/// A pending poll has no idle interval.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Polling <==> elapsed is None,
-    out is CheckEgress <==> elapsed is Some && elapsed->0 < limit,
+    out is WithinLimit <==> elapsed is Some && elapsed->0 < limit,
     out is Release <==> elapsed is Some && elapsed->0 >= limit,
 ))]
 pub(super) fn unread(elapsed: Option<u128>, limit: u128) -> Unread {
     match elapsed {
         None => Unread::Polling,
-        Some(ns) if ns < limit => Unread::CheckEgress,
+        Some(ns) if ns < limit => Unread::WithinLimit,
         Some(_) => Unread::Release,
     }
 }
@@ -56,7 +56,7 @@ pub(super) fn unread(elapsed: Option<u128>, limit: u128) -> Unread {
 #[test]
 fn the_idle_limit_includes_its_boundary_but_never_a_pending_poll() {
     assert_eq!(unread(None, 0), Unread::Polling);
-    assert_eq!(unread(Some(29), 30), Unread::CheckEgress);
+    assert_eq!(unread(Some(29), 30), Unread::WithinLimit);
     assert_eq!(unread(Some(30), 30), Unread::Release);
     assert_eq!(unread(Some(31), 30), Unread::Release);
 }

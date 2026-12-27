@@ -4,7 +4,6 @@ mod change_feed_step;
 
 use std::sync::Arc;
 
-use rtdb_auth::AnswerRelease;
 use logkeeper_effects::WallTime;
 use rtdb_database::delivery::cleared::Cleared;
 use rtdb_typed_engine::read::ReadReport;
@@ -75,11 +74,9 @@ impl<A> Clone for FeedRead<'_, A> {
 
 impl<A> Copy for FeedRead<'_, A> {}
 
-/// A live feed's page read: the page or restore marker its interests read, with the joint release every live interest's
-/// own authority minted for it after its snapshot, and the closure check it passed after its read; or the live interests whose own authority no longer held before the
-/// read or after its snapshot, each with the refusal its check met, in which case nothing of the read is delivered.
+/// A page checked after the snapshot, or the interests whose authority lapsed.
 pub enum FeedPage {
-    Read(Cleared<RowChangeResponse>, WitnessAdvances, AnswerRelease),
+    Read(Cleared<RowChangeResponse>, WitnessAdvances),
     /// No new owner cut is yet certified. Keep the cursor and poll again on an advance.
     Waiting,
     Lapsed(Vec<(InterestId, proto::Refusal)>),
@@ -111,15 +108,14 @@ pub fn changes_read_refusal(
     refusal
 }
 
-/// One step of a change feed's stream: a control reply, which carries no row, cut or witness state, or the replies one
-/// page or floor observation produced, released together by the joint release its interests' authorities minted for that read.
+/// A control reply or a batch from one checked page or floor observation.
 pub enum FeedFrame {
     Control(proto::ChangesReply),
-    Released(Cleared<Vec<proto::ChangesReply>>, AnswerRelease),
+    Released(Cleared<Vec<proto::ChangesReply>>),
 }
 
 impl FeedFrame {
-    /// The reply as the stream would carry it, when it needs no release.
+    /// A control reply contains no database answer.
     pub fn control(&self) -> Option<&proto::ChangesReply> {
         change_feed_step::control_reply(match self {
             Self::Control(reply) => change_feed_step::Frame::Control(reply),
@@ -128,8 +124,7 @@ impl FeedFrame {
     }
 }
 
-/// Whether `reply` carries rows, a cut, floor evidence or witness state read under the interests' authorities, which only a release
-/// lets into the feed's stream.
+/// Whether the reply needs the page's authority and closure checks.
 pub fn answers(reply: &proto::ChangesReply) -> bool {
     use change_feed_step::Event;
     use proto::changes_reply::Outcome;
@@ -215,9 +210,9 @@ pub trait ChangeFeedPort: Send + Sync + 'static {
     async fn floors(&self) -> Outcome<Option<proto::RestorableFloors>>;
 
     /// Seals `floors` for the live interests whose own authority admits a `RestorableFloors` read of the database, and
-    /// answers their ids, ascending, with their joint release: an advance is delivered under each interest's own authority, never the opener's.
+    /// answers their ids in ascending order under each interest's own authority.
     /// No interest admitting, it answers none and leaves `floors` unsealed.
-    async fn floors_for(&self, floors: &mut proto::RestorableFloors, interests: &InterestIndex<Self::Authority>) -> Option<(Vec<InterestId>, AnswerRelease)>;
+    async fn floors_for(&self, floors: &mut proto::RestorableFloors, interests: &InterestIndex<Self::Authority>) -> Option<Vec<InterestId>>;
 
     /// The current unsealed retained floor, if the listener serves directory reads.
     async fn retained_floor(&self) -> Outcome<Option<proto::RetainedFloor>>;
@@ -225,11 +220,11 @@ pub trait ChangeFeedPort: Send + Sync + 'static {
     /// Waits for the durable collected-before position to exceed `observed`.
     async fn retained_floor_advanced(&self, observed: u64) -> Outcome<proto::RetainedFloor>;
 
-    /// Seals and returns the ids and joint release of the interests admitting this retained-floor observation.
+    /// Seals a retained-floor observation for the interests that admit it.
     /// A registration catch-up is delivered only to `registered`.
     async fn retained_floor_for(
         &self, retained: &mut proto::RetainedFloor, interests: &InterestIndex<Self::Authority>, registered: Option<InterestId>,
-    ) -> Option<(Vec<InterestId>, AnswerRelease)>;
+    ) -> Option<Vec<InterestId>>;
 }
 
 #[cfg(test)]

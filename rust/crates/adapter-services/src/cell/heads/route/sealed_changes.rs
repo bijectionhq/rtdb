@@ -1,5 +1,4 @@
 use rtdb_adapter_api::evidence::edep;
-use rtdb_auth::{AnswerRelease, ConfiguredRead};
 use rtdb_domain::scope::ScopeFilter;
 use rtdb_cell::head_access::{ArchiveOwnerCertificate, ArchiveOwnerCut, OwnerArchive, SealedChangesError, SealedDatabase};
 use rtdb_adapter_feeds::feeds::{AdapterChanges, AdapterChangesRequest, FeedDefinition, LineClock, applied_position, end_below_floor, read_adapter_changes_from_floor, read_adapter_owner_changes,
@@ -52,13 +51,13 @@ impl BoundHeads {
     /// Mints the release of one sealed page of `id` under the caller's current authority, once the page's own post-read
     /// checks hold: a capability's Read permit at the current root observation, or a configured account's current
     /// grant on the database's published name.
-    pub(super) async fn sealed_read_release(&self, id: uuid::Uuid) -> Reply<AnswerRelease> {
+    pub(super) async fn sealed_read_release(&self, id: uuid::Uuid) -> Reply<()> {
         if self.principal.capability().is_some() {
             let watch = self.heads.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
             return watch.release_sealed_page(&self.heads, &self.principal, id, Duration::ZERO).await.map_err(|error| refusal(&error));
         }
         let (_, _, name) = self.configured_sealed_binding(id).await?;
-        self.renewed().await?.principal().configured_read(&name).map(ConfiguredRead::into_answer_release).map_err(|error| refusal(&error))
+        self.renewed().await?.principal().configured_read(&name).map(drop).map_err(|error| refusal(&error))
     }
 
     /// The proof of the audience, the pool and the published name of the sealed database `id` that the configured caller may read.
@@ -72,7 +71,7 @@ impl BoundHeads {
 
     pub(super) async fn sealed_changes_read(
         &self, decoded: DecodedSealedChanges,
-    ) -> Reply<(Cleared<SealedChangeResponse>, InterestIndex, AnswerRelease)> {
+    ) -> Reply<(Cleared<SealedChangeResponse>, InterestIndex)> {
         let request = decoded.range;
         let database = request.database;
         let id = uuid::Uuid::from_bytes(database.0);
@@ -81,8 +80,8 @@ impl BoundHeads {
         let (mut interests, indexed) = decoded.interests.admit(scope.clone());
         let reader = self.heads.sealed_changes_reader.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
         if let Some(owner) = decoded.owner_scope {
-            let (page, release) = self.sealed_owner_changes(reader, request, (admitted, &pool), &scope, &interests, owner, &decoded.work).await?;
-            return Ok((page, interests, release));
+            let page = self.sealed_owner_changes(reader, request, (admitted, &pool), &scope, &interests, owner, &decoded.work).await?;
+            return Ok((page, interests));
         }
         let sealed = self.heads.access.open_sealed_changes(reader, &pool, admitted).await.map_err(sealed_error())?;
         let terminal = sealed.terminal();
@@ -183,15 +182,15 @@ impl BoundHeads {
         let response = sealed.clear_family(&decoded.work, response).await.map_err(|error| refusal(&error))?;
         self.heads.access.confirm_sealed_hold(reader, &pool, admitted).await.map_err(sealed_error())?;
         self.confirm_reader(id, admitted, &pool, &scope).await?;
-        let release = self.sealed_read_release(id).await?;
-        Ok((response, interests, release))
+        self.sealed_read_release(id).await?;
+        Ok((response, interests))
     }
 
     async fn sealed_owner_changes(
         &self, reader: &SealedChangesReader, request: crate::protocol::decode::data::SealedChangeRange, (admitted, pool): (AdmittedDatabase, &str),
         scope: &ScopeFilter, interests: &InterestIndex, owner: crate::protocol::decode::data::DecodedOwnerScope,
         report: &rtdb_typed_engine::read::ReadReport,
-    ) -> Reply<(Cleared<SealedChangeResponse>, AnswerRelease)> {
+    ) -> Reply<Cleared<SealedChangeResponse>> {
         if !range_step::reads_owner(stands_without_epoch(self.writer_epoch), interests.tables().eq(std::iter::once(&owner.table))) {
             return Err(Reason::InvalidRequest(Default::default()));
         }
@@ -223,8 +222,8 @@ impl BoundHeads {
             self.heads.access.confirm_sealed_hold(reader, pool, admitted).await.map_err(sealed_error())?;
         }
         self.confirm_reader(id, admitted, pool, scope).await?;
-        let release = self.sealed_read_release(id).await?;
-        Ok((response, release))
+        self.sealed_read_release(id).await?;
+        Ok(response)
     }
 
 }

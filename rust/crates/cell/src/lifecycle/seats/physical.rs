@@ -187,7 +187,7 @@ impl Seats {
         let root = maintenance.retained_root(None).await?;
         let (_, after, retained, _) = self.simulated_physical(scope).await?;
         if (before, slots, after, retained) != (2, 4, 1, 4) {
-            return Err(Anomaly::from_code(rtdb_delivery::errors::ANSWER_EGRESS,
+            return Err(Anomaly::from_code(crate::errors::UNEXPECTED_PAGE,
                 format!("Expected two blocks packed into one while holding the page, got {before}/{slots} then {after}/{retained}")));
         }
         let newer = self.capture_instants(&seat, id).await?;
@@ -302,7 +302,7 @@ impl Seats {
             &ScopeFilter::Unrestricted, &cancel, false).await?;
         Ok(async move {
             let _grant = delivery.grant(&cancel).await?;
-            let incomplete = || Anomaly::from_code(rtdb_delivery::errors::ANSWER_EGRESS,
+            let incomplete = || Anomaly::from_code(crate::errors::UNEXPECTED_PAGE,
                 "Expected one complete committed instant page for the simulation series");
             let [TypedAnswer { answer: Answer::Rows { rows, resume: None }, .. }] = page.answers.as_slice() else {
                 return Err(incomplete());

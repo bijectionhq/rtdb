@@ -7,13 +7,7 @@ use rtdb_value::error::Result;
 use tokio_util::sync::CancellationToken;
 
 use rtdb_domain::region_answer::RegionServed;
-use rtdb_domain::relay::relay_witness::RelayWitness;
-use super::DeliveryGrant;
 use crate::delivery::adapter::AdapterReadDelivery;
-
-#[path = "cleared_step.rs"]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod cleared_step;
 
 /// A computed answer together with the view it was read from. Only [`Self::clear`] turns it into something a transport
 /// takes, so a value cannot be paired with the check of another read.
@@ -34,11 +28,9 @@ impl<T> Answer<T> {
         Ok(Answer { value: render(self.value)?, delivery: self.delivery })
     }
 
-    /// Rechecks the closure of the view the answer was read from and takes the custody its delivery needs.
     pub async fn clear(self, cancellation: &CancellationToken) -> Result<Cleared<T>> {
-        let grant = self.delivery.grant(cancellation).await?.into_transport();
-        let (value, grants) = cleared_step::clear(self.value, grant);
-        Ok(Cleared { value, grants })
+        let region = self.delivery.grant(cancellation).await?;
+        Ok(Cleared::checked(self.value, region))
     }
 }
 
@@ -70,15 +62,13 @@ pub enum Judged {
     StandingRows,
 }
 
-/// A value whose closure check has passed, with the custody that check left, or a value no erase can reach.
+/// A value whose closure check has passed, or a value no erase can reach.
 ///
 /// A closure check reads this cell's ledgers, and a cell that another region replaced learns of no later erase. So every
-/// constructor of a value an erase can reach spends the [`RegionServed`] that its check returned, and an answer of another
-/// node carries the keeper witness of the node that asked for it.
+/// constructor of a value an erase can reach requires the [`RegionServed`] returned by the check.
 #[must_use = "a cleared answer is spent by the transport that takes it"]
 pub struct Cleared<T> {
     value: T,
-    grants: Vec<DeliveryGrant>,
 }
 
 impl<T: std::fmt::Debug> std::fmt::Debug for Cleared<T> {
@@ -90,36 +80,30 @@ impl<T: std::fmt::Debug> std::fmt::Debug for Cleared<T> {
 impl<T> Cleared<T> {
     /// A reply no erase can reach, for the reason `_why` states.
     pub fn unerasable(value: T, _why: NoErasable) -> Self {
-        Self { value, grants: Vec::new() }
+        Self { value }
     }
 
     /// A value the check `_by` names has just passed, in the cell `_region` was asked of after that check.
     pub fn judged(value: T, _by: Judged, _region: RegionServed) -> Self {
-        Self { value, grants: Vec::new() }
+        Self { value }
     }
 
     /// A value whose fork-family check has just passed. Only the check itself calls this.
     pub(crate) fn checked(value: T, _region: RegionServed) -> Self {
-        Self { value, grants: Vec::new() }
+        Self { value }
     }
 
     /// A value computed at the recorded head `reader` was opened at, once the masks it read under still hold every
     /// committed erase of its family. `None` where an erase is ahead of them or of the head.
     pub async fn under_recorded_masks(value: T, reader: &rtdb_writer::WriterHandle, recorded: u64) -> Result<Option<Self>> {
         let region = reader.confirm_recorded_masks(recorded).await?;
-        Ok(cleared_step::confirmed(value, region).map(|(answer, witness)| Self::checked(answer, witness)))
-    }
-
-    /// An answer another node cleared before it sent it, under the keeper witness it carries. The release minted from
-    /// that witness bounds how long this node may forward it.
-    pub fn relayed(value: T, _witness: &RelayWitness) -> Self {
-        Self { value, grants: Vec::new() }
+        Ok(region.map(|witness| Self::checked(value, witness)))
     }
 
     /// An answer no read produced, for a test of what a transport does with one.
     #[cfg(any(test, feature = "test-support"))]
     pub fn fixture(value: T) -> Self {
-        Self { value, grants: Vec::new() }
+        Self { value }
     }
 
     pub fn value(&self) -> &T {
@@ -128,44 +112,25 @@ impl<T> Cleared<T> {
 
     /// The value, and its passed check for the reply built from it ([`Cleared::over`]).
     pub fn split(self) -> (T, Cleared<()>) {
-        let (value, grants) = cleared_step::split(self.value, self.grants);
-        (value, Cleared { value: (), grants })
+        (self.value, Cleared { value: () })
     }
 
-    /// The value and the custody its transport holds and checks until the handoff.
-    pub fn into_parts(self) -> (T, Vec<DeliveryGrant>) {
-        (self.value, self.grants)
+    pub fn into_value(self) -> T {
+        self.value
     }
 }
 
 impl Cleared<()> {
-    /// The checks of both values, for a reply that holds both.
-    pub fn and(self, other: Self) -> Self {
-        Self { value: (), grants: cleared_step::joined(self.grants, other.grants) }
-    }
+    pub fn and(self, _other: Self) -> Self { self }
 
-    /// The earliest transport deadline of the custody the check left.
-    pub fn transport_deadline(&self) -> Option<super::DeliveryCutoff> {
-        self.grants.iter().fold(None, |held, grant| {
-            match cleared_step::deadline(held, grant.transport_deadline()) {
-                cleared_step::Deadline::Ready(deadline) => deadline,
-                cleared_step::Deadline::Compare(a, b) => Some(a.earlier(&b)),
-            }
-        })
-    }
-
-    /// The reply built from the value this check covered.
     pub fn over<U>(self, reply: U) -> Cleared<U> {
-        let (value, grants) = cleared_step::over(self.grants, reply);
-        Cleared { value, grants }
+        Cleared { value: reply }
     }
 }
 
 impl<T, E> Cleared<std::result::Result<T, E>> {
-    /// The cleared answer of a read that produced one, or the read's refusal.
     pub fn transpose(self) -> std::result::Result<Cleared<T>, E> {
-        let (value, grants) = cleared_step::transpose(self.value, self.grants)?;
-        Ok(Cleared { value, grants })
+        self.value.map(|value| Cleared { value })
     }
 }
 
@@ -174,22 +139,11 @@ mod tests {
     use rtdb_value::error::Anomaly;
 
     use super::*;
-    use crate::delivery::adapter::AdapterReadGrant;
-
     struct Advanced;
-
-    #[test]
-    fn a_successful_reply_keeps_both_grant_sequences_in_order() {
-        let grants = cleared_step::joined(vec![1, 2], vec![2, 3]);
-        let reply = cleared_step::transpose(Ok::<_, u64>("reply"), grants);
-        assert_eq!(reply, Ok(("reply", vec![1, 2, 2, 3])));
-        let refused = cleared_step::transpose(Err::<u64, _>(17), vec![1, 2]);
-        assert_eq!(refused, Err(17));
-    }
 
     #[async_trait::async_trait]
     impl AdapterReadDelivery for Advanced {
-        async fn grant(&self, _: &CancellationToken) -> Result<AdapterReadGrant> {
+        async fn grant(&self, _: &CancellationToken) -> Result<RegionServed> {
             Err(Anomaly::from_code(rtdb_fold_core::errors::ERASED_SINCE_BASIS, "A family erase followed the read"))
         }
     }
@@ -203,8 +157,8 @@ mod tests {
     }
 
     #[test]
-    fn a_reply_no_erase_reaches_holds_no_custody() {
-        let (value, grants) = Cleared::unerasable(3, NoErasable::FenceRegister).into_parts();
-        assert_eq!((value, grants.len()), (3, 0));
+    fn a_refusal_survives_rendering_a_checked_result() {
+        let answer = Cleared::unerasable(Err::<u64, _>(17), NoErasable::HistoryFloors);
+        assert_eq!(answer.transpose().unwrap_err(), 17);
     }
 }

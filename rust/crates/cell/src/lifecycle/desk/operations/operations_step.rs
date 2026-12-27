@@ -84,15 +84,8 @@ pub(super) fn attach_birth(source: bool, feed: bool) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (source && parent_key && child_key),
+    ensures out <==> (owner && name && audience),
 ))]
-pub(super) fn export_matches(source: bool, parent_key: bool, child_key: bool) -> bool {
-    source && parent_key && child_key
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (owner && name && audience && export),
-))]
-pub(super) fn same_binding(owner: bool, name: bool, audience: bool, export: bool) -> bool {
-    owner && name && audience && export
+pub(super) fn same_binding(owner: bool, name: bool, audience: bool) -> bool {
+    owner && name && audience
 }

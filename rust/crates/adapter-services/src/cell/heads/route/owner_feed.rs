@@ -6,7 +6,6 @@ use rtdb_auth::chain::ChainAdmission;
 use rtdb_cell::head_access::{LiveOwner, OwnerArchive};
 use rtdb_adapter_feeds::read_capture::CapturedHead;
 use logkeeper_effects::{Monotonic, Tick, WallClock, WallTime};
-use rtdb_auth::AnswerRelease;
 use rtdb_trust::{authorization::{Authorized, DatabaseTarget}, trust_roots::AdmittedCapability};
 use rtdb_grpc::origin::RequestOrigin;
 use rtdb_auth::RightSet;
@@ -88,16 +87,16 @@ impl OwnerAuthority {
         Ok(scope)
     }
 
-    /// Mints the release of one owner feed page under the reader's current authority, as [`Self::admit_reader`] admits it.
-    fn release_reader(&self, renewed: Renewed<'_>, owner_pool: &str, sampled: Tick, now: WallTime) -> Reply<AnswerRelease> {
+    /// Checks one owner feed page under the reader's current authority, as [`Self::admit_reader`] admits it.
+    fn release_reader(&self, renewed: Renewed<'_>, owner_pool: &str, sampled: Tick, now: WallTime) -> Reply<()> {
         let Some(capability) = renewed.capability() else {
             let read = renewed.principal().configured_read(self.name()?).map_err(|error| refusal(&error))?;
             crate::protocol::change_feed::require_every_row(read.reader_scope())?;
-            return Ok(read.into_answer_release());
+            return Ok(());
         };
         let permit = self.reader_permit(capability, owner_pool, now)?;
         crate::protocol::change_feed::require_every_row(permit.reader_scope())?;
-        permit.into_answer_release(capability, sampled, now).map_err(|error| refusal(&error))
+        permit.check_page(capability, sampled, now).map_err(|error| refusal(&error))
     }
 
     fn reader_permit(&self, capability: &AdmittedCapability, owner_pool: &str, now: WallTime) -> Reply<Authorized<DatabaseTarget>> {
@@ -212,7 +211,7 @@ impl OwnerFeedPort {
     pub async fn sealed(
         heads: Arc<NodeHeads>, decoded: DecodedSealedChanges, scope: DecodedOwnerScope,
         authorized_pool: &str, opener: Arc<Principal>, origin: RequestOrigin,
-    ) -> Reply<(Cleared<SealedChangeResponse>, InterestIndex, AnswerRelease)> {
+    ) -> Reply<(Cleared<SealedChangeResponse>, InterestIndex)> {
         let request = decoded.range;
         let (port, _) = Self::open_archive(heads, OwnerFeedOpen {
             database: request.database, name: None, after: request.after, scope,
@@ -238,10 +237,10 @@ impl OwnerFeedPort {
             interests: &interests, after: request.after, through: request.through, limit_groups: request.limit_groups,
             after_event: None, event_pages: None,
         }, Some((&snapshot.seat, &snapshot.head))).await?;
-        let release = port.release_interest(&opener).await?;
+        port.release_interest(&opener).await?;
         let page = snapshot.archive.clear_family(&decoded.work, SealedChangeResponse::Rows(page)).await.map_err(|error| refusal(&error))?;
         port.check_snapshot(request.after, &snapshot.seat).await?;
-        Ok((page, interests, release))
+        Ok((page, interests))
     }
 
     async fn capture_for_time(&self, after: u64, through: Option<u64>, partial: bool) -> Reply<OwnerSnapshot> {
@@ -288,8 +287,8 @@ impl OwnerFeedPort {
         binding.admit_reader(principal, &self.local_pool, self.wall.now())
     }
 
-    /// Checks the interest's authority after the snapshot a page answers from, and mints the release of that page.
-    async fn release_interest(&self, principal: &Principal) -> Reply<AnswerRelease> {
+    /// Checks the interest's authority after the snapshot a page answers from.
+    async fn release_interest(&self, principal: &Principal) -> Reply<()> {
         let binding = self.current_binding(principal).await?;
         let renewed = Renewed::once(principal, self.wall.now()).await.map_err(|error| refusal(&error))?;
         binding.release_reader(renewed, &self.local_pool, self.monotonic.now(), self.wall.now())
@@ -407,16 +406,16 @@ impl ChangeFeedPort for OwnerFeedPort {
         if owner_page_has_lapsed(lapsed.len()) { return Ok(FeedPage::AuthorityLapsed(lapsed)); }
         let snapshot = self.capture_for_time(read.after, read.open.through, read.after_event.is_some()).await?;
         let page = self.read_page(read, &snapshot).await;
-        let release = match read.interests.authorities_released(self.wall.now(), |principal| self.release_interest(principal)).await {
-            Ok(Some(release)) => release,
-            Ok(None) => return Err(Reason::Unauthorized(Default::default())),
+        match read.interests.check_authorities(self.wall.now(), |principal| self.release_interest(principal)).await {
+            Ok(true) => {},
+            Ok(false) => return Err(Reason::Unauthorized(Default::default())),
             Err(lapsed) => return Ok(FeedPage::AuthorityLapsed(lapsed)),
         };
         let page = snapshot.archive.clear_family(&read.open.work, page).await.map_err(|error| refusal(&error))?;
         self.check_snapshot(read.after, &snapshot.seat).await?;
         let (page, closure) = page.split();
         Ok(match page? {
-            OwnerPage::Read(page) => FeedPage::Read(closure.over(page), WitnessAdvances::default(), release),
+            OwnerPage::Read(page) => FeedPage::Read(closure.over(page), WitnessAdvances::default()),
             OwnerPage::Waiting => FeedPage::Waiting,
         })
     }
@@ -435,7 +434,7 @@ impl ChangeFeedPort for OwnerFeedPort {
 
     async fn floors(&self) -> Reply<Option<proto::RestorableFloors>> { Ok(None) }
 
-    async fn floors_for(&self, _: &mut proto::RestorableFloors, _: &InterestIndex<Self::Authority>) -> Option<(Vec<InterestId>, AnswerRelease)> { None }
+    async fn floors_for(&self, _: &mut proto::RestorableFloors, _: &InterestIndex<Self::Authority>) -> Option<Vec<InterestId>> { None }
 
     async fn retained_floor(&self) -> Reply<Option<proto::RetainedFloor>> { Ok(None) }
 
@@ -443,7 +442,7 @@ impl ChangeFeedPort for OwnerFeedPort {
 
     async fn retained_floor_for(
         &self, _: &mut proto::RetainedFloor, _: &InterestIndex<Self::Authority>, _: Option<InterestId>,
-    ) -> Option<(Vec<InterestId>, AnswerRelease)> { None }
+    ) -> Option<Vec<InterestId>> { None }
 }
 
 #[cfg(test)]

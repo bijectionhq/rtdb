@@ -207,15 +207,15 @@ impl PoolWatch {
     /// Mints the release of one directory page under the caller's `renewed` chain.
     pub(super) fn release_directory(
         &self, node: &NodeHeads, renewed: Renewed<'_>, page: DirectoryRead<'_>,
-    ) -> Reply<AnswerRelease> {
+    ) -> Reply<()> {
         let capability = renewed.capability().ok_or_else(|| Reason::Unauthorized(Default::default()))?;
         let (sampled, now) = (self.monotonic.now(), self.wall.now());
         capability.authorize_directory_page(node.access.cell(), page, now)
-            .and_then(|permit| permit.into_answer_release(sampled, now))
+            .and_then(|permit| permit.check_page(sampled, now))
             .map_err(|error| refusal(&error))
     }
 
-    fn release_feed(&self, node: &NodeHeads, renewed: Renewed<'_>, ranges: &[KeyRange]) -> Reply<AnswerRelease> {
+    fn release_feed(&self, node: &NodeHeads, renewed: Renewed<'_>, ranges: &[KeyRange]) -> Reply<()> {
         self.release_directory(node, renewed, DirectoryRead::Feed { pool: &self.pool, ranges })
     }
 
@@ -224,7 +224,7 @@ impl PoolWatch {
         node: &NodeHeads,
         principal: &Principal,
         request: DecodedFeedPosition,
-    ) -> Reply<(proto::PoolWatchPosition, AnswerRelease)> {
+    ) -> Reply<proto::PoolWatchPosition> {
         let target_ranges = key_ranges(&request.intervals)?;
         self.admit(node, principal, request.pool.as_str(), AccessTarget::Feed(&target_ranges))?;
         let feed = node
@@ -242,8 +242,8 @@ impl PoolWatch {
             root_set_version: self.roots.versions().cell,
             feed_position: encoded.into(),
         };
-        let release = self.release_feed(node, node.renewed(principal).await?, &target_ranges)?;
-        Ok((position, release))
+        self.release_feed(node, node.renewed(principal).await?, &target_ranges)?;
+        Ok(position)
     }
 
     fn admit(
@@ -285,15 +285,15 @@ impl PoolWatch {
         node: &NodeHeads,
         principal: &Principal,
         request: DecodedPoolWatch,
-    ) -> Reply<(Cleared<proto::PoolWatchPage>, AnswerRelease)> {
+    ) -> Reply<Cleared<proto::PoolWatchPage>> {
         // One poll reads no head, so it could only stay silent about a database asked for by id.
         if !request.follow.is_empty() { return Err(Reason::InvalidRequest(Default::default())); }
         let cursors = database_cursors(request.databases);
         let ranges = key_ranges(&request.feed.intervals)?;
         if !principal.is_capability() { return Err(Reason::Forbidden(Empty {})); }
         let read = self.poll_interval(node, principal, request.feed, None, &cursors).await?;
-        let release = self.release_feed(node, node.renewed(principal).await?, &ranges)?;
-        Ok((read.closure.over(read.page), release))
+        self.release_feed(node, node.renewed(principal).await?, &ranges)?;
+        Ok(read.closure.over(read.page))
     }
 
     /// Reads one feed page from `start` and applies its changes. A page that fills before its

@@ -256,7 +256,7 @@ async fn a_fork_binding_is_written_once() {
     let (records, cell) = records();
     let (pool, child, other) = (Pool::new("reservation"), db(1), db(2));
     let binding = |subject: &str| ForkPublication {
-        name: None, placement: Pool::new("destination"), birth_bytes: Vec::new(), export: None, ceilings: Default::default(),
+        name: None, placement: Pool::new("destination"), birth_bytes: Vec::new(), ceilings: Default::default(),
         owner: ReceiptKey { issued_at_millis: 1, principal: "owner".into(), key: "fork".into() },
         audience: rtdb_domain::tenant::TenantSelectors::for_local(
             "cell".to_owned().try_into().unwrap(), subject, rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None,
@@ -298,7 +298,7 @@ async fn an_attach_whose_name_is_taken_gives_its_claim_up_and_holds_no_pool() {
     let (reservation, pool, child) = (Pool::new("reservation"), Pool::new("destination"), db(1));
     records.reserve_create_name(&cell, &pool, "taken", db(2)).await.unwrap();
     let claim = |name: &str| ForkDisposition::Claimed { binding: ForkPublication {
-        name: Some(name.into()), placement: pool.clone(), birth_bytes: Vec::new(), export: None, ceilings: Default::default(),
+        name: Some(name.into()), placement: pool.clone(), birth_bytes: Vec::new(), ceilings: Default::default(),
         owner: ReceiptKey { issued_at_millis: 1, principal: "owner".into(), key: "fork".into() },
         audience: rtdb_domain::tenant::TenantSelectors::for_local(
             "cell".to_owned().try_into().unwrap(), "owner", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None,
@@ -326,7 +326,7 @@ async fn a_fork_does_not_move_before_its_attach_has_ended() {
     let (records, cell) = records();
     let (reservation, pool, child) = (Pool::new("reservation"), Pool::new("destination"), db(1));
     let binding = ForkPublication {
-        name: None, placement: pool.clone(), birth_bytes: Vec::new(), export: None, ceilings: Default::default(),
+        name: None, placement: pool.clone(), birth_bytes: Vec::new(), ceilings: Default::default(),
         owner: ReceiptKey { issued_at_millis: 1, principal: "owner".into(), key: "fork".into() },
         audience: rtdb_domain::tenant::TenantSelectors::for_local(
             "cell".to_owned().try_into().unwrap(), "owner", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None,
@@ -362,7 +362,7 @@ async fn the_disposal_of_a_fork_gives_up_what_its_unanswered_attach_held() {
     let (records, cell) = records();
     let (reservation, pool, child) = (Pool::new("reservation"), Pool::new("destination"), db(1));
     let claim = ForkDisposition::Claimed { binding: ForkPublication {
-        name: Some("fork".into()), placement: pool.clone(), birth_bytes: Vec::new(), export: None, ceilings: Default::default(),
+        name: Some("fork".into()), placement: pool.clone(), birth_bytes: Vec::new(), ceilings: Default::default(),
         owner: ReceiptKey { issued_at_millis: 1, principal: "owner".into(), key: "fork".into() },
         audience: rtdb_domain::tenant::TenantSelectors::for_local(
             "cell".to_owned().try_into().unwrap(), "owner", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None,
@@ -410,7 +410,7 @@ async fn the_disposal_of_a_fork_gives_up_what_its_unanswered_attach_held() {
 
 fn unnamed_attach(placement: &Pool) -> ForkPublication {
     ForkPublication {
-        name: None, placement: placement.clone(), birth_bytes: Vec::new(), export: None, ceilings: Default::default(),
+        name: None, placement: placement.clone(), birth_bytes: Vec::new(), ceilings: Default::default(),
         owner: ReceiptKey { issued_at_millis: 1, principal: "owner".into(), key: "fork".into() },
         audience: rtdb_domain::tenant::TenantSelectors::for_local(
             "cell".to_owned().try_into().unwrap(), "owner", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None,
@@ -1205,7 +1205,7 @@ async fn an_id_that_an_import_holds_takes_no_other_birth() {
     assert!(records.import_reservation(&cell, fork).await.unwrap().is_some(), "an import that finds the record gives its own route up");
     assert!(records.named(&cell, fork).await.unwrap().is_some(), "and nobody takes the record back");
     let binding = ForkPublication {
-        name: None, placement: pool.clone(), birth_bytes: Vec::new(), export: None, ceilings: Default::default(),
+        name: None, placement: pool.clone(), birth_bytes: Vec::new(), ceilings: Default::default(),
         owner: ReceiptKey { issued_at_millis: 1, principal: "owner".into(), key: "fork".into() },
         audience: rtdb_domain::tenant::TenantSelectors::for_local(
             "cell".to_owned().try_into().unwrap(), "owner", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None,

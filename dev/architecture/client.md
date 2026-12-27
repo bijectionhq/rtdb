@@ -440,36 +440,15 @@ No call names a frame, a segment, a seal or a certificate authority of RTDB or L
 - No restore is missing between two restores of a lineage. That the first one is the newest, that a restore was committed, and that the older ones are out of retention is the word of the server.
 - Feeds and Arrow scans are not verified. Their pages carry evidence that the client does not open.
 
-## Archives and replication
+## External copies
 
-`rtdb-client-api::archive` is for the custodian of physical copies: a point-in-time archive, a replica, a published population.
-It is private to that custodian. A reader of a copy gets neither its cursor nor its erasure units.
-
-An `ArchiveSource` lends what a database holds at one cut, and an `ArchiveHandle` asks it.
-The answer goes to a callback that runs while the source holds still, so what the callback publishes is still true when it is published.
-The callback calls neither the source nor its handle again.
-
-| Object | What it is |
-| --- | --- |
-| `ArchiveHandle` | Asks for a snapshot of a scope, for what follows a cursor, for the units that are erased by now, and for the revision of the erasures. |
-| `ReplicationCursor` | Where a copy stands. It is opaque, and is stored beside the copy. |
-| `ArchiveCatalog`, `ArchiveCut` | The order of the sealed objects of an archive, and one restorable point in it. |
-| `ArchiveSink` | Where the host keeps those objects, each under its digest. |
-| `ArchiveJournal` | The one private image of a derived copy. `publish` replaces it only while no unit of it is erased. |
-| `ArchiveCustody` | Every copy that an erasure still has to reach, and what is owed to each. |
-| `ArchiveError` | Why there was no answer. None of its reasons advances a copy. |
-
-`ArchiveCatalog` hands out a new catalog only once the object that it names is stored.
-`archive::register` is the conditional register that excludes two publications from each other.
-`archive::provider` is for the crates that implement a source, and a custodian uses nothing in it.
-
-Only an unrestricted authority reads an archive.
-
-- The embedded database answers under its own lock. `DirectoryJournal` keeps the image of a copy in a directory of its own.
+A consumer reads one consistent snapshot through Read and follows its cursor through Changes.
+The consumer owns the lifecycle and publication of any copy it keeps.
+Admin provides database backup and restore.
 
 ## The simulated database
 
-`rtdb-sim` answers `Database` and `ArchiveSource` for the deterministic tests of a caller.
+`rtdb-sim` answers `Database` for the deterministic tests of a caller.
 A suite needs `rtdb-sim` and `rtdb-client-api`, and no server crate of RTDB or Logkeeper.
 
 `SimDatabase` is the embedded database over Logkeeper's simulated disk.
@@ -496,8 +475,8 @@ See `rust/crates/testkit/tests/hosted.rs` for a two-node example.
 
 ## What may depend on what
 
-`rtdb-client-api` is a wire contract. It depends on the Arrow arrays and on `rtdb-derivation`, `rtdb-effects`, `rtdb-frame-evidence`, `rtdb-history`, `rtdb-typed-model` and `rtdb-value`, and links no query execution.
-Another repository links none of `rtdb-derivation`, `rtdb-frame-evidence` and `rtdb-history` ([internal crates](README.md#internal-crates)).
+`rtdb-client-api` is a wire contract. It depends on the Arrow arrays and on `rtdb-frame-evidence`, `rtdb-history`, `rtdb-typed-model` and `rtdb-value`, and links no query execution.
+Another repository links none of `rtdb-frame-evidence` and `rtdb-history` ([internal crates](README.md#internal-crates)).
 `rtdb-client` is a protocol client.
 It uses Foundation, `rtdb-adapter-api` for the messages and codecs, `rtdb-trust` for the chain that `narrow_read_token` signs, `rtdb-identity` for the authority that certifies the writers of a cell, and the Arrow crates for scans.
 `rtdb-embedded` and `rtdb-ffi` never link `rtdb-client`, `tonic` or `hyper`, directly or through another crate; `tools/crate-graph/ideal.py` refuses each.
@@ -513,6 +492,4 @@ Both still reach `h2` and `rustls` through Logkeeper's network client.
 - Bijection's `store_interests` can be deleted once it follows through `InterestHub`. Its delay between the last follower and the end of an interest has no counterpart here: a reader that comes back at once registers again.
 - The kept commits of a selection are bounded by their number and not by their bytes.
 - An embedded database shares no feed among its followers.
-- Bijection does not use the archive facade or `rtdb-sim` yet, and still pins `rtdb-derivation` and `rtdb-history`.
-- `ArchiveHandle` does not end a copy that was never published, and does not maintain a population.
 - No test runs both implementations through one suite against a cell. The hosted one is tested only in its parts.

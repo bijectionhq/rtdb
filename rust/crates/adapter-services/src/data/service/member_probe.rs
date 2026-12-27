@@ -5,21 +5,19 @@ use std::{sync::Arc, time::Duration};
 
 use bytes::Bytes;
 use rtdb_adapter_api::evidence::member_read;
-use rtdb_database::{delivery::adapter::AdapterReadGrant, serving::{MemberRead, ServingCatalog}};
+use rtdb_database::{serving::{MemberRead, ServingCatalog}};
 use rtdb_grpc::{admission::Admitted, origin::RequestOrigin};
 use rtdb_trust::trust_roots::AdmittedCapability;
 use {rtdb_value::{coord::DatabaseId, error::{Anomaly, Kind, NotFoundKind, UnavailableKind}}, rtdb_domain::scope::ProtectedRowUnreadable};
 
-use rtdb_auth::{AnswerRelease, Right, chain::ChainAdmission};
+use rtdb_auth::{Right, chain::ChainAdmission};
 use rtdb_domain::relay::relay_witness::RelayWitness;
-use rtdb_delivery::egress::StreamEgress;
-use rtdb_database::delivery::{DeliveryCutoff, egress::AdmitAnswer};
 use logkeeper_effects::{Monotonic, RelayAnchor, Tick, WallClock};
 use tonic::{Status, metadata::MetadataMap};
 
 use crate::protocol::{proto::{self, refusal::Reason}, status::{settled_refusal, status_from_refusal}};
 use crate::data::adapter::{AdapterIngress, FamilyMemberRouting, FamilyMemberTarget, WriterTarget};
-use super::{RelayAnswer, family_peer, handoff, relay_read_deadline, relay_witness};
+use super::{check_relay, family_peer, relay_read_deadline, relay_witness};
 
 mod descendant;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -82,11 +80,11 @@ struct OwnerGrant<'a> {
 }
 
 impl OwnerGrant<'_> {
-    /// The release of one member answer under this grant, once it still holds, bounded by its capability's own window.
-    async fn release(&self, sampled: Tick) -> rtdb_value::error::Result<AnswerRelease> {
+    /// Recheck the family member and its current capability.
+    async fn check_page(&self, sampled: Tick) -> rtdb_value::error::Result<()> {
         self.check().await?;
         let now = self.wall.now();
-        self.authority.capability.authorize_member_page(self.member.0, now)?.into_answer_release(sampled, now)
+        self.authority.capability.authorize_member_page(self.member.0, now)?.check_page(sampled, now)
     }
 
     async fn check(&self) -> rtdb_value::error::Result<()> {
@@ -101,51 +99,9 @@ impl OwnerGrant<'_> {
     }
 }
 
-pub(super) enum Delivery {
-    /// An answer read here, under its custody grant and the release its member authority minted for it, with the keeper
-    /// round `(floor, ceiling)` taken once the read was done, which a routed answer caps its window from.
-    Local { grant: AdapterReadGrant, release: AnswerRelease, round: (i64, i64) },
-    /// An answer relayed from its serving peer: the cutoff and release this hop judged from the origin's `witness`, which
-    /// a routed answer forwards unchanged.
-    Remote { cutoff: DeliveryCutoff, release: AnswerRelease, witness: RelayWitness },
-}
-
-impl Delivery {
-    pub(super) fn cutoff(&self) -> Option<DeliveryCutoff> {
-        match self {
-            Self::Local { grant, release, .. } => grant.transport().transport_deadline()?.bounded_by(release),
-            Self::Remote { cutoff, .. } => Some(cutoff.clone()),
-        }
-    }
-
-    /// The keeper witness that the answer carries (Lean `Logkeeper.WitnessedTime.Relay`): its own
-    /// round with `cutoff`'s window capped from its floor when it was read here, the origin's witness unchanged when it
-    /// was relayed.
-    pub(super) fn relay_witness(&self, cutoff: &DeliveryCutoff) -> Result<RelayWitness, Status> {
-        match self {
-            Self::Local { round: (floor, ceiling), .. } => cutoff.relay_witness(*floor, *ceiling).ok_or_else(relay_read_deadline),
-            Self::Remote { witness, .. } => Ok(*witness),
-        }
-    }
-
-    pub(super) fn handoff(
-        self,
-        egress: &StreamEgress,
-        cutoff: Option<DeliveryCutoff>,
-    ) -> Result<(), Status> {
-        match self {
-            Self::Local { grant, release, .. } => handoff(egress, grant.into_transport(), release, cutoff),
-            Self::Remote { cutoff: relay, release, .. } => {
-                let cutoff = cutoff.map_or_else(|| relay.clone(), |cutoff| cutoff.earlier(&relay));
-                egress.admit_relay(release, cutoff).map(|_| ()).map_err(|_| relay_read_deadline())
-            }
-        }
-    }
-}
-
 pub(super) struct ProbeAnswer {
     pub(super) reply: proto::DescendantBindingProbeReply,
-    pub(super) delivery: Delivery,
+    pub(super) witness: RelayWitness,
 }
 
 fn failure(kind: &Kind) -> Failure {
@@ -270,13 +226,11 @@ impl MemberProbes {
 
     /// A member answer relayed from its serving peer, judged by the origin's witness it carries from this hop's
     /// `anchor`, sampled before the request was sent.
-    fn member_delivery(
+    fn member_witness(
         &self, session: &rtdb_identity::network_caps::RelaySession, metadata: &MetadataMap, anchor: &RelayAnchor,
-    ) -> Result<Delivery, Status> {
+    ) -> Result<RelayWitness, Status> {
         let witness = relay_witness(metadata).ok_or_else(relay_read_deadline)?;
-        let RelayAnswer { cutoff, release, witness } = RelayAnswer::new(session, witness, anchor, &self.monotonic)
-            .ok_or_else(relay_read_deadline)?;
-        Ok(Delivery::Remote { cutoff, release, witness })
+        check_relay(session, witness, anchor, &self.monotonic).ok_or_else(relay_read_deadline)
     }
 }
 

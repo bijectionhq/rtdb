@@ -17,7 +17,6 @@ use rtdb_adapter_api::typed as typed_wire;
 use crate::protocol::database::{admit, rebound, to_wire};
 use crate::protocol::read_step::{ReadCut, may_leave};
 use crate::protocol::release::UnaryAnswer;
-use rtdb_auth::AnswerRelease;
 use rtdb_database::delivery::cleared::{Cleared, NoErasable};
 use std::{collections::{BTreeMap, BTreeSet}, future::Future, sync::Arc};
 
@@ -463,10 +462,10 @@ pub fn change_feed<P: ChangeFeedPort>(
                                 })));
                                 if let Some(mut baseline) = retained.clone().filter(|floor| floor.collected_before > 0) {
                                     let delivered = port.retained_floor_for(&mut baseline, &interests, Some(id)).await;
-                                    if let Some((ids, release)) = delivered {
+                                    if let Some(ids) = delivered {
                                         yield FeedFrame::Released(Cleared::unerasable(vec![reply(Reply::RetainedFloorAdvanced(proto::RetainedFloorAdvanced {
                                             at: position, retained: Some(baseline), interests: ids,
-                                        }))], NoErasable::HistoryFloors), release);
+                                        }))], NoErasable::HistoryFloors));
                                     }
                                 }
                             }
@@ -522,10 +521,10 @@ pub fn change_feed<P: ChangeFeedPort>(
                             let rose = floors.as_ref().is_some_and(|previous| floors_rose(previous, &next));
                             floors = Some(next.clone());
                             let delivered = if rose { port.floors_for(&mut next, &interests).await } else { None };
-                            if let Some((ids, release)) = delivered {
+                            if let Some(ids) = delivered {
                                 yield FeedFrame::Released(Cleared::unerasable(vec![reply(Reply::FloorsAdvanced(proto::RestorableFloorsAdvanced {
                                     at: position, floors: Some(next), interests: ids,
-                                }))], NoErasable::HistoryFloors), release);
+                                }))], NoErasable::HistoryFloors));
                             }
                         }
                         Ok(None) => floors = None,
@@ -545,10 +544,10 @@ pub fn change_feed<P: ChangeFeedPort>(
                         turn = proceed(turn, Met::FloorRose { judges });
                         retained = Some(next.clone());
                         let delivered = port.retained_floor_for(&mut next, &interests, None).await;
-                        if let Some((ids, release)) = delivered {
+                        if let Some(ids) = delivered {
                             yield FeedFrame::Released(Cleared::unerasable(vec![reply(Reply::RetainedFloorAdvanced(proto::RetainedFloorAdvanced {
                                 at: position, retained: Some(next), interests: ids,
-                            }))], NoErasable::HistoryFloors), release);
+                            }))], NoErasable::HistoryFloors));
                         }
                     }
                 }
@@ -585,7 +584,7 @@ pub fn change_feed<P: ChangeFeedPort>(
                         }
                     }
                     Ok(FeedPage::Waiting) => turn = proceed(turn, Met::Nothing),
-                    Ok(FeedPage::Read(answer, advances, release)) => {
+                    Ok(FeedPage::Read(answer, advances)) => {
                         let (response, closure) = answer.split();
                         let page = match response {
                             RowChangeResponse::Page(page) => page,
@@ -595,7 +594,7 @@ pub fn change_feed<P: ChangeFeedPort>(
                                     Err(internal_status("invalid adapter changes restore position", RefusalEffect::NotApplied))?;
                                 }
                                 let restored = reply(Reply::Restored(carried::restored_message(RestoredForm { cap, at, cap_time: cap_time_micros })));
-                                yield FeedFrame::Released(closure.over(vec![restored]), release);
+                                yield FeedFrame::Released(closure.over(vec![restored]));
                                 break;
                             }
                         };
@@ -652,7 +651,7 @@ pub fn change_feed<P: ChangeFeedPort>(
                             }
                         }
                         if !released.is_empty() {
-                            yield FeedFrame::Released(closure.over(released), release);
+                            yield FeedFrame::Released(closure.over(released));
                         }
                         // A bounded feed ends at its complete page at the limit, after the invalidations drained there.
                         if matches!(turn, Next::End) {
@@ -903,9 +902,9 @@ pub async fn retained_floor(
     if let Err(reason) = backend.footprint_right() { return Ok(refused(reason)); }
     let DecodedFloorRequest(database) = DecodedFloorRequest::try_from(request)?;
     Ok(match backend.retained_floor(database).await {
-        Ok((retained, release)) => {
+        Ok(retained) => {
             directory::retained_floor_reply(&database_id, &retained)?;
-            UnaryAnswer::cleared(Cleared::unerasable(reply(Outcome::Retained(retained)), NoErasable::HistoryFloors), release)
+            UnaryAnswer::cleared(Cleared::unerasable(reply(Outcome::Retained(retained)), NoErasable::HistoryFloors))
         }
         Err(reason) => refused(reason),
     })
@@ -968,8 +967,8 @@ pub async fn writer_continuation(
         Ok(answer) => answer,
         Err(reason) => return Ok(refused(reason)),
     };
-    let release = match backend.release_scope(database, &scope).await {
-        Ok(release) => release,
+    match backend.release_scope(database, &scope).await {
+        Ok(()) => {},
         Err(reason) => return Ok(refused(reason)),
     };
     let broken = |cause: Cause| Outcome::Broken(Broken { cause: cause.into() });
@@ -982,7 +981,7 @@ pub async fn writer_continuation(
             return Ok(refused(proto::refusal::Reason::WriterEpochStale(proto::refusal::WriterEpochStale { current_scope: Some(scope) })));
         }
     };
-    Ok(UnaryAnswer::cleared(Cleared::unerasable(reply(outcome), NoErasable::Directory), release))
+    Ok(UnaryAnswer::cleared(Cleared::unerasable(reply(outcome), NoErasable::Directory)))
 }
 
 /// Where one database lives: its pool and RTDB's route generation (round 28 G3).
@@ -1117,7 +1116,7 @@ pub async fn restore_chain(
     use proto::restore_chain_reply::Outcome;
     let decoded = DecodedRestoreChain::try_from(request)?;
     let result = backend.restore_chain(decoded).await;
-    if let Ok((page, _)) = &result {
+    if let Ok(page) = &result {
         directory::restore_chain_reply(decoded, page, backend.frame_facts())?;
     }
     Ok(UnaryAnswer::from_unerasable(result, NoErasable::Directory, |answer| {
@@ -1158,7 +1157,7 @@ impl SealedFeedStep {
     pub fn reply(&self) -> Option<&proto::ChangesReply> {
         match &self.frame {
             FeedFrame::Control(reply) => Some(reply),
-            FeedFrame::Released(replies, _) => replies.value().first(),
+            FeedFrame::Released(replies) => replies.value().first(),
         }
     }
 }
@@ -1182,15 +1181,15 @@ fn sealed_feed_next(request: SealedChangeRange, page: Option<&proto::RowChangePa
 }
 
 /// One answer of an archive as a step of its feed, checked against the request: a page under an Exact seal of its cut, or
-/// the marker of the restore the cursor sits in, each released by the release its read minted; or a refusal with the erase
+/// the marker of the restore the cursor sits in, each checked after its read; or a refusal with the erase
 /// that `report` observed, which ends the feed.
 pub(crate) fn sealed_feed_step(
-    request: SealedChangeRange, report: &ReadReport, answer: Outcome<(Cleared<crate::protocol::SealedChangeResponse>, InterestIndex, AnswerRelease)>,
+    request: SealedChangeRange, report: &ReadReport, answer: Outcome<(Cleared<crate::protocol::SealedChangeResponse>, InterestIndex)>,
 ) -> Result<SealedFeedStep, Status> {
     use crate::protocol::SealedChangeResponse;
     use proto::changes_reply::Outcome;
     let reply = |outcome| proto::ChangesReply { database_id: to_wire(request.database), outcome: Some(outcome), ..Default::default() };
-    let (response, interests, release) = match answer {
+    let (response, interests) = match answer {
         Ok(answer) => answer,
         Err(reason) => return Ok(SealedFeedStep {
             frame: FeedFrame::Control(reply(Outcome::Refusal(read_refusal_with_work(Verb::Changes, reason, report)))), next: None,
@@ -1217,7 +1216,7 @@ pub(crate) fn sealed_feed_step(
             (Outcome::Restored(carried::restored_message(RestoredForm { cap, at, cap_time: cap_time_micros })), None)
         }
     };
-    Ok(SealedFeedStep { frame: FeedFrame::Released(closure.over(vec![reply(outcome)]), release), next })
+    Ok(SealedFeedStep { frame: FeedFrame::Released(closure.over(vec![reply(outcome)])), next })
 }
 
 /// Whether an archive refused because it is not one that `reason`'s caller may read: the refusal of the live read stands.
@@ -1231,14 +1230,14 @@ pub async fn sealed_read(backend: &BoundHeads, request: DecodedSealedRead) -> Re
     use proto::read_reply::Outcome;
     let (database, at, queries, work) = (request.database, request.at, request.queries.len(), request.work.clone());
     let result = backend.sealed_read(request).await;
-    if let Ok((page, _)) = &result {
+    if let Ok(page) = &result {
         directory::sealed_read_page(page.value(), &database.0, at, queries, work.enabled())?;
     }
     let database_id = to_wire(database);
     Ok(match result {
-        Ok((page, release)) => {
+        Ok(page) => {
             let (page, closure) = page.split();
-            Some(UnaryAnswer::cleared(closure.over(proto::ReadReply { database_id, outcome: Some(Outcome::Page(page)) }), release))
+            Some(UnaryAnswer::cleared(closure.over(proto::ReadReply { database_id, outcome: Some(Outcome::Page(page)) })))
         }
         Err(reason) if no_archive(&reason) => None,
         Err(reason) => Some(UnaryAnswer::refused(proto::ReadReply {
@@ -1589,15 +1588,15 @@ pub(crate) enum WatchFrame {
     Subscribed,
     Unsubscribed,
     Refusal(proto::Refusal),
-    Event(proto::SubscriptionEvent, AnswerRelease),
+    Event(proto::SubscriptionEvent),
 }
 
 impl WatchSubscription {
     fn replies(self) -> BoxStream<'static, Result<WatchFrame, Status>> {
         let Self { database_id, events } = self;
         events.map(move |event| match event {
-            Ok((event, release)) if verbs_step::watch_event_valid(event.database_id == database_id, event.event.is_some()) => {
-                Ok(WatchFrame::Event(event, release))
+            Ok(event) if verbs_step::watch_event_valid(event.database_id == database_id, event.event.is_some()) => {
+                Ok(WatchFrame::Event(event))
             }
             Ok(_) => Err(internal_status("The subscription returned an invalid event", RefusalEffect::NotApplied)),
             Err(reason) => Ok(WatchFrame::Refusal(proto::Refusal::for_verb(Verb::WatchSession, reason, true))),

@@ -2,7 +2,6 @@
 
 use rtdb_cell_registers::standing::ReceiptKey;
 use super::*;
-use crate::lifecycle::placed_caller::Placed;
 use crate::lifecycle::receipt_step::{ForkReplay, attach_abandoned, attach_recovery, fork_replay_step, preparation_matches};
 use rtdb_store::register::NodeId;
 use rtdb_cell_registers::records::check_receipt_admission;
@@ -522,7 +521,7 @@ impl LifecycleDesk {
         &self, caller: &CallerScope, receipt_key: &ReceiptKey, now_millis: i64, request: LifecycleRequest, node: NodeId,
     ) -> std::result::Result<LifecycleOutcome, OrderRefused> {
         let budget = &DispatchBudget::standard(&self.monotonic);
-        self.admit_publication(caller, receipt_key, now_millis, request, Some(Placed { node, copy: None }), budget).await
+        self.admit_publication(caller, receipt_key, now_millis, request, Some(node), budget).await
     }
 
     pub(crate) async fn admit_until(
@@ -538,24 +537,12 @@ impl LifecycleDesk {
         receipt_key: &ReceiptKey,
         now_millis: i64,
         request: LifecycleRequest,
-        placed: Option<Placed>,
+        brought_by: Option<NodeId>,
         budget: &DispatchBudget,
     ) -> std::result::Result<LifecycleOutcome, OrderRefused> {
         self.authorize(caller, receipt_key, &request)?;
-        let (brought_by, copy) = placed.map_or((None, None), |placed| (Some(placed.node), placed.copy));
         let pool = request.pool().clone();
-        let mut fingerprint = request.fingerprint()?;
-        let export = match (&request, copy) {
-            (_, None) => None,
-            (LifecycleRequest::Attach { child, name, reservation_receipt, audience, ceilings, .. }, Some(copy)) => {
-                let source = copy.source(*child, name.as_ref(), reservation_receipt, audience, ceilings)?;
-                fingerprint = Sha256::new_with_prefix(b"rtdb.lifecycle/export-publication/v1\0")
-                    .chain_update(fingerprint).chain_update(source.source.parent.0.as_bytes())
-                    .chain_update(&source.birth_key).finalize().into();
-                Some(copy)
-            }
-            (_, Some(_)) => return Err(Anomaly::from_code(rtdb_cell_registers::errors::ACCESS_DENIED, "Copy authorization requires its exact attachment").into()),
-        };
+        let fingerprint = request.fingerprint()?;
         if let LifecycleRequest::MovePool { name, from_pool, to_pool, db, route_generation } = request {
             if caller.in_pool(&to_pool, Some(receipt_key)) != CallerStep::Held {
                 return Err(Anomaly::from_code(rtdb_cell_registers::errors::POOL_SCOPE, "Caller is not authorized for the destination pool").into());
@@ -826,7 +813,7 @@ impl LifecycleDesk {
             let own = owns_retry.then(|| act.clone().retried());
             let act = if first { act } else { act.retried() };
             if let LifecycleRequest::Attach { child, source, feed_key, name, placement, reservation_receipt, audience, ceilings, .. } = request_ref {
-                self.claim_attach(caller, pool_ref, *child, *source, feed_key, name.as_ref(), reservation_receipt, audience, ceilings, placement, export).await?;
+                self.claim_attach(caller, pool_ref, *child, *source, feed_key, name.as_ref(), reservation_receipt, audience, ceilings, placement).await?;
                 return match self.complete_attach(pool_ref, *child, budget).await? {
                     AttachEnd::Published(outcome) => Ok(outcome),
                     AttachEnd::Nothing(why) => Err(why),

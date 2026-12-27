@@ -113,8 +113,7 @@ impl Access {
         access_step::lifecycle_holds(rights.bits(), self.0, verb)
     }
 
-    /// A fresh audience uses source Read, and Shape for the history that the copy inherits. It needs neither
-    /// Recover nor the right of any act, so a copy grant ends and stops nothing.
+    /// A copy grant authorizes Fork and DiscardFork at the source without Recover.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures out == (self.mask() & 1 != 0 && self.mask() & 4 != 0 && self.mask() & 0x20 != 0),
     ))]

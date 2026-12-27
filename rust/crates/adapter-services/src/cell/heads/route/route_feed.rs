@@ -25,13 +25,13 @@ impl BoundHeads {
         }
     }
 
-    async fn journal_release(&self) -> Reply<AnswerRelease> {
+    async fn journal_release(&self) -> Reply<()> {
         let watch = self.heads.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
         watch.release_directory(&self.heads, self.renewed().await?, DirectoryRead::Journal)
     }
 
     /// The route changes after the request's exclusive cursor, or the floor a cursor below retention resumes from.
-    pub async fn route_changes(&self, request: DecodedRouteChanges) -> Reply<(proto::route_changes_reply::Outcome, AnswerRelease)> {
+    pub async fn route_changes(&self, request: DecodedRouteChanges) -> Reply<proto::route_changes_reply::Outcome> {
         use proto::route_changes_reply::Outcome;
         self.reads_the_cell()?;
         let pool = request.pool;
@@ -49,11 +49,12 @@ impl BoundHeads {
             RouteChanges::Ahead { .. } =>
                 return Err(refusal(&crate::protocol::errors::unusable_cursor("The cursor is ahead of the route journal of the pool"))),
         };
-        Ok((outcome, self.journal_release().await?))
+        self.journal_release().await?;
+        Ok(outcome)
     }
 
     /// One page of the route register; the first page reports the settled journal position to follow the feed from.
-    pub async fn route_snapshot(&self, request: DecodedRouteSnapshot) -> Reply<(proto::RouteSnapshotPage, AnswerRelease)> {
+    pub async fn route_snapshot(&self, request: DecodedRouteSnapshot) -> Reply<proto::RouteSnapshotPage> {
         self.reads_the_cell()?;
         let cell = self.heads.access.cell();
         let pool = request.pool;
@@ -83,7 +84,8 @@ impl BoundHeads {
             remainder: Some(remainder),
             listed: None,
         }.counted();
-        Ok((answer, self.journal_release().await?))
+        self.journal_release().await?;
+        Ok(answer)
     }
 }
 

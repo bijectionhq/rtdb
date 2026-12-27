@@ -7,9 +7,8 @@ use futures::future::BoxFuture;
 use hyper::{body::Incoming, server::conn::http2, service::service_fn};
 use hyper_util::rt::{TokioExecutor, TokioIo};
 use rtdb_cell::{edge::pool_connections::{PoolConnection, PoolConnections, PoolRouter}, peer::Dialer};
-use rtdb_delivery::egress::StreamEgress;
 use rtdb_identity::network_caps::RelaySession;
-use crate::data::service::{MAX_MESSAGE_BYTES, RelayAnswer, deadline_exceeded_status, feed_codec::{Delivery, peer_changes}, forwarded_commands, relayed_feed};
+use crate::data::service::{MAX_MESSAGE_BYTES, check_relay, deadline_exceeded_status, feed_codec::{Delivery, peer_changes}, forwarded_commands, relayed_feed};
 use logkeeper_effects::RelayAnchor;
 use rtdb_effects::Effects;
 use rtdb_grpc::origin::{DELEGATION_HEADER, set_routed_client};
@@ -48,7 +47,6 @@ type PoolChannel = PoolConnection<Channel>;
 struct RoutedCall {
     request: http::Request<Body>,
     hint: Arc<str>,
-    fence: Arc<StreamEgress>,
     /// Set before the pool can receive any of the call.
     sent: Arc<AtomicBool>,
     pool: PoolName,
@@ -90,19 +88,18 @@ impl RoutedIngress {
         let socket = TokioIo::new(stream);
         let connection = rtdb_grpc::egress::AnswerConnection::default();
         let ended = connection.ended().clone();
-        // HTTP/2 can poll each forwarding path on a separate task; each forwarded call is fenced by its own egress.
         let service = service_fn(move |request: http::Request<Incoming>| -> BoxFuture<'static, std::result::Result<http::Response<Body>, Infallible>> {
-            let (ingress, client, hint, fence) = (self.clone(), client.clone(), hint.clone(), Arc::new(StreamEgress::default()));
+            let (ingress, client, hint) = (self.clone(), client.clone(), hint.clone());
             let (connection, clock) = (connection.clone(), Arc::clone(self.effects.monotonic()));
             Box::pin(async move {
                 let request = whole_request(request.map(Body::new));
                 let verb = Verb::from_path(request.uri().path());
                 let sent = Arc::new(AtomicBool::new(false));
-                let response = ingress.forward(request, client, hint, remote, Arc::clone(&fence), Arc::clone(&sent)).await;
+                let response = ingress.forward(request, client, hint, remote, Arc::clone(&sent)).await;
                 let response = response.unwrap_or_else(|status| {
                     rtdb_grpc::status::map_status(ingress_refusal(verb, status, sent.load(Ordering::SeqCst))).into_http()
                 });
-                Ok(rtdb_grpc::egress::fenced(response, fence, connection, clock))
+                Ok(rtdb_grpc::egress::watch_response(response, connection, clock))
             })
         });
         let serving = http2::Builder::new(TokioExecutor::new()).max_concurrent_streams(MAX_STREAMS_PER_CLIENT)
@@ -119,7 +116,7 @@ impl RoutedIngress {
 
     fn forward(
         self: Arc<Self>, mut request: http::Request<Body>, client: Arc<IngressClient>, hint: Arc<str>,
-        remote: Option<SocketAddr>, fence: Arc<StreamEgress>, sent: Arc<AtomicBool>,
+        remote: Option<SocketAddr>, sent: Arc<AtomicBool>,
     ) -> BoxFuture<'static, std::result::Result<http::Response<Body>, Status>> {
         Box::pin(async move {
             if rtdb_buggify::buggify!("adapter_server.ingress.yield_before_forward", 100_000) {
@@ -141,7 +138,7 @@ impl RoutedIngress {
                 request.headers_mut().insert(DELEGATION_HEADER, http::HeaderValue::from_static("forward"));
             }
             self.forward_routed(RoutedCall {
-                request, hint, fence, sent, pool, route, watch, bounded, report_deadline,
+                request, hint, sent, pool, route, watch, bounded, report_deadline,
             }).await
         })
     }
@@ -152,7 +149,7 @@ impl RoutedIngress {
         use ingress_step::Forward;
         Box::pin(async move {
             let RoutedCall {
-                request, hint, fence, sent, pool, route, watch, bounded, report_deadline,
+                request, hint, sent, pool, route, watch, bounded, report_deadline,
             } = call;
             let mut channel = match route {
                 Forward::Changes => {
@@ -166,7 +163,7 @@ impl RoutedIngress {
             let mut response = Self::send(&mut channel.channel, request, after_handoff, &sent).await?;
             let operational = response.headers_mut().remove(crate::data::service::SYSTEM_RESULT)
                 .is_some_and(|kind| kind == "operational");
-            self.admit_answer(&mut response, bounded && !operational, &channel.peer, &fence, &anchor, after_handoff)?;
+            self.admit_answer(&mut response, bounded && !operational, &channel.peer, &anchor, after_handoff)?;
             if !report_deadline {
                 response.headers_mut().remove(DELEGATION_HEADER);
             }
@@ -193,7 +190,6 @@ impl RoutedIngress {
         use crate::protocol::{decode::data::checked_codec, proto};
         use futures::StreamExt as _;
         let monotonic = Arc::clone(self.effects.monotonic());
-        let wall = Arc::clone(self.effects.wall());
         let call = move |request: tonic::Request<tonic::Streaming<proto::ChangesCommand>>| async move {
             let (metadata, _, commands) = request.into_parts();
             let (forwarded, mut failed) = forwarded_commands(commands);
@@ -208,7 +204,7 @@ impl RoutedIngress {
                 }
                 ingress_call_step::feed_end(failed.try_recv())?;
             };
-            let released = relayed_feed(Box::pin(stream), upstream.peer, anchor, monotonic, wall, false)
+            let released = relayed_feed(Box::pin(stream), upstream.peer, anchor, monotonic, false)
                 .map(move |reply| reply.and_then(Delivery::public));
             Ok::<_, Status>(tonic::Response::from_parts(metadata, released, extensions))
         };
@@ -217,7 +213,7 @@ impl RoutedIngress {
     }
 
     fn admit_answer(
-        &self, response: &mut http::Response<Body>, bounded: bool, peer: &RelaySession, fence: &StreamEgress,
+        &self, response: &mut http::Response<Body>, bounded: bool, peer: &RelaySession,
         anchor: &RelayAnchor, after_handoff: RefusalEffect,
     ) -> std::result::Result<(), Status> {
         let refused = || unknown_transport_status("The pool did not supply a usable keeper witness for its answer", after_handoff);
@@ -235,8 +231,7 @@ impl RoutedIngress {
             Answer::Check(value) => value,
         };
         let witness = value.to_str().ok().and_then(rtdb_database::delivery::parse_relay_witness_header).ok_or_else(refused)?;
-        let witness = RelayAnswer::new(peer, witness, anchor, self.effects.monotonic())
-            .and_then(|answer| answer.admit(fence)).ok_or_else(refused)?;
+        let witness = check_relay(peer, witness, anchor, self.effects.monotonic()).ok_or_else(refused)?;
         let value = rtdb_database::delivery::relay_witness_header(&witness).parse().map_err(|_| refused())?;
         response.headers_mut().insert(DELEGATION_HEADER, value);
         Ok(())

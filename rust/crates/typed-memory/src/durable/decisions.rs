@@ -1,8 +1,6 @@
-//! Local keeper attachments and the family image codec.
+//! The family image codec.
 use std::io;
 
-mod attachment;
-pub use attachment::AttachmentJournal;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod decisions_w41_step;
 use decisions_w41_step::{fits, front_bytes, most_restored};

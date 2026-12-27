@@ -1,14 +1,8 @@
-//! The release of a read page. A page leaves only through [`DataService::release_page`], which takes its custody grant and
-//! what the call [`Announced`], and mints the caller's current authority itself.
+//! Admission and keeper evidence for a page of a read.
 
 use super::*;
-use super::call_step::{PageRoute, Window, page_route, window};
 
-/// What a call announces before its first answer leaves: the cutoff of its pages and, on a routed call, the keeper witness
-/// by which the next hop judges them.
-/// Only [`DataService::announce_page`] and [`DataService::announce_refusal`] make one, so a routed page has a witness.
 pub(super) struct Announced {
-    cutoff: Option<DeliveryCutoff>,
     witness: Option<RelayWitness>,
 }
 
@@ -32,47 +26,14 @@ impl Announced {
     }
 }
 
-/// `cutoff`, no later than each window that `authority` leaves.
-pub(in crate::data) fn authority_cutoff(
-    authority: &AnswerRelease, cutoff: Option<DeliveryCutoff>, monotonic: &Arc<dyn Monotonic>, wall: &Arc<dyn WallClock>,
-) -> Result<Option<DeliveryCutoff>, Status> {
-    authority.windows().iter().try_fold(cutoff, |cutoff, sample| {
-        let authority = || DeliveryCutoff::from_sample(
-            sample.sampled, sample.clock, sample.allowance, Arc::clone(monotonic), wall,
-        ).ok_or_else(|| unavailable_status("The Read authority window cannot bound the answer", RefusalEffect::NotApplied));
-        match window(sample.applies_to(monotonic), cutoff) {
-            Window::Foreign => Err(relay_read_deadline()),
-            Window::First => Ok(Some(authority()?)),
-            Window::Intersect(cutoff) => Ok(Some(cutoff.earlier(&authority()?))),
-        }
-    })
-}
-
 impl DataService {
-    /// Announces the pages of `call`, the first of which leaves under `grant`: no later than its custody, one answer window
-    /// on a routed call, and the caller's current Read authority.
-    pub(super) async fn announce_page(&self, admitted: &Admitted, call: &ReadCall, grant: &AdapterReadGrant) -> Result<Announced, Status> {
-        let custody = grant.transport().transport_deadline();
-        let cutoff = routed_answer_cutoff(custody, admitted.routed_delivery(), Arc::clone(&self.0.monotonic), Arc::clone(&self.0.wall));
-        let authority = read_release(admitted, call).await?;
-        self.announce(admitted, call, authority_cutoff(&authority, cutoff, &self.0.monotonic, &self.0.wall)?).await
-    }
-
-    /// Announces a refusal, which carries no answer: one answer window on a routed call.
-    pub(super) async fn announce_refusal(&self, admitted: &Admitted, call: &ReadCall) -> Result<Announced, Status> {
-        let cutoff = routed_answer_cutoff(None, admitted.routed_delivery(), Arc::clone(&self.0.monotonic), Arc::clone(&self.0.wall));
-        self.announce(admitted, call, cutoff).await
-    }
-
-    async fn announce(&self, admitted: &Admitted, call: &ReadCall, cutoff: Option<DeliveryCutoff>) -> Result<Announced, Status> {
-        match page_route(admitted.routed_delivery(), cutoff) {
-            PageRoute::Missing => Err(relay_read_deadline()),
-            PageRoute::Direct(cutoff) => Ok(Announced { cutoff, witness: None }),
-            PageRoute::Routed(cutoff) => {
-                let witness = origin_witness(call.database().serving(), &cutoff).await?;
-                Ok(Announced { cutoff: Some(cutoff), witness: Some(witness) })
-            }
-        }
+    pub(super) async fn announce(&self, admitted: &Admitted, call: &ReadCall) -> Result<Announced, Status> {
+        let witness = if admitted.routed_delivery() {
+            Some(origin_witness(call.database().serving()).await?)
+        } else {
+            None
+        };
+        Ok(Announced { witness })
     }
 
     /// Refuses an answer of `call` once its database is no longer served to the caller here.
@@ -81,14 +42,13 @@ impl DataService {
         self.check_read(admitted, call.database())
     }
 
-    /// Hands one page to the connection's answer egress under its custody `grant`, the caller's Read authority of this
-    /// moment and the `announced` cutoff.
-    pub(super) async fn release_page(
-        &self, admitted: &Admitted, call: &ReadCall, egress: &StreamEgress, grant: AdapterReadGrant, announced: &Announced,
+    pub(super) async fn check_page(
+        &self, admitted: &Admitted, call: &ReadCall, view: &dyn AdapterReadDelivery,
     ) -> Result<(), Status> {
+        run(admitted, view.grant(admitted.cancellation()), RefusalEffect::NotApplied).await?.map_err(pre)?;
         self.check_replica_delivery(admitted, call.database()).await?;
-        let authority = read_release(admitted, call).await?;
-        self.check_read(admitted, call.database())?;
-        handoff(egress, grant.into_transport(), authority, announced.cutoff.clone())
+        run(admitted, call.check_read_access(), RefusalEffect::NotApplied).await?
+            .map_err(|reason| status_from_refusal(settled_refusal(reason), "The caller cannot read this page"))?;
+        self.check_read(admitted, call.database())
     }
 }

@@ -1,7 +1,7 @@
 //! One RTDB database in this process on a virtual clock and a simulated disk, for the deterministic tests of its callers.
 //!
 //! [`SimDatabase`] is built from a [`SimConfig`], whose seed decides every fault, delay, identity and random draw.
-//! [`SimHandle`] answers `rtdb_client_api::Database` and `rtdb_client_api::archive::ArchiveSource` as a hosted client does: it
+//! [`SimHandle`] answers `rtdb_client_api::Database` as a hosted client does: it
 //! can lose a request or an answer. [`FaultController`] breaks the link, the disk and the power, and moves the clock.
 //! [`EffectTrace`] is what happened, so two runs of one seed can be compared. A suite needs this crate and
 //! `rtdb-client-api`, and no server crate of RTDB or Logkeeper.

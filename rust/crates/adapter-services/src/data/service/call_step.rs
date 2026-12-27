@@ -256,54 +256,6 @@ pub(super) fn recovery_request(database: bool, named: bool, epoch: u64, challeng
     RecoveryRequest::Accept
 }
 
-/// A release window can only tighten an existing cutoff on the same clock.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) enum Window<C> {
-    Foreign,
-    First,
-    Intersect(C),
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is Foreign <==> !same_clock,
-    out is First <==> same_clock && prior is None,
-    out is Intersect <==> same_clock && prior is Some,
-    out matches Window::Intersect(c) ==> prior == Some(c),
-))]
-pub(super) fn window<C>(same_clock: bool, prior: Option<C>) -> Window<C> {
-    if !same_clock { return Window::Foreign; }
-    match prior {
-        None => Window::First,
-        Some(c) => Window::Intersect(c),
-    }
-}
-
-/// A direct reader keeps its cutoff without a relay header.
-/// A routed reader must have a cutoff for the keeper round.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) enum PageRoute<C> {
-    Direct(Option<C>),
-    Routed(C),
-    Missing,
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is Direct <==> !routed,
-    out matches PageRoute::Direct(held) ==> held == cutoff,
-    out is Routed <==> routed && cutoff is Some,
-    out matches PageRoute::Routed(c) ==> cutoff == Some(c),
-    out is Missing <==> routed && cutoff is None,
-))]
-pub(super) fn page_route<C>(routed: bool, cutoff: Option<C>) -> PageRoute<C> {
-    if !routed { return PageRoute::Direct(cutoff); }
-    match cutoff {
-        Some(c) => PageRoute::Routed(c),
-        None => PageRoute::Missing,
-    }
-}
-
 /// Whether time is left to work in. `left` holds the nanoseconds to the deadline of a call, and is absent once that is past.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (left is Some && left->0 > 0)))]
 pub(super) fn time_left(left: Option<u128>) -> bool {
@@ -365,17 +317,6 @@ mod tests {
         assert_eq!(family_service::<u8>(None), None);
         assert_eq!(family_service(Some((7, false))), None);
         assert_eq!(family_service(Some((7, true))), Some(7));
-    }
-
-    #[test]
-    fn a_release_keeps_earlier_obligations_and_a_relay_needs_a_bound() {
-        assert_eq!(window(false, Some(2)), Window::Foreign);
-        assert_eq!(window(true, None::<u8>), Window::First);
-        assert_eq!(window(true, Some(2)), Window::Intersect(2));
-        assert_eq!(page_route(false, Some(2)), PageRoute::Direct(Some(2)));
-        assert_eq!(page_route(false, None::<u8>), PageRoute::Direct(None));
-        assert_eq!(page_route(true, Some(2)), PageRoute::Routed(2));
-        assert_eq!(page_route(true, None::<u8>), PageRoute::Missing);
     }
 
     #[test]

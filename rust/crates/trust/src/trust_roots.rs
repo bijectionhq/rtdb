@@ -528,7 +528,6 @@ impl AdmittedCapability {
     pub fn observed_roots(&self, now: WallTime) -> Result<CapabilityRootObservation<'_>> {
         let root = &self.leaf.root;
         let version = self.leaf.root_version;
-        let judged = HeldSince::now(&self.roots.monotonic);
         let (sample, upper) = self.roots.proof_clock.proof_sample(now);
         let (observed, fresh_until) = self.roots.snapshot().map_err(|error| root.refused(error, version, None))?;
         let current = observed.root_version(root);
@@ -542,7 +541,7 @@ impl AdmittedCapability {
             return Err(root.refused(invalid_grant(), version, current));
         }
         let position = observed.position().transpose().map_err(|error| root.refused(error, version, current))?;
-        Ok(CapabilityRootObservation { capability: self, versions: observed.versions(), position, root_version, fresh_until: FreshUntil::new(judged, fresh_until) })
+        Ok(CapabilityRootObservation { capability: self, versions: observed.versions(), position, root_version, fresh_until: FreshUntil::new(fresh_until) })
     }
 
     pub fn rights_on(&self, target: AccessTarget<'_>, now: WallTime) -> Result<RightSet> {
@@ -749,7 +748,7 @@ mod tests {
         assert!(scope.admits_write_label(b"writable"));
         assert!(!scope.admits_write_label(b"readable"));
         let write = capability.authorize_database("pool", [4; 16], &[8], &rtdb_domain::tenant::ExplicitCeilings::NONE, RightSet::only(Right::Write), now).unwrap();
-        assert!(write.into_answer_release(&capability, monotonic.now(), now).is_err());
+        assert!(write.check_page(&capability, monotonic.now(), now).is_err());
     }
 
     #[test]
@@ -782,17 +781,15 @@ mod tests {
             assert!(denied.authorize_footprint("pool", [4; 16], &[8], now).is_err());
         }
         let permit = || capability.authorize_footprint("pool", [4; 16], &[8], now).unwrap();
-        let release = permit().into_answer_release(sampled, now).unwrap();
-        let [window, _] = release.windows() else { panic!("expected a footprint window and its root freshness") };
-        assert_eq!(window.allowance, Duration::from_micros(9_999_999).min(capability.fresh_until().checked_duration_since(sampled).unwrap()));
-        assert!(permit().into_answer_release(capability.fresh_until(), now).is_err());
-        assert!(permit().into_answer_release(sampled, capability.expires_at()).is_err());
+        permit().check_page(sampled, now).unwrap();
+        assert!(permit().check_page(capability.fresh_until(), now).is_err());
+        assert!(permit().check_page(sampled, capability.expires_at()).is_err());
         roots.mark_stale();
         assert!(capability.authorize_footprint("pool", [4; 16], &[8], now).is_err());
     }
 
     #[test]
-    fn an_answer_release_is_bounded_by_its_permit_freshness_and_chain_expiry() {
+    fn page_checks_require_a_fresh_permit_and_unexpired_chain() {
         let det = DeterministicEffects::new(Seed(43), FaultPlan::empty()).unwrap();
         let monotonic = Arc::clone(det.effects().monotonic());
         let roots = Arc::new(TrustRootFreshness::new(Arc::clone(&monotonic)));
@@ -812,22 +809,15 @@ mod tests {
 
         let read = capability.authorize_database("pool", [4; 16], &[8], &rtdb_domain::tenant::ExplicitCeilings::NONE, RightSet::only(Right::Read), now).unwrap();
         let fresh_until = read.fresh_until().tick();
-        let release = read.into_answer_release(&capability, sampled, now).unwrap();
-        let [window, roots_window] = release.windows() else { panic!("a read permit releases under exactly its own window and its root freshness") };
-        assert!(matches!(roots_window.clock, logkeeper_effects::SuspendSample::ThroughSuspend(_)));
-        assert_eq!(roots_window.sampled.checked_add(roots_window.allowance), Some(fresh_until));
-        assert_eq!((window.sampled, window.clock), (sampled, logkeeper_effects::SuspendSample::Wall(now)));
-        assert!(window.allowance <= fresh_until.checked_duration_since(sampled).unwrap());
-        assert!(window.allowance <= Duration::from_micros(9_999_999));
+        read.check_page(&capability, sampled, now).unwrap();
+        let stale = capability.authorize_database("pool", [4; 16], &[8], &rtdb_domain::tenant::ExplicitCeilings::NONE, RightSet::only(Right::Read), now).unwrap();
+        assert!(stale.check_page(&capability, fresh_until, now).is_err());
 
         use crate::authorization::DirectoryRead;
         let destination = pool();
         let route = || DirectoryRead::Route { pool: &destination, id: [4; 16], birth_key: &[8] };
         let page = capability.authorize_directory_page("cell", route(), now).unwrap();
-        let release = page.into_answer_release(sampled, now).unwrap();
-        let [page_window, _] = release.windows() else { panic!("expected a directory window and its root freshness") };
-        assert_eq!((page_window.sampled, page_window.clock, page_window.allowance),
-            (window.sampled, window.clock, window.allowance));
+        page.check_page(sampled, now).unwrap();
         assert!(capability.authorize_directory_page("other", route(), now).is_err());
         assert!(capability.authorize_directory_page("cell", DirectoryRead::Journal, now).is_err());
         assert!(capability.authorize_directory_page("cell", DirectoryRead::Route {
@@ -837,9 +827,7 @@ mod tests {
 
         let page = capability.authorize_member_page([4; 16], now).unwrap();
         assert_eq!(page.member(), [4; 16]);
-        let release = page.into_answer_release(sampled, now).unwrap();
-        let [window, _] = release.windows() else { panic!("a member page releases under exactly its own window and its root freshness") };
-        assert!(window.allowance <= Duration::from_micros(9_999_999));
+        page.check_page(sampled, now).unwrap();
         assert!(capability.authorize_member_page([0; 16], now).is_err());
         let expired = capability.expires_at();
         assert!(capability.authorize_directory_page("cell", route(), expired).is_err());
@@ -1018,16 +1006,8 @@ mod tests {
         det.block_on(async move {
             let (roots, live) = cached(Arc::clone(&monotonic));
             let now = WallTime::from_micros(1);
-            let permit = live.authorize_member_page([1; 16], now).unwrap();
             let before = live.observed_roots(now).unwrap().fresh_until().tick();
             clock.1.store(20, Ordering::SeqCst);
-            // The permit was admitted before the suspend: its release counts it from there.
-            let release = permit.into_answer_release(monotonic.now(), now).unwrap();
-            let [_, roots_window] = release.windows() else { panic!("a release carries its root freshness") };
-            let logkeeper_effects::SuspendSample::ThroughSuspend(judged) = roots_window.clock else {
-                panic!("root freshness is counted through a suspend")
-            };
-            assert!(monotonic.through_suspend().unwrap() >= judged + Duration::from_secs(20));
             let after = live.observed_roots(now).unwrap().fresh_until().tick();
             assert!(after <= before.checked_sub(Duration::from_secs(20)).unwrap(), "the suspend is spent from the window");
             clock.1.store(30, Ordering::SeqCst);

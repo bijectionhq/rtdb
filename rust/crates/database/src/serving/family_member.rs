@@ -109,7 +109,7 @@ impl HostedDatabase {
             admission.require_cut(at.0)?;
             let admission = &admission;
             let (probes, delivery) = handle.protected_answer(
-                Arc::clone(&self.memory), admission, head, None, None,
+                admission, head, None, None,
                 |head, ctx| async move {
                     let storage = self.storage.with_read_context(&ctx);
                     let fold = head.state();
@@ -127,7 +127,7 @@ impl HostedDatabase {
                     ).await
                 },
             ).await?;
-            Ok((probes, delivery as Arc<dyn AdapterReadDelivery>))
+            Ok((probes, delivery))
         }).await.ok_or_else(|| Anomaly::from_code(crate::errors::REQUEST_CANCELLED, "The request was cancelled"))?
     }
 }

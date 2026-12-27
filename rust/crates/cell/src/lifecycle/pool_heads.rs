@@ -2093,7 +2093,7 @@ mod tests {
         let before = from.observe_head().await.unwrap();
         let owner = ReceiptKey { issued_at_millis: 1, principal: "owner".into(), key: "fork".into() };
         let claim = ForkDisposition::Claimed { binding: ForkPublication {
-            name: None, owner: owner.clone(), placement: destination.clone(), birth_bytes: Vec::new(), export: None, ceilings: Default::default(),
+            name: None, owner: owner.clone(), placement: destination.clone(), birth_bytes: Vec::new(), ceilings: Default::default(),
             audience: rtdb_domain::tenant::TenantSelectors::for_local(
                 "cell".to_owned().try_into().unwrap(), "owner", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None,
             ).unwrap(),

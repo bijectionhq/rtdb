@@ -15,7 +15,7 @@ use {rtdb_value::{coord::Version, error::UnsupportedKind}, rtdb_domain::scope::{
 
 use super::*;
 use super::member_step::{
-    probe_basis, probe_results, probe_shape, read_live_point, read_probe_point, release_probe, write_probe_point,
+    probe_basis, probe_results, probe_shape, read_live_point, read_probe_point, write_probe_point,
 };
 use proto::binding_probe_result::{Live, State};
 
@@ -113,8 +113,8 @@ impl MemberProbes {
                 let mut peer = family_peer(peer).await?;
                 let anchor = logkeeper_effects::RelayAnchor::sample(&self.monotonic);
                 let response = peer.descendant_binding_probe(request).await?;
-                let delivery = self.member_delivery(&session, response.metadata(), &anchor)?;
-                return Ok(ProbeAnswer { reply: response.into_inner(), delivery });
+                let witness = self.member_witness(&session, response.metadata(), &anchor)?;
+                return Ok(ProbeAnswer { reply: response.into_inner(), witness });
             }
             FamilyMemberTarget::Writer(WriterTarget::Local { catalog, hold }) => {
                 let attachment = self.catalog.serving(&catalog).map_err(|_| incomplete())?;
@@ -132,15 +132,15 @@ impl MemberProbes {
         let (results, delivery) = database.descendant_binding_probe(
             source, &history, &grant, &visibility, &bindings, cancellation,
         ).await.map_err(member_error)?;
-        let release = authority.release(self.monotonic.now()).await.map_err(member_error)?;
         if let Some(attachment) = &attached {
             database.authorize_provisioned(authority.authority.tenant_member()).map_err(member_error)?;
             self.catalog.require_current(attachment).map_err(|_| incomplete())?;
         }
-        let grant = delivery.grant(cancellation).await.map_err(member_error)?;
-        if !grant.is_bounded() { return Err(relay_read_deadline()); }
-        let round = database.keeper_round().await.map_err(member_error)?;
-        Ok(ProbeAnswer { reply: encode(results)?, delivery: Delivery::Local { grant, release, round } })
+        let (floor, ceiling) = database.keeper_round().await.map_err(member_error)?;
+        delivery.grant(cancellation).await.map_err(member_error)?;
+        authority.check_page(self.monotonic.now()).await.map_err(member_error)?;
+        let witness = rtdb_database::delivery::origin_witness(floor, ceiling).ok_or_else(relay_read_deadline)?;
+        Ok(ProbeAnswer { reply: encode(results)?, witness })
     }
 }
 
@@ -169,9 +169,7 @@ impl DescendantBindingReader for MemberProbe {
         request.delegation = Some(delegation);
         let cancellation = self.admitted.cancellation();
         let page = self.service.read_descendant_probe(request, RequestOrigin::default(), cancellation).await.map_err(anomaly)?;
-        let live = page.delivery.cutoff().map(|cutoff| cutoff.is_live());
-        let reply = release_probe(live, page.reply).ok_or_else(|| anomaly(relay_read_deadline()))?;
-        decode(reply, bindings).map_err(anomaly)
+        decode(page.reply, bindings).map_err(anomaly)
     }
 }
 
@@ -246,6 +244,19 @@ mod tests {
     use rtdb_typed_model::erase::binding::BindingIntent;
 
     #[test]
+    fn a_descendant_probe_must_match_the_requested_unit() {
+        let unit = BoundUnit::new_dated(1, 0, [5; 10]).unwrap();
+        let other = BoundUnit::new_dated(1, 1, [5; 10]).unwrap();
+        let binding = BindingRef {
+            place: vec![1], subject: [2; 32], intent: BindingIntent::Adopt { unit, descendant: DatabaseId([4; 16]) },
+        };
+        let probe = |unit| DescendantBindingProbe::Live { unit, issued: Version(u64::MAX), basis: BTreeMap::new() };
+        let asked = std::slice::from_ref(&binding);
+        assert_eq!(decode(encode(vec![probe(unit)]).unwrap(), asked).unwrap(), vec![probe(unit)]);
+        assert!(decode(encode(vec![probe(other)]).unwrap(), asked).is_err());
+    }
+
+    #[test]
     fn a_binding_grant_cannot_move_to_another_ordinal_member_or_label() {
         use descendant_step::{requested, rejects_binding};
         let bindings = [17, 19];
@@ -288,22 +299,6 @@ mod tests {
         let refused = super::super::member_error(Anomaly::from_code(rtdb_frame_evidence::errors::REPLICATION_DIFFERS, "Another policy"));
         assert_eq!(anomaly(refused).code, rtdb_frame_evidence::errors::REPLICATION_DIFFERS);
         assert_eq!(anomaly(incomplete()).code, rtdb_writer::errors::INCOMPLETE);
-    }
-
-    #[test]
-    fn only_a_live_delivery_can_release_its_exact_dated_unit() {
-        let unit = BoundUnit::new_dated(1, 0, [5; 10]).unwrap();
-        let next = BoundUnit::new_dated(1, 1, [5; 10]).unwrap();
-        let binding = BindingRef {
-            place: vec![1], subject: [2; 32], intent: BindingIntent::Adopt { unit, descendant: DatabaseId([4; 16]) },
-        };
-        let probe = |unit| DescendantBindingProbe::Live { unit, issued: Version(u64::MAX), basis: BTreeMap::new() };
-        let reply = encode(vec![probe(unit)]).unwrap();
-        assert!(release_probe(None, reply.clone()).is_none());
-        assert!(release_probe(Some(false), reply.clone()).is_none());
-        let asked = std::slice::from_ref(&binding);
-        assert_eq!(decode(release_probe(Some(true), reply).unwrap(), asked).unwrap(), vec![probe(unit)]);
-        assert!(decode(encode(vec![probe(next)]).unwrap(), asked).is_err());
     }
 
     #[test]

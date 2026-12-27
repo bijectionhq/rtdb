@@ -241,7 +241,7 @@ fn decode_grant(value: Yaml) -> Result<PolicyGrant> {
     let control = step::enabled(grant.boolean("control")?);
     let erase = step::enabled(grant.boolean("erase")?);
     if grant.take("export").is_some() {
-        return Err(invalid("A database grant has no 'export': a copy to a fresh audience asks for a capability, and a configured account has none"));
+        return Err(invalid("A database grant has no 'export': copy grants require a capability"));
     }
     grant.finish()?;
     let scope = grant_scope(labels, all_labels)?;

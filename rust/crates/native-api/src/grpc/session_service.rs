@@ -23,12 +23,9 @@ use arrow_flight::FlightData;
 use bytes::Bytes;
 use futures::Stream;
 use prost::Message;
-use rtdb_auth::{AnswerRelease, Principal, Right};
+use rtdb_auth::{Principal, Right};
 use rtdb_trust::principal::{ROW_VISIBILITY, require_unrestricted_read};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_delivery::egress::StreamEgress;
-use rtdb_database::delivery::{DeliveryCutoff, DeliveryGrant, egress::{AdmitAnswer, routed_answer_cutoff}};
-use logkeeper_effects::{Monotonic, WallClock};
 use rtdb_grpc::admission::{self as admission, AdmittedRoutes, Route};
 use rtdb_grpc::origin::DELEGATION_HEADER;
 use rtdb_session::connection::{Caller, CallerOwner};
@@ -83,15 +80,12 @@ pub struct NativeCall {
     pub database: String,
     pub cancellation: CancellationToken,
     admitted: admission::Admitted,
-    egress: Arc<StreamEgress>,
     reservation: Arc<MemoryReservation>,
-    monotonic: Arc<dyn Monotonic>,
-    wall: Arc<dyn WallClock>,
 }
 
 impl NativeCall {
     /// The call `admitted` makes on `database`, charging its `request_bytes` request to the call's memory scope.
-    fn new(lane: rtdb_budget::traffic_lane::TrafficLane, admitted: admission::Admitted, egress: Arc<StreamEgress>, database: String, request_bytes: usize, node: &Node) -> Result<Self, Status> {
+    fn new(lane: rtdb_budget::traffic_lane::TrafficLane, admitted: admission::Admitted, database: String, request_bytes: usize, node: &Node) -> Result<Self, Status> {
         if database.is_empty() {
             return Err(status::incorrect("An rtdb.v1 request names its database"));
         }
@@ -111,10 +105,7 @@ impl NativeCall {
             database,
             cancellation: admitted.cancellation().clone(),
             admitted,
-            egress,
             reservation,
-            monotonic: node.monotonic(),
-            wall: Arc::clone(node.clock()),
         })
     }
 
@@ -130,37 +121,19 @@ impl NativeCall {
         wire::retain(bytes, self.request_reservation())
     }
 
-    /// The response headers of an answer whose first frame's custody ends at `custody`, and the routed cutoff every
-    /// frame of it is fenced by when a gateway routes the call's answers.
-    /// A routed answer carries the keeper witness of a fresh round of `database`, the database it reads, with the
-    /// cutoff's window capped from its floor (Lean `Logkeeper.WitnessedTime.Relay`); an answer with no database here
-    /// to witness it (an exact replica's) is refused when routed.
+    /// Routed reads require a witness from the database that served them.
     pub async fn delivery_headers(
-        &self,
-        custody: Option<DeliveryCutoff>,
-        streaming: bool,
-        database: Option<&rtdb_database::serving::HostedDatabase>,
-    ) -> Result<(MetadataMap, Option<DeliveryCutoff>), Status> {
-        let cutoff = if self.admitted.routed_delivery() {
-            routed_answer_cutoff(custody, streaming, Arc::clone(&self.monotonic), Arc::clone(&self.wall))
-        } else {
-            None
-        };
+        &self, database: Option<&rtdb_database::serving::HostedDatabase>,
+    ) -> Result<MetadataMap, Status> {
         let mut headers = MetadataMap::new();
-        if let Some(cutoff) = &cutoff {
+        if self.admitted.routed_delivery() {
             let database = database.ok_or_else(|| Status::unavailable("The answer has no keeper witness to route"))?;
-            let witness = database.relay_witness(cutoff).await.map_err(rtdb_wire::grpc::anomaly)?;
+            let witness = database.relay_witness().await.map_err(rtdb_wire::grpc::anomaly)?;
             let wire = rtdb_database::delivery::relay_witness_header(&witness)
                 .parse().map_err(|_| Status::internal("Invalid relay witness"))?;
             headers.insert(DELEGATION_HEADER, wire);
         }
-        Ok((headers, cutoff))
-    }
-
-    /// Hands one answer frame to the connection's answer egress under `grant`, consuming the `release` authority for
-    /// it, and, on a routed call, under `cutoff`.
-    pub fn handoff(&self, grant: DeliveryGrant, release: AnswerRelease, cutoff: Option<DeliveryCutoff>) -> Result<(), Status> {
-        self.egress.admit(grant, release, cutoff).map_err(rtdb_wire::grpc::anomaly)
+        Ok(headers)
     }
 
     /// Runs `work` until the call is cancelled.
@@ -383,9 +356,8 @@ impl NativeService {
 
     fn call<T>(&self, request: &Request<T>, database: String, request_bytes: usize) -> Result<NativeCall, Status> {
         let admitted = admission::Admitted::of(request)?;
-        let egress = rtdb_grpc::router::require_egress(request.extensions())?.clone();
         let lane = rtdb_grpc::traffic_lane::parse(request.metadata()).map_err(|why| status::incorrect(why))?;
-        NativeCall::new(lane, admitted, egress, database, request_bytes, self.node())
+        NativeCall::new(lane, admitted, database, request_bytes, self.node())
     }
 
     async fn query(&self, request: Request<proto::QueryRequest>) -> Result<Response<Output<proto::QueryFrame>>, Status> {
@@ -570,9 +542,6 @@ impl Service<http::Request<Body>> for NativeService {
     }
 
     fn call(&mut self, request: http::Request<Body>) -> Self::Future {
-        if let Err(status) = rtdb_grpc::router::require_egress(request.extensions()) {
-            return Box::pin(async move { Ok(status.into_http()) });
-        }
         let service = self.clone();
         match request.uri().path() {
             native_paths::QUERY => server_streaming!(service, request, query, proto::QueryRequest, proto::QueryFrame, RequestCodec::of(&request)),

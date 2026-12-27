@@ -11,8 +11,8 @@ impl MemoryDatabase {
         Some(self.history.get(&position)?.state.ancestry.0)
     }
 
-    pub(crate) fn closure_index(&self) -> rtdb_derivation::closure::Index {
-        self.erasures.lock().expect("memory erase ledger").closure_index(DatabaseId(self.id))
+    pub(crate) fn closure_revision(&self) -> [u8; 32] {
+        self.erasures.lock().expect("memory erase ledger").closure_revision(DatabaseId(self.id))
     }
 
     pub(crate) fn transition_closures(&self) -> BTreeSet<[u8; 32]> {

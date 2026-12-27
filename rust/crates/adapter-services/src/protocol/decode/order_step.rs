@@ -112,30 +112,6 @@ pub(super) fn fired(table: bool, prefix: bool, one_per_database: bool, narrowed:
     }
 }
 
-/// For whom an attached fork is.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) enum Audience {
-    /// The one of its parent, or a part of it that the request names.
-    Inherited,
-    /// A new one, to which the client consented.
-    Fresh,
-    TwoNamed,
-    /// A new one without the consent, or the consent without one.
-    Unpaired,
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is Inherited <==> !fresh && !consent,
-    out is Fresh <==> fresh && consent && !inherited,
-))]
-pub(super) fn audience(inherited: bool, fresh: bool, consent: bool) -> Audience {
-    if fresh != consent { return Audience::Unpaired; }
-    if !fresh { return Audience::Inherited; }
-    if inherited { Audience::TwoNamed } else { Audience::Fresh }
-}
-
 /// The reservation's parent is the entire directory key and its child is a different database.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out <==> (parent@ =~= database@) && !(child@ =~= database@),
@@ -286,13 +262,5 @@ mod tests {
         assert_eq!(armed_fault(ArmedAsk { prefix: 4097, ..ask }), Some(ArmedFault::Prefix));
         assert_eq!(armed_fault(ArmedAsk { purpose: Some(false), ..ask }), Some(ArmedFault::Purpose));
         assert_eq!(armed_fault(ArmedAsk { through: 4, ..ask }), Some(ArmedFault::EndsBeforeStart));
-    }
-
-
-    #[test]
-    fn a_consent_belongs_to_a_fresh_audience() {
-        assert_eq!(audience(false, false, true), Audience::Unpaired);
-        assert_eq!(audience(true, true, true), Audience::TwoNamed);
-        assert_eq!(audience(true, false, false), Audience::Inherited);
     }
 }

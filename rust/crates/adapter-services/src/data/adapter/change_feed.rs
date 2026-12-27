@@ -52,15 +52,15 @@ impl FeedPort {
 
     async fn floor_delivery(
         &self, interests: &InterestIndex<ReadCall>, registered: Option<InterestId>,
-    ) -> Option<(Vec<InterestId>, FloorsSealer, AnswerRelease)> {
+    ) -> Option<(Vec<InterestId>, FloorsSealer)> {
         let (heads, database_id) = self.floors.as_ref()?;
         let mut admitted = Vec::new();
-        let mut delivery: Option<(FloorsSealer, AnswerRelease)> = None;
+        let mut delivery: Option<FloorsSealer> = None;
         for (_, call, members) in interests.active_authorities() {
             if registered.is_some_and(|id| !members.contains(&id)) {
                 continue;
             }
-            let Ok((admission, release)) = heads.bind(Arc::clone(&call.principal), None).floors_sealer(database_id).await else {
+            let Ok(admission) = heads.bind(Arc::clone(&call.principal), None).floors_sealer(database_id).await else {
                 continue;
             };
             match registered {
@@ -68,16 +68,13 @@ impl FeedPort {
                 None => admitted.extend(members.iter().copied()),
             }
             delivery = Some(match delivery {
-                None => (admission, release),
-                Some((sealer, joint)) => {
-                    let signer = change_feed_step::floor_sealer((sealer.signs(), sealer), (admission.signs(), admission));
-                    (signer, joint.and(release))
-                }
+                None => admission,
+                Some(sealer) => change_feed_step::floor_sealer((sealer.signs(), sealer), (admission.signs(), admission)),
             });
         }
-        let (sealer, release) = delivery?;
+        let sealer = delivery?;
         admitted.sort_unstable();
-        Some((admitted, sealer, release))
+        Some((admitted, sealer))
     }
 
     /// The principal an interest's `chain` admits against the stream's client key, with the stream's account as its
@@ -116,14 +113,14 @@ impl FeedPort {
         let witness_head = head.as_ref().filter(|_| matches!(&page, Ok(RowChangeResponse::Page(_))));
         let (advances, invalid) = self.witness_advances(request.interests, witness_head, request.witness_after.unwrap_or(request.after)).await;
         let snapshot = self.opened.monotonic.now();
-        let release = match request.interests.authorities_released(self.opened.wall.now(), |call| call.interest_release_after_snapshot(snapshot)).await {
-            Ok(Some(release)) => release,
-            Ok(None) => return Err(Reason::Unauthorized(Default::default())),
+        match request.interests.check_authorities(self.opened.wall.now(), |call| call.check_interest_after_snapshot(snapshot)).await {
+            Ok(true) => {},
+            Ok(false) => return Err(Reason::Unauthorized(Default::default())),
             Err(lapsed) => return Ok(FeedPage::AuthorityLapsed(lapsed)),
         };
         if !invalid.is_empty() { return Ok(FeedPage::Lapsed(invalid)); }
         let page = self.clear_feed_family(page).await?;
-        page.transpose().map(|page| FeedPage::Read(page, advances, release))
+        page.transpose().map(|page| FeedPage::Read(page, advances))
     }
 
     /// The interests that the definition of their table at the page's cursor does not admit. A definition after a drop can
@@ -260,11 +257,10 @@ impl ReadCall {
         self.bound_scope().await
     }
 
-    /// Checks the interest's scope after the snapshot a page answers from, and mints the release of that page under
-    /// the interest's own authority.
-    async fn interest_release_after_snapshot(&self, snapshot: logkeeper_effects::Tick) -> Outcome<AnswerRelease> {
+    /// Checks each interest under its own authority after taking the snapshot.
+    async fn check_interest_after_snapshot(&self, snapshot: logkeeper_effects::Tick) -> Outcome<()> {
         self.interest_scope_after_snapshot(snapshot).await?;
-        self.answer_release().await
+        self.check_read_access().await
     }
 
     async fn interest_scope_after_snapshot(&self, snapshot: logkeeper_effects::Tick) -> Outcome<()> {
@@ -412,10 +408,10 @@ impl ChangeFeedPort for FeedPort {
 
     /// Each interest is admitted to the floors by its own call's principal, as `RestorableFloors` admits a caller; the
     /// floors are sealed by an admitting capability's pool signer.
-    async fn floors_for(&self, floors: &mut proto::RestorableFloors, interests: &InterestIndex<ReadCall>) -> Option<(Vec<InterestId>, AnswerRelease)> {
-        let (admitted, sealer, release) = self.floor_delivery(interests, None).await?;
+    async fn floors_for(&self, floors: &mut proto::RestorableFloors, interests: &InterestIndex<ReadCall>) -> Option<Vec<InterestId>> {
+        let (admitted, sealer) = self.floor_delivery(interests, None).await?;
         sealer.seal(floors).ok()?;
-        Some((admitted, release))
+        Some(admitted)
     }
 
     async fn retained_floor(&self) -> Outcome<Option<proto::RetainedFloor>> {
@@ -437,10 +433,10 @@ impl ChangeFeedPort for FeedPort {
 
     async fn retained_floor_for(
         &self, retained: &mut proto::RetainedFloor, interests: &InterestIndex<ReadCall>, registered: Option<InterestId>,
-    ) -> Option<(Vec<InterestId>, AnswerRelease)> {
-        let (admitted, sealer, release) = self.floor_delivery(interests, registered).await?;
+    ) -> Option<Vec<InterestId>> {
+        let (admitted, sealer) = self.floor_delivery(interests, registered).await?;
         sealer.seal_retained(retained).ok()?;
-        Some((admitted, release))
+        Some(admitted)
     }
 }
 

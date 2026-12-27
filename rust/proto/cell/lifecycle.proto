@@ -20,8 +20,7 @@ import "rtdb.disposal.v1.proto";
 // admits none of them.
 // Over one database, Recover admits its Create, under the id and the feed_key
 // that the grant names, and Fork, DiscardFork and Attach of its children.
-// Read, Shape and Export without Recover admit a copy of it: Fork, DiscardFork
-// and a fresh Attach.
+// Read, Shape and Export without Recover admit Fork and DiscardFork.
 // Every verb on an existing database also needs the caller in its audience.
 // Another tenant's database, one outside the grant and an unknown one are
 // refused alike.
@@ -115,8 +114,7 @@ message CapabilityAudience {
 
 // One key of an audience and what this database's birth adds to it. No aggregate right ever yields Erase or Export. A
 // chain under the assignment root gains one on this database only where its stable assigned key says so here and every
-// signed link carries the right and its Access bit. Inherited history keeps its source's additions; a fresh audience
-// carries only its own.
+// signed link carries the right and its Access bit. Inherited history keeps its source's additions.
 message AdmittedKey {
   CapabilityKey key = 1;
   bool erase = 2;
@@ -472,24 +470,10 @@ message AttachRequest {
   reserved "grants";
   // Omission admits just the authenticated preparer. A stated audience must fit the source audience.
   CapabilityAudience audience = 5;
-  // Authorize a fresh audience for this copy at its first attachment. Mutually exclusive with field 5.
-  CapabilityAudience fresh_audience = 6;
-  // The client's consent to exactly this fresh-audience publication, signed by the key its capability chain names.
-  // Required with field 6 and refused without it.
-  CopyPublicationConsent fresh_publication_consent = 7;
   // The exact timed parent cut of the prepared fork. Required even on retry.
   rtdb.data.v1.Cut parent_cut = 8;
   // The child's feed key from ForkRequest. Empty selects the child database id.
   bytes feed_key = 9;
-}
-
-// A COSE_Sign1 statement, in the `rtdb.cell.v1/copy-publication/v1` domain, over the cell, child database id, fork retry
-// key, exact parent cut, effective child feed key, name, fresh audience and explicit ceilings of one Attach.
-// Control requires the signing key named by the relayed chain and an exact match to the requested publication.
-message CopyPublicationConsent {
-  // The DER SubjectPublicKeyInfo of the signing key.
-  bytes subject_public_key = 1;
-  bytes signed_statement = 2;
 }
 
 message AttachReply {

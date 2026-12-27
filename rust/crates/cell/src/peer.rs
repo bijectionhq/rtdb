@@ -1032,7 +1032,7 @@ mod tests {
     #[test]
     fn birth_placement_peers_require_the_canonical_tenant_audience() {
         use rtdb_cell_registers::standing::ReceiptKey;
-        use crate::lifecycle::placement::{PlacedAttach, PlacedAttachAudience, PlacedCreate};
+        use crate::lifecycle::placement::{PlacedAttach, PlacedCreate};
         use rtdb_cell_registers::{name::DatabaseName, pool_class::PoolClass};
         use rtdb_history::lineage::LineagePolicy;
         use rtdb_domain::tenant::{TenantSelector, TenantSelectors};
@@ -1059,7 +1059,7 @@ mod tests {
                 parent: Db(uuid::Uuid::from_u128(2)), cut: rtdb_value::coord::TerminalCut { position: 1, time_micros: Some(1) },
             },
             feed_key: database.0.as_bytes().to_vec(),
-            audience: PlacedAttachAudience::Inherited { audience, proof }, ceilings: Default::default(),
+            audience, proof, ceilings: Default::default(),
         });
         for (request, path, selector) in [
             (create, "/CreatePlaced/request", "/audience/0/kind"),

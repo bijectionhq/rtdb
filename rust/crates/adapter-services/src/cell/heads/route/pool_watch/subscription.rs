@@ -95,7 +95,7 @@ impl PoolWatch {
     /// in this pool at the current root observation. `patience` is how long the page waits for the provider of the account.
     pub(in crate::cell::heads::route) async fn release_sealed_page(
         &self, node: &NodeHeads, principal: &Principal, db: uuid::Uuid, patience: Duration,
-    ) -> Result<rtdb_auth::AnswerRelease> {
+    ) -> Result<()> {
         let forbidden = || denied("The capability does not admit this database");
         let (_, key) = self.member_birth_key(node, principal, db).await?.ok_or_else(forbidden)?;
         let renewed = Renewed::within(principal, patience, self.monotonic.as_ref(), self.wall.as_ref()).await?;
@@ -105,7 +105,7 @@ impl PoolWatch {
     /// Mints the release of the filter of the child `db`, for whom its audience admits, or its parent's before it is attached.
     pub(in crate::cell::heads::route) async fn release_fork_page(
         &self, node: &NodeHeads, principal: &Principal, db: uuid::Uuid,
-    ) -> Result<AnswerRelease> {
+    ) -> Result<()> {
         let (_, key) = node.access.fork_opening_birth_feed_key(db, principal.tenant_member()).await?
             .ok_or_else(|| denied("The capability does not admit this database"))?;
         self.release_birth(node, Renewed::once(principal, self.wall.now()).await?, db, key)
@@ -113,7 +113,7 @@ impl PoolWatch {
 
     fn release_birth(
         &self, node: &NodeHeads, renewed: Renewed<'_>, db: uuid::Uuid, key: Vec<u8>,
-    ) -> Result<AnswerRelease> {
+    ) -> Result<()> {
         let forbidden = || denied("The capability does not admit this database");
         let capability = renewed.capability().ok_or_else(forbidden)?;
         // The permit below judges the right.
@@ -123,7 +123,7 @@ impl PoolWatch {
         let (sampled, now) = (self.monotonic.now(), self.wall.now());
         capability.authorize_database(&self.pool, *db.as_bytes(), &key, &rtdb_domain::tenant::ExplicitCeilings::NONE,
             rtdb_trust::rights::RightSet::only(Right::Read), now)?
-            .into_answer_release(capability, sampled, now)
+            .check_page(capability, sampled, now)
     }
 
     /// The birth key of `db` if the caller may read the database: its audience admits the caller's proved member, and the
@@ -202,7 +202,7 @@ pub(super) fn store_interval(interval: FeedInterval) -> proto::FeedKeyInterval {
 }
 
 impl Subscriber {
-    async fn next(&mut self) -> Outcome<Option<(proto::SubscriptionEvent, AnswerRelease)>> {
+    async fn next(&mut self) -> Outcome<Option<proto::SubscriptionEvent>> {
         let node = Arc::clone(&self.node);
         let watch = node.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
         loop {
@@ -216,9 +216,9 @@ impl Subscriber {
                 return Err(Reason::Forbidden(Empty {}));
             }
             if let Some(event) = self.pending.pop_front() {
-                let release = watch.release_sealed_page(&node, &self.principal, self.database, RENEWAL_PATIENCE).await
+                watch.release_sealed_page(&node, &self.principal, self.database, RENEWAL_PATIENCE).await
                     .map_err(|error| watch_subscription_refusal(&error))?;
-                return Ok(Some((event, release)));
+                return Ok(Some(event));
             }
             if self.ended {
                 return Ok(None);

@@ -12,7 +12,6 @@ pub mod awaited_births;
 mod birth_deadlines;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod caller_step;
-pub mod copy_export;
 pub mod desk;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

@@ -125,7 +125,7 @@ impl CellChannel {
 /// The server certificate on one authenticated pool connection, as a catalog `Credential` (Lean
 /// `Logkeeper.Catalog.Credential`): a lease pending at its fence, the certificate's `not_after` in µs since the Unix
 /// epoch (`Lease.pendingAt`). Its end is judged on the keeper witness each relayed answer carries
-/// (`rtdb_trust::release::AnswerRelease::relayed`), never on this host's wall clock nor on the handshake's wall-derived
+/// (`rtdb_domain::relay::release_allowance`), never on this host's wall clock nor on the handshake's wall-derived
 /// cutoff, which only closes the transport.
 #[derive(Clone)]
 pub struct RelaySession {

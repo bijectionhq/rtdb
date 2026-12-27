@@ -102,17 +102,15 @@ pub(crate) struct SpeculativeReadRelease {
     mask: [u8; 32],
 }
 
-impl crate::delivery::PlaintextReleaseCheck for SpeculativeReadRelease {
-    fn require_current(&self) -> std::pin::Pin<Box<dyn Future<Output = Result<rtdb_domain::region_answer::RegionServed>> + Send + '_>> {
-        Box::pin(async {
-            let (current, region) = self.database.admit_speculative_read(self.generation, self.position, self.epoch, self.pool.as_deref()).await?;
-            if current.family_closure().read_fingerprint() != self.mask {
-                self.report.observe_cover(current.family_closure().admitted_custody_edeps().max())?;
-                return Err(Anomaly::from_code(rtdb_fold_core::errors::ERASED_SINCE_BASIS,
-                    "The speculative read missed a committed erasure; re-open it"));
-            }
-            Ok(region)
-        })
+impl SpeculativeReadRelease {
+    pub(crate) async fn require_current(&self) -> Result<rtdb_domain::region_answer::RegionServed> {
+        let (current, region) = self.database.admit_speculative_read(self.generation, self.position, self.epoch, self.pool.as_deref()).await?;
+        if current.family_closure().read_fingerprint() != self.mask {
+            self.report.observe_cover(current.family_closure().admitted_custody_edeps().max())?;
+            return Err(Anomaly::from_code(rtdb_fold_core::errors::ERASED_SINCE_BASIS,
+                "The speculative read missed a committed erasure; re-open it"));
+        }
+        Ok(region)
     }
 }
 
@@ -225,7 +223,7 @@ impl HostedDatabase {
             let floor = self.handle.read_floor(Some(at)).await?;
             let captured = self.handle.applied_head().await?;
             let admission = &self.handle.admit_head(floor, &captured).await?;
-            let (interest, delivery) = self.handle.protected_answer(Arc::clone(&self.memory), admission,
+            let (interest, delivery) = self.handle.protected_answer(admission,
                 captured, None, None, |head, read_ctx| async move {
                     let storage = self.storage.with_read_context(&read_ctx);
                     let cut = rtdb_adapter_feeds::ordered_reads::adapter_read_cut(&head, &storage, Some(at)).await?;
@@ -233,7 +231,7 @@ impl HostedDatabase {
                     rtdb_adapter_feeds::feeds::capture_indexed_interest(&head, &storage, cut, scope,
                         selection.clone(), positioned, now, report).await
                 }).await?;
-            let _grant = delivery.grant().await?;
+            delivery.grant(cancellation).await?;
             Ok(interest)
         })).await.ok_or_else(interrupted)?
     }
@@ -693,7 +691,7 @@ impl HostedDatabase {
                 database: Arc::clone(&self.handle), generation, position, epoch, pool: pool.map(str::to_owned),
                 report: work.clone(), mask: admission.family_closure().read_fingerprint(),
             };
-            let (rows, view) = self.handle.protected_answer(Arc::clone(&self.memory), &admission, UnopenedHead::from(head), Some(release), None, |head, read_ctx| async move {
+            let (rows, view) = self.handle.protected_answer(&admission, UnopenedHead::from(head), Some(release), None, |head, read_ctx| async move {
                 let storage = self.storage.with_read_context(&read_ctx);
                 let cut = head.cut();
                 let options = rtdb_adapter_feeds::feeds::TypedReadOptions { prefer_columnar, max_page_bytes, ..Default::default() };
@@ -701,7 +699,7 @@ impl HostedDatabase {
                 self.recheck_family_on_read_err(head.as_ref(), rows.is_err(), work).await?;
                 rows
             }).await?;
-            Ok((rows, view as Arc<dyn crate::delivery::adapter::AdapterReadDelivery>, generation, position))
+            Ok((rows, view, generation, position))
         })).await.ok_or_else(interrupted)?
     }
 
@@ -867,7 +865,7 @@ impl HostedDatabase {
             let witness = self.reserve_answer_witness(record_answers, strict_scan).await?;
             let (admission, captured_head) = self.admit_cut(at).await?;
             let admission = &admission;
-            self.handle.protected_answer(Arc::clone(&self.memory), admission, captured_head, None, Some(work), |head, read_ctx| async move {
+            self.handle.protected_answer(admission, captured_head, None, Some(work), |head, read_ctx| async move {
                 let storage = self.storage.with_read_context(&read_ctx);
                 let exact = at.selected(&head)?;
                 let cut = rtdb_adapter_feeds::ordered_reads::adapter_read_cut(&head, &storage, exact).await?;
@@ -941,14 +939,11 @@ impl HostedDatabase {
     }
 
 
-    /// The keeper witness a routed answer of this database carries (Lean `Logkeeper.WitnessedTime.Relay`): a fresh
-    /// round joined after this call, so it began after the request that asked for the answer arrived, read once it
-    /// ended, with `cutoff`'s remaining window capped from its floor ([`crate::delivery::DeliveryCutoff::relay_witness`]).
-    /// Refused when no witness can be taken: a routed answer without one is never sent.
-    pub async fn relay_witness(&self, cutoff: &crate::delivery::DeliveryCutoff) -> Result<rtdb_domain::relay::relay_witness::RelayWitness> {
+    /// A routed read carries a fresh keeper round from its origin.
+    pub async fn relay_witness(&self) -> Result<rtdb_domain::relay::relay_witness::RelayWitness> {
         let (floor, ceiling) = self.keeper_round().await?;
-        cutoff.relay_witness(floor, ceiling).ok_or_else(|| {
-            Anomaly::from_code(rtdb_delivery::errors::ANSWER_EGRESS, "The answer's delivery window has no time left to route")
+        crate::delivery::origin_witness(floor, ceiling).ok_or_else(|| {
+            Anomaly::from_code(crate::errors::UNAVAILABLE, "The read has no representable relay witness")
         })
     }
 
@@ -1324,7 +1319,7 @@ impl HostedDatabase {
     }
 }
 
-fn interrupted() -> Anomaly {
+pub(crate) fn interrupted() -> Anomaly {
     Anomaly::from_code(crate::errors::REQUEST_CANCELLED, "The request was cancelled")
 }
 

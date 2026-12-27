@@ -14,7 +14,6 @@ use rtdb_store::register::{Db, NodeId, Pool};
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 
-use super::copy_export::CopyExportProof;
 use super::placed_caller::CallerProof;
 use super::desk::{CallerScope, FounderProvision, LifecycleDesk, LifecycleRequest, OrderRefused};
 
@@ -113,16 +112,9 @@ pub struct PlacedAttach {
     pub feed_key: Vec<u8>,
     pub name: Option<DatabaseName>,
     pub reservation: ReceiptKey,
-    pub audience: PlacedAttachAudience,
-    /// The extensions this Attach declares: a fresh audience carries only these, and inherited history keeps its
-    /// source's, which a declaration may restate but never widen.
+    pub audience: TenantSelectors,
+    pub proof: CallerProof,
+    /// A declaration may restate the source's ceilings but never widen them.
     #[serde(default, skip_serializing_if = "rtdb_domain::tenant::ExplicitCeilings::is_empty")]
     pub ceilings: rtdb_domain::tenant::ExplicitCeilings,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case", deny_unknown_fields)]
-pub enum PlacedAttachAudience {
-    Inherited { audience: TenantSelectors, proof: CallerProof },
-    Fresh { audience: TenantSelectors, proof: CopyExportProof },
 }

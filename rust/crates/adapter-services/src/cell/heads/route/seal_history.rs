@@ -27,7 +27,7 @@ impl BoundHeads {
         Ok(Some((admitted, watch.serving_pool().to_owned(), interval.start)))
     }
 
-    pub(super) async fn seal_history(&self, request: DecodedSealsAfter) -> Reply<(proto::SealsAfterPage, AnswerRelease)> {
+    pub(super) async fn seal_history(&self, request: DecodedSealsAfter) -> Reply<proto::SealsAfterPage> {
         let id = uuid::Uuid::from_bytes(request.database.0);
         let (admitted, pool, key) = if let Some(confirmed) = self.confirmed_capability(id).await? {
             confirmed
@@ -62,11 +62,11 @@ impl BoundHeads {
                 .collect::<std::result::Result<_, _>>().map_err(|error| refusal(&error))?;
             Ok::<_, Reason>(proto::SealedFrames { sealed: Some(exact_evidence(entry.witness()).map_err(|error| refusal(&error))?), frames })
         }).collect::<std::result::Result<_, _>>()?;
-        let release = self.directory_release(id, &pool).await?;
-        Ok((proto::SealsAfterPage { entries, continuation }, release))
+        self.directory_release(id, &pool).await?;
+        Ok(proto::SealsAfterPage { entries, continuation })
     }
 
-    pub(super) async fn restore_chain_page(&self, request: DecodedRestoreChain) -> Reply<(proto::RestoreChainPage, AnswerRelease)> {
+    pub(super) async fn restore_chain_page(&self, request: DecodedRestoreChain) -> Reply<proto::RestoreChainPage> {
         let id = uuid::Uuid::from_bytes(request.database.0);
         let (admitted, pool) = if let Some((admitted, pool, _)) = self.confirmed_capability(id).await? {
             (admitted, pool)
@@ -94,8 +94,8 @@ impl BoundHeads {
                 crate::cell::heads::floor_evidence(&database_id, floor).map_err(|_| Reason::Unavailable(Empty {}))?,
             ),
         };
-        let release = self.directory_release(admitted.uuid(), &pool).await?;
-        Ok((proto::RestoreChainPage { entries, end: Some(end) }, release))
+        self.directory_release(admitted.uuid(), &pool).await?;
+        Ok(proto::RestoreChainPage { entries, end: Some(end) })
     }
 }
 

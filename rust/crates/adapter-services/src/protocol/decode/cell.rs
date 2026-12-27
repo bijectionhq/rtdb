@@ -27,7 +27,7 @@ use super::cell_step::{
     split_child_distinct, writer_continuation_restored_valid,
 };
 use super::order_step::{
-    ArmedAsk, ArmedFault, Audience, CursorFault, Fired, MAX_ROW_KEY_PREFIX, SealBytes, armed_fault, audience, cursor_fault, ends_a_parent, fired,
+    ArmedAsk, ArmedFault, CursorFault, Fired, MAX_ROW_KEY_PREFIX, SealBytes, armed_fault, cursor_fault, ends_a_parent, fired,
     is_inline_seal, reservation_pair, splits,
 };
 use crate::protocol::proto;
@@ -688,22 +688,8 @@ pub struct DecodedAttach {
     pub feed_key: Vec<u8>,
     pub fork_retry_key: ForkRetryKey,
     pub name: Option<DatabaseName>,
-    pub audience: AttachAudience,
-    /// The extensions this Attach declares in its inherited or fresh disposition.
+    pub audience: Option<rtdb_domain::tenant::TenantSelectors>,
     pub ceilings: rtdb_domain::tenant::ExplicitCeilings,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum AttachAudience {
-    Inherited(Option<rtdb_domain::tenant::TenantSelectors>),
-    Fresh { audience: rtdb_domain::tenant::TenantSelectors, consent: PublicationConsent },
-}
-
-/// The client's signed consent to one fresh-audience publication, which Control opens.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct PublicationConsent {
-    pub subject_public_key: Vec<u8>,
-    pub signed_statement: Vec<u8>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -819,37 +805,8 @@ impl TryFrom<proto::AttachRequest> for DecodedAttach {
             .map_err(Malformed)?;
         let name = request.name.as_deref().map(DatabaseName::parse).transpose()
             .map_err(|error| Invalid { database: child, error })?;
-        let (audience, ceilings) = decode_attach_audience(child, &request)?;
+        let (audience, ceilings) = capability_audience(request.audience.as_ref()).map_err(|error| Invalid { database: child, error })?;
         Ok(Self { child, source, feed_key, fork_retry_key, name, audience, ceilings })
-    }
-}
-
-fn decode_attach_audience(
-    child: Db, request: &proto::AttachRequest,
-) -> Result<(AttachAudience, rtdb_domain::tenant::ExplicitCeilings), LifecycleDecodeError> {
-    use LifecycleDecodeError::{Invalid, Malformed};
-    let named = audience(
-        request.audience.is_some(), request.fresh_audience.is_some(), request.fresh_publication_consent.is_some(),
-    );
-    let decode = |audience: Option<&proto::CapabilityAudience>| capability_audience(audience).map_err(|error| Invalid { database: child, error });
-    match named {
-        Audience::Fresh => {
-            let consent = request.fresh_publication_consent.as_ref()
-                .ok_or_else(|| Malformed(invalid_request_status("a fresh audience and its publication consent are given together")))?;
-            let (audience, ceilings) = decode(request.fresh_audience.as_ref())?;
-            let audience = audience.ok_or_else(|| Malformed(invalid_request_status("a fresh publication requires an audience")))?;
-            Ok((AttachAudience::Fresh { audience, consent: PublicationConsent {
-                subject_public_key: consent.subject_public_key.to_vec(), signed_statement: consent.signed_statement.to_vec(),
-            } }, ceilings))
-        }
-        Audience::Inherited => {
-            let (audience, ceilings) = decode(request.audience.as_ref())?;
-            Ok((AttachAudience::Inherited(audience), ceilings))
-        }
-        Audience::TwoNamed => Err(Malformed(invalid_request_status(
-            "an inherited and a fresh audience are mutually exclusive"))),
-        Audience::Unpaired => Err(Malformed(invalid_request_status(
-            "a fresh audience and its publication consent are given together"))),
     }
 }
 
@@ -1256,8 +1213,6 @@ mod tests {
             fork_retry_key: fork_retry_key.clone(),
             name: None,
             audience: Some(test_audience(&[1])),
-            fresh_audience: None,
-            fresh_publication_consent: None,
         };
         let unnamed = DecodedAttach::try_from(request.clone()).unwrap();
         assert_eq!(unnamed.child, database);
@@ -1278,7 +1233,7 @@ mod tests {
         assert!(malformed(proto::AttachRequest { feed_key: vec![0; rtdb_log::feed_key::MAX_FEED_KEY + 1].into(), ..request.clone() }));
         assert_eq!(unnamed.fork_retry_key.wire_bytes().as_slice(), fork_retry_key.as_ref());
         assert!(unnamed.name.is_none());
-        assert_eq!(unnamed.audience, AttachAudience::Inherited(capability_audience(Some(&test_audience(&[1]))).unwrap().0));
+        assert_eq!(unnamed.audience, capability_audience(Some(&test_audience(&[1]))).unwrap().0);
 
         request.name = Some("orders".into());
         let named = DecodedAttach::try_from(request.clone()).unwrap();
@@ -1289,36 +1244,6 @@ mod tests {
         request.name = Some(String::new());
         assert!(matches!(DecodedAttach::try_from(request), Err(LifecycleDecodeError::Malformed(status))
             if status.code() == tonic::Code::InvalidArgument));
-    }
-
-    #[test]
-    fn attach_fresh_audience_is_explicit_exclusive_and_consented() {
-        let fresh = test_audience(&[3]);
-        let consent = proto::CopyPublicationConsent {
-            subject_public_key: Bytes::from_static(&[1; 44]), signed_statement: Bytes::from_static(&[2; 64]),
-        };
-        let mut request = proto::AttachRequest {
-            child_database_id: Bytes::from_static(&[7; 16]),
-            parent_cut: Some(proto::Cut { database_id: Bytes::from_static(&[8; 16]), position: Some(7), time_micros: Some(42) }),
-            feed_key: Bytes::from_static(b"fork-feed"),
-            fork_retry_key: Bytes::from_static(&[0x11; 32]),
-            name: None,
-            audience: None,
-            fresh_audience: Some(fresh.clone()),
-            fresh_publication_consent: Some(consent.clone()),
-        };
-        let expected = capability_audience(Some(&fresh)).unwrap().0.unwrap();
-        let decoded = DecodedAttach::try_from(request.clone()).unwrap();
-        assert_eq!(decoded.feed_key, b"fork-feed");
-        assert_eq!(decoded.audience, AttachAudience::Fresh {
-            audience: expected, consent: PublicationConsent { subject_public_key: vec![1; 44], signed_statement: vec![2; 64] },
-        });
-        let malformed = |request| matches!(DecodedAttach::try_from(request), Err(LifecycleDecodeError::Malformed(status))
-            if status.code() == tonic::Code::InvalidArgument);
-        assert!(malformed(proto::AttachRequest { fresh_publication_consent: None, ..request.clone() }));
-        assert!(malformed(proto::AttachRequest { fresh_audience: None, ..request.clone() }));
-        request.audience = Some(fresh);
-        assert!(malformed(request));
     }
 
     #[test]

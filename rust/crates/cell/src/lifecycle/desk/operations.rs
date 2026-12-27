@@ -457,14 +457,11 @@ impl LifecycleDesk {
         audience: &rtdb_domain::tenant::TenantSelectors,
         declared: &rtdb_domain::tenant::ExplicitCeilings,
         placement: &Pool,
-        copy: Option<crate::lifecycle::copy_export::CopyAttachPermit>,
     ) -> Result<()> {
         if caller.in_pool(pool, Some(reservation_receipt)) != CallerStep::Held {
             return Err(Anomaly::from_code(rtdb_cell_registers::errors::ACCESS_DENIED, "Caller does not own this fork reservation"));
         }
         let route_name = name.map(DatabaseName::as_str);
-        let copy_identity = copy.as_ref().map(|permit| permit.source(child, name, reservation_receipt, audience, declared))
-            .transpose()?.map(|export| (export.source, export.birth_key.clone()));
         let claimed = self.records.fork_disposition(pool, child).await?.map(|existing| existing.value);
         let (held, forked) = match self.records.receipts().read(&self.records.receipt_key(pool, reservation_receipt)?).await?
             .map(|tagged| tagged.value).filter(|record| record.planned == Some(child)).map(|record| record.outcome)
@@ -501,36 +498,14 @@ impl LifecycleDesk {
                 let prepared = expected;
                 let source = self.records.binding(&self.cell, prepared.parent).await?
                     .ok_or_else(|| Anomaly::from_code(rtdb_cell_registers::errors::ACCESS_DENIED, "No published fork source admits the requested audience"))?;
-                // A fresh audience carries only its declared extensions; inherited history keeps its source's, which
-                // a declaration may restate but never widen.
-                let ceilings = if copy.is_some() {
-                    declared.require_within(audience)?;
-                    declared.clone()
-                } else {
-                    let inherited = source.access.explicit_ceilings().within(audience);
-                    if !inherited.covers(declared) {
-                        return Err(Anomaly::from_code(rtdb_domain::tenant::INVALID_TENANT_SELECTOR,
-                            "An inherited Attach keeps its source's explicit ceilings and never widens them"));
-                    }
-                    inherited
-                };
-                let export = if let Some(copy) = copy {
-                    let export = copy.source(child, name, reservation_receipt, audience, declared)?;
-                    if !operations_step::export_matches(
-                        prepared == export.source, source.birth.feed_key == export.birth_key,
-                        child_birth.feed_key.as_slice() == copy.child_birth_key(),
-                    )
-                        || !self.records.read_route(&self.cell, prepared.parent).await?.is_some_and(|route| route.value.pool == export.pool)
-                    {
-                        return Err(Anomaly::from_code(rtdb_cell_registers::errors::ACCESS_DENIED, "The requested copy source cannot admit publication"));
-                    }
-                    Some(copy.claim(&self.records, &self.cell).await?)
-                } else {
-                    if !source.access.contains_audience(audience) {
-                        return Err(Anomaly::from_code(rtdb_cell_registers::errors::ACCESS_DENIED, "The requested audience exceeds the fork source audience"));
-                    }
-                    None
-                };
+                if !source.access.contains_audience(audience) {
+                    return Err(Anomaly::from_code(rtdb_cell_registers::errors::ACCESS_DENIED, "The requested audience exceeds the fork source audience"));
+                }
+                let ceilings = source.access.explicit_ceilings().within(audience);
+                if !ceilings.covers(declared) {
+                    return Err(Anomaly::from_code(rtdb_domain::tenant::INVALID_TENANT_SELECTOR,
+                        "An inherited Attach keeps its source's explicit ceilings and never widens them"));
+                }
                 let bound = rtdb_history::lineage::Audience::Restricted { identities: audience, ceilings: &ceilings }.digest();
                 if !child_birth.preparation.is_some_and(|order| order.audience.admits(bound)) {
                     return Err(Anomaly::from_code(rtdb_cell_registers::errors::FORK_AUDIENCE,
@@ -543,7 +518,6 @@ impl LifecycleDesk {
                     owner: reservation_receipt.clone(),
                     placement: placement.clone(),
                     birth_bytes,
-                    export,
                 };
                 let claim = ForkDisposition::Claimed { binding: binding.clone() };
                 match self.records.put_fork_disposition(pool, child, None, &claim).await? {
@@ -565,8 +539,6 @@ impl LifecycleDesk {
             (AttachStep::Claim | AttachStep::GoOn | AttachStep::Published, Some(prior))
                 if operations_step::same_binding(
                     prior.owner == *reservation_receipt, prior.name.as_deref() == route_name, prior.audience == *audience,
-                    prior.export.as_ref().map(|record| (record.source, &record.birth_key))
-                        == copy_identity.as_ref().map(|(source, key)| (*source, key)),
                 ) =>
             {
                 Ok(())

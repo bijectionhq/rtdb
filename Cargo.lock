@@ -3656,7 +3656,6 @@ dependencies = [
  "rtdb-cell-registers",
  "rtdb-crypto",
  "rtdb-database",
- "rtdb-delivery",
  "rtdb-domain",
  "rtdb-effects",
  "rtdb-erase-ledger",
@@ -3927,7 +3926,6 @@ dependencies = [
  "rtdb-cell-registers",
  "rtdb-crypto",
  "rtdb-database",
- "rtdb-delivery",
  "rtdb-domain",
  "rtdb-dr-recovery",
  "rtdb-dues",
@@ -4191,12 +4189,10 @@ dependencies = [
  "arrow-array",
  "async-trait",
  "futures",
- "rtdb-derivation",
  "rtdb-domain",
  "rtdb-frame-evidence",
  "rtdb-history",
  "rtdb-index",
- "rtdb-journal",
  "rtdb-typed-model",
  "rtdb-value",
  "serde",
@@ -4313,7 +4309,6 @@ dependencies = [
  "rtdb-budget",
  "rtdb-buggify",
  "rtdb-catalog",
- "rtdb-delivery",
  "rtdb-domain",
  "rtdb-effects",
  "rtdb-erase-ledger",
@@ -4344,22 +4339,6 @@ dependencies = [
  "tokio-util",
  "tracing",
  "uuid",
-]
-
-[[package]]
-name = "rtdb-delivery"
-version = "0.1.0"
-dependencies = [
- "bijection-effects",
- "futures",
- "parking_lot",
- "rtdb-blob",
- "rtdb-budget",
- "rtdb-buggify",
- "rtdb-domain",
- "rtdb-effects",
- "rtdb-value",
- "tokio",
 ]
 
 [[package]]
@@ -4429,20 +4408,6 @@ dependencies = [
  "rtdb-value",
  "serde",
  "serde_yaml",
-]
-
-[[package]]
-name = "rtdb-derivation"
-version = "0.1.0"
-dependencies = [
- "bincode",
- "rtdb-history",
- "rtdb-journal",
- "rtdb-typed-model",
- "rtdb-value",
- "serde",
- "serde_json",
- "sha2 0.10.9",
 ]
 
 [[package]]
@@ -4804,7 +4769,6 @@ dependencies = [
  "rtdb-columnar",
  "rtdb-crypto",
  "rtdb-database",
- "rtdb-delivery",
  "rtdb-domain",
  "rtdb-effects",
  "rtdb-grpc",
@@ -5050,7 +5014,6 @@ dependencies = [
  "rtdb-budget",
  "rtdb-buggify",
  "rtdb-crypto",
- "rtdb-delivery",
  "rtdb-domain",
  "rtdb-effects",
  "rtdb-net",
@@ -5636,7 +5599,6 @@ dependencies = [
  "rtdb-budget",
  "rtdb-columnar",
  "rtdb-database",
- "rtdb-delivery",
  "rtdb-domain",
  "rtdb-effects",
  "rtdb-grpc",
@@ -5823,7 +5785,6 @@ dependencies = [
  "rtdb-buggify",
  "rtdb-catalog",
  "rtdb-columnar",
- "rtdb-delivery",
  "rtdb-domain",
  "rtdb-effects",
  "rtdb-eval",
@@ -6652,7 +6613,6 @@ dependencies = [
  "rtdb-budget",
  "rtdb-buggify",
  "rtdb-crypto",
- "rtdb-derivation",
  "rtdb-domain",
  "rtdb-effects",
  "rtdb-frame-evidence",

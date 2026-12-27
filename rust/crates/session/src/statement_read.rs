@@ -9,7 +9,6 @@ use arrow_schema::{DataType, Field, Schema as ArrowSchema};
 use rtdb_budget::allocation::{checked_add as add, checked_mul as mul};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_adapter_feeds::read_files::DatabaseFiles;
-use rtdb_database::delivery::{DeliveryGrant, UnjudgedGrant};
 use rtdb_columnar::{
     ArrowCell, FundedBatch,
     arguments::{
@@ -42,9 +41,9 @@ impl StatementRead {
         Self(context)
     }
 
-    pub fn delivery_grant(&self) -> impl Future<Output = Result<DeliveryGrant>> + Send + use<> {
+    pub fn check_delivery(&self) -> impl Future<Output = Result<()>> + Send + use<> {
         let context = Arc::clone(&self.0);
-        async move { guarded(context.delivery_guard(), UnjudgedGrant::new(context.delivery_grant().await?)) }
+        async move { guarded(context.delivery_guard())?; context.check_delivery().await }
     }
 
     pub(crate) async fn materialize<T>(
@@ -55,11 +54,9 @@ impl StatementRead {
     }
 }
 
-/// The grant of a statement whose own guard made it. A statement opened without a guard delivers only through the
-/// transport that judges it ([`ResultCursor::custody_grant`]).
-fn guarded(guard: &DeliveryGuard, custody: UnjudgedGrant) -> Result<DeliveryGrant> {
+fn guarded(guard: &DeliveryGuard) -> Result<()> {
     match guard {
-        DeliveryGuard::Judged(_) => custody.judged(),
+        DeliveryGuard::Judged(_) => Ok(()),
         DeliveryGuard::Unguarded(why) => Err(Anomaly::from_code(crate::errors::UNGUARDED_DELIVERY,
             format!("The statement carries no delivery guard: {why:?}"))),
     }
@@ -69,8 +66,9 @@ fn guarded(guard: &DeliveryGuard, custody: UnjudgedGrant) -> Result<DeliveryGran
 pub struct MaterializedDelivery(rtdb_query::MaterializedDelivery);
 
 impl MaterializedDelivery {
-    pub async fn grant(&self) -> Result<DeliveryGrant> {
-        guarded(self.0.guard(), UnjudgedGrant::new(self.0.grant().await?))
+    pub async fn grant(&self) -> Result<()> {
+        guarded(self.0.guard())?;
+        self.0.check().await
     }
 }
 
@@ -1042,14 +1040,13 @@ impl ResultCursor {
         self.0.encode_next_batch(encode).await
     }
 
-    pub fn delivery_grant(&self) -> impl Future<Output = Result<DeliveryGrant>> + Send + use<> {
-        self.statement_read().delivery_grant()
+    pub fn check_delivery(&self) -> impl Future<Output = Result<()>> + Send + use<> {
+        self.statement_read().check_delivery()
     }
 
-    /// The custody of the next delivery of a statement its transport judges itself (`Unguarded::Transport`).
-    pub fn custody_grant(&self) -> impl Future<Output = Result<UnjudgedGrant>> + Send + use<> {
-        let grant = self.0.delivery_grant();
-        async move { grant.await.map(UnjudgedGrant::new) }
+    /// Rechecks the query context where the caller checks the database basis separately.
+    pub fn check_context(&self) -> impl Future<Output = Result<()>> + Send + use<> {
+        self.0.check_delivery()
     }
 
     pub fn record_consumer_error(&self) {

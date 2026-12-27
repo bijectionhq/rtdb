@@ -28,7 +28,6 @@ pub(crate) struct Startup {
 pub(crate) struct ConnectionDriver {
     process: i32,
     stream: NetStream,
-    handoff: rtdb_database::delivery::DeliveryHandoff,
     host: SessionHost,
     auth: Arc<Authenticator>,
     roots: Option<Arc<dyn TrustRootLookup>>,
@@ -52,11 +51,9 @@ impl ConnectionDriver {
         cancellation: CancellationToken,
         draining: CancellationToken,
     ) -> Self {
-        let handoff = rtdb_database::delivery::DeliveryHandoff::new();
         Self {
             process,
             stream,
-            handoff,
             host,
             auth,
             roots,
@@ -123,14 +120,11 @@ impl ConnectionDriver {
             settings,
             Arc::clone(&registration.slot),
         );
-        let (read, write) = tokio::io::split(
-            rtdb_database::delivery::protect_socket(stream, self.handoff.clone()),
-        );
+        let (read, write) = tokio::io::split(stream);
         let mut reader = Reader::new(read, Arc::clone(&memory));
         let unread = Unread::new(Arc::clone(&monotonic));
         let write = Offered::new(write, Arc::clone(&unread));
-        let mut writer = Writer::new(tokio::io::BufWriter::with_capacity(64 * 1024, write), memory)
-            .with_handoff(self.handoff);
+        let mut writer = Writer::new(tokio::io::BufWriter::with_capacity(64 * 1024, write), memory);
         let reader_stop = self.cancellation.child_token();
         let (sender, mut receiver) = mpsc::channel(64);
         let reader_token = reader_stop.clone();

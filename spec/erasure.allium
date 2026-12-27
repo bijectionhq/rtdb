@@ -724,7 +724,7 @@ rule FamilyReadAdmitsCommittedErase {
 -- A source hands its head on unopened (UnopenedHead): the head gives its cut, registers and catalog, and only an admission opens it to rows.
 -- A local write cut is opened without an admission only when the database has neither a fork ancestor nor a lost predecessor.
 -- Each path that hands on an answer captured under one closure judges the closure again before the answer leaves, in exactly one of five ways.
--- A single protected answer rechecks the closure at release (FamilyReadRelease, or SpeculativeReadRelease comparing the whole admission fingerprint).
+-- A protected answer rechecks the captured family, or the speculative view that supplied it.
 -- A change page rechecks the closure after the page is read and before it returns (require_current_family).
 -- A SQL change page then leaves over many frames, so each frame judges the closure and the in-flight deadlines again (HeldQueryDelivery), for a label scoped caller as for an unscoped one.
 -- A Flight statement on an analytical reader node reads a cut view that never advances, so each of its frames makes the same judgment through the view it was captured from (ViewedQueryDelivery).
@@ -739,8 +739,8 @@ rule FamilyReadAdmitsCommittedErase {
 -- A basis below a closed or compacted endpoint refuses ErasedSinceBasis before any partial admission list can authorize delivery.
 -- Otherwise each own admission above the basis contributes its position-specific deadline to one minimum.
 -- A failed lookup yields no minimum and an empty own suffix still owes the independent family mask check.
--- Work that may outlive one delivery window rechecks the closure and judges the recorded in-flight deadline of every erase it missed on fresh keeper time (check_erased_since).
--- It is served only while the witness's upper bound lies strictly before the earliest such deadline less EraseInflight::DELIVERY_MARGIN, so its round provably began with enough margin for its delivery window to complete before the deadline whichever f answering keepers are faulty; a straddling, inside-margin, or unavailable witness refuses ErasedSinceBasis.
+-- A held read rechecks the closure and judges missed erases at fresh keeper time.
+-- The witness upper bound must precede the earliest applicable in-flight deadline less the database margin.
 -- A lower bound would not do: one slow faulty answer drags it arbitrarily far back.
 -- A writer-port read returns its reply only with its closure check, or with the named reason no erase can reach it (delivery::cleared::Cleared).
 -- A change feed frame, a sealed changes page and a sealed read require the same evidence, and a relayed feed frame was cleared by the node that read it.
@@ -754,34 +754,11 @@ rule FamilyReadAdmitsCommittedErase {
 -- The exempt replies are the directory of routes, scopes, positions and seals, a fork's stated filter, a footprint's bytes, the database's history floors, an index's build coverage, and a refusal of the table totals: each says nothing about a row.
 -- A live feed takes the closure when it opens and ends ReadOvertaken once an inherited unit mask advances, since an inherited mask has no position on its line.
 -- A sealed continuation stamps the admitted head's erasure fingerprint and refuses a resume under any other before reading a row: section, scan, census, ranked and native query continuations alike.
--- A protected answer's delivery window (host monotonic, PLAINTEXT_DELIVERY_WINDOW) fits inside EraseInflight::DELIVERY_MARGIN, which is shorter than the least legal in-flight bound (keeper time, EraseInflight::MIN), so a single answer never needs the deadline judgment.
--- The constants are compared at compile time; that the host monotonic clock runs no slower than two thirds of true time over one window rests on rtdb.allium Premise ledger X-5, and that the keeper round bounds visibility on X-7, not on the comparison.
--- That bound covers an answer released by the host that checked it.
--- A relayed answer carries its origin's keeper witness on the wire (rtdb_domain::relay::relay_witness::RelayWitness, over Logkeeper's contract section 5.2): the floor and ceiling of a keeper round the origin joined after its release check, and a deadline capped from that floor by the time left in the origin's own window, never from the ceiling.
--- The cell ingress gives a client the answer of a row read or a recovery certificate lookup only under that witness, and refuses the answer without it.
--- Only a pool response can identify an operational result released by the directory or the erasure status writer.
--- Each routed Changes frame carries its own private prefix on authenticated member and cell ingress connections.
--- The receiving hop refuses missing or truncated evidence and spends a fresh release before handing off that frame.
--- The public stream ends the chain and carries only Changes replies.
--- A relay hop samples its monotonic clock before it sends the request (logkeeper_effects::RelayAnchor).
--- At every later instant it carries the witness's ceiling forward by the most true time its count since the anchor can stand for at the slowest rate X-5 admits, judges the carried witness by Logkeeper's rule, and delivers only on "not yet", for a count within the true time left (rtdb_domain::relay::hop_allowance, AnswerRelease::relayed, DeliveryCutoff::relayed; Lean Logkeeper.WitnessedTime.Relay.relay_notYet_sound).
--- The request precedes the round opening, which its ceiling bounds above.
--- Its floor can precede the request.
--- One boot endpoint on the retained port closes the counted span and opens the remaining allowance.
--- Both the answer and peer credential paths subtract 1,000 true microseconds from the joint remaining margin before rounding down to local counts.
--- X-5 covers both measured phases through the last boot observation, including suspension, on a continuous counter within the retained port.
--- Deployment must separately bound the final pause to effective handoff plus endpoint rounding by that millisecond (Logkeeper.Lease.relay_release_with_pause).
--- No signed keeper rate establishes either host premise.
--- Delivery and witness export reject readings below the opening tick or boot sample and at either end cutoff.
--- Combining windows takes the later starts and earlier ends, so a regression below either start prevents use.
--- A later failure cannot retract bytes already handed off or establish safe retry.
--- A new port cannot inherit a pending answer even when its readings are ordered.
--- A hop whose response carries no witness, or more than one, refuses the answer (Relay.dropped_witness_refused), so no hop re-arms its origin's window and no host wall clock judges a relayed answer, however many hops it takes: a multi-hop answer forwards the origin's witness unchanged.
--- The relayed bound therefore rests on X-5 and the keeper's round (X-7), not on Premise ledger X-19.
--- The answering peer's certificate is a catalog Credential, a lease pending at its not_after (Logkeeper Catalog.Credential): the hop releases only while it is live on the same carried witness, within the largest margin it is live by (rtdb_domain::relay::relay_witness::RelayWitness::release_margin_us, rtdb_domain::relay::release_allowance; Lean Catalog.Credential.relay_use_precedes_end), so no host wall clock reads the certificate's end either.
--- Every relayed cutoff is monotonic-only: the scheduling clock and the suspend-counting clock that replaces the wall arm (DeliveryCutoff::relayed, DeliveryCutoff::relayed_window); a host that cannot count a suspend relays nothing.
--- The cost is liveness, not safety: the hop counts the origin's work and both transits at the slowest rate on top of the round's ceiling, so a relayed answer whose request-to-reply time exceeds about two thirds of the origin's remaining window is refused, and a routed change feed, judged against the meet of its frames' witnesses from the instant it opened, is refused after about twice the answer window of stream age.
--- An origin with no keeper round for the answer (a routed answer of an exact replica, or of a database this host does not serve) refuses to route it.
+-- RTDB checks erasure and reader authority before returning an answer.
+-- The consumer owns the subsequent plaintext handoff and erasure of any external copies.
+-- Relayed reads require the serving peer's keeper witness with a deadline capped at thirty seconds from the floor.
+-- Each hop checks the witness and credential fence against the elapsed request interval and forwards the original witness.
+-- A missing round, an ambiguous witness or an expired credential refuses the routed read.
 -- Every held query delivery carries the basis it was captured under.
 -- The writer derives the suffix from the refreshed fold above the captured head, including when the row cut is older.
 -- Each missed exact admission requires the ledger entry at that version with the same system time.
@@ -790,7 +767,6 @@ rule FamilyReadAdmitsCommittedErase {
 -- A repeated operation at one version contributes one admission, and equal-time deadlines combine by minimum.
 -- A refusal on a family advance carries no row content; its reported custody cover is the admitted closure's greatest custody dependency, the same for every reader of the database, so it discloses only that the closure advanced.
 -- The refusal fires on any advance of the closure, including an erase on a table the read never touched; the client re-opens from its first page, which is the availability cost of the refusal form.
--- The release check rests on the acknowledgement check above, not on a premise: an acknowledged erase was visible before its in-flight deadline less the delivery margin, so an answer captured before it is released by that deadline (RTDB.Erase.Inflight.acknowledged_erase_releases_every_missed_answer_before_its_cutoff).
 -- A Flight SQL run ticket fixes the database and cut but not the closure; it carries no offset and re-executes whole under the closure admitted at redemption, which hides only erased rows.
 -- Completeness of this inventory over every answer path is a written proof obligation (PROOF-TASKS.md, read-time family admission completeness), not a proved law.
 
@@ -2188,9 +2164,6 @@ rule FamilyEraseCompletesInTwoPhases {
 -- The post-follow keeper upper bound plus the rate-adjusted reader interval is persisted for the exact registration set.
 -- Image review needs a keeper lower bound reaching the maximum such deadline and a fresh match of that set.
 
--- A local plaintext window without a representable suspend deadline starts expired, even with a wall clock.
--- A delayed grant check may shorten each original deadline but cannot resample the boot origin.
--- A proposed transport window must preserve every arm of the grant at the same or an earlier cutoff.
 -- Missing or regressing request or receipt samples disallow relay, including when a missing start probe recovers.
 ---- Instant series
 

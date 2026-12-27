@@ -407,7 +407,6 @@ impl ServerDriver {
                     recovery_coverage,
                 },
                 admission.chains().cloned(),
-                node.monotonic(),
                 Arc::clone(effects.wall()),
             );
             #[cfg(feature = "native-api")]

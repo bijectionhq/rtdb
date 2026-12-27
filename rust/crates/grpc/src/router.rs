@@ -1,5 +1,4 @@
-//! Dispatches the services assembled on one HTTP/2 listener by gRPC service name, each call under an answer egress of
-//! its own.
+//! Dispatches HTTP/2 calls by gRPC service name.
 
 #[path = "router_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -11,7 +10,6 @@ use std::{
 };
 
 use logkeeper_effects::Monotonic;
-use rtdb_delivery::egress::StreamEgress;
 
 use rtdb_value::{ending::WriteState, error::Anomaly};
 use rtdb_wire::pool_relay::{authorized_pool_feature, ingress_only_path};
@@ -87,7 +85,7 @@ impl GrpcPathRouter {
         self.dispatch(request)
     }
 
-    /// Hands a call to the service that its path names, under an answer egress of its own.
+    /// Hands a call to the service that its path names.
     fn dispatch<B>(&self, mut request: http::Request<B>) -> Answer
     where
         B: tonic::codegen::Body<Data = tonic::codegen::Bytes> + Send + 'static,
@@ -99,10 +97,8 @@ impl GrpcPathRouter {
             Some(mut service) => {
                 let connection = request.extensions_mut().remove::<AnswerConnection>().unwrap_or_default();
                 let clock = Arc::clone(&self.clock);
-                let egress = Arc::new(StreamEgress::default());
-                request.extensions_mut().insert(Arc::clone(&egress));
                 let call = service.call(request.map(Body::new));
-                Box::pin(async move { call.await.map(|response| crate::egress::fenced(response, egress, connection, clock)) })
+                Box::pin(async move { call.await.map(|response| crate::egress::watch_response(response, connection, clock)) })
             }
             None => Box::pin(async {
                 let status = anomaly(Anomaly::from_code(
@@ -177,17 +173,8 @@ where
     }
 }
 
-/// The answer egress of the call being served, which the router gives every call it dispatches.
-pub fn require_egress(extensions: &http::Extensions) -> Result<&Arc<StreamEgress>, tonic::Status> {
-    extensions.get().ok_or_else(|| anomaly(Anomaly::from_code(
-        crate::errors::MISSING_EGRESS,
-        "The request has no answer-egress fence",
-    )))
-}
-
 #[cfg(test)]
 mod tests {
-    use std::sync::Mutex;
 
     use super::*;
     use tonic::Status;
@@ -197,9 +184,7 @@ mod tests {
     }
 
     #[derive(Clone, Default)]
-    struct FlightProbe {
-        egresses: Arc<Mutex<Vec<Arc<StreamEgress>>>>,
-    }
+    struct FlightProbe;
 
     impl NamedService for FlightProbe {
         const NAME: &'static str = "arrow.flight.protocol.FlightService";
@@ -214,14 +199,8 @@ mod tests {
             Poll::Ready(Ok(()))
         }
 
-        fn call(&mut self, request: http::Request<Body>) -> Self::Future {
-            std::future::ready(Ok(match require_egress(request.extensions()) {
-                Ok(egress) => {
-                    self.egresses.lock().unwrap().push(Arc::clone(egress));
-                    http::Response::new(Body::empty())
-                }
-                Err(status) => status.into_http(),
-            }))
+        fn call(&mut self, _: http::Request<Body>) -> Self::Future {
+            std::future::ready(Ok(http::Response::new(Body::empty())))
         }
     }
 
@@ -286,7 +265,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn every_dispatched_call_is_served_under_an_answer_egress_of_its_own() {
+    async fn every_flight_method_reaches_the_registered_service() {
         let probe = FlightProbe::default();
         let mut router = GrpcPathRouter::new(rtdb_effects::system::monotonic());
         router.register_flight(probe.clone(), unadmitted(), None);
@@ -301,11 +280,6 @@ mod tests {
                 .unwrap();
             let response = router.call(request).await.unwrap();
             assert!(!response.headers().contains_key("grpc-status"), "{method}");
-        }
-        let egresses = probe.egresses.lock().unwrap();
-        assert_eq!(egresses.len(), methods.len());
-        for (index, egress) in egresses.iter().enumerate() {
-            assert!(egresses[..index].iter().all(|earlier| !Arc::ptr_eq(earlier, egress)), "each call has its own egress");
         }
     }
 

@@ -24,7 +24,6 @@ use rtdb_domain::tenant::AccountIncarnation;
 use crate::{
     capability::{Coverage, LabelCoverage, RootVersions},
     receipt_namespace::ReceiptNamespace,
-    release::AnswerRelease,
     rights::{Grant, Right, RightSet},
     trust_roots::{AdmittedCapability, TrustRootFreshness},
 };
@@ -42,22 +41,11 @@ impl ConfiguredRead {
     pub fn reader_scope(&self) -> &ScopeFilter {
         &self.scope
     }
-
-    /// Consumes the admitted read into the release of one answer page.
-    pub fn into_answer_release(self) -> AnswerRelease {
-        AnswerRelease::for_configured_read()
-    }
 }
 
 /// One whole footprint admitted by a configured account's current grant.
 pub struct ConfiguredFootprint {
     _private: (),
-}
-
-impl ConfiguredFootprint {
-    pub fn into_answer_release(self) -> AnswerRelease {
-        AnswerRelease::for_configured_read()
-    }
 }
 
 pub const ROW_VISIBILITY: &str = "row-visibility";

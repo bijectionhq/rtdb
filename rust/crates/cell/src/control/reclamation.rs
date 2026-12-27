@@ -1518,7 +1518,7 @@ mod tests {
             plane.attach_placed(PlacedAttach {
                 child, name: None, reservation: reservation.clone(), ceilings: Default::default(),
                 source: ForkSource { parent, cut: TerminalCut { position: 7, time_micros: None } }, feed_key: Vec::new(),
-                audience: PlacedAttachAudience::Inherited { audience: audience.clone(), proof },
+                audience: audience.clone(), proof,
             }, (relay, NodeId::new("node-relay"))).await.unwrap_err()
         };
         let ask = async |cover: PoolCeiling, relay: &Pool| attach(child, cover, relay).await;
@@ -1540,7 +1540,7 @@ mod tests {
 
         let claim = ForkDisposition::Claimed { binding: ForkPublication {
             name: None, audience: audience.clone(), ceilings: Default::default(), owner: reservation.clone(), placement: b.clone(),
-            birth_bytes: vec![1], export: None,
+            birth_bytes: vec![1],
         } };
         records.put_fork_disposition(&a, child, None, &claim).await.unwrap();
         for (cover, relay) in [(only(&[&a]), &a), (only(&[&b]), &b)] {

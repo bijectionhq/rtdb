@@ -5,7 +5,6 @@
 
 use rtdb_adapter_feeds::feeds::AdapterRows;
 use rtdb_value::error::{Kind, NotFoundKind};
-use rtdb_auth::AnswerRelease;
 use rtdb_domain::scope::ScopeFilter;
 
 use crate::protocol::pages::{birth_cut_evidence, cut_evidence, frame_sealed_exactly, typed_read_page};
@@ -14,7 +13,7 @@ use super::{page_step::{SealedCut, sealed_cut}, sealed_changes::{cut_refusal, se
 use super::*;
 
 impl BoundHeads {
-    pub(super) async fn sealed_snapshot_read(&self, request: DecodedSealedRead) -> Reply<(Cleared<proto::ReadPage>, AnswerRelease)> {
+    pub(super) async fn sealed_snapshot_read(&self, request: DecodedSealedRead) -> Reply<Cleared<proto::ReadPage>> {
         let id = uuid::Uuid::from_bytes(request.database.0);
         let queries = request.queries;
         let (admitted, pool, scope) = self.sealed_read_scope(id).await?;
@@ -95,17 +94,17 @@ impl BoundHeads {
         let current = async {
             self.heads.access.confirm_sealed_hold(reader, &pool, admitted).await.map_err(sealed_error())?;
             self.confirm_reader(id, admitted, &pool, &scope).await?;
-            let release = self.sealed_read_release(id).await?;
+            self.sealed_read_release(id).await?;
             let page = sealed.clear_family(&request.work, page).await.map_err(|error| refusal(&error))?;
-            Ok((page, release))
+            Ok(page)
         }.await;
-        let (page, release) = match current {
+        let page = match current {
             Ok(current) => current,
             Err(refusal) => {
                 request.work.discard();
                 return Err(refusal);
             }
         };
-        page.transpose().map(|page| (page, release))
+        page.transpose()
     }
 }

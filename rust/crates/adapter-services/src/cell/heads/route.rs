@@ -25,7 +25,6 @@ use rtdb_value::timestamp::Timestamp;
 use crate::protocol::lifecycle::refusal;
 use crate::protocol::release::UnaryAnswer;
 use crate::protocol::renewed::Renewed;
-use rtdb_auth::AnswerRelease;
 use rtdb_database::delivery::cleared::{Cleared, NoErasable};
 use rtdb_domain::names::RootId;
 use rtdb_trust::{authorization::DirectoryRead, trust_roots::AdmittedCapability};
@@ -127,7 +126,7 @@ impl NodeHeads {
             .map(|query| async move {
                 let database_id = Bytes::copy_from_slice(&query.database.0);
                 match self.answer_one(principal, query, database_id.clone(), writer_epoch, challenge).await {
-                    Ok((evidence, release)) => UnaryAnswer::cleared(Cleared::unerasable(evidence, NoErasable::Directory), release),
+                    Ok(evidence) => UnaryAnswer::cleared(Cleared::unerasable(evidence, NoErasable::Directory)),
                     Err(reason) => UnaryAnswer::refused(proto::HeadEvidence { database_id, head: Some(refused(within_ceiling(principal, reason))), ..Default::default() }),
                 }
             })
@@ -139,7 +138,7 @@ impl NodeHeads {
 
     async fn answer_one(
         &self, principal: &Principal, query: HeadQuery, database_id: Bytes, writer_epoch: Option<u64>, challenge: Option<[u8; 32]>,
-    ) -> Reply<(proto::HeadEvidence, AnswerRelease)> {
+    ) -> Reply<proto::HeadEvidence> {
         let db = uuid::Uuid::from_bytes(query.database.0);
         let name = query.incarnation_name.as_ref().map(|name| name.as_str());
         if let Some(capability) = principal.capability() {
@@ -178,8 +177,8 @@ impl NodeHeads {
                 let signer = capability.pool_signer().ok_or(Reason::Unavailable(Empty {}))?;
                 seal_regional_head(&mut reply, observation, &signer).map_err(|error| refusal(&error))?;
             }
-            let release = watch.release_sealed_page(self, principal, db, Duration::ZERO).await.map_err(|error| refusal(&error))?;
-            return Ok((reply, release));
+            watch.release_sealed_page(self, principal, db, Duration::ZERO).await.map_err(|error| refusal(&error))?;
+            return Ok(reply);
         }
         let binding = if let Some(name) = name {
             principal.authorize_whole(name, Right::Read).map_err(|error| refusal(&error))?;
@@ -199,8 +198,8 @@ impl NodeHeads {
         if let Some((name, birth)) = name.zip(birth) {
             reply.incarnation_generation = Some(self.incarnation(&reply, name, birth, published.as_deref(), &pool, db).await?);
         }
-        let release = configured_whole_release(self.renewed(principal).await?, name.or(published.as_deref()))?;
-        Ok((reply, release))
+        configured_whole_release(self.renewed(principal).await?, name.or(published.as_deref()))?;
+        Ok(reply)
     }
 
     /// The binding of `db` in this pool, once its audience and `capability` admit a read of all its rows.
@@ -316,11 +315,11 @@ impl NodeHeads {
     }
 }
 
-fn configured_whole_release(renewed: Renewed<'_>, name: Option<&str>) -> Reply<AnswerRelease> {
+fn configured_whole_release(renewed: Renewed<'_>, name: Option<&str>) -> Reply<()> {
     let name = name.ok_or(Reason::Unauthorized(Default::default()))?;
     let read = renewed.principal().configured_read(name).map_err(|error| refusal(&error))?;
     rtdb_trust::principal::require_unrestricted_read(read.reader_scope()).map_err(|error| refusal(&error))?;
-    Ok(read.into_answer_release())
+    Ok(())
 }
 
 /// Whether the grants of `principal` name the database for `right` over all its rows. A grant that names it for less answers
@@ -381,7 +380,7 @@ impl BoundHeads {
     /// The rights that the bound principal has now, for one release.
     async fn renewed(&self) -> Reply<Renewed<'_>> { self.heads.renewed(&self.principal).await }
 
-    async fn directory_release(&self, db: uuid::Uuid, pool: &str) -> Reply<AnswerRelease> {
+    async fn directory_release(&self, db: uuid::Uuid, pool: &str) -> Reply<()> {
         if self.principal.is_capability() {
             let watch = self.heads.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
             if !in_pool(watch.serving_pool(), pool) { return Err(Reason::Unavailable(Empty {})); }
@@ -414,11 +413,11 @@ impl BoundHeads {
         self.footprints(queries).await
     }
 
-    pub async fn restorable_floors(&self, database: DatabaseId) -> Reply<(proto::RestorableFloors, rtdb_auth::AnswerRelease)> {
+    pub async fn restorable_floors(&self, database: DatabaseId) -> Reply<proto::RestorableFloors> {
         self.told(self.incarnation_floors(database).await)
     }
 
-    pub async fn retained_floor(&self, database: DatabaseId) -> Reply<(proto::RetainedFloor, rtdb_auth::AnswerRelease)> {
+    pub async fn retained_floor(&self, database: DatabaseId) -> Reply<proto::RetainedFloor> {
         self.told(self.retained_history_floor(database).await)
     }
 
@@ -426,41 +425,41 @@ impl BoundHeads {
         self.storage_totals(queries).await
     }
 
-    pub async fn seals_after(&self, request: DecodedSealsAfter) -> Reply<(proto::SealsAfterPage, AnswerRelease)> {
+    pub async fn seals_after(&self, request: DecodedSealsAfter) -> Reply<proto::SealsAfterPage> {
         self.told(self.seal_history(request).await)
     }
 
-    pub async fn restore_chain(&self, request: DecodedRestoreChain) -> Reply<(proto::RestoreChainPage, AnswerRelease)> {
+    pub async fn restore_chain(&self, request: DecodedRestoreChain) -> Reply<proto::RestoreChainPage> {
         self.told(self.restore_chain_page(request).await)
     }
 
-    pub async fn pending_row_dues(&self, request: DecodedPendingRowDues) -> Reply<(Cleared<crate::protocol::PendingRowDuesResponse>, AnswerRelease)> {
+    pub async fn pending_row_dues(&self, request: DecodedPendingRowDues) -> Reply<Cleared<crate::protocol::PendingRowDuesResponse>> {
         self.told(self.read_pending_row_dues(request).await)
     }
 
-    pub async fn armed_deadlines(&self, request: DecodedArmedDeadlines) -> Reply<(Cleared<proto::ArmedDeadlinesPage>, AnswerRelease)> {
+    pub async fn armed_deadlines(&self, request: DecodedArmedDeadlines) -> Reply<Cleared<proto::ArmedDeadlinesPage>> {
         self.told(self.read_armed_deadlines(request).await)
     }
 
-    pub async fn fired_deadlines(&self, request: DecodedFiredDeadlines) -> Reply<(Cleared<proto::FiredDeadlinesPage>, AnswerRelease)> {
+    pub async fn fired_deadlines(&self, request: DecodedFiredDeadlines) -> Reply<Cleared<proto::FiredDeadlinesPage>> {
         self.told(self.read_fired_deadlines(request).await)
     }
 
     pub async fn sealed_changes(
         &self, request: DecodedSealedChanges,
-    ) -> Reply<(Cleared<crate::protocol::SealedChangeResponse>, crate::protocol::interests::InterestIndex, rtdb_auth::AnswerRelease)> {
+    ) -> Reply<(Cleared<crate::protocol::SealedChangeResponse>, crate::protocol::interests::InterestIndex)> {
         self.told(self.sealed_changes_read(request).await)
     }
 
-    pub async fn sealed_read(&self, request: DecodedSealedRead) -> Reply<(Cleared<proto::ReadPage>, rtdb_auth::AnswerRelease)> {
+    pub async fn sealed_read(&self, request: DecodedSealedRead) -> Reply<Cleared<proto::ReadPage>> {
         self.told(self.sealed_snapshot_read(request).await)
     }
 
-    pub async fn fork_filter_opening(&self, database_id: DatabaseId) -> Reply<(proto::ForkFilterOpening, AnswerRelease)> {
+    pub async fn fork_filter_opening(&self, database_id: DatabaseId) -> Reply<proto::ForkFilterOpening> {
         self.told(self.read_fork_filter_opening(database_id).await)
     }
 
-    async fn read_fork_filter_opening(&self, database_id: DatabaseId) -> Reply<(proto::ForkFilterOpening, AnswerRelease)> {
+    async fn read_fork_filter_opening(&self, database_id: DatabaseId) -> Reply<proto::ForkFilterOpening> {
         let id = uuid::Uuid::from_bytes(database_id.0);
         let (child, pool) = self.fork_filter_pool(id).await?;
         let reader = self.heads.fork_filter_reader.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
@@ -470,24 +469,24 @@ impl BoundHeads {
         }
         let opening = opening.map_err(|error| refusal(&error))?;
         let opening = opening.ok_or(Reason::CutUnsealable(proto::refusal::CutUnsealable { cut: None, inherited_through: None }))?;
-        let release = if self.principal.is_capability() {
+        if self.principal.is_capability() {
             let watch = self.heads.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
             watch.release_fork_page(&self.heads, &self.principal, id).await.map_err(|error| refusal(&error))?
         } else {
             self.directory_release(id, &pool).await?
         };
-        Ok((proto::ForkFilterOpening {
+        Ok(proto::ForkFilterOpening {
             canonical_filter: opening.canonical_filter().map_err(|error| refusal(&error))?.into(),
             salt: Bytes::copy_from_slice(opening.salt()),
-        }, release))
+        })
     }
 
-    pub async fn feed_position(&self, request: DecodedFeedPosition) -> Reply<(proto::PoolWatchPosition, AnswerRelease)> {
+    pub async fn feed_position(&self, request: DecodedFeedPosition) -> Reply<proto::PoolWatchPosition> {
         let watch = self.feed_watch()?;
         watch.position(&self.heads, &self.principal, request).await
     }
 
-    pub async fn pool_watch(&self, request: DecodedPoolWatch) -> Reply<(Cleared<proto::PoolWatchPage>, AnswerRelease)> {
+    pub async fn pool_watch(&self, request: DecodedPoolWatch) -> Reply<Cleared<proto::PoolWatchPage>> {
         let watch = self.feed_watch()?;
         watch.poll(&self.heads, &self.principal, request).await
     }
@@ -514,7 +513,7 @@ impl BoundHeads {
     /// parent's serving pool. No lifecycle order runs under this grant.
     pub(crate) async fn route(
         &self, asked: crate::protocol::decode::cell::DecodedRoute,
-    ) -> Reply<(proto::route_reply::Outcome, AnswerRelease)> {
+    ) -> Reply<proto::route_reply::Outcome> {
         use proto::route_reply::Outcome;
         use rtdb_cell_registers::records::{Db, ForkSource};
         let database = asked.database;
@@ -534,31 +533,32 @@ impl BoundHeads {
                     }
                     let pool = rtdb_domain::names::PoolName::try_from(pool.as_str().to_owned())
                         .map_err(|_| Reason::Unauthorized(Default::default()))?;
-                    let release = watch.release_directory(&self.heads, self.renewed().await?, DirectoryRead::Route {
+                    watch.release_directory(&self.heads, self.renewed().await?, DirectoryRead::Route {
                         pool: &pool, id: database.0, birth_key: &birth_key,
                     })?;
-                    Some((pool.as_str().to_owned(), release))
+                    Some(pool.as_str().to_owned())
                 } else { None }
             } else {
                 let reservation = self.heads.access.fork_reservation_route(source, child, &query.feed_key, member,
                     |name, _| authorize_whole_name(&self.principal, name, Right::Read)).await.map_err(|error| refusal(&error))?;
                 if let Some((pool, _, name)) = reservation {
-                    Some((pool.to_string(), configured_whole_release(self.renewed().await?, name.as_deref())?))
+                    configured_whole_release(self.renewed().await?, name.as_deref())?;
+                    Some(pool.to_string())
                 } else { None }
             };
-            if let Some((pool, release)) = found {
-                return Ok((Outcome::ForkReservation(proto::ForkReservationRoute { query: Some(query), pool }), release));
+            if let Some(pool) = found {
+                return Ok(Outcome::ForkReservation(proto::ForkReservationRoute { query: Some(query), pool }));
             }
         }
-        self.database_route(database).await.map(|(route, release)| (Outcome::Route(route), release))
+        self.database_route(database).await.map(Outcome::Route)
     }
 
     /// Where a database lives (round 28 G3): its pool and RTDB's route generation, from the cell's route register,
     /// answered by any node of any pool. A capability of any pool of the cell admits it with Read on the database; a
     /// configured principal with Read on its name.
-    pub async fn database_route(&self, database: DatabaseId) -> Reply<(proto::DatabaseRoute, AnswerRelease)> {
+    pub async fn database_route(&self, database: DatabaseId) -> Reply<proto::DatabaseRoute> {
         let db = uuid::Uuid::from_bytes(database.0);
-        let (route, release) = if let Some(capability) = self.principal.capability() {
+        let route = if let Some(capability) = self.principal.capability() {
             let watch = self.heads.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
             self.heads.reaches_cell(CellRead::Database, Some(capability), false)?;
             let now = watch.wall.now();
@@ -576,10 +576,10 @@ impl BoundHeads {
             let pool = rtdb_domain::names::PoolName::try_from(route.pool.as_str().to_owned())
                 .map_err(|_| Reason::Unauthorized(Default::default()))?;
             self.heads.access.confirm_database_route(db, &route).await.map_err(|error| refusal(&error))?.map_err(super::name_gone)?;
-            let release = watch.release_directory(&self.heads, self.renewed().await?, DirectoryRead::Route {
+            watch.release_directory(&self.heads, self.renewed().await?, DirectoryRead::Route {
                 pool: &pool, id: database.0, birth_key: &birth_key,
             })?;
-            (route, release)
+            route
         } else {
             let principal = &self.principal;
             let user = principal.tenant_member();
@@ -592,14 +592,14 @@ impl BoundHeads {
                 Err(refusal) => return Err(super::unbound(refusal)),
             };
             self.heads.access.confirm_database_route(db, &route).await.map_err(|error| refusal(&error))?.map_err(super::name_gone)?;
-            let release = self.directory_release(db, route.pool.as_str()).await?;
-            (route, release)
+            self.directory_release(db, route.pool.as_str()).await?;
+            route
         };
-        Ok((proto::DatabaseRoute { pool: route.pool.to_string(), route_generation: route.generation.0 }, release))
+        Ok(proto::DatabaseRoute { pool: route.pool.to_string(), route_generation: route.generation.0 })
     }
 
     /// Called only after attaching any recovery evidence for this scope.
-    pub(crate) async fn release_scope(&self, database: DatabaseId, scope: &proto::ServingScope) -> Reply<AnswerRelease> {
+    pub(crate) async fn release_scope(&self, database: DatabaseId, scope: &proto::ServingScope) -> Reply<()> {
         self.directory_release(database.uuid(), &scope.pool).await
     }
 

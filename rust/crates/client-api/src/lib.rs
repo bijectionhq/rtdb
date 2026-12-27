@@ -9,7 +9,6 @@
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
 mod analytics;
-pub mod archive;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod client_api_step;
 mod decision;

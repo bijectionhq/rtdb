@@ -1136,12 +1136,11 @@ impl ProtocolSession {
             let layout = returning.layout.as_ref().ok_or_else(|| protocol("RETURNING portal has no result layout"))?;
             let rows = (batch.num_rows() - returning.row).min(128);
             let rows = if limit == 0 { rows } else { rows.min(limit - emitted) };
-            let grant = returning.read.delivery_grant().await?;
-            let release = self.session.answer_release(token).await?;
-            let handoff = writer.handoff().clone();
-            crate::wire::deliver(release, &grant, &handoff, token, async {
+            returning.read.check_delivery().await?;
+            self.session.check_read_access(token).await?;
+            crate::wire::while_sending(token, async {
                 let result = write_result_rows(batch, columns, layout, &environment, &memory, returning.row..returning.row + rows, writer).await;
-                if grant.is_bounded() && !matches!(result, Err(Failure::Delivery(_))) { writer.flush().await?; }
+                if !matches!(result, Err(Failure::Delivery(_))) { writer.flush().await?; }
                 result
             }).await?;
             returning.row += rows;
@@ -1177,13 +1176,12 @@ impl ProtocolSession {
             let layout = query.layout.as_ref().ok_or_else(|| protocol("Query portal has no result layout"))?;
             let rows = (batch.num_rows() - query.row).min(128);
             let rows = if limit == 0 { rows } else { rows.min(limit - emitted) };
-            let grant = query.cursor.delivery_grant().await?;
+            query.cursor.check_delivery().await?;
             let consumption: Step<()> = async {
-                let release = self.session.answer_release(token).await?;
-                let handoff = writer.handoff().clone();
-                crate::wire::deliver(release, &grant, &handoff, token, async {
+                self.session.check_read_access(token).await?;
+                crate::wire::while_sending(token, async {
                     let result = write_result_rows(batch, columns, layout, &environment, &memory, query.row..query.row + rows, writer).await;
-                    if grant.is_bounded() && !matches!(result, Err(Failure::Delivery(_))) {
+                    if !matches!(result, Err(Failure::Delivery(_))) {
                         writer.flush().await?;
                     }
                     result
@@ -1194,16 +1192,15 @@ impl ProtocolSession {
             query.sent = query.sent.checked_add(rows as u64).ok_or_else(|| protocol("Result row count overflow"))?;
             emitted += rows;
         }
-        let grant = query.cursor.delivery_grant().await?;
-        let release = self.session.answer_release(token).await?;
-        let handoff = writer.handoff().clone();
-        crate::wire::deliver(release, &grant, &handoff, token, async {
+        query.cursor.check_delivery().await?;
+        self.session.check_read_access(token).await?;
+        crate::wire::while_sending(token, async {
             if limit != 0 && emitted == limit {
                 writer.empty(b's').await?;
                 writer.flush().await
             } else {
                 writer.command_rows(command, query.sent).await?;
-                if grant.is_bounded() { writer.flush().await?; }
+                writer.flush().await?;
                 Ok(())
             }
         }).await?;

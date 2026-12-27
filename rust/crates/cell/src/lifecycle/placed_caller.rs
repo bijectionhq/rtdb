@@ -12,14 +12,13 @@ use rtdb_cell_registers::{
     grant_roots::GrantRoots, name::DatabaseName, records::{Db, NamedRecord, Pool}, standing::ReceiptKey,
 };
 use rtdb_domain::{admission::PermitOrigin, names::{CellName, PoolName}, tenant::{TenantMember, TenantSelector, TenantSelectors}};
-use rtdb_store::register::NodeId;
 use rtdb_trust::{
     access::AccessVerb, actor, capability::{Chain, PoolCeiling, RootRegisterRead}, trust_roots::{AdmittedCapability, CapabilityProofClock, TrustRootFreshness},
 };
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 
-use super::{copy_export::CopyAttachPermit, desk::LifecycleDesk, placed_step::{Actor, PlacedStep, Shown, placed_step}};
+use super::{desk::LifecycleDesk, placed_step::{Actor, PlacedStep, Shown, placed_step}};
 
 /// What a node relays of its caller. Control verifies the chain, and the caller of the order is who the chain says. The
 /// chain is no signature over the order: a node that has served a caller can bring other orders under the caller's chain
@@ -31,12 +30,6 @@ pub struct CallerProof {
     /// The key that the caller proved to the node. The chain must name it.
     pub subject_key: [u8; 32],
     pub signed_chain: Vec<u8>,
-}
-
-/// An order that a node brought to Control, and the permit of a copy that its client consented to.
-pub(crate) struct Placed {
-    pub(crate) node: NodeId,
-    pub(crate) copy: Option<CopyAttachPermit>,
 }
 
 /// What a relayed chain must admit.

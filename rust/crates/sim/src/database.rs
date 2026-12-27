@@ -177,8 +177,7 @@ impl Machine {
             return Err(Lost::Unreachable);
         }
         let (lost_request, lost_answer) = (self.happens(link.lost_request), self.happens(link.lost_answer));
-        // An archive is delivered at the caller's end, so an answer that is lost was never delivered.
-        if lost_request || lost_answer && call == Call::Archive {
+        if lost_request {
             self.record(state, ended(CallEnd::LostRequest));
             return Err(Lost::Unanswered);
         }

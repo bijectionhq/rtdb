@@ -1,4 +1,3 @@
-use rtdb_database::delivery::egress::AdmitAnswer;
 use rtdb_session::node_runtime::registry::{Leased, Lookup, Registry, lease_duration};
 use std::{pin::Pin, sync::{Arc, Mutex, MutexGuard, PoisonError}};
 use arrow_flight::{self as flight, flight_service_server::FlightService, sql::{Any, Command, ProstMessageExt, TicketStatementQuery}};
@@ -9,12 +8,11 @@ use rtdb_auth::Authenticator;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_crypto::symmetric::same_secret;
 use rtdb_session::{host::SessionHost, node_runtime::Node};
-use rtdb_auth::{AnswerRelease, Right};
+use rtdb_auth::{Right};
 use logkeeper_effects::WallClock;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch};
 use tokio_util::sync::CancellationToken;
 use tonic::{Request, Response, Status, Streaming};
-use rtdb_database::delivery::{DeliveryCutoff, DeliveryGrant};
 use rtdb_database::serving::ServingAttachment;
 use rtdb_grpc_flight::{arrow_error as arrow, unsupported};
 use rtdb_grpc::status::{cancelled};
@@ -128,7 +126,6 @@ pub(crate) struct Call {
     _lease: Option<AcquiredSession>,
     _active_call: Option<Arc<dyn Send + Sync>>,
     _reservation: Arc<MemoryReservation>,
-    egress: Arc<rtdb_delivery::egress::StreamEgress>,
     routed_delivery: bool,
 }
 
@@ -152,39 +149,23 @@ impl Drop for Call {
     fn drop(&mut self) { self.cancellation.cancel(); self._lease.take(); }
 }
 impl Call {
-    pub(crate) fn monotonic(&self) -> Arc<dyn logkeeper_effects::Monotonic> { self.service.0.node.monotonic() }
-    pub(crate) fn wall(&self) -> Arc<dyn WallClock> { Arc::clone(self.service.0.node.clock()) }
     pub(crate) fn hold_attachment(&mut self, database: &rtdb_session::node_runtime::Database) {
         if self._active_call.is_none() {
             self._active_call = self.service.0.node.hold_active_call(database).map(Arc::from);
         }
     }
 
-    /// Hands one answer frame to the connection's answer egress under `grant`, consuming the `release` authority for
-    /// it, and, on a routed call, under `relay`.
-    pub(crate) fn handoff(&self, grant: DeliveryGrant, release: AnswerRelease, relay: Option<DeliveryCutoff>) -> Result<(), Status> {
-        self.egress.admit(grant, release, relay).map_err(status)
-    }
-
-    /// The response headers of an answer whose first frame `grant` delivers, and the routed cutoff every frame of it is
-    /// fenced by. A routed answer carries the keeper witness of a fresh round of the call's database, with the cutoff's
-    /// window capped from its floor (Lean `Logkeeper.WitnessedTime.Relay`); a database not attached here has none, and
-    /// its routed answer is refused.
-    pub(crate) async fn delivery_headers(
-        &self, grant: &DeliveryGrant, streaming: bool,
-    ) -> Result<(tonic::metadata::MetadataMap, Option<DeliveryCutoff>), Status> {
+    /// Include the origin's keeper witness on routed reads.
+    pub(crate) async fn delivery_headers(&self) -> Result<tonic::metadata::MetadataMap, Status> {
         let mut headers = self.response(())?.metadata().clone();
-        let cutoff = if self.routed_delivery {
-            rtdb_database::delivery::egress::routed_answer_cutoff(grant.transport_deadline(), streaming, self.monotonic(), self.wall())
-        } else { None };
-        if let Some(cutoff) = &cutoff {
+        if self.routed_delivery {
             let attachment = self.service.0.node.catalog().database(&self.database)
                 .map_err(|_| Status::unavailable("The Flight answer has no keeper witness to route"))?;
-            let witness = attachment.placed().relay_witness(cutoff).await.map_err(status)?;
+            let witness = attachment.placed().relay_witness().await.map_err(status)?;
             let wire = rtdb_database::delivery::relay_witness_header(&witness);
             headers.insert(rtdb_grpc::origin::DELEGATION_HEADER, wire.parse().map_err(arrow)?);
         }
-        Ok((headers, cutoff))
+        Ok(headers)
     }
 
     pub fn response<T>(&self, value: T) -> Result<Response<T>, Status> {
@@ -344,7 +325,6 @@ impl Service {
         if self.0.cancellation.is_cancelled() { return Err(cancelled()); }
         crate::config::refuse_unknown_headers(request.metadata()).map_err(status)?;
         let lane = rtdb_grpc::traffic_lane::parse(request.metadata()).map_err(Status::invalid_argument)?;
-        let egress = rtdb_grpc::router::require_egress(request.extensions())?.clone();
         let transport = request.extensions().get::<rtdb_grpc::origin::RequestOrigin>();
         if transport.is_some_and(|transport| transport.relayed) {
             return Err(Status::permission_denied("The peer relay serves only gRPC writer calls"));
@@ -509,7 +489,6 @@ impl Service {
             .and_then(|value| value.to_str().ok()).and_then(rtdb_observe::parse_traceparent);
         let call = Call { service: self.clone(), session, minted, database, cancellation: self.0.cancellation.child_token(),
             lane, trace_parent, admission, _share: share, _lease: lease, _active_call: active_call, _reservation: reservation,
-            egress,
             routed_delivery: service_step::routed_delivery_enabled(isolated_watch, delivery_route.is_some_and(|header| header == "forward")),
         };
         self.publish(); Ok(call)

@@ -266,7 +266,7 @@ impl Running {
             });
             let data = data.map(|data| admission.admit(data));
             let cell = grpc.cell.map(|routes| {
-                admission.admit(CellService::new(routes, admission.chains().cloned(), node.monotonic(), Arc::clone(node.clock())))
+                admission.admit(CellService::new(routes, admission.chains().cloned(), Arc::clone(node.clock())))
             });
             let native = grpc.native.map(|native| {
                 let service = NativeService::new(sessions.clone(), page_token_ttl);

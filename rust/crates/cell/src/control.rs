@@ -48,9 +48,9 @@ use rtdb_history::lineage::LineagePolicy;
 use rtdb_cell_membership::dispatch::DispatchBudget;
 use crate::lifecycle::dispatch_unavailable;
 use crate::lifecycle::key_holder::KeyCaller;
-use crate::lifecycle::placed_caller::{CallerProof, ChainJudge, Placed, PlacedOrder, covers_only, covers_pool, uncovered};
+use crate::lifecycle::placed_caller::{CallerProof, ChainJudge, PlacedOrder, covers_only, covers_pool, uncovered};
 use crate::lifecycle::placed_step::{Room, goes_on, may_bear};
-use crate::lifecycle::placement::{DatabaseCreate, PlacedAttach, PlacedAttachAudience, PlacedCreate};
+use crate::lifecycle::placement::{DatabaseCreate, PlacedAttach, PlacedCreate};
 use crate::lifecycle::desk::{
     ActDispatcher, CallerScope, DropScope, FounderProvision, GenesisDatabase, IdClaim, LifecycleAct, LifecycleDesk,
     LifecycleRead, LifecycleReadAnswer, LifecycleReadRequest, LifecycleRequest, LossDeclaration, OrderRefused, PoolRetirement,
@@ -645,23 +645,11 @@ impl ControlPlane {
         let budget = &DispatchBudget::standard(self.dialer.monotonic());
         let records = self.desk.records();
         let cell = self.desk.cell();
-        let (audience, copy, cover) = match request.audience {
-            PlacedAttachAudience::Inherited { audience, proof } => {
-                let placed = PlacedOrder::Attach { child: request.child, name: request.name.as_ref() };
-                // A child that the reservation did not fork leaves the effect open, also where the child is unknown. Another effect
-                // would tell that somebody else's child exists.
-                let cover = self.desk.require_placed_caller(placed, &request.reservation, &audience, &proof, self.chain_judge(origin)).await?;
-                (audience, None, cover)
-            }
-            PlacedAttachAudience::Fresh { audience, proof } => {
-                let permit = self.desk.copy_export(
-                    request.child, request.name.as_ref(), &request.reservation, &audience, &request.ceilings, proof,
-                    &self.wall, self.dialer.monotonic(), &self.grant_roots, &self.proof_clock,
-                ).await?;
-                let cover = permit.pools().clone();
-                (audience, Some(permit), cover)
-            }
-        };
+        let audience = request.audience;
+        let placed = PlacedOrder::Attach { child: request.child, name: request.name.as_ref() };
+        let cover = self.desk.require_placed_caller(
+            placed, &request.reservation, &audience, &request.proof, self.chain_judge(origin),
+        ).await?;
         let pool = records.named(cell, request.child).await?
             .filter(|birth| birth.value.fork_source == Some(request.source) && birth.value.feed_key == request.feed_key)
             .and_then(|birth| birth.value.fork_reservation_pool)
@@ -679,7 +667,7 @@ impl ControlPlane {
             child: request.child, name: request.name, pool, placement,
             source: request.source, feed_key: request.feed_key,
             reservation_receipt: request.reservation, audience, ceilings: request.ceilings,
-        }, Some(Placed { node, copy }), budget).await
+        }, Some(node), budget).await
     }
 
     /// `dialer` presents the process's control pool certificate; nodes refuse control-only acts

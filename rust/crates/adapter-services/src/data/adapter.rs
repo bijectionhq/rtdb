@@ -52,7 +52,7 @@ use rtdb_database::MinCut;
 use rtdb_attachment::read_bound::ReplicaRead;
 use rtdb_value::coord::{DatabaseId, Version, WriterEpoch};
 use crate::protocol::principal::{submit_principal};
-use rtdb_auth::{AnswerRelease, Coverage, Principal, Right, RightSet};
+use rtdb_auth::{Coverage, Principal, Right, RightSet};
 use rtdb_trust::authorization::{Authorized, DatabaseTarget};
 use rtdb_domain::scope::ScopeFilter;
 use rtdb_domain::admission::client_tag::ClientAdmissionTag;
@@ -511,15 +511,13 @@ impl WitnessRequest {
 }
 
 impl ReadCall {
-    /// Claims the caller's current read authority for one page handed to transport: the exact capability, advanced
-    /// now and bounded by its own window, or the configured account's current grant.
-    pub(crate) async fn answer_release(&self) -> Outcome<AnswerRelease> {
+    /// Check the current capability or configured account grant for this page.
+    pub(crate) async fn check_read_access(&self) -> Outcome<()> {
         let Some(permit) = self.advance_reader_authority().await? else {
-            let read = self.principal.configured_read(self.database.name()).map_err(|error| refusal_of(&error))?;
-            return Ok(read.into_answer_release());
+            return self.principal.configured_read(self.database.name()).map(drop).map_err(|error| refusal_of(&error));
         };
         let capability = self.principal.capability().ok_or_else(|| Reason::Unauthorized(Default::default()))?;
-        permit.into_answer_release(capability, self.monotonic.now(), self.wall.now()).map_err(|error| refusal_of(&error))
+        permit.check_page(capability, self.monotonic.now(), self.wall.now()).map_err(|error| refusal_of(&error))
     }
 
     pub(crate) async fn certify_read_index(&self) -> Outcome<rtdb_value::coord::Cut> {
@@ -2078,78 +2076,6 @@ mod tests {
             }
         }
 
-        #[tokio::test(start_paused = true)]
-        async fn an_exact_read_permit_bounds_the_frames_of_its_stream() {
-            use rtdb_delivery::egress::{EgressGate, StreamEgress};
-            use rtdb_database::delivery::egress::AdmitAnswer;
-            use logkeeper_effects::WallTime;
-            use rtdb_trust::{
-                capability::{DUE_TICKET_MICROS, PoolRoots, PoolSigner, RootSet},
-                trust_roots::TrustRootFreshness,
-            };
-            use rtdb_database::delivery::AnswerRead;
-            use rtdb_unit_store::{HeldView, ReadLease};
-            use rtdb_domain::names::{CellName, PoolName};
-
-            struct FixedWall;
-            impl WallClock for FixedWall {
-                fn now(&self) -> WallTime { WallTime::from_micros(DUE_TICKET_MICROS) }
-            }
-
-            let registers = DueStore::in_memory();
-            let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
-            let (_, _, seat) = writer(&cell, &registers).await;
-            let signer = PoolSigner::new(1, &[19; 32]);
-            let cell_name = CellName::try_from("cell".to_owned()).unwrap();
-            let pool = PoolName::try_from("pool".to_owned()).unwrap();
-            let monotonic = rtdb_effects::system::monotonic();
-            let wall: Arc<dyn WallClock> = Arc::new(FixedWall);
-            let roots = Arc::new(TrustRootFreshness::new(Arc::clone(&monotonic)));
-            roots.install(PoolRoots::new(cell_name.clone(), pool.clone(), RootSet::genesis(), Some(signer.slot())).in_stream(rtdb_trust::capability::RootStream::new([9; 32], [9; 16]).unwrap()), rtdb_effects::HeldSince::now(&monotonic));
-            let chain = signer.issue(&cell_name, &pool, TENANT.0, vec![1], [9; 32], Timestamp(1_000)).unwrap();
-            let capability = roots.admit(&chain, [9; 32], wall.now()).unwrap();
-            let principal = Principal::keyed(capability, &cell.memory).unwrap();
-            let target = Arc::new(HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory))
-                .with_capability_scope(pool.as_str().to_owned(), vec![1]));
-            let call = Call::unbound(Arc::clone(&monotonic), Arc::clone(&wall), principal, CancellationToken::new(), None)
-                .bind_read(writer_reading(&target)).unwrap();
-
-            let view = AnswerRead::new(Arc::clone(&cell.memory), Arc::clone(&monotonic), Arc::clone(&wall));
-            view.track_protected_cut(HeldView::new(Arc::new(())),
-                Arc::new(ReadLease::until(monotonic.now() + Duration::from_secs(5), Arc::clone(&monotonic)))).unwrap();
-            let custody = view.unjudged_fixture().await.unwrap();
-            let release = call.answer_release().await.unwrap();
-            let [window, _] = release.windows() else { panic!("an exact read permit carries its own window and its root freshness") };
-            let authority = rtdb_database::delivery::DeliveryCutoff::from_sample(
-                window.sampled, window.clock, window.allowance, Arc::clone(&monotonic), &wall,
-            ).unwrap();
-            let custody_end = custody.transport_deadline().unwrap();
-            assert!(custody_end.covers(&authority) && !authority.covers(&custody_end));
-
-            // A grant that ends before the authority hands off only under a cutoff that both cover.
-            let brief = AnswerRead::new(Arc::clone(&cell.memory), Arc::clone(&monotonic), Arc::clone(&wall));
-            brief.track_protected_cut(HeldView::new(Arc::new(())), Arc::new(ReadLease::until(
-                monotonic.now() + authority.instant().duration_since(monotonic.now()) / 2, Arc::clone(&monotonic),
-            ))).unwrap();
-            let custody_ends = || async { brief.unjudged_fixture().await.unwrap() };
-            assert!(StreamEgress::default().admit(custody_ends().await, call.answer_release().await.unwrap(), None).is_err());
-            let release = call.answer_release().await.unwrap();
-            let first = custody_ends().await;
-            let cutoff = crate::data::service::page_release::authority_cutoff(&release, first.transport_deadline(), &monotonic, &wall).unwrap();
-            StreamEgress::default().admit(first, release, cutoff).unwrap();
-
-            let release = call.answer_release().await.unwrap();
-            let egress = Arc::new(StreamEgress::default());
-            egress.admit(custody, release, None).unwrap();
-            let mut gate = EgressGate::new(egress);
-            let mut check = || gate.check(&mut std::task::Context::from_waker(futures::task::noop_waker_ref()));
-            check().unwrap();
-            tokio::time::advance(authority.instant().duration_since(monotonic.now())).await;
-            assert!(!authority.is_live());
-            assert!(call.answer_release().await.is_err());
-            assert_eq!(check().unwrap_err().kind(), std::io::ErrorKind::TimedOut);
-        }
-
         /// A read call starting at the writer's confirmed cut under `epoch`.
         async fn reading(writer: &Arc<HostedDatabase>, epoch: u64) -> Arc<ReadCall> {
             let position = writer.linearizable_head().await.unwrap().cut().basis.position();
@@ -2483,7 +2409,7 @@ mod tests {
                 interests: &interests, after: before, after_event: open.starting.event.as_ref(),
                 open: &open, witness_after: Some(u64::MAX), drain_through: None,
             }).await, Err(Reason::IncompleteHistory(_))));
-            let FeedPage::Read(answer, advances, _) = port.change_page(
+            let FeedPage::Read(answer, advances) = port.change_page(
                 FeedRead { interests: &interests, after: before, after_event: open.starting.event.as_ref(), open: &open, witness_after: None, drain_through: None },
             ).await.unwrap() else { panic!("expected witnessed progress"); };
             let RowChangeResponse::Page(progress) = answer.split().0 else { panic!("expected a page of rows") };
@@ -2509,7 +2435,7 @@ mod tests {
             };
             let (rows, _) = send(4, vec![put(1, b"direct\0compound"), put(2, b"team\0empty")], Vec::new()).await.unwrap();
             let after = grant.basis.position();
-            let FeedPage::Read(answer, _, _) = port.change_page(
+            let FeedPage::Read(answer, _) = port.change_page(
                 FeedRead { interests: &interests, after, after_event: None, open: &open, witness_after: None, drain_through: None },
             ).await.unwrap() else { panic!("expected the first witnessed event"); };
             let RowChangeResponse::Page(first) = answer.split().0 else { panic!("expected a page of rows") };
@@ -2518,7 +2444,7 @@ mod tests {
             assert_eq!(first.groups[0].events[0].interest, Some(10));
             assert_eq!(first.groups[0].events[0].id.as_ref(), &[1]);
             assert!(first.through_event.is_some());
-            let FeedPage::Read(answer, _, _) = port.change_page(
+            let FeedPage::Read(answer, _) = port.change_page(
                 FeedRead { interests: &interests, after: rows.basis.position(), after_event: first.through_event.as_ref(), open: &open, witness_after: None, drain_through: None },
             ).await.unwrap() else { panic!("expected the resumed witnessed event"); };
             let RowChangeResponse::Page(second) = answer.split().0 else { panic!("expected a page of rows") };
@@ -2644,7 +2570,7 @@ mod tests {
             };
             let guard = || Some(typed::Guard::Witnessed { sealed: sealed.to_vec() });
             decide(2, Some(put("other")), None).await;
-            let FeedPage::Read(answer, advances, _) = port.change_page(read_feed).await.unwrap()
+            let FeedPage::Read(answer, advances) = port.change_page(read_feed).await.unwrap()
                 else { panic!("expected witness-only progress"); };
             let RowChangeResponse::Page(progress) = answer.split().0 else { panic!("expected a page of rows") };
             assert!(progress.groups.is_empty());
@@ -2652,7 +2578,7 @@ mod tests {
             let stable = decide(3, None, guard()).await;
             assert!(matches!(stable.adapter, Some(typed::Evidence::Validated { .. })));
             decide(4, Some(put("chosen")), None).await;
-            let FeedPage::Read(answer, advances, _) = port.change_page(read_feed).await.unwrap()
+            let FeedPage::Read(answer, advances) = port.change_page(read_feed).await.unwrap()
                 else { panic!("expected a live witness invalidation"); };
             let RowChangeResponse::Page(progress) = answer.split().0 else { panic!("expected a page of rows") };
             assert!(progress.groups.is_empty());
@@ -2763,7 +2689,7 @@ mod tests {
                     database_id: to_wire(TENANT), until: Some(proto::changes_open::Until::of(through)), ..Default::default()
                 }).unwrap();
                 let read_feed = FeedRead { interests, after, after_event: None, open: &open, witness_after: None, drain_through: None };
-                let FeedPage::Read(answer, advances, _) = port.change_page(read_feed).await.unwrap()
+                let FeedPage::Read(answer, advances) = port.change_page(read_feed).await.unwrap()
                     else { panic!("expected a live witness invalidation"); };
                 let RowChangeResponse::Page(progress) = answer.split().0 else { panic!("expected a page of rows") };
                 assert_eq!(progress.through.as_ref().unwrap().position.unwrap(), through.unwrap_or(head));
@@ -2940,8 +2866,7 @@ mod tests {
             let successor = cell.writer(DATABASE, 2).await;
             assert!(log.head().await.unwrap().version.0 > epoch);
             assert!(writer.handle().adapter_scope(epoch, None).await.is_err(), "the successor fenced the read's epoch");
-            let grant = read.delivery.grant(&CancellationToken::new()).await.expect("the checked page's delivery is granted");
-            assert!(grant.is_bounded());
+            read.delivery.grant(&CancellationToken::new()).await.unwrap();
             drop(successor);
         }
 
@@ -3119,7 +3044,7 @@ mod tests {
             interests.register(1, selection, 1, None).unwrap();
             let open = typed_changes();
             let read = FeedRead { interests: &interests, after, after_event: None, open: &open, witness_after: None, drain_through: None };
-            assert!(matches!(port.page(read).await.unwrap(), FeedPage::Read(answer, _, _) if matches!(answer.value(), RowChangeResponse::Page(_))));
+            assert!(matches!(port.page(read).await.unwrap(), FeedPage::Read(answer, _) if matches!(answer.value(), RowChangeResponse::Page(_))));
 
             let put = |table, place: &[u8]| typed::Mutation::Put {
                 table,
@@ -3134,7 +3059,7 @@ mod tests {
             assert!(tokio::time::timeout(Duration::from_millis(100), port.advanced(read, None)).await.is_err());
             let through = order(4, vec![put(watched, b"home")]).await;
             assert!(tokio::time::timeout(Duration::from_secs(5), port.advanced(read, None)).await.unwrap().is_ok());
-            let FeedPage::Read(answer, _, _) = port.page(read).await.unwrap() else { panic!("a watched page") };
+            let FeedPage::Read(answer, _) = port.page(read).await.unwrap() else { panic!("a watched page") };
             let RowChangeResponse::Page(page) = answer.split().0 else { panic!("expected a page of rows") };
             assert_eq!(page.through.unwrap().position.unwrap(), through);
             assert_eq!(page.groups.iter().flat_map(|group| &group.events).count(), 1);
@@ -3322,7 +3247,7 @@ mod tests {
             let page = port.change_page(FeedRead {
                 interests: &interests, after: declaration.basis.position(), after_event: None, open: &typed_changes(), witness_after: None, drain_through: None,
             }).await.unwrap();
-            let FeedPage::Read(answer, _, _) = page else { panic!("expected Changes page") };
+            let FeedPage::Read(answer, _) = page else { panic!("expected Changes page") };
             let RowChangeResponse::Page(page) = answer.split().0 else { panic!("expected a page of rows") };
             assert_eq!(page.groups.iter().flat_map(|group| &group.events).map(|event| event.interest.unwrap()).collect::<Vec<_>>(), [2]);
         }
@@ -3472,7 +3397,7 @@ mod tests {
             let pending = paused_poll(&writer, epoch, &pause).await;
             pause.release.notify_one();
             match pending.await.unwrap().expect("a feed reply") {
-                FeedPage::Read(answer, _, _) => {
+                FeedPage::Read(answer, _) => {
                     let RowChangeResponse::Page(page) = answer.split().0 else { panic!("expected a page of rows") };
                     assert_eq!(page.groups.iter().flat_map(|group| &group.events).count(), 1);
                 }

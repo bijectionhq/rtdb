@@ -505,7 +505,6 @@
    "rtdb.cell-api/root-admin",
    "rtdb.cell-logs/below-root",
    "rtdb.cell-logs/fork-at",
-   "rtdb.cell/answer-egress",
    "rtdb.cell/db-exists",
    "rtdb.cell/deadline-page-forks",
    "rtdb.cell/destroyed-store-statement",
@@ -930,7 +929,6 @@
    "rtdb.format/unparseable-parquet-file",
    "rtdb.format/unresolvable-object-name",
    "rtdb.format/xor-float-stream",
-   "rtdb.grpc/missing-egress",
    "rtdb.health/invalid-config",
    "rtdb.held/pre-cutover",
    "rtdb.history/absent-snapshot",
@@ -1773,7 +1771,6 @@
    "rtdb.storage/object-damaged",
    "rtdb.storage/object-held",
    "rtdb.storage/permission-denied",
-   "rtdb.storage/plaintext-delivery-expired",
    "rtdb.storage/probe-refused",
    "rtdb.storage/read-lease-expired",
    "rtdb.storage/read-queue-full",
@@ -1796,7 +1793,6 @@
    "rtdb.tracing/task",
    "rtdb.tracing/unavailable",
    "rtdb.trie/invalid-iid-filter",
-   "rtdb.trust/copy-publication",
    "rtdb.trust/root-rotation-signatures",
    "rtdb.trust/root-rotation-stale",
    "rtdb.tx/allocation-overflow",
@@ -2885,8 +2881,6 @@
    "rtdb.cell.v1.AttachRequest.child_database_id=1",
    "rtdb.cell.v1.AttachRequest.feed_key=9",
    "rtdb.cell.v1.AttachRequest.fork_retry_key=2",
-   "rtdb.cell.v1.AttachRequest.fresh_audience=6",
-   "rtdb.cell.v1.AttachRequest.fresh_publication_consent=7",
    "rtdb.cell.v1.AttachRequest.name=3",
    "rtdb.cell.v1.AttachRequest.parent_cut=8",
    "rtdb.cell.v1.AwakeHead.sealed=1",
@@ -2918,8 +2912,6 @@
    "rtdb.cell.v1.ConfirmScopesReply.scopes=1",
    "rtdb.cell.v1.ConfirmScopesRequest.database_ids=1",
    "rtdb.cell.v1.ConfirmScopesRequest.writer_epoch=2",
-   "rtdb.cell.v1.CopyPublicationConsent.signed_statement=2",
-   "rtdb.cell.v1.CopyPublicationConsent.subject_public_key=1",
    "rtdb.cell.v1.CoveredCut.census_micros=5",
    "rtdb.cell.v1.CoveredCut.covered_position=1",
    "rtdb.cell.v1.CoveredCut.covered_version=4",
@@ -7668,7 +7660,6 @@
    "rtdb.cell.v1.ClosedRoutePool",
    "rtdb.cell.v1.ConfirmScopesReply",
    "rtdb.cell.v1.ConfirmScopesRequest",
-   "rtdb.cell.v1.CopyPublicationConsent",
    "rtdb.cell.v1.CoveredCut",
    "rtdb.cell.v1.CreateReply",
    "rtdb.cell.v1.CreateRequest",
@@ -9911,7 +9902,6 @@
    "Overload=kebab-case",
    "Pgwire=camelCase",
    "PhysicalObjectPublication=snake_case",
-   "PlacedAttachAudience=snake_case",
    "Placement=camelCase",
    "PoolBacklogPhase=snake_case",
    "PoolCeiling=snake_case",
@@ -11381,8 +11371,6 @@
    "PlaceSetSelector::ExactDestination",
    "PlaceSetSelector::Indexed",
    "PlaceSetSelector::IndexedIntervals",
-   "PlacedAttachAudience::fresh",
-   "PlacedAttachAudience::inherited",
    "PlacedRange::Cells",
    "PlacedRange::Home",
    "PlacedRange::Prefixes",
@@ -21424,6 +21412,23 @@
     "proto.message rtdb.data.v1.RelayWitness"
    ],
    "reason": "Only authenticated peer connections carry per-frame delivery evidence."
+  },
+  {
+   "names": [
+    "error.code rtdb.cell/answer-egress",
+    "error.code rtdb.grpc/missing-egress",
+    "error.code rtdb.storage/plaintext-delivery-expired",
+    "error.code rtdb.trust/copy-publication",
+    "proto.field rtdb.cell.v1.AttachRequest.fresh_audience=6",
+    "proto.field rtdb.cell.v1.AttachRequest.fresh_publication_consent=7",
+    "proto.field rtdb.cell.v1.CopyPublicationConsent.signed_statement=2",
+    "proto.field rtdb.cell.v1.CopyPublicationConsent.subject_public_key=1",
+    "proto.message rtdb.cell.v1.CopyPublicationConsent",
+    "serde.rename_all PlacedAttachAudience=snake_case",
+    "serde.variant PlacedAttachAudience::fresh",
+    "serde.variant PlacedAttachAudience::inherited"
+   ],
+   "reason": "Cut 64a removes external copy publication consent and the plaintext transport release engine."
   }
  ]
 }

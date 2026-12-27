@@ -18,9 +18,9 @@ TARGET = REPO / 'dev/architecture/README.md'
 
 BANDS = {
     'Foundation': 'arrow-ipc budget buggify codec-derive columnar crypto domain effects format frame-evidence geometry guidance history index index-witness ipc journal observe read-token recovery-proof register-schema scalar schema-vocab seal sql-ident sql-syntax text text-epochs value wire-build',
-    'Data models and wire contracts': 'attachment client-api derivation pg-codec tx-contract typed-model wire',
+    'Data models and wire contracts': 'attachment client-api pg-codec tx-contract typed-model wire',
     'Transport and security': 'auth identity net outbound trust',
-    'Storage and log': 'blob blob-http cell-evidence cow-tree delivery dr-recovery fork-staging keys lineage local-log log read-tiers reclaim reclaim-ledger record-payload scratch served store token-issuer unit-store',
+    'Storage and log': 'blob blob-http cell-evidence cow-tree dr-recovery fork-staging keys lineage local-log log read-tiers reclaim reclaim-ledger record-payload scratch served store token-issuer unit-store',
     'Index': 'catalog dues erase-ledger fold-core fold-persisted row-deadlines',
     'Query engine': 'eval lang plan query '
                     'query-operators query-scan sql sql-indexes typed-engine xtql',
@@ -88,8 +88,7 @@ LOWER_LAYERS = {
 
 # Named production dependencies narrower than an entire layer.
 USES = {
-    'client-api': 'derivation typed-model',  # The archive facade, and the typed requests and replies of the client interface.
-    'derivation': 'typed-model',  # A derived copy reads the observation contract of the typed changes.
+    'client-api': 'typed-model',  # Typed requests and replies.
     'tx-contract': 'typed-model',  # A submission carries the typed request that it states.
     'catalog': 'fold-core',
     'dues': 'row-deadlines',
@@ -107,7 +106,6 @@ USES = {
     'dr-recovery': 'keys',
     'reclaim': 'blob',  # Decisions alone, below key custody, the fork family and the ledger that act on them.
     'read-tiers': 'blob identity net',  # The peer cache serves over the member channels of the cell.
-    'delivery': 'blob',
     'fork-staging': 'blob store',
     'unit-store': 'blob dr-recovery fork-staging keys read-tiers reclaim scratch store',
     'record-payload': 'blob keys unit-store',
@@ -133,7 +131,7 @@ USES = {
     'tx': 'typed-engine',  # The judge of typed writes, which the embedded and the hosted database share.
     'adapter-feeds': 'typed-engine',  # It serves the typed storage port over persisted pages.
     'database': 'adapter-feeds typed-engine',
-    'typed-memory': 'derivation typed-engine typed-model',  # It serves the typed storage port over retained memory.
+    'typed-memory': 'typed-engine typed-model',  # It serves the typed storage port over retained memory.
     'resolve': 'database eval keys plan query sql tx unit-store',  # It implements the database's resolution port over the query engine.
     'cell-registers': 'cell-records head-look',
     'seal-history': 'cell-registers',
@@ -145,13 +143,13 @@ USES = {
     'session': 'adapter-feeds database trust',
     'adapter-api': 'trust',  # A client verifies a recovery receipt without key custody or storage.
     'adapter-server': 'grpc wire',
-    'adapter-services': 'adapter-feeds adapter-server cell-records cell-registers delivery grpc identity log net seal-history trust typed-engine',  # Peer relays carry NetStream; the cell ingress admits client certificates.
+    'adapter-services': 'adapter-feeds adapter-server cell-records cell-registers grpc identity log net seal-history trust typed-engine',  # Peer relays carry NetStream; the cell ingress admits client certificates.
     'client': 'adapter-api identity net outbound trust',  # Identity certifies the writers of a cell. Trust names the header that carries a capability chain. The channels of gRPC run over the network port.
-    'flight-sql': 'adapter-feeds delivery grpc grpc-flight lang',
+    'flight-sql': 'adapter-feeds grpc grpc-flight lang',
     'pgwire': 'net scratch',  # NetStream carries PostgreSQL and performs SSLRequest TLS upgrades. COPY input spools sealed.
     'grpc-flight': 'grpc',
-    'grpc': 'delivery net reclaim',  # Stream transport and the plaintext hold bound for egress.
-    'native-api': 'adapter-feeds delivery grpc grpc-flight trust',
+    'grpc': 'net reclaim',  # Stream transport and stalled client bounds.
+    'native-api': 'adapter-feeds grpc grpc-flight trust',
     'deploy': 'deploy-config host iam',  # A test holds the registers that a provider writes against the policy.
     'engine-memory': 'engine',
     'host': 'engine',
@@ -161,7 +159,6 @@ USES = {crate: set(deps.split()) for crate, deps in USES.items()}
 # A crate that only these crates may depend on, under every dependency kind. It holds functions that make a value which its
 # consumer trusts, so an edge from any other crate would let that crate make one too.
 EXCLUSIVE = {
-    'derivation': {'client-api', 'typed-memory'},  # The custody of derived copies, which `CUSTODY_CONSUMERS` keeps out of the servers.
 }
 # A public module that only these crates may name, in tests either. It holds functions that make a value which its own crate
 # trusts and cannot check. Cargo sees no module, so the sources are read: the name of the module stands in no other crate.
@@ -175,12 +172,11 @@ CLI_USES = {'adapter-api', 'cell-evidence', 'deploy', 'deploy-config', 'effects'
 # Everything that the simulation facade links. Another repository tests against it, so it exposes the client interface over the
 # embedded database and nothing of a server. The cluster simulation beside it is a test, which takes any crate.
 SIM_USES = {'client-api', 'domain', 'effects', 'embedded', 'typed-model', 'value'}
-# Foundation crates that own the storage model. Another repository reaches an archive, a pin or a replication cursor through
+# Foundation crates that own the storage model. Another repository reaches a pin or a replication cursor through
 # `rtdb-client-api`, and names none of them.
-INTERNAL = {'rtdb-derivation', 'rtdb-frame-evidence', 'rtdb-history'}
+INTERNAL = {'rtdb-frame-evidence', 'rtdb-history'}
 # The consumers in `external-consumers` that still do, until they move to the facade. A row that is gone there goes here too.
 INTERNAL_DEBT = {
-    ('rtdb-derivation', 'bijectionhq/bijection'),
     ('rtdb-history', 'bijectionhq/bijection'),
 }
 PROTOCOL_SERVERS = set(BANDS['Protocols'].split()) - PROTOCOL_CONTRACTS - PROTOCOL_CLIENTS
@@ -307,14 +303,6 @@ LOGKEEPER_QUARANTINE = {
 } - {'rtdb-writer'} | {'rtdb-auth', 'rtdb-cell-due', 'rtdb-cell-membership', 'rtdb-history', 'rtdb-trust'}
 QUARANTINE_REASON = 'Crates above the log reach Logkeeper through rtdb-log alone.'
 
-# The custody of derived copies belongs to the consumer that holds them, and moves to Bijection's `crates/custody`. Until then
-# these crates, on the caller's side of the boundary, are all that links it. Storage, servers and process roots do not, through
-# any crate between.
-CUSTODY = 'rtdb-derivation'
-CUSTODY_CONSUMERS = {f'rtdb-{name}' for name in ('client', 'client-api', 'conformance', 'embedded', 'ffi', 'sim', 'testkit', 'typed-memory')}
-CUSTODY_REASON = 'The custody of derived copies belongs to the consumer, and no server or storage crate links it.'
-
-
 def points_upward(src, dst):
     return BAND_RANK[MAP[src]] < BAND_RANK[MAP[dst]]
 
@@ -376,7 +364,7 @@ def permits(src_crate, dst_crate, kind):
         return target == 'Foundation'
     if source == 'Query engine':
         if src in PLUGINS | {'query'}:
-            return dst in QUERY_CORE | {'blob', 'delivery', 'keys', 'read-tiers', 'scratch', 'store', 'unit-store'} or target in LOWER_LAYERS[source]
+            return dst in QUERY_CORE | {'blob', 'keys', 'read-tiers', 'scratch', 'store', 'unit-store'} or target in LOWER_LAYERS[source]
         if src in {'query-scan', 'query-operators'}:
             return target in LOWER_LAYERS[source]
         return target in PASSIVE
@@ -508,18 +496,6 @@ def quarantined_edges(packages):
             for dep in package['dependencies'] if dep['name'] in LOGKEEPER_INTERFACE and dep['kind'] != 'dev'}
 
 
-def custody_links(packages):
-    """The crates that link the custody of derived copies in production, over any path, and are not among its consumers."""
-    links = {name: {dep['name'] for dep in package['dependencies'] if dep['kind'] != 'dev'} for name, package in packages.items()}
-    reached, pending = {CUSTODY}, [CUSTODY]
-    while pending:
-        linked = pending.pop()
-        above = {name for name, below in links.items() if linked in below} - reached
-        reached |= above
-        pending += above
-    return {('normal', src, CUSTODY) for src in reached - CUSTODY_CONSUMERS - {CUSTODY}}
-
-
 def module_uses(packages, repo):
     """The crates that name an exclusive module of another crate and are not its users."""
     found = set()
@@ -540,8 +516,6 @@ def outright_reason(entry):
     kind, src, dst = entry
     if kind == 'module':
         return MODULE_REASON
-    if dst == CUSTODY and src not in CUSTODY_CONSUMERS:
-        return CUSTODY_REASON
     if src in LOGKEEPER_QUARANTINE and dst in LOGKEEPER_INTERFACE and kind != 'dev':
         return QUARANTINE_REASON
     return FORBIDDEN.get((src, dst))
@@ -677,7 +651,6 @@ def check_doc(target, allowed):
     test_uses = set()
     forbidden = {}
     quarantined = set()
-    consumers = set()
     violations = {}
     problems = []
     for line in target.splitlines():
@@ -704,8 +677,6 @@ def check_doc(target, allowed):
                 forbidden[(src, dst)] = reason
         if section == 'Logkeeper quarantine' and line.startswith('**Quarantined crates.**'):
             quarantined.update(re.findall(r'`(rtdb-[\w-]+)`', line))
-        if section == 'Custody quarantine' and line.startswith('**Consumer crates.**'):
-            consumers.update(re.findall(r'`(rtdb-[\w-]+)`', line))
         row = re.fullmatch(r'\| (normal|build|dev|path) \| `([^`]+)` \| `([^`]+)` \| `([^`]+)` \| (.+) \|', line)
         if row and section == 'Known violations':
             kind, src, dst, lane, reason = row.groups()
@@ -722,8 +693,6 @@ def check_doc(target, allowed):
             problems.append(f'forbidden {src} -> {dst} differs between {TARGET.name} and ideal.py')
     for name in sorted(LOGKEEPER_QUARANTINE ^ quarantined):
         problems.append(f'the Logkeeper quarantine of {name} differs between {TARGET.name} and ideal.py')
-    for name in sorted(CUSTODY_CONSUMERS ^ consumers):
-        problems.append(f'the custody consumer {name} differs between {TARGET.name} and ideal.py')
     for name in sorted(MAP.keys() | listed.keys()):
         if MAP.get(name) != listed.get(name):
             problems.append(f'{name} has a different layer in {TARGET.name} and ideal.py')
@@ -761,7 +730,7 @@ def resolved_metadata():
 def check_main(meta):
     packages = workspace(meta)
     allowed = read_allow(ALLOW)
-    found = inversions(packages) | forbidden_edges(packages, meta) | quarantined_edges(packages) | custody_links(packages) | path_inversions(packages, REPO) | build_script_escapes(packages, REPO) | module_uses(packages, REPO)
+    found = inversions(packages) | forbidden_edges(packages, meta) | quarantined_edges(packages) | path_inversions(packages, REPO) | build_script_escapes(packages, REPO) | module_uses(packages, REPO)
     import third_party  # it reads the deciding crates of `purity`, which imports this module
     target = TARGET.read_text()
     problems = (check(packages, found, allowed) + check_doc(target, allowed) + check_internal(target, CONSUMERS.read_text())

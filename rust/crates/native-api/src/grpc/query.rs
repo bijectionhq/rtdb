@@ -7,9 +7,9 @@ use std::sync::Arc;
 use arrow_buffer::Buffer;
 use futures::TryStreamExt as _;
 use prost::Message;
-use rtdb_auth::{AnswerRelease, Right};
+use rtdb_auth::Right;
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_database::{delivery::cleared::Cleared, held_read::HeldRead, read_progress::InflightBasis};
+use rtdb_database::{held_read::HeldRead, read_progress::InflightBasis};
 use rtdb_adapter_feeds::read_tokens::{ReadTokenIssuer, ReadTokens};
 use rtdb_columnar::{FundedBatch, arguments::{ArgumentBatch, ArgumentLimits}};
 use rtdb_attachment::read_selector::ReadSelector;
@@ -218,7 +218,7 @@ impl PageEncoder {
         let encoded = match first {
             Some(batch) => {
                 let encoded = batch.as_ref().map(|batch| cursor.encode(batch, encode)).transpose()?;
-                drop(cursor.custody_grant().await.map_err(rtdb_wire::grpc::anomaly)?);
+                cursor.check_context().await.map_err(rtdb_wire::grpc::anomaly)?;
                 encoded
             }
             None => match held.while_served(cursor.encode_next_batch(encode), || target.check_erased_since(inflight, &call.cancellation)).await {
@@ -266,22 +266,20 @@ impl NativeService {
         let (mut opened, first) = self.open_first_batch(&call, request).await.map_err(|error| status::page_status(continues, error, rtdb_database::read_progress::page_refusal))?;
         let (memory, witnessed) = opened.target.resources(&call);
         let schema = wire::OwnedSchema::of_fields(opened.cursor.schema().fields().iter().map(|field| (field.name.as_str(), &field.data_type)), &memory).map_err(status::map_status)?;
-        let initial = opened.cursor.custody_grant().await.map_err(rtdb_wire::grpc::anomaly)?;
-        let (headers, cutoff) = call.delivery_headers(initial.transport_deadline(), true, witnessed).await.map_err(status::map_status)?;
+        opened.cursor.check_context().await.map_err(rtdb_wire::grpc::anomaly)?;
+        let headers = call.delivery_headers(witnessed).await.map_err(status::map_status)?;
         let service = self.clone();
         let stream: Output<proto::QueryFrame> = Box::pin(async_stream::try_stream! {
             let encoder = wire::Encoder::new(&schema, &memory).map_err(status::map_status)?;
             let schema_frame = query_ipc(wire::schema_data(&schema, &memory).map_err(status::map_status)?, &memory)?;
-            let (release, closure) = service.check_target_delivery(&call, &opened.target, &opened.inflight).await?;
-            call.handoff(initial.cleared(closure), release, cutoff.clone()).map_err(status::map_status)?;
+            service.check_target_delivery(&call, &opened.target, &opened.inflight).await?;
             yield schema_frame;
             let mut rows = PageEncoder::start(&opened, first, schema, memory, encoder);
             while let Some((data, more)) = rows.next_encoded(&mut opened, &service, &call).await? {
                 for item in data {
                     check_issuer(opened.issuer.as_ref()).await?;
-                    let grant = opened.cursor.custody_grant().await.map_err(rtdb_wire::grpc::anomaly)?;
-                    let (release, closure) = service.check_target_delivery(&call, &opened.target, &opened.inflight).await?;
-                    call.handoff(grant.cleared(closure), release, cutoff.clone()).map_err(status::map_status)?;
+                    opened.cursor.check_context().await.map_err(rtdb_wire::grpc::anomaly)?;
+                    service.check_target_delivery(&call, &opened.target, &opened.inflight).await?;
                     yield item;
                 }
                 if more {
@@ -291,9 +289,8 @@ impl NativeService {
             }
             if query_step::ends_early(rows.skip) { Err(cursor_expired())?; }
             check_issuer(opened.issuer.as_ref()).await?;
-            let grant = opened.cursor.custody_grant().await.map_err(rtdb_wire::grpc::anomaly)?;
-            let (release, closure) = service.check_target_delivery(&call, &opened.target, &opened.inflight).await?;
-            call.handoff(grant.cleared(closure), release, cutoff).map_err(status::map_status)?;
+            opened.cursor.check_context().await.map_err(rtdb_wire::grpc::anomaly)?;
+            service.check_target_delivery(&call, &opened.target, &opened.inflight).await?;
             yield proto::QueryFrame { frame: Some(proto::query_frame::Frame::Trailer(opened.trailer)) };
         });
         let stream: Output<proto::QueryFrame> = Box::pin(stream.map_err(move |error| status::page_status(continues, error, rtdb_database::read_progress::page_refusal)));
@@ -350,20 +347,19 @@ impl NativeService {
         call: &NativeCall,
         target: &QueryTarget,
         inflight: &InflightBasis,
-    ) -> Result<(AnswerRelease, Cleared<()>), Status> {
+    ) -> Result<(), Status> {
         match target {
             QueryTarget::Catalog(database) => {
-                let closure = database.serving().placed().clear_erased_since(inflight, &call.cancellation).await.map_err(rtdb_wire::grpc::anomaly)?;
+                let _closure = database.serving().placed().clear_erased_since(inflight, &call.cancellation).await.map_err(rtdb_wire::grpc::anomaly)?;
                 self.renew_caller(call).await?;
-                Ok((self.check_query_delivery(call, database)?, closure))
+                self.check_query_delivery(call, database)
             }
             QueryTarget::ExactReplica(replica) => {
                 self.check_target_attachment(call, target)?;
-                let closure = replica.read.clear_erased_since(inflight, &call.cancellation).await.map_err(rtdb_wire::grpc::anomaly)?;
+                let _closure = replica.read.clear_erased_since(inflight, &call.cancellation).await.map_err(rtdb_wire::grpc::anomaly)?;
                 self.renew_caller(call).await?;
                 self.check_target_attachment(call, target)?;
-                let release = self.admit_exact_replica(call, replica)?.into_answer_release().map_err(rtdb_wire::grpc::anomaly)?;
-                Ok((release, closure))
+                self.admit_exact_replica(call, replica)?.check_page().map_err(rtdb_wire::grpc::anomaly)
             }
         }
     }
@@ -383,9 +379,9 @@ impl NativeService {
         &self,
         call: &NativeCall,
         database: &Arc<Database>,
-    ) -> Result<AnswerRelease, Status> {
+    ) -> Result<(), Status> {
         self.admit_attached(call, database, Right::Read)?
-            .into_answer_release()
+            .check_page()
             .map_err(rtdb_wire::grpc::anomaly)
     }
 

@@ -5,7 +5,6 @@ It verifies digest-qualified reads, authenticates page ranges and composes page 
 The sealed-byte tiers sit below the optional lease-scoped plaintext cache.
 Upload intents and claims protect publication while the new objects are unreachable from a root.
 
-Plaintext delivery and transport handoff live in `rtdb-delivery`.
 Fork-family manifests and holds live in `rtdb-lineage`.
 Durable collection records, staged payload custody, held answers and adapter evidence live in `rtdb-reclaim-ledger`.
 

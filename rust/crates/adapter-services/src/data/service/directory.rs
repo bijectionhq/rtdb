@@ -19,7 +19,7 @@ impl DataService {
             let decoded = DecodedPendingRowDues::try_from(body)?;
             let database_id = Bytes::copy_from_slice(&decoded.database.0);
             let answer = UnaryAnswer::from_read(heads.pending_row_dues(decoded).await, |result| pending_row_dues_reply(database_id, result));
-            released_reply(answer, Arc::clone(&self.0.monotonic), Arc::clone(&self.0.wall))
+            Ok(answer.into_reply())
         }).await
     }
 
@@ -52,9 +52,9 @@ impl DataService {
             if let Err(reason) = heads.footprint_right() { return Ok(refused(reason)); }
             let DecodedFloorRequest(database) = DecodedFloorRequest::try_from(body)?;
             Ok(match heads.restorable_floors(database).await {
-                Ok((floors, release)) => {
+                Ok(floors) => {
                     directory::restorable_floors_reply(&database_id, &floors)?;
-                    UnaryAnswer::cleared(Cleared::unerasable(reply(Outcome::Floors(floors)), NoErasable::HistoryFloors), release)
+                    UnaryAnswer::cleared(Cleared::unerasable(reply(Outcome::Floors(floors)), NoErasable::HistoryFloors))
                 }
                 Err(reason) => refused(reason),
             })

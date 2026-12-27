@@ -179,9 +179,7 @@ impl rtdb_cell::lifecycle::placement::BirthPlacement for PlaceInPool {
     }
 
     async fn attach(&self, request: rtdb_cell::lifecycle::placement::PlacedAttach) -> std::result::Result<LifecycleOutcome, OrderRefused> {
-        let rtdb_cell::lifecycle::placement::PlacedAttachAudience::Inherited { audience, .. } = request.audience else {
-            panic!("the lifecycle fixture exercises inherited publication")
-        };
+        let audience = request.audience;
         let order = ReceiptKey {
             issued_at_millis: request.reservation.issued_at_millis,
             principal: request.reservation.principal.clone(),
@@ -816,7 +814,7 @@ async fn a_grant_that_only_retires_pools_orders_nothing_of_a_database() {
     let all = Access::from_bits(0x17ff).unwrap();
     for access in [Access::RECOVER, Access::SHAPE, all] {
         let grant = assigned(&api, 8, retire, access, Coverage::Cell);
-        for verb in [Verb::Create, Verb::Fork, Verb::DiscardFork, Verb::Attach, Verb::CopyAttach, Verb::Drop, Verb::ListForks] {
+        for verb in [Verb::Create, Verb::Fork, Verb::DiscardFork, Verb::Attach, Verb::Drop, Verb::ListForks] {
             assert_eq!(grant.admit(verb), Err(Reason::Forbidden(Empty {})), "{access:?} {verb:?}");
         }
     }
@@ -1066,7 +1064,7 @@ async fn a_discard_of_an_ended_fork_says_how_it_ended_only_where_the_evidence_na
 /// The verbs that make a child of a database, publish it or split the database.
 #[tokio::test]
 async fn a_hosted_caller_forks_attaches_and_splits_only_a_database_that_it_reaches() {
-    use crate::protocol::decode::cell::{AttachAudience, DecodedAttach, DecodedFork};
+    use crate::protocol::decode::cell::{DecodedAttach, DecodedFork};
     use rtdb_cell_registers::records::{ForkRetryKey, ForkSource, NamedRecord};
     use rtdb_attachment::tenant_access::TenantAccess;
     use rtdb_domain::tenant::TenantSelectors;
@@ -1130,7 +1128,7 @@ async fn a_hosted_caller_forks_attaches_and_splits_only_a_database_that_it_reach
     for child in [foreign_child, absent] {
         assert_eq!(reason_of(narrow.attach(DecodedAttach {
             source: ForkSource { parent: own, cut }, feed_key: vec![9],
-            child, fork_retry_key: retry_key, name: None, audience: AttachAudience::Inherited(None), ceilings: Default::default(),
+            child, fork_retry_key: retry_key, name: None, audience: None, ceilings: Default::default(),
         }).await), Err(forbidden.clone()), "{child}");
     }
     // The child is the caller's own, and the name is one that anybody could want, or belongs to another database.
@@ -1140,7 +1138,7 @@ async fn a_hosted_caller_forks_attaches_and_splits_only_a_database_that_it_reach
         assert_eq!(reason_of(narrow.attach(DecodedAttach {
             source: ForkSource { parent: own, cut }, feed_key: vec![9],
             child: own_child, fork_retry_key: retry_key, name: Some(rtdb_cell_registers::name::DatabaseName::parse(&name).unwrap()),
-            audience: AttachAudience::Inherited(None), ceilings: Default::default(),
+            audience: None, ceilings: Default::default(),
         }).await), Err(forbidden.clone()), "{name}");
     }
     let split_from = |db: Db, source: Option<Db>, mode: proto::LifecycleMode| DecodedSealTerminal::try_from(&proto::SealTerminalRequest {
@@ -1205,7 +1203,7 @@ async fn a_hosted_caller_forks_attaches_and_splits_only_a_database_that_it_reach
 /// Control can verify no account, so an order of one stops at the node and says what is missing.
 #[tokio::test]
 async fn an_account_orders_no_birth_and_no_attach() {
-    use crate::protocol::decode::cell::{AttachAudience, DecodedAttach};
+    use crate::protocol::decode::cell::DecodedAttach;
 
     let (api, dispatcher, records) = api_harness();
     let account = rtdb_domain::tenant::TenantSelector::Local {
@@ -1222,7 +1220,7 @@ async fn an_account_orders_no_birth_and_no_attach() {
         source: rtdb_cell_registers::records::ForkSource { parent: Db(Uuid::from_u128(1)), cut: TerminalCut { position: 7, time_micros: Some(1) } },
         feed_key: db.0.as_bytes().to_vec(),
         child: db, fork_retry_key: rtdb_cell_registers::records::ForkRetryKey::from_wire(&[0; 32]).unwrap(), name: None,
-        audience: AttachAudience::Inherited(None), ceilings: Default::default(),
+        audience: None, ceilings: Default::default(),
     };
     for order in [Request::Publish(Publication::Create(create)), Request::Publish(Publication::Attach(attach))] {
         let refused = reason_of(api.dispatch(&caller, Some(&account), None, order).await);
@@ -1265,7 +1263,7 @@ impl rtdb_cell::lifecycle::placement::BirthPlacement for AskedAttaches {
 /// or Recover over the parent.
 #[tokio::test]
 async fn an_inherited_attach_needs_no_read() {
-    use crate::protocol::decode::cell::{AttachAudience, DecodedAttach};
+    use crate::protocol::decode::cell::DecodedAttach;
     use rtdb_cell_registers::records::{ForkRetryKey, ForkSource, NamedRecord};
     use rtdb_attachment::tenant_access::TenantAccess;
     use rtdb_domain::tenant::TenantSelectors;
@@ -1293,7 +1291,7 @@ async fn an_inherited_attach_needs_no_read() {
     let order = || DecodedAttach {
         source: ForkSource { parent, cut: TerminalCut { position: 7, time_micros: None } }, feed_key: vec![9],
         child, fork_retry_key: ForkRetryKey::from_wire(&[0; 32]).unwrap(), name: None,
-        audience: AttachAudience::Inherited(None), ceilings: Default::default(),
+        audience: None, ceilings: Default::default(),
     };
     for (asks, caller) in admitted.iter().enumerate() {
         assert!(!caller.capability.as_ref().unwrap().rights().contains(Right::Read));
@@ -1340,7 +1338,6 @@ async fn confined_copy_checks_the_parent_even_when_both_births_name_the_same_exp
         records.publish_unnamed_route(api.desk.cell(), &api.pool, db).await.unwrap();
     }
     assert!(bound.admit(Verb::Fork).is_ok());
-    assert!(bound.admit(Verb::CopyAttach).is_ok());
     assert!(bound.admit(Verb::Attach).is_err());
     assert!(bound.admit(Verb::Drop).is_err());
     // Recover over the source would also attach its forks, so a grant that only copies must not carry it.

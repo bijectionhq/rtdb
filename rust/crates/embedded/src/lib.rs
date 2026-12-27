@@ -6,7 +6,6 @@
 //! family and its projection under one directory barrier. Each uses the
 //! existing typed judge and recovery fold in `rtdb-typed-memory`.
 //! [`EmbeddedDatabase::bind`] puts one under an authority. It then answers the interface that `rtdb-client` answers for a hosted database.
-//! It also lends its archive, and [`DirectoryJournal`] keeps the image of a copy.
 #![forbid(unsafe_code)]
 #![cfg_attr(not(test), deny(clippy::disallowed_methods, clippy::disallowed_types))]
 #![cfg_attr(
@@ -17,7 +16,6 @@
     )
 )]
 
-mod archive;
 pub mod capability;
 mod database;
 mod inline;
@@ -27,7 +25,6 @@ pub mod replica;
 mod session;
 mod upkeep;
 
-pub use archive::DirectoryJournal;
 pub use database::{Decided, EmbeddedConfig, EmbeddedDatabase, Lifetime, OpenError, Standalone, SubmitError, WhenAbsent};
 pub use inline::{Suspended, run_inline};
 pub use registered::{Linked, Registered, RegisteredOpening};

@@ -8,8 +8,6 @@ use rtdb_value::byte_reader::{self, Misread};
 use rtdb_value::stated::Stated;
 use rtdb_value::error::{Anomaly, ConflictKind, Kind, Result, RouteRefusal, UnavailableKind};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
-use rtdb_auth::AnswerRelease;
-use rtdb_database::delivery::{DeliveryGrant, DeliveryHandoff};
 use crate::error::{Failure, Step, cancelled, delivery, network, protocol};
 
 /// Runs `send` until `token` is cancelled; a cancelled send is a delivery failure, since it can leave a partial frame
@@ -21,27 +19,7 @@ pub(crate) async fn while_sending<T>(
     token.run_until_cancelled(send).await.unwrap_or_else(|| Err(delivery("Result delivery was interrupted")))
 }
 
-/// Delivers `send` under `grant`, consuming the `release` authority for it, until `token` is cancelled.
-pub(crate) async fn deliver<T>(
-    release: AnswerRelease, grant: &DeliveryGrant, handoff: &DeliveryHandoff, token: &tokio_util::sync::CancellationToken,
-    send: impl std::future::Future<Output = Step<T>>,
-) -> Step<T> {
-    grant.deliver(release, handoff, async { Ok(while_sending(token, send).await) }).await
-        .unwrap_or_else(|error| Err(grant_failure(error)))
-}
-
-/// A grant that expired while its answer was being sent ends the connection, since part of the answer may be out;
-/// any other grant refusal is reported.
-fn grant_failure(error: Anomaly) -> Failure {
-    if error.is(&Kind::Conflict(ConflictKind::ReadExpired)) {
-        delivery(error.message.as_deref().unwrap_or("The plaintext delivery grant expired"))
-    } else {
-        error.into()
-    }
-}
-
-/// How long a client may take nothing of what the server offers it before its connection ends, as an answer over HTTP/2
-/// that nobody pulls (`rtdb_grpc::egress::UNPULLED`).
+/// How long a client may leave the socket unread.
 pub(crate) const UNREAD: Duration = Duration::from_secs(30);
 /// The same once a read that the session holds must go: the statement under way cannot end while it waits for the client,
 /// and the time that the read had (`HeldJudgement::UNJUDGED`) leaves none for that wait.
@@ -138,25 +116,13 @@ pub(crate) struct Column { pub name: String, pub ty: PgType, pub format: Format 
 pub(crate) struct Writer<W> {
     output: W,
     memory: Arc<MemoryBudget>,
-    handoff: DeliveryHandoff,
 }
 impl<W: AsyncWrite + Unpin> Writer<W> {
     pub fn new(output: W, memory: Arc<MemoryBudget>) -> Self {
         Self {
             output,
             memory,
-            handoff: DeliveryHandoff::new(),
         }
-    }
-    pub fn with_handoff(
-        mut self,
-        handoff: DeliveryHandoff,
-    ) -> Self {
-        self.handoff = handoff;
-        self
-    }
-    pub fn handoff(&self) -> &DeliveryHandoff {
-        &self.handoff
     }
     pub async fn raw(&mut self, bytes: &[u8]) -> Step<()> { self.output.write_all(bytes).await.map_err(delivery)?; self.flush().await }
     pub async fn flush(&mut self) -> Step<()> {
@@ -344,15 +310,6 @@ mod tests {
         assert!(read.await.is_err());
         drop(reader);
         assert_eq!(memory.used_bytes(), 0);
-    }
-
-    #[test]
-    fn an_expired_grant_ends_the_connection_and_any_other_grant_refusal_is_reported() {
-        use rtdb_value::error::{Code, UnavailableKind};
-        let expired = Anomaly::from_code(Code::new("test/expired", Kind::Conflict(ConflictKind::ReadExpired)), "grant expired");
-        assert!(matches!(grant_failure(expired), Failure::Delivery(_)));
-        let lost = Anomaly::from_code(Code::new("test/lease", Kind::Unavailable(UnavailableKind::Unavailable)), "lease lost");
-        assert!(matches!(grant_failure(lost), Failure::Refused(_)), "a refusal sharing the delivery kind is still a refusal");
     }
 
     #[tokio::test]

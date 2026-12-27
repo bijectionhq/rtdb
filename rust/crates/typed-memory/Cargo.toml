@@ -16,7 +16,6 @@ verus = [
     "rtdb-budget/verus",
     "rtdb-crypto/verus",
     "rtdb-domain/verus",
-    "rtdb-derivation/verus",
     "rtdb-effects/verus",
     "rtdb-history/verus",
     "rtdb-index/verus",
@@ -37,7 +36,6 @@ imbl.workspace = true
 rtdb-budget.workspace = true
 rtdb-crypto.workspace = true
 rtdb-domain.workspace = true
-rtdb-derivation.workspace = true
 rtdb-effects.workspace = true
 # By path: a dependency that inherits from the workspace cannot turn its default features off.
 rtdb-frame-evidence.workspace = true

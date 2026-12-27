@@ -1072,7 +1072,7 @@ impl QueryCursor {
     /// return detached wire data and must not retain the borrowed Arrow buffers.
     pub async fn encode_next_batch<T>(&mut self, encode: impl FnOnce(&FundedBatch) -> T) -> Result<Option<T>> {
         let answer = self.next_batch().await?.as_ref().map(|batch| self.encode(batch, encode));
-        self.delivery_grant().await?;
+        self.check_delivery().await?;
         Ok(answer)
     }
 
@@ -1085,9 +1085,9 @@ impl QueryCursor {
     }
 
     /// Rechecks the units behind batches retained by a caller after a pull or encoding.
-    pub fn delivery_grant(&self) -> impl Future<Output = Result<rtdb_delivery::delivery::PlaintextDelivery>> + Send + use<> {
+    pub fn check_delivery(&self) -> impl Future<Output = Result<()>> + Send + use<> {
         let context = Arc::clone(&self.context);
-        async move { context.delivery_grant().await }
+        async move { context.check_delivery().await }
     }
 
     pub async fn next_batch(&mut self) -> Result<Option<FundedBatch>> {

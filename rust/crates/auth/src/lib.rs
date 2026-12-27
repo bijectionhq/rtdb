@@ -50,7 +50,6 @@ pub use rtdb_trust::{
     authorization::{Authorized, DatabaseTarget},
     capability::{AccessTarget, Coverage, LabelCoverage},
     receipt_namespace::ReceiptNamespace,
-    release::AnswerRelease,
     rights::{Right, RightSet, WritePath, WriteUse},
     trust_roots::AdmittedCapability,
 };
@@ -951,7 +950,7 @@ mod tests {
             config, MemoryBudget::new(1 << 20), rtdb_effects::system::monotonic(), rtdb_effects::system::entropy().as_ref(), None, realm, recorded.clone(),
         ).await.unwrap();
         let alice = auth.configured_named(UserName::new("alice").unwrap()).unwrap();
-        assert!(alice.configured_footprint("allowed").unwrap().into_answer_release().windows().is_empty());
+        assert!(alice.configured_footprint("allowed").is_ok());
         assert!(alice.configured_footprint("partial").is_err());
         assert!(alice.configured_footprint("rows").is_err());
         *recorded.0.lock().unwrap() = [9; 32];

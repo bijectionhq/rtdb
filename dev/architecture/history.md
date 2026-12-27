@@ -2,44 +2,12 @@
 
 The [base persisted-family carrier freeze](history-codec-baseline.md) records the inputs to the exact codec dispatch migration.
 
-Spec: [history.allium](../../spec/history.allium) · Lean namespace: `RTDB.Core.History` · Crates: `rtdb-derivation`, `rtdb-history`, `rtdb-frame-evidence`, `rtdb-format`, `rtdb-cow-tree`, `rtdb-fold-core`, `rtdb-fold-persisted`.
+Spec: [history.allium](../../spec/history.allium) · Lean namespace: `RTDB.Core.History` · Crates: `rtdb-history`, `rtdb-frame-evidence`, `rtdb-format`, `rtdb-cow-tree`, `rtdb-fold-core`, `rtdb-fold-persisted`.
 
-## Hosted publication
+## External copies
 
-This register, the portable archives and the custody of derived copies are [consumer-layer custody](README.md#custody-quarantine). They stand in `rtdb-derivation`, and no server or storage crate links them.
-
-The [publication state](../../rust/crates/derivation/src/publication.rs) belongs to one installation family and one permanent birth.
-Every participant must address the same private conditional register.
-The host enters a capture before sampling the writer.
-The claim names the request, writer epoch, authority, destination, operation and committed versions.
-The host replaces that exact claim with its observed writer, birth, timed cut and closure revision before any destination effect.
-It retains the replacement tag through the synchronous transfer.
-A dynamically planned successor must be persisted in destination custody before selection.
-Settlement consumes the original attempt plus authenticated evidence from the fencing authority and the effect owner.
-A receipt naming another transfer or a different committed successor cannot free the family.
-Changes include linked erasures, grant rotation and ordinary commits.
-They take the same register before dispatch and invalidate older grants on completion.
-An interrupted claim remains recorded until the prior holder is independently fenced and its exact operation is settled.
-No local timeout proves that a disconnected host stopped.
-An installation that cannot exclude all relevant changes cannot derive release authority from a signed capture.
-
-## Portable row archives
-
-The passive [archive index](../../rust/crates/history/src/archive.rs) binds absolute sequence, time and cut digest, including when a checkpoint repeats its predecessor's cut.
-The [portable archive](../../rust/crates/derivation/src/archive.rs) accepts complete sealed rows and ordered changes and reads or writes immutable SHA-256 objects through the caller's media port.
-The passive planners `plan_create`, `plan_append` and `Redacted::plan_checkpoint` produce a candidate index and its exact bytes before any external write.
-An owner that tracks custody must record the candidate before dispatching those bytes.
-The index becomes authoritative only after selection by the provider.
-The archive writes tagged binary bases and commits with fixed-width little-endian lengths and limits each object to 256 MiB.
-Physical segments use the decision journal with the prior object as seed.
-The logical chain starts at the initial base digest and advances once per ordered commit, independently of physical segmentation.
-Resolve opens at most one segment, including the suffix after an interior cut.
-Replay requires the selected base and all intervening segments, folds overwrites before filtering denied units, and exposes rows only after the caller supplies the current denial predicate.
-A new checkpoint omits denied units while retaining the source cut.
-The caller authenticates the index, publishes candidate changes conditionally, supplies all live pins, and applies clearance and custody at release.
-This is a portable projection of an admitted row stream.
-Its source must provide complete commits and subject assignments.
-Reopening a local database directory still requires its typed recovery records, and a hosted restore still requires its authenticated history.
+RTDB supplies a snapshot and a cursor for following its history.
+The consumer owns any derived copies and the records needed to publish, erase and recover them.
 
 ## Fenced checkpoints
 
@@ -573,39 +541,6 @@ The directory image alone contains no engine history.
 The memory snapshot file format for an individual engine and the local WAL directory remain single-database formats.
 For atomic local persistence use the [family journal](storage.md#local-durable-families) under one directory lock.
 Its publication does not span machines.
-
-## Maintaining a projection across restarts
-
-[Population maintenance](../../rust/crates/derivation/src/population.rs)
-accepts a guarded [publication source](read.md#private-transition-observations), a [checkpoint journal](../../rust/crates/derivation/src/checkpoint.rs) and a projection.
-The journal exposes one complete image, its generation, a size preflight and an acknowledged or uncertain checkpoint.
-An attachment with an unconsumed suffix cannot act as a checkpoint.
-The source can observe the hosted writer while the journal remains local.
-The [closure protocol](../../rust/crates/derivation/src/closure.rs) supports both held synchronous loans and authenticated asynchronous observations.
-A standalone host can maintain and retire a projection without linking the in-process database.
-The same [lifecycle](../../rust/crates/derivation/src/lifecycle.rs) admits publication and recovery for hosted and embedded copies.
-A host persists each new inventory before acting on its answer, following the [storage contract](storage.md).
-Every page must observe the exact selected head, including the time.
-A new catalog must pass projection admission even when it yields no rows.
-A refused release or stale selection never authorizes a fallback population.
-The hosted adapter preserves [typed publication refusals](../../rust/crates/history/src/archive.rs).
-Renew the grant after revocation, reacquire the source after a head or closure change and retry the original observation after a provider outage.
-Unknown authority blocks release until the host can establish current standing.
-None of these refusals proves collection.
-The caller supplies the authorized relations, exact current cut, key count limit and a scope
-that changes with the key codec, grant or program. Only the source tip and the scoped
-[contribution image](../../rust/crates/typed-model/src/replication/population.rs) survive a restart.
-The reducer starts afresh after the source admits the predecessor. Each subsequent turn
-supplies consolidated signed weights, including an empty correction for a silent step.
-
-The caller retains the expected tip independently. A current tip replays the answer without
-rewriting the journal. Otherwise RTDB narrows oversized suffixes to complete pages, folds them
-in order and checkpoints once at the target. An indivisible oversized turn or failed fold
-leaves the old checkpoint selected. An invalidation or collected prefix requires retirement
-under the original authority. A different writer cannot authorize that retirement.
-The final source guard covers the release callback. A callback failure after publication
-does not undo the checkpoint. The host owns delivery retries, dormant journal reconciliation
-and custody of the journal, keys and external copies.
 
 ## Reading pool history
 

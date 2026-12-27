@@ -63,7 +63,7 @@ impl pool_watch::PoolWatch {
 }
 
 impl BoundHeads {
-    pub(super) async fn read_pending_row_dues(&self, request: DecodedPendingRowDues) -> Reply<(Cleared<PendingRowDuesResponse>, AnswerRelease)> {
+    pub(super) async fn read_pending_row_dues(&self, request: DecodedPendingRowDues) -> Reply<Cleared<PendingRowDuesResponse>> {
         let database = Uuid::from_bytes(request.database.0);
         let (admitted, pool, reader_scope) = self.sealed_read_scope(database).await?;
         let raw_progress = reader_scope == ScopeFilter::Unrestricted;
@@ -104,8 +104,8 @@ impl BoundHeads {
                 let restored = PendingRowDuesResponse::Restored(mark.map(|mark| (mark.cap, mark.at, mark.cap_time_micros)));
                 let restored = capture.clear(restored).await.map_err(capture_error)?;
                 self.confirm_reader(database, admitted, &pool, &reader_scope).await?;
-                let release = self.sealed_read_release(database).await?;
-                return Ok((restored, release));
+                self.sealed_read_release(database).await?;
+                return Ok(restored);
             }
             Err(PendingRowDuesError::CursorExpired { last_restore }) => {
                 capture.clear(()).await.map(drop).map_err(capture_error)?;
@@ -162,8 +162,8 @@ impl BoundHeads {
         });
         let page = capture.clear(page).await.map_err(capture_error)?;
         self.confirm_reader(database, admitted, &pool, &reader_scope).await?;
-        let release = self.sealed_read_release(database).await?;
-        Ok((page, release))
+        self.sealed_read_release(database).await?;
+        Ok(page)
     }
 }
 
@@ -204,7 +204,7 @@ impl BoundHeads {
 
     async fn deadline_release(
         &self, pool: &Pool, databases: impl IntoIterator<Item = Uuid>,
-    ) -> Reply<AnswerRelease> {
+    ) -> Reply<()> {
         let mut births = Vec::new();
         for database in databases {
             let (_, key) = self.heads.access.admitted_birth_feed_key(database, self.principal.tenant_member())
@@ -218,7 +218,7 @@ impl BoundHeads {
     /// One page of the pool's armed row deadlines, selected by due time, table, row-key prefix and purpose.
     /// Each listed deadline's database feed must be readable by the admitted capability, and its row must stand. The page
     /// names each such database of which it could not judge a deadline.
-    pub(super) async fn read_armed_deadlines(&self, request: DecodedArmedDeadlines) -> Reply<(Cleared<proto::ArmedDeadlinesPage>, AnswerRelease)> {
+    pub(super) async fn read_armed_deadlines(&self, request: DecodedArmedDeadlines) -> Reply<Cleared<proto::ArmedDeadlinesPage>> {
         let (watch, capability) = self.admit_deadline_discovery(&request.pool)?;
         let binding = armed_binding(&request, self.heads.access.cell());
         let resume = request.continuation.as_deref()
@@ -255,15 +255,15 @@ impl BoundHeads {
         };
         let unjudged_databases = database_ids(&unjudged);
         let unjudged_databases_count = Some(rtdb_value::needed::counted(&unjudged_databases));
-        let release = self.deadline_release(&request.pool, disclosed).await?;
-        Ok((closure.over(proto::ArmedDeadlinesPage {
+        self.deadline_release(&request.pool, disclosed).await?;
+        Ok(closure.over(proto::ArmedDeadlinesPage {
             deadlines, remainder: Some(remainder), unjudged_databases, unjudged_databases_count, unnamed_entries: Some(page.unnamed),
-        }), release))
+        }))
     }
 
     /// One page of fired deadlines in the selected table or typed table prefix, or of one deadline per database.
     /// Every selection lists only dues whose database feeds the caller can read.
-    pub(super) async fn read_fired_deadlines(&self, request: DecodedFiredDeadlines) -> Reply<(Cleared<proto::FiredDeadlinesPage>, AnswerRelease)> {
+    pub(super) async fn read_fired_deadlines(&self, request: DecodedFiredDeadlines) -> Reply<Cleared<proto::FiredDeadlinesPage>> {
         let (watch, capability) = self.admit_deadline_discovery(&request.pool)?;
         let now = watch.wall.now();
         let binding = fired_binding(&request, self.heads.access.cell());
@@ -302,7 +302,7 @@ impl BoundHeads {
     async fn fired_page(
         &self, watch: &pool_watch::PoolWatch, pool: &Pool, standing: StandingDeadlines<FiredRowDue>, closure: Cleared<()>,
         remainder: proto::fired_deadlines_page::Remainder, unnamed: u64,
-    ) -> Reply<(Cleared<proto::FiredDeadlinesPage>, AnswerRelease)> {
+    ) -> Reply<Cleared<proto::FiredDeadlinesPage>> {
         let unjudged = standing.unjudged;
         self.heads.unjudged.page(&unjudged, standing.deadlines.iter().map(|(due, _, _)| due.db), watch.monotonic.now());
         let disclosed: std::collections::BTreeSet<_> = standing.deadlines.iter().map(|(due, _, _)| due.db)
@@ -311,10 +311,10 @@ impl BoundHeads {
             .map(|(due, _, lineage)| watch.wire_row_due(&self.heads, &self.principal, due, lineage)).collect::<Reply<_>>()?;
         let unjudged_databases = database_ids(&unjudged);
         let unjudged_databases_count = Some(rtdb_value::needed::counted(&unjudged_databases));
-        let release = self.deadline_release(pool, disclosed).await?;
-        Ok((closure.over(proto::FiredDeadlinesPage {
+        self.deadline_release(pool, disclosed).await?;
+        Ok(closure.over(proto::FiredDeadlinesPage {
             dues, remainder: Some(remainder), unjudged_databases, unjudged_databases_count, unnamed_entries: Some(unnamed),
-        }), release))
+        }))
     }
 }
 

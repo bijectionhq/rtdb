@@ -1981,7 +1981,7 @@ async fn a_deposed_writer_cannot_commit_once_another_member_takes_over() {
 }
 
 #[tokio::test]
-async fn adapter_empty_read_keeps_a_bounded_delivery_view() {
+async fn adapter_empty_read_still_checks_the_captured_basis() {
     let cell = HostedCell::new(Arc::new(|| Timestamp(100)));
     let id = Uuid::from_u128(1);
     cell.create(id).await;
@@ -1989,9 +1989,7 @@ async fn adapter_empty_read_keeps_a_bounded_delivery_view() {
     let (read, view) = driver.adapter_read(vec![], None, rtdb_adapter_feeds::feeds::AdapterReadEvidence::Exact, &rtdb_domain::scope::ScopeFilter::Unrestricted, &CancellationToken::new(), false).await.unwrap();
     assert_eq!(read.cut.basis.database_id(), *id.as_bytes());
     assert!(read.answers.is_empty(), "a read that names no query reads the cut alone");
-    let grant = view.grant(&CancellationToken::new()).await.unwrap();
-    assert!(grant.is_bounded());
-    grant.transport().check().unwrap();
+    view.grant(&CancellationToken::new()).await.unwrap();
 }
 
 fn notes() -> rtdb_typed_model::model::TableName {

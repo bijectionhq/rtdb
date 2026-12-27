@@ -1,9 +1,7 @@
 use super::{Assignment, Audience, Cause, Filter, Fork, Inherit, Mode, Publication, Purpose, Selector, Terminal};
-use crate::{CellTrustAnchors, EvidenceVerifier, answers::malformed, api::Anomaly};
+use crate::{CellTrustAnchors, EvidenceVerifier, api::Anomaly};
 use bytes::Bytes;
 use rtdb_adapter_api::{cell::v1::{self as cell, assignment_request::Order}, data::v1 as data};
-use rtdb_crypto::signed::Signed;
-use rtdb_trust::copy_publication::CopyPublication;
 
 fn audience(group: &Audience) -> cell::CapabilityAudience {
     cell::CapabilityAudience { keys: group.0.iter().map(|member| cell::AdmittedKey {
@@ -59,35 +57,15 @@ fn fork(f: &Fork, mode: Mode, anchors: &CellTrustAnchors) -> Result<cell::ForkRe
     })
 }
 
-fn attach(
-    fork: cell::ForkRequest, name: Option<String>, publication: Publication<'_>, cell_name: &crate::CellName,
-) -> Result<cell::AttachRequest, Anomaly> {
-    let mut request = cell::AttachRequest {
+fn attach(fork: cell::ForkRequest, name: Option<String>, publication: Publication<'_>) -> cell::AttachRequest {
+    cell::AttachRequest {
         child_database_id: fork.child_database_id, fork_retry_key: fork.retry_key, name, feed_key: fork.feed_key,
-        parent_cut: fork.parent_cut, audience: None, fresh_audience: None, fresh_publication_consent: None,
-    };
-    match publication {
-        Publication::Preparer => {}
-        Publication::Restricted(group) => request.audience = Some(audience(group)),
-        Publication::Fresh(group, signer) => {
-            let at = request.parent_cut.as_ref().ok_or_else(malformed)?;
-            let child = super::database(&request.child_database_id)?.0;
-            let (identities, ceilings) = group.terms()?;
-            let consent = CopyPublication {
-                cell: cell_name.clone(), child, fork_retry_key: request.fork_retry_key.as_ref().try_into().map_err(|_| malformed())?,
-                parent: super::database(&at.database_id)?.0, position: at.position.ok_or_else(malformed)?,
-                time_micros: at.time_micros.ok_or_else(malformed)?,
-                feed_key: rtdb_domain::birth::feed_key(&request.feed_key, &child).to_vec(),
-                name: request.name.clone(), audience: identities, ceilings,
-            };
-            request.fresh_audience = Some(audience(group));
-            request.fresh_publication_consent = Some(cell::CopyPublicationConsent {
-                subject_public_key: Bytes::copy_from_slice(signer.public_key().spki()),
-                signed_statement: Signed::sign(&consent, signer)?.into_bytes().into(),
-            });
-        }
+        parent_cut: fork.parent_cut,
+        audience: match publication {
+            Publication::Preparer => None,
+            Publication::Restricted(group) => Some(audience(group)),
+        },
     }
-    Ok(request)
 }
 
 fn terminal(t: &Terminal) -> cell::SealTerminalRequest {
@@ -124,7 +102,7 @@ pub(super) fn order(assignment: Assignment<'_>, anchors: &CellTrustAnchors) -> R
         }),
         Assignment::Fork(f, mode) => Order::Fork(fork(f, mode, anchors)?),
         Assignment::Discard(f) => Order::DiscardFork(fork(f, Mode::Order, anchors)?),
-        Assignment::Attach { fork: f, name, publication } => Order::Attach(attach(fork(f, Mode::Order, anchors)?, name, publication, anchors.cell())?),
+        Assignment::Attach { fork: f, name, publication } => Order::Attach(attach(fork(f, Mode::Order, anchors)?, name, publication)),
         Assignment::Seal(t) => Order::SealTerminal(terminal(t)),
     })
 }
@@ -132,29 +110,20 @@ pub(super) fn order(assignment: Assignment<'_>, anchors: &CellTrustAnchors) -> R
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{CellName, admin::assignment::AdmittedKey, grants::SigningKey};
+    use crate::{CellName, admin::assignment::AdmittedKey};
 
     #[test]
-    fn fresh_consent_names_one_fork_and_its_effective_feed() {
+    fn attach_encodes_only_the_requested_audience() {
         let cell = CellName::try_from("cell".to_owned()).unwrap();
         let key = || AdmittedKey { cell: cell.clone(), digest: [3; 32], erase: true, export: false };
         assert!(Audience::new(vec![key(), key()]).is_err());
         let group = Audience::new(vec![key()]).unwrap();
-        let signer = SigningKey::from_ed25519_seed(&[4; 32]);
         let request = attach(cell::ForkRequest {
             retry_key: vec![1; 32].into(), child_database_id: vec![2; 16].into(),
             parent_cut: Some(data::Cut { database_id: vec![3; 16].into(), position: Some(5), time_micros: Some(6) }),
             ..Default::default()
-        }, None, Publication::Fresh(&group, &signer), &cell).unwrap();
-        let signed = request.fresh_publication_consent.unwrap();
-        let (audience, ceilings) = group.terms().unwrap();
-        let mut publication = CopyPublication {
-            cell, child: [2; 16], fork_retry_key: [1; 32], parent: [3; 16], position: 5, time_micros: 6,
-            feed_key: vec![2; 16], name: None, audience, ceilings,
-        };
-        let open = |p: &CopyPublication| p.open(&signed.subject_public_key, &signed.signed_statement);
-        assert!(open(&publication).is_ok());
-        publication.position = 7;
-        assert!(open(&publication).is_err());
+        }, None, Publication::Restricted(&group));
+        assert_eq!(request.audience, Some(audience(&group)));
+        assert!(attach(Default::default(), None, Publication::Preparer).audience.is_none());
     }
 }

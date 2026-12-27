@@ -4,7 +4,6 @@ use std::{future::Future, pin::pin, sync::Arc, task::{Context, Poll, Waker}, tim
 use async_trait::async_trait;
 use rtdb_client_api::{
     AnalyticalReader, ArrowScan, Database, Decision, Feed, Fetched, Follow, JoinRequest, JoinedPage, RaisedFloor, ReadPage, ReadRequest, Schema, SchemaError, SchemaStatus, SubmitError,
-    archive::{ArchiveError, ArchiveRequest, ArchiveSource, Delivery},
     schema::{self, Awaited, SchemaHost},
 };
 use rtdb_embedded::{Bound, EmbeddedDatabase};
@@ -118,18 +117,6 @@ impl AnalyticalReader for SimHandle {
     /// Each page is a call of its own over the link.
     async fn arrow_page(&self, scan: &ArrowScan, rows: u32, after: Option<&Keyset>) -> Result<Fetched, Anomaly> {
         self.ask(Call::Read, |session| now(session.arrow_page(scan, rows, after)))
-    }
-}
-
-impl From<Lost> for ArchiveError {
-    fn from(_: Lost) -> Self { Self::Unavailable }
-}
-
-#[async_trait]
-impl ArchiveSource for SimHandle {
-    /// The machine stands still while `deliver` runs, so `deliver` may call no [`FaultController`](crate::FaultController) either.
-    async fn capture(&self, request: ArchiveRequest, deliver: Delivery<'_>) -> Result<(), ArchiveError> {
-        self.ask(Call::Archive, |session| now(session.capture(request, deliver)))
     }
 }
 

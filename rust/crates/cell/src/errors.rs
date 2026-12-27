@@ -9,3 +9,4 @@ pub const LOG_TIER: Code = Code::new("rtdb.multi/log-tier", Kind::Unavailable(Un
 pub const LOG_TIER_INPUT: Code = Code::new("rtdb.multi/log-tier-input", Kind::Incorrect(IncorrectKind::Invalid));
 /// The node's keeper port and its certificate name different keys (`LogkeeperLogs::over`).
 pub const WRITER_KEY_MISMATCH: Code = Code::new("rtdb.multi/writer-key-mismatch", Kind::Fault(FaultKind::Internal));
+pub const UNEXPECTED_PAGE: Code = Code::new("rtdb.cell/unexpected-page", Kind::Fault(FaultKind::Internal));

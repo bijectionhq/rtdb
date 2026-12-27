@@ -2,15 +2,13 @@
 
 use std::sync::Arc;
 
-use logkeeper_effects::{SuspendSample, Tick, WallTime};
-use rtdb_effects::HeldSince;
+use logkeeper_effects::{Tick, WallTime};
 use {rtdb_value::error::Result, rtdb_domain::scope::{DecisionScope, ScopeFilter}};
 use rtdb_domain::admission::{AuthorityPosition, PermitOrigin, PermitProvenance};
 use rtdb_domain::{names::{CellName, PoolName}, tenant::{TenantMember, TenantSelector}};
 
 use crate::{
     capability::{AccessTarget, RootVersions},
-    release::{AnswerRelease, ReleaseWindow},
     rights::{Right, RightSet},
     trust_roots::{AdmittedCapability, CapabilityRootObservation, TrustRootFreshness, invalid_grant},
 };
@@ -69,9 +67,9 @@ pub struct DirectoryPageTarget {
 }
 
 impl Authorized<DirectoryPageTarget> {
-    pub fn into_answer_release(self, sampled: Tick, wall: WallTime) -> Result<AnswerRelease> {
+    pub fn check_page(self, sampled: Tick, wall: WallTime) -> Result<()> {
         let DirectoryPageTarget { fresh_until, expires_at } = self.target;
-        bounded_release(fresh_until, expires_at, sampled, wall)
+        check_freshness(fresh_until, expires_at, sampled, wall)
     }
 }
 
@@ -151,13 +149,12 @@ impl Authorized<DatabaseTarget> {
         self.target.visibility.read_scope().clone()
     }
 
-    /// Consumes the exact read permit, just advanced, into the release of one answer page, bounded by the earlier of
-    /// its own freshness and the expiry of `capability`, the admitted chain it was advanced for, from one clock sample.
-    pub fn into_answer_release(self, capability: &AdmittedCapability, sampled: Tick, wall: WallTime) -> Result<AnswerRelease> {
+    /// Requires a current Read permit for this exact chain.
+    pub fn check_page(self, capability: &AdmittedCapability, sampled: Tick, wall: WallTime) -> Result<()> {
         if !self.target.needed.contains(Right::Read) || self.target.chain_digest != capability.chain_digest() {
             return Err(invalid_grant());
         }
-        bounded_release(self.target.fresh_until, capability.expires_at(), sampled, wall)
+        check_freshness(self.target.fresh_until, capability.expires_at(), sampled, wall)
     }
 
     /// Consumes a write or erasure permit into the decision's row scope and the provenance the writer records with
@@ -219,9 +216,9 @@ impl Authorized<CopyExportTarget> {
 
 impl Authorized<FootprintTarget> {
     /// Consumes the permit for one footprint observation, including a change feed's floor advance.
-    pub fn into_answer_release(self, sampled: Tick, wall: WallTime) -> Result<AnswerRelease> {
+    pub fn check_page(self, sampled: Tick, wall: WallTime) -> Result<()> {
         let FootprintTarget { fresh_until, expires_at } = self.target;
-        bounded_release(fresh_until, expires_at, sampled, wall)
+        check_freshness(fresh_until, expires_at, sampled, wall)
     }
 }
 
@@ -230,48 +227,26 @@ impl Authorized<MemberPageTarget> {
         self.target.member
     }
 
-    /// Consumes the member page permit into the release of that page, bounded by the earlier of its root observation's
-    /// freshness and its chain's expiry, from one clock sample.
-    pub fn into_answer_release(self, sampled: Tick, wall: WallTime) -> Result<AnswerRelease> {
-        bounded_release(self.target.fresh_until, self.target.expires_at, sampled, wall)
+    pub fn check_page(self, sampled: Tick, wall: WallTime) -> Result<()> {
+        check_freshness(self.target.fresh_until, self.target.expires_at, sampled, wall)
     }
 }
 
-/// Where the freshness of one root observation ends: the tick it ends at, and both clocks as they stood before the
-/// observation was judged. The ticks stop while the host is suspended, so the tick alone would let a root removed
-/// during a suspend go on releasing answers.
+/// The end of the current root observation.
 #[derive(Clone, Copy, Debug)]
-pub struct FreshUntil {
-    judged: HeldSince,
-    tick: Tick,
-}
+pub struct FreshUntil(Tick);
 
 impl FreshUntil {
-    pub(crate) fn new(judged: HeldSince, tick: Tick) -> Self { Self { judged, tick } }
+    pub(crate) fn new(tick: Tick) -> Self { Self(tick) }
 
-    pub fn tick(self) -> Tick { self.tick }
-
-    /// The freshness left at the judgment, counted from there through any suspend. `None` on a port that keeps no count.
-    fn window(self) -> Option<ReleaseWindow> {
-        Some(ReleaseWindow {
-            sampled: self.judged.tick(), clock: SuspendSample::ThroughSuspend(self.judged.counted()?),
-            allowance: self.tick.checked_duration_since(self.judged.tick())?, relay_owner: None,
-        })
-    }
+    pub fn tick(self) -> Tick { self.0 }
 }
 
-/// The release of one answer page from one clock sample, bounded by the earlier of its permit's root freshness and its
-/// chain's expiry; a permit with neither left releases nothing. The freshness is also counted through a host suspend
-/// from the root observation, where the sampled wall clock may have been stepped back over one.
-fn bounded_release(fresh_until: FreshUntil, expires_at: WallTime, sampled: Tick, wall: WallTime) -> Result<AnswerRelease> {
-    let allowance = fresh_until.tick().checked_duration_since(sampled).ok_or_else(invalid_grant)?
-        .min(expires_at.duration_since(wall).ok_or_else(invalid_grant)?);
-    if allowance.is_zero() {
+fn check_freshness(fresh_until: FreshUntil, expires_at: WallTime, sampled: Tick, wall: WallTime) -> Result<()> {
+    if sampled >= fresh_until.tick() || wall >= expires_at {
         return Err(invalid_grant());
     }
-    let through_suspend = fresh_until.window().ok_or_else(invalid_grant)?;
-    Ok(AnswerRelease::bounded(ReleaseWindow { sampled, clock: SuspendSample::Wall(wall), allowance, relay_owner: None })
-        .and(AnswerRelease::bounded(through_suspend)))
+    Ok(())
 }
 
 pub(crate) fn authorize_footprint(

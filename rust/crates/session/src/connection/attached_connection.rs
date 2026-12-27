@@ -19,7 +19,7 @@ use rtdb_attachment::read_selector::ReadSelector;
 use tokio_util::sync::CancellationToken;
 
 use rtdb_trust::principal::Principal;
-use rtdb_trust::{release::AnswerRelease, rights::{Right, RightSet}};
+use rtdb_trust::{rights::{Right, RightSet}};
 use crate::admission::{DatabaseAdmission, authorize_database_request, authorize_principal, catalog_not_admitted, open_session_rights, session_rights};
 use crate::{LogQueryCapture, connection::{OpenWrite, AttachedSession, SubmitClocks, WriteReadMode}, session::{QueryBasis, Session}, QueryCapture};
 use crate::txn::{ClientKey, SubmissionKey, Submitting};
@@ -121,7 +121,7 @@ impl Node {
     /// The page is released only once every database is admitted, so no wait for one leaves the release of another stale.
     pub(crate) async fn admit_retained_catalog(
         &self, catalog: &CatalogSnapshot, principal: &Principal, cancellation: &CancellationToken,
-    ) -> Result<AnswerRelease> {
+    ) -> Result<()> {
         let mut admitted = Vec::new();
         for name in catalog.database_names() {
             let (current, admission) = self.admit_attached(name, Right::Read, principal, None, cancellation).await?;
@@ -130,9 +130,11 @@ impl Node {
             }
             admitted.push((current, admission));
         }
-        let mut releases = admitted.into_iter().map(|(current, admission)| admission.release_page(principal, &current, self));
-        let first = releases.next().ok_or_else(catalog_not_admitted)??;
-        releases.try_fold(first, |release, next| Ok(release.and(next?)))
+        if admitted.is_empty() { return Err(catalog_not_admitted()); }
+        for (current, admission) in admitted {
+            admission.release_page(principal, &current, self)?;
+        }
+        Ok(())
     }
 
     pub async fn query_context(&self, database: &str, basis: &QueryBasis<QueryCapture<Database>>, principal: &Arc<Principal>, cancellation: &CancellationToken) -> Result<Arc<QueryContext>> {
@@ -669,14 +671,14 @@ impl SessionPlacement {
 
     /// The release of one answer page of the session's database, under the principal's current Read admission of its
     /// own placement, waiting across a same-tenure reopen as [`crate::serving::HeldQueryDelivery`] does.
-    pub(crate) async fn answer_release(&self, cancellation: &CancellationToken) -> Result<AnswerRelease> {
+    pub(crate) async fn check_read_access(&self, cancellation: &CancellationToken) -> Result<()> {
         self.while_placed(&self.database, || async {
             let (local, admission) = self.node.admit_attached(&self.database, Right::Read, &self.identity, Some(&self.placement()), cancellation).await?;
             admission.release_page(&self.identity, &local, &self.node)
         }).await
     }
 
-    pub(crate) async fn admit_retained_statement(&self, read: &crate::StatementRead, cancellation: &CancellationToken) -> Result<AnswerRelease> {
+    pub(crate) async fn admit_retained_statement(&self, read: &crate::StatementRead, cancellation: &CancellationToken) -> Result<()> {
         self.revalidate().await?;
         self.node.admit_retained_statement(read, &self.identity, cancellation).await
     }

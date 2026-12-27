@@ -1,4 +1,3 @@
-use rtdb_auth::AnswerRelease;
 use rtdb_session::{AnalyticalStatementSettings, IidRange, PartitionSliceSpec, StatementOptions};
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -91,8 +90,8 @@ impl Redemption {
         })
     }
 
-    /// Re-admits the retained statement for the caller, into the release of one page of its answer.
-    async fn admit(&self, service: &Service, call: &Call) -> Result<AnswerRelease, AttemptError> {
+    /// Recheck the caller and the erasure mask of the retained statement.
+    async fn admit(&self, service: &Service, call: &Call) -> Result<(), AttemptError> {
         self.context.check_cancelled()?;
         self.check_erasure()?;
         match &self.auth {
@@ -107,7 +106,7 @@ impl Redemption {
     async fn admit_placed(
         service: &Service, call: &Call, database: &str, database_id: &DatabaseId,
         read_filter: &Option<BTreeSet<Vec<u8>>>, expected_scope_digest: &Option<[u8; 32]>,
-    ) -> Result<AnswerRelease, AttemptError> {
+    ) -> Result<(), AttemptError> {
         let port = service.0.node.stateless_analytical().ok_or_else(placement_changed)?;
         let grant = port
             .admit_database(database, &call.session.caller.principal, &call.cancellation)
@@ -125,7 +124,7 @@ impl Redemption {
                 "Caller reader scope does not match the query ticket",
             ).into());
         }
-        Ok(grant.release)
+        Ok(())
     }
 
     /// Re-checks the pinned erasure mask digest on parallel partition streams before releasing any batch.
@@ -959,7 +958,7 @@ impl Service {
         };
         before_an_answer(transaction.as_ref().map(|connection| connection.watch()), || Box::pin(async move {
             let Some((mut cursor, read)) = Box::pin(self.redeem(call, ticket)).await? else { return Ok(None) };
-            drop(read.admit(self, call).await?);
+            read.admit(self, call).await?;
             let schema = announced_schema(ticket, &cursor, read.analytical_memory.as_ref().unwrap_or_else(|| self.memory()))?;
             let first = match cursor.next_batch().await {
                 Ok(first) => first,
@@ -990,7 +989,7 @@ impl Service {
                 rtdb_effects::yield_now().await;
             }
             let redeemed = self.redeem_first_batch(call, ticket).await?;
-            if let Some(FirstBatch { read, .. }) = &redeemed { drop(read.admit(self, call).await?); }
+            if let Some(FirstBatch { read, .. }) = &redeemed { read.admit(self, call).await?; }
             Ok::<_, Status>(redeemed)
         };
         call.cancellation.run_until_cancelled(work).await.ok_or_else(cancelled).and_then(|result| result)
@@ -1000,22 +999,22 @@ impl Service {
     async fn answer_stream(&self, call: Call, answer: FirstBatch, continues: bool) -> Result<Response<Output<FlightData>>, Status> {
         let FirstBatch { mut cursor, read, schema, first } = answer;
         let stream_memory = read.analytical_memory.clone().unwrap_or_else(|| Arc::clone(self.memory()));
-        let initial = cursor.delivery_grant().await.map_err(|error| page_status(continues, read.told(error), rtdb_database::read_progress::page_refusal))?;
-        let (headers, cutoff) = call.delivery_headers(&initial, true).await?;
+        cursor.check_delivery().await.map_err(|error| page_status(continues, read.told(error), rtdb_database::read_progress::page_refusal))?;
+        let headers = call.delivery_headers().await?;
         let service = self.clone();
         let stream: Output<FlightData> = Box::pin(async_stream::try_stream! {
             let _call = call;
             let schema_data = wire::schema_data(&schema, &stream_memory)?;
             // The client may poll the stream long after the call was answered, so the caller is admitted here.
-            let release = read.admit(&service, &_call).await?;
-            _call.handoff(initial, release, cutoff.clone())?;
+            cursor.check_delivery().await.map_err(|error| read.told(error))?;
+            read.admit(&service, &_call).await?;
             yield schema_data;
             let mut encoder = wire::Encoder::new(&schema, &stream_memory).inspect_err(|_| cursor.record_consumer_error())?;
             let mut first = Some(first);
             loop {
                 let Some(encoded) = next_data(&service, &_call, &read, &mut cursor, &mut encoder, &schema, &stream_memory, &mut first).await? else { break; };
                 for data in encoded {
-                    handoff_frame(&service, &_call, &read, &mut cursor, cutoff.as_ref()).await?;
+                    check_frame(&service, &_call, &read, &mut cursor).await?;
                     yield data;
                 }
             }
@@ -1114,7 +1113,7 @@ async fn next_data(
     if rtdb_buggify::buggify!("flight_sql::pause_batch_fetch") {
         rtdb_effects::yield_now().await;
     }
-    drop(read.admit(service, call).await?);
+    read.admit(service, call).await?;
     let encode = |batch: &FundedBatch| -> Result<_, Status> {
         let batch = rtdb_columnar::conform_batch(batch.clone(), schema, stream_memory).map_err(status)?;
         encoder.declared_batch(&batch, stream_memory)
@@ -1122,7 +1121,7 @@ async fn next_data(
     let encoded = match first.take() {
         Some(batch) => {
             let encoded = batch.as_ref().map(encode);
-            drop(cursor.delivery_grant().await.map_err(|error| read.told(error))?);
+            cursor.check_delivery().await.map_err(|error| read.told(error))?;
             encoded
         }
         None => call.cancellation.run_until_cancelled(async {
@@ -1135,16 +1134,15 @@ async fn next_data(
     encoded.transpose().inspect_err(|_| cursor.record_consumer_error())
 }
 
-async fn handoff_frame(
-    service: &Service, call: &Call, read: &Redemption, cursor: &mut ResultCursor, cutoff: Option<&rtdb_database::delivery::DeliveryCutoff>,
+async fn check_frame(
+    service: &Service, call: &Call, read: &Redemption, cursor: &mut ResultCursor,
 ) -> Result<(), Status> {
     if rtdb_buggify::buggify!("flight_sql::frame_backpressure") {
         rtdb_effects::yield_now().await;
     }
-    let grant = cursor.delivery_grant().await.map_err(|error| read.told(error))?;
+    cursor.check_delivery().await.map_err(|error| read.told(error))?;
     // Asked for last, so that no wait lies between the rights of the caller and the frame.
-    let release = read.admit(service, call).await?;
-    call.handoff(grant, release, cutoff.cloned())?;
+    read.admit(service, call).await?;
     Ok(())
 }
 
@@ -1153,8 +1151,8 @@ async fn finish_answer(service: &Service, call: &Call, read: &Redemption) -> Res
     if rtdb_buggify::buggify!("flight_sql::delay_final_admission") {
         rtdb_effects::yield_now().await;
     }
-    drop(read.admit(service, call).await?);
-    drop(read.context.delivery_grant().await.map_err(|error| read.told(error))?);
+    read.admit(service, call).await?;
+    read.context.check_delivery().await.map_err(|error| read.told(error))?;
     Ok(())
 }
 

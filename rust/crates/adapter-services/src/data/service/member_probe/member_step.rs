@@ -52,17 +52,6 @@ pub(super) fn read_probe_point<T>(identity: Option<T>, version: Option<u64>) -> 
     }
 }
 
-/// A successful RPC cannot release its reply without a live delivery cutoff.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == if live == Some(true) { Some(reply) } else { None },
-))]
-pub(super) fn release_probe<T>(live: Option<bool>, reply: T) -> Option<T> {
-    match live {
-        Some(true) => Some(reply),
-        None | Some(false) => None,
-    }
-}
-
 /// Keep the unit decoded from the reply only if it names the requested incarnation.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Some <==> (unit matches Some((_, true))) && issued is Some,

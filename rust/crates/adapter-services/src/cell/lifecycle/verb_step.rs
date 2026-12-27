@@ -20,7 +20,6 @@ pub enum Verb {
     Fork,
     DiscardFork,
     Attach,
-    CopyAttach,
     Restore,
     SealTerminal,
     Split,
@@ -42,35 +41,16 @@ pub(super) enum Gate {
     Refused,
 }
 
-/// What a grant holds that gives the rows of a source to a fresh audience.
-#[derive(Clone, Copy)]
-pub(super) struct FreshCopy {
-    pub(super) reads: bool,
-    /// The reader sees every row, whatever its label.
-    pub(super) every_row: bool,
-    pub(super) exports: bool,
-    /// The access field admits an export too.
-    pub(super) export_access: bool,
-}
-
 #[cfg(verus_keep_ghost)]
 verus! {
 
 /// The verbs that copy a database, or take such a copy back. An Attach that keeps the audience of its source is none: it
 /// only narrows that audience.
 pub(super) open spec fn copies(verb: Verb) -> bool {
-    verb is Fork || verb is DiscardFork || verb is CopyAttach
+    verb is Fork || verb is DiscardFork
 }
 
 } // verus!
-
-/// Fresh publication must also pass the parent's export checks.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == (if fresh { Verb::CopyAttach } else { Verb::Attach }),
-))]
-pub(super) fn attachment(fresh: bool) -> Verb {
-    if fresh { Verb::CopyAttach } else { Verb::Attach }
-}
 
 /// Split access cannot authorize a bare terminal seal.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
@@ -85,7 +65,7 @@ pub(super) fn terminal(children: usize) -> Verb {
 pub(super) fn needed(verb: Verb) -> Option<AccessVerb> {
     match verb {
         Verb::Create => Some(AccessVerb::Create),
-        Verb::Fork | Verb::DiscardFork | Verb::Attach | Verb::CopyAttach => Some(AccessVerb::Fork),
+        Verb::Fork | Verb::DiscardFork | Verb::Attach => Some(AccessVerb::Fork),
         Verb::Restore => Some(AccessVerb::Restore),
         Verb::Drop => Some(AccessVerb::Drop),
         Verb::Split => Some(AccessVerb::Split),
@@ -110,24 +90,16 @@ pub(super) fn gate(verb: Verb, covers: bool, holds: bool) -> Gate {
         return Gate::Admitted;
     }
     match verb {
-        Verb::Fork | Verb::DiscardFork | Verb::CopyAttach => if holds { Gate::AtParent } else { Gate::Refused },
+        Verb::Fork | Verb::DiscardFork => if holds { Gate::AtParent } else { Gate::Refused },
         _ => Gate::Refused,
     }
-}
-
-/// Whether the grant reads every row of the source and exports it. A fresh audience is given rows that it could not read.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (grant.reads && grant.every_row && grant.exports && grant.export_access),
-))]
-pub(super) fn copies_to_fresh_audience(grant: FreshCopy) -> bool {
-    grant.reads && grant.every_row && grant.exports && grant.export_access
 }
 
 #[cfg(all(test, not(verus_keep_ghost)))]
 #[test]
 fn a_copy_needs_the_parent_and_a_split_needs_children() {
-    assert_eq!(gate(attachment(true), false, true), Gate::AtParent);
-    assert_eq!(gate(attachment(false), false, true), Gate::Refused);
+    assert_eq!(gate(Verb::Fork, false, true), Gate::AtParent);
+    assert_eq!(gate(Verb::Attach, false, true), Gate::Refused);
     assert_eq!(needed(terminal(0)), None);
     assert_eq!(needed(terminal(1)), Some(AccessVerb::Split));
 }

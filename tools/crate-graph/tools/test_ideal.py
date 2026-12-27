@@ -17,7 +17,6 @@ def package(dependencies=()):
 
 
 QUARANTINE = '## Logkeeper quarantine\n**Quarantined crates.** ' + ', '.join(f'`{name}`' for name in sorted(ideal.LOGKEEPER_QUARANTINE)) + '.'
-CUSTODY = '## Custody quarantine\n**Consumer crates.** ' + ', '.join(f'`{name}`' for name in sorted(ideal.CUSTODY_CONSUMERS)) + '.'
 
 
 class Architecture(unittest.TestCase):
@@ -175,7 +174,7 @@ class Architecture(unittest.TestCase):
         self.assertEqual(ideal.MAP['rtdb-typed-model'], 'Data models and wire contracts')
         self.assertEqual(ideal.MAP['rtdb-typed-engine'], 'Query engine')
         self.assertFalse(ideal.permits('rtdb-typed-model', 'rtdb-typed-engine', 'normal'))
-        for name in ('client-api', 'derivation', 'erase-ledger', 'fold-persisted', 'row-deadlines', 'erasure', 'cell-records', 'adapter-api', 'client'):
+        for name in ('client-api', 'erase-ledger', 'fold-persisted', 'row-deadlines', 'erasure', 'cell-records', 'adapter-api', 'client'):
             self.assertTrue(ideal.permits(f'rtdb-{name}', 'rtdb-typed-model', 'normal'), name)
             self.assertFalse(ideal.permits(f'rtdb-{name}', 'rtdb-typed-engine', 'normal'), name)
         for name in ('tx', 'writer', 'database', 'typed-memory', 'embedded', 'adapter-services'):
@@ -259,7 +258,6 @@ class Architecture(unittest.TestCase):
             self.assertFalse(ideal.permits('rtdb-sim', f'rtdb-{name}', 'normal'), name)
             self.assertTrue(ideal.permits('rtdb-sim', f'rtdb-{name}', 'dev'), name)
         for kind in ('normal', 'dev'):
-            self.assertFalse(ideal.permits('rtdb-sim', 'rtdb-derivation', kind), kind)
         self.assertFalse(ideal.permits('rtdb-sim', 'rtdb-embedded', 'build'))
         for name in ('rtdb-cli', 'rtdb-ffi', 'rtdb-host'):
             self.assertFalse(ideal.permits(name, 'rtdb-sim', 'normal'), name)
@@ -306,38 +304,6 @@ class Architecture(unittest.TestCase):
             ('module', 'host/tests/held.rs', 'rtdb-log::release_evidence'),
         })
         self.assertEqual({ideal.outright_reason(entry) for entry in found}, {ideal.MODULE_REASON})
-
-    def test_only_the_client_interface_and_the_local_journal_name_the_custody_crate(self):
-        packages = {name: package() for name in ideal.MAP}
-        for src in ('client-api', 'typed-memory'):
-            packages[f'rtdb-{src}'] = package([('derivation', None)])
-        packages['rtdb-embedded'] = package([('derivation', 'dev')])
-        packages['rtdb-writer'] = package([('derivation', 'dev')])
-        self.assertEqual(ideal.inversions(packages), {
-            ('dev', 'rtdb-embedded', 'rtdb-derivation'), ('dev', 'rtdb-writer', 'rtdb-derivation'),
-        })
-
-    def test_no_server_links_the_custody_crate_through_another_crate(self):
-        packages = {name: package() for name in ideal.MAP}
-        packages['rtdb-client-api'] = package([('derivation', None)])
-        packages['rtdb-client'] = package([('client-api', None)])
-        packages['rtdb-host'] = package([('client-api', 'dev')])
-        self.assertEqual(ideal.custody_links(packages), set())
-        packages['rtdb-adapter-server'] = package([('client-api', None)])
-        packages['rtdb-host'] = package([('adapter-server', None)])
-        packages['rtdb-writer'] = package([('derivation', 'build')])
-        found = ideal.custody_links(packages)
-        self.assertEqual(found, {('normal', f'rtdb-{src}', 'rtdb-derivation') for src in ('adapter-server', 'host', 'writer')})
-        edge = ('normal', 'rtdb-host', 'rtdb-derivation')
-        self.assertEqual(ideal.check(packages, {edge}, {}), [f'forbidden normal rtdb-host -> rtdb-derivation: {ideal.CUSTODY_REASON}'])
-        self.assertEqual(ideal.check(packages, {edge}, {edge: ('cut-custody', 'Keep it.')}), [
-            'normal rtdb-host -> rtdb-derivation is forbidden outright: remove it from inversions.allow',
-        ])
-
-    def test_the_document_names_every_custody_consumer(self):
-        self.assertEqual(ideal.check_doc(ideal.TARGET.read_text().replace('`rtdb-ffi`, `rtdb-sim`', '`rtdb-sim`'), {}), [
-            'the custody consumer rtdb-ffi differs between README.md and ideal.py',
-        ])
 
     def test_only_a_dev_self_dependency_is_exempt_from_the_layer_rules(self):
         packages = {name: package() for name in ideal.MAP}
@@ -386,7 +352,7 @@ class Architecture(unittest.TestCase):
         doc.append('## Upward test dependencies')
         doc.extend(f'| `{src}` | `{dst}` | Install the test implementation. |'
                    for src, dst in sorted(ideal.UPWARD_TEST_USES))
-        doc += [QUARANTINE, CUSTODY]
+        doc += [QUARANTINE]
         doc.append('## Forbidden edges')
         forbidden = [f'| `{src}` | `{dst}` | {reason} |' for (src, dst), reason in sorted(ideal.FORBIDDEN.items())]
         doc.extend(forbidden)
@@ -405,7 +371,7 @@ class Architecture(unittest.TestCase):
         doc.append('## Upward test dependencies')
         doc.extend(f'| `{src}` | `{dst}` | Install the test implementation. |'
                    for src, dst in sorted(ideal.UPWARD_TEST_USES))
-        doc += [QUARANTINE, CUSTODY]
+        doc += [QUARANTINE]
         doc.append('## Forbidden edges')
         rows = {pair: f'| `{pair[0]}` | `{pair[1]}` | {reason} |' for pair, reason in ideal.FORBIDDEN.items()}
         self.assertEqual(ideal.check_doc('\n'.join(doc + list(rows.values())), {}), [])

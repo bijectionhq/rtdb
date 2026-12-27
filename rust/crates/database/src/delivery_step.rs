@@ -96,10 +96,3 @@ pub(crate) fn has_digits(length: usize, start: usize) -> bool {
 pub(crate) fn complete_header(floor: i64, ceiling: i64, deadline: i64, extra: bool) -> Option<(i64, i64, i64)> {
     if extra { None } else { Some((floor, ceiling, deadline)) }
 }
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> !applies,
-))]
-pub(crate) fn clock_changed(applies: bool) -> bool {
-    !applies
-}

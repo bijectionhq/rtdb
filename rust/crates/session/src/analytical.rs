@@ -31,7 +31,6 @@ pub struct AnalyticalStatementSettings {
 pub struct StatelessDatabaseGrant {
     pub database_id: rtdb_value::coord::DatabaseId,
     pub reader_scope: rtdb_domain::scope::ScopeFilter,
-    pub release: rtdb_trust::release::AnswerRelease,
 }
 
 /// Cut-pinned stateless analytical read opened on demand from shared sealed storage without
@@ -52,7 +51,7 @@ pub struct OpenedStatelessRead {
 #[async_trait::async_trait]
 pub trait StatelessAnalyticalPort: std::fmt::Debug + Send + Sync {
     /// Authorizes `principal` to read `database` in this pool, returning its current birth
-    /// `DatabaseId`, effective `ScopeFilter`, and a fresh `AnswerRelease`.
+    /// `DatabaseId`, effective `ScopeFilter`, and current access.
     async fn admit_database(
         &self,
         database: &str,
