@@ -15,7 +15,17 @@ theorem prefix_agreement (left right : Nat) :
   unfold endMismatch
   split <;> simp_all <;> omega
 
+def samples (chance : Nat) : Prop := 0 < chance
+
 def injects (chance draw : Nat) : Prop := chance > draw % 1000
+
+theorem samples_iff_possible (chance : Nat) : samples chance ↔ ∃ draw, injects chance draw := by
+  unfold samples injects
+  constructor
+  · intro positive
+    exact ⟨0, by simpa using positive⟩
+  · rintro ⟨draw, hit⟩
+    exact Nat.lt_of_le_of_lt (Nat.zero_le _) hit
 
 def reachable (cut running : Bool) : Prop := running = true ∧ cut = false
 

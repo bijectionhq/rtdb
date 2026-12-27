@@ -13,7 +13,7 @@ use tokio::sync::watch;
 
 use crate::{
     clock::{SimClock, SimWall}, faults::{FaultProfile, PerMille}, handle::SimHandle, link::{self, Lost},
-    trace::{Call, CallEnd, Effect, EffectKind, EffectTrace, follow_effect, link_effect},
+    trace::{Call, Effect, EffectKind, EffectTrace, follow_effect, link_effect},
 };
 
 /// The streams that the seed is split into, so that a change to one draw leaves the others as they were.
@@ -120,8 +120,9 @@ impl Machine {
     fn record(&self, state: &mut State, kind: EffectKind) { state.trace.push(Effect { at: self.clock.elapsed(), kind }); }
 
     fn happens(&self, chance: PerMille) -> bool {
-        // The stream of the seed never fails. A stream that did would inject nothing.
-        link::needs_draw(chance.get()) && self.link.draw_u64().is_ok_and(|draw| link::injects(chance.get(), draw))
+        let chance = chance.get();
+        let draw = if link::needs_draw(chance) { self.link.draw_u64().ok() } else { None };
+        link::injects(chance, draw)
     }
 
     fn below(&self, bound: Duration) -> Duration {
@@ -150,22 +151,19 @@ impl Machine {
         self.clock.advance(self.call_time);
         let link = state.faults.link;
         if self.happens(link.delayed) { self.clock.advance(self.below(link.delay)); }
-        let session = match link::connected(state.cut, state.running.as_ref()) {
-            Ok(session) => session,
+        let arrival = link::connected(state.cut, state.running.as_ref()).and_then(|session| {
+            let reply = link::route(self.happens(link.lost_request), self.happens(link.lost_answer))?;
+            Ok((session, reply))
+        });
+        let (session, reply) = match arrival {
+            Ok(arrived) => arrived,
             Err(error) => {
-                self.record(state, EffectKind::Called { call, end: CallEnd::Unreachable, version: None });
-                return Err(error);
-            }
-        };
-        let reply = match link::route(self.happens(link.lost_request), self.happens(link.lost_answer)) {
-            Ok(reply) => reply,
-            Err((end, error)) => {
-                self.record(state, EffectKind::Called { call, end, version: None });
+                self.record(state, link::missed(call, error));
                 return Err(error);
             }
         };
         let (done, version) = Self::worked(session, work);
-        self.record(state, EffectKind::Called { call, end: link::observed(reply), version });
+        self.record(state, link::observed(call, reply, version));
         self.notice_power_loss(state);
         self.turned.send_replace(());
         link::deliver(reply, done)

@@ -34,7 +34,8 @@
     "proof::link::retry_after_pause": "rust/crates/sim/src/link.rs",
     "proof::trace::link_effect": "rust/crates/sim/src/trace.rs",
     "proof::faults::DiskFaults::at_crash": "rust/crates/sim/src/faults.rs",
-    "proof::trace::follow_effect": "rust/crates/sim/src/trace.rs"
+    "proof::trace::follow_effect": "rust/crates/sim/src/trace.rs",
+    "proof::link::missed": "rust/crates/sim/src/link.rs"
   },
   "controls": {
     "sim_new": {
@@ -212,8 +213,8 @@
       "mutate": [
         {
           "file": "rust/crates/sim/src/link.rs",
-          "find": "draw % 1000 < chance as u64",
-          "replace": "draw % 1000 <= chance as u64"
+          "find": "value % 1000 < chance as u64",
+          "replace": "value % 1000 <= chance as u64"
         }
       ],
       "expect": [
@@ -475,6 +476,57 @@
         {
           "file": "rust/crates/sim/src/trace.rs",
           "function": "follow_effect",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sim_injects_missing": {
+      "defect": "Injects a fault when the entropy stream fails.",
+      "mutate": [
+        {
+          "file": "rust/crates/sim/src/link.rs",
+          "find": "chance as u64, None => false",
+          "replace": "chance as u64, None => true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sim/src/link.rs",
+          "function": "injects",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sim_missed": {
+      "defect": "Reports a dropped request as a lost reply.",
+      "mutate": [
+        {
+          "file": "rust/crates/sim/src/link.rs",
+          "find": "Lost::Unanswered => CallEnd::LostRequest",
+          "replace": "Lost::Unanswered => CallEnd::LostAnswer"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sim/src/link.rs",
+          "function": "missed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sim_observed_head": {
+      "defect": "Discards the observed head after execution.",
+      "mutate": [
+        {
+          "file": "rust/crates/sim/src/link.rs",
+          "find": "EffectKind::Called { call, end, version }\n}",
+          "replace": "EffectKind::Called { call, end, version: None }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sim/src/link.rs",
+          "function": "observed",
           "category": "postcondition not satisfied"
         }
       ]

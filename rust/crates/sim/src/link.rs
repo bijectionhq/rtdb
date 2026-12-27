@@ -6,10 +6,15 @@ use vstd::prelude::*;
 
 use rtdb_client_api::schema::Awaited;
 
-use crate::trace::CallEnd;
+use crate::trace::{Call, CallEnd, EffectKind};
 
 #[cfg(verus_keep_ghost)]
 verus! {
+// lean-link: sim_values = RTDB.Serve.SimValues.samples
+pub open spec fn sample_enabled(chance: u32) -> bool {
+    chance > 0
+}
+
 // lean-link: sim_values = RTDB.Serve.SimValues.injects
 pub open spec fn injects_spec(chance: u32, draw: u64) -> bool {
     draw % 1000 < chance
@@ -27,11 +32,18 @@ pub open spec fn reply_visible(request_lost: bool, answer_lost: bool) -> bool {
 }
 
 /// A disabled fault must leave the next draw for the next enabled fault.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> chance > 0))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> sample_enabled(chance)))]
 pub(crate) fn needs_draw(chance: u32) -> bool { chance != 0 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> injects_spec(chance, draw)))]
-pub(crate) fn injects(chance: u32, draw: u64) -> bool { draw % 1000 < chance as u64 }
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> match draw {
+        Some(value) => injects_spec(chance, value),
+        None => false,
+    },
+))]
+pub(crate) fn injects(chance: u32, draw: Option<u64>) -> bool {
+    match draw { Some(value) => value % 1000 < chance as u64, None => false }
+}
 
 /// The inclusive range has at most u64::MAX slots, even for a longer duration.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -93,25 +105,41 @@ pub(crate) enum Reply { Deliver, Discard }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures match out {
-        Err(reason) => request_lost && reason == (CallEnd::LostRequest, Lost::Unanswered),
+        Err(reason) => request_lost && reason == Lost::Unanswered,
         Ok(Reply::Discard) => !request_lost && answer_lost,
         Ok(Reply::Deliver) => reply_visible(request_lost, answer_lost),
     },
 ))]
-pub(crate) fn route(request_lost: bool, answer_lost: bool) -> Result<Reply, (CallEnd, Lost)> {
-    if request_lost { Err((CallEnd::LostRequest, Lost::Unanswered)) }
+pub(crate) fn route(request_lost: bool, answer_lost: bool) -> Result<Reply, Lost> {
+    if request_lost { Err(Lost::Unanswered) }
     else if answer_lost { Ok(Reply::Discard) }
     else { Ok(Reply::Deliver) }
 }
 
+/// Before execution there is no head observation. Only a dropped request leaves the caller uncertain.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == match reply {
-        Reply::Discard => CallEnd::LostAnswer,
-        Reply::Deliver => CallEnd::Answered,
-    },
+    ensures out == (EffectKind::Called {
+        call,
+        end: if lost == Lost::Unreachable { CallEnd::Unreachable } else { CallEnd::LostRequest },
+        version: None,
+    }),
 ))]
-pub(crate) fn observed(reply: Reply) -> CallEnd {
-    match reply { Reply::Discard => CallEnd::LostAnswer, Reply::Deliver => CallEnd::Answered }
+pub(crate) fn missed(call: Call, lost: Lost) -> EffectKind {
+    let end = match lost { Lost::Unreachable => CallEnd::Unreachable, Lost::Unanswered => CallEnd::LostRequest };
+    EffectKind::Called { call, end, version: None }
+}
+
+/// Losing the answer cannot erase the head observed after execution.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (EffectKind::Called {
+        call,
+        end: if reply == Reply::Discard { CallEnd::LostAnswer } else { CallEnd::Answered },
+        version,
+    }),
+))]
+pub(crate) fn observed(call: Call, reply: Reply, version: Option<u64>) -> EffectKind {
+    let end = match reply { Reply::Discard => CallEnd::LostAnswer, Reply::Deliver => CallEnd::Answered };
+    EffectKind::Called { call, end, version }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -145,10 +173,11 @@ mod tests {
     fn faults_consume_only_enabled_draws_and_use_half_open_buckets() {
         assert!(!needs_draw(0));
         assert!(needs_draw(1));
-        assert!(!injects(0, 0));
-        assert!(injects(20, 1019));
-        assert!(!injects(20, 1020));
-        assert!(injects(1000, 999));
+        assert!(!injects(0, Some(0)));
+        assert!(injects(20, Some(1019)));
+        assert!(!injects(20, Some(1020)));
+        assert!(injects(1000, Some(999)));
+        assert!(!injects(1000, None));
         assert_eq!(delay_micros(0, Some(99)), 0);
         assert_eq!(delay_micros(9, Some(19)), 9);
         assert_eq!(delay_micros(9, Some(20)), 0);
@@ -168,16 +197,25 @@ mod tests {
         assert_eq!(connected(false, None::<u8>), Err(Lost::Unreachable));
         assert_eq!(connected(false, Some(7)), Ok(7));
         assert!(!prior_use_unknown(Lost::Unreachable));
-        assert_eq!(route(true, true), Err((CallEnd::LostRequest, Lost::Unanswered)));
-        assert_eq!(route(true, false), Err((CallEnd::LostRequest, Lost::Unanswered)));
+        assert_eq!(route(true, true), Err(Lost::Unanswered));
+        assert_eq!(route(true, false), Err(Lost::Unanswered));
         assert_eq!(route(false, true), Ok(Reply::Discard));
-        assert_eq!(observed(Reply::Discard), CallEnd::LostAnswer);
         assert_eq!(deliver(Reply::Discard, 7), Err(Lost::Unanswered));
         assert_eq!(route(false, false), Ok(Reply::Deliver));
-        assert_eq!(observed(Reply::Deliver), CallEnd::Answered);
         assert_eq!(deliver(Reply::Deliver, 7), Ok(7));
         assert_eq!(immediate(Some(7)), Ok(7));
         assert_eq!(immediate(None::<u8>), Err(Lost::Unanswered));
         assert!(prior_use_unknown(Lost::Unanswered));
+    }
+
+    #[test]
+    fn only_executed_calls_can_record_a_head_even_when_the_answer_is_lost() {
+        let call = Call::Submit;
+        let event = |end, version| EffectKind::Called { call, end, version };
+        assert_eq!(missed(call, Lost::Unreachable), event(CallEnd::Unreachable, None));
+        assert_eq!(missed(call, Lost::Unanswered), event(CallEnd::LostRequest, None));
+        assert_eq!(observed(call, Reply::Discard, Some(7)), event(CallEnd::LostAnswer, Some(7)));
+        assert_eq!(observed(call, Reply::Deliver, Some(8)), event(CallEnd::Answered, Some(8)));
+        assert_eq!(observed(call, Reply::Deliver, None), event(CallEnd::Answered, None));
     }
 }

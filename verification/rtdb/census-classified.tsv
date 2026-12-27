@@ -31126,7 +31126,7 @@ rust/crates/sim/src/clock.rs	step	shell	Reads the first deadline from the ordere
 rust/crates/sim/src/clock.rs	yield_now	shell	Boxes Tokio's yield future for the monotonic port.
 rust/crates/sim/src/database.rs	advance	shell	Forwards the duration to the virtual clock and records ClockAdvanced.
 rust/crates/sim/src/database.rs	below	shell	Supplies a seeded draw and the duration in microseconds to link::delay_micros and wraps the result as a duration.
-rust/crates/sim/src/database.rs	call	shell	Serializes clock advance, link::connected and link::route, runs arrived work, records the observed end and notifies followers before link::deliver.
+rust/crates/sim/src/database.rs	call	shell	Under the machine lock, samples losses only after link::connected, records link::missed on rejection or link::observed after work, then wakes followers before delivery.
 rust/crates/sim/src/database.rs	calm	shell	Installs FaultProfile::calm through set_profile.
 rust/crates/sim/src/database.rs	crash	shell	Installs DiskFaults::at_crash during session drop, restores the configured rates, crashes the disk and notifies followers.
 rust/crates/sim/src/database.rs	cut_link	shell	Sends the cut command through the controller's link operation.
@@ -31135,7 +31135,7 @@ rust/crates/sim/src/database.rs	draw	shell	Fills the request name from caller en
 rust/crates/sim/src/database.rs	fmt	shell	Writes the diagnostic for each simulation error and delegates storage details to the source error.
 rust/crates/sim/src/database.rs	follow	shell	Acquires the session through link::connected, polls the supplied look and records the event returned by trace::follow_effect.
 rust/crates/sim/src/database.rs	from	shell	Wraps I/O failures and translates embedded open errors, preserving absence and the underlying storage failure.
-rust/crates/sim/src/database.rs	happens	shell	Reads entropy only when link::needs_draw requests it and applies link::injects to successful draws.
+rust/crates/sim/src/database.rs	happens	shell	Draws only when link::needs_draw requests it and hands the optional sample to link::injects.
 rust/crates/sim/src/database.rs	head	shell	Reads the running session's head under the state lock and projects its version when available.
 rust/crates/sim/src/database.rs	heal_link	shell	Sends the heal command through the controller's link operation.
 rust/crates/sim/src/database.rs	limit_disk	shell	Sets the simulated capacity and records the supplied limit.

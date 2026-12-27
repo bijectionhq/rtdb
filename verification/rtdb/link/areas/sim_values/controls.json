@@ -14,6 +14,13 @@
     "theorem": "link_end_mismatch"
   },
   {
+    "name": "skip_first_bucket",
+    "file": "rust/crates/sim/src/link.rs",
+    "find": "chance > 0",
+    "replace": "chance > 1",
+    "theorem": "link_sample_enabled"
+  },
+  {
     "name": "include_threshold",
     "file": "rust/crates/sim/src/link.rs",
     "find": "draw % 1000 < chance\n",

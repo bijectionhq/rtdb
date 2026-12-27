@@ -14,6 +14,9 @@ theorem link_end_mismatch (common left right : Nat) :
   unfold end_mismatch endMismatch
   split <;> split <;> first | rfl | omega
 
+theorem link_sample_enabled (chance : Nat) : sample_enabled chance ↔ samples chance := by
+  rfl
+
 theorem link_injects_spec (chance draw : Nat) :
     injects_spec chance draw ↔ injects chance draw := by
   rfl
