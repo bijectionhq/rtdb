@@ -60,7 +60,7 @@
         "rust/crates/typed/src/filter.rs"
       ],
       "require": {
-        "predicate validation has no place or family count cap": "pub fn check\\(&self, def: &TableDef\\) -> Result<\\(\\), String> \\{\\s*self\\.check_filter\\(def, self\\.filter\\.as_ref\\(\\)\\)\\s*\\}"
+        "predicate validation has no place or family count cap": "pub fn check\\(&self, def: &TableDef\\) -> Result<\\(\\), String> \\{\\s*self\\.check_cleared\\(\\)\\?;\\s*self\\.check_filter\\(def, if self\\.is_cleared\\(\\) \\{ self\\.row_filter\\(\\) \\} else \\{ self\\.filter\\.as_ref\\(\\) \\}\\)\\s*\\}"
       }
     },
     {

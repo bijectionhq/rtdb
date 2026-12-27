@@ -96,9 +96,10 @@ pub fn leave<'a>(
 /// About how many bytes `write` takes in a record. The copies of one value that a record holds compress to one.
 fn bytes(write: &Write) -> u64 {
     match write {
-        Write::Erase { key, units, versions, expiries, .. } => {
+        Write::Erase { key, units, versions, expiries, spans, .. } => {
             let row = step::charge(row_bytes(key.len(), units), step::repeated(VERSION_BYTES, versions.len() as u64));
-            step::charge(row, step::repeated(end_bytes(key.len()), expiries.len() as u64))
+            let entries = step::more_versions(expiries.len(), spans.len());
+            step::charge(row, step::repeated(end_bytes(key.len()), entries as u64))
         }
         write => bincode::serialized_size(write).unwrap_or(u64::MAX),
     }
@@ -114,7 +115,7 @@ mod tests {
 
     fn erase(id: &[u8], versions: usize) -> Write {
         let versions = (0..versions).map(|at| VersionAt { system_from: Timestamp(at as i64), version: at as u64, ordinal: 0 }).collect();
-        Write::Erase { table: docs(), key: rtdb_value::place::row_key(b"p", id), permit: [7; 32], units: [b"gone".to_vec()].into(), versions, ends_visible: true, expiries: BTreeSet::new() }
+        Write::Erase { table: docs(), key: rtdb_value::place::row_key(b"p", id), permit: [7; 32], units: [b"gone".to_vec()].into(), versions, ends_visible: true, expiries: BTreeSet::new(), spans: BTreeSet::new() }
     }
 
     fn put(id: &[u8]) -> Write {

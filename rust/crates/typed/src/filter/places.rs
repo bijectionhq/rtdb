@@ -91,6 +91,11 @@ pub(crate) fn takes(by: Places, place: Stands) -> bool {
     }
 }
 
+/// Whether a selection takes a place that its names take, where `clear` says that its reader may see it. A selection that
+/// names no reader is clear at every place.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (named && clear), !clear ==> !out))]
+pub(crate) fn cleared(named: bool, clear: bool) -> bool { named && clear }
+
 /// Whether a read has a range at the place, where `stood` says that its enumeration found the place.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == planned(by, place, stood)))]
 pub(crate) fn plans(by: Places, place: Stands, stood: bool) -> bool {

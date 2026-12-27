@@ -120,7 +120,8 @@ enum GuardRows<'a> {
 impl<'a> GuardRows<'a> {
     fn of(request: &'a super::super::AdapterSubmission, guard: &adapter::Guard, predicate: &Predicate) -> Self {
         let prefix = match guard {
-            adapter::Guard::Absent { .. } => request.staged_absent.get(predicate),
+            // The entries of its unit or span cost less than the changes of every place.
+            adapter::Guard::Absent { .. } => request.staged_absent.get(predicate).filter(|_| !predicate.is_cleared()),
             adapter::Guard::Unchanged { .. } if predicate.valid.is_present() => None,
             adapter::Guard::Unchanged { .. } | adapter::Guard::Witnessed { .. }
             | adapter::Guard::Answer { .. } | adapter::Guard::Global { .. } => return Self::None,
@@ -135,17 +136,18 @@ fn range(table: &TableRef, (lo, hi): KeyRange) -> ReadKey {
 
 impl GuardSeek {
     pub(super) fn of(predicate: &Predicate, visibility: Option<&ScopeTagColumn>) -> Self {
-        let filter = predicate.filter.as_ref();
-        seek_of(visibility.is_some(), filter.and_then(index::sought_unit), filter.and_then(index::expiry_range), predicate.every_place())
+        let filter = predicate.row_filter();
+        let posting = filter.and_then(index::sought_posting).map(|posting| posting.digest());
+        seek_of(visibility.is_some(), posting, filter.and_then(index::expiry_range), predicate.every_place())
     }
 }
 
-/// The first seeks of an `absent` guard's rows ([`GuardSeek`]): the required unit's entries; the expiry index at each
+/// The first seeks of an `absent` guard's rows ([`GuardSeek`]): the entries of the required unit or span; the expiry index at each
 /// place and family; or each explicit place's rows and each family's member places, or the whole table.
 pub(super) fn sought_keys(predicate: &Predicate, visibility: Option<&ScopeTagColumn>) -> Vec<ReadKey> {
     let name = &predicate.table;
     match GuardSeek::of(predicate, visibility) {
-        GuardSeek::Units(unit) => vec![range(&Index::Units.of(name), index::unit_entries(&unit))],
+        GuardSeek::Units(unit) => vec![range(&Index::Units.of(name), index::digest_entries(&unit))],
         GuardSeek::Expires(from, to) => {
             let expires = Index::Expires.of(name);
             PlaceSeeks::of(predicate).expiry_ranges(from, Some(to)).into_iter().map(|entries| range(&expires, entries)).collect()

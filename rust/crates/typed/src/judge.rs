@@ -503,6 +503,12 @@ fn guard_conflict<V: Predecessor>(
             Ok(view.any_visible(predicate, &judged)?.then_some(head.cut.through))
         }
         Guard::Unchanged { predicate, since } => {
+            // The changes of a table are listed by place, so this guard would go over those that its reader may not see.
+            if predicate.is_cleared() {
+                return Err(Refusal::InvalidPredicate {
+                    detail: format!("Guard {index}: a change guard names its places, and an absent guard leaves them out of a cleared selection"),
+                });
+            }
             let since = Version(*since);
             let predecessor = head.cut.through;
             if let Err(predecessor) = judge_step::check_unchanged_basis(predecessor.0, since.0) {
@@ -1895,31 +1901,43 @@ impl NamedErased {
     }
 }
 
-fn collect_put_expiries(writes: &[Write]) -> BTreeMap<(TableName, Vec<u8>), BTreeSet<i64>> {
-    let mut put = BTreeMap::<(TableName, Vec<u8>), BTreeSet<i64>>::new();
+/// What the entries of a row name beside its units: the ends and the spans of its versions.
+type Entered = (BTreeSet<i64>, BTreeSet<[u8; 32]>);
+
+/// The ends and the spans that the puts of the batch give each row.
+fn collect_put_entries(writes: &[Write]) -> BTreeMap<(TableName, Vec<u8>), Entered> {
+    let mut put = BTreeMap::<(TableName, Vec<u8>), Entered>::new();
     for write in writes {
-        if let Write::Put { table, row } = write && let Some(at) = row.expires {
-            put.entry((table.clone(), row.key())).or_default().insert(at);
-        }
+        let Write::Put { table, row } = write else { continue };
+        let span = crate::seek::span_of(row);
+        if row.expires.is_none() && span.is_none() { continue; }
+        let (ends, spans) = put.entry((table.clone(), row.key())).or_default();
+        ends.extend(row.expires);
+        spans.extend(span.map(|span| crate::seek::span_digest(span)));
     }
     put
 }
 
-/// Says for each erase of the batch which `expires` entries of its row go: the ends that no version has once every erase of the
-/// batch is applied, and every put of it. The last erase that takes a version with an end names it, and only that one does.
+/// Says for each erase of the batch which `expires` entries of its row go, and which `units` entries of its spans: the ends and
+/// the spans that no version has once every erase of the batch is applied, and every put of it. The last erase that takes a
+/// version with an end or a span names it, and only that one does.
 fn take_ends(view: &impl Predecessor, writes: &mut [Write]) -> Result<(), Refusal> {
     if !writes.iter().any(|write| matches!(write, Write::Erase { .. })) { return Ok(()); }
-    let put = collect_put_expiries(writes);
-    let mut rows = BTreeMap::<(TableName, Vec<u8>), (BTreeSet<VersionAt>, BTreeSet<i64>)>::new();
+    let put = collect_put_entries(writes);
+    let mut rows = BTreeMap::<(TableName, Vec<u8>), (BTreeSet<VersionAt>, Entered)>::new();
     for write in writes {
-        let Write::Erase { table, key, versions, expiries, .. } = write else { continue };
+        let Write::Erase { table, key, versions, expiries, spans, .. } = write else { continue };
         let row = (table.clone(), key.clone());
         let ends = view.row_ends(table, key)?;
-        let given = put.get(&row).into_iter().flatten().copied();
-        let (erased, taken) = rows.entry(row).or_default();
+        let given = put.get(&row);
+        let (erased, (taken, taken_spans)) = rows.entry(row).or_default();
         erased.extend(versions.iter().copied());
-        *expiries = ends.taken(erased.iter().copied(), given).difference(taken).copied().collect();
+        let given_ends = given.into_iter().flat_map(|(ends, _)| ends.iter().copied());
+        *expiries = ends.taken(erased.iter().copied(), given_ends).difference(taken).copied().collect();
         taken.extend(expiries.iter().copied());
+        let given_spans = given.into_iter().flat_map(|(_, spans)| spans.iter().copied());
+        *spans = ends.spans.taken(erased.iter().copied(), given_spans).difference(taken_spans).copied().collect();
+        taken_spans.extend(spans.iter().copied());
     }
     Ok(())
 }
@@ -2312,7 +2330,7 @@ fn materialize<'v, V: Predecessor>(
                     let ends_visible = current.as_ref().is_some_and(|row| !row.units.is_disjoint(&erase.units));
                     emitted.push(Write::Erase {
                         table, key, permit: erase.permit, units, versions: versions.into_iter().collect(), ends_visible,
-                        expiries: BTreeSet::new(),
+                        expiries: BTreeSet::new(), spans: BTreeSet::new(),
                     });
                 }
                 erasures.push(erasure_id(identity.position, ordinal));

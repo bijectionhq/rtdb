@@ -412,7 +412,7 @@ fn a_delete_records_its_change_and_an_erase_ends_the_erased_units_entries_only()
     let version = adapter::VersionAt { system_from: Timestamp(5), version: 0, ordinal: 2 };
     let erase = adapter::Write::Erase {
         table: table(), key: key.clone(), permit: [1; 32], units: [b"u1".to_vec()].into(), versions: vec![version], ends_visible: true,
-        expiries: [900].into(),
+        expiries: [900].into(), spans: [index::span_digest(b"holder")].into(),
     };
     let lowered = lower(&[erase], &BTreeSet::new(), 9, Timestamp(20), &|_| false).unwrap();
     assert!(lowered.iter().any(|op| matches!(op, LoweredOp::EraseVersions { versions, .. }
@@ -423,6 +423,7 @@ fn a_delete_records_its_change_and_an_erase_ends_the_erased_units_entries_only()
         (table().table_ref(), key.clone(), 2),
         (Index::Changes.of(&table()), index::changes_key(&place, 9, b"a"), 0),
         (Index::Units.of(&table()), index::units_key(b"u1", &key), 2),
+        (Index::Units.of(&table()), index::Posting::Span(b"holder".to_vec()).entry(&key), 2),
         (Index::Expires.of(&table()), index::expires_key(&place, 900, b"a"), 2),
     ]));
 }
@@ -510,7 +511,7 @@ fn a_placed_table_keys_its_rows_and_entries_at_the_place_its_key_carries() {
     let version = adapter::VersionAt { system_from: Timestamp(5), version: 0, ordinal: 2 };
     let erase = adapter::Write::Erase {
         table: table.clone(), key: key.clone(), permit: [1; 32], units: [b"u1".to_vec()].into(), versions: vec![version], ends_visible: true,
-        expiries: [900].into(),
+        expiries: [900].into(), spans: [index::span_digest(b"holder")].into(),
     };
     let erased = lower(&[erase], &BTreeSet::new(), 9, Timestamp(20), &placed).unwrap();
     assert!(erased.iter().any(|op| matches!(op, LoweredOp::Row(RowEffect::ErasePlaced { table: units, rows, .. })

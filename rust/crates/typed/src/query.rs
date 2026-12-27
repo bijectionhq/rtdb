@@ -498,7 +498,7 @@ impl Query {
                 Some(Filter::Compare { column: Column::Id, op: Compare::Eq, value: Value::Id(_) }) => Filtered::ById,
                 Some(_) => Filtered::Otherwise,
             },
-            names_unit: matches!(self.shape, Shape::UnitRows { .. }) && crate::read::query_unit(self).is_some(),
+            names_unit: matches!(self.shape, Shape::UnitRows { .. }) && crate::read::query_posting(self).is_some(),
             times: match predicate.valid {
                 ValidSelect::All => Times::All,
                 ValidSelect::At(_) => Times::At,
@@ -715,6 +715,10 @@ impl Query {
     pub fn check(&self, def: &TableDef) -> Result<(), String> {
         if let Some(refusal) = premise::refused(self.asked(def)) { return Err(refusal.text().into()); }
         self.predicate.check_read(def)?;
+        // Every other operator opens the places of its rows, and it would go over those that the reader may not see.
+        if self.predicates().any(Predicate::is_cleared) && crate::read::query_posting(self).is_none() {
+            return Err("A cleared selection is read by the entries of its unit or span: as unit rows, a count or an aggregate".into());
+        }
         self.staged.check(&self.predicate, def)?;
         match &self.shape {
             Shape::InstantSeries { ids, prefix, limit, .. } => self.check_instant_series(ids, prefix, *limit),

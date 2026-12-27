@@ -812,15 +812,15 @@ impl Table {
         self.place_directory.values().map(Vec::as_slice)
     }
 
-    /// Purges one version of the row at `key`, and the entries that found the row by its units.
+    /// Purges one version of the row at `key`, and the entries that found the row by its units and its span.
     fn purge(&mut self, key: &[u8], index: usize) {
         let Some(events) = self.rows.get(key) else { return };
-        let units = events[index].units().cloned().unwrap_or_default();
+        let posted: BTreeSet<_> = events[index].posted().collect();
         self.rows.purge(key, index);
         let Some(events) = self.rows.get(key) else { return };
-        for unit in units {
-            if !events.iter().any(|event| event.units().is_some_and(|held| held.contains(&unit))) {
-                self.unit_keys.remove(&rtdb_typed::seek::units_key(&unit, key));
+        for digest in posted {
+            if !events.iter().any(|event| event.posted().any(|held| held == digest)) {
+                self.unit_keys.remove(&rtdb_typed::seek::posted_key(&digest, key));
             }
         }
     }
@@ -2884,6 +2884,12 @@ impl Event {
         }
     }
 
+    /// The digests of the `units` entries that find this version: those of its units and of its span.
+    fn posted(&self) -> impl Iterator<Item = [u8; 32]> + '_ {
+        let span = self.row().and_then(rtdb_typed::seek::span_of).map(|span| rtdb_typed::seek::span_digest(span));
+        self.units().into_iter().flatten().map(|unit| KeyId::of(unit).0).chain(span)
+    }
+
     /// What the history holds of this version, without the erase masks.
     fn stored(&self) -> EventOp {
         match self.operation {
@@ -3251,6 +3257,11 @@ impl Table {
         if let Some(keys) = predicate.pinned_keys() {
             return keys.iter().filter_map(|key| self.rows.get(key)).for_each(visit);
         }
+        if predicate.is_cleared() && let Some(posting) = predicate.row_filter().and_then(rtdb_typed::seek::sought_posting) {
+            return self.posted_keys(&posting.entries()).into_iter()
+                .filter(|key| rtdb_value::place::split_key(key).is_some_and(|(place, _)| predicate.admits_place(place)))
+                .filter_map(|key| self.rows.get(&key)).for_each(visit);
+        }
         let Some(places) = self.selected_places(predicate) else { return self.rows.values().for_each(visit) };
         for place in places {
             let range = rtdb_typed::seek::place_rows(place);
@@ -3258,6 +3269,12 @@ impl Table {
                 visit(events);
             }
         }
+    }
+
+    /// The keys of the rows that the `units` entries in `range` name.
+    fn posted_keys(&self, range: &rtdb_typed::seek::KeyRange) -> BTreeSet<Vec<u8>> {
+        self.unit_keys.range(range.0.clone()..).take_while(|entry| rtdb_value::index_key::KeySpan::of(range).reaches(entry))
+            .filter_map(|entry| rtdb_typed::seek::unit_row(entry)).collect()
     }
 
     /// The places that `predicate` selects, or none where it takes every place.
@@ -3380,7 +3397,7 @@ impl Table {
                 row.units.iter().map(|unit| KeyId::of(unit)));
             delta.entry(rtdb_index::occupancy::key(table.table_ref())).or_default().push(posting);
         }
-        self.unit_keys.extend(event.units().into_iter().flatten().map(|unit| rtdb_typed::seek::units_key(unit, &key)));
+        self.unit_keys.extend(event.posted().map(|digest| rtdb_typed::seek::posted_key(&digest, &key)));
         let is_new = existing.is_none();
         let mut events = existing.cloned().unwrap_or_default();
         if is_new { self.list_place(&key); }

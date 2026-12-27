@@ -3197,6 +3197,7 @@ fn filter_all_referenced_columns(filter: &rtdb_typed::filter::Filter, out: &mut 
             filter_all_referenced_columns(r, out)
         }
         Filter::PlaceSet { residual: None, .. } | Filter::PlaceSetUnion { residual: None, .. } => {}
+        Filter::Cleared { residual, .. } => filter_all_referenced_columns(residual, out),
     }
 }
 
@@ -3390,7 +3391,7 @@ fn plan_typed_covering_query(
 
     if !adapter_read_w30_step::may_cover(
         query.predicate.closed_places().is_some(), query.section_after.is_some(), matches!(query.shape, Shape::Rows { .. }),
-        !query.staged.is_empty(), read::query_unit(query).is_some(), access == RowAccess::Hidden,
+        !query.staged.is_empty(), read::query_posting(query).is_some(), access == RowAccess::Hidden,
     ) {
         return None;
     }

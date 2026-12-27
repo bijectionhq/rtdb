@@ -6,7 +6,7 @@
 //! the second only the keys. The masks of the parts before leave out what those named, so each part starts where the last one
 //! ended, also after a restart.
 
-use rtdb_typed::{erase::row_ends::Ending, filter::ValidSelect, model::EXPIRES, submit::{RowEnds, VersionAt}};
+use rtdb_typed::{erase::row_ends::Ending, filter::ValidSelect, model::{EXPIRES, SPAN}, submit::{RowEnds, RowSpans, VersionAt}};
 use rtdb_value::key_id::{UNITS, KeyId};
 
 use super::{*, carried_step::{Listed, takes}, given_up::{GivenUp, is_over}, later::{Precedence, is_later}};
@@ -47,7 +47,7 @@ pub struct Carriers {
     pub beyond: usize,
     /// One of the newer versions lists no unit.
     pub later_emptied: bool,
-    /// The ends of `versions`, and which of them another version of the row has.
+    /// The ends and the spans of `versions`, and which of them another version of the row has.
     pub ends: RowEnds,
     /// The bytes that the read went through, held or not.
     pub read: u64,
@@ -57,6 +57,7 @@ struct Held {
     precedence: Precedence,
     units: BTreeSet<Vec<u8>>,
     end: Option<i64>,
+    span: Option<[u8; 32]>,
 }
 
 /// The versions of one row as its sources give them, in any order.
@@ -109,7 +110,7 @@ impl<'r> Gathered<'r> {
         let listed = self.listed(event, &units);
         // Only a version that lists nothing can be one that an entry names: the read hides the content of those.
         if !takes(listed, self.read.emptied, matches!(listed, Listed::Nothing) && named(&header)) { return Ok(()); }
-        let held = Held { precedence, units: self.told(units), end: end_of(event) };
+        let held = Held { precedence, units: self.told(units), end: end_of(event), span: span_of(event) };
         self.hold(version_at(&header), held);
         Ok(())
     }
@@ -149,8 +150,12 @@ impl<'r> Gathered<'r> {
         self.held.iter().filter_map(|(at, held)| Some(Ending { name: (*at).into(), at: held.end? })).collect()
     }
 
-    fn into_carriers(self, kept: BTreeSet<i64>) -> Carriers {
-        let ends = RowEnds { held: self.ends(), kept };
+    fn spans(&self) -> Vec<(VersionAt, [u8; 32])> {
+        self.held.iter().filter_map(|(at, held)| Some((*at, held.span?))).collect()
+    }
+
+    fn into_carriers(self, (kept, kept_spans): (BTreeSet<i64>, BTreeSet<[u8; 32]>)) -> Carriers {
+        let ends = RowEnds { held: self.ends(), kept, spans: RowSpans { held: self.spans(), kept: kept_spans } };
         let versions = self.held.into_iter().map(|(at, held)| (at, held.units)).collect();
         Carriers {
             versions, later: self.later, beyond: self.given_up.count, later_emptied: self.given_up.emptied, ends, read: self.visited,
@@ -158,26 +163,39 @@ impl<'r> Gathered<'r> {
     }
 }
 
-/// The ends of `held` that another version of the row has. It holds no other end, however long the history is.
+/// The ends and the spans of `held` that another version of the row has. It holds no other one, however long the history is.
 struct KeptEnds<'g> {
     sought: BTreeSet<i64>,
+    sought_spans: BTreeSet<[u8; 32]>,
     held: &'g BTreeMap<VersionAt, Held>,
     floor: Option<Precedence>,
     kept: BTreeSet<i64>,
+    kept_spans: BTreeSet<[u8; 32]>,
 }
 
 impl<'g> KeptEnds<'g> {
     fn of(gathered: &'g Gathered<'_>) -> Self {
         let sought = gathered.held.values().filter_map(|held| held.end).collect();
-        Self { sought, held: &gathered.held, floor: gathered.floor, kept: BTreeSet::new() }
+        let sought_spans = gathered.held.values().filter_map(|held| held.span).collect();
+        Self {
+            sought, sought_spans, held: &gathered.held, floor: gathered.floor, kept: BTreeSet::new(), kept_spans: BTreeSet::new(),
+        }
     }
+
+    /// How many ends and spans another version could have.
+    fn wanted(&self) -> usize { self.sought.len().saturating_add(self.sought_spans.len()) }
+
+    fn kept(self) -> (BTreeSet<i64>, BTreeSet<[u8; 32]>) { (self.kept, self.kept_spans) }
 
     fn take(&mut self, event: &StoredEvent) {
         let header = event.header();
         if !is_later(self.floor, header.precedence()) { return; }
-        if let Some(end) = end_of(event)
-            && carriers_step::shares_end(self.sought.contains(&end), self.held.contains_key(&version_at(&header))) {
+        let held = self.held.contains_key(&version_at(&header));
+        if let Some(end) = end_of(event) && carriers_step::shares_end(self.sought.contains(&end), held) {
             self.kept.insert(end);
+        }
+        if let Some(span) = span_of(event) && carriers_step::shares_end(self.sought_spans.contains(&span), held) {
+            self.kept_spans.insert(span);
         }
     }
 }
@@ -194,6 +212,14 @@ fn end_of(event: &StoredEvent) -> Option<i64> {
     }
 }
 
+/// The digest of the span of a put.
+fn span_of(event: &StoredEvent) -> Option<[u8; 32]> {
+    match &event.operation {
+        StoredOperation::Put(cells) => crate::typed_cell::span_of(cells),
+        _ => None,
+    }
+}
+
 fn unit_bytes(unit: &[u8]) -> usize { carriers_step::entry_bytes(unit.len(), size_of::<Vec<u8>>()) }
 
 fn held_bytes(units: &BTreeSet<Vec<u8>>) -> usize {
@@ -201,9 +227,9 @@ fn held_bytes(units: &BTreeSet<Vec<u8>>) -> usize {
 }
 
 impl Reader<'_> {
-    /// Answers `read` from the units and the ends of the row's whole history, and holds only the answer.
+    /// Answers `read` from the units, the ends and the spans of the row's whole history, and holds only the answer.
     pub(super) async fn carriers(&self, read: &CarrierRead, charge: &mut Charge<'_>) -> Result<Carriers> {
-        let columns = [UNITS.to_owned(), EXPIRES.to_owned()];
+        let columns = [UNITS.to_owned(), EXPIRES.to_owned(), SPAN.to_owned()];
         let mut charged = 0;
         let mut floor = None;
         let masks = self.snapshot.lineage_erasures();
@@ -226,15 +252,15 @@ impl Reader<'_> {
                 floor = gathered.floor;
                 continue;
             }
-            // Which versions it holds is known only now, so the versions that share an end with one of them take a second visit.
+            // Which versions it holds is known only now, so the versions that share an end or a span with one of them take a second visit.
             let mut ends = KeptEnds::of(&gathered);
-            if carriers_step::seeks_ends(ends.sought.len()) {
+            if carriers_step::seeks_ends(ends.wanted()) {
                 self.visit_selected(&read.table, EventSelection::Span(read.iid, read.iid), Some(&columns), &mut |event| {
                     ends.take(&event);
                     Ok(())
                 }).await?;
             }
-            let kept = ends.kept;
+            let kept = ends.kept();
             return Ok(gathered.into_carriers(kept));
         }
     }
@@ -296,7 +322,7 @@ mod tests {
             if !gathered.given_up.short {
                 let mut ends = KeptEnds::of(&gathered);
                 for event in events { ends.take(event); }
-                let kept = ends.kept;
+                let kept = ends.kept();
                 return gathered.into_carriers(kept);
             }
             floor = gathered.floor;
@@ -345,6 +371,25 @@ mod tests {
         assert_eq!((part.held.len(), &part.kept), (2, &BTreeSet::from([50])));
         let above = [ending(1, &[b"gone"], 50), version(2, StoredOperation::Erase), ending(3, &[b"gone"], 50)];
         assert_eq!(gather(&read(&[b"gone"], Told::Sought, 9), &above).ends.kept, BTreeSet::new(), "an erased version keeps nothing");
+    }
+
+    /// The entry of a span goes with the last version that has the span, and not before.
+    #[test]
+    fn a_read_tells_which_spans_another_version_has() {
+        let spanning = |at, units: &[&[u8]], span: &[u8]| {
+            let mut event = put(at, units);
+            let StoredOperation::Put(cells) = &mut event.operation else { unreachable!() };
+            cells.insert(SPAN.into(), Value::Binary(span.to_vec()));
+            event
+        };
+        let events = [spanning(1, &[b"gone"], b"kept"), spanning(2, &[], b"kept"), spanning(3, &[b"gone"], b"taken"), spanning(4, &[b"gone"], b"taken")];
+        let at = |version: u64| VersionAt { system_from: Timestamp(version as i64), version, ordinal: 0 };
+        let digest = rtdb_typed::seek::span_digest;
+        let spans = gather(&read(&[b"gone"], Told::Sought, 9), &events).ends.spans;
+        assert_eq!((spans.held.len(), &spans.kept), (3, &BTreeSet::from([digest(b"kept")])));
+        assert_eq!(spans.taken([1, 3, 4].map(at), []), BTreeSet::from([digest(b"taken")]));
+        assert_eq!(spans.taken([1, 3].map(at), []), BTreeSet::new(), "a later part takes the last version with it");
+        assert_eq!(spans.taken([1, 3, 4].map(at), [digest(b"taken")]), BTreeSet::new(), "the batch puts a version with it");
     }
 
     #[test]

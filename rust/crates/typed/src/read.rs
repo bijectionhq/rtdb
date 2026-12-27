@@ -5,7 +5,7 @@
 //! A query naming no place and no family selects every place, which admission grants the writer epoch alone: its
 //! table is sought whole, as one key range.
 //!
-//! A query whose filter requires `_units` to contain a unit ([`index::sought_unit`]) seeks that unit's `units` entries
+//! A query whose filter requires a unit or a span ([`index::sought_posting`]) seeks its `units` entries
 //! instead, at every place at once, then reads by point the rows they name at its places.
 //! A page of such rows ([`Shape::UnitRows`]) seeks the entries of its places alone.
 //! Otherwise a query whose filter pins the leading columns of a declared ordered index by equality or membership
@@ -58,7 +58,7 @@ use crate::{
     page_note::{GroupsRead, end_page},
     model::{ColumnType, Defined, F64, IndexKind, Row, TableDef, TableName, Value as TypedValue},
     query::{AggregateFold, AggregateFragment, Answer, ExpiryUnknown, FirstExpiry, JoinCursor, LeafOrder, leaf_walk::{self, LeafHead}, LiveRows, Met, Nearness, Projection, Query, RankedPage, RankedPageMeta, RankedPosition, RankedWindow, ReadFootprint, SectionCursor, SectionPosition, Shape, SpatialProbe, TextServed, binding::{before_request, joined}, VectorCandidate, VectorCandidates, VectorRanking, VectorStatistics, effective_limit, leaf_place},
-    seek::{self as index, Index, ReadSeek},
+    seek::{self as index, Index, Posting, ReadSeek},
     text::{Document, TextRead},
     total_basis::TotalBasis,
     total_rule::Carry,
@@ -613,31 +613,31 @@ pub struct ReadResult {
     pub work: Vec<QueryWork>,
 }
 
-/// The required unit of a row query, including counts and aggregates over rows.
-pub fn query_unit(query: &Query) -> Option<Vec<u8>> {
+/// The unit or the span that a row query requires, including counts and aggregates over rows.
+pub fn query_posting(query: &Query) -> Option<Posting> {
     match query.shape {
         Shape::Rows { .. } | Shape::UnitRows { .. } | Shape::Count | Shape::CompleteCount | Shape::CountContributors(_) | Shape::Aggregate { .. } =>
-            query.predicate.row_filter().and_then(index::sought_unit),
+            query.predicate.row_filter().and_then(index::sought_posting),
         _ => None,
     }
 }
 
-/// Seek the member's unit postings, then hydrate only the row keys they name.
+/// Seek the entries of the unit or the span, then hydrate only the row keys they name.
 pub(crate) async fn unit_rows<S: SectionSource>(
-    source: &S, defined: &Defined, predicate: &Predicate, unit: &[u8], destinations: Option<&BTreeSet<Vec<u8>>>,
+    source: &S, defined: &Defined, predicate: &Predicate, unit: &Posting, destinations: Option<&BTreeSet<Vec<u8>>>,
     budget: &mut S::Budget,
 ) -> Result<Vec<(VersionId, AdapterRow)>> {
-    let entries = source.keys(KeyIndex::Units, &predicate.table, vec![index::unit_entries(unit)], None, budget).await?;
+    let entries = source.keys(KeyIndex::Units, &predicate.table, vec![unit.entries()], None, budget).await?;
     let keys: BTreeSet<_> = entries.iter().filter_map(|entry| index::unit_row(entry)).collect();
     unit_point_rows(source, defined, predicate, keys, destinations, budget).await
 }
 
 /// As [`unit_rows`], and it holds no column of a row.
 pub(crate) async fn unit_row_units<S: SectionSource>(
-    source: &S, defined: &Defined, predicate: &Predicate, unit: &[u8], destinations: Option<&BTreeSet<Vec<u8>>>,
+    source: &S, defined: &Defined, predicate: &Predicate, unit: &Posting, destinations: Option<&BTreeSet<Vec<u8>>>,
     budget: &mut S::Budget,
 ) -> Result<Vec<RowUnits>> {
-    let entries = source.keys(KeyIndex::Units, &predicate.table, vec![index::unit_entries(unit)], None, budget).await?;
+    let entries = source.keys(KeyIndex::Units, &predicate.table, vec![unit.entries()], None, budget).await?;
     let keys = entries.iter().filter_map(|entry| index::unit_row(entry)).collect();
     source.row_units(defined, unit_points(predicate, keys, destinations), budget).await
 }
@@ -666,16 +666,16 @@ fn indexed_places(entries: &[Vec<u8>]) -> impl Iterator<Item = Vec<u8>> + '_ {
 }
 
 /// The parts of the unit's entries that a page reads, in the order of their keys. They hold every entry of each place that
-/// the read selects and none of another place ([`index::unit_entries_at`]), so the work of a page says nothing of the places
+/// the read selects and none of another place ([`Posting::entries_at`]), so the work of a page says nothing of the places
 /// that it leaves out. Every put writes the entry of its place in its own batch, so the members of a family are those at the
 /// cut. A member without that entry would be missing from the page, and nothing would show it.
 async fn unit_ranges<S: SectionSource>(
-    source: &S, predicate: &Predicate, unit: &[u8], destinations: Option<&BTreeSet<Vec<u8>>>, budget: &mut S::Budget,
+    source: &S, predicate: &Predicate, unit: &Posting, destinations: Option<&BTreeSet<Vec<u8>>>, budget: &mut S::Budget,
 ) -> Result<Vec<KeyRange>> {
     let found: BTreeSet<Vec<u8>>;
     let places = match (destinations, predicate.named_places()) {
         (Some(places), _) => places,
-        (None, NamedPlaces::Every) => return Ok(vec![index::unit_entries(unit)]),
+        (None, NamedPlaces::Every) => return Ok(vec![unit.entries()]),
         (None, NamedPlaces::Listed(places)) => places.all(),
         (None, NamedPlaces::Families { listed, families }) => {
             let members = families.all().iter().map(|family| index::family_entries(family)).collect();
@@ -687,12 +687,12 @@ async fn unit_ranges<S: SectionSource>(
         (None, NamedPlaces::Members) =>
             return Err(invalid_predicate("The places of a registry were not resolved for a unit page")),
     };
-    index::unit_entries_at(unit, places).ok_or_else(|| invalid_predicate("A selected place has no storage key"))
+    unit.entries_at(places).ok_or_else(|| invalid_predicate("A selected place has no storage key"))
 }
 
 /// A page of the rows of a unit at the selected places. It walks one place after the other ([`unit_ranges`]).
 async fn unit_page<S: SectionSource>(
-    source: &S, defined: &Defined, query: &Query, unit: &[u8], destinations: Option<&BTreeSet<Vec<u8>>>,
+    source: &S, defined: &Defined, query: &Query, unit: &Posting, destinations: Option<&BTreeSet<Vec<u8>>>,
     budget: &mut S::Budget, mut work: Option<&mut QueryWork>, max_page_bytes: Option<u64>,
 ) -> Result<Answer<AdapterRow>> {
     let Shape::UnitRows { project, limit, after } = &query.shape else { return Err(crate::query::other_shape()) };
@@ -700,7 +700,7 @@ async fn unit_page<S: SectionSource>(
     let wanted = read_w29_step::page_lookahead(limit);
     let mut ranges = unit_ranges(source, &query.predicate, unit, destinations, budget).await?;
     if let Some(after) = after.as_ref().and_then(crate::query::unit_page_key) {
-        let cursor = index::units_key(unit, after);
+        let cursor = unit.entry(after);
         for range in &mut ranges { *range = key_walk::after(false, std::mem::take(range), &cursor, false); }
         ranges.retain(|range| key_walk::open(&range.0, &range.1));
     }
@@ -715,7 +715,7 @@ async fn unit_page<S: SectionSource>(
             let exhausted = keys.len() < wanted;
             let keys: BTreeSet<_> = keys.into_iter().take(wanted).collect();
             let Some(next) = keys.last() else { break; };
-            unread = key_walk::after(false, unread, &index::units_key(unit, next), false);
+            unread = key_walk::after(false, unread, &unit.entry(next), false);
 
             let hydrated = unit_point_rows(source, defined, &query.predicate, keys, destinations, budget).await?;
             let mut rows = BTreeMap::<_, Vec<AdapterRow>>::new();
@@ -1586,7 +1586,7 @@ async fn answer_at<S: SectionSource>(
         defined_per_query.push(definitions.get(&query.predicate.table).ok_or_else(|| unknown_table(&query.predicate.table))?);
     }
     let units: BTreeMap<_, _> = queries.iter().enumerate()
-        .filter_map(|(number, query)| query_unit(query).map(|unit| (number, unit))).collect();
+        .filter_map(|(number, query)| query_posting(query).map(|unit| (number, unit))).collect();
     let (staged_additions, mut indexed, operators, mut seeks, entry_tables) = {
         let captured_ref: &S = &*captured;
         let mut vis_cache: Vec<(&TableName, Option<&str>)> = Vec::with_capacity(names.len().max(1));
@@ -1636,7 +1636,7 @@ async fn answer_at<S: SectionSource>(
             let def = &defined_per_query[number].def;
             let visibility = cached_vis(&query.predicate.table);
             let access = scope.for_table(visibility.is_some());
-            PageOperator::select(query, def, visibility, access, units.get(&number).map(Vec::as_slice))
+            PageOperator::select(query, def, visibility, access, units.get(&number))
         }).collect::<Result<Vec<_>>>()?;
         for (query, operator) in queries.iter().zip(&operators) {
             let ordered = matches!(operator, PageOperator::Ordered(_));
@@ -1885,7 +1885,7 @@ async fn answer_at<S: SectionSource>(
                 }
                 let candidates = unit_rows(captured, defined, &query.predicate, unit, destinations, admission).await?;
                 let admitted = candidates.iter().filter(|(_, (row, _))| {
-                    crate::erase::row_units(name, row).contains(unit) && query.predicate.valid.admits(&row.valid)
+                    unit.is_on(name, row) && query.predicate.valid.admits(&row.valid)
                 });
                 if destinations.is_some() {
                     let expiry = admitted.clone().filter_map(|(_, (row, _))| row.expires.map(Timestamp))
@@ -2312,7 +2312,7 @@ enum OrderedQuery<'a> {
 enum PageOperator<'a> {
     Describe,
     PrimaryRows,
-    Units(&'a [u8]),
+    Units(&'a Posting),
     FirstExpiry { after: i64, through: Option<i64> },
     Ordered(OrderedQuery<'a>),
     Section,
@@ -2321,7 +2321,7 @@ enum PageOperator<'a> {
 
 impl<'a> PageOperator<'a> {
     fn select(
-        query: &Query, def: &'a TableDef, visibility: Option<&str>, access: RowAccess<'_>, unit: Option<&'a [u8]>,
+        query: &Query, def: &'a TableDef, visibility: Option<&str>, access: RowAccess<'_>, unit: Option<&'a Posting>,
     ) -> Result<Self> {
         // An expiry projection reads expired rows, which only the primary row plan holds.
         if answer_step::may_order(unit.is_some(), query.staged.is_empty(), query.reads_expiry())
@@ -2333,7 +2333,7 @@ impl<'a> PageOperator<'a> {
     }
 
     /// The operator of a read that no ordered index answers.
-    fn unordered(query: &Query, unit: Option<&'a [u8]>) -> Result<Self> {
+    fn unordered(query: &Query, unit: Option<&'a Posting>) -> Result<Self> {
         Ok(match query.shape {
             Shape::Describe => Self::Describe,
             Shape::InstantSeries { .. } => Self::Section,

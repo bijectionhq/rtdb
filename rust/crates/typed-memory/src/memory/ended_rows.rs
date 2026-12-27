@@ -39,9 +39,7 @@ impl Table {
         let Some(events) = self.rows.remove(key) else { return };
         for event in &events {
             self.version_keys.remove(&event.version);
-            for unit in event.units().into_iter().flatten() {
-                self.unit_keys.remove(&rtdb_typed::seek::units_key(unit, key));
-            }
+            for digest in event.posted() { self.unit_keys.remove(&rtdb_typed::seek::posted_key(&digest, key)); }
         }
         let Some((place, _)) = rtdb_value::place::split_key(key) else { return };
         let range = rtdb_typed::seek::place_rows(place);

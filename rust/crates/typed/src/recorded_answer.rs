@@ -43,6 +43,8 @@ use registry_reads::{Noted, Part, Sought, reads_what_is_named};
 fn facts(query: &Query, indexed: bool) -> Asked {
     Asked {
         compared: match &query.shape {
+            // A record names the places of its answer, and this one follows from a label.
+            _ if query.predicate.is_cleared() => Compared::Never,
             Shape::InstantSeries { .. } | Shape::Rows { .. } | Shape::PrimaryRows { .. } | Shape::Total { .. }
             | Shape::Spatial { .. } | Shape::Vector { .. } | Shape::Text { .. } => Compared::Rows,
             Shape::CompleteCount | Shape::CompleteGroups { .. } | Shape::LiveMin { .. } => Compared::Committed,
@@ -640,22 +642,23 @@ impl RecordedAnswer {
     }
 
     /// The rows whose erase ends this answer, without their columns: an answer stays as large as what it returns, however
-    /// large the rows of its places are. A held copy belongs to the unit in its columns, so a unit of them reads whole rows.
+    /// large the rows of its places are. A held copy belongs to the unit in its columns, and a span is a column too, so either
+    /// reads whole rows.
     async fn data_row_units<S: SectionSource>(
         &self, source: &S, defined: &Defined, budget: &mut S::Budget,
     ) -> Result<Vec<RowUnits>> {
         let predicate = &self.query.predicate;
-        let Some(unit) = crate::read::query_unit(&self.query) else {
+        let Some(posting) = crate::read::query_posting(&self.query) else {
             let places = self.selected_places(source, budget).await?;
             return source.row_units(defined, places.iter().map(|place| seek::place_rows(place)).collect(), budget).await;
         };
-        if predicate.table.is_retention_hold() {
+        let (false, seek::Posting::Unit(unit)) = (predicate.table.is_retention_hold(), &posting) else {
             return Ok(self.admitted_data_rows(source, defined, budget).await?.into_iter()
                 .map(|(version, (row, _))| RowUnits { version, valid: row.valid, units: row.units }).collect());
-        }
+        };
         let destinations = self.witness.footprint().membership_destinations();
-        let mut rows = crate::read::unit_row_units(source, defined, predicate, &unit, destinations.as_ref(), budget).await?;
-        rows.retain(|row| row.units.contains(&unit));
+        let mut rows = crate::read::unit_row_units(source, defined, predicate, &posting, destinations.as_ref(), budget).await?;
+        rows.retain(|row| row.units.contains(unit));
         Ok(rows)
     }
 
@@ -666,10 +669,10 @@ impl RecordedAnswer {
             return self.minimum_data_rows(source, defined, index, budget).await;
         }
         let predicate = &self.query.predicate;
-        if let Some(unit) = crate::read::query_unit(&self.query) {
+        if let Some(unit) = crate::read::query_posting(&self.query) {
             let destinations = self.witness.footprint().membership_destinations();
             return Ok(crate::read::unit_rows(source, defined, predicate, &unit, destinations.as_ref(), budget).await?
-                .into_iter().filter(|(_, (row, _))| crate::erase::row_units(&predicate.table, row).contains(&unit)).collect());
+                .into_iter().filter(|(_, (row, _))| unit.is_on(&predicate.table, row)).collect());
         }
         let places = self.selected_places(source, budget).await?;
         let ranges = places.iter().map(|place| seek::place_rows(place)).collect();

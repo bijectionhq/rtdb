@@ -83,6 +83,8 @@ pub mod filter {
     pub enum KeysetSide { After, Through }
     pub struct IndexedMembership(pub u64);
     pub struct PlaceSetUnion(pub u64);
+    pub struct Clearance(pub u64);
+    pub struct Places(pub u64);
     pub enum Filter {
         Compare { column: Column, op: Compare, value: Value },
         In { column: Column, values: Vec<Value> },
@@ -95,6 +97,7 @@ pub mod filter {
         Not(Box<Filter>),
         PlaceSet { membership: IndexedMembership, residual: Option<Box<Filter>> },
         PlaceSetUnion { union: PlaceSetUnion, residual: Option<Box<Filter>> },
+        Cleared { reader: Clearance, except: Places, residual: Box<Filter> },
     }
     }
 }

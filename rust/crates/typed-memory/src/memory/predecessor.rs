@@ -148,10 +148,7 @@ impl<'a> PredecessorView<'a> {
         if requested.is_empty() { return units; }
         for (table, data) in &db.state.tables {
             let keys: BTreeSet<_> = requested.iter().flat_map(|unit| {
-                let range = rtdb_typed::seek::unit_entries(unit);
-                data.unit_keys.range(range.0.clone()..)
-                    .take_while(move |entry| rtdb_value::index_key::KeySpan::of(&range).reaches(entry))
-                    .filter_map(|entry| rtdb_typed::seek::unit_row(entry))
+                data.posted_keys(&rtdb_typed::seek::unit_entries(unit))
             }).collect();
             for (key, events) in probed_rows(&data.rows, &keys) {
                 Self::collect_row_unit_versions(table, data, key, events, requested, erased, &mut units);
@@ -328,6 +325,9 @@ impl<'a> PredecessorView<'a> {
             self.note_guard_point_places(&predicate.table, data, places, id, noted_places, noted_keys, scratch);
         } else if let Some(keys) = predicate.pinned_keys() {
             self.note_guard_pinned_keys(&predicate.table, data, keys, noted_places, noted_keys);
+        } else if predicate.is_cleared() {
+            // A row at a place that the reader may not see leaves no trace in the receipt.
+            data.visit_selected_events(predicate, |events| self.record_guard_events(&predicate.table, data, events));
         } else {
             self.note_guard_named_places(predicate, data, noted_all_tables, noted_places);
         }
@@ -780,7 +780,12 @@ impl Predecessor for PredecessorView<'_> {
         let held = events.iter().filter(|event| !event.erased(self.erased)).filter_map(|event| {
             Some(rtdb_typed::erase::row_ends::Ending { name: version_at(event.version).into(), at: event.row()?.expires? })
         }).collect();
-        Ok(rtdb_typed::submit::RowEnds { held, kept: BTreeSet::new() })
+        let spans = events.iter().filter(|event| !event.erased(self.erased)).filter_map(|event| {
+            Some((version_at(event.version), rtdb_typed::seek::span_digest(rtdb_typed::seek::span_of(event.row()?)?)))
+        }).collect();
+        Ok(rtdb_typed::submit::RowEnds {
+            held, kept: BTreeSet::new(), spans: rtdb_typed::submit::RowSpans { held: spans, kept: BTreeSet::new() },
+        })
     }
     fn erases_in_parts(&self) -> bool { false }
     fn require_hold_destinations(&self, _: BTreeSet<Vec<u8>>) -> Result<(), Refusal> { Ok(()) }

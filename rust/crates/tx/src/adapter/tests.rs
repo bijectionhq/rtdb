@@ -179,7 +179,7 @@ impl Predecessor for View {
         let held = self.unit_versions.iter().filter(|version| version.table == *table && version.key == key).filter_map(|version| {
             Some(rtdb_typed::erase::row_ends::Ending { name: version.version.into(), at: version.row.as_ref()?.expires? })
         }).collect();
-        Ok(rtdb_typed::submit::RowEnds { held, kept: BTreeSet::new() })
+        Ok(rtdb_typed::submit::RowEnds { held, ..Default::default() })
     }
     fn require_hold_destinations(&self, _: BTreeSet<Vec<u8>>) -> Result<(), Refusal> { Ok(()) }
 }
@@ -958,7 +958,7 @@ fn an_erase_by_unit_erases_exactly_the_versions_carrying_it_and_copies_held_vers
     assert_eq!(held, 2, "each erased version is held");
     let erased = |id: &[u8], at: i64, ends_visible| Write::Erase {
         table: table(), key: row_key(b"home", id), permit: [1; 32], units: [b"unit/subject".to_vec()].into(),
-        versions: vec![VersionAt { system_from: Timestamp(at), version: 0, ordinal: 0 }], ends_visible, expiries: BTreeSet::new(),
+        versions: vec![VersionAt { system_from: Timestamp(at), version: 0, ordinal: 0 }], ends_visible, expiries: BTreeSet::new(), spans: BTreeSet::new(),
     };
     assert!(writes.contains(&erased(b"a", 50, true)), "the visible version carrying the unit is erased, and the row reads absent");
     assert!(writes.contains(&erased(b"b", 40, false)), "an older version carrying the unit is erased alone");

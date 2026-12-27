@@ -329,15 +329,15 @@ pub fn unless_it_waits<T, E, F: FnOnce(&E) -> bool>(read: Result<T, E>, waits: F
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum GuardSeek {
-    /// The `units` entries of the unit its filter requires, at every place.
-    Units(Vec<u8>),
+    /// The `units` entries under the digest of the unit or the span that its filter requires, at every place.
+    Units([u8; 32]),
     /// The expiry index, at each place and family, where its filter bounds `_expires` above.
     Expires(Option<i64>, i64),
     /// The rows at its places ([`rtdb_typed::seek`]), the whole table where it selects every place.
     Places,
 }
 
-/// The seek of a guard whose filter requires the unit `unit` and bounds the expiry to `ends`, where it does. A seek by unit or
+/// The seek of a guard whose filter requires the unit or the span with the digest `unit` and bounds the expiry to `ends`, where it does. A seek by unit or
 /// by expiry leaves rows out that only their labels hide, and the judge has to refuse for those. So a `governed` table is sought
 /// by its places.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -347,7 +347,7 @@ pub enum GuardSeek {
         GuardSeek::Places => governed || (unit is None && (ends is None || every_place)),
     },
 ))]
-pub fn seek_of(governed: bool, unit: Option<Vec<u8>>, ends: Option<(Option<i64>, i64)>, every_place: bool) -> GuardSeek {
+pub fn seek_of(governed: bool, unit: Option<[u8; 32]>, ends: Option<(Option<i64>, i64)>, every_place: bool) -> GuardSeek {
     if governed { return GuardSeek::Places; }
     if let Some(unit) = unit { return GuardSeek::Units(unit); }
     match ends {
@@ -497,9 +497,9 @@ mod tests {
 
     #[test]
     fn a_governed_table_is_sought_by_its_places() {
-        let (unit, ends) = (Some(vec![7]), Some((None, 9)));
-        assert_eq!(seek_of(true, unit.clone(), ends, false), GuardSeek::Places);
-        assert_eq!(seek_of(false, unit, ends, false), GuardSeek::Units(vec![7]));
+        let (unit, ends) = (Some([7; 32]), Some((None, 9)));
+        assert_eq!(seek_of(true, unit, ends, false), GuardSeek::Places);
+        assert_eq!(seek_of(false, unit, ends, false), GuardSeek::Units([7; 32]));
         assert_eq!((seek_of(false, None, ends, false), seek_of(false, None, ends, true)), (GuardSeek::Expires(None, 9), GuardSeek::Places));
     }
 

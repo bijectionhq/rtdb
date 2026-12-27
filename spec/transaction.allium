@@ -1496,10 +1496,12 @@ rule FailSessionTransaction {
 -- decides depends only on the rows at the places it names.
 -- A predicate naming no place and no family selects every place: it seeks the whole table, or the whole change index,
 -- as one range, and admission grants it only to the database's writer epoch.
+-- A cleared selection also names no place. It takes only the places whose label flows to its reader's (read.allium).
 -- A governed guard seeks the pinned keys or selected places before evaluating any residual filter.
 -- Neither a unit nor an expiry filter may narrow those candidates before decision visibility (trust.allium DecisionScopeSupport).
 -- An ungoverned guard or a read whose filter's top-level conjunction requires _units to contain a unit seeks that unit's entries of
 -- the units index, at every place at once, and reads by key the rows they name at its places.
+-- A required value of the declared column _span is sought through the same index in the same way.
 -- Each declared ordered index is a projection of the one index model (index DeriveAtApply, DerivedEntriesNeverLogged): its entries,
 -- keyed by place, the indexed values and the row's id, are derived where the batch is staged from the versions it
 -- writes and the versions they end, and are never logged.
@@ -1984,6 +1986,13 @@ rule JudgeTypedGuards {
     -- Absent seeks the unit's entries of the units index where its filter requires _units to contain a unit, the
     -- expiry index at its places where its filter bounds _expires above, and otherwise the rows at its places, or the
     -- whole table where it selects every place.
+    -- Absent over a cleared selection finds no row at a place that its reader may not see, whatever a commit wrote there.
+    -- A table with a scope tag column has no such seek: its guard judges the places one by one, and answers the same.
+    -- Unchanged over a cleared selection is refused, because changes are listed by place and an erase by its unit.
+    -- A reader that holds what it read guards it with two guards: Unchanged over the places that it returned rows from, and
+    -- Absent over the cleared selection without those places. A commit at a place that the reader may not see breaks neither,
+    -- and one that adds, changes or takes a selected row at a place that it may see breaks one of them
+    -- (RTDB.Read.ClearedPlaces.guard_ignores_hidden, RTDB.Read.ClearedPlaces.guard_is_complete).
     -- Unchanged fails when a commit in (since, predecessor] wrote, deleted or erased a version whose before- or
     -- after-image satisfies the predicate.
     -- Unchanged is refused with BasisRetired, for every table, where the ledger entry of an erase after since is retired: no entry names the rows that the erase took, so nobody can tell whether the guard selected one.

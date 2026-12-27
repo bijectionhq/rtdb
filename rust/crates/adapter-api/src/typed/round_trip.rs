@@ -206,6 +206,28 @@ fn change_columns_have_canonical_names_and_distinguish_empty_from_ids() {
 }
 
 #[test]
+fn a_cleared_selection_round_trips_and_is_no_interest() {
+    let filter = Filter::Cleared {
+        reader: rtdb_value::place::Clearance::read(br#"["org",["team:a","team:b"]]"#).unwrap(), except: [b"[]".to_vec()].into(),
+        residual: Box::new(Filter::Compare { column: Column::Field("_span".into()), op: Compare::Eq, value: Value::Binary(b"holder".to_vec()) }),
+    };
+    let query = Predicate { places: BTreeSet::new(), families: BTreeSet::new(), filter: Some(filter), ..selection_predicate() };
+    let wire = protobuf(predicate_to_wire(&query));
+    assert_eq!(super::predicate(Some(&wire)).unwrap(), query);
+    let interest = proto::Selection { table: wire.table.clone(), filter: wire.filter.clone(), ids_only: true, ..Default::default() };
+    assert!(super::selection(&interest).is_err());
+    let edited = |edit: &dyn Fn(&mut proto::filter::Cleared)| {
+        let mut wire = wire.clone();
+        let Some(proto::filter::Filter::Cleared(cleared)) = wire.filter.as_mut().unwrap().filter.as_mut() else { unreachable!() };
+        edit(cleared);
+        super::predicate(Some(&wire))
+    };
+    assert!(edited(&|cleared| cleared.reader = Bytes::new()).is_err());
+    assert!(edited(&|cleared| cleared.except.push(Bytes::from_static(b"[]"))).is_err());
+    assert!(edited(&|cleared| cleared.residual = None).is_err());
+}
+
+#[test]
 fn a_literal_union_interest_stays_an_exact_selection() {
     let filter = Filter::PlaceSetUnion {
         union: PlaceSetUnion::new([b"".as_slice(), b"group\0member", b"group\0member"].map(|place| {

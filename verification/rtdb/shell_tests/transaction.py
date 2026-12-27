@@ -246,7 +246,7 @@ class TransactionShellTests(ShellCase):
         for law, original, mutant in (
             (posting, "index::put_row(batch, table, row, edit(valid, stored), note)", "Some(batch)"),
             (posting, "index::remove_row(batch, table, key, false, units, edit, note)", "Some(batch)"),
-            (posting, "batch = erase_row(batch, table, key, units, versions, expiries, Some(*permit), *ends_visible, is_placed)?;", ""),
+            (posting, "batch = erase_posted(batch, table, key, digests, versions, expiries, Some(*permit), *ends_visible, is_placed)?;", ""),
             (edges, "changes.images.push((Version(image.at),", "changes.images.push((since,"),
             (edges, "else { return Ok(false); };\n    for image in images", "else { return Ok(true); };\n    for image in images"),
             (told, "Masks::read(left(erasures.slot(&table, event.iid, source.time, source.version, source.ordinal)))", "Masks::read(Left::Whole)"),
@@ -894,7 +894,7 @@ class TransactionShellTests(ShellCase):
             ("a filter over a held copy sees the unit of its hold and the unit of its record alone",
              "Some(Value::Id(source)) => Some(held_source(source))", "Some(Value::Id(source)) => Some(source.clone())"),
             ("unit posting membership uses the same held selection",
-             "put_postings(unit_digests(table, &row.units), expires,", "put_postings(Vec::new(), expires,"),
+             "put_postings(digests, expires,", "put_postings(Vec::new(), expires,"),
             ("the erase judge selects held versions by the unit posting set",
              "units.iter().filter_map(|unit| by_unit.get(unit.as_slice()))", "by_unit.values()"),
             ("hosted erase decisions recheck the posting candidates by the same membership",
@@ -5872,9 +5872,9 @@ class TransactionShellTests(ShellCase):
             ("embedded unit postings seek the retained unit index without enumerating rows (R75)",
              "entries.extend(table.unit_keys.range(range.0.clone()..)", "entries.extend(table.rows.keys()"),
             ("recorded unit answers gather their erasure dependencies by the same unit seek (R75)",
-             "if let Some(unit) = crate::read::query_unit(&self.query)", "if let Some(unit) = None"),
+             "if let Some(unit) = crate::read::query_posting(&self.query)", "if let Some(unit) = None"),
             ("recorded unit answers gather their erasure dependencies by the same unit seek (R75)",
-             "let Some(unit) = crate::read::query_unit(&self.query) else {", "let Some(unit) = None::<Vec<u8>> else {"),
+             "let Some(posting) = crate::read::query_posting(&self.query) else {", "let Some(posting) = None::<seek::Posting> else {"),
         ):
             self.check_rejected_replacements("placed-typed-reads", law, original, (replacement,))
 

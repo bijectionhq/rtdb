@@ -676,7 +676,7 @@ pub(super) fn change_layout(bytes: &[u8]) -> Result<TableDef, Status> {
     if !rows_step::system_prefix(schema.fields().len(), system.len())
         || schema.fields().iter().zip(&system).any(|(actual, expected)| actual.as_ref() != expected)
         || schema.fields().iter().skip(system.len()).any(|field| {
-            !typed::declared_identifier(field.name()) || !names.insert(field.name())
+            !typed::column_identifier(field.name()) || !names.insert(field.name())
         })
     {
         return Err(invalid("invalid change image layout"));

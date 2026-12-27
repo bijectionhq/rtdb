@@ -15465,15 +15465,19 @@ rust/crates/fold-persisted/src/persisted/read_set/carriers.rs	erase	shell	raises
 rust/crates/fold-persisted/src/persisted/read_set/carriers.rs	held_bytes	shell	adds up unit_bytes by the proved grown
 rust/crates/fold-persisted/src/persisted/read_set/carriers.rs	hold	shell	moves one version in and the newest out where the proved is_over says so; carriers_step counts the bytes
 rust/crates/fold-persisted/src/persisted/read_set/carriers.rs	into_carriers	shell	moves what was gathered into the answer
+rust/crates/fold-persisted/src/persisted/read_set/carriers.rs	kept	shell	moves out what was found
 rust/crates/fold-persisted/src/persisted/read_set/carriers.rs	keys	shell	seeks the newest version of each key and charges each key found
 rust/crates/fold-persisted/src/persisted/read_set/carriers.rs	listed	shell	asks whether one unit is sought; the proved lists_nothing decides which versions say nothing
 rust/crates/fold-persisted/src/persisted/read_set/carriers.rs	of	shell	collects the ends of the held versions
 rust/crates/fold-persisted/src/persisted/read_set/carriers.rs	seeks	shell	looks up the digest of one unit in the sought set
+rust/crates/fold-persisted/src/persisted/read_set/carriers.rs	span_of	shell	digests the span of a put
+rust/crates/fold-persisted/src/persisted/read_set/carriers.rs	spans	shell	lists the span of each held version that has one
 rust/crates/fold-persisted/src/persisted/read_set/carriers.rs	take	shell	orders the steps for one event; is_later, takes and the proved carriers_step decide
 rust/crates/fold-persisted/src/persisted/read_set/carriers.rs	told	shell	keeps the sought units or all, as the read asks
 rust/crates/fold-persisted/src/persisted/read_set/carriers.rs	unit_bytes	shell	gives the proved entry_bytes the length and the size of an entry
 rust/crates/fold-persisted/src/persisted/read_set/carriers.rs	units_of	shell	names the units that each kind of stored operation lists
 rust/crates/fold-persisted/src/persisted/read_set/carriers.rs	version_at	shell	copies the time, version and ordinal of a header
+rust/crates/fold-persisted/src/persisted/read_set/carriers.rs	wanted	shell	counts the ends and the spans that another version could have
 rust/crates/fold-persisted/src/persisted/read_set/cells.rs	byte_range	shell	makes the range from the two bounds; an empty upper one is open
 rust/crates/fold-persisted/src/persisted/read_set/cells.rs	depend_on_units	shell	reads the units that `attached` lists of each column, and any unit where it lists none
 rust/crates/fold-persisted/src/persisted/read_set/cells.rs	extend_events	shell	counts the row of each put
@@ -16204,6 +16208,7 @@ rust/crates/fold-persisted/src/snapshot/snapshot.rs	with_transaction_segments	sh
 rust/crates/fold-persisted/src/snapshot/snapshot.rs	without_masks	shell	thin snapshot wrapper delegating pure overlay, mask, and staging decisions to snapshot_step/read_caps
 rust/crates/fold-persisted/src/typed_cell.rs	end_of	shell	Reads the end cell, where an absent or null one is no end, and passes any other to told_end.
 rust/crates/fold-persisted/src/typed_cell.rs	micros	shell	Rescales an instant to microseconds through ticks. Any other cell is none.
+rust/crates/fold-persisted/src/typed_cell.rs	span_of	shell	digests the span cell of a stored row
 rust/crates/fold-persisted/src/typed_cell.rs	stored	shell	one stored form for each form of a value
 rust/crates/fold-persisted/src/typed_cell.rs	stored_primitive	shell	one stored cell for each infallible primitive value
 rust/crates/fold-persisted/src/typed_cell.rs	stored_scalar_type	shell	one stored scalar type for each scalar column type
@@ -32882,6 +32887,7 @@ rust/crates/tx/src/family/typed.rs	columns_of	shell	thin typed wire-codec shell 
 rust/crates/tx/src/family/typed.rs	compare_of	shell	thin typed wire-codec shell delegating pure validation and classification to verified family_typed_step
 rust/crates/tx/src/family/typed.rs	condition	shell	thin typed wire-codec shell delegating pure validation and classification to verified family_typed_step
 rust/crates/tx/src/family/typed.rs	condition_of	shell	thin typed wire-codec shell delegating pure validation and classification to verified family_typed_step
+rust/crates/tx/src/family/typed.rs	decode_cleared	shell	reads the parts of a cleared selection and refuses a lost one
 rust/crates/tx/src/family/typed.rs	decode_compound_filter	shell	thin typed wire-codec shell delegating pure validation and classification to verified family_typed_step
 rust/crates/tx/src/family/typed.rs	decode_control_mutation	shell	thin typed wire-codec shell delegating pure validation and classification to verified family_typed_step
 rust/crates/tx/src/family/typed.rs	decode_define_mutation	shell	thin typed wire-codec shell delegating pure validation and classification to verified family_typed_step
@@ -32958,6 +32964,7 @@ rust/crates/tx/src/family/typed.rs	row_of	shell	thin typed wire-codec shell dele
 rust/crates/tx/src/family/typed.rs	scoped_unique	shell	thin typed wire-codec shell delegating pure validation and classification to verified family_typed_step
 rust/crates/tx/src/family/typed.rs	scoped_unique_of	shell	thin typed wire-codec shell delegating pure validation and classification to verified family_typed_step
 rust/crates/tx/src/family/typed.rs	set_of	shell	thin typed wire-codec shell delegating pure validation and classification to verified family_typed_step
+rust/crates/tx/src/family/typed.rs	spans_of	shell	reads span digests that travel ascending and distinct
 rust/crates/tx/src/family/typed.rs	stage_lease	shell	thin typed wire-codec shell delegating pure validation and classification to verified family_typed_step
 rust/crates/tx/src/family/typed.rs	stage_lease_of	shell	thin typed wire-codec shell delegating pure validation and classification to verified family_typed_step
 rust/crates/tx/src/family/typed.rs	submit	shell	thin typed wire-codec shell delegating pure validation and classification to verified family_typed_step
@@ -33501,7 +33508,6 @@ rust/crates/tx/src/transact/adapter_resolve/lowering.rs	closed_units	shell	colle
 rust/crates/tx/src/transact/adapter_resolve/lowering.rs	engine_op	shell	maps each engine step to its corresponding writer operation
 rust/crates/tx/src/transact/adapter_resolve/lowering.rs	entry_op	shell	names each write of an entry with its place, pinned by typed-place and expiry-sweep; named_source decides which entry names a hold
 rust/crates/tx/src/transact/adapter_resolve/lowering.rs	erase_posted	shell	Projects version coordinates to EraseMark and forwards the erase to remove_posted, rejecting a missing batch
-rust/crates/tx/src/transact/adapter_resolve/lowering.rs	erase_row	shell	Digests each supplied unit and passes the unchanged versions, deadlines and permit to erase_posted
 rust/crates/tx/src/transact/adapter_resolve/lowering.rs	index_schema	shell	assembles the row reference and optional place column
 rust/crates/tx/src/transact/adapter_resolve/lowering.rs	lower	shell	prepends unit closure and delegates to lower_onto and lowered
 rust/crates/tx/src/transact/adapter_resolve/lowering.rs	lowered	shell	Maps each ordered batch step to row_op, entry_op or engine_op and propagates the first error
@@ -35083,6 +35089,8 @@ rust/crates/typed-memory/src/memory.rs	places	shell	thin forwarding shell delega
 rust/crates/typed-memory/src/memory.rs	position	shell	thin variant projection or dispatch shell over typed enum variants
 rust/crates/typed-memory/src/memory.rs	positioned_witness_changes	shell	thin guard or option-projection shell delegating decisions to verified rules
 rust/crates/typed-memory/src/memory.rs	positions	shell	chains the inherited_position to the positions of the own line
+rust/crates/typed-memory/src/memory.rs	posted	shell	lists the digests of the units and the span of an event
+rust/crates/typed-memory/src/memory.rs	posted_keys	shell	lists the row keys that the entries of one range name
 rust/crates/typed-memory/src/memory.rs	prior_image	shell	maps the sight that engine_step::prior_sight decides to its image
 rust/crates/typed-memory/src/memory.rs	purge	shell	masks the retained value in place; memory_step::decide_purge_slot decides what a version becomes
 rust/crates/typed-memory/src/memory.rs	purge_inherited	shell	purges the closed units from a newborn child
@@ -36544,6 +36552,7 @@ rust/crates/typed/src/filter.rs	admits_row	shell	thin predicate/filter shell ove
 rust/crates/typed/src/filter.rs	and	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
 rust/crates/typed/src/filter.rs	at	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
 rust/crates/typed/src/filter.rs	check	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
+rust/crates/typed/src/filter.rs	check_cleared	shell	refuses a cleared selection that names places or that no posting serves
 rust/crates/typed/src/filter.rs	check_compound	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
 rust/crates/typed/src/filter.rs	check_filter	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
 rust/crates/typed/src/filter.rs	check_in	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
@@ -36553,6 +36562,7 @@ rust/crates/typed/src/filter.rs	check_places	shell	thin predicate/filter shell o
 rust/crates/typed/src/filter.rs	check_read	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
 rust/crates/typed/src/filter.rs	check_read_places	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
 rust/crates/typed/src/filter.rs	check_within	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
+rust/crates/typed/src/filter.rs	clears	shell	asks the reader of a cleared selection for one place; places::cleared combines the answer
 rust/crates/typed/src/filter.rs	closed_places	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
 rust/crates/typed/src/filter.rs	collect_column_field	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
 rust/crates/typed/src/filter.rs	collect_filter_fields	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
@@ -36572,6 +36582,7 @@ rust/crates/typed/src/filter.rs	grows	shell	thin predicate/filter shell over ver
 rust/crates/typed/src/filter.rs	has_membership	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
 rust/crates/typed/src/filter.rs	index_shape	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
 rust/crates/typed/src/filter.rs	instant	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
+rust/crates/typed/src/filter.rs	is_cleared	shell	tells the variant of the outer filter
 rust/crates/typed/src/filter.rs	is_page_position	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
 rust/crates/typed/src/filter.rs	key_range	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
 rust/crates/typed/src/filter.rs	kind	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
@@ -36764,7 +36775,7 @@ rust/crates/typed/src/judge.rs	classify_write	shell	thin judge shell over verifi
 rust/crates/typed/src/judge.rs	clear	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/typed/src/judge.rs	clear_point	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/typed/src/judge.rs	collect_folded_ended_rows	shell	thin judge shell over verified decision_step and judge submodules
-rust/crates/typed/src/judge.rs	collect_put_expiries	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	collect_put_entries	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/typed/src/judge.rs	collect_scoped_additions	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/typed/src/judge.rs	compare_receipt	shell	counts the check and classifies the receipt
 rust/crates/typed/src/judge.rs	conditional_adds	shell	judged_adds and held_writes decide; names the live plan of the group
@@ -37490,6 +37501,7 @@ rust/crates/typed/src/model.rs	cmp	shell	thin typed-model shell delegating valid
 rust/crates/typed/src/model.rs	column	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed/src/model.rs	column_fits	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed/src/model.rs	column_fits_dyn	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
+rust/crates/typed/src/model.rs	column_identifier	shell	admits the span column beside the declared names
 rust/crates/typed/src/model.rs	conforms	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed/src/model.rs	default	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed/src/model.rs	deserialize	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
@@ -38515,7 +38527,7 @@ rust/crates/typed/src/read.rs	point_ids_for	shell	passes the placed row and clos
 rust/crates/typed/src/read.rs	point_keys	shell	delegates point-key admission to read_step::admits_point_key_query and point_ids
 rust/crates/typed/src/read.rs	primary_is_restricted	shell	reads the first place window only without a point set and forwards both observations to restricts_primary
 rust/crates/typed/src/read.rs	project_nearest_left	shell	projects each row of the left page
-rust/crates/typed/src/read.rs	query_unit	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed/src/read.rs	query_posting	shell	thin variant projection or dispatch shell over typed enum variants
 rust/crates/typed/src/read.rs	range	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed/src/read.rs	range_footprint	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed/src/read.rs	rank_nominated	shell	ranks each nominated version that is still owed
@@ -38939,6 +38951,11 @@ rust/crates/typed/src/seek.rs	aggregate_summary_fields	shell	thin seek shell del
 rust/crates/typed/src/seek.rs	aggregate_width_covers	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
 rust/crates/typed/src/seek.rs	change_ranges	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
 rust/crates/typed/src/seek.rs	consumed	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
+rust/crates/typed/src/seek.rs	digest	shell	names a unit by its key id and a span by its own hash
+rust/crates/typed/src/seek.rs	digest_entries_at	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
+rust/crates/typed/src/seek.rs	entries	shell	the range of one digest
+rust/crates/typed/src/seek.rs	entries_at	shell	the ranges of one digest at the places, by digest_entries_at
+rust/crates/typed/src/seek.rs	entry	shell	the entry of one digest on a row
 rust/crates/typed/src/seek.rs	entry_row	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
 rust/crates/typed/src/seek.rs	expiry_ends	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
 rust/crates/typed/src/seek.rs	expiry_range	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
@@ -38951,6 +38968,7 @@ rust/crates/typed/src/seek.rs	index_access	shell	range_rank orders the indexes; 
 rust/crates/typed/src/seek.rs	indexed	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
 rust/crates/typed/src/seek.rs	is_changes	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
 rust/crates/typed/src/seek.rs	is_held_units	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
+rust/crates/typed/src/seek.rs	is_on	shell	asks a row for the unit or the span
 rust/crates/typed/src/seek.rs	is_restricted	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
 rust/crates/typed/src/seek.rs	is_units	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
 rust/crates/typed/src/seek.rs	label_value_ctor	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
@@ -38974,6 +38992,8 @@ rust/crates/typed/src/seek.rs	ordered_row_key	shell	thin seek shell delegating p
 rust/crates/typed/src/seek.rs	ordered_tuple_key	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
 rust/crates/typed/src/seek.rs	pinned	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
 rust/crates/typed/src/seek.rs	pinned_prefixes	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
+rust/crates/typed/src/seek.rs	posted_digests	shell	lists the digests of the units and the span of a row
+rust/crates/typed/src/seek.rs	posted_key	shell	forwards one digest and a row key to unit_entry
 rust/crates/typed/src/seek.rs	predicate_seeks	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
 rust/crates/typed/src/seek.rs	prefix	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
 rust/crates/typed/src/seek.rs	put_row	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
@@ -38989,14 +39009,14 @@ rust/crates/typed/src/seek.rs	require_histories	shell	thin seek shell delegating
 rust/crates/typed/src/seek.rs	restricted_columns	shell	next_range_bounded and read_seek_score_admitted decide; hands back the constraints of the index
 rust/crates/typed/src/seek.rs	row_of	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
 rust/crates/typed/src/seek.rs	row_ranges	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
-rust/crates/typed/src/seek.rs	sought_unit	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
+rust/crates/typed/src/seek.rs	sought_posting	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
+rust/crates/typed/src/seek.rs	span_digest	shell	hashes a span under its own domain
+rust/crates/typed/src/seek.rs	span_of	shell	reads the span column of a row
 rust/crates/typed/src/seek.rs	spatial_prefixes	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
 rust/crates/typed/src/seek.rs	split_changes_key	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
 rust/crates/typed/src/seek.rs	suffix_access	shell	ordered_page and is_restricted decide; names the order and the index of the page
 rust/crates/typed/src/seek.rs	term_discharged	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
-rust/crates/typed/src/seek.rs	unit_digests	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
 rust/crates/typed/src/seek.rs	unit_entries	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
-rust/crates/typed/src/seek.rs	unit_entries_at	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
 rust/crates/typed/src/seek.rs	units_key	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
 rust/crates/typed/src/seek.rs	width_covers_filter	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
 rust/crates/typed/src/seek.rs	width_covers_measure	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
@@ -40708,6 +40728,15 @@ rust/crates/value/src/ordered.rs	with_capacity	shell	thin ordered-collection wra
 rust/crates/value/src/ordered_hex.rs	invalid_storage_key	shell	attaches the invalid key text to the fixed INVALID_KEY refusal
 rust/crates/value/src/ordered_hex.rs	parse_lex_hex	shell	shortest::read_either_case decides on every input byte and its absence maps to invalid_storage_key
 rust/crates/value/src/place.rs	with_row_key	shell	borrows scratch storage for the key and passes it to the lookup
+rust/crates/value/src/place/clearance.rs	admits	shell	every clause of the place has a clause of the reader to flow to
+rust/crates/value/src/place/clearance.rs	clause_flows	shell	every tag held has a tag that flows to it
+rust/crates/value/src/place/clearance.rs	clauses_of	shell	parses the spelling of a label; an empty clause spells none
+rust/crates/value/src/place/clearance.rs	from	shell	moves the spelling out
+rust/crates/value/src/place/clearance.rs	label_of	shell	cuts the family off a place
+rust/crates/value/src/place/clearance.rs	read	shell	keeps a spelling with its clauses
+rust/crates/value/src/place/clearance.rs	spelling	shell	returns the spelling
+rust/crates/value/src/place/clearance.rs	tag_flows	shell	a tag flows to itself and to its stem
+rust/crates/value/src/place/clearance.rs	try_from	shell	forwards to read
 rust/crates/value/src/position.rs	capped_at	shell	projects instants to ordered seconds and nanos and collects capped partition times
 rust/crates/value/src/position.rs	fmt	shell	delegates position display to its underlying integer
 rust/crates/value/src/record_reader.rs	ascending	shell	needs_order, ascends and is_ordered decide; words the refusal

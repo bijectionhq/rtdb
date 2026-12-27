@@ -206,9 +206,10 @@ pub(super) fn lower_onto<'a>(
                     index::remove_row(batch, table, key, false, units, edit, note).ok_or_else(invalid_record)?
                 };
             }
-            adapter::Write::Erase { table, key, permit, units, versions, ends_visible, expiries } => {
+            adapter::Write::Erase { table, key, permit, units, versions, ends_visible, expiries, spans } => {
                 let is_placed = names_place(placed(&table.table_ref()), defined_placed.contains(&table.table_ref()));
-                batch = erase_row(batch, table, key, units, versions, expiries, Some(*permit), *ends_visible, is_placed)?;
+                let digests = units.iter().map(|unit| rtdb_value::key_id::KeyId::of(unit).0).chain(spans.iter().copied());
+                batch = erase_posted(batch, table, key, digests, versions, expiries, Some(*permit), *ends_visible, is_placed)?;
             }
             adapter::Write::SetGlobal { .. } | adapter::Write::InstantSeries(_) => {}
             adapter::Write::EndExpiries { table, key, expiries } => {
@@ -225,18 +226,9 @@ pub(super) fn lower_onto<'a>(
     Ok(batch)
 }
 
-/// `batch`, then the erase of exactly `versions` of the row at storage key `key`, which carried `units`. The ends `expiries` go with them.
-#[allow(clippy::too_many_arguments)]
-pub(super) fn erase_row<'a>(
-    batch: TypedBatch<'a>, table: &TableName, key: &[u8], units: &BTreeSet<Vec<u8>>, versions: &[VersionAt],
-    expiries: &BTreeSet<i64>, permit_digest: Option<[u8; 32]>, ends_visible: bool, placed: bool,
-) -> Result<TypedBatch<'a>> {
-    let digests = units.iter().map(|unit| rtdb_value::key_id::KeyId::of(unit).0);
-    erase_posted(batch, table, key, digests, versions, expiries, permit_digest, ends_visible, placed)
-}
-
-/// [`erase_row`] with the digests of the units whose postings go. The commit judge's erase by unit and a fork's resolution of
-/// its family's erase both end here, so a guard hears of either.
+/// `batch`, then the erase of exactly `versions` of the row at storage key `key`. The entries under `digests`, those of its
+/// erased units and of its spans that go, and the ends `expiries` go with them. The commit judge's erase by unit and a fork's
+/// resolution of its family's erase both end here, so a guard hears of either.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn erase_posted<'a>(
     batch: TypedBatch<'a>, table: &TableName, key: &[u8], digests: impl IntoIterator<Item = [u8; 32]>, versions: &[VersionAt],

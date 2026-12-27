@@ -227,7 +227,7 @@ pub async fn page<S: SectionSource>(
             staged.push(row.clone());
         }
         staged.sort_unstable_by(|left, right| primary_cmp(false, &left.key(), left.valid.from, (&right.key(), Some(right.valid.from))));
-        if crate::read::query_unit(query).is_some() {
+        if crate::read::query_posting(query).is_some() {
             // A unit's rows can lie at any place: replay them all and keep those after the cursor.
             for (version, (row, origin)) in observation.admitted_data_rows(source, defined, budget).await? {
                 collect(&mut selected, version, row, origin)?;

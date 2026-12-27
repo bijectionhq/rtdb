@@ -11,8 +11,9 @@
 //!   ([`rtdb_value::key_id::KeyId`]) then the row's storage key, so the index keeps no plaintext unit and an erase
 //!   ledger entry, which names a unit by that digest alone, seeks it in any database of the fork family.
 //!   Erasing a unit erases its entries.
-//!   A guard or read whose filter's top-level conjunction requires `_units` to contain a unit ([`sought_unit`]) seeks
-//!   that unit's entries, at every place at once, instead of the rows at its places.
+//!   A row with a span ([`SPAN`]) has an entry under the digest of its span too, and an erase of the last version with that
+//!   span erases it. A guard or read whose filter's top-level conjunction requires a unit or a span ([`sought_posting`])
+//!   seeks those entries, at every place at once, instead of the rows at its places.
 //! * `expires`: one entry per row version with a lifetime, keyed by its place, its expiry and its id.
 //!   Erasing the last version with that expiry erases the entry.
 //! * `changes`: one entry per row a batch wrote, deleted or erased, keyed by its place, the batch's position and its
@@ -44,6 +45,7 @@ use rtdb_value::place::{family_of, row_key, split_key};
 use rtdb_value::id::TableRef;
 
 use rtdb_value::key_id::KeyId;
+use sha2::{Digest, Sha256};
 
 pub use super::filter::needs::conjuncts;
 pub use super::ordered_merge::observed::OrderedRun;
@@ -52,7 +54,7 @@ use super::{ordered_merge::{page, step_parts::unless_empty}, page_note::{RunsRea
 use super::summary_witness::SummaryWitness;
 use super::{
     filter::{Column, Compare, Filter, Keyset, OrderKey, Predicate},
-    model::{ColumnType, IndexKind, Row, TableDef, TableName, Value},
+    model::{ColumnType, IndexKind, Row, SPAN, TableDef, TableName, Value},
     query::{Measure, Query, Shape, tuple_expr::{WrittenValue, number_form}},
 };
 
@@ -111,7 +113,10 @@ pub fn place_entries(place: &[u8]) -> KeyRange { prefixed(ordered_place(place)) 
 pub fn places_key(place: &[u8]) -> Vec<u8> { ordered_place(place) }
 
 /// The `units` entry of `unit` on the row at storage key `key`: the unit's digest, then the key.
-pub fn units_key(unit: &[u8], key: &[u8]) -> Vec<u8> { crate::key_walk::unit_entry(&KeyId::of(unit).0, key) }
+pub fn units_key(unit: &[u8], key: &[u8]) -> Vec<u8> { posted_key(&KeyId::of(unit).0, key) }
+
+/// The `units` entry of the unit or the span whose digest is `digest` on the row at storage key `key`.
+pub fn posted_key(digest: &[u8; 32], key: &[u8]) -> Vec<u8> { crate::key_walk::unit_entry(digest, key) }
 
 /// Whether `table` holds the `units` entries of a typed table.
 pub fn is_units(table: &TableRef) -> bool {
@@ -131,13 +136,13 @@ pub fn is_held_units(table: &TableRef) -> bool {
 /// The `units` entries of `unit`.
 pub fn unit_entries(unit: &[u8]) -> KeyRange { digest_entries(&KeyId::of(unit).0) }
 
-/// The `units` entries of `unit` on the rows at `places`, one range for each place in the order of their keys: every such
+/// The `units` entries under `digest` on the rows at `places`, one range for each place in the order of their keys: every such
 /// entry, and none of a row at another place ([`reach::unit_ranges`]). `None` for a place that no storage key can name.
-pub fn unit_entries_at(unit: &[u8], places: &BTreeSet<Vec<u8>>) -> Option<Vec<KeyRange>> {
+pub fn digest_entries_at(digest: &[u8; 32], places: &BTreeSet<Vec<u8>>) -> Option<Vec<KeyRange>> {
     let mut places: Vec<&[u8]> = places.iter().map(Vec::as_slice).collect();
     // A storage key begins with the length of its place.
     places.sort_unstable_by_key(|place| (place.len(), *place));
-    reach::unit_ranges(&KeyId::of(unit).0, &places)
+    reach::unit_ranges(digest, &places)
 }
 
 /// The `units` entries of the unit whose digest is `digest`: what a database seeks for a unit an erase ledger entry
@@ -147,12 +152,69 @@ pub fn digest_entries(digest: &[u8; 32]) -> KeyRange { prefixed(digest.to_vec())
 /// The storage key of the row a `units` entry names: the key after the entry's unit digest.
 pub fn unit_row(entry: &[u8]) -> Option<Vec<u8>> { crate::key_walk::entry_row(entry) }
 
-/// The unit a top-level conjunct of `filter` requires `_units` to contain: every row the filter admits carries it, so a
-/// seek of that unit's `units` entries finds every row it can match, at every place.
+/// What a row carries that its `units` entries name by digest, at every place at once.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Posting {
+    Unit(Vec<u8>),
+    /// The value of the row's [`SPAN`] column.
+    Span(Vec<u8>),
+}
+
+impl Posting {
+    pub fn digest(&self) -> [u8; 32] {
+        match self {
+            Self::Unit(unit) => KeyId::of(unit).0,
+            Self::Span(span) => span_digest(span),
+        }
+    }
+
+    /// The entries that name the rows carrying this.
+    pub fn entries(&self) -> KeyRange { digest_entries(&self.digest()) }
+
+    /// [`Self::entries`] on the rows at `places` ([`digest_entries_at`]).
+    pub fn entries_at(&self, places: &BTreeSet<Vec<u8>>) -> Option<Vec<KeyRange>> { digest_entries_at(&self.digest(), places) }
+
+    /// The entry on the row at storage key `key`.
+    pub fn entry(&self, key: &[u8]) -> Vec<u8> { posted_key(&self.digest(), key) }
+
+    /// Whether `row` of `table` carries this.
+    pub fn is_on(&self, table: &TableName, row: &Row) -> bool {
+        match self {
+            Self::Unit(unit) => crate::erase::row_units(table, row).contains(unit),
+            Self::Span(span) => span_of(row) == Some(span),
+        }
+    }
+}
+
+/// The digest that names a span. Its domain is not that of a unit, so no unit has the digest of a span.
+pub fn span_digest(span: &[u8]) -> [u8; 32] {
+    let mut digest = Sha256::new();
+    digest.update(b"rtdb.typed-span.v1\0");
+    digest.update(span);
+    digest.finalize().into()
+}
+
+/// The span of a row: what its [`SPAN`] column holds.
+pub fn span_of(row: &Row) -> Option<&Vec<u8>> {
+    match row.columns.get(SPAN) {
+        Some(Value::Binary(span)) => Some(span),
+        _ => None,
+    }
+}
+
+/// The digests that the `units` entries of a stored `row` begin with, one for each unit and one for its span.
+fn posted_digests(row: &Row) -> impl Iterator<Item = [u8; 32]> + '_ {
+    row.units.iter().map(|unit| KeyId::of(unit).0).chain(span_of(row).map(|span| span_digest(span)))
+}
+
+/// The unit or the span that a top-level conjunct of `filter` requires: every row the filter admits carries it, so a seek of
+/// its `units` entries finds every row the filter can match, at every place.
 /// Where several conjuncts each require one, the first is sought and the filter applies the rest.
-pub fn sought_unit(filter: &Filter) -> Option<Vec<u8>> {
+pub fn sought_posting(filter: &Filter) -> Option<Posting> {
     conjuncts(filter).into_iter().find_map(|term| match term {
-        Filter::Contains { column: Column::Units, value: Value::Binary(unit) } => Some(unit.clone()),
+        Filter::Contains { column: Column::Units, value: Value::Binary(unit) } => Some(Posting::Unit(unit.clone())),
+        Filter::Compare { column: Column::Field(name), op: Compare::Eq, value: Value::Binary(span) } if name == SPAN =>
+            Some(Posting::Span(span.clone())),
         _ => None,
     })
 }
@@ -223,11 +285,6 @@ pub type Entry = posting::Entry<TableRef>;
 /// The steps of one typed batch, each changed row with its change entry behind it.
 pub type RowBatch<Edit, Note, Other> = posting::RowBatch<TableName, TableRef, Edit, Note, Other>;
 
-/// Each unit's index and digest, as its entry names it.
-fn unit_digests(table: &TableName, units: &BTreeSet<Vec<u8>>) -> Vec<(TableRef, [u8; 32])> {
-    units.iter().map(|unit| (Index::Units.of(table), KeyId::of(unit).0)).collect()
-}
-
 /// `batch`, then the put `edit` of `row` into `table` with the entries it writes. `None` for a row with no storage key.
 pub fn put_row<Edit, Note: Copy, Other>(
     batch: RowBatch<Edit, Note, Other>, table: &TableName, row: &Row, edit: Edit, note: Note,
@@ -235,7 +292,8 @@ pub fn put_row<Edit, Note: Copy, Other>(
     let key = row.key();
     let places = Entry::Put { index: Index::Places.of(table), key: places_key(&row.place), row: key.clone(), place: row.place.clone() };
     let expires = row.expires.map(|at| (Index::Expires.of(table), at));
-    let entries = row_postings::put_postings(unit_digests(table, &row.units), expires, &row.place, &row.id, &key);
+    let digests = posted_digests(row).map(|digest| (Index::Units.of(table), digest)).collect();
+    let entries = row_postings::put_postings(digests, expires, &row.place, &row.id, &key);
     batch.change(table.clone(), Index::Changes.of(table), key, edit, note, Some(places), entries)
 }
 
@@ -248,8 +306,9 @@ pub fn remove_row<Edit, Note: Copy, Other>(
     remove_posted(batch, table, key, erased, digests, &BTreeSet::new(), edit, note)
 }
 
-/// [`remove_row`] with the digests of the units in their place. A resolution can know a posting by its digest alone. An erase
-/// also takes the `expires` entries at `expiries`: such an entry names the row's key, and only versions that go had its end.
+/// [`remove_row`] with the digests of the postings that go: those of the units, and on an erase that of each span that no
+/// version left has. A resolution can know a posting by its digest alone. An erase also takes the `expires` entries at `expiries`: such an
+/// entry names the row's key, and only versions that go had its end.
 #[allow(clippy::too_many_arguments)]
 pub fn remove_posted<Edit, Note: Copy, Other>(
     batch: RowBatch<Edit, Note, Other>, table: &TableName, key: &[u8], erased: bool, digests: impl IntoIterator<Item = [u8; 32]>,
@@ -632,9 +691,9 @@ pub const MAX_ORDERED_PREFIXES: usize = 1024;
 pub enum ReadSeek {
     /// Every row at each place; every row of the table where the predicate selects every place.
     Places,
-    /// The `units` entries of `unit`, which the filter requires every row it admits to carry, then the rows they name
+    /// The `units` entries of `posting`, which the filter requires every row it admits to carry, then the rows they name
     /// at the predicate's places.
-    Units { unit: Vec<u8> },
+    Units { posting: Posting },
     /// The entries of the ordered index in `window` at each selected place, then the rows they name.
     Ordered { index: String, arity: usize, window: OrderedWindow },
 }
@@ -1033,8 +1092,8 @@ pub(super) fn spatial_prefixes(columns: &[String], filter: Option<&Filter>) -> O
     seek_step::spatial_prefixes_complete(sets.len(), columns.len()).then(|| pinned_prefixes(sets))
 }
 
-/// How a read seeks the rows `predicate` may match: through the `units` index where its filter requires a unit
-/// ([`sought_unit`]); every row of the table where it selects every place, since an ordered index's entries lead with
+/// How a read seeks the rows `predicate` may match: through the `units` index where its filter requires a unit or a span
+/// ([`sought_posting`]); every row of the table where it selects every place, since an ordered index's entries lead with
 /// their place; and otherwise as [`read_seek`] chooses.
 #[cfg(test)]
 pub fn predicate_seek(def: &TableDef, predicate: &Predicate) -> ReadSeek {
@@ -1042,10 +1101,10 @@ pub fn predicate_seek(def: &TableDef, predicate: &Predicate) -> ReadSeek {
 }
 
 /// Every seek a read of `predicate` may choose, its static choice first: the `units` seek alone where the filter requires a
-/// unit, none where the predicate selects every place, and otherwise each of [`read_seeks`].
+/// unit or a span, none where the predicate selects every place, and otherwise each of [`read_seeks`].
 pub fn predicate_seeks(def: &TableDef, predicate: &Predicate) -> Vec<ReadSeek> {
-    if let Some(unit) = predicate.row_filter().and_then(sought_unit) {
-        return vec![ReadSeek::Units { unit }];
+    if let Some(posting) = predicate.row_filter().and_then(sought_posting) {
+        return vec![ReadSeek::Units { posting }];
     }
     if predicate.every_place() {
         return Vec::new();
@@ -1167,6 +1226,36 @@ mod tests {
         }
     }
 
+    /// A span is posted beside the units, under a digest that no unit has.
+    #[test]
+    fn a_put_posts_the_span_of_its_row_and_a_conjunct_that_requires_one_seeks_it() {
+        let table = TableName::new("app", "t").unwrap();
+        let mut row = Row {
+            id: b"a".to_vec(), place: b"p".to_vec(), valid: Default::default(), expires: None,
+            units: BTreeSet::from([b"same".to_vec()]), columns: Default::default(),
+        };
+        row.columns.insert(SPAN.into(), Value::Binary(b"same".to_vec()));
+        let (unit, span) = (Posting::Unit(b"same".to_vec()), Posting::Span(b"same".to_vec()));
+        assert_ne!(unit.digest(), span.digest());
+        let batch = put_row(RowBatch::<(), (), ()>::new(1), &table, &row, (), ()).unwrap();
+        let posted: BTreeSet<_> = batch.into_steps().into_iter().filter_map(|step| match step {
+            Step::Entry(Entry::Put { index, key, .. }, ()) if index == Index::Units.of(&table) => Some(key),
+            _ => None,
+        }).collect();
+        assert_eq!(posted, BTreeSet::from([unit.entry(&row.key()), span.entry(&row.key())]));
+        for posting in [&unit, &span] {
+            assert!(posting.is_on(&table, &row) && within(&posting.entries(), &posting.entry(&row.key())));
+            assert_eq!(unit_row(&posting.entry(&row.key())), Some(row.key()));
+        }
+        let compare = |op, value| Filter::Compare { column: Column::Field(SPAN.into()), op, value };
+        let live = Filter::Compare { column: Column::Expires, op: Compare::Gt, value: Value::Timestamp(4) };
+        let required = compare(Compare::Eq, Value::Binary(b"same".to_vec()));
+        assert_eq!(sought_posting(&Filter::And(vec![live, required.clone()])), Some(span));
+        assert_eq!(sought_posting(&Filter::Not(Box::new(required))), None);
+        assert_eq!(sought_posting(&compare(Compare::Ge, Value::Binary(b"same".to_vec()))), None);
+        assert_eq!(sought_posting(&compare(Compare::Eq, Value::Null)), None);
+    }
+
     #[test]
     fn changes_after_a_basis_exclude_the_basis_and_earlier_batches() {
         let after = changed_after(b"home", 5);
@@ -1239,7 +1328,7 @@ mod tests {
         for first in &compares {
             for second in &compares {
                 let filter = Filter::And(vec![unit.clone(), first.clone(), second.clone()]);
-                assert_eq!(sought_unit(&filter), Some(b"u1".to_vec()));
+                assert_eq!(sought_posting(&filter), Some(Posting::Unit(b"u1".to_vec())));
                 assert!(!filter.matches_columns(&row(Some(0), b"u2")), "a row without the unit");
                 assert!(!filter.matches_columns(&row(None, b"u1")), "a row without an expiry");
                 for expires in instants.into_iter().filter(|at| filter.matches_columns(&row(Some(*at), b"u1"))) {
@@ -1280,7 +1369,7 @@ mod tests {
     fn the_entries_of_a_unit_at_a_place_hold_no_row_of_another_place() {
         // In the order of their storage keys, which is not the order of their names.
         let places: [&[u8]; 6] = [b"", b"a", b"\xff", b"a\0", b"ab", b"a\0b"];
-        let ranges = unit_entries_at(b"u1", &places.iter().map(|place| place.to_vec()).collect()).unwrap();
+        let ranges = Posting::Unit(b"u1".to_vec()).entries_at(&places.iter().map(|place| place.to_vec()).collect()).unwrap();
         assert_eq!(ranges.len(), places.len());
         assert!(ranges.is_sorted());
         for (range, at) in ranges.iter().zip(places) {
@@ -1291,8 +1380,8 @@ mod tests {
                 }
             }
         }
-        assert_eq!(unit_entries_at(b"u1", &BTreeSet::new()), Some(Vec::new()));
-        assert_eq!(unit_entries_at(b"u1", &[vec![0; 65536]].into()), None);
+        assert_eq!(Posting::Unit(b"u1".to_vec()).entries_at(&BTreeSet::new()), Some(Vec::new()));
+        assert_eq!(Posting::Unit(b"u1".to_vec()).entries_at(&[vec![0; 65536]].into()), None);
         assert_eq!(reach::unit_ranges(&[0; 32], &[b"ab".as_slice(), b"a"]), None, "a page can't go on over ranges out of their order");
         assert_eq!(reach::unit_ranges(&[0; 32], &[b"a".as_slice(), b"a"]), None);
     }
@@ -1305,13 +1394,13 @@ mod tests {
         }
         let unit = |bytes: &[u8]| Filter::Contains { column: Column::Units, value: Value::Binary(bytes.to_vec()) };
         let field = Filter::Compare { column: Column::Field("part".to_owned()), op: Compare::Eq, value: Value::Binary(b"a".to_vec()) };
-        assert_eq!(sought_unit(&unit(b"u1")), Some(b"u1".to_vec()));
-        assert_eq!(sought_unit(&Filter::And(vec![field.clone(), unit(b"u2"), unit(b"u3")])), Some(b"u2".to_vec()));
-        assert_eq!(sought_unit(&Filter::Or(vec![unit(b"u1")])), None, "only the top-level conjunction requires a unit");
-        assert_eq!(sought_unit(&Filter::Not(Box::new(unit(b"u1")))), None);
+        assert_eq!(sought_posting(&unit(b"u1")), Some(Posting::Unit(b"u1".to_vec())));
+        assert_eq!(sought_posting(&Filter::And(vec![field.clone(), unit(b"u2"), unit(b"u3")])), Some(Posting::Unit(b"u2".to_vec())));
+        assert_eq!(sought_posting(&Filter::Or(vec![unit(b"u1")])), None, "only the top-level conjunction requires a unit");
+        assert_eq!(sought_posting(&Filter::Not(Box::new(unit(b"u1")))), None);
         let def = parts_table();
         assert_eq!(predicate_seek(&def, &every_place(Some(Filter::And(vec![field.clone(), unit(b"u1")])))),
-            ReadSeek::Units { unit: b"u1".to_vec() }, "the unit index serves an every-place read before any ordered index");
+            ReadSeek::Units { posting: Posting::Unit(b"u1".to_vec()) }, "the unit index serves an every-place read before any ordered index");
         assert_eq!(predicate_seek(&def, &every_place(Some(field.clone()))), ReadSeek::Places,
             "an ordered index seeks place by place, so an every-place read reads the table whole");
         let mut named = every_place(Some(field));

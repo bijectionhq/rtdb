@@ -732,7 +732,7 @@ pub fn primary_order(predicate: &Predicate, order: &[OrderKey]) -> bool {
         predicate.has_membership(),
         order.len(),
         order.iter().all(|key| key.column == Column::Id),
-        predicate.row_filter().and_then(seek::sought_unit).is_some(),
+        predicate.row_filter().and_then(seek::sought_posting).is_some(),
     )
 }
 
@@ -819,7 +819,7 @@ fn answer_shape_parts<'a>(
             if destinations.is_none() && !query.predicate.families.is_empty() {
                 return Err(unbounded("An unindexed place family has no bounded row-key selector"));
             }
-            if super::query_unit(query).is_some() {
+            if super::query_posting(query).is_some() {
                 return Err(unbounded("A bounded unit lookup requires UnitRows"));
             }
             Ok((project, *limit, after.as_ref(), Some(order.as_slice())))

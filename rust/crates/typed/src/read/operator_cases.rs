@@ -10,7 +10,7 @@
 mod operator_cases_step;
 
 use operator_cases_step::{self as step, Field, Index};
-use super::{OrderedQuery, PageOperator, query_unit};
+use super::{OrderedQuery, PageOperator, query_posting};
 use crate::{
     filter::{Column, Compare, Filter, OrderKey, Predicate, ValidSelect},
     model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableDef, TableName, Value},
@@ -109,8 +109,8 @@ pub fn cases(def: &TableDef) -> Vec<Case> {
             },
             shape, staged: Default::default(), section_after: None,
         };
-        let unit = query_unit(&query);
-        let choice = PageOperator::select(&query, def, None, RowAccess::All, unit.as_deref());
+        let unit = query_posting(&query);
+        let choice = PageOperator::select(&query, def, None, RowAccess::All, unit.as_ref());
         let selected = step::selection(choice).map(|operator| name(&operator));
         Case { operator, selected, query }
     }).collect()

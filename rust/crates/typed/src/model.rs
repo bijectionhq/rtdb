@@ -67,6 +67,9 @@ pub fn declared_identifier(name: &str) -> bool {
     declared_name::is_declared(name.as_bytes(), MAX_NAME_BYTES)
 }
 
+/// Whether a table can declare a column `name`: a declared identifier, or [`SPAN`].
+pub fn column_identifier(name: &str) -> bool { name == SPAN || declared_identifier(name) }
+
 /// The schemas typed tables live in: guest tables in `app`, kernel records in `sys`.
 pub const SCHEMAS: [&str; 2] = [table_names::GUESTS, table_names::KERNEL];
 
@@ -75,6 +78,9 @@ pub const ID: &str = "_id";
 pub const PLACE: &str = "_place";
 pub use rtdb_value::key_id::UNITS;
 pub const EXPIRES: &str = "_expires";
+/// The one column that a table declares under a system name. It is a nullable `Binary` column, and a read or a guard that
+/// requires a value of it seeks the rows that hold the value at every place at once ([`crate::seek::sought_posting`]).
+pub const SPAN: &str = "_span";
 pub const VALID_FROM: &str = "_valid_from";
 pub const VALID_TO: &str = "_valid_to";
 
@@ -946,10 +952,14 @@ impl TableDef {
         if !model_step::table_bounds_within_limits(self.columns.len(), self.indexes.len()) {
             return Err(format!("Table {} declares too many columns or indexes", self.table));
         }
-        if self.columns.iter().any(|column| !declared_identifier(&column.name))
+        if self.columns.iter().any(|column| !column_identifier(&column.name))
             || self.indexes.iter().any(|index| !declared_identifier(&index.name))
         {
             return Err(format!("Table {} declares a name that is not an identifier", self.table));
+        }
+        // A row has the entry of its span from its put on. A backfill would give a stored row a span without one.
+        if self.column(SPAN).is_some_and(|span| span.ty != ColumnType::Binary || !span.nullable || span.backfill.is_some()) {
+            return Err(format!("Column {SPAN} of {} is a nullable binary column without a backfill", self.table));
         }
         self.validate_column_types()
     }
@@ -1307,6 +1317,21 @@ mod tests {
             assert_eq!(next.evolution(&def).is_ok(), mode == ValidMode::Instant);
             assert_eq!(def.evolution(&next).is_ok(), mode == ValidMode::Instant);
         }
+    }
+
+    #[test]
+    fn a_span_is_the_one_system_column_that_a_table_declares() {
+        let with = |column: ColumnDef| {
+            let mut def = placed(None);
+            def.columns.push(column);
+            def.validate()
+        };
+        let span = ColumnDef { name: SPAN.into(), ty: ColumnType::Binary, nullable: true, backfill: None };
+        with(span.clone()).unwrap();
+        assert!(with(ColumnDef { ty: ColumnType::Utf8, ..span.clone() }).is_err());
+        assert!(with(ColumnDef { nullable: false, ..span.clone() }).is_err());
+        assert!(with(ColumnDef { backfill: Some(Value::Binary(Vec::new())), ..span.clone() }).is_err());
+        assert!(with(ColumnDef { name: UNITS.into(), ..span }).is_err());
     }
 
     #[test]

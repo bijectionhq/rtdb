@@ -612,7 +612,7 @@ fn filter_bytes(filter: &Filter) -> Result<u64, RefillReason> {
         Filter::And(filters) | Filter::Or(filters) => filters.iter().try_fold(0,
             |n, f| sum_bytes(&[n, filter_bytes(f)?]))?,
         Filter::Not(inner) => filter_bytes(inner)?,
-        Filter::PlaceSet { .. } | Filter::PlaceSetUnion { .. } => return Err(RefillReason::InvalidSeed),
+        Filter::PlaceSet { .. } | Filter::PlaceSetUnion { .. } | Filter::Cleared { .. } => return Err(RefillReason::InvalidSeed),
     };
     sum_bytes(&[std::mem::size_of::<Filter>() as u64, extra])
 }

@@ -977,7 +977,7 @@ fn decode_row(input: &mut &[u8], table: &mut Table, cut: u64, closed: &BTreeSet<
             || table.version_keys.insert(version, (key.clone(), index)).is_some() { return Err(invalid()); }
         let event = Event { version, at, owner, valid, operation: decode_operation(input, tag, purged, &key, valid)? };
         if event.erased(closed) { return Err(invalid()); }
-        table.unit_keys.extend(event.units().into_iter().flatten().map(|unit| rtdb_typed::seek::units_key(unit, &key)));
+        table.unit_keys.extend(event.posted().map(|digest| rtdb_typed::seek::posted_key(&digest, &key)));
         events.push(event);
     }
     table.rows.insert(key, events);

@@ -3636,6 +3636,16 @@ A read, a guard or an erase by unit that seeks an index finds a row only through
 | Bulk rows | `ColumnarSubmitBatch::put_row` yields the `PutRow` of a submit, so a bulk submit takes the judge and `lower` as any put. A list of units with a missing item is refused. A Flight SQL bulk ingest is an untyped write, so it is refused there. | Read. |
 | `unneeded` | A sweep ends only entries no kept version needs. An erase by unit takes the entries of the units it closes. | Verus `change_reach`; the erase is read. |
 
+A row that holds a value in the column `_span` has an entry for it beside those of its units. `posted` and `No other writer of rows` hold of it alike. An erase takes that entry once no kept version of the row has the span (`judge::take_ends`, `submit::RowSpans`), which is read.
+
+`RTDB.Read.ClearedPlaces` states what a reader learns through these entries when it names its label in place of places.
+
+| Theorem | What production does | Evidence |
+| --- | --- | --- |
+| `flows` | `Clearance::admits` in `value/src/place/clearance.rs` compares the clauses that a place and a reader spell. | Unit tests; the step from the spelling to the clauses is read. |
+| `read_ignores_hidden` | `Predicate::admits_place` drops an entry by its place before its row is read (`unit_points`). | Read. A budget is charged for the dropped entries, which the theorem does not speak of. |
+| `guard_ignores_hidden`, `guard_is_complete` | An `Unchanged` guard over the places that returned rows, and an `Absent` guard over the cleared selection without them. | The verdicts have the contracts of P11. That a caller names each place that returned a row is its own duty. |
+
 A missing unit entry would not show the erased row: every read masks a version by its own units, and the removal pass finds files by unit digest. It would leave the version out of the exact mask, the change entry, the bound settlement and the retractions of the row's counts.
 
 ## Counts over an ordered index

@@ -26,6 +26,7 @@ use rtdb_typed::submit::{BoundGroup, ExpiredEvent, AdmittedBoundFit, ScopedFinal
 use rtdb_typed::submit::{AddResult, Alternative, AssertionGroup, Blinding, BoundedAdd, BoundedAddGroup, Branch, Condition, DeleteValidTime, EraseUnits, Guard, HeldUnit, HistoryWindow, Hold, HoldAt, Instant, Lineage, Mutation, PutRow, RowDeadlineCancelled, RowDeadlineEdit, RowDeadlineEdited, Submit, Term, VersionAt, Write};
 use rtdb_typed::filter::{IndexedMembership, MembershipInterval, MembershipIntervalSet, MembershipRegistry, MembershipSelector, PlaceSetSelector, PlaceSetUnion};
 use rtdb_index::lifecycle::StageLease;
+use rtdb_value::place::Clearance;
 use rtdb_typed::{filter::{Column, Compare, Filter, Keyset, OrderKey, Predicate, ValidSelect}, model::{ColumnDef, ColumnType, F64, IndexDef, IndexKind, Row, StagedIndex, TableDef, TableName, ValidTime, Value}};
 
 pub(crate) fn table_name_of(table: Option<proto::TypedTable>) -> Result<TableName> {
@@ -306,6 +307,10 @@ fn filter(node: &Filter) -> proto::Filter {
                 selectors: union.selectors().map(encode_place_set_selector).collect(),
                 residual: residual.as_deref().map(|operand| filter(operand).into()),
             }.into()),
+            Filter::Cleared { reader, except, residual } => Kind::Cleared(proto::filter::Cleared {
+                reader: Some(reader.spelling().to_vec()), except: set(except), residual: Some(filter(residual).into()),
+                except_count: Some(except.len() as u64),
+            }.into()),
             _ => return proto::Filter { kind: None },
         },
     };
@@ -439,6 +444,14 @@ fn decode_place_set_union(set: proto::filter::PlaceSetUnion) -> Result<Filter> {
     })
 }
 
+fn decode_cleared(cleared: proto::filter::Cleared) -> Result<Filter> {
+    let reader = Clearance::read(&required(cleared.reader, "a cleared selection's reader")?)
+        .ok_or_else(|| invalid("A cleared selection's reader is no label"))?;
+    let except = set_of(listed(cleared.except_count, cleared.except, "a cleared selection's other places")?, "a cleared selection's other places")?;
+    let residual = residual_of(cleared.residual)?.ok_or_else(|| invalid("A cleared selection has a residual filter"))?;
+    Ok(Filter::Cleared { reader, except, residual })
+}
+
 fn decode_compound_filter(kind: proto::filter::Kind) -> Result<Filter> {
     use proto::filter::Kind;
     let filters = |list: Vec<proto::Filter>| list.into_iter().map(filter_of).collect::<Result<Vec<_>>>();
@@ -452,6 +465,7 @@ fn decode_compound_filter(kind: proto::filter::Kind) -> Result<Filter> {
             Filter::PlaceSet { membership: indexed_membership_of(set)?, residual }
         }
         Kind::PlaceSetUnion(set) => decode_place_set_union(unboxed::<proto::filter::PlaceSetUnion>(set))?,
+        Kind::Cleared(cleared) => decode_cleared(unboxed::<proto::filter::Cleared>(cleared))?,
         _ => return Err(invalid("a filter's kind")),
     })
 }
@@ -1585,15 +1599,17 @@ fn encode_delete_write(written: &TableName, key: &[u8], valid: DeleteValidTime, 
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn encode_erase_write(
     written: &TableName, key: &[u8], permit: &[u8; 32], units: &BTreeSet<Vec<u8>>,
-    versions: &[VersionAt], ends_visible: bool, expiries: &BTreeSet<i64>,
+    versions: &[VersionAt], ends_visible: bool, expiries: &BTreeSet<i64>, spans: &BTreeSet<[u8; 32]>,
 ) -> proto::write::Erase {
     proto::write::Erase {
         table: Some(table(written)), key: Some(key.to_vec()), permit: Some(permit.to_vec()),
         units: set(units), versions: versions.iter().map(version_at).collect(), ends_visible: Some(ends_visible),
         expiries: expiries.iter().copied().collect(), units_count: Some(units.len() as u64),
         versions_count: Some(versions.len() as u64), expiries_count: Some(expiries.len() as u64),
+        spans: spans.iter().map(|span| span.to_vec()).collect(), spans_count: Some(spans.len() as u64),
     }
 }
 
@@ -1621,8 +1637,8 @@ pub(crate) fn write(write: &Write) -> proto::Write {
         Write::Drop(dropped) => Some(Kind::Drop(table(dropped))),
         Write::Put { table: written, row: version } => Some(Kind::Put(Put { table: Some(table(written)), row: Some(row(version)) })),
         Write::Delete { table: written, key, valid, units } => Some(Kind::Delete(encode_delete_write(written, key, *valid, units))),
-        Write::Erase { table: written, key, permit, units, versions, ends_visible, expiries } =>
-            Some(Kind::Erase(encode_erase_write(written, key, permit, units, versions, *ends_visible, expiries))),
+        Write::Erase { table: written, key, permit, units, versions, ends_visible, expiries, spans } =>
+            Some(Kind::Erase(encode_erase_write(written, key, permit, units, versions, *ends_visible, expiries, spans))),
         other => encode_meta_write(other),
     };
     proto::Write { kind }
@@ -1637,6 +1653,13 @@ fn removal_units(units: Vec<Vec<u8>>) -> Result<BTreeSet<Vec<u8>>> {
 fn ends_of(ends: Vec<i64>) -> Result<BTreeSet<i64>> {
     if !ends.is_sorted_by(|left, right| left < right) { return Err(invalid("A write's ended expiries are ascending and distinct")); }
     Ok(ends.into_iter().collect())
+}
+
+/// The digests of the spans that an erase names travel ascending and distinct.
+fn spans_of(spans: Vec<Vec<u8>>) -> Result<BTreeSet<[u8; 32]>> {
+    let spans = spans.into_iter().map(|span| array(span, "span digest")).collect::<Result<Vec<[u8; 32]>>>()?;
+    if !spans.is_sorted_by(|left, right| left < right) { return Err(invalid("An erase's spans are ascending and distinct")); }
+    Ok(spans.into_iter().collect())
 }
 
 fn decode_define_write(define: proto::write::Define) -> Result<Write> {
@@ -1673,6 +1696,7 @@ fn decode_erase_write(erase: proto::write::Erase) -> Result<Write> {
         versions: listed(erase.versions_count, erase.versions, "an erase's versions")?.into_iter().map(version_at_of).collect::<Result<_>>()?,
         ends_visible: required(erase.ends_visible, "an erase's visibility flag")?,
         expiries: ends_of(listed(erase.expiries_count, erase.expiries, "an erase's expiries")?)?,
+        spans: spans_of(listed(erase.spans_count, erase.spans, "an erase's spans")?)?,
     })
 }
 
@@ -1737,6 +1761,40 @@ mod tests {
         let encoded = [0x5a, 2, 0x0a, 0];
         let wire = proto::Mutation::decode(encoded.as_slice()).unwrap();
         assert_eq!(mutation_of(wire).unwrap_err().code, crate::errors::INVALID_FAMILY_RECORD);
+    }
+
+    #[test]
+    fn a_cleared_selection_keeps_its_reader_and_the_places_it_leaves_out_in_the_outcome() {
+        let selected = Filter::Cleared {
+            reader: Clearance::read(br#"["org",["team:a","team:b"]]"#).unwrap(), except: [b"[]".to_vec(), br#"["org"]"#.to_vec()].into(),
+            residual: Box::new(Filter::Compare { column: Column::Field("_span".into()), op: Compare::Eq, value: Value::Binary(b"holder".to_vec()) }),
+        };
+        let encoded = filter(&selected);
+        assert_eq!(filter_of(encoded.clone()).unwrap(), selected);
+        let Some(proto::filter::Kind::Cleared(cleared)) = encoded.kind else { unreachable!() };
+        let cleared = unboxed::<proto::filter::Cleared>(cleared);
+        for lost in [
+            proto::filter::Cleared { reader: None, ..cleared.clone() },
+            proto::filter::Cleared { reader: Some(b"no label".to_vec()), ..cleared.clone() },
+            proto::filter::Cleared { except: vec![b"[]".to_vec()], ..cleared.clone() },
+            proto::filter::Cleared { residual: None, ..cleared.clone() },
+        ] {
+            assert!(decode_cleared(lost).is_err());
+        }
+    }
+
+    #[test]
+    fn an_erase_keeps_the_spans_that_go_and_refuses_a_lost_one() {
+        let erase = Write::Erase {
+            table: TableName::new("app", "grants").unwrap(), key: b"k".to_vec(), permit: [1; 32], units: BTreeSet::new(), versions: Vec::new(),
+            ends_visible: false, expiries: BTreeSet::new(), spans: [[1; 32], [2; 32]].into(),
+        };
+        let encoded = write(&erase);
+        assert_eq!(write_of(encoded.clone()).unwrap(), erase);
+        let Some(proto::write::Kind::Erase(wire)) = encoded.kind else { unreachable!() };
+        let without = |spans: Vec<Vec<u8>>, spans_count| decode_erase_write(proto::write::Erase { spans, spans_count, ..wire.clone() });
+        assert!(without(vec![vec![1; 32]], Some(2)).is_err() && without(Vec::new(), None).is_err());
+        assert!(without(vec![vec![2; 32], vec![1; 32]], Some(2)).is_err() && without(vec![vec![1; 31]], Some(1)).is_err());
     }
 
     #[test]

@@ -149,7 +149,7 @@ fn visible_points(view: &View<'_>, defined: &Defined, table: &TableRef, keys: BT
     Ok(rows)
 }
 
-/// The visible versions an `absent` guard may match ([`GuardSeek`]): the rows the required unit's entries name at its
+/// The visible versions an `absent` guard may match ([`GuardSeek`]): the rows the entries of the required unit or span name at its
 /// places, the rows the expiry index names where its filter bounds `_expires` above, and each selected place's own key
 /// range, or the whole table for every place, otherwise.
 pub(super) fn sought_rows(view: &View<'_>, defined: &Defined, predicate: &Predicate) -> Result<Vec<typed::Row>> {
@@ -158,7 +158,7 @@ pub(super) fn sought_rows(view: &View<'_>, defined: &Defined, predicate: &Predic
     let rows = match GuardSeek::of(predicate, view.meta().visibility(&table)) {
         GuardSeek::Units(unit) => {
             let mut keys = BTreeSet::new();
-            for (entry, _) in seeks(view, &Index::Units.of(&def.table), [index::unit_entries(&unit)])?.into_iter().flatten() {
+            for (entry, _) in seeks(view, &Index::Units.of(&def.table), [index::digest_entries(&unit)])?.into_iter().flatten() {
                 let key = index::unit_row(entry).ok_or_else(invalid_record)?;
                 let (place, _) = rtdb_value::place::split_key(&key).ok_or_else(invalid_record)?;
                 if predicate.admits_place(place) { keys.insert(key); }
@@ -253,7 +253,7 @@ pub(super) fn definition_at_or_before(view: &View<'_>, table: &TableRef, through
 pub(super) fn staged_absence_rows(
     view: &View<'_>, defined: &Defined, predicate: &Predicate, prefix: Option<&(u64, [u8; 32])>,
 ) -> Result<Vec<typed::Row>> {
-    let Some(&(through, mask)) = prefix else { return sought_rows(view, defined, predicate); };
+    let Some(&(through, mask)) = prefix.filter(|_| !predicate.is_cleared()) else { return sought_rows(view, defined, predicate); };
     let table = predicate.table.table_ref();
     if !rows_step::absence_prefix(
         through, view.cut.basis.position(), prefix_eligible(view, defined),

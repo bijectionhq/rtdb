@@ -897,6 +897,13 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- feat(typed,tx,typed-memory)!: a read and its guards over the places that flow to a reader's label, sought by a posted span (2026-12-27, by reading). Nothing was compiled, tested or proved.
+  Owes `cargo test --locked` of `rtdb-value`, `rtdb-typed`, `rtdb-tx`, `rtdb-fold-persisted`, `rtdb-typed-memory`, `rtdb-adapter-api`, `rtdb-database` and `rtdb-embedded`. New: the module `memory::tests::cleared_places`, `a_put_posts_the_span_of_its_row_and_a_conjunct_that_requires_one_seeks_it`, `a_cleared_selection_takes_the_places_that_flow_to_its_reader_but_those_it_leaves_out`, `a_span_is_the_one_system_column_that_a_table_declares`, and those of `value/src/place/clearance.rs`.
+  Owes `lake build RTDB.Read.ClearedPlaces` in `verification/rtdb`, the Verus areas `filter_meaning`, `id_bounds`, `filter_shape`, `filter_needs`, `decision_support` and `change_reach`, and `python3 verification/rtdb/shell_gate.py --logkeeper-root verification/rtdb/.lake/packages/logkeeper` with `--selftest`. Patterns of eight shell rules changed with the code and were compared with it as text only.
+  `census-classified.tsv`, `inventory.tsv` and `tools/crate-graph/persisted-names.json` were edited by hand, and have to be generated again.
+  Stored bytes and the wire change without a migration: `Write.Erase` holds the digests of the spans that go, and `Filter` has the kind `Cleared`.
+  `dev/check-static.sh` was not run before the push, because the owner's order for this work forbids lint and gates.
+  Open: `Clearance` is tested and not proved. The budget of a cleared read is charged for the entries at hidden places, so enough hidden rows of one span can end a read. On a table with a scope tag column the `Absent` guard of a cleared selection judges every place of the table.
 - **refactor(log)!: the Logkeeper pin moves from `de93a3bf8c` to `9f4bdafff4` with every boundary change of RTDB (2026-12-27, by reading).** Nothing was compiled, tested or proved. No Rust, Go, Lean or Verus tool ran.
   Checks that ran are Python over text: `dev/check-logkeeper-pin.py` passed. `tools/crate-graph/check.py --landing` failed with the same lines as on `origin/main` before it. The shell rules, the dependency rules against the new Logkeeper source and their planted errors were compared as text and fail nowhere that they did not fail before. `dev/check-s3e-boundary.py` fails on `PlacedHead` in `adapter-server/src/verbs/directory.rs`, which this change does not touch.
   Both lock files were edited by hand: the revision, `logkeeper-proto` gone from `rtdb-net` and `keyhome` gone from `rtdb-embedded`. Run `cargo metadata --locked` in the root and in `bench` first.

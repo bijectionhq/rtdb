@@ -8,6 +8,9 @@ mod key;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod place_step;
 
+mod clearance;
+
+pub use clearance::Clearance;
 pub use key::{row_key_into, split_key};
 #[cfg(verus_keep_ghost)]
 pub use key::{is_at, row_key_spec};

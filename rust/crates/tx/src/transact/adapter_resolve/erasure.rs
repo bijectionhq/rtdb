@@ -19,7 +19,7 @@ use crate::{transact::left_counts::LeftCounts, typed::derive::RowHistories};
 pub(super) struct UnitVersions {
     pub versions: Vec<UnitVersion>,
     pub beyond: BTreeMap<(TableName, Vec<u8>), usize>,
-    /// The ends of each row.
+    /// The ends and the spans of each row.
     pub ends: BTreeMap<(TableName, Vec<u8>), RowEnds>,
 }
 
@@ -286,8 +286,9 @@ fn fill_part(view: &View<'_>, rows: &[PostedRow<'_>], sought: &Sought, budget: u
         for ((name, key, found), carriers) in read {
             bytes = bytes.saturating_add(carriers.read);
             if carriers.versions.is_empty() { continue; }
-            let Some((named, postings, whole)) = left.take(key.len(), carriers, found) else { return Ok((part, true)) };
+            let Some((named, mut postings, whole)) = left.take(key.len(), carriers, found) else { return Ok((part, true)) };
             let expiries = carriers.ends.taken(named.iter().copied(), []);
+            postings.extend(carriers.ends.spans.taken(named.iter().copied(), []));
             part.insert(((*name).clone(), key.clone()), (named, postings, expiries));
             if !whole { return Ok((part, true)); }
         }
@@ -385,13 +386,15 @@ fn carriers(
     Ok(())
 }
 
-/// The ends that the versions of one row hold.
+/// The ends and the spans that the versions of one row hold.
 fn held_ends(events: &[Cow<'_, StoredEvent>]) -> RowEnds {
     let mut ends = RowEnds::default();
     for event in events {
-        if let StoredOperation::Put(stored) = &event.operation && let Ok(Some(at)) = rtdb_fold_persisted::typed_cell::end_of(stored) {
+        let StoredOperation::Put(stored) = &event.operation else { continue };
+        if let Ok(Some(at)) = rtdb_fold_persisted::typed_cell::end_of(stored) {
             ends.held.push(Ending { name: version_at(event).into(), at });
         }
+        if let Some(span) = rtdb_fold_persisted::typed_cell::span_of(stored) { ends.spans.held.push((version_at(event), span)); }
     }
     ends
 }
