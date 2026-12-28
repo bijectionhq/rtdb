@@ -21,12 +21,62 @@ pub open spec fn stored(recorded: Option<i64>) -> i64 {
 
 }
 
-/// Whether a read must show that its cut was not undone. A read over a suffix, or at the head itself, stands on what the head holds.
+/// What remains to check once the history floor admits the read.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum PrefixCheck {
+    AtHead,
+    CheckUndo,
+    RefuseSuffix,
+}
+
+/// Only a durable read can select a prefix other than the root of a staged suffix.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> !layered && !at_head,
+    ensures
+        out is AtHead <==> at_head,
+        out is CheckUndo <==> !at_head && !layered,
+        out is RefuseSuffix <==> !at_head && layered,
 ))]
-pub(super) fn owes_undone_check(layered: bool, at_head: bool) -> bool {
-    !layered && !at_head
+pub(super) fn prefix_check(layered: bool, at_head: bool) -> PrefixCheck {
+    if at_head {
+        PrefixCheck::AtHead
+    } else if layered {
+        PrefixCheck::RefuseSuffix
+    } else {
+        PrefixCheck::CheckUndo
+    }
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum RowPrefix<T> {
+    Whole,
+    Capped { position: u64, time: Option<T> },
+}
+
+/// A historical version always bounds the rows, even if its data has no recorded time.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Whole <==> selected >= head,
+        out matches RowPrefix::Capped { position, time } ==> position == selected && time == recorded,
+))]
+pub(super) fn row_prefix<T>(selected: u64, head: u64, recorded: Option<T>) -> RowPrefix<T> {
+    if selected < head {
+        RowPrefix::Capped { position: selected, time: recorded }
+    } else {
+        RowPrefix::Whole
+    }
+}
+
+/// A staged read takes declarations and drops from the suffix, even though its durable cut stays at the root.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        staged is None ==> out == selected,
+        staged matches Some(top) ==> out == top,
+))]
+pub(super) fn label_version<T>(selected: T, staged: Option<T>) -> T {
+    match staged {
+        Some(top) => top,
+        None => selected,
+    }
 }
 
 /// The recorded time that a stored frontier holds. The least time stands for none.

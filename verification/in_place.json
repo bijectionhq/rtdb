@@ -36996,6 +36996,7 @@
         "rtdb_fold_persisted::persisted::visible::start::defined": "rust/crates/fold-persisted/src/persisted/visible/start.rs",
         "rtdb_fold_persisted::persisted::visible::start::start_probe": "rust/crates/fold-persisted/src/persisted/visible/start.rs",
         "rtdb_fold_persisted::persisted::visible::start::undecided": "rust/crates/fold-persisted/src/persisted/visible/start.rs",
+        "rtdb_fold_persisted::read::capture::capture_step::tighter_cap": "rust/crates/fold-persisted/src/read/capture/capture_step.rs",
         "rtdb_fold_persisted::read::capture::capture_step::capped_cut": "rust/crates/fold-persisted/src/read/capture/capture_step.rs",
         "rtdb_fold_persisted::read::capture::capture_step::earlier": "rust/crates/fold-persisted/src/read/capture/capture_step.rs",
         "rtdb_fold_persisted::read::capture::capture_step::has_log": "rust/crates/fold-persisted/src/read/capture/capture_step.rs",
@@ -37012,7 +37013,9 @@
         "rtdb_fold_persisted::read::read_step::floor_raised": "rust/crates/fold-persisted/src/read/read_step.rs",
         "rtdb_fold_persisted::read::read_step::frontier_time": "rust/crates/fold-persisted/src/read/read_step.rs",
         "rtdb_fold_persisted::read::read_step::none_left": "rust/crates/fold-persisted/src/read/read_step.rs",
-        "rtdb_fold_persisted::read::read_step::owes_undone_check": "rust/crates/fold-persisted/src/read/read_step.rs",
+        "rtdb_fold_persisted::read::read_step::prefix_check": "rust/crates/fold-persisted/src/read/read_step.rs",
+        "rtdb_fold_persisted::read::read_step::row_prefix": "rust/crates/fold-persisted/src/read/read_step.rs",
+        "rtdb_fold_persisted::read::read_step::label_version": "rust/crates/fold-persisted/src/read/read_step.rs",
         "rtdb_fold_persisted::read::read_step::recorded_time": "rust/crates/fold-persisted/src/read/read_step.rs",
         "rtdb_fold_persisted::read::read_w50_step::outside_cut": "rust/crates/fold-persisted/src/read_w50_step.rs",
         "rtdb_fold_persisted::router_rows::router_rows_step::activation_of": "rust/crates/fold-persisted/src/router_rows/router_rows_step.rs",
@@ -40344,11 +40347,29 @@
           "find": "    left == 0",
           "replace": "    left <= 1"
         },
-        "w16_c03_read_owes_undone_check": {
-          "function": "rtdb_fold_persisted::read::read_step::owes_undone_check",
+        "w16_c03_read_prefix_check": {
+          "function": "rtdb_fold_persisted::read::read_step::prefix_check",
           "file": "rust/crates/fold-persisted/src/read/read_step.rs",
-          "find": "    !layered && !at_head",
-          "replace": "    !at_head"
+          "find": "} else if layered {",
+          "replace": "} else if !layered {"
+        },
+        "w16_c03_read_row_prefix": {
+          "function": "rtdb_fold_persisted::read::read_step::row_prefix",
+          "file": "rust/crates/fold-persisted/src/read/read_step.rs",
+          "find": "if selected < head {",
+          "replace": "if selected <= head {"
+        },
+        "w16_c03_read_row_prefix_above": {
+          "function": "rtdb_fold_persisted::read::read_step::row_prefix",
+          "file": "rust/crates/fold-persisted/src/read/read_step.rs",
+          "find": "if selected < head {",
+          "replace": "if selected != head {"
+        },
+        "w16_c03_read_label_version": {
+          "function": "rtdb_fold_persisted::read::read_step::label_version",
+          "file": "rust/crates/fold-persisted/src/read/read_step.rs",
+          "find": "Some(top) => top,",
+          "replace": "Some(_) => selected,"
         },
         "w16_c03_read_recorded_time": {
           "function": "rtdb_fold_persisted::read::read_step::recorded_time",
@@ -40499,6 +40520,12 @@
           "file": "rust/crates/fold-persisted/src/persisted/read_set/feed_step.rs",
           "find": "        None => false,\n",
           "replace": "        None => true,\n"
+        },
+        "w17_c03_capture_tighter_cap": {
+          "function": "rtdb_fold_persisted::read::capture::capture_step::tighter_cap",
+          "file": "rust/crates/fold-persisted/src/read/capture/capture_step.rs",
+          "find": "if limit < time => Some(limit),",
+          "replace": "if limit <= time => Some(limit),"
         },
         "w17_c03_capture_capped_cut": {
           "function": "rtdb_fold_persisted::read::capture::capture_step::capped_cut",

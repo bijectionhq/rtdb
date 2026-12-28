@@ -30,7 +30,9 @@
     "proof::net_step::client_checks": "rust/crates/net/src/net_step.rs",
     "proof::laws::configured_clients_keep_checks": "verification/verus/w16_c03_steps/laws.rs",
     "proof::net_step::peer_leaf": "rust/crates/net/src/net_step.rs",
-    "proof::read_step::owes_undone_check": "rust/crates/fold-persisted/src/read/read_step.rs",
+    "proof::read_step::prefix_check": "rust/crates/fold-persisted/src/read/read_step.rs",
+    "proof::read_step::row_prefix": "rust/crates/fold-persisted/src/read/read_step.rs",
+    "proof::read_step::label_version": "rust/crates/fold-persisted/src/read/read_step.rs",
     "proof::read_step::recorded_time": "rust/crates/fold-persisted/src/read/read_step.rs",
     "proof::read_step::frontier_time": "rust/crates/fold-persisted/src/read/read_step.rs",
     "proof::read_step::none_left": "rust/crates/fold-persisted/src/read/read_step.rs",
@@ -325,19 +327,70 @@
         }
       ]
     },
-    "w16_c03_read_owes_undone_check": {
-      "defect": "A read over a suffix is refused for a cut that its own base undid.",
+    "w16_c03_read_prefix_check": {
+      "defect": "A historical read skips its undo check and a suffix can stand on a different root cut.",
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/read/read_step.rs",
-          "find": "    !layered && !at_head",
-          "replace": "    !at_head"
+          "find": "} else if layered {",
+          "replace": "} else if !layered {"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/fold-persisted/src/read/read_step.rs",
-          "function": "owes_undone_check",
+          "function": "prefix_check",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c03_read_row_prefix": {
+      "defect": "An exact head read installs a redundant position and time cap.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/read/read_step.rs",
+          "find": "if selected < head {",
+          "replace": "if selected <= head {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/read/read_step.rs",
+          "function": "row_prefix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c03_read_row_prefix_above": {
+      "defect": "A cut beyond the row fold is capped as if it were historical.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/read/read_step.rs",
+          "find": "if selected < head {",
+          "replace": "if selected != head {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/read/read_step.rs",
+          "function": "row_prefix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c03_read_label_version": {
+      "defect": "A staged read takes declarations and drops from its older durable cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/read/read_step.rs",
+          "find": "Some(top) => top,",
+          "replace": "Some(_) => selected,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/read/read_step.rs",
+          "function": "label_version",
           "category": "postcondition not satisfied"
         }
       ]

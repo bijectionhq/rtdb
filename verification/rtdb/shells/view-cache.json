@@ -291,7 +291,7 @@
         "rust/crates/fold-persisted/src/read/capture.rs"
       ],
       "require": {
-        "statement residency retains a typed read at the captured cut": "fn statement_cap\\(read: Read, admitted: &AdmittedCut\\) -> Result<Read> \\{\\s*if let \\(Some\\(cap\\), Some\\(time\\)\\) = \\(admitted\\.cap\\(\\), admitted\\.cut\\(\\)\\.recorded_time\\)\\s*&& cap < time\\s*\\{\\s*return read\\.with_system_time_cap\\(Some\\(cap\\)\\);\\s*\\}\\s*Ok\\(read\\)\\s*\\}"
+        "statement residency retains a typed read at the captured cut": "fn statement_cap\\(read: Read, admitted: &AdmittedCut\\) -> Result<Read> \\{\\s*let cap = admitted\\.cap\\(\\)\\.map\\(\\|limit\\| limit\\.0\\);\\s*let recorded = admitted\\.cut\\(\\)\\.recorded_time\\.map\\(\\|time\\| time\\.0\\);\\s*match capture_step::tighter_cap\\(cap, recorded\\) \\{\\s*Some\\(limit\\) => read\\.with_system_time_cap\\(Some\\(Timestamp\\(limit\\)\\)\\),\\s*None => Ok\\(read\\),\\s*\\}\\s*\\}"
       }
     },
     {

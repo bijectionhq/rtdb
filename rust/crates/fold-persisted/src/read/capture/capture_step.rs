@@ -84,6 +84,19 @@ pub(super) fn capped_cut(cap: Option<i64>, seen: i64) -> i64 {
     }
 }
 
+/// A statement installs a new cap only when it strictly lowers a recorded time.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> (cap matches Some(limit) && recorded matches Some(time) && limit < time),
+        out is Some ==> out == cap,
+))]
+pub(super) fn tighter_cap(cap: Option<i64>, recorded: Option<i64>) -> Option<i64> {
+    match (cap, recorded) {
+        (Some(limit), Some(time)) if limit < time => Some(limit),
+        _ => None,
+    }
+}
+
 /// Whether the log behind a read holds a record, at its cut or at its head.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> cut == 0 && head == 0))]
 fn has_log(cut: u64, head: u64) -> bool {

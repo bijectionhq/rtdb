@@ -16845,7 +16845,6 @@ rust/crates/fold-persisted/src/persisted/visible/believed.rs	told	shell	names th
 rust/crates/fold-persisted/src/persisted/visible/believed.rs	wanted	shell	above_erased, standing and count_new decide over the sorted headers
 rust/crates/fold-persisted/src/read.rs	admitted_text_epochs	shell	checks masks and selects epochs matching visibility at the requested version
 rust/crates/fold-persisted/src/read.rs	answered_by	shell	gives back what `read_order_time` answers for its own arguments and fields
-rust/crates/fold-persisted/src/read.rs	at	shell	caps the rows of a cut below the head at its version and its recorded time
 rust/crates/fold-persisted/src/read.rs	check_erasure_pending	shell	asks the masks and may_hold_erased for each table that was erased after the cut
 rust/crates/fold-persisted/src/read.rs	check_opened	shell	refuses a table that none_left finds without its files
 rust/crates/fold-persisted/src/read.rs	check_read_floor	shell	refuses the cut that has_passed names, then asks for the version floor
@@ -16864,8 +16863,8 @@ rust/crates/fold-persisted/src/read.rs	named_erase_after_cut	shell	applies outsi
 rust/crates/fold-persisted/src/read.rs	open	shell	checks the pending erases, makes the tables resident and reads
 rust/crates/fold-persisted/src/read.rs	over_bare_snapshot	shell	builds an empty head around a snapshot made by hand; floor_raised decides whether it has a clock
 rust/crates/fold-persisted/src/read.rs	published_text_statistics_at_clock	shell	selects the admitted epochs for the requested labels, terms, clock and partition limit
-rust/crates/fold-persisted/src/read.rs	read	shell	orders the floor, undone and suffix checks; has_passed and owes_undone_check decide
-rust/crates/fold-persisted/src/read.rs	read_prefix	shell	caps the snapshot of the head at the cut and layers the suffix; frontier_time gives the time of its drops
+rust/crates/fold-persisted/src/read.rs	read	shell	Checks the floor, then follows prefix_check to admit the head, check undo history or refuse the suffix.
+rust/crates/fold-persisted/src/read.rs	read_prefix	shell	Applies the bounds from row_prefix or stages the suffix and passes label_version to both declarations and drops.
 rust/crates/fold-persisted/src/read.rs	require_floor	shell	gives each answer of floor_held its refusal; open callees: floor_held (this file)
 rust/crates/fold-persisted/src/read.rs	require_retained_cut	shell	gives the refusal of check_read_floor the code and the cut that evidence needs
 rust/crates/fold-persisted/src/read.rs	row_fold	shell	hands on the time that recorded_time gives for the stored frontier
@@ -16896,7 +16895,7 @@ rust/crates/fold-persisted/src/read/capture.rs	owner	shell	gives back the shard 
 rust/crates/fold-persisted/src/read/capture.rs	records_transaction	shell	gives back what `snapshot`, `records_transaction` answer for its own arguments and fields
 rust/crates/fold-persisted/src/read/capture.rs	require_pinned	shell	asks the held owner of the pin, and refuses a partial read that has no owner
 rust/crates/fold-persisted/src/read/capture.rs	row_iids	shell	2 functions of this name, each: gives back what `row_iids` of the snapshot answers, or the ids of the table at home where it refuses
-rust/crates/fold-persisted/src/read/capture.rs	statement_cap	shell	sets the cap on a read whose cut is later than the cap
+rust/crates/fold-persisted/src/read/capture.rs	statement_cap	shell	Installs only the time returned by tighter_cap and otherwise returns the admitted read unchanged.
 rust/crates/fold-persisted/src/read/capture.rs	tables	shell	gives back what `snapshot`, `tables` answer for its own arguments and fields
 rust/crates/fold-persisted/src/read/capture.rs	temporal_basis_for	shell	builds the basis at the time that `latest_seen` answers, or at genesis without a cut
 rust/crates/fold-persisted/src/read/capture.rs	temporal_basis_for_read	shell	reads the times of a read and builds the basis that `times_from` and `capped_cut` name

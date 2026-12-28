@@ -321,12 +321,12 @@ impl rtdb_fold_core::erasure::EraseBasis for AdmittedCut {
 
 /// A selector's explicit cap may lower the recorded data time of the selected prefix.
 fn statement_cap(read: Read, admitted: &AdmittedCut) -> Result<Read> {
-    if let (Some(cap), Some(time)) = (admitted.cap(), admitted.cut().recorded_time)
-        && cap < time
-    {
-        return read.with_system_time_cap(Some(cap));
+    let cap = admitted.cap().map(|limit| limit.0);
+    let recorded = admitted.cut().recorded_time.map(|time| time.0);
+    match capture_step::tighter_cap(cap, recorded) {
+        Some(limit) => read.with_system_time_cap(Some(Timestamp(limit))),
+        None => Ok(read),
     }
-    Ok(read)
 }
 
 /// A filtered Home read and its buffer pool. Its durable cut can precede its private writes.
@@ -679,6 +679,17 @@ mod tests {
             assert_eq!(cut.order_time().map(OrderTime::timestamp), Some(Timestamp(order)));
         }
         Ok(())
+    }
+
+    #[test]
+    fn statement_caps_only_lower_recorded_times() {
+        use capture_step::tighter_cap;
+
+        assert_eq!(tighter_cap(None, Some(10)), None);
+        assert_eq!(tighter_cap(Some(9), None), None);
+        assert_eq!(tighter_cap(Some(9), Some(10)), Some(9));
+        assert_eq!(tighter_cap(Some(10), Some(10)), None);
+        assert_eq!(tighter_cap(Some(11), Some(10)), None);
     }
 
     #[tokio::test]

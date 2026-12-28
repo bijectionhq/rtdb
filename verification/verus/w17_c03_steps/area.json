@@ -33,6 +33,7 @@
     "proof::capture_step::later": "rust/crates/fold-persisted/src/read/capture/capture_step.rs",
     "proof::capture_step::earlier": "rust/crates/fold-persisted/src/read/capture/capture_step.rs",
     "proof::capture_step::latest_seen": "rust/crates/fold-persisted/src/read/capture/capture_step.rs",
+    "proof::capture_step::tighter_cap": "rust/crates/fold-persisted/src/read/capture/capture_step.rs",
     "proof::capture_step::capped_cut": "rust/crates/fold-persisted/src/read/capture/capture_step.rs",
     "proof::capture_step::has_log": "rust/crates/fold-persisted/src/read/capture/capture_step.rs",
     "proof::capture_step::times_from": "rust/crates/fold-persisted/src/read/capture/capture_step.rs",
@@ -383,6 +384,23 @@
         {
           "file": "rust/crates/fold-persisted/src/read/capture/capture_step.rs",
           "function": "latest_seen",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c03_capture_tighter_cap": {
+      "defect": "A statement installs a redundant time cap at its recorded time.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/read/capture/capture_step.rs",
+          "find": "if limit < time => Some(limit),",
+          "replace": "if limit <= time => Some(limit),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/read/capture/capture_step.rs",
+          "function": "tighter_cap",
           "category": "postcondition not satisfied"
         }
       ]

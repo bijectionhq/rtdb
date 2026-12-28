@@ -30,7 +30,7 @@ pub use capture::{AdmittedCut, CapturePins, DatabaseCapture, HeldOwner, OwnerPin
 
 use std::{collections::BTreeMap, ops::Deref, sync::Arc};
 
-use read_step as step;
+use read_step::{self as step, PrefixCheck, RowPrefix};
 
 use {rtdb_value::{coord::{Cut, TimedCut, Version}, error::{Anomaly, Result}, id::TableRef, order_time::OrderTime, timestamp::Timestamp}, rtdb_domain::cut_selection::FloorHeld};
 
@@ -97,34 +97,18 @@ fn session_floor(head: &HeadState, cut: ReadCut, floor: Cut) -> FloorHeld<Anomal
     head.meta.floor_held(cut.basis.position(), cut.basis.position(), floor.position())
 }
 
-/// The row prefix made visible by a selected log cut.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum RowPrefix {
-    Whole,
-    Capped { position: Version, time: Option<Timestamp> },
-}
-
-impl RowPrefix {
-    fn at(head: &HeadState, cut: ReadCut) -> Self {
-        if cut.basis.version() >= head.meta.head().basis.version() {
-            Self::Whole
-        } else {
-            Self::Capped { position: cut.basis.version(), time: cut.recorded_time }
-        }
-    }
-}
-
 /// Reads `root`, and `suffix` above it, at `cut`.
 /// A read over a suffix reads at its top, so `cut` is then the root's head.
 /// Its cut and order time are the root's: the suffix is not durable yet, and can be withdrawn.
 pub fn read(root: &HeadState, suffix: Option<Suffix<'_>>, cut: TimedCut) -> Result<Read> {
     let selected = ReadCut::row_fold(root, cut);
     check_read_floor(root, selected)?;
-    if step::owes_undone_check(suffix.is_some(), cut == root.cut()) {
-        root.meta.check_not_undone(cut.basis.position())?;
-    }
-    if suffix.is_some() && cut != root.cut() {
-        return Err(Anomaly::from_code(crate::errors::SUFFIX_CUT, "A read over a suffix reads at the top of its root"));
+    match step::prefix_check(suffix.is_some(), cut == root.cut()) {
+        PrefixCheck::AtHead => {}
+        PrefixCheck::CheckUndo => root.meta.check_not_undone(cut.basis.position())?,
+        PrefixCheck::RefuseSuffix => {
+            return Err(Anomaly::from_code(crate::errors::SUFFIX_CUT, "A read over a suffix reads at the top of its root"));
+        }
     }
     read_prefix(root, suffix, selected)
 }
@@ -133,13 +117,12 @@ fn read_prefix(root: &HeadState, suffix: Option<Suffix<'_>>, cut: ReadCut) -> Re
     let snapshot = root.snapshot().clone().with_read_floor(root.catalog().fold().read_floor());
     partition_share::require_single_log_meta(&root.meta)?;
     root.meta.require_database_id(cut.basis)?;
-    let reads_suffix = suffix.is_some();
     let (snapshot, meta) = match suffix {
         None => {
-            let snapshot = match RowPrefix::at(root, cut) {
+            let snapshot = match step::row_prefix(cut.basis.position(), root.meta.head().basis.position(), cut.recorded_time) {
                 RowPrefix::Whole => snapshot,
                 RowPrefix::Capped { position, time } => {
-                    let snapshot = snapshot.with_position_cap(position);
+                    let snapshot = snapshot.with_position_cap(Version(position));
                     match time {
                         Some(time) => snapshot.with_system_time_cap(Some(time))?,
                         None => snapshot,
@@ -153,7 +136,7 @@ fn read_prefix(root: &HeadState, suffix: Option<Suffix<'_>>, cut: ReadCut) -> Re
             (snapshot.with_staged(suffix.writes)?, Arc::clone(suffix.meta))
         }
     };
-    let label_version = if reads_suffix { meta.head().basis.version() } else { cut.basis.version() };
+    let label_version = step::label_version(cut.basis.version(), suffix.map(|_| meta.head().basis.version()));
     let label_columns = label_columns_at(&meta, label_version);
     let snapshot = snapshot.with_label_columns(label_columns).with_expiry_floor(cut.order_time().map(OrderTime::timestamp));
     let snapshot = snapshot.with_drops(drops_at(&meta, label_version, Timestamp(step::frontier_time(cut.recorded_time.map(|time| time.0)))));
@@ -494,6 +477,19 @@ mod tests {
     }
 
     fn docs() -> TableRef { TableRef::new("public", "docs") }
+
+    #[test]
+    fn only_a_durable_read_can_revisit_a_prefix_below_the_head() {
+        assert!(matches!(step::prefix_check(false, true), PrefixCheck::AtHead));
+        assert!(matches!(step::prefix_check(true, true), PrefixCheck::AtHead));
+        assert!(matches!(step::prefix_check(false, false), PrefixCheck::CheckUndo));
+        assert!(matches!(step::prefix_check(true, false), PrefixCheck::RefuseSuffix));
+        assert!(matches!(step::row_prefix(4, 5, None::<Timestamp>), RowPrefix::Capped { position: 4, time: None }));
+        assert!(matches!(step::row_prefix(5, 5, Some(Timestamp(10))), RowPrefix::Whole));
+        assert!(matches!(step::row_prefix(6, 5, Some(Timestamp(10))), RowPrefix::Whole));
+        assert_eq!(step::label_version(Version(4), None), Version(4));
+        assert_eq!(step::label_version(Version(4), Some(Version(6))), Version(6));
+    }
 
     #[test]
     fn empty_and_populated_transaction_reads_preserve_the_base_observation() -> Result<()> {
