@@ -63,6 +63,13 @@
     "theorem": "link_recorded_refusal_spec"
   },
   {
+    "name": "progress_allows_an_uncertain_exception",
+    "file": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
+    "find": "Some(at) => definite && recorded_refusal_spec(at, cut, ended, withdrawn),",
+    "replace": "Some(at) => recorded_refusal_spec(at, cut, ended, withdrawn),",
+    "theorem": "link_refusal_follows_spec"
+  },
+  {
     "name": "status_drops_post_decision_evidence",
     "file": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
     "find": "requires_status_evidence_spec(position: Option<u64>) -> bool {\n    match position { Some(_) => true, None => false }",

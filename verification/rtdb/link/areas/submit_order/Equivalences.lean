@@ -85,6 +85,11 @@ theorem link_recorded_refusal_spec (decided : Nat) (cut : Option Nat) (ended wit
     recorded_refusal_spec decided cut ended withdrawn ↔ recordedRefusal decided cut ended withdrawn := by
   simp [recorded_refusal_spec, recordedRefusal, recordedAt, exceptionalRefusal, or_assoc]
 
+theorem link_refusal_follows_spec (announced cut : Option Nat) (definite ended withdrawn : Bool) :
+    refusal_follows_spec announced cut definite ended withdrawn ↔
+      refusalFollows announced cut definite ended withdrawn := by
+  cases announced <;> simp [refusal_follows_spec, refusalFollows, link_recorded_refusal_spec]
+
 theorem link_requires_status_evidence_spec (position : Option Nat) :
     requires_status_evidence_spec position ↔ requiresStatusEvidence position := by
   cases position <;> simp [requires_status_evidence_spec, requiresStatusEvidence]
@@ -106,6 +111,7 @@ theorem link_recorded_cut_spec (localDb : Bool) (atPos : Nat) (timed definite bo
 #print axioms link_recorded_cut_spec
 #print axioms link_progress_decision_spec
 #print axioms link_terminal_consistent_spec
+#print axioms link_refusal_follows_spec
 #print axioms Submission.after_progress
 #print axioms Submission.excluded_has_local_final_decision
 

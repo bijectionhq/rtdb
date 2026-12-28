@@ -117,6 +117,11 @@ def exceptionalRefusal (ended withdrawn : Bool) : Prop := ended = true ∨ withd
 def recordedRefusal (decided : Nat) (cut : Option Nat) (ended withdrawn : Bool) : Prop :=
   recordedAt decided cut ∨ exceptionalRefusal ended withdrawn
 
+def refusalFollows (announced cut : Option Nat) (definite ended withdrawn : Bool) : Prop :=
+  match announced with
+  | none => True
+  | some position => definite = true ∧ recordedRefusal position cut ended withdrawn
+
 def requiresStatusEvidence (position : Option Nat) : Prop := position ≠ none
 
 def singleReply (extra : Bool) : Prop := extra = false
@@ -124,7 +129,7 @@ def singleReply (extra : Bool) : Prop := extra = false
 inductive Terminal where
   | applied (cut : Option Nat)
   | validated
-  | refused (cut : Option Nat) (ended withdrawn : Bool)
+  | refused (cut : Option Nat) (definite ended withdrawn : Bool)
 
 /-- Applied, ErasedLate and AnswerErased all project their applied cut.
 An authenticated status refusal follows the separate rule below. -/
@@ -133,10 +138,7 @@ def acceptsTerminal (decided : Option Nat) (reply : Terminal) (extra : Bool) : P
     match reply with
     | .applied cut => terminalCut decided cut
     | .validated => canValidate decided
-    | .refused cut ended withdrawn =>
-      match decided with
-      | none => True
-      | some position => recordedRefusal position cut ended withdrawn
+    | .refused cut definite ended withdrawn => refusalFollows decided cut definite ended withdrawn
 
 theorem announced {previous floor : Option Nat} {hasRefusalFields : Bool} {position generation noted : Nat}
     {basis : Option (Bool × Nat)}
@@ -158,7 +160,8 @@ theorem after_progress {previous floor : Option Nat} {hasRefusalFields extra : B
       (match reply with
        | .applied cut => cut = some position
        | .validated => False
-       | .refused cut ended withdrawn => cut = some position ∨ ended = true ∨ withdrawn = true) := by
+       | .refused cut definite ended withdrawn =>
+         definite = true ∧ (cut = some position ∨ ended = true ∨ withdrawn = true)) := by
   obtain ⟨_, _, advances, _, rfl⟩ := announced accepted
   refine ⟨terminal.1, advances, ?_⟩
   cases reply with
@@ -179,8 +182,12 @@ theorem control_replayed_generation :
     progressDecision none false 8 (some 7) 3 (some (false, 3)) = none := by decide
 
 theorem control_wrong_terminal :
-    ¬ acceptsTerminal (some 8) (.refused (some 7) false false) false := by
-  simp [acceptsTerminal, recordedRefusal, recordedAt, exceptionalRefusal]
+    ¬ acceptsTerminal (some 8) (.refused (some 7) true false false) false := by
+  simp [acceptsTerminal, singleReply, refusalFollows, recordedRefusal, recordedAt, exceptionalRefusal]
+
+theorem control_uncertain_exception (position : Nat) (cut : Option Nat) (ended withdrawn : Bool) :
+    ¬ acceptsTerminal (some position) (.refused cut false ended withdrawn) false := by
+  simp [acceptsTerminal, refusalFollows]
 
 /-- A recorded refusal needs a local timed position, a definite effect
 and the class, window and evidence of the original request. -/
@@ -194,7 +201,7 @@ def excludesEarlier (database owner position : Nat) (recordedTime : Option Int)
     (definite bound : Bool) (upper : Int) (progress : Option Nat) (extra : Bool) : Prop :=
   recordedCut (decide (database = owner)) position recordedTime.isSome definite bound ∧
   (∃ assigned, recordedTime = some assigned ∧ outsideLate upper assigned) ∧
-  acceptsTerminal progress (.refused (some position) false false) extra
+  acceptsTerminal progress (.refused (some position) definite false false) extra
 
 theorem excluded_has_local_final_decision {database owner position : Nat}
     {recordedTime : Option Int} {definite bound : Bool} {upper : Int} {progress : Option Nat} {extra : Bool}
@@ -209,7 +216,7 @@ theorem excluded_has_local_final_decision {database owner position : Nat}
   | none => exact Or.inl rfl
   | some atPos =>
     have h : position = atPos := by
-      simpa [recordedRefusal, recordedAt, exceptionalRefusal] using agrees
+      simpa [refusalFollows, effect, recordedRefusal, recordedAt, exceptionalRefusal] using agrees
     exact Or.inr (congrArg some h.symm)
 
 end RTDB.Transaction.Submission

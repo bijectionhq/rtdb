@@ -8,7 +8,7 @@ use rtdb_value::coord::{DatabaseId, SpeculativeGeneration};
 use rtdb_wire::status::Status;
 
 use super::{proto, recorded_refusal_class, speculative_generation, submit_stream_step as step};
-use proto::{Reason, refusal::{Effect}, submit_reply::Outcome};
+use proto::{Reason, submit_reply::Outcome};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod submit_stream_w40_step;
@@ -94,8 +94,11 @@ impl Exchange {
         &self, refusal: &proto::Refusal, announced: Option<u64>, evidence: Option<&proto::RecordedRefusalEvidence>,
     ) -> Result<(), Failure> {
         let reason = &refusal.reason().ok_or(Failure::Malformed)?;
-        let definite = is_definite(refusal.effect)?;
-        if !follows_notice(refusal, reason, definite, announced) { return Err(Failure::Malformed); }
+        let definite = !crate::message_step::status_effect(true, refusal.effect).ok_or(Failure::Malformed)?;
+        let recorded = refusal.recorded_cut.as_ref().and_then(|cut| cut.position);
+        if !step::refusal_follows(
+            announced, recorded, definite, matches!(reason, Reason::GenerationEnded(_)), matches!(reason, Reason::Withdrawn(_)),
+        ) { return Err(Failure::Malformed); }
         let Some(cut) = &refusal.recorded_cut else {
             return if evidence.is_none() { Ok(()) } else { Err(Failure::Malformed) };
         };
@@ -150,24 +153,6 @@ fn is_decision(outcome: &Outcome) -> bool {
         Outcome::ErasedLate(_) => true,
         Outcome::Refusal(_) | Outcome::Validated(_) | Outcome::AnswerErased(_) => false,
     }
-}
-
-/// Whether a refusal says that nothing was applied. One that says neither this nor that something may have been is malformed.
-fn is_definite(effect: i32) -> Result<bool, Failure> {
-    match Effect::try_from(effect) {
-        Ok(Effect::NotApplied) => Ok(true),
-        Ok(Effect::MayHaveApplied) => Ok(false),
-        Ok(Effect::Unspecified) | Err(_) => Err(Failure::Malformed),
-    }
-}
-
-/// Whether a refusal may come after what was announced.
-fn follows_notice(refusal: &proto::Refusal, reason: &Reason, definite: bool, announced: Option<u64>) -> bool {
-    let Some(position) = announced else { return true };
-    let recorded = refusal.recorded_cut.as_ref().and_then(|cut| cut.position);
-    definite && step::recorded_refusal(
-        position, recorded, matches!(reason, Reason::GenerationEnded(_)), matches!(reason, Reason::Withdrawn(_)),
-    )
 }
 
 /// An empty commit proof is omitted when the frame's seal already carries it.
@@ -232,6 +217,19 @@ mod tests {
             assert!(noticed.is_empty());
             assert!(matches!(result, Err(Failure::Malformed)));
         }
+    }
+
+    #[test]
+    fn generation_end_excuses_a_missing_cut_but_never_an_uncertain_effect_after_progress() {
+        let refusal = |effect| reply(Outcome::Refusal(proto::Refusal::new(Reason::GenerationEnded(proto::Empty {}), effect)));
+        let uncertain = refusal(proto::RefusalEffect::MayHaveApplied);
+        assert!(read(None, Some(uncertain.clone())).1.is_ok());
+        let (noticed, result) = read(Some(progress(8)), Some(uncertain));
+        assert!(noticed.is_empty());
+        assert!(matches!(result, Err(Failure::Malformed)));
+        let (noticed, result) = read(Some(progress(8)), Some(refusal(proto::RefusalEffect::NotApplied)));
+        assert!(result.is_ok());
+        assert_eq!(noticed, vec![8]);
     }
 
     #[test]

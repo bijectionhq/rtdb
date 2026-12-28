@@ -55,6 +55,7 @@
     "proof::submit_stream_step::progress_header": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
     "proof::submit_stream_step::recorded_cut": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
     "proof::submit_stream_step::recorded_refusal": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
+    "proof::submit_stream_step::refusal_follows": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
     "proof::submit_stream_step::refusal_permitted": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
     "proof::submit_stream_step::requires_status_evidence": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
     "proof::submit_stream_step::same_generation": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
@@ -1174,6 +1175,23 @@
         {
           "file": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
           "function": "progress_decision",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "uncertain_after_publication": {
+      "defect": "A refusal with an open effect can conclude a published decision.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
+          "find": "definite && recorded_refusal(position, cut, ended, withdrawn)",
+          "replace": "recorded_refusal(position, cut, ended, withdrawn)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
+          "function": "refusal_follows",
           "category": "postcondition not satisfied"
         }
       ]

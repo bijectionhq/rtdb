@@ -924,15 +924,13 @@ rust/crates/adapter-api/src/typed/submit_refusal.rs	window_side	shell	names each
 rust/crates/adapter-api/src/typed/submit_refusal.rs	window_side_received	shell	names each side of the window by its wire value, and refuses the unspecified one
 rust/crates/adapter-api/src/typed/submit_stream.rs	class_fits	shell	is_early and late_time decide over the time of the two window classes
 rust/crates/adapter-api/src/typed/submit_stream.rs	erased_cut	shell	erased_fits decides over the parts of an erased answer
-rust/crates/adapter-api/src/typed/submit_stream.rs	follows_notice	shell	projects the cut and the reason; recorded_refusal decides
 rust/crates/adapter-api/src/typed/submit_stream.rs	is_complete	shell	proves_refusal decides over the evidence
 rust/crates/adapter-api/src/typed/submit_stream.rs	is_decision	shell	says for each outcome whether it is a decision, by its digest for an applied one
-rust/crates/adapter-api/src/typed/submit_stream.rs	is_definite	shell	reads the two effects that a refusal can state
 rust/crates/adapter-api/src/typed/submit_stream.rs	is_own	shell	compares the bytes of a database id
 rust/crates/adapter-api/src/typed/submit_stream.rs	new	shell	reads the database, the generation and the window of a request, and refuses the database zero
 rust/crates/adapter-api/src/typed/submit_stream.rs	notice	shell	reads the generation; progress_decision decides
 rust/crates/adapter-api/src/typed/submit_stream.rs	receipt	shell	Feeds the publication to notice and the database and outcome to is_own, fields_fit and terminal before delivering progress.
-rust/crates/adapter-api/src/typed/submit_stream.rs	refusal	shell	follows_notice, recorded_cut and is_bound decide over the parts of a refusal
+rust/crates/adapter-api/src/typed/submit_stream.rs	refusal	shell	Decodes the reason and status_effect, projects publication and cut into refusal_follows and passes the evidence to is_bound and recorded_cut.
 rust/crates/adapter-api/src/typed/submit_stream.rs	settled_cut	shell	can_validate and applied_fits decide which answer has a cut; hands an erased one on
 rust/crates/adapter-api/src/typed/submit_stream.rs	terminal	shell	hands a refusal on; terminal_consistent and cut_fits decide over the cut
 rust/crates/adapter-api/src/typed/table_versions.rs	cut_from_wire	shell	told reads the named cut and cut_time validates its timestamp, then maps the typed refusal to tonic

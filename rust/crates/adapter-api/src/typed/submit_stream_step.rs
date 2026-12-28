@@ -74,6 +74,16 @@ pub(super) open spec fn recorded_refusal_spec(decided: u64, cut: Option<u64>, en
     cut == Some(decided) || ended || withdrawn
 }
 
+// lean-link: submit_order = RTDB.Transaction.Submission.refusalFollows
+pub(super) open spec fn refusal_follows_spec(
+    announced: Option<u64>, cut: Option<u64>, definite: bool, ended: bool, withdrawn: bool,
+) -> bool {
+    match announced {
+        None => true,
+        Some(at) => definite && recorded_refusal_spec(at, cut, ended, withdrawn),
+    }
+}
+
 // lean-link: submit_order = RTDB.Transaction.Submission.requiresStatusEvidence
 pub(super) open spec fn requires_status_evidence_spec(position: Option<u64>) -> bool {
     match position { Some(_) => true, None => false }
@@ -159,12 +169,23 @@ pub(super) fn progress_decision(
 }
 
 /// A body refusal must name the announced cut unless the generation ended
-/// or the writer was withdrawn. The wire effect is checked before this step.
+/// or the writer was withdrawn.
 #[cfg_attr(verus_keep_ghost, verus_spec(ok => ensures
     ok == recorded_refusal_spec(decided, cut, ended, withdrawn),
 ))]
 pub(super) fn recorded_refusal(decided: u64, cut: Option<u64>, ended: bool, withdrawn: bool) -> bool {
     refusal_permitted(position_matches(decided, cut), exceptional_refusal(ended, withdrawn))
+}
+
+/// An exception to the cut check never excuses an uncertain effect after publication.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == refusal_follows_spec(announced, cut, definite, ended, withdrawn),
+))]
+pub(super) fn refusal_follows(
+    announced: Option<u64>, cut: Option<u64>, definite: bool, ended: bool, withdrawn: bool,
+) -> bool {
+    let Some(position) = announced else { return true };
+    definite && recorded_refusal(position, cut, ended, withdrawn)
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
