@@ -254,9 +254,21 @@
     },
     {
       "paths": [
+        "rust/crates/keys/src/session_state.rs"
+      ],
+      "require": {
+        "session keys use the session purpose": "PoolKeys::new\\(&SESSION_STATE, domain, cell, pool, primary, replica, kms, runtime\\)",
+        "session stage widens the generation and forwards the same operation": "async fn stage\\(&self, id: u32\\) -> Result<Key32> \\{\\s*self\\.keys\\.stage\\(u64::from\\(id\\)\\)\\.await\\s*\\}",
+        "session open widens the generation and forwards the same operation": "async fn open\\(&self, id: u32\\) -> Result<Key32> \\{\\s*self\\.keys\\.open\\(u64::from\\(id\\)\\)\\.await\\s*\\}"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/keys/src/pool_keys.rs"
       ],
       "require": {
+        "the granted directory uses the purpose and the supplied cell and pool": "pool_keys_step::pool_directory\\(self\\.name, cell, pool\\)",
+        "the generation path uses that directory and the entire decimal version": "directory: purpose\\.directory\\(cell\\.as_str\\(\\), pool\\.as_str\\(\\)\\)[\\s\\S]*?pool_keys_step::generation_path\\(&self\\.directory, &version\\.to_string\\(\\)\\)",
         "a pool key is wrapped for its purpose and its path": "pool_keys_step::wrapping_context\\(self\\.purpose\\.context, self\\.domain\\.as_bytes\\(\\), path\\.as_bytes\\(\\)\\)",
         "the KMS opens only the ciphertext of this purpose under the same path": "let ciphertext = pool_keys_step::ciphertext\\(wrapped, self\\.purpose\\.format\\)\\s*\\.ok_or_else\\(\\|\\| Error::Corrupt\\([^;]+\\)\\?;\\s*self\\.kms\\.unwrap\\(&self\\.context\\(path\\), ciphertext\\)\\.await",
         "the primary answer retains its state and live envelope": "match held \\{\\s*Held::Live\\(stored\\) => Slot::Live\\(stored\\),\\s*Held::Retired => Slot::Retired,\\s*Held::Absent => Slot::Absent,\\s*\\}",

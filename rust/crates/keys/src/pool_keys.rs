@@ -36,7 +36,9 @@ pub struct PoolKeyPurpose {
 impl PoolKeyPurpose {
     /// The directory of a pool's generations, relative to the domain's keys. An access policy gives its own patterns for the
     /// cell and the pool.
-    pub fn directory(&self, cell: &str, pool: &str) -> String { format!("{}/v1/{cell}/{pool}", self.name) }
+    pub fn directory(&self, cell: &str, pool: &str) -> String {
+        pool_keys_step::pool_directory(self.name, cell, pool)
+    }
 
     /// How each wrapping context of this purpose begins. A KMS grant that names it covers no other purpose.
     pub const fn context_start(&self) -> &'static [u8] { self.context }
@@ -76,7 +78,9 @@ impl PoolKeys {
     }
 
     /// The path of generation `version` in the key home.
-    pub(crate) fn path(&self, version: u64) -> String { format!("{}/{version}", self.directory) }
+    pub(crate) fn path(&self, version: u64) -> String {
+        pool_keys_step::generation_path(&self.directory, &version.to_string())
+    }
 
     /// The wrapping context names the whole object path, which the KMS grants of a node are bound to.
     pub(crate) fn context(&self, path: &str) -> Vec<u8> {
@@ -186,6 +190,14 @@ mod signer_tests {
 
     fn keys(at: &TestCustody) -> PoolKeys {
         PoolKeys::new(&POOL_SIGNER, &at.domain, &at.cell, &at.pool, at.primary.clone(), at.replica.clone(), at.kms.clone(), runtime())
+    }
+
+    #[test]
+    fn pool_paths_keep_the_granted_directory_and_the_full_decimal_generation() {
+        let keys = keys(&TestCustody::new());
+        assert_eq!(POOL_SIGNER.directory("*", "pool"), "due-signing/v1/*/pool");
+        assert_eq!(keys.path(0), "due-signing/v1/cell/pool/0");
+        assert_eq!(keys.path(u64::MAX), "due-signing/v1/cell/pool/18446744073709551615");
     }
 
     #[tokio::test]

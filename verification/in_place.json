@@ -64637,6 +64637,8 @@
         "rtdb_keys::pool_keys::pool_keys_step::has_format": "rust/crates/keys/src/pool_keys_step.rs",
         "rtdb_keys::pool_keys::pool_keys_step::key_start": "rust/crates/keys/src/pool_keys_step.rs",
         "rtdb_keys::pool_keys::pool_keys_step::ciphertext": "rust/crates/keys/src/pool_keys_step.rs",
+        "rtdb_keys::pool_keys::pool_keys_step::pool_directory": "rust/crates/keys/src/pool_keys_step.rs",
+        "rtdb_keys::pool_keys::pool_keys_step::generation_path": "rust/crates/keys/src/pool_keys_step.rs",
         "rtdb_keys::pool_keys::pool_keys_step::wrapping_context": "rust/crates/keys/src/pool_keys_step.rs",
         "rtdb_keys::pool_keys::pool_keys_step::prepare": "rust/crates/keys/src/pool_keys_step.rs",
         "rtdb_keys::pool_keys::pool_keys_step::resolve": "rust/crates/keys/src/pool_keys_step.rs",
@@ -65153,6 +65155,18 @@
           "file": "rust/crates/keys/src/pool_keys_step.rs",
           "find": "    Some(bytes)\n}",
           "replace": "    Some(wrapped)\n}"
+        },
+        "w22_c01_pool_keys_pool_directory": {
+          "function": "rtdb_keys::pool_keys::pool_keys_step::pool_directory",
+          "file": "rust/crates/keys/src/pool_keys_step.rs",
+          "find": "directory.push_str(cell);",
+          "replace": "directory.push_str(pool);"
+        },
+        "w22_c01_pool_keys_generation_path": {
+          "function": "rtdb_keys::pool_keys::pool_keys_step::generation_path",
+          "file": "rust/crates/keys/src/pool_keys_step.rs",
+          "find": "path.push_str(digits);",
+          "replace": "path.push_str(\"0\");"
         },
         "w22_c01_pool_keys_wrapping_context": {
           "function": "rtdb_keys::pool_keys::pool_keys_step::wrapping_context",

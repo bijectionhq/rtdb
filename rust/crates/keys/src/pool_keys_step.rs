@@ -1,4 +1,4 @@
-//! The envelope of a wrapped pool key, and whose key a generation has.
+//! The name and envelope of a wrapped pool key, and whose key a generation has.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
@@ -63,6 +63,36 @@ pub(super) fn ciphertext<'a>(wrapped: &'a [u8], format: &[u8]) -> Option<&'a [u8
     #[cfg(verus_keep_ghost)]
     proof! { assert(bytes@ =~= wrapped@.skip(start as int)); }
     Some(bytes)
+}
+
+/// The access policy and the key home use the same purpose, cell and pool order.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out@ == purpose@ + "/v1/"@ + cell@ + "/"@ + pool@,
+))]
+pub(super) fn pool_directory(purpose: &str, cell: &str, pool: &str) -> String {
+    let mut directory = String::new();
+    directory.push_str(purpose);
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(directory@ =~= purpose@); }
+    directory.push_str("/v1/");
+    directory.push_str(cell);
+    directory.push_str("/");
+    directory.push_str(pool);
+    directory
+}
+
+/// Keep every digit of the generation below the directory named by the grant.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out@ == directory@ + "/"@ + digits@,
+))]
+pub(super) fn generation_path(directory: &str, digits: &str) -> String {
+    let mut path = String::new();
+    path.push_str(directory);
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(path@ =~= directory@); }
+    path.push_str("/");
+    path.push_str(digits);
+    path
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
