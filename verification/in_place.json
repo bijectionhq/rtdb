@@ -11325,6 +11325,13 @@
           "find": "    has_prefix\n}",
           "replace": "    !has_prefix\n}",
           "defect": "Inverts upload token mount prefix check."
+        },
+        "a_cloned_key_names_another_object": {
+          "function": "rtdb_blob::key::path::ObjectKey::clone",
+          "file": "rust/crates/blob/src/key/path.rs",
+          "find": "        Self(self.0.clone())\n",
+          "replace": "        Self(\"x\".to_owned())\n",
+          "defect": "Copies a key as the key of another object."
         }
       },
       "left_out": {
@@ -55964,6 +55971,13 @@
           "file": "rust/crates/format/src/dod/directory.rs",
           "find": "count == rows && first == low && high ==",
           "replace": "count == rows && first >= low && high =="
+        },
+        "a_new_list_holds_a_tag": {
+          "function": "rtdb_format::label_slots::Stems::new",
+          "file": "rust/crates/format/src/label_slots.rs",
+          "find": "{ Self { held: Vec::new() } }",
+          "replace": "{ let mut held = Vec::new(); held.push([0; 32]); Self { held } }",
+          "defect": "Starts a list of tags with one that nobody admitted."
         }
       },
       "features": [
@@ -66429,6 +66443,27 @@
           "find": "    same_database && position <= head\n",
           "replace": "    same_database\n",
           "defect": "Answers from a basis past the head."
+        },
+        "a_birth_admits_a_fixed_audience": {
+          "function": "rtdb_history::lineage::birth::Birth::audience",
+          "file": "rust/crates/history/src/identity/birth.rs",
+          "find": "{ self.terms().audience }",
+          "replace": "{ AudienceDigest::new([0; 32]) }",
+          "defect": "Answers one digest for the audience of every database."
+        },
+        "a_birth_states_a_fixed_statement": {
+          "function": "rtdb_history::lineage::birth::Birth::statement",
+          "file": "rust/crates/history/src/identity/birth.rs",
+          "find": "{ self.terms().statement }",
+          "replace": "{ match BirthStatement::new([1; 32]) { Some(other) => other, None => self.terms().statement } }",
+          "defect": "Answers one statement for every creator."
+        },
+        "a_successor_never_expires_a_row": {
+          "function": "rtdb_history::succession::timers",
+          "file": "rust/crates/history/src/succession.rs",
+          "find": "        .with(inherit(succession, Owed::RowExpiry))\n",
+          "replace": "",
+          "defect": "Leaves the first expiry of the inherited rows without a timer."
         }
       }
     },
@@ -89555,6 +89590,27 @@
           "file": "rust/crates/query/src/judge/judge_step.rs",
           "find": "    Ok(found)\n",
           "replace": "    Ok(!found)\n"
+        },
+        "arranged_heads_are_lost": {
+          "function": "rtdb_query::sections::ordered_merge::selection::arrange",
+          "file": "rust/crates/query/src/sections/ordered_merge/selection.rs",
+          "find": "    heap::arrange(heads, itself, before);\n",
+          "replace": "    heap::arrange(heads, itself, before);\n    heads.clear();\n",
+          "defect": "Drops the first entry of every range after it arranged them."
+        },
+        "a_cut_page_says_it_is_whole": {
+          "function": "rtdb_query::changes::coverage::Coverage::reach",
+          "file": "rust/crates/query/src/changes/coverage.rs",
+          "find": "pub fn reach(self) -> Reach { self.reach }",
+          "replace": "pub fn reach(self) -> Reach { Reach::Whole }",
+          "defect": "Says that a page gives everything that was asked where it was cut or the interval ends above the head."
+        },
+        "new_changes_charge_the_first_group": {
+          "function": "rtdb_query::judge::bounds::debits::Changes::new",
+          "file": "rust/crates/query/src/judge/bounds/debits.rs",
+          "find": "Self { by_group: BTreeMap::new() }",
+          "replace": "let mut by_group = BTreeMap::new(); by_group.insert(0, (1, 0)); Self { by_group }",
+          "defect": "Starts with a change of a group that no write reached."
         }
       },
       "areas_only": [
@@ -98801,6 +98857,13 @@
           "find": "{ history.resume_seal(installed); }",
           "replace": "{ history.resume_seal(installed); } else { return; }",
           "defect": "Drops each sealed root after the first one that has no seal."
+        },
+        "evidence_names_another_checkpoint": {
+          "function": "rtdb_reclaim_ledger::collection::basis::TrimEvidence::checkpoint",
+          "file": "rust/crates/reclaim-ledger/src/collection/basis.rs",
+          "find": "*out == self.named()))]\n    pub fn checkpoint",
+          "replace": "*out != self.named()))]\n    pub fn checkpoint",
+          "defect": "Claims that the checkpoint differs from the one that the evidence names."
         }
       },
       "areas_only": [
