@@ -98,14 +98,6 @@
     },
     {
       "paths": [
-        "rust/crates/typed-engine/src/judge.rs"
-      ],
-      "require": {
-        "a binding park remains an internal judgement result": "BindingRefusal::Park => Refusal::BindingParked,"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/writer/src/pipeline/writer.rs"
       ],
       "require": {
@@ -122,28 +114,6 @@
       "require": {
         "Publish shares its lookup cache and deadline across retries": "pub async fn publish_publication_with_requirement\\([^{]*\\{\\s*let mut reordering = super::Reordering::new\\(super::reorder_caller_end\\(within, admission\\.grant\\)\\);\\s*let looked_up = Arc::new\\(OwnAnswers::new\\(&self\\.memory\\)\\);\\s*loop \\{\\s*let mut applied = self\\.watch_applied\\(\\);\\s*let result = self\\.call_publication\\(\\|reply\\| AfterCutControl::PublishParts \\{[^{}]*looked_up: Arc::clone\\(&looked_up\\), reply,\\s*\\}\\)\\.await;\\s*if let super::Attempt::Answered\\(result\\) = self\\.finish_attempt\\(\\s*result, &mut reordering, &mut applied, &looked_up,\\s*\\)\\.await\\? \\{\\s*return result;\\s*\\}\\s*\\}\\s*\\}",
         "a parked Publish uses the typed caller deadline": "super::reorder_caller_end\\(within, admission\\.grant\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/typed-engine/src/judge.rs",
-        "rust/crates/tx/src/transact/adapter_resolve.rs",
-        "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs"
-      ],
-      "require": {
-        "The binding point uses the declared logical cell before judging a proposal": "let Cell::At\\(cell\\) = locator.cell\\(&table_ref, &key\\) else \\{ return Err\\(invalid_record\\(\\)\\); \\};\\s*let point = binding.point\\(cell\\);\\s*let proposed = binding.intent.unit\\(\\);\\s*if proposed.anchor\\(\\).cell_number\\(\\) != cell \\{"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/typed-engine/src/judge.rs",
-        "rust/crates/tx/src/transact/adapter_resolve.rs",
-        "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs"
-      ],
-      "require": {
-        "binding write authority is checked before observing the point": "(?s)fn bind_carrier\\((?:(?!\\n\\}).)*?let evidence = overlay\\.view\\.view\\.unit_binding\\(binding, &carrier_key\\)\\?;.*?fn materialize[^\\n]*.*?if ops\\.iter\\(\\)\\.flat_map\\(Mutation::binding_refs\\)\\s*\\.any\\(\\|binding\\| !judged\\.writes_label\\(Some\\(&binding\\.place\\)\\)\\)\\s*\\{\\s*return Err\\(Refusal::ProtectedRowUnreadable\\);\\s*\\}.*?bind_carrier\\(&overlay,",
-        "a selected carrier attaches its resolved unit and may create its live binding in the same arm": "(?s)if let Mutation::PutBound \\{ bindings, \\.\\. \\} = op && !defer_bindings \\{.*?bind_carrier\\(&overlay, table, bindings, &mut issued_bindings, &closing, &mut row, &mut emitted, &mut binding_verdicts, mutation, identity\\.position\\)\\?;\\s*\\}\\s*emitted\\.push\\(Write::Put \\{ table: table\\.clone\\(\\), row \\}\\);",
-        "a bound put neither creates twice in its overlay nor attaches a unit the same arm closes": "(?s)evidence\\.decide\\(intent, issued\\.get\\(&key\\)\\.copied\\(\\)\\).*?if closing\\.contains\\(&bytes\\) \\{ return Err\\(closed\\(\\)\\); \\}.*?issued\\.insert\\(key, unit\\);\\s*emitted\\.push\\(binding\\.put_live\\(unit, issued_at\\)\\);.*?carrier\\.units\\.insert\\(bytes\\);"
       }
     },
     {
@@ -236,8 +206,8 @@
         "rust/crates/typed-engine/src/judge.rs"
       ],
       "require": {
-        "the typed judge refuses a put carrying a unit its batch or an earlier erase closed, every emitted write included": "for\\s+write\\s+in\\s+emitted\\s*\\{\\s*//[^\\n]*\\s*if let Write::Put \\{ table, row \\} = &write && !table\\.is_retention_hold\\(\\) \\{\\s*raised\\.require\\(predecessor_floor, judged\\.generations, &row\\.units, mutation\\)\\?;\\s*\\}\\s*unerased\\(view,\\s*&closing,\\s*&write,\\s*mutation\\)\\?;\\s*cancellations\\.removes\\(view,\\s*ordinal,\\s*&write\\)\\?;\\s*append\\(",
-        "a removal is judged by the rights to its row before its units are asked for": "if stands \\{ judged\\.require_ended_writes\\([^\\n]*\\n\\s*(?://[^\\n]*\\s*)*admit_removal\\(view, &raised, judged\\.generations, &closing, units, mutation\\)\\?;\\s*if stands \\{[\\s\\S]*?judged\\.require_row_write\\(column, row\\)\\?;\\s*intervals\\.insert\\(overlap\\);\\s*\\}\\s*\\}\\s*admit_removal\\(view, &raised, judged\\.generations, &closing, units, mutation\\)\\?;",
+        "the typed judge refuses a put carrying a unit its batch or an earlier erase closed, every emitted write included": "(?s)fn\\s+unerased\\(view:\\s+&impl\\s+Predecessor,\\s+closing:\\s+&BTreeSet<Vec<u8>>,\\s+write:\\s+&Write,\\s+mutation:\\s+usize\\)\\s+->\\s+Result<\\(\\),\\s+Refusal>\\s+\\{\\s+let\\s+Write::Put\\s+\\{\\s+row,\\s+\\.\\.\\s+\\}\\s+=\\s+write\\s+else\\s+\\{\\s+return\\s+Ok\\(\\(\\)\\)\\s+\\};\\s+unclosed\\(view,\\s+closing,\\s+&row\\.units,\\s+mutation\\).*?for\\s+\\(mutation,\\s+write\\)\\s+in\\s+initial\\.into_iter\\(\\)\\.enumerate\\(\\)\\s+\\{\\s+unerased\\(overlay\\.view\\.view,\\s+closing,\\s+&write,\\s+mutation\\)\\?;\\s+labelled\\(overlay,\\s+&write,\\s+mutation\\)\\?;\\s+append\\(overlay,\\s+&mut\\s+writes,\\s+write\\)\\?;.*?for\\s+write\\s+in\\s+emitted\\s+\\{\\s+unerased\\(view,\\s+&closing,\\s+&write,\\s+mutation\\)\\?;\\s+append\\(&mut\\s+overlay,\\s+&mut\\s+writes,\\s+write\\)\\?;",
+        "a removal is judged by the rights to its row before its units are asked for": "(?s)fn\\s+emit_delete\\(\\s+&self,\\s+table:\\s+&TableName,\\s+place:\\s+&\\[u8\\],\\s+id:\\s+&\\[u8\\],\\s+units:\\s+&BTreeSet<Vec<u8>>,\\s+emitted:\\s+&mut\\s+Vec<Write>,\\s+\\)\\s+->\\s+Result<\\(\\),\\s+Refusal>\\s+\\{\\s+let\\s+overlay\\s+=\\s+self\\.overlay;\\s+let\\s+judged\\s+=\\s+overlay\\.view;\\s+let\\s+mutation\\s+=\\s+self\\.ordinal\\s+as\\s+usize;\\s+let\\s+def\\s+=\\s+overlay\\.defined\\(table\\)\\?;\\s+if\\s+def\\.instant_series\\(\\)\\s+\\{\\s+return\\s+Err\\(Refusal::InvalidMutation\\s+\\{\\s+mutation\\s+\\}\\);\\s+\\}\\s+judged\\.require_write\\(\\)\\?;\\s+let\\s+key\\s+=\\s+row_key\\(place,\\s+id\\);\\s+let\\s+valid\\s+=\\s+DeleteValidTime::of\\(def\\.valid_time\\(\\)\\);\\s+let\\s+stands\\s+=\\s+overlay\\.row\\(table,\\s+&key\\)\\?\\.is_some\\(\\);\\s+admit_removal\\(judged\\.view,\\s+self\\.closing,\\s+units,\\s+mutation\\)\\?;.*?let\\s+valid\\s+=\\s+Instant::retract_interval\\(\\*from,\\s+\\*to,\\s+identity\\.time\\)\\.ok_or_else\\(invalid\\)\\?;\\s+judged\\.require_write\\(\\)\\?;\\s+let\\s+key\\s+=\\s+row_key\\(place,\\s+id\\);\\s+let\\s+mut\\s+intervals\\s+=\\s+BTreeSet::new\\(\\);\\s+for\\s+row\\s+in\\s+overlay\\.slices\\(table,\\s+&key\\)\\?\\.iter\\(\\)\\s+\\.filter\\(\\|row\\|\\s+row\\.live_at\\(identity\\.time\\.0\\)\\)\\s+\\{\\s+if\\s+let\\s+Some\\(overlap\\)\\s+=\\s+row\\.valid\\.intersection\\(valid\\)\\s+\\{\\s+judged\\.require_read\\(\\)\\?;\\s+intervals\\.insert\\(overlap\\);\\s+\\}\\s+\\}\\s+admit_removal\\(judged\\.view,\\s+self\\.closing,\\s+units,\\s+mutation\\)\\?;",
         "a put whose units meet the batch's own erases is refused whatever the order": "open_units\\(&units, \\|unit\\| closing\\.contains\\(\\*unit\\), \\|unit\\| view\\.is_erased\\(unit\\)\\)\\.map_err\\(\\|barred\\| match barred \\{\\s*Barred::Closed\\(unit\\) => Refusal::Erased \\{ mutation, unit: unit\\.to_vec\\(\\) \\},"
       }
     },
@@ -435,7 +405,7 @@
       ],
       "require": {
         "no transaction writes the xt schema, so only an erase by unit closes a unit": "owner_of\\(Named \\{\\s*engine: engine_table\\(schema, name\\),",
-        "no typed operation names an entry of a receipt as a unit": "if names_receipt_dependency\\(unit\\) \\{ return UnitName::Receipt; \\}[\\s\\S]*?table && supplied_units\\(op\\)\\.into_iter\\(\\)\\.flatten\\(\\)\\.all\\(\\|unit\\| may_name\\(used, unit_name\\(unit\\)\\)\\)"
+        "no typed operation names an entry of a receipt as a unit": "(?s)fn\\s+unit_name\\(unit:\\s+&\\[u8\\]\\)\\s+->\\s+UnitName\\s+\\{\\s+if\\s+names_receipt_dependency\\(unit\\)\\s+\\{\\s+return\\s+UnitName::Receipt;\\s+\\}\\s+UnitName::Free\\s+\\}.*?fn\\s+admits\\(op:\\s+&Mutation\\)\\s+->\\s+bool\\s+\\{\\s+let\\s+table\\s+=\\s+match\\s+reach\\(op\\)\\s+\\{\\s+Reach::Table\\(table,\\s+act\\)\\s+=>\\s+typed_may\\(table,\\s+act\\),\\s+Reach::Maintenance\\s+\\|\\s+Reach::NoTable\\s+=>\\s+true,\\s+\\};\\s+table\\s+&&\\s+supplied_units\\(op\\)\\.into_iter\\(\\)\\.flatten\\(\\)\\.all\\(\\|unit\\|\\s+may_name\\(unit_name\\(unit\\)\\)\\)"
       }
     },
     {

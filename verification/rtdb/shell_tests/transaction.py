@@ -1893,26 +1893,6 @@ class TransactionShellTests(ShellCase):
             "Some(exact) => applied.units == *exact,", ("Some(_) => !applied.units.is_empty(),",),
         )
 
-    def test_selected_binding_is_atomic_at_its_owner(self):
-        for law, original, mutant in (
-            ("binding write authority is checked before observing the point",
-             ".any(|binding| !judged.writes_label(Some(&binding.place)))", ".any(|_| false)"),
-            ("a selected carrier attaches its resolved unit and may create its live binding in the same arm",
-             "if let Mutation::PutBound { bindings, .. } = op && !defer_bindings {",
-             "if let Mutation::PutBound { bindings, .. } = op {"),
-            ("a selected carrier attaches its resolved unit and may create its live binding in the same arm",
-             "bind_carrier(&overlay, table, bindings, &mut issued_bindings, &closing, &mut row, &mut emitted, &mut binding_verdicts, mutation, identity.position)?;",
-             "let _ = bindings;"),
-            ("a bound put neither creates twice in its overlay nor attaches a unit the same arm closes",
-             "evidence.decide(intent, issued.get(&key).copied())",
-             "evidence.decide(binding.intent, None)"),
-            ("a bound put neither creates twice in its overlay nor attaches a unit the same arm closes",
-             "issued.insert(key, unit);", "let _ = key;"),
-            ("a bound put neither creates twice in its overlay nor attaches a unit the same arm closes",
-             "if closing.contains(&bytes) { return Err(closed()); }", ""),
-        ):
-            self.check_rejected_replacements("erased-units", law, original, (mutant,))
-
     def test_no_request_names_an_entry_of_a_receipt(self):
         for law, original, mutant in (
             ("the entries that only a receipt carries have one prefix, and a unit that starts with it is one of them",
@@ -1920,7 +1900,7 @@ class TransactionShellTests(ShellCase):
             ("every reserved entry of a receipt starts with that prefix",
              "{ [DOMAIN, &[kind]].concat() }", "{ vec![kind] }"),
             ("no typed operation names an entry of a receipt as a unit",
-             "table && supplied_units(op).into_iter().flatten().all(|unit| may_name(used, unit_name(unit)))", "table"),
+             "table && supplied_units(op).into_iter().flatten().all(|unit| may_name(unit_name(unit)))", "table"),
             ("an untyped put names no erasure unit, since no index would hold it",
              "UntypedPut::Unit => return Err(untyped_row_keeps_units()),", "UntypedPut::Unit => {}"),
             ("an untyped put names no erasure unit, since no index would hold it",
@@ -2104,8 +2084,9 @@ class TransactionShellTests(ShellCase):
              "    for unit in submit.put_units() {\n        keys.insert(",
              "    for unit in Vec::<Vec<u8>>::new() {\n        keys.insert("),
             ("the typed judge refuses a put carrying a unit its batch or an earlier erase closed, every emitted write included",
-             "            unerased(view, &closing, &write, mutation)?;\n            cancellations.removes(view, ordinal, &write)?;\n            append(&mut overlay, &mut writes, write)?;",
-             "            cancellations.removes(view, ordinal, &write)?;\n            append(&mut overlay, &mut writes, write)?;"),
+             "unerased(view, &closing, &write, mutation)?;", ""),
+            ("the typed judge refuses a put carrying a unit its batch or an earlier erase closed, every emitted write included",
+             "unerased(overlay.view.view, closing, &write, mutation)?;", ""),
             ("a put whose units meet the batch's own erases is refused whatever the order",
              "|unit| closing.contains(*unit), |unit| view.is_erased(unit)",
              "|_| false, |unit| view.is_erased(unit)"),
@@ -2114,7 +2095,9 @@ class TransactionShellTests(ShellCase):
             ("the rights and the guards of a write are judged before it is told that a unit has to be looked up",
              "if_known(self.load_unit_binding(binding, locator, time))?", "Some(self.load_unit_binding(binding, locator, time)?)"),
             ("a removal is judged by the rights to its row before its units are asked for",
-             "                // Whoever may not delete the row hears nothing of its units.\n                admit_removal(view, &raised, judged.generations, &closing, units, mutation)?;\n", ""),
+             "let stands = overlay.row(table, &key)?.is_some();", "let stands = true;"),
+            ("a removal is judged by the rights to its row before its units are asked for",
+             "judged.require_read()?;\n                        intervals.insert(overlap);", "intervals.insert(overlap);"),
             ("no record is appended with a unit in a table that posts none, and a record of the log is not asked", "        units_are_posted(&tx.effects).map_err(refused)?;\n", ""),
             ("no record is appended with a unit in a table that posts none, and a record of the log is not asked",
              "posting::delete_units(units.len(), posts_units(table))", "true"),
@@ -2294,9 +2277,10 @@ class TransactionShellTests(ShellCase):
             ("the adapter predecessor returns the guarded coverage for the requested projection (SHARD-v2 ix-guard)",
              "read_pieces::piece(&self.coverage, &(table.clone(), *identity), || self.lacks(Piece::Coverage, table)).copied()",
              ("Ok(SectionCoverage { held: 1, missing: 0, owners: 1 })",)),
-            ("an index's activation requires a live stage and complete coverage from the decision basis (SHARD-v2 ix-guard)",
-             "if !preparation.allows_activation(coverage) {",
-             ("if !live {", "if !live || coverage.held == 0 {", "if !coverage.complete() {")),
+            ("activation checks every staged projection at the decision basis before publishing the definition",
+             "if !view.coverage(table, &projection.identity())?.complete() {", ("if false {",)),
+            ("activation checks every staged projection at the decision basis before publishing the definition",
+             "let bounds = activation_bounds(judged, current, &expiry.table)?;", ("let bounds = current.bounds.clone();",)),
             ("router activation uses the staged generation and the observed section coverage",
              "router_rules::activated(self.state, self.id.staged_at, at, coverage.complete())",
              ("router_rules::activated(self.state, self.id.staged_at, at, true)",

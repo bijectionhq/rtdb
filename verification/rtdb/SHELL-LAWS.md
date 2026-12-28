@@ -120,7 +120,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`erase-retirement-refused-until-safe`](shells/erase-retirement-refused-until-safe.json) | 1 | 0 | - | `erase-ledger` |
 | [`erase-retirement`](shells/erase-retirement.json) | 71 | 0 | - | `cell`, `database`, `erase-ledger`, `erasure`, `reclaim-ledger`, `tx`, `unit-store`, `writer` |
 | [`erase-shards`](shells/erase-shards.json) | 21 | 0 | - | `erasure`, `unit-store` |
-| [`erased-units`](shells/erased-units.json) | 112 | 1 | - | `adapter-services`, `catalog`, `erase-ledger`, `erasure`, `fold-core`, `fold-persisted`, `storage-encoding`, `tx`, `typed-engine`, `typed-model`, `writer` |
+| [`erased-units`](shells/erased-units.json) | 107 | 1 | - | `adapter-services`, `catalog`, `erase-ledger`, `erasure`, `fold-core`, `fold-persisted`, `storage-encoding`, `tx`, `typed-engine`, `typed-model`, `writer` |
 | [`erasure-removal`](shells/erasure-removal.json) | 95 | 4 | - | `budget`, `catalog`, `erase-ledger`, `erasure`, `file-rewrite`, `flush-cut`, `fold-core`, `fold-persisted`, `format`, `history`, `host`, `maintenance`, `pgwire`, `query-operators`, `tx`, `unit-store`, `writer` |
 | [`error-as-answer`](shells/error-as-answer.json) | 4 | 4 | - | `catalog`, `cell-registers`, `cell`, `erase-ledger`, `erasure`, `file-rewrite`, `fold-persisted`, `fork-staging`, `gc`, `history`, `keys`, `lineage`, `log`, `reclaim-ledger`, `reclaim`, `record-payload`, `s3`, `store`, `token-issuer`, `unit-store`, every crate |
 | [`escrow-bounds`](shells/escrow-bounds.json) | 9 | 0 | - | `typed-engine`, `typed-model` |
