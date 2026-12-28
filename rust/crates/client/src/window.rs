@@ -41,12 +41,13 @@ pub(crate) const STANDING: Duration = Duration::from_secs(10);
 /// stood long enough is no longer a retry of the previous outage.
 pub struct FeedRecovery<'a> {
     session: &'a DatabaseSession,
+    budget: Option<Duration>,
     sends: Sends,
 }
 
 impl DatabaseSession {
-    pub fn feed_recovery(&self) -> FeedRecovery<'_> {
-        FeedRecovery { session: self, sends: Sends::new() }
+    pub fn feed_recovery(&self, budget: Option<Duration>) -> FeedRecovery<'_> {
+        FeedRecovery { session: self, budget, sends: Sends::new() }
     }
 }
 
@@ -56,7 +57,7 @@ impl FeedRecovery<'_> {
     pub fn broken(&mut self, error: &Anomaly, standing: Duration, entropy: &dyn Entropy) -> Option<Duration> {
         if window_w39_step::is_new_outage(standing.as_nanos(), STANDING.as_nanos()) { self.sends = Sends::new(); }
         self.session.learn(error);
-        self.sends.pause(error, entropy)
+        self.sends.pause(error, self.budget, entropy)
     }
 
     /// The cursor remains unchanged and another registration is needed.

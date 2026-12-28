@@ -247,7 +247,7 @@ impl Hub {
         self.source.learn(anomaly);
         let stood = stream.stands_since.take().map(|since| self.effects.clock.now().saturating_duration_since(since));
         if interests_step::is_new_outage(stood.map(|stood| stood.as_nanos()), STANDING.as_nanos()) { stream.sends = None; }
-        stream.sends.get_or_insert_with(Sends::new).pause(anomaly, &*self.effects.entropy)
+        stream.sends.get_or_insert_with(Sends::new).pause(anomaly, None, &*self.effects.entropy)
     }
 }
 

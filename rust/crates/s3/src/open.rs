@@ -10,10 +10,10 @@ use aws_sdk_s3::{
     Client,
     config::{BehaviorVersion, Region},
     error::{ProvideErrorMetadata, SdkError},
-    types::ExpirationStatus,
+    types::{ExpirationStatus, LifecycleRule},
 };
 use bijection_object_store::{Bucket, Versioning, s3::{CompleteS3Read, S3Objects}};
-use rtdb_blob::{StorageRoot, provider::{Provider, Storage, versions::{History, Source}}};
+use rtdb_blob::{ObjectKey, StorageRoot, provider::{Provider, Storage, versions::{History, Source}}};
 use rtdb_blob::{Error, IoRegion, NamespaceId, ReadContext, Result, StageExpiry, Tag};
 use rtdb_outbound::AwsScope;
 use rtdb_storage_encoding::position::ObjectNamespace;
@@ -51,7 +51,61 @@ fn build_sdk_client(
     Client::from_conf(builder.build())
 }
 
-async fn probe_lifecycle(client: &Client, bucket: &str) -> Result<StageExpiry> {
+fn normalized_prefix(prefix: Option<&ObjectKey>) -> String {
+    match prefix {
+        Some(key) => format!("{}/", key.as_str()),
+        None => String::new(),
+    }
+}
+
+/// Whether `rule`'s filter/prefix scope unconditionally covers every object key written under `rtdb_prefix`.
+fn rule_covers(rule: &LifecycleRule, rtdb_prefix: &str) -> bool {
+    #[allow(deprecated)]
+    let legacy_prefix = rule.prefix();
+    match rule.filter() {
+        None => rtdb_prefix.starts_with(legacy_prefix.unwrap_or("")),
+        Some(filter) => {
+            if legacy_prefix.is_some_and(|prefix| !rtdb_prefix.starts_with(prefix)) {
+                return false;
+            }
+            if filter.tag().is_some()
+                || filter.object_size_greater_than().is_some()
+                || filter.object_size_less_than().is_some()
+            {
+                return false;
+            }
+            match filter.and() {
+                Some(and) => {
+                    if filter.prefix().is_some()
+                        || !and.tags().is_empty()
+                        || and.object_size_greater_than().is_some()
+                        || and.object_size_less_than().is_some()
+                    {
+                        return false;
+                    }
+                    rtdb_prefix.starts_with(and.prefix().unwrap_or(""))
+                }
+                None => rtdb_prefix.starts_with(filter.prefix().unwrap_or("")),
+            }
+        }
+    }
+}
+
+fn lifecycle_abort_days(rules: &[LifecycleRule], rtdb_prefix: &str) -> i32 {
+    rules.iter().fold(0, |held, rule| {
+        let days = rule
+            .abort_incomplete_multipart_upload()
+            .and_then(|abort| abort.days_after_initiation());
+        step::abort_days(
+            held,
+            rule.status() == &ExpirationStatus::Enabled,
+            rule_covers(rule, rtdb_prefix),
+            days,
+        )
+    })
+}
+
+async fn probe_lifecycle(client: &Client, bucket: &str, rtdb_prefix: &str) -> Result<StageExpiry> {
     // Probe 3: GetBucketLifecycleConfiguration — require AbortIncompleteMultipartUpload expiry (Pass L §3.1).
     let lifecycle = acts::get_bucket_lifecycle_configuration(client)
         .bucket(bucket)
@@ -67,16 +121,13 @@ async fn probe_lifecycle(client: &Client, bucket: &str) -> Result<StageExpiry> {
                 ),
             )
         })?;
-    let max_abort_days = lifecycle.rules().iter().fold(0, |held, rule| {
-        let days = rule.abort_incomplete_multipart_upload().and_then(|abort| abort.days_after_initiation());
-        step::abort_days(held, rule.status() == &ExpirationStatus::Enabled, days)
-    });
-    let seconds = step::abort_seconds(max_abort_days).ok_or_else(|| Error::probe_refused(
+    let min_abort_days = lifecycle_abort_days(lifecycle.rules(), rtdb_prefix);
+    let seconds = step::abort_seconds(min_abort_days).ok_or_else(|| Error::probe_refused(
         "s3",
-        format!("bucket {bucket} has no enabled AbortIncompleteMultipartUpload lifecycle rule"),
+        format!("bucket {bucket} has no enabled AbortIncompleteMultipartUpload lifecycle rule covering prefix {rtdb_prefix:?}"),
     ))?;
     Ok(StageExpiry {
-        observed: format!("s3:abort-incomplete-multipart:{max_abort_days}d"),
+        observed: format!("s3:abort-incomplete-multipart:{min_abort_days}d"),
         max_age: Duration::from_secs(seconds),
     })
 }
@@ -99,7 +150,7 @@ fn exact_version(version: &str) -> Result<()> {
     Ok(())
 }
 
-async fn probe_bucket(client: Client, objects: Arc<S3Objects>) -> Result<(Versioning, String, StageExpiry)> {
+async fn probe_bucket(client: Client, objects: Arc<S3Objects>, rtdb_prefix: String) -> Result<(Versioning, String, StageExpiry)> {
     let versioning = objects.versioning().await
         .map_err(|e| Error::probe_refused("s3", format!("GetBucketVersioning failed: {e:?}")))?;
     let lock = objects.object_lock_configuration().await
@@ -111,7 +162,7 @@ async fn probe_bucket(client: Client, objects: Arc<S3Objects>) -> Result<(Versio
             return Err(Error::probe_refused("s3", "Bucket requires physical retention operations"));
         }
     };
-    Ok((versioning, observed.into(), probe_lifecycle(&client, objects.name()).await?))
+    Ok((versioning, observed.into(), probe_lifecycle(&client, objects.name(), &rtdb_prefix).await?))
 }
 
 pub async fn probe(
@@ -125,11 +176,12 @@ pub async fn probe(
     })?;
     let endpoint = config.endpoint.as_deref().map(parse_endpoint).transpose()?;
     let prefix = StorageRoot::root().object_prefix(config.prefix.as_deref())?;
+    let rtdb_prefix = normalized_prefix(prefix.as_ref());
     let namespace = NamespaceId::from_probe(format!("s3:{}:{region}:{}", endpoint.as_ref().map_or("aws", Url::as_str), config.bucket));
     let client = build_sdk_client(config, scope, region, endpoint.as_ref());
     let objects = S3Objects::new(client.clone(), config.bucket.clone(), Arc::clone(io.monotonic()));
     let objects = Arc::new(if config.requester_pays { objects.with_requester_pays() } else { objects });
-    let (versioning, holds, expiry) = io.run_async(&ReadContext::foreground(), probe_bucket(client, objects.clone())).await?;
+    let (versioning, holds, expiry) = io.run_async(&ReadContext::foreground(), probe_bucket(client, objects.clone(), rtdb_prefix)).await?;
     let history = match versioning {
         Versioning::Unversioned => History::Current,
         Versioning::Versioned => History::Versions(ObjectNamespace {
@@ -200,13 +252,95 @@ mod tests {
     }
 
     #[test]
-    fn lifecycle_uses_the_longest_enabled_positive_limit() {
-        let rules = [(true, None), (false, Some(99)), (true, Some(-1)), (true, Some(0))];
-        let empty = rules.into_iter().fold(0, |held, (enabled, days)| step::abort_days(held, enabled, days));
+    fn lifecycle_uses_the_tightest_enabled_covering_positive_limit() {
+        let rules = [
+            (true, true, None),
+            (false, true, Some(1)),
+            (true, false, Some(1)),
+            (true, true, Some(-1)),
+            (true, true, Some(0)),
+        ];
+        let empty = rules.into_iter().fold(0, |held, (enabled, covering, days)| {
+            step::abort_days(held, enabled, covering, days)
+        });
         assert_eq!(empty, 0);
         assert_eq!(step::abort_seconds(empty), None);
         assert_eq!(step::abort_seconds(-1), None);
-        let days = [2, 7, 3].into_iter().fold(empty, |held, n| step::abort_days(held, true, Some(n)));
-        assert_eq!(step::abort_seconds(days), Some(604_800));
+        let days = [7, 2, 3]
+            .into_iter()
+            .fold(empty, |held, n| step::abort_days(held, true, true, Some(n)));
+        assert_eq!(step::abort_seconds(days), Some(172_800));
+    }
+
+    #[test]
+    fn lifecycle_rules_must_unconditionally_cover_the_rtdb_prefix() {
+        use aws_sdk_s3::types::{
+            AbortIncompleteMultipartUpload, LifecycleRuleAndOperator, LifecycleRuleFilter, Tag as S3Tag,
+        };
+
+        let abort = |days| AbortIncompleteMultipartUpload::builder().days_after_initiation(days).build();
+        let filtered = |filter: LifecycleRuleFilter, days| {
+            LifecycleRule::builder()
+                .status(ExpirationStatus::Enabled)
+                .filter(filter)
+                .abort_incomplete_multipart_upload(abort(days))
+                .build()
+                .unwrap()
+        };
+
+        let unrelated = filtered(LifecycleRuleFilter::builder().prefix("logs/").build(), 1);
+        assert_eq!(lifecycle_abort_days(&[unrelated.clone()], "rtdb/"), 0);
+        assert_eq!(lifecycle_abort_days(&[unrelated.clone()], ""), 0);
+
+        let narrower = filtered(LifecycleRuleFilter::builder().prefix("rtdb/sub/").build(), 1);
+        assert_eq!(lifecycle_abort_days(&[narrower], "rtdb/"), 0);
+
+        let tagged = filtered(
+            LifecycleRuleFilter::builder()
+                .tag(S3Tag::builder().key("env").value("prod").build().unwrap())
+                .build(),
+            1,
+        );
+        assert_eq!(lifecycle_abort_days(&[tagged.clone()], "rtdb/"), 0);
+
+        let sized = filtered(LifecycleRuleFilter::builder().object_size_greater_than(1024).build(), 1);
+        assert_eq!(lifecycle_abort_days(&[sized.clone()], "rtdb/"), 0);
+
+        let and_tagged = filtered(
+            LifecycleRuleFilter::builder()
+                .and(
+                    LifecycleRuleAndOperator::builder()
+                        .prefix("rtdb/")
+                        .tags(S3Tag::builder().key("k").value("v").build().unwrap())
+                        .build(),
+                )
+                .build(),
+            1,
+        );
+        assert_eq!(lifecycle_abort_days(&[and_tagged.clone()], "rtdb/"), 0);
+
+        let bucket_wide = filtered(LifecycleRuleFilter::builder().build(), 7);
+        let covering_prefix = filtered(LifecycleRuleFilter::builder().prefix("rtdb/").build(), 3);
+        let covering_and = filtered(
+            LifecycleRuleFilter::builder()
+                .and(LifecycleRuleAndOperator::builder().prefix("rtdb").build())
+                .build(),
+            5,
+        );
+
+        assert_eq!(lifecycle_abort_days(&[covering_prefix.clone()], "rtdb/"), 3);
+        assert_eq!(lifecycle_abort_days(&[covering_prefix.clone()], ""), 0);
+        assert_eq!(lifecycle_abort_days(&[bucket_wide.clone()], ""), 7);
+        assert_eq!(
+            lifecycle_abort_days(
+                &[unrelated, tagged, sized, and_tagged, bucket_wide, covering_and, covering_prefix],
+                "rtdb/",
+            ),
+            3,
+        );
+
+        assert_eq!(normalized_prefix(None), "");
+        let key = ObjectKey::new("cell-a/rtdb").unwrap();
+        assert_eq!(normalized_prefix(Some(&key)), "cell-a/rtdb/");
     }
 }

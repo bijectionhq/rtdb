@@ -31,7 +31,7 @@ use admission_step::{ConnectionRefusal, Seat};
 use super::{
     deadline,
     login::{self, Credentials, LoginPlaces},
-    origin::{DELEGATION_HEADER, ISOLATED_WATCH_FORWARD, RequestOrigin, routed_origin_refused},
+    origin::{DelegationMode, RequestOrigin, parse_delegation, routed_origin_refused},
     request_body::{DecodeMemory, RequestMemory},
     status::stopped,
 };
@@ -334,9 +334,9 @@ impl AdmissionLayer {
     async fn admission(&self, headers: &http::HeaderMap, origin: Option<&RequestOrigin>, route: Route) -> Result<Entered, Status> {
         let inner = &self.0;
         let origin = self.origin_for(origin, route)?;
-        let delivery_route = headers.get(DELEGATION_HEADER);
+        let delegation = parse_delegation(headers)?;
         let seat = admission_step::seat(route);
-        let (memory, permit) = self.initial_place(seat, &origin, delivery_route.is_some())?;
+        let (memory, permit) = self.initial_place(seat, &origin, delegation.is_some())?;
         let reservation = memory.reserve(header_space(headers)).map_err(|error| memory_refused(route, error))?;
         let nameless = inner.limits.nameless_place(route)?;
         let scope = |permit| Arc::new(CallScope {
@@ -359,7 +359,7 @@ impl AdmissionLayer {
         };
         let scope = scope(permit);
         let routed_delivery = admission_step::routes_answers(
-            delivery_route.map(|value| (value == "forward", value == ISOLATED_WATCH_FORWARD)),
+            delegation.map(|mode| (mode == DelegationMode::Forward, mode == DelegationMode::IsolatedWatch)),
         );
         Ok(Entered::Caller(Admitted { principal, origin, routed_delivery, memory: Arc::clone(memory), decoded: DecodeMemory::new(memory), scope, end: None, _share: share }))
     }
@@ -961,5 +961,41 @@ mod tests {
         origin.relayed = true;
         assert!(matches!(layer.admission(&http::HeaderMap::new(), Some(&origin), Route::FamilyMember).await,
             Ok(Entered::Public(_))));
+    }
+
+    #[tokio::test]
+    async fn admission_refuses_duplicate_non_ascii_and_unknown_delegation_headers() {
+        let layer = layer().await;
+        let call = request("/t.T/Read", false, ConnectionProof::Anonymous);
+        let origin = call.extensions().get::<RequestOrigin>().cloned().unwrap();
+
+        let mut unknown = call.headers().clone();
+        unknown.insert(crate::origin::DELEGATION_HEADER, "bogus".parse().unwrap());
+        assert_eq!(
+            layer.admission(&unknown, Some(&origin), Route::Ordinary).await.err().unwrap().code(),
+            tonic::Code::InvalidArgument,
+        );
+
+        let mut duplicate = call.headers().clone();
+        duplicate.append(crate::origin::DELEGATION_HEADER, "forward".parse().unwrap());
+        duplicate.append(crate::origin::DELEGATION_HEADER, "forward".parse().unwrap());
+        assert_eq!(
+            layer.admission(&duplicate, Some(&origin), Route::Ordinary).await.err().unwrap().code(),
+            tonic::Code::InvalidArgument,
+        );
+
+        let mut non_ascii = call.headers().clone();
+        non_ascii.insert(crate::origin::DELEGATION_HEADER, http::HeaderValue::from_bytes(&[0xfe]).unwrap());
+        assert_eq!(
+            layer.admission(&non_ascii, Some(&origin), Route::Ordinary).await.err().unwrap().code(),
+            tonic::Code::InvalidArgument,
+        );
+
+        let mut valid = call.headers().clone();
+        valid.insert(crate::origin::DELEGATION_HEADER, "forward".parse().unwrap());
+        let Entered::Caller(caller) = layer.admission(&valid, Some(&origin), Route::Ordinary).await.ok().unwrap() else {
+            panic!("expected caller");
+        };
+        assert!(caller.routed_delivery());
     }
 }

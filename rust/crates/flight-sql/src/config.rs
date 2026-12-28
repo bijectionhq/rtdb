@@ -282,6 +282,46 @@ mod tests {
     }
 
     #[test]
+    fn delegation_header_rejects_unknown_duplicate_and_non_ascii_with_invalid_header() {
+        use rtdb_grpc::origin::{DELEGATION_HEADER, DelegationMode, ISOLATED_WATCH_FORWARD, parse_delegation_with};
+
+        let empty = http::HeaderMap::new();
+        assert_eq!(parse_delegation_with(&empty, crate::errors::INVALID_HEADER).unwrap(), None);
+
+        let mut forward = http::HeaderMap::new();
+        forward.insert(DELEGATION_HEADER, "forward".parse().unwrap());
+        assert_eq!(
+            parse_delegation_with(&forward, crate::errors::INVALID_HEADER).unwrap(),
+            Some(DelegationMode::Forward),
+        );
+
+        let mut isolated = http::HeaderMap::new();
+        isolated.insert(DELEGATION_HEADER, ISOLATED_WATCH_FORWARD.parse().unwrap());
+        assert_eq!(
+            parse_delegation_with(&isolated, crate::errors::INVALID_HEADER).unwrap(),
+            Some(DelegationMode::IsolatedWatch),
+        );
+
+        let mut unknown = http::HeaderMap::new();
+        unknown.insert(DELEGATION_HEADER, "bogus".parse().unwrap());
+        let err = parse_delegation_with(&unknown, crate::errors::INVALID_HEADER).unwrap_err();
+        assert_eq!(err.code(), tonic::Code::InvalidArgument);
+        assert_eq!(rtdb_wire::grpc::decode_status_anomaly(&err).unwrap().code, crate::errors::INVALID_HEADER);
+
+        let mut duplicate = forward;
+        duplicate.append(DELEGATION_HEADER, "forward".parse().unwrap());
+        let err = parse_delegation_with(&duplicate, crate::errors::INVALID_HEADER).unwrap_err();
+        assert_eq!(err.code(), tonic::Code::InvalidArgument);
+        assert_eq!(rtdb_wire::grpc::decode_status_anomaly(&err).unwrap().code, crate::errors::INVALID_HEADER);
+
+        let mut non_ascii = http::HeaderMap::new();
+        non_ascii.insert(DELEGATION_HEADER, http::HeaderValue::from_bytes(&[0xff]).unwrap());
+        let err = parse_delegation_with(&non_ascii, crate::errors::INVALID_HEADER).unwrap_err();
+        assert_eq!(err.code(), tonic::Code::InvalidArgument);
+        assert_eq!(rtdb_wire::grpc::decode_status_anomaly(&err).unwrap().code, crate::errors::INVALID_HEADER);
+    }
+
+    #[test]
     fn static_analytical_router_assigns_uris_round_robin_and_handles_empty() {
         let db = rtdb_storage_encoding::coord::DatabaseId([0x42; 16]);
         let empty = StaticAnalyticalRouter::default();

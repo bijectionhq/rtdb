@@ -70,7 +70,16 @@ impl OrderKey {
     }
 
     pub fn from_bytes(bytes: Vec<u8>) -> Result<Self, Anomaly> {
-        if !admin_step::key_fits(bytes.len(), Self::SHORTEST, Self::LONGEST) { return Err(invalid("A key has 16 to 64 bytes")); }
+        if !admin_step::key_fits(bytes.len(), Self::SHORTEST, Self::LONGEST) {
+            return Err(invalid("A key has 16 to 64 bytes"));
+        }
+        let issued_at_millis = bytes
+            .split_first_chunk::<8>()
+            .map(|(issued, _)| i64::from_be_bytes(*issued))
+            .unwrap_or(0);
+        if issued_at_millis <= 0 {
+            return Err(invalid("A key begins with a positive millisecond timestamp after 1970"));
+        }
         Ok(Self(bytes))
     }
 
@@ -328,7 +337,8 @@ impl AdminClient {
         &self, session: &DatabaseSession, message: proto::FailoverRegionRequest,
     ) -> Result<proto::FailoverRegionReply, Anomaly> {
         self.ordered(session, || {
-            let request = Request::new(message.clone());
+            let mut request = Request::new(message.clone());
+            rtdb_wire::grpc::set_timeout(&mut request, self.config.patience);
             let mut client = self.connections.region_admin(self.connections.turn());
             async move { self.in_time(client.failover_region(request)).await }
         }).await
@@ -338,13 +348,14 @@ impl AdminClient {
     where
         F: Future<Output = Result<T, Anomaly>>,
     {
-        session.repeated(&self.connections.effects, send).await
+        session.repeated(&self.connections.effects, self.config.patience, send).await
     }
 
-    async fn send<M, T, F>(&self, request: Request<M>, call: impl FnOnce(AdminCalls, Request<M>) -> F) -> Result<T, Anomaly>
+    async fn send<M, T, F>(&self, mut request: Request<M>, call: impl FnOnce(AdminCalls, Request<M>) -> F) -> Result<T, Anomaly>
     where
         F: Future<Output = Result<Response<T>, Status>>,
     {
+        rtdb_wire::grpc::set_timeout(&mut request, self.config.patience);
         self.in_time(call(self.connections.admin(self.connections.turn()), self.signed(request))).await
     }
 
@@ -409,7 +420,14 @@ mod tests {
         assert_eq!(key.as_bytes()[..8], 1_700_000_000_123u64.to_be_bytes());
         assert_eq!(key.as_bytes()[8..], [5; 16]);
         assert_eq!(OrderKey::from_bytes(key.as_bytes().to_vec()).unwrap(), key);
-        assert!(OrderKey::new(Timestamp(-1_000), [5; 16]).is_err());
+        assert_eq!(OrderKey::new(Timestamp(1_000), [5; 16]).unwrap().as_bytes()[..8], 1u64.to_be_bytes());
+        for bad in [-1_000, -1, 0, 999] {
+            assert!(OrderKey::new(Timestamp(bad), [5; 16]).is_err(), "{bad}");
+        }
+        assert!(OrderKey::from_bytes(vec![0; 24]).is_err());
+        let mut negative_time = vec![0x80; 24];
+        negative_time[0] = 0xff;
+        assert!(OrderKey::from_bytes(negative_time).is_err());
         for (length, fits) in [(15, false), (16, true), (64, true), (65, false)] {
             assert_eq!(OrderKey::from_bytes(vec![1; length]).is_ok(), fits);
         }

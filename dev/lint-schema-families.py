@@ -164,13 +164,13 @@ def collect_build_families(crates_dir):
 
 
 def collect_inventory_types(root):
-    roots_rs = root / "rust/crates/fold-persisted/src/catalog/roots.rs"
-    if not roots_rs.is_file():
-        return set(), [f"missing base inventory file {roots_rs}"]
-    text = strip_cfg_test(roots_rs.read_text(encoding="utf-8"))
+    inventory_rs = root / "rust/crates/fold-persisted/src/catalog/inventory.rs"
+    if not inventory_rs.is_file():
+        return set(), [f"missing base inventory file {inventory_rs}"]
+    text = strip_cfg_test(inventory_rs.read_text(encoding="utf-8"))
     m = re.search(r'\bpub\s+fn\s+base_inventory\s*\(\s*\)[^{]*\{', text)
     if not m:
-        return set(), [f"{roots_rs}: missing `pub fn base_inventory()`"]
+        return set(), [f"{inventory_rs}: missing `pub fn base_inventory()`"]
     body = extract_block(text, m.end() - 1)
     registered = set()
     for ty in INVENTORY_ADD_RE.findall(body):
@@ -290,7 +290,7 @@ def selftest():
             '}\n'
         )
         (root / "rust/crates/demo/src/lib.rs").write_text(good_impl, encoding="utf-8")
-        (root / "rust/crates/fold-persisted/src/catalog/roots.rs").write_text(good_inv, encoding="utf-8")
+        (root / "rust/crates/fold-persisted/src/catalog/inventory.rs").write_text(good_inv, encoding="utf-8")
         assert check_repo(root) == [], f"clean fixture failed: {check_repo(root)}"
 
         demo = root / "rust/crates/demo/src"
@@ -345,13 +345,13 @@ def selftest():
 
         # Mutant 4: unregistered production Schema missing from base_inventory()
         (root / "rust/crates/demo/src/lib.rs").write_text(good_impl, encoding="utf-8")
-        (root / "rust/crates/fold-persisted/src/catalog/roots.rs").write_text(
+        (root / "rust/crates/fold-persisted/src/catalog/inventory.rs").write_text(
             'pub fn base_inventory() -> SchemaInventory { SchemaInventory::default() }\n', encoding="utf-8"
         )
         assert any("not registered in base_inventory" in e for e in check_repo(root)), "missed unregistered schema"
 
         # Mutant 5: reintroduced global FORMAT_VERSION
-        (root / "rust/crates/fold-persisted/src/catalog/roots.rs").write_text(good_inv, encoding="utf-8")
+        (root / "rust/crates/fold-persisted/src/catalog/inventory.rs").write_text(good_inv, encoding="utf-8")
         (root / "rust/crates/format/src/lib.rs").write_text("pub const FORMAT_VERSION: u32 = 280;\n", encoding="utf-8")
         assert any("FORMAT_VERSION" in e for e in check_repo(root)), "missed reintroduced FORMAT_VERSION"
     print("schema-families: selftest passed (10 mutants killed)")

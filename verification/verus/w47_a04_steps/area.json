@@ -26,12 +26,29 @@
   },
   "controls": {
     "w47-a04-open-abort-days": {
-      "defect": "A disabled rule extends the upload lifetime.",
+      "defect": "A disabled rule tightens the upload lifetime.",
       "mutate": [
         {
           "file": "rust/crates/s3/src/open/open_w47_step.rs",
-          "find": "Some(n) if enabled && n > held => n,",
-          "replace": "Some(n) if n > held => n,"
+          "find": "Some(n) if enabled && covering && n > 0 && (held == 0 || n < held) => n,",
+          "replace": "Some(n) if covering && n > 0 && (held == 0 || n < held) => n,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/s3/src/open/open_w47_step.rs",
+          "function": "abort_days",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w47-a04-open-abort-days-covering": {
+      "defect": "An unrelated prefix rule satisfies the bucket upload lifetime.",
+      "mutate": [
+        {
+          "file": "rust/crates/s3/src/open/open_w47_step.rs",
+          "find": "Some(n) if enabled && covering && n > 0 && (held == 0 || n < held) => n,",
+          "replace": "Some(n) if enabled && n > 0 && (held == 0 || n < held) => n,"
         }
       ],
       "expect": [

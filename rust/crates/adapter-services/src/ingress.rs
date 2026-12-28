@@ -128,7 +128,8 @@ impl RoutedIngress {
             admit_route(&mut request, &pool, &client, now, remote)?;
             let bounded = Verb::from_path(request.uri().path()).is_some_and(ingress_step::needs_witness);
             let route = ingress_step::forward(request.uri().path() == rtdb_paths::CHANGES);
-            let report_deadline = request.headers().get(DELEGATION_HEADER).is_some_and(|value| value == "forward");
+            let delegation = rtdb_grpc::origin::parse_delegation(request.headers())?;
+            let report_deadline = delegation == Some(rtdb_grpc::origin::DelegationMode::Forward);
             request.headers_mut().remove(crate::data::service::SYSTEM_RESULT);
             request.headers_mut().insert(DELEGATION_HEADER, http::HeaderValue::from_static("forward"));
             self.forward_routed(RoutedCall {

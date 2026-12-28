@@ -341,8 +341,9 @@ impl Service {
         let forwarded_peer = crate::config::single_ascii_header(
             request.metadata(), FORWARDED_PEER_HEADER, crate::errors::INVALID_HEADER,
         )?;
-        let delivery_route = crate::config::single_ascii_header(
-            request.metadata(), rtdb_grpc::origin::DELEGATION_HEADER, crate::errors::INVALID_HEADER,
+        let delegation = rtdb_grpc::origin::parse_delegation_with(
+            request.metadata().as_ref(),
+            crate::errors::INVALID_HEADER,
         )?;
         let id = session_id(&credentials, auth::cookie(request), forwarded_peer.is_some())?;
         let (lease, minted, place) = if let Some(id) = id {
@@ -359,10 +360,13 @@ impl Service {
         if let Some(arrived) = request.extensions().get::<rtdb_grpc::request_body::DecodeMemory>() { arrived.release(); }
         let (database, attachment) = self.call_database(&session, requested_database, route).await?;
         let active_call = attachment.as_deref().and_then(|attachment| self.0.node.hold_active_call(attachment)).map(Arc::from);
-        let isolated_watch = delivery_route == Some(rtdb_grpc::origin::ISOLATED_WATCH_FORWARD);
+        let isolated_watch = delegation == Some(rtdb_grpc::origin::DelegationMode::IsolatedWatch);
         let call = Call { service: self.clone(), session, minted, database, cancellation: self.0.cancellation.child_token(),
             lane, trace_parent: request_trace(request), admission, _share: share, _lease: Some(lease), _active_call: active_call, _reservation: reservation,
-            routed_delivery: service_step::routed_delivery_enabled(isolated_watch, delivery_route == Some("forward")),
+            routed_delivery: service_step::routed_delivery_enabled(
+                isolated_watch,
+                delegation == Some(rtdb_grpc::origin::DelegationMode::Forward),
+            ),
         };
         self.publish(); Ok(call)
     }

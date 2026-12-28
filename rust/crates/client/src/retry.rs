@@ -19,13 +19,21 @@ pub(crate) struct Sends(u32);
 impl Sends {
     pub(crate) fn new() -> Self { Self(0) }
 
-    /// The pause before the next send. `None` if this was the last one.
-    pub(crate) fn pause(&mut self, anomaly: &Anomaly, entropy: &dyn Entropy) -> Option<Duration> {
+    /// The pause before the next send. `None` if this was the last one, or if waiting would exceed `budget`.
+    pub(crate) fn pause(&mut self, anomaly: &Anomaly, budget: Option<Duration>, entropy: &dyn Entropy) -> Option<Duration> {
         self.0 += 1;
-        let longest = FIRST_PAUSE.saturating_mul(1 << retry_step::doublings(self.0, SENDS)?).min(LONGEST_PAUSE);
+        let doublings = retry_step::doublings(self.0, SENDS)?;
+        if anomaly.kind.retry() == Retry::Now {
+            return Some(Duration::ZERO);
+        }
+        let longest = FIRST_PAUSE.saturating_mul(1 << doublings).min(LONGEST_PAUSE);
         // Without randomness the whole pause is waited for, which only costs time.
         let share = entropy.draw_u64().map_or(1.0, |drawn| drawn as f64 / u64::MAX as f64);
-        Some(longest.mul_f64(share).max(anomaly.retry_after().unwrap_or_default()))
+        let pause = longest.mul_f64(share).max(anomaly.retry_after().unwrap_or_default());
+        if budget.is_some_and(|limit| pause > limit) {
+            return None;
+        }
+        Some(pause)
     }
 }
 
@@ -117,11 +125,23 @@ mod tests {
     #[test]
     fn a_call_ends_after_its_last_send_and_pauses_longer_each_time() {
         let mut sends = Sends::new();
-        let pauses: Vec<_> = std::iter::from_fn(|| sends.pause(&busy(), &Drawn(None))).collect();
+        let pauses: Vec<_> = std::iter::from_fn(|| sends.pause(&busy(), Some(Duration::from_secs(1)), &Drawn(None))).collect();
         assert_eq!(pauses, [20, 40, 80].map(Duration::from_millis));
-        assert_eq!(Sends::new().pause(&busy(), &Drawn(Some(0))), Some(Duration::ZERO));
+        assert_eq!(Sends::new().pause(&busy(), Some(Duration::from_secs(1)), &Drawn(Some(0))), Some(Duration::ZERO));
         let told = busy().with_retry_after(Duration::from_secs(3));
-        assert_eq!(Sends::new().pause(&told, &Drawn(Some(0))), Some(Duration::from_secs(3)));
+        assert_eq!(Sends::new().pause(&told, None, &Drawn(Some(0))), Some(Duration::from_secs(3)));
+        assert_eq!(Sends::new().pause(&told, Some(Duration::from_secs(3)), &Drawn(Some(0))), Some(Duration::from_secs(3)));
+        assert_eq!(Sends::new().pause(&told, Some(Duration::from_secs(2)), &Drawn(Some(0))), None);
+        assert_eq!(Sends::new().pause(&busy(), Some(Duration::from_millis(10)), &Drawn(None)), None);
+    }
+
+    #[test]
+    fn retry_now_retries_immediately_without_reading_retry_after() {
+        let moved = Anomaly::moved("pool-b", 2).with_retry_after(Duration::from_secs(60));
+        assert_eq!(Sends::new().pause(&moved, Some(Duration::from_millis(5)), &Drawn(None)), Some(Duration::ZERO));
+        let mut sends = Sends::new();
+        let pauses: Vec<_> = std::iter::from_fn(|| sends.pause(&moved, Some(Duration::from_millis(1)), &Drawn(None))).collect();
+        assert_eq!(pauses, [Duration::ZERO; 3]);
     }
 
     #[test]

@@ -67,7 +67,7 @@ impl AnalyticalReader for HostedDatabase {
         let features = request_step::required_features(scan.include_system_from);
         let asked = Asked { database: self.id(), at: scan.at, after };
         let effects = &self.connections.effects;
-        let reply = self.session.read(&*effects.entropy, |pause| Some(effects.clock.sleep(pause)), || async {
+        let reply = self.session.read(&*effects.entropy, Some(self.config.patience), |pause| Some(effects.clock.sleep(pause)), || async {
             let lane = self.connections.turn();
             self.connections.hedges.ask(&*effects.clock, |copy| {
                 self.arrow_once(&asked, &message, features, if copy == Copied::First { lane } else { lane.beside() })

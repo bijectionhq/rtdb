@@ -134,6 +134,7 @@ impl HostedDatabase {
         let mut request = Request::new(message);
         credentials::admit(&mut request, token.as_ref());
         self.address(&mut request);
+        rtdb_wire::grpc::set_timeout(&mut request, self.config.patience);
         Ok(request)
     }
 
@@ -150,7 +151,7 @@ impl HostedDatabase {
     where
         F: Future<Output = Result<T, Anomaly>>,
     {
-        self.session.repeated(&self.connections.effects, send).await
+        self.session.repeated(&self.connections.effects, self.config.patience, send).await
     }
 
     /// The features of the process that answers this call. Another one can have others, so a caller that relies on a feature names
@@ -166,6 +167,7 @@ impl HostedDatabase {
             credentials::admit(&mut request, token.as_ref());
             // It requires nothing, or a cell that lacks a feature could not say so.
             self.route(&mut request);
+            rtdb_wire::grpc::set_timeout(&mut request, self.config.patience);
             let mut client = self.connections.call(self.connections.turn());
             Ok(client.capabilities(request).await.map_err(answers::failed)?.into_inner())
         })).await
@@ -211,7 +213,7 @@ impl HostedDatabase {
         };
         if !twice { return self.repeated(send).await; }
         let effects = &self.connections.effects;
-        self.session.read(&*effects.entropy, |pause| Some(effects.clock.sleep(pause)), send, |answer| {
+        self.session.read(&*effects.entropy, Some(self.config.patience), |pause| Some(effects.clock.sleep(pause)), send, |answer| {
             answer.as_ref().err().cloned()
         }).await
     }
@@ -322,8 +324,10 @@ impl HostedDatabase {
             };
             self.session.learn(error.anomaly());
             let effects = &self.connections.effects;
-            let Some(pause) = sends.pause(error.anomaly(), &*effects.entropy) else { return Err(error) };
-            effects.clock.sleep(pause).await;
+            let Some(pause) = sends.pause(error.anomaly(), Some(self.config.patience), &*effects.entropy) else { return Err(error) };
+            if !pause.is_zero() {
+                effects.clock.sleep(pause).await;
+            }
         }
     }
 
@@ -468,7 +472,7 @@ impl Database for HostedDatabase {
     }
 
     async fn changes(&self, follow: &Follow) -> Result<Feed, Anomaly> {
-        let mut recovery = self.session.feed_recovery();
+        let mut recovery = self.session.feed_recovery(Some(self.config.patience));
         let mut idle = self.idle.take(follow);
         loop {
             let (told, standing) = self.follow_once(idle.take(), follow).await;
@@ -479,7 +483,9 @@ impl Database for HostedDatabase {
             };
             let effects = &self.connections.effects;
             let Some(pause) = recovery.broken(&anomaly, standing, &*effects.entropy) else { return Err(anomaly) };
-            effects.clock.sleep(pause).await;
+            if !pause.is_zero() {
+                effects.clock.sleep(pause).await;
+            }
         }
     }
 
@@ -579,5 +585,43 @@ impl rtdb_client_api::CommitProver for HostedDatabase {
     fn verify_commit(&self, version: Version, proof: &rtdb_client_api::CommitProof) -> Result<rtdb_client_api::VerifiedCut, Anomaly> {
         let evidence = self.page_evidence(Verify::Certified)?.ok_or_else(malformed)?;
         crate::EvidenceVerifier::new(evidence.anchors.clone()).commit_proof(self.config.id, version, proof)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{FixedCredentials, connections::{Effects, Origin}, test_clock::TestClock};
+    use rtdb_net::MemoryNetwork;
+
+    #[tokio::test]
+    async fn unary_requests_carry_grpc_timeout_while_feed_requests_stay_unbounded() {
+        let effects = Effects { clock: Arc::new(TestClock), entropy: rtdb_effects::system::entropy() };
+        let network = Arc::new(MemoryNetwork::new(effects.clock.clone()));
+        let address: std::net::SocketAddr = "127.0.0.1:7001".parse().unwrap();
+        let origin = Origin::loopback(network, address).unwrap();
+        let connections = Arc::new(Connections::new(&origin, effects).unwrap());
+        let patience = Duration::from_secs(5);
+        let db = HostedDatabase::new(
+            connections,
+            HostedConfig {
+                id: DatabaseId([9; 16]),
+                name: "orders".into(),
+                credentials: Arc::new(FixedCredentials(None)),
+                patience,
+                requires: Capabilities::default(),
+                evidence: None,
+            },
+        );
+
+        let unary = db.admitted(()).await.unwrap();
+        assert_eq!(
+            unary.metadata().get(rtdb_wire::grpc::TIMEOUT_HEADER).unwrap().to_str().unwrap(),
+            rtdb_wire::grpc::encode_timeout(patience),
+        );
+
+        let mut feed = Request::new(());
+        db.address(&mut feed);
+        assert!(feed.metadata().get(rtdb_wire::grpc::TIMEOUT_HEADER).is_none());
     }
 }

@@ -22,6 +22,53 @@ pub const DELEGATION_HEADER: &str = "x-rtdb-delegation";
 /// The gateway's confirmation, as the value of [`DELEGATION_HEADER`], that the call has an isolated socket.
 pub const ISOLATED_WATCH_FORWARD: &str = "isolated-watch";
 
+/// The delegation mode declared by a gateway in [`DELEGATION_HEADER`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DelegationMode {
+    /// The gateway routes the call's answers (`forward`).
+    Forward,
+    /// The gateway routes a watch over an isolated socket (`isolated-watch`).
+    IsolatedWatch,
+}
+
+/// Parses an optional single-valued ASCII [`DELEGATION_HEADER`], refusing duplicates,
+/// non-ASCII bytes, and unrecognized values.
+pub fn parse_delegation(headers: &http::HeaderMap) -> Result<Option<DelegationMode>, Status> {
+    parse_delegation_with(headers, crate::errors::INVALID_REQUEST)
+}
+
+/// Like [`parse_delegation`], attributing refusals to `code`.
+pub fn parse_delegation_with(
+    headers: &http::HeaderMap,
+    code: rtdb_value::error::Code,
+) -> Result<Option<DelegationMode>, Status> {
+    let mut values = headers.get_all(DELEGATION_HEADER).iter();
+    let first = values.next();
+    let Some(value) = origin_step::unique(first, values.next().is_some()) else {
+        if first.is_none() {
+            return Ok(None);
+        }
+        return Err(rtdb_wire::grpc::anomaly(rtdb_value::error::Anomaly::from_code(
+            code,
+            format!("Duplicate {DELEGATION_HEADER} header is not permitted"),
+        )));
+    };
+    let text = value.to_str().map_err(|_| {
+        rtdb_wire::grpc::anomaly(rtdb_value::error::Anomaly::from_code(
+            code,
+            format!("Non-ASCII {DELEGATION_HEADER} header value"),
+        ))
+    })?;
+    match text {
+        "forward" => Ok(Some(DelegationMode::Forward)),
+        ISOLATED_WATCH_FORWARD => Ok(Some(DelegationMode::IsolatedWatch)),
+        _ => Err(rtdb_wire::grpc::anomaly(rtdb_value::error::Anomaly::from_code(
+            code,
+            format!("Unknown {DELEGATION_HEADER} header value"),
+        ))),
+    }
+}
+
 /// The transport facts admission reads: the key the TLS handshake proved, the peer address, and whether a pool
 /// member relayed the connection on behalf of its client.
 #[derive(Clone, Debug, Default)]
@@ -157,5 +204,31 @@ mod tests {
         assert_eq!(origin.proof, ConnectionProof::Keyed(key));
         assert!(!origin.relayed);
         assert!(!headers.contains_key(ROUTED_CLIENT_HEADER));
+    }
+
+    #[test]
+    fn delegation_header_accepts_only_single_known_ascii_modes() {
+        let empty = http::HeaderMap::new();
+        assert_eq!(parse_delegation(&empty).unwrap(), None);
+
+        let mut forward = http::HeaderMap::new();
+        forward.insert(DELEGATION_HEADER, "forward".parse().unwrap());
+        assert_eq!(parse_delegation(&forward).unwrap(), Some(DelegationMode::Forward));
+
+        let mut isolated = http::HeaderMap::new();
+        isolated.insert(DELEGATION_HEADER, ISOLATED_WATCH_FORWARD.parse().unwrap());
+        assert_eq!(parse_delegation(&isolated).unwrap(), Some(DelegationMode::IsolatedWatch));
+
+        let mut duplicate = forward.clone();
+        duplicate.append(DELEGATION_HEADER, ISOLATED_WATCH_FORWARD.parse().unwrap());
+        assert_eq!(parse_delegation(&duplicate).unwrap_err().code(), tonic::Code::InvalidArgument);
+
+        let mut unknown = http::HeaderMap::new();
+        unknown.insert(DELEGATION_HEADER, "bogus".parse().unwrap());
+        assert_eq!(parse_delegation(&unknown).unwrap_err().code(), tonic::Code::InvalidArgument);
+
+        let mut non_ascii = http::HeaderMap::new();
+        non_ascii.insert(DELEGATION_HEADER, http::HeaderValue::from_bytes(&[0xff]).unwrap());
+        assert_eq!(parse_delegation(&non_ascii).unwrap_err().code(), tonic::Code::InvalidArgument);
     }
 }

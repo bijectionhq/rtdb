@@ -11,6 +11,42 @@ pub mod database;
 
 /// Database name requested by a Flight SQL session.
 pub const DATABASE_HEADER: &str = "x-rtdb-database";
+/// Wire header carrying a gRPC call deadline (`<digits><unit>`).
+pub const TIMEOUT_HEADER: &str = "grpc-timeout";
+
+/// Formats `timeout` as a gRPC HTTP/2 `grpc-timeout` value (up to 8 decimal digits plus unit).
+pub fn encode_timeout(timeout: std::time::Duration) -> String {
+    const MAX_VALUE: u128 = 99_999_999;
+    let nanos = timeout.as_nanos();
+    if nanos <= MAX_VALUE {
+        return format!("{nanos}n");
+    }
+    let micros = timeout.as_micros();
+    if micros <= MAX_VALUE {
+        return format!("{micros}u");
+    }
+    let millis = timeout.as_millis();
+    if millis <= MAX_VALUE {
+        return format!("{millis}m");
+    }
+    let secs = u128::from(timeout.as_secs());
+    if secs <= MAX_VALUE {
+        return format!("{secs}S");
+    }
+    let mins = secs / 60;
+    if mins <= MAX_VALUE {
+        return format!("{mins}M");
+    }
+    let hours = (secs / 3_600).min(MAX_VALUE);
+    format!("{hours}H")
+}
+
+/// Attaches `grpc-timeout` metadata formatted from `timeout` to `request`.
+pub fn set_timeout<T>(request: &mut tonic::Request<T>, timeout: std::time::Duration) {
+    if let Ok(value) = tonic::metadata::AsciiMetadataValue::try_from(encode_timeout(timeout)) {
+        request.metadata_mut().insert(TIMEOUT_HEADER, value);
+    }
+}
 
 pub fn grpc_code(kind: &Kind, detail: Option<public::Detail>) -> Code {
     Code::from_i32(error_codec::table::grpc_code_number(kind, detail))
@@ -213,4 +249,20 @@ mod tests {
         assert_eq!((delay.seconds, delay.nanos), (0, 42_000_000));
     }
 
+    #[test]
+    fn grpc_timeout_encodes_every_magnitude_within_eight_digits() {
+        assert_eq!(encode_timeout(Duration::ZERO), "0n");
+        assert_eq!(encode_timeout(Duration::from_nanos(42)), "42n");
+        assert_eq!(encode_timeout(Duration::from_millis(50)), "50000000n");
+        assert_eq!(encode_timeout(Duration::from_millis(250)), "250000u");
+        assert_eq!(encode_timeout(Duration::from_secs(30)), "30000000u");
+        assert_eq!(encode_timeout(Duration::from_secs(120)), "120000m");
+        assert_eq!(encode_timeout(Duration::from_secs(200_000)), "200000S");
+        assert_eq!(encode_timeout(Duration::from_secs(200_000_000)), "3333333M");
+        assert_eq!(encode_timeout(Duration::MAX), "99999999H");
+
+        let mut request = tonic::Request::new(());
+        set_timeout(&mut request, Duration::from_secs(5));
+        assert_eq!(request.metadata().get(TIMEOUT_HEADER).unwrap().to_str().unwrap(), "5000000u");
+    }
 }

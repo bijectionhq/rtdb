@@ -59,6 +59,29 @@ use session_service_step::Asked;
 pub(crate) const MAX_CHANGE_GROUPS: u32 = 256;
 pub(crate) const MAX_WAIT: Duration = Duration::from_secs(30);
 
+/// Every `x-rtdb-*` header that a native `rtdb.v1` statement RPC may carry: traffic lane,
+/// delegated gateway origin, capability requirements, and the client's database routing target.
+const KNOWN_HEADERS: [&str; 4] = [
+    rtdb_domain::traffic_lane::HEADER,
+    DELEGATION_HEADER,
+    rtdb_wire::requirement::REQUIRE_HEADER,
+    rtdb_wire::grpc::database::DATABASE_TARGET_HEADER,
+];
+
+/// Refuses any `x-rtdb-*` header that has no effect on a native `rtdb.v1` statement RPC.
+pub(crate) fn refuse_unknown_headers(metadata: &MetadataMap) -> Result<(), Status> {
+    for key in metadata.keys() {
+        let name = match key {
+            tonic::metadata::KeyRef::Ascii(key) => key.as_str(),
+            tonic::metadata::KeyRef::Binary(key) => key.as_str(),
+        };
+        if name.starts_with("x-rtdb-") && !KNOWN_HEADERS.contains(&name) {
+            return Err(status::incorrect(&format!("rtdb.v1 has no header {name}")));
+        }
+    }
+    Ok(())
+}
+
 /// How many prepared statements the service keeps.
 const PLANS_KEPT: usize = 32;
 
@@ -331,6 +354,7 @@ impl NativeService {
 
     fn call<T>(&self, request: &Request<T>, database: String, request_bytes: usize) -> Result<NativeCall, Status> {
         let admitted = admission::Admitted::of(request)?;
+        refuse_unknown_headers(request.metadata())?;
         let lane = rtdb_grpc::traffic_lane::parse(request.metadata()).map_err(|why| status::incorrect(why))?;
         NativeCall::new(lane, admitted, database, request_bytes, self.node())
     }
@@ -457,5 +481,42 @@ mod tests {
         assert_eq!(limits.max_page_rows, rtdb_storage_encoding::MAX_ANSWER_ROWS);
         assert_eq!(limits.max_change_groups, MAX_CHANGE_GROUPS);
         assert_eq!(limits.max_wait_millis, MAX_WAIT.as_millis() as u64);
+    }
+
+    #[test]
+    fn native_headers_admit_only_known_rtdb_metadata() {
+        let mut allowed = MetadataMap::new();
+        allowed.insert("authorization", "Basic cnRkYjo=".parse().unwrap());
+        allowed.insert(rtdb_domain::traffic_lane::HEADER, "bulk".parse().unwrap());
+        allowed.insert(DELEGATION_HEADER, "forward".parse().unwrap());
+        allowed.insert(rtdb_wire::requirement::REQUIRE_HEADER, "typed.scope-keys".parse().unwrap());
+        allowed.insert_bin(
+            rtdb_wire::grpc::database::DATABASE_TARGET_HEADER,
+            tonic::metadata::MetadataValue::from_bytes(b"target"),
+        );
+        refuse_unknown_headers(&allowed).unwrap();
+
+        for unknown in [
+            "x-rtdb-cut",
+            "x-rtdb-valid-at",
+            "x-rtdb-traffic_lane",
+            "x-rtdb-changes-images",
+            rtdb_wire::grpc::DATABASE_HEADER,
+        ] {
+            let mut headers = MetadataMap::new();
+            headers.insert(unknown, "value".parse().unwrap());
+            let err = refuse_unknown_headers(&headers).unwrap_err();
+            assert_eq!(err.code(), tonic::Code::InvalidArgument, "{unknown}");
+            assert!(err.message().contains(unknown), "{}", err.message());
+        }
+
+        let mut binary_unknown = MetadataMap::new();
+        binary_unknown.insert_bin(
+            rtdb_grpc::origin::ROUTED_CLIENT_HEADER,
+            tonic::metadata::MetadataValue::from_bytes(b"forged"),
+        );
+        let err = refuse_unknown_headers(&binary_unknown).unwrap_err();
+        assert_eq!(err.code(), tonic::Code::InvalidArgument);
+        assert!(err.message().contains(rtdb_grpc::origin::ROUTED_CLIENT_HEADER));
     }
 }

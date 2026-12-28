@@ -50,9 +50,9 @@ pub(super) fn lock_policy(enabled: Option<bool>) -> LockPolicy {
 #[cfg(verus_keep_ghost)]
 verus! {
 
-pub(super) open spec fn longest(held: i32, enabled: bool, days: Option<i32>) -> i32 {
+pub(super) open spec fn shortest(held: i32, enabled: bool, covering: bool, days: Option<i32>) -> i32 {
     match days {
-        Some(n) => if enabled && n > held { n } else { held },
+        Some(n) => if enabled && covering && n > 0 && (held == 0 || n < held) { n } else { held },
         None => held,
     }
 }
@@ -99,14 +99,17 @@ pub(super) fn is_null_version(version: &[u8]) -> bool {
         && version[2] == b'l' && version[3] == b'l'
 }
 
-/// Zero is the empty fold. Only a longer enabled rule can replace the current bound.
+/// Zero is the empty fold. Only an enabled rule covering RTDB's prefix with a tighter positive bound replaces it.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires held >= 0,
-    ensures out == longest(held, enabled, days), out >= held,
+    ensures
+        out == shortest(held, enabled, covering, days),
+        out >= 0,
+        held > 0 ==> 0 < out <= held,
 ))]
-pub(super) fn abort_days(held: i32, enabled: bool, days: Option<i32>) -> i32 {
+pub(super) fn abort_days(held: i32, enabled: bool, covering: bool, days: Option<i32>) -> i32 {
     match days {
-        Some(n) if enabled && n > held => n,
+        Some(n) if enabled && covering && n > 0 && (held == 0 || n < held) => n,
         Some(_) | None => held,
     }
 }

@@ -1730,9 +1730,12 @@ async fn rtdb_v1_changes_returns_singleton_images_and_progress_covers_the_same_g
             ..Default::default()
         };
         client.headers.insert(CHANGE_IMAGE_HEADER, "stream-v1".parse().unwrap());
+        let refused = get_response::<_, v1::ChangesTrailer>(&mut client, request.clone()).await.unwrap_err();
+        assert_eq!(refused.code(), tonic::Code::InvalidArgument);
+        assert!(refused.message().contains(CHANGE_IMAGE_HEADER), "{}", refused.message());
+        client.headers.remove(CHANGE_IMAGE_HEADER);
         let (rows, images, headers) =
             get_response::<_, v1::ChangesTrailer>(&mut client, request.clone()).await.unwrap();
-        client.headers.remove(CHANGE_IMAGE_HEADER);
         assert!(headers.get(CHANGE_IMAGE_HEADER).is_none());
         let mut tables = Vec::new();
         for batch in &rows {

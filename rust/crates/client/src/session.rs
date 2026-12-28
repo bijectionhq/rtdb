@@ -41,7 +41,7 @@ impl DatabaseSession {
     }
 
     /// A call that has the same effect however often it is sent. Its error says whether an earlier send may have had one.
-    pub(crate) async fn repeated<T, F>(&self, effects: &Effects, send: impl Fn() -> F) -> Result<T, Anomaly>
+    pub(crate) async fn repeated<T, F>(&self, effects: &Effects, patience: Duration, send: impl Fn() -> F) -> Result<T, Anomaly>
     where
         F: Future<Output = Result<T, Anomaly>>,
     {
@@ -55,8 +55,10 @@ impl DatabaseSession {
             self.learn(&anomaly);
             if !may_repeat(&anomaly) { return Err(anomaly); }
             effect = anomaly.effect();
-            let Some(pause) = sends.pause(&anomaly, &*effects.entropy) else { return Err(anomaly) };
-            effects.clock.sleep(pause).await;
+            let Some(pause) = sends.pause(&anomaly, Some(patience), &*effects.entropy) else { return Err(anomaly) };
+            if !pause.is_zero() {
+                effects.clock.sleep(pause).await;
+            }
         }
     }
 
@@ -65,7 +67,7 @@ impl DatabaseSession {
     /// failures it may discard. Never pass an observed answer or a judgement
     /// of authority as a retry signal. No timer means one attempt.
     pub async fn read<T, F, P>(
-        &self, entropy: &dyn Entropy, wait: impl Fn(Duration) -> Option<P>,
+        &self, entropy: &dyn Entropy, budget: Option<Duration>, wait: impl Fn(Duration) -> Option<P>,
         send: impl Fn() -> F, retry: impl Fn(&T) -> Option<Anomaly>,
     ) -> T
     where
@@ -78,7 +80,7 @@ impl DatabaseSession {
             let Some(anomaly) = retry(&answer) else { return answer };
             self.learn(&anomaly);
             if !may_repeat(&anomaly) { return answer; }
-            let Some(pause) = sends.pause(&anomaly, entropy).and_then(&wait) else { return answer };
+            let Some(pause) = sends.pause(&anomaly, budget, entropy).and_then(&wait) else { return answer };
             pause.await;
         }
     }
@@ -101,15 +103,18 @@ mod tests {
     #[test]
     fn feed_recovery_bounds_a_gap_and_carries_only_the_highest_move() {
         let session = DatabaseSession::new(DatabaseId([4; 16]));
-        let mut budget = session.feed_recovery();
+        let mut budget = session.feed_recovery(Some(Duration::from_secs(1)));
         let moved = |generation| Anomaly::moved("home", generation);
-        assert!(budget.broken(&moved(12), Duration::ZERO, &NoDraw).is_some());
+        assert_eq!(budget.broken(&moved(12), Duration::ZERO, &NoDraw), Some(Duration::ZERO));
         assert!(budget.gap(&NoDraw).is_some());
-        assert!(budget.broken(&moved(7), Duration::ZERO, &NoDraw).is_some());
+        assert_eq!(budget.broken(&moved(7), Duration::ZERO, &NoDraw), Some(Duration::ZERO));
         assert!(budget.gap(&NoDraw).is_none());
         assert_eq!(session.target().told, Some(12));
-        assert!(budget.broken(&moved(15), Duration::from_secs(10), &NoDraw).is_some());
+        assert_eq!(budget.broken(&moved(15), Duration::from_secs(10), &NoDraw), Some(Duration::ZERO));
         assert_eq!(session.target().told, Some(15));
+        let slow = Anomaly::from_code(rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::Busy).code(), "slow")
+            .with_retry_after(Duration::from_secs(30));
+        assert_eq!(budget.broken(&slow, Duration::from_secs(10), &NoDraw), None);
     }
 
     #[tokio::test]
@@ -118,7 +123,7 @@ mod tests {
         let session = DatabaseSession::new(database);
         let answers = Mutex::new(VecDeque::from([Some(8), Some(3), None]));
         let targets = Mutex::new(Vec::new());
-        let reply = session.read(&NoDraw, |_| Some(ready(())), || {
+        let reply = session.read(&NoDraw, Some(Duration::from_secs(1)), |_| Some(ready(())), || {
             targets.lock().push(session.target());
             ready(answers.lock().pop_front().unwrap().map(|generation| Anomaly::moved("home", generation)))
         }, Clone::clone).await;
@@ -135,9 +140,15 @@ mod tests {
             (Anomaly::moved("home", 4), true, 4),
             (Anomaly::moved("home", 5), false, 1),
             (Anomaly::from_code(public::BASIS_AHEAD.code(), "ahead"), true, 1),
+            (
+                Anomaly::from_code(rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::Busy).code(), "slow")
+                    .with_retry_after(Duration::from_secs(10)),
+                true,
+                1,
+            ),
         ] {
             let sends = Mutex::new(0);
-            let answer = session.read(&NoDraw, |_| timer.then(|| ready(())), || {
+            let answer = session.read(&NoDraw, Some(Duration::from_secs(1)), |_| timer.then(|| ready(())), || {
                 *sends.lock() += 1;
                 ready(error.clone())
             }, |failure| Some(failure.clone())).await;

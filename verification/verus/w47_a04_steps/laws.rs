@@ -1,24 +1,26 @@
 //! Order-independent multipart expiry and the delimiters of one conditional write.
 
-use crate::open_w47_step::{longest, opaque, seconds, single_tag};
+use crate::open_w47_step::{opaque, seconds, shortest, single_tag};
 use vstd::prelude::*;
 
 verus! {
 
 proof fn rule_order_preserves_expiry(
-    held: i32, first_enabled: bool, first: Option<i32>, second_enabled: bool, second: Option<i32>,
+    held: i32,
+    first_enabled: bool, first_covering: bool, first: Option<i32>,
+    second_enabled: bool, second_covering: bool, second: Option<i32>,
 )
     requires held >= 0,
     ensures
-        seconds(longest(longest(held, first_enabled, first), second_enabled, second))
-            == seconds(longest(longest(held, second_enabled, second), first_enabled, first)),
+        seconds(shortest(shortest(held, first_enabled, first_covering, first), second_enabled, second_covering, second))
+            == seconds(shortest(shortest(held, second_enabled, second_covering, second), first_enabled, first_covering, first)),
 {
 }
 
-proof fn enabled_limit_survives_later_rules(days: i32, enabled: bool, next: Option<i32>)
+proof fn enabled_limit_survives_later_rules(days: i32, enabled: bool, covering: bool, next: Option<i32>)
     requires days > 0,
     ensures
-        seconds(longest(longest(0, true, Some(days)), enabled, next)) >= seconds(days),
+        0 < seconds(shortest(shortest(0, true, true, Some(days)), enabled, covering, next)) <= seconds(days),
         seconds(days) > 0,
 {
 }
