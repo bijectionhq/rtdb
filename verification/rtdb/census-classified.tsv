@@ -1953,7 +1953,6 @@ rust/crates/adapter-services/src/cell/lifecycle.rs	suspend	shell	one order; anot
 rust/crates/adapter-services/src/cell/lifecycle.rs	suspend_database	shell	one order through administer; another kind of answer is refused
 rust/crates/adapter-services/src/cell/lifecycle.rs	told	shell	refuses a field that the pool left out
 rust/crates/adapter-services/src/cell/lifecycle.rs	unmade	shell	tells the refusal of an order, or an open one where the answer is of another kind
-rust/crates/adapter-services/src/cell/lifecycle.rs	with_replication	shell	puts each value in the field that names it
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	account_acts	shell	reads the binding of a database and names the acts of its member or operator
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	administrator_realm	shell	passes the call on with its own arguments; open callees: cell (adapter-services/src/data/adapter/publication.rs)
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	birth_seed	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
@@ -4338,7 +4337,6 @@ rust/crates/cell-registers/src/records.rs	unrecorded_statement	shell	thin contro
 rust/crates/cell-registers/src/records.rs	write_membership_view	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
 rust/crates/cell-registers/src/records.rs	write_named	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
 rust/crates/cell-registers/src/records.rs	write_receipt	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
-rust/crates/cell-registers/src/records.rs	writer_epoch	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
 rust/crates/cell-registers/src/records/authority_cut.rs	activate_authority_cut	shell	one register exchange; cut_step::activating decides
 rust/crates/cell-registers/src/records/authority_cut.rs	activate_fresh	shell	installs the epoch and then activates the cut; open callees: install_epoch (cell-registers/src/grant_roots.rs), activate_authority_cut (this file)
 rust/crates/cell-registers/src/records/authority_cut.rs	active_authority_cut	shell	reads the active cut and validates it
@@ -4894,7 +4892,6 @@ rust/crates/cell-registers/src/standing/mod.rs	opened	shell	thin wrapper delegat
 rust/crates/cell-registers/src/standing/mod.rs	park	shell	Forwards each parking change and its fields to the corresponding service transition.
 rust/crates/cell-registers/src/standing/mod.rs	quarantine_mark	shell	thin wrapper delegating pure decisions to verified standing_step and domain helpers (score 1 <= 8)
 rust/crates/cell-registers/src/standing/mod.rs	quarantined	shell	thin wrapper delegating pure decisions to verified standing_step and domain helpers (score 0 <= 8)
-rust/crates/cell-registers/src/standing/mod.rs	read_live	shell	Consults live_head_is_ended before awaiting control bytes, then decodes and checks the standing against the observed place and database.
 rust/crates/cell-registers/src/standing/mod.rs	refusal	shell	thin wrapper delegating pure decisions to verified standing_step and domain helpers (score 0 <= 8)
 rust/crates/cell-registers/src/standing/mod.rs	relied_on_by	shell	thin wrapper delegating pure decisions to verified standing_step and domain helpers (score 3 <= 8)
 rust/crates/cell-registers/src/standing/mod.rs	require_annex_preserves_suspension	shell	thin wrapper delegating pure decisions to verified standing_step and domain helpers (score 6 <= 8)
@@ -4919,7 +4916,6 @@ rust/crates/cell-registers/src/standing/mod.rs	withdraw	shell	Checks the replace
 rust/crates/cell-registers/src/standing/mod.rs	withdrawn	shell	thin wrapper delegating pure decisions to verified standing_step and domain helpers (score 1 <= 8)
 rust/crates/cell-registers/src/timing.rs	bounds	shell	projects the bounds of either scope
 rust/crates/cell-registers/src/timing.rs	clock_bounds	shell	projects the bounds of either scope
-rust/crates/cell-registers/src/timing.rs	covers	shell	passes the call to ClockBounds::covers
 rust/crates/cell-registers/src/timing.rs	elapsed	shell	sleeps until the deadline
 rust/crates/cell-registers/src/timing.rs	from_validated	shell	timing_step::fault decides
 rust/crates/cell-registers/src/timing.rs	from_window	shell	timing_step::covers_rate and timing_step::widened decide; builds the checked witness
@@ -9736,7 +9732,6 @@ rust/crates/deploy/src/config.rs	options	shell	copies settings over the defaults
 rust/crates/deploy/src/config.rs	probe	shell	one projection of the process
 rust/crates/deploy/src/config.rs	probe_address	shell	one refusal; config_step::part_names_probe decides
 rust/crates/deploy/src/config.rs	resolve_secrets	shell	passes two sections to the resolver
-rust/crates/deploy/src/config.rs	scale	shell	reads the counts of the document over the defaults; config_step::chosen decides
 rust/crates/deploy/src/config.rs	settle_pgwire	shell	acts as config_step::pgwire_stand decides
 rust/crates/deploy/src/config.rs	spec	shell	copies the settings of one process; config_step decides what stands without them
 rust/crates/deploy/src/config.rs	specs	shell	joins the two specs of a combined process
@@ -10052,7 +10047,6 @@ rust/crates/dr-export/src/image_export.rs	replay_root	shell	selects a readable r
 rust/crates/dr-export/src/image_export.rs	split	shell	Packs the input iterator in order into suffix objects of at most SUFFIX_RECORDS, retaining the supplied database on each object.
 rust/crates/dr-export/src/image_export.rs	through	shell	Projects the last suffix record and lets export_step::reaches select the complete position and timestamp pair
 rust/crates/dr-export/src/image_export.rs	uncommitted	shell	constructs the typed refusal for a position above the committed head
-rust/crates/dr-export/src/image_export.rs	unreachable_cut	shell	translates keeper scan errors to recovery anomalies and forwards underlying read errors
 rust/crates/dr-recovery/src/family_head.rs	commit	shell	prepares both copies only for a pending outcome, then passes the compare reply and fresh journal outcome to after_advance
 rust/crates/dr-recovery/src/family_head.rs	encode	shell	passes the fields of the header to header_bytes
 rust/crates/dr-recovery/src/family_head.rs	header_bytes	shell	Serializes the selected revision and the predecessor variant of the header with both roots under the family-head encoding rule.
@@ -11208,7 +11202,6 @@ rust/crates/erasure/src/passes/collection.rs	admit_reach_entries	shell	passes th
 rust/crates/erasure/src/passes/collection.rs	advance_disposal	shell	sequence log retirement, the disposal cut and ancestor collection
 rust/crates/erasure/src/passes/collection.rs	allocation_prefix	shell	thin collection projection or adapter over verified steps
 rust/crates/erasure/src/passes/collection.rs	answered_by_owner	shell	thin collection shell; rtdb_reclaim::kept_answered_by_owner decides
-rust/crates/erasure/src/passes/collection.rs	archive_floor_bound	shell	thin async I/O shell over verified collection steps
 rust/crates/erasure/src/passes/collection.rs	at	shell	thin collection shell; durable_roots::roots_prefix_key decides
 rust/crates/erasure/src/passes/collection.rs	audit	shell	thin async I/O shell over verified collection steps
 rust/crates/erasure/src/passes/collection.rs	audit_for_test	shell	thin async I/O shell over verified collection steps
@@ -11488,7 +11481,6 @@ rust/crates/erasure/src/passes/collection/disposal_evidence.rs	fmt_loss_start	sh
 rust/crates/erasure/src/passes/collection/disposal_evidence.rs	fmt_remedy	shell	Appends the recovery advice for the recorded wait without changing its evidence.
 rust/crates/erasure/src/passes/collection/disposal_evidence.rs	founder_is_known	shell	reads the lost regions of an import, or the birth of the founder
 rust/crates/erasure/src/passes/collection/disposal_evidence.rs	hold_ruling	shell	of_end decides whether the incident is of this end; later_holds decides the rest
-rust/crates/erasure/src/passes/collection/disposal_evidence.rs	incident	shell	copies the range and what the log said into the stored form
 rust/crates/erasure/src/passes/collection/disposal_evidence.rs	inventory	shell	swept_directories says the class of each family; lists the directories of each class
 rust/crates/erasure/src/passes/collection/disposal_evidence.rs	is_recorded	shell	incident_stands decides
 rust/crates/erasure/src/passes/collection/disposal_evidence.rs	issued_instance	shell	declared_lost decides whether the slot is asked
@@ -13704,13 +13696,11 @@ rust/crates/fold-persisted/src/durable_roots.rs	birth_terms	shell	hands both ter
 rust/crates/fold-persisted/src/durable_roots.rs	birth_window	shell	refuses a window that `window_admitted` refuses; the two getters of the name give back the window of a birth
 rust/crates/fold-persisted/src/durable_roots.rs	born_object	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
 rust/crates/fold-persisted/src/durable_roots.rs	borrowed_catalog	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
-rust/crates/fold-persisted/src/durable_roots.rs	carried_checkpoint	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
 rust/crates/fold-persisted/src/durable_roots.rs	catalog	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
 rust/crates/fold-persisted/src/durable_roots.rs	catalog_at	shell	Wraps the catalog position returned by durable_roots_w40_step::catalog_place.
 rust/crates/fold-persisted/src/durable_roots.rs	catalog_facts	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
 rust/crates/fold-persisted/src/durable_roots.rs	catalog_owner	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
 rust/crates/fold-persisted/src/durable_roots.rs	catalog_root	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
-rust/crates/fold-persisted/src/durable_roots.rs	chain	shell	gives back the chain of the cut that `RootBasis::cut` answers
 rust/crates/fold-persisted/src/durable_roots.rs	check	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
 rust/crates/fold-persisted/src/durable_roots.rs	check_catalog	shell	gives back what `judge`, `catalog_facts` answer for its own arguments and fields
 rust/crates/fold-persisted/src/durable_roots.rs	check_fork_basis	shell	root_evidence::forks_at and durable_roots_w40_step::keeps_owed decide
@@ -13719,7 +13709,6 @@ rust/crates/fold-persisted/src/durable_roots.rs	check_reference	shell	thin orche
 rust/crates/fold-persisted/src/durable_roots.rs	checked_root	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
 rust/crates/fold-persisted/src/durable_roots.rs	cold_root_time	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
 rust/crates/fold-persisted/src/durable_roots.rs	confirm	shell	Confirms a child in its register or checks that a founder remains open.
-rust/crates/fold-persisted/src/durable_roots.rs	cut	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
 rust/crates/fold-persisted/src/durable_roots.rs	decode	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
 rust/crates/fold-persisted/src/durable_roots.rs	decode_bare	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
 rust/crates/fold-persisted/src/durable_roots.rs	decode_birth	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
@@ -13762,8 +13751,6 @@ rust/crates/fold-persisted/src/durable_roots.rs	named_publication	shell	thin orc
 rust/crates/fold-persisted/src/durable_roots.rs	named_root	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
 rust/crates/fold-persisted/src/durable_roots.rs	names	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
 rust/crates/fold-persisted/src/durable_roots.rs	names_birth	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
-rust/crates/fold-persisted/src/durable_roots.rs	names_root	shell	compares the digest of a checkpoint with that of the root bytes
-rust/crates/fold-persisted/src/durable_roots.rs	newest_checkpoint	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
 rust/crates/fold-persisted/src/durable_roots.rs	newest_cold	shell	gives back what `newest_readable` answers for its own arguments and fields
 rust/crates/fold-persisted/src/durable_roots.rs	newest_object	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
 rust/crates/fold-persisted/src/durable_roots.rs	newest_object_through	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
@@ -13791,7 +13778,6 @@ rust/crates/fold-persisted/src/durable_roots.rs	position_prefix	shell	gives back
 rust/crates/fold-persisted/src/durable_roots.rs	predecessor	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
 rust/crates/fold-persisted/src/durable_roots.rs	prepare_birth	shell	Resolves the birth version from the manifest or registered source and checks the pending parent's fork cut.
 rust/crates/fold-persisted/src/durable_roots.rs	probe_admitted_keys	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
-rust/crates/fold-persisted/src/durable_roots.rs	publication_prefix	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
 rust/crates/fold-persisted/src/durable_roots.rs	put_birth_root	shell	Prepares the birth and advances Done only after each step selected by Attempt succeeds.
 rust/crates/fold-persisted/src/durable_roots.rs	put_owed	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
 rust/crates/fold-persisted/src/durable_roots.rs	put_unflushed_loss_successor	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
@@ -13826,7 +13812,6 @@ rust/crates/fold-persisted/src/durable_roots.rs	root_keys_through	shell	thin orc
 rust/crates/fold-persisted/src/durable_roots.rs	root_object	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
 rust/crates/fold-persisted/src/durable_roots.rs	root_objects	shell	gives back what `root_images`, `decode` answer for its own arguments and fields
 rust/crates/fold-persisted/src/durable_roots.rs	roots_prefix_key	shell	gives back what `roots` answers for its own arguments and fields
-rust/crates/fold-persisted/src/durable_roots.rs	sealed	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
 rust/crates/fold-persisted/src/durable_roots.rs	select_image	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
 rust/crates/fold-persisted/src/durable_roots.rs	select_listed	shell	Walks one publication range chosen by keep_searching and offers only admitted images to RootSearch.
 rust/crates/fold-persisted/src/durable_roots.rs	store_object	shell	Writes the named bytes and checks the child's register again if admission or claims closed.
@@ -13848,17 +13833,13 @@ rust/crates/fold-persisted/src/durable_roots/basis_codec.rs	bytes	shell	writes t
 rust/crates/fold-persisted/src/durable_roots/basis_codec.rs	read	shell	reads the checkpoint behind the tag that stated_by names
 rust/crates/fold-persisted/src/durable_roots/fetch.rs	cached	shell	builds an empty parent cache with bounded permits
 rust/crates/fold-persisted/src/durable_roots/fetch.rs	image	shell	answers from the cache or the bounded read of the store
-rust/crates/fold-persisted/src/durable_roots/fetch.rs	image_of_head	shell	checks the basis where a verifier is given and reads the root that the head names
 rust/crates/fold-persisted/src/durable_roots/fetch.rs	insert	shell	charges the root and encoded basis before cache insertion
 rust/crates/fold-persisted/src/durable_roots/fetch.rs	named_cut	shell	keeps the cut whose digest names a root
 rust/crates/fold-persisted/src/durable_roots/fetch.rs	read_back	shell	boxes the read; proof judges what it gave
 rust/crates/fold-persisted/src/durable_roots/fetch.rs	read_delay	shell	converts the bounded pause decision to a duration
 rust/crates/fold-persisted/src/durable_roots/fetch.rs	read_objects	shell	binds the store once and translates rebinding failure
-rust/crates/fold-persisted/src/durable_roots/fetch.rs	read_once	shell	searches store and head before reporting the evidence of absence
-rust/crates/fold-persisted/src/durable_roots/fetch.rs	reading	shell	binds a log reader and verifier to an empty cache
 rust/crates/fold-persisted/src/durable_roots/fetch.rs	remembered	shell	reads the cached root under the cache mutex
 rust/crates/fold-persisted/src/durable_roots/fetch.rs	stored	shell	selects a matching stored image and decodes its checkpoint
-rust/crates/fold-persisted/src/durable_roots/fetch.rs	under_head	shell	refuses a missing root and applies the masking frontier of the head's annex
 rust/crates/fold-persisted/src/durable_roots/publication.rs	put_cold	shell	projects only the direct checkpoint for parked_checkpoint and stores the owned image under that checkpoint
 rust/crates/fold-persisted/src/durable_roots/publication.rs	put_object	shell	claims the object, reads the register for can_put and issues the write only on admission
 rust/crates/fold-persisted/src/durable_roots/publication.rs	put_root	shell	uses same_root for staged and certified identities and packages the claim after put_object returns
@@ -13871,9 +13852,7 @@ rust/crates/fold-persisted/src/durable_roots/publication/files.rs	of	shell	encod
 rust/crates/fold-persisted/src/durable_roots/publication/files.rs	put	shell	uploads a scratch or fixed file and projects the confirmed seal into its descriptor
 rust/crates/fold-persisted/src/durable_roots/publication/files.rs	put_unit_set	shell	records only the name confirmed by the unit set upload
 rust/crates/fold-persisted/src/durable_roots/publication/published.rs	carried	shell	Applies publication_checks to the listed object, rechecks a displaced publication, and returns the carried checkpoint after owned_by.
-rust/crates/fold-persisted/src/durable_roots/publication/published.rs	newest_in	shell	Resolves the published roots from the newest on and takes the first of the segment. A shell rule holds its text.
 rust/crates/fold-persisted/src/durable_roots/publication/published.rs	of	shell	Reads the root register and passes the selected publication and requested name to carried.
-rust/crates/fold-persisted/src/durable_roots/retained.rs	at_checkpoint	shell	selects among cases and passes refusals on; nothing here is proved
 rust/crates/fold-persisted/src/durable_roots/retained.rs	bind	shell	selects among cases and passes refusals on; nothing here is proved
 rust/crates/fold-persisted/src/durable_roots/retained.rs	check_fork_floor	shell	refuses the cut that `floor_above` names a floor for; both functions of the name
 rust/crates/fold-persisted/src/durable_roots/retained.rs	current	shell	selects among cases and passes refusals on; nothing here is proved
@@ -13885,7 +13864,6 @@ rust/crates/fold-persisted/src/durable_roots/retained.rs	narrow	shell	passes val
 rust/crates/fold-persisted/src/durable_roots/retained.rs	newest_published	shell	selects among cases and passes refusals on; nothing here is proved
 rust/crates/fold-persisted/src/durable_roots/retained.rs	of_unfinished_birth	shell	selects among cases and passes refusals on; nothing here is proved
 rust/crates/fold-persisted/src/durable_roots/retained.rs	on_edge	shell	selects among cases and passes refusals on; nothing here is proved
-rust/crates/fold-persisted/src/durable_roots/retained.rs	open_checkpoint_basis	shell	takes its decision from the verified `recorded_time`, and moves values around it
 rust/crates/fold-persisted/src/durable_roots/retained.rs	parked	shell	selects among cases and passes refusals on; nothing here is proved
 rust/crates/fold-persisted/src/durable_roots/retained.rs	path_at	shell	takes its decision from the verified `path_admitted`, and moves values around it
 rust/crates/fold-persisted/src/durable_roots/retained.rs	pin_fork	shell	selects among cases and passes refusals on; nothing here is proved
@@ -14214,10 +14192,6 @@ rust/crates/fold-persisted/src/history/erasure.rs	settle_kept	shell	looks the ev
 rust/crates/fold-persisted/src/history/erasure.rs	settle_kept_event	shell	gives back what `settle_kept_event_at`, `head` answer for its own arguments and fields
 rust/crates/fold-persisted/src/history/erasure.rs	settle_kept_event_at	shell	gives back what `settle_kept` answers with the count of one event
 rust/crates/fold-persisted/src/history/erasure.rs	settle_masked_rows	shell	counts_live of erasure_step.rs decides the side of each contribution; walks the rows and settles each event
-rust/crates/fold-persisted/src/history/evidence.rs	archived_birth	shell	one read of the birth; evidence_step::admitted and evidence_step::opened decide what it answers
-rust/crates/fold-persisted/src/history/evidence.rs	archived_frame	shell	one read of the archive
-rust/crates/fold-persisted/src/history/evidence.rs	live_frame	shell	one read of the observed frame; open callees: observed_frame (log/src/segment_log/commitment.rs), into_option_or_loss (log/src/database_scope.rs)
-rust/crates/fold-persisted/src/history/evidence.rs	segment_frame	shell	one read of the retained frame; open callees: retained_frame (log/src/segment_log/commitment.rs), into_option_or_loss (log/src/database_scope.rs)
 rust/crates/fold-persisted/src/history/expiry_carries.rs	admit	shell	Adds a widened summary at the local key and propagates an accumulation failure before insertion.
 rust/crates/fold-persisted/src/history/expiry_carries.rs	compact_below	shell	Groups admissions selected by folds and replaces a fold_run only after run_summary accumulates every key.
 rust/crates/fold-persisted/src/history/expiry_carries.rs	encode	shell	packs each carry with write_rows and write_origin, copying the signed wide coefficients in big-endian order
@@ -17762,7 +17736,6 @@ rust/crates/frame-evidence/src/certificate.rs	without_window	shell	names the ref
 rust/crates/frame-evidence/src/commit.rs	verify_at	shell	Passes optional path metadata to admits_envelope, forwards the original proof to the verifier and returns its evidence only through matches_frame.
 rust/crates/frame-evidence/src/commit_proof.rs	append_packet	shell	commit_proof_step::packet_parts cuts the bytes; Logkeeper decodes each part
 rust/crates/frame-evidence/src/commit_proof.rs	verify	shell	refuses another kind of proof or the genesis of another segment, and hands the votes for this batch or the next one to HeldVotes::check of Logkeeper, which judges them
-rust/crates/frame-evidence/src/ended.rs	from_head	shell	projects the last record and the checkpoint of an ended head into is_end_of
 rust/crates/frame-evidence/src/fence_evidence.rs	anchor	shell	Reads the segment and through position from a verified checkpoint.
 rust/crates/frame-evidence/src/fence_evidence.rs	bind	shell	Decodes the Logkeeper checkpoint, projects its coordinates into checkpoint_matches and maps the refusal.
 rust/crates/frame-evidence/src/fence_evidence.rs	binds_head	shell	Passes the root and a lazy checkpoint encoder to head_matches.
@@ -19312,14 +19285,6 @@ rust/crates/head-look/src/lib.rs	new	shell	Builds the database reference with va
 rust/crates/head-look/src/lib.rs	read_head_end	shell	Projects HeadEnd and successor presence into EndKind for told_end::read_end.
 rust/crates/head-look/src/lib.rs	report	shell	Renders the fields of own_look and takes exit_code from that same answer.
 rust/crates/head-look/src/lib.rs	root_read	shell	Projects one DurableRoot into RootRead with the decoded End, successor id, observed coordinates and order or the register error.
-rust/crates/head-look/src/registers.rs	birth	shell	Awaits the register read and passes the bytes to read_birth or carries its read error into BirthLook.
-rust/crates/head-look/src/registers.rs	decode_birth_step	shell	Adapts the log decoder and refusal text to BirthDecode, passing creation identity and witness selection to look_step.
-rust/crates/head-look/src/registers.rs	read_birth	shell	Renders birth_decode_immediate and consults read_head only for InspectHead, passing its result to birth_fallback_resolution.
-rust/crates/head-look/src/registers.rs	read_head	shell	Decodes the fence or public record, passes the domain identity checks to scoped_head and renders its faults.
-rust/crates/head-look/src/registers.rs	read_register	shell	Fetches the database key once, passes the store result to register_value and formats its typed faults.
-rust/crates/head-look/src/registers.rs	read_root	shell	Decodes a scoped record, passes its annex to annex_order and renders the order alongside head_end and the observed coordinates.
-rust/crates/head-look/src/registers.rs	root	shell	Awaits the register read and forwards its bytes to read_root.
-rust/crates/head-look/src/registers.rs	unread	shell	Projects each RegisterError to its payload-free StoreFailure and renders the fixed message selected by read_advice.
 rust/crates/history/src/admission.rs	add	shell	Registers the schema as an ordinary write through insert.
 rust/crates/history/src/admission.rs	add_lazy	shell	Registers the schema for admission at first write through insert.
 rust/crates/history/src/admission.rs	admissions	shell	Checks candidate readability and collects changed ordinary write schemas into an optional admission.
@@ -25567,7 +25532,6 @@ rust/crates/query-scan/src/visibility.rs	expiry_instant	shell	passes the last wi
 rust/crates/query-scan/src/visibility.rs	for_scan	shell	adapts the read scope and label metadata to scan visibility decisions
 rust/crates/query-scan/src/visibility.rs	hides_redacted_assertions	shell	adapts the read scope and label metadata to scan visibility decisions
 rust/crates/query-scan/src/visibility.rs	index_holds_shown_rows	shell	asks the captured snapshot for generations and lifetime bounds at the statement instant
-rust/crates/query-scan/src/visibility.rs	is_hidden	shell	adapts the read scope and label metadata to scan visibility decisions
 rust/crates/query-scan/src/visibility.rs	project_operation	shell	adapts the read scope and label metadata to scan visibility decisions
 rust/crates/query-scan/src/visibility.rs	put_columns	shell	appends missing label and expiry columns to the requested projection
 rust/crates/query-scan/src/visibility.rs	required_columns	shell	appends missing label and expiry columns to the requested projection
@@ -26591,11 +26555,9 @@ rust/crates/reclaim-ledger/src/collection/log_retirement.rs	unreadable_from	shel
 rust/crates/reclaim-ledger/src/collection/log_retirement.rs	whole	shell	Passes the stored end, optional key deadline and copy count to step::whole_log and converts its receipt to microseconds.
 rust/crates/reclaim-ledger/src/collection/lost_cut.rs	awaits_cut_of	shell	reads the record; lost_cut_step::awaits_cut decides
 rust/crates/reclaim-ledger/src/collection/lost_cut.rs	awaits_lost_cut	shell	closes the claims once awaits_cut_of says that the cut is recorded
-rust/crates/reclaim-ledger/src/collection/lost_cut.rs	busy	shell	refusal constructor
 rust/crates/reclaim-ledger/src/collection/lost_cut.rs	close_claims	shell	closes the claims unless awaits_cut_of waits
 rust/crates/reclaim-ledger/src/collection/lost_cut.rs	decode	shell	versioned decoding with a bound on the list
 rust/crates/reclaim-ledger/src/collection/lost_cut.rs	encode	shell	versioned encoding
-rust/crates/reclaim-ledger/src/collection/lost_cut.rs	end_at	shell	refuses a loss that does not say where its successor starts
 rust/crates/reclaim-ledger/src/collection/lost_cut.rs	has_lost_cut	shell	reads the record and refuses another loss through is_of
 rust/crates/reclaim-ledger/src/collection/lost_cut.rs	is_of	shell	lost_cut_step::{same_loss_name,corroborates} decide
 rust/crates/reclaim-ledger/src/collection/lost_cut.rs	lost_cut	shell	reads one record
@@ -26650,7 +26612,6 @@ rust/crates/reclaim-ledger/src/receipt_seals.rs	owns	shell	Projects scoped_path:
 rust/crates/reclaim-ledger/src/receipt_seals.rs	prefix	shell	constructs the database scoped adapter seal directory
 rust/crates/reclaim-ledger/src/receipt_seals.rs	read	shell	reads one object; a missing one is None; open callees: read_object (unit-store/src/unit_store.rs)
 rust/crates/reclaim-ledger/src/receipt_seals.rs	record_restore	shell	keeps the receipt under its key
-rust/crates/reclaim-ledger/src/receipt_seals.rs	record_restore_opening	shell	Checks publication_slot before storing the encoded opening and only then its version pointer
 rust/crates/reclaim-ledger/src/receipt_seals.rs	restore	shell	reads the receipt under its key
 rust/crates/reclaim-ledger/src/receipt_seals.rs	restore_key	shell	formats the retry digest under the scoped restores directory
 rust/crates/reclaim-ledger/src/receipt_seals.rs	restore_marker	shell	reads and decodes the version pointer, requires its opening to exist, and translates at_version refusal to malformed
@@ -26697,8 +26658,6 @@ rust/crates/reclaim-ledger/src/seal_archive.rs	publish	shell	passes the entry to
 rust/crates/reclaim-ledger/src/seal_archive.rs	read_page	shell	reads authenticated seal and opening ranges for the requested interval
 rust/crates/reclaim-ledger/src/seal_archive.rs	replace_manifest	shell	creates or conditionally replaces the tagged manifest
 rust/crates/reclaim-ledger/src/seal_archive.rs	retired	shell	returns keys selected by the inclusive retention floor
-rust/crates/reclaim-ledger/src/seal_archive.rs	seals_after	shell	Reads at the exclusive successor under needs_page and pack_budget. The archive-floor-coordinates shell pins each page to the batch witness, gap boundary and remaining allowance.
-rust/crates/reclaim-ledger/src/seal_archive.rs	signed_floor	shell	searches packs in reverse through the clipped search_end
 rust/crates/reclaim/src/admission.rs	owed_verdict	shell	wraps the database admitted by judge or forwards its pending action
 rust/crates/reclaim/src/cold_erasure.rs	decide_cold_object_removal	shell	asks decide_object_removal over the projected evidence
 rust/crates/reclaim/src/cold_erasure.rs	objects_of	shell	looks up the objects of a manifest and refuses one that was not loaded
@@ -31315,7 +31274,6 @@ rust/crates/tx/src/follower.rs	catch_up_head	shell	Checks step::permit before ta
 rust/crates/tx/src/follower.rs	catch_up_to	shell	Checks step::permit before taking the prefix and forwards the requested end to Committed::read_through.
 rust/crates/tx/src/follower.rs	finish_step	shell	Installs the successful prefix or projects the replay error into step::recovery, retaining exactly its prefix and latching only on Latch.
 rust/crates/tx/src/follower.rs	from_cold	shell	Forwards the opened root to Committed::from_cold and wraps its result with from_committed.
-rust/crates/tx/src/follower.rs	from_committed	shell	binds the frame facts of the log to the prefix and starts without a fault; open callee: SegmentLog::facts (log/src/segment_log.rs)
 rust/crates/tx/src/follower.rs	set_recorded_cut	shell	Forwards the recorded cut to the loaded prefix when present.
 rust/crates/tx/src/index_derive.rs	apply_immediate	shell	Gathers text histories and partitions the signed deltas by target and place for the verified place decision.
 rust/crates/tx/src/index_derive.rs	carried	shell	Matches carried edits to the target, replays recorded places and delegates remaining place decisions to the step module.
@@ -31380,13 +31338,11 @@ rust/crates/tx/src/ledger.rs	from	shell	attaches the retry refusal fields to the
 rust/crates/tx/src/log_entry.rs	agrees_with_header	shell	Dispatch signed births and continuing bodies to their opening checks and pair reservation timing with its decision commitment.
 rust/crates/tx/src/log_entry.rs	capture_continuing	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
 rust/crates/tx/src/log_entry.rs	changes_beyond_erasure	shell	log_entry_step judges the generation floors and whether the effects need the erasure check.
-rust/crates/tx/src/log_entry.rs	check_idle_witness	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
 rust/crates/tx/src/log_entry.rs	column_batch_from_record	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
 rust/crates/tx/src/log_entry.rs	commits_beyond_erasure	shell	Read section, batch, turn and structural facts for beyond_erasure before scanning carried transactions.
 rust/crates/tx/src/log_entry.rs	commits_beyond_erasure_to_an_older_server	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
 rust/crates/tx/src/log_entry.rs	committed_time	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
 rust/crates/tx/src/log_entry.rs	committed_transactions	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
-rust/crates/tx/src/log_entry.rs	continuing_body	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
 rust/crates/tx/src/log_entry.rs	continuing_body_with_hints	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
 rust/crates/tx/src/log_entry.rs	continuing_parts	shell	Wrap decoded records and validate retained extension operations against their signed header.
 rust/crates/tx/src/log_entry.rs	created_header_matches	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
@@ -31394,7 +31350,6 @@ rust/crates/tx/src/log_entry.rs	decode	shell	thin log-entry framing and WAL code
 rust/crates/tx/src/log_entry.rs	decode_admitted_continuing	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
 rust/crates/tx/src/log_entry.rs	decode_batches	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
 rust/crates/tx/src/log_entry.rs	decode_body	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
-rust/crates/tx/src/log_entry.rs	decode_charged	shell	Decode the priced frame, open its body, check its witness and pass the observed section flag to checked_masking.
 rust/crates/tx/src/log_entry.rs	decode_continuing	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
 rust/crates/tx/src/log_entry.rs	decode_continuing_body	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
 rust/crates/tx/src/log_entry.rs	decode_fork_body	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
@@ -31404,14 +31359,12 @@ rust/crates/tx/src/log_entry.rs	derived_write	shell	Project put and deletion tar
 rust/crates/tx/src/log_entry.rs	effects_commit_beyond_erasure	shell	Collect erased model ids, filter paired taints and feed each effect's commit and derivation facts to independent_commit.
 rust/crates/tx/src/log_entry.rs	emitted_write_guard	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
 rust/crates/tx/src/log_entry.rs	empty_loss_birth	shell	Takes the authenticated birth of the log and refuses one that is no empty loss.
-rust/crates/tx/src/log_entry.rs	encode	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
 rust/crates/tx/src/log_entry.rs	encode_batch	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
 rust/crates/tx/src/log_entry.rs	encode_batch_stream	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
 rust/crates/tx/src/log_entry.rs	encode_captured	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
 rust/crates/tx/src/log_entry.rs	encode_captured_with_hints	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
 rust/crates/tx/src/log_entry.rs	encode_continuing	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
 rust/crates/tx/src/log_entry.rs	encode_genesis	shell	Builds the birth for each genesis kind using open_import or fork_origin, checks its place and fields and seals the frame.
-rust/crates/tx/src/log_entry.rs	encode_idle_beacon	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
 rust/crates/tx/src/log_entry.rs	encode_record_batch	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
 rust/crates/tx/src/log_entry.rs	encode_record_batch_default	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
 rust/crates/tx/src/log_entry.rs	encode_record_batch_legacy	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
@@ -31429,7 +31382,6 @@ rust/crates/tx/src/log_entry.rs	genesis_parts	shell	Project a decoded birth into
 rust/crates/tx/src/log_entry.rs	genesis_qualifiers	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
 rust/crates/tx/src/log_entry.rs	hold_writes	shell	Projects each mask into hold_mask and gathers family units separately from written units. The hold-gate-per-unit law pins the fold and the unbound fence result.
 rust/crates/tx/src/log_entry.rs	invalid_genesis	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
-rust/crates/tx/src/log_entry.rs	invalid_idle_witness	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
 rust/crates/tx/src/log_entry.rs	masking	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
 rust/crates/tx/src/log_entry.rs	mixed_entry	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
 rust/crates/tx/src/log_entry.rs	payload_body	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
@@ -31503,22 +31455,14 @@ rust/crates/tx/src/record_effect.rs	version_change	shell	version_entry of the ve
 rust/crates/tx/src/record_effect.rs	version_entry	shell	version_entry of the verified kind and is_keyed of the verified effect_step decide; names the row of each effect
 rust/crates/tx/src/record_effect.rs	written_table	shell	names the table that each effect writes
 rust/crates/tx/src/record_effect.rs	written_units	shell	gathers the units of each put and delete; receipts are left out
-rust/crates/tx/src/replay.rs	admit_application_sections	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	admit_image	shell	gathers what the prefix knows of a publication; roots::refused and roots::lease_within decide
 rust/crates/tx/src/replay.rs	admit_publication	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
-rust/crates/tx/src/replay.rs	advance	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
-rust/crates/tx/src/replay.rs	advance_covered	shell	Carries authenticated schemas, stream coordinates and digest evidence through the covered prefix.
 rust/crates/tx/src/replay.rs	apply	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	apply_checked	shell	Charges the candidate, loads residency when requested and clears rollback only after fold_entry succeeds.
 rust/crates/tx/src/replay.rs	apply_log	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	apply_staged_group	shell	Obtain the group standing and bound rows, charge the candidate and adopt all transactions before retaining sections and advancing the prefix.
-rust/crates/tx/src/replay.rs	apply_warm	shell	Drives the retained log reader, propagating trim, anchor and extension outcomes through the replay order checks.
 rust/crates/tx/src/replay.rs	apply_with_version	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	assemble_over	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
-rust/crates/tx/src/replay.rs	at_basis	shell	Read admissions from the selected head for the same basis or open the exact basis object and pair its admissions with its chain.
-rust/crates/tx/src/replay.rs	bind_opening	shell	Carries authenticated schemas, stream coordinates and digest evidence through the covered prefix.
-rust/crates/tx/src/replay.rs	birth_root	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
-rust/crates/tx/src/replay.rs	born	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	born_with_window	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	bound_section_schema	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	can_promote_frame	shell	Check the carrier and alignment before consulting the segment seat and pass boundary and staging-root equality to staged_boundary.
@@ -31532,18 +31476,14 @@ rust/crates/tx/src/replay.rs	charge	shell	thin orchestration shell delegating pu
 rust/crates/tx/src/replay.rs	check_entry	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	check_import	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	check_restore_scope	shell	Checks restore scope and cut evidence before installing the restored head and census.
-rust/crates/tx/src/replay.rs	check_retained	shell	Carries authenticated schemas, stream coordinates and digest evidence through the covered prefix.
 rust/crates/tx/src/replay.rs	check_sections	shell	Open the base entry and schema section, require inventory reads, and pass the batch through enrollment and trust checks.
-rust/crates/tx/src/replay.rs	check_segment	shell	Checks the frame against the prepared transition, segment and genesis evidence before dispatch.
 rust/crates/tx/src/replay.rs	check_trust_batch	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	checkpoint_image	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	commit_observation	shell	Completes the record fold and records the admitted version, chain and publication observations.
 rust/crates/tx/src/replay.rs	compaction_horizon	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
-rust/crates/tx/src/replay.rs	confirm	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	consumed	shell	Calls consumed_at with the applied head.
 rust/crates/tx/src/replay.rs	consumed_at	shell	Reports the packet ending at the requested position, otherwise the matching opening or an unnamed image.
 rust/crates/tx/src/replay.rs	contains_root_publish	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
-rust/crates/tx/src/replay.rs	covered_admissions	shell	Carries authenticated schemas, stream coordinates and digest evidence through the covered prefix.
 rust/crates/tx/src/replay.rs	decides_nothing	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	digest	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	drop	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
@@ -31553,12 +31493,10 @@ rust/crates/tx/src/replay.rs	failed	shell	thin orchestration shell delegating pu
 rust/crates/tx/src/replay.rs	finish_cold_fork	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	finish_entry	shell	Completes the record fold and records the admitted version, chain and publication observations.
 rust/crates/tx/src/replay.rs	finish_read	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
-rust/crates/tx/src/replay.rs	first_fork	shell	Binds the retained checkpoint or certified birth to the physical log and maps replay refusals.
 rust/crates/tx/src/replay.rs	floor_lsn	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	fold_catalog_publish	shell	Applies catalog events against the rooted prefix, retry floor and compaction horizon.
 rust/crates/tx/src/replay.rs	fold_catalog_section	shell	Applies catalog events against the rooted prefix, retry floor and compaction horizon.
 rust/crates/tx/src/replay.rs	fold_entry	shell	Dispatches ordered frame sections after checking the prepared census and resolving the frame version.
-rust/crates/tx/src/replay.rs	fold_fact	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	fold_flush_cut	shell	Carries segment replay and seal decisions to the pending cut or the corresponding typed refusal.
 rust/crates/tx/src/replay.rs	fold_genesis	shell	Passes the opening, parent, frontier and inherited version to fork_edge_matches, compares inherited admission and installs any prepared census.
 rust/crates/tx/src/replay.rs	fold_mask_section	shell	Routes an admitted section to the owning schema, control or erasure fold.
@@ -31573,7 +31511,6 @@ rust/crates/tx/src/replay.rs	fold_witnesses	shell	thin orchestration shell deleg
 rust/crates/tx/src/replay.rs	folded_cold_publish	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	folded_drop_sketches	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	folded_into_opened_root	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
-rust/crates/tx/src/replay.rs	forked	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	freeze_cut	shell	Carries segment replay and seal decisions to the pending cut or the corresponding typed refusal.
 rust/crates/tx/src/replay.rs	from_cold	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	from_cold_empty	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
@@ -31588,7 +31525,6 @@ rust/crates/tx/src/replay.rs	holds_work_from	shell	thin orchestration shell dele
 rust/crates/tx/src/replay.rs	index_frame	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	index_retained_batch	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	inherit_roots	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
-rust/crates/tx/src/replay.rs	install_checkpoint	shell	Carries authenticated schemas, stream coordinates and digest evidence through the covered prefix.
 rust/crates/tx/src/replay.rs	install_lineage_mask	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	install_publication	shell	Installs the admitted image, retains edits beyond its frontier with roots::pending_metadata and rotates the journal with roots::rotate.
 rust/crates/tx/src/replay.rs	install_restore_census	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
@@ -31604,15 +31540,10 @@ rust/crates/tx/src/replay.rs	missing_census_snapshot	shell	thin orchestration sh
 rust/crates/tx/src/replay.rs	name_erase	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	names_newest_root	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	newest_root	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
-rust/crates/tx/src/replay.rs	next_admissions	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	no_retained_admission_basis	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
-rust/crates/tx/src/replay.rs	observe_floor	shell	Drives the retained log reader, propagating trim, anchor and extension outcomes through the replay order checks.
-rust/crates/tx/src/replay.rs	observed_roots	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	of	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	open	shell	Opens the retained prefix through checkpoint selection, birth validation and admission replay.
 rust/crates/tx/src/replay.rs	open_entry_batch	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
-rust/crates/tx/src/replay.rs	open_fork_birth	shell	Binds the retained checkpoint or certified birth to the physical log and maps replay refusals.
-rust/crates/tx/src/replay.rs	open_head	shell	Binds the retained checkpoint or certified birth to the physical log and maps replay refusals.
 rust/crates/tx/src/replay.rs	other_root	shell	builds the refusal of another root
 rust/crates/tx/src/replay.rs	over	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	over_head_with_root	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
@@ -31628,38 +31559,29 @@ rust/crates/tx/src/replay.rs	publication_refusal	shell	names each refusal of roo
 rust/crates/tx/src/replay.rs	reach	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	read_back	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	read_head	shell	Reads the held end, calls read_prefix at that position and returns the same end with the replayed state.
-rust/crates/tx/src/replay.rs	read_prefix	shell	Routes cold and resumed reads through replay_order and the verified warm_start decision.
-rust/crates/tx/src/replay.rs	read_retained	shell	Carries authenticated schemas, stream coordinates and digest evidence through the covered prefix.
 rust/crates/tx/src/replay.rs	read_stream	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	read_through	shell	Passes the requested end and previous state to read_prefix.
-rust/crates/tx/src/replay.rs	read_warm	shell	Drives the retained log reader, propagating trim, anchor and extension outcomes through the replay order checks.
 rust/crates/tx/src/replay.rs	refused_publication	shell	reads each fact of a publication off the applied head for roots::refused
 rust/crates/tx/src/replay.rs	releases_log	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
-rust/crates/tx/src/replay.rs	replay_scan_failure	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	replayed_anchor	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	require_base_entry	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	require_depth	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	require_fits	shell	Feeds section lengths to replay_step::extend_small_record and asks the log to check the full encoding if the small record bound is exceeded.
-rust/crates/tx/src/replay.rs	require_opening	shell	Binds the retained checkpoint or certified birth to the physical log and maps replay refusals.
 rust/crates/tx/src/replay.rs	require_prepared	shell	Checks the frame against the prepared transition, segment and genesis evidence before dispatch.
-rust/crates/tx/src/replay.rs	resume_warm	shell	Drives the retained log reader, propagating trim, anchor and extension outcomes through the replay order checks.
 rust/crates/tx/src/replay.rs	retain_after_trim	shell	Drives the retained log reader, propagating trim, anchor and extension outcomes through the replay order checks.
 rust/crates/tx/src/replay.rs	retained_entries	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	root_cover	shell	maps the coverage of an admitted cut to the cover of its root
 rust/crates/tx/src/replay.rs	root_reader_pin	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	rooted_catalog	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
-rust/crates/tx/src/replay.rs	scan_warm	shell	Drives the retained log reader, propagating trim, anchor and extension outcomes through the replay order checks.
 rust/crates/tx/src/replay.rs	seal	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	section_family	shell	Checks the frame against the prepared transition, segment and genesis evidence before dispatch.
 rust/crates/tx/src/replay.rs	seeded_chain	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
-rust/crates/tx/src/replay.rs	select_checkpoint	shell	Binds the retained checkpoint or certified birth to the physical log and maps replay refusals.
 rust/crates/tx/src/replay.rs	set	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	settle_erased_staging	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	shown	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	staged_standing	shell	Fold the checked receipt versions, root settlements and due frames in order before returning the final standing and metadata version.
 rust/crates/tx/src/replay.rs	stand_on	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	stand_on_acknowledged	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
-rust/crates/tx/src/replay.rs	stand_on_restore	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	step_catalog	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	take_prepared_census	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	take_prepared_fold	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
@@ -31668,7 +31590,6 @@ rust/crates/tx/src/replay.rs	undecided_through_head	shell	thin orchestration she
 rust/crates/tx/src/replay.rs	validate_publication	shell	Applies catalog events against the rooted prefix, retry floor and compaction horizon.
 rust/crates/tx/src/replay.rs	verify_branch_prefix	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	verify_unchanged_head	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
-rust/crates/tx/src/replay.rs	with_log_shape	shell	Copies the frame facts and replication selected by the segment log
 rust/crates/tx/src/replay/compared.rs	compare_head	shell	Collects the erase sets and formats the head and notice comparisons.
 rust/crates/tx/src/replay/compared.rs	differences	shell	Runs both replay reads from the bounded starting position and propagates uncollected failures.
 rust/crates/tx/src/replay/compared.rs	row_difference	shell	Formats the two ordered set differences with their counts and first examples.
@@ -31681,7 +31602,6 @@ rust/crates/tx/src/request.rs	resolution_namespace	shell	hashes the resolution r
 rust/crates/tx/src/request.rs	retry	shell	supplies exact resolution coordinates to resolution_payload or held work to retry_held_copies, bound by suspension
 rust/crates/tx/src/request.rs	tables	shell	dispatches to the write tables or fixed maintenance table sets for each request family, bound by suspension
 rust/crates/tx/src/restore_proof.rs	authenticates_restore	shell	authentic_step::is_empty_cut decides genesis; hands a frame to is_signed_cut and a fork birth to SealedBirth
-rust/crates/tx/src/restore_proof.rs	is_signed_cut	shell	decodes the seal and the frame; authentic_step::may_have_frame decides the empty cut, and the rest compares what they name
 rust/crates/tx/src/restore_proof.rs	matches_folded_basis	shell	Projects the proof kind and folded ancestry into basis::agrees. Replay separately calls authenticates_restore for the evidence.
 rust/crates/tx/src/system_time.rs	time_refusal	shell	gives each refusal of assign its registered code and message
 rust/crates/tx/src/text_erase.rs	erased_epoch_place	shell	opens the binary key of an erase effect on a typed table and copies its place
