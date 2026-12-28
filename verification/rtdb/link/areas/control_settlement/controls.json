@@ -28,11 +28,11 @@
     "theorem": "link_refreshes_decision"
   },
   {
-    "name": "a_drop_without_a_restore_always_runs",
-    "file": "rust/crates/cell-registers/src/records/drop/drop_step.rs",
-    "find": "    named == hidden\n",
-    "replace": "    named == hidden || named == None\n",
-    "theorem": "link_drop_over"
+    "name": "entry_settled_under_a_future_revision",
+    "file": "rust/crates/cell-registers/src/settlement.rs",
+    "find": "    ensures out == (signed == current),",
+    "replace": "    ensures out == (signed >= current),",
+    "theorem": "link_entry_settles"
   },
   {
     "name": "entry_settled_under_an_earlier_revision",

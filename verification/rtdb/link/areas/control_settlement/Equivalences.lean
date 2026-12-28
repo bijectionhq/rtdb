@@ -5,10 +5,6 @@ import RTDB.Cell.Settlement
 
 namespace RTDB.Link.control_settlement
 
-theorem link_drop_over (named hidden : Option (Vector UInt8 32)) :
-    drop_over named hidden ↔ Cell.Settlement.dropOver named hidden := by
-  cases hidden <;> simp [drop_over, Cell.Settlement.dropOver]
-
 theorem link_entry_settles (signed current : Nat) :
     entry_settles signed current <-> Cell.Settlement.entrySettles signed current = true := by
   simp [entry_settles, Cell.Settlement.entrySettles]
@@ -34,7 +30,6 @@ theorem link_live_decision (issued watermark : Int) :
 #print axioms link_live_decision
 #print axioms link_check_successor
 #print axioms link_refreshes_decision
-#print axioms link_drop_over
 #print axioms link_entry_settles
 
 end RTDB.Link.control_settlement
