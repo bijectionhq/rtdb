@@ -34,7 +34,7 @@ use crate::common::{
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod spatial_step;
 mod nearest;
-use spatial_step::{LiteralKind, OptionVerdict, PostingKind};
+use spatial_step::{LiteralKind, OptionVerdict, PostingKind, Reach, UnreadCover};
 
 /// Passive registry of named geometry encodings; `tagged-wkb-v1` is built in and application encodings register via Pass A.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -258,6 +258,19 @@ fn coordinates<const N: usize>(args: &[Operand; N], parameters: &BoundParameters
     Ok(Some(numbers))
 }
 
+fn text<'a>(arg: &'a Operand, parameters: &'a BoundParameters) -> Result<Option<&'a str>> {
+    Ok(match resolve(arg, parameters)? {
+        Some(SpatialLiteral::Text(text)) => Some(text),
+        _ => None,
+    })
+}
+
+fn bind_wkb(arg: &Operand, parameters: &BoundParameters, work: &mut GeometryWork) -> Result<Option<Vec<u8>>> {
+    let Some(SpatialLiteral::Binary(bytes)) = resolve(arg, parameters)? else { return Ok(None); };
+    if work.allocate(bytes.len().saturating_add(1)).is_err() { return Ok(None); }
+    Ok(SpatialValue::Geometry(bytes).encode().ok())
+}
+
 impl Constructor {
     fn of(id: ScalarId, args: &[Expr]) -> Option<Self> {
         Some(match (id, args) {
@@ -299,25 +312,13 @@ impl Constructor {
 
     fn bind(&self, parameters: &BoundParameters, work: &mut GeometryWork) -> Result<Option<Vec<u8>>> {
         let input = match self {
-            Self::Raw(arg) => {
-                let Some(SpatialLiteral::Binary(bytes)) = resolve(arg, parameters)? else { return Ok(None); };
-                if work.allocate(bytes.len().saturating_add(1)).is_err() { return Ok(None); }
-                return Ok(SpatialValue::Geometry(bytes).encode().ok());
-            }
-            Self::Text(arg) | Self::GeoJson(arg) => {
-                let Some(SpatialLiteral::Text(text)) = resolve(arg, parameters)? else { return Ok(None); };
-                if matches!(self, Self::Text(_)) { GeometryInput::Wkt(text) } else { GeometryInput::GeoJson(text) }
-            }
-            Self::Point(args) => {
-                let Some(point) = coordinates(args, parameters)? else { return Ok(None); };
-                GeometryInput::Point(point)
-            }
-            Self::Envelope(args) => {
-                let Some(bounds) = coordinates(args, parameters)? else { return Ok(None); };
-                GeometryInput::Envelope(bounds)
-            }
+            Self::Raw(arg) => return bind_wkb(arg, parameters, work),
+            Self::Text(arg) => text(arg, parameters)?.map(GeometryInput::Wkt),
+            Self::GeoJson(arg) => text(arg, parameters)?.map(GeometryInput::GeoJson),
+            Self::Point(args) => coordinates(args, parameters)?.map(GeometryInput::Point),
+            Self::Envelope(args) => coordinates(args, parameters)?.map(GeometryInput::Envelope),
         };
-        Ok(input.encode(work).ok())
+        Ok(input.and_then(|input| input.encode(work).ok()))
     }
 }
 
@@ -371,6 +372,15 @@ enum Radius {
 }
 
 impl Radius {
+    fn decode(bytes: &mut &[u8]) -> Result<Self> {
+        Ok(match read_array::<1>(bytes)? {
+            [0] => Self::Match(decode_operand(bytes)?),
+            [1] => Self::DWithin(decode_operand(bytes)?),
+            [2] => Self::Comparison(decode_operand(bytes)?),
+            _ => return Err(invalid_claim()),
+        })
+    }
+
     fn bound_operand(&self) -> &Operand {
         match self {
             Self::Match(arg) | Self::DWithin(arg) | Self::Comparison(arg) => arg,
@@ -389,6 +399,11 @@ struct SpatialClaimPayload {
 }
 
 impl SpatialClaimPayload {
+    /// `ST_DWithin` of a null radius matches nothing.
+    fn is_null_dwithin(&self, radius: Option<f64>) -> bool {
+        matches!(self.radius, Some(Radius::DWithin(_))) && radius.is_none()
+    }
+
     fn encode(&self) -> Vec<u8> {
         let mut out = vec![4, u8::from(self.radius.is_some())];
         match &self.region {
@@ -421,14 +436,7 @@ impl SpatialClaimPayload {
             Region::Tagged(decode_operand(&mut bytes)?)
         };
         let operation = decode_operand(&mut bytes)?;
-        let radius = if has_radius {
-            Some(match read_array::<1>(&mut bytes)? {
-                [0] => Radius::Match(decode_operand(&mut bytes)?),
-                [1] => Radius::DWithin(decode_operand(&mut bytes)?),
-                [2] => Radius::Comparison(decode_operand(&mut bytes)?),
-                _ => return Err(invalid_claim()),
-            })
-        } else { None };
+        let radius = if has_radius { Some(Radius::decode(&mut bytes)?) } else { None };
         let mut filters = Vec::new();
         for _ in 0..width {
             let mut list = read_bytes(&mut bytes)?;
@@ -456,15 +464,7 @@ impl SpatialClaimPayload {
                     BinaryOp::Gt | BinaryOp::GtEq => (right, left),
                     _ => return None,
                 };
-                let Expr::Call { dispatch, args, .. } = distance.as_ref() else { return None; };
-                if !matches!(dispatch.scalar_id(), ScalarId::StDistance | ScalarId::SpatialDistance) || args.len() != 2 {
-                    return None;
-                }
-                let (id, region) = distance_probe(distance)?;
-                if context.column_name(id)? != column { return None; }
-                // A closed cover nominates the boundary for either comparison.
-                // The original SQL expression retains strictness and nulls.
-                (region, Fixed::Literal(SpatialLiteral::Text("within_distance".into())), Some(Radius::Comparison(operand(limit)?)))
+                compared_operands(distance, limit, column, context)?
             }
             _ => return None,
         };
@@ -563,6 +563,18 @@ fn inline_filters(declaration: &IndexDeclaration, context: &ClaimContext<'_>) ->
     }).collect()
 }
 
+/// The operands of a distance of two shapes under an upper bound.
+/// A closed cover nominates the boundary for either comparison.
+/// The original SQL expression retains strictness and nulls.
+fn compared_operands(
+    distance: &Expr, limit: &Expr, column: &str, context: &ClaimContext<'_>,
+) -> Option<(Region, Operand, Option<Radius>)> {
+    let Expr::Call { args, .. } = distance else { return None; };
+    let (id, region) = distance_probe(distance)?;
+    if args.len() != 2 || context.column_name(id)? != column { return None; }
+    Some((region, Fixed::Literal(SpatialLiteral::Text("within_distance".into())), Some(Radius::Comparison(operand(limit)?))))
+}
+
 fn distance_probe(expr: &Expr) -> Option<(rtdb_plan::ColumnId, Region)> {
     let Expr::Call { dispatch, args, .. } = expr else { return None; };
     let [a, b, rest @ ..] = args.as_slice() else { return None; };
@@ -648,31 +660,43 @@ fn cover(
     if payload.region.is_null(parameters)? { return Ok(Cover::Empty); }
     let Some(SpatialLiteral::Text(operation)) = resolve(&payload.operation, parameters)? else { return Ok(Cover::Primary); };
     let Some(radius) = radius_of(payload, parameters)? else { return Ok(Cover::Primary); };
-    let null_dwithin = matches!(payload.radius, Some(Radius::DWithin(_))) && radius.is_none();
-    if null_dwithin && matches!(payload.region, Region::Tagged(_)) { return Ok(Cover::Empty); }
-
-    if operation == "all" && matches!(payload.region, Region::Tagged(_)) {
-        return Ok(Cover::Whole);
+    let tagged = matches!(payload.region, Region::Tagged(_));
+    match spatial_step::unread_cover_step(tagged, payload.is_null_dwithin(radius), operation == "all") {
+        UnreadCover::Nothing => Ok(Cover::Empty),
+        UnreadCover::Everything => Ok(Cover::Whole),
+        UnreadCover::Shape => shape_cover(payload, operation, radius, parameters, memory),
     }
+}
+
+/// The cover once the shape of the probe is read.
+/// Constructors execute before the scalar, including when its radius is null.
+fn shape_cover(
+    payload: &SpatialClaimPayload, operation: &str, radius: Option<f64>, parameters: &BoundParameters,
+    memory: &Arc<MemoryBudget>,
+) -> Result<Cover> {
     let Some(_lease) = memory.try_reserve(WORK_BYTES) else { return Ok(Cover::Primary); };
     let mut work = GeometryWork::with_limits(WORK_STEPS, WORK_BYTES);
-    // Constructors execute before the scalar, including when its radius is null.
     let Some(region) = payload.region.location(parameters, &mut work)? else { return Ok(Cover::Primary); };
-    if null_dwithin { return Ok(Cover::Empty); }
-    // A comparison still evaluates ST_Distance on malformed stored values.
-    // No admitted distance can satisfy a negative or null upper bound.
-    if matches!(payload.radius, Some(Radius::Comparison(_))) && radius.is_none_or(|r| r < 0.0) {
-        return Ok(Cover::Ranges(Vec::new()));
+    let compared = matches!(payload.radius, Some(Radius::Comparison(_)));
+    match spatial_step::reach_step(payload.is_null_dwithin(radius), compared, radius.is_none_or(|r| r < 0.0)) {
+        Reach::Nothing => Ok(Cover::Empty),
+        Reach::Residual => Ok(Cover::Ranges(Vec::new())),
+        Reach::Cells => {
+            let Ok(predicate) = Predicate::parse(operation, radius, false) else { return Ok(Cover::Primary); };
+            Ok(predicate_cover(&payload.region, region, predicate, &mut work))
+        }
     }
-    let Ok(predicate) = Predicate::parse(operation, radius, false) else { return Ok(Cover::Primary); };
+}
+
+fn predicate_cover(probe: &Region, region: Location, predicate: Predicate, work: &mut GeometryWork) -> Cover {
     if !spatial_step::coverable(predicate.cover_predicate().is_some(), matches!(predicate, Predicate::Nearest { .. })) {
-        return Ok(Cover::Whole);
+        return Cover::Whole;
     }
-    Ok(match spatial_step::cover_result_step(region_cover(region, predicate, &mut work)) {
-        Some(ranges) => Cover::Ranges(ranges),
-        None if matches!(payload.region, Region::Wkb(_)) => Cover::Primary,
-        None => Cover::Whole,
-    })
+    match (spatial_step::cover_result_step(region_cover(region, predicate, work)), probe) {
+        (Some(ranges), _) => Cover::Ranges(ranges),
+        (None, Region::Wkb(_)) => Cover::Primary,
+        (None, Region::Tagged(_)) => Cover::Whole,
+    }
 }
 
 /// The radius of a claim, where null names none. None if its operand is no radius at all.

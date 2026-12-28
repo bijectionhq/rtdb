@@ -162,6 +162,53 @@ pub(crate) fn posting_kind(marker: u8, residual: u8, covering: u8) -> PostingKin
     }
 }
 
+/// What a claim serves before the shape of its probe is read.
+pub(super) enum UnreadCover {
+    Nothing,
+    Everything,
+    /// The shape decides.
+    Shape,
+}
+
+/// A stored probe has no constructor that could fail, so a null radius or the operation `all` settles it at once.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Nothing <==> (tagged && null_radius),
+    out is Everything <==> (tagged && !null_radius && every),
+))]
+pub(super) fn unread_cover_step(tagged: bool, null_radius: bool, every: bool) -> UnreadCover {
+    if tagged && null_radius {
+        UnreadCover::Nothing
+    } else if tagged && every {
+        UnreadCover::Everything
+    } else {
+        UnreadCover::Shape
+    }
+}
+
+/// Which postings a probe with a shape can reach.
+pub(super) enum Reach {
+    Nothing,
+    /// Only the shapes that have no cover.
+    Residual,
+    Cells,
+}
+
+/// A comparison still evaluates `ST_Distance` on malformed stored values.
+/// No admitted distance can satisfy a negative or null upper bound.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Nothing <==> null_radius,
+    out is Residual <==> (!null_radius && compared && unreachable),
+))]
+pub(super) fn reach_step(null_radius: bool, compared: bool, unreachable: bool) -> Reach {
+    if null_radius {
+        Reach::Nothing
+    } else if compared && unreachable {
+        Reach::Residual
+    } else {
+        Reach::Cells
+    }
+}
+
 /// Whether a key or a claim was read to its end.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (rest == 0),

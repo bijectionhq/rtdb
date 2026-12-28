@@ -94,7 +94,9 @@
     "proof::laws::a_retired_receipt_is_never_ordinary": "verification/verus/w14_c08_steps/laws.rs",
     "proof::laws::a_kept_page_is_also_gathered": "verification/verus/w14_c08_steps/laws.rs",
     "proof::laws::the_next_cell_is_order_free": "verification/verus/w14_c08_steps/laws.rs",
-    "proof::laws::literal_tags_read_back": "verification/verus/w14_c08_steps/laws.rs"
+    "proof::laws::literal_tags_read_back": "verification/verus/w14_c08_steps/laws.rs",
+    "proof::spatial_step::unread_cover_step": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+    "proof::spatial_step::reach_step": "rust/crates/sql-indexes/src/spatial/spatial_step.rs"
   },
   "controls": {
     "spatial_cover_result_step_defect": {
@@ -1300,6 +1302,40 @@
         {
           "file": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
           "function": "registered_scalar",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "all_of_a_failing_constructor_is_served": {
+      "defect": "A constructor that would fail is never evaluated.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+          "find": "} else if tagged && every {",
+          "replace": "} else if every {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+          "function": "unread_cover_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_negative_radius_skips_the_residuals": {
+      "defect": "A predicate without a comparison reads only the shapes without a cover.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+          "find": "} else if compared && unreachable {",
+          "replace": "} else if unreachable {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+          "function": "reach_step",
           "category": "postcondition not satisfied"
         }
       ]

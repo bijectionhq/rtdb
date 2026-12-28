@@ -1,5 +1,5 @@
 use crate::node_walk::ChildInputs;
-use crate::relation_step::{self, ApplyKindTag, ApplySchemaMode};
+use crate::relation_step::{self, ApplyKindTag, ApplySchemaMode, InputOrder};
 use crate::{ColumnId, Expr, Field, Schema, TableBinding};
 use rtdb_storage_encoding::id::Iid;
 use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::{logical::{LogicalType, ScalarType}, value::Value}};
@@ -692,14 +692,20 @@ impl Relation {
         Ok(())
     }
 
+    fn input_order(function: &AggregateFunction) -> InputOrder {
+        match function {
+            AggregateFunction::StExtent | AggregateFunction::StUnion => InputOrder::Unused,
+            AggregateFunction::StCollect | AggregateFunction::StMakeLine => InputOrder::Kept,
+            _ => InputOrder::Unruled,
+        }
+    }
+
     fn validate_aggregate_item(aggregate: &AggregateExpr) -> Result<()> {
         Self::validate_aggregate_columns(aggregate)?;
         if !relation_step::aggregate_distinct_allowed(aggregate.distinct, aggregate.function.supports_distinct()) {
             return Self::invalid_relation("The aggregate factory does not support DISTINCT");
         }
-        if !aggregate.order_by.is_empty() && (matches!(aggregate.function, AggregateFunction::StExtent | AggregateFunction::StUnion)
-            || (matches!(aggregate.function, AggregateFunction::StCollect | AggregateFunction::StMakeLine) && aggregate.distinct))
-        {
+        if !relation_step::input_order_valid(Self::input_order(&aggregate.function), aggregate.distinct, aggregate.order_by.is_empty()) {
             return Self::invalid_relation("Only unquantified ST_Collect and ST_MakeLine accept spatial input ordering");
         }
         if !relation_step::percentile_modifiers_valid(matches!(aggregate.function, AggregateFunction::Percentile { .. }), aggregate.distinct, aggregate.order_by.is_empty()) {

@@ -324,21 +324,6 @@ fn boundary_measure(geometry: &Geometry, measurement: Measurement, work: &mut Ge
     finite(sum)
 }
 
-/// The longitude that a piece of an arc sweeps, positive eastward.
-/// At a cut, snap keeps atan2(y, x) even when latitude rounds to a pole.
-/// Only the longitude interval changes. The parent fixes its sign and plane.
-fn swept_degrees(
-    piece: &crate::topology::BoundaryPiece<'_>, work: &mut GeometryWork,
-) -> Result<f64, GeometryRefusal> {
-    use crate::topology::{arc_turn, ArcTurn};
-
-    Ok(match arc_turn(piece.edge.start, piece.edge.end, work)? {
-        ArcTurn::East => turn(piece.start, piece.end).abs(),
-        ArcTurn::West => -turn(piece.start, piece.end).abs(),
-        ArcTurn::Meridian | ArcTurn::Pole(_) => 0.0,
-    })
-}
-
 fn add_boundary_piece(
     geometry: &Geometry, work: &mut GeometryWork, piece: crate::topology::BoundaryPiece<'_>,
     exact_area: &mut num_rational::BigRational, sum: &mut f64,
@@ -366,6 +351,21 @@ fn add_boundary_piece(
         },
     }
     Ok(())
+}
+
+/// The longitude that a piece of an arc sweeps, positive eastward.
+/// At a cut, snap keeps atan2(y, x) even when latitude rounds to a pole.
+/// Only the longitude interval changes. The parent fixes its sign and plane.
+fn swept_degrees(
+    piece: &crate::topology::BoundaryPiece<'_>, work: &mut GeometryWork,
+) -> Result<f64, GeometryRefusal> {
+    use crate::topology::{arc_turn, ArcTurn};
+
+    Ok(match arc_turn(piece.edge.start, piece.edge.end, work)? {
+        ArcTurn::East => turn(piece.start, piece.end).abs(),
+        ArcTurn::West => -turn(piece.start, piece.end).abs(),
+        ArcTurn::Meridian | ArcTurn::Pole(_) => 0.0,
+    })
 }
 
 fn boundary_area(

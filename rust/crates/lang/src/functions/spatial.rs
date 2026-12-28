@@ -49,15 +49,24 @@ fn definition(id: ScalarId, name: &'static str, params: Params, result: ScalarTy
 }
 
 pub fn defs() -> Vec<FunctionDef> {
+    [relation_defs(), measure_defs(), derived_defs(), overlay_defs(), codec_defs(), part_defs()].concat()
+}
+
+fn unary() -> Params {
+    Params::fixed([TypePattern::Binary])
+}
+
+fn pair() -> Params {
+    Params::fixed([TypePattern::Binary, TypePattern::Binary])
+}
+
+fn relation_defs() -> Vec<FunctionDef> {
     let spatial = |distance| Params::Optional {
         min: spatial_step::min_arguments(distance),
         max: spatial_step::max_arguments(distance),
         pattern: TypePattern::Any,
     };
-    let unary = || Params::fixed([TypePattern::Binary]);
-    let pair = || Params::fixed([TypePattern::Binary, TypePattern::Binary]);
     let topology = |id: ScalarId, evaluate: RowFn| definition(id, id.canonical_name(), pair(), ScalarType::Bool, evaluate);
-    let overlay = |id: ScalarId, evaluate: RowFn| definition(id, id.canonical_name(), pair(), ScalarType::Binary, evaluate);
     vec![
         definition(ScalarId::SpatialMatch, "spatial_match", spatial(false), ScalarType::Bool, callback!(eval_spatial_match)),
         definition(ScalarId::SpatialDistance, "spatial_distance", spatial(true), ScalarType::F64, callback!(eval_spatial_distance)),
@@ -74,6 +83,11 @@ pub fn defs() -> Vec<FunctionDef> {
         definition(ScalarId::StDWithin, "st_dwithin", Params::fixed([TypePattern::Binary, TypePattern::Binary, TypePattern::Numeric]),
             ScalarType::Bool, callback!(eval_st_dwithin)),
         definition(ScalarId::StDistance, "st_distance", pair(), ScalarType::F64, callback!(eval_st_distance)),
+    ]
+}
+
+fn measure_defs() -> Vec<FunctionDef> {
+    vec![
         definition(ScalarId::StArea, "st_area", unary(), ScalarType::F64, callback!(|a, c| eval_st_measure(a, c, Measurement::Area))),
         definition(ScalarId::StLength, "st_length", unary(), ScalarType::F64, callback!(|a, c| eval_st_measure(a, c, Measurement::Length))),
         definition(ScalarId::StPerimeter, "st_perimeter", unary(), ScalarType::F64, callback!(|a, c| eval_st_measure(a, c, Measurement::Perimeter))),
@@ -84,24 +98,12 @@ pub fn defs() -> Vec<FunctionDef> {
         definition(ScalarId::StBuffer, "st_buffer", Params::fixed([TypePattern::Binary, TypePattern::Numeric]),
             ScalarType::Binary, callback!(eval_st_buffer)),
         definition(ScalarId::StBoundary, "st_boundary", unary(), ScalarType::Binary, callback!(eval_st_boundary)),
-        FunctionDef {
-            id: ScalarId::StRelate,
-            names: Nameable::named("st_relate"),
-            body: Body::Compute(vec![
-                ComputeOverload {
-                    params: pair(),
-                    result: ResultRule::FixedNullable(LogicalType::Scalar(ScalarType::Utf8)),
-                    kernel: Kernel::Elementwise(callback!(eval_st_relate)),
-                    volatility: Volatility::Immutable,
-                },
-                ComputeOverload {
-                    params: Params::fixed([TypePattern::Binary, TypePattern::Binary, TypePattern::Text]),
-                    result: ResultRule::FixedNullable(LogicalType::Scalar(ScalarType::Bool)),
-                    kernel: Kernel::Elementwise(callback!(eval_st_relate_pattern)),
-                    volatility: Volatility::Immutable,
-                },
-            ]),
-        },
+    ]
+}
+
+fn derived_defs() -> Vec<FunctionDef> {
+    vec![
+        relate_def(),
         definition(ScalarId::StAzimuth, "st_azimuth", pair(), ScalarType::F64, callback!(eval_st_azimuth)),
         definition(ScalarId::StProject, "st_project", Params::fixed([TypePattern::Binary, TypePattern::Numeric, TypePattern::Numeric]),
             ScalarType::Binary, callback!(eval_st_project)),
@@ -111,10 +113,42 @@ pub fn defs() -> Vec<FunctionDef> {
             ScalarType::Binary, callback!(eval_st_line_interpolate_point)),
         definition(ScalarId::StLineLocatePoint, "st_linelocatepoint", pair(), ScalarType::F64, callback!(eval_st_line_locate_point)),
         definition(ScalarId::StMakeLine, "st_makeline", pair(), ScalarType::Binary, callback!(eval_st_makeline)),
+    ]
+}
+
+fn relate_def() -> FunctionDef {
+    FunctionDef {
+        id: ScalarId::StRelate,
+        names: Nameable::named("st_relate"),
+        body: Body::Compute(vec![
+            ComputeOverload {
+                params: pair(),
+                result: ResultRule::FixedNullable(LogicalType::Scalar(ScalarType::Utf8)),
+                kernel: Kernel::Elementwise(callback!(eval_st_relate)),
+                volatility: Volatility::Immutable,
+            },
+            ComputeOverload {
+                params: Params::fixed([TypePattern::Binary, TypePattern::Binary, TypePattern::Text]),
+                result: ResultRule::FixedNullable(LogicalType::Scalar(ScalarType::Bool)),
+                kernel: Kernel::Elementwise(callback!(eval_st_relate_pattern)),
+                volatility: Volatility::Immutable,
+            },
+        ]),
+    }
+}
+
+fn overlay_defs() -> Vec<FunctionDef> {
+    let overlay = |id: ScalarId, evaluate: RowFn| definition(id, id.canonical_name(), pair(), ScalarType::Binary, evaluate);
+    vec![
         overlay(ScalarId::StIntersection, callback!(|a, c| eval_st_overlay(a, c, Overlay::Intersection))),
         overlay(ScalarId::StUnion, callback!(|a, c| eval_st_overlay(a, c, Overlay::Union))),
         overlay(ScalarId::StDifference, callback!(|a, c| eval_st_overlay(a, c, Overlay::Difference))),
         overlay(ScalarId::StSymDifference, callback!(|a, c| eval_st_overlay(a, c, Overlay::SymmetricDifference))),
+    ]
+}
+
+fn codec_defs() -> Vec<FunctionDef> {
+    vec![
         definition(ScalarId::StGeomFromWkb, "st_geomfromwkb", unary(), ScalarType::Binary, callback!(eval_st_geomfromwkb)),
         definition(ScalarId::StAsWkb, "st_aswkb", unary(), ScalarType::Binary,
             callback!(|a, c| eval_st_unary(a, c, |g, _| Ok(Value::Binary(g.wkb()))))),
@@ -134,6 +168,11 @@ pub fn defs() -> Vec<FunctionDef> {
             ScalarType::Binary, callback!(|a, c| eval_constructor(ScalarId::StMakePoint, a, c))),
         definition(ScalarId::StMakeEnvelope, "st_makeenvelope", Params::Fixed(vec![TypePattern::Numeric; 4]),
             ScalarType::Binary, callback!(|a, c| eval_constructor(ScalarId::StMakeEnvelope, a, c))),
+    ]
+}
+
+fn part_defs() -> Vec<FunctionDef> {
+    vec![
         definition(ScalarId::StX, "st_x", unary(), ScalarType::F64, callback!(|a, c| eval_ordinate(a, c, spatial_step::Axis::X))),
         definition(ScalarId::StY, "st_y", unary(), ScalarType::F64, callback!(|a, c| eval_ordinate(a, c, spatial_step::Axis::Y))),
         definition(ScalarId::StXMin, "st_xmin", unary(), ScalarType::F64, callback!(|a, c| eval_bound(a, c, spatial_step::Bound::West))),

@@ -112,6 +112,13 @@ impl std::error::Error for OpenError {}
 
 pub(crate) type SubmitError = crate::submission::SubmitError<LogRefusal, Box<Claim>, DeclaredLoss, Tip, io::Error, Anomaly>;
 
+fn write_withheld(held: Option<&Tip>, delivery: &io::Error, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+    match held {
+        Some(tip) => write!(formatter, "decision {} held, delivery failed: {delivery}", tip.sequence),
+        None => write!(formatter, "reply withheld without a new decision: {delivery}"),
+    }
+}
+
 impl fmt::Display for SubmitError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -121,8 +128,7 @@ impl fmt::Display for SubmitError {
             Self::Refused(reason) => fmt::Display::fmt(reason, formatter),
             Self::Unknown(_) => formatter.write_str("the outcome of the submission is unknown"),
             Self::DeclaredLoss(loss) => fmt::Display::fmt(loss, formatter),
-            Self::Withheld { held: Some(tip), delivery, .. } => write!(formatter, "decision {} held, delivery failed: {delivery}", tip.sequence),
-            Self::Withheld { held: None, delivery, .. } => write!(formatter, "reply withheld without a new decision: {delivery}"),
+            Self::Withheld { held, delivery, .. } => write_withheld(held.as_ref(), delivery, formatter),
             Self::Storage(error) => fmt::Display::fmt(error, formatter),
         }
     }

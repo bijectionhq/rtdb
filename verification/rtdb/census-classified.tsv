@@ -10867,7 +10867,6 @@ rust/crates/embedded/src/database.rs	guard_cut	shell	one call of the local datab
 rust/crates/embedded/src/database.rs	is_erase_pending	shell	Queries the guarded engine snapshot for the erase obligation against its checkpoint floor.
 rust/crates/embedded/src/database.rs	keep_up	shell	resumes, then runs a checkpoint that is due
 rust/crates/embedded/src/database.rs	keeps_itself_up	shell	only a database in a directory has a thread of its own
-rust/crates/embedded/src/database.rs	limited	shell	sets the image limit of the local database
 rust/crates/embedded/src/database.rs	new	shell	starts a configuration from the identity, the key, the default image limit and the ports of the host
 rust/crates/embedded/src/database.rs	of_key	shell	hashes the key under its own domain and takes the first half as the identity
 rust/crates/embedded/src/database.rs	open	shell	Opens the selected site and installation log, then passes the log, database ID and key to LocalDatabase::from_log.
@@ -10890,6 +10889,7 @@ rust/crates/embedded/src/database.rs	stopped	shell	database_w33_step::reopens re
 rust/crates/embedded/src/database.rs	submit	shell	Passes the caller's rows through replica::admit_rows before submitting them to decide.
 rust/crates/embedded/src/database.rs	sweep	shell	compacts, draws a nonce and sweeps one page through at_end_of_life
 rust/crates/embedded/src/database.rs	with_budget	shell	Stores the image limit selected by database_w47_step::image_limit for the host and engine budgets.
+rust/crates/embedded/src/database.rs	write_withheld	shell	words a withheld reply by the decision that it holds
 rust/crates/embedded/src/engine.rs	buffers	shell	Borrows the shared buffer pool.
 rust/crates/embedded/src/engine.rs	capture	shell	Captures the admitted head at the supplied row-fold cut.
 rust/crates/embedded/src/engine.rs	check_readable	shell	Maps a missing generation from get to the token refusal.
@@ -10973,23 +10973,25 @@ rust/crates/embedded/src/local.rs	barrier	shell	Projects log settlement and tip 
 rust/crates/embedded/src/local.rs	check_image	shell	Measures the captured image with bincode and applies fits to its size.
 rust/crates/embedded/src/local.rs	checkpoint	shell	Checks exclusive access, reclaims the erase target, rebuilds the image and installs it after the log checkpoint.
 rust/crates/embedded/src/local.rs	checkpoint_due	shell	Polls the guarded log for compaction and then for a pending erase target.
-rust/crates/embedded/src/local.rs	collect_expiries	shell	Projects visible ends into expiry_candidate and keeps the earliest entries within the page limit using fits.
 rust/crates/embedded/src/local.rs	control	shell	Applies an entry to a clone, publishes it and takes the answer guard.
 rust/crates/embedded/src/local.rs	corrupt	shell	Constructs the journal invalid-data I/O error.
 rust/crates/embedded/src/local.rs	create	shell	Captures the initial engine image and opens its decision log at birth.
 rust/crates/embedded/src/local.rs	current_cut	shell	Reads the engine cut under the journal guard.
 rust/crates/embedded/src/local.rs	decode	shell	Decodes a bounded journal slice with trailing bytes refused by the codec.
+rust/crates/embedded/src/local.rs	due_after	shell	reads the due entries behind the passed one, or forgets it and names the next entry
+rust/crates/embedded/src/local.rs	due_first	shell	cuts a page of entries where fold_step::due says and names the entry after it
 rust/crates/embedded/src/local.rs	encode	shell	Serializes through bincode with the process image ceiling.
 rust/crates/embedded/src/local.rs	erase_target	shell	Finds the latest erase and delegates progress to advances before and after the floor plan.
 rust/crates/embedded/src/local.rs	expiries	shell	Pages through resident expiry indexes and joins their live keys to shown row ends for collect_expiries.
-rust/crates/embedded/src/local.rs	expiry_candidates	shell	Decodes live expiry keys into row addresses and expiration times.
+rust/crates/embedded/src/local.rs	fit_sweep	shell	submits a batch and halves it while it is too large
+rust/crates/embedded/src/local.rs	from	shell	names an anomaly as a failure of the database
 rust/crates/embedded/src/local.rs	from_log	shell	Installs the root, checks replay_follows, applies each record and compares the resulting log tips.
 rust/crates/embedded/src/local.rs	guard	shell	Obtains a log guard and retains the local answer reference on a running writer.
 rust/crates/embedded/src/local.rs	guard_cut	shell	Pairs the local cut with its answer guard.
 rust/crates/embedded/src/local.rs	install_after_barrier	shell	Applies publication to install the fold, return a refusal or stop with the original evidence.
 rust/crates/embedded/src/local.rs	kind	shell	Projects the entry tag into the corresponding journal kind.
-rust/crates/embedded/src/local.rs	limit_image	shell	Stores the configured checkpoint byte limit.
 rust/crates/embedded/src/local.rs	new	shell	Assembles the engine, exclusive log and answer reference.
+rust/crates/embedded/src/local.rs	next_expiry	shell	reads the first entry behind the passed one
 rust/crates/embedded/src/local.rs	pin_feed	shell	Routes history pin rejections and planned sections to the journal and reads the guarded pin stamp.
 rust/crates/embedded/src/local.rs	plan_floor	shell	Projects live pins and fork birth into floor_clamp, then stamps the version chosen by floor_target.
 rust/crates/embedded/src/local.rs	plan_pin	shell	Obtains the existing pin, checks ownership and renewal with history_pin and assembles the register section.
@@ -11004,8 +11006,10 @@ rust/crates/embedded/src/local.rs	settle	shell	Delegates a claim to the decision
 rust/crates/embedded/src/local.rs	snapshot	shell	Clones the current engine under the journal guard.
 rust/crates/embedded/src/local.rs	stopped	shell	Reads the stopped marker.
 rust/crates/embedded/src/local.rs	submit	shell	Projects mutation kinds into removal_only and publishes prepared records before acquiring the delivery guard.
+rust/crates/embedded/src/local.rs	submit_sweep	shell	submits one batch and maps its evidence to a cut, a refusal or no answer
 rust/crates/embedded/src/local.rs	submit_witnessed	shell	Witnesses the clock before submitting the request.
-rust/crates/embedded/src/local.rs	sweep_expired	shell	Partitions the ordered page with due and maps submission evidence to the next sweep report.
+rust/crates/embedded/src/local.rs	sweep	shell	submits the due entries, passes one that fits no record, and reads the next expiry again unless the page told it
+rust/crates/embedded/src/local.rs	sweep_expired	shell	witnesses the time and unwraps the answer of sweep
 rust/crates/embedded/src/local.rs	witness_time	shell	Publishes the witness selected by clock_move through the journal control path.
 rust/crates/embedded/src/maintenance.rs	default	shell	gives the first pause to a new worker
 rust/crates/embedded/src/maintenance.rs	due_at	shell	asks again after a collection where nothing was due
@@ -13814,6 +13818,7 @@ rust/crates/fold-persisted/src/catalog/pages/series.rs	assemble_prefix	shell	par
 rust/crates/fold-persisted/src/catalog/pages/series.rs	buffer	shell	Converts the declared size, reserves the retained bytes and load scratch, and keeps the reservation with the loaded value.
 rust/crates/fold-persisted/src/catalog/pages/series.rs	changes	shell	projects old and new page membership from the map diff and emits the edits selected by page_change
 rust/crates/fold-persisted/src/catalog/pages/series.rs	check_paged	shell	is_paged decides; names the refusal
+rust/crates/fold-persisted/src/catalog/pages/series.rs	check_value	shell	compares the rest and the hash of the read pages with the index
 rust/crates/fold-persisted/src/catalog/pages/series.rs	contains	shell	compares the length of one entry
 rust/crates/fold-persisted/src/catalog/pages/series.rs	directory	shell	copies the entries
 rust/crates/fold-persisted/src/catalog/pages/series.rs	eq	shell	compares the digests of two directories
@@ -20708,15 +20713,14 @@ rust/crates/identity/src/trust.rs	server_verifier	shell	hands the admission to t
 rust/crates/identity/src/trust.rs	stated_issuer	shell	last_place picks the certificate; prints its issuer
 rust/crates/identity/src/trust.rs	validate	shell	checks_client picks the verifier and is_valid_until ends the chain
 rust/crates/identity/src/trust.rs	verify	shell	Calls validate for the requested usage and sets the decoded peer expiry to the chain cutoff.
+rust/crates/identity/src/urn.rs	access_named	shell	names the access of a role, without a wildcard for keepers
+rust/crates/identity/src/urn.rs	canonical_node	shell	refuses a node that is no canonical, nonzero UUID
 rust/crates/identity/src/urn.rs	certificate_process	shell	Collects the URIs selected by outside_namespace and maps process_role refusals to certificate errors.
 rust/crates/identity/src/urn.rs	certificate_role	shell	Maps the results of reading_role, stated and certified_placement to a role and placement or a certificate error.
 rust/crates/identity/src/urn.rs	decode	shell	Passes parsed SANs to peer_names, constructs the pool address from the returned cluster and group, then reads the role and placement.
 rust/crates/identity/src/urn.rs	encode	shell	Formats the optional role from uri_value and serializes the Logkeeper names in order.
 rust/crates/identity/src/urn.rs	finish_decoded_subject	shell	Parses the domain when certified_placement selects Domain and constructs the subject of the checked role.
 rust/crates/identity/src/urn.rs	logkeeper	shell	Constructs the stateless Logkeeper subject codec.
-rust/crates/identity/src/urn.rs	logkeeper_names	shell	Wraps the process node, cell, pool group, access and optional storage domain in Logkeeper SANs.
-rust/crates/identity/src/urn.rs	role_access	shell	Maps writer and reader access and refuses keeper SANs under the certificate-role rule.
-rust/crates/identity/src/urn.rs	role_san	shell	Maps writer and reader access to the matching Logkeeper SAN under the certificate-role rule.
 rust/crates/index-witness/src/footprint.rs	commit	shell	footprint_step::left_band and rechecks decide; gathers what the commit wrote
 rust/crates/index-witness/src/footprint.rs	contains_candidate	shell	Passes the key to Spans::contains on the candidate ranges and returns its membership result unchanged.
 rust/crates/index-witness/src/footprint.rs	containing_place	shell	Decodes the lower bound’s place prefix and passes the enclosure result and prefix range to holding_place.
@@ -22104,8 +22108,17 @@ rust/crates/lang/src/functions/session_info.rs	right_defs	shell	a table of defin
 rust/crates/lang/src/functions/session_info.rs	server_defs	shell	a table of definitions
 rust/crates/lang/src/functions/session_info.rs	utf8	shell	one fixed result rule
 rust/crates/lang/src/functions/session_info.rs	utf8_nullable	shell	one fixed result rule
+rust/crates/lang/src/functions/spatial.rs	codec_defs	shell	lists the overloads that read and write geometries
 rust/crates/lang/src/functions/spatial.rs	definition	shell	builds the kernel descriptor using intrinsically_nullable for its result rule
-rust/crates/lang/src/functions/spatial.rs	defs	shell	Registers spatial kernels and takes both optional arity limits from min_arguments and max_arguments.
+rust/crates/lang/src/functions/spatial.rs	defs	shell	joins the lists of spatial functions in catalog order
+rust/crates/lang/src/functions/spatial.rs	derived_defs	shell	lists the overloads that derive one value from a geometry
+rust/crates/lang/src/functions/spatial.rs	measure_defs	shell	lists the overloads of measures and enclosing shapes
+rust/crates/lang/src/functions/spatial.rs	overlay_defs	shell	lists the overloads of overlays
+rust/crates/lang/src/functions/spatial.rs	pair	shell	declares two geometries
+rust/crates/lang/src/functions/spatial.rs	part_defs	shell	lists the overloads that read ordinates, bounds and parts
+rust/crates/lang/src/functions/spatial.rs	relate_def	shell	declares both overloads of ST_Relate
+rust/crates/lang/src/functions/spatial.rs	relation_defs	shell	lists the overloads of matches and predicates
+rust/crates/lang/src/functions/spatial.rs	unary	shell	declares one geometry
 rust/crates/lang/src/functions/string.rs	bool_nullable	shell	thin string scalar wrapper delegating trim/substring clamping, overlay/split_part bounds, 1-based positions, list formatting reserves, FORMAT specifier/null dispatch, LIKE eligibility, and STRING_TO_ARRAY mode to string_step
 rust/crates/lang/src/functions/string.rs	concat_and_str_defs	shell	thin string scalar wrapper delegating trim/substring clamping, overlay/split_part bounds, 1-based positions, list formatting reserves, FORMAT specifier/null dispatch, LIKE eligibility, and STRING_TO_ARRAY mode to string_step
 rust/crates/lang/src/functions/string.rs	defs	shell	thin string scalar wrapper delegating trim/substring clamping, overlay/split_part bounds, 1-based positions, list formatting reserves, FORMAT specifier/null dispatch, LIKE eligibility, and STRING_TO_ARRAY mode to string_step
@@ -25447,6 +25460,7 @@ rust/crates/plan/src/relation.rs	for_each_ordering_or_limit_expr	shell	thin plan
 rust/crates/plan/src/relation.rs	for_each_relational_expr	shell	thin planner relation shell delegating projection, join-schema, temporal, and operator-invariant decisions to verified relation_step
 rust/crates/plan/src/relation.rs	for_each_scan_expr	shell	thin planner relation shell delegating projection, join-schema, temporal, and operator-invariant decisions to verified relation_step
 rust/crates/plan/src/relation.rs	from_points	shell	thin planner relation shell delegating projection, join-schema, temporal, and operator-invariant decisions to verified relation_step
+rust/crates/plan/src/relation.rs	input_order	shell	names how each spatial aggregate takes its order
 rust/crates/plan/src/relation.rs	invalid_relation	shell	thin planner relation shell delegating projection, join-schema, temporal, and operator-invariant decisions to verified relation_step
 rust/crates/plan/src/relation.rs	is_drawn	shell	thin planner relation shell delegating projection, join-schema, temporal, and operator-invariant decisions to verified relation_step
 rust/crates/plan/src/relation.rs	is_plain	shell	thin planner relation shell delegating projection, join-schema, temporal, and operator-invariant decisions to verified relation_step
@@ -30309,12 +30323,14 @@ rust/crates/sql-indexes/src/spatial.rs	alternatives	shell	Walks every disjunct a
 rust/crates/sql-indexes/src/spatial.rs	atom_matches	shell	Projects nulls, family, exactness and equality into posting_atom_step.
 rust/crates/sql-indexes/src/spatial.rs	bind	shell	admits each fixed constructor with the scalar codec and declines unusable probes
 rust/crates/sql-indexes/src/spatial.rs	bind_filters	shell	builds a claim or cover where spatial_step admits one
+rust/crates/sql-indexes/src/spatial.rs	bind_wkb	shell	charges and tags the bytes of a WKB probe
 rust/crates/sql-indexes/src/spatial.rs	bound_operand	shell	Borrows the fixed operand from the SQL form of a radius.
 rust/crates/sql-indexes/src/spatial.rs	check_posting_key	shell	Decodes the marker and identity, checking posting_kind and posting_id_step.
+rust/crates/sql-indexes/src/spatial.rs	compared_operands	shell	reads the probe and the bound of a compared distance
 rust/crates/sql-indexes/src/spatial.rs	contains	shell	constructs or looks up one registry value
 rust/crates/sql-indexes/src/spatial.rs	coordinates	shell	binds a fixed number of numeric probe arguments in constructor order
 rust/crates/sql-indexes/src/spatial.rs	corrupt_posting	shell	Constructs the spatial posting corruption anomaly.
-rust/crates/sql-indexes/src/spatial.rs	cover	shell	Separates null probes, primary evaluation, unrestricted postings and the ranges supplied by cover_result_step.
+rust/crates/sql-indexes/src/spatial.rs	cover	shell	resolves the operands; unread_cover_step decides what needs no shape
 rust/crates/sql-indexes/src/spatial.rs	decode	shell	Checks claim_header_step and decodes the probe, operation, radius form and inline filters.
 rust/crates/sql-indexes/src/spatial.rs	decode_operand	shell	claim codec over the literal tags of spatial_step
 rust/crates/sql-indexes/src/spatial.rs	default	shell	constructs or looks up one registry value
@@ -30328,6 +30344,7 @@ rust/crates/sql-indexes/src/spatial.rs	indexed_pair	shell	identifies the indexed
 rust/crates/sql-indexes/src/spatial.rs	inline_filters	shell	extracts inline side-index payload filters for a SQL spatial claim
 rust/crates/sql-indexes/src/spatial.rs	into_owned	shell	claim codec over the literal tags of spatial_step
 rust/crates/sql-indexes/src/spatial.rs	is_null	shell	Checks the bound tagged value or constructor arguments for SQL nulls before geometry admission.
+rust/crates/sql-indexes/src/spatial.rs	is_null_dwithin	shell	looks for a null radius of ST_DWithin
 rust/crates/sql-indexes/src/spatial.rs	kind	shell	constructs or looks up one registry value
 rust/crates/sql-indexes/src/spatial.rs	literal_bound	shell	Projects comparable finite, nonnegative radius literals and gives unbound operands infinite cost.
 rust/crates/sql-indexes/src/spatial.rs	location	shell	resolves tagged geometry or a constructor and attempts budgeted location admission
@@ -30337,6 +30354,7 @@ rust/crates/sql-indexes/src/spatial.rs	nominate	shell	walks postings of the kind
 rust/crates/sql-indexes/src/spatial.rs	of	shell	recognizes fixed constructor operands and positive spatial conjuncts including distance upper bounds
 rust/crates/sql-indexes/src/spatial.rs	operand	shell	claim codec over the literal tags of spatial_step
 rust/crates/sql-indexes/src/spatial.rs	order_claim	shell	builds an ordered ClaimShape for ascending SQL spatial distance kNN
+rust/crates/sql-indexes/src/spatial.rs	predicate_cover	shell	hands the ranges of a coverable predicate to cover_result_step
 rust/crates/sql-indexes/src/spatial.rs	propose	shell	Offers all scan predicates for spatial nomination and inline filtering.
 rust/crates/sql-indexes/src/spatial.rs	propose_for	shell	Folds eligible probes through restriction_step, replace_cap_step and selection_step and attaches inline filters.
 rust/crates/sql-indexes/src/spatial.rs	propose_join	shell	Enumerates declarations for the supplied probes while retaining the complete predicate context for inline filters.
@@ -30350,10 +30368,12 @@ rust/crates/sql-indexes/src/spatial.rs	render	shell	constructs or looks up one r
 rust/crates/sql-indexes/src/spatial.rs	resolve	shell	claim codec over the literal tags of spatial_step
 rust/crates/sql-indexes/src/spatial.rs	restriction	shell	Projects literal operation, radius presence and probe identity into restriction_step.
 rust/crates/sql-indexes/src/spatial.rs	scalar_defs	shell	constructs or looks up one registry value
+rust/crates/sql-indexes/src/spatial.rs	shape_cover	shell	reserves the memory and reads the shape; reach_step decides which postings it reaches
 rust/crates/sql-indexes/src/spatial.rs	spatial_entries	shell	walks postings of the kinds and covers that spatial_step names
 rust/crates/sql-indexes/src/spatial.rs	spatial_plugin	shell	constructs or looks up one registry value
 rust/crates/sql-indexes/src/spatial.rs	spatial_ranges	shell	walks postings of the kinds and covers that spatial_step names
 rust/crates/sql-indexes/src/spatial.rs	symmetric_name	shell	Maps a symmetric scalar to its literal operation name.
+rust/crates/sql-indexes/src/spatial.rs	text	shell	resolves a text operand
 rust/crates/sql-indexes/src/spatial.rs	validate	shell	option and column checks of spatial_step with their typed refusals
 rust/crates/sql-indexes/src/spatial/nearest.rs	advance	shell	advances the expanding-ring spatial kNN stream to the next entry or frontier
 rust/crates/sql-indexes/src/spatial/nearest.rs	cover	shell	Uses cover_result_step to retain only computed ranges before mapping them to the leaf key space.
@@ -37473,6 +37493,8 @@ rust/crates/frame-evidence/src/commit_proof.rs	from_wire	shell	proof_kind of the
 rust/crates/identity/src/anchors.rs	parse	shell	hands the PEM to the parser and maps its error
 rust/crates/identity/src/anchors.rs	verifier	shell	has_anchor of the verified trust_step decides; PeerChainVerifier::new builds the verifier
 rust/crates/identity/src/urn.rs	put	shell	named_once of the verified urn_step decides; then stores the value
+rust/crates/identity/src/urn.rs	read	shell	files each process URI under its kind; named_once refuses a second one
+rust/crates/identity/src/urn.rs	slot	shell	names the slot of each kind of process URI
 rust/crates/lang/src/cast/execution.rs	apply_cast_value	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
 rust/crates/lang/src/cast/execution.rs	apply_decimal_default	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
 rust/crates/lang/src/cast/execution.rs	apply_logical_or_sql_cast	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
@@ -37841,10 +37863,12 @@ rust/crates/lang/src/functions/spatial/execution.rs	evaluate_region	shell	reserv
 rust/crates/lang/src/functions/spatial/execution.rs	extend	shell	Reserves span_batch slots for vertices and edges, folds their extrema, releases full-turn spans and forwards requested samples to update_samples.
 rust/crates/lang/src/functions/spatial/execution.rs	extend_arcs	shell	Charges the path and accumulates extrema for bounded_arc edges, retaining polar intervals or appending the one or two spans from arc_spans.
 rust/crates/lang/src/functions/spatial/execution.rs	finish	shell	Encodes the retained band, extent, ordered collection, union or makeline, running self-overlay once for every solitary non-Point non-Polygon union geometry.
+rust/crates/lang/src/functions/spatial/execution.rs	finish_collect	shell	charges, encodes and admits the collected members
 rust/crates/lang/src/functions/spatial/execution.rs	finish_extent	shell	builds and validates the canonical envelope geometry from accumulated extent state
 rust/crates/lang/src/functions/spatial/execution.rs	finish_extent_bounds	shell	maps optional directed bounds and level samples to the canonical SQL envelope kind and coordinates
 rust/crates/lang/src/functions/spatial/execution.rs	finish_makeline	shell	returns LineString EMPTY for fewer than two distinct positions or admits the assembled LineString under LARGE
 rust/crates/lang/src/functions/spatial/execution.rs	finish_streaming	shell	finalizes StreamingExtent from rtdb_geometry::extent::State bounds and validates the resulting envelope under LARGE
+rust/crates/lang/src/functions/spatial/execution.rs	finish_union	shell	dissolves a single value that is no point or polygon against nothing
 rust/crates/lang/src/functions/spatial/execution.rs	full_band	shell	constructs bounding parallels or complementary hemispheres for a complete turn
 rust/crates/lang/src/functions/spatial/execution.rs	geometry_part	shell	Indexes the admitted ordinal from part_index and wraps the selected member with its geometry kind and part_coords.
 rust/crates/lang/src/functions/spatial/execution.rs	include_poles	shell	extends the latitude bounds through each contained pole and records a full turn
@@ -37857,6 +37881,7 @@ rust/crates/lang/src/functions/spatial/execution.rs	new	shell	initializes an emp
 rust/crates/lang/src/functions/spatial/execution.rs	num_geometries	shell	Projects the number of top-level members, using simple_count for line vertices and polygon rings.
 rust/crates/lang/src/functions/spatial/execution.rs	parallel_samples	shell	Orders longitudes cyclically, using merge_seam_step before removing duplicate endpoints.
 rust/crates/lang/src/functions/spatial/execution.rs	polygon_poles	shell	checks whether each pole remains inside every ring under the geometry work budget
+rust/crates/lang/src/functions/spatial/execution.rs	push_vertex	shell	appends a vertex within the array bound, growing by member_step
 rust/crates/lang/src/functions/spatial/execution.rs	record_vertex	shell	Updates latitude extrema and applies the pole, covered or singleton longitude selected by vertex_step.
 rust/crates/lang/src/functions/spatial/execution.rs	reduce	shell	Starts the selected reduction on the first decoded geometry before release_empty can discard it, and returns NULL for absent groups.
 rust/crates/lang/src/functions/spatial/execution.rs	update_samples	shell	Reserves and appends the current longitudes, amortizing compaction past LARGE.coordinates and dropping on overflow, or releases the sample buffer according to keep_samples.
@@ -38355,6 +38380,7 @@ rust/crates/unit-store/src/lineage.rs	family_edges_cursor	shell	delegates pure l
 rust/crates/unit-store/src/lineage.rs	family_edges_incomplete	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
 rust/crates/unit-store/src/lineage.rs	fence_forks	shell	passes the floor to custody::fence, which decides
 rust/crates/unit-store/src/lineage.rs	finish_child_edit	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	forget_birth	shell	deletes the lease and the record of a refused birth
 rust/crates/unit-store/src/lineage.rs	forget_child	shell	passes the call to change_child; open callees: change_child (this file)
 rust/crates/unit-store/src/lineage.rs	forget_ended_children	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
 rust/crates/unit-store/src/lineage.rs	forget_unborn	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run

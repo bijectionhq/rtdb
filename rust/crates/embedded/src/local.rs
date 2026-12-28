@@ -3,7 +3,7 @@
 use std::{io, sync::Arc, time::Duration};
 
 use bincode::Options;
-use rtdb_domain::scope::{DecisionScope, ScopeFilter};
+use rtdb_domain::{retry_identity::RetryIdentity, scope::{DecisionScope, ScopeFilter}};
 use rtdb_fold_persisted::{
     expiry_entries::ExpiryDeadline,
     sections::{HistoryFloorRaised, HistoryPin, HistoryPinReleased},
@@ -39,6 +39,27 @@ pub(crate) struct Swept {
 pub(crate) enum SweepFailure {
     Database(Anomaly),
     Refused(Refusal),
+}
+
+/// Why a sweep has no answer.
+enum SweepStop {
+    Failed(SweepFailure),
+    /// The log or the clock of this database broke.
+    Broken(io::Error),
+}
+
+impl From<Anomaly> for SweepStop {
+    fn from(anomaly: Anomaly) -> Self {
+        Self::Failed(SweepFailure::Database(anomaly))
+    }
+}
+
+/// The entries that one sweep nominates, and the first one after them.
+struct DuePage {
+    deadlines: Vec<ExpiryDeadline>,
+    next: Option<Timestamp>,
+    /// Whether `next` was read with all the entries before it. Otherwise it is read again after the sweep.
+    whole: bool,
 }
 
 pub(crate) struct WitnessedSubmission {
@@ -367,89 +388,85 @@ impl Local {
 
     pub fn sweep_expired(&mut self, now: Timestamp, nonce: [u8; 24]) -> io::Result<Result<Swept, SweepFailure>> {
         self.witness_time(now)?;
-        let (mut deadlines, mut next, page_full) = if let Some(stuck) = self.stuck_expiry.clone() {
-            let due_after = match inline(self.db.expiries(now.0, Some(&stuck))) {
-                Ok(rows) => rows,
-                Err(error) => return Ok(Err(SweepFailure::Database(error))),
-            };
-            if due_after.is_empty() {
-                // The next sweep starts over. The entry that this one passed asks for none, but a row before it does.
-                self.stuck_expiry = None;
-                let next = match inline(self.db.expiries(i64::MAX, None)) {
-                    Ok(rows) => rows.iter().find(|entry| **entry != stuck).map(|entry| Timestamp(entry.at_micros)),
-                    Err(error) => return Ok(Err(SweepFailure::Database(error))),
-                };
-                return Ok(Ok(Swept { cut: None, next }));
-            }
-            let full = due_after.len() == SWEEP_PAGE_SIZE;
-            (due_after, None, full)
-        } else {
-            let mut rows = match inline(self.db.expiries(i64::MAX, None)) {
-                Ok(rows) => rows,
-                Err(error) => return Ok(Err(SweepFailure::Database(error))),
-            };
-            let due = rows.partition_point(|entry| fold_step::due(entry.at_micros, now.0));
-            let next_in_page = rows.get(due).map(|entry| Timestamp(entry.at_micros));
-            if due == 0 {
-                return Ok(Ok(Swept { cut: None, next: next_in_page }));
-            }
-            let full = due == SWEEP_PAGE_SIZE;
-            rows.truncate(due);
-            (rows, next_in_page, full)
-        };
+        match self.sweep(now, nonce) {
+            Ok(swept) => Ok(Ok(swept)),
+            Err(SweepStop::Failed(failure)) => Ok(Err(failure)),
+            Err(SweepStop::Broken(error)) => Err(error),
+        }
+    }
 
-        let key = maintenance_key(now, Duration::MAX, nonce).map_err(io::Error::other)?;
-        let mut halved = false;
+    fn sweep(&mut self, now: Timestamp, nonce: [u8; 24]) -> Result<Swept, SweepStop> {
+        let DuePage { mut deadlines, next, whole } = match self.stuck_expiry.clone() {
+            Some(stuck) => self.due_after(&stuck, now)?,
+            None => self.due_first(now)?,
+        };
+        if deadlines.is_empty() { return Ok(Swept { cut: None, next }); }
+        let key = maintenance_key(now, Duration::MAX, nonce).map_err(|error| SweepStop::Broken(io::Error::other(error)))?;
+        let nominated = deadlines.len();
+        let Some(cut) = self.fit_sweep(&mut deadlines, &key, now)? else {
+            self.stuck_expiry = deadlines.pop();
+            return Ok(Swept { cut: None, next: self.next_expiry()? });
+        };
+        let known = whole && deadlines.len() == nominated && self.stuck_expiry.is_none();
+        Ok(Swept { cut, next: if known { next } else { self.next_expiry()? } })
+    }
+
+    /// Submits the entries, or their first half until they fit a record. Without an answer, not even the first one did.
+    fn fit_sweep(
+        &mut self, deadlines: &mut Vec<ExpiryDeadline>, key: &RetryIdentity, now: Timestamp,
+    ) -> Result<Option<Option<Head>>, SweepStop> {
         loop {
-            let entries = match nominated_entries(&deadlines) {
-                Ok(entries) => entries,
-                Err(error) => return Ok(Err(SweepFailure::Database(error))),
-            };
-            let request = Submit::sweep(LogId::of(self.db.id()).bytes(), key.clone(), entries);
-            let outcome = match self.submit(&request, SWEEP_PRINCIPAL, &DecisionScope::unrestricted(), now) {
-                Ok(result) => match result.outcome {
-                    Ok(Evidence::Unrecorded(Refusal::Unsupported { .. })) => None,
-                    other => Some(other),
-                },
-                Err(error) if sweep_batch_oversized(&error) => None,
-                Err(SubmitError::Rejected(anomaly)) => return Ok(Err(SweepFailure::Database(anomaly))),
-                Err(error) => return Err(io::Error::other(error)),
-            };
-            let Some(outcome) = outcome else {
-                if let Some(kept) = fewer_sweep_rows(deadlines.len()) {
-                    deadlines.truncate(kept);
-                    halved = true;
-                    continue;
-                }
-                self.stuck_expiry = deadlines.pop();
-                let after_stuck = match inline(self.db.expiries(i64::MAX, self.stuck_expiry.as_ref())) {
-                    Ok(rows) => rows.first().map(|entry| Timestamp(entry.at_micros)),
-                    Err(error) => return Ok(Err(SweepFailure::Database(error))),
-                };
-                return Ok(Ok(Swept { cut: None, next: after_stuck }));
-            };
-            let need_recompute = page_full || halved || self.stuck_expiry.is_some();
-            return Ok(match outcome {
-                Ok(Evidence::Applied { head, .. }) => {
-                    if need_recompute {
-                        next = match inline(self.db.expiries(i64::MAX, self.stuck_expiry.as_ref())) {
-                            Ok(rows) => rows.first().map(|entry| Timestamp(entry.at_micros)),
-                            Err(error) => return Ok(Err(SweepFailure::Database(error))),
-                        };
-                    }
-                    Ok(Swept { cut: Some(head), next })
-                }
-                Ok(Evidence::Validated { .. }) => {
-                    if need_recompute {
-                        next = match inline(self.db.expiries(i64::MAX, self.stuck_expiry.as_ref())) {
-                            Ok(rows) => rows.first().map(|entry| Timestamp(entry.at_micros)),
-                            Err(error) => return Ok(Err(SweepFailure::Database(error))),
-                        };
-                    }
-                    Ok(Swept { cut: None, next })
-                }
-                Ok(Evidence::Unrecorded(reason) | Evidence::Refused(reason)) | Err(reason) => Err(SweepFailure::Refused(reason)),
-            });
+            if let Some(cut) = self.submit_sweep(deadlines, key, now)? { return Ok(Some(cut)); }
+            let Some(kept) = fewer_sweep_rows(deadlines.len()) else { return Ok(None) };
+            deadlines.truncate(kept);
+        }
+    }
+
+    /// The first entry behind the one that a sweep has passed, or of all.
+    fn next_expiry(&self) -> Result<Option<Timestamp>, Anomaly> {
+        let rows = inline(self.db.expiries(i64::MAX, self.stuck_expiry.as_ref()))?;
+        Ok(rows.first().map(|entry| Timestamp(entry.at_micros)))
+    }
+
+    /// The due entries behind `stuck`. Without one the next sweep starts over.
+    /// The entry that this one passed asks for none, but a row before it does.
+    fn due_after(&mut self, stuck: &ExpiryDeadline, now: Timestamp) -> Result<DuePage, Anomaly> {
+        let deadlines = inline(self.db.expiries(now.0, Some(stuck)))?;
+        if !deadlines.is_empty() { return Ok(DuePage { deadlines, next: None, whole: false }); }
+        self.stuck_expiry = None;
+        let rows = inline(self.db.expiries(i64::MAX, None))?;
+        let next = rows.iter().find(|entry| *entry != stuck).map(|entry| Timestamp(entry.at_micros));
+        Ok(DuePage { deadlines, next, whole: true })
+    }
+
+    fn due_first(&self, now: Timestamp) -> Result<DuePage, Anomaly> {
+        let mut deadlines = inline(self.db.expiries(i64::MAX, None))?;
+        let due = deadlines.partition_point(|entry| fold_step::due(entry.at_micros, now.0));
+        let next = deadlines.get(due).map(|entry| Timestamp(entry.at_micros));
+        deadlines.truncate(due);
+        Ok(DuePage { deadlines, next, whole: due != SWEEP_PAGE_SIZE })
+    }
+
+    /// The cut of a decided sweep, which has none where nothing was left to end, or no answer if the batch is too large
+    /// for a record.
+    fn submit_sweep(
+        &mut self, deadlines: &[ExpiryDeadline], key: &RetryIdentity, now: Timestamp,
+    ) -> Result<Option<Option<Head>>, SweepStop> {
+        let entries = nominated_entries(deadlines)?;
+        let request = Submit::sweep(LogId::of(self.db.id()).bytes(), key.clone(), entries);
+        let outcome = match self.submit(&request, SWEEP_PRINCIPAL, &DecisionScope::unrestricted(), now) {
+            Ok(result) => result.outcome,
+            Err(error) if sweep_batch_oversized(&error) => return Ok(None),
+            Err(SubmitError::Rejected(anomaly)) => return Err(anomaly.into()),
+            Err(error) => return Err(SweepStop::Broken(io::Error::other(error))),
+        };
+        match outcome {
+            Ok(Evidence::Unrecorded(Refusal::Unsupported { .. })) => Ok(None),
+            Ok(Evidence::Applied { head, .. }) => Ok(Some(Some(head))),
+            Ok(Evidence::Validated { .. }) => Ok(Some(None)),
+            Ok(Evidence::Unrecorded(reason) | Evidence::Refused(reason)) | Err(reason) => {
+                Err(SweepStop::Failed(SweepFailure::Refused(reason)))
+            }
         }
     }
 }

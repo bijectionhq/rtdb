@@ -309,34 +309,50 @@ fn append_makeline_points(points: &mut Vec<Pos>, geometry: &Geometry, work: &mut
     }
     work.charge(geometry.position_count().saturating_add(1)).map_err(geometry_error)?;
     if geometry.is_empty() { return Ok(()); }
-    let mut push_point = |point: Pos| -> Result<()> {
-        if points.last() == Some(&point) { return Ok(()); }
-        if points.len() >= LARGE.ring_coordinates {
-            return Err(geometry_error(GeometryRefusal {
-                code: GeometryRefusalCode::SpatialWorkLimit,
-                message: "Invalid geometry: ST_MakeLine exceeds maximum LineString positions".into(),
-                bound: Some(GeometryBound { kind: TierBound::Array, limit: LARGE.ring_coordinates as u64 }),
-            }));
-        }
-        if let Some(more) = spatial_step::member_step(points.len(), points.capacity()) {
-            work.allocate(more * size_of::<Pos>()).map_err(geometry_error)?;
-            points.reserve_exact(more);
-        }
-        points.push(point);
-        Ok(())
-    };
     match &geometry.coords {
         Coords::Empty => Ok(()),
-        Coords::Point(p) => push_point(*p),
-        Coords::MultiPoint(ps) => {
-            for p in ps.iter().flatten() { push_point(*p)?; }
-            Ok(())
-        }
-        Coords::Points(ps) => {
-            for p in ps { push_point(*p)?; }
-            Ok(())
-        }
+        Coords::Point(p) => push_vertex(points, *p, work),
+        Coords::MultiPoint(ps) => ps.iter().flatten().try_for_each(|p| push_vertex(points, *p, work)),
+        Coords::Points(ps) => ps.iter().try_for_each(|p| push_vertex(points, *p, work)),
         _ => Err(invalid("ST_MakeLine requires Point, MultiPoint, or LineString inputs")),
+    }
+}
+
+/// Appends a vertex unless the line already ends there.
+fn push_vertex(points: &mut Vec<Pos>, point: Pos, work: &mut GeometryWork) -> Result<()> {
+    if points.last() == Some(&point) { return Ok(()); }
+    if points.len() >= LARGE.ring_coordinates {
+        return Err(geometry_error(GeometryRefusal {
+            code: GeometryRefusalCode::SpatialWorkLimit,
+            message: "Invalid geometry: ST_MakeLine exceeds maximum LineString positions".into(),
+            bound: Some(GeometryBound { kind: TierBound::Array, limit: LARGE.ring_coordinates as u64 }),
+        }));
+    }
+    if let Some(more) = spatial_step::member_step(points.len(), points.capacity()) {
+        work.allocate(more * size_of::<Pos>()).map_err(geometry_error)?;
+        points.reserve_exact(more);
+    }
+    points.push(point);
+    Ok(())
+}
+
+fn finish_collect(members: Vec<Geometry>, space: GeometrySpace, work: &mut GeometryWork) -> Result<Geometry> {
+    let collection = Geometry::new(Kind::GeometryCollection, Coords::Collection(members), space);
+    work.allocate(collection.wkb_len()).map_err(geometry_error)?;
+    wkb::decode_with_work(&collection.wkb(), &collection.space, &LARGE, work).map_err(geometry_error)
+}
+
+/// A single point or polygon is its own union. Any other single value dissolves against nothing.
+fn finish_union(union: UnionState, space: GeometrySpace, work: &mut GeometryWork) -> Result<Geometry> {
+    match union {
+        UnionState::Empty => Ok(Geometry::new(Kind::GeometryCollection, Coords::Empty, space)),
+        UnionState::Single(geometry) if !matches!(geometry.kind, Kind::Point | Kind::Polygon) => {
+            let empty = Geometry::new(Kind::GeometryCollection, Coords::Empty, space);
+            work.scoped(|work| {
+                operations::overlay(&geometry, &empty, Overlay::Union, work).map_err(geometry_error)
+            })
+        }
+        UnionState::Single(geometry) | UnionState::Dissolved(geometry) => Ok(geometry),
     }
 }
 
@@ -952,22 +968,8 @@ impl Reduction<StreamingExtent, Geometry, Pos> {
         match self {
             Self::Extent { band: Some(band), .. } => Ok(band),
             Self::Extent { state, band: None } => state.finish_streaming(space, work),
-            Self::Collect(members) => {
-                let collection = Geometry::new(Kind::GeometryCollection, Coords::Collection(members), space);
-                work.allocate(collection.wkb_len()).map_err(geometry_error)?;
-                wkb::decode_with_work(&collection.wkb(), &collection.space, &LARGE, work).map_err(geometry_error)
-            }
-            Self::Union(UnionState::Empty) => Ok(Geometry::new(Kind::GeometryCollection, Coords::Empty, space)),
-            Self::Union(UnionState::Single(geometry))
-                if !matches!(geometry.kind, Kind::Point | Kind::Polygon) =>
-            {
-                let empty = Geometry::new(Kind::GeometryCollection, Coords::Empty, space);
-                work.scoped(|work| {
-                    operations::overlay(&geometry, &empty, Overlay::Union, work)
-                        .map_err(geometry_error)
-                })
-            }
-            Self::Union(UnionState::Single(geometry) | UnionState::Dissolved(geometry)) => Ok(geometry),
+            Self::Collect(members) => finish_collect(members, space, work),
+            Self::Union(union) => finish_union(union, space, work),
             Self::MakeLine(points) => finish_makeline(points, space, work),
         }
     }

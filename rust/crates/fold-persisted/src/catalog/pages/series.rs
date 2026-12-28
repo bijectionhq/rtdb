@@ -198,10 +198,16 @@ impl SeriesPages {
             let take = series_w40_step::taken(part.len(), wanted, out.len());
             out.extend_from_slice(part.get(..take).ok_or_else(|| corrupt("Wrong series page length"))?);
         }
+        Self::check_value(remaining, hash, id)?;
+        Ok(Bytes::from(out))
+    }
+
+    /// Refuses pages that end early or do not hash to the value that the index names.
+    fn check_value(remaining: u64, hash: Sha256, id: Digest) -> Result<()> {
         if remaining != 0 || Digest::from(hash.finalize()) != id {
             return Err(corrupt("A series value differs from its index"));
         }
-        Ok(Bytes::from(out))
+        Ok(())
     }
 
     pub(super) fn revised(

@@ -85257,7 +85257,8 @@
         "rtdb_plan::tests_beneath::needle": "rust/crates/plan/src/tests_beneath.rs",
         "rtdb_plan::tests_beneath::point_operand": "rust/crates/plan/src/tests_beneath.rs",
         "rtdb_plan::tests_beneath::scalar_domain": "rust/crates/plan/src/tests_beneath.rs",
-        "rtdb_plan::tests_beneath::split_candidates": "rust/crates/plan/src/tests_beneath.rs"
+        "rtdb_plan::tests_beneath::split_candidates": "rust/crates/plan/src/tests_beneath.rs",
+        "rtdb_plan::relation_step::input_order_valid": "rust/crates/plan/src/relation_step.rs"
       },
       "controls": {
         "a_join_shows_only_its_keys": {
@@ -87536,6 +87537,13 @@
           "find": "    } else if empty_places {\n        VectorRankVerdict::EmptyPlaces",
           "replace": "    } else if empty_places {\n        VectorRankVerdict::NoActiveRouter",
           "defect": "Blames the router for a section that has no places."
+        },
+        "a_distinct_collection_keeps_an_order": {
+          "function": "rtdb_plan::relation_step::input_order_valid",
+          "file": "rust/crates/plan/src/relation_step.rs",
+          "find": "InputOrder::Kept => !distinct,",
+          "replace": "InputOrder::Kept => true,",
+          "defect": "A collection without repeated members takes the order of the ones that it dropped."
         }
       }
     },
@@ -111544,7 +111552,9 @@
         "rtdb_sql_indexes::vector::vector_step::recall_fits": "rust/crates/sql-indexes/src/vector_step.rs",
         "rtdb_sql_indexes::vector::vector_step::registers": "rust/crates/sql-indexes/src/vector_step.rs",
         "rtdb_sql_indexes::vector::vector_step::row_bound": "rust/crates/sql-indexes/src/vector_step.rs",
-        "rtdb_sql_indexes::vector::vector_step::vector_column": "rust/crates/sql-indexes/src/vector_step.rs"
+        "rtdb_sql_indexes::vector::vector_step::vector_column": "rust/crates/sql-indexes/src/vector_step.rs",
+        "rtdb_sql_indexes::spatial::spatial_step::unread_cover_step": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+        "rtdb_sql_indexes::spatial::spatial_step::reach_step": "rust/crates/sql-indexes/src/spatial/spatial_step.rs"
       },
       "controls": {
         "spatial_cover_result_step_defect": {
@@ -111998,6 +112008,20 @@
           "file": "rust/crates/sql-indexes/src/vector_step.rs",
           "find": "    columns == 1 && !unnamed && !reserved\n",
           "replace": "    columns == 1 && !unnamed\n"
+        },
+        "all_of_a_failing_constructor_is_served": {
+          "function": "rtdb_sql_indexes::spatial::spatial_step::unread_cover_step",
+          "file": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+          "find": "} else if tagged && every {",
+          "replace": "} else if every {",
+          "defect": "A constructor that would fail is never evaluated."
+        },
+        "a_negative_radius_skips_the_residuals": {
+          "function": "rtdb_sql_indexes::spatial::spatial_step::reach_step",
+          "file": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+          "find": "} else if compared && unreachable {",
+          "replace": "} else if unreachable {",
+          "defect": "A predicate without a comparison reads only the shapes without a cover."
         }
       }
     },
