@@ -1404,7 +1404,8 @@ async fn a_stale_delete_seals_nothing_and_a_retry_keeps_the_first_receipt() {
     assert_eq!(*trace.standing.lock(), (4, 10, Standing::default()));
     let dropped = acts.act(order(4)).await.unwrap();
     assert_eq!(acts.act(order(4)).await.unwrap(), dropped);
-    assert!(acts.act(order(3)).await.is_err());
+    assert!(acts.act(order(3)).await.unwrap_err().is_gone());
+    assert_eq!(acts.act(order(4)).await.unwrap(), dropped);
 }
 
 #[tokio::test]

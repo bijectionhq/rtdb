@@ -316,19 +316,21 @@ impl LifecycleActs {
 
     async fn finish_selected_drop(&self, db: Db, tenancy: &Tenancy, order: &DropOrder<'_>, due: DropDue) -> Result<DropReply> {
         use drop_run::Told;
+        use terminal_step::DropSelection;
         let DropOrder { name, scope, .. } = order;
         let DropDue { version, current, dropped, .. } = due;
         let Standing::Ended(TerminalDecision::Dropped { end_position }) = current else {
             return Err(terminal_unsettled(db));
         };
         let evidence = self.heads.selected_drop(db, version).await?;
-        if !terminal_step::quarantined_drop_scope_matches(
-            matches!(scope, DropScope::Quarantined { .. }),
-            matches!(&evidence, DropEvidence::Named { scope: selected, .. } if selected == scope),
-        ) {
-            return Err(Anomaly::ended());
-        }
-        if !matches!(&evidence, DropEvidence::Named { record, .. } if record.basis == order.record.basis) {
+        let selected = match &evidence {
+            DropEvidence::Named { record, scope: original, .. } => DropSelection::Named {
+                same_basis: record.basis == order.record.basis,
+                same_scope: original == scope,
+            },
+            DropEvidence::Unbound { .. } => DropSelection::Unbound,
+        };
+        if !terminal_step::selected_drop_matches(matches!(scope, DropScope::Quarantined { .. }), selected) {
             return Err(Anomaly::ended());
         }
         let outcome = Self::drop_outcome(db, name, &evidence, end_position)?;

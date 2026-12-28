@@ -11368,7 +11368,7 @@
         "rtdb_cell::lifecycle::acts::terminal::terminal_step::left_this_pool_error": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
         "rtdb_cell::lifecycle::acts::terminal::terminal_step::loss_failure_is_unsealed": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
         "rtdb_cell::lifecycle::acts::terminal::terminal_step::quarantine_evidence_matches": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
-        "rtdb_cell::lifecycle::acts::terminal::terminal_step::quarantined_drop_scope_matches": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
+        "rtdb_cell::lifecycle::acts::terminal::terminal_step::selected_drop_matches": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
         "rtdb_cell::lifecycle::acts::terminal::terminal_step::release_signer": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
         "rtdb_cell::lifecycle::acts::terminal::terminal_step::retention_fits": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
         "rtdb_cell::lifecycle::acts::terminal::terminal_step::seat_after_clearance_needed": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
@@ -14140,10 +14140,16 @@
           "replace": "    is_loss_refuted || is_loss_durable\n}"
         },
         "w11_term_qdrop_ignores_scope": {
-          "function": "rtdb_cell::lifecycle::acts::terminal::terminal_step::quarantined_drop_scope_matches",
+          "function": "rtdb_cell::lifecycle::acts::terminal::terminal_step::selected_drop_matches",
           "file": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
-          "find": "    !is_quarantined_scope || is_named_matching_scope\n}",
-          "replace": "    true\n}"
+          "find": "same_basis && (same_scope || !quarantined)",
+          "replace": "same_basis"
+        },
+        "w11_term_drop_ignores_basis": {
+          "function": "rtdb_cell::lifecycle::acts::terminal::terminal_step::selected_drop_matches",
+          "file": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
+          "find": "same_basis && (same_scope || !quarantined)",
+          "replace": "same_scope || !quarantined"
         },
         "w11_term_qevidence_ignores_seal": {
           "function": "rtdb_cell::lifecycle::acts::terminal::terminal_step::quarantine_evidence_matches",

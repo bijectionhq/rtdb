@@ -214,23 +214,24 @@ fn standing_step_invariants_hold(ms: i64, service_retired: u64, comp_ver: u64, h
     assert(!rest_no && !res_same && res_other && !mv_none && q_ref && enc_def && dec_emp && !dec_res_q && !dec_comp_bad);
 }
 
-/// Terminal act steps require exact order/scope/digest/evidence matches, separate
-/// split from sealed outcomes, wake post-clearance seats only at retired epochs,
+/// Terminal act steps require exact order, scope, digest and evidence matches,
+/// wake post-clearance seats only at retired epochs,
 /// and route import-end watches deterministically.
 fn terminal_step_invariants_hold(epoch: u64, retired: u64) {
     let decl_bad = terminal_step::declaration_matches_order(true, true, true, true, false);
     let out_seal = terminal_step::terminal_outcome_kind(terminal_step::TerminalDecisionTag::Sealed);
-    let out_split = terminal_step::terminal_outcome_kind(terminal_step::TerminalDecisionTag::Split);
     let out_over = terminal_step::terminal_outcome_kind(terminal_step::TerminalDecisionTag::DroppedOrLost);
-    let ask_sp = terminal_step::asked_decision_is_split(true);
     let left_mv = terminal_step::left_this_pool_error(false, false, false, true);
     let left_no = terminal_step::left_this_pool_error(false, false, false, false);
     let drop_bad = terminal_step::drop_outcome_valid(true, false);
-    let q_bad = terminal_step::quarantined_drop_scope_matches(true, false);
-    let q_ord = terminal_step::quarantined_drop_scope_matches(false, false);
+    let q_bad = terminal_step::selected_drop_matches(true, terminal_step::DropSelection::Named { same_basis: true, same_scope: false });
+    let q_ord = terminal_step::selected_drop_matches(false, terminal_step::DropSelection::Named { same_basis: true, same_scope: false });
+    let stale = terminal_step::selected_drop_matches(false, terminal_step::DropSelection::Named { same_basis: false, same_scope: true });
+    let unbound = terminal_step::selected_drop_matches(false, terminal_step::DropSelection::Unbound);
     let dig_bad = terminal_step::terminal_winner_digest_matches(true, false);
     let dig_drop = terminal_step::terminal_winner_digest_matches(false, false);
-    assert(!decl_bad && out_seal is Sealed && out_split is Split && out_over is Over && ask_sp);
+    assert(!decl_bad && out_seal is Sealed && out_over is Over);
+    assert(!stale && !unbound);
     assert(left_mv && !left_no && !drop_bad && !q_bad && q_ord && !dig_bad && dig_drop);
     if terminal_step::seat_after_clearance_needed(true, true, epoch, retired) {
         assert(epoch <= retired);

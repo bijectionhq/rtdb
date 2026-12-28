@@ -1,7 +1,7 @@
 //! Pure verified decision steps and state machines for `rtdb-cell::lifecycle::acts::terminal`.
 //!
-//! Covers loss-declaration order matching, terminal outcome classification, split vs seal
-//! decision routing, left-this-pool error recognition, drop outcome and quarantined-scope
+//! Covers loss-declaration order matching, terminal outcome classification,
+//! left-this-pool error recognition, drop outcome, retry basis and quarantine scope
 //! validation, winner digest verification, post-clearance seating, import-end verdict and
 //! retirement routing, unsealed loss failure classification, unbound drop finish gating,
 //! quarantine evidence matching, and unbound import-hold checks.
@@ -104,15 +104,24 @@ pub fn drop_outcome_valid(is_named: bool, same_name: bool) -> bool {
     is_named && same_name
 }
 
-/// Whether a quarantined drop's selected evidence matches the requested `DropScope::Quarantined`.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum DropSelection {
+    Named { same_basis: bool, same_scope: bool },
+    Unbound,
+}
+
+/// Every retry needs the selected order's basis. A quarantine order also needs its exact scope.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (!is_quarantined_scope || is_named_matching_scope),
+    ensures out == match selected {
+        DropSelection::Named { same_basis, same_scope } => same_basis && (!quarantined || same_scope),
+        DropSelection::Unbound => false,
+    },
 ))]
-pub fn quarantined_drop_scope_matches(
-    is_quarantined_scope: bool,
-    is_named_matching_scope: bool,
-) -> bool {
-    !is_quarantined_scope || is_named_matching_scope
+pub fn selected_drop_matches(quarantined: bool, selected: DropSelection) -> bool {
+    match selected {
+        DropSelection::Named { same_basis, same_scope } => same_basis && (same_scope || !quarantined),
+        DropSelection::Unbound => false,
+    }
 }
 
 /// Whether a terminal winner's evidence digest matches the requested digest (always true for non-seal/split).

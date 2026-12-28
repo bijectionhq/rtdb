@@ -6077,7 +6077,7 @@ rust/crates/cell/src/lifecycle/acts/terminal.rs	end_unbound_locked	shell	thin wr
 rust/crates/cell/src/lifecycle/acts/terminal.rs	fence_unbound_id	shell	Translates the result of the unborn fence into the run reply.
 rust/crates/cell/src/lifecycle/acts/terminal.rs	finish_loss_into	shell	finds the lost database of a successor and its End; owes_loss_finish decides whether anything is left to finish
 rust/crates/cell/src/lifecycle/acts/terminal.rs	finish_sealed_loss	shell	thin wrapper delegating pure decisions to verified terminal_step and domain helpers (score 2 <= 8)
-rust/crates/cell/src/lifecycle/acts/terminal.rs	finish_selected_drop	shell	Checks the selected quarantine scope and finishes the standing seal at the recorded end position.
+rust/crates/cell/src/lifecycle/acts/terminal.rs	finish_selected_drop	shell	Projects the named basis and scope comparisons into selected_drop_matches before finishing the standing seal at the recorded end.
 rust/crates/cell/src/lifecycle/acts/terminal.rs	finish_terminal_winner	shell	thin wrapper delegating pure decisions to verified terminal_step and domain helpers (score 3 <= 8)
 rust/crates/cell/src/lifecycle/acts/terminal.rs	finish_unbound_drop_locked	shell	thin wrapper delegating pure decisions to verified terminal_step and domain helpers (score 5 <= 8)
 rust/crates/cell/src/lifecycle/acts/terminal.rs	finish_unbound_head	shell	Completes the selected drop only for a head with an end decision.

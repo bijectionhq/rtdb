@@ -6,7 +6,7 @@
       ],
       "require": {
         "a stale head cannot be sealed by the order": "!terminal_w29_step::selects_head\\(expected_version, version\\)\\s*\\{\\s*return Err\\(Anomaly::from_code\\(rtdb_log::errors::HEAD_MOVED",
-        "a retry keeps the original revision": "record\\.basis == order\\.record\\.basis"
+        "a retry keeps the original revision": "let selected = match &evidence \\{\\s+DropEvidence::Named \\{ record, scope: original, \\.\\. \\} => DropSelection::Named \\{\\s+same_basis: record\\.basis == order\\.record\\.basis,\\s+same_scope: original == scope,\\s+\\},\\s+DropEvidence::Unbound \\{ \\.\\. \\} => DropSelection::Unbound,\\s+\\};\\s+if !terminal_step::selected_drop_matches\\(matches!\\(scope, DropScope::Quarantined \\{ \\.\\. \\}\\), selected\\) \\{\\s+return Err\\(Anomaly::ended\\(\\)\\);\\s+\\}"
       }
     },
     {

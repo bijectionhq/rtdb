@@ -2230,6 +2230,7 @@ class ReclamationShellTests(ShellCase):
              "Ok(Accounting::Whole(history)) if history.last_segment_opens() => UnreadWait::LastSegment,", ""),
             ("a stale head cannot be sealed by the order", "!terminal_w29_step::selects_head(expected_version, version)", "false"),
             ("a retry keeps the original revision", "record.basis == order.record.basis", "true"),
+            ("a retry keeps the original revision", "same_scope: original == scope", "same_scope: true"),
             ("every living relative is flagged before the unread incident is stored",
              "self.write(store, child_entry(relative, UNREAD_RELATIVES, self.database)?.key()).await?;", ""),
             ("an uncovered range requires the selected revision", "inquiry.expected_version else", "Some(0) else"),

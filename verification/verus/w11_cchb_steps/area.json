@@ -100,7 +100,7 @@
     "proof::terminal_step::terminal_outcome_kind": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
     "proof::terminal_step::left_this_pool_error": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
     "proof::terminal_step::drop_outcome_valid": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
-    "proof::terminal_step::quarantined_drop_scope_matches": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
+    "proof::terminal_step::selected_drop_matches": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
     "proof::terminal_step::terminal_winner_digest_matches": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
     "proof::terminal_step::seat_after_clearance_needed": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
     "proof::terminal_step::import_end_outcome": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
@@ -1503,18 +1503,35 @@
       ]
     },
     "w11_term_qdrop_ignores_scope": {
-      "defect": "Admits quarantined drop with non-matching scope.",
+      "defect": "Admits a quarantined drop with a different scope.",
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
-          "find": "    !is_quarantined_scope || is_named_matching_scope\n}",
-          "replace": "    true\n}"
+          "find": "same_basis && (same_scope || !quarantined)",
+          "replace": "same_basis"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
-          "function": "quarantined_drop_scope_matches",
+          "function": "selected_drop_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w11_term_drop_ignores_basis": {
+      "defect": "Admits a retry with a different drop basis.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
+          "find": "same_basis && (same_scope || !quarantined)",
+          "replace": "same_scope || !quarantined"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
+          "function": "selected_drop_matches",
           "category": "postcondition not satisfied"
         }
       ]
