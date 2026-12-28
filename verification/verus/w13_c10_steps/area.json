@@ -1094,8 +1094,8 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-services/src/protocol/native/native_step.rs",
-          "find": "    count != 0\n}",
-          "replace": "    count > 1\n}"
+          "find": "fn has_bindings(count: usize) -> bool {\n    count != 0\n}",
+          "replace": "fn has_bindings(count: usize) -> bool {\n    count > 1\n}"
         }
       ],
       "expect": [

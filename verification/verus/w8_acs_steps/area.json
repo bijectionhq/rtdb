@@ -1224,23 +1224,6 @@
         }
       ]
     },
-    "join_reads_a_speculative_head": {
-      "defect": "Allows joining a speculative read.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/protocol/decode/data_step.rs",
-          "find": "&& !page_limit && !speculative\n}",
-          "replace": "&& !page_limit\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/protocol/decode/data_step.rs",
-          "function": "join_read",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "resume_open_without_open": {
       "defect": "`resume_open` no longer asks for `open`.",
       "mutate": [

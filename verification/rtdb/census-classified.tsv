@@ -2350,7 +2350,7 @@ rust/crates/adapter-services/src/data/service.rs	retained_floor	shell	thin data-
 rust/crates/adapter-services/src/data/service.rs	route	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-services/src/data/service.rs	route_live_changes	shell	Binds OwnerFeedPort to the authorized pool or follows at_writer to serve or relay the admitted open.
 rust/crates/adapter-services/src/data/service.rs	route_read	shell	Passes bounded requests to read_seat and place_read and dispatches archive, local or peer reads.
-rust/crates/adapter-services/src/data/service.rs	routed_request	shell	Binds the deadline and work report and asks is_opening_head_read with the actual join flag.
+rust/crates/adapter-services/src/data/service.rs	routed_request	shell	Binds the deadline and work report and checks is_opening_head_read with the query count, requested cut and description flag.
 rust/crates/adapter-services/src/data/service.rs	run	shell	runs the work under the call's cancellation; a cancelled call becomes its status
 rust/crates/adapter-services/src/data/service.rs	run_until	shell	Checks the opening and races cancellation, the monotonic cutoff and work in that order.
 rust/crates/adapter-services/src/data/service.rs	scan_changes	shell	Runs the single scan and transfers the peer delegation from response metadata to its frames.
@@ -2473,7 +2473,6 @@ rust/crates/adapter-services/src/protocol/decode/cell.rs	try_from	shell	thin cel
 rust/crates/adapter-services/src/protocol/decode/data.rs	charge_walked	shell	thin request-decode wrapper delegating pure framing and budget checks to data_step
 rust/crates/adapter-services/src/protocol/decode/data.rs	check_bytes	shell	Checks aggregate continuation credit against the type allowance and charges payload_bytes against the request budget.
 rust/crates/adapter-services/src/protocol/decode/data.rs	check_frame_budget	shell	thin request-decode wrapper delegating pure framing and budget checks to data_step
-rust/crates/adapter-services/src/protocol/decode/data.rs	check_read_join	shell	passes the request shape to join_read and decodes each named relation with table
 rust/crates/adapter-services/src/protocol/decode/data.rs	check_read_redemption	shell	thin request-decode wrapper delegating pure framing and budget checks to data_step
 rust/crates/adapter-services/src/protocol/decode/data.rs	checked_codec	shell	Copies the remaining frame bytes and forwards them with the decode memory to decode_checked_request.
 rust/crates/adapter-services/src/protocol/decode/data.rs	database	shell	Wraps the 16 bytes admitted by exact_bytes as DatabaseId or reports an invalid request

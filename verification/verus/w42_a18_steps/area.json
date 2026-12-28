@@ -1,5 +1,5 @@
 {
-  "summary": "A join is the only question of a committed, unwitnessed read and takes no work report or page limit.",
+  "summary": "A strict scan requires one committed witnessed query. An exact archive read supplies evidence only for inline answers without writer requirements.",
   "caller_sources": [
     "rust/crates/adapter-services/src/protocol/decode/data.rs"
   ],
@@ -11,41 +11,112 @@
     "silent"
   ],
   "required_functions": {
-    "proof::data_step::join_read": "rust/crates/adapter-services/src/protocol/decode/data_step.rs",
-    "proof::laws::query_options_exclude_a_join": "verification/verus/w42_a18_steps/laws.rs",
-    "proof::laws::a_lone_join_needs_a_committed_unwitnessed_read": "verification/verus/w42_a18_steps/laws.rs"
+    "proof::data_step::read_is_strict_scan": "rust/crates/adapter-services/src/protocol/decode/data_step.rs",
+    "proof::data_step::answer_witness_kind": "rust/crates/adapter-services/src/protocol/decode/data_step.rs",
+    "proof::data_step::archive_answers": "rust/crates/adapter-services/src/protocol/decode/data_step.rs",
+    "proof::read_step::judge": "rust/crates/adapter-services/src/protocol/read_step.rs",
+    "proof::laws::strict_scan_with_evidence": "verification/verus/w42_a18_steps/laws.rs",
+    "proof::laws::exact_archive_with_evidence": "verification/verus/w42_a18_steps/laws.rs"
   },
   "controls": {
-    "w42-a18-join-read": {
-      "defect": "Allows a speculative join.",
+    "ignore_admission_for_scan": {
+      "defect": "Accept the decoded mode without checking admission and cut evidence.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-services/src/protocol/decode/data_step.rs",
-          "find": "    queries == 0 && unwitnessed && !report && !page_limit && !speculative",
-          "replace": "    queries == 0 && unwitnessed && !report && !page_limit"
+          "file": "verification/verus/w42_a18_steps/laws.rs",
+          "find": "matches!(admitted, Ok(true)) && scan",
+          "replace": "scan"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-services/src/protocol/decode/data_step.rs",
-          "function": "join_read",
+          "file": "verification/verus/w42_a18_steps/laws.rs",
+          "function": "strict_scan_with_evidence",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "w42-a18-join-shape": {
-      "defect": "Allows queries alongside a join.",
+    "ignore_admission_for_serves": {
+      "defect": "Accept the decoded mode without checking admission and cut evidence.",
+      "mutate": [
+        {
+          "file": "verification/verus/w42_a18_steps/laws.rs",
+          "find": "matches!(admitted, Ok(true)) && serves",
+          "replace": "serves"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w42_a18_steps/laws.rs",
+          "function": "exact_archive_with_evidence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "speculative_strict_scan": {
+      "defect": "Allow a strict scan at the speculative head.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/read_step.rs",
+          "find": "if asks.strict_scan && (!asks.one_query || speculative) {",
+          "replace": "if asks.strict_scan && !asks.one_query {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/read_step.rs",
+          "function": "judge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "strict_scan_with_siblings": {
+      "defect": "Allow other queries alongside a strict scan.",
       "mutate": [
         {
           "file": "rust/crates/adapter-services/src/protocol/decode/data_step.rs",
-          "find": "    queries == 0 && unwitnessed && !report && !page_limit && !speculative",
-          "replace": "    unwitnessed && !report && !page_limit && !speculative"
+          "find": "    queries_ok && query_count == 1 && first_is_strict_scan",
+          "replace": "    queries_ok && first_is_strict_scan"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/adapter-services/src/protocol/decode/data_step.rs",
-          "function": "join_read",
+          "function": "read_is_strict_scan",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "recorded_as_inline": {
+      "defect": "Supply inline answers for a recorded read.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/decode/data_step.rs",
+          "find": "} else if request_query_witnesses {\n        AnswerWitnessKind::Recorded",
+          "replace": "} else if request_query_witnesses {\n        AnswerWitnessKind::Inline"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/decode/data_step.rs",
+          "function": "answer_witness_kind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "archive_serves_recorded": {
+      "defect": "Allow a sealed archive to answer without inline witnesses.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/decode/data_step.rs",
+          "find": "    asks.queries > 0 && asks.inline && !asks.describes",
+          "replace": "    asks.queries > 0 && !asks.describes"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/decode/data_step.rs",
+          "function": "archive_answers",
           "category": "postcondition not satisfied"
         }
       ]

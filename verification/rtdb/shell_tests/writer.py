@@ -4744,6 +4744,8 @@ class WriterShellTests(ShellCase):
             ("scoped-delivery", "a move invalidates the segment lease before sending its voluntary fence",
              "seat.stand().mark_fenced();\n            let (end, chain)", "let (end, chain)"),
             ("scoped-delivery", "read placement keeps the certified seat and peer index and checks the published refusal of versions first",
+             "let admitted = Self::bind_read_role(admitted, &request)?;", ""),
+            ("scoped-delivery", "read placement keeps the certified seat and peer index and checks the published refusal of versions first",
              "peer_read_index(admitted.origin().relayed, &request_metadata, &request)?;", "None;"),
             ("scoped-delivery", "read placement keeps the certified seat and peer index and checks the published refusal of versions first",
              "request.describes || request.records_all_place_series()", "request.describes"),

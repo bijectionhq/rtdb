@@ -871,8 +871,8 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-services/src/data/service/service_step.rs",
-          "find": "{\n    queries_empty && is_head && !describes && !joined\n}",
-          "replace": "{\n    queries_empty && is_head && !joined\n}"
+          "find": "{\n    queries_empty && is_head && !describes\n}",
+          "replace": "{\n    queries_empty && is_head\n}"
         }
       ],
       "expect": [
