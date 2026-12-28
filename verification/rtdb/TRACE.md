@@ -1709,7 +1709,7 @@ The table says what is registered. A run record says what passed.
 | [`shown_run`](../verus/shown_run/area.json) | 5 | 10 | `rust/crates/writer/src/pipeline/cut_evidence/shown_run.rs` |
 | [`shown_sum`](../verus/shown_sum/area.json) | 5 | 6 | `rust/crates/typed-model/src/shown_sum.rs` |
 | [`signed_envelope`](../verus/signed_envelope/area.json) | 10 | 7 | `rust/crates/crypto/src/envelope_step.rs` |
-| [`signed_header`](../verus/signed_header/area.json) | 56 | 66 | `rust/crates/frame-evidence/src/frame_header/coordinates.rs`, `rust/crates/frame-evidence/src/frame_header/header.rs`, `rust/crates/frame-evidence/src/frame_header/line_place.rs`, `rust/crates/history/src/identity/birth.rs` |
+| [`signed_header`](../verus/signed_header/area.json) | 71 | 69 | `rust/crates/frame-evidence/src/frame_header/coordinates.rs`, `rust/crates/frame-evidence/src/frame_header/decision_kind.rs`, `rust/crates/frame-evidence/src/frame_header/header.rs`, `rust/crates/frame-evidence/src/frame_header/line_place.rs`, `rust/crates/frame-evidence/src/frame_header/local.rs`, `rust/crates/history/src/identity/birth.rs` |
 | [`sim_values`](../verus/sim_values/area.json) | 36 | 54 | `rust/crates/sim/src/clock/step.rs`, `rust/crates/sim/src/faults.rs`, `rust/crates/sim/src/link.rs`, `rust/crates/sim/src/trace.rs` |
 | [`sketch_bytes`](../verus/sketch_bytes/area.json) | 11 | 8 | `rust/crates/storage-encoding/src/hll/register_step.rs`, `rust/crates/storage-encoding/src/hll/registers.rs` |
 | [`sketch_drop`](../verus/sketch_drop/area.json) | 10 | 7 | `rust/crates/catalog/src/registry/sketch_drop.rs`, `rust/crates/fold-persisted/src/catalog/pages/sketch_images/drop_list.rs` |

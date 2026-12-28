@@ -210,19 +210,32 @@ fn distance(at: u64, version: u64) -> Option<i64> {
     }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl LocalHeader {
     /// The header of the frame at `at`, which leaves the database at `version` with `ordinal` stationary decisions behind it.
     /// `None` where the ordinal is not one that this place has, or the version is out of reach of the position.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        (out is Some) == (placed(place, ordinal) && i64::MIN <= version.0 - at.0 <= i64::MAX),
+        out matches Some(header) ==> {
+            &&& header.admitted()
+            &&& header.on_segment() == segment
+            &&& header.at_place() == place
+            &&& header.hides() == digest
+            &&& header.line().stream is Home
+            &&& header.line().ordinal == ordinal
+            &&& super::version_line::located(version.0, header.line().offset) == Some(at.0 as int)
+        },
+    ))]
     pub fn new(
         segment: SegmentId, at: Lsn, version: Version, ordinal: u32, place: LocalPlace, digest: [u8; 32],
     ) -> Option<Self> {
         if !place.admits(ordinal) { return None; }
-        Some(Self { segment, place, offset: distance(at.0, version.0)?, ordinal, digest })
+        match distance(at.0, version.0) {
+            Some(offset) => Some(Self { segment, place, offset, ordinal, digest }),
+            None => None,
+        }
     }
-}
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
-impl LocalHeader {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.on_segment()))]
     pub fn segment(&self) -> SegmentId { self.segment }
 
@@ -464,6 +477,14 @@ mod tests {
             assert_eq!(header.coordinates().offset, offset);
             assert_eq!(header.coordinates().version(Lsn(at)).unwrap(), Version(version));
         }
+        let last = header(0, i64::MAX as u64, u32::MAX, LocalPlace::Opening).unwrap();
+        assert_eq!(last.coordinates().lsn(Version(i64::MAX as u64)), Some(Lsn(0)));
+        assert_eq!(last.ordinal(), u32::MAX);
+        assert_eq!(last.segment(), SegmentId(9));
+        assert_eq!(last.place(), LocalPlace::Opening);
+        assert_eq!(last.digest(), [7; 32]);
+        assert!(header(0, 1 << 63, 0, LocalPlace::Opening).is_none());
+        assert!(header((1 << 63) + 1, 0, 0, LocalPlace::Opening).is_none());
         assert!(header(0, u64::MAX, 0, LocalPlace::Opening).is_none());
         assert!(header(u64::MAX, 0, 0, LocalPlace::Opening).is_none());
     }

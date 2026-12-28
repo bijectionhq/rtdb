@@ -1,7 +1,7 @@
 import RTDB.Link.Generated
 import RTDB.Log.FrameAddress
 
-/-! `history/src/frame_header/version_line.rs` `located` and `names_earlier`, which the contracts of `position` and
+/-! `frame-evidence/src/frame_header/version_line.rs` `located` and `names_earlier`, which the contracts of `position` and
 `earlier_cut` state, are Lean `RTDB.Log.FrameAddress.position` and `earlierCut` at a word-sized position and a signed
 offset. -/
 
@@ -30,6 +30,13 @@ theorem link_located (c : FrameCoordinates) (v : Nat) (word : v < UInt64.size)
       cases mapped
     · rw [ite_eq_right (by omega)]
       rfl
+
+/-- The offset stored by a local header recovers its position exactly when the frame has the supplied version. -/
+theorem link_local_version (c : FrameCoordinates) (v pos : Nat) (word : v < UInt64.size)
+    (lo : -(2^63) ≤ c.offset) (hi : c.offset ≤ 2^63 - 1) :
+    located v c.offset = some (pos : Int) ↔ FrameAddress.version c pos = some v := by
+  rw [link_located c v word lo hi, FrameAddress.inverse]
+  cases FrameAddress.position c v <;> simp
 
 theorem link_names_earlier (c : FrameCoordinates) (publication through frontier : Nat) (word : through < UInt64.size)
     (lo : -(2^63) ≤ c.offset) (hi : c.offset ≤ 2^63 - 1) :
@@ -102,6 +109,7 @@ theorem link_export_slot (first offset point : Nat) :
 #print axioms link_full_span
 #print axioms link_complete
 #print axioms link_located
+#print axioms link_local_version
 #print axioms link_names_earlier
 
 end RTDB.Link.frame_address

@@ -49596,6 +49596,7 @@
         "rtdb_frame_evidence::frame_header::local::LocalHeader::coordinates": "rust/crates/frame-evidence/src/frame_header/local.rs",
         "rtdb_frame_evidence::frame_header::local::LocalHeader::digest": "rust/crates/frame-evidence/src/frame_header/local.rs",
         "rtdb_frame_evidence::frame_header::local::LocalHeader::encode": "rust/crates/frame-evidence/src/frame_header/local.rs",
+        "rtdb_frame_evidence::frame_header::local::LocalHeader::new": "rust/crates/frame-evidence/src/frame_header/local.rs",
         "rtdb_frame_evidence::frame_header::local::LocalHeader::ordinal": "rust/crates/frame-evidence/src/frame_header/local.rs",
         "rtdb_frame_evidence::frame_header::local::LocalHeader::place": "rust/crates/frame-evidence/src/frame_header/local.rs",
         "rtdb_frame_evidence::frame_header::local::LocalHeader::segment": "rust/crates/frame-evidence/src/frame_header/local.rs",
@@ -49697,6 +49698,27 @@
         "rust/crates/frame-evidence/src/writer_evidence/path.rs"
       ],
       "controls": {
+        "local_header_discards_the_ordinal": {
+          "function": "rtdb_frame_evidence::frame_header::local::LocalHeader::new",
+          "file": "rust/crates/frame-evidence/src/frame_header/local.rs",
+          "find": "Some(offset) => Some(Self { segment, place, offset, ordinal, digest })",
+          "replace": "Some(offset) => Some(Self { segment, place, offset, ordinal: 0, digest })",
+          "defect": "A local opening loses its stationary decision count."
+        },
+        "local_header_reverses_the_offset": {
+          "function": "rtdb_frame_evidence::frame_header::local::LocalHeader::new",
+          "file": "rust/crates/frame-evidence/src/frame_header/local.rs",
+          "find": "match distance(at.0, version.0) {",
+          "replace": "match distance(version.0, at.0) {",
+          "defect": "The local header translates from version to position in the wrong direction."
+        },
+        "local_header_ignores_placement": {
+          "function": "rtdb_frame_evidence::frame_header::local::LocalHeader::new",
+          "file": "rust/crates/frame-evidence/src/frame_header/local.rs",
+          "find": "        if !place.admits(ordinal) { return None; }\n        match distance",
+          "replace": "        match distance",
+          "defect": "A stationary decision can claim the first ordinal."
+        },
         "a-cut-past-the-range-is-a-malformed-header": {
           "function": "rtdb_frame_evidence::frame_header::refusal::unaligned_cut",
           "file": "rust/crates/frame-evidence/src/frame_header/refusal.rs",

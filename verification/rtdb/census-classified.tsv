@@ -18325,7 +18325,6 @@ rust/crates/frame-evidence/src/frame_header/idle.rs	stored_certificates	shell	co
 rust/crates/frame-evidence/src/frame_header/idle.rs	stored_headers	shell	copies the header of each older segment; rounds_step::is_own compares its name
 rust/crates/frame-evidence/src/frame_header/idle.rs	votes	shell	RoundJudge verifier dispatch, SHA-256 cert digest, and vote/round mapping delegating bounds to idle_bound and idle::stored
 rust/crates/frame-evidence/src/frame_header/local.rs	is_local_cell	shell	compares a cell with the one name of every embedded database
-rust/crates/frame-evidence/src/frame_header/local.rs	new	shell	admits and distance decide, both verified in this file; keeps the fields of the header
 rust/crates/frame-evidence/src/frame_header/split_history.rs	fmt	shell	Display formatting and round filter delegating conflict detection to idle_bound::two_histories
 rust/crates/frame-evidence/src/frame_header/split_history.rs	split_history	shell	Display formatting and round filter delegating conflict detection to idle_bound::two_histories
 rust/crates/frame-evidence/src/historical_cut.rs	admit_birth	shell	genesis_is_bound, created_is_placed and leaves_parent decide; one arm for each kind of birth

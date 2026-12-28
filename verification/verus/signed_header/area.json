@@ -28,6 +28,21 @@
     "proof::coordinates::FrameCoordinates::check_aligned": "rust/crates/frame-evidence/src/frame_header/coordinates.rs",
     "proof::coordinates::FrameCoordinates::address": "rust/crates/frame-evidence/src/frame_header/coordinates.rs",
     "proof::coordinates::FrameAddress::birth": "rust/crates/frame-evidence/src/frame_header/coordinates.rs",
+    "proof::decision_kind::DecisionKind::stands_at": "rust/crates/frame-evidence/src/frame_header/decision_kind.rs",
+    "proof::header::FrameHeader::witnesses_version": "rust/crates/frame-evidence/src/frame_header/header.rs",
+    "proof::local::LocalHeader::coordinates": "rust/crates/frame-evidence/src/frame_header/local.rs",
+    "proof::local::LocalHeader::digest": "rust/crates/frame-evidence/src/frame_header/local.rs",
+    "proof::local::LocalHeader::encode": "rust/crates/frame-evidence/src/frame_header/local.rs",
+    "proof::local::LocalHeader::new": "rust/crates/frame-evidence/src/frame_header/local.rs",
+    "proof::local::LocalHeader::ordinal": "rust/crates/frame-evidence/src/frame_header/local.rs",
+    "proof::local::LocalHeader::place": "rust/crates/frame-evidence/src/frame_header/local.rs",
+    "proof::local::LocalHeader::segment": "rust/crates/frame-evidence/src/frame_header/local.rs",
+    "proof::local::LocalHeader::witnesses_version": "rust/crates/frame-evidence/src/frame_header/local.rs",
+    "proof::local::LocalPlace::admits": "rust/crates/frame-evidence/src/frame_header/local.rs",
+    "proof::local::LocalPlace::of_tag": "rust/crates/frame-evidence/src/frame_header/local.rs",
+    "proof::local::LocalPlace::tag": "rust/crates/frame-evidence/src/frame_header/local.rs",
+    "proof::local::distance": "rust/crates/frame-evidence/src/frame_header/local.rs",
+    "proof::local::read": "rust/crates/frame-evidence/src/frame_header/local.rs",
     "proof::header::ContinuingHeader::restore_digest": "rust/crates/frame-evidence/src/frame_header/header.rs",
     "proof::header::ContinuingHeader::decision_digest": "rust/crates/frame-evidence/src/frame_header/header.rs",
     "proof::header::ContinuingHeader::idle_only_commitment": "rust/crates/frame-evidence/src/frame_header/header.rs",
@@ -75,6 +90,57 @@
     "proof::line_place::FrameCoordinates::place": "rust/crates/frame-evidence/src/frame_header/line_place.rs"
   },
   "controls": {
+    "local_header_discards_the_ordinal": {
+      "defect": "A local opening loses its stationary decision count.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/local.rs",
+          "find": "Some(offset) => Some(Self { segment, place, offset, ordinal, digest })",
+          "replace": "Some(offset) => Some(Self { segment, place, offset, ordinal: 0, digest })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/local.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "local_header_reverses_the_offset": {
+      "defect": "The local header translates from version to position in the wrong direction.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/local.rs",
+          "find": "match distance(at.0, version.0) {",
+          "replace": "match distance(version.0, at.0) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/local.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "local_header_ignores_placement": {
+      "defect": "A stationary decision can claim the first ordinal.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/local.rs",
+          "find": "        if !place.admits(ordinal) { return None; }\n        match distance",
+          "replace": "        match distance"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/local.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_genesis_lies_on_no_segment": {
       "defect": "The segment of a genesis is read as zero.",
       "mutate": [

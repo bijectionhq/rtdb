@@ -63,6 +63,12 @@
     "theorem": "link_located"
   },
   {
+    "name": "local_header_recovers_the_next_position",
+    "find": "located v c.offset = some (pos : Int) ↔ FrameAddress.version c pos",
+    "replace": "located v c.offset = some (pos : Int) ↔ FrameAddress.version c (pos + 1)",
+    "theorem": "link_local_version"
+  },
+  {
     "name": "a_publication_names_its_own_position",
     "file": "rust/crates/frame-evidence/src/frame_header/version_line.rs",
     "find": "if publication <= through { Some(false) }",
