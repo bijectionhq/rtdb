@@ -3769,3 +3769,49 @@ mod scan_tests {
         assert_eq!(flush_chain_scan_error(ScanError::Read(SegmentLogError::Unavailable)).code.name, "rtdb/log-unavailable");
     }
 }
+
+#[cfg(test)]
+mod page_cache_tests {
+    use std::sync::atomic::{AtomicU64, Ordering::SeqCst};
+
+    use bijection_effects::{Monotonic, Pause, Tick};
+    use rtdb_fold_persisted::catalog::PAGE_AGE;
+
+    use super::*;
+
+    /// Every wait on this clock is over at once, and the time that it asked for has passed.
+    struct Hurried {
+        origin: Tick,
+        millis: AtomicU64,
+    }
+
+    impl Hurried {
+        fn elapsed(&self) -> Duration { Duration::from_millis(self.millis.load(SeqCst)) }
+    }
+
+    impl Monotonic for Hurried {
+        fn now(&self) -> Tick { self.origin.saturating_add(self.elapsed()) }
+        fn sleep_until(&self, deadline: Tick) -> Pause<'_> {
+            let asked = deadline.saturating_duration_since(self.now());
+            self.millis.fetch_add(u64::try_from(asked.as_millis()).unwrap(), SeqCst);
+            Box::pin(tokio::task::yield_now())
+        }
+        fn yield_now(&self) -> Pause<'_> { Box::pin(tokio::task::yield_now()) }
+        fn cooperate(&self) -> Pause<'_> { self.yield_now() }
+    }
+
+    #[tokio::test]
+    async fn the_page_cache_of_a_database_ages_until_it_is_dropped() {
+        let hurried = Arc::new(Hurried { origin: rtdb_effects::system::monotonic().now(), millis: AtomicU64::new(0) });
+        let clock: Arc<dyn Monotonic> = hurried.clone();
+        let cache = page_cache(1 << 20, &MemoryBudget::new(64 << 20), &clock);
+        for _ in 0..8 { tokio::task::yield_now().await; }
+        assert!(hurried.elapsed() >= 2 * PAGE_AGE, "the cache ages for as long as somebody holds it");
+        drop(cache);
+        for _ in 0..4 { tokio::task::yield_now().await; }
+        let ended = hurried.elapsed();
+        for _ in 0..4 { tokio::task::yield_now().await; }
+        assert_eq!(hurried.elapsed(), ended, "nothing ages a cache that is gone");
+        assert_eq!(Arc::strong_count(&hurried), 2);
+    }
+}

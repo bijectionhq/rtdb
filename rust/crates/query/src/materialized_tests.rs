@@ -5,7 +5,7 @@ use std::{
 
 use async_trait::async_trait;
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_columnar::{BatchCursor, Column, ColumnBatch};
+use rtdb_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch};
 use rtdb_plan::{ColumnId, Expr, Field, MaterializedBinding, Relation, RelationNode, Schema};
 use rtdb_query_operators::materialized::{BindingInput, BindingScope, ColumnReference, MaterializedWork, ScanDemand};
 use rtdb_unit_store::cache::BufferPool;
@@ -97,6 +97,34 @@ async fn lexical_lookup_accepts_equal_definitions_and_stops_at_a_shadow() {
     assert_eq!(error.code, crate::errors::MATERIALIZED_BINDING);
     let mut cursor = child.open_columns(&inner, ScanDemand::Rows).await.unwrap();
     assert_eq!(cursor.next_batch().await.unwrap().unwrap().columns[0].value(0).unwrap(), Value::I64(9));
+}
+
+#[tokio::test]
+async fn an_admission_check_leaves_a_deferred_input_to_the_reference_that_reads_it() {
+    let context = context(1);
+    let definition = definition();
+    let demands = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let (asked, memory) = (Arc::clone(&demands), Arc::clone(&context.memory));
+    let input = BindingInput::Deferred(Box::new(move |demand| {
+        asked.lock().unwrap().push(demand == ScanDemand::Rows);
+        let pages = Pages { pages: VecDeque::from([vec![9]]), polls: Arc::new(AtomicUsize::new(0)), memory: Arc::clone(&memory) };
+        let opening: std::pin::Pin<Box<dyn Future<Output = Result<BoxBatchCursor>> + Send>> = Box::pin(async move {
+            tokio::task::yield_now().await;
+            Ok(Box::new(pages) as BoxBatchCursor)
+        });
+        opening
+    }));
+    let scope = BindingScope::columns(Arc::clone(&definition), input, definition.relation.schema().clone(), None, context.clone()).unwrap();
+    let (checked, read) = tokio::join!(
+        biased;
+        scope.open_columns(&definition, ScanDemand::AdmissionOnly),
+        scope.open_columns(&definition, ScanDemand::Rows),
+    );
+    assert!(checked.unwrap().next_batch().await.unwrap().is_none());
+    assert_eq!(read.unwrap().next_batch().await.unwrap().unwrap().columns[0].value(0).unwrap(), Value::I64(9));
+    assert_eq!(*demands.lock().unwrap(), [false, true], "the check ends before the input is taken");
+    scope.open_columns(&definition, ScanDemand::AdmissionOnly).await.unwrap();
+    assert_eq!(demands.lock().unwrap().len(), 2, "a settled input is not opened again");
 }
 
 #[tokio::test]

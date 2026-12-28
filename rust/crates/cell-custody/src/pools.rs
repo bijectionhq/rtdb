@@ -123,3 +123,6 @@ impl CommitSource for PoolCustody {
         read_feed_change(&self.records, self.own.log.as_ref(), self.own.scope.db(db), feed_key, hint).await
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -31,6 +31,8 @@ rtdb-storage-encoding = { workspace = true, features = ["owned"] }
 rtdb-guidance.workspace = true
 rtdb-buggify = { workspace = true, features = ["deterministic"] }
 dst-engine.workspace = true
+futures.workspace = true
+logkeeper-testkit.workspace = true
 mimalloc.workspace = true
 rtdb-auth.workspace = true
 rtdb-trust.workspace = true
@@ -41,6 +43,7 @@ rtdb-columnar.workspace = true
 rtdb-history.workspace = true
 rtdb-host = { workspace = true, default-features = false, features = ["test-fixtures"] }
 rtdb-log.workspace = true
+rtdb-served.workspace = true
 rtdb-session.workspace = true
 rtdb-store.workspace = true
 rtdb-tx-contract.workspace = true

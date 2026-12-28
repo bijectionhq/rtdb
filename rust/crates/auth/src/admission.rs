@@ -122,6 +122,39 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_login_without_a_place_is_polled_once_and_dropped_unless_it_was_ready() {
+        struct Dropped(Arc<std::sync::atomic::AtomicBool>);
+        impl Drop for Dropped {
+            fn drop(&mut self) { self.0.store(true, std::sync::atomic::Ordering::SeqCst); }
+        }
+
+        let places = LoginPlaces::new(1);
+        let held = places.try_acquire(None).unwrap();
+        let ready = places.run(None, std::future::ready(Ok::<_, Anomaly>(7)), |why| why).await;
+        assert_eq!(ready.unwrap(), 7);
+
+        let gone = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let guard = Dropped(Arc::clone(&gone));
+        let waits = async move {
+            let _guard = guard;
+            std::future::pending::<Result<(), Anomaly>>().await
+        };
+        assert!(places.run(None, waits, |why| why).await.is_err());
+        assert!(gone.load(std::sync::atomic::Ordering::SeqCst), "nobody waits for a refused login");
+
+        drop(held);
+        let (release, released) = tokio::sync::oneshot::channel::<()>();
+        let waiting = places.run(None, async { released.await.map_err(|_| "dropped") }, |_| "overloaded");
+        let meanwhile = async {
+            assert!(places.try_acquire(None).is_none(), "a login that waits keeps its place");
+            release.send(()).unwrap();
+        };
+        let (answer, ()) = tokio::join!(biased; waiting, meanwhile);
+        assert_eq!(answer, Ok(()));
+        assert!(places.try_acquire(None).is_some());
+    }
+
+    #[tokio::test]
     async fn actor_shares_enforces_fair_share_across_principals_unless_only_one_account_exists() {
         let memory = MemoryBudget::new(1 << 20);
         let single = Authenticator::open(
