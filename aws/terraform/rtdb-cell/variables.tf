@@ -15,8 +15,8 @@ variable "cell" {
   EOT
   type        = string
   validation {
-    condition     = can(regex("^[a-z0-9-]{1,63}$", var.cell))
-    error_message = "Name the cell with 1–63 lowercase letters, digits or hyphens."
+    condition     = can(regex("^[a-z0-9][a-z0-9-]{0,62}$", var.cell))
+    error_message = "Name the cell with 1–63 lowercase letters, digits or hyphens, starting with a letter or digit."
   }
 }
 
@@ -72,7 +72,7 @@ variable "identity" {
     rotation on it holds only the CAs whose certificates may connect. Retired anchors belong in retired_ca_pem. When null (the default), identity.tf creates the cell's
     CA (`ca`) and issuance function (`issuer`). A supplied CA must have an EC key that signs with SHA256WITHECDSA.
     A supplied issuer must authenticate the cell's keeper instance role, confirm the signed AZ ID against EC2 placement,
-    and issue the stable instance node, cell, keeper pool and AZ ID SANs over the CSR's key.
+    and issue Logkeeper's node, cluster, keeper role and zone URI SANs over the CSR's key.
   EOT
   type = object({
     url          = string
@@ -191,8 +191,8 @@ variable "keepers" {
       alert can fire.
     - `retained_alarm_topic_arn`: the SNS topic, in the cell's region, that hears when a keeper's instance is retained
       or a new keeper does not serve (README, "Keepers"). Null, the default, tells nobody.
-    - `leave_max_segments`: the most segments that may go on with two copies when a keeper leaves. Null, the default,
-      sets no limit (README, "Keepers").
+    - `leave_max_segments`: maximum live segments at departure. Zero requires an empty keeper.
+      Null sets no limit. Any nonempty departure requires operator approval (README, "Keepers").
     - `q_ms`: the writer silence `q`, the deployment's `keepers.quietMs`. A node with a longer one than its keepers
       can start no segment.
     - `max_q_ms`: the longest `q` that the keepers admit, their `quiet_ms`. Null, the default, is `q_ms`. To raise `q_ms`,

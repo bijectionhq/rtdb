@@ -2,6 +2,14 @@
   "schema": "topology-contract/v1",
   "owner": "rtdb",
   "about": "Public Terraform module boundary and infrastructure invariants owned by RTDB. Held to source by dev/lint-topology-contract.py.",
+  "external_contracts": {
+    "logkeeper": {
+      "repository": "https://github.com/bijectionhq/logkeeper.git",
+      "revision": "d622055cc0f20113fecd4c92452520caec03dea5",
+      "module_path": "deploy/terraform/logkeeper-cluster",
+      "iam": "contracts/iam.json"
+    }
+  },
   "modules": [
     {
       "id": "rtdb-cell",
@@ -75,7 +83,7 @@
     {
       "id": "keeper-writes-key-objects",
       "module": "rtdb-cell",
-      "summary": "A keeper writes its hints alone: it only reads segment key objects, removes no object and has no right to a KMS key.",
+      "summary": "A keeper reads admission, clock approvals and segment key metadata, writes only conditional clock evidence, deletes no objects and has no KMS permissions.",
       "status": "enforced"
     },
     {

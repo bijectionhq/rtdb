@@ -12822,3 +12822,14 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
 - [ ] Shared simulation wire (source inspection only).
   Verify the pinned lock entry, test-support feature closure, reset after a partial transfer, gRPC single-byte fragmentation and host simulation replay.
   Compare read and write transfer counters and the two independent fault schedules with the saved seeds.
+
+- [ ] Wave 38 Lane 4, cut over the cell to Logkeeper d622055cc0f20113fecd4c92452520caec03dea5 (implementation only).
+  - [ ] Run Terraform formatting, init without a backend, validation and the cell and pool tests with Git access to the pinned module.
+    Exercise a real module plan and apply with home and member pools, both issuer modes, retired trust, three distinct AZ IDs, trusted IPv6 ranges, replacement discovery, retention, leave limits and approval.
+    Verify writer and reader grants, KMS contexts, conditional writes, absence of Control access to log registers and final IAM and bucket policy sizes after KMS ARNs resolve.
+  - [ ] Align the Rust client, Cargo and proof pins, deployment discovery and IAM renderer with the cluster contract.
+    Replace S3 discovery, direct Control head census and destroyed-store access before deployment.
+    Verify the RTDB evidence path, regenerate the five RTDB templates and run IAM parity, deployment, issuer and recovery checks.
+  - [ ] Retarget CI, release manifests, pin checks, topology and telemetry linters, storage-rights checks, verification queue, certified-zone and head-domain proofs, specs and inventories from the deleted fork and log template to the pinned exports.
+    Check topology external_contracts, run the upstream cluster and host tests, and recheck shell, mutation and formal obligations.
+    Verify the Prometheus rules digest, cluster labels, remote write, monitoring module and Compose mount with matching and mismatched checkouts, then run Prometheus rule checks.

@@ -1,19 +1,13 @@
 # The cell's registers bucket, Logkeeper's registers bucket, and the control role (Pass C §1.9, §3.6; Pass O §3.4).
 #
-# Logkeeper's heads, their annexes and its hints (`head/`, `head-annex/`, `hint/`) lie in a bucket of their own, `log_registers`,
-# under a policy of its own. It holds no RTDB register, so the keepers write no bucket that holds one. Both buckets are
-# encrypted by S3's own key, so a keeper needs no KMS permission.
+# The two buckets have independent policies and use S3 encryption.
+# Keepers have no access to RTDB registers or KMS keys.
 #
 # Every RTDB register family is declared once in Rust via `rtdb_store::register::RegisterFamily`, whose constructor is
 # the sole key builder emitting `rtdb/<scope-kind>/<scope>/<class>/<owner>/<family>/...` relative to `registers/`.
 #
-# Terraform writes no statement of its own: `rtdb-deploy` renders the cell's statements (ingress, control, the
-# control role's break-glass statement and the policies of the two buckets) into `registers-policy.generated.json.tftpl`
-# (`rtdb iam-policy cell registers`), and `cargo test -p rtdb-iam` fails when the checked-in template differs from the
-# rendering. A pool's own role statements are rtdb-pool's (`rtdb iam-policy pool registers`).
-#
-# What a node and a follower may do with the stores of the log, this bucket and the log's key home (storage.tf), Logkeeper
-# says: `rtdb iam-policy cell log` renders its statements into `log-policy.generated.json.tftpl`.
+# The cell template holds RTDB's role statements and bucket guardrails.
+# Each pool gets its own register grants from rtdb-pool.
 
 locals {
   registers_arn             = aws_s3_bucket.registers.arn
@@ -29,31 +23,24 @@ locals {
     pool          = local.pool_tag
   }
   registers_policy = jsondecode(templatefile(local.registers_policy_document, local.registers_facts))
-  log_policy_document = "${path.module}/log-policy.generated.json.tftpl"
-  log_facts = {
-    partition      = local.partition
-    cell           = var.cell
-    domain         = local.domain
-    log_registers  = aws_s3_bucket.log_registers.bucket
-    primary_bucket = aws_s3_bucket.primary_log_keys.bucket
-    replica_bucket = aws_s3_bucket.replica_log_keys.bucket
-  }
-  # Logkeeper names no statement. A name here says which one it is, in a policy that holds others beside it.
+
+  # Logkeeper exports JSON arrays by scope. Give each statement a name within the role's combined policy.
   log_grants = {
-    for role, statements in jsondecode(templatefile(local.log_policy_document, merge(local.log_facts, {
-      primary_key = aws_kms_key.log.arn
-      replica_key = aws_kms_replica_key.log.arn
-    }))) : role => [for index, statement in statements : merge(statement, { Sid = "LogClient${index}" })]
-  }
-  # The part that the policy of a bucket repeats for the members. It leaves out the KMS keys, whose ARNs a plan does not know
-  # and whose own policies say who uses them (storage.tf), and the denial, which each bucket already states for everybody.
-  member_log_grants = {
-    for role, statements in jsondecode(templatefile(local.log_policy_document, merge(local.log_facts, { primary_key = "", replica_key = "" }))) :
-    role => [
-      for index, statement in statements : merge(statement, { Sid = "LogClient${index}" })
-      if statement.Effect == "Allow" && !startswith(statement.Action[0], "kms:")
+    for role, policy in {
+      node     = module.keepers.client_policies[local.domain].writer
+      follower = module.keepers.client_policies[local.domain].reader
+    } : role => [
+      for index, statement in jsondecode(policy) : merge(statement, { Sid = "LogClient${index}" })
     ]
   }
+  # Member bucket policies repeat only S3 allows. KMS has its own key policies and each bucket denies unconditional puts.
+  member_log_grants = {
+    for role, statements in local.log_grants : role => [
+      for statement in statements : statement
+      if statement.Effect == "Allow" && alltrue([for action in statement.Action : startswith(action, "s3:")])
+    ]
+  }
+
   # The inline policies of each role. IAM limits their sum, without white space, and `jsonencode` writes none.
   # `terraform_data.pool_prerequisites` refuses a sum above the limit.
   inline_policies = {
@@ -204,7 +191,7 @@ resource "aws_s3_bucket_policy" "registers" {
   }
 }
 
-# Logkeeper's registers bucket: the heads, their annexes and the hints.
+# Logkeeper owns the contents of its registers bucket.
 resource "aws_s3_bucket" "log_registers" {
   bucket = "${var.name}-log-reg-${local.bucket_suffix}"
   tags   = var.tags

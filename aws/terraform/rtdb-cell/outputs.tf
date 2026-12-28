@@ -43,6 +43,10 @@ output "alert_rules" {
     rtdb      = local.rtdb_alerts
     logkeeper = var.alert_definitions.keepers
   }
+  precondition {
+    condition     = sha256(var.alert_definitions.keepers) == module.keepers.alert_rules.sha256
+    error_message = "Supply the unmodified alert rules from the Logkeeper revision pinned in keepers.tf."
+  }
   # A rule that misses a process comes after the process.
   depends_on = [aws_ecs_service.control, module.pool, module.member_1, module.member_2, module.member_3, module.member_4]
 }
@@ -52,13 +56,15 @@ output "health_outputs" {
     What the cell runs. `pools` has every pool by its full name: `state` is `serving` or `retired`, and `position` that of
     its retirement receipt, null while it serves. A pool that drains is `serving` here; RTDB's operator service tells a
     drain. `keeper_zones` are the Availability Zone IDs that each have to have a live keeper.
+    `keeper_endpoints` maps each keeper UUID to its zone and IPv6 addresses at the last refresh.
   EOT
   value = {
     pools = merge(
       { for name in local.serving_pools : name => { state = "serving", position = tonumber(null) } },
       { for name, receipt in var.retired_pools : name => { state = "retired", position = receipt.position } },
     )
-    keeper_zones = local.keeper_zones
+    keeper_zones     = local.keeper_zones
+    keeper_endpoints = module.keepers.keeper_endpoints
   }
 }
 

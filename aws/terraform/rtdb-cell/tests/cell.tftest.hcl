@@ -5,6 +5,9 @@ mock_provider "aws" {
   mock_resource "aws_iam_role" {
     defaults = { arn = "arn:aws:iam::123456789012:role/rtdb-test" }
   }
+  mock_resource "aws_lambda_function" {
+    defaults = { arn = "arn:aws:lambda:eu-north-1:123456789012:function:rtdb-test-issuer" }
+  }
   mock_data "aws_region" {
     defaults = { region = "eu-north-1" }
   }
@@ -154,7 +157,12 @@ mock_provider "aws" {
   alias = "member_4"
 }
 
-# The grants name a key bucket by its bucket name, so its mock ARN carries the same name.
+# Match the bucket names in the grants and the mock ARNs.
+override_resource {
+  target = aws_s3_bucket.log_registers
+  values = { arn = "arn:aws:s3:::rtdb-test-log-reg-123456789012-eu-north-1" }
+}
+
 override_resource {
   target = aws_s3_bucket.primary_keys
   values = { arn = "arn:aws:s3:::rtdb-test-keys-123456789012-eu-north-1" }
@@ -428,7 +436,12 @@ run "the_longest_names_leave_room_in_the_key_bucket_policies" {
     }
   }
   assert {
-    condition     = alltrue([for name, bytes in local.key_policy_bytes : (bytes > 10000 || endswith(name, "_log_keys")) && bytes <= local.key_policy_limit])
+    condition = (
+      alltrue([for name, bytes in local.key_policy_bytes : (bytes > 10000 || endswith(name, "_log_keys")) && bytes <= local.key_policy_limit]) &&
+      alltrue([for name in ["primary_log_keys", "replica_log_keys"] :
+        anytrue([for statement in local.member_key_policy[name] : contains(statement.Action, "s3:PutObject")])
+      ])
+    )
     error_message = "Members, three recovery partners and the longest names fit in the 20 KiB that S3 accepts."
   }
 }
@@ -715,13 +728,9 @@ run "a_cell_gateway_cannot_publish_an_ipv4_range" {
   expect_failures = [var.member_transit]
 }
 
-run "member_head_access_uses_the_cell_storage_domain" {
+run "members_receive_the_exported_log_register_grants" {
   command = apply
   # The generated mock names are shorter than real ones, and this run measures the policy.
-  override_resource {
-    target = aws_s3_bucket.log_registers
-    values = { arn = "arn:aws:s3:::rtdb-test-log-reg-123456789012-eu-north-1" }
-  }
   override_resource {
     target = aws_s3_bucket.registers
     values = { arn = "arn:aws:s3:::rtdb-test-reg-123456789012-eu-north-1" }
@@ -816,12 +825,9 @@ run "member_head_access_uses_the_cell_storage_domain" {
       } if startswith(statement.Sid, "LogClient")
       }) == jsonencode({
       LogClient0 = {
-        actions = ["s3:GetObject"]
-        resources = [
-          "${local.log_registers_arn}/head-annex/${var.storage.domain}/*", "${local.log_registers_arn}/head/${var.storage.domain}/*",
-          "${local.log_registers_arn}/hint/${var.cell}/*",
-        ]
-        roles = [for role in ["follower", "node"] : "arn:aws:iam::*:role/rtdb.${var.cell}.${local.pool_tag}.${role}"]
+        actions   = ["s3:GetObject"]
+        resources = ["${local.log_registers_arn}/fixture/admission", "${local.log_registers_arn}/fixture/main/*"]
+        roles     = [for role in ["follower", "node"] : "arn:aws:iam::*:role/rtdb.${var.cell}.${local.pool_tag}.${role}"]
       }
       LogClient1 = {
         actions   = ["s3:ListBucket"]
@@ -830,11 +836,11 @@ run "member_head_access_uses_the_cell_storage_domain" {
       }
       LogClient5 = {
         actions   = ["s3:PutObject"]
-        resources = ["${local.log_registers_arn}/head-annex/${var.storage.domain}/*", "${local.log_registers_arn}/head/${var.storage.domain}/*"]
+        resources = ["${local.log_registers_arn}/fixture/main/*"]
         roles     = ["arn:aws:iam::*:role/rtdb.${var.cell}.${local.pool_tag}.node"]
       }
     })
-    error_message = "Member nodes and followers read the cell's heads, annexes and hints, and only a node writes a head or an annex."
+    error_message = "Both roles read admission and the scoped objects. Only nodes write scoped objects."
   }
   assert {
     condition = (
@@ -874,7 +880,7 @@ run "member_head_access_uses_the_cell_storage_domain" {
         for resource in statement.Resource : [
           for action in statement.Action : [
             for principal in try(flatten([statement.Condition.ArnLike["aws:PrincipalArn"]]), []) :
-            jsonencode([reverse(split(".", principal))[0], action, resource, try(statement.Condition.Null, {}), try(statement.Condition.StringEquals["s3:if-none-match"], ""), try(statement.Condition.StringLike["s3:prefix"], [])])
+            jsonencode([reverse(split(".", principal))[0], action, resource, try(statement.Condition.Null, {}), try(statement.Condition.StringEquals["s3:if-none-match"], ""), try(statement.Condition.StringLike["s3:prefix"], []), try(statement.Condition.StringLikeIfExists["s3:prefix"], [])])
           ]
         ]
       ] if statement.Effect == "Allow"
@@ -883,8 +889,8 @@ run "member_head_access_uses_the_cell_storage_domain" {
         for statement in statements : [
           for resource in statement.Resource : [
             for action in statement.Action :
-            jsonencode([role, action, resource, try(statement.Condition.Null, {}), try(statement.Condition.StringEquals["s3:if-none-match"], ""), try(statement.Condition.StringLike["s3:prefix"], [])])
-          ]
+            jsonencode([role, action, resource, try(statement.Condition.Null, {}), try(statement.Condition.StringEquals["s3:if-none-match"], ""), try(statement.Condition.StringLike["s3:prefix"], []), try(statement.Condition.StringLikeIfExists["s3:prefix"], [])])
+          ] if anytrue([for arn in [local.registers_arn, local.log_registers_arn] : resource == arn || startswith(resource, "${arn}/")])
         ]
       ]
     ]))
@@ -900,8 +906,8 @@ run "member_head_access_uses_the_cell_storage_domain" {
           for resource in statement.Resource : resource == bucket.arn || startswith(resource, "${bucket.arn}/")
         ]
       ]
-    ])) && !strcontains(aws_s3_bucket_policy.registers.policy, "/head/") && !strcontains(aws_s3_bucket_policy.registers.policy, "/hint/")
-    error_message = "Each registers bucket policy names its own bucket alone, and RTDB's holds no head and no hint."
+    ])) && !strcontains(aws_iam_role_policy.control_registers.policy, local.log_registers_arn)
+    error_message = "Each bucket policy names its own bucket alone and Control has no Logkeeper register grant."
   }
   assert {
     condition = (
@@ -912,12 +918,70 @@ run "member_head_access_uses_the_cell_storage_domain" {
   }
 }
 
-# This suite uses the keeper fleet outputs to test the parent module.
+# Use opaque object names so a local reconstruction of the upstream policies fails.
 override_module {
-  target = module.keepers
+  target          = module.keepers
+  override_during = plan
   outputs = {
-    keeper_groups            = { "eun1-az1" = "rtdb-test-a", "eun1-az2" = "rtdb-test-b", "eun1-az3" = "rtdb-test-c" }
-    keeper_security_group_id = "sg-33333333"
+    keeper_groups = { "eun1-az1" = "rtdb-test-a", "eun1-az2" = "rtdb-test-b", "eun1-az3" = "rtdb-test-c" }
+    keeper_endpoints = {
+      "00000000-0000-4000-8000-000000000001" = { zone = "eun1-az1", addresses = ["[2001:db8::1]:5448"] }
+    }
+    metrics = {
+      region           = "eu-north-1"
+      remote_write_url = "https://aps-workspaces.eu-north-1.amazonaws.com/workspaces/ws-11111111/api/v1/remote_write"
+    }
+    alert_rules = { sha256 = "f6e556a93879b22397deb1bb3ec82d25ea9c750d7bb520540ff399544ac9dca8" }
+    client_policies = {
+      main = {
+        reader = <<-JSON
+          [
+            {"Effect":"Allow","Action":["s3:GetObject"],"Resource":["arn:aws:s3:::rtdb-test-log-reg-123456789012-eu-north-1/fixture/main/*","arn:aws:s3:::rtdb-test-log-reg-123456789012-eu-north-1/fixture/admission","arn:aws:s3:::rtdb-test-log-keys-123456789012-eu-north-1/fixture/main/*","arn:aws:s3:::rtdb-test-log-keys-123456789012-eu-west-1/fixture/main/*"]},
+            {"Effect":"Allow","Action":["s3:ListBucket"],"Resource":["arn:aws:s3:::rtdb-test-log-reg-123456789012-eu-north-1"],"Condition":{"StringLikeIfExists":{"s3:prefix":["fixture/main/*"]}}},
+            {"Effect":"Allow","Action":["s3:ListBucket"],"Resource":["arn:aws:s3:::rtdb-test-log-keys-123456789012-eu-north-1","arn:aws:s3:::rtdb-test-log-keys-123456789012-eu-west-1"],"Condition":{"StringLikeIfExists":{"s3:prefix":["fixture/main/*"]}}},
+            {"Effect":"Allow","Action":["s3:GetBucketVersioning"],"Resource":["arn:aws:s3:::rtdb-test-log-keys-123456789012-eu-north-1","arn:aws:s3:::rtdb-test-log-keys-123456789012-eu-west-1"]},
+            {"Effect":"Allow","Action":["kms:Decrypt"],"Resource":["arn:aws:kms:eu-north-1:123456789012:key/reader"]}
+          ]
+        JSON
+        writer = <<-JSON
+          [
+            {"Effect":"Allow","Action":["s3:GetObject"],"Resource":["arn:aws:s3:::rtdb-test-log-reg-123456789012-eu-north-1/fixture/main/*","arn:aws:s3:::rtdb-test-log-reg-123456789012-eu-north-1/fixture/admission","arn:aws:s3:::rtdb-test-log-keys-123456789012-eu-north-1/fixture/main/*","arn:aws:s3:::rtdb-test-log-keys-123456789012-eu-west-1/fixture/main/*"]},
+            {"Effect":"Allow","Action":["s3:ListBucket"],"Resource":["arn:aws:s3:::rtdb-test-log-reg-123456789012-eu-north-1"],"Condition":{"StringLikeIfExists":{"s3:prefix":["fixture/main/*"]}}},
+            {"Effect":"Allow","Action":["s3:ListBucket"],"Resource":["arn:aws:s3:::rtdb-test-log-keys-123456789012-eu-north-1","arn:aws:s3:::rtdb-test-log-keys-123456789012-eu-west-1"],"Condition":{"StringLikeIfExists":{"s3:prefix":["fixture/main/*"]}}},
+            {"Effect":"Allow","Action":["s3:GetBucketVersioning"],"Resource":["arn:aws:s3:::rtdb-test-log-keys-123456789012-eu-north-1","arn:aws:s3:::rtdb-test-log-keys-123456789012-eu-west-1"]},
+            {"Effect":"Allow","Action":["kms:Decrypt"],"Resource":["arn:aws:kms:eu-north-1:123456789012:key/writer"]},
+            {"Effect":"Allow","Action":["s3:PutObject"],"Resource":["arn:aws:s3:::rtdb-test-log-reg-123456789012-eu-north-1/fixture/main/*","arn:aws:s3:::rtdb-test-log-keys-123456789012-eu-north-1/fixture/main/*","arn:aws:s3:::rtdb-test-log-keys-123456789012-eu-west-1/fixture/main/*"]},
+            {"Effect":"Deny","Action":["s3:PutObject"],"Resource":["arn:aws:s3:::rtdb-test-log-reg-123456789012-eu-north-1/fixture/main/*"],"Condition":{"Null":{"s3:if-match":["true"],"s3:if-none-match":["true"]}}},
+            {"Effect":"Allow","Action":["kms:Encrypt"],"Resource":["arn:aws:kms:eu-north-1:123456789012:key/writer"]}
+          ]
+        JSON
+      }
+      rtdb-test = {
+        reader = <<-JSON
+          [{"Effect":"Allow","Action":["s3:GetObject"],"Resource":["arn:aws:s3:::rtdb-test-log-reg-123456789012-eu-north-1/fixture/rtdb-test/*"]}]
+        JSON
+        writer = <<-JSON
+          [{"Effect":"Allow","Action":["s3:GetObject","s3:PutObject"],"Resource":["arn:aws:s3:::rtdb-test-log-reg-123456789012-eu-north-1/fixture/rtdb-test/*"]}]
+        JSON
+      }
+      ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd = {
+        reader = <<-JSON
+          [
+            {"Effect":"Allow","Action":["s3:GetObject"],"Resource":["arn:aws:s3:::nnnnnnnnnnnnnnnnnnnnnnnnnn-log-keys-123456789012-eu-north-1/fixture/ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd/*","arn:aws:s3:::nnnnnnnnnnnnnnnnnnnnnnnnnn-log-keys-123456789012-eu-west-1/fixture/ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd/*"]},
+            {"Effect":"Allow","Action":["s3:ListBucket"],"Resource":["arn:aws:s3:::nnnnnnnnnnnnnnnnnnnnnnnnnn-log-keys-123456789012-eu-north-1","arn:aws:s3:::nnnnnnnnnnnnnnnnnnnnnnnnnn-log-keys-123456789012-eu-west-1"],"Condition":{"StringLikeIfExists":{"s3:prefix":["fixture/ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd/*"]}}},
+            {"Effect":"Allow","Action":["s3:GetBucketVersioning"],"Resource":["arn:aws:s3:::nnnnnnnnnnnnnnnnnnnnnnnnnn-log-keys-123456789012-eu-north-1","arn:aws:s3:::nnnnnnnnnnnnnnnnnnnnnnnnnn-log-keys-123456789012-eu-west-1"]}
+          ]
+        JSON
+        writer = <<-JSON
+          [
+            {"Effect":"Allow","Action":["s3:GetObject"],"Resource":["arn:aws:s3:::nnnnnnnnnnnnnnnnnnnnnnnnnn-log-keys-123456789012-eu-north-1/fixture/ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd/*","arn:aws:s3:::nnnnnnnnnnnnnnnnnnnnnnnnnn-log-keys-123456789012-eu-west-1/fixture/ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd/*"]},
+            {"Effect":"Allow","Action":["s3:ListBucket"],"Resource":["arn:aws:s3:::nnnnnnnnnnnnnnnnnnnnnnnnnn-log-keys-123456789012-eu-north-1","arn:aws:s3:::nnnnnnnnnnnnnnnnnnnnnnnnnn-log-keys-123456789012-eu-west-1"],"Condition":{"StringLikeIfExists":{"s3:prefix":["fixture/ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd/*"]}}},
+            {"Effect":"Allow","Action":["s3:GetBucketVersioning"],"Resource":["arn:aws:s3:::nnnnnnnnnnnnnnnnnnnnnnnnnn-log-keys-123456789012-eu-north-1","arn:aws:s3:::nnnnnnnnnnnnnnnnnnnnnnnnnn-log-keys-123456789012-eu-west-1"]},
+            {"Effect":"Allow","Action":["s3:PutObject"],"Resource":["arn:aws:s3:::nnnnnnnnnnnnnnnnnnnnnnnnnn-log-keys-123456789012-eu-north-1/fixture/ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd/*","arn:aws:s3:::nnnnnnnnnnnnnnnnnnnnnnnnnn-log-keys-123456789012-eu-west-1/fixture/ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd/*"]}
+          ]
+        JSON
+      }
+    }
   }
 }
 
@@ -951,12 +1015,7 @@ variables {
   alert_definitions = {
     processes = file("../../../monitoring/rtdb-alerts.yml")
     pools     = file("../../../monitoring/rtdb-pool-alerts.yml.tftpl")
-    keepers = yamlencode({
-      groups = [{
-        name  = "external"
-        rules = [{ alert = "ExternalAlert", expr = "vector(0) == 1" }]
-      }]
-    })
+    keepers   = "groups: [{name: external, rules: [{alert: ExternalAlert, expr: \"vector(0) == 1\"}]}]"
   }
 }
 
@@ -977,7 +1036,7 @@ run "an_empty_cell_needs_no_named_pool_grants" {
       aws_iam_role_policy.control_registers.policy,
       aws_iam_role_policy.control_due_signing.policy,
       aws_iam_role_policy.ingress_registers.policy,
-      ] : length(regexall("rtdb/pool/[^*]", policy)) == 0 && length(regexall("head/[^*\"]", policy)) == 0
+      ] : length(regexall("rtdb/pool/[^*]", policy)) == 0
     ])
     error_message = "Every cell-wide statement reaches pools through the wildcard pool scope."
   }
@@ -1062,6 +1121,14 @@ run "a_cell_without_configured_access_states_the_empty_policy_once" {
 run "the_cell_composes_logkeeper_by_zone" {
   command = apply
   assert {
+    condition = alltrue([
+      for upstream in [jsondecode(file("../../../contracts/topology.json")).external_contracts.logkeeper] :
+      upstream.revision == jsondecode(file("../../../contracts/telemetry.json")).external_contracts.logkeeper.revision &&
+      strcontains(file("keepers.tf"), "git::${upstream.repository}//${upstream.module_path}?ref=${upstream.revision}\"")
+    ])
+    error_message = "The cluster source and the topology and telemetry contracts must pin the same Logkeeper revision."
+  }
+  assert {
     condition     = strcontains(local.pool_contract.process.deployment, "zones: [eun1-az1, eun1-az2, eun1-az3]")
     error_message = "The deployment lists the regional AZ IDs of the composed keeper groups."
   }
@@ -1101,6 +1168,8 @@ run "the_cell_composes_logkeeper_by_zone" {
     condition = (
       local.keeper_zones == tolist(["eun1-az1", "eun1-az2", "eun1-az3"]) &&
       output.health_outputs.keeper_zones == local.keeper_zones && length(output.health_outputs.pools) == 0 &&
+      output.health_outputs.keeper_endpoints == module.keepers.keeper_endpoints &&
+      one(output.health_outputs.keeper_endpoints["00000000-0000-4000-8000-000000000001"].addresses) == "[2001:db8::1]:5448" &&
       output.operator_endpoint.port == 3006 && output.operator_endpoint.identity_url == local.identity_url &&
       one([for entry in jsondecode(aws_ecs_task_definition.control.container_definitions)[0].environment :
       entry.value if entry.name == "RTDB_DEPLOYMENT"]) == local.deployment &&
@@ -1114,9 +1183,17 @@ run "the_cell_composes_logkeeper_by_zone" {
 run "alert_definitions_that_are_no_rule_file_are_refused" {
   command = plan
   variables {
-    alert_definitions = { processes = "groups: []", pools = "groups: []", keepers = "groups: []" }
+    alert_definitions = merge(var.alert_definitions, { processes = "groups: []" })
   }
   expect_failures = [var.alert_definitions]
+}
+
+run "changed_keeper_rules_are_refused" {
+  command = plan
+  variables {
+    alert_definitions = merge(var.alert_definitions, { keepers = "${var.alert_definitions.keepers}\n# changed" })
+  }
+  expect_failures = [output.alert_rules]
 }
 
 run "every_pool_takes_the_keepers_metrics_workspace" {
@@ -1170,6 +1247,14 @@ run "control_sends_its_metrics_to_the_keepers_workspace" {
   }
 }
 
+run "the_cell_name_must_also_be_a_cluster_name" {
+  command = plan
+  variables {
+    cell = "-cell"
+  }
+  expect_failures = [var.cell]
+}
+
 run "the_cell_refuses_fewer_than_three_keeper_zones" {
   command = plan
   variables {
@@ -1197,6 +1282,17 @@ run "the_cell_refuses_a_keeper_subnet_without_ipv6" {
     }
   }
   expect_failures = [aws_lb.ingress]
+}
+
+run "log_policies_follow_the_storage_domain" {
+  command = apply
+  variables {
+    storage = merge(var.storage, { domain = "rtdb-test" })
+  }
+  assert {
+    condition     = one(local.log_grants.node).Resource == ["${local.log_registers_arn}/fixture/rtdb-test/*"]
+    error_message = "The exported policy must follow the configured storage domain."
+  }
 }
 
 run "a_cold_tier_reaches_every_process_that_reads_the_storage_domain" {
@@ -2062,9 +2158,12 @@ run "a_read_follower_is_granted_the_nodes_reads_and_no_write" {
   }
   assert {
     condition = (
-      [for statement in jsondecode(local.pool_contract.storage.grants.node_log) : statement.Sid if statement.Effect == "Deny"] == ["LogClient6"] &&
-      jsonencode([for statement in jsondecode(local.pool_contract.storage.grants.follower) : statement if startswith(statement.Sid, "LogClient")]) ==
-      jsonencode(slice(jsondecode(local.pool_contract.storage.grants.node_log), 0, 5)) &&
+      jsonencode([for statement in jsondecode(local.pool_contract.storage.grants.node_log) :
+        { for key, value in statement : key => value if key != "Sid" }
+      ]) == jsonencode(jsondecode(module.keepers.client_policies[var.storage.domain].writer)) &&
+      jsonencode([for statement in jsondecode(local.pool_contract.storage.grants.follower) :
+        { for key, value in statement : key => value if key != "Sid" } if startswith(statement.Sid, "LogClient")
+      ]) == jsonencode(jsondecode(module.keepers.client_policies[var.storage.domain].reader)) &&
       alltrue([for statement in jsondecode(local.pool_contract.storage.grants.node_log) :
         alltrue([for resource in statement.Resource : !startswith(resource, "arn:aws:s3:::") || anytrue([
           for bucket in concat([local.log_registers_arn], local.log_key_buckets) : resource == bucket || startswith(resource, "${bucket}/")
