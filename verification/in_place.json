@@ -80967,8 +80967,10 @@
         "rtdb_query_operators::literals::literals_step::field_bytes": "rust/crates/query-operators/src/literals/literals_step.rs",
         "rtdb_query_operators::literals::literals_step::fits_offsets": "rust/crates/query-operators/src/literals/literals_step.rs",
         "rtdb_query_operators::literals::literals_step::gather_cell": "rust/crates/query-operators/src/literals/literals_step.rs",
+        "rtdb_query_operators::literals::literals_step::gather_ready_step": "rust/crates/query-operators/src/literals/literals_step.rs",
         "rtdb_query_operators::literals::literals_step::gather_result": "rust/crates/query-operators/src/literals/literals_step.rs",
         "rtdb_query_operators::literals::literals_step::gather_row": "rust/crates/query-operators/src/literals/literals_step.rs",
+        "rtdb_query_operators::literals::literals_step::table_inventory_step": "rust/crates/query-operators/src/literals/literals_step.rs",
         "rtdb_query_operators::literals::literals_step::inventory": "rust/crates/query-operators/src/literals/literals_step.rs",
         "rtdb_query_operators::literals::literals_step::literal_offset": "rust/crates/query-operators/src/literals/literals_step.rs",
         "rtdb_query_operators::literals::literals_step::measure_cell": "rust/crates/query-operators/src/literals/literals_step.rs",
@@ -81147,6 +81149,7 @@
         "rtdb_query_operators::runtime_schema::schema_step::keeps_declared": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
         "rtdb_query_operators::runtime_schema::schema_step::like_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
         "rtdb_query_operators::runtime_schema::schema_step::merge_declaration": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+        "rtdb_query_operators::runtime_schema::schema_step::scan_field_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
         "rtdb_query_operators::runtime_schema::schema_step::node_shape": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
         "rtdb_query_operators::runtime_schema::schema_step::null_extend": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
         "rtdb_query_operators::runtime_schema::schema_step::operand_check": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
@@ -81155,7 +81158,6 @@
         "rtdb_query_operators::runtime_schema::schema_step::parameter_type": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
         "rtdb_query_operators::runtime_schema::schema_step::projection_fields": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
         "rtdb_query_operators::runtime_schema::schema_step::resolved_type": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
-        "rtdb_query_operators::runtime_schema::schema_step::scans_null": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
         "rtdb_query_operators::runtime_schema::schema_step::source_rule": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
         "rtdb_query_operators::runtime_schema::schema_step::unary_rule": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
         "rtdb_query_operators::runtime_schema::schema_step::value_type_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
@@ -83153,6 +83155,13 @@
           "find": "Some(bytes) => Gather::Copy(bytes),",
           "replace": "Some(_) => Gather::Copy(0),"
         },
+        "literal_drops_zero_width_page": {
+          "function": "rtdb_query_operators::literals::literals_step::table_inventory_step",
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "find": "if rows == 0 { return Ok(None); }",
+          "replace": "if rows == 0 || width == 0 { return Ok(None); }",
+          "defect": "A nonempty zero-column page loses its row count."
+        },
         "values_drop_header": {
           "function": "rtdb_query_operators::literals::literals_step::inventory",
           "file": "rust/crates/query-operators/src/literals/literals_step.rs",
@@ -83212,6 +83221,13 @@
           "file": "rust/crates/query-operators/src/literals/literals_step.rs",
           "find": "Some(room) if added <= room",
           "replace": "Some(room) if added < room"
+        },
+        "literal_skips_preparation": {
+          "function": "rtdb_query_operators::literals::literals_step::gather_ready_step",
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "find": "if compatible { prepare() } else { Ok(false) }",
+          "replace": "if compatible { Ok(true) } else { Ok(false) }",
+          "defect": "A compatible layout bypasses expression preparation and hides its errors."
         },
         "values_retry_discards_page": {
           "function": "rtdb_query_operators::literals::literals_step::gather_result",
@@ -84566,6 +84582,13 @@
           "find": "    !is_null || nullable\n",
           "replace": "    nullable\n"
         },
+        "schema_arrow_takes_execution_type": {
+          "function": "rtdb_query_operators::runtime_schema::schema_step::scan_field_step",
+          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "find": "if arrow { return ScanField::Declared; }",
+          "replace": "if arrow { return ScanField::Execution; }",
+          "defect": "Arrow output loses its declared field type."
+        },
         "w19_c06_schema_node_shape": {
           "function": "rtdb_query_operators::runtime_schema::schema_step::node_shape",
           "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
@@ -84579,10 +84602,10 @@
           "replace": "        OperandCheck::Free\n"
         },
         "w19_c06_schema_scans_null": {
-          "function": "rtdb_query_operators::runtime_schema::schema_step::scans_null",
+          "function": "rtdb_query_operators::runtime_schema::schema_step::scan_field_step",
           "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
-          "find": "    system && !has_column\n",
-          "replace": "    !has_column\n"
+          "find": "if system && !present() { ScanField::Null }",
+          "replace": "if !system || !present() { ScanField::Null }"
         },
         "w19_c06_schema_source_rule": {
           "function": "rtdb_query_operators::runtime_schema::schema_step::source_rule",

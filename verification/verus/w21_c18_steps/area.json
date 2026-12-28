@@ -35,12 +35,14 @@
     "proof::literals_step::row_width": "rust/crates/query-operators/src/literals/literals_step.rs",
     "proof::literals_step::gather_cell": "rust/crates/query-operators/src/literals/literals_step.rs",
     "proof::literals_step::plan_gather": "rust/crates/query-operators/src/literals/literals_step.rs",
+    "proof::literals_step::gather_ready_step": "rust/crates/query-operators/src/literals/literals_step.rs",
     "proof::literals_step::gather_result": "rust/crates/query-operators/src/literals/literals_step.rs",
     "proof::literals_step::try_gather": "rust/crates/query-operators/src/literals/literals_step.rs",
     "proof::literals_step::probe_step": "rust/crates/query-operators/src/literals/literals_step.rs",
     "proof::literals_step::value_bytes": "rust/crates/query-operators/src/literals/literals_step.rs",
     "proof::literals_step::plus": "rust/crates/query-operators/src/literals/literals_step.rs",
     "proof::literals_step::scratch_bytes_step": "rust/crates/query-operators/src/literals/literals_step.rs",
+    "proof::literals_step::table_inventory_step": "rust/crates/query-operators/src/literals/literals_step.rs",
     "proof::literals_step::inventory": "rust/crates/query-operators/src/literals/literals_step.rs",
     "proof::literals_step::copy_bound": "rust/crates/query-operators/src/literals/literals_step.rs",
     "proof::literals_step::field_bytes": "rust/crates/query-operators/src/literals/literals_step.rs",
@@ -89,6 +91,40 @@
     "proof::literals_step::cell_type_step": "rust/crates/query-operators/src/literals/literals_step.rs"
   },
   "controls": {
+    "literal_skips_preparation": {
+      "defect": "A compatible layout bypasses expression preparation and hides its errors.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "find": "if compatible { prepare() } else { Ok(false) }",
+          "replace": "if compatible { Ok(true) } else { Ok(false) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "function": "gather_ready_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "literal_drops_zero_width_page": {
+      "defect": "A nonempty zero-column page loses its row count.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "find": "if rows == 0 { return Ok(None); }",
+          "replace": "if rows == 0 || width == 0 { return Ok(None); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "function": "table_inventory_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "values_gather_ignores_ragged_row": {
       "defect": "A ragged row reaches the copy step.",
       "mutate": [{"file":"rust/crates/query-operators/src/literals/literals_step.rs","find":"if !row_width(cells, width) { return false; }","replace":"if !row_width(cells, width) { return true; }"}],

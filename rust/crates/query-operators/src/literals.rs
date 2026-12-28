@@ -59,10 +59,10 @@ type PendingColumn<'a> = (Vec<Value>, Arc<MemoryReservation>, ColumnInput<Funded
 pub async fn materialize_columns(
     rows: &[Vec<Expr>], width: usize, execution: &ExpressionExecution,
 ) -> Result<Option<rtdb_columnar::ColumnBatch>> {
-    if rows.is_empty() { return Ok(None); }
-    let memory = execution.context.memory();
-    let size = || invalid(crate::errors::TABLE_SIZE, "Table column allocation overflow");
-    let _inventory = memory.reserve(literals_step::inventory(width, 0).ok_or_else(size)?)?;
+    let Some(bytes) = literals_step::table_inventory_step(rows.len(), width, || {
+        invalid(crate::errors::TABLE_SIZE, "Table column allocation overflow")
+    })? else { return Ok(None); };
+    let _inventory = execution.context.memory().reserve(bytes)?;
     let gathered = literals_step::probe_step(rows.len(), width, || {
         let attempt = materialize_bound_rows(rows, width, execution).map_err(|error| {
             let exhausted = error.is_memory_exhausted();
@@ -258,8 +258,8 @@ fn pack_cells(
 }
 
 fn materialize_bound_rows(rows: &[Vec<Expr>], width: usize, execution: &ExpressionExecution) -> Result<Option<rtdb_columnar::ColumnBatch>> {
-    if !compatible_rows(rows, width, execution)? { return Ok(None); }
-    if !prepared_rows(rows, execution)? { return Ok(None); }
+    let compatible = compatible_rows(rows, width, execution)?;
+    if !literals_step::gather_ready_step(compatible, || prepared_rows(rows, execution))? { return Ok(None); }
     let memory = execution.context.memory();
     let mut output = ColumnBatch::settled(Vec::new(), rows.len(), memory.reserve(256)?)?;
     for position in 0..width {

@@ -28,7 +28,7 @@
     "proof::schema_step::keeps_declared": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
     "proof::schema_step::declares": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
     "proof::schema_step::with_parameter": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
-    "proof::schema_step::scans_null": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+    "proof::schema_step::scan_field_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
     "proof::schema_step::node_shape": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
     "proof::schema_step::unary_rule": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
     "proof::schema_step::binary_rule": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
@@ -76,6 +76,23 @@
     "proof::schema_step::resolved_type": "rust/crates/query-operators/src/runtime_schema/schema_step.rs"
   },
   "controls": {
+    "schema_arrow_takes_execution_type": {
+      "defect": "Arrow output loses its declared field type.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "find": "if arrow { return ScanField::Declared; }",
+          "replace": "if arrow { return ScanField::Execution; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "function": "scan_field_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "dependent_scope_omits_input": {
       "defect": "A dependent query sees the parent of its own input at depth zero.",
       "mutate": [{"file":"rust/crates/query-operators/src/runtime_schema/schema_step.rs","find":"    scopes.push(input);\n    scopes","replace":"    scopes"}],
@@ -303,14 +320,14 @@
       "mutate": [
         {
           "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
-          "find": "    system && !has_column\n",
-          "replace": "    !has_column\n"
+          "find": "if system && !present() { ScanField::Null }",
+          "replace": "if !system || !present() { ScanField::Null }"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
-          "function": "scans_null",
+          "function": "scan_field_step",
           "category": "postcondition not satisfied"
         }
       ]

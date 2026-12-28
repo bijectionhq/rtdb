@@ -399,10 +399,33 @@ pub(super) fn with_parameter(bytes: usize, retained: usize) -> Option<usize> {
     if bytes > usize::MAX - more { None } else { Some(bytes + more) }
 }
 
-/// Whether a scan gives NULL for a field: a system table that does not have the column.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (system && !has_column)))]
-pub(super) fn scans_null(system: bool, has_column: bool) -> bool {
-    system && !has_column
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum ScanField { Declared, Null, Execution }
+
+/// Arrow output preserves every declared field.
+/// Only execution of a system scan consults the table for absent columns.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires !arrow && system ==> call_requires(present, ()),
+    ensures
+        out is Declared <==> arrow,
+        out is Null ==> !arrow && system && call_ensures(present, (), false),
+        out is Execution ==> !arrow && (!system || call_ensures(present, (), true)),
+))]
+pub(super) fn scan_field_step<F: FnOnce() -> bool>(arrow: bool, system: bool, present: F) -> ScanField {
+    if arrow { return ScanField::Declared; }
+    if system && !present() { ScanField::Null } else { ScanField::Execution }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn only_executed_system_fields_depend_on_column_presence() {
+    for system in [false, true] {
+        assert_eq!(scan_field_step(true, system, || panic!()), ScanField::Declared);
+    }
+    assert_eq!(scan_field_step(false, false, || panic!()), ScanField::Execution);
+    assert_eq!(scan_field_step(false, true, || true), ScanField::Execution);
+    assert_eq!(scan_field_step(false, true, || false), ScanField::Null);
 }
 
 /// The shape of a node with `inputs` inputs, or `None` for more than a physical node has.

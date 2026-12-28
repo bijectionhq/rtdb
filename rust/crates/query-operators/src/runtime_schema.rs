@@ -124,14 +124,6 @@ impl RuntimeSchema {
     pub fn schema(&self) -> &Schema { &self.schema }
 }
 
-fn runtime_scan_type(table: &rtdb_plan::TableBinding, field: &Field) -> L {
-    if schema_step::scans_null(table.source().is_system(), table.columns.contains_key(&field.name)) {
-        L::Null
-    } else {
-        rtdb_columnar::execution_type(&field.data_type)
-    }
-}
-
 fn field_type(field: &Field, data_type: L) -> Field { let mut field = field.clone(); field.data_type = data_type; field }
 fn relation_types(physical: &Arc<PhysicalNode>, emitter: &Emitter<'_>) -> Result<Arc<EmittedRelation>> {
     stacker::maybe_grow(256 * 1024, 2 * 1024 * 1024, || relation_types_at(physical, emitter))
@@ -315,9 +307,15 @@ fn literal_schema(declared: &Schema, pages: &[Vec<Vec<Expr>>], emitter: &Emitter
 }
 
 fn scan_schema(scan: &rtdb_plan::Scan, emitter: &Emitter<'_>) -> Result<Schema> {
-    let schema = Schema::new(scan.columns.iter().map(|field| match emitter.mode {
-        EmissionMode::ArrowFields => field.clone(),
-        EmissionMode::Execution => field_type(field, runtime_scan_type(&scan.table, field)),
+    use schema_step::ScanField;
+    let arrow = emitter.mode == EmissionMode::ArrowFields;
+    let system = scan.table.source().is_system();
+    let schema = Schema::new(scan.columns.iter().map(|field| {
+        match schema_step::scan_field_step(arrow, system, || scan.table.columns.contains_key(&field.name)) {
+            ScanField::Declared => field.clone(),
+            ScanField::Null => field_type(field, L::Null),
+            ScanField::Execution => field_type(field, rtdb_columnar::execution_type(&field.data_type)),
+        }
     }).collect())?;
     for filter in [&scan.valid_time, &scan.system_time] { check_temporal(filter, emitter)?; }
     for predicate in &scan.predicates { expression_type(predicate, &schema, emitter)?; }

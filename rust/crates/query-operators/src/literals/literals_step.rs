@@ -82,6 +82,27 @@ pub(crate) fn inventory(count: usize, payload: usize) -> Option<usize> {
     }
 }
 
+/// No rows means no page, even if the declared width would overflow.
+/// A nonempty zero-column page still needs the fixed reservation for its row count.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires rows > 0 && layout(width, 0) > usize::MAX ==> call_requires(overflow, ()),
+    ensures
+        match out {
+            Ok(None) => rows == 0,
+            Ok(Some(bytes)) => rows > 0 && bytes == layout(width, 0),
+            Err(error) => rows > 0 && layout(width, 0) > usize::MAX && call_ensures(overflow, (), error),
+        },
+))]
+pub(super) fn table_inventory_step<E, F: FnOnce() -> E>(
+    rows: usize, width: usize, overflow: F,
+) -> Result<Option<usize>, E> {
+    if rows == 0 { return Ok(None); }
+    match inventory(width, 0) {
+        Some(bytes) => Ok(Some(bytes)),
+        None => Err(overflow()),
+    }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out is Some <==> held + cell * 4 <= usize::MAX,
         out matches Some(bytes) ==> bytes == held + cell * 4,
@@ -338,6 +359,18 @@ pub(super) fn plan_gather(rows: usize, nulls: usize, payload: usize) -> Gather {
     }
 }
 
+/// Reject incompatible layouts before preparing any expressions.
+/// Preparation may still decline a page or refuse it with its original error.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires compatible ==> call_requires(prepare, ()),
+    ensures
+        !compatible ==> out == Ok::<bool, E>(false),
+        compatible ==> call_ensures(prepare, (), out),
+))]
+pub(super) fn gather_ready_step<E, F: FnOnce() -> Result<bool, E>>(compatible: bool, prepare: F) -> Result<bool, E> {
+    if compatible { prepare() } else { Ok(false) }
+}
+
 /// Only memory pressure permits retrying a failed gather column by column.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     match attempt {
@@ -424,6 +457,25 @@ pub(super) fn pending_step<T>(rows: usize, gathered: Option<usize>) -> (usize, C
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_empty_input_skips_inventory_and_live_widths_must_fit() {
+        let unused = || -> u8 { panic!() };
+        assert_eq!(table_inventory_step(0, usize::MAX, unused), Ok(None));
+        assert_eq!(table_inventory_step(3, 0, unused), Ok(Some(4096)));
+        assert_eq!(table_inventory_step(3, 2, unused), Ok(Some(4608)));
+        let last = (usize::MAX - 4096) / 256;
+        assert_eq!(table_inventory_step(1, last, unused), Ok(Some(last * 256 + 4096)));
+        assert_eq!(table_inventory_step(1, last + 1, || 7), Err(7));
+    }
+
+    #[test]
+    fn only_compatible_rows_reach_preparation_and_its_refusals_propagate() {
+        assert_eq!(gather_ready_step::<u8, _>(false, || panic!()), Ok(false));
+        for answer in [Ok(false), Ok(true), Err(7)] {
+            assert_eq!(gather_ready_step(true, || answer), answer);
+        }
+    }
 
     #[test]
     fn probes_skip_singletons_and_empty_widths_and_preserve_failures() {
