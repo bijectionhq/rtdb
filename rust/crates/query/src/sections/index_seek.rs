@@ -24,6 +24,7 @@ pub(crate) mod seek_step;
 mod seek_w35_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod window;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod written_value;
 use written_value::WrittenValue;
 

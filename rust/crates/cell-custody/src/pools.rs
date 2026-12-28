@@ -18,6 +18,7 @@ use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
 mod ended_nodes;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod give_up;
 mod leaving;
 mod served_watch;
