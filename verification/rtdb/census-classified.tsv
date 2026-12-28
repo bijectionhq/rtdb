@@ -10690,7 +10690,7 @@ rust/crates/domain/src/cell.rs	checked_end	shell	maps valid_coordinate to canoni
 rust/crates/domain/src/cell.rs	end_bound	shell	adds the original coordinate to the typed refusal returned by checked_end
 rust/crates/domain/src/cell.rs	new	shell	adds the original start to the typed refusal returned by checked
 rust/crates/domain/src/cell.rs	of	shell	one-placer checks that the place and the same iid reach both prefix checking and cell routing
-rust/crates/domain/src/cell.rs	of_row	shell	of gives the iid of a placed row; a home table has one cell
+rust/crates/domain/src/cell.rs	of_row	shell	Returns Home for the home placement class and otherwise maps the optional RowIids::of result to its cell.
 rust/crates/domain/src/cell.rs	try_from	shell	serde tuple adapter that maps an absent KeyHashRange from new to its decode error
 rust/crates/domain/src/cell_account.rs	parse	shell	operator-names checks the account grammar, unmodified text and ACCOUNT_ID refusal
 rust/crates/domain/src/cell_account.rs	try_from	shell	operator-names checks the entire account is handed to parse
@@ -10707,8 +10707,8 @@ rust/crates/domain/src/claim/reads.rs	record	shell	Holds the footprint lock and 
 rust/crates/domain/src/claim/reads.rs	record_database	shell	Replaces the locked footprint with the database-wide ClaimFootprint default.
 rust/crates/domain/src/claim/reads.rs	record_iids	shell	Passes the row count and table limit to reads_step::iid_read and records the selected table or standing rows.
 rust/crates/domain/src/claim/reads.rs	record_table	shell	Wraps the table in a single ClaimRegion and forwards its footprint to record.
-rust/crates/domain/src/end_order.rs	on_statement	shell	digests the statement and two values that may be absent, each as end_order_step states it
-rust/crates/domain/src/end_order.rs	recorded	shell	digests a tag and the bytes of the record
+rust/crates/domain/src/end_order.rs	on_statement	shell	Hashes the statement tag and bytes, then uses end_order_step::mark and payload for restore and quarantine in that order.
+rust/crates/domain/src/end_order.rs	recorded	shell	Hashes the record tag followed by the complete retained record.
 rust/crates/domain/src/lapse.rs	answering	shell	the verified deadline module decides
 rust/crates/domain/src/lapse.rs	arm	shell	the verified deadline module decides
 rust/crates/domain/src/lapse.rs	deadline_with_rate_margin	shell	the verified law of logkeeper-law decides
@@ -10745,9 +10745,9 @@ rust/crates/domain/src/pool.rs	fresh	shell	passes the clock, the deadline and th
 rust/crates/domain/src/pool.rs	newer_than	shell	compares the pool names and passes the versions to envelope_step::replaces
 rust/crates/domain/src/pool.rs	retain_fresh	shell	compares the pool names and stores what pool_w38_step::retention says; fresh judges the envelope that is held
 rust/crates/domain/src/pool.rs	valid	shell	passes the text rule of a pool name and the published figures to PoolName::accepts and envelope_step::envelope_usable
-rust/crates/domain/src/pool/need.rs	of	shell	reads and deserializes the optional refusal context
-rust/crates/domain/src/pool/need.rs	on	shell	serializes the refusal and applies the admitted context entry
-rust/crates/domain/src/pool/need.rs	without_database	shell	rebuilds the refusal from the projected public fields
+rust/crates/domain/src/pool/need.rs	of	shell	Passes the optional deserialization result for the pool need to pool_need_step::decoded.
+rust/crates/domain/src/pool/need.rs	on	shell	Passes the serialization result and context key to pool_need_step::context_entry and attaches any returned pair.
+rust/crates/domain/src/pool/need.rs	without_database	shell	Gives all four fields to pool_need_step::redacted and attaches its projection to the original refusal.
 rust/crates/domain/src/pool/roster.rs	births	shell	charter_serves admits and BirthPool::order sorts; collects the names
 rust/crates/domain/src/pool/roster.rs	chartered	shell	the live rows of the charter; for a BirthPool, pool_places and the row give the rank
 rust/crates/domain/src/pool/roster.rs	commissioned_of	shell	commissioned_stands decides for each name
@@ -10861,7 +10861,7 @@ rust/crates/domain/src/tenant.rs	admits	shell	from_member names the selector, an
 rust/crates/domain/src/tenant.rs	cell	shell	gives the Cell that the selector names
 rust/crates/domain/src/tenant.rs	contains_audience	shell	asks the set whether it holds the other one
 rust/crates/domain/src/tenant.rs	covers	shell	covers_rights decides for the ceiling of the same identity
-rust/crates/domain/src/tenant.rs	declared	shell	try_from and require_within decide; open callees: try_from (this file), require_within (this file)
+rust/crates/domain/src/tenant.rs	declared	shell	Builds the grants with try_from and passes the same audience to require_within before returning them.
 rust/crates/domain/src/tenant.rs	deserialize	shell	spells_key and hex_byte decide
 rust/crates/domain/src/tenant.rs	deserialize_present	shell	decodes the audience of a present field
 rust/crates/domain/src/tenant.rs	for_local	shell	makes the selector of the account and passes it to provision
