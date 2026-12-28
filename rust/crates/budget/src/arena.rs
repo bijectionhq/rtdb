@@ -239,8 +239,12 @@ impl Drop for FundedArena {
     }
 }
 
+/// Drops the `T` at `ptr`, whose type a [`DropEntry`] has erased.
+///
+/// # Safety
+/// `ptr` points to an aligned, initialized `T` that nothing else refers to, and no one uses or drops that value again.
 unsafe fn drop_in_place_erased<T>(ptr: *mut u8) {
-    // SAFETY: `ptr` points to an initialized `T` allocated in this arena.
+    // SAFETY: the caller's contract.
     unsafe { std::ptr::drop_in_place(ptr.cast::<T>()) };
 }
 
