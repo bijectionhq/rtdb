@@ -31,6 +31,8 @@
     "proof::series_query_w40_step::fits": "rust/crates/series/src/series_query/series_query_w40_step.rs",
     "proof::series_query_w40_step::distance": "rust/crates/series/src/series_query/series_query_w40_step.rs",
     "proof::series_query_w40_step::is_reading": "rust/crates/series/src/series_query/series_query_w40_step.rs",
+    "proof::series_query_w40_step::selects_support": "rust/crates/series/src/series_query/series_query_w40_step.rs",
+    "proof::series_query_w40_step::answers_every": "rust/crates/series/src/series_query/series_query_w40_step.rs",
     "proof::range_w40_step::shared_range": "rust/crates/typed-model/src/read/series/range/range_w40_step.rs",
     "proof::range_w40_step::is_last": "rust/crates/typed-model/src/read/series/range/range_w40_step.rs",
     "proof::series_w40_step::is_paged": "rust/crates/fold-persisted/src/catalog/pages/series/series_w40_step.rs",
@@ -275,6 +277,40 @@
         {
           "file": "rust/crates/series/src/series_query/series_query_w40_step.rs",
           "function": "is_reading",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40_c02_series_query_selects_support": {
+      "defect": "Admits a window beside the support.",
+      "mutate": [
+        {
+          "file": "rust/crates/series/src/series_query/series_query_w40_step.rs",
+          "find": "is_one_series(ids, places) && is_support(from, to, support)",
+          "replace": "is_one_series(ids, places)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/series/src/series_query/series_query_w40_step.rs",
+          "function": "selects_support",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40_c02_series_query_answers_every": {
+      "defect": "Admits more groups than the instants asked for.",
+      "mutate": [
+        {
+          "file": "rust/crates/series/src/series_query/series_query_w40_step.rs",
+          "find": "Some(asked) => groups == asked,",
+          "replace": "Some(asked) => groups >= asked,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/series/src/series_query/series_query_w40_step.rs",
+          "function": "answers_every",
           "category": "postcondition not satisfied"
         }
       ]

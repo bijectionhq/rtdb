@@ -36498,10 +36498,8 @@ rust/crates/series/src/instant.rs	covers	shell	passes the extent to instant_step
 rust/crates/series/src/instant.rs	deciding	shell	finds the last edit at the address whose extent covers the instant
 rust/crates/series/src/instant.rs	displaces_other_label	shell	looks for a staged sample of another label in the extent of the edit
 rust/crates/series/src/instant.rs	extent	shell	reads the bounds of one edit variant; masks::extent decides those of a span
-rust/crates/series/src/instant.rs	forget	shell	carries out what edit_keeps decides
 rust/crates/series/src/instant.rs	forget_key	shell	clears the key and turns a put into the removal of its instant
 rust/crates/series/src/instant.rs	forget_sample	shell	sets the extent that instant_step::kept_extent gives and clears the key
-rust/crates/series/src/instant.rs	into_row	shell	copies a sample into a row; instant_step::next_instant gives the end of its instant
 rust/crates/series/src/instant.rs	lost_key	shell	passes the marks of the edit to instant_step::key_is_lost
 rust/crates/series/src/instant.rs	masks	shell	passes the interval to masks::masked
 rust/crates/series/src/instant.rs	names_no_series	shell	compares the series with the erased one
@@ -36513,6 +36511,14 @@ rust/crates/series/src/instant.rs	push_with	shell	replaces the staged samples in
 rust/crates/series/src/instant.rs	units	shell	reads the units of a put
 rust/crates/series/src/instant.rs	unmasked	shell	iterates over the samples that masks::judge shows
 rust/crates/series/src/instant.rs	valid	shell	asks has_key about the names and the step or admits_put about the operation
+rust/crates/series/src/lib.rs	exact_sum	shell	renames each kind of an exact total to the kind that shown_sum::fresh judges, a double by its bits
+rust/crates/series/src/lib.rs	fresh_sum	shell	renders the verdict of shown_sum::fresh over the projected total as a value
+rust/crates/series/src/pending.rs	admit	shell	checked_add_bytes counts the bytes before the parent admits them; keeps the count once it has
+rust/crates/series/src/pending.rs	ceiling	shell	passes the call on to the parent account
+rust/crates/series/src/pending.rs	charged	shell	passes the call on to the parent account
+rust/crates/series/src/pending.rs	drop	shell	workspace_step::should_drop_release decides; returns to the parent what an unfinished operation still holds
+rust/crates/series/src/pending.rs	headroom	shell	passes the call on to the parent account
+rust/crates/series/src/pending.rs	release	shell	meter::part gives the bytes that the operation holds; subtracts them and returns them to the parent
 rust/crates/changes/src/interest.rs	admits_place	shell	asks filter::places::takes for one place
 rust/crates/changes/src/interest.rs	check	shell	looks up each named column
 rust/crates/changes/src/interest.rs	check_projection	shell	calls the checks of its parts; interest_step::narrows_series judges a series
@@ -37008,16 +37014,12 @@ rust/crates/typed-model/src/read/primary.rs	primary_cursor	shell	thin primary-re
 rust/crates/typed-model/src/read/primary.rs	primary_order	shell	thin primary-read shell delegating pure window/filter/cursor/release decisions to verified primary_step
 rust/crates/typed-model/src/read/primary.rs	primary_position	shell	thin primary-read shell delegating pure window/filter/cursor/release decisions to verified primary_step
 rust/crates/typed-model/src/read/series.rs	address	shell	Run the valid-time probes and commit each completed stream.
-rust/crates/typed-model/src/read/series.rs	admit	shell	passes an admission on to the parent and counts it
 rust/crates/typed-model/src/read/series.rs	apply	shell	Mirror resolved samples in the range index and delegate unmasked seeks to the overlay
 rust/crates/typed-model/src/read/series.rs	begin	shell	Initialize the page witness domain, direction and verified turn from the selection.
 rust/crates/typed-model/src/read/series.rs	boundary	shell	Charge the first boundary at an address and append the selected instant.
 rust/crates/typed-model/src/read/series.rs	candidate	shell	Adapt addresses and seek the strict gap computed by step before the staged start
-rust/crates/typed-model/src/read/series.rs	ceiling	shell	passes the call on to the parent account
-rust/crates/typed-model/src/read/series.rs	charged	shell	passes the call on to the parent account
 rust/crates/typed-model/src/read/series.rs	cursor_error	shell	Adapt addresses and seek the strict gap computed by step before the staged start
 rust/crates/typed-model/src/read/series.rs	depends	shell	joins the neighbours that window::around finds with the rules window::dependency and window::touches
-rust/crates/typed-model/src/read/series.rs	drop	shell	returns to the parent what an unfinished operation still holds
 rust/crates/typed-model/src/read/series.rs	exact_source	shell	Keep a lower-bound source only at the requested reduction address.
 rust/crates/typed-model/src/read/series.rs	finish_fold	shell	Finish the accumulator, release scratch and commit the reduction witness.
 rust/crates/typed-model/src/read/series.rs	first_id	shell	Resolve the first key from the prefix or selected ids.
@@ -37027,7 +37029,6 @@ rust/crates/typed-model/src/read/series.rs	fold_sample	shell	Account for a visib
 rust/crates/typed-model/src/read/series.rs	framed	shell	reads the reduction and the window of a query over frames
 rust/crates/typed-model/src/read/series.rs	from_timeline	shell	Mirror resolved samples in the range index and delegate unmasked seeks to the overlay
 rust/crates/typed-model/src/read/series.rs	hash_point	shell	Hash the named value with its origin and restore the row before delivery.
-rust/crates/typed-model/src/read/series.rs	headroom	shell	passes the call on to the parent account
 rust/crates/typed-model/src/read/series.rs	holds_at	shell	Read window boundaries and staged masks for series_step dependency decisions
 rust/crates/typed-model/src/read/series.rs	index	shell	Mirror resolved samples in the range index and delegate unmasked seeks to the overlay
 rust/crates/typed-model/src/read/series.rs	intersects	shell	Read window boundaries and staged masks for series_step dependency decisions
@@ -37045,7 +37046,6 @@ rust/crates/typed-model/src/read/series.rs	push_evidence	shell	puts a sample in 
 rust/crates/typed-model/src/read/series.rs	range_evidence	shell	Commit indexed evidence and consult covered, or start a streaming range witness.
 rust/crates/typed-model/src/read/series.rs	reduce	shell	Apply the checked fold probes through a replay index or the shared sample walk.
 rust/crates/typed-model/src/read/series.rs	reference	shell	answers that a resident sample has no content name
-rust/crates/typed-model/src/read/series.rs	release	shell	passes a release on to the parent and counts it
 rust/crates/typed-model/src/read/series.rs	resident	shell	runs a scan without asynchronous input to its end and refuses one that waits
 rust/crates/typed-model/src/read/series.rs	resume	shell	Apply seek_cursor and pages::from_cursor to the appropriate end of the probe.
 rust/crates/typed-model/src/read/series.rs	retain	shell	Mirror resolved samples in the range index and delegate unmasked seeks to the overlay
@@ -37232,14 +37232,15 @@ rust/crates/series/src/series_frames.rs	new	shell	delegates cardinality, column 
 rust/crates/series/src/series_frames.rs	number	shell	looks the column up; series_frames_step::present drops a NaN
 rust/crates/series/src/series_frames.rs	push	shell	follows decides the order; charges the frame before it emits the one before, and releases both on a failed emit
 rust/crates/series/src/series_frames.rs	release	shell	returns the held frame charge to Admission if present
-rust/crates/series/src/series_query.rs	admits	shell	follows decides the order of the groups; admits_cells judges the cells of each
 rust/crates/series/src/series_query.rs	admits_cells	shell	ends_inside and fits decide the cells of a pane; admits_reading those of a reading
+rust/crates/series/src/series_query.rs	admits_groups	shell	answers_every decides the count of the groups and follows their order; passes the cells of each to admits_cells
 rust/crates/series/src/series_query.rs	admits_reading	shell	is_reading decides; projects the four cells
 rust/crates/series/src/series_query.rs	begin	shell	charges the memory of a fold and assembles it
-rust/crates/series/src/series_query.rs	check	shell	matches the one shape and predicate that a reduction takes and names both refusals
+rust/crates/series/src/series_query.rs	check_selection	shell	selects_support decides over the ids, places and window of a selection; refuses one without complete ids
 rust/crates/series/src/series_query.rs	fields	shell	passes the fields of one record to its fold
 rust/crates/series/src/series_query.rs	finish	shell	ends the walk and the fold and releases their memory
 rust/crates/series/src/series_query.rs	held	shell	projects a value to what a reduction asks of it
+rust/crates/series/src/series_query.rs	invalid_predicate	shell	wraps the wording as the fixed invalid predicate anomaly
 rust/crates/series/src/series_query.rs	panes	shell	cuts the edges into panes and rolls them
 rust/crates/series/src/series_query.rs	prior_lo	shell	subtracts the frame span from the start, down to the first instant
 rust/crates/series/src/series_query.rs	push	shell	decodes one record into samples and gives them to the walk or the fold

@@ -1,6 +1,6 @@
 //! Rollback-safe admission guard for a single series operation.
 
-use rtdb_budget::admission::Admission;
+use rtdb_budget::{admission::Admission, workspace::{checked_add_bytes, meter, workspace_step}};
 use rtdb_value::error::Result;
 
 /// Track only this operation's admissions, even when the parent account is shared.
@@ -17,14 +17,15 @@ impl<'a, A: Admission> Pending<'a, A> {
 
 impl<A: Admission> Admission for Pending<'_, A> {
     fn admit(&mut self, bytes: u64) -> Result<()> {
+        let held = checked_add_bytes(self.held, bytes)?;
         self.parent.admit(bytes)?;
-        self.held += bytes;
+        self.held = held;
         Ok(())
     }
     fn charged(&self) -> u64 { self.parent.charged() }
     /// Returns at most what this operation holds, so the parent never gives back another operation's bytes.
     fn release(&mut self, bytes: u64) {
-        let released = self.held.min(bytes);
+        let released = meter::part(bytes, self.held);
         self.held -= released;
         self.parent.release(released);
     }
@@ -33,7 +34,7 @@ impl<A: Admission> Admission for Pending<'_, A> {
 }
 
 impl<A: Admission> Drop for Pending<'_, A> {
-    fn drop(&mut self) { if self.held != 0 { self.parent.release(self.held); } }
+    fn drop(&mut self) { if workspace_step::should_drop_release(self.held) { self.parent.release(self.held); } }
 }
 
 #[cfg(test)]
@@ -52,5 +53,15 @@ mod tests {
         operation.charge(3).unwrap();
         drop(operation);
         assert_eq!(account.charged(), 17);
+    }
+
+    #[test]
+    fn a_charge_that_no_word_counts_refuses_before_the_account_holds_it() {
+        let mut account = Workspace::unlimited();
+        let mut operation = Pending::new(&mut account);
+        operation.charge(u64::MAX).unwrap();
+        operation.parent.release(u64::MAX);
+        assert!(operation.charge(1).is_err());
+        assert_eq!(operation.charged(), 0);
     }
 }

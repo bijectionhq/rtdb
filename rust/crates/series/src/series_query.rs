@@ -100,17 +100,18 @@ impl Reduction {
         let Some(ids_len) = complete_ascending_ids
             else { return Err(invalid_predicate("A series fold takes one complete ascending range")); };
         let support = self.support()?;
-        if !series_query_w40_step::is_one_series(ids_len, closed_partitions)
-            || !matches!(overlap, Some((from, to)) if series_query_w40_step::is_support(from, to, support))
-        {
+        if !series_query_w40_step::selects_support(ids_len, closed_partitions, overlap, support) {
             return Err(invalid_predicate("Select one place and series over the operator's complete support"));
         }
         Ok(support)
     }
 
     pub fn admits_groups<'a>(&self, groups: impl ExactSizeIterator<Item = (&'a [Value], &'a [Value])>) -> bool {
-        if self.support().is_err() { return false; }
-        if let Operator::Resample { instants, .. } = &self.operator && instants.len() != groups.len() { return false; }
+        let asked = match &self.operator {
+            Operator::Resample { instants, .. } => Some(instants.len()),
+            Operator::Buckets { .. } => None,
+        };
+        if self.support().is_err() || !series_query_w40_step::answers_every(asked, groups.len()) { return false; }
         let mut last = None;
         groups.enumerate().all(|(index, (key, measures))| match key {
             [Value::Timestamp(at)] =>

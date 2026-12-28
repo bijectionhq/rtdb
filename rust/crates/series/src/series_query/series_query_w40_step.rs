@@ -92,6 +92,29 @@ pub(super) fn is_support(from: i64, to: Option<i64>, support: (i64, i64)) -> boo
     from == support.0 && match to { Some(end) => end == support.1, None => false }
 }
 
+/// Whether a selection of `ids` series at `places` places over `window` is all that a reduction with this support reads.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (ids == 1 && places == Some(1)
+        && (window matches Some(window) && window.0 == support.0 && window.1 == Some(support.1))),
+))]
+pub(super) fn selects_support(
+    ids: usize, places: Option<usize>, window: Option<(i64, Option<i64>)>, support: (i64, i64),
+) -> bool {
+    match window {
+        Some((from, to)) => is_one_series(ids, places) && is_support(from, to, support),
+        None => false,
+    }
+}
+
+/// Whether `groups` groups answer each of the `asked` instants. Buckets ask for none, because an empty pane has no group.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> (asked matches Some(asked) && groups != asked)))]
+pub(super) fn answers_every(asked: Option<usize>, groups: usize) -> bool {
+    match asked {
+        Some(asked) => groups == asked,
+        None => true,
+    }
+}
+
 /// Whether a group at `at` comes strictly after the one before it.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> (last matches Some(last) && at <= last)))]
 pub(super) fn follows(last: Option<i64>, at: i64) -> bool {
