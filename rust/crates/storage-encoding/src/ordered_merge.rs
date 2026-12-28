@@ -2,4 +2,4 @@
 pub mod keyset;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod page;
-pub(crate) mod position;
+pub mod position;

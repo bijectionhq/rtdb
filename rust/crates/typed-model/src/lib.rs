@@ -27,7 +27,6 @@ mod expiry;
 use rtdb_domain::liveness;
 pub mod filter;
 pub mod maintained;
-mod ordered_merge;
 pub mod owner_counter;
 pub mod planning;
 pub mod query;

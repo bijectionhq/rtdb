@@ -49,7 +49,7 @@ pub open spec fn between<V>(keys: Keys<V>, a: Seq<V>, b: Seq<V>) -> Ordering {
     by_length(settled(beside(keys, a, b), shorter(a.len() as int, b.len() as int)), a.len() as int, b.len() as int)
 }
 
-pub(crate) open spec fn comes_first<V>(keys: Keys<V>, a: Seq<V>, b: Seq<V>) -> bool { between(keys, a, b) == Ordering::Less }
+pub open spec fn comes_first<V>(keys: Keys<V>, a: Seq<V>, b: Seq<V>) -> bool { between(keys, a, b) == Ordering::Less }
 
 /// What differs early differs in the end.
 proof fn an_early_difference_stays<V>(keys: Keys<V>, a: Seq<V>, b: Seq<V>, at: int)
@@ -70,7 +70,7 @@ proof fn alike_steps_settle_alike(one: Steps, other: Steps, len: int)
     }
 }
 
-pub(crate) proof fn a_mirrored_position<V>(keys: Keys<V>, a: Seq<V>, b: Seq<V>)
+pub proof fn a_mirrored_position<V>(keys: Keys<V>, a: Seq<V>, b: Seq<V>)
     requires lawful(keys.ord),
     ensures between(keys, a, b) == reversed(between(keys, b, a)),
 {
@@ -78,7 +78,7 @@ pub(crate) proof fn a_mirrored_position<V>(keys: Keys<V>, a: Seq<V>, b: Seq<V>)
 }
 
 /// `a >= b >= c`, and `a` ties with `c` only where all three tie.
-pub(crate) proof fn a_chained_position<V>(keys: Keys<V>, a: Seq<V>, b: Seq<V>, c: Seq<V>)
+pub proof fn a_chained_position<V>(keys: Keys<V>, a: Seq<V>, b: Seq<V>, c: Seq<V>)
     requires lawful(keys.ord), between(keys, a, b) != Ordering::Less, between(keys, b, c) != Ordering::Less,
     ensures
         between(keys, a, c) != Ordering::Less,
@@ -102,7 +102,7 @@ pub(crate) proof fn a_chained_position<V>(keys: Keys<V>, a: Seq<V>, b: Seq<V>, c
 
 // LAW KEYSET-ORDER-1. Positions have one order, whatever their lengths and the directions of the keys: no two come before
 // each other, and what comes before a position comes before everything that does not. `page_merge::orders` asks for this.
-pub(crate) proof fn positions_are_ordered<V>(keys: Keys<V>)
+pub proof fn positions_are_ordered<V>(keys: Keys<V>)
     requires lawful(keys.ord),
     ensures
         forall|a: Seq<V>, b: Seq<V>| #[trigger] comes_first(keys, a, b) ==> !comes_first(keys, b, a),
@@ -130,7 +130,7 @@ pub(crate) proof fn positions_are_ordered<V>(keys: Keys<V>)
     ensures forall|steps: Steps| #[trigger] answers(step, shorter(left as int, right as int), steps) ==>
         out == by_length(settled(steps, shorter(left as int, right as int)), left as int, right as int),
 ))]
-pub(crate) fn compare<F: Fn(usize) -> (Ordering, bool)>(left: usize, right: usize, step: F) -> Ordering {
+pub fn compare<F: Fn(usize) -> (Ordering, bool)>(left: usize, right: usize, step: F) -> Ordering {
     let both = if left < right { left } else { right };
     let said = settle(both, step);
     match said {

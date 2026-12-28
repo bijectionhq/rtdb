@@ -12,28 +12,28 @@
     "keyset"
   ],
   "required_functions": {
-    "proof::keyset::an_early_difference_stays": "rust/crates/typed-model/src/ordered_merge/keyset.rs",
-    "proof::keyset::a_mirrored_position": "rust/crates/typed-model/src/ordered_merge/keyset.rs",
-    "proof::keyset::a_chained_position": "rust/crates/typed-model/src/ordered_merge/keyset.rs",
-    "proof::keyset::positions_are_ordered": "rust/crates/typed-model/src/ordered_merge/keyset.rs",
-    "proof::keyset::compare": "rust/crates/typed-model/src/ordered_merge/keyset.rs",
-    "proof::keyset::alike_steps_settle_alike": "rust/crates/typed-model/src/ordered_merge/keyset.rs",
-    "proof::keyset::componentwise": "rust/crates/typed-model/src/ordered_merge/keyset.rs",
-    "proof::keyset::absent_last": "rust/crates/typed-model/src/ordered_merge/keyset.rs"
+    "proof::keyset::an_early_difference_stays": "rust/crates/storage-encoding/src/ordered_merge/keyset.rs",
+    "proof::keyset::a_mirrored_position": "rust/crates/storage-encoding/src/ordered_merge/keyset.rs",
+    "proof::keyset::a_chained_position": "rust/crates/storage-encoding/src/ordered_merge/keyset.rs",
+    "proof::keyset::positions_are_ordered": "rust/crates/storage-encoding/src/ordered_merge/keyset.rs",
+    "proof::keyset::compare": "rust/crates/storage-encoding/src/ordered_merge/keyset.rs",
+    "proof::keyset::alike_steps_settle_alike": "rust/crates/storage-encoding/src/ordered_merge/keyset.rs",
+    "proof::keyset::componentwise": "rust/crates/storage-encoding/src/ordered_merge/keyset.rs",
+    "proof::keyset::absent_last": "rust/crates/storage-encoding/src/ordered_merge/keyset.rs"
   },
   "controls": {
     "two_lists_of_keys_never_differ": {
       "defect": "Two lists of keys count as equal, whatever they hold.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/ordered_merge/keyset.rs",
+          "file": "rust/crates/storage-encoding/src/ordered_merge/keyset.rs",
           "find": "    out\n}",
           "replace": "    { let _ = out; Ordering::Equal }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/ordered_merge/keyset.rs",
+          "file": "rust/crates/storage-encoding/src/ordered_merge/keyset.rs",
           "function": "componentwise",
           "category": "postcondition not satisfied"
         }
@@ -43,14 +43,14 @@
       "defect": "A position ties with a longer one that begins with it, so a page can stop between them and tell one of them twice.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/ordered_merge/keyset.rs",
+          "file": "rust/crates/storage-encoding/src/ordered_merge/keyset.rs",
           "find": "            } else if left == right {\n                Ordering::Equal\n            } else {\n                Ordering::Greater\n            }",
           "replace": "            } else {\n                Ordering::Equal\n            }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/ordered_merge/keyset.rs",
+          "file": "rust/crates/storage-encoding/src/ordered_merge/keyset.rs",
           "function": "compare",
           "category": "postcondition not satisfied"
         }
@@ -60,14 +60,14 @@
       "defect": "Of two positions that tie as far as both go, the longer comes first.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/ordered_merge/keyset.rs",
+          "file": "rust/crates/storage-encoding/src/ordered_merge/keyset.rs",
           "find": "            if left < right {\n                Ordering::Less\n            } else if left == right",
           "replace": "            if left < right {\n                Ordering::Greater\n            } else if left == right"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/ordered_merge/keyset.rs",
+          "file": "rust/crates/storage-encoding/src/ordered_merge/keyset.rs",
           "function": "compare",
           "category": "postcondition not satisfied"
         }
@@ -77,14 +77,14 @@
       "defect": "A value that is there ties with one that is absent, so a page loses its place among the nulls.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/ordered_merge/keyset.rs",
+          "file": "rust/crates/storage-encoding/src/ordered_merge/keyset.rs",
           "find": "(false, true) => Ordering::Less,",
           "replace": "(false, true) => Ordering::Equal,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/ordered_merge/keyset.rs",
+          "file": "rust/crates/storage-encoding/src/ordered_merge/keyset.rs",
           "function": "absent_last",
           "category": "postcondition not satisfied"
         }

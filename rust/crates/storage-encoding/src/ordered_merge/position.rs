@@ -18,7 +18,7 @@ use vstd::prelude::*;
 
 /// What a position carries after its values and its id.
 #[cfg_attr(not(typed_area), derive(Clone, Copy, Debug, PartialEq, Eq))]
-pub(crate) enum Ties {
+pub enum Ties {
     /// Nothing: the id names one row.
     Row,
     /// The place.
@@ -29,7 +29,7 @@ pub(crate) enum Ties {
 
 #[cfg(all(verus_keep_ghost, typed_area))]
 verus! {
-pub(crate) open spec fn width(ties: Ties) -> nat {
+pub open spec fn width(ties: Ties) -> nat {
     match ties {
         Ties::Row => 0,
         Ties::Place => 1,
@@ -38,13 +38,13 @@ pub(crate) open spec fn width(ties: Ties) -> nat {
 }
 
 /// What a read keeps that spans places, or that meets several valid slices of a row.
-pub(crate) open spec fn kept(places: bool, starts: bool) -> Ties {
+pub open spec fn kept(places: bool, starts: bool) -> Ties {
     if starts { Ties::PlaceAndStart } else if places { Ties::Place } else { Ties::Row }
 }
 
 /// What a position of `len` values holds after its first `values`, where `place` and `start` say what kind the next two
 /// have. No other length is a position.
-pub(crate) open spec fn read_back(len: int, values: int, place: bool, start: bool) -> Option<Ties> {
+pub open spec fn read_back(len: int, values: int, place: bool, start: bool) -> Option<Ties> {
     if len == values {
         Some(Ties::Row)
     } else if len == values + 1 && place {
@@ -71,7 +71,7 @@ pub open spec fn answers<F: Fn(usize) -> (Ordering, bool)>(step: F, len: int, st
     forall|i: usize, said: (Ordering, bool)| i < len && #[trigger] step.ensures((i,), said) ==> said == steps(i as int)
 }
 
-pub(crate) proof fn a_difference_stays(steps: Steps, at: int, len: int)
+pub proof fn a_difference_stays(steps: Steps, at: int, len: int)
     requires 0 <= at <= len, settled(steps, at) != Ordering::Equal,
     ensures settled(steps, len) == settled(steps, at),
     decreases len - at,
@@ -80,7 +80,7 @@ pub(crate) proof fn a_difference_stays(steps: Steps, at: int, len: int)
 }
 
 /// The order of one value: mirrored, and transitive with its ties.
-pub(crate) open spec fn lawful<V>(ord: spec_fn(V, V) -> Ordering) -> bool {
+pub open spec fn lawful<V>(ord: spec_fn(V, V) -> Ordering) -> bool {
     &&& forall|a: V, b: V| #[trigger] ord(a, b) == reversed(ord(b, a))
     &&& forall|a: V, b: V, c: V| #[trigger] ord(a, b) != Ordering::Greater && #[trigger] ord(b, c) != Ordering::Greater ==>
         ord(a, c) != Ordering::Greater
@@ -96,7 +96,7 @@ pub struct Keys<V> {
 }
 
 /// A row: its values with the id, its place and its valid start.
-pub(crate) struct Point<V> {
+pub struct Point<V> {
     pub values: Seq<V>,
     pub place: Seq<u8>,
     pub start: i64,
@@ -107,7 +107,7 @@ pub open spec fn beside<V>(keys: Keys<V>, a: Seq<V>, b: Seq<V>) -> Steps {
 }
 
 /// Whether `row` comes after the position of `at`, which carries `ties`.
-pub(crate) open spec fn follows<V>(keys: Keys<V>, ties: Ties, row: Point<V>, at: Point<V>) -> bool {
+pub open spec fn follows<V>(keys: Keys<V>, ties: Ties, row: Point<V>, at: Point<V>) -> bool {
     comes_after(
         settled(beside(keys, row.values, at.values), keys.len),
         (row.place, if ties is Row { None } else { Some(at.place) }),
@@ -115,7 +115,7 @@ pub(crate) open spec fn follows<V>(keys: Keys<V>, ties: Ties, row: Point<V>, at:
     )
 }
 
-pub(crate) proof fn a_mirrored_comparison<V>(keys: Keys<V>, a: Seq<V>, b: Seq<V>, len: int)
+pub proof fn a_mirrored_comparison<V>(keys: Keys<V>, a: Seq<V>, b: Seq<V>, len: int)
     requires lawful(keys.ord),
     ensures settled(beside(keys, a, b), len) == reversed(settled(beside(keys, b, a), len)),
     decreases len,
@@ -126,7 +126,7 @@ pub(crate) proof fn a_mirrored_comparison<V>(keys: Keys<V>, a: Seq<V>, b: Seq<V>
     }
 }
 
-pub(crate) proof fn a_chained_comparison<V>(keys: Keys<V>, a: Seq<V>, b: Seq<V>, c: Seq<V>, len: int)
+pub proof fn a_chained_comparison<V>(keys: Keys<V>, a: Seq<V>, b: Seq<V>, c: Seq<V>, len: int)
     requires
         lawful(keys.ord),
         settled(beside(keys, a, b), len) != Ordering::Less,
@@ -179,7 +179,7 @@ proof fn a_row_follows_every_earlier_one<V>(keys: Keys<V>, ties: Ties, rows: Seq
 
 // LAW READ-PAGE-11-KEYSET. In a sorted answer the rows that follow the position of a row are the rows after it. So the page
 // that starts there neither skips nor repeats a row, for any directions of the keys.
-pub(crate) proof fn consecutive_pages_meet<V>(keys: Keys<V>, ties: Ties, rows: Seq<Point<V>>, last: int)
+pub proof fn consecutive_pages_meet<V>(keys: Keys<V>, ties: Ties, rows: Seq<Point<V>>, last: int)
     requires
         lawful(keys.ord),
         forall|i: int| 0 < i < rows.len() ==> follows(keys, ties, #[trigger] rows[i], rows[i - 1]),
@@ -196,17 +196,17 @@ pub(crate) proof fn consecutive_pages_meet<V>(keys: Keys<V>, ties: Ties, rows: S
     }
 }
 
-pub(crate) open spec fn bytes_order(a: Seq<u8>, b: Seq<u8>) -> Ordering {
+pub open spec fn bytes_order(a: Seq<u8>, b: Seq<u8>) -> Ordering {
     if a == b { Ordering::Equal } else if lex::before(a, b) { Ordering::Less } else { Ordering::Greater }
 }
 
-pub(crate) open spec fn start_order(a: i64, b: i64) -> Ordering {
+pub open spec fn start_order(a: i64, b: i64) -> Ordering {
     if a == b { Ordering::Equal } else if a < b { Ordering::Less } else { Ordering::Greater }
 }
 
 // LAW READ-PAGE-12-ONE-ORDER. A sort compares the place and the start as two more ascending values, and it puts a row after a
 // position exactly where the continuation admits the row.
-pub(crate) proof fn a_sort_and_a_continuation_agree(values: Ordering, place: (Seq<u8>, Seq<u8>), start: (i64, i64))
+pub proof fn a_sort_and_a_continuation_agree(values: Ordering, place: (Seq<u8>, Seq<u8>), start: (i64, i64))
     ensures ({
         let placed = refined(values, bytes_order(place.0, place.1), false);
         let started = refined(placed, start_order(start.0, start.1), false);
@@ -219,7 +219,7 @@ pub(crate) proof fn a_sort_and_a_continuation_agree(values: Ordering, place: (Se
 }
 
 /// A position reads back what its writer kept.
-pub(crate) proof fn a_written_position_reads_back(values: nat, places: bool, starts: bool)
+pub proof fn a_written_position_reads_back(values: nat, places: bool, starts: bool)
     ensures ({
         let ties = kept(places, starts);
         read_back((values + width(ties)) as int, values as int, !(ties is Row), ties is PlaceAndStart) == Some(ties)
@@ -273,7 +273,7 @@ impl Ties {
     requires forall|i: usize| i < len ==> #[trigger] step.requires((i,)),
     ensures forall|steps: Steps| #[trigger] answers(step, len as int, steps) ==> out == settled(steps, len as int),
 ))]
-pub(crate) fn settle<F: Fn(usize) -> (Ordering, bool)>(len: usize, step: F) -> Ordering {
+pub fn settle<F: Fn(usize) -> (Ordering, bool)>(len: usize, step: F) -> Ordering {
     let mut at: usize = 0;
     #[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(
         invariant

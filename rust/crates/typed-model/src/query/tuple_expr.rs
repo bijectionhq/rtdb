@@ -1,7 +1,7 @@
 //! Equality, grouping and presentation order of admitted table values.
 
 use rtdb_schema::model::Value;
-use crate::ordered_merge::keyset::componentwise;
+use rtdb_storage_encoding::ordered_merge::keyset::componentwise;
 
 mod alike;
 pub mod group_key;

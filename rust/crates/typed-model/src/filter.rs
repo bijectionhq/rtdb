@@ -16,7 +16,7 @@ use rtdb_storage_encoding::row_key::row_key;
 use rtdb_value::timestamp::Timestamp;
 use rtdb_scalar::truth::Relation;
 
-use super::ordered_merge::{keyset, page, position::{Ties, settle}};
+use rtdb_storage_encoding::ordered_merge::{keyset, page, position::{Ties, settle}};
 use rtdb_schema::model::{ColumnType, Row, TableDef, TableName, ValidTime, Value};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

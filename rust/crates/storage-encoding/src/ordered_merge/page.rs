@@ -33,7 +33,7 @@ pub open spec fn comes_after(values: Ordering, place: (Seq<u8>, Option<Seq<u8>>)
 
 /// Extends the comparison of two positions by their next value. The first difference decides.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == refined(settled, next, descending)))]
-pub(crate) fn refine(settled: Ordering, next: Ordering, descending: bool) -> Ordering {
+pub fn refine(settled: Ordering, next: Ordering, descending: bool) -> Ordering {
     match settled {
         Ordering::Equal => if descending {
             match next {
@@ -54,7 +54,7 @@ pub(crate) fn refine(settled: Ordering, next: Ordering, descending: bool) -> Ord
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == comes_after(values, (place.0@, match place.1 { Some(at) => Some(at@), None => None }), start),
 ))]
-pub(crate) fn row_follows(values: Ordering, place: (&[u8], Option<&[u8]>), start: (i64, Option<i64>)) -> bool {
+pub fn row_follows(values: Ordering, place: (&[u8], Option<&[u8]>), start: (i64, Option<i64>)) -> bool {
     match values {
         Ordering::Greater => true,
         Ordering::Less => false,

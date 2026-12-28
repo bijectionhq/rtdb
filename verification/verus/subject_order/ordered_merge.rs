@@ -2,9 +2,9 @@
 
 #[path = "../../../rust/crates/query/src/sections/ordered_merge/selection.rs"]
 pub mod selection;
-#[path = "../../../rust/crates/typed-model/src/ordered_merge/page.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/ordered_merge/page.rs"]
 pub mod page;
-#[path = "../../../rust/crates/typed-model/src/ordered_merge/position.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/ordered_merge/position.rs"]
 pub mod position;
-#[path = "../../../rust/crates/typed-model/src/ordered_merge/keyset.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/ordered_merge/keyset.rs"]
 pub mod keyset;

@@ -13080,3 +13080,6 @@ Verify directory create and restart, independent wall and monotonic clock overri
 
 - `refactor(index): move total_rule out of typed-model` (unverified — implementation-only session):
   `cargo test --locked -p rtdb-index -p rtdb-typed-model` and Verus area `total_rule`.
+
+- `refactor(storage-encoding): move ordered_merge out of typed-model` (unverified — implementation-only session):
+  `cargo test --locked -p rtdb-storage-encoding -p rtdb-typed-model` and Verus areas `keyset_order` and `ordered_selection`, plus `every_value_order`, `filter_meaning`, `filter_needs`, `filter_shape`, `id_bounds`, `interest_keys`, `interval_tree`, `join_key`, `subject_order`.

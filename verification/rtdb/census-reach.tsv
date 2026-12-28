@@ -373,7 +373,7 @@ rust/crates/typed-model/src/lib.rs	rust/crates/typed-model	kernel	reachable	type
 rust/crates/typed-engine/src/operators/maintained	rust/crates/typed-engine	kernel	reachable	typed reads and submits	8	11974	10439	97	286	adapter-services data service
 rust/crates/schema/src/model	rust/crates/typed-model	kernel	reachable	typed reads and submits	1	1040	778	100	0	adapter-services data service
 rust/crates/typed-model/src/operators/optimizer.rs	rust/crates/typed-model	kernel	reachable	typed reads and submits	1	162	97	100	0	adapter-services data service
-rust/crates/typed-model/src/ordered_merge	rust/crates/typed-model	kernel	reachable	typed reads and submits	3	432	339	100	0	adapter-services data service
+rust/crates/storage-encoding/src/ordered_merge	rust/crates/typed-model	kernel	reachable	typed reads and submits	3	432	339	100	0	adapter-services data service
 rust/crates/typed-model/src/owner_counter	rust/crates/typed-model	kernel	reachable	typed reads and submits	1	79	65	100	0	adapter-services data service
 rust/crates/typed-engine/src/place_census	rust/crates/typed-engine	kernel	reachable	typed reads and submits	1	336	281	100	0	adapter-services data service
 rust/crates/typed-model/src/operators/planning.rs	rust/crates/typed-model	kernel	reachable	typed reads and submits	1	3228	2698	97	64	adapter-services data service

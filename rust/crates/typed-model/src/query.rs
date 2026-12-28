@@ -7,7 +7,8 @@ use rtdb_schema::model::ColumnRules;
 use rtdb_storage_encoding::MAX_ANSWER_ROWS;
 use rtdb_storage_encoding::exact_sum::{ExactSum, LinearSum, Total};
 use rtdb_storage_encoding::shown_sum::{self, Exact, Shown};
-use crate::{ordered_merge::position::Ties, summary_witness::SummaryWitness, workspace};
+use rtdb_storage_encoding::ordered_merge::position::Ties;
+use crate::{summary_witness::SummaryWitness, workspace};
 use rtdb_budget::admission::Admission;
 
 use rtdb_index::total::TotalFrame;

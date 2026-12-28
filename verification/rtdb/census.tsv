@@ -5601,8 +5601,8 @@ rust/crates/schema/src/model/charge.rs	rust/crates/typed-model	kernel+test	9	6	0
 rust/crates/schema/src/model/index_value.rs	rust/crates/typed-model	kernel	2	2	0	0	0	0	0	0	0	0	2	0	typed_value_order
 rust/crates/schema/src/model/model_step.rs	rust/crates/typed-model	kernel	24	18	0	0	0	0	0	0	0	6	18	0	w7_typed_mem_steps
 rust/crates/schema/src/model/model_w41_step.rs	rust/crates/typed-model	kernel	1	1	0	0	0	0	0	0	0	0	1	0	w41_c09_steps
-rust/crates/typed-model/src/ordered_merge/keyset.rs	rust/crates/typed-model	kernel+test	5	3	0	0	0	0	0	0	2	0	3	0	interval_tree;keyset_order
-rust/crates/typed-model/src/ordered_merge/position.rs	rust/crates/typed-model	kernel	5	4	0	0	0	0	0	0	0	1	4	0	interval_tree;ordered_selection
+rust/crates/storage-encoding/src/ordered_merge/keyset.rs	rust/crates/typed-model	kernel+test	5	3	0	0	0	0	0	0	2	0	3	0	interval_tree;keyset_order
+rust/crates/storage-encoding/src/ordered_merge/position.rs	rust/crates/typed-model	kernel	5	4	0	0	0	0	0	0	0	1	4	0	interval_tree;ordered_selection
 rust/crates/typed-model/src/owner_counter.rs	rust/crates/typed-model	kernel+test	8	0	0	2	0	0	0	3	2	1	0	0	-
 rust/crates/typed-model/src/owner_counter/actor.rs	rust/crates/typed-model	kernel	5	3	2	0	0	0	0	0	0	0	5	0	w21_c07_steps
 rust/crates/typed-model/src/owner_counter/address.rs	rust/crates/typed-model	kernel+test	12	10	0	0	0	0	0	0	2	0	10	0	w21_c07_steps

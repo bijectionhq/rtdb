@@ -95,8 +95,8 @@
     "proof::range_page::earlier": "rust/crates/query/src/sections/ordered_merge/page.rs",
     "proof::range_page::later": "rust/crates/query/src/sections/ordered_merge/page.rs",
     "proof::range_page::position_key": "rust/crates/query/src/sections/ordered_merge/page.rs",
-    "proof::page::refine": "rust/crates/typed-model/src/ordered_merge/page.rs",
-    "proof::page::row_follows": "rust/crates/typed-model/src/ordered_merge/page.rs",
+    "proof::page::refine": "rust/crates/storage-encoding/src/ordered_merge/page.rs",
+    "proof::page::row_follows": "rust/crates/storage-encoding/src/ordered_merge/page.rs",
     "proof::range_page::stops_short": "rust/crates/query/src/sections/ordered_merge/page.rs",
     "proof::range_page::suffix_decides": "rust/crates/query/src/sections/ordered_merge/page.rs",
     "proof::range_page::through": "rust/crates/query/src/sections/ordered_merge/page.rs",
@@ -117,19 +117,19 @@
     "proof::production::rank_order": "rust/crates/query/src/sections/ordered_merge/selection.rs",
     "proof::production::rank_transitive": "rust/crates/query/src/sections/ordered_merge/selection.rs",
     "proof::production::page_order_is_lawful": "rust/crates/query/src/sections/ordered_merge/selection.rs",
-    "proof::position::a_chained_comparison": "rust/crates/typed-model/src/ordered_merge/position.rs",
-    "proof::position::a_difference_stays": "rust/crates/typed-model/src/ordered_merge/position.rs",
-    "proof::position::a_later_row_follows": "rust/crates/typed-model/src/ordered_merge/position.rs",
-    "proof::position::a_mirrored_comparison": "rust/crates/typed-model/src/ordered_merge/position.rs",
-    "proof::position::a_row_follows_every_earlier_one": "rust/crates/typed-model/src/ordered_merge/position.rs",
-    "proof::position::a_sort_and_a_continuation_agree": "rust/crates/typed-model/src/ordered_merge/position.rs",
-    "proof::position::a_written_position_reads_back": "rust/crates/typed-model/src/ordered_merge/position.rs",
-    "proof::position::consecutive_pages_meet": "rust/crates/typed-model/src/ordered_merge/position.rs",
-    "proof::position::no_two_rows_follow_each_other": "rust/crates/typed-model/src/ordered_merge/position.rs",
-    "proof::position::settle": "rust/crates/typed-model/src/ordered_merge/position.rs",
-    "proof::position::Ties::carried": "rust/crates/typed-model/src/ordered_merge/position.rs",
-    "proof::position::Ties::kept": "rust/crates/typed-model/src/ordered_merge/position.rs",
-    "proof::position::Ties::same": "rust/crates/typed-model/src/ordered_merge/position.rs",
+    "proof::position::a_chained_comparison": "rust/crates/storage-encoding/src/ordered_merge/position.rs",
+    "proof::position::a_difference_stays": "rust/crates/storage-encoding/src/ordered_merge/position.rs",
+    "proof::position::a_later_row_follows": "rust/crates/storage-encoding/src/ordered_merge/position.rs",
+    "proof::position::a_mirrored_comparison": "rust/crates/storage-encoding/src/ordered_merge/position.rs",
+    "proof::position::a_row_follows_every_earlier_one": "rust/crates/storage-encoding/src/ordered_merge/position.rs",
+    "proof::position::a_sort_and_a_continuation_agree": "rust/crates/storage-encoding/src/ordered_merge/position.rs",
+    "proof::position::a_written_position_reads_back": "rust/crates/storage-encoding/src/ordered_merge/position.rs",
+    "proof::position::consecutive_pages_meet": "rust/crates/storage-encoding/src/ordered_merge/position.rs",
+    "proof::position::no_two_rows_follow_each_other": "rust/crates/storage-encoding/src/ordered_merge/position.rs",
+    "proof::position::settle": "rust/crates/storage-encoding/src/ordered_merge/position.rs",
+    "proof::position::Ties::carried": "rust/crates/storage-encoding/src/ordered_merge/position.rs",
+    "proof::position::Ties::kept": "rust/crates/storage-encoding/src/ordered_merge/position.rs",
+    "proof::position::Ties::same": "rust/crates/storage-encoding/src/ordered_merge/position.rs",
     "proof::signed_word::split_instant": "rust/crates/storage-encoding/src/signed_word.rs",
     "proof::keys::a_number_is_read_back": "verification/verus/ordered_selection/keys.rs",
     "proof::observed::part": "rust/crates/query/src/sections/ordered_merge/observed.rs",
@@ -604,14 +604,14 @@
       "defect": "Deliver the cursor's own slice again.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/ordered_merge/page.rs",
+          "file": "rust/crates/storage-encoding/src/ordered_merge/page.rs",
           "find": "Some(from) => start.0 > from,\n",
           "replace": "Some(from) => start.0 >= from,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/ordered_merge/page.rs",
+          "file": "rust/crates/storage-encoding/src/ordered_merge/page.rs",
           "function": "row_follows",
           "category": "postcondition not satisfied"
         }
@@ -621,14 +621,14 @@
       "defect": "Skip the later slices of the cursor's row.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/ordered_merge/page.rs",
+          "file": "rust/crates/storage-encoding/src/ordered_merge/page.rs",
           "find": "                    Some(from) => start.0 > from,\n",
           "replace": "                    Some(_) => false,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/ordered_merge/page.rs",
+          "file": "rust/crates/storage-encoding/src/ordered_merge/page.rs",
           "function": "row_follows",
           "category": "postcondition not satisfied"
         }
@@ -638,14 +638,14 @@
       "defect": "Let a later value overturn an earlier one.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/ordered_merge/page.rs",
+          "file": "rust/crates/storage-encoding/src/ordered_merge/page.rs",
           "find": "        decided => decided,\n",
           "replace": "        _ => next,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/ordered_merge/page.rs",
+          "file": "rust/crates/storage-encoding/src/ordered_merge/page.rs",
           "function": "refine",
           "category": "postcondition not satisfied"
         }
@@ -655,14 +655,14 @@
       "defect": "A position of a temporal read keeps the place alone.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/ordered_merge/position.rs",
+          "file": "rust/crates/storage-encoding/src/ordered_merge/position.rs",
           "find": "            Ties::PlaceAndStart\n        } else if places {",
           "replace": "            Ties::Place\n        } else if places {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/ordered_merge/position.rs",
+          "file": "rust/crates/storage-encoding/src/ordered_merge/position.rs",
           "function": "kept",
           "category": "postcondition not satisfied"
         }
@@ -672,14 +672,14 @@
       "defect": "A position with one more value is taken whatever the value is.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/ordered_merge/position.rs",
+          "file": "rust/crates/storage-encoding/src/ordered_merge/position.rs",
           "find": "1 => if place { Some(Ties::Place) } else { None },",
           "replace": "1 => Some(Ties::Place),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/ordered_merge/position.rs",
+          "file": "rust/crates/storage-encoding/src/ordered_merge/position.rs",
           "function": "carried",
           "category": "postcondition not satisfied"
         }
@@ -689,14 +689,14 @@
       "defect": "A descending key is compared as an ascending one.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/ordered_merge/position.rs",
+          "file": "rust/crates/storage-encoding/src/ordered_merge/position.rs",
           "find": "refine(Ordering::Equal, next, descending)",
           "replace": "refine(Ordering::Equal, next, false)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/ordered_merge/position.rs",
+          "file": "rust/crates/storage-encoding/src/ordered_merge/position.rs",
           "function": "settle",
           "category": "postcondition not satisfied"
         }
@@ -808,14 +808,14 @@
       "defect": "`same` answers `matches!(other, Ties::Place)` where it must answer `matches!(other, Ties::Row)` for `Ties::Row`.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/ordered_merge/position.rs",
+          "file": "rust/crates/storage-encoding/src/ordered_merge/position.rs",
           "find": "Ties::Row => matches!(other, Ties::Row),",
           "replace": "Ties::Row => matches!(other, Ties::Place),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/ordered_merge/position.rs",
+          "file": "rust/crates/storage-encoding/src/ordered_merge/position.rs",
           "function": "same",
           "category": "postcondition not satisfied"
         }

@@ -11,13 +11,15 @@ use std::cmp::Ordering;
 
 use crate::filter::{Column, Compare, Filter, Keyset, KeysetSide, OrderKey};
 use rtdb_schema::model::Value;
-use crate::ordered_merge::position::settle;
+use rtdb_storage_encoding::ordered_merge::position::settle;
 use crate::seek::term::holds;
 use super::byte_match;
 use super::leaf::{self, Cell};
 
 #[cfg(all(verus_keep_ghost, typed_area))]
-use crate::{ordered_merge::{keyset::{by_length, shorter}, page::refined, position::{Steps, answers, settled}}, seek::term::admits};
+use rtdb_storage_encoding::ordered_merge::{keyset::{by_length, shorter}, page::refined, position::{Steps, answers, settled}};
+#[cfg(all(verus_keep_ghost, typed_area))]
+use crate::seek::term::admits;
 #[cfg(all(verus_keep_ghost, typed_area))]
 use rtdb_scalar::truth::{conjunction, disjunction, membership, negation};
 #[cfg(all(verus_keep_ghost, typed_area))]
