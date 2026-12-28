@@ -152,10 +152,13 @@ pub fn lets_in(rules: &[Rule<'_>], typed: Option<&[u8]>, who: &[u8]) -> bool {
 
 /// Whether an address is in a block: their first `prefix` of `width` bits are the same.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires prefix <= width <= 128,
-    ensures out == (prefix == 0 || network >> ((width - prefix) as u128) == address >> ((width - prefix) as u128)),
+    ensures out == (prefix <= width <= 128 && (prefix == 0
+        || network >> ((width - prefix) as u128) == address >> ((width - prefix) as u128))),
 ))]
 pub fn in_block(network: u128, address: u128, width: u128, prefix: u128) -> bool {
+    if prefix > width || width > 128 {
+        return false;
+    }
     if prefix == 0 {
         return true;
     }
@@ -187,5 +190,7 @@ mod tests {
         assert!(!in_block(address("10.0.0.1"), address("10.0.0.2"), 32, 32));
         assert!(in_block(0, u128::MAX, 128, 0));
         assert!(!in_block(1, 2, 128, 128));
+        assert!(!in_block(0, 0, 32, 33));
+        assert!(!in_block(0, 0, 129, 0));
     }
 }

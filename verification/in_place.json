@@ -7690,6 +7690,69 @@
           "replace": "None if !embedded_owner(mode) => Some(root)",
           "defect": "Supply a default name outside local development mode."
         },
+        "auth_step_address_block_family_match": {
+          "function": "rtdb_auth::auth_step::address_block_family_match",
+          "file": "rust/crates/auth/src/auth_step.rs",
+          "find": "    network_is_ipv4 == address_is_ipv4\n",
+          "replace": "    network_is_ipv4 || !address_is_ipv4\n",
+          "defect": "Treat an IPv4 network and an IPv6 peer as comparable."
+        },
+        "auth_step_password_auth_route": {
+          "function": "rtdb_auth::auth_step::password_auth_route",
+          "file": "rust/crates/auth/src/auth_step.rs",
+          "find": "AuthModeKind::UserList => PasswordAuthRoute::UserList",
+          "replace": "AuthModeKind::UserList => PasswordAuthRoute::SingleRoot",
+          "defect": "Route a listed user to the root password."
+        },
+        "auth_step_policy_digest_route": {
+          "function": "rtdb_auth::auth_step::policy_digest_route",
+          "file": "rust/crates/auth/src/auth_step.rs",
+          "find": "AuthModeKind::OpenIdConnect => PolicyDigestRoute::OpenIdConnect",
+          "replace": "AuthModeKind::OpenIdConnect => PolicyDigestRoute::Empty",
+          "defect": "Leave issuer grants out of the configured policy digest."
+        },
+        "auth_step_user_list_password_admits": {
+          "function": "rtdb_auth::auth_step::user_list_password_admits",
+          "file": "rust/crates/auth/src/auth_step.rs",
+          "find": "    is_listed && verified\n",
+          "replace": "    is_listed\n",
+          "defect": "Accept a listed user after a failed password check."
+        },
+        "login_step_deciding_rule": {
+          "function": "rtdb_auth::login_step::deciding_rule",
+          "file": "rust/crates/auth/src/login_step.rs",
+          "find": "Place::Anywhere | Place::Inside => return Some(at),",
+          "replace": "Place::Anywhere | Place::Inside => return None,",
+          "defect": "Refuse even the first matching rule."
+        },
+        "login_step_in_block": {
+          "function": "rtdb_auth::login_step::in_block",
+          "file": "rust/crates/auth/src/login_step.rs",
+          "find": "if prefix > width || width > 128 {\n        return false;",
+          "replace": "if prefix > width || width > 128 {\n        return true;",
+          "defect": "Admit a peer under an invalid prefix or address width."
+        },
+        "login_step_is_given": {
+          "function": "rtdb_auth::login_step::is_given",
+          "file": "rust/crates/auth/src/login_step.rs",
+          "find": "            rules[at].gives\n",
+          "replace": "            !rules[at].gives\n",
+          "defect": "Accept the opposite of the method required by the deciding rule."
+        },
+        "login_step_is_name": {
+          "function": "rtdb_auth::login_step::is_name",
+          "file": "rust/crates/auth/src/login_step.rs",
+          "find": "Ordering::Equal),\n        None => false,",
+          "replace": "Ordering::Equal),\n        None => true,",
+          "defect": "Match a named rule without a supplied name."
+        },
+        "login_step_lets_in": {
+          "function": "rtdb_auth::login_step::lets_in",
+          "file": "rust/crates/auth/src/login_step.rs",
+          "find": "is_given(rules, Some(who)) && (typed.is_none() || is_given(rules, typed))",
+          "replace": "is_given(rules, Some(who))",
+          "defect": "Skip the rule for the typed name when the proved name passes."
+        },
         "cache_step_backstop": {
           "function": "rtdb_auth::policy_cache::cache_step::backstop",
           "file": "rust/crates/auth/src/policy_cache/cache_step.rs",
