@@ -102618,9 +102618,7 @@
         "rtdb_trust::rights::set::RightSet::union": "rust/crates/trust/src/rights/set.rs",
         "rtdb_trust::rights::set::RightSet::with": "rust/crates/trust/src/rights/set.rs",
         "rtdb_trust::rights::set::RightSet::without": "rust/crates/trust/src/rights/set.rs",
-        "rtdb_trust::rights::write_step::WriteUse::unknown": "rust/crates/trust/src/rights/write_step.rs",
-        "rtdb_trust::rights::write_step::needed_bits": "rust/crates/trust/src/rights/write_step.rs",
-        "rtdb_trust::rights::write_step::write_needs": "rust/crates/trust/src/rights/write_step.rs",
+        "rtdb_trust::rights::set::WriteUse::unknown": "rust/crates/trust/src/rights/set.rs",
         "rtdb_trust::session::floor::raises_floor": "rust/crates/trust/src/session/floor.rs",
         "rtdb_trust::session::floor::stating": "rust/crates/trust/src/session/floor.rs",
         "rtdb_trust::session::name::binds": "rust/crates/trust/src/session/name.rs"
@@ -102750,11 +102748,17 @@
           "find": "        Some(count) => count > 0,",
           "replace": "        Some(count) => count > 1,"
         },
-        "write_step_session_drops_write": {
-          "function": "rtdb_trust::rights::write_step::write_needs",
-          "file": "rust/crates/trust/src/rights/write_step.rs",
-          "find": "write: used.writes || matches!(path, WritePath::Session),",
-          "replace": "write: used.writes,"
+        "rights_set_session_drops_write": {
+          "function": "rtdb_trust::rights::set::RightSet::of_write",
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "find": "if used.writes || matches!(path, WritePath::Session) {",
+          "replace": "if used.writes {"
+        },
+        "unknown_write_omits_read": {
+          "function": "rtdb_trust::rights::set::WriteUse::unknown",
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "find": "Self { erases: false, writes: true, reads: true } }",
+          "replace": "Self { erases: false, writes: true, reads: false } }"
         }
       },
       "areas_only": [

@@ -13,10 +13,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::write_step::write_needs": "rust/crates/trust/src/rights/write_step.rs",
-    "proof::grant_step::grant": "rust/crates/trust/src/rights/grant_step.rs",
-    "proof::write_step::WriteUse::unknown": "rust/crates/trust/src/rights/write_step.rs",
-    "proof::write_step::needed_bits": "rust/crates/trust/src/rights/write_step.rs",
+    "proof::set::WriteUse::unknown": "rust/crates/trust/src/rights/set.rs",
     "proof::set::RightSet::of_write": "rust/crates/trust/src/rights/set.rs",
     "proof::set::RightSet::grant": "rust/crates/trust/src/rights/set.rs",
     "proof::set::RightSet::only": "rust/crates/trust/src/rights/set.rs",
@@ -45,13 +42,13 @@
     "proof::laws::a_counted_effect_is_asked": "verification/verus/write_rights/laws.rs"
   },
   "controls": {
-    "a_reader_is_told_as_a_writer": {
-      "defect": "A grant that may only write is told as read-only.",
+    "a_nonreader_is_told_as_read_only": {
+      "defect": "A grant without Read is reported as read-only.",
       "mutate": [
         {
           "file": "rust/crates/trust/src/rights/set.rs",
-          "find": "grant_step::Told { read: Self::only(Right::Read).0, write: Self::only(Right::Write).0 }",
-          "replace": "grant_step::Told { read: Self::only(Right::Write).0, write: Self::only(Right::Read).0 }"
+          "find": "&& self.contains(Right::Read) {",
+          "replace": "&& !self.contains(Right::Read) {"
         }
       ],
       "expect": [
@@ -67,8 +64,8 @@
       "mutate": [
         {
           "file": "rust/crates/trust/src/rights/set.rs",
-          "find": "erase: Self::only(Right::Erase).0, write:",
-          "replace": "erase: Self::only(Right::Write).0, write:"
+          "find": "needed = needed.with(Right::Erase);",
+          "replace": "needed = needed.with(Right::Write);"
         }
       ],
       "expect": [
@@ -134,15 +131,15 @@
       "defect": "A write that reads stored rows does not need Read, so its answer tells a caller that may only write about them.",
       "mutate": [
         {
-          "file": "rust/crates/trust/src/rights/write_step.rs",
-          "find": "        read: used.reads || (matches!(",
-          "replace": "        read: (matches!("
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "find": "if used.reads || (matches!",
+          "replace": "if (matches!"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/trust/src/rights/write_step.rs",
-          "function": "write_needs",
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "function": "of_write",
           "category": "postcondition not satisfied"
         }
       ]
@@ -151,15 +148,15 @@
       "defect": "A session's erase needs Erase alone.",
       "mutate": [
         {
-          "file": "rust/crates/trust/src/rights/write_step.rs",
-          "find": " || matches!(path, WritePath::Session),",
-          "replace": ","
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "find": "if used.writes || matches!(path, WritePath::Session) {",
+          "replace": "if used.writes {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/trust/src/rights/write_step.rs",
-          "function": "write_needs",
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "function": "of_write",
           "category": "postcondition not satisfied"
         }
       ]
@@ -168,15 +165,15 @@
       "defect": "A native transaction without effects needs no right.",
       "mutate": [
         {
-          "file": "rust/crates/trust/src/rights/write_step.rs",
-          "find": " || (matches!(path, WritePath::Native) && !used.erases && !used.writes),",
-          "replace": ","
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "find": "if used.reads || (matches!(path, WritePath::Native) && !used.erases && !used.writes) {",
+          "replace": "if used.reads {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/trust/src/rights/write_step.rs",
-          "function": "write_needs",
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "function": "of_write",
           "category": "postcondition not satisfied"
         }
       ]
@@ -185,14 +182,14 @@
       "defect": "A grant that may only read admits a request that also writes.",
       "mutate": [
         {
-          "file": "rust/crates/trust/src/rights/grant_step.rs",
-          "find": "    if needed != 0 && held & needed == needed {\n        Grant::Whole\n    } else if needed & told.write",
-          "replace": "    if held & needed != 0 {\n        Grant::Whole\n    } else if needed & told.write"
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "find": "if !needed.is_empty() && needed.is_subset_of(self) {",
+          "replace": "if !needed.intersection(self).is_empty() {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/trust/src/rights/grant_step.rs",
+          "file": "rust/crates/trust/src/rights/set.rs",
           "function": "grant",
           "category": "postcondition not satisfied"
         }
@@ -202,14 +199,14 @@
       "defect": "A request that names no right passes every grant.",
       "mutate": [
         {
-          "file": "rust/crates/trust/src/rights/grant_step.rs",
-          "find": "    if needed != 0 && held & needed == needed {\n        Grant::Whole\n    } else if needed & told.write",
-          "replace": "    if held & needed == needed {\n        Grant::Whole\n    } else if needed & told.write"
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "find": "if !needed.is_empty() && needed.is_subset_of(self) {",
+          "replace": "if needed.is_subset_of(self) {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/trust/src/rights/grant_step.rs",
+          "file": "rust/crates/trust/src/rights/set.rs",
           "function": "grant",
           "category": "postcondition not satisfied"
         }
@@ -219,32 +216,32 @@
       "defect": "A client that may only write opens a transaction, through which it can read.",
       "mutate": [
         {
-          "file": "rust/crates/trust/src/rights/write_step.rs",
+          "file": "rust/crates/trust/src/rights/set.rs",
           "find": "Self { erases: false, writes: true, reads: true } }",
           "replace": "Self { erases: false, writes: true, reads: false } }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/trust/src/rights/write_step.rs",
+          "file": "rust/crates/trust/src/rights/set.rs",
           "function": "unknown",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "an_erase_is_asked_as_a_write_alone": {
-      "defect": "A write that erases does not ask for Erase, so whoever may write may erase.",
+    "a_mixed_write_omits_erase": {
+      "defect": "A mixed write omits the erase right.",
       "mutate": [
         {
-          "file": "rust/crates/trust/src/rights/write_step.rs",
-          "find": "let erase = if asked.erase { bits.erase } else { 0 };",
-          "replace": "let erase = 0;"
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "find": "if used.erases { needed = needed.with(Right::Erase); }",
+          "replace": "if used.erases && !used.writes { needed = needed.with(Right::Erase); }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/trust/src/rights/write_step.rs",
-          "function": "needed_bits",
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "function": "of_write",
           "category": "postcondition not satisfied"
         }
       ]
