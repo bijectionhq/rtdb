@@ -25,7 +25,7 @@
 
 use rtdb_typed_model::{
     filter::{
-        Filter, Keyset, MembershipOperand, MembershipRegistry, MembershipSelectorRef, NamedPlaces, Predicate,
+        Filter, Keyset, MembershipOperand, MembershipRegistry, MembershipSelectorRef, PartitionSelection, Predicate,
         ValidSelect,
     },
     index_projection::{ordered_slices, section_key}, key_walk, maintained::{RankedIndexVersion, TextCorpusMode},
@@ -430,18 +430,18 @@ async fn unit_ranges<S: SectionSource>(
     source: &S, predicate: &Predicate, unit: &Posting, destinations: Option<&BTreeSet<Vec<u8>>>, budget: &mut S::Budget,
 ) -> Result<Vec<KeyRange>> {
     let found: BTreeSet<Vec<u8>>;
-    let places = match (destinations, predicate.named_places()) {
+    let places = match (destinations, predicate.partition_selection()) {
         (Some(places), _) => places,
-        (None, NamedPlaces::Every) => return Ok(vec![unit.entries()]),
-        (None, NamedPlaces::Listed(places)) => places.all(),
-        (None, NamedPlaces::Families { listed, families }) => {
-            let members = families.all().iter().map(|family| rtdb_typed_model::seek::prefix_entries(family)).collect();
+        (None, PartitionSelection::Every) => return Ok(vec![unit.entries()]),
+        (None, PartitionSelection::Listed(places)) => places.all(),
+        (None, PartitionSelection::Prefixes { listed, prefixes }) => {
+            let members = prefixes.all().iter().map(|family| rtdb_typed_model::seek::prefix_entries(family)).collect();
             let entries = source.keys(KeyIndex::Places, &predicate.table, members, None, budget).await?;
             let members = indexed_places(&entries).filter(|place| predicate.admits_place(place));
             found = listed.iter().cloned().chain(members).collect();
             &found
         }
-        (None, NamedPlaces::Members) =>
+        (None, PartitionSelection::Members) =>
             return Err(invalid_predicate("The places of a registry were not resolved for a unit page")),
     };
     unit.entries_at(places).ok_or_else(|| invalid_predicate("A selected place has no storage key"))
@@ -620,10 +620,10 @@ pub fn membership_dependency(
     let (columns, member_column) = membership_columns(def, membership)?;
     let section = section_key(def, &membership.registry.index, generation)
         .ok_or_else(|| invalid_predicate("No membership section"))?;
-    let range = membership.selector.key_range(&membership.registry.place)?;
+    let range = membership.selector.key_range(&membership.registry.partition_key)?;
     let valid = def.valid_time().then(|| membership_valid(membership.registry, time).section_window());
     Ok(MembershipRange {
-        section, range, place: membership.registry.place.clone(), family: family.to_vec(), arity: columns.len(), member_column, valid,
+        section, range, place: membership.registry.partition_key.clone(), family: family.to_vec(), arity: columns.len(), member_column, valid,
     })
 }
 
@@ -700,7 +700,7 @@ struct RegistryProjection {
 impl RegistryReplay {
     pub fn for_predicate(predicate: &Predicate) -> Self {
         Self::new(predicate.memberships().map(|(_, operand)| {
-            (operand.registry.table.table_ref(), operand.registry.place.clone())
+            (operand.registry.table.table_ref(), operand.registry.partition_key.clone())
         }))
     }
 
@@ -885,7 +885,7 @@ fn typed_page_plan_captures_each_fusion_component_and_its_registry() {
         valid: ValidSelect::All,
         filter: Some(Filter::KeyIn { union: rtdb_typed_model::filter::KeyInputs::scan(vec![2], IndexedMembership {
                 registry: MembershipRegistry {
-                    table: registry.clone(), index: "membership".into(), place: vec![3],
+                    table: registry.clone(), index: "membership".into(), partition_key: vec![3],
                     valid: None, member_column: "member".into(),
                 },
                 selector: MembershipSelector::Prefix(Vec::new()),
@@ -2082,7 +2082,7 @@ async fn answer_at<S: SectionSource>(
                 let (access_path, index) = match seeks.get(&number).map(|seek| &seek.key) {
                     _ if every => (AccessPath::WholeTable, None),
                     Some(key) => (AccessPath::OrderedIndexSeek, Some(key.name.as_str())),
-                    None => (AccessPath::PlaceSeek, None),
+                    None => (AccessPath::PartitionSeek, None),
                 };
                 work[number].path(access_path, index);
                 let allow_cost = table_allow_cost_alternatives(

@@ -38,7 +38,7 @@ pub use witnesses::{Recheck, WatchedWitness};
 
 use rtdb_typed_model::summary_witness::SummaryWitness;
 use rtdb_adapter_feeds::feeds::PlaceRows;
-use rtdb_typed_model::filter::{Filter, NamedPlaces, ValidSelect, WitnessSelection};
+use rtdb_typed_model::filter::{Filter, PartitionSelection, ValidSelect, WitnessSelection};
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::Arc,
@@ -129,11 +129,11 @@ impl Target {
         if let Self::Keyed(keyed) = self {
             watch.place(keyed.rows().table.table_ref(), keyed.place(), change);
         } else if let Some(selection) = self.selection() {
-            match selection.named_places() {
-                NamedPlaces::Listed(places) => for place in places.all() {
+            match selection.partition_selection() {
+                PartitionSelection::Listed(places) => for place in places.all() {
                     watch.place(selection.table.table_ref(), place, change);
                 },
-                NamedPlaces::Every | NamedPlaces::Families { .. } | NamedPlaces::Members => {
+                PartitionSelection::Every | PartitionSelection::Prefixes { .. } | PartitionSelection::Members => {
                     watch.whole(selection.table.table_ref(), change);
                 }
             }

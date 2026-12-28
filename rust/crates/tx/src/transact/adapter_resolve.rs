@@ -37,7 +37,7 @@ use rtdb_index::lifecycle::SectionCoverage;
 use rtdb_typed_model::{
     filter::Predicate, model::{self as typed, Defined, TableDef, TableName}, seek::{self as index, Index},
 };
-use rtdb_typed_engine::seek::PlaceSeeks;
+use rtdb_typed_engine::seek::PartitionSeeks;
 use crate::erased_units;
 use rtdb_index::section::{SectionKey, SignedEntry};
 use rtdb_index_witness::{footprint::{Effect as Matched, Use}, witness::WitnessEvidence};

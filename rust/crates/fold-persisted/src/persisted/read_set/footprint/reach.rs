@@ -170,7 +170,7 @@ mod tests {
     }
 
     #[test]
-    fn a_pruned_record_answers_no_snapshot_that_is_still_compared() {
+    fn a_pruned_request_query_witnesses_no_snapshot_that_is_still_compared() {
         let mut row = Newest::default();
         row.record(6);
         assert!(row.kept_from(6) && !row.kept_from(7));

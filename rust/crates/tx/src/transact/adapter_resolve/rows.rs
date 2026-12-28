@@ -121,12 +121,12 @@ pub(super) fn standing<'v>(view: &'v View<'_>, table: &TableRef, keys: BTreeSet<
 /// The key ranges of a predicate's rows: each explicit place's, each family member's the places index names, or the
 /// whole table where it selects every place.
 pub(super) fn selected_rows(view: &View<'_>, table: &TableName, predicate: &Predicate) -> Result<Vec<KeyRange>> {
-    let selection = PlaceSeeks::of(predicate);
+    let selection = PartitionSeeks::of(predicate);
     let members = family_members(view, table, &selection)?;
     Ok(selection.row_ranges(members))
 }
 
-pub(super) fn family_members(view: &View<'_>, table: &TableName, selection: &PlaceSeeks) -> Result<Vec<Vec<u8>>> {
+pub(super) fn family_members(view: &View<'_>, table: &TableName, selection: &PartitionSeeks) -> Result<Vec<Vec<u8>>> {
     let families = seeks(view, &Index::Places.of(table), selection.family_ranges())?;
     families.into_iter().flatten().map(|(key, _)| family_place(key)).collect()
 }
@@ -177,7 +177,7 @@ pub(super) fn sought_versions<R>(
             visible_points(view, defined, &table, unit_keys(view, defined, predicate, &unit)?, origin)?
         }
         GuardSeek::Expires(from, to) => {
-            let ranges = PlaceSeeks::of(predicate).expiry_ranges(from, Some(to));
+            let ranges = PartitionSeeks::of(predicate).expiry_ranges(from, Some(to));
             let keys = seeks(view, &Index::Expires.of(&def.table), ranges)?.into_iter().flatten()
                 .map(|(key, _)| expiry_address(key)).collect::<Result<_>>()?;
             visible_points(view, defined, &table, keys, origin)?
@@ -217,7 +217,7 @@ pub(super) fn expiry_address(key: &[u8]) -> Result<Vec<u8>> {
 pub(super) fn changed_rows(view: &View<'_>, table: &TableName, predicate: &Predicate, since: Version) -> Result<BTreeSet<Vec<u8>>> {
     let changes = Index::Changes.of(table);
     // Every range is requested before any refuses, so one round fetches what each lacks.
-    let entries = seeks(view, &changes, PlaceSeeks::of(predicate).change_ranges(since.0))?;
+    let entries = seeks(view, &changes, PartitionSeeks::of(predicate).change_ranges(since.0))?;
     let mut keys = BTreeSet::new();
     for (key, events) in entries.into_iter().flatten() {
         let (position, row) = change_address(key, view.cut.basis.position())?;

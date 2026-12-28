@@ -559,7 +559,7 @@ impl ReadCall {
         let read_evidence = request.read_evidence;
         let scope = &request.scope;
         let expect_versions = &request.versions;
-        let record_answers = request.witness == AnswerWitness::Recorded;
+        let request_query_witnesses = request.witness == AnswerWitness::Recorded;
         let retained_refusal = |error| Self::retained_refusal(database, request, error);
         let outcome = match (&self.database, at) {
             (Reading::Replica { .. }, typed_wire::ReadAt::Speculative) => return Err(Reason::NotSeat(proto::Empty {}).into()),
@@ -577,20 +577,20 @@ impl ReadCall {
             (Reading::Replica { attachment, read, .. }, _) => {
                 attachment.adapter_read_replica_bounded(
                     queries, *read, until, read_evidence, scope, &self.cancellation,
-                    request.work.clone(), request.max_page_bytes, expect_versions.as_ref(), record_answers,
+                    request.work.clone(), request.max_page_bytes, expect_versions.as_ref(), request_query_witnesses,
                 ).await.map_err(retained_refusal)?
             }
             (Reading::Catalog(_), typed_wire::ReadAt::AtLeast(position)) => {
                 let min_cut = MinCut { position, until };
                 self.attachment().adapter_read_at_least_columnar_bounded(
                     queries, min_cut, read_evidence, scope, &self.cancellation,
-                    request.work.clone(), request.max_page_bytes, expect_versions.as_ref(), record_answers,
+                    request.work.clone(), request.max_page_bytes, expect_versions.as_ref(), request_query_witnesses,
                 ).await.map_err(|error| read_cut_refusal(database, None, &error))?
             }
             (Reading::Catalog(_), typed_wire::ReadAt::Head | typed_wire::ReadAt::Exact(_)) => {
                 self.attachment().adapter_read_columnar_bounded(
                     queries, at.exact(), read_evidence, scope, &self.cancellation,
-                    request.work.clone(), request.max_page_bytes, expect_versions.as_ref(), record_answers,
+                    request.work.clone(), request.max_page_bytes, expect_versions.as_ref(), request_query_witnesses,
                 ).await.map_err(retained_refusal)?
             }
         };
@@ -1964,7 +1964,7 @@ mod tests {
                     op: Some(proto::mutation::Op::Define(proto::TableDef {
                         table: Some(table()), valid_mode: Some(proto::ValidMode::None as i32), expires: Some(false),
                         visible_by: Some(proto::table_def::VisibleBy::NoneNamed(proto::Empty {})),
-                        primary_key: vec!["_id".into()], placement: Some(proto::table_def::Placement::Home(proto::Empty {})), ..Default::default()
+                        primary_key: vec!["_id".into()], partition_by: None, ..Default::default()
                     })),
                 }],
                 within: Some(proto::HistoryWindow::open()), bound: Some(rtdb_adapter_api::v1::transact_request::Bound::of(None)), incarnation: Some(rtdb_adapter_api::v1::transact_request::Incarnation::of(None)), ..Default::default()
@@ -1975,7 +1975,7 @@ mod tests {
         }
 
         fn read() -> QueryRequest {
-            QueryRequest { identity: Some(query_request::Identity::DatabaseId(to_wire(TENANT))), record_answers: true, ..Default::default() }
+            QueryRequest { identity: Some(query_request::Identity::DatabaseId(to_wire(TENANT))), request_query_witnesses: true, ..Default::default() }
         }
 
         /// A typed read: one count query over `app.rows`.
@@ -2115,7 +2115,7 @@ mod tests {
             })], Vec::new()).await.unwrap();
             let membership = |member: &[u8]| IndexedMembership {
                 registry: MembershipRegistry {
-                    table: registry.clone(), index: "by_member".into(), place: b"registry-0".to_vec(),
+                    table: registry.clone(), index: "by_member".into(), partition_key: b"registry-0".to_vec(),
                     valid: None, member_column: "member".into(),
                 },
                 selector: MembershipSelector::Group(vec![Value::Binary(member.to_vec())]),
@@ -2130,14 +2130,14 @@ mod tests {
                 shape: Shape::Total { frame: None, index: "by_category".into(), group: vec![Value::Utf8("chosen".into())] },
                 staged: Default::default(), section_after: None,
             };
-            let placed = remote.registry.place.clone();
+            let placed = remote.registry.partition_key.clone();
             let union = Query {
                 predicate: Predicate {
                     partition_prefixes: Default::default(),
                     filter: Some(Filter::KeyIn {
                         union: KeyInputs::new([
-                            KeySource::Indexed { family: b"other".to_vec(), membership: home },
-                            KeySource::Indexed { family: b"team".to_vec(), membership: remote },
+                            KeySource::Indexed { output_prefix: b"other".to_vec(), membership: home },
+                            KeySource::Indexed { output_prefix: b"team".to_vec(), membership: remote },
                             KeySource::Literal(b"direct\0compound".to_vec()),
                         ]).unwrap(),
                         residual: None,
@@ -2170,10 +2170,10 @@ mod tests {
             let Some(proto::answer::Answer::Fused(inputs)) = &shared.answer else { unreachable!() };
             assert_eq!(inputs.components.len(), 2);
             assert!(inputs.components.iter().all(|leg| leg.witness.is_none()));
-            let without_handles = QueryRequest { record_answers: false, queries: vec![request.queries[2].clone()], ..request.clone() };
+            let without_handles = QueryRequest { request_query_witnesses: false, queries: vec![request.queries[2].clone()], ..request.clone() };
             assert!(matches!(Arc::clone(&read).checked_read(DecodedRead::try_from(&without_handles).unwrap()).await.err(),
                 Some(Reason::InvalidReadWitness(_))), "the fused window has no witness but its record");
-            let unwitnessed = QueryRequest { record_answers: false, unwitnessed: true, ..request.clone() };
+            let unwitnessed = QueryRequest { request_query_witnesses: false, unwitnessed: true, ..request.clone() };
             let mut replies = Arc::clone(&read).checked_read(DecodedRead::try_from(&unwitnessed).unwrap()).await.unwrap().chunks;
             let bare = replies.next().await.unwrap().unwrap();
             assert_eq!(bare.answers.len(), page.answers.len());
@@ -2629,7 +2629,7 @@ mod tests {
             assert_eq!(profiled, plain);
             let [work] = work.as_slice() else { panic!("expected one query work report") };
             assert_eq!(work.served_by_replica, Some(false));
-            assert_eq!(work.access, proto::query_work::AccessPath::PlaceSeek as i32);
+            assert_eq!(work.access, proto::query_work::AccessPath::PartitionSeek as i32);
             assert_eq!((work.rows_examined, work.rows_returned), (0, 0));
             let decoded_plan = rtdb_adapter_api::typed::work::plan_receipt_from_wire(
                 work.plan.as_ref().expect("live read carries plan receipt"),
@@ -2638,7 +2638,7 @@ mod tests {
                 decoded_plan,
                 rtdb_typed_model::planning::PlanReceipt::with_rejected(
                     rtdb_typed_model::planning::PlanDomain::Scan,
-                    rtdb_typed_model::planning::PhysicalStrategy::PlaceScan,
+                    rtdb_typed_model::planning::PhysicalStrategy::PartitionScan,
                     rtdb_typed_model::planning::SelectionBasis::DeterministicFallback,
                     [rtdb_typed_model::planning::RejectedCandidate::new(
                         rtdb_typed_model::planning::PhysicalStrategy::GroupIndexOnly,
@@ -2970,7 +2970,7 @@ mod tests {
                         valid_mode: Some(proto::ValidMode::None as i32),
                         expires: Some(false),
                         visible_by: Some(proto::table_def::VisibleBy::Visibility(proto::table_def::Visibility { column: "_key_prefix".into() })),
-                        primary_key: vec!["_id".into()], placement: Some(proto::table_def::Placement::Home(proto::Empty {})),
+                        primary_key: vec!["_id".into()], partition_by: None,
                         ..Default::default()
                     })),
                 }],
@@ -3170,7 +3170,7 @@ mod tests {
                 page.work[0].plan.as_ref().expect("replica read carries plan receipt"),
             ).unwrap();
             assert_eq!(replica_plan.domain, rtdb_typed_model::planning::PlanDomain::Scan);
-            assert_eq!(replica_plan.chosen, rtdb_typed_model::planning::PhysicalStrategy::PlaceScan);
+            assert_eq!(replica_plan.chosen, rtdb_typed_model::planning::PhysicalStrategy::PartitionScan);
             assert!(matches!(page.answers[0].answer, Some(proto::answer::Answer::Count(0))));
             let ahead = rtdb_storage_encoding::coord::Cut::new(basis.database_id(), applied.position() + 1);
             assert_eq!(read_on(ahead).await.err(), basis_ahead_refusal());

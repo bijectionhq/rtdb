@@ -691,7 +691,7 @@
         }
       ]
     },
-    "w16_c01_record_answers_operation": {
+    "w16_c01_request_query_witnesses_operation": {
       "defect": "Takes the result of an earlier operation.",
       "mutate": [
         {

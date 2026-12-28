@@ -40,7 +40,7 @@ message QueryWitness {
 
 message Guard {
   reserved 4, 5;
-  // An exact-destination KeyIn in a predicate guards its distinct named places.
+  // An exact-destination KeyIn in a predicate guards its distinct partition keys.
   // A KeyIn with indexed sources resolves at the predecessor for Absent
   // and at Unchanged.since for Unchanged. A changed registry dependency can
   // fail Unchanged even when the data table did not change.

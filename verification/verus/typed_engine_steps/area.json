@@ -735,7 +735,7 @@
       "mutate": [
         {
           "file": "rust/crates/typed-model/src/read/read_step.rs",
-          "find": "    placed && has_closed_places && is_row_shape",
+          "find": "    placed && has_closed_partitions && is_row_shape",
           "replace": "    placed && is_row_shape"
         }
       ],

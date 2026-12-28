@@ -90,7 +90,7 @@ fn index_def_kind(kind: &IndexKind) -> proto::typed_index_def::Kind {
             on_expire: Some(self::on_expire(*on_expire)),
         }),
         IndexKind::Text { column, .. } => Kind::Text(column.clone()),
-        IndexKind::Vector { column, router: RouterScheme::LearnedPerPlace, .. } => Kind::Vector(column.clone()),
+        IndexKind::Vector { column, router: RouterScheme::LearnedPerPartition, .. } => Kind::Vector(column.clone()),
         IndexKind::Spatial { column, .. } => Kind::Spatial(column.clone()),
     }
 }
@@ -170,7 +170,7 @@ fn index_def_of(index: proto::TypedIndexDef) -> Result<IndexDef> {
         Kind::Text(column) => text_index_kind_of(column, index.text_analyzer, index.text_filter_fields)?,
         Kind::Vector(column) => IndexKind::Vector {
             column, filter_fields: index.vector_filter_fields, recall: index.vector_recall.map(F64),
-            model: index.vector_model, router: RouterScheme::LearnedPerPlace,
+            model: index.vector_model, router: RouterScheme::LearnedPerPartition,
         },
         Kind::Spatial(column) => IndexKind::Spatial { column, filter_fields: index.spatial_filter_fields },
     };
@@ -255,13 +255,13 @@ fn encode_key_source(source: &KeySource) -> proto::filter::key_in::Source {
     use proto::filter::key_in::{Interval, Ranges, Scan, Source, source::Input};
     let input = match source {
         KeySource::Literal(value) => Input::Value(value.clone()),
-        KeySource::Indexed { family, membership } => Input::Scan(Scan {
-            output_prefix: family.clone(), query: Some(index_scan(membership)),
+        KeySource::Indexed { output_prefix, membership } => Input::Scan(Scan {
+            output_prefix: output_prefix.clone(), query: Some(index_scan(membership)),
         }),
         KeySource::IndexedIntervals { registry, intervals } => Input::Ranges(Ranges {
             query: Some(membership_registry(registry)),
             intervals: intervals.iter().map(|interval| Interval {
-                output_prefix: interval.family.clone(),
+                output_prefix: interval.output_prefix.clone(),
                 range: Some(membership_bounds(interval.lower.as_deref(), interval.upper.as_deref())),
             }).collect(),
         }),
@@ -412,7 +412,7 @@ fn membership_registry(registry: &MembershipRegistry) -> proto::filter::IndexSca
     proto::filter::IndexScan {
         table: Some(table(&registry.table)),
         index: Some(registry.index.clone()),
-        partition_key: Some(registry.place.clone()),
+        partition_key: Some(registry.partition_key.clone()),
         group: Vec::new(),
         valid: registry.valid.map(valid_select),
         ordered_selector: None,
@@ -447,7 +447,7 @@ fn membership_registry_of(set: proto::filter::IndexScan) -> Result<MembershipReg
     Ok(MembershipRegistry {
         table: table_name_of(set.table)?,
         index: required(set.index, "a membership index")?,
-        place: required(set.partition_key, "an index partition key")?,
+        partition_key: required(set.partition_key, "an index partition key")?,
         valid: set.valid.map(valid_select_of).transpose()?,
         member_column: required(set.project.filter(|name| !name.is_empty()), "a membership member column")?,
     })
@@ -462,7 +462,7 @@ fn decode_key_source(source: proto::filter::key_in::Source) -> Result<KeySource>
     match required(source.input, "an IN source")? {
         Input::Value(value) => Ok(KeySource::Literal(value)),
         Input::Scan(scan) => Ok(KeySource::Indexed {
-            family: scan.output_prefix,
+            output_prefix: scan.output_prefix,
             membership: indexed_membership_of(required(scan.query, "an index scan")?)?,
         }),
         Input::Ranges(ranges) => {
@@ -472,7 +472,7 @@ fn decode_key_source(source: proto::filter::key_in::Source) -> Result<KeySource>
             }
             let intervals = ranges.intervals.into_iter().map(|interval| {
                 let (lower, upper) = membership_bounds_of(required(interval.range, "an interval range")?)?;
-                Ok(MembershipInterval { family: interval.output_prefix, lower, upper })
+                Ok(MembershipInterval { output_prefix: interval.output_prefix, lower, upper })
             }).collect::<Result<Vec<_>>>()?;
             Ok(KeySource::IndexedIntervals {
                 registry: membership_registry_of(query)?,
@@ -1246,7 +1246,7 @@ mod tests {
     fn a_key_in_range_preserves_its_tuple_bounds_and_valid_selector_in_the_outcome() {
         let selected = Filter::KeyIn { union: rtdb_typed_model::filter::KeyInputs::scan(b"family".to_vec(), IndexedMembership {
                 registry: MembershipRegistry {
-                    table: TableName::new("app", "registry").unwrap(), index: "by_rank".into(), place: b"registry".to_vec(),
+                    table: TableName::new("app", "registry").unwrap(), index: "by_rank".into(), partition_key: b"registry".to_vec(),
                     valid: Some(ValidSelect::Overlaps(ValidTime::new(4, Some(15)).unwrap())), member_column: "destination".into(),
                 },
                 selector: MembershipSelector::Range {
@@ -1263,10 +1263,10 @@ mod tests {
     #[test]
     fn a_key_in_preserves_each_selector_in_the_outcome() {
         let selector = |family: &[u8], rank| KeySource::Indexed {
-            family: family.to_vec(),
+            output_prefix: family.to_vec(),
             membership: IndexedMembership {
                 registry: MembershipRegistry {
-                    table: TableName::new("app", "registry").unwrap(), index: "by_rank".into(), place: b"registry".to_vec(),
+                    table: TableName::new("app", "registry").unwrap(), index: "by_rank".into(), partition_key: b"registry".to_vec(),
                     valid: Some(ValidSelect::At(rank)), member_column: "member".into(),
                 },
                 selector: MembershipSelector::Range { lower: Some(vec![Value::Int64(rank)]), upper: None },
@@ -1275,11 +1275,11 @@ mod tests {
         let intervals = KeySource::IndexedIntervals {
             registry: MembershipRegistry {
                 table: TableName::new("app", "grants").unwrap(), index: "by_rank".into(),
-                place: b"registry".to_vec(), member_column: "member".into(), valid: None,
+                partition_key: b"registry".to_vec(), member_column: "member".into(), valid: None,
             },
             intervals: MembershipIntervalSet::new(vec![
-                MembershipInterval { family: b"first".to_vec(), lower: None, upper: Some(vec![Value::Int64(3)]) },
-                MembershipInterval { family: b"second".to_vec(), lower: Some(vec![Value::Int64(4)]), upper: None },
+                MembershipInterval { output_prefix: b"first".to_vec(), lower: None, upper: Some(vec![Value::Int64(3)]) },
+                MembershipInterval { output_prefix: b"second".to_vec(), lower: Some(vec![Value::Int64(4)]), upper: None },
             ]).unwrap(),
         };
         let selected = Filter::KeyIn {
@@ -1320,7 +1320,7 @@ mod tests {
             ..Default::default()
         };
         let vector = index_def_of(existing.clone()).unwrap();
-        assert!(matches!(vector.kind, IndexKind::Vector { router: RouterScheme::LearnedPerPlace, .. }));
+        assert!(matches!(vector.kind, IndexKind::Vector { router: RouterScheme::LearnedPerPartition, .. }));
         assert_eq!(index_def(&vector).encode_to_vec(), existing.encode_to_vec());
     }
 

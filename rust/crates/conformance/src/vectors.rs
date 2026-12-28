@@ -63,7 +63,7 @@ pub(super) fn database_vectors(f: &Fixture) -> Vec<Vector> {
     vectors.push(f.visibility_declarations());
     vectors.push(f.operand_kinds());
     vectors.push(f.position_kinds());
-    vectors.push(f.named_places());
+    vectors.push(f.partition_selection());
     vectors.push(f.placement_declarations());
     vectors.push(f.retraction());
     vectors.push(f.uniqueness());
@@ -145,11 +145,11 @@ impl Fixture {
             put(&registry, record)
         };
         let interval = |family: &[u8], lower, upper| MembershipInterval {
-            family: family.to_vec(), lower: Some(vec![Value::Int64(lower)]), upper: Some(vec![Value::Int64(upper)]),
+            output_prefix: family.to_vec(), lower: Some(vec![Value::Int64(lower)]), upper: Some(vec![Value::Int64(upper)]),
         };
         let selector = KeySource::IndexedIntervals {
             registry: MembershipRegistry {
-                table: registry.table.clone(), index: "by_rank".into(), place: registry_place.to_vec(),
+                table: registry.table.clone(), index: "by_rank".into(), partition_key: registry_place.to_vec(),
                 valid: None, member_column: "member".into(),
             },
             intervals: MembershipIntervalSet::new(vec![interval(b"tenant", 1, 3), interval(b"other_", 5, 7)]).unwrap(),
@@ -608,11 +608,11 @@ impl Fixture {
             put(&registry, record)
         };
         let interval = |family: &[u8], lower, upper| MembershipInterval {
-            family: family.to_vec(), lower: Some(vec![Value::Int64(lower)]), upper: Some(vec![Value::Int64(upper)]),
+            output_prefix: family.to_vec(), lower: Some(vec![Value::Int64(lower)]), upper: Some(vec![Value::Int64(upper)]),
         };
         let selector = KeySource::IndexedIntervals {
             registry: MembershipRegistry {
-                table: registry.table.clone(), index: "by_rank".into(), place: registry_place.to_vec(),
+                table: registry.table.clone(), index: "by_rank".into(), partition_key: registry_place.to_vec(),
                 valid: None, member_column: "member".into(),
             },
             intervals: MembershipIntervalSet::new(vec![interval(b"tenant", 1, 3), interval(b"other_", 5, 7)]).unwrap(),
@@ -1519,8 +1519,8 @@ impl Fixture {
         }
     }
 
-    fn named_places(&self) -> Vector {
-        let def = self.def("named_places");
+    fn partition_selection(&self) -> Vector {
+        let def = self.def("partition_selection");
         let most = rtdb_client_api::model::MAX_KEY_BYTES;
         let at = |place: Vec<u8>| Predicate { partition_in: [place].into(), ..predicate(&def, HERE) };
         let of = |family: Vec<u8>| Predicate { partition_in: BTreeSet::new(), partition_prefixes: [family].into(), ..predicate(&def, HERE) };
@@ -1815,11 +1815,11 @@ impl Fixture {
             put(&registry, record)
         };
         let interval = |family: &[u8], lower, upper| MembershipInterval {
-            family: family.to_vec(), lower: Some(vec![Value::Int64(lower)]), upper: Some(vec![Value::Int64(upper)]),
+            output_prefix: family.to_vec(), lower: Some(vec![Value::Int64(lower)]), upper: Some(vec![Value::Int64(upper)]),
         };
         let selector = KeySource::IndexedIntervals {
             registry: MembershipRegistry {
-                table: registry.table.clone(), index: "by_rank".into(), place: registry_place.to_vec(),
+                table: registry.table.clone(), index: "by_rank".into(), partition_key: registry_place.to_vec(),
                 valid: None, member_column: "member".into(),
             },
             intervals: MembershipIntervalSet::new(vec![interval(b"tenant", 1, 3), interval(b"other_", 5, 7)]).unwrap(),

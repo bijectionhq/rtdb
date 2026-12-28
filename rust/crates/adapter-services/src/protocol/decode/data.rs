@@ -424,7 +424,7 @@ fn validate_read_query_tables(queries: &[proto::Query]) -> std::result::Result<b
 
 fn check_read_redemption(request: &rtdb_adapter_api::v1::QueryRequest, at: ReadAt) -> std::result::Result<(), Status> {
     let redeems_count = request.queries.iter().any(|query| matches!(query.shape, Some(proto::query::Shape::CountContributors(_))));
-    if let Some(fault) = redemption_fault(redeems_count, request.queries.len(), at.exact().is_some(), request.record_answers) {
+    if let Some(fault) = redemption_fault(redeems_count, request.queries.len(), at.exact().is_some(), request.request_query_witnesses) {
         return Err(invalid_request_status(match fault {
             RedemptionFault::NotTheCount => "count contributor redemption requires one query at its exact cut",
             RedemptionFault::Unrecorded => "count contributor redemption is a transactional read and records answers",
@@ -464,13 +464,13 @@ fn judge_read_cut_evidence(request: &rtdb_adapter_api::v1::QueryRequest, at: Rea
         resumed: request.queries.iter().any(|query| query.section_after.is_some()),
         complete: request.queries.iter().any(is_complete_query_shape),
         versions: request.expect_versions.is_some(),
-        recorded: request.record_answers,
+        recorded: request.request_query_witnesses,
         unwitnessed: request.unwitnessed,
     }).map_err(read_fault)
 }
 
-fn decode_read_witness(unwitnessed: bool, record_answers: bool) -> AnswerWitness {
-    match data_step::answer_witness_kind(unwitnessed, record_answers) {
+fn decode_read_witness(unwitnessed: bool, request_query_witnesses: bool) -> AnswerWitness {
+    match data_step::answer_witness_kind(unwitnessed, request_query_witnesses) {
         AnswerWitnessKind::Unasked => AnswerWitness::Unasked,
         AnswerWitnessKind::Recorded => AnswerWitness::Recorded,
         AnswerWitnessKind::Inline => AnswerWitness::Inline,
@@ -497,7 +497,7 @@ impl TryFrom<&rtdb_adapter_api::v1::QueryRequest> for DecodedRead {
         check_read_redemption(request, at)?;
         check_read_join(request, at)?;
         let cut_evidence = judge_read_cut_evidence(request, at)?;
-        let witness = decode_read_witness(request.unwitnessed, request.record_answers);
+        let witness = decode_read_witness(request.unwitnessed, request.request_query_witnesses);
         let signed_cut = request.signed_cut.clone();
         let versions = crate::protocol::table_versions::expectation(request.expect_versions.as_ref())?;
         require(data_step::max_page_bytes_valid(request.max_page_bytes), "max_page_bytes must be positive")?;
@@ -1058,7 +1058,7 @@ mod tests {
             rtdb_adapter_api::v1::QueryRequest { selector: None, ..request.clone() },
             rtdb_adapter_api::v1::QueryRequest { writer_epoch: Some(1), ..request.clone() },
             rtdb_adapter_api::v1::QueryRequest { unwitnessed: true, ..request.clone() },
-            rtdb_adapter_api::v1::QueryRequest { record_answers: true, ..request.clone() },
+            rtdb_adapter_api::v1::QueryRequest { request_query_witnesses: true, ..request.clone() },
             rtdb_adapter_api::v1::QueryRequest { queries: Vec::new(), ..request.clone() },
         ] {
             assert!(sealed(&live).is_none(), "{live:?}");
@@ -1303,7 +1303,7 @@ mod tests {
         let transactional_req = rtdb_adapter_api::v1::QueryRequest {
             identity: Some(rtdb_adapter_api::v1::query_request::Identity::ByName(proto::Empty {})),
             queries: vec![base_query],
-            record_answers: true,
+            request_query_witnesses: true,
             ..Default::default()
         };
         let mut read = DecodedRead::try_from(&transactional_req).unwrap();
@@ -1338,11 +1338,11 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(DecodedRead::try_from(&invalid_req).err().unwrap().code(), tonic::Code::InvalidArgument);
-        let redeeming_req = rtdb_adapter_api::v1::QueryRequest { record_answers: true, ..invalid_req };
+        let redeeming_req = rtdb_adapter_api::v1::QueryRequest { request_query_witnesses: true, ..invalid_req };
         assert_eq!(DecodedRead::try_from(&redeeming_req).unwrap().witness, AnswerWitness::Recorded);
         let unwitnessed = rtdb_adapter_api::v1::QueryRequest { unwitnessed: true, ..redeeming_req };
         assert_eq!(DecodedRead::try_from(&unwitnessed).err().unwrap().code(), tonic::Code::InvalidArgument);
-        let unrecorded = rtdb_adapter_api::v1::QueryRequest { record_answers: false, ..unwitnessed };
+        let unrecorded = rtdb_adapter_api::v1::QueryRequest { request_query_witnesses: false, ..unwitnessed };
         assert_eq!(DecodedRead::try_from(&unrecorded).err().unwrap().code(), tonic::Code::InvalidArgument);
     }
 
@@ -1369,7 +1369,7 @@ mod tests {
         let proven = rtdb_adapter_api::v1::QueryRequest { require_cut_evidence: true, ..unwitnessed.clone() };
         let read = DecodedRead::try_from(&proven).unwrap();
         assert_eq!((read.witness, read.cut_evidence), (AnswerWitness::Unasked, true));
-        let recorded = rtdb_adapter_api::v1::QueryRequest { record_answers: true, ..unwitnessed };
+        let recorded = rtdb_adapter_api::v1::QueryRequest { request_query_witnesses: true, ..unwitnessed };
         assert_eq!(DecodedRead::try_from(&recorded).err().unwrap().code(), tonic::Code::InvalidArgument);
     }
 }

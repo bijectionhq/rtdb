@@ -123,13 +123,13 @@ pub fn archive_answers(asks: ArchiveReadAsks) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(kind =>
     ensures
         unwitnessed ==> (kind is Unasked),
-        (!unwitnessed && record_answers) ==> (kind is Recorded),
-        (!unwitnessed && !record_answers) ==> (kind is Inline),
+        (!unwitnessed && request_query_witnesses) ==> (kind is Recorded),
+        (!unwitnessed && !request_query_witnesses) ==> (kind is Inline),
 ))]
-pub fn answer_witness_kind(unwitnessed: bool, record_answers: bool) -> AnswerWitnessKind {
+pub fn answer_witness_kind(unwitnessed: bool, request_query_witnesses: bool) -> AnswerWitnessKind {
     if unwitnessed {
         AnswerWitnessKind::Unasked
-    } else if record_answers {
+    } else if request_query_witnesses {
         AnswerWitnessKind::Recorded
     } else {
         AnswerWitnessKind::Inline

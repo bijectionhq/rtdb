@@ -104,8 +104,8 @@ impl<'a> PredecessorView<'a> {
             let access = scope.for_table(table.visibility.is_some());
             let label = table.visibility.as_ref().map(|visibility| visibility.column.as_str());
             if access == RowAccess::Hidden { return Ok((BTreeSet::new(), dependency)); }
-            let rows = registry_rows.entry((registry.table.clone(), registry.place.clone())).or_insert_with(|| {
-                let (lo, hi) = rtdb_typed_model::operators::seek::place_rows(&registry.place);
+            let rows = registry_rows.entry((registry.table.clone(), registry.partition_key.clone())).or_insert_with(|| {
+                let (lo, hi) = rtdb_typed_model::operators::seek::place_rows(&registry.partition_key);
                 table.rows.range::<Vec<u8>, _>(lo..hi).flat_map(|(_, events)| table.visible(events, |event| event.erased(erased)))
                     .map(|(row, _)| row).collect::<ReplayRows<'_>>()
             });
@@ -255,21 +255,21 @@ impl<'a> PredecessorView<'a> {
         }
     }
 
-    fn note_guard_named_places(
+    fn note_guard_partition_selection(
         &self,
         predicate: &'a Predicate,
         data: &'a Table,
         noted_all_tables: &mut BTreeSet<&'a TableName>,
         noted_places: &mut BTreeMap<&'a TableName, BTreeSet<Vec<u8>>>,
     ) {
-        let places: Vec<&[u8]> = match predicate.named_places() {
-            NamedPlaces::Every => {
+        let places: Vec<&[u8]> = match predicate.partition_selection() {
+            PartitionSelection::Every => {
                 noted_all_tables.insert(&predicate.table);
                 for events in data.rows.values() { self.record_guard_events(&predicate.table, data, events); }
                 return;
             }
-            NamedPlaces::Listed(places) => places.all().iter().map(Vec::as_slice).collect(),
-            NamedPlaces::Families { .. } | NamedPlaces::Members => {
+            PartitionSelection::Listed(places) => places.all().iter().map(Vec::as_slice).collect(),
+            PartitionSelection::Prefixes { .. } | PartitionSelection::Members => {
                 data.places().filter(|place| predicate.admits_place(place)).collect()
             }
         };
@@ -285,12 +285,12 @@ impl<'a> PredecessorView<'a> {
         noted_keys: &mut BTreeSet<(&'a TableName, &'a [u8])>,
         scratch: &mut Vec<u8>,
     ) {
-        if let (Some(places), Some(id)) = (predicate.closed_places(), predicate.point_id()) {
+        if let (Some(places), Some(id)) = (predicate.closed_partitions(), predicate.point_id()) {
             self.note_guard_point_places(&predicate.table, data, places, id, noted_places, noted_keys, scratch);
         } else if let Some(keys) = predicate.pinned_keys() {
             self.note_guard_pinned_keys(&predicate.table, data, keys, noted_places, noted_keys);
         } else {
-            self.note_guard_named_places(predicate, data, noted_all_tables, noted_places);
+            self.note_guard_partition_selection(predicate, data, noted_all_tables, noted_places);
         }
     }
 
@@ -501,7 +501,7 @@ impl<'a> PredecessorView<'a> {
 /// host.
 fn inherited_erase_touches(predicate: &Predicate, key: &[u8]) -> bool {
     if let Some(pinned) = predicate.pinned_keys() { return pinned.contains(key); }
-    let Some(places) = predicate.closed_places() else { return true };
+    let Some(places) = predicate.closed_partitions() else { return true };
     rtdb_storage_encoding::row_key::split_key(key).is_none_or(|(place, _)| places.contains(&place))
 }
 
@@ -823,7 +823,7 @@ impl PredecessorView<'_> {
             return self.replay_aggregate_answer(&answer, table, &members, time, access, label);
         }
         if answer.replays_sections(&table.def.def, access, label) {
-            let places = members.unwrap_or_else(|| rtdb_typed_engine::seek::PlaceSeeks::of(&query.predicate).with_members(
+            let places = members.unwrap_or_else(|| rtdb_typed_engine::seek::PartitionSeeks::of(&query.predicate).with_members(
                 table.places().map(<[u8]>::to_vec),
             ));
             return self.compare_ranked_answer(&answer, &table.def, places, time, access)
@@ -910,7 +910,7 @@ impl PredecessorView<'_> {
             let places = if let Some(members) = &members {
                 members.clone()
             } else {
-                rtdb_typed_engine::seek::PlaceSeeks::of(&query.predicate).with_members(table.places().map(<[u8]>::to_vec))
+                rtdb_typed_engine::seek::PartitionSeeks::of(&query.predicate).with_members(table.places().map(<[u8]>::to_vec))
             };
             places.into_iter().filter(|place| admitted(place)).try_fold(
                 rtdb_index::section::WideSummary::zero(width), |total, place| {

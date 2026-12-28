@@ -79,7 +79,7 @@ message NamedCut {
   optional sint64 time_micros = 3;
 }
 
-// A place in the log of a database. On a database that was imported from another region it differs from the version there.
+// A position in the log of a database. On a database that was imported from another region it differs from the version there.
 message LogCut {
   bytes database_id = 1;
   // Required: 0 is the position of an empty log.
@@ -175,7 +175,7 @@ message ColumnDef {
 
 enum VectorRouter {
   VECTOR_ROUTER_UNSPECIFIED = 0;
-  VECTOR_ROUTER_LEARNED_PER_PLACE = 1;
+  VECTOR_ROUTER_LEARNED_PER_PARTITION = 1;
 }
 
 // _key_prefix leads every index.
@@ -229,7 +229,7 @@ message IndexDef {
   string name = 1;
   oneof kind {
     Ordered ordered = 2;
-    // BM25 over one Utf8 column, with statistics over the read's selected places.
+    // BM25 over one Utf8 column, with statistics over the read's selected partitions.
     string text = 3;
     // Cosine distance over one Vector column.
     string vector = 4;
@@ -294,7 +294,7 @@ message TableDef {
   // The Binary label column, including intrinsic _key_prefix.
   // A label must not hold personal data. The labels of erased rows stay stored
   // after the erase, because they decide which readers are told of it. Where
-  // _key_prefix is the label column, this holds for every place of the table.
+  // _key_prefix is the label column, this holds for every partition of the table.
   // A definition can establish a stable visibility column before the table has rows.
   // Required. `none_named` keeps the column that the table has, and a first definition with it has none.
   // A definition that says neither is refused: every reader sees the rows of a table without a label column.
@@ -302,13 +302,10 @@ message TableDef {
     Visibility visibility = 6;
     Empty none_named = 11;
   }
-  // Placement is part of the table's definition and never changes: a define that adds, changes or drops it is refused.
-  // Required. `home` leaves the table unplaced.
-  oneof placement {
-    // The leading primary key column, shared by rows and secondary indexes.
-    string partition_by = 14;
-    Empty home = 12;
-  }
+  // Omit for an unpartitioned table.
+  // When present, this immutable column leads the primary key and routes secondary indexes.
+  optional string partition_by = 14;
+  reserved 12;
   // Fields outside unit coverage for kept summaries, fixed by the first define.
   // Omission on a redefine preserves the original declaration.
   repeated string uncovered_fields = 8;
@@ -452,8 +449,8 @@ message Filter {
   }
   // The column's list holds the value. A top-level conjunct
   // Contains{_units, binary unit} is served from the table's units index:
-  // the read or guard seeks that unit's rows at every place at once instead
-  // of the rows at its places, then applies its whole filter.
+  // the read or guard seeks that unit's rows across all partitions instead
+  // of scanning its partitions, then applies its whole filter.
   message Contains {
     Column column = 1;
     TypedValue value = 2;

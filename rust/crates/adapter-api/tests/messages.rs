@@ -31,7 +31,7 @@ fn query_work_plan_receipt_round_trips_over_protobuf_wire_bytes() {
 
     let receipt = PlanReceipt::with_rejected(
         PlanDomain::Scan,
-        PhysicalStrategy::PlaceScan,
+        PhysicalStrategy::PartitionScan,
         SelectionBasis::DeterministicFallback,
         [RejectedCandidate::new(
             PhysicalStrategy::GroupIndexOnly,
@@ -39,7 +39,7 @@ fn query_work_plan_receipt_round_trips_over_protobuf_wire_bytes() {
         )],
     );
     let wire = QueryWork {
-        access: query_work::AccessPath::PlaceSeek as i32,
+        access: query_work::AccessPath::PartitionSeek as i32,
         executor: query_work::Executor::TypedPages as i32,
         exact: true,
         plan: Some(plan_receipt_to_wire(&receipt)),

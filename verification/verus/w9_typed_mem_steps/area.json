@@ -951,8 +951,8 @@
       "mutate": [
         {
           "file": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
-          "find": "    is_count_shape\n        && has_closed_places\n        && staged_empty",
-          "replace": "    is_count_shape\n        && has_closed_places"
+          "find": "    is_count_shape\n        && has_closed_partitions\n        && staged_empty",
+          "replace": "    is_count_shape\n        && has_closed_partitions"
         }
       ],
       "expect": [
@@ -1576,11 +1576,11 @@
       ]
     },
     "w9_prim_access_path_swaps_place": {
-      "defect": "Reports WholeTable instead of PlaceSeek for narrow place id-order.",
+      "defect": "Reports WholeTable instead of PartitionSeek for narrow place id-order.",
       "mutate": [
         {
           "file": "rust/crates/typed-model/src/read/primary/primary_step.rs",
-          "find": "    } else if every_place {\n        PrimaryAccessPathKind::WholeTable\n    } else {\n        PrimaryAccessPathKind::PlaceSeek\n    }",
+          "find": "    } else if every_place {\n        PrimaryAccessPathKind::WholeTable\n    } else {\n        PrimaryAccessPathKind::PartitionSeek\n    }",
           "replace": "    } else if every_place {\n        PrimaryAccessPathKind::WholeTable\n    } else {\n        PrimaryAccessPathKind::WholeTable\n    }"
         }
       ],

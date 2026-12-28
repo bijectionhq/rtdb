@@ -45,13 +45,13 @@ pub mod v1 {
         pub fn program(&self) -> Option<QueryProgram> {
             let Self {
                 database: _, identity, selector, queries, require_cut_evidence, writer_epoch, wait_millis,
-                report_work, require_audit_proof, max_page_bytes, record_answers, signed_cut, unwitnessed,
+                report_work, require_audit_proof, max_page_bytes, request_query_witnesses, signed_cut, unwitnessed,
                 join, expect_versions, lookup, source, sql, params_ipc, track, page, require_clear_rank_input,
                 observe_applied_position, verify_ranked_artefacts, ranked_ivf, scoped_hold,
             } = self;
             let structured = identity.is_some() || selector.is_some() || !queries.is_empty() || *require_cut_evidence
                 || writer_epoch.is_some() || *wait_millis != 0 || *report_work || *require_audit_proof
-                || max_page_bytes.is_some() || *record_answers || signed_cut.is_some() || *unwitnessed
+                || max_page_bytes.is_some() || *request_query_witnesses || signed_cut.is_some() || *unwitnessed
                 || join.is_some() || expect_versions.is_some() || lookup.is_some();
             let statement = source.is_some() || !sql.is_empty() || params_ipc.is_some() || *track || page.is_some()
                 || require_clear_rank_input.is_some() || *observe_applied_position || verify_ranked_artefacts.is_some()

@@ -7067,8 +7067,8 @@
         "w8_decode_witness_ignores_unwitnessed": {
           "function": "rtdb_adapter_services::protocol::decode::data_step::answer_witness_kind",
           "file": "rust/crates/adapter-services/src/protocol/decode/data_step.rs",
-          "find": "    if unwitnessed {\n        AnswerWitnessKind::Unasked\n    } else if record_answers {",
-          "replace": "    if record_answers {\n        AnswerWitnessKind::Recorded\n    } else if unwitnessed {"
+          "find": "    if unwitnessed {\n        AnswerWitnessKind::Unasked\n    } else if request_query_witnesses {",
+          "replace": "    if request_query_witnesses {\n        AnswerWitnessKind::Recorded\n    } else if unwitnessed {"
         },
         "w8_verbs_authority_chain_strict_lt": {
           "function": "rtdb_adapter_services::verbs::verbs_step::authority_chain_within_limit",
@@ -25167,8 +25167,8 @@
         "database_needs_answer_witness": {
           "function": "rtdb_database::serving::serving_step::needs_answer_witness",
           "file": "rust/crates/database/src/serving/serving_step.rs",
-          "find": "    record_answers && !strict_scan\n",
-          "replace": "    record_answers || !strict_scan\n",
+          "find": "    request_query_witnesses && !strict_scan\n",
+          "replace": "    request_query_witnesses || !strict_scan\n",
           "defect": "Reserves answer custody for a recorded physical scan."
         },
         "database_loss_successor_skips_family_mask": {
@@ -105894,7 +105894,7 @@
           "find": "None => 0",
           "replace": "None => 1"
         },
-        "w16_c01_record_answers_operation": {
+        "w16_c01_request_query_witnesses_operation": {
           "function": "rtdb_tx::transact::adapter_resolve::replay::record_step::answers_operation",
           "file": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
           "find": "    ordinal as usize == at\n",
@@ -133503,7 +133503,7 @@
         "read_point_key_allows_open_places": {
           "function": "rtdb_typed_model::read::read_step::admits_point_key_query",
           "file": "rust/crates/typed-model/src/read/read_step.rs",
-          "find": "    placed && has_closed_places && is_row_shape",
+          "find": "    placed && has_closed_partitions && is_row_shape",
           "replace": "    placed && is_row_shape"
         },
         "read_primary_admits_an_unchanged_window": {
@@ -137570,7 +137570,7 @@
         "w9_prim_access_path_swaps_place": {
           "function": "rtdb_typed_model::read::primary::primary_step::choose_primary_access_path",
           "file": "rust/crates/typed-model/src/read/primary/primary_step.rs",
-          "find": "    } else if every_place {\n        PrimaryAccessPathKind::WholeTable\n    } else {\n        PrimaryAccessPathKind::PlaceSeek\n    }",
+          "find": "    } else if every_place {\n        PrimaryAccessPathKind::WholeTable\n    } else {\n        PrimaryAccessPathKind::PartitionSeek\n    }",
           "replace": "    } else if every_place {\n        PrimaryAccessPathKind::WholeTable\n    } else {\n        PrimaryAccessPathKind::WholeTable\n    }"
         },
         "w9_prim_columnar_allows_membership": {
@@ -137756,8 +137756,8 @@
         "w9_rec_count_erasure_ignores_staging": {
           "function": "rtdb_typed_model::query_witness::query_witness_step::can_reuse_count_erasure",
           "file": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
-          "find": "    is_count_shape\n        && has_closed_places\n        && staged_empty",
-          "replace": "    is_count_shape\n        && has_closed_places"
+          "find": "    is_count_shape\n        && has_closed_partitions\n        && staged_empty",
+          "replace": "    is_count_shape\n        && has_closed_partitions"
         },
         "w9_rec_erasure_intersects_drops_versions": {
           "function": "rtdb_typed_model::query_witness::query_witness_step::erasure_intersects_check",

@@ -3288,12 +3288,12 @@ mod tests {
         let held_after_omitted = store.list(Some(&held_prefix)).await.unwrap();
         assert!(held_after_omitted.is_empty(), "a non-transactional read must hold no witness");
 
-        // 2. A transactional read (`record_answers: true`) returns identical rows AND holds its witness in ephemeral custody.
+        // 2. A transactional read (`request_query_witnesses: true`) returns identical rows AND holds its witness in ephemeral custody.
         let default_reply = client.read(Request::new(v1::QueryRequest {
             database: "itemsdb".into(),
             identity: Some(v1::query_request::Identity::DatabaseId(to_wire(db_id))),
             queries: vec![wire_query.clone()],
-            record_answers: true,
+            request_query_witnesses: true,
             ..Default::default()
         })).await.unwrap().into_inner().message().await.unwrap().unwrap();
         let Some(v1::query_frame::Outcome::Page(default_page)) = default_reply.outcome else {

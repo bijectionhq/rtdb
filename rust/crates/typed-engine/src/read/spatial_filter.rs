@@ -47,8 +47,8 @@ async fn place_candidates<S: SectionSource>(
     admits: impl Fn(&Row) -> bool, budget: &mut S::Budget, work: Option<&mut QueryWork>,
 ) -> Result<Candidates> {
     if let Some(work) = work {
-        work.path(AccessPath::PlaceSeek, None);
-        work.set_plan(PlanReceipt::new(PlanDomain::Scan, PhysicalStrategy::PlaceScan, SelectionBasis::OnlyLegalCandidate));
+        work.path(AccessPath::PartitionSeek, None);
+        work.set_plan(PlanReceipt::new(PlanDomain::Scan, PhysicalStrategy::PartitionScan, SelectionBasis::OnlyLegalCandidate));
     }
     let ranges = places.iter().map(|place| index::place_rows(place)).collect();
     let mut groups = source.rows(defined, ranges, crate::read::RowTime::Cut, budget).await?;
@@ -145,7 +145,7 @@ fn evidence<'a>(
 ) -> Result<Option<RowEvidence>> {
     if !answer_step::capture_step(
         matches!(query.shape, Shape::Rows { .. }), matches!(query.shape, Shape::Count),
-        query.staged.is_empty(), query.predicate.closed_places().is_some(),
+        query.staged.is_empty(), query.predicate.closed_partitions().is_some(),
     ) { return Ok(None); }
     let table = query.predicate.table.table_ref();
     let mut erasure = AnswerErasure::default();

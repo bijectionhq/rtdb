@@ -664,7 +664,7 @@ impl SeriesKeys<'_> {
 
     fn start(&self, first: &[u8], cursor: &Option<Cursor>, purpose: Purpose) -> Address {
         if purpose == Purpose::Page && let Some((key, _)) = cursor { return key.clone(); }
-        let places = self.query.predicate.closed_places();
+        let places = self.query.predicate.closed_partitions();
         (places.and_then(|p| p.first()).cloned().unwrap_or_default(), first.to_vec())
     }
 
@@ -684,7 +684,7 @@ impl SeriesKeys<'_> {
             return Some((place.clone(), next.clone()));
         }
         let mut next = after_row(place);
-        if let Some(places) = self.query.predicate.closed_places() {
+        if let Some(places) = self.query.predicate.closed_partitions() {
             next = places.range(next..).next()?.clone();
         }
         Some((next, first.to_vec()))

@@ -57,7 +57,7 @@ pub enum PhysicalStrategy {
     OrderedIndexSeek,
     UnitsSeek,
     PrimaryColumnarScan,
-    PlaceScan,
+    PartitionScan,
     WholeTableScan,
     // Join access, in-memory probing, and multiway join order
     JoinExistence,
@@ -107,7 +107,7 @@ impl PhysicalStrategy {
         match self {
             Self::NoAccess => "no_access", Self::PrimaryKeySeek => "primary_key_seek",
             Self::OrderedIndexSeek => "ordered_index_seek", Self::UnitsSeek => "units_seek",
-            Self::PrimaryColumnarScan => "primary_columnar_scan", Self::PlaceScan => "place_scan",
+            Self::PrimaryColumnarScan => "primary_columnar_scan", Self::PartitionScan => "partition_scan",
             Self::WholeTableScan => "whole_table_scan", _ => "",
         }
     }
@@ -156,7 +156,7 @@ impl PhysicalStrategy {
     pub const fn domain(self) -> PlanDomain {
         match self {
             Self::NoAccess | Self::PrimaryKeySeek | Self::OrderedIndexSeek | Self::UnitsSeek
-            | Self::PrimaryColumnarScan | Self::PlaceScan | Self::WholeTableScan => PlanDomain::Scan,
+            | Self::PrimaryColumnarScan | Self::PartitionScan | Self::WholeTableScan => PlanDomain::Scan,
             Self::JoinExistence | Self::JoinPoints | Self::JoinRuns | Self::JoinBatch
             | Self::ProbeBatch | Self::ProbeRun => PlanDomain::JoinAccess,
             Self::JoinNested | Self::JoinSeek | Self::JoinMerge | Self::JoinSorted => PlanDomain::JoinProbe,
@@ -172,14 +172,14 @@ impl PhysicalStrategy {
     /// Whether `self` may legally appear as a rejected alternative under `domain`.
     ///
     /// Single-table aggregate planning (`plan_scan`) legitimately spans `Scan` and
-    /// `Group`: an aggregate scan that falls back to `PlaceScan`/`WholeTableScan`
+    /// `Group`: an aggregate scan that falls back to `PartitionScan`/`WholeTableScan`
     /// rejects `GroupIndexOnly`, and a covered `GroupIndexOnly` rejects
-    /// `PlaceScan`/`WholeTableScan`.
+    /// `PartitionScan`/`WholeTableScan`.
     pub const fn is_rejected_compatible_with(self, domain: PlanDomain) -> bool {
         if matches!(
             (domain, self),
             (PlanDomain::Scan, Self::GroupIndexOnly)
-                | (PlanDomain::Group, Self::PlaceScan | Self::WholeTableScan)
+                | (PlanDomain::Group, Self::PartitionScan | Self::WholeTableScan)
         ) {
             return true;
         }

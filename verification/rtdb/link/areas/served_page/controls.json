@@ -23,7 +23,7 @@
   {
     "name": "a_family_is_counted_as_a_closed_place_set",
     "file": "rust/crates/typed-model/src/read/read_step.rs",
-    "find": "out == (placed && has_closed_places && is_row_shape)",
+    "find": "out == (placed && has_closed_partitions && is_row_shape)",
     "replace": "out == (placed && is_row_shape)",
     "theorem": "link_admits_point_key_query"
   },

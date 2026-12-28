@@ -1445,7 +1445,7 @@ pub enum ScanPlan {
     OrderedIndexAggregate,
     PrimaryColumnar,
     OrderedIndexSeek,
-    PlaceScan,
+    PartitionScan,
     WholeTableScan,
 }
 
@@ -1509,7 +1509,7 @@ fn finish_ordered_scan(
     } else {
         (ScanPlan::OrderedIndexRows, PlanDomain::Scan)
     };
-    let fallback = if inputs.every_place { PhysicalStrategy::WholeTableScan } else { PhysicalStrategy::PlaceScan };
+    let fallback = if inputs.every_place { PhysicalStrategy::WholeTableScan } else { PhysicalStrategy::PartitionScan };
     rejected.push(RejectedCandidate::new(fallback, RejectionReason::HigherEstimatedCost));
     let receipt = PlanReceipt::with_rejected(domain, ordered_strategy, SelectionBasis::DeclarativePreference, rejected)
         .sanitize_for_scope(&inputs.properties.access_predicate, inputs.allow_cost_alternatives);
@@ -1519,7 +1519,7 @@ fn finish_ordered_scan(
 fn plan_scan_fallback(inputs: ScanPlanInputs<'_>, mut rejected: Vec<RejectedCandidate>) -> PlanChoice<ScanPlan> {
     let access_predicate = &inputs.properties.access_predicate;
     if inputs.has_secondary_ordered_seek && !inputs.every_place {
-        rejected.push(RejectedCandidate::new(PhysicalStrategy::PlaceScan, RejectionReason::HigherEstimatedCost));
+        rejected.push(RejectedCandidate::new(PhysicalStrategy::PartitionScan, RejectionReason::HigherEstimatedCost));
         let receipt = PlanReceipt::with_rejected(PlanDomain::Scan, PhysicalStrategy::OrderedIndexSeek, SelectionBasis::DeclarativePreference, rejected)
             .sanitize_for_scope(access_predicate, inputs.allow_cost_alternatives);
         return PlanChoice { plan: ScanPlan::OrderedIndexSeek, receipt };
@@ -1530,7 +1530,7 @@ fn plan_scan_fallback(inputs: ScanPlanInputs<'_>, mut rejected: Vec<RejectedCand
         }
         (ScanPlan::WholeTableScan, PhysicalStrategy::WholeTableScan)
     } else {
-        (ScanPlan::PlaceScan, PhysicalStrategy::PlaceScan)
+        (ScanPlan::PartitionScan, PhysicalStrategy::PartitionScan)
     };
     let basis = if rejected.is_empty() { SelectionBasis::OnlyLegalCandidate } else { SelectionBasis::DeterministicFallback };
     let receipt = PlanReceipt::with_rejected(PlanDomain::Scan, strategy, basis, rejected)
@@ -1550,7 +1550,7 @@ pub fn plan_scan(inputs: ScanPlanInputs<'_>) -> PlanChoice<ScanPlan> {
     let mut rejected = Vec::with_capacity(4);
     if let Some(choice) = plan_scan_ordered(inputs, &mut rejected) { return choice; }
     if inputs.has_unit_filter {
-        let fallback = if inputs.every_place { PhysicalStrategy::WholeTableScan } else { PhysicalStrategy::PlaceScan };
+        let fallback = if inputs.every_place { PhysicalStrategy::WholeTableScan } else { PhysicalStrategy::PartitionScan };
         rejected.push(RejectedCandidate::new(fallback, RejectionReason::HigherEstimatedCost));
         let receipt = PlanReceipt::with_rejected(PlanDomain::Scan, PhysicalStrategy::UnitsSeek, SelectionBasis::DeclarativePreference, rejected)
             .sanitize_for_scope(access_predicate, inputs.allow_cost_alternatives);
@@ -3343,7 +3343,7 @@ mod tests {
             plan: vec![0, 1],
             receipt: PlanReceipt::new(
                 PlanDomain::Scan,
-                PhysicalStrategy::PlaceScan,
+                PhysicalStrategy::PartitionScan,
                 SelectionBasis::OnlyLegalCandidate,
             ),
         };

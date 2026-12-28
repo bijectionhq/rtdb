@@ -32,7 +32,7 @@ pub fn place_entries(place: &[u8]) -> KeyRange { prefixed(ordered_component(plac
 
 /// A scope on the place label can read ordered sections over an exact, fully admitted place selection.
 pub fn ordered_rows_admitted(predicate: &crate::filter::Predicate, visibility: Option<&str>, access: RowAccess<'_>) -> bool {
-    let places = predicate.closed_places();
+    let places = predicate.closed_partitions();
     let all_labelled = places.is_some_and(|places| places.iter().all(|place| !place.is_empty() && access.admits(Some(place))));
     serves_in_order(scope_reach(access), visibility == Some(crate::model::KEY_PREFIX), places.is_some(), all_labelled)
 }
@@ -46,7 +46,7 @@ pub fn scope_reach(access: RowAccess<'_>) -> ScopeReach {
 }
 
 pub fn point_ids_for(predicate: &Predicate, placed: bool, rows: bool) -> Option<Vec<&Vec<u8>>> {
-    if !read_step::admits_point_key_query(placed, predicate.closed_places().is_some(), rows) {
+    if !read_step::admits_point_key_query(placed, predicate.closed_partitions().is_some(), rows) {
         return None;
     }
     point_ids(match predicate.row_filter()? {

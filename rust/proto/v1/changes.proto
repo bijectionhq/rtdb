@@ -19,7 +19,7 @@ message Selection {
   repeated bytes partition_in = 50;
   reserved 5;
   repeated bytes partition_prefixes = 51;
-  // An exact-destination KeyIn selects its distinct named places.
+  // An exact-destination KeyIn selects its distinct partition keys.
   // On live Changes, a KeyIn with indexed sources captures its distinct
   // destinations at the registration cursor's complete basis. Positioned feeds
   // deliver matching data row events there until the registry dependency changes.
@@ -75,7 +75,7 @@ message Interest {
     // Positioned Changes also deliver data-table events at the witnessed destinations.
     bytes witnessed = 3;
     // Requires ChangesOpen.event_pages. Within each delivered cursor interval
-    // only the last admitted point change per (place,id) survives, without
+    // only the last admitted point change per primary key survives, without
     // before-images. Schema, range erasures and address-only erasures retain
     // their ordering and visibility. Resume from the page's through cursor.
     LatestRows latest_rows = 6;
@@ -88,7 +88,7 @@ message Interest {
 // feed over a persistent, server-side interest index. The first command opens
 // the feed at an exclusive cursor. Later commands manage interests and authorities. A client keeps one registration per live query
 // and never resends the set. The server matches each batch after the feed's
-// position against the index by table and place, and pushes one page per
+// position against the index by table and partition, and pushes one page per
 // advance of the position, covering (after, through] with the events of every
 // interest registered when the page was read. A feed with no interest reads
 // nothing and waits for a registration.
@@ -309,7 +309,7 @@ message RowEvent {
   // With typed.delete-before-image, delete includes the selected images from
   // the latest replaced versions held in the receipt owner's row history.
   // With typed.delete-names-erased-row, a delete over a masked image is an erased event with
-  // the row's place and id, for as long as the row's history names the row. With
+  // the row's primary key, for as long as the row's history names the row. With
   // typed.put-names-erased-row, so is a put that left the selection over a masked image.
   // Without the feature it is an erased_address. Neither carries an image.
   repeated uint32 before = 11;
@@ -415,7 +415,7 @@ message RowChangePage {
   ChangeEventPosition after_event = 5;
   // If present, the commit at through.position is only partly covered.
   ChangeEventPosition through_event = 6;
-  // Whole-version delivery coverage of each explicit place range selected by an interest.
+  // Whole-version delivery coverage of each explicit partition range selected by an interest.
   // An empty range of events still advances. A partial commit is excluded.
   repeated ChangeRangeCompleteness range_completeness = 7;
   CutCertificate certificate = 11;
@@ -500,7 +500,7 @@ message TimeWitness {
 
 message ChangeRangeCompleteness {
   uint64 interest = 1;
-  // The half-open storage-key range of the named place in that interest's table.
+  // The half-open storage-key range of the named partition in that interest's table.
   ByteRange range = 2;
   // Inclusive version in the page's database, under the interest's selection and authority.
   uint64 complete_through = 3;

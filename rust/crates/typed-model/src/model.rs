@@ -1350,7 +1350,7 @@ mod tests {
     #[test]
     fn a_vector_declaration_in_the_existing_registry_defaults_its_new_options() {
         let kind: IndexKind = serde_json::from_str(r#"{"Vector":{"column":"embedding"}}"#).unwrap();
-        assert_eq!(kind, IndexKind::Vector { column: "embedding".into(), filter_fields: Vec::new(), recall: None, model: None, router: rtdb_index::projection::RouterScheme::LearnedPerPlace });
+        assert_eq!(kind, IndexKind::Vector { column: "embedding".into(), filter_fields: Vec::new(), recall: None, model: None, router: rtdb_index::projection::RouterScheme::LearnedPerPartition });
     }
 
     fn backfilled(backfill: Option<Value>) -> TableDef {

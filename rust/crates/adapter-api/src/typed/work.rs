@@ -172,7 +172,7 @@ macro_rules! access_path_tags {
     ($direction:ident, $value:expr) => {
         $direction!($value, AccessPath, proto::query_work::AccessPath, {
             NoAccess => NoAccess = 1,
-            PlaceSeek => PlaceSeek = 2,
+            PartitionSeek => PartitionSeek = 2,
             PrimaryKeySeek => PrimaryKeySeek = 12,
             OrderedIndexSeek => OrderedIndexSeek = 3,
             UnitsSeek => UnitsSeek = 4,
@@ -256,7 +256,7 @@ macro_rules! physical_strategy_tags {
             OrderedIndexSeek => OrderedIndexSeek = 3,
             UnitsSeek => UnitsSeek = 4,
             PrimaryColumnarScan => PrimaryColumnarScan = 5,
-            PlaceScan => PlaceScan = 6,
+            PartitionScan => PartitionScan = 6,
             WholeTableScan => WholeTableScan = 7,
             JoinExistence => JoinExistence = 8,
             JoinPoints => JoinPoints = 9,
@@ -569,7 +569,7 @@ mod tests {
             PhysicalStrategy::OrderedIndexSeek,
             PhysicalStrategy::UnitsSeek,
             PhysicalStrategy::PrimaryColumnarScan,
-            PhysicalStrategy::PlaceScan,
+            PhysicalStrategy::PartitionScan,
             PhysicalStrategy::WholeTableScan,
             PhysicalStrategy::JoinExistence,
             PhysicalStrategy::JoinPoints,
@@ -642,7 +642,7 @@ mod tests {
         for chunk in reasons.chunks(MAX_REJECTED_ALTERNATIVES) {
             let receipt = PlanReceipt::with_rejected(
                 PlanDomain::Scan,
-                PhysicalStrategy::PlaceScan,
+                PhysicalStrategy::PartitionScan,
                 SelectionBasis::DeterministicFallback,
                 chunk.iter().map(|&reason| RejectedCandidate::new(PhysicalStrategy::OrderedIndexSeek, reason)),
             );
@@ -655,7 +655,7 @@ mod tests {
     fn plan_receipt_wire_rejects_malformed_unbounded_duplicate_and_contradictory_payloads() {
         let valid = plan_receipt_to_wire(&PlanReceipt::with_rejected(
             PlanDomain::Scan,
-            PhysicalStrategy::PlaceScan,
+            PhysicalStrategy::PartitionScan,
             SelectionBasis::DeterministicFallback,
             [RejectedCandidate::new(PhysicalStrategy::GroupIndexOnly, RejectionReason::MissingIndex)],
         ));
@@ -703,7 +703,7 @@ mod tests {
             chosen: proto::plan_receipt::PhysicalStrategy::RankVectorExact as i32,
             basis: proto::plan_receipt::SelectionBasis::OnlyLegalCandidate as i32,
             rejected: vec![proto::plan_receipt::RejectedCandidate {
-                strategy: proto::plan_receipt::PhysicalStrategy::PlaceScan as i32,
+                strategy: proto::plan_receipt::PhysicalStrategy::PartitionScan as i32,
                 reason: proto::plan_receipt::RejectionReason::HigherEstimatedCost as i32,
             }],
         };
@@ -712,10 +712,10 @@ mod tests {
         // Contradictory self-rejection fails closed (except competing OrderedIndexSeek cost/speculation).
         let self_rejected = proto::PlanReceipt {
             domain: proto::plan_receipt::PlanDomain::Scan as i32,
-            chosen: proto::plan_receipt::PhysicalStrategy::PlaceScan as i32,
+            chosen: proto::plan_receipt::PhysicalStrategy::PartitionScan as i32,
             basis: proto::plan_receipt::SelectionBasis::OnlyLegalCandidate as i32,
             rejected: vec![proto::plan_receipt::RejectedCandidate {
-                strategy: proto::plan_receipt::PhysicalStrategy::PlaceScan as i32,
+                strategy: proto::plan_receipt::PhysicalStrategy::PartitionScan as i32,
                 reason: proto::plan_receipt::RejectionReason::HigherEstimatedCost as i32,
             }],
         };
@@ -737,11 +737,11 @@ mod tests {
     fn query_work_validation_enforces_plan_access_executor_exact_and_refusal_invariants() {
         let place_plan = plan_receipt_to_wire(&PlanReceipt::new(
             PlanDomain::Scan,
-            PhysicalStrategy::PlaceScan,
+            PhysicalStrategy::PartitionScan,
             SelectionBasis::OnlyLegalCandidate,
         ));
         let valid = proto::QueryWork {
-            access: proto::query_work::AccessPath::PlaceSeek as i32,
+            access: proto::query_work::AccessPath::PartitionSeek as i32,
             executor: proto::query_work::Executor::TypedPages as i32,
             exact: true,
             plan: Some(place_plan.clone()),

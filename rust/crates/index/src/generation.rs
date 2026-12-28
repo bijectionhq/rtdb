@@ -144,7 +144,7 @@ mod tests {
 
     #[test]
     fn only_a_vector_index_keeps_a_router_surface() {
-        assert!(IndexSurface::of(&Kind::Vector { column: "v".to_owned(), dimensions: 2, encoding: VectorEncoding::Typed { model: None }, router: crate::projection::RouterScheme::LearnedPerPlace }).contains(&IndexSurface::Router));
+        assert!(IndexSurface::of(&Kind::Vector { column: "v".to_owned(), dimensions: 2, encoding: VectorEncoding::Typed { model: None }, router: crate::projection::RouterScheme::LearnedPerPartition }).contains(&IndexSurface::Router));
         assert!(!IndexSurface::of(&Kind::Spatial { column: "at".to_owned(), encoding: SpatialEncoding::TypedPoint }).contains(&IndexSurface::Router));
     }
 

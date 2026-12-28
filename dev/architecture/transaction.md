@@ -983,7 +983,7 @@ If deciding ever limits Bijection's throughput, the order of work is: measure `d
 (a) keeps the wire and serves every counter that is far from its limits.
 
 A recorded answer that the reader throws away does cost something: the read checks the database's lease fence when it is admitted, reserved and confirmed, and stores one sealed lease object for each answer, with no barrier.
-The commit's footprint does not grow, so Bijection should read this row with `record_answers` off, in a read of its own.
+The commit's footprint does not grow, so Bijection should read this row with `request_query_witnesses` off, in a read of its own.
 
 ## Internal layering of `rtdb-tx`
 

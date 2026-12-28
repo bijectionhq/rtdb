@@ -551,10 +551,10 @@ impl HostedDatabase {
         &self, queries: impl Into<ReadBody>, at: Option<u64>, evidence: rtdb_adapter_feeds::feeds::AdapterReadEvidence,
         scope: &ScopeFilter, cancellation: &CancellationToken, work: impl Into<rtdb_typed_engine::read::ReadReport>,
         max_page_bytes: Option<u64>, expect_versions: Option<&rtdb_domain::table_versions::VersionExpectation>,
-        record_answers: bool,
+        request_query_witnesses: bool,
     ) -> Result<CommittedReadOutcome> {
         let at = TypedCut::requested(at);
-        self.typed_read_with_versions(queries.into(), at, evidence, scope, cancellation, work.into(), true, max_page_bytes, expect_versions, record_answers).await
+        self.typed_read_with_versions(queries.into(), at, evidence, scope, cancellation, work.into(), true, max_page_bytes, expect_versions, request_query_witnesses).await
     }
 
     /// The cut that `read` is bounded by, which a followed replica may wait `until` to apply.
@@ -590,9 +590,9 @@ impl HostedDatabase {
         &self, queries: impl Into<ReadBody>, min_cut: MinCut, evidence: rtdb_adapter_feeds::feeds::AdapterReadEvidence,
         scope: &ScopeFilter, cancellation: &CancellationToken, work: impl Into<rtdb_typed_engine::read::ReadReport>,
         max_page_bytes: Option<u64>, expect_versions: Option<&rtdb_domain::table_versions::VersionExpectation>,
-        record_answers: bool,
+        request_query_witnesses: bool,
     ) -> Result<CommittedReadOutcome> {
-        self.typed_read_with_versions(queries.into(), TypedCut::AtLeast(min_cut.position, min_cut.until), evidence, scope, cancellation, work.into(), true, max_page_bytes, expect_versions, record_answers).await
+        self.typed_read_with_versions(queries.into(), TypedCut::AtLeast(min_cut.position, min_cut.until), evidence, scope, cancellation, work.into(), true, max_page_bytes, expect_versions, request_query_witnesses).await
     }
 
     /// Every query of a bounded read a followed replica serves (`read`), answered at the replica's admitted cut at or
@@ -613,9 +613,9 @@ impl HostedDatabase {
         evidence: rtdb_adapter_feeds::feeds::AdapterReadEvidence, scope: &ScopeFilter, cancellation: &CancellationToken,
         work: impl Into<rtdb_typed_engine::read::ReadReport>, max_page_bytes: Option<u64>,
         expect_versions: Option<&rtdb_domain::table_versions::VersionExpectation>,
-        record_answers: bool,
+        request_query_witnesses: bool,
     ) -> Result<CommittedReadOutcome> {
-        self.adapter_read_replica_mode(queries.into(), read, until, evidence, scope, cancellation, work.into(), true, max_page_bytes, expect_versions, record_answers).await
+        self.adapter_read_replica_mode(queries.into(), read, until, evidence, scope, cancellation, work.into(), true, max_page_bytes, expect_versions, request_query_witnesses).await
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -623,10 +623,10 @@ impl HostedDatabase {
         &self, queries: ReadBody, read: ReplicaRead, until: bijection_effects::Tick,
         evidence: rtdb_adapter_feeds::feeds::AdapterReadEvidence, scope: &ScopeFilter, cancellation: &CancellationToken, work: rtdb_typed_engine::read::ReadReport,
         prefer_columnar: bool, max_page_bytes: Option<u64>, expect_versions: Option<&rtdb_domain::table_versions::VersionExpectation>,
-        record_answers: bool,
+        request_query_witnesses: bool,
     ) -> Result<CommittedReadOutcome> {
         let at = self.replica_cut(read, until)?;
-        self.typed_read_with_versions(queries, at, evidence, scope, cancellation, work, prefer_columnar, max_page_bytes, expect_versions, record_answers).await
+        self.typed_read_with_versions(queries, at, evidence, scope, cancellation, work, prefer_columnar, max_page_bytes, expect_versions, request_query_witnesses).await
     }
 
     /// Answers at the existing writer snapshot without waiting for its staged writes to apply.
@@ -821,9 +821,9 @@ impl HostedDatabase {
     }
 
     async fn reserve_answer_witness(
-        &self, record_answers: bool, strict_scan: bool,
+        &self, request_query_witnesses: bool, strict_scan: bool,
     ) -> Result<Option<rtdb_reclaim_ledger::held_answers::WitnessAdmission>> {
-        if serving_step::needs_answer_witness(record_answers, strict_scan) {
+        if serving_step::needs_answer_witness(request_query_witnesses, strict_scan) {
             Ok(Some(self.tokens.admit_answers().await?))
         } else {
             Ok(None)
@@ -844,15 +844,15 @@ impl HostedDatabase {
         scope: &ScopeFilter, cancellation: &CancellationToken, work: rtdb_typed_engine::read::ReadReport,
         prefer_columnar: bool, max_page_bytes: Option<u64>,
         expect_versions: Option<&rtdb_domain::table_versions::VersionExpectation>,
-        record_answers: bool,
+        request_query_witnesses: bool,
     ) -> Result<CommittedReadOutcome> {
         let (asks, queries) = (&queries, queries.queries());
         rtdb_typed_engine::count_contributors::redemption(queries, at.exact().is_some())?;
         let strict_scan = Self::strict_scan_request(queries)?;
-        let options = rtdb_adapter_feeds::feeds::TypedReadOptions { record_answers, prefer_columnar, max_page_bytes };
+        let options = rtdb_adapter_feeds::feeds::TypedReadOptions { request_query_witnesses, prefer_columnar, max_page_bytes };
         let work = &work;
         let (inner, view) = cancellation.run_until_cancelled(read_past_erase(Some(work), || async {
-            let witness = self.reserve_answer_witness(record_answers, strict_scan).await?;
+            let witness = self.reserve_answer_witness(request_query_witnesses, strict_scan).await?;
             let (admission, captured_head) = self.admit_cut(at).await?;
             let admission = &admission;
             self.handle.protected_answer(admission, captured_head, None, |head, read_ctx| async move {

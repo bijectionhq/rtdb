@@ -437,7 +437,7 @@ Ordinary `Rows` uses its compatible declared projection or the bounded primary s
 Hosted and embedded reads use the same typed-page plan to select an operator under the admitted definitions and visibility.
 Both engines use `ReadResult::record_pages` to capture a query or its fused components under the answering cut and scope.
 Embedded `read` and `read_bounded` retain observations by default.
-Embedded `read_with_options` takes an `AnswerWitness`: `Inline` omits them, matching hosted `record_answers = false` without changing the page or its continuation, and `Unasked` also seals no witness, matching hosted `unwitnessed`.
+Embedded `read_with_options` takes an `AnswerWitness`: `Inline` omits them, matching hosted `request_query_witnesses = false` without changing the page or its continuation, and `Unasked` also seals no witness, matching hosted `unwitnessed`.
 For single-place id order in either direction it uses the same storage-key cursor as `PrimaryRows`.
 The seek includes the boundary key only when the cursor can continue within that row's valid slices.
 Valid starts within a storage key are ascending in either direction.
@@ -1980,7 +1980,7 @@ Admission, labels, masks and epochs are therefore those of a read of each table,
 The join runs inside the fence of the read. The page takes its erasure evidence after the last table was read, so it covers every table of the join.
 The base passes in pages of 1024 rows, and each other relation is a `MaterializedRight`. All of it draws on one account, and a hosted join also pays for it out of the read memory of the node.
 A join does not name a query, so a head read that carries one does not count as an opening.
-It is refused `InvalidRequest` beside a query, `record_answers`, `report_work` or `max_page_bytes`, and where it is not `unwitnessed`. A speculative read refuses it.
+It is refused `InvalidRequest` beside a query, `request_query_witnesses`, `report_work` or `max_page_bytes`, and where it is not `unwitnessed`. A speculative read refuses it.
 
 ### Maintained relational delta execution
 

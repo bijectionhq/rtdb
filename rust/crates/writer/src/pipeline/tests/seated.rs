@@ -1925,7 +1925,7 @@ async fn a_live_log_tells_an_open_segment_from_a_sealed_one_and_from_unread_hist
 }
 
 #[tokio::test]
-async fn a_given_up_record_answers_from_the_archive_alone() {
+async fn a_given_up_request_query_witnesses_from_the_archive_alone() {
     let cell = Cell::new();
     let world = Mem::new();
     let (log, cold) = born(&cell, &world).await;

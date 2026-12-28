@@ -209,10 +209,10 @@ pub(crate) fn own_log_tells_every_erase<T>(ancestors: &[T], succeeds_loss: Optio
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    !out <==> strict_scan || !record_answers,
+    !out <==> strict_scan || !request_query_witnesses,
 ))]
-pub(crate) fn needs_answer_witness(record_answers: bool, strict_scan: bool) -> bool {
-    record_answers && !strict_scan
+pub(crate) fn needs_answer_witness(request_query_witnesses: bool, strict_scan: bool) -> bool {
+    request_query_witnesses && !strict_scan
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures

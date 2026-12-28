@@ -2568,7 +2568,7 @@ async fn routed_vectors(places: &[&str], rows: u16) -> (HostedCell, HostedDataba
     definition.columns.push(ColumnDef { name: "v".into(), ty: ColumnType::Vector { dims: 2 }, nullable: true, backfill: None });
     definition.indexes.push(IndexDef {
         name: "by_v".into(),
-        kind: IndexKind::Vector { column: "v".into(), filter_fields: Vec::new(), recall: Some(F64(0.9)), model: None, router: rtdb_index::projection::RouterScheme::LearnedPerPlace },
+        kind: IndexKind::Vector { column: "v".into(), filter_fields: Vec::new(), recall: Some(F64(0.9)), model: None, router: rtdb_index::projection::RouterScheme::LearnedPerPartition },
     });
     submit_typed!(&writer, epoch, 0, vec![Mutation::Define(definition)]);
     let rows: Vec<_> = places.iter().flat_map(|place| (0..rows).map(move |row| (place, row))).map(|(place, row)| {
@@ -2677,7 +2677,7 @@ async fn typed_nearest_filters_signed_live_and_flushed_entries_at_the_requested_
     definition.columns.push(ColumnDef { name: "v".into(), ty: ColumnType::Vector { dims: 2 }, nullable: true, backfill: None });
     definition.indexes.push(IndexDef {
         name: "by_v".into(),
-        kind: IndexKind::Vector { column: "v".into(), filter_fields: vec!["text".into()], recall: Some(F64(0.9)), model: None, router: rtdb_index::projection::RouterScheme::LearnedPerPlace },
+        kind: IndexKind::Vector { column: "v".into(), filter_fields: vec!["text".into()], recall: Some(F64(0.9)), model: None, router: rtdb_index::projection::RouterScheme::LearnedPerPartition },
     });
     let vector = |id, label, components: [f32; 2]| {
         let mut mutation = note_write(id, Some(label));
@@ -2757,7 +2757,7 @@ async fn typed_fuse_resumes_the_two_section_rankings_at_their_shared_cut() {
         },
         IndexDef {
             name: "by_v".into(),
-            kind: IndexKind::Vector { column: "v".into(), filter_fields: Vec::new(), recall: None, model: None, router: rtdb_index::projection::RouterScheme::LearnedPerPlace },
+            kind: IndexKind::Vector { column: "v".into(), filter_fields: Vec::new(), recall: None, model: None, router: rtdb_index::projection::RouterScheme::LearnedPerPartition },
         },
     ]);
     let vector = |id, place: &[u8], components: [f32; 2]| {
@@ -2834,7 +2834,7 @@ async fn weighted_fuse_reads_filtered_tables_at_one_cut_across_compaction() {
     right.columns.push(ColumnDef { name: "v".into(), ty: ColumnType::Vector { dims: 2 }, nullable: true, backfill: None });
     right.indexes.push(IndexDef { name: "vectors".into(), kind: IndexKind::Vector {
         column: "v".into(), filter_fields: Vec::new(), model: None, recall: None,
-        router: rtdb_index::projection::RouterScheme::LearnedPerPlace,
+        router: rtdb_index::projection::RouterScheme::LearnedPerPartition,
     } });
     submit_typed!(&writer, epoch, 0, vec![Mutation::Define(left), Mutation::Define(right)]);
     let vector = |id, embedding| {
@@ -4542,7 +4542,7 @@ async fn an_answer_guard_replays_the_indexed_key_in_at_the_writer() {
     query.predicate.partition_prefixes.clear();
     query.predicate.filter = Some(Filter::KeyIn { union: rtdb_typed_model::filter::KeyInputs::scan(b"tenant".to_vec(), IndexedMembership {
             registry: MembershipRegistry {
-                table: registry.clone(), index: "by_text".into(), place: b"grants".to_vec(),
+                table: registry.clone(), index: "by_text".into(), partition_key: b"grants".to_vec(),
                 valid: Some(rtdb_typed_model::filter::ValidSelect::At(25)), member_column: "member".into(),
             },
             selector: MembershipSelector::Range {
@@ -4661,7 +4661,7 @@ async fn a_batch_never_prunes_what_a_query_witness_depends_on() {
     members.predicate.partition_prefixes.clear();
     members.predicate.filter = Some(Filter::KeyIn { union: rtdb_typed_model::filter::KeyInputs::scan(b"tenant".to_vec(), IndexedMembership {
             registry: MembershipRegistry {
-                table: registry.clone(), index: "by_text".into(), place: b"grants".to_vec(),
+                table: registry.clone(), index: "by_text".into(), partition_key: b"grants".to_vec(),
                 valid: Some(ValidSelect::At(25)), member_column: "member".into(),
             },
             selector: MembershipSelector::Group(vec![Value::Utf8("cleared".into())]),
