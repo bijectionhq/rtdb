@@ -60497,6 +60497,419 @@
           "find": "    is_col_name || is_root_col || is_count || is_redacted\n}",
           "replace": "    is_col_name || is_root_col || (is_count && is_redacted)\n}",
           "defect": "Takes the count of a column for one of its kinds."
+        },
+        "a_page_reserves_no_headers": {
+          "function": "rtdb_format::batch::batch_step::event_charges_bound",
+          "file": "rust/crates/format/src/batch/batch_step.rs",
+          "find": "Some(metadata + headers)",
+          "replace": "Some(metadata + row_bytes)",
+          "defect": "Leaves the fixed bytes of a page out of its reservation."
+        },
+        "a_read_column_forgets_its_name": {
+          "function": "rtdb_format::batch::batch_step::event_read_column_bytes",
+          "file": "rust/crates/format/src/batch/batch_step.rs",
+          "find": "Some(b + 256)",
+          "replace": "Some(a + 256)",
+          "defect": "Leaves the name of a projected column out of its reservation."
+        },
+        "an_envelope_forgets_its_admission": {
+          "function": "rtdb_format::batch::batch_step::event_read_envelope_bytes",
+          "file": "rust/crates/format/src/batch/batch_step.rs",
+          "find": "Some(c + units_len)",
+          "replace": "Some(b + units_len)",
+          "defect": "Leaves the admission of an event out of its envelope."
+        },
+        "a_redacted_leg_must_be_declared": {
+          "function": "rtdb_format::batch::batch_step::include_redacted_leg",
+          "file": "rust/crates/format/src/batch/batch_step.rs",
+          "find": "    redacted_count > 0 || declared_redacted_leg\n}",
+          "replace": "    redacted_count > 0 && declared_redacted_leg\n}",
+          "defect": "Drops the redacted leg of a page that did not declare it."
+        },
+        "a_layout_that_fills_the_budget_is_refused": {
+          "function": "rtdb_format::batch::batch_step::layout_fits_budget",
+          "file": "rust/crates/format/src/batch/batch_step.rs",
+          "find": "layout_bytes <= max_bytes - types_bytes\n}",
+          "replace": "layout_bytes < max_bytes - types_bytes\n}",
+          "defect": "Refuses types and a layout that fill the budget exactly."
+        },
+        "a_full_page_gets_an_empty_recency": {
+          "function": "rtdb_format::batch::batch_step::needs_empty_recency_column",
+          "file": "rust/crates/format/src/batch/batch_step.rs",
+          "find": "    recency && events_empty\n}",
+          "replace": "    recency || events_empty\n}",
+          "defect": "Inserts an empty recency column on a page with events."
+        },
+        "an_admission_joins_no_put": {
+          "function": "rtdb_format::batch::batch_step::put_admission_allowed",
+          "file": "rust/crates/format/src/batch/batch_step.rs",
+          "find": "    rows == 1 && !has_existing_column\n}",
+          "replace": "    rows <= 1 && !has_existing_column\n}",
+          "defect": "Attaches an admission to a batch without a row."
+        },
+        "a_put_of_no_struct_is_taken": {
+          "function": "rtdb_format::batch::batch_step::put_batch_inputs_valid",
+          "file": "rust/crates/format/src/batch/batch_step.rs",
+          "find": "null_count == 0 && is_struct && all_valid_headers\n}",
+          "replace": "null_count == 0 && (is_struct || all_valid_headers)\n}",
+          "defect": "Takes documents that are not structs where their headers are valid."
+        },
+        "a_settlement_counts_the_shared_bytes": {
+          "function": "rtdb_format::batch::batch_step::put_batch_retained_bytes",
+          "file": "rust/crates/format/src/batch/batch_step.rs",
+          "find": "let net = batch_bytes - shared_bytes;",
+          "replace": "let net = batch_bytes;",
+          "defect": "Charges a batch for the bytes that it shares."
+        },
+        "a_copied_document_is_shared": {
+          "function": "rtdb_format::batch::batch_step::put_batch_shared_plan",
+          "file": "rust/crates/format/src/batch/batch_step.rs",
+          "find": "let shared = funded && !copied;",
+          "replace": "let shared = funded || copied;",
+          "defect": "Charges a copied document as one that shares its buffers."
+        },
+        "a_compaction_counts_a_byte_for_each_row": {
+          "function": "rtdb_format::batch::batch_step::put_compaction_initial_selected",
+          "file": "rust/crates/format/src/batch/batch_step.rs",
+          "find": "Some(scaled + 4096)",
+          "replace": "Some(rows + 4096)",
+          "defect": "Estimates one byte for each row in place of 64."
+        },
+        "a_compaction_scans_past_its_answer": {
+          "function": "rtdb_format::batch::batch_step::put_compaction_scan_continues",
+          "file": "rust/crates/format/src/batch/batch_step.rs",
+          "find": "    hidden || selected < retained\n}",
+          "replace": "    hidden || selected <= retained\n}",
+          "defect": "Goes on measuring where the selected bytes reach the retained ones."
+        },
+        "a_funded_copy_is_built": {
+          "function": "rtdb_format::batch::batch_step::put_encode_mode",
+          "file": "rust/crates/format/src/batch/batch_step.rs",
+          "find": "if copy { PutEncodeMode::FundedCopy } else { PutEncodeMode::FundedBuild }",
+          "replace": "if copy { PutEncodeMode::FundedBuild } else { PutEncodeMode::FundedCopy }",
+          "defect": "Builds a funded column that must be copied, and copies the other."
+        },
+        "an_unpositioned_layout_is_not_checked": {
+          "function": "rtdb_format::batch::batch_step::resolve_position_layout",
+          "file": "rust/crates/format/src/batch/batch_step.rs",
+          "find": "Some(PositionLayoutTag::Unpositioned) => PositionLayoutAction::CheckUnpositioned,",
+          "replace": "Some(PositionLayoutTag::Unpositioned) => PositionLayoutAction::Omit,",
+          "defect": "Drops the positions of a page that declares none, without a look at its rows."
+        },
+        "a_row_far_behind_the_last_is_in_bounds": {
+          "function": "rtdb_format::batch::batch_step::row_in_bounds",
+          "file": "rust/crates/format/src/batch/batch_step.rs",
+          "find": "    row < len\n}",
+          "replace": "    row != len\n}",
+          "defect": "Reads a row beyond the end of the batch."
+        },
+        "a_spilled_cell_is_charged_once": {
+          "function": "rtdb_format::batch::batch_step::spill_column_cell_bound",
+          "file": "rust/crates/format/src/batch/batch_step.rs",
+          "find": "Some(bound + extra)",
+          "replace": "Some(bound + cell_bytes)",
+          "defect": "Reserves a quarter of what the copy of a cell takes."
+        },
+        "an_encoded_put_is_spilled": {
+          "function": "rtdb_format::batch::batch_step::spill_ranges_header_ok",
+          "file": "rust/crates/format/src/batch/batch_step.rs",
+          "find": "    has_first && !iid_is_ree && put_unencoded\n}",
+          "replace": "    has_first && (!iid_is_ree || put_unencoded)\n}",
+          "defect": "Compacts ranges whose ids are run-end encoded."
+        },
+        "a_narrow_iid_is_a_tombstone": {
+          "function": "rtdb_format::batch::batch_step::tombstone_inputs_valid",
+          "file": "rust/crates/format/src/batch/batch_step.rs",
+          "find": "if value_width != 16 || null_count != 0 {",
+          "replace": "if value_width != 16 && null_count != 0 {",
+          "defect": "Takes ids of another width where none is null."
+        },
+        "a_masked_union_goes_on_as_it_lies": {
+          "function": "rtdb_format::batch::cell_rules::as_it_lies",
+          "file": "rust/crates/format/src/batch/cell_rules.rs",
+          "find": "Walk::Union => if masked { None } else { Some(false) },",
+          "replace": "Walk::Union => Some(masked),",
+          "defect": "Hands on a union below a null, whose hidden rows a copy may give another leg."
+        },
+        "equal_types_of_two_kinds_meet": {
+          "function": "rtdb_format::batch::cell_rules::cells_meet",
+          "file": "rust/crates/format/src/batch/cell_rules.rs",
+          "find": "a == b && (equal || matches!(",
+          "replace": "a == b || (equal || matches!(",
+          "defect": "Lets a cell stand for one of another kind."
+        },
+        "two_legs_of_one_name_are_apart": {
+          "function": "rtdb_format::batch::cell_rules::names_apart",
+          "file": "rust/crates/format/src/batch/cell_rules.rs",
+          "find": "if one_name(names[before], names[at]) { return false; }",
+          "replace": "if one_name(names[before], names[at]) { return true; }",
+          "defect": "Tells a union with two legs of one name as unambiguous."
+        },
+        "names_of_two_lengths_are_one": {
+          "function": "rtdb_format::batch::cell_rules::one_name",
+          "file": "rust/crates/format/src/batch/cell_rules.rs",
+          "find": "if a.len() != b.len() { return false; }",
+          "replace": "if a.len() != b.len() { return true; }",
+          "defect": "Takes two names of different lengths for one."
+        },
+        "a_dense_union_is_closed": {
+          "function": "rtdb_format::batch::cell_rules::walk_of",
+          "file": "rust/crates/format/src/batch/cell_rules.rs",
+          "find": "pub fn walk_of(kind: ColumnKind) -> Walk {\n    match kind {\n        ColumnKind::Union { dense: true } => Walk::Union,",
+          "replace": "pub fn walk_of(kind: ColumnKind) -> Walk {\n    match kind {\n        ColumnKind::Union { dense: true } => Walk::Closed,",
+          "defect": "Walks no leg of a dense union."
+        },
+        "a_null_cell_is_not_whole": {
+          "function": "rtdb_format::batch::cell_rules::whole_cell",
+          "file": "rust/crates/format/src/batch/cell_rules.rs",
+          "find": "if null { Whole::Yes } else",
+          "replace": "if null { Whole::No } else",
+          "defect": "Tells a null cell as damaged."
+        },
+        "a_damaged_cell_is_copied_under_another_type": {
+          "function": "rtdb_format::batch::damaged_cell::taken_cell",
+          "file": "rust/crates/format/src/batch/damaged_cell.rs",
+          "find": "if whole || (own_type && unread) {",
+          "replace": "if whole || (own_type || unread) {",
+          "defect": "Copies a damaged cell under a type that lets a reader take its bytes for a value."
+        },
+        "two_event_columns_have_one_tag": {
+          "function": "rtdb_format::batch::event_columns::EventColumn::tag",
+          "file": "rust/crates/format/src/batch/event_columns.rs",
+          "find": "fn tag(self) -> u8 {\n        match self {\n            Self::Iid => 0,",
+          "replace": "fn tag(self) -> u8 {\n        match self {\n            Self::Iid => 1,",
+          "defect": "Gives the id and the system time one tag."
+        },
+        "a_retry_horizon_may_be_required": {
+          "function": "rtdb_format::batch::event_columns::admits",
+          "file": "rust/crates/format/src/batch/event_columns.rs",
+          "find": "EventColumn::RetryHorizon => matches!(kind, ColumnKind::Int64) && head.nullable,",
+          "replace": "EventColumn::RetryHorizon => matches!(kind, ColumnKind::Int64),",
+          "defect": "Admits a retry horizon that no row may lack."
+        },
+        "an_unfit_column_is_told_as_absent": {
+          "function": "rtdb_format::batch::event_columns::optional",
+          "file": "rust/crates/format/src/batch/event_columns.rs",
+          "find": "    if let Some(at) = found {\n        if !admits(heads[at], widths) { return Err(LayoutFault::Unfit(column)); }",
+          "replace": "    if let Some(at) = found {\n        if !admits(heads[at], widths) { return Ok(None); }",
+          "defect": "Reads a page with a malformed column as one that lacks it."
+        },
+        "a_column_is_found_at_the_first_place": {
+          "function": "rtdb_format::batch::event_columns::place",
+          "file": "rust/crates/format/src/batch/event_columns.rs",
+          "find": "if heads[at].column == column { return Some(at); }",
+          "replace": "if heads[at].column == column { return Some(0); }",
+          "defect": "Tells the first column of the page as the one that was asked for."
+        },
+        "an_unfit_required_column_is_read": {
+          "function": "rtdb_format::batch::event_columns::required",
+          "file": "rust/crates/format/src/batch/event_columns.rs",
+          "find": "else { return Err(LayoutFault::Missing(column)); };\n    if !admits(heads[at], widths) { return Err(LayoutFault::Unfit(column)); }",
+          "replace": "else { return Err(LayoutFault::Missing(column)); };\n    if !admits(heads[at], widths) { return Ok(at); }",
+          "defect": "Reads a required column of another type than its own."
+        },
+        "the_redacted_are_told_as_erases": {
+          "function": "rtdb_format::batch::legs::Legs::columns",
+          "file": "rust/crates/format/src/batch/legs.rs",
+          "find": "(self.tags, self.offsets, self.deletes, self.erases, self.redacted)",
+          "replace": "(self.tags, self.offsets, self.deletes, self.redacted, self.erases)",
+          "defect": "Swaps the lengths of the erase leg and the redacted leg."
+        },
+        "a_page_starts_without_its_put_leg": {
+          "function": "rtdb_format::batch::legs::Legs::new",
+          "file": "rust/crates/format/src/batch/legs.rs",
+          "find": "            has_put, tags: Vec::with_capacity(rows)",
+          "replace": "            has_put: !has_put, tags: Vec::with_capacity(rows)",
+          "defect": "Starts a page with puts as one that has none."
+        },
+        "a_page_without_puts_has_a_fourth_leg": {
+          "function": "rtdb_format::batch::legs::leg",
+          "file": "rust/crates/format/src/batch/legs.rs",
+          "find": "3 => if has_put { Some(Leg::Redacted) } else { None },",
+          "replace": "3 => Some(Leg::Redacted),",
+          "defect": "Reads a tag that no leg of the page has."
+        },
+        "legs_that_start_wrong_have_no_put": {
+          "function": "rtdb_format::batch::page_rules::has_put_leg",
+          "file": "rust/crates/format/src/batch/page_rules.rs",
+          "find": "return Err(LegFault::Start);",
+          "replace": "return Ok(false);",
+          "defect": "Takes legs that do not start with a delete and an erase."
+        },
+        "a_lacked_column_goes_to_the_end": {
+          "function": "rtdb_format::batch::page_rules::place_before",
+          "file": "rust/crates/format/src/batch/page_rules.rs",
+          "find": "if let Some(place) = behind[at] { return place; }",
+          "replace": "if behind[at].is_some() { return columns; }",
+          "defect": "Puts a column behind those that must follow it."
+        },
+        "a_frame_takes_all_the_rows": {
+          "function": "rtdb_format::batch_ipc::fragment::Frames::next_frame",
+          "file": "rust/crates/format/src/batch_ipc/fragment.rs",
+          "find": "Some(start..self.at)",
+          "replace": "Some(start..self.begins.len())",
+          "defect": "Gives the rows of later frames to this one."
+        },
+        "a_frame_holds_half_its_rows": {
+          "function": "rtdb_format::batch_ipc::fragment::Frames::of",
+          "file": "rust/crates/format/src/batch_ipc/fragment.rs",
+          "find": "Self { begins, most, at: 0 }",
+          "replace": "Self { begins, most: most / 2, at: 0 }",
+          "defect": "Halves how many rows a frame may hold."
+        },
+        "a_frame_ends_behind_its_first_row": {
+          "function": "rtdb_format::batch_ipc::fragment::frame_end",
+          "file": "rust/crates/format/src/batch_ipc/fragment.rs",
+          "find": "{ end += 1; }\n    end\n}",
+          "replace": "{ end += 1; }\n    start + 1\n}",
+          "defect": "Ends a frame where neither the schema changes nor the frame is full."
+        },
+        "a_frame_length_counts_its_prefix": {
+          "function": "rtdb_format::batch_ipc::fragment::frame_size",
+          "file": "rust/crates/format/src/batch_ipc/fragment.rs",
+          "find": "Some((taken as usize - 8, taken as usize))",
+          "replace": "Some((taken as usize, taken as usize))",
+          "defect": "States a length that includes the bytes of the length itself."
+        },
+        "a_frame_of_another_kind_begins_a_batch": {
+          "function": "rtdb_format::batch_ipc::frames::begins_with",
+          "file": "rust/crates/format/src/batch_ipc/frames.rs",
+          "find": "is_compact(rest) && bytes[12] == VERSION && bytes[13] == kind",
+          "replace": "is_compact(rest) && (bytes[12] == VERSION || bytes[13] == kind)",
+          "defect": "Takes a frame of another kind for one of this kind."
+        },
+        "a_frame_that_ends_the_bytes_is_cut_off": {
+          "function": "rtdb_format::batch_ipc::frames::frame_length",
+          "file": "rust/crates/format/src/batch_ipc/frames.rs",
+          "find": "if length > rest.len() as u64 { return None; }",
+          "replace": "if length >= rest.len() as u64 { return None; }",
+          "defect": "Refuses a whole frame with nothing behind it."
+        },
+        "a_schema_is_padded_by_its_excess": {
+          "function": "rtdb_format::batch_ipc::frames::gap",
+          "file": "rust/crates/format/src/batch_ipc/frames.rs",
+          "find": "fn gap(length: usize) -> usize { (8 - length % 8) % 8 }",
+          "replace": "fn gap(length: usize) -> usize { length % 8 }",
+          "defect": "Pads a schema by the bytes past the last boundary."
+        },
+        "a_frame_without_a_schema_has_its_prefix": {
+          "function": "rtdb_format::batch_ipc::frames::head_length",
+          "file": "rust/crates/format/src/batch_ipc/frames.rs",
+          "find": "None => Some(HEADER),",
+          "replace": "None => Some(HEADER + PREFIX),",
+          "defect": "Counts the prefix of a schema that the frame does not carry."
+        },
+        "another_magic_number_is_compact": {
+          "function": "rtdb_format::batch_ipc::frames::is_compact",
+          "file": "rust/crates/format/src/batch_ipc/frames.rs",
+          "find": "Some(magic) => magic == MAGIC, None => false",
+          "replace": "Some(magic) => magic != MAGIC, None => false",
+          "defect": "Takes a frame with another magic number as compact."
+        },
+        "zeros_are_told_as_set": {
+          "function": "rtdb_format::batch_ipc::frames::is_zero",
+          "file": "rust/crates/format/src/batch_ipc/frames.rs",
+          "find": "assert(bytes@.take(at as int) =~= bytes@); }\n    true\n}",
+          "replace": "assert(bytes@.take(at as int) =~= bytes@); }\n    false\n}",
+          "defect": "Refuses reserved bytes that are all zero."
+        },
+        "a_big_endian_number_loses_a_byte": {
+          "function": "rtdb_format::batch_ipc::frames::number",
+          "file": "rust/crates/format/src/batch_ipc/frames.rs",
+          "find": "((b[1] as u32) << 16u32) | ((b[2] as u32) << 8u32) | b[3] as u32",
+          "replace": "((b[1] as u32) << 16u32) | b[3] as u32",
+          "defect": "Drops the third byte of a length."
+        },
+        "the_first_reserved_mark_may_be_set": {
+          "function": "rtdb_format::batch_ipc::frames::read_compact",
+          "file": "rust/crates/format/src/batch_ipc/frames.rs",
+          "find": "if marks[2] != 0 || marks[3] != 0 { return Err(Misread::Reserved); }",
+          "replace": "if marks[3] != 0 { return Err(Misread::Reserved); }",
+          "defect": "Reads a frame whose first reserved mark is set."
+        },
+        "a_reserved_word_of_a_schema_may_be_set": {
+          "function": "rtdb_format::batch_ipc::frames::read_definition",
+          "file": "rust/crates/format/src/batch_ipc/frames.rs",
+          "find": "    if !is_zero(reserved) { return Err(Misread::DefinitionReserved); }\n",
+          "replace": "",
+          "defect": "Reads a schema whose reserved bytes are not zero."
+        },
+        "a_run_end_of_32_bits_is_unsigned": {
+          "function": "rtdb_format::batch_ipc::run_limit::largest_end",
+          "file": "rust/crates/format/src/batch_ipc/run_limit.rs",
+          "find": "fn largest_end(width: EndWidth) -> usize {\n    match width { EndWidth::Int16 => 0x7fff, EndWidth::Int32 => 0x7fff_ffff,",
+          "replace": "fn largest_end(width: EndWidth) -> usize {\n    match width { EndWidth::Int16 => 0x7fff, EndWidth::Int32 => 0xffff_ffff,",
+          "defect": "Lets a run end pass the largest signed number of its width."
+        },
+        "a_flag_is_written_inverted": {
+          "function": "rtdb_format::batch_ipc::schema_text::flag_of",
+          "file": "rust/crates/format/src/batch_ipc/schema_text.rs",
+          "find": "fn flag_of(set: bool) -> u8 { if set { 1 } else { 0 } }",
+          "replace": "fn flag_of(set: bool) -> u8 { if set { 0 } else { 1 } }",
+          "defect": "Writes a set flag as a clear one."
+        },
+        "two_intervals_have_one_number": {
+          "function": "rtdb_format::batch_ipc::schema_text::interval_of",
+          "file": "rust/crates/format/src/batch_ipc/schema_text.rs",
+          "find": "fn interval_of(unit: IntervalUnit) -> u8 {\n    match unit { IntervalUnit::YearMonth => 0,",
+          "replace": "fn interval_of(unit: IntervalUnit) -> u8 {\n    match unit { IntervalUnit::YearMonth => 1,",
+          "defect": "Gives two interval units one number."
+        },
+        "a_struct_needs_one_field": {
+          "function": "rtdb_format::batch_ipc::schema_text::is_whole",
+          "file": "rust/crates/format/src/batch_ipc/schema_text.rs",
+          "find": "fn is_whole(column: &ColumnTree<'_>) -> bool {\n    match column.kind {\n        ColumnKind::Struct | ColumnKind::Union { .. } => true,",
+          "replace": "fn is_whole(column: &ColumnTree<'_>) -> bool {\n    match column.kind {\n        ColumnKind::Struct | ColumnKind::Union { .. } => column.children.len() == 1,",
+          "defect": "Refuses a struct with two fields."
+        },
+        "two_key_widths_have_one_number": {
+          "function": "rtdb_format::batch_ipc::schema_text::key_of",
+          "file": "rust/crates/format/src/batch_ipc/schema_text.rs",
+          "find": "fn key_of(key: KeyWidth) -> u8 {\n    match key {\n        KeyWidth::Int8 => 2,",
+          "replace": "fn key_of(key: KeyWidth) -> u8 {\n    match key {\n        KeyWidth::Int8 => 3,",
+          "defect": "Gives keys of one byte and of two bytes one number."
+        },
+        "a_negative_scale_is_one_less": {
+          "function": "rtdb_format::batch_ipc::schema_text::octet_of",
+          "file": "rust/crates/format/src/batch_ipc/schema_text.rs",
+          "find": "(n as i16 + 256) as u8",
+          "replace": "(n as i16 + 255) as u8",
+          "defect": "Writes a negative scale as the one below it."
+        },
+        "a_count_is_written_halved": {
+          "function": "rtdb_format::batch_ipc::schema_text::put_count",
+          "file": "rust/crates/format/src/batch_ipc/schema_text.rs",
+          "find": "big_endian::encode(count as u64)",
+          "replace": "big_endian::encode(count as u64 / 2)",
+          "defect": "Writes half of a count."
+        },
+        "a_column_without_its_children_is_told": {
+          "function": "rtdb_format::batch_ipc::schema_text::put_type",
+          "file": "rust/crates/format/src/batch_ipc/schema_text.rs",
+          "find": "if !is_whole(column) { return false; }",
+          "replace": "if !is_whole(column) { return true; }",
+          "defect": "Tells the type of a column that lacks children."
+        },
+        "a_field_without_its_type_is_told": {
+          "function": "rtdb_format::batch_ipc::schema_text::put_field",
+          "file": "rust/crates/format/src/batch_ipc/schema_text.rs",
+          "find": "if !put_type(text, column) { return false; }",
+          "replace": "if !put_type(text, column) { return true; }",
+          "defect": "Tells a field whose type has no text."
+        },
+        "a_schema_with_a_broken_column_has_a_text": {
+          "function": "rtdb_format::batch_ipc::schema_text::schema_text",
+          "file": "rust/crates/format/src/batch_ipc/schema_text.rs",
+          "find": "if !put_children(&mut text, schema) { return None; }",
+          "replace": "if !put_children(&mut text, schema) { return Some(text); }",
+          "defect": "Gives a cut-off text for a schema with a broken column."
+        },
+        "two_time_units_have_one_number": {
+          "function": "rtdb_format::batch_ipc::schema_text::unit_of",
+          "file": "rust/crates/format/src/batch_ipc/schema_text.rs",
+          "find": "fn unit_of(unit: TimeUnit) -> u8 {\n    match unit { TimeUnit::Second => 0,",
+          "replace": "fn unit_of(unit: TimeUnit) -> u8 {\n    match unit { TimeUnit::Second => 1,",
+          "defect": "Gives seconds the number of milliseconds."
         }
       },
       "features": [
