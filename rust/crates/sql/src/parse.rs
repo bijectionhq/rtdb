@@ -7,7 +7,7 @@ use rtdb_sql_syntax::{Lexer, ParseBudget, ParseError, Punct, Span, Token, TokenK
 use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::value::Value};
 
 use crate::parse_step::{
-    self, EmptyTokensAction, ParamAllocStep, ProjectionOrder, XtqlArityVerdict,
+    self, EmptyTokensAction, ParamAllocStep, ProjectionOrder, RankedTable, XtqlArityVerdict,
 };
 use crate::syntax_walk::{SyntaxReader, read_statement};
 
@@ -238,13 +238,13 @@ struct StoredRows;
 
 struct FindsStoredRows;
 
-/// Whether a table function of this name ranks the stored rows of a table. Every other one computes its rows from its
-/// arguments.
-fn ranks_stored_rows(name: &ast::ObjectName) -> bool {
+/// The ranking of stored rows that a table function of this name asks for. The rights of a statement and the binder both
+/// read it here, so no function ranks stored rows without the right to read them.
+pub(crate) fn ranked_table_named(name: &ast::ObjectName) -> Option<RankedTable> {
     let [ident] = name.parts.as_slice() else {
-        return false;
+        return None;
     };
-    !ident.quoted && matches!(ident.value.to_ascii_lowercase().as_str(), "rtdb_search" | "rtdb_nearest" | "rtdb_hybrid")
+    parse_step::ranked_table_step(ident.quoted, &ident.normalized())
 }
 
 impl SyntaxReader for FindsStoredRows {
@@ -254,7 +254,7 @@ impl SyntaxReader for FindsStoredRows {
     fn table(&mut self, table: &ast::TableFactor) -> std::result::Result<(), StoredRows> {
         match table {
             ast::TableFactor::Table { .. } => Err(StoredRows),
-            ast::TableFactor::TableFunction { name, .. } if ranks_stored_rows(name) => Err(StoredRows),
+            ast::TableFactor::TableFunction { name, .. } if ranked_table_named(name).is_some() => Err(StoredRows),
             // The walk enters the parts of these, and reports XTQL by itself.
             ast::TableFactor::TableFunction { .. }
             | ast::TableFactor::Derived { .. }

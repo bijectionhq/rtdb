@@ -96,6 +96,7 @@
     "proof::parse_step::one_based_position": "rust/crates/sql/src/parse_step.rs",
     "proof::parse_step::snapshot_param_index": "rust/crates/sql/src/parse_step.rs",
     "proof::parse_step::select_projection_order": "rust/crates/sql/src/parse_step.rs",
+    "proof::parse_step::ranked_table_step": "rust/crates/sql/src/parse_step.rs",
     "proof::control_step::control_asks_kind": "rust/crates/session/src/connection/control/control_step.rs",
     "proof::control_step::commit_control_action": "rust/crates/session/src/connection/control/control_step.rs",
     "proof::control_step::copy_target_arity": "rust/crates/session/src/connection/control/control_step.rs",
@@ -1545,6 +1546,23 @@
         {
           "file": "rust/crates/sql/src/parse_step.rs",
           "function": "snapshot_param_index",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "parse_ranked_table_forgets_hybrid": {
+      "defect": "Table function rtdb_hybrid is not recognised as a reader of stored rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/parse_step.rs",
+          "find": "    if name == \"rtdb_hybrid\" { return Some(RankedTable::Hybrid); }",
+          "replace": "    if name == \"rtdb_hybrid\" { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/parse_step.rs",
+          "function": "ranked_table_step",
           "category": "postcondition not satisfied"
         }
       ]

@@ -1,5 +1,5 @@
 //! Pure parameter-slot allocation, read-syntax cacheability, token-split,
-//! and XTQL arity/metadata state machines carved from `sql::parse`.
+//! ranked-table naming and XTQL arity/metadata state machines carved from `sql::parse`.
 
 #![allow(unexpected_cfgs)]
 
@@ -46,6 +46,16 @@ pub(crate) enum EmptyTokensAction {
 pub(crate) enum ProjectionOrder {
     BeforeFrom,
     AfterHaving,
+}
+
+/// A table function that ranks the stored rows of a table.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum RankedTable {
+    Search,
+    Nearest,
+    Hybrid,
 }
 
 #[cfg(verus_keep_ghost)]
@@ -275,5 +285,40 @@ pub(crate) fn select_projection_order(from_pipeline: bool) -> ProjectionOrder {
         ProjectionOrder::AfterHaving
     } else {
         ProjectionOrder::BeforeFrom
+    }
+}
+
+/// The ranking that an unqualified table function of this normalized name asks for. A quoted name asks for none.
+/// Every other table function computes its rows from its arguments alone.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if quoted { None }
+        else if name@ == "rtdb_search"@ { Some(RankedTable::Search) }
+        else if name@ == "rtdb_nearest"@ { Some(RankedTable::Nearest) }
+        else if name@ == "rtdb_hybrid"@ { Some(RankedTable::Hybrid) }
+        else { None },
+    out is Some <==> !quoted
+        && (name@ == "rtdb_search"@ || name@ == "rtdb_nearest"@ || name@ == "rtdb_hybrid"@),
+))]
+pub(crate) fn ranked_table_step(quoted: bool, name: &str) -> Option<RankedTable> {
+    if quoted { return None; }
+    if name == "rtdb_search" { return Some(RankedTable::Search); }
+    if name == "rtdb_nearest" { return Some(RankedTable::Nearest); }
+    if name == "rtdb_hybrid" { return Some(RankedTable::Hybrid); }
+    None
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn only_an_unquoted_ranking_name_ranks_stored_rows() {
+    for (name, ranked) in [
+        ("rtdb_search", Some(RankedTable::Search)),
+        ("rtdb_nearest", Some(RankedTable::Nearest)),
+        ("rtdb_hybrid", Some(RankedTable::Hybrid)),
+        ("generate_series", None),
+        ("RTDB_SEARCH", None),
+        ("", None),
+    ] {
+        assert_eq!(ranked_table_step(false, name), ranked, "{name}");
+        assert_eq!(ranked_table_step(true, name), None, "{name}");
     }
 }

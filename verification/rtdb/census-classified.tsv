@@ -30820,7 +30820,6 @@ rust/crates/sql/src/bind/query.rs	expand_wildcard	shell	thin SQL query-binding s
 rust/crates/sql/src/bind/query.rs	expression_binder	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
 rust/crates/sql/src/bind/query.rs	finish_hybrid_relation	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
 rust/crates/sql/src/bind/query.rs	finish_ranked_relation	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
-rust/crates/sql/src/bind/query.rs	from_name	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
 rust/crates/sql/src/bind/query.rs	from_pipeline	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
 rust/crates/sql/src/bind/query.rs	from_scope	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
 rust/crates/sql/src/bind/query.rs	full_join_merged_columns	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
@@ -31102,6 +31101,7 @@ rust/crates/sql/src/parse.rs	parse_error_to_anomaly	shell	thin SQL parser parame
 rust/crates/sql/src/parse.rs	parse_in	shell	thin SQL parser parameter-allocation/XTQL/token-split shell delegating decisions to verified parse_step
 rust/crates/sql/src/parse.rs	parse_statement_syntax	shell	thin SQL parser parameter-allocation/XTQL/token-split shell delegating decisions to verified parse_step
 rust/crates/sql/src/parse.rs	parse_syntax_in	shell	thin SQL parser parameter-allocation/XTQL/token-split shell delegating decisions to verified parse_step
+rust/crates/sql/src/parse.rs	ranked_table_named	shell	Takes the only part of an unqualified name; ranked_table_step decides which names rank stored rows.
 rust/crates/sql/src/parse.rs	reject_role_edits	shell	thin SQL parser parameter-allocation/XTQL/token-split shell delegating decisions to verified parse_step
 rust/crates/sql/src/parse.rs	require_syntax_budget	shell	thin SQL parser parameter-allocation/XTQL/token-split shell delegating decisions to verified parse_step
 rust/crates/sql/src/parse.rs	resolve	shell	thin SQL parser parameter-allocation/XTQL/token-split shell delegating decisions to verified parse_step

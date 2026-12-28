@@ -9,6 +9,8 @@ use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::{
 }};
 
 use crate::column_bindings::HiddenColumn;
+use crate::parse::ranked_table_named;
+use crate::parse_step::RankedTable;
 use crate::expression::{BindQuery, ExpressionBinder, ExpressionState, ReplacementKey, Replacements, aggregate_type, expr_key, order_column};
 use crate::planning_diagnostic::PlanningDiagnostic;
 use crate::query_bind_step::{self, DistinctOrderMode};
@@ -39,31 +41,7 @@ enum ListTableKind {
     Unnest,
 }
 
-#[derive(Clone, Copy)]
-enum RankedTable {
-    Search,
-    Nearest,
-    Hybrid,
-}
-
 const HYBRID_RANK_CONSTANT: f64 = 60.0;
-
-impl RankedTable {
-    fn from_name(name: &ast::ObjectName) -> Option<Self> {
-        let [ident] = name.parts.as_slice() else {
-            return None;
-        };
-        if ident.quoted {
-            return None;
-        }
-        match ident.value.to_ascii_lowercase().as_str() {
-            "rtdb_search" => Some(Self::Search),
-            "rtdb_nearest" => Some(Self::Nearest),
-            "rtdb_hybrid" => Some(Self::Hybrid),
-            _ => None,
-        }
-    }
-}
 
 #[derive(Clone)]
 enum Cte {
@@ -1330,7 +1308,7 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
         lateral_start: usize,
     ) -> Result<Arc<Relation>> {
         if purpose != TablePurpose::Query { return Err(error("Mutation target must be a base table")); }
-        if let Some(ranked) = RankedTable::from_name(name) { return self.ranked_table(ranked, args, alias, with_ordinality, purpose); }
+        if let Some(ranked) = ranked_table_named(name) { return self.ranked_table(ranked, args, alias, with_ordinality, purpose); }
         let call_expr = ast::Expr {
             kind: ast::ExprKind::Call {
                 name: name.clone(), distinct: None, args: args.iter().cloned().map(ast::CallArg::Expr).collect(),

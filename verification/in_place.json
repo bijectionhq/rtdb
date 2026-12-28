@@ -108750,6 +108750,7 @@
         "rtdb_sql::parse_step::claim_param_count": "rust/crates/sql/src/parse_step.rs",
         "rtdb_sql::parse_step::empty_tokens_action": "rust/crates/sql/src/parse_step.rs",
         "rtdb_sql::parse_step::one_based_position": "rust/crates/sql/src/parse_step.rs",
+        "rtdb_sql::parse_step::ranked_table_step": "rust/crates/sql/src/parse_step.rs",
         "rtdb_sql::parse_step::select_projection_order": "rust/crates/sql/src/parse_step.rs",
         "rtdb_sql::parse_step::snapshot_param_index": "rust/crates/sql/src/parse_step.rs",
         "rtdb_sql::parse_step::syntax_budget_limit": "rust/crates/sql/src/parse_step.rs",
@@ -108908,6 +108909,12 @@
           "file": "rust/crates/sql/src/parse_step.rs",
           "find": "        zero_based_start + 1\n    }\n}",
           "replace": "        zero_based_start\n    }\n}"
+        },
+        "parse_ranked_table_forgets_hybrid": {
+          "function": "rtdb_sql::parse_step::ranked_table_step",
+          "file": "rust/crates/sql/src/parse_step.rs",
+          "find": "    if name == \"rtdb_hybrid\" { return Some(RankedTable::Hybrid); }",
+          "replace": "    if name == \"rtdb_hybrid\" { return None; }"
         },
         "parse_select_proj_order_swapped": {
           "function": "rtdb_sql::parse_step::select_projection_order",
