@@ -5,7 +5,7 @@
 //! element type classification, retained payload byte accounting, equality gates,
 //! and list packing dispatch.
 //!
-//! `verification/verus/w9_ffcb_steps` mounts this file and `rust/crates/value` verifies it in place.
+//! `verification/verus/w9_ffcb_steps` mounts this file and `rust/crates/storage-encoding` verifies it in place.
 
 #![allow(unexpected_cfgs)]
 
@@ -18,6 +18,17 @@ use vstd::prelude::*;
 ))]
 pub fn index_in_bounds(index: usize, len: usize) -> bool {
     index < len
+}
+
+/// Only packed float carriers have a component to read, and their nulls stay absent.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires is_float ==> call_requires(read, ()),
+    ensures
+        !is_float ==> out is None,
+        is_float ==> call_ensures(read, (), out),
+))]
+pub fn read_float<T, F: FnOnce() -> Option<T>>(is_float: bool, read: F) -> Option<T> {
+    if is_float { read() } else { None }
 }
 
 /// Whether a float slice `[start, end)` is valid over a float list of length `len`.

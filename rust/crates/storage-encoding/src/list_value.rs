@@ -232,31 +232,6 @@ impl<'a> ListView<'a> {
     }
 }
 
-#[cfg(feature = "arrow")]
-impl<'a> ListView<'a> {
-    fn get_union_value(values: &UnionArray, index: usize) -> Value {
-        let child = values.child(values.type_id(index));
-        let offset = values.value_offset(index);
-        if child.is_null(offset) {
-            Value::Null
-        } else if let Some(values) = child.as_any().downcast_ref::<Float32Array>() {
-            Value::F32(values.value(offset))
-        } else if let Some(values) = child.as_any().downcast_ref::<Float64Array>() {
-            Value::F64(values.value(offset))
-        } else {
-            Value::Null
-        }
-    }
-
-    fn get_f32_value(values: &Float32Array, index: usize) -> Value {
-        if values.is_null(index) { Value::Null } else { Value::F32(values.value(index)) }
-    }
-
-    fn get_f64_value(values: &Float64Array, index: usize) -> Value {
-        if values.is_null(index) { Value::Null } else { Value::F64(values.value(index)) }
-    }
-}
-
 impl<'a> ListView<'a> {
     pub fn get(self, index: usize) -> Option<Cow<'a, Value>> {
         if !list_value_step::index_in_bounds(index, self.len()) { return None; }
@@ -268,11 +243,7 @@ impl<'a> ListView<'a> {
             Self::Scalars(values) => Cow::Owned(values.value(index)),
             Self::TimeBins(bins) => Cow::Owned(bins.value(index)),
             #[cfg(feature = "arrow")]
-            Self::F32(values) => Cow::Owned(Self::get_f32_value(values, index)),
-            #[cfg(feature = "arrow")]
-            Self::F64(values) => Cow::Owned(Self::get_f64_value(values, index)),
-            #[cfg(feature = "arrow")]
-            Self::Union(values) => Cow::Owned(Self::get_union_value(values, index)),
+            Self::F32(_) | Self::F64(_) | Self::Union(_) => Cow::Owned(self.numeric_component(index).into_value()),
         })
     }
 
@@ -322,20 +293,7 @@ impl<'a> ListView<'a> {
 
     #[cfg(feature = "arrow")]
     pub fn float_component(self, index: usize) -> Option<f64> {
-        let primitive = |array: &dyn Array, index| {
-            if array.is_null(index) { return None; }
-            if let Some(values) = array.as_any().downcast_ref::<Float32Array>() {
-                return Some(f64::from(values.value(index)));
-            }
-            array.as_any().downcast_ref::<Float64Array>().map(|values| values.value(index))
-        };
-        match self {
-            Self::F32(values) => (!values.is_null(index)).then(|| f64::from(values.value(index))),
-            Self::F64(values) => (!values.is_null(index)).then(|| values.value(index)),
-            Self::Union(values) => primitive(values.child(values.type_id(index)).as_ref(), values.value_offset(index)),
-            Self::Numeric(_) | Self::Values(_) | Self::Scalars(_) => None,
-            Self::TimeBins(_) => None,
-        }
+        list_value_step::read_float(self.is_float(), || self.numeric_component(index).as_f64())
     }
 
     #[cfg(feature = "arrow")]
@@ -540,20 +498,16 @@ impl ListValue {
     }
 
     pub fn into_values(self) -> Vec<Value> {
-        match self.0 {
-            Storage::Values(values) => values,
-            #[cfg(feature = "arrow")]
-            Storage::F32(values) => values.iter().map(|value| value.map_or(Value::Null, Value::F32)).collect(),
-            #[cfg(feature = "arrow")]
-            Storage::F64(values) => values.iter().map(|value| value.map_or(Value::Null, Value::F64)).collect(),
-            #[cfg(feature = "arrow")]
-            Storage::Union(values) => ListView::Union(&values).iter().map(Cow::into_owned).collect(),
-            #[cfg(feature = "arrow")]
-            Storage::Numeric(values) => ListView::Numeric(&values).iter().map(Cow::into_owned).collect(),
-            #[cfg(feature = "arrow")]
-            Storage::Scalars(values) => ListView::Scalars(&values).iter().map(Cow::into_owned).collect(),
-            Storage::TimeBins(bins) => ListView::TimeBins(&bins).iter().map(Cow::into_owned).collect(),
+        if let Storage::Values(values) = self.0 { return values; }
+        #[cfg(feature = "arrow")]
+        if let Storage::F32(values) = self.0 {
+            return values.iter().map(|value| value.map_or(Value::Null, Value::F32)).collect();
         }
+        #[cfg(feature = "arrow")]
+        if let Storage::F64(values) = self.0 {
+            return values.iter().map(|value| value.map_or(Value::Null, Value::F64)).collect();
+        }
+        self.iter().map(Cow::into_owned).collect()
     }
 
     pub fn retained_payload_bytes(&self) -> Result<usize> {
@@ -829,6 +783,18 @@ fn packed_list_serialization_retains_the_value_tags_and_float_bits() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn packed_float_reads_preserve_nulls_and_materialize_the_original_widths() {
+        let raw = vec![Value::F32(-0.0), Value::Null, Value::F64(2.5)];
+        let packed = ListValue::from(raw.clone());
+        assert_eq!(packed.view().float_component(0).map(f64::to_bits), Some((-0.0f64).to_bits()));
+        assert_eq!(packed.view().float_component(1), None);
+        assert_eq!(packed.view().float_component(2), Some(2.5));
+        assert_eq!(packed.into_values(), raw);
+        assert_eq!(ListView::Values(&raw).float_component(0), None);
+        assert_eq!(ListView::Values(&[]).float_component(0), None);
+    }
 
     #[test]
     fn wave4_mixed_builder_retains_packed_prefix_until_row_export() {

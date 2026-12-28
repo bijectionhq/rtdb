@@ -98334,6 +98334,7 @@
         "rust/crates/storage-encoding/src/tree.rs": 2
       },
       "required": {
+        "rtdb_storage_encoding::list_value_step::read_float": "rust/crates/storage-encoding/src/list_value_step.rs",
         "rtdb_storage_encoding::identity::Identity::default": "rust/crates/storage-encoding/src/identity.rs",
         "rtdb_storage_encoding::numeric_list_step::admits_scalar": "rust/crates/storage-encoding/src/numeric_list_step.rs",
         "rtdb_storage_encoding::numeric_list_step::numeric_or_null": "rust/crates/storage-encoding/src/numeric_list_step.rs",
@@ -99716,6 +99717,12 @@
         "rtdb_storage_encoding::zone::zone_w35_step::names_offset": "rust/crates/storage-encoding/src/zone/zone_w35_step.rs"
       },
       "controls": {
+        "packed_float_dropped": {
+          "function": "rtdb_storage_encoding::list_value_step::read_float",
+          "file": "rust/crates/storage-encoding/src/list_value_step.rs",
+          "find": "if is_float { read() } else { None }",
+          "replace": "if is_float { let _ = read(); } None"
+        },
         "identity_default_starts_with_a_tag": {
           "function": "rtdb_storage_encoding::identity::Identity::default",
           "file": "rust/crates/storage-encoding/src/identity.rs",

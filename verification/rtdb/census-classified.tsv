@@ -31540,7 +31540,7 @@ rust/crates/storage-encoding/src/list_value.rs	entity_id_scalar	shell	thin packe
 rust/crates/storage-encoding/src/list_value.rs	eq	shell	thin packed list-value wrapper delegating pure bounds, time-bin, admission, element-type, and packing decisions to list_value_step/time_bins
 rust/crates/storage-encoding/src/list_value.rs	finish	shell	thin packed list-value wrapper delegating pure bounds, time-bin, admission, element-type, and packing decisions to list_value_step/time_bins
 rust/crates/storage-encoding/src/list_value.rs	finish_numeric	shell	thin packed list-value wrapper delegating pure bounds, time-bin, admission, element-type, and packing decisions to list_value_step/time_bins
-rust/crates/storage-encoding/src/list_value.rs	float_component	shell	thin packed list-value wrapper delegating pure bounds, time-bin, admission, element-type, and packing decisions to list_value_step/time_bins
+rust/crates/storage-encoding/src/list_value.rs	float_component	shell	Supplies the carrier classification and numeric cell reader to read_float.
 rust/crates/storage-encoding/src/list_value.rs	float_slice	shell	thin packed list-value wrapper delegating pure bounds, time-bin, admission, element-type, and packing decisions to list_value_step/time_bins
 rust/crates/storage-encoding/src/list_value.rs	fmt	shell	thin packed list-value wrapper delegating pure bounds, time-bin, admission, element-type, and packing decisions to list_value_step/time_bins
 rust/crates/storage-encoding/src/list_value.rs	from	shell	thin packed list-value wrapper delegating pure bounds, time-bin, admission, element-type, and packing decisions to list_value_step/time_bins
@@ -31548,11 +31548,8 @@ rust/crates/storage-encoding/src/list_value.rs	from_entity_id_arrow	shell	thin p
 rust/crates/storage-encoding/src/list_value.rs	from_float_union	shell	thin packed list-value wrapper delegating pure bounds, time-bin, admission, element-type, and packing decisions to list_value_step/time_bins
 rust/crates/storage-encoding/src/list_value.rs	from_numeric_arrow	shell	thin packed list-value wrapper delegating pure bounds, time-bin, admission, element-type, and packing decisions to list_value_step/time_bins
 rust/crates/storage-encoding/src/list_value.rs	from_scalar_arrow	shell	thin packed list-value wrapper delegating pure bounds, time-bin, admission, element-type, and packing decisions to list_value_step/time_bins
-rust/crates/storage-encoding/src/list_value.rs	get	shell	thin packed list-value wrapper delegating pure bounds, time-bin, admission, element-type, and packing decisions to list_value_step/time_bins
-rust/crates/storage-encoding/src/list_value.rs	get_f32_value	shell	thin packed list-value wrapper delegating pure bounds, time-bin, admission, element-type, and packing decisions to list_value_step/time_bins
-rust/crates/storage-encoding/src/list_value.rs	get_f64_value	shell	thin packed list-value wrapper delegating pure bounds, time-bin, admission, element-type, and packing decisions to list_value_step/time_bins
-rust/crates/storage-encoding/src/list_value.rs	get_union_value	shell	thin packed list-value wrapper delegating pure bounds, time-bin, admission, element-type, and packing decisions to list_value_step/time_bins
-rust/crates/storage-encoding/src/list_value.rs	into_values	shell	thin packed list-value wrapper delegating pure bounds, time-bin, admission, element-type, and packing decisions to list_value_step/time_bins
+rust/crates/storage-encoding/src/list_value.rs	get	shell	Checks index_in_bounds and borrows or reads the selected storage, using numeric_component for packed floats.
+rust/crates/storage-encoding/src/list_value.rs	into_values	shell	Moves the owned vector, drains primitive Arrow iterators directly, or collects the shared list iterator.
 rust/crates/storage-encoding/src/list_value.rs	is_empty	shell	thin packed list-value wrapper delegating pure bounds, time-bin, admission, element-type, and packing decisions to list_value_step/time_bins
 rust/crates/storage-encoding/src/list_value.rs	is_float	shell	thin packed list-value wrapper delegating pure bounds, time-bin, admission, element-type, and packing decisions to list_value_step/time_bins
 rust/crates/storage-encoding/src/list_value.rs	is_packable_numeric_value	shell	thin packed list-value wrapper delegating pure bounds, time-bin, admission, element-type, and packing decisions to list_value_step/time_bins
@@ -31560,7 +31557,7 @@ rust/crates/storage-encoding/src/list_value.rs	is_packed_numeric	shell	thin pack
 rust/crates/storage-encoding/src/list_value.rs	iter	shell	thin packed list-value wrapper delegating pure bounds, time-bin, admission, element-type, and packing decisions to list_value_step/time_bins
 rust/crates/storage-encoding/src/list_value.rs	len	shell	thin packed list-value wrapper delegating pure bounds, time-bin, admission, element-type, and packing decisions to list_value_step/time_bins
 rust/crates/storage-encoding/src/list_value.rs	new	shell	thin packed list-value wrapper delegating pure bounds, time-bin, admission, element-type, and packing decisions to list_value_step/time_bins
-rust/crates/storage-encoding/src/list_value.rs	numeric_component	shell	thin packed list-value wrapper delegating pure bounds, time-bin, admission, element-type, and packing decisions to list_value_step/time_bins
+rust/crates/storage-encoding/src/list_value.rs	numeric_component	shell	Reads the requested Arrow cell and maps a missing primitive to NumericCell::Null.
 rust/crates/storage-encoding/src/list_value.rs	observed_numeric_type	shell	thin packed list-value wrapper delegating pure bounds, time-bin, admission, element-type, and packing decisions to list_value_step/time_bins
 rust/crates/storage-encoding/src/list_value.rs	pack_f32_values	shell	thin packed list-value wrapper delegating pure bounds, time-bin, admission, element-type, and packing decisions to list_value_step/time_bins
 rust/crates/storage-encoding/src/list_value.rs	pack_f64_values	shell	thin packed list-value wrapper delegating pure bounds, time-bin, admission, element-type, and packing decisions to list_value_step/time_bins
@@ -31584,7 +31581,7 @@ rust/crates/storage-encoding/src/list_value.rs	try_push_numeric	shell	thin packe
 rust/crates/storage-encoding/src/list_value.rs	typed_float	shell	thin packed list-value wrapper delegating pure bounds, time-bin, admission, element-type, and packing decisions to list_value_step/time_bins
 rust/crates/storage-encoding/src/list_value.rs	typed_float_in_numeric	shell	thin packed list-value wrapper delegating pure bounds, time-bin, admission, element-type, and packing decisions to list_value_step/time_bins
 rust/crates/storage-encoding/src/list_value.rs	typed_float_in_values	shell	thin packed list-value wrapper delegating pure bounds, time-bin, admission, element-type, and packing decisions to list_value_step/time_bins
-rust/crates/storage-encoding/src/list_value.rs	union_numeric_component	shell	thin packed list-value wrapper delegating pure bounds, time-bin, admission, element-type, and packing decisions to list_value_step/time_bins
+rust/crates/storage-encoding/src/list_value.rs	union_numeric_component	shell	Resolves the Arrow union child and offset, reads F32 or F64, and maps null or unsupported children to NumericCell::Null.
 rust/crates/storage-encoding/src/list_value.rs	utf8	shell	thin packed list-value wrapper delegating pure bounds, time-bin, admission, element-type, and packing decisions to list_value_step/time_bins
 rust/crates/storage-encoding/src/list_value.rs	value	shell	thin packed list-value wrapper delegating pure bounds, time-bin, admission, element-type, and packing decisions to list_value_step/time_bins
 rust/crates/storage-encoding/src/list_value.rs	values_mut	shell	thin packed list-value wrapper delegating pure bounds, time-bin, admission, element-type, and packing decisions to list_value_step/time_bins
