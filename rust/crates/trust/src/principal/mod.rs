@@ -616,8 +616,8 @@ impl Principal {
         self.rights_on(database).contains(Right::HandoffWriter)
     }
 
-    /// Checks the actor and raw label entitlement. Role callers still admit the exact target, whose birth decides
-    /// a birth-gated Erase.
+    /// Checks the actor and possession of Erase.
+    /// Role callers still admit the exact target, whose birth decides a birth-gated Erase.
     pub fn require_erasure(&self, database: &str) -> Result<()> {
         let rights = self.role_session().map_or_else(|| self.rights_on(database), DatabaseSession::held_rights);
         if principal_step::over_whole_database(self.tenant_member().is_some(), rights.contains(Right::Erase)) {

@@ -5,16 +5,16 @@
         "rust/crates/trust/src/principal/mod.rs"
       ],
       "require": {
-        "configured and signed principals pass the effective rights and raw labels to the decision projection (P11)": "fn decision_visibility\\(&self, database: &str\\)[\\s\\S]+?let rights = self\\.capability\\(\\)\\.map_or_else\\(\\|\\| self\\.rights_on\\(database\\), AdmittedCapability::rights\\);\\s*self\\.labels_on\\(database\\)\\.decision_visibility\\(rights\\)"
+        "configured accounts and role sessions project their own effective rights (P11)": "fn decision_visibility\\(&self, database: &str\\) -> rtdb_domain::scope::DecisionScope \\{\\s*let rights = self\\.role_session\\(\\)\\.map_or_else\\(\\|\\| self\\.rights_on\\(database\\), DatabaseSession::rights\\);\\s*rights\\.decision_visibility\\(\\)\\s*\\}"
       }
     },
     {
       "paths": [
-        "rust/crates/trust/src/capability.rs"
+        "rust/crates/trust/src/acl.rs"
       ],
       "require": {
-        "the right to write rows comes from the effective database write grant (P11)": "fn decision_visibility\\(&self, rights: RightSet\\)[\\s\\S]+?let write = rights\\.contains\\(Right::Write\\);[\\s\\S]+?self\\.reader_scope\\(rights\\)\\.for_decision\\(\\)\\.with_write_labels\\(writes\\)\\s*\\.with_row_writes\\(if write \\{ RowWrites::Given \\} else \\{ RowWrites::Refused \\}\\)",
-        "only the Read right lets a decision answer about stored rows": "\\.with_row_answers\\(if rights\\.contains\\(Right::Read\\) \\{ RowAnswers::Given \\} else \\{ RowAnswers::Refused \\}\\)"
+        "the right to write rows comes from the effective database write grant (P11)": "fn decision_visibility\\(self\\) -> DecisionScope \\{\\s*self\\.reader_scope\\(\\)\\.for_decision\\(\\)\\s*\\.with_row_writes\\(if self\\.contains\\(Right::Write\\) \\{ RowWrites::Given \\} else \\{ RowWrites::Refused \\}\\)\\s*\\}",
+        "only the Read right lets a decision answer about stored rows": "fn reader_scope\\(self\\) -> ScopeFilter \\{\\s*if self\\.contains\\(Right::Read\\) \\{ ScopeFilter::Database \\} else \\{ ScopeFilter::Denied \\}\\s*\\}"
       }
     },
     {

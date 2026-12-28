@@ -2339,10 +2339,13 @@ class ProtocolsShellTests(ShellCase):
 
     def test_p11_preserves_row_visibility_and_refuses_retired_scope_assertions(self):
         for law, original, mutants in (
+            ('configured accounts and role sessions project their own effective rights (P11)',
+             'self.role_session().map_or_else(|| self.rights_on(database), DatabaseSession::rights);',
+             ('self.rights_on(database);', 'self.role_session().map_or_else(|| self.rights_on(database), DatabaseSession::held_rights);')),
             ('the right to write rows comes from the effective database write grant (P11)',
-             'let write = rights.contains(Right::Write);', ('let write = true;',)),
+             'if self.contains(Right::Write) { RowWrites::Given }', ('if true { RowWrites::Given }',)),
             ('only the Read right lets a decision answer about stored rows',
-             'if rights.contains(Right::Read) { RowAnswers::Given }', ('if true { RowAnswers::Given }',)),
+             'if self.contains(Right::Read) { ScopeFilter::Database }', ('if true { ScopeFilter::Database }',)),
             ('a state-bearing request checks retired fields before deserialization (P11)',
              'let walked = check_request_fields::<M>(&frame).map_err(refused_frame)?;\n    let _charged = charge_walked(walked, memory)?;\n    M::decode(frame)',
              ('M::decode(frame)', 'let _ = check_request_fields::<M>(&frame).map_err(refused_frame)?;\n    M::decode(frame)')),
