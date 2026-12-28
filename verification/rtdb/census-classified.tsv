@@ -33102,7 +33102,7 @@ rust/crates/trust/src/authorization.rs	authorize	shell	Passes pool, birth, cover
 rust/crates/trust/src/authorization.rs	authorize_directory_page	shell	passes the cell and page facts to decision::directory_admitted and wraps the observation and expiry
 rust/crates/trust/src/authorization.rs	authorize_footprint	shell	Delegates ReadFootprint to authorize and carries the resulting deadline and role expiry.
 rust/crates/trust/src/authorization.rs	authorize_member_page	shell	delegates member id and expiry check to verified decision::member_page_admitted
-rust/crates/trust/src/authorization.rs	bind_copy_actor	shell	checks actor realm membership and delegates to verified decision::copy_actor_bound
+rust/crates/trust/src/authorization.rs	bind_copy_actor	shell	Projects the realm-checked member for CopyActor::matches_member and passes its result, the rights and read scope to copy_actor_bound.
 rust/crates/trust/src/authorization.rs	check_freshness	shell	Projects the monotonic deadline and wall times for authorization_w46_step::page_fresh and maps refusal to invalid_grant.
 rust/crates/trust/src/authorization.rs	check_page	shell	Checks the database token and Read bit with read_bound where applicable and delegates page deadlines to check_freshness.
 rust/crates/trust/src/authorization.rs	facts	shell	Projects feed, route or journal rights and coverage for decision::directory_admitted.

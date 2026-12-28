@@ -84,6 +84,40 @@ pub(crate) fn export_admitted(needs_export: bool, admits_copy_export: bool) -> b
     !needs_export || admits_copy_export
 }
 
+/// An account has already passed the realm check.
+/// A key must also be the signed subject.
+pub(crate) enum CopyActor {
+    Account,
+    Key([u8; 32]),
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl CopyActor {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == match *self {
+        Self::Account => true,
+        Self::Key(key) => key@ =~= verified@,
+    }))]
+    pub(crate) fn matches_member(&self, verified: &[u8; 32]) -> bool {
+        let key = match self {
+            Self::Account => return true,
+            Self::Key(key) => key,
+        };
+        let mut i = 0usize;
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant
+                *self == Self::Key(*key),
+                i <= 32,
+                forall|j: int| 0 <= j < i ==> #[trigger] key@[j] == verified@[j],
+            decreases 32 - i,
+        ))]
+        while i < 32 {
+            if key[i] != verified[i] { return false; }
+            i += 1;
+        }
+        true
+    }
+}
+
 /// Whether a copy-export permit binds the required rights, unrestricted reader scope, and matching member key.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (needed_bits == expected_bits && unrestricted && key_matches),
@@ -126,7 +160,19 @@ pub(crate) fn directory_admitted(same_cell: bool, facts: DirectoryFacts) -> bool
 
 #[cfg(test)]
 mod tests {
-    use super::{DirectoryFacts, directory_admitted};
+    use super::{CopyActor, DirectoryFacts, directory_admitted};
+
+    #[test]
+    fn a_key_actor_must_match_every_byte_of_the_verified_subject() {
+        let verified = [7; 32];
+        assert!(CopyActor::Account.matches_member(&verified));
+        assert!(CopyActor::Key(verified).matches_member(&verified));
+        for i in 0..32 {
+            let mut other = verified;
+            other[i] ^= 1;
+            assert!(!CopyActor::Key(other).matches_member(&verified));
+        }
+    }
 
     #[test]
     fn a_new_observation_cannot_substitute_a_lease_or_token() {

@@ -161,9 +161,13 @@ impl Authorized<DatabaseTarget> {
         let database = self.target;
         let needed = RightSet::only(Right::Read).with(Right::Export);
         let member = actor.member_in(&database.cell).ok_or_else(invalid_grant)?;
-        let key_mismatch = matches!(member, TenantMember::CapabilityKey { key_digest, .. } if key_digest != verified_member);
+        let binding = match member {
+            TenantMember::CapabilityKey { key_digest, .. } => decision::CopyActor::Key(key_digest),
+            TenantMember::Local { .. } | TenantMember::Oidc { .. } => decision::CopyActor::Account,
+        };
         if !decision::copy_actor_bound(
-            database.needed.bits(), needed.bits(), *database.visibility.read_scope() == ScopeFilter::Database, !key_mismatch,
+            database.needed.bits(), needed.bits(), *database.visibility.read_scope() == ScopeFilter::Database,
+            binding.matches_member(&verified_member),
         ) {
             return Err(invalid_grant());
         }

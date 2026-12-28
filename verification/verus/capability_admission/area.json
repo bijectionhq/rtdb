@@ -14,6 +14,7 @@
     "policy"
   ],
   "required_functions": {
+    "proof::production::CopyActor::matches_member": "rust/crates/trust/src/authorization/decision.rs",
     "proof::production::directory_admitted": "rust/crates/trust/src/authorization/decision.rs",
     "proof::production::authorize": "rust/crates/trust/src/authorization/decision.rs",
     "proof::production::advance": "rust/crates/trust/src/authorization/decision.rs",
@@ -40,6 +41,23 @@
     "proof::production::exact_birth": "rust/crates/trust/src/authorization/decision.rs"
   },
   "controls": {
+    "trust_copy_key_ignores_last_byte": {
+      "defect": "Accepts a key that differs from the verified subject in its last byte.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/authorization/decision.rs",
+          "find": "        while i < 32 {",
+          "replace": "        while i < 31 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/authorization/decision.rs",
+          "function": "matches_member",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "directory_accepts_unnamed_route": {
       "defect": "A route page admits a readable pool with an empty key.",
       "mutate": [

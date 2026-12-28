@@ -110655,6 +110655,7 @@
     },
     "rust/crates/trust": {
       "required": {
+        "rtdb_trust::authorization::decision::CopyActor::matches_member": "rust/crates/trust/src/authorization/decision.rs",
         "rtdb_trust::acl::coverage::Coverage::reach": "rust/crates/trust/src/acl/coverage.rs",
         "rtdb_trust::acl::coverage::AccessTarget::is_feed": "rust/crates/trust/src/acl/coverage.rs",
         "rtdb_trust::access::bits::Access::admits": "rust/crates/trust/src/access/bits.rs",
@@ -110748,6 +110749,13 @@
         "rtdb_trust::operator_step::operator_admitted": "rust/crates/trust/src/operator_step.rs"
       },
       "controls": {
+        "trust_copy_key_ignores_last_byte": {
+          "function": "rtdb_trust::authorization::decision::CopyActor::matches_member",
+          "file": "rust/crates/trust/src/authorization/decision.rs",
+          "find": "        while i < 32 {",
+          "replace": "        while i < 31 {",
+          "defect": "Accepts a key that differs from the verified subject in its last byte."
+        },
         "trust_range_reaches_database": {
           "function": "rtdb_trust::acl::coverage::Coverage::reach",
           "file": "rust/crates/trust/src/acl/coverage.rs",
