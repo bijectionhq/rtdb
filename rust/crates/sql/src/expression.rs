@@ -929,7 +929,7 @@ impl ExpressionBinder<'_, '_> {
             return self.percentile(distinct, args, order_by, within_group, filter.as_deref(), kind, input, index);
         }
         let ordinary = aggregate_function(&raw_name).ok_or_else(|| error("Unknown aggregate"))?;
-        let (kind, form, argument) = self.aggregate_argument(ordinary, args, !within_group.is_empty(), input, index)?;
+        let (kind, form, argument) = self.aggregate_argument(ordinary, args, !within_group.is_empty(), !order_by.is_empty(), input, index)?;
         let (bound_order, is_distinct) = self.aggregate_order(form, order_by, *distinct, input, index)?;
         let argument_type = argument.as_ref().map_or(LogicalType::Nothing, Expr::data_type);
         let data_type = aggregate_type(&kind, &argument_type)?;
@@ -951,6 +951,7 @@ impl ExpressionBinder<'_, '_> {
         kind: OrdinaryAggregate,
         args: &[ast::CallArg],
         within_group: bool,
+        ordered: bool,
         input: &mut Arc<Relation>,
         index: usize,
     ) -> Result<(AggregateFunction, AggregateForm, Option<Expr>)> {
@@ -959,7 +960,7 @@ impl ExpressionBinder<'_, '_> {
             [ast::CallArg::Expr(expr)] => Operand::Expression(expr),
             _ => Operand::OtherArity,
         };
-        let (argument, form) = match lowering_step::aggregate_operand(kind, within_group, operand) {
+        let (argument, form) = match lowering_step::aggregate_operand(kind, within_group, ordered, operand) {
             OperandVerdict::WithinGroup => return Err(grammar_rejected("WITHIN GROUP outside PERCENTILE_CONT and PERCENTILE_DISC")),
             OperandVerdict::Invalid => return Err(error("Aggregate requires one expression or COUNT(*)")),
             OperandVerdict::CountStar => return Ok((AggregateFunction::CountStar, AggregateForm::CountStar, None)),

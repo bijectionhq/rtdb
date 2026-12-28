@@ -505,3 +505,61 @@ async fn sql_constructive_geometry_preserves_nulls_and_set_membership() {
     drop(session);
     placed.stop().await;
 }
+
+#[tokio::test]
+async fn sql_spatial_aggregates_distinguish_missing_groups_empty_support_and_seam_crossings() {
+    async fn rows(session: &mut Session, sql: &str) -> Vec<Vec<Value>> {
+        let mut cursor = session.query_sql(sql, vec![]).await.unwrap();
+        let mut output = Vec::new();
+        while let Some(page) = cursor.next_batch().await.unwrap() {
+            let batch = page.as_record_batch();
+            for row in 0..batch.num_rows() {
+                output.push(batch.schema().fields().iter().zip(batch.columns()).map(|(field, column)| {
+                    read_value(field, column.as_ref(), row).unwrap()
+                }).collect());
+            }
+        }
+        output
+    }
+
+    let placed = Placed::start(local()).await;
+    let mut session = placed.node.session("rtdb", placed::eraser().await).unwrap();
+    let mut values = rows(&mut session, "SELECT ST_MakePoint(179, 0), ST_MakePoint(-179, 0),
+        ST_GeomFromText('POINT EMPTY'), ST_GeomFromText('POLYGON EMPTY'),
+        ST_GeomFromText('LINESTRING(179 0,-179 0)'),
+        ST_GeomFromText('GEOMETRYCOLLECTION(POINT(-179 0),POINT(179 0),POINT(179 0))'),
+        ST_GeomFromText('GEOMETRYCOLLECTION(POINT EMPTY)'),
+        ST_GeomFromText('GEOMETRYCOLLECTION(POINT(179 0))')").await;
+    let [east, west, empty, empty_extent, seam, ordered, empty_collection, single]: [Value; 8] =
+        values.remove(0).try_into().unwrap();
+    let row = |id, zone, g| StructFields::from([
+        ("_id".into(), Value::I64(id)), ("zone_id".into(), Value::I64(zone)), ("g".into(), g),
+    ]);
+    placed.put("rtdb", "samples", vec![
+        row(1, 1, east.clone()), row(2, 1, Value::Null), row(3, 2, empty),
+        row(4, 3, Value::Null), row(5, 1, east.clone()),
+    ]).await;
+    placed.flush("rtdb").await;
+    placed.put("rtdb", "samples", vec![row(6, 1, west)]).await;
+    let grouped = "SELECT zone_id, ST_Extent(g), ST_Collect(g ORDER BY _id DESC)
+                   FROM samples GROUP BY zone_id ORDER BY zone_id";
+    assert_eq!(rows(&mut session, grouped).await, [
+        vec![Value::I64(1), seam.clone(), ordered.clone()],
+        vec![Value::I64(2), empty_extent, empty_collection],
+        vec![Value::I64(3), Value::Null, Value::Null],
+    ]);
+    let filtered = "SELECT ST_Extent(DISTINCT g) FILTER (WHERE zone_id = 1),
+                           ST_Collect(g ORDER BY _id DESC) FILTER (WHERE zone_id = 1),
+                           ST_Collect(DISTINCT g) FILTER (WHERE zone_id = 1 AND _id < 6),
+                           ST_Extent(g) FILTER (WHERE FALSE), ST_Collect(g) FILTER (WHERE FALSE)
+                    FROM samples";
+    assert_eq!(rows(&mut session, filtered).await, [vec![seam, ordered, single.clone(), Value::Null, Value::Null]]);
+    let global = "SELECT ST_Extent(g), ST_Collect(g) FROM samples";
+    assert_eq!(rows(&mut session, &format!("{global} WHERE _id <= 2")).await, [vec![east, single]]);
+    assert_eq!(rows(&mut session, &format!("{global} WHERE zone_id = 3")).await, [vec![Value::Null, Value::Null]]);
+    commit(&mut session, TxOp::sql("DELETE FROM samples".into(), None)).await;
+    assert_eq!(rows(&mut session, global).await, [vec![Value::Null, Value::Null]]);
+    assert!(rows(&mut session, grouped).await.is_empty());
+    drop(session);
+    placed.stop().await;
+}

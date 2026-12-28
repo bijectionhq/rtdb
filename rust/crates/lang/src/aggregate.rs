@@ -170,13 +170,20 @@ impl SpatialAggregate {
         }
     }
 
-    pub fn output_type(self, input: &LogicalType) -> Result<LogicalType> {
-        if !input.all_legs_match(|leg| crate::catalog::TypePattern::Binary.matches(leg)) {
-            return Err(Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH,
-                format!("{} requires binary geometry", self.name())));
+    pub fn id(self) -> AggregateId {
+        match self {
+            Self::Extent => AggregateId::StExtent,
+            Self::Collect => AggregateId::StCollect,
         }
-        Ok(LogicalType::Scalar(ScalarType::Binary).maybe())
     }
+}
+
+fn spatial_output(input: &LogicalType) -> Result<LogicalType> {
+    if !input.all_legs_match(|leg| crate::catalog::TypePattern::Binary.matches(leg)) {
+        return Err(Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH,
+            "Spatial aggregates require binary geometry"));
+    }
+    Ok(LogicalType::Scalar(ScalarType::Binary))
 }
 
 fn list_output(input: &LogicalType) -> Result<LogicalType> { Ok(LogicalType::list(input.clone())) }
@@ -208,7 +215,12 @@ pub fn builtin_aggregates() -> Vec<AggregateDef> {
     let definition = |id, names, output_type: fn(&LogicalType) -> Result<LogicalType>, leaves| {
         AggregateDef { id, names, output_type, leaves }
     };
+    let spatial = |operation: SpatialAggregate| {
+        definition(operation.id(), Nameable::named(operation.name()), spatial_output, Leaves::Null)
+    };
     vec![
+        spatial(SpatialAggregate::Extent),
+        spatial(SpatialAggregate::Collect),
         definition(AggregateId::Count, Nameable::named("count"), count_output, Leaves::Zero),
         definition(AggregateId::CountStar, Nameable::SyntaxOnly, count_output, Leaves::Zero),
         definition(AggregateId::Sum, Nameable::named("sum"), sum_output, Leaves::Null),
@@ -253,6 +265,17 @@ mod tests {
         let error = output_type_for(AggregateId::Max, &scalar(ScalarType::Bool), true, false).unwrap_err();
         assert_eq!(error.code.name, "rtdb.query-operators/unsupported-min-max-type");
         assert_eq!(output_type_for(AggregateId::Max, &scalar(ScalarType::I32), true, false).unwrap(), scalar(ScalarType::I32).maybe());
+    }
+
+    #[test]
+    fn spatial_aggregates_skip_nulls_even_in_unfiltered_groups() {
+        let binary = scalar(ScalarType::Binary).maybe();
+        for id in [AggregateId::StExtent, AggregateId::StCollect] {
+            for input in [LogicalType::Nothing, LogicalType::Null, binary.clone()] {
+                assert_eq!(output_type_for(id, &input, true, false).unwrap(), binary);
+            }
+            assert!(output_type_for(id, &scalar(ScalarType::Utf8), false, true).is_err());
+        }
     }
 
     #[test]

@@ -27,6 +27,8 @@ pub enum AggregateId {
     PercentileCont,
     PercentileDisc,
     VecAgg,
+    StExtent,
+    StCollect,
     Extension(ExtensionFnId),
 }
 

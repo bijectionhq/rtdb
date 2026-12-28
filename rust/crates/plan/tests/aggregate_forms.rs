@@ -31,3 +31,28 @@ fn canonical_aggregates_reject_unsupported_distinct_and_require_count_star_arity
     let invalid = AggregateExpr { field: field(), function: AggregateFunction::VecAgg, argument: Some(input_field.expression()), distinct: true, filter: None, order_by: Vec::new() };
     assert!(Relation::new(Schema::new(vec![field()]).unwrap(), RelationNode::Aggregate { input, groups: Vec::new(), aggregates: vec![invalid] }).is_err());
 }
+
+#[test]
+fn spatial_aggregates_preserve_their_identity_and_only_order_unquantified_collect() {
+    let binary = LogicalType::Scalar(ScalarType::Binary).maybe();
+    let source = Field { id: ColumnId(1), name: "g".into(), data_type: binary.clone(), ..field() };
+    let input = Arc::new(Relation::empty(Schema::new(vec![source.clone()]).unwrap()));
+    for function in [AggregateFunction::StExtent, AggregateFunction::StCollect] {
+        let operation = function.spatial().unwrap();
+        assert_eq!(function.id(), operation.id());
+        assert_eq!(function.name(), operation.name());
+        let encoded = serde_json::to_vec(&function).unwrap();
+        assert_eq!(serde_json::from_slice::<AggregateFunction>(&encoded).unwrap(), function);
+        for (distinct, ordered) in [(false, false), (true, false), (false, true), (true, true)] {
+            let field = Field { name: function.name().into(), data_type: binary.clone(), ..field() };
+            let order = rtdb_plan::SortExpr { expr: source.expression(), descending: true, nulls_first: false };
+            let aggregate = AggregateExpr {
+                field: field.clone(), function: function.clone(), argument: Some(source.expression()), distinct,
+                filter: None, order_by: if ordered { vec![order] } else { vec![] },
+            };
+            let node = RelationNode::Aggregate { input: Arc::clone(&input), groups: vec![], aggregates: vec![aggregate] };
+            let valid = Relation::new(Schema::new(vec![field]).unwrap(), node).is_ok();
+            assert_eq!(valid, !ordered || (!distinct && function == AggregateFunction::StCollect));
+        }
+    }
+}

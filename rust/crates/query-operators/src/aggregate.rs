@@ -128,7 +128,7 @@ impl<W: AggregateWork> AggregateCursor<W> {
             Some(())
         };
         for aggregate in aggregates {
-            if aggregate.function == AggregateFunction::ArrayAgg {
+            if matches!(aggregate.function, AggregateFunction::ArrayAgg | AggregateFunction::StCollect) {
                 for order in &aggregate.order_by {
                     add_argument(&order.expr)?;
                 }
@@ -627,7 +627,8 @@ impl AggregateColumn {
         let accumulation = match aggregate.function {
             AggregateFunction::Count | AggregateFunction::CountStar =>
                 Accumulation::Counts(GroupStates::new(execution.memory())?),
-            AggregateFunction::ArrayAgg | AggregateFunction::VecAgg | AggregateFunction::Percentile { .. } => {
+            AggregateFunction::ArrayAgg | AggregateFunction::VecAgg | AggregateFunction::Percentile { .. }
+            | AggregateFunction::StExtent | AggregateFunction::StCollect => {
                 let order = CollectionOrder::new(aggregate, schema)?;
                 Accumulation::Vectors(CollectionVectors::new(execution.memory(), order)?)
             }
@@ -678,7 +679,9 @@ impl AggregateColumn {
         scope: &rtdb_budget::allocation::AllocationScope, execution: &impl AggregateWork) -> Result<()> {
         let Rows { batch, shape, .. } = input;
         let argument = argument.ok_or_else(|| invalid(crate::errors::AGGREGATE_STATE, "Collected aggregate argument is absent"))?;
-        if matches!(aggregate.function, AggregateFunction::Percentile { .. }) {
+        if matches!(aggregate.function, AggregateFunction::Percentile { .. }
+            | AggregateFunction::StExtent | AggregateFunction::StCollect)
+        {
             for (row, selected) in mask.flags(input.len(), scope)?.iter_mut().enumerate() {
                 execution.check_cancelled_at(row)?;
                 if *selected { *selected = count_is_present(input, row, Some(argument))?; }
@@ -763,38 +766,15 @@ fn validate_collection_order(aggregate: &AggregateExpr, types: &AggregateTypes, 
     Ok(())
 }
 
-/// Selected non-null positions share the page custody of list aggregates.
-/// Only one group at a time holds decoded geometry and its scratch lease.
-pub struct SpatialGroups {
+/// The selected non-null rows, in final group order. Only one group at a
+/// time holds decoded geometry and its scratch lease.
+struct SpatialGroups {
     operation: SpatialAggregate,
-    output: LogicalType,
     vectors: CollectionVectors,
 }
 
 impl SpatialGroups {
-    pub fn new(operation: SpatialAggregate, input: &LogicalType, execution: &impl AggregateWork) -> Result<Self> {
-        let output = operation.output_type(input)?;
-        Ok(Self { operation, output, vectors: CollectionVectors::new(execution.memory(), None)? })
-    }
-
-    pub fn append(
-        &mut self, input: Rows<'_>, mapping: GroupMapping<'_>, selected: impl Fn(usize) -> bool,
-        groups: usize, argument: usize, execution: &impl AggregateWork,
-    ) -> Result<()> {
-        crate::column_at(input.batch, argument)?;
-        let _scratch = execution.memory().reserve(input.len())?;
-        let mut present = Vec::with_capacity(input.len());
-        for row in 0..input.len() {
-            execution.check_cancelled_at(row)?;
-            present.push(selected(row) && count_is_present(input, row, Some(argument))?);
-        }
-        self.vectors.shape = self.vectors.shape.merge(input.shape);
-        let picks = mapping.iter().zip(present.iter()).enumerate()
-            .filter_map(|(row, (group, keep))| keep.then_some((row, group)));
-        self.vectors.collect(input.batch, argument, picks, groups, execution)
-    }
-
-    pub fn finish(self, groups: usize, execution: &impl AggregateWork) -> Result<(Column, Arc<MemoryReservation>)> {
+    fn finish(self, groups: usize, output: &rtdb_plan::Field, execution: &impl AggregateWork) -> Result<(Column, Arc<MemoryReservation>)> {
         let memory = execution.memory();
         let mut reservation = memory.reserve(groups.saturating_mul(size_of::<Value>()))?;
         let mut values = Vec::with_capacity(groups);
@@ -810,8 +790,8 @@ impl SpatialGroups {
             crate::sole(&mut reservation)?.extend(value.retained_bytes()?)?;
             values.push(value);
         }
-        let logical = self.output;
-        let field = Arc::new(rtdb_columnar::to_field(self.operation.name(), &logical)?);
+        let logical = output.data_type.clone();
+        let field = Arc::new(rtdb_columnar::to_field(&output.name, &logical)?);
         let funded = rtdb_columnar::build_funded_column(&logical, &values, memory)?;
         Ok((Column::Arrow { array: Arc::clone(funded.array()), field, logical: Some(logical) }, memory.reserve(0)?))
     }
@@ -887,6 +867,9 @@ impl CollectionVectors {
         }
         if let Some(order) = self.order.take() {
             self = order.sort(self, groups, &aggregate.order_by, execution).await?;
+        }
+        if let Some(operation) = aggregate.function.spatial() {
+            return SpatialGroups { operation, vectors: self }.finish(groups, output, execution);
         }
         let context = execution;
         let memory = context.memory();
@@ -1194,7 +1177,8 @@ struct CollectionOrder {
 
 impl CollectionOrder {
     fn new(aggregate: &AggregateExpr, input: &Schema) -> Result<Option<Self>> {
-        if !aggregate_step::ordered_collection(!aggregate.order_by.is_empty(), aggregate.function == AggregateFunction::ArrayAgg) { return Ok(None); }
+        let ordered = matches!(aggregate.function, AggregateFunction::ArrayAgg | AggregateFunction::StCollect);
+        if !aggregate_step::ordered_collection(!aggregate.order_by.is_empty(), ordered) { return Ok(None); }
         let argument = aggregate.argument.as_ref().ok_or_else(|| invalid(crate::errors::AGGREGATE_STATE, "Ordered aggregate argument is absent"))?;
         let argument = argument_position(argument, input)?;
         let mut positions = vec![argument];

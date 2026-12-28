@@ -138,6 +138,7 @@ pub(crate) fn keyed_collection_empty<F>(
         AggregateOp::Count | AggregateOp::CountStar | AggregateOp::Sum | AggregateOp::SqlSum
         | AggregateOp::Average | AggregateOp::Min | AggregateOp::Max | AggregateOp::Every | AggregateOp::Any
         | AggregateOp::VariancePopulation | AggregateOp::VarianceSample | AggregateOp::StddevPopulation
+        | AggregateOp::StExtent | AggregateOp::StCollect
         | AggregateOp::StddevSample | AggregateOp::Percentile { .. } => None,
     }
 }
@@ -310,6 +311,8 @@ fn a_missing_group_produces_the_empty_result_of_the_projected_collector() {
     let empty = |op: AggregateOp<()>, ordered: bool, filtered, distinct, column| {
         keyed_collection_empty(&op, true, !ordered, filtered, distinct, column, 17)
     };
+    assert_eq!(empty(AggregateOp::StExtent, false, false, false, 17), None);
+    assert_eq!(empty(AggregateOp::StCollect, true, false, false, 17), None);
     assert_eq!(empty(AggregateOp::ArrayAgg, true, false, false, 17), Some(EmptyCollection::Null));
     assert_eq!(empty(AggregateOp::VecAgg, false, false, false, 17), Some(EmptyCollection::EmptyList));
     assert_eq!(empty(AggregateOp::VecAgg, true, false, false, 17), None);

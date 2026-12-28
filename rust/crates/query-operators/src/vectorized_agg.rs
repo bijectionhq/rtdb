@@ -241,7 +241,12 @@ impl VectorizedKind {
             AggregateFunction::Average => Fold::Average,
             AggregateFunction::Min => Fold::Min,
             AggregateFunction::Max => Fold::Max,
-            _ => return None,
+            // Page-backed aggregates retain selected positions across batches.
+            AggregateFunction::ArrayAgg | AggregateFunction::VecAgg | AggregateFunction::Percentile { .. }
+            | AggregateFunction::StExtent | AggregateFunction::StCollect
+            | AggregateFunction::Count | AggregateFunction::CountStar | AggregateFunction::Every | AggregateFunction::Any
+            | AggregateFunction::VariancePopulation | AggregateFunction::VarianceSample
+            | AggregateFunction::StddevPopulation | AggregateFunction::StddevSample => return None,
         }, input, output)
     }
 

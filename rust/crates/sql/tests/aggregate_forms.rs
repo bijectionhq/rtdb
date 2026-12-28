@@ -278,3 +278,31 @@ async fn group_by_a_select_alias_groups_by_its_expression_unless_an_input_column
 fn prepare(sql: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {
     rtdb_sql::prepare_in(sql, &rtdb_xtql::Xtql, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
 }
+
+#[tokio::test]
+async fn spatial_aggregates_bind_binary_results_and_explain_their_modifiers() {
+    use rtdb_storage_encoding::logical::{LogicalType, ScalarType};
+    let context = context();
+    let query = "SELECT ST_Extent(DISTINCT ST_MakePoint(n, 0)) AS bounds,
+                        ST_Collect(ST_MakePoint(n, 0) ORDER BY n) FILTER (WHERE n > 1) AS members
+                 FROM (VALUES (2),(1)) t(n)";
+    let prepared = prepare(query, &context.catalog, &PrepareOptions::default()).unwrap();
+    let Statement::Query(relation) = prepared.statement else { panic!("Expected query") };
+    let aggregates = aggregate_nodes(&relation);
+    assert_eq!(aggregates.len(), 2);
+    for aggregate in aggregates {
+        assert_eq!(aggregate.field.data_type, LogicalType::Scalar(ScalarType::Binary).maybe());
+    }
+    let forms = aggregate_forms(&sql(&context, &format!("EXPLAIN {query}")).await.unwrap());
+    assert!(forms.iter().any(|form| form.starts_with("(st_extent_distinct ")), "{forms:?}");
+    assert!(forms.iter().any(|form| form.starts_with("(st_collect ") && form.contains(":order-specs") && form.contains(":filter")), "{forms:?}");
+    assert_eq!(sql(&context, query).await.unwrap(), sql(&context,
+        "SELECT ST_GeomFromText('LINESTRING(1 0,2 0)'), ST_GeomFromText('GEOMETRYCOLLECTION(POINT(2 0))')").await.unwrap());
+    for invalid in [
+        "ST_Extent(1)", "ST_Collect('text')", "ST_Extent(*)", "ST_Collect()", "ST_Extent(g, g)",
+        "ST_Extent(g ORDER BY g)", "ST_Collect(DISTINCT g ORDER BY g)", "ST_Collect(ALL g ORDER BY g)",
+    ] {
+        let text = format!("SELECT {invalid} FROM (SELECT ST_MakePoint(0, 0) AS g) AS shapes");
+        assert!(prepare(&text, &context.catalog, &PrepareOptions::default()).is_err(), "{invalid}");
+    }
+}

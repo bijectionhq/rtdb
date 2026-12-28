@@ -12,7 +12,7 @@ use vstd::prelude::*;
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum OrdinaryAggregate {
-    Count, Sum, Average, Min, Max, Array, Every, Any,
+    Count, Sum, Average, Min, Max, Array, Every, Any, StExtent, StCollect,
     VariancePopulation, VarianceSample, StddevPopulation, StddevSample,
 }
 
@@ -23,6 +23,8 @@ pub(super) enum OrdinaryAggregate {
         else if name@ == "avg"@ { Some(OrdinaryAggregate::Average) }
         else if name@ == "min"@ { Some(OrdinaryAggregate::Min) }
         else if name@ == "max"@ { Some(OrdinaryAggregate::Max) }
+        else if name@ == "st_extent"@ { Some(OrdinaryAggregate::StExtent) }
+        else if name@ == "st_collect"@ { Some(OrdinaryAggregate::StCollect) }
         else if name@ == "array_agg"@ { Some(OrdinaryAggregate::Array) }
         else if name@ == "every"@ || name@ == "bool_and"@ { Some(OrdinaryAggregate::Every) }
         else if name@ == "bool_or"@ { Some(OrdinaryAggregate::Any) }
@@ -38,6 +40,8 @@ pub(super) fn aggregate_named(name: &str) -> Option<OrdinaryAggregate> {
     if name == "avg" { return Some(OrdinaryAggregate::Average); }
     if name == "min" { return Some(OrdinaryAggregate::Min); }
     if name == "max" { return Some(OrdinaryAggregate::Max); }
+    if name == "st_extent" { return Some(OrdinaryAggregate::StExtent); }
+    if name == "st_collect" { return Some(OrdinaryAggregate::StCollect); }
     if name == "array_agg" { return Some(OrdinaryAggregate::Array); }
     if name == "every" || name == "bool_and" { return Some(OrdinaryAggregate::Every); }
     if name == "bool_or" { return Some(OrdinaryAggregate::Any); }
@@ -74,7 +78,9 @@ pub(super) enum OperandVerdict<T> {
             Operand::OtherArity => OperandVerdict::Invalid,
             Operand::Star => if kind is Count { OperandVerdict::CountStar } else { OperandVerdict::Invalid },
             Operand::Expression(expr) => match kind {
-                OrdinaryAggregate::Count | OrdinaryAggregate::Average | OrdinaryAggregate::Min | OrdinaryAggregate::Max =>
+                OrdinaryAggregate::StCollect => OperandVerdict::Bind(expr,
+                    if ordered { AggregateForm::OrderedCollect } else { AggregateForm::SupportsDistinct }),
+                OrdinaryAggregate::StExtent | OrdinaryAggregate::Count | OrdinaryAggregate::Average | OrdinaryAggregate::Min | OrdinaryAggregate::Max =>
                     OperandVerdict::Bind(expr, AggregateForm::SupportsDistinct),
                 OrdinaryAggregate::Array => OperandVerdict::Bind(expr, AggregateForm::Array),
                 OrdinaryAggregate::Sum => OperandVerdict::ExactSum(expr),
@@ -85,7 +91,7 @@ pub(super) enum OperandVerdict<T> {
         }
     },
 ))]
-pub(super) fn aggregate_operand<T>(kind: OrdinaryAggregate, within_group: bool, operand: Operand<T>) -> OperandVerdict<T> {
+pub(super) fn aggregate_operand<T>(kind: OrdinaryAggregate, within_group: bool, ordered: bool, operand: Operand<T>) -> OperandVerdict<T> {
     if within_group {
         return OperandVerdict::WithinGroup;
     }
@@ -93,11 +99,13 @@ pub(super) fn aggregate_operand<T>(kind: OrdinaryAggregate, within_group: bool, 
         (OrdinaryAggregate::Count, Operand::Star) => OperandVerdict::CountStar,
         (_, Operand::Star | Operand::OtherArity) => OperandVerdict::Invalid,
         (OrdinaryAggregate::Sum, Operand::Expression(value)) => OperandVerdict::ExactSum(value),
+        (OrdinaryAggregate::StCollect, Operand::Expression(value)) => OperandVerdict::Bind(value,
+            if ordered { AggregateForm::OrderedCollect } else { AggregateForm::SupportsDistinct }),
         (OrdinaryAggregate::Array, Operand::Expression(value)) => OperandVerdict::Bind(value, AggregateForm::Array),
         (OrdinaryAggregate::Every | OrdinaryAggregate::Any | OrdinaryAggregate::VariancePopulation
         | OrdinaryAggregate::VarianceSample | OrdinaryAggregate::StddevPopulation | OrdinaryAggregate::StddevSample,
             Operand::Expression(value)) => OperandVerdict::Bind(value, AggregateForm::AllOnly),
-        (OrdinaryAggregate::Count | OrdinaryAggregate::Average | OrdinaryAggregate::Min | OrdinaryAggregate::Max, Operand::Expression(value)) =>
+        (OrdinaryAggregate::StExtent | OrdinaryAggregate::Count | OrdinaryAggregate::Average | OrdinaryAggregate::Min | OrdinaryAggregate::Max, Operand::Expression(value)) =>
             OperandVerdict::Bind(value, AggregateForm::SupportsDistinct),
     }
 }
@@ -126,18 +134,21 @@ fn ordinary_aggregate_arguments_select_their_projection_and_quantifier_form() {
     assert_eq!(aggregate_named("stddev_samp"), Some(StddevSample));
     assert_eq!(aggregate_named("var_pop"), Some(VariancePopulation));
     assert_eq!(aggregate_named("percentile_disc"), None);
-    assert_eq!(aggregate_operand::<u8>(Count, true, Star), WithinGroup);
-    assert_eq!(aggregate_operand::<u8>(Count, false, Star), CountStar);
-    assert_eq!(aggregate_operand::<u8>(Sum, false, Star), Invalid);
-    assert_eq!(aggregate_operand::<u8>(Array, false, OtherArity), Invalid);
-    assert_eq!(aggregate_operand(Sum, false, Expression(7)), ExactSum(7));
+    assert_eq!(aggregate_operand::<u8>(Count, true, false, Star), WithinGroup);
+    assert_eq!(aggregate_operand::<u8>(Count, false, false, Star), CountStar);
+    assert_eq!(aggregate_operand::<u8>(Sum, false, false, Star), Invalid);
+    assert_eq!(aggregate_operand::<u8>(Array, false, false, OtherArity), Invalid);
+    assert_eq!(aggregate_operand(StCollect, false, true, Expression(7)), Bind(7, AggregateForm::OrderedCollect));
+    assert_eq!(aggregate_operand(Sum, false, false, Expression(7)), ExactSum(7));
     for (kind, form) in [
+        (StExtent, AggregateForm::SupportsDistinct),
+        (StCollect, AggregateForm::SupportsDistinct),
         (Count, AggregateForm::SupportsDistinct),
         (Average, AggregateForm::SupportsDistinct),
         (Array, AggregateForm::Array),
         (Every, AggregateForm::AllOnly),
     ] {
-        assert_eq!(aggregate_operand(kind, false, Expression(7)), Bind(7, form));
+        assert_eq!(aggregate_operand(kind, false, false, Expression(7)), Bind(7, form));
     }
     assert_eq!(percentile_order::<u8>(&[]), None);
     assert_eq!(percentile_order(&[7]), Some(&7));

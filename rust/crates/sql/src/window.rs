@@ -327,6 +327,8 @@ const REFERENCE_WINDOW_FUNCTIONS: &[&str] = &[
 const AGGREGATE_WINDOW_FUNCTIONS: &[&str] = &[
     "count",
     "array_agg",
+    "st_extent",
+    "st_collect",
     "avg",
     "max",
     "min",

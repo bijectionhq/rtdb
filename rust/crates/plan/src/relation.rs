@@ -251,6 +251,15 @@ mod percentile_fraction_bits {
 pub type AggregateFunction = AggregateOp<PercentileFraction>;
 
 impl AggregateFunction {
+    pub fn spatial(&self) -> Option<rtdb_lang::aggregate::SpatialAggregate> {
+        use rtdb_lang::aggregate::SpatialAggregate;
+        match self {
+            Self::StExtent => Some(SpatialAggregate::Extent),
+            Self::StCollect => Some(SpatialAggregate::Collect),
+            _ => None,
+        }
+    }
+
     pub fn retained_bytes(&self) -> Result<usize> {
         Ok(std::mem::size_of::<Self>())
     }
@@ -685,6 +694,11 @@ impl Relation {
         Self::validate_aggregate_columns(aggregate)?;
         if !relation_step::aggregate_distinct_allowed(aggregate.distinct, aggregate.function.supports_distinct()) {
             return Self::invalid_relation("The aggregate factory does not support DISTINCT");
+        }
+        if !aggregate.order_by.is_empty() && (aggregate.function == AggregateFunction::StExtent
+            || (aggregate.function == AggregateFunction::StCollect && aggregate.distinct))
+        {
+            return Self::invalid_relation("Only unquantified ST_Collect accepts spatial input ordering");
         }
         if !relation_step::percentile_modifiers_valid(matches!(aggregate.function, AggregateFunction::Percentile { .. }), aggregate.distinct, aggregate.order_by.is_empty()) {
             return Self::invalid_relation("Percentiles use their single input and direction, without DISTINCT or additional ordering");

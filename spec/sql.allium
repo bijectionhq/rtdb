@@ -260,9 +260,13 @@
 
 -- ST_Extent and ST_Collect reduce one tagged WGS84 geometry expression per selected row, independently in each group.
 -- Both skip nulls and return null when no non-null input remains, including a global aggregate over zero rows.
+-- FILTER selects rows before DISTINCT compares their tagged binary inputs within each group.
+-- Both admit an explicit ALL or DISTINCT on an unordered argument.
+-- ST_Collect also accepts argument ORDER BY without an explicit quantifier and keeps members in that order.
+-- ST_Extent rejects argument ordering.
 -- ST_Extent applies the ST_Envelope rules to all original samples, edge extrema and enclosed poles together.
 -- It chooses the longitude gap once across the group, preserves a single nonempty envelope band and returns POLYGON EMPTY when every present input is empty.
--- ST_Collect returns a GeometryCollection in input order, including duplicates, typed empty members and nested collections even when every member has the same kind.
+-- By default ST_Collect returns a GeometryCollection in input order, including duplicates, typed empty members and nested collections even when every member has the same kind.
 -- Both results use canonical tagged WKB and the large geometry tier.
 
 -- A SELECT with an aggregate or a HAVING and without GROUP BY groups by the input columns that SELECT and HAVING read outside aggregates. Where they read none, it has exactly one group, also over no rows.

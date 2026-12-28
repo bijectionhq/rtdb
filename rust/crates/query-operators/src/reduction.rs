@@ -24,14 +24,15 @@ pub struct AggregateTypes { input: LogicalType, declared_output: LogicalType, ou
 
 /// Types one aggregate through its single `AggregateDef` (`rtdb_lang::aggregate::output_type_for`).
 /// `ArrowFields` mode types the runtime input; `Execution` mode types the plan's declared argument,
-/// except that list aggregates keep the join of both, and only `Execution` counts a filter.
+/// except that list and spatial aggregates check the join of both, and only `Execution` counts a filter.
 pub(crate) fn aggregate_types(expression: &AggregateExpr, input: LogicalType, global: bool, mode: EmissionMode) -> Result<AggregateTypes> {
     let declared = match mode {
         EmissionMode::ArrowFields => input.clone(),
         EmissionMode::Execution => expression.argument.as_ref().map_or(LogicalType::Nothing, rtdb_plan::Expr::data_type),
     };
     let typed = match expression.function {
-        AggregateFunction::ArrayAgg | AggregateFunction::VecAgg => declared.join(&input),
+        AggregateFunction::ArrayAgg | AggregateFunction::VecAgg
+        | AggregateFunction::StExtent | AggregateFunction::StCollect => declared.join(&input),
         _ => declared,
     };
     let filtered = reduction_step::is_filtered_execution(

@@ -21710,14 +21710,15 @@ rust/crates/lang/src/aggregate.rs	builtin_aggregates	shell	registers catalog nam
 rust/crates/lang/src/aggregate.rs	common_leg	shell	unwraps the nullable result of least_upper_bound
 rust/crates/lang/src/aggregate.rs	count_output	shell	constructs the fixed signed count type
 rust/crates/lang/src/aggregate.rs	empty_input	shell	projects Nothing and Null for no_values
+rust/crates/lang/src/aggregate.rs	id	shell	maps spatial reductions to their aggregate catalog identities
 rust/crates/lang/src/aggregate.rs	incomparable	shell	formats the incomparable input type with its EDN context
 rust/crates/lang/src/aggregate.rs	min_max_output	shell	maps extremum to the promoted type or the selected refusal
 rust/crates/lang/src/aggregate.rs	mixes_clocks	shell	folds projected legs with observe and asks aggregate_inputs about the clocks
 rust/crates/lang/src/aggregate.rs	name	shell	Maps each spatial reduction to its SQL spelling.
 rust/crates/lang/src/aggregate.rs	ordered_input	shell	projects numeric, temporal and lexical scalar families for ordered_input
-rust/crates/lang/src/aggregate.rs	output_type	shell	Checks the spatial input legs with the binary type pattern and builds the nullable binary answer.
 rust/crates/lang/src/aggregate.rs	output_type_for	shell	looks up the catalog rule and applies may_be_null to its answer
 rust/crates/lang/src/aggregate.rs	require_boolean_input	shell	applies boolean_leg to every leg and wraps a refusal
+rust/crates/lang/src/aggregate.rs	spatial_output	shell	checks every input leg against the binary pattern and returns the present geometry type
 rust/crates/lang/src/aggregate.rs	string_agg_output	shell	constructs the fixed UTF-8 output type
 rust/crates/lang/src/aggregate.rs	sum_output	shell	returns null or the common leg and formats a promotion error
 rust/crates/lang/src/aggregate.rs	unsupported	shell	formats the unsupported type with available EDN context
@@ -25386,6 +25387,7 @@ rust/crates/plan/src/relation.rs	scan	shell	thin planner relation shell delegati
 rust/crates/plan/src/relation.rs	serialize	shell	Serde adapters write analyzer data, fraction bits, literal rows and relation parts through the supplied serializer.
 rust/crates/plan/src/relation.rs	set_claim	shell	thin planner relation shell delegating projection, join-schema, temporal, and operator-invariant decisions to verified relation_step
 rust/crates/plan/src/relation.rs	sort	shell	thin planner relation shell delegating projection, join-schema, temporal, and operator-invariant decisions to verified relation_step
+rust/crates/plan/src/relation.rs	spatial	shell	identifies the spatial group reducer of a planned function
 rust/crates/plan/src/relation.rs	supports_iid_scan_confinement	shell	thin planner relation shell delegating projection, join-schema, temporal, and operator-invariant decisions to verified relation_step
 rust/crates/plan/src/relation.rs	try_from	shell	thin planner relation shell delegating projection, join-schema, temporal, and operator-invariant decisions to verified relation_step
 rust/crates/plan/src/relation.rs	unit	shell	thin planner relation shell delegating projection, join-schema, temporal, and operator-invariant decisions to verified relation_step
@@ -25783,11 +25785,11 @@ rust/crates/query-operators/src/aggregate.rs	accumulators	shell	Coordinates aggr
 rust/crates/query-operators/src/aggregate.rs	admit	shell	Coordinates aggregate inputs, group admission, rank selection and charged output around aggregate_step
 rust/crates/query-operators/src/aggregate.rs	admit_positions	shell	Coordinates aggregate inputs, group admission, rank selection and charged output around aggregate_step
 rust/crates/query-operators/src/aggregate.rs	aggregate	shell	Coordinates aggregate inputs, group admission, rank selection and charged output around aggregate_step
-rust/crates/query-operators/src/aggregate.rs	append	shell	Coordinates aggregate inputs, group admission, rank selection and charged output around aggregate_step. Retains selected non-null spatial rows and collects page positions for each group.
+rust/crates/query-operators/src/aggregate.rs	append	shell	Coordinates aggregate inputs, group admission, rank selection and charged output around aggregate_step.
 rust/crates/query-operators/src/aggregate.rs	append_ordered	shell	Coordinates aggregate inputs, group admission, rank selection and charged output around aggregate_step
 rust/crates/query-operators/src/aggregate.rs	append_result	shell	Coordinates aggregate inputs, group admission, rank selection and charged output around aggregate_step
 rust/crates/query-operators/src/aggregate.rs	append_scalar	shell	Coordinates aggregate inputs, group admission, rank selection and charged output around aggregate_step
-rust/crates/query-operators/src/aggregate.rs	append_vectors	shell	Coordinates aggregate inputs, group admission, rank selection and charged output around aggregate_step
+rust/crates/query-operators/src/aggregate.rs	append_vectors	shell	removes nulls for spatial reductions and percentiles and gathers selected positions under the page budget
 rust/crates/query-operators/src/aggregate.rs	argument_position	shell	Coordinates aggregate inputs, group admission, rank selection and charged output around aggregate_step
 rust/crates/query-operators/src/aggregate.rs	batch_complete	shell	Coordinates aggregate inputs, group admission, rank selection and charged output around aggregate_step
 rust/crates/query-operators/src/aggregate.rs	borrow_winners	shell	Coordinates aggregate inputs, group admission, rank selection and charged output around aggregate_step
@@ -25811,7 +25813,7 @@ rust/crates/query-operators/src/aggregate.rs	logical_type	shell	Coordinates aggr
 rust/crates/query-operators/src/aggregate.rs	map_rows	shell	Coordinates aggregate inputs, group admission, rank selection and charged output around aggregate_step
 rust/crates/query-operators/src/aggregate.rs	matches_declared_scalar	shell	Coordinates aggregate inputs, group admission, rank selection and charged output around aggregate_step
 rust/crates/query-operators/src/aggregate.rs	measure_admission	shell	Coordinates aggregate inputs, group admission, rank selection and charged output around aggregate_step
-rust/crates/query-operators/src/aggregate.rs	new	shell	Coordinates aggregate inputs, group admission, rank selection and charged output around aggregate_step. Binds the spatial reduction output and allocates its page and group storage.
+rust/crates/query-operators/src/aggregate.rs	new	shell	Coordinates aggregate inputs, group admission, rank selection and charged output around aggregate_step. Spatial aggregates use the same charged pages as lists.
 rust/crates/query-operators/src/aggregate.rs	next_batch	shell	Coordinates aggregate inputs, group admission, rank selection and charged output around aggregate_step
 rust/crates/query-operators/src/aggregate.rs	nullable_result	shell	Coordinates aggregate inputs, group admission, rank selection and charged output around aggregate_step
 rust/crates/query-operators/src/aggregate.rs	ordered_rows	shell	Coordinates aggregate inputs, group admission, rank selection and charged output around aggregate_step
@@ -39635,6 +39637,7 @@ rust/crates/lang/src/functions/spatial/execution.rs	is_null	shell	recognizes bot
 rust/crates/lang/src/functions/spatial/execution.rs	longitude	shell	normalizes a longitude into the canonical WGS84 range
 rust/crates/lang/src/functions/spatial/execution.rs	longitude_cover	shell	selects the complement of the widest gap while retaining the original longitudes
 rust/crates/lang/src/functions/spatial/execution.rs	polygon_poles	shell	checks whether each pole remains inside every ring under the geometry work budget
+rust/crates/lang/src/functions/spatial/execution.rs	reduce	shell	decodes selected members under one work lease and admits the combined collection or envelope
 rust/crates/lang/src/functions/spatial/execution.rs	spatial_predicate	shell	translates operation names and reported_center into geometry predicates
 rust/crates/lang/src/functions/spatial/execution.rs	tagged	shell	tags a validated geometry as a SQL binary SpatialValue
 rust/crates/lang/src/functions/spatial/execution.rs	tagged_result	shell	charges retained geometry and both WKB buffers before encoding

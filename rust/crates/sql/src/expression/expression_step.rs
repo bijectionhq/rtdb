@@ -654,6 +654,7 @@ pub(super) fn aggregate_call(over: bool, treatment: bool, units: bool) -> Aggreg
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum AggregateForm {
     Array,
+    OrderedCollect,
     CountStar,
     SupportsDistinct,
     AllOnly,
@@ -671,23 +672,23 @@ pub(super) enum Quantifier {
 
 /// Argument ordering is bound before reporting an invalid set quantifier.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out <==> (count == 0 || form is Array),
+    out <==> (count == 0 || form is Array || form is OrderedCollect),
 ))]
 pub(super) fn aggregate_order_allowed(form: AggregateForm, count: usize) -> bool {
-    count == 0 || matches!(form, AggregateForm::Array)
+    count == 0 || matches!(form, AggregateForm::Array) || matches!(form, AggregateForm::OrderedCollect)
 }
 
-/// An explicit ALL differs from omitting a quantifier on ARRAY_AGG and COUNT(*).
+/// An explicit ALL differs from omitting a quantifier on ARRAY_AGG, ordered ST_Collect and COUNT(*).
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is All <==> (written is None || (written == Some(false) && (form is SupportsDistinct || form is AllOnly))),
     out is Distinct <==> (written == Some(true) && form is SupportsDistinct),
-    out is Invalid <==> (written is Some && (form is Array || form is CountStar)),
+    out is Invalid <==> (written is Some && (form is Array || form is OrderedCollect || form is CountStar)),
     out is Unsupported <==> (written == Some(true) && form is AllOnly),
 ))]
 pub(super) fn quantifier(form: AggregateForm, written: Option<bool>) -> Quantifier {
     match (form, written) {
         (_, None) => Quantifier::All,
-        (AggregateForm::Array, _) | (AggregateForm::CountStar, _) => Quantifier::Invalid,
+        (AggregateForm::Array | AggregateForm::OrderedCollect | AggregateForm::CountStar, _) => Quantifier::Invalid,
         (_, Some(false)) => Quantifier::All,
         (AggregateForm::SupportsDistinct, Some(true)) => Quantifier::Distinct,
         (AggregateForm::AllOnly, Some(true)) => Quantifier::Unsupported,
@@ -729,7 +730,8 @@ fn aggregate_syntax_keeps_omission_separate_from_explicit_all() {
     assert!(aggregate_order_allowed(Array, 1));
     assert!(!aggregate_order_allowed(CountStar, 1));
     assert!(aggregate_order_allowed(SupportsDistinct, 0));
-    for form in [Array, CountStar] {
+    assert!(aggregate_order_allowed(OrderedCollect, 1));
+    for form in [Array, OrderedCollect, CountStar] {
         assert_eq!(quantifier(form, None), All);
         assert_eq!(quantifier(form, Some(false)), Invalid);
         assert_eq!(quantifier(form, Some(true)), Invalid);
