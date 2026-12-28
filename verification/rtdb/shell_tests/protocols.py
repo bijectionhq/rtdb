@@ -696,13 +696,13 @@ class ProtocolsShellTests(ShellCase):
             ("the data writer sees only its own unordered frame at the original charge",
              "DataFrame::Decode(size) => size", "DataFrame::Decode(_) => 0"),
             ("the data writer sees only its own unordered frame at the original charge",
-             "!transaction.fences.is_empty()", "false"),
-            ("a validation binds the receipt database and the exact head log, and never passes for a receipt of fences",
+             "transaction.expected_incarnation.is_some()", "false"),
+            ("a validation binds the receipt database and the exact head log before returning the validated cut",
              "receipt.basis.database_id(), receipt.adapter.as_ref()", "database.0, receipt.adapter.as_ref()"),
-            ("a validation binds the receipt database and the exact head log, and never passes for a receipt of fences",
-             "head.cut.log.bytes(), fences.is_some()", "db_log.bytes(), fences.is_some()"),
-            ("a validation binds the receipt database and the exact head log, and never passes for a receipt of fences",
-             "head.cut.log.bytes(), fences.is_some()", "head.cut.log.bytes(), false"),
+            ("a validation binds the receipt database and the exact head log before returning the validated cut",
+             "native_step::validates(db_log.bytes(), head.cut.log.bytes())", "native_step::validates(db_log.bytes(), db_log.bytes())"),
+            ("a validation binds the receipt database and the exact head log before returning the validated cut",
+             "cut: Some(submit_cut_to_wire(database, *head))", "cut: None"),
             ("only put carriers can bear outer debits and definitions preserve uncovered fields",
              "uncovered_fields.len(), visibility", "0, visibility"),
         ):
@@ -791,7 +791,7 @@ class ProtocolsShellTests(ShellCase):
              "recorded_at.is_some(), true, *appended_nothing, exchange,"))
         self.check_rejected_replacements(
             "adapter-controls", "a submit whose key stays open says so from one constructor",
-            "site: None, effect: RefusalEffect::MayHaveApplied", ("site: None, effect: RefusalEffect::NotApplied",))
+            "reason, effect: RefusalEffect::MayHaveApplied, evidence: None, appended_nothing,", ("reason, effect: RefusalEffect::NotApplied, evidence: None, appended_nothing,",))
         self.check_rejected_replacements(
             "adapter-controls", "a write whose handler told no effect stays open",
             "status_step::handler_unsettled(verb.is_order(), verb.is_mutating(), told)",

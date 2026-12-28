@@ -2623,7 +2623,7 @@ rust/crates/adapter-services/src/protocol/native.rs	expected_incarnation	shell	c
 rust/crates/adapter-services/src/protocol/native.rs	from	shell	converts between native submit fields and the typed transaction representation
 rust/crates/adapter-services/src/protocol/native.rs	lower_atomic_add	shell	decodes the table and required delta and copies the row, column and bounds
 rust/crates/adapter-services/src/protocol/native.rs	lower_common_guards	shell	converts between native submit fields and the typed transaction representation
-rust/crates/adapter-services/src/protocol/native.rs	lower_data_submit	shell	Relays data_frame refusals and its byte charge to the decoder, checks ordered_transaction and binds the admitted transaction to the writer log.
+rust/crates/adapter-services/src/protocol/native.rs	lower_data_submit	shell	Passes the original charge through data_frame, refuses an expected incarnation on the unordered path and binds the transaction to the writer log.
 rust/crates/adapter-services/src/protocol/native.rs	lower_definition	shell	Decodes table fields and constructs the coverage form selected by native_step::definition.
 rust/crates/adapter-services/src/protocol/native.rs	lower_delete	shell	Decodes the required row, table, key and scope units of a native delete.
 rust/crates/adapter-services/src/protocol/native.rs	lower_mutations	shell	Collects decoded operations in request order and renders ordered-control, statement and missing-operation outcomes from action.
@@ -2633,7 +2633,7 @@ rust/crates/adapter-services/src/protocol/native.rs	lower_row_edit	shell	Forward
 rust/crates/adapter-services/src/protocol/native.rs	lower_unique	shell	puts each value in the field that names it; open callees: table (adapter-services/src/protocol/fields.rs)
 rust/crates/adapter-services/src/protocol/native.rs	permit	shell	converts between native submit fields and the typed transaction representation
 rust/crates/adapter-services/src/protocol/native.rs	reason	shell	converts between native submit fields and the typed transaction representation
-rust/crates/adapter-services/src/protocol/native.rs	receipt_submit	shell	projects receipt and validation decisions to wire replies, reading stored decisions through Evidence::recorded and decoding admission only for applied records
+rust/crates/adapter-services/src/protocol/native.rs	receipt_submit	shell	Projects receipt and validation decisions to wire replies and reads recorded decisions through Evidence::recorded.
 rust/crates/adapter-services/src/protocol/native.rs	refused_submit	shell	converts between native submit fields and the typed transaction representation
 rust/crates/adapter-services/src/protocol/native.rs	required_rights	shell	collects access requirements for both branches and the common guards
 rust/crates/adapter-services/src/protocol/native.rs	scope_keys	shell	Checks the supplied count with unit_limit and the collected set size with distinct_entries.

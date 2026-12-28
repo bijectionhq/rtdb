@@ -2696,6 +2696,11 @@ class ControlPlaneShellTests(ShellCase):
             ),
             (
                 "a page is counted before it is sent",
+                "watch.release_feed(node, renewed, target_ranges)",
+                "Ok(())",
+            ),
+            (
+                "a page is counted before it is sent",
                 "    *pages += 1;\n",
                 "",
             ),
