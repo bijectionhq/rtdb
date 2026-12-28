@@ -22,7 +22,6 @@ use rtdb_value::logical::LogicalType;
 use rtdb_value::value::Value;
 use tokio::sync::OnceCell;
 use tonic::Status;
-use rtdb_grpc::status::invalid;
 #[cfg(test)]
 use crate::arrow_error as arrow;
 use rtdb_wire::grpc::anomaly as status;
@@ -36,10 +35,10 @@ pub fn retain(bytes: impl Into<Bytes>, reservation: Arc<MemoryReservation>) -> B
 pub fn add(left: usize, right: usize) -> Result<usize, Status> { allocation(arrow_step::sum(left, right)) }
 pub fn mul(value: usize, factor: usize) -> Result<usize, Status> { allocation(arrow_step::product(value, factor)) }
 fn allocation(bytes: Option<usize>) -> Result<usize, Status> {
-    bytes.ok_or_else(|| invalid("Flight allocation size overflow"))
+    bytes.ok_or_else(|| Status::invalid_argument("Flight allocation size overflow"))
 }
 pub fn schema_bound(schema: &Schema) -> Result<usize, Status> {
-    rtdb_columnar::arguments::schema_bound(schema).map_err(|error| invalid(error.to_string()))
+    rtdb_columnar::arguments::schema_bound(schema).map_err(|error| Status::invalid_argument(error.to_string()))
 }
 pub struct OwnedSchema { schema: Schema, reservation: Arc<MemoryReservation> }
 impl std::ops::Deref for OwnedSchema { type Target = Schema; fn deref(&self) -> &Schema { &self.schema } }
@@ -109,7 +108,7 @@ impl Decoder {
 
     pub fn decode(&mut self, data: FlightData) -> Result<Option<FundedBatch>, Status> {
         self.0.decode(data.data_header, data.data_body).map_err(|error| match error {
-            FlightDecodeError::Invalid(message) => invalid(message),
+            FlightDecodeError::Invalid(message) => Status::invalid_argument(message),
             FlightDecodeError::Admission(error) => status(error),
         })
     }
@@ -210,7 +209,7 @@ impl BoundParameters {
 fn parameter_header<'a>(bytes: &'a [u8], position: &mut usize) -> Result<Option<&'a [u8]>, Status> {
     fn read_length(bytes: &[u8], position: &mut usize) -> Result<i32, Status> {
         let end = add(*position, 4)?;
-        let length = bytes.get(*position..end).ok_or_else(|| invalid("Truncated parameter IPC"))?;
+        let length = bytes.get(*position..end).ok_or_else(|| Status::invalid_argument("Truncated parameter IPC"))?;
         *position = end;
         Ok(i32::from_le_bytes(length.try_into().map_err(arrow)?))
     }
@@ -220,7 +219,7 @@ fn parameter_header<'a>(bytes: &'a [u8], position: &mut usize) -> Result<Option<
     if length == -1 { length = read_length(bytes, position)?; }
     if length == 0 { return Ok(None); }
     let end = add(*position, usize::try_from(length).map_err(arrow)?)?;
-    let header = bytes.get(*position..end).ok_or_else(|| invalid("Truncated parameter schema"))?;
+    let header = bytes.get(*position..end).ok_or_else(|| Status::invalid_argument("Truncated parameter schema"))?;
     *position = end;
     Ok(Some(header))
 }

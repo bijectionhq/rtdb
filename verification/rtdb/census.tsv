@@ -1470,6 +1470,7 @@ rust/crates/domain/src/pause.rs	rust/crates/domain	kernel	1	0	0	0	0	0	0	1	0	0	0	
 rust/crates/domain/src/pause/pause_step.rs	rust/crates/domain	kernel	2	2	0	0	0	0	0	0	0	0	2	0	pause_step;w42_a15_steps
 rust/crates/domain/src/placement.rs	rust/crates/domain	kernel+test	8	0	0	3	0	0	0	2	3	0	0	0	-
 rust/crates/domain/src/placement/placement_step.rs	rust/crates/domain	kernel	1	1	0	0	0	0	0	0	0	0	1	0	w39_c10_steps
+rust/crates/domain/src/plaintext_hold.rs	rust/crates/domain	kernel	7	0	5	0	0	0	0	1	0	1	5	0	-
 rust/crates/domain/src/pool.rs	rust/crates/domain	kernel+test	12	0	0	1	0	0	0	7	2	2	0	0	-
 rust/crates/domain/src/pool/envelope_step.rs	rust/crates/domain	kernel	7	7	0	0	0	0	0	0	0	0	7	0	pool_lifecycle
 rust/crates/domain/src/pool/lifecycle.rs	rust/crates/domain	kernel	31	22	0	0	0	0	0	0	0	9	22	0	pool_lifecycle
@@ -4313,7 +4314,6 @@ rust/crates/reclaim/src/outside.rs	rust/crates/reclaim	kernel+test	29	0	0	5	0	0	
 rust/crates/reclaim/src/outside_step.rs	rust/crates/reclaim	kernel	4	2	0	0	0	0	0	0	0	2	2	0	outside_readers
 rust/crates/reclaim/src/physical.rs	rust/crates/reclaim	kernel+test	11	0	0	0	0	0	0	4	4	3	0	0	-
 rust/crates/reclaim/src/physical_step.rs	rust/crates/reclaim	kernel	12	8	2	0	0	0	0	0	0	2	10	0	w24_c11_steps
-rust/crates/reclaim/src/plaintext_hold.rs	rust/crates/reclaim	kernel	7	0	5	0	0	0	0	1	0	1	5	0	-
 rust/crates/reclaim/src/reach.rs	rust/crates/reclaim	kernel+test	32	0	0	0	0	0	0	12	18	2	0	0	-
 rust/crates/reclaim/src/reach_step.rs	rust/crates/reclaim	kernel	9	8	0	0	0	0	0	0	0	1	8	0	w21_c16_steps
 rust/crates/reclaim/src/reach_w50_step.rs	rust/crates/reclaim	kernel	1	1	0	0	0	0	0	0	0	0	1	0	w50_a15_steps

@@ -122,7 +122,10 @@ class Architecture(unittest.TestCase):
         self.assertTrue(ideal.permits('rtdb-deploy', 'rtdb-deploy-config', 'normal'))
         self.assertFalse(ideal.permits('rtdb-deploy-config', 'rtdb-s3', 'normal'))
         self.assertIn('rtdb-grpc-flight', third_party.purity.DECIDING)
-        self.assertTrue(ideal.permits('rtdb-grpc-flight', 'rtdb-grpc', 'normal'))
+        self.assertFalse(ideal.permits('rtdb-grpc-flight', 'rtdb-grpc', 'normal'))
+        for owner in ('rtdb-grpc', 'rtdb-query', 'rtdb-log'):
+            self.assertTrue(ideal.permits(owner, 'rtdb-domain', 'normal'))
+            self.assertFalse(ideal.permits(owner, 'rtdb-reclaim', 'normal'))
         self.assertFalse(ideal.permits('rtdb-grpc-flight', 'rtdb-database', 'normal'))
         self.assertTrue(ideal.permits('rtdb-cell', 'rtdb-net', 'normal'))
         self.assertFalse(ideal.permits('rtdb-cell', 'rtdb-session', 'normal'))

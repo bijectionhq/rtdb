@@ -136,6 +136,7 @@ Its [birth](../../rust/crates/domain/src/birth.rs) and [retry identity](../../ru
 The cell owns the clock evidence, receipt cutoff and reservation decision.
 Its `scope` module owns the scopes that a caller may read and write and the labels that they admit. The labels of stored cells need its feature `arrow`.
 Its `table_versions` module owns the versions that a database checks, and `cut_selection` the rule by which a version or a cut is admitted.
+Its `plaintext_hold` module bounds how long each owner may keep plaintext after an erase.
 Its `lapse` module owns when a leased claim ends. It stands here and not in `rtdb-reclaim`, because the effects, the history and the typed layer below that crate judge leases as well.
 Its `claim::reads` module owns the `ClaimReads` accumulator for one transaction's reads, `claim::footprint` the passive bounded claim footprint used by bound plans, and `admission::client_tag` the tag that a client's admission is bound to.
 Its `claim::evidence` module owns the claim that a query's caller carries and the evidence behind it. `rtdb-token-issuer` seals and opens the token.
@@ -382,7 +383,7 @@ Filesystem and cloud providers are [Provider leaves](#13-provider-leaves), named
 - `rtdb-reclaim-ledger -> rtdb-blob`, `rtdb-keys`, `rtdb-log`, `rtdb-reclaim`, `rtdb-store` and `rtdb-unit-store` for collection and receipt evidence, `rtdb-domain` for the placement of the databases it judges, plus `logkeeper-law` to settle a root register write by its stored bytes.
 - `rtdb-log` records positions and settles losses through `rtdb-served`.
 - `rtdb-log` may use `rtdb-store` and `rtdb-blob` for terminal registers.
-  It checks key lease margins against the plaintext hold limits in `rtdb-reclaim`.
+  It checks key lease margins against the plaintext hold limits in `rtdb-domain`.
 
 ## 5. Index
 
@@ -448,7 +449,7 @@ Within this layer, the execution crates are `rtdb-eval`, `rtdb-lang`, `rtdb-plan
 - `rtdb-sql` uses `rtdb-eval` in execution tests for bound expressions.
 - `rtdb-query-scan` uses `rtdb-plan` for scan contracts, `rtdb-index` for the signed sections that its capture port hands to a plug-in, `rtdb-columnar` for batch access and `rtdb-domain` for the expiry rule.
 - `rtdb-query-operators` may use `rtdb-eval`, `rtdb-lang` and `rtdb-plan` to build physical operator templates over `rtdb-columnar`.
-- `rtdb-query` checks the maximum hold of unjudged plaintext against `rtdb-reclaim`.
+- `rtdb-query` checks the maximum hold of unjudged plaintext against `rtdb-domain`.
 - `rtdb-typed-engine` uses Foundation and `rtdb-typed-model`.
   SQL and session take neither the facade nor the typed engine.
 - `rtdb-query` and the side-index plug-ins may use the execution crates to run plans or implement execution and scan ports.
@@ -671,7 +672,7 @@ The servers use auth for admission and the relevant session, database serving or
 Flight SQL reports the server version from `rtdb-lang`.
 Flight SQL and pgwire obtain SQL control classifications, result schemas and cursors through session ports.
 `rtdb-adapter-services` uses `rtdb-net::NetStream` to relay data and operator connections, and `rtdb-identity::ingress` to admit the cell ingress's client certificates.
-`rtdb-grpc` checks its egress hold against the plaintext limit in `rtdb-reclaim`.
+`rtdb-grpc` checks its egress hold against the plaintext limit in `rtdb-domain`.
 `rtdb-grpc` uses `rtdb-net` for HTTP/2 streams and monitors stalled responses.
 `rtdb-pgwire` uses `rtdb-pg-codec` for PostgreSQL values and Transit, `rtdb-net` for streams and `rtdb-scratch` for the sealed spool of a COPY; it terminates no TLS and declines an SSLRequest.
 

@@ -10,7 +10,7 @@ publish.workspace = true
 verify = true
 
 [features]
-verus = ["rtdb-budget/verus", "rtdb-columnar/verus", "rtdb-grpc/verus", "rtdb-ipc/verus", "rtdb-value/verus", "rtdb-wire/verus"]
+verus = ["rtdb-budget/verus", "rtdb-columnar/verus", "rtdb-ipc/verus", "rtdb-value/verus", "rtdb-wire/verus"]
 
 [dependencies]
 arrow-array.workspace = true
@@ -21,7 +21,6 @@ bytes.workspace = true
 rtdb-arrow-ipc.workspace = true
 rtdb-budget.workspace = true
 rtdb-columnar.workspace = true
-rtdb-grpc.workspace = true
 rtdb-ipc.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
 rtdb-wire = { workspace = true, features = ["grpc"] }

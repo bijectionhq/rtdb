@@ -122,7 +122,7 @@ fn unjudged() -> Anomaly {
         "No erase check answered for this read while it was held: re-open it")
 }
 
-const _: () = assert!(rtdb_reclaim::plaintext_hold::fits(HeldJudgement::UNJUDGED, rtdb_reclaim::plaintext_hold::PlaintextPlace::HeldRead));
+const _: () = assert!(rtdb_domain::plaintext_hold::fits(HeldJudgement::UNJUDGED, rtdb_domain::plaintext_hold::PlaintextPlace::HeldRead));
 const _: () = assert!(HeldJudgement::UNJUDGED.as_micros() * 3 <= EraseInflight::DELIVERY_MARGIN.as_micros() * 2);
 
 #[cfg(test)]

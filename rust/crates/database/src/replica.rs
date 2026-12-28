@@ -50,7 +50,7 @@ use std::time::Duration;
 use rtdb_log::physical::{Lsn, SegmentId};
 use bijection_effects::{Monotonic, Tick};
 use rtdb_effects::HeldSince;
-use rtdb_reclaim::plaintext_hold::{PlaintextPlace, fits};
+use rtdb_domain::plaintext_hold::{PlaintextPlace, fits};
 
 mod last_seen;
 use last_seen::LastSeen;

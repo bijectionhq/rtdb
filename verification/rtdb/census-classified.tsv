@@ -10375,6 +10375,7 @@ rust/crates/domain/src/names.rs	try_from	shell	operator-names checks that each c
 rust/crates/domain/src/pause.rs	next_pause	shell	converts Duration to and from nanoseconds while pause_step::bounded_nanos saturates and pause_after selects the delay
 rust/crates/domain/src/placement.rs	fmt	shell	writes the domain and the name
 rust/crates/domain/src/placement.rs	same_database	shell	placement_step::is_one_database decides; compares the names
+rust/crates/domain/src/plaintext_hold.rs	fits	shell	passes the full nanosecond period and place to fits_nanos
 rust/crates/domain/src/pool.rs	corrected	shell	copies the answer into a hint and keeps it by envelope_step::corrects
 rust/crates/domain/src/pool.rs	free_nodes	shell	adds the free share to the nodes that pool_w38_step::room gives
 rust/crates/domain/src/pool.rs	fresh	shell	passes the clock, the deadline and the finiteness of the share to envelope_step::summary_usable
@@ -29083,7 +29084,6 @@ rust/crates/reclaim/src/physical.rs	classify_deadline_incident	shell	maps the pu
 rust/crates/reclaim/src/physical.rs	judge_deadline	shell	converts witness timestamps to bounds and translates the landing finding to a deadline verdict
 rust/crates/reclaim/src/physical.rs	metric	shell	dispatches the generated incident variants to their registered metric names
 rust/crates/reclaim/src/physical.rs	retirement_deadline	shell	Projects each EraseBy variant and its signed microseconds into FoldedDeadline, supplies Timestamp::MIN to retirement_time and wraps its answer.
-rust/crates/reclaim/src/plaintext_hold.rs	fits	shell	passes the full nanosecond period and place to fits_nanos
 rust/crates/reclaim/src/reach.rs	add_cold_manifest_for_birth	shell	inserts the manifest and references into the historical walk
 rust/crates/reclaim/src/reach.rs	add_cold_manifest_for_root	shell	inserts the manifest and referenced objects into current evidence
 rust/crates/reclaim/src/reach.rs	birth_may_share	shell	passes birth catalog membership and gaps to the walk verdict

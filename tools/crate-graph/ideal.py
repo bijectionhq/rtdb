@@ -104,7 +104,7 @@ USES = {
     'identity': 'net store',
     'trust': 'identity',  # A relay carries the peer proof.
     'identity-aws': 'blob identity net outbound',
-    'log': 'blob reclaim scratch served store',  # In-process keepers write to a temporary directory.
+    'log': 'blob scratch served store',  # In-process keepers write to a temporary directory.
     'outbound': 'net',
     'telemetry': 'net outbound',
     'store': 'blob',
@@ -129,7 +129,6 @@ USES = {
     'xtql': 'lang plan',
     'plan': 'lang',
     'eval': 'lang plan',
-    'query': 'reclaim',  # Checks the maximum plaintext hold at compile time.
     'query-operators': 'eval lang scratch plan',
     'query-scan': 'blob unit-store plan',
     'tx': 'typed-engine',  # The judge of typed writes, which the embedded and the hosted database share.
@@ -149,8 +148,7 @@ USES = {
     'client': 'adapter-api client-api identity net outbound trust',  # Identity certifies the writers of a cell. Trust names the header that carries a capability chain. The channels of gRPC run over the network port.
     'flight-sql': 'grpc grpc-flight lang',
     'pgwire': 'net scratch',  # NetStream carries PostgreSQL and performs SSLRequest TLS upgrades. COPY input spools sealed.
-    'grpc-flight': 'grpc',
-    'grpc': 'net reclaim',  # Stream transport and stalled client bounds.
+    'grpc': 'net',  # Stream transport.
     'native-api': 'adapter-feeds grpc grpc-flight trust',
     'deploy': 'deploy-config host iam',  # A test holds the registers that a provider writes against the policy.
     'engine-memory': 'engine',

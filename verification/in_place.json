@@ -26489,6 +26489,7 @@
         "rust/crates/domain/src/cell/hash_range.rs",
         "rust/crates/domain/src/cell_account.rs",
         "rust/crates/domain/src/names.rs",
+        "rust/crates/domain/src/plaintext_hold.rs",
         "rust/crates/domain/src/principal_revocation.rs"
       ],
       "left_out": {
@@ -26863,7 +26864,12 @@
         "rtdb_domain::relay::relay_witness::RelayWitness::judge": "rust/crates/domain/src/relay_witness.rs",
         "rtdb_domain::relay::relay_witness::RelayWitness::left_us": "rust/crates/domain/src/relay_witness.rs",
         "rtdb_domain::relay::relay_witness::RelayWitness::meet": "rust/crates/domain/src/relay_witness.rs",
-        "rtdb_domain::relay::relay_witness::RelayWitness::release_margin_us": "rust/crates/domain/src/relay_witness.rs"
+        "rtdb_domain::relay::relay_witness::RelayWitness::release_margin_us": "rust/crates/domain/src/relay_witness.rs",
+        "rtdb_domain::plaintext_hold::fits_nanos": "rust/crates/domain/src/plaintext_hold.rs",
+        "rtdb_domain::plaintext_hold::longest_hold_seconds": "rust/crates/domain/src/plaintext_hold.rs",
+        "rtdb_domain::plaintext_hold::owner_fits": "rust/crates/domain/src/plaintext_hold.rs",
+        "rtdb_domain::plaintext_hold::still_held": "rust/crates/domain/src/plaintext_hold.rs",
+        "rtdb_domain::plaintext_hold::within_micros": "rust/crates/domain/src/plaintext_hold.rs"
       },
       "controls": {
         "a-reserve-is-spent": {
@@ -28717,6 +28723,36 @@
           "file": "rust/crates/domain/src/relay_step.rs",
           "find": "seconds as u128 * 1_000_000",
           "replace": "seconds as u128 * 1_000"
+        },
+        "a_hold_loses_its_last_nanosecond": {
+          "function": "rtdb_domain::plaintext_hold::fits_nanos",
+          "file": "rust/crates/domain/src/plaintext_hold.rs",
+          "find": "period_ns <= (longest_hold_seconds(place) as u128)",
+          "replace": "period_ns < (longest_hold_seconds(place) as u128)"
+        },
+        "a_wide_age_wraps_to_zero": {
+          "function": "rtdb_domain::plaintext_hold::within_micros",
+          "file": "rust/crates/domain/src/plaintext_hold.rs",
+          "find": "let age = if age_us > u64::MAX as u128 { u64::MAX }",
+          "replace": "let age = if age_us > u64::MAX as u128 { 0u64 }"
+        },
+        "a_writer_keeps_its_rows_for_a_day": {
+          "function": "rtdb_domain::plaintext_hold::longest_hold_seconds",
+          "file": "rust/crates/domain/src/plaintext_hold.rs",
+          "find": "        PlaintextPlace::WriterRows => 900,\n    }\n}\n\n#[cfg_attr",
+          "replace": "        PlaintextPlace::WriterRows => 86400,\n    }\n}\n\n#[cfg_attr"
+        },
+        "an_owner_keeps_its_rows_at_the_end": {
+          "function": "rtdb_domain::plaintext_hold::still_held",
+          "file": "rust/crates/domain/src/plaintext_hold.rs",
+          "find": "const fn still_held(age_us: u64, hold_us: u64) -> bool {\n    age_us < hold_us",
+          "replace": "const fn still_held(age_us: u64, hold_us: u64) -> bool {\n    age_us <= hold_us"
+        },
+        "the_hold_excludes_the_next_look": {
+          "function": "rtdb_domain::plaintext_hold::owner_fits",
+          "file": "rust/crates/domain/src/plaintext_hold.rs",
+          "find": "Some(period) => fits_nanos(period, place)",
+          "replace": "Some(_) => fits_nanos(hold_ns, place)"
         }
       },
       "areas_only": [
@@ -87659,11 +87695,6 @@
         "rtdb_reclaim::physical::physical_step::owes_incident": "rust/crates/reclaim/src/physical_step.rs",
         "rtdb_reclaim::physical::physical_step::past_deadline": "rust/crates/reclaim/src/physical_step.rs",
         "rtdb_reclaim::physical::physical_step::proven_late": "rust/crates/reclaim/src/physical_step.rs",
-        "rtdb_reclaim::plaintext_hold::fits_nanos": "rust/crates/reclaim/src/plaintext_hold.rs",
-        "rtdb_reclaim::plaintext_hold::longest_hold_seconds": "rust/crates/reclaim/src/plaintext_hold.rs",
-        "rtdb_reclaim::plaintext_hold::owner_fits": "rust/crates/reclaim/src/plaintext_hold.rs",
-        "rtdb_reclaim::plaintext_hold::still_held": "rust/crates/reclaim/src/plaintext_hold.rs",
-        "rtdb_reclaim::plaintext_hold::within_micros": "rust/crates/reclaim/src/plaintext_hold.rs",
         "rtdb_reclaim::reach::reach_step::assignment": "rust/crates/reclaim/src/reach_step.rs",
         "rtdb_reclaim::reach::reach_step::exclude_member": "rust/crates/reclaim/src/reach_step.rs",
         "rtdb_reclaim::reach::reach_step::fresh_id": "rust/crates/reclaim/src/reach_step.rs",
@@ -87754,12 +87785,6 @@
           "find": "RowRead::Whole => if shown { RowFate::Taken } else { RowFate::Hidden },",
           "replace": "RowRead::Whole => RowFate::Taken,"
         },
-        "a_hold_loses_its_last_nanosecond": {
-          "function": "rtdb_reclaim::plaintext_hold::fits_nanos",
-          "file": "rust/crates/reclaim/src/plaintext_hold.rs",
-          "find": "period_ns <= (longest_hold_seconds(place) as u128)",
-          "replace": "period_ns < (longest_hold_seconds(place) as u128)"
-        },
         "a_list_before_its_roots_settles": {
           "function": "rtdb_reclaim::reading_order::again",
           "file": "rust/crates/reclaim/src/reading_order.rs",
@@ -87796,18 +87821,6 @@
           "find": "                state = after;\n                successors = on;\n",
           "replace": "                state = after;\n                successors = on;\n                return Ok((state, None));\n"
         },
-        "a_wide_age_wraps_to_zero": {
-          "function": "rtdb_reclaim::plaintext_hold::within_micros",
-          "file": "rust/crates/reclaim/src/plaintext_hold.rs",
-          "find": "let age = if age_us > u64::MAX as u128 { u64::MAX }",
-          "replace": "let age = if age_us > u64::MAX as u128 { 0u64 }"
-        },
-        "a_writer_keeps_its_rows_for_a_day": {
-          "function": "rtdb_reclaim::plaintext_hold::longest_hold_seconds",
-          "file": "rust/crates/reclaim/src/plaintext_hold.rs",
-          "find": "        PlaintextPlace::WriterRows => 900,\n    }\n}\n\n#[cfg_attr",
-          "replace": "        PlaintextPlace::WriterRows => 86400,\n    }\n}\n\n#[cfg_attr"
-        },
         "an_erase_is_told_as_closed_over_a_file_set_aside": {
           "function": "rtdb_reclaim::unit_evidence::settles",
           "file": "rust/crates/reclaim/src/unit_evidence.rs",
@@ -87831,12 +87844,6 @@
           "file": "rust/crates/reclaim/src/outside_step.rs",
           "find": "if outside { return Cut::Nothing; }",
           "replace": "if outside { return Cut::Whole; }"
-        },
-        "an_owner_keeps_its_rows_at_the_end": {
-          "function": "rtdb_reclaim::plaintext_hold::still_held",
-          "file": "rust/crates/reclaim/src/plaintext_hold.rs",
-          "find": "const fn still_held(age_us: u64, hold_us: u64) -> bool {\n    age_us < hold_us",
-          "replace": "const fn still_held(age_us: u64, hold_us: u64) -> bool {\n    age_us <= hold_us"
         },
         "an_unborn_database_counts_as_ended": {
           "function": "rtdb_reclaim::outside_step::noted",
@@ -87897,12 +87904,6 @@
           "file": "rust/crates/reclaim/src/kernel_step.rs",
           "find": "annex.unwrap_or(i64::MIN).min(unpinned).min(lease)",
           "replace": "annex.unwrap_or(i64::MIN).min(unpinned)"
-        },
-        "the_hold_excludes_the_next_look": {
-          "function": "rtdb_reclaim::plaintext_hold::owner_fits",
-          "file": "rust/crates/reclaim/src/plaintext_hold.rs",
-          "find": "Some(period) => fits_nanos(period, place)",
-          "replace": "Some(_) => fits_nanos(hold_ns, place)"
         },
         "w20_c17_removal_birth_unsettled": {
           "function": "rtdb_reclaim::removal::removal_step::birth_unsettled",
@@ -88374,10 +88375,7 @@
           "replace": "pub(super) fn tombstone_parent<T>(names_parent: bool, parent: Option<T>) -> Option<Option<T>> {\n    Some(parent)\n}",
           "defect": "Names a parent when the kernel omitted the field."
         }
-      },
-      "in_part": [
-        "rust/crates/reclaim/src/plaintext_hold.rs"
-      ]
+      }
     },
     "rust/crates/reclaim-ledger": {
       "required": {

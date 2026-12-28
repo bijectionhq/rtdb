@@ -23,7 +23,6 @@ verus = [
 ]
 
 [dependencies]
-rtdb-reclaim.workspace = true
 rtdb-buggify.workspace = true
 bijection-effects.workspace = true
 rtdb-domain.workspace = true

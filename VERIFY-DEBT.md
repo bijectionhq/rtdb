@@ -12490,3 +12490,7 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
 - [ ] fix(ffi): isolate ABI registries and ephemeral scratch (unverified)
   - [ ] `cargo test --locked -p rtdb-ffi-core --features sql,ephemeral`, `cargo test --locked -p rtdb-ffi-core --test library_handles`, `cargo test --locked -p rtdb-engine private_scratch`.
   - [ ] Check the three exported libraries together and separately, including SQL directory cursors, diagnostic budgets, scratch cleanup on failed opens and shutdown, and preservation of abandoned sibling directories.
+
+- [ ] refactor(graph): move plaintext limits to domain and decouple Flight status (unverified)
+  - [ ] `cargo test --locked -p rtdb-grpc-flight arrow`, `cargo test --locked -p rtdb-database last_seen`, `cargo check --locked -p rtdb-domain -p rtdb-reclaim -p rtdb-grpc -p rtdb-query -p rtdb-log -p rtdb-fold-persisted -p rtdb-cell`.
+  - [ ] `python3 verification/rtdb/run_area.py plaintext_hold`, `python3 verification/rtdb/link/run.py --area plaintext_hold`, `lake build RTDB.Erase.PlaintextPlaces`. Recheck in-place coverage in domain and reclaim, the host-effects shell and census.

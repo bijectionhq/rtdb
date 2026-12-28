@@ -9,7 +9,6 @@
 mod admission;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod birth_release;
-pub mod plaintext_hold;
 pub mod cold_erasure;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod condemned;

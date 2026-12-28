@@ -30,6 +30,7 @@ pub mod liveness;
 pub mod names;
 pub mod pause;
 pub mod placement;
+pub mod plaintext_hold;
 pub mod pool;
 pub mod principal_revocation;
 pub mod publication;

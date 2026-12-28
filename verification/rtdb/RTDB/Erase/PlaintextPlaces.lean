@@ -23,7 +23,7 @@ the `plaintextDrained` premise of `RTDB.Erase.Physical` for the places whose rul
 `window` is how long after the erase a copy may still make another one: the in-flight deadline (`require_within`), which
 is an hour by default and at most a day. `seconds` is the longest hold of each place. Shell `plaintext-egress` keeps the
 constants of the writer, the page cache and the zeroed bytes. `seconds` is the shipped table
-`rtdb_reclaim::plaintext_hold::longest_hold_seconds` (link area `plaintext_hold`), and each owner asserts at compile time
+`rtdb_domain::plaintext_hold::longest_hold_seconds` (link area `plaintext_hold`), and each owner asserts at compile time
 that its period fits its row. `Step` is not derived from Rust: that an owner drops its copies when its period ends is
 checked by its tests and by the shell.
 
@@ -230,7 +230,7 @@ theorem never_holds {start : Nat} {s : State} (run : Reach rule hold window (.bo
   · simp [no] at owed
   · simp [no] at bound
 
-/-- `rtdb_reclaim::plaintext_hold::still_held`: whether an owner keeps its rows at this age of the last read that could
+/-- `rtdb_domain::plaintext_hold::still_held`: whether an owner keeps its rows at this age of the last read that could
 have shown it an erase (link area `plaintext_hold`). -/
 def stillHeld (age hold : Nat) : Bool := decide (age < hold)
 

@@ -31,7 +31,7 @@
       }
     },
     {
-      "paths": ["rust/crates/reclaim/src/plaintext_hold.rs"],
+      "paths": ["rust/crates/domain/src/plaintext_hold.rs"],
       "require": {
         "the place limit receives the full period in nanoseconds": "pub const fn fits\\([^{}]+\\{\\s*fits_nanos\\(period\\.as_nanos\\(\\), place\\)\\s*\\}"
       }

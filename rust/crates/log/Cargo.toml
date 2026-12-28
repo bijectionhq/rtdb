@@ -29,7 +29,6 @@ bijection-object-store.workspace = true
 logkeeper-testkit = { workspace = true, optional = true }
 rtdb-register-schema.workspace = true
 rtdb-served.workspace = true
-rtdb-reclaim.workspace = true
 rtdb-buggify.workspace = true
 bijection-effects.workspace = true
 serde.workspace = true
