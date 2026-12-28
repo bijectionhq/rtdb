@@ -65868,7 +65868,8 @@
         "rtdb_gc::withdrawal::withdrawable": "rust/crates/gc/src/withdrawal.rs",
         "rtdb_gc::history_floor_step::prune_log": "rust/crates/gc/src/history_floor_step.rs",
         "rtdb_gc::root_objects_step::is_fenced": "rust/crates/gc/src/root_objects_step.rs",
-        "rtdb_gc::unrooted_step::asks_fence": "rust/crates/gc/src/unrooted_step.rs"
+        "rtdb_gc::unrooted_step::asks_fence": "rust/crates/gc/src/unrooted_step.rs",
+        "rtdb_gc::disposal_evidence_step::may_owe_erase": "rust/crates/gc/src/disposal_evidence_step.rs"
       },
       "controls": {
         "a_cached_gap_is_lost": {
@@ -67274,6 +67275,13 @@
           "find": "-> bool { at <= oldest }",
           "replace": "-> bool { at < oldest }",
           "defect": "Holds the objects of a retirement at the oldest root, which shows the erase already."
+        },
+        "published_erase_still_owed": {
+          "function": "rtdb_gc::disposal_evidence_step::may_owe_erase",
+          "file": "rust/crates/gc/src/disposal_evidence_step.rs",
+          "find": "Some(mark) => mark < version,",
+          "replace": "Some(mark) => mark <= version,",
+          "defect": "Counts the last published erase itself among the possibly unpublished records."
         }
       }
     },
@@ -110689,7 +110697,13 @@
         "rtdb_reclaim_ledger::deadline_step::judged": "rust/crates/reclaim-ledger/src/deadline_step.rs",
         "rtdb_reclaim_ledger::collection::log_retirement_step::trim_intent": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
         "rtdb_reclaim_ledger::collection::log_retirement_step::first_retained": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
-        "rtdb_reclaim_ledger::seal_archive::index_step::accounts": "rust/crates/reclaim-ledger/src/seal_archive/index_step.rs"
+        "rtdb_reclaim_ledger::seal_archive::index_step::accounts": "rust/crates/reclaim-ledger/src/seal_archive/index_step.rs",
+        "rtdb_reclaim_ledger::recovery::ship_step::payload": "rust/crates/reclaim-ledger/src/recovery/ship_step.rs",
+        "rtdb_reclaim_ledger::recovery::ship_step::retirement": "rust/crates/reclaim-ledger/src/recovery/ship_step.rs",
+        "rtdb_reclaim_ledger::recovery::ship_step::retirement_reply_step": "rust/crates/reclaim-ledger/src/recovery/ship_step.rs",
+        "rtdb_reclaim_ledger::recovery::ship_step::stands": "rust/crates/reclaim-ledger/src/recovery/ship_step.rs",
+        "rtdb_reclaim_ledger::recovery::ship_step::prior_unknown": "rust/crates/reclaim-ledger/src/recovery/ship_step.rs",
+        "rtdb_reclaim_ledger::root_history::coverage::names_root": "rust/crates/reclaim-ledger/src/root_history/coverage.rs"
       },
       "controls": {
         "root_ignores_position": {
@@ -112268,6 +112282,48 @@
           "find": "if through.0 <= retired.0 { return true; }",
           "replace": "if through.0 <= retired.0 || packs.is_empty() { return true; }",
           "defect": "Accounts for every record of a log when no pack stands."
+        },
+        "one_byte_is_a_tombstone": {
+          "function": "rtdb_reclaim_ledger::recovery::ship_step::payload",
+          "file": "rust/crates/reclaim-ledger/src/recovery/ship_step.rs",
+          "find": "{ bytes != 0 }",
+          "replace": "{ bytes > 1 }",
+          "defect": "Treats a one-byte recovery copy as a tombstone."
+        },
+        "missing_copy_is_already_retired": {
+          "function": "rtdb_reclaim_ledger::recovery::ship_step::retirement",
+          "file": "rust/crates/reclaim-ledger/src/recovery/ship_step.rs",
+          "find": "None => Retirement::Create,",
+          "replace": "None => Retirement::Already,",
+          "defect": "Leaves an absent name available to a late copy."
+        },
+        "lost_comparison_clears_doubt": {
+          "function": "rtdb_reclaim_ledger::recovery::ship_step::retirement_reply_step",
+          "file": "rust/crates/reclaim-ledger/src/recovery/ship_step.rs",
+          "find": "RetirementReply::Lost => Some(uncertain),",
+          "replace": "RetirementReply::Lost => Some(false),",
+          "defect": "Forgets an unanswered write after losing a later comparison."
+        },
+        "accept_a_different_copy": {
+          "function": "rtdb_reclaim_ledger::recovery::ship_step::stands",
+          "file": "rust/crates/reclaim-ledger/src/recovery/ship_step.rs",
+          "find": "Some((false, false)) => Stands::Other,",
+          "replace": "Some((false, false)) => Stands::Shipped,",
+          "defect": "Confirms shipment when the stored bytes differ from the requested copy."
+        },
+        "only_the_last_attempt_counts": {
+          "function": "rtdb_reclaim_ledger::recovery::ship_step::prior_unknown",
+          "file": "rust/crates/reclaim-ledger/src/recovery/ship_step.rs",
+          "find": "    uncertain || ambiguous",
+          "replace": "    ambiguous",
+          "defect": "Drops uncertainty from a prior attempt on an unambiguous reply."
+        },
+        "first_byte_alone_names_a_root": {
+          "function": "rtdb_reclaim_ledger::root_history::coverage::names_root",
+          "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+          "find": "{ *digest != NO_ROOT }",
+          "replace": "{ digest[0] != 0 }",
+          "defect": "Rejects a nonzero root digest with a leading zero."
         }
       },
       "areas_only": [

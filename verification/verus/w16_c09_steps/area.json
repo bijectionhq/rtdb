@@ -101,7 +101,8 @@
     "proof::laws::options_name_the_kind_of_an_index": "verification/verus/w16_c09_steps/laws.rs",
     "proof::laws::mirroring_twice_changes_nothing": "verification/verus/w16_c09_steps/laws.rs",
     "proof::disposal_evidence_step::inventory_empty": "rust/crates/gc/src/disposal_evidence_step.rs",
-    "proof::control_step::show_step": "rust/crates/sql/src/control_step.rs"
+    "proof::control_step::show_step": "rust/crates/sql/src/control_step.rs",
+    "proof::disposal_evidence_step::may_owe_erase": "rust/crates/gc/src/disposal_evidence_step.rs"
   },
   "controls": {
     "time_consumes_any_second_word": {
@@ -1494,6 +1495,23 @@
         {
           "file": "rust/crates/sql/src/control_step.rs",
           "function": "show_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "last_masking_record_is_skipped": {
+      "defect": "Excludes the last masking record even when no erase was published.",
+      "mutate": [
+        {
+          "file": "rust/crates/gc/src/disposal_evidence_step.rs",
+          "find": "position <= last_masking && match published {",
+          "replace": "position < last_masking && match published {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/gc/src/disposal_evidence_step.rs",
+          "function": "may_owe_erase",
           "category": "postcondition not satisfied"
         }
       ]
