@@ -150,6 +150,60 @@ pub(crate) fn can_use_arrow_residual(
     has_residual && !is_volatile && (both_native || all_date_free)
 }
 
+/// A residual evaluator consumes exactly one comparison after the projected keys.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (comparisons == keys + 1),
+))]
+// lean-link: join_failures = RTDB.Query.Failures.singleResidual
+fn single_residual(comparisons: usize, keys: usize) -> bool {
+    keys < comparisons && comparisons - keys == 1
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> comparisons@.len() == keys + 1,
+    out matches Some(test) ==> keys < comparisons@.len() && *test == comparisons@[keys as int],
+))]
+#[allow(clippy::indexing_slicing, reason = "The key prefix leaves exactly one comparison.")]
+pub(crate) fn residual_expression<T>(comparisons: &[T], keys: usize) -> Option<&T> {
+    if single_residual(comparisons.len(), keys) { Some(&comparisons[keys]) } else { None }
+}
+
+/// The indexed ranges must come from the build and the lookup point from the probe.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> (period < sides@.len() && point < sides@.len()
+        && sides@[period as int].0 && !sides@[point as int].0),
+    out matches Some((ranges, ticks)) ==> (
+        period < sides@.len() && point < sides@.len()
+        && sides@[period as int] == (true, ranges) && sides@[point as int] == (false, ticks)
+    ),
+))]
+#[allow(clippy::indexing_slicing, reason = "Both residual positions are checked before lookup.")]
+pub(crate) fn period_columns(sides: &[(bool, usize)], period: usize, point: usize) -> Option<(usize, usize)> {
+    if period >= sides.len() || point >= sides.len() { return None; }
+    match (sides[period], sides[point]) {
+        ((true, ranges), (false, ticks)) => Some((ranges, ticks)),
+        _ => None,
+    }
+}
+
+/// A residual column, its row and its date interpretation all belong to the same input.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> (if on_build { position < build.0@.len() } else { position < probe.0@.len() }),
+    out matches Some((column, row, dates)) ==> (if on_build {
+        position < build.0@.len() && *column == build.0@[position as int] && row == build.1 && dates == build.2
+    } else {
+        position < probe.0@.len() && *column == probe.0@[position as int] && row == probe.1 && dates == probe.2
+    }),
+))]
+#[allow(clippy::indexing_slicing, reason = "The position is checked against the selected side.")]
+pub(crate) fn residual_cell<'a, T>(
+    on_build: bool, position: usize, build: (&'a [T], usize, bool), probe: (&'a [T], usize, bool),
+) -> Option<(&'a T, usize, bool)> {
+    let (columns, row, dates) = if on_build { build } else { probe };
+    if position >= columns.len() { return None; }
+    Some((&columns[position], row, dates))
+}
+
 /// Whether a left join without hash keys can use the dedicated `PeriodProbe` fast path.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out <==> (is_left && build_keys_empty && probe_len > 1),
@@ -273,6 +327,35 @@ pub(crate) fn gather_side_order(swapped: bool) -> [usize; 2] {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod failure_tests {
     use super::*;
+
+    #[test]
+    fn exactly_one_comparison_must_follow_the_keys() {
+        let comparisons = [11, 12, 13];
+        assert_eq!(residual_expression(&comparisons, 2), Some(&13));
+        for keys in [0, 1, 3, 4, usize::MAX] {
+            assert_eq!(residual_expression(&comparisons, keys), None);
+        }
+        assert_eq!(residual_expression(&comparisons[..1], 0), Some(&11));
+    }
+
+    #[test]
+    fn period_lookup_translates_only_build_ranges_and_probe_points() {
+        let sides = [(false, 7), (true, 4), (true, 1)];
+        assert_eq!(period_columns(&sides, 1, 0), Some((4, 7)));
+        for (period, point) in [(0, 1), (1, 2), (0, 0), (3, 0), (1, usize::MAX)] {
+            assert_eq!(period_columns(&sides, period, point), None);
+        }
+    }
+
+    #[test]
+    fn residuals_read_the_selected_sides_column_row_and_date_policy() {
+        let build = (&[11, 12][..], 5, true);
+        let probe = (&[21][..], 3, false);
+        assert_eq!(residual_cell(true, 1, build, probe), Some((&12, 5, true)));
+        assert_eq!(residual_cell(false, 0, build, probe), Some((&21, 3, false)));
+        assert_eq!(residual_cell(false, 1, build, probe), None);
+        assert_eq!(residual_cell(true, 2, build, probe), None);
+    }
 
     #[test]
     fn a_retried_key_keeps_the_residual_on_either_side() {

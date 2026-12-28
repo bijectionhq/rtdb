@@ -21,6 +21,13 @@
     "theorem": "link_retry_key_rows"
   },
   {
+    "name": "accept_multiple_residuals",
+    "file": "rust/crates/query-operators/src/batch_join_step.rs",
+    "find": "out == (comparisons == keys + 1)",
+    "replace": "out == (comparisons > keys)",
+    "theorem": "link_single_residual"
+  },
+  {
     "name": "drop_single_sided_residual",
     "file": "rust/crates/query-operators/src/batch_join_step.rs",
     "find": "out == ((left_can_fail || right_can_fail) && comparisons_len > key_count)",

@@ -31,6 +31,10 @@ theorem link_retry_key_rows (fallible localError : Bool) :
     retry_key_rows fallible localError ↔ Failures.retryKeyRows fallible localError = true := by
   simp [retry_key_rows, Failures.retryKeyRows]
 
+theorem link_single_residual (comparisons keys : Nat) :
+    single_residual comparisons keys ↔ Failures.singleResidual comparisons keys = true := by
+  simp [single_residual, Failures.singleResidual]
+
 theorem link_need_beside_keys_residual (left right : Bool) (comparisons keys : Nat) :
     need_beside_keys_residual left right comparisons keys ↔
       Failures.needResidual left right comparisons keys = true := by
@@ -50,6 +54,7 @@ theorem link_probe_error_ignored_on_empty_build (rows : Nat) (alone : Bool) :
 #print axioms streaming_cross_failure
 #print axioms buffered_cross_failure
 #print axioms link_retry_key_rows
+#print axioms link_single_residual
 #print axioms link_need_beside_keys_residual
 #print axioms link_reads_probe_alone
 #print axioms link_probe_error_ignored_on_empty_build

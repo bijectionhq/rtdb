@@ -52,6 +52,10 @@
     "proof::batch_join_step::direct_anti_equality_ok": "rust/crates/query-operators/src/batch_join_step.rs",
     "proof::batch_join_step::can_hash_probe": "rust/crates/query-operators/src/batch_join_step.rs",
     "proof::batch_join_step::can_use_arrow_residual": "rust/crates/query-operators/src/batch_join_step.rs",
+    "proof::batch_join_step::single_residual": "rust/crates/query-operators/src/batch_join_step.rs",
+    "proof::batch_join_step::residual_expression": "rust/crates/query-operators/src/batch_join_step.rs",
+    "proof::batch_join_step::period_columns": "rust/crates/query-operators/src/batch_join_step.rs",
+    "proof::batch_join_step::residual_cell": "rust/crates/query-operators/src/batch_join_step.rs",
     "proof::batch_join_step::can_use_period_probe": "rust/crates/query-operators/src/batch_join_step.rs",
     "proof::batch_join_step::residual_pass_ready": "rust/crates/query-operators/src/batch_join_step.rs",
     "proof::batch_join_step::probe_membership_mode": "rust/crates/query-operators/src/batch_join_step.rs",
@@ -605,6 +609,74 @@
         {
           "file": "rust/crates/query-operators/src/batch_keys_step.rs",
           "function": "checked_key_bytes_add",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "batch_join_allows_extra_predicate": {
+      "defect": "Accept an extra comparison after the residual.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/batch_join_step.rs",
+          "find": "keys < comparisons && comparisons - keys == 1",
+          "replace": "keys < comparisons"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/batch_join_step.rs",
+          "function": "single_residual",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "batch_join_drops_predicate": {
+      "defect": "Discard the only comparison after the keys.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/batch_join_step.rs",
+          "find": "Some(&comparisons[keys])",
+          "replace": "None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/batch_join_step.rs",
+          "function": "residual_expression",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "batch_join_reverses_period_columns": {
+      "defect": "Read the point position as the range position.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/batch_join_step.rs",
+          "find": "=> Some((ranges, ticks)),",
+          "replace": "=> Some((ticks, ranges)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/batch_join_step.rs",
+          "function": "period_columns",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "batch_join_crosses_inputs": {
+      "defect": "Fetch the residual cell from the opposite input.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/batch_join_step.rs",
+          "find": "if on_build { build } else { probe }",
+          "replace": "if on_build { probe } else { build }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/batch_join_step.rs",
+          "function": "residual_cell",
           "category": "postcondition not satisfied"
         }
       ]

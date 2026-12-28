@@ -329,6 +329,23 @@ def retryKeyRows (fallible localError : Bool) : Bool := fallible && localError
 def needResidual (left right : Bool) (comparisons keys : Nat) : Bool :=
   (left || right) && decide (keys < comparisons)
 
+/-- The residual evaluator takes a single predicate following the key prefix. -/
+def singleResidual (comparisons keys : Nat) : Bool := decide (comparisons = keys + 1)
+
+theorem single_residual_iff {α : Type} (keys tail : List α) :
+    singleResidual (keys ++ tail).length keys.length = true ↔ ∃ test, tail = [test] := by
+  simp only [singleResidual, decide_eq_true_eq, List.length_append, Nat.add_left_cancel_iff]
+  cases tail with
+  | nil => simp
+  | cons test rest => cases rest <;> simp
+
+/-- A retried key must keep the predicate accepted by the residual evaluator. -/
+theorem retry_keeps_single_residual {comparisons keys : Nat} {left right : Bool}
+    (retry : (left || right) = true) (one : singleResidual comparisons keys = true) :
+    needResidual left right comparisons keys = true := by
+  have size : comparisons = keys + 1 := by simpa [singleResidual] using one
+  simp [needResidual, retry, size]
+
 /-- At a retried pair, retaining the residual only when the layout asks for it preserves
 the failure of the original ON, including when the failed key moved. -/
 theorem retry_preserves_failure {condition keys residuals : List (Option Truth)}

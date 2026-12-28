@@ -80,7 +80,7 @@ struct PeriodProbe {
 impl PeriodProbe {
     fn new(table: &Table, residual: &PreparedResidual<'_>, context: &dyn KeyWork) -> Result<Option<Self>> {
         let Some((period, point)) = residual.period_point else { return Ok(None); };
-        let (Some(&(true, period)), Some(&(false, point))) = (residual.sides.get(period), residual.sides.get(point))
+        let Some((period, point)) = batch_join_step::period_columns(residual.sides, period, point)
             else { return Ok(None); };
         let bytes = table.rows.checked_mul(size_of::<Option<Period>>()).ok_or_else(size_error)?;
         let Ok(reservation) = context.memory().reserve(bytes) else { return Ok(None); };
@@ -130,8 +130,11 @@ struct JoinRow<'a> {
 impl JoinRow<'_> {
     fn column(&self, index: usize) -> Option<(&Column, usize, bool)> {
         let &(on_build, column) = self.sides.get(index)?;
-        if on_build { Some((self.build.columns.get(column)?, self.build_row, self.admit_dates[0])) }
-        else { Some((self.probe.columns.get(column)?, self.probe_row, self.admit_dates[1])) }
+        batch_join_step::residual_cell(
+            on_build, column,
+            (&self.build.columns, self.build_row, self.admit_dates[0]),
+            (&self.probe.columns, self.probe_row, self.admit_dates[1]),
+        )
     }
 
     fn period_contains_point(&self, period: usize, point: usize) -> Option<bool> {
@@ -159,7 +162,7 @@ impl rtdb_eval::RowInput for JoinRow<'_> {
 
 impl Residual {
     pub fn new(layout: &JoinLayout, memory: &Arc<MemoryBudget>) -> Result<Self> {
-        let Some([expression]) = layout.comparisons.get(layout.left.key_count()..) else {
+        let Some(expression) = batch_join_step::residual_expression(&layout.comparisons, layout.left.key_count()) else {
             return Err(invalid(crate::errors::JOIN_KEY, "A residual join requires one predicate"));
         };
         let bytes = rtdb_plan::schema_allocation_bound(&layout.theta_schema)?

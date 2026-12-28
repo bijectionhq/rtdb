@@ -80697,11 +80697,15 @@
         "rtdb_query_operators::batch_join_step::kept_rows_is_whole": "rust/crates/query-operators/src/batch_join_step.rs",
         "rtdb_query_operators::batch_join_step::kept_rows_step": "rust/crates/query-operators/src/batch_join_step.rs",
         "rtdb_query_operators::batch_join_step::need_beside_keys_residual": "rust/crates/query-operators/src/batch_join_step.rs",
+        "rtdb_query_operators::batch_join_step::period_columns": "rust/crates/query-operators/src/batch_join_step.rs",
         "rtdb_query_operators::batch_join_step::probe_error_ignored_on_empty_build": "rust/crates/query-operators/src/batch_join_step.rs",
         "rtdb_query_operators::batch_join_step::probe_membership_mode": "rust/crates/query-operators/src/batch_join_step.rs",
         "rtdb_query_operators::batch_join_step::reads_probe_alone": "rust/crates/query-operators/src/batch_join_step.rs",
+        "rtdb_query_operators::batch_join_step::residual_cell": "rust/crates/query-operators/src/batch_join_step.rs",
+        "rtdb_query_operators::batch_join_step::residual_expression": "rust/crates/query-operators/src/batch_join_step.rs",
         "rtdb_query_operators::batch_join_step::residual_pass_ready": "rust/crates/query-operators/src/batch_join_step.rs",
         "rtdb_query_operators::batch_join_step::retry_key_rows": "rust/crates/query-operators/src/batch_join_step.rs",
+        "rtdb_query_operators::batch_join_step::single_residual": "rust/crates/query-operators/src/batch_join_step.rs",
         "rtdb_query_operators::batch_keys_step::checked_key_bytes_add": "rust/crates/query-operators/src/batch_keys_step.rs",
         "rtdb_query_operators::batch_keys_step::decoded_entry_bytes": "rust/crates/query-operators/src/batch_keys_step.rs",
         "rtdb_query_operators::batch_keys_step::direct_decoded_eligible": "rust/crates/query-operators/src/batch_keys_step.rs",
@@ -81684,6 +81688,12 @@
           "find": "Self { rows: 0, bytes: 0 } }",
           "replace": "Self { rows: 1, bytes: 0 } }"
         },
+        "batch_join_allows_extra_predicate": {
+          "function": "rtdb_query_operators::batch_join_step::single_residual",
+          "file": "rust/crates/query-operators/src/batch_join_step.rs",
+          "find": "keys < comparisons && comparisons - keys == 1",
+          "replace": "keys < comparisons"
+        },
         "batch_join_arrow_residual_allows_volatile": {
           "function": "rtdb_query_operators::batch_join_step::can_use_arrow_residual",
           "file": "rust/crates/query-operators/src/batch_join_step.rs",
@@ -81696,6 +81706,12 @@
           "find": "    (left_can_fail || right_can_fail) && comparisons_len > key_count\n}",
           "replace": "    (left_can_fail || right_can_fail) && comparisons_len >= key_count\n}"
         },
+        "batch_join_crosses_inputs": {
+          "function": "rtdb_query_operators::batch_join_step::residual_cell",
+          "file": "rust/crates/query-operators/src/batch_join_step.rs",
+          "find": "if on_build { build } else { probe }",
+          "replace": "if on_build { probe } else { build }"
+        },
         "batch_join_direct_anti_ignores_bounds": {
           "function": "rtdb_query_operators::batch_join_step::direct_anti_equality_ok",
           "file": "rust/crates/query-operators/src/batch_join_step.rs",
@@ -81707,6 +81723,12 @@
           "file": "rust/crates/query-operators/src/batch_join_step.rs",
           "find": "        Some(acc + batch_len)\n    }",
           "replace": "        Some(acc)\n    }"
+        },
+        "batch_join_drops_predicate": {
+          "function": "rtdb_query_operators::batch_join_step::residual_expression",
+          "file": "rust/crates/query-operators/src/batch_join_step.rs",
+          "find": "Some(&comparisons[keys])",
+          "replace": "None"
         },
         "batch_join_flat_index_allows_residual": {
           "function": "rtdb_query_operators::batch_join_step::can_use_flat_index",
@@ -81767,6 +81789,12 @@
           "file": "rust/crates/query-operators/src/batch_join_step.rs",
           "find": "    candidate_count >= limit || (probe_len > 0 && row < probe_len && row + 1 == probe_len)\n}",
           "replace": "    candidate_count >= limit\n}"
+        },
+        "batch_join_reverses_period_columns": {
+          "function": "rtdb_query_operators::batch_join_step::period_columns",
+          "file": "rust/crates/query-operators/src/batch_join_step.rs",
+          "find": "=> Some((ranges, ticks)),",
+          "replace": "=> Some((ticks, ranges)),"
         },
         "batch_join_spill_threshold_ignores_negative": {
           "function": "rtdb_query_operators::batch_join_step::build_exceeds_spill_threshold",

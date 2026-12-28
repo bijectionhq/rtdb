@@ -26835,7 +26835,7 @@ rust/crates/query-operators/src/batch_join.rs	build_pushdowns	shell	thin batch h
 rust/crates/query-operators/src/batch_join.rs	candidate_accepts	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
 rust/crates/query-operators/src/batch_join.rs	cell	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
 rust/crates/query-operators/src/batch_join.rs	collect_residual_row_candidates	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
-rust/crates/query-operators/src/batch_join.rs	column	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
+rust/crates/query-operators/src/batch_join.rs	column	shell	Looks up the residual binding and passes both input views to residual_cell for the column, row and date policy.
 rust/crates/query-operators/src/batch_join.rs	counting_rows	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
 rust/crates/query-operators/src/batch_join.rs	date_free	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
 rust/crates/query-operators/src/batch_join.rs	direct_anti_equality	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
@@ -26864,7 +26864,7 @@ rust/crates/query-operators/src/batch_join.rs	key_order	shell	thin batch hash/di
 rust/crates/query-operators/src/batch_join.rs	matches_residual	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
 rust/crates/query-operators/src/batch_join.rs	matching_build_rows	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
 rust/crates/query-operators/src/batch_join.rs	matching_rows	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
-rust/crates/query-operators/src/batch_join.rs	new	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
+rust/crates/query-operators/src/batch_join.rs	new	shell	Binds the predicate selected by residual_expression, maps referenced fields to input positions and funds the layout. PeriodProbe reads the pair selected by period_columns. Other constructors store inputs or initialize match buffers.
 rust/crates/query-operators/src/batch_join.rs	next	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
 rust/crates/query-operators/src/batch_join.rs	next_batch	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
 rust/crates/query-operators/src/batch_join.rs	open	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
