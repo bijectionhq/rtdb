@@ -259,6 +259,17 @@ class SystemShellTests(ShellCase):
         ):
             self.check_rejected_replacements("geometry-heights", law, original, (mutant,))
 
+    def test_signed_float_handoffs(self):
+        for law in (
+            "the exact sum forwards the original float, signed weight and bit conversion",
+            "the linear sum forwards the original float, signed weight and bit conversion",
+        ):
+            self.check_rejected_replacements(
+                "exact-sum-output", law, "self.add_float_by(value, weight, f64::to_bits);",
+                ("self.add_float_by(value, 1, f64::to_bits);", "self.add_float_by(value, weight, |_| 0);"),
+                occurrences=2,
+            )
+
     def test_exact_sum_output(self):
         for law, original, mutant in (
             ("the coefficient is widened once on input and narrowed once on output",

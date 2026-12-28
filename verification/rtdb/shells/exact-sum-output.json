@@ -3,6 +3,8 @@
     {
       "paths": ["rust/crates/value/src/exact_sum.rs"],
       "require": {
+        "the exact sum forwards the original float, signed weight and bit conversion": "impl ExactSum \\{\\s*(?:///[^\\n]*\\s*)*pub fn add_float\\(&mut self, value: f64, weight: i64\\) \\{\\s*self\\.add_float_by\\(value, weight, f64::to_bits\\);\\s*\\}",
+        "the linear sum forwards the original float, signed weight and bit conversion": "impl LinearSum \\{\\s*(?:///[^\\n]*\\s*)*pub fn add_float\\(&mut self, value: f64, weight: i64\\) \\{\\s*self\\.add_float_by\\(value, weight, f64::to_bits\\);\\s*\\}",
         "the coefficient is widened once on input and narrowed once on output": "pub fn add_integer\\(&mut self, value: i128\\) \\{\\s*let words = sum_step::wide_integer\\(value\\);\\s*#\\[cfg\\(verus_keep_ghost\\)\\]\\s*proof! \\{ assert\\(words@ =~= extended\\(value\\)\\); \\}\\s*self\\.add\\(words\\);\\s*\\}\\s*(?:///[^\\n]*\\s*)*#\\[cfg_attr\\(verus_keep_ghost, verus_spec\\([^\\n]*\\)\\)\\]\\s*pub fn integer\\(&self\\) -> Option<i128> \\{\\s*sum_step::read_integer\\(self\\.narrowed\\(\\)\\?\\)\\s*\\}",
         "only the contributor count determines whether a decimal is empty": "pub fn is_empty\\(&self\\) -> bool \\{ sum_step::no_contributors\\(self\\.contributors\\) \\}",
         "the special text preserves the sign of infinity and the NaN case": "fn special_name\\(special: f64\\) -> &'static str \\{\\s*match sum_step::special_text\\(special\\.is_nan\\(\\), special > 0\\.0\\) \\{\\s*SpecialText::Nan => \"nan\",\\s*SpecialText::Infinite => \"inf\",\\s*SpecialText::NegativeInfinite => \"-inf\",\\s*\\}\\s*\\}",
