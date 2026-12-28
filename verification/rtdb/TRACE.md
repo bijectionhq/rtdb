@@ -1605,7 +1605,7 @@ The table says what is registered. A run record says what passed.
 | [`section_status`](../verus/section_status/area.json) | 16 | 10 | `rust/crates/catalog/src/cold_manifest/recorded_sections.rs`, `rust/crates/fold-persisted/src/index/section_status.rs` |
 | [`seek_choices`](../verus/seek_choices/area.json) | 4 | 2 | `rust/crates/query/src/sections/index_seek/choices.rs` |
 | [`seek_window`](../verus/seek_window/area.json) | 7 | 5 | `rust/crates/query/src/sections/index_seek/window.rs`, `rust/crates/scalar/src/lex.rs` |
-| [`segment_boundary`](../verus/segment_boundary/area.json) | 114 | 121 | `rust/crates/fold-persisted/src/live/boundary.rs`, `rust/crates/fold-persisted/src/persisted/basis_head.rs`, `rust/crates/fold-persisted/src/sections/catalog/cut.rs`, `rust/crates/storage-encoding/src/position/key.rs`, `rust/crates/tx-contract/src/receipt_status/status.rs`, `rust/crates/tx/src/replay/cut.rs`, `rust/crates/tx/src/replay/replay_order.rs`, `rust/crates/tx/src/replay/visit.rs`, `rust/crates/value/src/error/diagnostics.rs`, `rust/crates/value/src/outcome.rs`, `rust/crates/writer/src/pipeline/refresh.rs`, `rust/crates/writer/src/pipeline/writer/append/stamped.rs`, `rust/crates/writer/src/pipeline/writer/inquiry.rs`, `rust/crates/writer/src/pipeline/writer/recovery/cursor.rs`, `rust/crates/writer/src/speculation/durable.rs` |
+| [`segment_boundary`](../verus/segment_boundary/area.json) | 112 | 127 | `rust/crates/fold-persisted/src/live/boundary.rs`, `rust/crates/fold-persisted/src/persisted/basis_head.rs`, `rust/crates/fold-persisted/src/sections/catalog/cut.rs`, `rust/crates/storage-encoding/src/position/key.rs`, `rust/crates/tx-contract/src/receipt_status/status.rs`, `rust/crates/tx/src/replay/cut.rs`, `rust/crates/tx/src/replay/replay_order.rs`, `rust/crates/tx/src/replay/visit.rs`, `rust/crates/value/src/error/diagnostics.rs`, `rust/crates/value/src/outcome.rs`, `rust/crates/writer/src/pipeline/refresh.rs`, `rust/crates/writer/src/pipeline/writer/append/stamped.rs`, `rust/crates/writer/src/pipeline/writer/inquiry.rs`, `rust/crates/writer/src/pipeline/writer/recovery/cursor.rs`, `rust/crates/writer/src/speculation/durable.rs` |
 | [`segment_chunks`](../verus/segment_chunks/area.json) | 40 | 24 | `rust/crates/format/src/segment_bitmap/chunks.rs`, `rust/crates/format/src/segment_bitmap/wire.rs` |
 | [`segment_steps`](../verus/segment_steps/area.json) | 3 | 2 | `rust/crates/tx/src/transact/candidate/segment_steps.rs` |
 | [`selection_step`](../verus/selection_step/area.json) | 1 | 3 | `rust/crates/plan/src/selection_step.rs` |
@@ -3201,8 +3201,10 @@ The Rust clock invariant permits a negative initial marker only when already abs
 Opening, advancing and absorbing preserve this invariant, so selection is total and needs no error branch.
 An accepted empty boundary returns `Some(None)` and a mismatched version returns `None`.
 A type invariant on `Boundary` proves that every key it contains has a version, so projecting it cannot silently erase a selected transaction.
-Writer admission, refresh and emission still depend on the removed `SegmentStart` and `SegmentOpening` types.
-The open `emitted_boundary` obligation requires a continuing segment and a promise matching the live prefix in addition to replay's placement check.
+Writer admission and emission still depend on the removed `SegmentStart` and `SegmentOpening` types.
+The writer still owes checks for a continuing segment and a promise matching the live prefix before emitting a boundary.
+`emitted_boundary` starts with the section from `Boundary::section`, passes it to replay, recovers the local frozen key when compatible and retains the empty boundary above the frontier.
+`failed_refresh` checks that a fenced write can probe its serving seat only when a boundary naming the applied head would pass replay at the segment base.
 The recovery code uses `cut::covered` for both transaction and control records at or below the opened version frontier.
 `cut::replay` checks the physical successor before choosing a logical replay action.
 `continuation` distinguishes exhaustion at the largest predecessor from a gap at any smaller predecessor, even when the root covers the frame.

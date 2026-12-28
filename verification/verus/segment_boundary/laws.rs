@@ -1,6 +1,6 @@
 use crate::boundary::{AdvanceError, BatchClock, BatchOrder, stage};
 use crate::coord::{Lsn, Version};
-use crate::cut::{classify, own, replay, BoundaryError, CutReplay, Misplaced, OwnError, SegmentOpening};
+use crate::cut::{classify, own, replay, CutReplay, Misplaced, OwnError};
 use crate::diagnostics::Diagnostics;
 use crate::outcome::{Fate, Outcome, Recourse, Standing, cause_of, fate_of};
 use crate::position::{TransactionKey, TxId, rises};
@@ -30,73 +30,36 @@ fn a_group_is_stamped(first: u64, at: &[u64]) -> (out: bool)
     true
 }
 
-// The writer and replay agree on the physical predecessor independently
-// of the logical offset, installed root, and boundary payload.
+// Neither the logical frontier nor the payload changes the physical successor.
 pub fn opening_at_prefix(
     applied: Lsn, base: Lsn, through_tx: Option<Version>,
     position: Version, root: Option<Version>, before: bool,
 ) {
-    let start = crate::cut::segment_start(base, true);
-    let empty = matches!(start.opening(applied), Some(SegmentOpening::Boundary(_)));
+    let next = crate::replay_order::following(applied.0);
     let cut = FlushCut::Boundary { end: applied, through_tx };
     let opened = replay(&cut, base, position, root, before);
-    assert(empty == (opened is Ok));
-    assert(empty == (applied.0 + 1 == base.0));
-    assert(empty ==> 0 < base.0 && applied.0 < u64::MAX);
+    assert((opened is Ok) == (next == Some(base.0)));
+    assert(opened is Ok ==> 0 < base.0 && applied.0 < u64::MAX);
 }
 
-/// When the writer owes a boundary, only a boundary that passes replay's placement check can open the segment.
-pub fn admitted_opening(
-    base: Lsn, continues: bool, at: Lsn, fork: bool, cut: Option<FlushCut>,
-    position: Version, root: Option<Version>, before: bool,
-) {
-    let start = crate::cut::segment_start(base, continues);
-    let admitted = start.admits(at, fork, cut);
-    if !fork && at.0 > 1 && at.0 == base.0 && continues {
-        match cut {
-            Some(section) if matches!(section, FlushCut::Boundary { .. }) => {
-                let placement = replay(&section, at, position, root, before);
-                assert(admitted == (placement is Ok));
-            },
-            _ => { assert(!admitted); },
-        }
-    } else {
-        assert(admitted);
-    }
-}
-
-// The writer may emit a boundary precisely when its observed prefix,
-// current segment and promised end agree. The reader must then
-// parse this actual section and recover its local frozen key if compatible.
+// Replay the section the live clock actually emits. A matching reader keeps
+// its own key, and an empty boundary above the frontier still owes a root.
 pub fn emitted_boundary(
-    applied: Lsn, base: Lsn, continues: bool, promised: Lsn, writer: BatchClock, reader: BatchClock,
+    end: Lsn, at: Lsn, writer: BatchClock, reader: BatchClock,
     position: Version, root: Option<Version>, before: bool,
 ) {
-    let start = crate::cut::segment_start(base, continues);
-    let ghost adjacent = applied.0 + 1 == base.0;
-    let opening = start.opening(applied);
-    assert((opening matches Some(SegmentOpening::Boundary(_))) == (adjacent && continues));
-    assert((opening == Some(SegmentOpening::Beacon)) == (adjacent && !continues));
     let selected = writer.select();
-    let result = start.boundary(applied, promised, selected);
-    assert((result is Ok) == (adjacent && continues && promised == applied));
-    assert((result == Err(BoundaryError::Exhausted)) == (applied == promised && applied.0 == u64::MAX));
-    let trial = FlushCut::Boundary { end: promised, through_tx: None };
-    let placement = replay(&trial, base, position, root, before);
-    assert((result is Ok) == (continues && promised == applied && placement is Ok));
-    if let Ok(cut) = result {
-        assert(cut matches FlushCut::Boundary { end, .. } && end == promised);
-        let action = replay(&cut, base, position, root, before);
-        let decision = classify(&cut, position, root, before);
-        assert(action == Ok(decision));
+    let cut = selected.section(end);
+    let action = replay(&cut, at, position, root, before);
+    let decision = classify(&cut, position, root, before);
+    assert((action == Ok(decision)) == (end.0 + 1 == at.0));
+    if action.is_ok() {
         let through = cut.through_tx();
         let local = reader.select();
         let recovered = local.replay(through);
         assert((recovered == Some(selected.frozen())) == (local.frozen() == selected.frozen()));
         assert(recovered is Some ==> recovered == Some(local.frozen()));
         assert(through == None && !(root matches Some(k) && position.0 <= k.0) ==> action == Ok(CutReplay::Pending));
-        let repeated = start.boundary(base, promised, writer.select());
-        assert(repeated == Err(BoundaryError::Misplaced));
     }
 }
 
@@ -115,17 +78,13 @@ pub fn admission(serving: bool, recovering: bool) {
 // writer could append there would itself pass the reader's cut check.
 pub fn failed_refresh<E, S: Copy>(
     request: Refresh, serving: bool, recovering: bool, error: E, fenced: bool,
-    applied: Option<u64>, active: Option<(u64, S)>, continues: bool, position: Version,
+    applied: Option<u64>, active: Option<(Lsn, S)>, position: Version,
 ) {
     let Some(purpose) = request.start(serving, recovering) else {
         assert(request is Current && recovering);
         return;
     };
-    let observed = match active {
-        Some((base, seat)) => Some((crate::cut::segment_start(Lsn(base), continues), seat)),
-        None => None,
-    };
-    let result = purpose.failed(error, fenced, applied, observed);
+    let result = purpose.failed(error, fenced, applied, active);
     assert((result is Stop) == (!fenced || applied is None));
     if !fenced || applied.is_none() {
         assert(result == AfterFailure::Stop(error));
@@ -134,14 +93,9 @@ pub fn failed_refresh<E, S: Copy>(
     let end = Lsn(applied.unwrap());
     let probe = match active {
         Some((base, seat)) => {
-            let start = crate::cut::segment_start(Lsn(base), continues);
-            if continues {
-                let cut = FlushCut::Boundary { end, through_tx: None };
-                let trial = replay(&cut, Lsn(base), position, None, false);
-                if trial.is_ok() { Some(seat) } else { None }
-            } else if matches!(start.opening(end), Some(SegmentOpening::Beacon)) {
-                Some(seat)
-            } else { None }
+            let cut = FlushCut::Boundary { end, through_tx: None };
+            let trial = replay(&cut, base, position, None, false);
+            if trial.is_ok() { Some(seat) } else { None }
         }
         None => None,
     };
@@ -151,7 +105,7 @@ pub fn failed_refresh<E, S: Copy>(
         _ => AfterFailure::Withdraw(Ok(())),
     });
     assert((result is Probe) == (
-        request is Write && serving && (active matches Some((base, _)) && end.0 + 1 == base)
+        request is Write && serving && (active matches Some((base, _)) && end.0 + 1 == base.0)
     ));
 }
 
@@ -182,7 +136,7 @@ fn selected_status<T, E>(
 // neither the cause, the retry delay nor the original Busy code.
 pub fn failed_lookup<T, E, S>(
     serving: bool, recovering: bool, error: E, diagnostics: Diagnostics, missing: bool,
-    fenced: bool, applied: Option<u64>, active: Option<(crate::cut::SegmentStart, S)>,
+    fenced: bool, applied: Option<u64>, active: Option<(Lsn, S)>,
 ) {
     let refusal = (error, diagnostics);
     let refreshed = match Refresh::Current.start(serving, recovering) {
@@ -737,8 +691,8 @@ pub(crate) fn durable_after_succession(serving: &crate::cursor::Serving, prefix_
 
 // A successor's fresh pipeline decides through the row cut of the head that it captured at that head's version. The capture
 // succeeds only when the applied position is not newer than the head, and an applied basis never lies below its row cut, so
-// no durable decision lies beyond the head and the cursor resumes at the next position. When the seat's fresh segment
-// continues there, the boundary cut that it owes is placed at the head and is the successor's first record.
+// no durable decision lies beyond the head and the cursor resumes at the next position. A boundary naming the head
+// is accepted at that position, regardless of the captured logical version.
 pub(crate) fn a_captured_head_resumes_right_above_itself(
     head: u64, current: u64, applied: crate::basis_head::AppliedBasis, recorded: Option<Option<crate::timestamp::Timestamp>>,
     base: Lsn, live: crate::live::Boundary,
@@ -750,15 +704,11 @@ pub(crate) fn a_captured_head_resumes_right_above_itself(
         assert(row <= current);
         assert(head < u64::MAX ==> (resumed matches Some((decided, next)) && decided == current && next == head + 1));
     }
-    if head < u64::MAX && base.0 == head + 1 {
-        let start = crate::cut::segment_start(base, true);
-        let opening = start.opening(Lsn(head));
-        assert(opening == Some(SegmentOpening::Boundary(Lsn(head))));
-        let cut = start.boundary(Lsn(head), Lsn(head), live);
-        assert(cut matches Ok(FlushCut::Boundary { end, .. }) && end == Lsn(head));
-        if captured.is_some() {
-            assert(resumed matches Some((_, next)) && next == base.0);
-        }
+    let cut = live.section(Lsn(head));
+    let placement = replay(&cut, base, Version(current), None, false);
+    assert((placement is Ok) == (head + 1 == base.0));
+    if captured.is_some() && placement.is_ok() {
+        assert(resumed matches Some((_, next)) && next == base.0);
     }
 }
 

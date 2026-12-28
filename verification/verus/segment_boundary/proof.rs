@@ -27,7 +27,6 @@ mod cut;
 #[path = "../../../rust/crates/tx/src/replay/visit.rs"]
 mod visit;
 pub mod replay {
-    pub use crate::cut::{SegmentOpening, SegmentStart};
     pub use crate::visit::Replayed;
 }
 #[path = "../../../rust/crates/writer/src/pipeline/writer/recovery/cursor.rs"]

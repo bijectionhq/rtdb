@@ -4094,7 +4094,7 @@ async fn a_fenced_empty_segment_cannot_establish_a_current_receipt_answer() {
 #[tokio::test]
 async fn a_fenced_refresh_probes_only_at_the_exact_predecessor() {
     use crate::pipeline::refresh::{AfterFailure, Refresh};
-    use rtdb_tx::replay::SegmentStart;
+    use rtdb_storage_encoding::coord::Lsn;
 
     let cell = Cell::new();
     let log = Mem::new();
@@ -4106,7 +4106,7 @@ async fn a_fenced_refresh_probes_only_at_the_exact_predecessor() {
     let at = segment.genesis.predecessor_end().0;
     assert!(at > 0);
     let write = Refresh::Write.start(true, false).unwrap();
-    let active = Some((SegmentStart::of(&segment.genesis), segment.id));
+    let active = Some((Lsn(segment.genesis.base.0), segment.id));
     let failed = |head| write.failed("fenced", true, Some(head), active);
     assert!(matches!(failed(at), AfterFailure::Probe(id) if id == segment.id));
     for head in [0, at - 1, segment.genesis.base.0, u64::MAX] {
@@ -4114,7 +4114,7 @@ async fn a_fenced_refresh_probes_only_at_the_exact_predecessor() {
     }
     let idle = Refresh::Write.start(false, false).unwrap();
     assert!(matches!(idle.failed("fenced", true, Some(at), active), AfterFailure::Withdraw(Ok(()))));
-    assert!(matches!(write.failed("fenced", true, Some(at), None::<(SegmentStart, SegmentId)>),
+    assert!(matches!(write.failed("fenced", true, Some(at), None::<(Lsn, SegmentId)>),
         AfterFailure::Withdraw(Ok(()))));
     assert!(matches!(write.failed("fenced", true, None, active), AfterFailure::Stop("fenced")));
     assert!(matches!(write.failed("other", false, Some(at), active), AfterFailure::Stop("other")));

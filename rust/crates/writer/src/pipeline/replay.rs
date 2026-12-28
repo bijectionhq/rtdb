@@ -11,7 +11,7 @@ use std::sync::Arc;
 use rtdb_log::physical::{Head, Versioned, Lsn};
 use rtdb_log::{DatabaseLog, ends::FreshEnd, segment_log::SegmentLog};
 use rtdb_unit_store::{IoClass, ReadContext};
-use rtdb_tx::replay::{Committed, ReplayError, SegmentStart, refused_at};
+use rtdb_tx::replay::{Committed, ReplayError, refused_at};
 use evidence_step::{Judged, Witness};
 use kept::{Keeps, Stopped, kept};
 use rtdb_storage_encoding::coord::DatabaseId;
@@ -111,7 +111,7 @@ impl WriterCore {
         let applied = self.seat.phase.prefix().map(|state| state.head.0);
         let active = self.seat.phase.serving().and(self.db_log.seat()).map(|seat| {
             let stand = seat.stand();
-            (SegmentStart::of(&stand.segment.genesis), (seat, stand.segment.id))
+            (rtdb_storage_encoding::coord::Lsn(stand.segment.genesis.base.0), (seat, stand.segment.id))
         });
         let kept = match purpose.failed(error, fenced, applied, active) {
             AfterFailure::Stop(error) => return Err(error),

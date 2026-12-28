@@ -2,7 +2,6 @@
 
 //! Admission to replay and settlement of a failed refresh.
 
-use rtdb_tx::replay::{SegmentOpening, SegmentStart};
 use rtdb_storage_encoding::coord::Lsn;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
@@ -56,21 +55,21 @@ impl Refresh {
             AfterFailure::Withdraw(Err(error))
         } else {
             match active {
-                Some((start, seat)) if self is Write && applied->Some_0 + 1 == start.genesis().0 =>
+                Some((base, seat)) if self is Write && applied->Some_0 + 1 == base.0 =>
                     AfterFailure::Probe(seat),
                 _ => AfterFailure::Withdraw(Ok(())),
             }
         },
     ))]
     pub(super) fn failed<E, S>(
-        self, error: E, fenced: bool, applied: Option<u64>, active: Option<(SegmentStart, S)>,
+        self, error: E, fenced: bool, applied: Option<u64>, active: Option<(Lsn, S)>,
     ) -> AfterFailure<E, S> {
         let Some(head) = applied else { return AfterFailure::Stop(error) };
         if !fenced { return AfterFailure::Stop(error); }
         match self {
             Self::Current => AfterFailure::Withdraw(Err(error)),
             Self::Write => match active {
-                Some((start, seat)) if matches!(start.opening(Lsn(head)), Some(SegmentOpening::Boundary(_) | SegmentOpening::Beacon)) =>
+                Some((base, seat)) if head.checked_add(1) == Some(base.0) =>
                     AfterFailure::Probe(seat),
                 _ => AfterFailure::Withdraw(Ok(())),
             },
