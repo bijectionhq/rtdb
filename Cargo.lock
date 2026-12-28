@@ -2860,15 +2860,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "logkeeper-wire-sim"
-version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=f1d2d1eca6bffb64ab8ca9eddd64ad346c8b4401#f1d2d1eca6bffb64ab8ca9eddd64ad346c8b4401"
-dependencies = [
- "parking_lot",
- "tokio",
-]
-
-[[package]]
 name = "lru"
 version = "0.18.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5316,7 +5307,6 @@ dependencies = [
  "http",
  "http-body",
  "hyper-util",
- "logkeeper-wire-sim",
  "prost",
  "rtdb-auth",
  "rtdb-budget",
@@ -5434,7 +5424,6 @@ dependencies = [
  "logkeeper-proto",
  "logkeeper-segment-keys",
  "logkeeper-testkit",
- "logkeeper-wire-sim",
  "mimalloc",
  "parking_lot",
  "prost",
@@ -5972,7 +5961,6 @@ dependencies = [
  "async-trait",
  "base64 0.22.1",
  "bijection-effects",
- "logkeeper-wire-sim",
  "parking_lot",
  "rcgen",
  "rtdb-buggify",

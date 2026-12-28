@@ -263,7 +263,6 @@ logkeeper = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "f1d2d
 logkeeper-objects = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "f1d2d1eca6bffb64ab8ca9eddd64ad346c8b4401" }
 logkeeper-objects-fs = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "f1d2d1eca6bffb64ab8ca9eddd64ad346c8b4401" }
 logkeeper-pki = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "f1d2d1eca6bffb64ab8ca9eddd64ad346c8b4401" }
-logkeeper-wire-sim = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "f1d2d1eca6bffb64ab8ca9eddd64ad346c8b4401" }
 bijection-outbound = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "f1d2d1eca6bffb64ab8ca9eddd64ad346c8b4401" }
 bijection-object-store = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "f1d2d1eca6bffb64ab8ca9eddd64ad346c8b4401", default-features = false }
 bijection-effects = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "f1d2d1eca6bffb64ab8ca9eddd64ad346c8b4401" }

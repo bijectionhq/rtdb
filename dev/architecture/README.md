@@ -294,7 +294,7 @@ It proves nobody and opens no connection.
 
 - `rtdb-outbound -> rtdb-net` for address resolution, admitted-address dialing, TLS handshakes and verified certificate paths.
 It is the crate's only RTDB edge outside Foundation, so clients in other repositories can take `rtdb-outbound` without the engine, a Cell or a server.
-- `rtdb-net` enables handshakes and TLS-aware listeners under `tls` and takes `SimWire` from `logkeeper-wire-sim` only under `test-support` or in its own tests.
+- `rtdb-net` enables handshakes and TLS-aware listeners under `tls` and provides `sim_wire::SimWire` only under `test-support` or in its own tests.
 - `rtdb-trust` takes the certificate cutoff from `rtdb-effects` and the relay time witness from `rtdb-domain`.
 - `rtdb-trust -> rtdb-identity` under the adapter’s `relay` feature consumes the authenticated channel’s private peer proof for relayed answers.
 - `rtdb-identity -> rtdb-net` validates certificate chains and supplies TLS verifiers.
