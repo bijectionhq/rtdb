@@ -55,7 +55,6 @@
     "proof::text_room_step::largest": "rust/crates/tx/src/text_room_step.rs",
     "proof::page_bytes::AnswerCharge::section": "rust/crates/typed-model/src/read/answer_charge_step.rs",
     "proof::answer_charge_step::section_bytes": "rust/crates/typed-model/src/read/answer_charge_step.rs",
-    "proof::answer_charge_step::field_total": "rust/crates/typed-model/src/read/answer_charge_step.rs",
     "proof::answer_charge_step::held_bytes": "rust/crates/typed-model/src/read/answer_charge_step.rs",
     "proof::answer_charge_step::measure_heap": "rust/crates/typed-model/src/read/answer_charge_step.rs",
     "proof::answer_charge_step::measure_bytes": "rust/crates/typed-model/src/read/answer_charge_step.rs",
@@ -747,23 +746,6 @@
         {
           "file": "rust/crates/typed-model/src/read/answer_charge_step.rs",
           "function": "section_bytes",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c12_answer_charge_field_total": {
-      "defect": "Wraps an oversized row back to zero.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/read/answer_charge_step.rs",
-          "find": "    if fields > usize::MAX - next { usize::MAX } else { fields + next }\n",
-          "replace": "    if fields > usize::MAX - next { 0 } else { fields + next }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/read/answer_charge_step.rs",
-          "function": "field_total",
           "category": "postcondition not satisfied"
         }
       ]

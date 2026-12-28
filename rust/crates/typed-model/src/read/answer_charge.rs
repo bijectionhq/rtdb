@@ -8,8 +8,6 @@ mod answer_charge_step;
 
 use answer_charge_step as step;
 
-#[cfg(feature = "arrow")]
-use arrow_array::{Array, BinaryArray, ListArray, RecordBatch};
 use rtdb_value::error::Result;
 
 use super::{AdapterRow, AnswerCharge, TypedAnswer};
@@ -17,10 +15,6 @@ use crate::{
     count_contributors, filter::Keyset,
     query::{self, AggregateFragment, Answer, JoinCursor, JoinLeft, MeasureFragment, RankedCursor, RankedPage, RankedPageMeta, ReadFootprint},
 };
-#[cfg(feature = "arrow")]
-use rtdb_schema::model::{ID, Row, TableDef, UNITS};
-#[cfg(feature = "arrow")]
-use crate::{submit::columnar::{arrow_value_at, row_units}, workspace};
 
 impl AnswerCharge {
     pub fn ordered(&mut self, resume: Option<&Keyset>) {
@@ -45,40 +39,6 @@ impl AnswerCharge {
             None => {}
         }
         if let Some(rank) = &cursor.right { self.hold(query::checked_ranked_cursor_bytes(rank)); }
-    }
-
-    /// The same logical images as the row decoder, without a second IPC decode or materializing
-    /// a page of rows. Null columns are absent from an RTDB row. Units are a set.
-    #[cfg(feature = "arrow")]
-    pub fn arrow_rows(&mut self, def: &TableDef, batches: &[RecordBatch]) -> std::result::Result<(), &'static str> {
-        if !self.limited() { return Ok(()); }
-        for batch in batches {
-            let address = |name: &str| batch.column_by_name(name)
-                .and_then(|col| col.as_any().downcast_ref::<BinaryArray>()).ok_or("missing Arrow row address");
-            let ids = address(ID)?;
-            let units = batch.column_by_name(UNITS).and_then(|col| col.as_any().downcast_ref::<ListArray>())
-                .ok_or("missing Arrow row units")?;
-            for index in 0..batch.num_rows() {
-                if !self.fits() { return Ok(()); }
-                let fields = Self::arrow_fields(def, batch, index)?;
-                let (prefix, suffix) = rtdb_storage_encoding::row_key::split_key(ids.value(index)).ok_or("invalid Arrow row key")?;
-                let held = Row::image_bytes(suffix.len(), prefix.len(), &row_units(units, index)?, fields);
-                self.hold(query::hit_page_bytes(held));
-            }
-        }
-        Ok(())
-    }
-
-    #[cfg(feature = "arrow")]
-    fn arrow_fields(def: &TableDef, batch: &RecordBatch, index: usize) -> std::result::Result<usize, &'static str> {
-        let mut fields = 0usize;
-        for column in &def.columns {
-            let Some(array) = batch.column_by_name(&column.name) else { continue };
-            if array.is_null(index) { continue; }
-            let value = arrow_value_at(&column.ty, array.as_ref(), index)?;
-            fields = step::field_total(fields, workspace::field_bytes(&column.name, &value));
-        }
-        Ok(fields)
     }
 
     pub fn ranked_page<D>(&mut self, page: &RankedPage<AdapterRow, D>) {

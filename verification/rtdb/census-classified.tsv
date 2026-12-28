@@ -36966,8 +36966,6 @@ rust/crates/typed-model/src/read.rs	read_footprint	shell	thin variant projection
 rust/crates/typed-model/src/read.rs	record_expiry_instant	shell	thin guard or option-projection shell delegating decisions to verified rules
 rust/crates/typed-model/src/read.rs	windows	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed-model/src/read/answer_charge.rs	aggregate	shell	Walks aggregate keys and measures and forwards their checked charges to the ledger.
-rust/crates/typed-model/src/read/answer_charge.rs	arrow_fields	shell	Decodes present non-null fields and accumulates their saturated logical sizes.
-rust/crates/typed-model/src/read/answer_charge.rs	arrow_rows	shell	Reads Arrow addresses and units and charges row images until the ledger refuses.
 rust/crates/typed-model/src/read/answer_charge.rs	check_page_bytes	shell	maps the accumulated AnswerCharge verdict to the page refusal
 rust/crates/typed-model/src/read/answer_charge.rs	fused_page	shell	Charges the ranked header, reports, footprints and fused row images in order.
 rust/crates/typed-model/src/read/answer_charge.rs	group_page	shell	Forwards checked group sizes and preserves an unrepresentable size as a failed charge.

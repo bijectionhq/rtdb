@@ -3959,20 +3959,20 @@ async fn an_answer_guard_replays_the_indexed_key_in_at_the_writer() {
     assert_eq!(initial.rows[0].0.0.key.prefix, a);
     let recorded = page.query_dependencies[0].clone().unwrap();
     let ranked_seal = page.hold_answer(&driver.read_tokens(), &recorded).await.unwrap();
-    let (equal, _) = submit(check(6, ranked_seal.clone().guard())).await.unwrap();
+    let (equal, _) = submit(check(6, rtdb_typed_model::submit::Guard::Query(ranked_seal.clone()))).await.unwrap();
     assert!(matches!(equal.adapter, Some(Evidence::Validated { .. })));
 
     submit(typed_submit(driver.database_id(), 2, vec![grant(a, "other"), grant(b, "cleared")])).await.unwrap();
     let (changed, _) = submit(check(10, unchanged)).await.unwrap();
     assert!(matches!(changed.adapter, Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 0, competitor: Some(_) }))));
-    let (equal, _) = submit(check(3, sealed.clone().guard())).await.unwrap();
+    let (equal, _) = submit(check(3, rtdb_typed_model::submit::Guard::Query(sealed.clone()))).await.unwrap();
     assert!(matches!(equal.adapter, Some(Evidence::Validated { .. })));
-    let (changed, _) = submit(check(7, ranked_seal.guard())).await.unwrap();
+    let (changed, _) = submit(check(7, rtdb_typed_model::submit::Guard::Query(ranked_seal))).await.unwrap();
     assert!(matches!(changed.adapter, Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 0, competitor: Some(_) }))));
     submit(typed_submit(driver.database_id(), 4, vec![grant(b, "other")])).await.unwrap();
     let (empty, _) = submit(check(11, absent)).await.unwrap();
     assert!(matches!(empty.adapter, Some(Evidence::Validated { .. })));
-    let (changed, _) = submit(check(5, sealed.guard())).await.unwrap();
+    let (changed, _) = submit(check(5, rtdb_typed_model::submit::Guard::Query(sealed))).await.unwrap();
     assert!(matches!(changed.adapter, Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 0, competitor: Some(_) }))));
 }
 
@@ -4092,7 +4092,7 @@ async fn a_batch_never_prunes_what_a_query_witness_depends_on() {
     let mut guarded = |answer: &rtdb_typed_model::query_witness::QueryWitness| {
         retry += 1;
         let mut request = typed_submit(driver.database_id(), retry, Vec::new());
-        request.guards.push(answer.clone().guard());
+        request.guards.push(rtdb_typed_model::submit::Guard::Query(answer.clone()));
         request
     };
     for (answer, _) in &held {
@@ -4181,7 +4181,7 @@ async fn check_text_answer_guard_ranked_continuation(uses_valid_time: bool) {
     let submit = |request| driver.adapter_submit(epoch, [4; 32], request, None, DecisionScope::unrestricted(), &cancel);
     let check = |retry| {
         let mut request = typed_submit(driver.database_id(), retry, Vec::new());
-        request.guards.push(sealed.clone().guard());
+        request.guards.push(rtdb_typed_model::submit::Guard::Query(sealed.clone()));
         request
     };
     submit(typed_submit(driver.database_id(), 2, vec![note(b"a", "fox", 10), note(b"b", "fox", 10)])).await.unwrap();
@@ -4251,7 +4251,7 @@ async fn vector_and_fused_guards_replay_scored_pages_and_serving_evidence() {
         }
         let (mut page, _) = driver.adapter_read(vec![query.clone()], Some(page.cut.basis.position()), AdapterReadEvidence::None, &scope, &cancel, false).await.unwrap();
         let answer = page.query_dependencies[0].clone().unwrap();
-        observations.push(page.hold_answer(&driver.read_tokens(), &answer).await.unwrap().guard());
+        observations.push(rtdb_typed_model::submit::Guard::Query(page.hold_answer(&driver.read_tokens(), &answer).await.unwrap()));
     }
     let submit = |request| driver.adapter_submit(epoch, [4; 32], request, None, DecisionScope::unrestricted(), &cancel);
     let check = |retry, guard: &rtdb_typed_model::submit::Guard| {
@@ -4341,7 +4341,7 @@ async fn signed_ranked_answer_guards_replay_valid_slices_and_unindexed_family_me
         };
         assert_eq!(valid_from, 30);
         let answer = page.query_dependencies[0].clone().unwrap();
-        guards.push(page.hold_answer(&driver.read_tokens(), &answer).await.unwrap().guard());
+        guards.push(rtdb_typed_model::submit::Guard::Query(page.hold_answer(&driver.read_tokens(), &answer).await.unwrap()));
     }
 
     let submit = |request| driver.adapter_submit(epoch, [4; 32], request, None, DecisionScope::unrestricted(), &cancel);
@@ -6132,7 +6132,7 @@ async fn a_repeat_is_answered_from_its_receipt_after_the_answer_of_its_guard_end
 
     let send = |retry| {
         let mut submit = typed_submit(writer.database_id(), retry, vec![note_write(b"written once", Some("effect"))]);
-        submit.guards = vec![held.clone().guard()];
+        submit.guards = vec![rtdb_typed_model::submit::Guard::Query(held.clone())];
         let writer = Arc::clone(&writer);
         async move { writer.adapter_submit(epoch, [4; 32], submit, None, DecisionScope::unrestricted()).await.unwrap().0 }
     };
@@ -6332,7 +6332,7 @@ fn a_reader_delayed_between_capture_and_hold_cannot_recreate_a_purged_answer() {
             reader.adapter_submit(successor_epoch, [4; 32], request, None,
                 DecisionScope::unrestricted(), &cancel)
         };
-        let (retired, _) = validate(5, current.guard()).await.unwrap();
+        let (retired, _) = validate(5, rtdb_typed_model::submit::Guard::Query(current)).await.unwrap();
         assert!(matches!(retired.adapter, Some(Evidence::Unrecorded(Refusal::InvalidReadWitness { guard: 0, .. }))));
         let (mut fresh, _) = read(None).await.unwrap();
         assert_eq!(fresh.cut, delayed.cut);
@@ -6340,7 +6340,7 @@ fn a_reader_delayed_between_capture_and_hold_cannot_recreate_a_purged_answer() {
         let record = fresh.query_dependencies[0].clone().unwrap();
         let held = fresh.hold_answer(&replacement_tokens, &record).await.unwrap();
         fresh.confirm_answers(&replacement_tokens).await.unwrap();
-        let (accepted, _) = validate(6, held.clone().guard()).await.unwrap();
+        let (accepted, _) = validate(6, rtdb_typed_model::submit::Guard::Query(held.clone())).await.unwrap();
         assert!(matches!(accepted.adapter, Some(Evidence::Validated { .. })));
         let head = reader.adapter_witness_head().await.unwrap();
         let (reopened, _) = replacement_tokens.open_query_witness(
@@ -6538,7 +6538,7 @@ async fn all_place_series_answer_needs_a_writer_and_conflicts_on_the_first_new_p
     let held = page.hold_answer(&driver.read_tokens(), &record).await.unwrap();
     let check = |retry, is_writer_bound| {
         let mut submit = typed_submit(driver.database_id(), retry, Vec::new());
-        submit.guards.push(held.clone().guard());
+        submit.guards.push(rtdb_typed_model::submit::Guard::Query(held.clone()));
         driver.adapter_submit_ordered(epoch, [4; 32], submit, None,
             DecisionScope::unrestricted(), None,
             rtdb_tx_contract::adapter::AdapterSubmitOptions { is_writer_bound, ..Default::default() },
@@ -6653,7 +6653,7 @@ fn an_empty_series_page_after_retraction_cannot_replace_its_earlier_witness() {
                 if query == &range && matches!(retry, 2 | 4) {
                     let record = native.query_dependencies[0].clone().unwrap();
                     let held = native.hold_answer(&driver.read_tokens(), &record).await.unwrap();
-                    guards.push((held.guard(), embedded.query_dependencies[0].clone().unwrap().guard()));
+                    guards.push((rtdb_typed_model::submit::Guard::Query(held), rtdb_typed_model::submit::Guard::Query(embedded.query_dependencies[0].clone().unwrap())));
                 }
             }
         }

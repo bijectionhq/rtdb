@@ -518,7 +518,7 @@ impl Observations {
         let written = runner.submit(intervening).await?;
         assert!(checks::applied_position(&written).is_some(), "{written:?}");
         let mut check = check.clone();
-        check.guards.push(sealed.guard());
+        check.guards.push(Guard::Query(sealed));
         self.decision(runner.submit(&check).await?, expected);
         Ok(())
     }

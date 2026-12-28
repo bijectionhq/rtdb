@@ -133903,7 +133903,6 @@
         "rtdb_typed_model::query::staged::admission::storage_fits": "rust/crates/typed-model/src/query/staged/admission.rs",
         "rtdb_typed_model::query::staged::admission::valid_address": "rust/crates/typed-model/src/query/staged/admission.rs",
         "rtdb_typed_model::read::answer_charge::answer_charge_step::count_bytes": "rust/crates/typed-model/src/read/answer_charge_step.rs",
-        "rtdb_typed_model::read::answer_charge::answer_charge_step::field_total": "rust/crates/typed-model/src/read/answer_charge_step.rs",
         "rtdb_typed_model::read::answer_charge::answer_charge_step::held_bytes": "rust/crates/typed-model/src/read/answer_charge_step.rs",
         "rtdb_typed_model::read::answer_charge::answer_charge_step::measure_bytes": "rust/crates/typed-model/src/read/answer_charge_step.rs",
         "rtdb_typed_model::read::answer_charge::answer_charge_step::measure_heap": "rust/crates/typed-model/src/read/answer_charge_step.rs",
@@ -137267,12 +137266,6 @@
           "file": "rust/crates/typed-model/src/read/answer_charge_step.rs",
           "find": "    Some(8)\n",
           "replace": "    Some(0)\n"
-        },
-        "w26_c12_answer_charge_field_total": {
-          "function": "rtdb_typed_model::read::answer_charge::answer_charge_step::field_total",
-          "file": "rust/crates/typed-model/src/read/answer_charge_step.rs",
-          "find": "    if fields > usize::MAX - next { usize::MAX } else { fields + next }\n",
-          "replace": "    if fields > usize::MAX - next { 0 } else { fields + next }\n"
         },
         "w26_c12_answer_charge_held_bytes": {
           "function": "rtdb_typed_model::read::answer_charge::answer_charge_step::held_bytes",

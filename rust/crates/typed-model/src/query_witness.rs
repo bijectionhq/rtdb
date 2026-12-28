@@ -33,10 +33,6 @@ impl QueryWitness {
     pub fn cache_key(&self) -> (Vec<u8>, Digest) {
         (self.sealed.clone(), recipe_digest(&self.recipe))
     }
-
-    pub fn guard(self) -> crate::submit::Guard {
-        crate::submit::Guard::Query(self)
-    }
 }
 
 #[test]

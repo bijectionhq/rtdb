@@ -388,7 +388,7 @@ impl<R: Reference> InMemoryHostedHarness<R> {
         let held = match (rows.query_dependencies.first().cloned().flatten(), memory.recorded.pop().flatten()) {
             (Some(recorded), Some(embedded)) => {
                 let tokens = self.hosted.read_tokens();
-                let hosted = rows.hold_answer(&tokens, &recorded).await.unwrap().guard();
+                let hosted = Guard::Query(rows.hold_answer(&tokens, &recorded).await.unwrap());
                 rows.confirm_answers(&tokens).await.unwrap();
                 Some(HeldAnswer { hosted, embedded })
             }

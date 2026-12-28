@@ -90,7 +90,7 @@ impl Client<'_> {
             asks: vec![query.clone().into()], record: true, ..Default::default()
         }).await?;
         let slot = checks::single_answer(page.answers).ok_or("expected one recorded answer")?;
-        let guard = slot.observation.ok_or("read omitted the requested observation")?.guard();
+        let guard = rtdb_client_api::submit::Guard::Query(slot.observation.ok_or("read omitted the requested observation")?);
         self.apply(intervening).await?;
         let mut check = check.clone();
         check.guards.push(guard);
