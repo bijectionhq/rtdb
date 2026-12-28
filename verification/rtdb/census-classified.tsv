@@ -36375,7 +36375,6 @@ rust/crates/typed-engine/src/total_basis.rs	counts	shell	joins is_open, the sele
 rust/crates/typed-engine/src/total_basis.rs	new	shell	moved, is_measured and carry decide; the rest is copied
 rust/crates/typed-engine/src/total_basis.rs	of_witness	shell	finds the followed section by its name and reads at clock_of
 rust/crates/typed-engine/src/total_basis.rs	reaches	shell	passes two facts to the verified reaches; open callees: reaches (typed/src/query/ranked.rs)
-rust/crates/typed-engine/src/view.rs	distinct	shell	counted decides over the one count of a group
 rust/crates/typed-engine/src/witness_expiry.rs	ends_answer	shell	Routes the footprint through expiry_by_row, applies witness_held at its row or section clock and returns the deadline on a matcher recheck.
 rust/crates/typed-engine/src/witness_expiry.rs	withdrawn	shell	Projects the valid span through changes::span and passes the whole withdrawal at the expiry stamp to signed for each target.
 rust/crates/budget/src/workspace.rs	absorb	shell	thin workspace-accounting shell delegating hold adjustment and checked arithmetic to workspace_step
