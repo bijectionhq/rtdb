@@ -36823,9 +36823,7 @@
         "rust/crates/domain/src/cell_account.rs",
         "rust/crates/domain/src/names.rs",
         "rust/crates/domain/src/plaintext_hold.rs",
-        "rust/crates/domain/src/principal_revocation.rs",
-        "rust/crates/domain/src/lapse.rs",
-        "rust/crates/domain/src/time.rs"
+        "rust/crates/domain/src/principal_revocation.rs"
       ],
       "left_out": {
         "rust/crates/domain/src/lib.rs": 1
@@ -36941,8 +36939,6 @@
         "rtdb_domain::lapse::deadline::expired_deadline": "rust/crates/domain/src/lapse/deadline.rs",
         "rtdb_domain::lapse::deadline::lapsed": "rust/crates/domain/src/lapse/deadline.rs",
         "rtdb_domain::lapse::deadline::with_rate_margin": "rust/crates/domain/src/lapse/deadline.rs",
-        "rtdb_domain::lapse::elapsed_ceiling_us": "rust/crates/domain/src/lapse.rs",
-        "rtdb_domain::lapse::wait_us": "rust/crates/domain/src/lapse.rs",
         "rtdb_domain::lapse::witnessed::WitnessedLower::as_micros": "rust/crates/domain/src/lapse/witnessed.rs",
         "rtdb_domain::lapse::witnessed::WitnessedLower::as_timestamp": "rust/crates/domain/src/lapse/witnessed.rs",
         "rtdb_domain::lapse::witnessed::WitnessedLower::from_persisted_widened": "rust/crates/domain/src/lapse/witnessed.rs",
@@ -37194,7 +37190,6 @@
         "rtdb_domain::tenant::tenant_step::spells_key": "rust/crates/domain/src/tenant/tenant_step.rs",
         "rtdb_domain::tenant::tenant_step::subject_stands": "rust/crates/domain/src/tenant/tenant_step.rs",
         "rtdb_domain::tenant::tenant_step::take_right": "rust/crates/domain/src/tenant/tenant_step.rs",
-        "rtdb_domain::time::DeadlineVerdict::at": "rust/crates/domain/src/time.rs",
         "rtdb_domain::typed_tables::declared_name::is_declared": "rust/crates/domain/src/typed_tables/declared_name.rs",
         "rtdb_domain::typed_tables::table_name::TableName::cmp": "rust/crates/domain/src/typed_tables/table_name.rs",
         "rtdb_domain::typed_tables::table_name::TableName::eq": "rust/crates/domain/src/typed_tables/table_name.rs",
@@ -37212,7 +37207,10 @@
         "rtdb_domain::typed_tables::typed_tables_w40_step::admits_untyped": "rust/crates/domain/src/typed_tables/typed_tables_w40_step.rs",
         "rtdb_domain::typed_tables::typed_tables_w40_step::is_engine_only": "rust/crates/domain/src/typed_tables/typed_tables_w40_step.rs",
         "rtdb_domain::typed_tables::typed_tables_w40_step::is_typed": "rust/crates/domain/src/typed_tables/typed_tables_w40_step.rs",
-        "rtdb_domain::witness_key::key::spell": "rust/crates/domain/src/witness_key/key.rs"
+        "rtdb_domain::witness_key::key::spell": "rust/crates/domain/src/witness_key/key.rs",
+        "rtdb_domain::lapse::deadline::elapsed_ceiling_us": "rust/crates/domain/src/lapse/deadline.rs",
+        "rtdb_domain::lapse::deadline::wait_us": "rust/crates/domain/src/lapse/deadline.rs",
+        "rtdb_domain::time::window::DeadlineVerdict::at": "rust/crates/domain/src/time/window.rs"
       },
       "controls": {
         "a-reserve-is-spent": {
@@ -39044,15 +39042,15 @@
           "replace": "            None\n        }"
         },
         "elapsed_ceiling_rounds_down": {
-          "function": "rtdb_domain::lapse::elapsed_ceiling_us",
-          "file": "rust/crates/domain/src/lapse.rs",
+          "function": "rtdb_domain::lapse::deadline::elapsed_ceiling_us",
+          "file": "rust/crates/domain/src/lapse/deadline.rs",
           "find": "let ceil = (counted_us as u128 * 1_000_000 + rate - 1) / rate;",
           "replace": "let ceil = (counted_us as u128 * 1_000_000) / rate;",
           "defect": "Rounds elapsed time down instead of up."
         },
         "deadline_verdict_misses_equality": {
-          "function": "rtdb_domain::time::DeadlineVerdict::at",
-          "file": "rust/crates/domain/src/time.rs",
+          "function": "rtdb_domain::time::window::DeadlineVerdict::at",
+          "file": "rust/crates/domain/src/time/window.rs",
           "find": "Some(lo) if lo >= deadline => Self::Past,",
           "replace": "Some(lo) if lo > deadline => Self::Past,",
           "defect": "Treats a lower bound equal to the deadline as not past."
@@ -39107,8 +39105,8 @@
           "defect": "Waits half of the interval that covers the clock rate."
         },
         "lease_wait_loses_a_microsecond": {
-          "function": "rtdb_domain::lapse::wait_us",
-          "file": "rust/crates/domain/src/lapse.rs",
+          "function": "rtdb_domain::lapse::deadline::wait_us",
+          "file": "rust/crates/domain/src/lapse/deadline.rs",
           "find": "?.checked_add(LEASE_PRECISION_US)",
           "replace": "?.checked_add(LEASE_PRECISION_US - 1)",
           "defect": "Waits one microsecond less than the lease precision requires."

@@ -110,6 +110,42 @@ pub(super) fn before_reserve(ceiling: Timestamp, recorded: u64, reserve: u64, wi
     }
 }
 
+/// The precision of the timer that ends a wait, in microseconds of true time.
+#[cfg_attr(verus_keep_ghost, verus_spec)]
+pub const LEASE_PRECISION_US: u64 = 1_002;
+
+/// Maximum true time represented by a local count under a one-sided rate bound.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is Some) == (rate_ppm < 1_000_000 && {
+        let factor = 1_000_000 - rate_ppm as int;
+        (counted_us as int * 1_000_000 + factor - 1) / factor <= u64::MAX
+    }),
+    out matches Some(us) ==> {
+        let factor = 1_000_000 - rate_ppm as int;
+        us as int == (counted_us as int * 1_000_000 + factor - 1) / factor
+    },
+))]
+pub fn elapsed_ceiling_us(counted_us: u64, rate_ppm: u32) -> Option<u64> {
+    if rate_ppm >= 1_000_000 { return None; }
+    let rate = 1_000_000u128 - rate_ppm as u128;
+    let ceil = (counted_us as u128 * 1_000_000 + rate - 1) / rate;
+    if ceil > u64::MAX as u128 { None } else { Some(ceil as u64) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is Some) == (rate < 1_000_000 && {
+        let factor = 1_000_000 - rate as int;
+        (length as int * 1_000_000 + factor - 1) / factor + 1_002 <= u64::MAX
+    }),
+    out matches Some(us) ==> {
+        let factor = 1_000_000 - rate as int;
+        us as int == (length as int * 1_000_000 + factor - 1) / factor + 1_002
+    },
+))]
+pub(super) fn wait_us(length: u64, rate: u32) -> Option<u64> {
+    elapsed_ceiling_us(length, rate)?.checked_add(LEASE_PRECISION_US)
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         (out is Some) == (rate < 1_000_000 &&
@@ -124,7 +160,7 @@ pub(super) fn with_rate_margin(
     ceiling: Timestamp, duration: (u64, u32), rate: u32,
 ) -> Option<Timestamp> {
     let length = checked_micros_up(duration)?;
-    let wait = super::wait_us(length, rate)?;
+    let wait = wait_us(length, rate)?;
     #[cfg(verus_keep_ghost)]
     proof! {
         let factor = 1_000_000 - rate as int;
