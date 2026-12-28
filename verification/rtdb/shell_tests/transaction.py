@@ -216,7 +216,7 @@ class TransactionShellTests(ShellCase):
             ("a recorded outcome takes its cut from the proved step", "let head = self.reply_cut(head)?;", ""),
             ("a submit reply is built from the cut of its own receipt", "time: Some(receipt.system_time),\n    };", "time: None,\n    };"),
             ("a SQL result names the version and the time of its receipt",
-             "receipt.basis.version().transaction_key(receipt.system_time)", "receipt.basis.version().transaction_key(Timestamp(0))"),
+             "TransactionKey::from_version(receipt.basis.version(), receipt.system_time)", "TransactionKey::from_version(receipt.basis.version(), Timestamp(0))"),
         ):
             with self.subTest(law=law):
                 self.check_rejected_replacements("seal-evidence", law, before, (after,))
