@@ -13384,7 +13384,7 @@ rust/crates/file-rewrite/src/page_values.rs	replace	shell	sets one column to wha
 rust/crates/file-rewrite/src/page_values.rs	rewrite_parquet_metadata	shell	lacks_leaf and columns_charge of the verified page_step decide; replaces the rebuilt leaves
 rust/crates/file-rewrite/src/page_values.rs	same_rows	shell	patched_as of the verified page_step decides
 rust/crates/file-rewrite/src/page_values.rs	slot_event_page	shell	replaces each column that a slot changes, checks the batch as events, and builds its leaf again
-rust/crates/file-rewrite/src/page_values.rs	slotted_operations	shell	checks the union and its legs, then builds it from placed_rows and kept_children
+rust/crates/file-rewrite/src/page_values.rs	slotted_operations	shell	Checks the dense union and its null legs, looks up the delete leg only when needs_delete_leg requires it, and rebuilds the union from placed_rows and kept_children.
 rust/crates/file-rewrite/src/page_values.rs	with_slot_time	shell	valid_time of the verified page_step gives each value
 rust/crates/file-rewrite/src/page_values.rs	without_entity_keys	shell	an empty key for each slotted row, and its own for each other
 rust/crates/file-rewrite/src/page_values.rs	without_evidence	shell	kept_evidence of the verified page_step gives each value

@@ -138,7 +138,7 @@ fn slotted_operations(op: &dyn Array, slotted: &[Option<Slot>], memory: &Arc<Mem
         .filter(|(_, field)| field.data_type() == &DataType::Null)
         .map(|(id, _)| id).ok_or_else(|| invalid(format!("Event operations lack a payload-free {name} leg")));
     let erase = leg("erase")?;
-    let delete = if slotted.contains(&Some(Slot::Tombstone)) { Some(leg("delete")?) } else { None };
+    let delete = if slot_step::needs_delete_leg(slotted) { Some(leg("delete")?) } else { None };
     let Placed { type_ids, leg_offsets, kept } = placed_rows(op, fields, slotted, erase, delete)?;
     let children = kept_children(op, fields, kept, memory)?;
     let union = UnionArray::try_new(fields.clone(), ScalarBuffer::from(type_ids), Some(ScalarBuffer::from(leg_offsets)), children)

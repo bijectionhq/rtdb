@@ -13,6 +13,7 @@
     "proof::laws::evidence_does_not_outlast_the_erase": "verification/verus/page_slots/laws.rs",
     "proof::slot_step::erase_slot": "rust/crates/file-rewrite/src/page_values/slot_step.rs",
     "proof::slot_step::slot_masks": "rust/crates/file-rewrite/src/page_values/slot_step.rs",
+    "proof::slot_step::needs_delete_leg": "rust/crates/file-rewrite/src/page_values/slot_step.rs",
     "proof::slot_step::operation_leg": "rust/crates/file-rewrite/src/page_values/slot_step.rs",
     "proof::slot_step::operation_offset": "rust/crates/file-rewrite/src/page_values/slot_step.rs"
   },
@@ -166,6 +167,23 @@
         {
           "file": "rust/crates/file-rewrite/src/page_values/slot_step.rs",
           "function": "slot_masks",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "file_rewrite_needs_delete_leg": {
+      "defect": "Skips the delete leg even when a row becomes a tombstone.",
+      "mutate": [
+        {
+          "file": "rust/crates/file-rewrite/src/page_values/slot_step.rs",
+          "find": "if let Some(Slot::Tombstone) = slots[row] { return true; }",
+          "replace": "if let Some(Slot::Tombstone) = slots[row] { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/file-rewrite/src/page_values/slot_step.rs",
+          "function": "needs_delete_leg",
           "category": "postcondition not satisfied"
         }
       ]

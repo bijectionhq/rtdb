@@ -45,6 +45,26 @@ pub(super) fn slot_masks(kind: Option<Slot>) -> (bool, bool) {
     }
 }
 
+/// A page without tombstones can be patched even when its schema has no delete leg.
+#[allow(clippy::indexing_slicing, reason = "The loop guard bounds the row index.")]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> exists|i: int| 0 <= i < slots@.len() && (#[trigger] slots@[i]) == Some(Slot::Tombstone),
+))]
+pub(super) fn needs_delete_leg(slots: &[Option<Slot>]) -> bool {
+    let mut row = 0usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            row <= slots@.len(),
+            forall|i: int| 0 <= i < row ==> (#[trigger] slots@[i]) != Some(Slot::Tombstone),
+        decreases slots@.len() - row,
+    ))]
+    while row < slots.len() {
+        if let Some(Slot::Tombstone) = slots[row] { return true; }
+        row += 1;
+    }
+    false
+}
+
 /// Only a tombstone needs a delete leg. An unslotted row keeps its original leg.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires kind is None ==> call_requires(original, ()),
@@ -78,6 +98,14 @@ pub(super) fn operation_offset<E, F: FnOnce() -> Result<u32, E>>(kind: Option<Sl
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_page_with_a_tombstone_needs_a_delete_leg() {
+        assert!(!needs_delete_leg(&[]));
+        assert!(!needs_delete_leg(&[None, Some(Slot::Erased)]));
+        assert!(needs_delete_leg(&[None, Some(Slot::Erased), Some(Slot::Tombstone)]));
+        assert!(needs_delete_leg(&[Some(Slot::Tombstone), None]));
+    }
 
     #[test]
     fn only_retained_operations_read_their_stored_leg_and_offset() {

@@ -3981,6 +3981,8 @@ class HistoryShellTests(ShellCase):
              "kinds.iter().copied().map(slot_step::slot_masks).unzip()",
              "kinds.iter().copied().map(|kind| (kind.is_some(), kind.is_some())).unzip()"),
             ("nonnull operation children receive only surviving offsets",
+             "slot_step::needs_delete_leg(slotted)", "slot_step::needs_delete_leg(&[])"),
+            ("nonnull operation children receive only surviving offsets",
              "slot_step::operation_leg(*slot, erase, delete,", "slot_step::operation_leg(*slot, erase, Some(erase),"),
             ("nonnull operation children receive only surviving offsets",
              "rows.push(slot_step::operation_offset(*slot,", "rows.push(slot_step::operation_offset(None,"),

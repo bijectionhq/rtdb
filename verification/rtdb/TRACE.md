@@ -1435,7 +1435,7 @@ The table says what is registered. A run record says what passed.
 | [`page_room`](../verus/page_room/area.json) | 13 | 14 | `rust/crates/typed-engine/src/read/page_room.rs`, `rust/crates/typed-engine/src/read/row_page.rs` |
 | [`page_routes`](../verus/page_routes/area.json) | 4 | 6 | `rust/crates/fold-persisted/src/persisted/page_routes.rs` |
 | [`page_skip`](../verus/page_skip/area.json) | 12 | 12 | `rust/crates/query-scan/src/page_skip.rs` |
-| [`page_slots`](../verus/page_slots/area.json) | 8 | 11 | `rust/crates/file-rewrite/src/page_values/slot_step.rs` |
+| [`page_slots`](../verus/page_slots/area.json) | 9 | 12 | `rust/crates/file-rewrite/src/page_values/slot_step.rs` |
 | [`page_step`](../verus/page_step/area.json) | 5 | 5 | `rust/crates/tx/src/transact/adapter_resolve/page_step.rs` |
 | [`page_steps`](../verus/page_steps/area.json) | 7 | 12 | `rust/crates/typed-model/src/ordered_merge/step_parts.rs` |
 | [`page_summary`](../verus/page_summary/area.json) | 3 | 7 | `rust/crates/format/src/trie/summary_step.rs` |

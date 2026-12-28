@@ -33603,6 +33603,7 @@
         "rtdb_file_rewrite::page_values::page_step::spare_places": "rust/crates/file-rewrite/src/page_values/page_step.rs",
         "rtdb_file_rewrite::page_values::page_step::valid_time": "rust/crates/file-rewrite/src/page_values/page_step.rs",
         "rtdb_file_rewrite::page_values::slot_step::erase_slot": "rust/crates/file-rewrite/src/page_values/slot_step.rs",
+        "rtdb_file_rewrite::page_values::slot_step::needs_delete_leg": "rust/crates/file-rewrite/src/page_values/slot_step.rs",
         "rtdb_file_rewrite::page_values::slot_step::operation_leg": "rust/crates/file-rewrite/src/page_values/slot_step.rs",
         "rtdb_file_rewrite::page_values::slot_step::operation_offset": "rust/crates/file-rewrite/src/page_values/slot_step.rs",
         "rtdb_file_rewrite::page_values::slot_step::slot_for": "rust/crates/file-rewrite/src/page_values/slot_step.rs",
@@ -33660,6 +33661,12 @@
           "file": "rust/crates/file-rewrite/src/page_values/slot_step.rs",
           "find": "\n    if hidden { Some(Slot::Erased) }",
           "replace": "\n    if hidden { Some(Slot::Tombstone) }"
+        },
+        "file_rewrite_needs_delete_leg": {
+          "function": "rtdb_file_rewrite::page_values::slot_step::needs_delete_leg",
+          "file": "rust/crates/file-rewrite/src/page_values/slot_step.rs",
+          "find": "if let Some(Slot::Tombstone) = slots[row] { return true; }",
+          "replace": "if let Some(Slot::Tombstone) = slots[row] { return false; }"
         },
         "file_rewrite_operation_leg": {
           "function": "rtdb_file_rewrite::page_values::slot_step::operation_leg",
