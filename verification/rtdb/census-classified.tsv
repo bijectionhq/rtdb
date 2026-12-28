@@ -27879,26 +27879,26 @@ rust/crates/query/src/execution.rs	scan_observation	shell	hands on the analysis 
 rust/crates/query/src/execution.rs	scope	shell	opens an allocation scope over the memory of the context
 rust/crates/query/src/execution.rs	too_large	shell	builds the refusal of a layout without an address
 rust/crates/query/src/execution.rs	type_argument	shell	types one argument and charges execution_step::owned_bytes before the copy
-rust/crates/query/src/external.rs	binding	shell	looks a table up by catalog and name and binds its stored columns
-rust/crates/query/src/external.rs	bindings	shell	binds each table of one catalog
 rust/crates/query/src/external.rs	check	shell	compares each column with its declaration by external_step::is_declared
 rust/crates/query/src/external.rs	compared	shell	finds the column and the constant of a comparison; external_step::oriented turns it
 rust/crates/query/src/external.rs	comparison_of	shell	names the comparison of a binary operator, and None for every other operator
 rust/crates/query/src/external.rs	external_table	shell	looks a table up or refuses it
-rust/crates/query/src/external.rs	holds	shell	asks one map for a key
-rust/crates/query/src/external.rs	names	shell	reads the keys of one map
 rust/crates/query/src/external.rs	next_batch	shell	one pull and one page
 rust/crates/query/src/external.rs	next_record_batch	shell	pulls batches; external_step::after_batch says what follows each
 rust/crates/query/src/external.rs	offered_filters	shell	walks the conjuncts of a scan; compared and external_step say which are offered
 rust/crates/query/src/external.rs	open_external_scan	shell	places each column of the scan and starts the read of the source
 rust/crates/query/src/external.rs	page	shell	funds a batch by ByteSum and borrows its columns
-rust/crates/query/src/external.rs	readable_columns	shell	refuses a reserved or repeated column name and types the rest
-rust/crates/query/src/external.rs	register	shell	refuses a name that is taken, then puts the table in under the write lock
-rust/crates/query/src/external.rs	remove	shell	takes a table out under the write lock, and its catalog once that is empty
-rust/crates/query/src/external.rs	seen_by	shell	reads the catalogs of one database, or none
-rust/crates/query/src/external.rs	table	shell	looks a table up by catalog and name
 rust/crates/query/src/external.rs	too_large	shell	names one anomaly
 rust/crates/query/src/external.rs	undeclared	shell	names one anomaly
+rust/crates/query/src/external_catalog.rs	binding	shell	looks a table up by catalog and name and binds its stored columns
+rust/crates/query/src/external_catalog.rs	bindings	shell	binds each table of one catalog
+rust/crates/query/src/external_catalog.rs	holds	shell	asks one map for a key
+rust/crates/query/src/external_catalog.rs	names	shell	reads the keys of one map
+rust/crates/query/src/external_catalog.rs	readable_columns	shell	types each field; external_step::admitted refuses a reserved, unreadable or repeated column
+rust/crates/query/src/external_catalog.rs	register	shell	reads the columns, looks the name up under the write lock and puts in what external_step::admitted admits
+rust/crates/query/src/external_catalog.rs	remove	shell	counts the tables of the catalog under the write lock and takes out what external_step::removal names
+rust/crates/query/src/external_catalog.rs	seen_by	shell	reads the catalogs of one database, or none
+rust/crates/query/src/external_catalog.rs	table	shell	looks a table up by catalog and name
 rust/crates/query/src/index_source.rs	accept	shell	validates the page count and visits surviving events before retaining a matching put batch
 rust/crates/query/src/index_source.rs	asked_rows	shell	clips requested row headers and applies point settlement to the batch
 rust/crates/query/src/index_source.rs	buffered	shell	reads opened pages with cancellation before decoding and before accepting each batch

@@ -1,4 +1,4 @@
-//! What a statement offers to an external source, and what it takes back from one.
+//! What a statement offers to an external source, what it takes back from one, and what the registry of the sources admits.
 //!
 //! `verification/verus/w39_c05_steps` mounts this file and `rust/crates/query` verifies it in place.
 
@@ -26,6 +26,20 @@ pub(crate) enum Pull {
     /// The partition is at its end.
     NextPartition,
 }
+
+/// What a registry says of one more entry: a table at its name, or a column of a table.
+pub(crate) enum Admission<T, E> {
+    /// The name belongs to something else, whatever the entry holds.
+    Reserved,
+    /// The entry itself cannot be read.
+    Unreadable(E),
+    /// Another entry has the name.
+    Taken,
+    Admitted(T),
+}
+
+/// What the removal of one table takes out of the registry.
+pub(crate) enum Removal { Nothing, Table, Catalog }
 
 #[cfg(verus_keep_ghost)]
 verus! {
@@ -90,4 +104,35 @@ pub(crate) fn after_batch(rows: Option<usize>) -> Pull {
 ))]
 pub(crate) fn is_declared(same_name: bool, same_type: bool, same_metadata: bool, nullable: bool, nulls: usize) -> bool {
     same_name && same_type && same_metadata && (nullable || nulls == 0)
+}
+
+/// Whether an entry joins its registry. `read` is what the entry holds, or why it cannot be read, and `taken` says that
+/// the registry has its name already. The first fault in the order of [`Admission`] is the one that is named.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Admitted <==> !reserved && read is Ok && !taken,
+    out == if reserved { Admission::<T, E>::Reserved } else {
+        match read {
+            Err(error) => Admission::Unreadable(error),
+            Ok(entry) => if taken { Admission::Taken } else { Admission::Admitted(entry) },
+        }
+    },
+))]
+pub(crate) fn admitted<T, E>(reserved: bool, read: Result<T, E>, taken: bool) -> Admission<T, E> {
+    if reserved { return Admission::Reserved; }
+    match read {
+        Err(error) => Admission::Unreadable(error),
+        Ok(entry) => if taken { Admission::Taken } else { Admission::Admitted(entry) },
+    }
+}
+
+/// `held` counts the tables of the catalog before the removal, and `found` says that the table is one of them. A catalog
+/// leaves with its last table, so no statement sees a catalog without one.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Nothing <==> !found,
+    out is Table <==> found && held > 1,
+    out is Catalog <==> found && held <= 1,
+))]
+pub(crate) fn removal(held: usize, found: bool) -> Removal {
+    if !found { return Removal::Nothing; }
+    if held <= 1 { Removal::Catalog } else { Removal::Table }
 }

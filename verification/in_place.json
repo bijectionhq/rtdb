@@ -89343,11 +89343,13 @@
         "rtdb_query::execution::execution_step::page_rows": "rust/crates/query/src/execution/execution_step.rs",
         "rtdb_query::execution::execution_step::slot_bytes": "rust/crates/query/src/execution/execution_step.rs",
         "rtdb_query::execution::execution_step::width_with": "rust/crates/query/src/execution/execution_step.rs",
+        "rtdb_query::external_step::admitted": "rust/crates/query/src/external_step.rs",
         "rtdb_query::external_step::after_batch": "rust/crates/query/src/external_step.rs",
         "rtdb_query::external_step::is_declared": "rust/crates/query/src/external_step.rs",
         "rtdb_query::external_step::is_offered": "rust/crates/query/src/external_step.rs",
         "rtdb_query::external_step::mirrored": "rust/crates/query/src/external_step.rs",
         "rtdb_query::external_step::oriented": "rust/crates/query/src/external_step.rs",
+        "rtdb_query::external_step::removal": "rust/crates/query/src/external_step.rs",
         "rtdb_query::index_source::index_source_step::buffer_events": "rust/crates/query/src/index_source_step.rs",
         "rtdb_query::index_source::index_source_step::buffer_rows": "rust/crates/query/src/index_source_step.rs",
         "rtdb_query::index_source::index_source_step::count_matches": "rust/crates/query/src/index_source_step.rs",
@@ -91772,6 +91774,20 @@
           "find": "(nullable || nulls == 0)",
           "replace": "(nullable || nulls <= 1)",
           "defect": "Takes a null in a column that was declared without nulls."
+        },
+        "w39_c05_external_admitted": {
+          "function": "rtdb_query::external_step::admitted",
+          "file": "rust/crates/query/src/external_step.rs",
+          "find": "        Ok(entry) => if taken { Admission::Taken } else { Admission::Admitted(entry) },\n    }\n}",
+          "replace": "        Ok(entry) => Admission::Admitted(entry),\n    }\n}",
+          "defect": "Puts a second table, or a second column, in the place of the one that has its name."
+        },
+        "w39_c05_external_removal": {
+          "function": "rtdb_query::external_step::removal",
+          "file": "rust/crates/query/src/external_step.rs",
+          "find": "if held <= 1 { Removal::Catalog } else { Removal::Table }",
+          "replace": "if held == 0 { Removal::Catalog } else { Removal::Table }",
+          "defect": "Leaves a catalog behind that has no table."
         },
         "w39_c05_external_is_offered": {
           "function": "rtdb_query::external_step::is_offered",
