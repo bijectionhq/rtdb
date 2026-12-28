@@ -49011,11 +49011,10 @@
         "rtdb_fold_persisted::durable_roots::root_choice::Found::any": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs",
         "rtdb_fold_persisted::durable_roots::root_choice::Found::or_older": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs",
         "rtdb_fold_persisted::durable_roots::root_choice::Found::undamaged": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs",
-        "rtdb_fold_persisted::durable_roots::root_choice::RootSearch::best_key": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs",
-        "rtdb_fold_persisted::durable_roots::root_choice::RootSearch::found": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs",
+        "rtdb_fold_persisted::durable_roots::root_choice::RootSearch::answer": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs",
+        "rtdb_fold_persisted::durable_roots::root_choice::RootSearch::exhausted": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs",
         "rtdb_fold_persisted::durable_roots::root_choice::RootSearch::needs_empty_birth": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs",
         "rtdb_fold_persisted::durable_roots::root_choice::RootSearch::new": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs",
-        "rtdb_fold_persisted::durable_roots::root_choice::RootSearch::offer": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs",
         "rtdb_fold_persisted::durable_roots::root_choice::RootSearch::opens": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs",
         "rtdb_fold_persisted::durable_roots::root_choice::RootSearch::pass_damaged": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs",
         "rtdb_fold_persisted::durable_roots::root_choice::Standing::of": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs",
@@ -49042,7 +49041,7 @@
         "rtdb_fold_persisted::durable_roots::root_identity::misfiled": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
         "rtdb_fold_persisted::durable_roots::root_identity::newest_at": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
         "rtdb_fold_persisted::durable_roots::root_identity::owned_by": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
-        "rtdb_fold_persisted::durable_roots::root_identity::parked_checkpoint": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
+        "rtdb_fold_persisted::durable_roots::root_identity::parked_cut": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
         "rtdb_fold_persisted::durable_roots::root_identity::pins": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
         "rtdb_fold_persisted::durable_roots::root_identity::publication_checks": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
         "rtdb_fold_persisted::durable_roots::root_identity::reads_as_of": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
@@ -58696,6 +58695,27 @@
           "find": "    cut_of == parent && through == at\n}",
           "replace": "    cut_of == parent\n}",
           "defect": "Takes a fork root whose cut does not end at the position of the inherited root."
+        },
+        "a_root_answer_forgets_the_damage": {
+          "function": "rtdb_fold_persisted::durable_roots::root_choice::RootSearch::answer",
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs",
+          "find": "Found { image: Some(image), damaged: self.damaged }",
+          "replace": "Found { image: Some(image), damaged: None }",
+          "defect": "Returns the selected root without reporting that a newer object failed to open."
+        },
+        "an_exhausted_search_hides_the_failure": {
+          "function": "rtdb_fold_persisted::durable_roots::root_choice::RootSearch::exhausted",
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs",
+          "find": "Found { image: None, damaged: self.damaged }",
+          "replace": "Found { image: None, damaged: None }",
+          "defect": "Reports an empty search even when an object failed to open."
+        },
+        "a_park_accepts_a_foreign_root": {
+          "function": "rtdb_fold_persisted::durable_roots::root_identity::parked_cut",
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
+          "find": "    if home_root { direct } else { None }\n}",
+          "replace": "    direct\n}",
+          "defect": "Accepts a direct cut from an image that is not a Home root."
         },
         "a_cut_of_another_database_ends_here": {
           "function": "rtdb_fold_persisted::durable_roots::root_identity::ends_at",
