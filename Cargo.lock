@@ -2652,6 +2652,7 @@ dependencies = [
  "ed25519-dalek",
  "logkeeper-law",
  "ring",
+ "serde",
  "sha2 0.10.9",
  "zeroize",
 ]
@@ -2795,6 +2796,7 @@ dependencies = [
  "logkeeper-contract",
  "logkeeper-law",
  "ring",
+ "serde",
  "sha2 0.10.9",
 ]
 
@@ -4643,6 +4645,9 @@ dependencies = [
  "bijection-object-store",
  "bytes",
  "futures",
+ "logkeeper-contract",
+ "logkeeper-proto",
+ "logkeeper-testkit",
  "parking_lot",
  "rtdb-crypto",
  "rtdb-domain",
@@ -5504,6 +5509,9 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "bijection-effects",
+ "logkeeper-contract",
+ "logkeeper-net",
+ "logkeeper-pki",
  "parking_lot",
  "rcgen",
  "rtdb-budget",

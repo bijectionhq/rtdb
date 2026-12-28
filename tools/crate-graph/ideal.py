@@ -349,8 +349,12 @@ LOGKEEPER_PORTS = {
 }
 # Band 1 edges outside the designated ports, frozen by dependency kind. Remove each as its owner cuts over.
 LOGKEEPER_BAND_ONE = {
+    ('dev', 'rtdb-dr-recovery'): {'logkeeper-testkit'},
+    ('dev', 'rtdb-identity'): {'logkeeper-net'},
     ('dev', 'rtdb-writer'): {'logkeeper', 'logkeeper-testkit'},
     ('normal', 'rtdb-deploy'): {'logkeeper'},
+    ('normal', 'rtdb-dr-recovery'): {'logkeeper-contract', 'logkeeper-proto'},
+    ('normal', 'rtdb-identity'): {'logkeeper-contract', 'logkeeper-pki'},
 }
 # The documented list concerns the log contract. Key custody has one owner across all bands.
 LOG_CONTRACT_QUARANTINE = {

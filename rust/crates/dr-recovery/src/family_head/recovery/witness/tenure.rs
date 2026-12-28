@@ -20,7 +20,8 @@
 use std::{num::NonZeroU64, sync::Arc};
 
 use async_trait::async_trait;
-use logkeeper_contract::{Checkpoint, CheckpointEvidence, EvidenceVerifier, Generation};
+use logkeeper_contract::{Checkpoint, CheckpointEvidence, EvidenceVerifier};
+use logkeeper_proto::Generation;
 use rtdb_crypto::{
     PublicKey, Signer,
     cbor::{Reader, Writer},
@@ -43,7 +44,7 @@ pub struct TenureStatement {
     domain: String,
     database: Uuid,
     epoch: NonZeroU64,
-    /// `logkeeper_contract::Generation::bytes`, which nobody but Logkeeper reads.
+    /// `logkeeper_proto::Generation::bytes`, which nobody but Logkeeper reads.
     generation: [u8; 24],
     base: u64,
     through: u64,
