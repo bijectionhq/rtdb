@@ -38020,12 +38020,12 @@ rust/crates/typed-memory/src/memory/decided.rs	stamps_state	shell	Whether it era
 rust/crates/typed-memory/src/memory/decided.rs	window_of	shell	HistoryWindow::from_bounds decides; two bounds that it refuses make the record invalid.
 rust/crates/typed-memory/src/memory/decided.rs	written_units	shell	Gives the digests of the units on the row or sample that a write stores or removes.
 rust/crates/typed-memory/src/memory/ended_rows.rs	at_floor	shell	thin ended-rows shell delegating first-told, event-end and floor-commit rules to retention_step
-rust/crates/typed-memory/src/memory/ended_rows.rs	drop_erased_keys	shell	thin ended-rows shell delegating first-told, event-end and floor-commit rules to retention_step
+rust/crates/typed-memory/src/memory/ended_rows.rs	drop_erased_keys	shell	Uses should_end_floor_commit before clearing the floor feed, refreshes the affected member cuts and releases keys through the resulting first_told boundary.
 rust/crates/typed-memory/src/memory/ended_rows.rs	drop_from	shell	thin ended-rows shell delegating first-told, event-end and floor-commit rules to retention_step
 rust/crates/typed-memory/src/memory/ended_rows.rs	drop_from_cut	shell	thin ended-rows shell delegating first-told, event-end and floor-commit rules to retention_step
 rust/crates/typed-memory/src/memory/ended_rows.rs	end_floor_commit	shell	thin ended-rows shell delegating first-told, event-end and floor-commit rules to retention_step
-rust/crates/typed-memory/src/memory/ended_rows.rs	ended	shell	thin ended-rows shell delegating first-told, event-end and floor-commit rules to retention_step
-rust/crates/typed-memory/src/memory/ended_rows.rs	first_told	shell	thin ended-rows shell delegating first-told, event-end and floor-commit rules to retention_step
+rust/crates/typed-memory/src/memory/ended_rows.rs	ended	shell	Projects puts, erasures and delete unit counts into row_end_step and accepts only a complete fold with a terminal event.
+rust/crates/typed-memory/src/memory/ended_rows.rs	first_told	shell	Passes the retained floor and the emptiness of both change streams to first_told_version.
 rust/crates/typed-memory/src/memory/ended_rows.rs	forget	shell	thin ended-rows shell delegating first-told, event-end and floor-commit rules to retention_step
 rust/crates/typed-memory/src/memory/ended_rows.rs	forget_expiries	shell	thin ended-rows shell delegating first-told, event-end and floor-commit rules to retention_step
 rust/crates/typed-memory/src/memory/ended_rows.rs	note	shell	thin ended-rows shell delegating first-told, event-end and floor-commit rules to retention_step

@@ -189,6 +189,13 @@
     "theorem": "link_should_end_floor_commit"
   },
   {
+    "name": "floor_event_already_told",
+    "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+    "find": "Some(count) => if at < told {",
+    "replace": "Some(count) => if at <= told {",
+    "theorem": "link_row_end_step_spec"
+  },
+  {
     "name": "pin_refusal_crosses_databases",
     "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
     "find": "armed && !remains && same_database && head == proposed && same_parent",

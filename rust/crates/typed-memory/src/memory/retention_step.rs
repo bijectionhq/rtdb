@@ -494,15 +494,48 @@ pub fn first_told_version(floor: u64, feed_empty: bool, erased_empty: bool) -> u
     }
 }
 
-/// Checks whether a row's event history has ended and can be dropped from retained cuts.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (all_no_image_before_told && has_erased_or_empty_delete),
+#[cfg(verus_keep_ghost)]
+verus! {
+// lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.rowEndStep
+pub(super) open spec fn row_end_step_spec(terminal: bool, at: u64, told: u64, units: Option<usize>) -> Option<bool> {
+    match units {
+        None => None,
+        Some(count) => if at < told {
+            if count == 0 { Some(true) } else { Some(terminal) }
+        } else { None },
+    }
+}
+}
+
+/// A put has an image and no deletion count.
+/// An erase has zero remaining units, as does a delete with no dependencies.
+/// Stop on any image or still-told event, even after seeing a terminal event.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == row_end_step_spec(terminal, at, told, units),
+    (out is None) <==> (at >= told || units is None),
+    (out == Some(true)) <==> (at < told && units is Some && (terminal || units == Some(0usize))),
 ))]
-pub fn event_list_ended(
-    all_no_image_before_told: bool,
-    has_erased_or_empty_delete: bool,
-) -> bool {
-    all_no_image_before_told && has_erased_or_empty_delete
+pub(super) fn row_end_step(terminal: bool, at: u64, told: u64, units: Option<usize>) -> Option<bool> {
+    if at >= told { return None; }
+    match units {
+        None => None,
+        Some(count) => Some(terminal || count == 0),
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn a_terminal_event_never_overrides_an_image_or_a_still_told_change() {
+    let ended = |events: &[(u64, Option<usize>)]| {
+        events.iter().try_fold(false, |seen, &(at, units)| row_end_step(seen, at, 4, units)) == Some(true)
+    };
+    assert!(!ended(&[]));
+    assert!(!ended(&[(3, Some(1))]));
+    assert!(ended(&[(2, Some(0)), (3, Some(1))]));
+    assert!(ended(&[(2, Some(1)), (3, Some(0))]));
+    assert!(!ended(&[(2, Some(0)), (3, None)]));
+    assert!(!ended(&[(2, None), (3, Some(0))]));
+    assert!(!ended(&[(2, Some(0)), (4, Some(0))]));
 }
 
 /// Checks whether the floor commit itself should stop being told before dropping erased keys.

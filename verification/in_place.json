@@ -105968,7 +105968,7 @@
         "rtdb_typed_memory::memory::retention_step::cursor_at_floor": "rust/crates/typed-memory/src/memory/retention_step.rs",
         "rtdb_typed_memory::memory::retention_step::cursor_pin_ordinal_valid": "rust/crates/typed-memory/src/memory/retention_step.rs",
         "rtdb_typed_memory::memory::retention_step::cursor_stand_transition": "rust/crates/typed-memory/src/memory/retention_step.rs",
-        "rtdb_typed_memory::memory::retention_step::event_list_ended": "rust/crates/typed-memory/src/memory/retention_step.rs",
+        "rtdb_typed_memory::memory::retention_step::row_end_step": "rust/crates/typed-memory/src/memory/retention_step.rs",
         "rtdb_typed_memory::memory::retention_step::expiry_plan": "rust/crates/typed-memory/src/memory/retention_step.rs",
         "rtdb_typed_memory::memory::retention_step::extend_family_order": "rust/crates/typed-memory/src/memory/retention_step.rs",
         "rtdb_typed_memory::memory::retention_step::first_told_version": "rust/crates/typed-memory/src/memory/retention_step.rs",
@@ -109449,11 +109449,29 @@
           "find": "pub fn should_end_floor_commit(names_keys_at_floor: bool, tells_no_more: bool) -> bool {\n    names_keys_at_floor && tells_no_more\n}",
           "replace": "pub fn should_end_floor_commit(names_keys_at_floor: bool, tells_no_more: bool) -> bool {\n    names_keys_at_floor\n}"
         },
-        "w7_retention_event_list_ignores_terminal": {
-          "function": "rtdb_typed_memory::memory::retention_step::event_list_ended",
+        "w7_retention_drop_still_told_event": {
+          "function": "rtdb_typed_memory::memory::retention_step::row_end_step",
           "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
-          "find": "    all_no_image_before_told && has_erased_or_empty_delete\n}",
-          "replace": "    all_no_image_before_told\n}"
+          "find": "if at >= told { return None; }",
+          "replace": "if at > told { return None; }"
+        },
+        "w7_retention_drop_visible_image": {
+          "function": "rtdb_typed_memory::memory::retention_step::row_end_step",
+          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+          "find": "None => None,\n        Some(count) => Some(terminal || count == 0),",
+          "replace": "None => Some(true),\n        Some(count) => Some(terminal || count == 0),"
+        },
+        "w7_retention_drop_named_delete": {
+          "function": "rtdb_typed_memory::memory::retention_step::row_end_step",
+          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+          "find": "Some(count) => Some(terminal || count == 0),",
+          "replace": "Some(count) => Some(terminal || count > 0),"
+        },
+        "w7_retention_forget_earlier_erase": {
+          "function": "rtdb_typed_memory::memory::retention_step::row_end_step",
+          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+          "find": "Some(count) => Some(terminal || count == 0),",
+          "replace": "Some(count) => Some(count == 0),"
         },
         "w7_retention_first_told_never_advances": {
           "function": "rtdb_typed_memory::memory::retention_step::first_told_version",

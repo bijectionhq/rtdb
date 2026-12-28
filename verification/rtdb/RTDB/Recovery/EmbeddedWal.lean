@@ -394,6 +394,37 @@ theorem unfinished_cursor_keeps_floor {started done namesKeys allDone : Bool}
 #print axioms fork_is_binding
 #print axioms unfinished_cursor_keeps_floor
 
+/-- A remaining image has no deletion count.
+Erased events and deletes without dependencies have count zero. -/
+def rowEndStep (terminal : Bool) (position told : Nat) (units : Option Nat) : Option Bool :=
+  match units with
+  | none => none
+  | some count => if position < told then some (terminal || count == 0) else none
+
+def rowEnd (told : Nat) (terminal : Bool) : List (Nat × Option Nat) → Option Bool
+  | [] => some terminal
+  | (position, units) :: rest =>
+    match rowEndStep terminal position told units with
+    | none => none
+    | some seen => rowEnd told seen rest
+
+theorem row_end_exact (told : Nat) (terminal : Bool) (events : List (Nat × Option Nat)) :
+    rowEnd told terminal events = some true ↔
+      (∀ e ∈ events, e.1 < told ∧ e.2 ≠ none) ∧
+      (terminal = true ∨ ∃ e ∈ events, e.2 = some 0) := by
+  induction events generalizing terminal with
+  | nil => simp [rowEnd]
+  | cons event rest ih =>
+    obtain ⟨position, units⟩ := event
+    cases units with
+    | none => simp [rowEnd, rowEndStep]
+    | some count =>
+      by_cases earlier : position < told
+      · simp [rowEnd, rowEndStep, earlier, ih, or_assoc]
+      · simp [rowEnd, rowEndStep, earlier]
+
+#print axioms row_end_exact
+
 def needsCollection (held recorded : Nat) : Prop := held < recorded
 
 def restoredFloor (observed recorded : Nat) : Prop := observed = recorded

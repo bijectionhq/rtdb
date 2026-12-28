@@ -88,7 +88,7 @@
     "proof::laws::definite_refusal_captures_once": "verification/verus/w7_typed_mem_steps/laws.rs",
     "proof::retention_step::snapshot_pin_in_bounds": "rust/crates/typed-memory/src/memory/retention_step.rs",
     "proof::retention_step::first_told_version": "rust/crates/typed-memory/src/memory/retention_step.rs",
-    "proof::retention_step::event_list_ended": "rust/crates/typed-memory/src/memory/retention_step.rs",
+    "proof::retention_step::row_end_step": "rust/crates/typed-memory/src/memory/retention_step.rs",
     "proof::retention_step::should_end_floor_commit": "rust/crates/typed-memory/src/memory/retention_step.rs",
     "proof::retention_step::census_scope_admitted": "rust/crates/typed-memory/src/memory/retention_step.rs",
     "proof::source_step::budget_checked_total": "rust/crates/typed-memory/src/memory/source_step.rs",
@@ -1291,19 +1291,70 @@
         }
       ]
     },
-    "w7_retention_event_list_ignores_terminal": {
-      "defect": "Drops row history even without erased or empty delete.",
+    "w7_retention_drop_still_told_event": {
+      "defect": "Retires a row whose last erase is still being reported.",
       "mutate": [
         {
           "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
-          "find": "    all_no_image_before_told && has_erased_or_empty_delete\n}",
-          "replace": "    all_no_image_before_told\n}"
+          "find": "if at >= told { return None; }",
+          "replace": "if at > told { return None; }"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
-          "function": "event_list_ended",
+          "function": "row_end_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_retention_drop_visible_image": {
+      "defect": "Treats a surviving image as a terminal erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+          "find": "None => None,\n        Some(count) => Some(terminal || count == 0),",
+          "replace": "None => Some(true),\n        Some(count) => Some(terminal || count == 0),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+          "function": "row_end_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_retention_drop_named_delete": {
+      "defect": "Treats a delete with remaining units as terminal.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+          "find": "Some(count) => Some(terminal || count == 0),",
+          "replace": "Some(count) => Some(terminal || count > 0),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+          "function": "row_end_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_retention_forget_earlier_erase": {
+      "defect": "A later delete hides a terminal event in the same row history.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+          "find": "Some(count) => Some(terminal || count == 0),",
+          "replace": "Some(count) => Some(count == 0),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+          "function": "row_end_step",
           "category": "postcondition not satisfied"
         }
       ]

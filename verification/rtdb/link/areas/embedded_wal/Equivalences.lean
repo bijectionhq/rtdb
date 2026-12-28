@@ -295,6 +295,16 @@ theorem link_should_end_floor_commit (namesKeys allDone : Bool) :
 #print axioms EmbeddedWal.fork_is_binding
 #print axioms EmbeddedWal.unfinished_cursor_keeps_floor
 
+theorem link_row_end_step_spec (terminal : Bool) (position told : Nat) (units : Option Nat) :
+    row_end_step_spec terminal position told units = EmbeddedWal.rowEndStep terminal position told units := by
+  cases units with
+  | none => rfl
+  | some count =>
+    cases count <;> simp [row_end_step_spec, EmbeddedWal.rowEndStep]
+
+#print axioms link_row_end_step_spec
+#print axioms EmbeddedWal.row_end_exact
+
 theorem link_raises_floor (held recorded : Nat) :
     raises_floor held recorded ↔ EmbeddedWal.needsCollection held recorded := by
   rfl

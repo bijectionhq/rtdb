@@ -20,16 +20,17 @@ pub(super) fn first_told(cuts: &Cuts) -> u64 {
 }
 
 impl EventList {
-    /// Whether the history shows no image and has no change from `told` on. A history of deletes alone stays while one of
-    /// them carries units, because an erase finds it by them.
+    /// An ended history has no image and no change from `told` on.
+    /// It must contain an erase or a delete without units.
     fn ended(&self, told: u64) -> bool {
-        let all_before = self.iter().all(|event| event.row().is_none() && event.at < told);
-        let has_terminal = self.iter().any(|event| match &event.operation {
-            EventOperation::Erased => true,
-            EventOperation::Delete(units) => units.is_empty(),
-            EventOperation::Put(_) => false,
-        });
-        retention_step::event_list_ended(all_before, has_terminal)
+        self.iter().try_fold(false, |terminal, event| {
+            let units = match &event.operation {
+                EventOperation::Put(_) => None,
+                EventOperation::Erased => Some(0),
+                EventOperation::Delete(units) => Some(units.len()),
+            };
+            retention_step::row_end_step(terminal, event.at, told, units)
+        }) == Some(true)
     }
 }
 
