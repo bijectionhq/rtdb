@@ -145,9 +145,12 @@ impl DueKind {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             out is None <==> has_own_alert(self),
-            out matches Some(told) ==> told.wf() && told.after <= 86_400_000,
-            // Only an unbound database can wait lawfully for longer than an operator should hear of it each time.
-            out matches Some(told) ==> (told.every is Some <==> self is Unbound),
+            out matches Some(told) ==> told.wf(),
+            out matches Some(told) ==> if self is Unbound {
+                told.after == 86_400_000 && told.every == Some(604_800_000u64)
+            } else {
+                told.after == 3_600_000 && told.every is None
+            },
     ))]
     pub(crate) fn told(self) -> Option<Told> {
         match self {
@@ -167,7 +170,10 @@ impl DueKind {
 
     /// Whether one act of this kind does all that its database owes by then, whatever time the due was armed for. So one item
     /// answers every arm for now, and an act that names a later time leaves nothing owed before it.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out ==> !several_per_database(self) && !asks_about_a_step_here(self)))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out <==> (self is Collect || self is Maintenance),
+        out ==> !several_per_database(self) && !asks_about_a_step_here(self),
+    ))]
     pub(crate) fn pays_all_owed(self) -> bool {
         match self {
             Self::Collect | Self::Maintenance => true,
@@ -176,7 +182,9 @@ impl DueKind {
     }
 
     /// For these invitations the subject's token is part of the obligation's identity.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures several_per_database(self) ==> out))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out <==> (several_per_database(self) || self is Maintenance || self is FinishErase),
+    ))]
     pub(crate) fn keeps_id_when_retimed(self) -> bool {
         match self {
             Self::ForkEdge | Self::LateBirth | Self::RegisterDisposal
@@ -189,7 +197,7 @@ impl DueKind {
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Told {
     /// For a due that its database's pool does not take. No alert of its kind can tell then, since those come from its runs.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.wf(), out.every is None))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.wf(), out.after == 3_600_000, out.every is None))]
     pub(crate) fn not_handed_over() -> Self {
         Self { after: FAILING_AFTER, every: None }
     }

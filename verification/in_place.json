@@ -12497,6 +12497,34 @@
           "replace": "    same_generation\n",
           "defect": "Lists the old shard after relocation."
         },
+        "cell_due_delays_failed_handoff": {
+          "function": "rtdb_cell::maintenance::due_kind::Told::not_handed_over",
+          "file": "rust/crates/cell/src/maintenance/due_kind.rs",
+          "find": "        Self { after: FAILING_AFTER, every: None }",
+          "replace": "        Self { after: DAY, every: None }",
+          "defect": "A failed handoff goes unreported for a day."
+        },
+        "cell_due_delays_ordinary_alerts": {
+          "function": "rtdb_cell::maintenance::due_kind::DueKind::told",
+          "file": "rust/crates/cell/src/maintenance/due_kind.rs",
+          "find": "Some(Told { after: FAILING_AFTER, every: None })",
+          "replace": "Some(Told { after: DAY, every: None })",
+          "defect": "Ordinary failures wait a day for their first alert."
+        },
+        "cell_due_forgets_finish_erase_token": {
+          "function": "rtdb_cell::maintenance::due_kind::DueKind::keeps_id_when_retimed",
+          "file": "rust/crates/cell/src/maintenance/due_kind.rs",
+          "find": "| Self::Maintenance | Self::IndexActivation | Self::FinishErase => true,",
+          "replace": "| Self::Maintenance | Self::IndexActivation => true,",
+          "defect": "Retiming a pending erase drops its finish token."
+        },
+        "cell_due_maintenance_leaves_work_owed": {
+          "function": "rtdb_cell::maintenance::due_kind::DueKind::pays_all_owed",
+          "file": "rust/crates/cell/src/maintenance/due_kind.rs",
+          "find": "            Self::Collect | Self::Maintenance => true,",
+          "replace": "            Self::Collect => true,",
+          "defect": "A maintenance pass no longer answers all work owed by its database."
+        },
         "cell_due_may_publish_minimum": {
           "function": "rtdb_cell::maintenance::due_queue::due_step::may_publish_minimum",
           "file": "rust/crates/cell/src/maintenance/due_queue/due_step.rs",
@@ -12545,6 +12573,13 @@
           "find": "        self.turn(message)\n",
           "replace": "        Self { phase: Phase::Merging, split: false, ..self.turn(message) }\n",
           "defect": "The driver orders a merge of an unsplit shard after the transition."
+        },
+        "cell_due_unbound_repeats_daily": {
+          "function": "rtdb_cell::maintenance::due_kind::DueKind::told",
+          "file": "rust/crates/cell/src/maintenance/due_kind.rs",
+          "find": "Self::Unbound => Some(Told { after: DAY, every: Some(WEEK) }),",
+          "replace": "Self::Unbound => Some(Told { after: DAY, every: Some(DAY as u64) }),",
+          "defect": "An unbound database alerts every day instead of once a week."
         },
         "cell_due_waits_after_fire": {
           "function": "rtdb_cell::maintenance::due_runner::claim_step::waits_after_fire",
