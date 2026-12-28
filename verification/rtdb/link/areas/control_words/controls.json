@@ -1,5 +1,12 @@
 [
   {
+    "name": "advertisement_requires_a_miss_certificate",
+    "file": "rust/crates/cell-registers/src/records/witness_step.rs",
+    "find": "ensures out == (present || certified_miss)",
+    "replace": "ensures out == certified_miss",
+    "theorem": "link_member_read_settles"
+  },
+  {
     "name": "last_page_erases_omissions",
     "file": "rust/crates/cell-registers/src/records/witness_step.rs",
     "find": "ensures out == (terminal && !missing_names)",

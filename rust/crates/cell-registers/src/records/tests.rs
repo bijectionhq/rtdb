@@ -17,6 +17,13 @@ fn caller_chosen_birth_uses_the_public_reservation_horizon() {
 }
 
 #[test]
+fn a_member_key_stays_unresolved_after_an_uncertified_miss() {
+    assert!(!witness_step::member_read_settles(false, false));
+    assert!(witness_step::member_read_settles(false, true));
+    assert!(witness_step::member_read_settles(true, false));
+}
+
+#[test]
 fn a_clean_last_page_cannot_certify_absence_after_an_omission() {
     let mut coverage = MemberScanCoverage::default();
     for (terminal, missing) in [(false, true), (true, false)] {

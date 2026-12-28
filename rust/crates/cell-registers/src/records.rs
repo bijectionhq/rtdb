@@ -1283,13 +1283,17 @@ impl ControlRecords {
     /// Reads the data member's advertisement at its exact key. A miss counts only under the provider's
     /// tagged-absence guarantee; an uncertified miss is an error, never an absence.
     pub async fn read_member_settled(&self, pool: &Pool, node: &NodeId) -> Result<SettledMember> {
-        match self.read_member(pool, node).await? {
-            Some(tagged) => Ok(SettledMember::Advertised(tagged.value)),
-            None if self.store.space().certifies_tagged_absence() => Ok(SettledMember::CertifiedMiss),
-            None => Err(Anomaly::from_code(
+        let member = self.read_member(pool, node).await?;
+        let certified_miss = member.is_none() && self.store.space().certifies_tagged_absence();
+        if !witness_step::member_read_settles(member.is_some(), certified_miss) {
+            return Err(Anomaly::from_code(
                 crate::errors::MEMBERSHIP_LOG, "The register provider cannot establish the member's absence",
-            )),
+            ));
         }
+        Ok(match member {
+            Some(tagged) => SettledMember::Advertised(tagged.value),
+            None => SettledMember::CertifiedMiss,
+        })
     }
 
     async fn read_scanned_member(&self, pool: &Pool, node: NodeId, clock: &dyn Monotonic) -> (NodeId, Result<Option<MemberRecord>>) {
@@ -1298,14 +1302,13 @@ impl ControlRecords {
         let read = tokio::select! {
             biased;
             () = until.elapsed() => Err(expired()),
-            value = self.read_member(pool, &node) => value,
+            value = self.read_member_settled(pool, &node) => value,
         };
         let result = match read {
-            Ok(None) if !self.store.space().certifies_tagged_absence() => Err(Anomaly::from_code(
-                crate::errors::MEMBERSHIP_LOG, "The register provider cannot establish the member's absence",
-            )),
-            Ok(member) if !until.is_over() => Ok(member.map(|tagged| tagged.value)),
-            read => Err(read.err().unwrap_or_else(expired)),
+            Err(error) => Err(error),
+            Ok(_) if until.is_over() => Err(expired()),
+            Ok(SettledMember::Advertised(member)) => Ok(Some(member)),
+            Ok(SettledMember::CertifiedMiss) => Ok(None),
         };
         (node, result)
     }

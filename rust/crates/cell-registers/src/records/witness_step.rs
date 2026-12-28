@@ -32,6 +32,13 @@ pub(crate) fn asked_at(until: i64, kept: i64) -> i64 {
     if asked > i64::MAX as i128 { i64::MAX } else if asked < i64::MIN as i128 { i64::MIN } else { asked as i64 }
 }
 
+/// A successful read settles a member key only with an advertisement or a certified miss.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (present || certified_miss)))]
+// lean-link: control_words = RTDB.Cell.Membership.memberReadSettles
+pub(crate) fn member_read_settles(present: bool, certified_miss: bool) -> bool {
+    present || certified_miss
+}
+
 /// A terminal page completes the listing only if no page has omitted a name.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (terminal && !missing_names)))]
 // lean-link: control_words = RTDB.Cell.Membership.completeListing

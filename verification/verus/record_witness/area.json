@@ -16,6 +16,7 @@
     "proof::witness_step::owns_birth": "rust/crates/cell-registers/src/records/witness_step.rs",
     "proof::witness_step::held_until": "rust/crates/cell-registers/src/records/witness_step.rs",
     "proof::witness_step::asked_at": "rust/crates/cell-registers/src/records/witness_step.rs",
+    "proof::witness_step::member_read_settles": "rust/crates/cell-registers/src/records/witness_step.rs",
     "proof::witness_step::completes_listing": "rust/crates/cell-registers/src/records/witness_step.rs",
     "proof::witness_step::proves_absence": "rust/crates/cell-registers/src/records/witness_step.rs",
     "proof::witness_step::disposes": "rust/crates/cell-registers/src/records/witness_step.rs",
@@ -94,6 +95,23 @@
         {
           "file": "rust/crates/cell-registers/src/records/witness_step.rs",
           "function": "completes_listing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "uncertified_miss_settles_member": {
+      "defect": "A provider that cannot certify a miss settles the member key.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-registers/src/records/witness_step.rs",
+          "find": "    present || certified_miss\n}",
+          "replace": "    present || !certified_miss\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-registers/src/records/witness_step.rs",
+          "function": "member_read_settles",
           "category": "postcondition not satisfied"
         }
       ]

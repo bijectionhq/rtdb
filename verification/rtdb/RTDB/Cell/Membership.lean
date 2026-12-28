@@ -27,6 +27,13 @@ Register tags are opaque; times are wall-clock milliseconds read as integers.
 
 namespace RTDB.Cell.Membership
 
+def memberReadSettles (present certifiedMiss : Bool) : Prop :=
+  present = true ∨ certifiedMiss = true
+
+theorem a_missing_member_needs_a_certificate (certifiedMiss : Bool) :
+    memberReadSettles false certifiedMiss ↔ certifiedMiss = true := by
+  simp [memberReadSettles]
+
 def completeListing (terminal missingNames : Bool) : Prop :=
   terminal = true ∧ missingNames = false
 

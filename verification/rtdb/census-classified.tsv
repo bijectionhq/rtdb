@@ -4734,13 +4734,13 @@ rust/crates/cell-registers/src/records.rs	put_name	shell	thin control-records or
 rust/crates/cell-registers/src/records.rs	read_census_fence	shell	one read of the census fence
 rust/crates/cell-registers/src/records.rs	read_created_row	shell	Maps one successful read to Found or Missing for create_row_run.
 rust/crates/cell-registers/src/records.rs	read_member	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
-rust/crates/cell-registers/src/records.rs	read_member_settled	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-registers/src/records.rs	read_member_settled	shell	Passes the validated advertisement and provider miss guarantee to member_read_settles and maps the answer to SettledMember or a membership error.
 rust/crates/cell-registers/src/records.rs	read_membership_delta	shell	one read of the delta
 rust/crates/cell-registers/src/records.rs	read_membership_deltas	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
 rust/crates/cell-registers/src/records.rs	read_membership_summary	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
 rust/crates/cell-registers/src/records.rs	read_membership_view	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
 rust/crates/cell-registers/src/records.rs	read_route	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
-rust/crates/cell-registers/src/records.rs	read_scanned_member	shell	reads one member within its deadline and tells an uncertified miss as a failure
+rust/crates/cell-registers/src/records.rs	read_scanned_member	shell	Races read_member_settled against the key deadline, preserves errors and rejects late replies before returning the advertisement or certified miss.
 rust/crates/cell-registers/src/records.rs	read_terminal_evidence	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
 rust/crates/cell-registers/src/records.rs	receipt_key	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
 rust/crates/cell-registers/src/records.rs	receipt_watermark_key	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step

@@ -723,8 +723,8 @@ rust/crates/cell-registers/src/records/sweep_step.rs	rust/crates/cell-registers	
 rust/crates/cell-registers/src/records/terminal_evidence_cutover.rs	rust/crates/cell-registers	kernel+test	7	0	0	0	0	0	0	4	3	0	0	0	-
 rust/crates/cell-registers/src/records/terminal_evidence_cutover/terminal_evidence_cutover_w50_step.rs	rust/crates/cell-registers	kernel	1	1	0	0	0	0	0	0	0	0	1	0	w50_a11_steps
 rust/crates/cell-registers/src/records/terminal_principal_revocations.rs	rust/crates/cell-registers	kernel+test	29	0	0	0	0	0	1	16	12	0	0	0	-
-rust/crates/cell-registers/src/records/tests.rs	rust/crates/cell-registers	test	66	0	0	0	0	0	0	0	66	0	0	0	-
-rust/crates/cell-registers/src/records/witness_step.rs	rust/crates/cell-registers	kernel	11	6	3	0	0	0	0	0	0	2	9	0	record_witness
+rust/crates/cell-registers/src/records/tests.rs	rust/crates/cell-registers	test	67	0	0	0	0	0	0	0	67	0	0	0	-
+rust/crates/cell-registers/src/records/witness_step.rs	rust/crates/cell-registers	kernel	12	6	4	0	0	0	0	0	0	2	10	0	record_witness
 rust/crates/cell-registers/src/registers.rs	rust/crates/cell-registers	kernel+test	8	0	0	2	0	0	0	5	1	0	0	0	-
 rust/crates/cell-registers/src/registers/registers_w42_step.rs	rust/crates/cell-registers	kernel	3	3	0	0	0	0	0	0	0	0	3	0	w42_a03_steps
 rust/crates/cell-registers/src/registers_step.rs	rust/crates/cell-registers	kernel	3	1	0	0	0	0	0	0	0	2	1	0	registers_step

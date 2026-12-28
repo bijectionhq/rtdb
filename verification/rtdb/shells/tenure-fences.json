@@ -156,7 +156,7 @@
         "rust/crates/cell-registers/src/records.rs"
       ],
       "require": {
-        "an exact member miss counts only under the provider's tagged-absence guarantee": "Some\\(tagged\\) => Ok\\(SettledMember::Advertised\\(tagged\\.value\\)\\),\\s*None if self\\.store\\.space\\(\\)\\.certifies_tagged_absence\\(\\) => Ok\\(SettledMember::CertifiedMiss\\),\\s*None => Err\\("
+        "an exact member miss counts only under the provider's tagged-absence guarantee": "let member = self\\.read_member\\(pool, node\\)\\.await\\?;\\s*let certified_miss = member\\.is_none\\(\\) && self\\.store\\.space\\(\\)\\.certifies_tagged_absence\\(\\);\\s*if !witness_step::member_read_settles\\(member\\.is_some\\(\\), certified_miss\\) \\{\\s*return Err\\(Anomaly::from_code\\(\\s*crate::errors::MEMBERSHIP_LOG, \"[^\"]+\",\\s*\\)\\);\\s*\\}\\s*Ok\\(match member \\{\\s*Some\\(tagged\\) => SettledMember::Advertised\\(tagged\\.value\\),\\s*None => SettledMember::CertifiedMiss,"
       }
     },
     {
