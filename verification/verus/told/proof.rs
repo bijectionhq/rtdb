@@ -24,12 +24,9 @@ mod cut;
 pub mod reach;
 #[path = "../../../rust/crates/wire/src/told/table.rs"]
 pub mod table;
-#[path = "../../../rust/crates/typed-model/src/fence/issued.rs"]
-pub mod issued;
 
 pub mod messages;
 pub use messages::{admin, submit, v1};
-pub mod fence { pub use crate::issued; }
 /// `rtdb.tx` as `kept_fields.rs` names it, and `rtdb.fold` as `folded_fields.rs` does.
 pub mod contract {
     pub use crate::messages::kept as proto;

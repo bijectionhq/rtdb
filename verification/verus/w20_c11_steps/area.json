@@ -1,8 +1,7 @@
 {
-  "summary": "Integer triples yield BIGINT. A calendar step retains dates, other date strides promote to a local timestamp, and timestamp pairs require compatible zones and keep the finest resolution. Series operand selection, defaults, null and flag precedence, series progression, fence authority, segment bitmap encoding, exact vector maintenance, geometry admission and statement constants.",
+  "summary": "Integer triples yield BIGINT. A calendar step retains dates, other date strides promote to a local timestamp, and timestamp pairs require compatible zones and keep the finest resolution. Series operand selection, defaults, null and flag precedence, series progression, segment bitmap encoding, exact vector maintenance, geometry admission and statement constants.",
   "caller_sources": [
     "rust/crates/lang/src/series.rs",
-    "rust/crates/typed-model/src/fence/authority.rs",
     "rust/crates/format/src/segment_bitmap.rs",
     "rust/crates/typed-model/src/operators/maintained/vector_top_k.rs",
     "rust/crates/geometry/src/operations.rs",
@@ -31,14 +30,6 @@
     "proof::series_step::additional_slots": "rust/crates/lang/src/series_step.rs",
     "proof::series_members::growth": "rust/crates/lang/src/series_members.rs",
     "proof::series_args_step::scratch_total": "rust/crates/lang/src/series_args_step.rs",
-    "proof::authority_step::unissued_raise": "rust/crates/typed-model/src/fence/authority_step.rs",
-    "proof::authority_step::same_ledger": "rust/crates/typed-model/src/fence/authority_step.rs",
-    "proof::authority_step::same_lineage": "rust/crates/typed-model/src/fence/authority_step.rs",
-    "proof::authority_step::seal_within": "rust/crates/typed-model/src/fence/authority_step.rs",
-    "proof::authority_step::stamp_fits": "rust/crates/typed-model/src/fence/authority_step.rs",
-    "proof::authority_step::swap_stamps": "rust/crates/typed-model/src/fence/authority_step.rs",
-    "proof::authority_step::pick_left": "rust/crates/typed-model/src/fence/authority_step.rs",
-    "proof::authority_step::meets_floor": "rust/crates/typed-model/src/fence/authority_step.rs",
     "proof::segment_bitmap_step::fill_size": "rust/crates/format/src/segment_bitmap_step.rs",
     "proof::segment_bitmap_step::segment_id": "rust/crates/format/src/segment_bitmap_step.rs",
     "proof::segment_bitmap_step::word_gap": "rust/crates/format/src/segment_bitmap_step.rs",
@@ -75,7 +66,6 @@
     "proof::constants_step::needs_restore": "rust/crates/plan/src/constants_step.rs",
     "proof::laws::the_finest_unit_survives_both_comparisons": "verification/verus/w20_c11_steps/laws.rs",
     "proof::laws::scratch_charges_are_independent_of_order": "verification/verus/w20_c11_steps/laws.rs",
-    "proof::laws::the_chosen_issuer_meets_the_floor": "verification/verus/w20_c11_steps/laws.rs",
     "proof::laws::a_single_bit_exhausts_the_iterator": "verification/verus/w20_c11_steps/laws.rs",
     "proof::laws::full_and_single_headers_are_distinct": "verification/verus/w20_c11_steps/laws.rs",
     "proof::laws::a_complete_buffer_accounts_for_every_examined_row": "verification/verus/w20_c11_steps/laws.rs",
@@ -224,142 +214,6 @@
         "function": "scratch_total",
         "category": "postcondition not satisfied"
       }]
-    },
-    "w20_c11_authority_unissued_raise": {
-      "defect": "Allows an unissued enrollment.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/fence/authority_step.rs",
-          "find": "    raise && !enrolling\n",
-          "replace": "    raise\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/fence/authority_step.rs",
-          "function": "unissued_raise",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w20_c11_authority_same_ledger": {
-      "defect": "Treats a foreign ledger as the issuer's own.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/fence/authority_step.rs",
-          "find": "    left == right\n",
-          "replace": "    left != right\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/fence/authority_step.rs",
-          "function": "same_ledger",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w20_c11_authority_same_lineage": {
-      "defect": "Ignores an epoch change at the same marker.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/fence/authority_step.rs",
-          "find": "    own && marker == current_marker && epoch == current_epoch\n",
-          "replace": "    own && marker == current_marker\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/fence/authority_step.rs",
-          "function": "same_lineage",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w20_c11_authority_seal_within": {
-      "defect": "Excludes a seal ending exactly at the boundary.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/fence/authority_step.rs",
-          "find": "    matches!(upper, Some(Ordering::Less | Ordering::Equal))\n",
-          "replace": "    matches!(upper, Some(Ordering::Less))\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/fence/authority_step.rs",
-          "function": "seal_within",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w20_c11_authority_stamp_fits": {
-      "defect": "Rejects a stamp below the floor.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/fence/authority_step.rs",
-          "find": "    matches!(order, Some(Ordering::Less | Ordering::Equal))\n",
-          "replace": "    matches!(order, Some(Ordering::Equal))\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/fence/authority_step.rs",
-          "function": "stamp_fits",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w20_c11_authority_swap_stamps": {
-      "defect": "Checks stamp history in reverse.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/fence/authority_step.rs",
-          "find": "    matches!(order, Some(Ordering::Greater))\n",
-          "replace": "    matches!(order, Some(Ordering::Less))\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/fence/authority_step.rs",
-          "function": "swap_stamps",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w20_c11_authority_pick_left": {
-      "defect": "Keeps the older floor.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/fence/authority_step.rs",
-          "find": "    match order {\n        None => None,\n        Some(Ordering::Less) => Some(false),\n        Some(Ordering::Equal | Ordering::Greater) => Some(true),\n    }\n",
-          "replace": "    match order {\n        None => None,\n        Some(Ordering::Less) => Some(true),\n        Some(Ordering::Equal | Ordering::Greater) => Some(true),\n    }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/fence/authority_step.rs",
-          "function": "pick_left",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w20_c11_authority_meets_floor": {
-      "defect": "Admits a lineage conflict or an older floor.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/fence/authority_step.rs",
-          "find": "    pick_left(order)\n",
-          "replace": "    Some(true)\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/fence/authority_step.rs",
-          "function": "meets_floor",
-          "category": "postcondition not satisfied"
-        }
-      ]
     },
     "w20_c11_segment_bitmap_fill_size": {
       "defect": "Undercounts full words.",

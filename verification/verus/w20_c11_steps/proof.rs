@@ -16,8 +16,6 @@ mod places;
 mod series_members;
 #[path = "../../../rust/crates/lang/src/series_step.rs"]
 mod series_step;
-#[path = "../../../rust/crates/typed-model/src/fence/authority_step.rs"]
-mod authority_step;
 #[path = "../../../rust/crates/format/src/segment_bitmap_step.rs"]
 mod segment_bitmap_step;
 #[path = "../../../rust/crates/typed-model/src/operators/maintained/vector_top_k_step.rs"]

@@ -1,9 +1,8 @@
 //! Consequences of combining the decisions used by each caller.
 
-use std::cmp::Ordering;
 use crate::admission_step::{lower_hex, map_name_char};
 use crate::operations_step::{kernel_dimension, PureKernel};
-use crate::{authority_step, constants_step, segment_bitmap_step, vector_top_k_step};
+use crate::{constants_step, segment_bitmap_step, vector_top_k_step};
 use crate::date_shift::{series_unit, tick};
 use crate::logical::TimeUnit;
 use crate::series_args_step::scratch_total;
@@ -29,17 +28,6 @@ fn scratch_charges_are_independent_of_order(held: usize, a: usize, b: usize) {
     };
     assert(forward == reversed);
     assert((forward is Some) <==> held + a + b <= usize::MAX);
-}
-
-proof fn the_chosen_issuer_meets_the_floor(order: Option<Ordering>)
-    ensures
-        authority_step::pick(order) == authority_step::admission(order),
-        authority_step::fits(order) && authority_step::pick(order) == Some(true)
-            <==> order == Some(Ordering::Equal),
-{
-    if let Some(o) = order {
-        match o { Ordering::Less | Ordering::Equal | Ordering::Greater => {} }
-    }
 }
 
 proof fn a_single_bit_exhausts_the_iterator(bits: u64)

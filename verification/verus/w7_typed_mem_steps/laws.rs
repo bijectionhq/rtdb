@@ -1,11 +1,10 @@
 //! Cross-step invariants over the pure decision modules carved from `rtdb-typed-model`
-//! (`model`, `bound`, `fence`, `workspace`, `changes/lanes`) and
+//! (`model`, `bound`, `workspace`, `changes/lanes`) and
 //! `rtdb-typed-memory` (`retention`, `ended_rows`, `place_census`, `source`,
 //! `submissions`, `decided`).
 
 use crate::bound_step;
 use crate::decided_step;
-use crate::fence_step;
 use crate::model_step;
 use crate::retention_step;
 use crate::source_step;
@@ -139,15 +138,10 @@ fn bound_mode_and_ledger_key_invariants_hold(kind: bound_step::LedgerTableKind, 
     }
 }
 
-/// Fence enrollment deduplication skips no-op updates, and workspace hold adjustments
-/// preserve exact unsigned deltas while checked byte arithmetic prevents overflow.
-fn fence_and_workspace_accounting_invariants_hold(
+/// Workspace hold adjustments preserve exact unsigned deltas while checked byte arithmetic prevents overflow.
+fn workspace_accounting_invariants_hold(
     actual: u64, held: u64, a: u64, b: u64,
 ) {
-    let eu = fence_step::enrollment_update_needed(true, true, true);
-    assert(!eu);
-    let sr = fence_step::seal_receipt_advances(a, a);
-    assert(!sr);
     let ol = workspace_step::is_over_limit(0);
     assert(!ol);
     let ta = workspace_step::try_absorb_checked(false, a, b);

@@ -3,7 +3,6 @@
   "caller_sources": [
     "rust/crates/typed-model/src/model.rs",
     "rust/crates/typed-model/src/bound.rs",
-    "rust/crates/typed-model/src/fence.rs",
     "rust/crates/budget/src/workspace.rs",
     "rust/crates/typed-memory/src/durable/maintenance.rs",
     "rust/crates/typed-memory/src/memory/family.rs",
@@ -47,11 +46,6 @@
     "proof::bound_step::seed_counts_key": "rust/crates/typed-model/src/bound/bound_step.rs",
     "proof::bound_step::scope_value_admitted": "rust/crates/typed-model/src/bound/bound_step.rs",
     "proof::bound_step::bound_row_identity_matches": "rust/crates/typed-model/src/bound/bound_step.rs",
-    "proof::fence_step::seal_receipt_advances": "rust/crates/typed-model/src/fence/fence_step.rs",
-    "proof::fence_step::enrollment_update_needed": "rust/crates/typed-model/src/fence/fence_step.rs",
-    "proof::fence_step::register_is_empty": "rust/crates/typed-model/src/fence/fence_step.rs",
-    "proof::fence_step::confirm_changes_register": "rust/crates/typed-model/src/fence/fence_step.rs",
-    "proof::fence_step::issuer_record_changes": "rust/crates/typed-model/src/fence/fence_step.rs",
     "proof::workspace_step::hierarchy_walk_noop": "rust/crates/budget/src/workspace/workspace_step.rs",
     "proof::workspace_step::hold_set_action": "rust/crates/budget/src/workspace/workspace_step.rs",
     "proof::workspace_step::checked_add_u64": "rust/crates/budget/src/workspace/workspace_step.rs",
@@ -936,91 +930,6 @@
         {
           "file": "rust/crates/typed-model/src/bound/bound_step.rs",
           "function": "bound_row_identity_matches",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w7_fence_seal_advances_on_equal": {
-      "defect": "Replaces seal receipt even when incoming version equals sealed_at.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/fence/fence_step.rs",
-          "find": "pub fn seal_receipt_advances(at: u64, sealed_at: u64) -> bool {\n    at > sealed_at\n}",
-          "replace": "pub fn seal_receipt_advances(at: u64, sealed_at: u64) -> bool {\n    at >= sealed_at\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/fence/fence_step.rs",
-          "function": "seal_receipt_advances",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w7_fence_enrollment_update_ignores_active": {
-      "defect": "Skips enrollment update when active flag flips.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/fence/fence_step.rs",
-          "find": "pub fn enrollment_update_needed(keeps: bool, current_active: bool, next_active: bool) -> bool {\n    !(keeps && current_active == next_active)\n}",
-          "replace": "pub fn enrollment_update_needed(keeps: bool, current_active: bool, next_active: bool) -> bool {\n    !keeps\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/fence/fence_step.rs",
-          "function": "enrollment_update_needed",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w7_fence_register_empty_ignores_authorities": {
-      "defect": "Ignores non-empty authorities when checking register emptiness.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/fence/fence_step.rs",
-          "find": "pub fn register_is_empty(ledgers_empty: bool, authorities_empty: bool) -> bool {\n    ledgers_empty && authorities_empty\n}",
-          "replace": "pub fn register_is_empty(ledgers_empty: bool, authorities_empty: bool) -> bool {\n    ledgers_empty\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/fence/fence_step.rs",
-          "function": "register_is_empty",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w7_fence_confirm_always_changes": {
-      "defect": "Reports register change even when lineage is already confirmed.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/fence/fence_step.rs",
-          "find": "pub fn confirm_changes_register(already_confirms: bool) -> bool {\n    !already_confirms\n}",
-          "replace": "pub fn confirm_changes_register(already_confirms: bool) -> bool {\n    true\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/fence/fence_step.rs",
-          "function": "confirm_changes_register",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w7_fence_issuer_always_changes": {
-      "defect": "Reports authority change even when authority is unchanged.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/fence/fence_step.rs",
-          "find": "pub fn issuer_record_changes(same_as_current: bool) -> bool {\n    !same_as_current\n}",
-          "replace": "pub fn issuer_record_changes(same_as_current: bool) -> bool {\n    true\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/fence/fence_step.rs",
-          "function": "issuer_record_changes",
           "category": "postcondition not satisfied"
         }
       ]

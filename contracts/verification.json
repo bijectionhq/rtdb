@@ -6008,14 +6008,6 @@
       "status": "unproved"
     },
     {
-      "id": "verus/fence_line",
-      "status": "unproved"
-    },
-    {
-      "id": "verus/fence_mark",
-      "status": "unproved"
-    },
-    {
       "id": "verus/fence_premise",
       "status": "unproved"
     },

@@ -7476,7 +7476,7 @@ rust/crates/scalar/src/byte_order_keys.rs	error_codes	verus	keep	r-w1-core	Key r
 rust/crates/scalar/src/byte_order_keys.rs	every_value_order	verus	keep	r-w1-core	EVERY-VALUE-1..2: the order of the typed values of every kind is lawful as it ships, and what ties is written alike (every_value_order)	design	active
 rust/crates/scalar/src/byte_order_keys.rs	fair_shares	verus	keep	r-w1-core	What a database gets of a node that others use too (fair_shares)	design	active
 rust/crates/scalar/src/byte_order_keys.rs	feed_spans	verus	keep	r-w2-fold	Feed scans preserve inclusive id coverage and half-open key ranges through coalescing, membership and row selection.	inferred	active
-rust/crates/scalar/src/byte_order_keys.rs	fence_line	verus	keep	r-w1-core	A seal takes exactly the lineages that its range names (fence_line)	design	active
+rust/crates/scalar/src/byte_order_keys.rs	fence_line	verus	retire	r-w1-core	Tenure fence register removed in 0c009d3c7f3. Former target: A seal takes exactly the lineages that its range names (fence_line)	design	retired
 rust/crates/scalar/src/byte_order_keys.rs	filter_meaning	verus	keep	r-w4-query	RTDB.Query.Relational (conj, disj, neg, membership, admits; link three_valued): FILTER-1, a filter keeps a row exactly where its three-valued truth over the row's columns is true	design	active
 rust/crates/scalar/src/byte_order_keys.rs	filter_needs	verus	keep	r-w4-query	FILTER-NEEDS-1: every row that a filter selects meets each need that a seek takes from it	design	active
 rust/crates/scalar/src/byte_order_keys.rs	filter_shape	verus	keep	r-w4-query	Every row that passes a filter meets the shape that the interest index files it under [rtdb-typed-engine, rtdb-typed-model]	design	active
@@ -7694,7 +7694,7 @@ rust/crates/scalar/src/lex.rs	error_codes	verus	keep	r-w1-core	Key range admissi
 rust/crates/scalar/src/lex.rs	every_value_order	verus	keep	r-w1-core	EVERY-VALUE-1..2: the order of the typed values of every kind is lawful as it ships, and what ties is written alike (every_value_order)	design	active
 rust/crates/scalar/src/lex.rs	fair_shares	verus	keep	r-w1-core	What a database gets of a node that others use too (fair_shares)	design	active
 rust/crates/scalar/src/lex.rs	feed_spans	verus	keep	r-w2-fold	Feed scans preserve inclusive id coverage and half-open key ranges through coalescing, membership and row selection.	inferred	active
-rust/crates/scalar/src/lex.rs	fence_line	verus	keep	r-w1-core	A seal takes exactly the lineages that its range names (fence_line)	design	active
+rust/crates/scalar/src/lex.rs	fence_line	verus	retire	r-w1-core	Tenure fence register removed in 0c009d3c7f3. Former target: A seal takes exactly the lineages that its range names (fence_line)	design	retired
 rust/crates/scalar/src/lex.rs	filter_meaning	verus	keep	r-w4-query	RTDB.Query.Relational (conj, disj, neg, membership, admits; link three_valued): FILTER-1, a filter keeps a row exactly where its three-valued truth over the row's columns is true	design	active
 rust/crates/scalar/src/lex.rs	filter_needs	verus	keep	r-w4-query	FILTER-NEEDS-1: every row that a filter selects meets each need that a seek takes from it	design	active
 rust/crates/scalar/src/lex.rs	filter_shape	verus	keep	r-w4-query	Every row that passes a filter meets the shape that the interest index files it under [rtdb-typed-engine, rtdb-typed-model]	design	active
@@ -7969,7 +7969,7 @@ rust/crates/scalar/src/text_order.rs	directory_reach	verus	keep	r-w1-core	A dire
 rust/crates/scalar/src/text_order.rs	entry	verus	keep	r-w1-core	Shared input of entry: the order of texts	inferred	active
 rust/crates/scalar/src/text_order.rs	every_value_order	verus	keep	r-w1-core	EVERY-VALUE-1..2: the order of the typed values of every kind is lawful as it ships, and what ties is written alike (every_value_order)	design	active
 rust/crates/scalar/src/text_order.rs	fair_shares	verus	keep	r-w1-core	What a database gets of a node that others use too (fair_shares)	design	active
-rust/crates/scalar/src/text_order.rs	fence_line	verus	keep	r-w1-core	A seal takes exactly the lineages that its range names (fence_line)	design	active
+rust/crates/scalar/src/text_order.rs	fence_line	verus	retire	r-w1-core	Tenure fence register removed in 0c009d3c7f3. Former target: A seal takes exactly the lineages that its range names (fence_line)	design	retired
 rust/crates/scalar/src/text_order.rs	group_key	verus	keep	r-w1-core	GROUP-KEY-1..3: two keys of one query, and two values of a distinct count, have the same bytes exactly where they are one group (group_key)	design	active
 rust/crates/scalar/src/text_order.rs	interest_keys	verus	keep	r-w1-core	The interest index files by lawful keys, and a row that ties with a filter is found (interest_keys)	design	active
 rust/crates/scalar/src/text_order.rs	lawful_keys	verus	keep	r-w1-core	Lawful orders of the key types: tables by schema and name, databases, erasure units and UUIDs by their bytes (lawful_keys)	design	active
@@ -10015,22 +10015,22 @@ rust/crates/typed-model/src/erase/row_ends.rs	w46_a11_steps	verus	keep	r-w1-core
 rust/crates/typed-model/src/errors.rs	w26_c19_steps	verus	keep	r-w1-core	W26-C19: Seat job lifetime, float list layout, CloudWatch batches, secondary metrics, read admission and page refusals. (w26_c19_steps)	inferred	active
 rust/crates/typed-model/src/errors_step.rs	w26_c19_steps	verus	keep	r-w1-core	W26-C19: Seat job lifetime, float list layout, CloudWatch batches, secondary metrics, read admission and page refusals. (w26_c19_steps)	design	active
 rust/crates/typed-model/src/expiry.rs	contributor_page	verus	keep	r-w4-query	RTDB.Read.Contributors.Cursor (follows_strict, through_iff, progress_iff, spend_iff, measured_error_iff, measured_fill, greedy_iff, greedy_minimum, drain_exact, redeemed)	design	active
-rust/crates/typed-model/src/fence.rs	fence_line	verus	keep	r-w1-core	A seal takes exactly the lineages that its range names (fence_line)	design	active
-rust/crates/typed-model/src/fence.rs	fence_mark	verus	keep	r-w1-core	How the mark of one fence moves	inferred	active
-rust/crates/typed-model/src/fence.rs	w7_typed_mem_steps	verus	keep	r-w1-core	Pure decision steps carved from typed and typed-memory (w7_typed_mem_steps)	inferred	active
+rust/crates/typed-model/src/fence.rs	fence_line	verus	retire	r-w1-core	Tenure fence register removed in 0c009d3c7f3. Former target: A seal takes exactly the lineages that its range names (fence_line)	design	retired
+rust/crates/typed-model/src/fence.rs	fence_mark	verus	retire	r-w1-core	Tenure fence register removed in 0c009d3c7f3. Former target: How the mark of one fence moves	inferred	retired
+rust/crates/typed-model/src/fence.rs	w7_typed_mem_steps	verus	retire	r-w1-core	Tenure fence register removed in 0c009d3c7f3. Former target: Pure decision steps carved from typed and typed-memory (w7_typed_mem_steps)	inferred	retired
 rust/crates/typed-model/src/owner_counter/actor.rs	w21_c07_steps	verus	keep	r-w1-core	W21-C07: Sort classes, nested column places, trust anchors, counter addresses, drop labels and flat key cells. (w21_c07_steps)	design	active
-rust/crates/typed-model/src/fence/authority.rs	fence_line	verus	keep	r-w1-core	A seal takes exactly the lineages that its range names (fence_line)	design	active
-rust/crates/typed-model/src/fence/authority.rs	w20_c11_steps	verus	keep	r-w1-core	W20-C11: Series progression, fence authority, segment bitmap encoding, exact vector maintenance, geometry admission and statement constants. (w20_c11_steps)	inferred	active
-rust/crates/typed-model/src/fence/authority_step.rs	w20_c11_steps	verus	keep	r-w1-core	W20-C11: Series progression, fence authority, segment bitmap encoding, exact vector maintenance, geometry admission and statement constants. (w20_c11_steps)	design	active
-rust/crates/typed-model/src/fence/fence_step.rs	w7_typed_mem_steps	verus	keep	r-w1-core	Pure decision steps carved from typed and typed-memory (w7_typed_mem_steps)	design	active
-rust/crates/typed-model/src/fence/issued.rs	told	verus	keep	r-w1-core	What was written is what is read, zero as well, and a field that was left out is refused by name (told) [rtdb-typed]	design	active
-rust/crates/typed-model/src/fence/issuer_order.rs	fence_line	verus	keep	r-w1-core	A conflicting edition cannot enroll and an older activation cannot enable a newer issuer [spec/transaction.allium]	design	active
-rust/crates/typed-model/src/fence/lineage.rs	fence_line	verus	keep	r-w1-core	A seal takes exactly the lineages that its range names (fence_line)	design	active
-rust/crates/typed-model/src/fence/mark.rs	fence_line	verus	keep	r-w1-core	Receipt selection when joining touching fence spans	design	active
-rust/crates/typed-model/src/fence/mark.rs	fence_mark	verus	keep	r-w1-core	How the mark of one fence moves	design	active
-rust/crates/typed-model/src/fence/reseal.rs	fence_line	verus	keep	r-w1-core	Resealing preserves every receipt outside the selected span and joins receipts by lineage inside it	design	active
-rust/crates/typed-model/src/fence/spans.rs	fence_line	verus	keep	r-w1-core	Coalescing adjacent stretches with the same receipt during resealing	design	active
-rust/crates/typed-model/src/fence/spans.rs	fence_mark	verus	keep	r-w1-core	How the mark of one fence moves	design	active
+rust/crates/typed-model/src/fence/authority.rs	fence_line	verus	retire	r-w1-core	Tenure fence register removed in 0c009d3c7f3. Former target: A seal takes exactly the lineages that its range names (fence_line)	design	retired
+rust/crates/typed-model/src/fence/authority.rs	w20_c11_steps	verus	retire	r-w1-core	Tenure fence register removed in 0c009d3c7f3. Former target: W20-C11: Series progression, fence authority, segment bitmap encoding, exact vector maintenance, geometry admission and statement constants. (w20_c11_steps)	inferred	retired
+rust/crates/typed-model/src/fence/authority_step.rs	w20_c11_steps	verus	retire	r-w1-core	Tenure fence register removed in 0c009d3c7f3. Former target: W20-C11: Series progression, fence authority, segment bitmap encoding, exact vector maintenance, geometry admission and statement constants. (w20_c11_steps)	design	retired
+rust/crates/typed-model/src/fence/fence_step.rs	w7_typed_mem_steps	verus	retire	r-w1-core	Tenure fence register removed in 0c009d3c7f3. Former target: Pure decision steps carved from typed and typed-memory (w7_typed_mem_steps)	design	retired
+rust/crates/typed-model/src/fence/issued.rs	told	verus	retire	r-w1-core	Tenure fence register removed in 0c009d3c7f3. Former target: What was written is what is read, zero as well, and a field that was left out is refused by name (told) [rtdb-typed]	design	retired
+rust/crates/typed-model/src/fence/issuer_order.rs	fence_line	verus	retire	r-w1-core	Tenure fence register removed in 0c009d3c7f3. Former target: A conflicting edition cannot enroll and an older activation cannot enable a newer issuer [spec/transaction.allium]	design	retired
+rust/crates/typed-model/src/fence/lineage.rs	fence_line	verus	retire	r-w1-core	Tenure fence register removed in 0c009d3c7f3. Former target: A seal takes exactly the lineages that its range names (fence_line)	design	retired
+rust/crates/typed-model/src/fence/mark.rs	fence_line	verus	retire	r-w1-core	Tenure fence register removed in 0c009d3c7f3. Former target: Receipt selection when joining touching fence spans	design	retired
+rust/crates/typed-model/src/fence/mark.rs	fence_mark	verus	retire	r-w1-core	Tenure fence register removed in 0c009d3c7f3. Former target: How the mark of one fence moves	design	retired
+rust/crates/typed-model/src/fence/reseal.rs	fence_line	verus	retire	r-w1-core	Tenure fence register removed in 0c009d3c7f3. Former target: Resealing preserves every receipt outside the selected span and joins receipts by lineage inside it	design	retired
+rust/crates/typed-model/src/fence/spans.rs	fence_line	verus	retire	r-w1-core	Tenure fence register removed in 0c009d3c7f3. Former target: Coalescing adjacent stretches with the same receipt during resealing	design	retired
+rust/crates/typed-model/src/fence/spans.rs	fence_mark	verus	retire	r-w1-core	Tenure fence register removed in 0c009d3c7f3. Former target: How the mark of one fence moves	design	retired
 rust/crates/typed-model/src/filter.rs	adapter_submit_judge	verus	keep	pass-A	RTDB.Core.Resolve (resolve_serializable, Retained.expired_without_row): SubmitJudge steps, opening counter expiry, ordered receipt bytes and Stage/suffix image partition	inferred	active
 rust/crates/typed-model/src/filter.rs	compare_relation	verus	keep	r-w4-query	A typed comparison is the comparison of the value crate (compare_relation)	design	active
 rust/crates/typed-model/src/filter.rs	contributor_page	verus	keep	r-w4-query	RTDB.Read.Contributors.Cursor (follows_strict, through_iff, progress_iff, spend_iff, measured_error_iff, measured_fill, greedy_iff, greedy_minimum, drain_exact, redeemed)	design	active
@@ -10965,7 +10965,7 @@ rust/crates/storage-encoding/src/coord/cut.rs	decided_once	verus	keep	r-w4-query
 rust/crates/storage-encoding/src/coord/cut.rs	erase_mark	verus	keep	r-w10-system	Shared input of erase_mark: the cut of one database and the order of cuts on its line	inferred	active
 rust/crates/storage-encoding/src/coord/cut.rs	fair_shares	verus	keep	r-w1-core	What a database gets of a node that others use too (fair_shares)	design	active
 rust/crates/storage-encoding/src/coord/cut.rs	family_end	verus	keep	r-w1-core	The lineage key of a family goes after its last member and its last import (no Lean rule) (family_end)	design	active
-rust/crates/storage-encoding/src/coord/cut.rs	fence_line	verus	keep	r-w1-core	A seal takes exactly the lineages that its range names (fence_line)	design	active
+rust/crates/storage-encoding/src/coord/cut.rs	fence_line	verus	retire	r-w1-core	Tenure fence register removed in 0c009d3c7f3. Former target: A seal takes exactly the lineages that its range names (fence_line)	design	retired
 rust/crates/storage-encoding/src/coord/cut.rs	fold	verus	keep	r-w2-fold	The database a fresh head answers for (DatabaseId::same, FreshEnd::database)	design	active
 rust/crates/storage-encoding/src/coord/cut.rs	fork_genesis	verus	keep	r-w1-core	A child starts on what its parent signed: the time and the filter of the cut (fork_genesis)	design	active
 rust/crates/storage-encoding/src/coord/cut.rs	header_image	verus	keep	r-w1-core	The bytes that a seal signs are those of one frame header (header_image)	design	active
@@ -11019,7 +11019,7 @@ rust/crates/storage-encoding/src/coord/line.rs	event_time	verus	keep	r-w1-core	R
 rust/crates/storage-encoding/src/coord/line.rs	fair_shares	verus	keep	r-w1-core	What a database gets of a node that others use too (fair_shares)	design	active
 rust/crates/storage-encoding/src/coord/line.rs	family_end	verus	keep	r-w1-core	The lineage key of a family goes after its last member and its last import (no Lean rule) (family_end)	design	active
 rust/crates/storage-encoding/src/coord/line.rs	feed_delivery	verus	keep	r-w11-adapter	Times do not fall along the version line that RTDB.Read.FeedPage.a_time_floor_is_crossed_once reads (rises, a_later_batch_is_no_older)	design	active
-rust/crates/storage-encoding/src/coord/line.rs	fence_line	verus	keep	r-w1-core	A seal takes exactly the lineages that its range names (fence_line)	design	active
+rust/crates/storage-encoding/src/coord/line.rs	fence_line	verus	retire	r-w1-core	Tenure fence register removed in 0c009d3c7f3. Former target: A seal takes exactly the lineages that its range names (fence_line)	design	retired
 rust/crates/storage-encoding/src/coord/line.rs	fold	verus	keep	r-w2-fold	The writer epoch a fresh head was answered at	design	active
 rust/crates/storage-encoding/src/coord/line.rs	fork_genesis	verus	keep	r-w1-core	A child starts on what its parent signed: the time and the filter of the cut (fork_genesis)	design	active
 rust/crates/storage-encoding/src/coord/line.rs	header_image	verus	keep	r-w1-core	The bytes that a seal signs are those of one frame header (header_image)	design	active
@@ -11397,7 +11397,7 @@ rust/crates/value/src/id/table.rs	bound_erases	verus	keep	r-w2-fold	A walk over 
 rust/crates/value/src/id/table.rs	closed_bounds	verus	keep	r-w2-fold	A receipt that is older than an erase of what it read is not shown, and no other receipt is withheld	design	active
 rust/crates/value/src/id/table.rs	due_report	verus	keep	r-w1-core	RTDB.Due.Report.minOpt: identity, routing and deadline selection for the entries of a report (due_report)	design	active
 rust/crates/value/src/id/table.rs	fair_shares	verus	keep	r-w1-core	What a database gets of a node that others use too (fair_shares)	design	active
-rust/crates/value/src/id/table.rs	fence_line	verus	keep	r-w1-core	A seal takes exactly the lineages that its range names (fence_line)	design	active
+rust/crates/value/src/id/table.rs	fence_line	verus	retire	r-w1-core	Tenure fence register removed in 0c009d3c7f3. Former target: A seal takes exactly the lineages that its range names (fence_line)	design	retired
 rust/crates/value/src/id/table.rs	lawful_keys	verus	keep	r-w1-core	Lawful orders of the key types: tables by schema and name, databases, erasure units and UUIDs by their bytes (lawful_keys)	design	active
 rust/crates/value/src/id/table.rs	left_entries	verus	keep	r-w2-fold	No entry whose rows were left in the ledger is passed over by a question about a table	design	active
 rust/crates/value/src/id/table.rs	missed_erases	verus	keep	r-w2-fold	Work under older masks stops no later than the deadline of any erase that they miss	design	active
@@ -11561,7 +11561,7 @@ rust/crates/storage-encoding/src/key_id/key_id_step.rs	w16_c06_steps	verus	keep	
 rust/crates/storage-encoding/src/key_id/stored.rs	bound_erases	verus	keep	r-w2-fold	A walk over the ledger entries of a table hides just what an entry takes from the receiving history	design	active
 rust/crates/storage-encoding/src/key_id/stored.rs	closed_bounds	verus	keep	r-w2-fold	A receipt that is older than an erase of what it read is not shown, and no other receipt is withheld	design	active
 rust/crates/storage-encoding/src/key_id/stored.rs	fair_shares	verus	keep	r-w1-core	What a database gets of a node that others use too (fair_shares)	design	active
-rust/crates/storage-encoding/src/key_id/stored.rs	fence_line	verus	keep	r-w1-core	A seal takes exactly the lineages that its range names (fence_line)	design	active
+rust/crates/storage-encoding/src/key_id/stored.rs	fence_line	verus	retire	r-w1-core	Tenure fence register removed in 0c009d3c7f3. Former target: A seal takes exactly the lineages that its range names (fence_line)	design	retired
 rust/crates/storage-encoding/src/key_id/stored.rs	lawful_keys	verus	keep	r-w1-core	Lawful orders of the key types: tables by schema and name, databases, erasure units and UUIDs by their bytes (lawful_keys)	design	active
 rust/crates/storage-encoding/src/key_id/stored.rs	left_entries	verus	keep	r-w2-fold	No entry whose rows were left in the ledger is passed over by a question about a table	design	active
 rust/crates/storage-encoding/src/key_id/stored.rs	missed_erases	verus	keep	r-w2-fold	Work under older masks stops no later than the deadline of any erase that they miss	design	active
@@ -11604,7 +11604,7 @@ rust/crates/storage-encoding/src/keyed_step.rs	w19_c03_steps	verus	keep	r-w1-cor
 rust/crates/value/src/lawful_keys.rs	bound_erases	verus	keep	r-w2-fold	A walk over the ledger entries of a table hides just what an entry takes from the receiving history	design	active
 rust/crates/value/src/lawful_keys.rs	closed_bounds	verus	keep	r-w2-fold	A receipt that is older than an erase of what it read is not shown, and no other receipt is withheld	design	active
 rust/crates/value/src/lawful_keys.rs	fair_shares	verus	keep	r-w1-core	What a database gets of a node that others use too (fair_shares)	design	active
-rust/crates/value/src/lawful_keys.rs	fence_line	verus	keep	r-w1-core	A seal takes exactly the lineages that its range names (fence_line)	design	active
+rust/crates/value/src/lawful_keys.rs	fence_line	verus	retire	r-w1-core	Tenure fence register removed in 0c009d3c7f3. Former target: A seal takes exactly the lineages that its range names (fence_line)	design	retired
 rust/crates/value/src/lawful_keys.rs	lawful_keys	verus	keep	r-w1-core	Lawful orders of the key types: tables by schema and name, databases, erasure units and UUIDs by their bytes (lawful_keys)	design	active
 rust/crates/storage-encoding/src/lawful_keys.rs	lawful_keys	verus	keep	r-w1-core	Lawful orders of the key types: tables by schema and name, databases, erasure units and UUIDs by their bytes (lawful_keys)	design	active
 rust/crates/value/src/lawful_keys.rs	left_entries	verus	keep	r-w2-fold	No entry whose rows were left in the ledger is passed over by a question about a table	design	active
@@ -12027,7 +12027,7 @@ rust/crates/value/src/timestamp.rs	event_time	verus	keep	r-w1-core	RTDB.Core.Spa
 rust/crates/value/src/timestamp.rs	fair_shares	verus	keep	r-w1-core	What a database gets of a node that others use too (fair_shares)	design	active
 rust/crates/value/src/timestamp.rs	family_end	verus	keep	r-w1-core	The lineage key of a family goes after its last member and its last import (no Lean rule) (family_end)	design	active
 rust/crates/value/src/timestamp.rs	feed_delivery	verus	keep	r-w11-adapter	Times do not fall along the version line that RTDB.Read.FeedPage.a_time_floor_is_crossed_once reads (rises, a_later_batch_is_no_older)	design	active
-rust/crates/value/src/timestamp.rs	fence_line	verus	keep	r-w1-core	A seal takes exactly the lineages that its range names (fence_line)	design	active
+rust/crates/value/src/timestamp.rs	fence_line	verus	retire	r-w1-core	Tenure fence register removed in 0c009d3c7f3. Former target: A seal takes exactly the lineages that its range names (fence_line)	design	retired
 rust/crates/value/src/timestamp.rs	flat_key	verus	keep	r-w4-query	FLAT-KEY-1 and 2: the short comparison of two keys of one kind answers = as the order over all values does (flat_key)	design	active
 rust/crates/value/src/timestamp.rs	fold	verus	keep	r-w2-fold	Verified input for the logical cut that names a database	design	active
 rust/crates/value/src/timestamp.rs	fork_genesis	verus	keep	r-w1-core	A child starts on what its parent signed: the time and the filter of the cut (fork_genesis)	design	active
@@ -16162,18 +16162,18 @@ verification/verus/fence_gate/laws.rs	-	verus	keep	r-w1-core	A claim is judged o
 verification/verus/fence_gate/laws.rs	fence_gate	verus	keep	r-w1-core	A claim is judged only by a floor whose lineage the register confirmed (fence_gate)	design	active
 verification/verus/fence_gate/proof.rs	-	verus	keep	r-w1-core	A claim is judged only by a floor whose lineage the register confirmed (fence_gate)	design	active
 verification/verus/fence_gate/proof.rs	fence_gate	verus	keep	r-w1-core	A claim is judged only by a floor whose lineage the register confirmed (fence_gate)	design	active
-verification/verus/fence_line/area.json	-	verus	keep	r-w1-core	A seal takes exactly the lineages that its range names (fence_line)	design	active
-verification/verus/fence_line/area.json	fence_line	verus	keep	r-w1-core	A seal takes exactly the lineages that its range names (fence_line)	design	active
-verification/verus/fence_line/laws.rs	-	verus	keep	r-w1-core	A seal takes exactly the lineages that its range names (fence_line)	design	active
-verification/verus/fence_line/laws.rs	fence_line	verus	keep	r-w1-core	A seal takes exactly the lineages that its range names (fence_line)	design	active
-verification/verus/fence_line/proof.rs	-	verus	keep	r-w1-core	A seal takes exactly the lineages that its range names (fence_line)	design	active
-verification/verus/fence_line/proof.rs	fence_line	verus	keep	r-w1-core	A seal takes exactly the lineages that its range names (fence_line)	design	active
-verification/verus/fence_mark/area.json	-	verus	keep	r-w1-core	How the mark of one fence moves	design	active
-verification/verus/fence_mark/area.json	fence_mark	verus	keep	r-w1-core	How the mark of one fence moves	design	active
-verification/verus/fence_mark/laws.rs	-	verus	keep	r-w1-core	How the mark of one fence moves	design	active
-verification/verus/fence_mark/laws.rs	fence_mark	verus	keep	r-w1-core	How the mark of one fence moves	design	active
-verification/verus/fence_mark/proof.rs	-	verus	keep	r-w1-core	How the mark of one fence moves	design	active
-verification/verus/fence_mark/proof.rs	fence_mark	verus	keep	r-w1-core	How the mark of one fence moves	design	active
+verification/verus/fence_line/area.json	-	verus	retire	r-w1-core	Tenure fence register removed in 0c009d3c7f3. Former target: A seal takes exactly the lineages that its range names (fence_line)	design	retired
+verification/verus/fence_line/area.json	fence_line	verus	retire	r-w1-core	Tenure fence register removed in 0c009d3c7f3. Former target: A seal takes exactly the lineages that its range names (fence_line)	design	retired
+verification/verus/fence_line/laws.rs	-	verus	retire	r-w1-core	Tenure fence register removed in 0c009d3c7f3. Former target: A seal takes exactly the lineages that its range names (fence_line)	design	retired
+verification/verus/fence_line/laws.rs	fence_line	verus	retire	r-w1-core	Tenure fence register removed in 0c009d3c7f3. Former target: A seal takes exactly the lineages that its range names (fence_line)	design	retired
+verification/verus/fence_line/proof.rs	-	verus	retire	r-w1-core	Tenure fence register removed in 0c009d3c7f3. Former target: A seal takes exactly the lineages that its range names (fence_line)	design	retired
+verification/verus/fence_line/proof.rs	fence_line	verus	retire	r-w1-core	Tenure fence register removed in 0c009d3c7f3. Former target: A seal takes exactly the lineages that its range names (fence_line)	design	retired
+verification/verus/fence_mark/area.json	-	verus	retire	r-w1-core	Tenure fence register removed in 0c009d3c7f3. Former target: How the mark of one fence moves	design	retired
+verification/verus/fence_mark/area.json	fence_mark	verus	retire	r-w1-core	Tenure fence register removed in 0c009d3c7f3. Former target: How the mark of one fence moves	design	retired
+verification/verus/fence_mark/laws.rs	-	verus	retire	r-w1-core	Tenure fence register removed in 0c009d3c7f3. Former target: How the mark of one fence moves	design	retired
+verification/verus/fence_mark/laws.rs	fence_mark	verus	retire	r-w1-core	Tenure fence register removed in 0c009d3c7f3. Former target: How the mark of one fence moves	design	retired
+verification/verus/fence_mark/proof.rs	-	verus	retire	r-w1-core	Tenure fence register removed in 0c009d3c7f3. Former target: How the mark of one fence moves	design	retired
+verification/verus/fence_mark/proof.rs	fence_mark	verus	retire	r-w1-core	Tenure fence register removed in 0c009d3c7f3. Former target: How the mark of one fence moves	design	retired
 verification/verus/fence_premise/area.json	-	verus	keep	r-w1-core	Fence premise (no Lean rule): what a fence write needs before the ordered decision folds it [spec/transaction.allium; rtdb-tx]	design	active
 verification/verus/fence_premise/area.json	fence_premise	verus	keep	r-w1-core	Fence premise (no Lean rule): what a fence write needs before the ordered decision folds it [spec/transaction.allium; rtdb-tx]	design	active
 verification/verus/fence_premise/laws.rs	-	verus	keep	r-w1-core	What a fence write needs of the cell's register, and that the writer enrolls whatever the decision enrolls (fence_premise)	design	active

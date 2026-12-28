@@ -12,7 +12,6 @@ use crate::edits_step;
 use crate::proto::scoped_hold_edit::Command;
 use crate::folded_fields;
 use crate::hold_and_mask_fields;
-use crate::issued::{issued_form, issued_of, one_issued, Issued, IssuedForm};
 use crate::kept_fields;
 use crate::native_fields;
 use crate::publication_fields;
@@ -97,24 +96,6 @@ fn a_cut_without_its_position_is_refused(form: NamedForm<'_>, database: [u8; 16]
     requires form.position is None,
 {
     let read = named_of(form, database);
-    assert(read is Err);
-}
-
-/// The issuer that was written is the one that is read, also in the first epoch.
-fn an_issuer_crosses(issued: &Issued) {
-    let form = issued_form(issued);
-    let read = issued_of(form);
-    assert(form.says(*issued));
-    assert(read is Ok);
-    proof { one_issued(form, read->Ok_0, *issued); }
-    assert(read->Ok_0 == *issued);
-}
-
-/// An issuer without its epoch is not one of the first epoch.
-fn an_issuer_without_its_epoch_is_refused(form: IssuedForm<'_>)
-    requires form.store_epoch is None,
-{
-    let read = issued_of(form);
     assert(read is Err);
 }
 
