@@ -262,7 +262,7 @@ fn decode_serving_config(
     let compactor = compactor(fields.take("compactor"))?;
     let garbage = garbage(fields.take("garbageCollector"))?;
     let search = search(fields.take("search"))?;
-    let auth = fields.take("authn").map(authentication::decode).transpose()?.unwrap_or(AuthConfig::Disabled);
+    let auth = setting_step::authentication_step(fields.take("authn").map(authentication::decode).transpose()?, AuthConfig::Disabled);
     #[cfg(feature = "servers")]
     let database_admin = authentication::database_administrators(
         fields.sequence("databaseAdminPrincipals")?, fields.sequence("databaseCreatePrincipals")?,
@@ -366,18 +366,22 @@ fn parse_analytical_endpoints(fields: &mut YamlFields) -> Result<Vec<String>> {
     }
 }
 
+fn analytical_reader(fields: &mut YamlFields) -> Result<bool> {
+    match fields.string("mode")?.as_deref() {
+        None | Some("read_write") => Ok(false),
+        Some("stateless_reader") => Ok(true),
+        Some(other) => Err(invalid(format!(
+            "analytical.mode must be 'read_write' or 'stateless_reader', got '{other}'"
+        ))),
+    }
+}
+
 fn analytical(value: Option<Yaml>) -> Result<AnalyticalSettings<Option<u64>>> {
     let Some(value) = value else {
         return Ok(AnalyticalSettings::default());
     };
     let mut fields = YamlFields::new(value, "analytical")?;
-    let reader = match fields.string("mode")?.as_deref() {
-        None | Some("read_write") => false,
-        Some("stateless_reader") => true,
-        Some(other) => return Err(invalid(format!(
-            "analytical.mode must be 'read_write' or 'stateless_reader', got '{other}'"
-        ))),
-    };
+    let reader = analytical_reader(&mut fields)?;
     let analytical_memory_bytes = parse_analytical_u64(&mut fields)?;
     let parallel_slices = parse_analytical_u32(&mut fields)?;
     let analytical_endpoints = parse_analytical_endpoints(&mut fields)?;

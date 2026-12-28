@@ -18,6 +18,17 @@ pub(super) enum SizeFault {
     NotPositive,
 }
 
+/// An absent authentication section disables authentication. A supplied policy is kept intact.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match configured { Some(policy) => policy, None => disabled },
+))]
+pub(super) fn authentication_step<T>(configured: Option<T>, disabled: T) -> T {
+    match configured {
+        Some(policy) => policy,
+        None => disabled,
+    }
+}
+
 /// The size of a cache in bytes, or `None` where a ratio decides.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures

@@ -20284,12 +20284,14 @@ rust/crates/host/src/config/authentication.rs	issuer_url	shell	parses the issuer
 rust/crates/host/src/config/authentication.rs	local_account	shell	Parses the incarnation and constructs the password hash selected by password_kind.
 rust/crates/host/src/config/authentication.rs	login_method	shell	maps the four method names
 rust/crates/host/src/config/authentication.rs	login_rule	shell	reads one login rule; trust_is_bounded refuses a TRUST rule without an address
+rust/crates/host/src/config/authentication.rs	merge_roles	shell	inserts the databases of configured memberships only when disjoint permits each grant
 rust/crates/host/src/config/authentication.rs	names_only_accounts	shell	Looks up the subjects of grants and login rules in the configured account list.
 rust/crates/host/src/config/authentication.rs	open_id_connect	shell	reads the issuer, its clients, rules and grants; proof_age bounds the age of a proof
 rust/crates/host/src/config/authentication.rs	required_audience	shell	refuses a blank audience
 rust/crates/host/src/config/authentication.rs	root_password	shell	reads the password of the configuration, or of the environment where none is mentioned
 rust/crates/host/src/config/authentication.rs	rules	shell	reads each login rule in its order
 rust/crates/host/src/config/authentication.rs	single_root	shell	names the root login of the flag and the password; root_password reads the second
+rust/crates/host/src/config/authentication.rs	table_grant	shell	checks read-only authority through table_reader_step and parses qualified names
 rust/crates/host/src/config/authentication.rs	user_list	shell	reads the local accounts, their grants and rules; names_only_accounts refuses a foreign name
 rust/crates/host/src/config/domain.rs	authorize	shell	EnabledRetirement::authorize decides; open callees: authorize (host/src/config/authentication.rs)
 rust/crates/host/src/config/domain.rs	build_validated_policy	shell	validates row counts and patch budget before building the maintenance policy
@@ -20314,6 +20316,7 @@ rust/crates/host/src/config/hosted.rs	rule	shell	names each kind of table entry 
 rust/crates/host/src/config/hosted.rs	shape	shell	names each shape of a YAML value and hands on what it holds
 rust/crates/host/src/config/mod.rs	accumulate_duration_parts	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 2 <= 8)
 rust/crates/host/src/config/mod.rs	analytical	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 2 <= 8)
+rust/crates/host/src/config/mod.rs	analytical_reader	shell	parses the analytical mode before setting_step checks the mode-specific settings
 rust/crates/host/src/config/mod.rs	bool_or	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 1 <= 8)
 rust/crates/host/src/config/mod.rs	cache_size	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 3 <= 8)
 rust/crates/host/src/config/mod.rs	compactor	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 3 <= 8)

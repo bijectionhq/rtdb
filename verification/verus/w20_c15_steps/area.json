@@ -55,6 +55,7 @@
     "proof::count_contributors_step::frame_bytes": "rust/crates/typed-model/src/count_contributors_step.rs",
     "proof::count_contributors_step::push_frame": "rust/crates/typed-model/src/count_contributors_step.rs",
     "proof::count_contributors_step::decode_frames": "rust/crates/typed-model/src/count_contributors_step.rs",
+    "proof::authentication_step::table_reader_step": "rust/crates/host/src/config/authentication_step.rs",
     "proof::authentication_step::local_method": "rust/crates/host/src/config/authentication_step.rs",
     "proof::authentication_step::password_kind": "rust/crates/host/src/config/authentication_step.rs",
     "proof::role_membership_step::role_edit": "rust/crates/sql/src/role_membership_step.rs",
@@ -93,6 +94,23 @@
     "proof::count_contributors_step::selected_commit": "rust/crates/typed-model/src/count_contributors_step.rs"
   },
   "controls": {
+    "named_tables_erase": {
+      "defect": "Allow a named-table reader to request erase authority.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/config/authentication_step.rs",
+          "find": "    read && !control && !erase\n}",
+          "replace": "    read && !control\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/config/authentication_step.rs",
+          "function": "table_reader_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "decimal_root_forgets_relocation": {
       "defect": "A complete root word is accepted without rebasing the copied metadata.",
       "mutate": [{"file":"rust/crates/ipc/src/decimal_step.rs","find":"bytes[0..end].copy_from_slice(&root);","replace":"if end == 4 { return Some(()); }"}],

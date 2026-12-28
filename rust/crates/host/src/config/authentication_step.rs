@@ -38,6 +38,14 @@ pub(super) fn disjoint(named: bool, blanket: bool, wildcard: bool) -> bool {
     !named && !blanket && !wildcard
 }
 
+/// A table-scoped reader cannot control or erase the database.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (read && !control && !erase),
+))]
+pub(super) fn table_reader_step(read: bool, control: bool, erase: bool) -> bool {
+    read && !control && !erase
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> explicit_only(flag),
 ))]

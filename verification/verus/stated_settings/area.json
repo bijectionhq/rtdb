@@ -12,6 +12,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::setting_step::authentication_step": "rust/crates/host/src/config/setting_step.rs",
     "proof::setting_step::cache_size": "rust/crates/host/src/config/setting_step.rs",
     "proof::setting_step::threads": "rust/crates/host/src/config/setting_step.rs",
     "proof::setting_step::execution_share": "rust/crates/host/src/config/setting_step.rs",
@@ -24,6 +25,23 @@
     "proof::laws::a_plain_section_is_taken": "verification/verus/stated_settings/laws.rs"
   },
   "controls": {
+    "configured_authentication": {
+      "defect": "Discard explicitly configured authentication.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/config/setting_step.rs",
+          "find": "        Some(policy) => policy,\n        None => disabled,",
+          "replace": "        Some(policy) => disabled,\n        None => disabled,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/config/setting_step.rs",
+          "function": "authentication_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_ratio_overrides_the_bytes": {
       "defect": "A size in bytes beside a ratio is dropped without a word.",
       "mutate": [

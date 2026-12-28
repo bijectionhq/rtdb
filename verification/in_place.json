@@ -57113,6 +57113,7 @@
         "rtdb_host::assemble::assemble_step::probe": "rust/crates/host/src/assemble_step.rs",
         "rtdb_host::assemble::assemble_step::probe_supported": "rust/crates/host/src/assemble_step.rs",
         "rtdb_host::assemble::assemble_step::worker": "rust/crates/host/src/assemble_step.rs",
+        "rtdb_host::config::authentication::authentication_step::table_reader_step": "rust/crates/host/src/config/authentication_step.rs",
         "rtdb_host::config::authentication::authentication_step::database_admin_enabled": "rust/crates/host/src/config/authentication_step.rs",
         "rtdb_host::config::authentication::authentication_step::disjoint": "rust/crates/host/src/config/authentication_step.rs",
         "rtdb_host::config::authentication::authentication_step::enabled": "rust/crates/host/src/config/authentication_step.rs",
@@ -57164,6 +57165,7 @@
         "rtdb_host::config::node::node_step::slice_count": "rust/crates/host/src/config/node_step.rs",
         "rtdb_host::config::node::node_step::spill_limit": "rust/crates/host/src/config/node_step.rs",
         "rtdb_host::config::node::node_step::valid_budget": "rust/crates/host/src/config/node_step.rs",
+        "rtdb_host::config::setting_step::authentication_step": "rust/crates/host/src/config/setting_step.rs",
         "rtdb_host::config::setting_step::analytical_fault": "rust/crates/host/src/config/setting_step.rs",
         "rtdb_host::config::setting_step::cache_size": "rust/crates/host/src/config/setting_step.rs",
         "rtdb_host::config::setting_step::execution_share": "rust/crates/host/src/config/setting_step.rs",
@@ -57335,6 +57337,20 @@
         "rtdb_host::worker::worker_step::has_reader": "rust/crates/host/src/worker_step.rs"
       },
       "controls": {
+        "configured_authentication": {
+          "function": "rtdb_host::config::setting_step::authentication_step",
+          "file": "rust/crates/host/src/config/setting_step.rs",
+          "find": "        Some(policy) => policy,\n        None => disabled,",
+          "replace": "        Some(policy) => disabled,\n        None => disabled,",
+          "defect": "Discard explicitly configured authentication."
+        },
+        "named_tables_erase": {
+          "function": "rtdb_host::config::authentication::authentication_step::table_reader_step",
+          "file": "rust/crates/host/src/config/authentication_step.rs",
+          "find": "    read && !control && !erase\n}",
+          "replace": "    read && !control\n}",
+          "defect": "Allow a named-table reader to request erase authority."
+        },
         "a_cache_takes_everything": {
           "function": "rtdb_host::config::setting_step::execution_share",
           "file": "rust/crates/host/src/config/setting_step.rs",

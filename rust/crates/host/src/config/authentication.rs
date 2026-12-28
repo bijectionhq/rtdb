@@ -181,6 +181,11 @@ fn configured_roles(fields: &mut YamlFields, users: &BTreeMap<String, LocalAccou
     for edit in edits {
         edit_membership(edit, users, &roles, &mut members)?;
     }
+    merge_roles(&mut grants, &roles, members)?;
+    Ok(grants)
+}
+
+fn merge_roles(grants: &mut Grants, roles: &Grants, members: BTreeSet<(String, String)>) -> Result<()> {
     for (user, role) in members {
         let policy = grants.entry(user).or_default();
         let Some(role) = roles.get(&role) else { return Err(invalid("Unknown configured role")); };
@@ -191,7 +196,7 @@ fn configured_roles(fields: &mut YamlFields, users: &BTreeMap<String, LocalAccou
             policy.insert(database.clone(), grant.clone());
         }
     }
-    Ok(grants)
+    Ok(())
 }
 
 fn edit_membership(
@@ -229,14 +234,7 @@ fn decode_grant(value: Yaml) -> Result<PolicyGrant> {
     }
     grant.finish()?;
     if let Some(tables) = tables {
-        if !matches!(access, Access::Read) || control || erase {
-            return Err(invalid("Named tables require READ without control or erase"));
-        }
-        let tables = tables.into_iter().map(|value| match value {
-            Yaml::String(name) => TableName::try_from(name).map_err(invalid),
-            _ => Err(invalid("A table must be a qualified schema.name")),
-        }).collect::<Result<_>>()?;
-        return PolicyGrant::table_reader(tables);
+        return table_grant(access, control, erase, tables);
     }
     let given = stated_grant::give(Stated {
         access, all_labels: true, read_labels: false, write_labels: false, control, erase,
@@ -248,6 +246,17 @@ fn decode_grant(value: Yaml) -> Result<PolicyGrant> {
     ].into_iter().filter_map(|(held, right)| step::held_right(held, right)).collect();
     let policy = PolicyGrant::rights(rights);
     if control { policy.with_control() } else { Ok(policy) }
+}
+
+fn table_grant(access: Access, control: bool, erase: bool, tables: Vec<Yaml>) -> Result<PolicyGrant> {
+    if !step::table_reader_step(matches!(access, Access::Read), control, erase) {
+        return Err(invalid("Named tables require READ without control or erase"));
+    }
+    let tables = tables.into_iter().map(|value| match value {
+        Yaml::String(name) => TableName::try_from(name).map_err(invalid),
+        _ => Err(invalid("A table must be a qualified schema.name")),
+    }).collect::<Result<_>>()?;
+    PolicyGrant::table_reader(tables)
 }
 
 fn grant_access(name: &str) -> Result<Access> {
