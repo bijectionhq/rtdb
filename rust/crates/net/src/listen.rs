@@ -475,6 +475,24 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn patient_flushes_buffered_bytes_and_shuts_down_the_writer() {
+        let (writer, mut peer) = tokio::io::duplex(8);
+        let inner = tokio::io::join(tokio::io::empty(), tokio::io::BufWriter::new(writer));
+        let mut patient = Patient::new(
+            Box::new(inner), &AcceptConfig::default(), Arc::default(), rtdb_effects::system::monotonic(),
+        );
+        tokio::time::timeout(Duration::from_secs(5), async {
+            patient.write_u8(1).await.unwrap();
+            patient.flush().await.unwrap();
+            assert_eq!(peer.read_u8().await.unwrap(), 1);
+            patient.write_u8(2).await.unwrap();
+            patient.shutdown().await.unwrap();
+            assert_eq!(peer.read_u8().await.unwrap(), 2);
+            assert_eq!(peer.read(&mut [0]).await.unwrap(), 0);
+        }).await.unwrap();
+    }
+
+    #[tokio::test]
     async fn a_peer_that_sends_or_takes_nothing_gives_its_place_back() {
         let (kind, metrics) = ended_by(b"").await;
         assert_eq!((kind, metrics.silent(), metrics.unread()), (io::ErrorKind::TimedOut, 1, 0));

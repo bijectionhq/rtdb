@@ -540,6 +540,23 @@ mod tests {
     }
 
     #[test]
+    fn a_ready_deadline_preempts_a_ready_operation_on_the_same_poll() {
+        use std::{future::Future, pin::pin, task::{Context, Waker}};
+
+        let det = DeterministicEffects::new(Seed(53), FaultPlan::empty()).unwrap();
+        let clock = det.effects().monotonic().clone();
+        det.block_on(async move {
+            assert_eq!(crate::timeout(clock.as_ref(), WITHIN, async { 7 }).await, Some(7));
+            let (send, receive) = tokio::sync::oneshot::channel();
+            let mut timed = pin!(crate::timeout(clock.as_ref(), WITHIN, receive));
+            assert!(timed.as_mut().poll(&mut Context::from_waker(Waker::noop())).is_pending());
+            clock.sleep(WITHIN).await;
+            send.send(7).unwrap();
+            assert!(timed.await.is_none());
+        });
+    }
+
+    #[test]
     fn named_dial_charges_resolution_to_the_connection_deadline() {
         let delay = |operation: &str| StreamRule {
             process: None,

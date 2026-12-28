@@ -1419,11 +1419,11 @@
     },
     "rust/crates/net/src/lib.rs::poll": {
       "model": "NetAndGrpcConcurrency",
-      "test": "rust/crates/net/src/contract.rs::a_suspend_past_peer_expiry_closes_the_channel_with_neither_clock_past_it"
+      "test": "rust/crates/net/src/contract.rs::a_verified_channel_wakes_a_blocked_read_at_peer_expiry"
     },
     "rust/crates/net/src/lib.rs::poll_flush": {
       "model": "NetAndGrpcConcurrency",
-      "test": "rust/crates/net/src/contract.rs::short_transfers_preserve_bytes_across_repeated_writes_and_reads"
+      "test": "rust/crates/net/src/contract.rs::observing_wall_expiry_permanently_closes_peer_io_before_monotonic_expiry"
     },
     "rust/crates/net/src/lib.rs::poll_peer_expiry": {
       "model": "NetAndGrpcConcurrency",
@@ -1443,7 +1443,7 @@
     },
     "rust/crates/net/src/lib.rs::timeout": {
       "model": "NetAndGrpcConcurrency",
-      "test": "rust/crates/net/src/contract.rs::a_suspend_past_peer_expiry_closes_the_channel_with_neither_clock_past_it"
+      "test": "rust/crates/net/src/contract.rs::a_ready_deadline_preempts_a_ready_operation_on_the_same_poll"
     },
     "rust/crates/net/src/listen.rs::overdue": {
       "model": "NetAndGrpcConcurrency",
@@ -1451,7 +1451,7 @@
     },
     "rust/crates/net/src/listen.rs::poll_flush": {
       "model": "NetAndGrpcConcurrency",
-      "test": "rust/crates/net/src/listen.rs::a_peer_that_sends_or_takes_nothing_gives_its_place_back"
+      "test": "rust/crates/net/src/listen.rs::patient_flushes_buffered_bytes_and_shuts_down_the_writer"
     },
     "rust/crates/net/src/listen.rs::poll_read": {
       "model": "NetAndGrpcConcurrency",
@@ -1459,7 +1459,7 @@
     },
     "rust/crates/net/src/listen.rs::poll_shutdown": {
       "model": "NetAndGrpcConcurrency",
-      "test": "rust/crates/net/src/listen.rs::a_peer_that_sends_or_takes_nothing_gives_its_place_back"
+      "test": "rust/crates/net/src/listen.rs::patient_flushes_buffered_bytes_and_shuts_down_the_writer"
     },
     "rust/crates/net/src/listen.rs::poll_write": {
       "model": "NetAndGrpcConcurrency",
