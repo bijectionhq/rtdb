@@ -23,6 +23,7 @@
     "proof::physical_step::scan_replay": "rust/crates/plan/src/physical_step.rs",
     "proof::physical_step::is_whole_sort": "rust/crates/plan/src/physical_step.rs",
     "proof::physical_step::resolve_projection": "rust/crates/plan/src/physical_step.rs",
+    "proof::physical_step::trace_key_step": "rust/crates/plan/src/physical_step.rs",
     "proof::physical_step::order_slot": "rust/crates/plan/src/physical_step.rs",
     "proof::physical_step::numeric_kind": "rust/crates/plan/src/physical_step.rs",
     "proof::physical_step::correlated_mark": "rust/crates/plan/src/physical_step.rs",
@@ -366,6 +367,11 @@
       "defect": "Swap the red zone and the new stack size at the call site.",
       "mutate": [{"file":"verification/verus/w20_c05_steps/laws.rs","find":"let (reserve, segment) = physical_step::stack_growth();","replace":"let (segment, reserve) = physical_step::stack_growth();"}],
       "expect": [{"file":"verification/verus/w20_c05_steps/laws.rs","function":"a_new_segment_lies_outside_its_own_red_zone","category":"assertion failed"}]
+    },
+    "plan_loses_carried_window_key": {
+      "defect": "An extension drops an inherited sort key instead of preserving its column identity.",
+      "mutate": [{"file":"rust/crates/plan/src/physical_step.rs","find":"{ source(key) } else { Some(key) }","replace":"{ source(key) } else { None }"}],
+      "expect": [{"file":"rust/crates/plan/src/physical_step.rs","function":"trace_key_step","category":"postcondition not satisfied"}]
     },
     "plan_replays_computed_projection": {
       "defect": "A computed expression can run twice on a replay.",

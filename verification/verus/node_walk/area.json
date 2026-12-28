@@ -20,6 +20,7 @@
     "proof::projection_step::shape_step": "rust/crates/plan/src/physical/projection_step.rs",
     "proof::projection_step::operator_step": "rust/crates/plan/src/physical/projection_step.rs",
     "proof::projection_step::layout_step": "rust/crates/plan/src/physical/projection_step.rs",
+    "proof::projection_step::numeric_storage_step": "rust/crates/plan/src/physical/projection_step.rs",
     "proof::relation_node::probe_scan": "rust/crates/plan/src/relation/relation_node.rs",
     "proof::node_walk::nodes": "rust/crates/plan/src/node_walk.rs",
     "proof::node_walk::push_children": "rust/crates/plan/src/node_walk.rs",
@@ -60,6 +61,11 @@
       "defect": "An extension loses its inherited columns by becoming a projection.",
       "mutate": [{"file": "rust/crates/plan/src/physical/projection_step.rs", "find": "Some(Op::Extend { expressions })", "replace": "Some(Op::Project { expressions })"}],
       "expect": [{"file": "rust/crates/plan/src/physical/projection_step.rs", "function": "operator_step", "category": "postcondition not satisfied"}]
+    },
+    "physical_window_accepts_unsupported_numeric_storage": {
+      "defect": "A scalar without a supported window layout is read as a signed integer.",
+      "mutate": [{"file": "rust/crates/plan/src/physical/projection_step.rs", "find": "Some(Layout::Timestamp(..)) | None => Storage::Other,", "replace": "Some(Layout::Timestamp(..)) => Storage::Other,\n        None => Storage::Integer,"}],
+      "expect": [{"file": "rust/crates/plan/src/physical/projection_step.rs", "function": "numeric_storage_step", "category": "postcondition not satisfied"}]
     },
     "physical_window_key_truncates_i64": {
       "defect": "A 64-bit window key is assigned a 32-bit layout.",
