@@ -3,7 +3,8 @@
 \* read-progress waits, session placement & placed-write serialization, capture
 \* rounds, statement-time cancellation, and recorded-answer/basis selection for:
 \* rust/crates/database (attached.rs, attached/driver.rs, delivery/egress.rs,
-\*   feeds/feed.rs, lib.rs, read_progress.rs, replica.rs, serving.rs, view_cache.rs),
+\*   lib.rs, read_progress.rs, replica.rs, serving.rs, view_cache.rs),
+\* rust/crates/adapter-feeds (feeds/feed.rs),
 \* rust/crates/session (capture.rs, connection/attached_connection.rs,
 \*   connection/attached_session.rs, connection/placed_write.rs, scan_dispatch.rs,
 \*   serving/multi.rs, statement_time.rs, txn.rs),
@@ -74,6 +75,9 @@ PlaceSession(s) ==
   /\ placedCut' = [placedCut EXCEPT ![s] = replicaCut]
   /\ UNCHANGED <<replicaState, replicaCut, refreshActive, waitTarget, retries, timedOut>>
 
+\* For changes_with_storage, poll_attachment marks the applied position before reading a page.
+\* The case t = placedCut[s] + 1 represents waiting for an advance after an empty read.
+\* The replica may already have advanced between PlaceSession and WaitForCut.
 WaitForCut(s, t) ==
   /\ replicaState = "serving"
   /\ sessState[s] = "placed"
@@ -185,6 +189,13 @@ RetriesBounded ==
 \* Temporal safety & liveness properties.
 ReplicaCutMonotone ==
   [][replicaCut' >= replicaCut]_vars
+
+\* A cut wake captures the published position, including advances that coalesced during the wait.
+\* A timeout or close may end the wait instead.
+CutWakeUsesPublishedPosition ==
+  [][\A s \in Sessions :
+       (sessState[s] = "waiting_cut" /\ sessState'[s] = "executing") =>
+         (waitTarget[s] <= placedCut'[s] /\ placedCut'[s] = replicaCut)]_vars
 
 TimedOutSessionCloses ==
   \A s \in Sessions : timedOut[s] ~> (sessState[s] = "closed")
