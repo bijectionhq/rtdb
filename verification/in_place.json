@@ -28310,12 +28310,12 @@
           "replace": "Some(epoch) => !ordered || epoch > 1,",
           "defect": "Refuses an ordered scope of the first writer epoch."
         },
-        "a_successor_skips_epochs": {
+        "a_successor_reuses_the_last_retired_epoch": {
           "function": "rtdb_cell_registers::records::life_step::resume_holds_together",
           "file": "rust/crates/cell-registers/src/records/life_step.rs",
-          "find": "resume.successor_epoch - 2 == resume.cut_version",
-          "replace": "resume.successor_epoch - 2 >= resume.cut_version",
-          "defect": "Resumes under an epoch that does not follow from the cut."
+          "find": "retired_through < resume.successor_from\n}",
+          "replace": "retired_through <= resume.successor_from\n}",
+          "defect": "Allows the successor to start at the last retired epoch."
         },
         "the_first_commit_has_no_time": {
           "function": "rtdb_cell_registers::records::life_step::surviving_time",

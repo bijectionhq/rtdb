@@ -63,8 +63,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell-registers/src/records/life_step.rs",
-          "find": "        && resume.cut_position <= resume.verified_through\n        && frozen_epoch",
-          "replace": "        && frozen_epoch"
+          "find": "        && resume.cut_position <= resume.verified_through\n        && frozen_epoch <= retired_through && retired_through < resume.successor_from\n}",
+          "replace": "        && frozen_epoch <= retired_through && retired_through < resume.successor_from\n}"
         }
       ],
       "expect": [
