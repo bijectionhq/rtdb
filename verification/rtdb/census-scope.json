@@ -1643,10 +1643,6 @@
       "model": "IdentityAndMembershipConcurrency",
       "test": "rust/crates/auth/src/policy_cache/signer_watch.rs::a_register_read_past_the_deadline_cannot_publish_roots"
     },
-    "rust/crates/query/src/sections/read.rs::answer_at": {
-      "model": "DatabaseAndSessionConcurrency",
-      "test": "rust/crates/query/src/sections/read.rs::primary_replay_masks_the_committed_key_before_visibility_and_projects_after_filtering"
-    },
     "rust/crates/query/src/sections/read.rs::indexed_members": {
       "model": "DatabaseAndSessionConcurrency",
       "test": "rust/crates/query/src/sections/read.rs::typed_page_plan_captures_each_fusion_component_and_its_registry"

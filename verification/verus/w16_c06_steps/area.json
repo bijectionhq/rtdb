@@ -8,6 +8,7 @@
     "rust/crates/unit-store/src/lineage/fork_fence/gate.rs",
     "rust/crates/cell/src/lifecycle/seats/restore.rs",
     "rust/crates/query/src/sections/read/spatial_filter.rs",
+    "rust/crates/query/src/sections/read/answers.rs",
     "rust/crates/query/src/sections/read.rs"
   ],
   "flags": [
