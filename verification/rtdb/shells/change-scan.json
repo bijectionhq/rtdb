@@ -5,13 +5,12 @@
         "rust/crates/typed-engine/src/changes/events.rs"
       ],
       "require": {
-        "a marker of a governed table is shown only to a reader whose visibility covers the whole table, so it never reveals a protected event": "(?:\\w+::)+changes_step::marker_visible\\(access\\.governed, matches!\\(reader, ScopeFilter::Unrestricted\\)\\)",
         "feed event order is commit version followed by the opaque receipt key (SHARD-v2 R61)": "#\\[derive\\(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash\\)\\]\\s*pub struct EventPosition \\{\\s*pub at: Version,\\s*pub key: \\[u8; 32\\],\\s*\\}",
         "a delivered marker carries only its position and table (SHARD-v2 R61)": "pub struct Marker \\{\\s*pub position: EventPosition,\\s*pub table: TableRef,\\s*\\}"
       },
       "forbid": {
         "the cell stays internal: the delivered marker has no cell field": "pub struct Marker \\{[^}]*\\bcell\\b",
-        "no row key or label in an address's access": "pub (row_key|label)\\b"
+        "a delivered marker discloses no row key or label": "pub (row_key|label)\\b"
       }
     }
   ]

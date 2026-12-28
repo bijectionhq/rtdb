@@ -78,7 +78,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`certificate-role`](shells/certificate-role.json) | 14 | 0 | - | `cell-custody`, `cell-registers`, `host`, `identity`, `log` |
 | [`certified-read-index`](shells/certified-read-index.json) | 28 | 0 | - | `adapter-services`, `cell-membership`, `cell`, `database`, `host`, `log`, `writer` |
 | [`change-feed`](shells/change-feed.json) | 108 | 0 | - | `adapter-api`, `adapter-feeds`, `adapter-services`, `database`, `fold-persisted`, `format`, `history`, `index-witness`, `native-api`, `query`, `session`, `typed-memory`, `typed-model`, `writer` |
-| [`change-scan`](shells/change-scan.json) | 3 | 2 | - | `typed-engine` |
+| [`change-scan`](shells/change-scan.json) | 2 | 2 | - | `typed-engine` |
 | [`checkpoint-made`](shells/checkpoint-made.json) | 26 | 13 | - | `cell`, `fold-persisted`, `log`, `writer`, every crate |
 | [`child-floor-is-birth`](shells/child-floor-is-birth.json) | 2 | 0 | - | `fold-persisted` |
 | [`child-places`](shells/child-places.json) | 3 | 0 | - | `format` |

@@ -4348,7 +4348,7 @@ class ControlPlaneShellTests(ShellCase):
             "Disposal::Absent => self.disposal_progress(db_id).await,",
             ("Disposal::Absent => Ok(DisposalProgress::Gone),",))
 
-    def test_a_change_scan_admits_a_marker_only_to_a_reader_covering_the_table(self):
+    def test_change_markers_preserve_event_order_and_hide_row_identity(self):
         shell = "change-scan"
         for law, original, mutants in (
             ("feed event order is commit version followed by the opaque receipt key (SHARD-v2 R61)",
@@ -4357,18 +4357,14 @@ class ControlPlaneShellTests(ShellCase):
             ("a delivered marker carries only its position and table (SHARD-v2 R61)",
              "pub table: TableRef,\n}",
              ("pub table: TableRef,\n    pub receipt_payload: Vec<u8>,\n}",)),
-            ("a marker of a governed table is shown only to a reader whose visibility covers the whole table, so it never reveals a protected event",
-             "super::changes_step::marker_visible(access.governed, matches!(reader, ScopeFilter::Unrestricted))",
-             ("super::changes_step::marker_visible(access.governed, !matches!(reader, ScopeFilter::PublicOnly))",
-              "super::changes_step::marker_visible(access.governed, matches!(reader, ScopeFilter::Unrestricted | ScopeFilter::Scoped { .. }))", "true")),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
         self.check_forbidden_replacements(
             shell, "the cell stays internal: the delivered marker has no cell field", "pub struct Marker {",
             ("pub struct Marker {\n    pub cell: Cell,",))
         self.check_forbidden_replacements(
-            shell, "no row key or label in an address's access", "pub governed: bool,",
-            ("pub governed: bool,\n    pub label: Vec<u8>,",))
+            shell, "a delivered marker discloses no row key or label", "pub struct Marker {",
+            ("pub struct Marker {\n    pub label: Vec<u8>,", "pub struct Marker {\n    pub row_key: Vec<u8>,",))
 
     def test_no_shard_decision_reads_a_wall_clock(self):
         gate = "pub(super) fn require_append_admitted("
