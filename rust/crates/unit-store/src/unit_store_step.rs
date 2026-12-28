@@ -151,6 +151,14 @@ pub fn use_tiered_view(has_tiers: bool, fresh: bool) -> bool {
     has_tiers && !fresh
 }
 
+/// Each reservation retains just the requested bytes. A coalesced window funds its scratch separately.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out.0 == length, out.1 == 0,
+))]
+pub(crate) fn read_allocation(length: usize) -> (usize, usize) {
+    (length, 0)
+}
+
 /// Whether a byte range `[start, end)` lies within an object of length `length`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (start <= end && end <= length),

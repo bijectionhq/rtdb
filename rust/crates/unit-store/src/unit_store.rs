@@ -43,7 +43,7 @@ use crate::unit_store_step::{
     ListDispatch, PeerCopyOutcome, PutSpace, PutSpaceAction, ReadVerifyKind, ReadVerifyOutcome,
     RecoveryRecordOutcome, RecoveryShipGate, SealerPrecheck, chunk_open_continues,
     list_appends_manifest, list_dispatch, page_executor, peer_copy_outcome, put_occupied_admitted,
-    put_space_action, recovery_record_outcome, recovery_ship_gate, scan_range_valid,
+    put_space_action, read_allocation, recovery_record_outcome, recovery_ship_gate, scan_range_valid,
     scan_ranges_contiguous, scan_window_complete, scan_window_eligible, sealer_needs_claim_tag,
     sealer_precheck, unit_length_matches_header, use_tiered_view, valid_byte_range,
     valid_register_slice, verify_read_outcome, view_needs_header_check,
@@ -1627,7 +1627,8 @@ impl UnitStore {
 
     /// How much storage the pool must admit before reading the object body.
     pub fn whole_object_allocation(&self, _key: &ObjectKey, length: usize) -> Result<ObjectReadAllocation> {
-        Ok(ObjectReadAllocation { retained_bytes: length, scratch_bytes: 0 })
+        let (retained_bytes, scratch_bytes) = read_allocation(length);
+        Ok(ObjectReadAllocation { retained_bytes, scratch_bytes })
     }
 
     /// How much storage an exact whole-object read must admit before reading the body.
@@ -1640,9 +1641,9 @@ impl UnitStore {
         self.get_reserved_range(key, 0..reservation.length() as u64, reservation).await
     }
 
-    /// Charges any expanded storage window needed for a scan's requested plaintext bytes.
-    pub fn scan_range_allocation(&self, _key: &ObjectKey, length: usize) -> Result<ObjectReadAllocation> {
-        Ok(ObjectReadAllocation { retained_bytes: length, scratch_bytes: 0 })
+    /// Reserves the requested plaintext bytes. A shared scan window has its own scratch reservation.
+    pub fn scan_range_allocation(&self, key: &ObjectKey, length: usize) -> Result<ObjectReadAllocation> {
+        self.whole_object_allocation(key, length)
     }
 
     /// Reads part of an object without filling a whole-object disk cache on a miss.
@@ -1653,7 +1654,7 @@ impl UnitStore {
     async fn get_reserved_scan_range_with_length(
         &self, key: &ObjectKey, length: u64, range: Range<u64>, reservation: ReadReservation,
     ) -> Result<(RetainedBytes, Option<RangeLease>)> {
-        if range.start > range.end || range.end > length {
+        if !valid_byte_range(range.start, range.end, length) {
             return Err(Error::InvalidRange { key: key.to_string(), start: range.start, end: range.end, length });
         }
         reservation.check_range(&range)?;
@@ -3010,6 +3011,18 @@ mod tests {
             }
         };
         assert!(matches!(refused, Error::CorruptUnit { .. }), "{refused}");
+    }
+
+    #[tokio::test]
+    async fn whole_exact_and_scan_reads_charge_only_the_bytes_they_retain() {
+        let (_, store, _) = store().await;
+        let key = ObjectKey::new("~objects/t/0").unwrap();
+        for length in [0, 1, usize::MAX] {
+            let expected = ObjectReadAllocation { retained_bytes: length, scratch_bytes: 0 };
+            assert_eq!(store.whole_object_allocation(&key, length).unwrap(), expected);
+            assert_eq!(store.exact_object_allocation(&key, length).unwrap(), expected);
+            assert_eq!(store.scan_range_allocation(&key, length).unwrap(), expected);
+        }
     }
 
     #[tokio::test]

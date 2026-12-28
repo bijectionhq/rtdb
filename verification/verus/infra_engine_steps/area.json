@@ -23,6 +23,7 @@
     "proof::unit_store_step::valid_byte_range": "rust/crates/unit-store/src/unit_store_step.rs",
     "proof::unit_store_step::view_needs_header_check": "rust/crates/unit-store/src/unit_store_step.rs",
     "proof::unit_store_step::page_executor": "rust/crates/unit-store/src/unit_store_step.rs",
+    "proof::unit_store_step::read_allocation": "rust/crates/unit-store/src/unit_store_step.rs",
     "proof::unit_store_step::peer_copy_outcome": "rust/crates/unit-store/src/unit_store_step.rs",
     "proof::unit_store_step::put_space_action": "rust/crates/unit-store/src/unit_store_step.rs",
     "proof::unit_store_step::put_occupied_admitted": "rust/crates/unit-store/src/unit_store_step.rs",
@@ -337,6 +338,40 @@
         {
           "file": "rust/crates/unit-store/src/unit_store_step.rs",
           "function": "scan_range_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "read_allocation_drops_retained_bytes": {
+      "defect": "The reservation drops the charge for the returned bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/unit_store_step.rs",
+          "find": "    (length, 0)\n}",
+          "replace": "    (0, 0)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/unit_store_step.rs",
+          "function": "read_allocation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "read_allocation_funds_scratch_twice": {
+      "defect": "The per-range charge funds scratch in addition to the scan window reservation.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/unit_store_step.rs",
+          "find": "    (length, 0)\n}",
+          "replace": "    (length, length)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/unit_store_step.rs",
+          "function": "read_allocation",
           "category": "postcondition not satisfied"
         }
       ]

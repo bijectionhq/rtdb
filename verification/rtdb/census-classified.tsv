@@ -38814,7 +38814,7 @@ rust/crates/unit-store/src/unit_store.rs	from_copy	shell	delegates pure storage 
 rust/crates/unit-store/src/unit_store.rs	get_reserved_object	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	get_reserved_range	shell	reads one range; check_range and finish of the reservation decide; open callees: check_range (blob/src/read_reservation.rs), read_object (this file)
 rust/crates/unit-store/src/unit_store.rs	get_reserved_scan_range	shell	passes the call to get_reserved_range
-rust/crates/unit-store/src/unit_store.rs	get_reserved_scan_range_with_length	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	get_reserved_scan_range_with_length	shell	checks the request with valid_byte_range and the reservation before opening the leased bytes
 rust/crates/unit-store/src/unit_store.rs	get_reserved_scan_ranges	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	get_tagged	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	head	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
