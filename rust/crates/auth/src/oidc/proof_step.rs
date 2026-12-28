@@ -75,6 +75,38 @@ fn is_text(text: Option<&[u8]>, wanted: &[u8]) -> bool {
     }
 }
 
+/// An exchange must supply a positive lifetime. The caller checks that the deadline fits its clock.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is None <==> seconds is None || seconds == Some(0),
+        out matches Some(n) ==> n > 0 && seconds == Some(n),
+))]
+pub fn lifetime(seconds: Option<u64>) -> Option<u64> {
+    match seconds {
+        Some(0) | None => None,
+        Some(n) => Some(n),
+    }
+}
+
+/// A returned refresh secret supersedes the old one. Omission preserves whatever the grant retained.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if returned is Some { returned } else { retained },
+))]
+pub fn refresh_secret<T>(returned: Option<T>, retained: Option<T>) -> Option<T> {
+    match returned {
+        Some(secret) => Some(secret),
+        None => retained,
+    }
+}
+
+/// Only a proof for the original subject can replace the token of a live login.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if verified@ == subject@ { Some(candidate) } else { None },
+))]
+pub fn renewed<T>(verified: &[u8], subject: &[u8], candidate: T) -> Option<T> {
+    if is_text(Some(verified), subject) { Some(candidate) } else { None }
+}
+
 /// A non-text member invalidates the entire audience, even after a match.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
@@ -97,10 +129,13 @@ pub fn vouched(answered: bool, active: bool, said: Said<'_>, asked: Asked<'_>) -
 
 /// Whether the signed claims of a token say the same of it as the provider's answer, and state when it was issued and ends.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (dated && is_ours(said, asked) && states(said.subject, subject@)),
+    ensures out == (times.issued is Some && times.expires is Some
+        && is_ours(said, asked) && states(said.subject, subject@)),
 ))]
-pub fn claims_agree(dated: bool, said: Said<'_>, asked: Asked<'_>, subject: &[u8]) -> bool {
-    dated && is_text(said.issuer, asked.issuer) && is_text(said.client, asked.client) && said.for_us && is_text(said.subject, subject)
+pub fn claims_agree(times: Times, said: Said<'_>, asked: Asked<'_>, subject: &[u8]) -> bool {
+    times.issued.is_some() && times.expires.is_some()
+        && is_text(said.issuer, asked.issuer) && is_text(said.client, asked.client)
+        && said.for_us && is_text(said.subject, subject)
 }
 
 /// Whether the provider's answer about the user is about this subject and for this audience.
@@ -162,6 +197,28 @@ pub fn time_left(now: i64, times: Times, most: u64) -> Left {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_dated_proof_for_the_original_subject_can_renew() {
+        let asked = Asked { issuer: b"issuer", client: b"client" };
+        let said = Said { issuer: Some(asked.issuer), client: Some(asked.client), subject: Some(b"alice"), for_us: true };
+        let times = Times { not_before: None, issued: Some(1), expires: Some(2) };
+        assert!(claims_agree(times, said, asked, b"alice"));
+        assert!(!claims_agree(Times { issued: None, ..times }, said, asked, b"alice"));
+        assert!(!claims_agree(Times { expires: None, ..times }, said, asked, b"alice"));
+        assert_eq!(renewed(b"alice", b"alice", 42), Some(42));
+        assert_eq!(renewed(b"alice2", b"alice", 42), None);
+    }
+
+    #[test]
+    fn exchange_requires_lifetime_and_prefers_rotated_secrets() {
+        assert_eq!(lifetime(None), None);
+        assert_eq!(lifetime(Some(0)), None);
+        assert_eq!(lifetime(Some(1)), Some(1));
+        assert_eq!(refresh_secret(Some(2), Some(1)), Some(2));
+        assert_eq!(refresh_secret(None, Some(1)), Some(1));
+        assert_eq!(refresh_secret::<u8>(None, None), None);
+    }
 
     fn left(not_before: Option<i64>, issued: Option<i64>, expires: Option<i64>) -> Option<u64> {
         match time_left(100, Times { not_before, issued, expires }, 50) {

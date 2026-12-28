@@ -168,7 +168,9 @@ impl Token {
     fn parse(body: &Value, started_at: HeldSince, old_refresh: Option<&Secret>, memory: &Arc<MemoryBudget>) -> Result<Self> {
         let expires_at = expires_at(body, started_at.tick())?;
         let access = string(body, "access_token")?;
-        let refresh = body.get("refresh_token").and_then(Value::as_str).or_else(|| old_refresh.map(Secret::expose));
+        let refresh = proof_step::refresh_secret(
+            body.get("refresh_token").and_then(Value::as_str), old_refresh.map(Secret::expose),
+        );
         let bytes = oidc_step::token_memory_bytes(
             access.len(),
             refresh.map_or(0, str::len),
@@ -279,10 +281,8 @@ impl Credentials {
         }
         let verified = self.provider.prove(&mut next, self.provider.client_for(&self.grant))
             .await.map_err(|error| unrefreshed(error, None))?;
-        if verified.as_str() != subject {
-            return Err(refresh_failed(None));
-        }
-        *token = next;
+        *token = proof_step::renewed(verified.as_str().as_bytes(), subject.as_bytes(), next)
+            .ok_or_else(|| refresh_failed(None))?;
         Ok(())
     }
 }
@@ -475,13 +475,13 @@ impl Provider {
         let subject = OidcSub::new(string(status, "sub")?)?;
         let wall = self.wall.now();
         let proof_limit = token.started_at.tick().saturating_add(self.max_proof_age);
-        token.expires_at = token.expires_at.min(self.proof_deadline(status, now, wall, proof_limit)?);
+        token.expires_at = token.expires_at.min(self.proof_deadline(Self::token_times(status)?, now, wall, proof_limit)?);
         if let Some(claims) = jwt_claims {
-            let dated = token_time(&claims, "iat")?.is_some() && token_time(&claims, "exp")?.is_some();
-            if !proof_step::claims_agree(dated, self.said(&claims), asked, subject.as_str().as_bytes()) {
+            let times = Self::token_times(&claims)?;
+            if !proof_step::claims_agree(times, self.said(&claims), asked, subject.as_str().as_bytes()) {
                 return Err(proof_refused());
             }
-            token.expires_at = token.expires_at.min(self.proof_deadline(&claims, now, wall, proof_limit)?);
+            token.expires_at = token.expires_at.min(self.proof_deadline(times, now, wall, proof_limit)?);
         }
         self.require_live(token)?;
         self.verify_userinfo(token, &subject).await?;
@@ -504,9 +504,12 @@ impl Provider {
         proof_step::Said { issuer: part("iss"), client: part("client_id"), subject: part("sub"), for_us: self.audience_matches(body) }
     }
 
-    fn proof_deadline(&self, claims: &Value, now: Tick, wall: WallTime, proof_limit: Tick) -> Result<Tick> {
+    fn token_times(claims: &Value) -> Result<proof_step::Times> {
         let time = |name| Ok::<_, Anomaly>(token_time(claims, name)?.map(WallTime::as_micros));
-        let times = proof_step::Times { not_before: time("nbf")?, issued: time("iat")?, expires: time("exp")? };
+        Ok(proof_step::Times { not_before: time("nbf")?, issued: time("iat")?, expires: time("exp")? })
+    }
+
+    fn proof_deadline(&self, times: proof_step::Times, now: Tick, wall: WallTime, proof_limit: Tick) -> Result<Tick> {
         let most = u64::try_from(self.max_proof_age.as_micros()).map_err(|_| proof_refused())?;
         match proof_step::time_left(wall.as_micros(), times, most) {
             Left::Refused => Err(proof_refused()),
@@ -739,7 +742,7 @@ fn string<'a>(body: &'a Value, field: &str) -> Result<&'a str> {
 }
 
 fn expires_at(body: &Value, started_at: Tick) -> Result<Tick> {
-    let seconds = body.get("expires_in").and_then(Value::as_u64).filter(|seconds| *seconds > 0)
+    let seconds = proof_step::lifetime(body.get("expires_in").and_then(Value::as_u64))
         .ok_or_else(|| invalid("OIDC response requires a positive expires_in"))?;
     started_at.checked_add(Duration::from_secs(seconds))
         .ok_or_else(|| invalid("OIDC expiry overflows"))

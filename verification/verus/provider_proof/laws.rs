@@ -7,19 +7,19 @@ use crate::proof_step::{Asked, Left, Said, Times, claims_agree, time_left, user_
 verus! {
 
 /// A token that another client asked for proves nobody here.
-pub fn a_token_of_another_client_proves_nobody(said: Said, asked: Asked, subject: &[u8])
+pub fn a_token_of_another_client_proves_nobody(said: Said, asked: Asked, subject: &[u8], times: Times)
     requires said.client matches Some(client) ==> client@ != asked.client@,
 {
     let status = vouched(true, true, said, asked);
-    let claims = claims_agree(true, said, asked, subject);
+    let claims = claims_agree(times, said, asked, subject);
     assert(!status && !claims);
 }
 
 /// An answer that names no subject agrees with none.
-pub fn no_subject_agrees_with_none(said: Said, asked: Asked, subject: &[u8])
+pub fn no_subject_agrees_with_none(said: Said, asked: Asked, subject: &[u8], times: Times)
     requires said.subject is None,
 {
-    let claims = claims_agree(true, said, asked, subject);
+    let claims = claims_agree(times, said, asked, subject);
     let user = user_agrees(true, said, subject);
     assert(!claims && !user);
 }

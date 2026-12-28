@@ -11,6 +11,9 @@
   "required_functions": {
     "proof::proof_step::is_text": "rust/crates/auth/src/oidc/proof_step.rs",
     "proof::proof_step::vouched": "rust/crates/auth/src/oidc/proof_step.rs",
+    "proof::proof_step::lifetime": "rust/crates/auth/src/oidc/proof_step.rs",
+    "proof::proof_step::refresh_secret": "rust/crates/auth/src/oidc/proof_step.rs",
+    "proof::proof_step::renewed": "rust/crates/auth/src/oidc/proof_step.rs",
     "proof::proof_step::audience_member": "rust/crates/auth/src/oidc/proof_step.rs",
     "proof::proof_step::claims_agree": "rust/crates/auth/src/oidc/proof_step.rs",
     "proof::proof_step::user_agrees": "rust/crates/auth/src/oidc/proof_step.rs",
@@ -171,6 +174,57 @@
         {
           "file": "rust/crates/auth/src/oidc/proof_step.rs",
           "function": "time_left",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "oidc_zero_lifetime": {
+      "defect": "Accept a zero second lifetime.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/oidc/proof_step.rs",
+          "find": "Some(0) | None => None,",
+          "replace": "None => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/oidc/proof_step.rs",
+          "function": "lifetime",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "oidc_discard_rotation": {
+      "defect": "Keep the superseded refresh secret after rotation.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/oidc/proof_step.rs",
+          "find": "Some(secret) => Some(secret),",
+          "replace": "Some(_) => retained,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/oidc/proof_step.rs",
+          "function": "refresh_secret",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "oidc_renew_another_account": {
+      "defect": "Replace the login token after a change of subject.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/oidc/proof_step.rs",
+          "find": "if is_text(Some(verified), subject) { Some(candidate) } else { None }",
+          "replace": "Some(candidate)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/oidc/proof_step.rs",
+          "function": "renewed",
           "category": "postcondition not satisfied"
         }
       ]

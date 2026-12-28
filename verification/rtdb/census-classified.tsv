@@ -2993,21 +2993,21 @@ rust/crates/auth/src/oidc.rs	discovery_url	shell	Admits and parses the issuer UR
 rust/crates/auth/src/oidc.rs	egress	shell	Projects the issuer host and additional configured hosts into EgressPolicy::exact_hosts with the configured private-address setting.
 rust/crates/auth/src/oidc.rs	exchange	shell	Executes the HTTP request, maps issuer_status_unavailable to HTTP and passes other responses to JsonResponse::read.
 rust/crates/auth/src/oidc.rs	expired	shell	Asks HeldSince::until whether any lifetime remains on the original exchange clock.
-rust/crates/auth/src/oidc.rs	expires_at	shell	Decodes positive expires_in seconds and uses checked_add on the request start to reject an unrepresentable deadline.
+rust/crates/auth/src/oidc.rs	expires_at	shell	Decodes expires_in through lifetime and adds the duration to the request start with checked_add.
 rust/crates/auth/src/oidc.rs	fields	shell	Collects supplied name and secret pairs into the ordered form map.
 rust/crates/auth/src/oidc.rs	form_component	shell	Uses the URL form serializer to encode one component of the introspection credentials.
 rust/crates/auth/src/oidc.rs	invalid	shell	Wraps a provider response diagnostic in INVALID_RESPONSE.
 rust/crates/auth/src/oidc.rs	json_bytes	shell	Walks the parsed JSON tree, counting retained string and array capacities, map entries and child values for the response reservation.
 rust/crates/auth/src/oidc.rs	jwt_claims	shell	Uses read_header to distinguish opaque tokens, fetches the configured key set for signed tokens and delegates signature validation to verified_claims.
 rust/crates/auth/src/oidc.rs	open	shell	Validates configuration, binds the issuer exchange and stores the discovered endpoints and accepted clients, defaulting an empty client set to the configured client.
-rust/crates/auth/src/oidc.rs	parse	shell	Computes expiry from the request start, retains the previous refresh secret on omission and reserves token_memory_bytes from the memory budget.
+rust/crates/auth/src/oidc.rs	parse	shell	Reads token fields, applies expires_at and refresh_secret and reserves token_memory_bytes before storing the secrets.
 rust/crates/auth/src/oidc.rs	post_form	shell	Reserves form_encoded_capacity over form_capacity_step, serializes the fields and transfers the reservation with the request body.
-rust/crates/auth/src/oidc.rs	proof_deadline	shell	Converts wall-clock claims to microseconds and applies time_left to the monotonic deadline capped by the proof limit.
+rust/crates/auth/src/oidc.rs	proof_deadline	shell	Applies time_left to the decoded times and caps the monotonic deadline at the proof limit.
 rust/crates/auth/src/oidc.rs	proof_refused	shell	Constructs the FAILED refusal for a token the provider did not prove.
 rust/crates/auth/src/oidc.rs	prove	shell	Collects issuer status, signed claims and UserInfo, applying vouched, claims_agree and proof_deadline before returning the proved subject.
 rust/crates/auth/src/oidc.rs	read	shell	Checks response_within_limit before parsing JSON and reserving the retained size from json_bytes.
 rust/crates/auth/src/oidc.rs	refresh_failed	shell	Constructs REFRESH_FAILED with the issuer status when available.
-rust/crates/auth/src/oidc.rs	renew	shell	Exchanges the retained grant, rejects repeated access text and replaces the token only after prove returns the original subject.
+rust/crates/auth/src/oidc.rs	renew	shell	Exchanges the retained grant, rejects repeated access text and installs the candidate returned by renewed after provider proof.
 rust/crates/auth/src/oidc.rs	require_live	shell	Maps Token::expired on the injected clock to a FAILED refusal.
 rust/crates/auth/src/oidc.rs	revalidate	shell	Serializes renewals under the proof lock, shares failures through cached_failure_blocks and schedules retries using retry_backoff_secs.
 rust/crates/auth/src/oidc.rs	said	shell	Projects optional issuer, client and subject text and the audience_matches result into proof_step::Said.
@@ -3015,6 +3015,7 @@ rust/crates/auth/src/oidc.rs	step_device_response	shell	Dispatches device_step_a
 rust/crates/auth/src/oidc.rs	string	shell	Extracts required nonempty JSON text or reports an invalid response naming the field.
 rust/crates/auth/src/oidc.rs	token	shell	Merges request fields into the base form and records HeldSince before posting to the token endpoint.
 rust/crates/auth/src/oidc.rs	token_time	shell	Projects optional integer timestamps through token_time_secs_valid and WallTime::from_secs.
+rust/crates/auth/src/oidc.rs	token_times	shell	Reads nbf, iat and exp through token_time and projects the optional wall times to microseconds.
 rust/crates/auth/src/oidc.rs	unrefreshed	shell	Preserves errors whose category leaves the credential unjudged and maps a definite failure to refresh_failed.
 rust/crates/auth/src/oidc.rs	userinfo	shell	Carries the access token to the admitted UserInfo endpoint and calls require_live before and after the exchange.
 rust/crates/auth/src/oidc.rs	validate_open_config	shell	Passes credential emptiness and the exact proof lifetime in nanoseconds to config_bounds_valid and maps refusal to OIDC_CONFIGURATION.

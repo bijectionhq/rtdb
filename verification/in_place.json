@@ -7577,6 +7577,9 @@
         "rtdb_auth::oidc::oidc_step::retry_backoff_secs": "rust/crates/auth/src/oidc/oidc_step.rs",
         "rtdb_auth::oidc::oidc_step::token_memory_bytes": "rust/crates/auth/src/oidc/oidc_step.rs",
         "rtdb_auth::oidc::oidc_step::token_time_secs_valid": "rust/crates/auth/src/oidc/oidc_step.rs",
+        "rtdb_auth::oidc::proof_step::lifetime": "rust/crates/auth/src/oidc/proof_step.rs",
+        "rtdb_auth::oidc::proof_step::refresh_secret": "rust/crates/auth/src/oidc/proof_step.rs",
+        "rtdb_auth::oidc::proof_step::renewed": "rust/crates/auth/src/oidc/proof_step.rs",
         "rtdb_auth::oidc::proof_step::audience_member": "rust/crates/auth/src/oidc/proof_step.rs",
         "rtdb_auth::oidc::proof_step::claims_agree": "rust/crates/auth/src/oidc/proof_step.rs",
         "rtdb_auth::oidc::proof_step::is_text": "rust/crates/auth/src/oidc/proof_step.rs",
@@ -7623,6 +7626,76 @@
         "rtdb_auth::token::token_step::within_limit": "rust/crates/auth/src/token/token_step.rs"
       },
       "controls": {
+        "oidc_zero_lifetime": {
+          "function": "rtdb_auth::oidc::proof_step::lifetime",
+          "file": "rust/crates/auth/src/oidc/proof_step.rs",
+          "find": "Some(0) | None => None,",
+          "replace": "None => None,",
+          "defect": "Accept a zero second lifetime."
+        },
+        "oidc_discard_rotation": {
+          "function": "rtdb_auth::oidc::proof_step::refresh_secret",
+          "file": "rust/crates/auth/src/oidc/proof_step.rs",
+          "find": "Some(secret) => Some(secret),",
+          "replace": "Some(_) => retained,",
+          "defect": "Keep the superseded refresh secret after rotation."
+        },
+        "oidc_renew_another_account": {
+          "function": "rtdb_auth::oidc::proof_step::renewed",
+          "file": "rust/crates/auth/src/oidc/proof_step.rs",
+          "find": "if is_text(Some(verified), subject) { Some(candidate) } else { None }",
+          "replace": "Some(candidate)",
+          "defect": "Replace the login token after a change of subject."
+        },
+        "oidc_missing_issued": {
+          "function": "rtdb_auth::oidc::proof_step::claims_agree",
+          "file": "rust/crates/auth/src/oidc/proof_step.rs",
+          "find": "times.issued.is_some() && times.expires.is_some()",
+          "replace": "times.expires.is_some()",
+          "defect": "Accept signed claims without an issuance time."
+        },
+        "oidc_missing_expiry": {
+          "function": "rtdb_auth::oidc::proof_step::claims_agree",
+          "file": "rust/crates/auth/src/oidc/proof_step.rs",
+          "find": "times.issued.is_some() && times.expires.is_some()",
+          "replace": "times.issued.is_some()",
+          "defect": "Accept signed claims without an expiry."
+        },
+        "oidc_absent_text": {
+          "function": "rtdb_auth::oidc::proof_step::is_text",
+          "file": "rust/crates/auth/src/oidc/proof_step.rs",
+          "find": "Ordering::Equal),\n        None => false,",
+          "replace": "Ordering::Equal),\n        None => true,",
+          "defect": "Treat an absent field as a match."
+        },
+        "oidc_ignore_client": {
+          "function": "rtdb_auth::oidc::proof_step::vouched",
+          "file": "rust/crates/auth/src/oidc/proof_step.rs",
+          "find": "answered && active && is_text(said.issuer, asked.issuer) && is_text(said.client, asked.client) && said.for_us",
+          "replace": "answered && active && is_text(said.issuer, asked.issuer) && said.for_us",
+          "defect": "Accept issuer status for another client."
+        },
+        "oidc_ignore_subject": {
+          "function": "rtdb_auth::oidc::proof_step::user_agrees",
+          "file": "rust/crates/auth/src/oidc/proof_step.rs",
+          "find": "answered && said.for_us && is_text(said.subject, subject)",
+          "replace": "answered && said.for_us",
+          "defect": "Accept UserInfo about another subject."
+        },
+        "oidc_time_until": {
+          "function": "rtdb_auth::oidc::proof_step::time_until",
+          "file": "rust/crates/auth/src/oidc/proof_step.rs",
+          "find": "(end as i128 - now as i128) as u64",
+          "replace": "(end as i128 - now as i128 - 1) as u64",
+          "defect": "Shorten every remaining lifetime by one microsecond."
+        },
+        "oidc_future_issue": {
+          "function": "rtdb_auth::oidc::proof_step::time_left",
+          "file": "rust/crates/auth/src/oidc/proof_step.rs",
+          "find": "if issued > now {",
+          "replace": "if issued < now {",
+          "defect": "Refuse past issue times and accept future issue times."
+        },
         "auth_decimal_hundreds": {
           "function": "rtdb_auth::auth_step::parse_cidr_prefix",
           "file": "rust/crates/auth/src/auth_step.rs",
