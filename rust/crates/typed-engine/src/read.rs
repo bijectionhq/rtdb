@@ -590,7 +590,7 @@ pub(crate) async fn resolve_key_in<S: SectionSource>(
 ) -> Result<(BTreeSet<Vec<u8>>, Vec<MembershipRange>)> {
     let mut members = BTreeSet::new();
     for place in predicate.exact_destinations() {
-        budget.charge((place.len() + std::mem::size_of::<Vec<u8>>()) as u64)?;
+        budget.charge(select_step::together(place.len(), std::mem::size_of::<Vec<u8>>()) as u64)?;
         members.insert(place.clone());
     }
     let mut dependencies = Vec::new();
@@ -598,8 +598,10 @@ pub(crate) async fn resolve_key_in<S: SectionSource>(
         let defined = definitions.get(&membership.registry.table).ok_or_else(|| unknown_table(&membership.registry.table))?;
         let mut observed = registry.is_some().then(Sha256::new);
         let (places, dependency) = indexed_members(source, defined, membership, family, scope, cut, budget, observed.as_mut()).await?;
-        budget.charge((dependency.place.len() + dependency.family.len() + dependency.range.0.len()
-            + dependency.range.1.len() + std::mem::size_of::<MembershipRange>()) as u64)?;
+        budget.charge(select_step::membership_bytes(
+            std::mem::size_of::<MembershipRange>(), dependency.place.len(), dependency.family.len(),
+            dependency.range.0.len(), dependency.range.1.len(),
+        ) as u64)?;
         if let (Some(registry), Some(observed)) = (&mut registry, observed) {
             registry.update(dependency.section.generation.to_le_bytes());
             registry.update(dependency.section.identity);
@@ -774,8 +776,11 @@ fn take_projection(projected: &mut ProjectedKeys, membership: &MembershipRange) 
     use std::ops::Bound::{Excluded, Included};
     let mut members = BTreeSet::new();
     let (lo, hi) = &membership.range;
-    if lo < hi {
-        let selected = projected.extract_if((Included(lo), Excluded(hi)), |_, member| member.starts_with(&membership.family));
+    let bounds = rtdb_value::key_bounds::KeyBounds { low: lo, high: Some(hi) };
+    if bounds.is_proper() {
+        let selected = projected.extract_if((Included(lo), Excluded(hi)), |_, member| {
+            rtdb_typed_model::filter::byte_match::bytes_begin(member, &membership.family)
+        });
         members.extend(selected.map(|(_, member)| member));
     }
     members
@@ -4903,6 +4908,34 @@ fn row_answer_bounded<'r, R: Clone + 'r>(
 mod point_keys_tests {
     use super::*;
     use rtdb_typed_model::{filter::{Column, Compare}, query::Projection, read::AdapterOrigin};
+
+    #[test]
+    fn replay_drains_only_matching_prefixes_inside_each_half_open_interval() {
+        let mut projected = ProjectedKeys::from([
+            (vec![1], vec![0, 255]), (vec![2], vec![0, 1]), (vec![3], vec![0, 255]), (vec![4], vec![0, 255, 1]),
+        ]);
+        let mut membership = MembershipRange {
+            section: SectionKey { table: TableRef::new("app", "registry"), identity: [2; 32], generation: 1 },
+            range: (vec![1], vec![4]), place: vec![7], family: vec![0, 255], arity: 1, member_column: 0, valid: None,
+        };
+        assert_eq!(take_projection(&mut projected, &membership), BTreeSet::from([vec![0, 255]]));
+        assert!(take_projection(&mut projected, &membership).is_empty());
+        membership.range = (vec![4], vec![2]);
+        assert!(take_projection(&mut projected, &membership).is_empty());
+        membership.range = (vec![2], vec![2]);
+        assert!(take_projection(&mut projected, &membership).is_empty());
+        membership.range = (vec![2], vec![5]);
+        membership.family = vec![0];
+        assert_eq!(take_projection(&mut projected, &membership), BTreeSet::from([vec![0, 1], vec![0, 255, 1]]));
+        assert!(projected.is_empty());
+    }
+
+    #[test]
+    fn registry_charge_counts_both_names_and_bounds_without_wrapping() {
+        assert_eq!(select_step::membership_bytes(16, 1, 2, 4, 8), 31);
+        assert_eq!(select_step::membership_bytes(16, 1, 2, 4, usize::MAX), usize::MAX);
+        assert_eq!(select_step::membership_bytes(usize::MAX - 14, 1, 2, 4, 8), usize::MAX);
+    }
 
     #[test]
     fn spatial_batches_reuse_empty_and_partial_timelines_only_until_eviction() {

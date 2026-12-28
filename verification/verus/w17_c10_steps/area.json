@@ -48,6 +48,7 @@
     "proof::select_step::is_passed": "rust/crates/typed-engine/src/read/select_step.rs",
     "proof::select_step::with_next": "rust/crates/typed-engine/src/read/select_step.rs",
     "proof::select_step::together": "rust/crates/typed-engine/src/read/select_step.rs",
+    "proof::select_step::membership_bytes": "rust/crates/typed-engine/src/read/select_step.rs",
     "proof::select_step::goes_on": "rust/crates/typed-engine/src/read/select_step.rs",
     "proof::select_step::is_whole_key": "rust/crates/typed-engine/src/read/select_step.rs",
     "proof::select_step::ends_fit": "rust/crates/typed-engine/src/read/select_step.rs",

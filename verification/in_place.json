@@ -141141,6 +141141,7 @@
         "rtdb_typed_engine::read::select_step::goes_on": "rust/crates/typed-engine/src/read/select_step.rs",
         "rtdb_typed_engine::read::select_step::is_passed": "rust/crates/typed-engine/src/read/select_step.rs",
         "rtdb_typed_engine::read::select_step::is_whole_key": "rust/crates/typed-engine/src/read/select_step.rs",
+        "rtdb_typed_engine::read::select_step::membership_bytes": "rust/crates/typed-engine/src/read/select_step.rs",
         "rtdb_typed_engine::read::select_step::pairs_left": "rust/crates/typed-engine/src/read/select_step.rs",
         "rtdb_typed_engine::read::select_step::seek_ranges": "rust/crates/typed-engine/src/read/select_step.rs",
         "rtdb_typed_engine::read::select_step::shortfall": "rust/crates/typed-engine/src/read/select_step.rs",
@@ -142261,6 +142262,13 @@
           "find": "    values == columns && fits\n",
           "replace": "    fits\n",
           "defect": "Takes a part of a key for a whole one."
+        },
+        "w17_c10_select_membership_bytes": {
+          "function": "rtdb_typed_engine::read::select_step::membership_bytes",
+          "file": "rust/crates/typed-engine/src/read/select_step.rs",
+          "find": "let bounds = together(lower, upper);",
+          "replace": "let bounds = lower;",
+          "defect": "Retains the upper registry bound without charging its bytes."
         },
         "w17_c10_select_pairs_left": {
           "function": "rtdb_typed_engine::read::select_step::pairs_left",

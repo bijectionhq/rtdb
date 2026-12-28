@@ -48,6 +48,16 @@ pub(super) fn together(one: usize, other: usize) -> usize {
     if other > usize::MAX - one { usize::MAX } else { one + other }
 }
 
+/// Each retained registry interval owns the place, destination prefix and both ordered bounds.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == capped(header + place + prefix + lower + upper),
+))]
+pub(super) fn membership_bytes(header: usize, place: usize, prefix: usize, lower: usize, upper: usize) -> usize {
+    let names = together(place, prefix);
+    let bounds = together(lower, upper);
+    together(header, together(names, bounds))
+}
+
 /// Whether a page goes on, so that it has a cursor: rows are left, and it has one to go on from.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (left && taken > 0),
