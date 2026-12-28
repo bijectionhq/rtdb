@@ -1,10 +1,9 @@
 {
-  "summary": "Spatial result nullability, ascending expiry order and the comparison domains of typed values.",
+  "summary": "Spatial measurement nullability and ascending expiry order.",
   "caller_sources": [
     "rust/crates/lang/src/functions/spatial.rs",
     "rust/crates/lang/src/functions/spatial/execution.rs",
-    "rust/crates/query/src/sections/query.rs",
-    "rust/crates/typed-model/src/operators/query/tuple_expr.rs"
+    "rust/crates/query/src/sections/query.rs"
   ],
   "flags": [
     "--edition",
@@ -16,10 +15,8 @@
   "required_functions": {
     "proof::spatial_w43_step::intrinsically_nullable": "rust/crates/lang/src/functions/spatial/spatial_w43_step.rs",
     "proof::query_w43_step::expiry_order": "rust/crates/typed-model/src/query/query_w43_step.rs",
-    "proof::tuple_expr_w43_step::value_kind": "rust/crates/typed-model/src/query/tuple_expr/tuple_expr_w43_step.rs",
     "proof::laws::expiry_key_domain": "verification/verus/w43_a19_steps/laws.rs",
-    "proof::laws::nullable_distance_domain": "verification/verus/w43_a19_steps/laws.rs",
-    "proof::laws::exact_numbers_share_a_domain": "verification/verus/w43_a19_steps/laws.rs"
+    "proof::laws::nullable_distance_domain": "verification/verus/w43_a19_steps/laws.rs"
   },
   "controls": {
     "w43-a19-intrinsically-nullable": {
@@ -52,23 +49,6 @@
         {
           "file": "rust/crates/typed-model/src/query/query_w43_step.rs",
           "function": "expiry_order",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w43-a19-value-kind": {
-      "defect": "Places decimals in the binary floating-point domain.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/query/tuple_expr/tuple_expr_w43_step.rs",
-          "find": "        Value::Int64(_) | Value::Decimal { .. } => Kind::Exact,",
-          "replace": "        Value::Int64(_) => Kind::Exact,\n        Value::Decimal { .. } => Kind::Float,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/query/tuple_expr/tuple_expr_w43_step.rs",
-          "function": "value_kind",
           "category": "postcondition not satisfied"
         }
       ]

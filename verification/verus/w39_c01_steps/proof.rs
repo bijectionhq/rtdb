@@ -1,7 +1,5 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/typed-model/src/query/join_read/join_read_step.rs"]
-mod join_read_step;
 #[path = "../../../rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs"]
 mod series_catalog_step;
 #[path = "../../../rust/crates/fold-persisted/src/persisted/timeseries_store/values/values_step.rs"]

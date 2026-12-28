@@ -1,6 +1,6 @@
-//! Composition laws for the decisions used by the six production callers.
+//! Composition laws for the decisions used by the production callers.
 
-use crate::{generation_step, optimizer_step, peer_cache_step, revocations_step};
+use crate::{generation_step, peer_cache_step, revocations_step};
 use vstd::prelude::*;
 
 verus! {
@@ -8,25 +8,6 @@ verus! {
 /// No table outside the schema of routers holds one.
 proof fn another_schema_holds_no_router(generations: bool, models: bool)
     ensures !generation_step::router_table(false, generations, models),
-{
-}
-
-/// A window without entries costs nothing, however many ranges it has, and every other window costs more.
-proof fn an_empty_window_is_the_cheapest(ranges: int, entries: int, others: int)
-    requires entries > 0, others >= 0,
-    ensures
-        optimizer_step::cost(0, ranges) == (0int, 0int),
-        optimizer_step::cost(0, ranges).0 < optimizer_step::cost(entries, others).0,
-{
-}
-
-/// A step that keeps within its cap never spends more than the allowance, and what it leaves is exactly the rest.
-proof fn a_capped_step_keeps_the_allowance(before: int, allowance: int, after: int)
-    requires 0 <= before <= after <= optimizer_step::cap(before, allowance), allowance >= 0,
-    ensures ({
-        let used = optimizer_step::rest(after, before);
-        used <= allowance && optimizer_step::rest(allowance, used) + used == allowance
-    }),
 {
 }
 

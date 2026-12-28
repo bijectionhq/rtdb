@@ -1,6 +1,6 @@
-//! Composition laws for the decisions used by the six production callers.
+//! Composition laws for the decisions used by the production callers.
 
-use crate::{believed_step, equality_step, sum_step};
+use crate::{believed_step, sum_step};
 use crate::{encounter_step, time_step};
 use crate::{top_k_step, top_rows};
 use crate::{change_step, page_end::{FeedStop, GroupStep, before_stop, group_step}};
@@ -170,20 +170,6 @@ proof fn an_open_row_reads_the_whole_archive(inherits: bool, before: u64, after:
         believed_step::floor(inherits, Some(believed_step::earliest(
             believed_step::earliest(before, believed_step::position(None)), after))) == 0,
         believed_step::floor(true, Some(before)) == 0,
-{
-}
-
-/// A fresh slot is always an anchor: it emitted nothing, and its evidence is that of no row.
-proof fn a_fresh_slot_is_anchored(ordinal: usize, slots: usize, limit: usize, has_run: bool)
-    requires ordinal < slots,
-    ensures equality_step::anchored((ordinal, slots), 0, 0, limit, has_run, (true, true)),
-{
-}
-
-/// The replay of an anchored position asks for no more rows than one page holds.
-proof fn a_replay_fits_one_page(at: (usize, usize), skip: usize, emitted: usize, limit: usize, has_run: bool, chains: (bool, bool), room: usize)
-    requires equality_step::anchored(at, skip, emitted, limit, has_run, chains), skip > 0,
-    ensures equality_step::limit_of(skip, false, room) <= limit,
 {
 }
 

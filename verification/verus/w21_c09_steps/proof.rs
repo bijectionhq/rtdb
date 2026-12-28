@@ -4,8 +4,6 @@
 mod generation_step;
 #[path = "../../../rust/crates/adapter-services/src/idle_owner/idle_owner_step.rs"]
 mod idle_owner_step;
-#[path = "../../../rust/crates/typed-model/src/operators/optimizer_step.rs"]
-mod optimizer_step;
 #[path = "../../../rust/crates/read-tiers/src/peer_wire_step.rs"]
 mod peer_cache_step;
 #[path = "../../../rust/crates/cell-registers/src/records/revocations_step.rs"]

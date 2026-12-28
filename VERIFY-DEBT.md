@@ -12597,3 +12597,9 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   - [ ] Run the crate-graph unit suite, both metadata and manifest checks, and the static gates after the adapter and consumer cutovers.
     Check normal, dev, renamed, optional and build dependencies, including the shared libraries from the same Git repository.
     Align the architecture record with the workspace-wide rule and review remaining cross-lane violations.
+
+- [ ] tidy(verification): remove stale operator mounts and their mutation controls (unverified)
+  - [ ] Run `python3 verification/verify_queue.py --emit-commands` and `dev/check-static.sh`.
+    Regenerate proof and shell indexes, check the contract registry, inventory and coverage, and run Verus and mutation controls for all 22 retained areas.
+    Review replacement coverage for the six retired join and tuple harnesses against query-operators before claiming those properties.
+    Build, test, lint, code generation and proof checks are deferred.

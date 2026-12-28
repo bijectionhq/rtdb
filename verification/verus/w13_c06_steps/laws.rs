@@ -1,6 +1,6 @@
 //! Composition laws for the decisions used by the typed callers.
 
-use crate::{decimal128_step, projection_step, text_step, tuple_step};
+use crate::{projection_step, text_step};
 use vstd::prelude::*;
 
 verus! {
@@ -8,13 +8,6 @@ verus! {
 proof fn retained_float_is_covered(integer: bool, key: bool)
     ensures projection_step::covered_column_rule(false, projection_step::retain_measure_rule(integer, true, key))
         <==> !key,
-{
-}
-
-proof fn admitted_cast_has_room_for_its_scale(precision: u8, scale: u8, bound: u8)
-    requires tuple_step::cast_target_rule(precision, scale, bound),
-    ensures decimal128_step::precision_valid_rule(precision, bound),
-        decimal128_step::decimal_fits_rule(scale, bound, true),
 {
 }
 

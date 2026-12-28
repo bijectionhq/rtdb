@@ -1,6 +1,6 @@
-//! Composition laws for the decisions used by the six production callers.
+//! Composition laws for the decisions used by the production callers.
 
-use crate::{born_step, filter_step, stated_step, window_step};
+use crate::{born_step, filter_step, stated_step};
 use vstd::prelude::*;
 
 verus! {
@@ -50,13 +50,6 @@ proof fn only_an_operand_fails_in_a_range(term: filter_step::Term)
 {
 }
 
-/// A relation that a relationship may read stays readable for every later one.
-proof fn a_later_relationship_reads_as_much(shown: Seq<bool>, before: int, later: int, relation: int)
-    requires window_step::emitted(shown, before, relation), before <= later,
-    ensures window_step::emitted(shown, later, relation),
-{
-}
-
 /// In a sound order the place of a relationship is the only one that it has.
 proof fn a_relationship_runs_at_one_place(run: Seq<usize>, one: int, other: int)
     requires
@@ -69,14 +62,6 @@ proof fn a_relationship_runs_at_one_place(run: Seq<usize>, one: int, other: int)
     } else if other < one {
         assert(run[other] != run[one]);
     }
-}
-
-/// A tuple that no relation gave a row holds none of them, not even the base.
-proof fn an_empty_mask_holds_nothing(relation: u8)
-    requires relation < 8,
-    ensures !window_step::present(0, relation),
-{
-    assert((0u8 >> relation) & 1u8 != 1u8) by (bit_vector) requires relation < 8u8;
 }
 
 }

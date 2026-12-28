@@ -6432,10 +6432,6 @@
       "status": "unproved"
     },
     {
-      "id": "verus/join_frontier",
-      "status": "unproved"
-    },
-    {
       "id": "verus/join_key",
       "status": "unproved"
     },
@@ -6445,10 +6441,6 @@
     },
     {
       "id": "verus/join_push",
-      "status": "unproved"
-    },
-    {
-      "id": "verus/join_runs",
       "status": "unproved"
     },
     {
@@ -6517,10 +6509,6 @@
     },
     {
       "id": "verus/key_purpose",
-      "status": "unproved"
-    },
-    {
-      "id": "verus/key_reach",
       "status": "unproved"
     },
     {
@@ -7205,10 +7193,6 @@
     },
     {
       "id": "verus/paging",
-      "status": "unproved"
-    },
-    {
-      "id": "verus/pair_page",
       "status": "unproved"
     },
     {
@@ -8080,10 +8064,6 @@
       "status": "unproved"
     },
     {
-      "id": "verus/run_order",
-      "status": "unproved"
-    },
-    {
       "id": "verus/run_read",
       "status": "unproved"
     },
@@ -8853,10 +8833,6 @@
     },
     {
       "id": "verus/ts_value_tag",
-      "status": "unproved"
-    },
-    {
-      "id": "verus/tuple_condition",
       "status": "unproved"
     },
     {

@@ -12,8 +12,6 @@ mod selection_step;
 mod pool_reads_step;
 #[path = "../../../rust/crates/keys/src/keyrings/lineage_secrets/lineage_secrets_step.rs"]
 mod lineage_secrets_step;
-#[path = "../../../rust/crates/typed-model/src/operators/query/join_traversal/traversal_step.rs"]
-mod traversal_step;
 
 mod laws;
 

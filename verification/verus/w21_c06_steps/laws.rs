@@ -1,6 +1,6 @@
-//! Composition laws for the decisions used by the six production callers.
+//! Composition laws for the decisions used by the production callers.
 
-use crate::{believed_step, envelope_step, local_step, predicate_step, text_step};
+use crate::{believed_step, envelope_step, local_step, text_step};
 use vstd::prelude::*;
 
 verus! {
@@ -70,13 +70,6 @@ proof fn a_leaf_never_issues(process: bool)
     ensures
         !local_step::issues(local_step::leaf(process)),
         local_step::serves(local_step::leaf(process)) == process,
-{
-}
-
-/// A predicate that holds too many terms stays refused, however many more are counted.
-proof fn no_count_comes_back_into_bounds(terms: usize, most: usize)
-    requires terms > most,
-    ensures predicate_step::one_more(terms) > most,
 {
 }
 

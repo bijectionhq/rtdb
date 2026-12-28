@@ -1,29 +1,9 @@
 //! Composition laws for the decisions of joins, series checkpoints, views and series reads.
 
-use crate::{arrow_w39_step, join_read_step, series_catalog_step, step, values_step, view_step};
-use std::cmp::Ordering;
+use crate::{arrow_w39_step, series_catalog_step, step, values_step, view_step};
 use vstd::prelude::*;
 
 verus! {
-
-/// No two relations of a join are taken for one, and only the base is none of the joined ones.
-proof fn relations_are_told_apart(one: usize, other: usize)
-    ensures join_read_step::joined(one) == join_read_step::joined(other) ==> one == other,
-{
-}
-
-/// An order that descends twice is the one that ascends.
-proof fn turning_twice_gives_the_order_back(descending: bool, order: Ordering)
-    ensures join_read_step::turned(descending, join_read_step::turned(descending, order)) == order,
-{
-}
-
-/// An answer that has ended does not take up a later row.
-proof fn an_answer_that_ended_stays_ended(bytes: u64, later: u64, most: u64, shown: usize, limit: usize)
-    requires join_read_step::full(bytes, most, shown, limit), bytes <= later,
-    ensures join_read_step::full(later, most, shown, limit),
-{
-}
 
 /// Once a catalog has a value, no chunk of the register follows.
 proof fn no_register_chunk_follows_a_value(full: bool, values: usize)

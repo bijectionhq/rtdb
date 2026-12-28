@@ -1,10 +1,9 @@
 //! Cross-step invariants over the pure state-machine decision modules carved from
-//! `rtdb-typed-model` and `rtdb-typed-engine` (`query/spatial`, `query/equijoin`, `judge/bounds`),
+//! `rtdb-typed-model` and `rtdb-typed-engine` (`query/spatial`, `judge/bounds`),
 //! `rtdb-query-operators` (`group_table`, `reduction`, `vectorized_agg`), and
 //! `rtdb-query-scan` (`partition`).
 
 use crate::bounds_step;
-use crate::equijoin_step;
 use crate::group_table_step;
 use crate::partition_step;
 use crate::reduction_step;
@@ -48,41 +47,6 @@ fn spatial_step_invariants_hold(leaf: u64, floor: u64, cell: u64) {
     assert(!oversized);
     let bad_dist = spatial_step::distance_score_decision(false, true, true);
     assert(bad_dist is Invalid);
-}
-
-/// Equijoin windows respect `SIDE_LIMIT`, semi/anti modes forbid right-column references
-/// and multi-partner runs, and sorted key-run accounting monotonically tracks max fanout.
-fn equijoin_step_invariants_hold(
-    same_as_prev: bool,
-    stats: equijoin_step::KeyRunStats,
-    before: usize,
-    chunk_len: usize,
-    total_len: usize,
-) {
-    let over_probes = equijoin_step::probes_count_valid(equijoin_step::SIDE_LIMIT + 1usize);
-    let zero_page = equijoin_step::page_window_valid(1usize, 1usize, 0usize);
-    let zero_limit = equijoin_step::reduction_limit_valid(0usize);
-    let bad_scale = equijoin_step::decimal_sum_scale_valid(equijoin_step::MAX_DECIMAL_PRECISION + 1u8);
-    let semi_right = equijoin_step::right_column_allowed(false, true);
-    assert(!over_probes && !zero_page && !zero_limit && !bad_scale && !semi_right);
-    let emit_pair = equijoin_step::on_match_emission(true, false, false);
-    let emit_left = equijoin_step::on_match_emission(false, true, true);
-    let emit_skip = equijoin_step::on_match_emission(false, true, false);
-    assert(emit_pair is EmitPair);
-    assert(emit_left is EmitLeftAlone);
-    assert(emit_skip is Skip);
-    let bad_semi_run = equijoin_step::run_window_valid(false, false, 1usize, 2usize, 0usize);
-    let pred_run = equijoin_step::run_window_valid(true, true, 1usize, 1usize, 0usize);
-    let premature_unmatched = equijoin_step::unmatched_emits_at_end(false, false, true);
-    let zero_keys = equijoin_step::materialized_keys_valid(0usize, 0usize, 10usize);
-    let bad_measure = equijoin_step::measure_value_admitted(true, false, false);
-    assert(!bad_semi_run && !pred_run && !premature_unmatched && !zero_keys && !bad_measure);
-    let next = equijoin_step::step_key_run(same_as_prev, stats);
-    assert(next.max_fanout >= stats.max_fanout && next.max_fanout >= next.run_len);
-    let reached = equijoin_step::chunk_reaches_end(before, chunk_len, total_len);
-    if reached {
-        assert(before <= total_len && chunk_len == total_len - before);
-    }
 }
 
 /// Bounds charging keeps erased untold rows charged when `!keeps_erased`, and settles credit updates without losing transitions.

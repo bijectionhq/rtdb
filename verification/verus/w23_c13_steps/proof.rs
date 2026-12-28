@@ -4,8 +4,6 @@
 mod phase_step;
 #[path = "../../../rust/crates/fold-persisted/src/row_groups_step.rs"]
 mod row_groups_step;
-#[path = "../../../rust/crates/typed-model/src/operators/query/aggregate_step.rs"]
-mod aggregate_step;
 #[path = "../../../rust/crates/cell-registers/src/records/routes/transition_step.rs"]
 mod transition_step;
 #[path = "../../../rust/crates/fold-persisted/src/history/lineage_step.rs"]

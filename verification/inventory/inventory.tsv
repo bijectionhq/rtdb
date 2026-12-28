@@ -6,3 +6,21 @@ verification/verus/fork_genesis/laws.rs	fork_genesis	verus	retire	history	Remove
 verification/verus/fork_genesis/proof.rs	fork_genesis	verus	retire	history	Removed genesis section	design	retired
 verification/verus/fork_wire/area.json	fork_wire	verus	retire	history	Removed fork record codecs	design	retired
 verification/verus/fork_wire/proof.rs	fork_wire	verus	retire	history	Removed fork record codecs	design	retired
+verification/verus/join_frontier/area.json	join_frontier	verus	retire	read	Removed structured join operator	design	retired
+verification/verus/join_frontier/laws.rs	join_frontier	verus	retire	read	Removed structured join operator	design	retired
+verification/verus/join_frontier/proof.rs	join_frontier	verus	retire	read	Removed structured join operator	design	retired
+verification/verus/join_runs/area.json	join_runs	verus	retire	read	Removed structured join operator	design	retired
+verification/verus/join_runs/laws.rs	join_runs	verus	retire	read	Removed structured join operator	design	retired
+verification/verus/join_runs/proof.rs	join_runs	verus	retire	read	Removed structured join operator	design	retired
+verification/verus/key_reach/area.json	key_reach	verus	retire	read	Removed structured join operator	design	retired
+verification/verus/key_reach/laws.rs	key_reach	verus	retire	read	Removed structured join operator	design	retired
+verification/verus/key_reach/proof.rs	key_reach	verus	retire	read	Removed structured join operator	design	retired
+verification/verus/pair_page/area.json	pair_page	verus	retire	read	Removed structured join operator	design	retired
+verification/verus/pair_page/laws.rs	pair_page	verus	retire	read	Removed structured join operator	design	retired
+verification/verus/pair_page/proof.rs	pair_page	verus	retire	read	Removed structured join operator	design	retired
+verification/verus/run_order/area.json	run_order	verus	retire	read	Removed structured join operator	design	retired
+verification/verus/run_order/laws.rs	run_order	verus	retire	read	Removed structured join operator	design	retired
+verification/verus/run_order/proof.rs	run_order	verus	retire	read	Removed structured join operator	design	retired
+verification/verus/tuple_condition/area.json	tuple_condition	verus	retire	read	Removed structured join operator	design	retired
+verification/verus/tuple_condition/laws.rs	tuple_condition	verus	retire	read	Removed structured join operator	design	retired
+verification/verus/tuple_condition/proof.rs	tuple_condition	verus	retire	read	Removed structured join operator	design	retired

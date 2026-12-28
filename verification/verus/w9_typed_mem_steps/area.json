@@ -2,7 +2,7 @@
   "summary": "Pure state-machine decision steps carved from typed ({seek, planning, query_witness, query, read/primary}) and typed-memory (memory/purge).",
   "caller_sources": [
     "rust/crates/query/src/sections/index_seek.rs",
-    "rust/crates/typed-model/src/operators/planning.rs",
+    "rust/crates/typed-model/src/planning.rs",
     "rust/crates/query/src/sections/query_witness.rs",
     "rust/crates/typed-model/src/query.rs",
     "rust/crates/query/src/sections/read/primary.rs",

@@ -1,7 +1,6 @@
 {
-  "summary": "Pure decisions for joins over held relations, the pages of a series catalog, series checkpoints, kept views, instant series reads and refused scan pages.",
+  "summary": "Pure decisions for the pages of a series catalog, series checkpoints, kept views, instant series reads and refused scan pages.",
   "caller_sources": [
-    "rust/crates/typed-model/src/query/join_read.rs",
     "rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs",
     "rust/crates/fold-persisted/src/persisted/timeseries_store/values.rs",
     "rust/crates/client-api/src/view.rs",
@@ -17,18 +16,6 @@
   ],
   "required_functions": {
     "proof::series_catalog_step::prefix_mask": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
-    "proof::join_read_step::is_bounded": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
-    "proof::join_read_step::orders_each_once": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
-    "proof::join_read_step::joined_at": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
-    "proof::join_read_step::relation_of": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
-    "proof::join_read_step::is_stalled": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
-    "proof::join_read_step::is_of_partner": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
-    "proof::join_read_step::wanted": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
-    "proof::join_read_step::has_to_settle": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
-    "proof::join_read_step::kept_rows": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
-    "proof::join_read_step::ends_answer": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
-    "proof::join_read_step::directed": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
-    "proof::join_read_step::is_over_account": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
     "proof::series_catalog_step::read_charge": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
     "proof::series_catalog_step::patch_charge": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
     "proof::series_catalog_step::overflow_room": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
@@ -57,9 +44,6 @@
     "proof::series_w40_step::committed_at": "rust/crates/typed-model/src/read/series/series_w40_step.rs",
     "proof::step::gap": "rust/crates/typed-model/src/read/series/step.rs",
     "proof::step::rest": "rust/crates/typed-model/src/read/series/step.rs",
-    "proof::laws::relations_are_told_apart": "verification/verus/w39_c01_steps/laws.rs",
-    "proof::laws::turning_twice_gives_the_order_back": "verification/verus/w39_c01_steps/laws.rs",
-    "proof::laws::an_answer_that_ended_stays_ended": "verification/verus/w39_c01_steps/laws.rs",
     "proof::laws::no_register_chunk_follows_a_value": "verification/verus/w39_c01_steps/laws.rs",
     "proof::laws::a_commitment_stays_one": "verification/verus/w39_c01_steps/laws.rs",
     "proof::laws::charges_add_up_in_any_order": "verification/verus/w39_c01_steps/laws.rs",
@@ -67,63 +51,9 @@
     "proof::laws::a_full_view_stays_full": "verification/verus/w39_c01_steps/laws.rs",
     "proof::laws::a_malformed_refusal_says_no_size": "verification/verus/w39_c01_steps/laws.rs",
     "proof::series_catalog_step::buffer_bytes": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
-    "proof::series_catalog_step::directory_charge": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
-    "proof::join_read_step::answer_bounds_step": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
-    "proof::join_read_step::window_width_step": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
-    "proof::join_read_step::rank_step": "rust/crates/typed-model/src/query/join_read/join_read_step.rs"
+    "proof::series_catalog_step::directory_charge": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs"
   },
   "controls": {
-    "join_rank_uncharged": {
-      "defect": "Appends a rank without charging its stored value.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
-          "find": "if ranked { Some((rank, value_bytes)) } else { None }",
-          "replace": "if ranked { Some((rank, 0u64)) } else { None }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
-          "function": "rank_step",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "join_omits_rank_column": {
-      "defect": "Adds a column for deduplication and omits the rank column.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
-          "find": "if ranked && columns < usize::MAX { columns + 1 } else { columns }",
-          "replace": "if !ranked && columns < usize::MAX { columns + 1 } else { columns }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
-          "function": "window_width_step",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "join_bad_rows_blame_width": {
-      "defect": "Reports a width error when the requested page length is invalid.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
-          "find": "if !is_bounded(rows, max_rows) { return Err(AnswerBound::Rows); }",
-          "replace": "if !is_bounded(rows, max_rows) { return Err(AnswerBound::Columns); }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
-          "function": "answer_bounds_step",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "a_partial_prefix_keeps_the_suffix": {
       "defect": "A partial prefix keeps the low bits of its last byte.",
       "mutate": [
@@ -137,210 +67,6 @@
         {
           "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
           "function": "prefix_mask",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w39_c01_join_is_bounded": {
-      "defect": "A join answers no rows or no columns.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
-          "find": "    count >= 1 && count <= most\n",
-          "replace": "    count <= most\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
-          "function": "is_bounded",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w39_c01_join_orders_each_once": {
-      "defect": "A join orders twice by one column.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
-          "find": "    distinct == keys && match last {",
-          "replace": "    match last {"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
-          "function": "orders_each_once",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w39_c01_join_joined_at": {
-      "defect": "A column is read of the relation behind its own.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
-          "find": "if relation == 0 { None } else { Some(relation - 1) }\n",
-          "replace": "if relation == 0 { None } else { Some(relation) }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
-          "function": "joined_at",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w39_c01_join_relation_of": {
-      "defect": "The first join takes the number of the base.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
-          "find": "if at < usize::MAX { at + 1 } else { at }\n",
-          "replace": "at\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
-          "function": "relation_of",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w39_c01_join_is_stalled": {
-      "defect": "The last page of a relation counts as one that did not advance.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
-          "find": "    resumes && same\n",
-          "replace": "    same\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
-          "function": "is_stalled",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w39_c01_join_is_of_partner": {
-      "defect": "A join without steps reads its columns of a partner.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
-          "find": "        None => false,\n",
-          "replace": "        None => true,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
-          "function": "is_of_partner",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w39_c01_join_wanted": {
-      "defect": "No row is held that says whether more follow.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
-          "find": "{ usize::MAX } else { skip + limit + 1 }",
-          "replace": "{ usize::MAX } else { skip + limit }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
-          "function": "wanted",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w39_c01_join_has_to_settle": {
-      "defect": "A long answer sorts its rows again for each one that it takes.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
-          "find": "    rows >= twice && rows >= least\n",
-          "replace": "    rows >= least\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
-          "function": "has_to_settle",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w39_c01_join_kept_rows": {
-      "defect": "Rows are drained from behind the end.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
-          "find": "if wanted < rows { wanted } else { rows }\n",
-          "replace": "wanted\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
-          "function": "kept_rows",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w39_c01_join_ends_answer": {
-      "defect": "A row above the byte bound is never answered.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
-          "find": "    (bytes > most && shown > 0) || shown >= limit\n}\n\n/// The order of two",
-          "replace": "    bytes > most || shown >= limit\n}\n\n/// The order of two"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
-          "function": "ends_answer",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w39_c01_join_directed": {
-      "defect": "Every order descends.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
-          "find": "    if !descending { return order; }\n    match order {",
-          "replace": "    match order {"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
-          "function": "directed",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w39_c01_join_is_over_account": {
-      "defect": "A host without memory at the time refuses the join for good.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
-          "find": "    exhausted && !by_host\n",
-          "replace": "    exhausted\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
-          "function": "is_over_account",
           "category": "postcondition not satisfied"
         }
       ]

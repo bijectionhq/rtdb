@@ -1,39 +1,12 @@
-//! Composition laws for the decisions used by the six production callers.
+//! Composition laws for the decisions used by the production callers.
 
 use crate::{
     join_spill_step, lineage_secrets_step, pool_reads_step, refusal_step, selection_step, selection_step::Connective,
-    traversal_step, word::Word,
+    word::Word,
 };
 use vstd::prelude::*;
 
 verus! {
-
-/// A relation that a step gives may be read by every later one, and none given before is lost.
-proof fn a_given_relation_stays_given(mask: u8, relation: u8, other: u8)
-    requires relation < 8, other < 8,
-    ensures
-        traversal_step::has(mask | (1u8 << relation), relation as int),
-        traversal_step::has(mask, other as int) ==> traversal_step::has(mask | (1u8 << relation), other as int),
-{
-    assert((mask | (1u8 << relation)) & (1u8 << relation) != 0) by (bit_vector) requires relation < 8;
-    assert(mask & (1u8 << other) != 0 ==> (mask | (1u8 << relation)) & (1u8 << other) != 0) by (bit_vector)
-        requires relation < 8, other < 8;
-}
-
-/// Before the first step only the base may be read.
-proof fn the_base_alone_is_given_first(relation: u8)
-    requires relation < 8,
-    ensures traversal_step::has(1u8, relation as int) <==> relation == 0,
-{
-    assert((1u8 & (1u8 << relation)) != 0 <==> relation == 0) by (bit_vector) requires relation < 8;
-}
-
-/// A page that is not yet full is always asked for a row, and never for more than a side holds.
-proof fn an_open_slice_wants_a_row(shown: bool, partial: bool, paired: int, limit: int)
-    requires 0 <= paired < limit,
-    ensures 1 <= traversal_step::wanted(shown, partial, paired, limit) <= limit,
-{
-}
 
 /// The charge of a part grows with its rows, so a smaller batch never takes more scratch.
 proof fn a_smaller_batch_charges_no_more(parts: usize, list: usize, fewer: usize, rows: usize, row: usize)

@@ -1,5 +1,5 @@
 {
-  "summary": "Pure Verus state-machine decision steps carved from query (context), typed-memory (memory/deadlines), lang (functions/collection, value_ops, catalog), sql (bind), query-operators (expression_execution), and typed model window steps.",
+  "summary": "Query context, cancellation, collections, values, catalog lookup, SQL binding and expression execution.",
   "caller_sources": [
     "rust/crates/query/src/context.rs",
     "rust/crates/lang/src/functions/collection.rs",
@@ -9,9 +9,7 @@
     "rust/crates/lang/src/catalog.rs",
     "rust/crates/sql/src/bind.rs",
     "rust/crates/query-operators/src/effect.rs",
-    "rust/crates/query-operators/src/expression_execution.rs",
-    "rust/crates/typed-model/src/operators/query/group_page.rs",
-    "rust/crates/typed-model/src/operators/query/window.rs"
+    "rust/crates/query-operators/src/expression_execution.rs"
   ],
   "flags": [
     "--edition",
@@ -94,26 +92,12 @@
     "proof::expression_execution_step::outer_rows_next_len": "rust/crates/query-operators/src/expression_execution_step.rs",
     "proof::expression_execution_step::correlated_depth_in_bounds": "rust/crates/query-operators/src/expression_execution_step.rs",
     "proof::expression_execution_step::correlated_lookup_step": "rust/crates/query-operators/src/expression_execution_step.rs",
-    "proof::window_step::window_spec_verdict": "rust/crates/typed-model/src/operators/query/window/window_step.rs",
-    "proof::window_step::window_page_size_valid": "rust/crates/typed-model/src/operators/query/window/window_step.rs",
-    "proof::window_step::window_cursor_widths_match": "rust/crates/typed-model/src/operators/query/window/window_step.rs",
-    "proof::window_step::window_release_clamped": "rust/crates/typed-model/src/operators/query/window/window_step.rs",
-    "proof::window_step::window_input_row_width_valid": "rust/crates/typed-model/src/operators/query/window/window_step.rs",
-    "proof::window_step::window_partition_limit_reached": "rust/crates/typed-model/src/operators/query/window/window_step.rs",
-    "proof::window_step::window_row_total_step": "rust/crates/typed-model/src/operators/query/window/window_step.rs",
-    "proof::window_step::window_checked_add_copies": "rust/crates/typed-model/src/operators/query/window/window_step.rs",
-    "proof::window_step::window_total_fits_i64": "rust/crates/typed-model/src/operators/query/window/window_step.rs",
-    "proof::window_step::window_finish_settlement": "rust/crates/typed-model/src/operators/query/window/window_step.rs",
-    "proof::window_step::window_is_last_partition_entry": "rust/crates/typed-model/src/operators/query/window/window_step.rs",
-    "proof::window_step::window_fallback_kind": "rust/crates/typed-model/src/operators/query/window/window_step.rs",
-    "proof::window_step::window_seek_decision": "rust/crates/typed-model/src/operators/query/window/window_step.rs",
     "proof::laws::context_step_invariants_hold": "verification/verus/w12_qtqtls_steps/laws.rs",
     "proof::laws::collection_step_invariants_hold": "verification/verus/w12_qtqtls_steps/laws.rs",
     "proof::laws::value_ops_step_invariants_hold": "verification/verus/w12_qtqtls_steps/laws.rs",
     "proof::laws::catalog_step_invariants_hold": "verification/verus/w12_qtqtls_steps/laws.rs",
     "proof::laws::bind_step_invariants_hold": "verification/verus/w12_qtqtls_steps/laws.rs",
     "proof::laws::expression_execution_step_invariants_hold": "verification/verus/w12_qtqtls_steps/laws.rs",
-    "proof::laws::window_step_invariants_hold": "verification/verus/w12_qtqtls_steps/laws.rs",
     "proof::expression_execution_step::sleep_step": "rust/crates/query-operators/src/expression_execution_step.rs"
   },
   "controls": {
@@ -1371,227 +1355,6 @@
         {
           "file": "rust/crates/query-operators/src/expression_execution_step.rs",
           "function": "correlated_lookup_step",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w12_win_spec_allows_zero_rank_limit": {
-      "defect": "Admits per_partition_limit == Some(0) as Valid.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/operators/query/window/window_step.rs",
-          "find": "    } else if matches!(rank_limit, Some(0)) {\n        WindowSpecVerdict::ZeroRankLimit",
-          "replace": "    } else if matches!(rank_limit, Some(0)) {\n        WindowSpecVerdict::Valid"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/operators/query/window/window_step.rs",
-          "function": "window_spec_verdict",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w12_win_page_size_allows_zero": {
-      "defect": "Allows page size 0.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/operators/query/window/window_step.rs",
-          "find": "pub(crate) fn window_page_size_valid(size: usize) -> bool {\n    size > 0\n}",
-          "replace": "pub(crate) fn window_page_size_valid(size: usize) -> bool {\n    let _ = size; true\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/operators/query/window/window_step.rs",
-          "function": "window_page_size_valid",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w12_win_cursor_widths_ignores_row": {
-      "defect": "Ignores row_len == row_arity in cursor validation.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/operators/query/window/window_step.rs",
-          "find": "    pk_len == pk_arity && ok_len == ok_arity && row_len == row_arity\n}",
-          "replace": "    let _ = (row_len, row_arity); pk_len == pk_arity && ok_len == ok_arity\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/operators/query/window/window_step.rs",
-          "function": "window_cursor_widths_match",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w12_win_release_clamped_zero_release": {
-      "defect": "Releases 0 bytes instead of min(delta, held).",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/operators/query/window/window_step.rs",
-          "find": "    let actual = if delta <= held { delta } else { held };\n    (actual, held - actual)\n}",
-          "replace": "    let _ = delta; (0, held)\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/operators/query/window/window_step.rs",
-          "function": "window_release_clamped",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w12_win_row_width_le": {
-      "defect": "Uses <= instead of == for input row column width.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/operators/query/window/window_step.rs",
-          "find": "pub(crate) fn window_input_row_width_valid(row_len: usize, expected: usize) -> bool {\n    row_len == expected\n}",
-          "replace": "pub(crate) fn window_input_row_width_valid(row_len: usize, expected: usize) -> bool {\n    row_len <= expected\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/operators/query/window/window_step.rs",
-          "function": "window_input_row_width_valid",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w12_win_part_limit_strict_gt": {
-      "defect": "Uses > instead of >= for partition limit check.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/operators/query/window/window_step.rs",
-          "find": "    partition_count >= max_output_rows\n}",
-          "replace": "    partition_count > max_output_rows\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/operators/query/window/window_step.rs",
-          "function": "window_partition_limit_reached",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w12_win_row_total_ge_overbound": {
-      "defect": "Uses >= instead of > for OverBound check.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/operators/query/window/window_step.rs",
-          "find": "    if next > max_output_rows as u64 {\n        RowTotalOutcome::OverBound",
-          "replace": "    if next >= max_output_rows as u64 {\n        RowTotalOutcome::OverBound"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/operators/query/window/window_step.rs",
-          "function": "window_row_total_step",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w12_win_add_copies_no_add": {
-      "defect": "Returns current without adding copies.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/operators/query/window/window_step.rs",
-          "find": "pub(crate) fn window_checked_add_copies(current: u64, copies: u64) -> Option<u64> {\n    current.checked_add(copies)\n}",
-          "replace": "pub(crate) fn window_checked_add_copies(current: u64, copies: u64) -> Option<u64> {\n    let _ = copies; Some(current)\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/operators/query/window/window_step.rs",
-          "function": "window_checked_add_copies",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w12_win_total_fits_strict_lt": {
-      "defect": "Rejects exact i64::MAX total rows.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/operators/query/window/window_step.rs",
-          "find": "pub(crate) fn window_total_fits_i64(total_rows: u64) -> bool {\n    total_rows <= i64::MAX as u64\n}",
-          "replace": "pub(crate) fn window_total_fits_i64(total_rows: u64) -> bool {\n    total_rows < i64::MAX as u64\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/operators/query/window/window_step.rs",
-          "function": "window_total_fits_i64",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w12_win_settlement_always_zero": {
-      "defect": "Returns (0, 0) instead of settling held to final_bytes.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/operators/query/window/window_step.rs",
-          "find": "    if final_bytes > held {\n        (final_bytes - held, 0)\n    } else {\n        (0, held - final_bytes)\n    }\n}",
-          "replace": "    let _ = (held, final_bytes); (0, 0)\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/operators/query/window/window_step.rs",
-          "function": "window_finish_settlement",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w12_win_last_entry_ignores_plus_one": {
-      "defect": "Checks idx == total instead of idx + 1 == total.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/operators/query/window/window_step.rs",
-          "find": "pub(crate) fn window_is_last_partition_entry(idx: usize, total: usize) -> bool {\n    idx < total && idx + 1 == total\n}",
-          "replace": "pub(crate) fn window_is_last_partition_entry(idx: usize, total: usize) -> bool {\n    idx == total\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/operators/query/window/window_step.rs",
-          "function": "window_is_last_partition_entry",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w12_win_fallback_ignores_dedup": {
-      "defect": "Uses MaterializedSort even for Deduplicate.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/operators/query/window/window_step.rs",
-          "find": "    if is_deduplicate || has_per_partition_limit {\n        WindowFallbackKind::TopKPerPartition",
-          "replace": "    let _ = is_deduplicate; if has_per_partition_limit {\n        WindowFallbackKind::TopKPerPartition"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/operators/query/window/window_step.rs",
-          "function": "window_fallback_kind",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w12_win_seek_ignores_disclosure": {
-      "defect": "Allows StreamingIndex even when ordered_seek_allowed is false.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/operators/query/window/window_step.rs",
-          "find": "    if !ordered_seek_allowed {\n        WindowSeekDecision::RejectScope\n    } else if !has_lead_partition || has_any_of {",
-          "replace": "    let _ = ordered_seek_allowed; if !has_lead_partition || has_any_of {"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/operators/query/window/window_step.rs",
-          "function": "window_seek_decision",
           "category": "postcondition not satisfied"
         }
       ]

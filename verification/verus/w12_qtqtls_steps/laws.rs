@@ -2,8 +2,7 @@
 //! `rtdb-query` (`context`),
 //! `rtdb-lang` (`functions/collection`, `value_ops`, `catalog`),
 //! `rtdb-sql` (`bind`),
-//! `rtdb-query-operators` (`expression_execution`), and
-//! `rtdb-typed-model` (`query/window`).
+//! `rtdb-query-operators` (`expression_execution`).
 
 use crate::bind_step;
 use crate::cancellation;
@@ -12,7 +11,6 @@ use crate::collection_step;
 use crate::context_step;
 use crate::expression_execution_step;
 use crate::value_ops_step;
-use crate::window_step;
 use vstd::prelude::*;
 
 verus! {
@@ -216,38 +214,6 @@ fn expression_execution_step_invariants_hold(current_len: usize, depth: usize, o
     let miss = expression_execution_step::correlated_lookup_step(false, Some(0usize));
     let read = expression_execution_step::correlated_lookup_step(true, Some(2usize));
     assert((miss is Missing) && read == expression_execution_step::CorrelatedLookupStep::ReadColumn(2usize));
-}
-
-/// Partitioned window steps reject zero limits/names, clamp admission releases to `held`,
-/// conserve bytes across finish settlement (`held + charge - release == final_bytes`),
-/// and guard streaming-index selection behind disclosure, fallibility, and index-order gates.
-fn window_step_invariants_hold(delta: u64, held: u64, final_bytes: u64, current: u64, add: u64, max_rows: usize) {
-    let spec_zero_rl = window_step::window_spec_verdict(1usize, 1usize, 2usize, 10usize, Some(0u32), 8usize, 16usize);
-    let spec_ok = window_step::window_spec_verdict(1usize, 1usize, 2usize, 10usize, Some(2u32), 8usize, 16usize);
-    let page_zero = window_step::window_page_size_valid(0usize);
-    let cw_ok = window_step::window_cursor_widths_match(1usize, 1usize, 2usize, 2usize, 3usize, 3usize);
-    let rw_ok = window_step::window_input_row_width_valid(3usize, 3usize);
-    let pl_hit = window_step::window_partition_limit_reached(10usize, 10usize);
-    assert((spec_zero_rl is ZeroRankLimit) && (spec_ok is Valid) && !page_zero && cw_ok && rw_ok && pl_hit);
-    let (released, next_held) = window_step::window_release_clamped(delta, held);
-    assert(released <= delta && released <= held && next_held + released == held);
-    let (to_charge, to_release) = window_step::window_finish_settlement(held, final_bytes);
-    assert(held as int + to_charge as int - to_release as int == final_bytes as int);
-    let tot_step = window_step::window_row_total_step(current, add, max_rows);
-    if let window_step::RowTotalOutcome::WithinBound(n) = tot_step {
-        assert(n <= max_rows as u64 && n as int == current as int + add as int);
-    }
-    if let Some(cp) = window_step::window_checked_add_copies(current, add) {
-        assert(cp >= current && cp as int == current as int + add as int);
-    }
-    let fits_max = window_step::window_total_fits_i64(i64::MAX as u64);
-    let last_ok = window_step::window_is_last_partition_entry(2usize, 3usize);
-    let fb_topk = window_step::window_fallback_kind(true, false);
-    let fb_mat = window_step::window_fallback_kind(false, false);
-    let seek_ok = window_step::window_seek_decision(true, true, false, false, false, true, true, true, true, false);
-    let seek_disc = window_step::window_seek_decision(false, true, false, false, false, true, true, true, true, false);
-    assert(fits_max && last_ok && (fb_topk is TopKPerPartition) && (fb_mat is MaterializedSort));
-    assert(seek_ok == window_step::WindowSeekDecision::StreamingIndex { null_phase_after: true } && (seek_disc is RejectScope));
 }
 
 } // verus!

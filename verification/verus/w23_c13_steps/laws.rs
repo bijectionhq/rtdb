@@ -1,6 +1,6 @@
 //! Composition and boundary cases for the production decisions.
 
-use crate::{aggregate_step, lineage_step, observation_step, phase_step, row_groups_step, shipped_step, transition_step};
+use crate::{lineage_step, observation_step, phase_step, row_groups_step, shipped_step, transition_step};
 use crate::observation_step::Visit;
 use crate::phase_step::{Act, Phase};
 use vstd::prelude::*;
@@ -17,20 +17,6 @@ proof fn settling_twice_holds_the_same_bytes(decoded: usize, held: usize)
 
 proof fn the_valid_window_does_not_depend_on_system_time(a: i64, b: i64, lower: i64, upper: i64)
     ensures row_groups_step::times(a, lower, upper).1 == row_groups_step::times(b, lower, upper).1,
-{
-}
-
-proof fn staging_costs_can_be_grouped(a: u64, b: u64, c: u64)
-    ensures ({
-        let max = u64::MAX as int;
-        aggregate_step::capped(aggregate_step::capped(a + b, max) + c, max)
-            == aggregate_step::capped(a + aggregate_step::capped(b + c, max), max)
-    }),
-{
-}
-
-proof fn failed_and_refused_pages_both_release_the_charge()
-    ensures aggregate_step::rollback(None), aggregate_step::rollback(Some(false)), !aggregate_step::rollback(Some(true)),
 {
 }
 
@@ -87,11 +73,6 @@ proof fn validity_is_visited_before_any_child(children: usize)
         observation_step::tail(true, children) == Visit::Validity,
         observation_step::tail(false, children) == observation_step::child_start(children),
         observation_step::tail(true, children) != observation_step::child_start(children),
-{
-}
-
-proof fn scan_and_aggregate_accounting_saturate_at_the_same_boundary(a: u64, b: u64)
-    ensures observation_step::charged(a, b) == aggregate_step::capped(a + b, u64::MAX as int),
 {
 }
 

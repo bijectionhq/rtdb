@@ -1,10 +1,9 @@
 {
-  "summary": "Pure decisions for table versions, regional replacements, scan filters, join windows, ended heads and gathered put columns.",
+  "summary": "Pure decisions for table versions, regional replacements, scan filters, ended heads and gathered put columns.",
   "caller_sources": [
     "rust/crates/domain/src/table_versions.rs",
     "rust/crates/cell/src/lifecycle/region_recovery/history.rs",
     "rust/crates/query/src/scan.rs",
-    "rust/crates/typed-model/src/operators/query/join_chain.rs",
     "rust/crates/cell/src/head_evidence.rs",
     "rust/crates/format/src/batch/selected.rs"
   ],
@@ -44,20 +43,6 @@
     "proof::filter_step::is_total_instant": "rust/crates/query/src/scan/filter_step.rs",
     "proof::filter_step::with_file": "rust/crates/query/src/scan/filter_step.rs",
     "proof::filter_step::is_open_bound": "rust/crates/query/src/scan/filter_step.rs",
-    "proof::window_step::widens": "rust/crates/typed-model/src/query/join_chain/window_step.rs",
-    "proof::window_step::count_fits": "rust/crates/typed-model/src/query/join_chain/window_step.rs",
-    "proof::window_step::barriers_fit": "rust/crates/typed-model/src/query/join_chain/window_step.rs",
-    "proof::window_step::all_earlier": "rust/crates/typed-model/src/query/join_chain/window_step.rs",
-    "proof::window_step::emits_rows": "rust/crates/typed-model/src/query/join_chain/window_step.rs",
-    "proof::window_step::place_below": "rust/crates/typed-model/src/query/join_chain/window_step.rs",
-    "proof::window_step::place_of": "rust/crates/typed-model/src/query/join_chain/window_step.rs",
-    "proof::window_step::check_run": "rust/crates/typed-model/src/query/join_chain/window_step.rs",
-    "proof::window_step::after_last_fallible": "rust/crates/typed-model/src/query/join_chain/window_step.rs",
-    "proof::window_step::ready_after": "rust/crates/typed-model/src/query/join_chain/window_step.rs",
-    "proof::window_step::holds_relation": "rust/crates/typed-model/src/query/join_chain/window_step.rs",
-    "proof::window_step::with_relation": "rust/crates/typed-model/src/query/join_chain/window_step.rs",
-    "proof::window_step::lacks_required": "rust/crates/typed-model/src/query/join_chain/window_step.rs",
-    "proof::window_step::held_after": "rust/crates/typed-model/src/query/join_chain/window_step.rs",
     "proof::head_evidence_step::tells_end": "rust/crates/cell/src/head_evidence_step.rs",
     "proof::head_evidence_step::is_recorded_drop": "rust/crates/cell/src/head_evidence_step.rs",
     "proof::head_evidence_step::after_head": "rust/crates/cell/src/head_evidence_step.rs",
@@ -95,9 +80,7 @@
     "proof::laws::the_spent_ids_are_read_last": "verification/verus/w18_c07_steps/laws.rs",
     "proof::laws::one_cut_admits": "verification/verus/w18_c07_steps/laws.rs",
     "proof::laws::only_an_operand_fails_in_a_range": "verification/verus/w18_c07_steps/laws.rs",
-    "proof::laws::a_later_relationship_reads_as_much": "verification/verus/w18_c07_steps/laws.rs",
     "proof::laws::a_relationship_runs_at_one_place": "verification/verus/w18_c07_steps/laws.rs",
-    "proof::laws::an_empty_mask_holds_nothing": "verification/verus/w18_c07_steps/laws.rs",
     "proof::born_step::matches_intent": "rust/crates/cell/src/lifecycle/region_recovery/history/born_step.rs"
   },
   "controls": {
@@ -573,244 +556,6 @@
         {
           "file": "rust/crates/query/src/scan/filter_step.rs",
           "function": "is_open_bound",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w18_c07_window_widens": {
-      "defect": "Takes a kept lookup for one that only drops tuples.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/query/join_chain/window_step.rs",
-          "find": "    } else if unique {\n        1\n",
-          "replace": "    } else if unique {\n        0\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/query/join_chain/window_step.rs",
-          "function": "widens",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w18_c07_window_count_fits": {
-      "defect": "Takes a join without relationships.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/query/join_chain/window_step.rs",
-          "find": "    count >= 1 && count <= most\n",
-          "replace": "    count <= most\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/query/join_chain/window_step.rs",
-          "function": "count_fits",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w18_c07_window_barriers_fit": {
-      "defect": "Takes barriers for some of the relationships only.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/query/join_chain/window_step.rs",
-          "find": "    barriers == 0 || barriers == relationships\n",
-          "replace": "    barriers <= relationships\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/query/join_chain/window_step.rs",
-          "function": "barriers_fit",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w18_c07_window_all_earlier": {
-      "defect": "Refuses barriers that all stand earlier.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/query/join_chain/window_step.rs",
-          "find": "        next += 1;\n    }\n    true\n}",
-          "replace": "        next += 1;\n    }\n    false\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/query/join_chain/window_step.rs",
-          "function": "all_earlier",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w18_c07_window_emits_rows": {
-      "defect": "Reads a relation that is composed later.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/query/join_chain/window_step.rs",
-          "find": "    step < before && step < shown.len() && shown[step]\n",
-          "replace": "    step < shown.len() && shown[step]\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/query/join_chain/window_step.rs",
-          "function": "emits_rows",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w18_c07_window_place_below": {
-      "defect": "Finds a step that the order does not name.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/query/join_chain/window_step.rs",
-          "find": "        next += 1;\n    }\n    None\n}",
-          "replace": "        next += 1;\n    }\n    Some(before)\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/query/join_chain/window_step.rs",
-          "function": "place_below",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w18_c07_window_place_of": {
-      "defect": "Finds no step at all.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/query/join_chain/window_step.rs",
-          "find": "    place_below(run, run.len(), step)\n",
-          "replace": "    place_below(run, 0, step)\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/query/join_chain/window_step.rs",
-          "function": "place_of",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w18_c07_window_check_run": {
-      "defect": "Refuses an order that runs each relationship once.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/query/join_chain/window_step.rs",
-          "find": "        next += 1;\n    }\n    RunCheck::Sound\n}",
-          "replace": "        next += 1;\n    }\n    RunCheck::Unknown\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/query/join_chain/window_step.rs",
-          "function": "check_run",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w18_c07_window_after_last_fallible": {
-      "defect": "Waits for the whole join where no step can fail.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/query/join_chain/window_step.rs",
-          "find": "        left -= 1;\n    }\n    0\n}",
-          "replace": "        left -= 1;\n    }\n    fallible.len()\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/query/join_chain/window_step.rs",
-          "function": "after_last_fallible",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w18_c07_window_ready_after": {
-      "defect": "Forgets a relation that is composed later than the last one read.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/query/join_chain/window_step.rs",
-          "find": "if ready > place { ready } else { place + 1 }",
-          "replace": "if ready > place { place + 1 } else { place + 1 }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/query/join_chain/window_step.rs",
-          "function": "ready_after",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w18_c07_window_holds_relation": {
-      "defect": "Takes a relation without a bit for one that gave a row.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/query/join_chain/window_step.rs",
-          "find": "    relation < 8 && (mask >> (relation as u8)) & 1 == 1\n",
-          "replace": "    relation >= 8 || (mask >> (relation as u8)) & 1 == 1\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/query/join_chain/window_step.rs",
-          "function": "holds_relation",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w18_c07_window_with_relation": {
-      "defect": "Forgets the relations that the tuple held.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/query/join_chain/window_step.rs",
-          "find": "    mask | (1u8 << bit)\n}",
-          "replace": "    1u8 << bit\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/query/join_chain/window_step.rs",
-          "function": "with_relation",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w18_c07_window_lacks_required": {
-      "defect": "Drops the key of a tuple that needs no relation.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/query/join_chain/window_step.rs",
-          "find": "        None => false,\n",
-          "replace": "        None => true,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/query/join_chain/window_step.rs",
-          "function": "lacks_required",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w18_c07_window_held_after": {
-      "defect": "Gives nothing back where more was dropped than held.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/query/join_chain/window_step.rs",
-          "find": "{ held - dropped } else { 0 }",
-          "replace": "{ held - dropped } else { held }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/query/join_chain/window_step.rs",
-          "function": "held_after",
           "category": "postcondition not satisfied"
         }
       ]

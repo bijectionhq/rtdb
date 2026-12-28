@@ -1,10 +1,9 @@
 {
-  "summary": "Pure decisions for believed rows, text operators, local certificates, tuple predicates, pool envelopes and query executions.",
+  "summary": "Pure decisions for believed rows, text operators, local certificates, pool envelopes and query executions.",
   "caller_sources": [
     "rust/crates/fold-persisted/src/persisted/read_set/believed.rs",
     "rust/crates/eval/src/run/column/text.rs",
     "rust/crates/identity/src/local.rs",
-    "rust/crates/typed-model/src/query/tuple_predicate.rs",
     "rust/crates/cell-membership/src/pool_envelope.rs",
     "rust/crates/query/src/execution.rs"
   ],
@@ -50,14 +49,6 @@
     "proof::local_step::authenticates_server": "rust/crates/identity/src/local/local_step.rs",
     "proof::local_step::first_serial": "rust/crates/identity/src/local/local_step.rs",
     "proof::local_step::root_window": "rust/crates/identity/src/local/local_step.rs",
-    "proof::predicate_step::within_depth": "rust/crates/typed-model/src/query/tuple_predicate/predicate_step.rs",
-    "proof::predicate_step::counted": "rust/crates/typed-model/src/query/tuple_predicate/predicate_step.rs",
-    "proof::predicate_step::within_terms": "rust/crates/typed-model/src/query/tuple_predicate/predicate_step.rs",
-    "proof::predicate_step::nested_depth": "rust/crates/typed-model/src/query/tuple_predicate/predicate_step.rs",
-    "proof::predicate_step::refuses_constant": "rust/crates/typed-model/src/query/tuple_predicate/predicate_step.rs",
-    "proof::predicate_step::is_trivial": "rust/crates/typed-model/src/query/tuple_predicate/predicate_step.rs",
-    "proof::predicate_step::keeps": "rust/crates/typed-model/src/query/tuple_predicate/predicate_step.rs",
-    "proof::predicate_step::comparison_fails": "rust/crates/typed-model/src/query/tuple_predicate/predicate_step.rs",
     "proof::envelope_step::placeable_nodes": "rust/crates/cell-membership/src/pool_envelope/envelope_step.rs",
     "proof::envelope_step::shows_placeable": "rust/crates/cell-membership/src/pool_envelope/envelope_step.rs",
     "proof::envelope_step::counted": "rust/crates/cell-membership/src/pool_envelope/envelope_step.rs",
@@ -83,7 +74,6 @@
     "proof::laws::a_null_decides_before_the_right_operand": "verification/verus/w21_c06_steps/laws.rs",
     "proof::laws::a_negated_like_is_the_other_answer": "verification/verus/w21_c06_steps/laws.rs",
     "proof::laws::a_leaf_never_issues": "verification/verus/w21_c06_steps/laws.rs",
-    "proof::laws::no_count_comes_back_into_bounds": "verification/verus/w21_c06_steps/laws.rs",
     "proof::laws::draining_never_adds_room": "verification/verus/w21_c06_steps/laws.rs",
     "proof::laws::the_lowest_rate_ignores_the_order_of_nodes": "verification/verus/w21_c06_steps/laws.rs",
     "proof::laws::one_submit_in_each_append_gives_the_rate": "verification/verus/w21_c06_steps/laws.rs"
@@ -402,142 +392,6 @@
         {
           "file": "rust/crates/identity/src/local/local_step.rs",
           "function": "root_window",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c06_predicate_within_depth": {
-      "defect": "Refuses a term at the deepest nesting that is allowed.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/query/tuple_predicate/predicate_step.rs",
-          "find": "    depth <= most\n",
-          "replace": "    depth < most\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/query/tuple_predicate/predicate_step.rs",
-          "function": "within_depth",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c06_predicate_counted": {
-      "defect": "Counts no term.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/query/tuple_predicate/predicate_step.rs",
-          "find": "usize::MAX } else { terms + 1 }",
-          "replace": "usize::MAX } else { terms }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/query/tuple_predicate/predicate_step.rs",
-          "function": "counted",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c06_predicate_within_terms": {
-      "defect": "Refuses a predicate of as many terms as are allowed.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/query/tuple_predicate/predicate_step.rs",
-          "find": "    terms <= most\n",
-          "replace": "    terms < most\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/query/tuple_predicate/predicate_step.rs",
-          "function": "within_terms",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c06_predicate_nested_depth": {
-      "defect": "Leaves the terms below a connective at its own depth.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/query/tuple_predicate/predicate_step.rs",
-          "find": "if depth < usize::MAX { depth + 1 } else { depth }",
-          "replace": "depth"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/query/tuple_predicate/predicate_step.rs",
-          "function": "nested_depth",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c06_predicate_refuses_constant": {
-      "defect": "Refuses the constants that have an order.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/query/tuple_predicate/predicate_step.rs",
-          "find": "fn refuses_constant(comparable: bool) -> bool {\n    !comparable\n",
-          "replace": "fn refuses_constant(comparable: bool) -> bool {\n    comparable\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/query/tuple_predicate/predicate_step.rs",
-          "function": "refuses_constant",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c06_predicate_is_trivial": {
-      "defect": "Passes every tuple under a condition of one term.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/query/tuple_predicate/predicate_step.rs",
-          "find": "Some(terms) => terms == 0,",
-          "replace": "Some(terms) => terms <= 1,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/query/tuple_predicate/predicate_step.rs",
-          "function": "is_trivial",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c06_predicate_keeps": {
-      "defect": "Keeps a tuple whose truth is unknown.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/query/tuple_predicate/predicate_step.rs",
-          "find": "        Some(held) => held,\n        None => false,\n",
-          "replace": "        Some(held) => held,\n        None => true,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/query/tuple_predicate/predicate_step.rs",
-          "function": "keeps",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c06_predicate_comparison_fails": {
-      "defect": "Says that a comparison without an order can not fail.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/query/tuple_predicate/predicate_step.rs",
-          "find": "fn comparison_fails(compares: bool) -> bool {\n    !compares\n",
-          "replace": "fn comparison_fails(compares: bool) -> bool {\n    compares\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/query/tuple_predicate/predicate_step.rs",
-          "function": "comparison_fails",
           "category": "postcondition not satisfied"
         }
       ]

@@ -1,6 +1,6 @@
-//! Composition laws for the decisions used by the six production callers.
+//! Composition laws for the decisions used by the production callers.
 
-use crate::{census_step, equality_step, lexer_step, message_step, reservation_step, resumable_step};
+use crate::{census_step, equality_step, lexer_step, message_step, reservation_step};
 use vstd::prelude::*;
 
 verus! {
@@ -16,26 +16,6 @@ fn refusal_effect_crosses(recorded: bool, uncertain: bool, tag: i32) {
         let encoded = message_step::effect_tag(false, unsettled);
         assert(encoded == tag);
     }
-}
-
-/// Two splits of a duplicate run count the same rows as one split of both parts.
-proof fn two_splits_count_as_one(emitted: usize, one: usize, other: usize)
-    requires emitted + one + other <= usize::MAX,
-    ensures
-        resumable_step::emitted_after(resumable_step::emitted_after(emitted, one)->0, other)
-            == resumable_step::emitted_after(emitted, (one + other) as usize),
-{
-}
-
-/// The page behind a page starts where that one ended: its last group is the one found, and nothing is left out or repeated.
-proof fn the_next_page_starts_where_the_last_ended(start: usize, size: usize, held: usize)
-    requires start < held, size > 0,
-    ensures ({
-        let taken = resumable_step::least(size, (held - start) as usize);
-        &&& taken > 0
-        &&& resumable_step::start_of(Some((start + taken - 1) as usize), held) == Some((start + taken) as usize)
-    }),
-{
 }
 
 /// A book with more turns or more receipts never measures less, so what a root could not carry stays refused.
