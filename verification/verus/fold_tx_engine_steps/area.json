@@ -75,7 +75,6 @@
     "proof::replay_step::extend_small_record": "rust/crates/tx/src/replay/replay_step.rs",
     "proof::replay_step::small_record": "rust/crates/tx/src/replay/replay_step.rs",
     "proof::replay_step::renews_staged_binding": "rust/crates/tx/src/replay/replay_step.rs",
-    "proof::replay_step::fence_enrollment_valid": "rust/crates/tx/src/replay/replay_step.rs",
     "proof::replay_step::publication_already_folded": "rust/crates/tx/src/replay/replay_step.rs",
     "proof::replay_step::publication_conflicts_existing": "rust/crates/tx/src/replay/replay_step.rs",
     "proof::replay_step::names_newest_root_state": "rust/crates/tx/src/replay/replay_step.rs",
@@ -88,7 +87,6 @@
     "proof::replay_step::staged_group_precheck": "rust/crates/tx/src/replay/replay_step.rs",
     "proof::replay_step::staged_settlement_valid": "rust/crates/tx/src/replay/replay_step.rs",
     "proof::replay_step::standalone_root_observation_valid": "rust/crates/tx/src/replay/replay_step.rs",
-    "proof::replay_step::edep_head_restore_valid": "rust/crates/tx/src/replay/replay_step.rs",
     "proof::replay_step::text_erase_carrier_valid": "rust/crates/tx/src/replay/replay_step.rs",
     "proof::replay_step::base_entry_coordinates_valid": "rust/crates/tx/src/replay/replay_step.rs",
     "proof::replay_step::metadata_dirty_after_entry": "rust/crates/tx/src/replay/replay_step.rs",
@@ -1154,23 +1152,6 @@
         }
       ]
     },
-    "fence_enrollment_valid_ignores_epoch": {
-      "defect": "Fence enrollment accepts foreign writer epoch.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/replay/replay_step.rs",
-          "find": "{\n    is_beacon && section_count == 1 && enrolled_epoch == entry_epoch\n}",
-          "replace": "{\n    let _ = (enrolled_epoch, entry_epoch); is_beacon && section_count == 1\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/replay/replay_step.rs",
-          "function": "fence_enrollment_valid",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "publication_already_folded_skips_own_check": {
       "defect": "Any publication before publish is treated as already folded.",
       "mutate": [
@@ -1371,23 +1352,6 @@
         {
           "file": "rust/crates/tx/src/replay/replay_step.rs",
           "function": "standalone_root_observation_valid",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "edep_head_restore_allows_equal_cut": {
-      "defect": "Stamped restore Beacon at same version as its cut is accepted.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/replay/replay_step.rs",
-          "find": "{\n    is_beacon && marker_cut < frame_version\n}",
-          "replace": "{\n    is_beacon && marker_cut <= frame_version\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/replay/replay_step.rs",
-          "function": "edep_head_restore_valid",
           "category": "postcondition not satisfied"
         }
       ]
@@ -1745,6 +1709,23 @@
         {
           "file": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
           "function": "mark_kind_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "marker_predates_census": {
+      "defect": "Replay admits a marker older than the census moment.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "find": "} else if marker_micros < census_moment_micros {",
+          "replace": "} else if marker_micros == census_moment_micros {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "function": "restore_marker_order",
           "category": "postcondition not satisfied"
         }
       ]

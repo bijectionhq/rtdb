@@ -53,7 +53,6 @@
     "proof::record_step::ordinals_fit": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
     "proof::record_step::expiry_explained": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
     "proof::record_step::answers_operation": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
-    "proof::record_step::spans": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
     "proof::laws::two_bytes_never_share_their_digits": "verification/verus/w16_c01_steps/laws.rs",
     "proof::laws::a_byte_past_the_tail_decides_the_family": "verification/verus/w16_c01_steps/laws.rs",
     "proof::laws::a_part_that_stands_has_its_own_prefixes": "verification/verus/w16_c01_steps/laws.rs",
@@ -709,23 +708,6 @@
         }
       ]
     },
-    "w16_c01_record_spans": {
-      "defect": "Admits a put that ends before the row does.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
-          "find": "    lower == from && upper == to\n",
-          "replace": "    lower == from\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
-          "function": "spans",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "frame_expected_wants_both_of_decided_applied": {
       "defect": "`frame_expected` wants both sides of `decided || applied` where one suffices.",
       "mutate": [
@@ -773,6 +755,23 @@
         {
           "file": "rust/crates/writer/src/pipeline/replay/evidence_step.rs",
           "function": "settled_root",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "early_expiry_matches": {
+      "defect": "An instant later than the observation is treated as reached.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
+          "find": "    instant <= time\n}",
+          "replace": "    instant >= time\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
+          "function": "is_reached",
           "category": "postcondition not satisfied"
         }
       ]

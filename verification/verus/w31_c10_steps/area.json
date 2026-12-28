@@ -12,28 +12,10 @@
     "silent"
   ],
   "required_functions": {
-    "proof::replay_w31_step::fence_only_fits": "rust/crates/tx/src/transact/adapter_resolve/replay/replay_w31_step.rs",
     "proof::replay_w31_step::is_stray": "rust/crates/tx/src/transact/adapter_resolve/replay/replay_w31_step.rs",
     "proof::laws::an_accounted_effect_stays_accounted": "verification/verus/w31_c10_steps/laws.rs"
   },
   "controls": {
-    "w31_c10_replay_fence_only_fits": {
-      "defect": "Lets a submission that only moves fences write a row.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/replay_w31_step.rs",
-          "find": "    !fence_only || writes == 0\n",
-          "replace": "    !fence_only || writes <= 1\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/replay_w31_step.rs",
-          "function": "fence_only_fits",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w31_c10_replay_is_stray": {
       "defect": "Passes an effect that nothing accounts for.",
       "mutate": [
@@ -41,6 +23,23 @@
           "file": "rust/crates/tx/src/transact/adapter_resolve/replay/replay_w31_step.rs",
           "find": "    !writes_row && !tally && !checked\n",
           "replace": "    !writes_row && !tally && checked\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/replay_w31_step.rs",
+          "function": "is_stray",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_tally_is_stray": {
+      "defect": "A tally without a row write is classified as stray.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/replay_w31_step.rs",
+          "find": "    !writes_row && !tally && !checked\n}",
+          "replace": "    !writes_row && !checked\n}"
         }
       ],
       "expect": [

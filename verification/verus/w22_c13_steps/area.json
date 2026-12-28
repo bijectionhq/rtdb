@@ -49,7 +49,6 @@
     "proof::fingerprint_step::optional_digest": "rust/crates/tx/src/adapter/fingerprint_step.rs",
     "proof::fingerprint_step::identity_fields": "rust/crates/tx/src/adapter/fingerprint_step.rs",
     "proof::fingerprint_step::part_fields": "rust/crates/tx/src/adapter/fingerprint_step.rs",
-    "proof::fingerprint_step::fence_input": "rust/crates/tx/src/adapter/fingerprint_step.rs",
     "proof::key_step::add_extent": "rust/crates/blob/src/key_step.rs",
     "proof::key_step::directory_extent": "rust/crates/blob/src/key_step.rs",
     "proof::key_step::join_extent": "rust/crates/blob/src/key_step.rs",
@@ -622,23 +621,6 @@
         }
       ]
     },
-    "w22_c13_fingerprint_fence_input": {
-      "defect": "Skips present tenure fences.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/adapter/fingerprint_step.rs",
-          "find": "        Some(value) => FenceInput::Bind(base, value),\n",
-          "replace": "        Some(value) => FenceInput::Unchanged(base),\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/adapter/fingerprint_step.rs",
-          "function": "fence_input",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w22_c13_key_add_extent": {
       "defect": "Loses the saturation bound on overflow.",
       "mutate": [
@@ -907,6 +889,23 @@
         {
           "file": "rust/crates/fold-persisted/src/history/scoped_hold_step.rs",
           "function": "live_floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_absent_digest_is_zero": {
+      "defect": "A missing digest is encoded as an explicit zero digest.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/adapter/fingerprint_step.rs",
+          "find": "Some(value) => digest_field(value),\n        None => None,",
+          "replace": "Some(value) => digest_field(value),\n        None => digest_field([0; 32]),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/adapter/fingerprint_step.rs",
+          "function": "optional_digest",
           "category": "postcondition not satisfied"
         }
       ]

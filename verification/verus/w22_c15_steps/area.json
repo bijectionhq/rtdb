@@ -21,7 +21,6 @@
     "proof::opened_step::decode_needed": "rust/crates/tx/src/transact/opened_step.rs",
     "proof::opened_step::frame_result": "rust/crates/tx/src/transact/opened_step.rs",
     "proof::opened_step::request_body": "rust/crates/tx/src/transact/opened_step.rs",
-    "proof::opened_step::erase_source": "rust/crates/tx/src/transact/opened_step.rs",
     "proof::opened_step::sweep_write": "rust/crates/tx/src/transact/opened_step.rs",
     "proof::opened_step::expected_floors": "rust/crates/tx/src/transact/opened_step.rs",
     "proof::opened_step::agrees": "rust/crates/tx/src/transact/opened_step.rs",
@@ -138,23 +137,6 @@
         {
           "file": "rust/crates/tx/src/transact/opened_step.rs",
           "function": "request_body",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c15_opened_erase_source": {
-      "defect": "Skips the request for a typed erase.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/transact/opened_step.rs",
-          "find": "    if framed { Some(read()) } else { None }\n",
-          "replace": "    if framed { None } else { None }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/transact/opened_step.rs",
-          "function": "erase_source",
           "category": "postcondition not satisfied"
         }
       ]
@@ -869,6 +851,23 @@
         {
           "file": "rust/crates/session/src/inputs/input_step.rs",
           "function": "bound_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "floors_supplant_the_receipt": {
+      "defect": "Matching floors excuse a mismatched receipt.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/opened_step.rs",
+          "find": "fn agrees(receipt: bool, floors: bool) -> bool {\n    receipt && floors\n}",
+          "replace": "fn agrees(receipt: bool, floors: bool) -> bool {\n    floors\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/opened_step.rs",
+          "function": "agrees",
           "category": "postcondition not satisfied"
         }
       ]

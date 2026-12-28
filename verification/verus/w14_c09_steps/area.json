@@ -49,8 +49,6 @@
     "proof::admission_step::told_refusal": "rust/crates/session/src/admission/admission_step.rs",
     "proof::admission_step::attached_scope": "rust/crates/session/src/admission/admission_step.rs",
     "proof::admission_step::uncancelled": "rust/crates/session/src/admission/admission_step.rs",
-    "proof::family_step::fence_version": "rust/crates/tx/src/family/family_step.rs",
-    "proof::family_step::fence_current": "rust/crates/tx/src/family/family_step.rs",
     "proof::family_step::named_once": "rust/crates/tx/src/family/family_step.rs",
     "proof::family_step::i8_of": "rust/crates/tx/src/family/family_step.rs",
     "proof::family_step::i16_of": "rust/crates/tx/src/family/family_step.rs",
@@ -647,40 +645,6 @@
         }
       ]
     },
-    "w14_c09_family_step_fence_version": {
-      "defect": "Accept an uncommitted fence version.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/family/family_step.rs",
-          "find": "Some(0) => None,",
-          "replace": "Some(0) => Some(0),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/family/family_step.rs",
-          "function": "fence_version",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w14_c09_family_step_fence_current": {
-      "defect": "Hide a version without a current value.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/family/family_step.rs",
-          "find": "(None, Some(_)) => None,",
-          "replace": "(None, Some(_)) => Some(None),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/family/family_step.rs",
-          "function": "fence_current",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w14_c09_family_step_named_once": {
       "defect": "Accepts a record that names a member twice.",
       "mutate": [
@@ -1068,6 +1032,23 @@
         {
           "file": "rust/crates/resolve/src/resolver/transaction_sql/transaction_sql_step.rs",
           "function": "one_round",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "empty_name_sets_fail": {
+      "defect": "The empty set of names fails the uniqueness check.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/family_step.rs",
+          "find": "    held == listed\n}",
+          "replace": "    held == listed && listed > 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/family_step.rs",
+          "function": "named_once",
           "category": "postcondition not satisfied"
         }
       ]

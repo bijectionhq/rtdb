@@ -14,8 +14,7 @@
     "proof::control_order::horizon": "rust/crates/tx/src/replay/control_order.rs",
     "proof::control_order::follows_its_plan": "rust/crates/tx/src/replay/control_order.rs",
     "proof::control_order::opens_fork": "rust/crates/tx/src/replay/control_order.rs",
-    "proof::control_order::RestorePlace::agrees": "rust/crates/tx/src/replay/control_order.rs",
-    "proof::control_order::one_carrier": "rust/crates/tx/src/replay/control_order.rs"
+    "proof::control_order::RestorePlace::agrees": "rust/crates/tx/src/replay/control_order.rs"
   },
   "controls": {
     "a_latched_follower_reads_again": {
@@ -171,19 +170,19 @@
         }
       ]
     },
-    "two_carriers_commit": {
-      "defect": "A dependency with two committing records is folded.",
+    "a_plan_publishes_at_its_own_version": {
+      "defect": "A replacement publishes at the version over which it was planned.",
       "mutate": [
         {
           "file": "rust/crates/tx/src/replay/control_order.rs",
-          "find": "if transaction { !restore && !stamped }",
-          "replace": "if transaction { !restore || !stamped }"
+          "find": "{ !cutting && planned < at }",
+          "replace": "{ !cutting && planned <= at }"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/tx/src/replay/control_order.rs",
-          "function": "one_carrier",
+          "function": "follows_its_plan",
           "category": "postcondition not satisfied"
         }
       ]

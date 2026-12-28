@@ -18,7 +18,6 @@
     "silent"
   ],
   "required_functions": {
-    "proof::checked_step::needs_erase_request": "rust/crates/tx/src/transact/checked_step.rs",
     "proof::checked_step::early": "rust/crates/tx/src/transact/checked_step.rs",
     "proof::checked_step::preserved_cause": "rust/crates/tx/src/transact/checked_step.rs",
     "proof::checked_step::visible_table": "rust/crates/tx/src/transact/checked_step.rs",
@@ -86,19 +85,19 @@
     "proof::laws::a_longer_key_limit_keeps_the_first_key": "verification/verus/w22_c14_steps/laws.rs"
   },
   "controls": {
-    "tx_needs_erase_request": {
-      "defect": "Read a request even when its deadline is absent.",
+    "a_newer_commit_is_early": {
+      "defect": "The writer rejects commitments on the wrong side of the floor.",
       "mutate": [
         {
           "file": "rust/crates/tx/src/transact/checked_step.rs",
-          "find": "    records_erasure && deadline\n",
-          "replace": "    records_erasure || deadline\n"
+          "find": "    committed < floor\n}",
+          "replace": "    committed > floor\n}"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/tx/src/transact/checked_step.rs",
-          "function": "needs_erase_request",
+          "function": "early",
           "category": "postcondition not satisfied"
         }
       ]

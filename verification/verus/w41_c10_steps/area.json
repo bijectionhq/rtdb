@@ -23,7 +23,6 @@
     "proof::decide_w41_step::claim_clock": "rust/crates/tx/src/transact/decide/decide_w41_step.rs",
     "proof::decide_w41_step::in_claim_range": "rust/crates/tx/src/transact/decide/decide_w41_step.rs",
     "proof::decide_w41_step::is_changed": "rust/crates/tx/src/transact/decide/decide_w41_step.rs",
-    "proof::rebind_step::plain_fences": "rust/crates/tx/src/transact/state/rebind_step.rs",
     "proof::rebind_step::plain_publication": "rust/crates/tx/src/transact/state/rebind_step.rs",
     "proof::rebind_step::plain_evidence": "rust/crates/tx/src/transact/state/rebind_step.rs",
     "proof::rebind_step::plain_turn": "rust/crates/tx/src/transact/state/rebind_step.rs",
@@ -62,23 +61,6 @@
     "proof::laws::a_table_has_a_version_where_a_client_puts_rows": "verification/verus/w41_c10_steps/laws.rs"
   },
   "controls": {
-    "tx_rebind_plain_fences": {
-      "defect": "Rebinding ignores an actor.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
-          "find": "    no_claims && no_incarnation && no_gate && no_admission && no_read_count && no_actor\n",
-          "replace": "    no_claims && no_incarnation && no_gate && no_admission && no_read_count\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
-          "function": "plain_fences",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "tx_rebind_plain_publication": {
       "defect": "Rebinding ignores a deadline.",
       "mutate": [
@@ -687,6 +669,23 @@
         {
           "file": "verification/verus/w41_c10_steps/laws.rs",
           "function": "a_table_has_a_version_where_a_client_puts_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_reserved_attempt_is_plain": {
+      "defect": "Rebinding ignores a reserved attempt when no ancestor is closed.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
+          "find": "    no_attempt && !closed_ancestors\n}",
+          "replace": "    !closed_ancestors\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
+          "function": "plain_turn",
           "category": "postcondition not satisfied"
         }
       ]
