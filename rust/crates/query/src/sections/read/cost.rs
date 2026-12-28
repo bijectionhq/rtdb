@@ -48,7 +48,7 @@ pub(super) fn scan_receipt_from_choice(
             [RejectedCandidate::new(PhysicalStrategy::OrderedIndexSeek, RejectionReason::HigherEstimatedCost)],
         )
         .sanitize_for_scope(access_predicate, allow_cost_alternatives);
-    }
+    };
     let basis = match choice.reason {
         Reason::CompleteZero => SelectionBasis::CompleteZero,
         Reason::LeastCost => SelectionBasis::CostEstimated,
