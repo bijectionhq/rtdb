@@ -45,8 +45,7 @@ pub const MAX_INDEXES: usize = 64;
 pub use rtdb_index::projection::MAX_DIMENSIONS as MAX_VECTOR_DIMS;
 /// The longest `_id`, place or unit, in bytes.
 pub use model_step::MAX_KEY_BYTES;
-/// The cap on distinct scope keys per mutation.
-pub const MAX_ROW_UNITS: usize = 64;
+pub use model_step::MAX_ROW_UNITS;
 /// The most terms one filter holds, counting every node.
 pub const MAX_FILTER_TERMS: usize = 1024;
 pub use rtdb_value::MAX_ANSWER_ROWS;
@@ -1189,12 +1188,22 @@ fn vector_options_valid(recall: Option<F64>, model: Option<&str>) -> bool {
 
 /// One limit covers all opaque keys attached to a version.
 pub fn admitted_row_units(units: &BTreeSet<Vec<u8>>) -> bool {
-    units.len() <= MAX_ROW_UNITS
+    model_step::row_unit_count_valid(units.len())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn row_unit_limit_counts_distinct_keys_and_includes_the_last_slot() {
+        let mut units: BTreeSet<_> = (0..64u8).map(|key| vec![key]).collect();
+        assert!(admitted_row_units(&units));
+        assert!(!units.insert(vec![0]));
+        assert!(admitted_row_units(&units));
+        units.insert(vec![64]);
+        assert!(!admitted_row_units(&units));
+    }
 
     #[test]
     fn instant_valid_mode_is_immutable_and_preserves_boolean_wire_values() {

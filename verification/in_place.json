@@ -130188,6 +130188,7 @@
         "rtdb_typed_model::model::model_step::row_column_admission_verdict": "rust/crates/typed-model/src/model/model_step.rs",
         "rtdb_typed_model::model::model_step::row_key_sizes_valid": "rust/crates/typed-model/src/model/model_step.rs",
         "rtdb_typed_model::model::model_step::row_times_verdict": "rust/crates/typed-model/src/model/model_step.rs",
+        "rtdb_typed_model::model::model_step::row_unit_count_valid": "rust/crates/typed-model/src/model/model_step.rs",
         "rtdb_typed_model::model::model_step::row_unit_len_valid": "rust/crates/typed-model/src/model/model_step.rs",
         "rtdb_typed_model::model::model_step::struct_field_fits": "rust/crates/typed-model/src/model/model_step.rs",
         "rtdb_typed_model::model::model_step::table_bounds_within_limits": "rust/crates/typed-model/src/model/model_step.rs",
@@ -136343,6 +136344,12 @@
           "file": "rust/crates/typed-model/src/model/model_step.rs",
           "find": "    } else if !has_expires && expires_is_some {\n        RowTimesVerdict::NoLifetime\n    }",
           "replace": "    } else if !has_expires && expires_is_some {\n        RowTimesVerdict::Ok\n    }"
+        },
+        "w7_model_row_unit_rejects_last_slot": {
+          "function": "rtdb_typed_model::model::model_step::row_unit_count_valid",
+          "file": "rust/crates/typed-model/src/model/model_step.rs",
+          "find": "    count <= MAX_ROW_UNITS\n}",
+          "replace": "    count < MAX_ROW_UNITS\n}"
         },
         "w7_model_row_unit_allows_empty": {
           "function": "rtdb_typed_model::model::model_step::row_unit_len_valid",

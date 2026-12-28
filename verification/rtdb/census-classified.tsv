@@ -39242,7 +39242,7 @@ rust/crates/typed-model/src/model.rs	activated_definition	shell	Apply staged ind
 rust/crates/typed-model/src/model.rs	activation	shell	Encode the staged index with its table and bind its activation stamp to those bytes.
 rust/crates/typed-model/src/model.rs	admits	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed-model/src/model.rs	admits_decimal	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
-rust/crates/typed-model/src/model.rs	admitted_row_units	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
+rust/crates/typed-model/src/model.rs	admitted_row_units	shell	Pass the distinct unit count from the row set to model_step::row_unit_count_valid.
 rust/crates/typed-model/src/model.rs	bits	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed-model/src/model.rs	bound	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed-model/src/model.rs	canonical	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step

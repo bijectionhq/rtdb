@@ -108,7 +108,7 @@
         "rust/crates/typed-model/src/model.rs"
       ],
       "require": {
-        "a row has one generation per protection and bounds both attachment kinds": "if !protections\\.insert\\(generation\\.protection\\) \\{ return false; \\}[\\s\\S]*?protections\\.len\\(\\) <= MAX_ROW_UNITS && ordinary <= MAX_ROW_UNITS && held <= MAX_ROW_UNITS"
+        "row identity checks both the distinct unit count and each opaque key length": "(?s)let units_ok = admitted_row_units\\(&self\\.units\\)\\s*&& self\\.units\\.iter\\(\\)\\.all\\(\\|unit\\| model_step::row_unit_len_valid\\(unit\\.len\\(\\)\\)\\);\\s*if !keys_ok \\|\\| !units_ok \\{\\s*return Err\\(format!.*?pub fn admitted_row_units\\(units: &BTreeSet<Vec<u8>>\\) -> bool \\{\\s*model_step::row_unit_count_valid\\(units\\.len\\(\\)\\)\\s*\\}"
       }
     },
     {

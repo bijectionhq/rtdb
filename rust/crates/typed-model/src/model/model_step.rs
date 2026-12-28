@@ -17,6 +17,8 @@ pub const MAX_COLUMNS: usize = 1024;
 pub const MAX_INDEXES: usize = 64;
 /// Maximum byte length of `_id`, `_key_prefix`, or a row unit (matches `model::MAX_KEY_BYTES`).
 pub const MAX_KEY_BYTES: usize = 1024;
+/// The cap on distinct scope keys per mutation.
+pub const MAX_ROW_UNITS: usize = 64;
 /// Maximum stored geometry WKB length in bytes (matches `model::MAX_GEOMETRY_BYTES`).
 pub const MAX_GEOMETRY_BYTES: usize = 1 << 20;
 
@@ -309,6 +311,12 @@ pub fn column_predates_version(added_at: Option<u64>, written: Option<u64>) -> b
 ))]
 pub fn row_key_sizes_valid(id_len: usize, place_len: usize) -> bool {
     id_len > 0 && id_len <= MAX_KEY_BYTES && place_len > 0 && place_len <= MAX_KEY_BYTES
+}
+
+/// A row may carry the full allowance of distinct scope keys.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> count <= MAX_ROW_UNITS))]
+pub fn row_unit_count_valid(count: usize) -> bool {
+    count <= MAX_ROW_UNITS
 }
 
 /// Checks whether a single row unit byte length is non-empty and within `MAX_KEY_BYTES`.

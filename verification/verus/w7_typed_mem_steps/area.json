@@ -33,6 +33,7 @@
     "proof::model_step::total_index_policy_verdict": "rust/crates/typed-model/src/model/model_step.rs",
     "proof::model_step::column_predates_version": "rust/crates/typed-model/src/model/model_step.rs",
     "proof::model_step::row_key_sizes_valid": "rust/crates/typed-model/src/model/model_step.rs",
+    "proof::model_step::row_unit_count_valid": "rust/crates/typed-model/src/model/model_step.rs",
     "proof::model_step::row_unit_len_valid": "rust/crates/typed-model/src/model/model_step.rs",
     "proof::model_step::row_column_admission_verdict": "rust/crates/typed-model/src/model/model_step.rs",
     "proof::model_step::struct_field_fits": "rust/crates/typed-model/src/model/model_step.rs",
@@ -606,6 +607,23 @@
         {
           "file": "rust/crates/typed-model/src/model/model_step.rs",
           "function": "row_key_sizes_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_model_row_unit_rejects_last_slot": {
+      "defect": "Rejects a row with exactly the permitted number of distinct units.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-model/src/model/model_step.rs",
+          "find": "    count <= MAX_ROW_UNITS\n}",
+          "replace": "    count < MAX_ROW_UNITS\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-model/src/model/model_step.rs",
+          "function": "row_unit_count_valid",
           "category": "postcondition not satisfied"
         }
       ]

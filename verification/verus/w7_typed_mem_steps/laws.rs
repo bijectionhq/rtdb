@@ -95,6 +95,9 @@ fn assigned_time_cannot_advance_physical_expiry(lower: i64, ordered: i64) {
 fn model_validation_and_evolution_invariants_hold(
     raw_mode: i32, dims: u16, maximum: u16, id_len: usize, place_len: usize,
 ) {
+    let at_limit = model_step::row_unit_count_valid(64);
+    let over_limit = model_step::row_unit_count_valid(65);
+    assert(at_limit && !over_limit);
     let bad_mode = model_step::valid_mode_from_i32(3);
     let period = model_step::valid_mode_from_bool(true);
     let drop_life = model_step::table_evolution_header_verdict(true, true, true, false, true);
