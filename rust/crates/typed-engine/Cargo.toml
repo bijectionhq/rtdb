@@ -26,7 +26,7 @@ rtdb-scalar.workspace = true
 bincode.workspace = true
 parking_lot.workspace = true
 rtdb-domain.workspace = true
-rtdb-query.workspace = true
+rtdb-query = { path = "../query", default-features = false }
 rtdb-index-witness.workspace = true
 rtdb-index.workspace = true
 rtdb-typed-model = { workspace = true, features = ["arrow"] }

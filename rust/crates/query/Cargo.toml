@@ -10,19 +10,29 @@ publish.workspace = true
 verify = true
 
 [features]
+default = ["persisted"]
+# Section readers run directly over a supplied source. Only the snapshot executor opens persisted storage.
+persisted = [
+    "dep:rtdb-blob",
+    "dep:rtdb-catalog",
+    "dep:rtdb-fold-core",
+    "dep:rtdb-fold-persisted",
+    "dep:rtdb-query-scan",
+    "dep:rtdb-unit-store",
+]
 # Statements whose delivery nothing judges, which only tests start.
-test-support = ["dep:rtdb-keys", "rtdb-typed-model/test-support"]
+test-support = ["persisted", "dep:rtdb-keys", "rtdb-typed-model/test-support"]
 verus = [
     "rtdb-format-keys/verus",
     "bijection-effects/verus",
-    "rtdb-blob/verus",
+    "rtdb-blob?/verus",
     "rtdb-budget/verus",
-    "rtdb-catalog/verus",
+    "rtdb-catalog?/verus",
     "rtdb-columnar/verus",
     "rtdb-domain/verus",
     "rtdb-effects/verus",
-    "rtdb-fold-core/verus",
-    "rtdb-fold-persisted/verus",
+    "rtdb-fold-core?/verus",
+    "rtdb-fold-persisted?/verus",
     "rtdb-format/verus",
     "rtdb-geometry/verus",
     "rtdb-index/verus",
@@ -34,7 +44,7 @@ verus = [
     "rtdb-scalar/verus",
     "rtdb-schema-vocab/verus",
     "rtdb-text/verus",
-    "rtdb-unit-store/verus",
+    "rtdb-unit-store?/verus",
     "rtdb-storage-encoding/verus",
     "rtdb-value/verus",
 ]
@@ -49,25 +59,25 @@ rtdb-scalar.workspace = true
 rtdb-schema-vocab.workspace = true
 rtdb-text-epochs.workspace = true
 rtdb-text.workspace = true
-rtdb-blob.workspace = true
+rtdb-blob = { workspace = true, optional = true }
 rtdb-budget.workspace = true
 rtdb-effects = { workspace = true, features = ["host"] }
 rtdb-storage-encoding = { workspace = true, features = ["arrow"] }
 rtdb-value.workspace = true
 rtdb-eval.workspace = true
 rtdb-query-operators.workspace = true
-rtdb-query-scan.workspace = true
+rtdb-query-scan = { workspace = true, optional = true }
 rtdb-ipc.workspace = true
 rtdb-keys = { workspace = true, features = ["test-support"], optional = true }
-rtdb-fold-core.workspace = true
-rtdb-catalog.workspace = true
-rtdb-fold-persisted.workspace = true
+rtdb-fold-core = { workspace = true, optional = true }
+rtdb-catalog = { workspace = true, optional = true }
+rtdb-fold-persisted = { workspace = true, optional = true }
 rtdb-observe.workspace = true
 stacker.workspace = true
 async-stream.workspace = true
 rtdb-columnar.workspace = true
 rtdb-format.workspace = true
-rtdb-unit-store.workspace = true
+rtdb-unit-store = { workspace = true, optional = true }
 rtdb-lang = { workspace = true, features = ["eval"] }
 rtdb-plan.workspace = true
 parking_lot.workspace = true

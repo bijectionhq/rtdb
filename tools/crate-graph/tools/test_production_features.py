@@ -7,6 +7,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import production_features
+from meta_from_manifests import metadata
 
 
 def dep(name, features=(), optional=False, kind=None, default=True):
@@ -42,6 +43,18 @@ def clean(**extra):
 class ProductionFeatures(unittest.TestCase):
     def test_the_split_media_features_pass(self):
         self.assertEqual(production_features.problems(meta(**clean())), [])
+
+    def test_directory_reads_share_section_operators_without_the_persisted_executor(self):
+        packages = production_features.workspace_packages(metadata(production_features.REPO))
+        persisted = {"rtdb-catalog", "rtdb-fold-persisted", "rtdb-query-scan", "rtdb-unit-store"}
+        for root in ("rtdb-embedded", "rtdb-ffi", "rtdb-ffi-sql"):
+            with self.subTest(root=root):
+                links = production_features.closure(packages, root)
+                self.assertIn(("rtdb-query", "rtdb-query-operators"), links.active)
+                self.assertFalse(links.reached & (persisted | {"parquet", "keyhome"}))
+        hosted = production_features.closure(packages, "rtdb-engine", root_features=())
+        self.assertIn(("rtdb-query", "persisted"), hosted.requests)
+        self.assertTrue(persisted <= hosted.reached)
 
     def test_arrow_is_opt_in_across_the_client_and_model(self):
         packages = clean()
