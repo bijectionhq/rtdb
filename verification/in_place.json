@@ -117388,6 +117388,34 @@
           "find": "None => true,\n            Some(previous)",
           "replace": "None => false,\n            Some(previous)",
           "defect": "Refuses the first position of a log."
+        },
+        "the_next_position_is_the_same": {
+          "function": "rtdb_storage_encoding::coord::line::Lsn::next",
+          "file": "rust/crates/storage-encoding/src/coord/line.rs",
+          "find": "Some(Self(self.0 + 1))",
+          "replace": "Some(Self(self.0))",
+          "defect": "Gives a position as the one after itself."
+        },
+        "the_previous_position_is_the_same": {
+          "function": "rtdb_storage_encoding::coord::line::Lsn::previous",
+          "file": "rust/crates/storage-encoding/src/coord/line.rs",
+          "find": "Some(Self(self.0 - 1))",
+          "replace": "Some(Self(self.0))",
+          "defect": "Gives a position as the one before itself."
+        },
+        "a_row_placed_by_id_notes_nothing": {
+          "function": "rtdb_storage_encoding::id::placing::keyed",
+          "file": "rust/crates/storage-encoding/src/id/placing.rs",
+          "find": "pub fn keyed(by: PlacedBy, cells: bool) -> Keyed {\n    match by {\n        PlacedBy::Home => Keyed::Nothing,\n        PlacedBy::Id => Keyed::Row,",
+          "replace": "pub fn keyed(by: PlacedBy, cells: bool) -> Keyed {\n    match by {\n        PlacedBy::Home => Keyed::Nothing,\n        PlacedBy::Id => Keyed::Nothing,",
+          "defect": "Notes nothing for a row that its id places."
+        },
+        "every_key_id_is_equal": {
+          "function": "rtdb_storage_encoding::key_id::stored::KeyId::cmp",
+          "file": "rust/crates/storage-encoding/src/lawful_keys.rs",
+          "find": "self.0.cmp(&other.0)",
+          "replace": "self.0.cmp(&self.0)",
+          "defect": "Compares a key id with itself, so that every two are equal."
         }
       }
     },
@@ -127071,6 +127099,265 @@
           "find": "    typed && !bound\n",
           "replace": "    typed\n",
           "defect": "A bounded table is read from its first version, which its read set does not hold."
+        },
+        "a_base_entry_needs_one_coordinate": {
+          "function": "rtdb_tx::replay::replay_step::base_entry_coordinates_valid",
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "find": "    is_home_stream && ordinal == 0\n",
+          "replace": "    is_home_stream || ordinal == 0\n",
+          "defect": "Takes a base entry from another stream when its ordinal is 0."
+        },
+        "a_snapshot_alone_is_no_transition": {
+          "function": "rtdb_tx::replay::replay_step::census_transition_kind",
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "find": "} else if !has_snapshot {",
+          "replace": "} else if has_snapshot {",
+          "defect": "Reads a snapshot without a marker as no transition, and no change as an invalid one."
+        },
+        "a_deeper_fold_matches": {
+          "function": "rtdb_tx::replay::replay_step::fork_depth_matches",
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "find": "    fold_depth == root_depth\n",
+          "replace": "    fold_depth >= root_depth\n",
+          "defect": "Takes a fold that is deeper than the opened root."
+        },
+        "a_settled_edge_or_caps_is_enough": {
+          "function": "rtdb_tx::replay::replay_step::fork_materialization_ready",
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "find": "    edge_settled && caps_settled\n",
+          "replace": "    edge_settled || caps_settled\n",
+          "defect": "Localizes fork pages when only the edge or only the caps are settled."
+        },
+        "a_flush_beacon_holds_work": {
+          "function": "rtdb_tx::replay::replay_step::holds_non_upkeep_work",
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "find": "    !is_beacon || (!sections_empty && !is_flush_work)\n",
+          "replace": "    !is_beacon || (!sections_empty && is_flush_work)\n",
+          "defect": "Takes flush work on a beacon for other work, and other work for upkeep."
+        },
+        "only_a_reservation_that_changes_metadata_dirties": {
+          "function": "rtdb_tx::replay::replay_step::metadata_dirty_after_entry",
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "find": "    !rooted && (is_reservation || !all_keep_metadata)\n",
+          "replace": "    !rooted && (is_reservation && !all_keep_metadata)\n",
+          "defect": "Leaves metadata clean after an entry that changed it without a reservation."
+        },
+        "a_dirty_catalog_or_clean_metadata_is_covered": {
+          "function": "rtdb_tx::replay::replay_step::names_newest_root_state",
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "find": "    has_root_publishes && !has_pending_cut && !catalog_dirty && !has_uncheckpointed_meta\n",
+          "replace": "    has_root_publishes && !has_pending_cut && (!catalog_dirty || !has_uncheckpointed_meta)\n",
+          "defect": "Takes the newest root for the whole state when only the pages or only the metadata are covered."
+        },
+        "any_earlier_publication_is_folded": {
+          "function": "rtdb_tx::replay::replay_step::publication_already_folded",
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "find": "    rooted_catalog || (opened_before_publish && matches_own_root)\n",
+          "replace": "    rooted_catalog || (opened_before_publish || matches_own_root)\n",
+          "defect": "Skips a publication that matches the root or follows its opening, where both must hold."
+        },
+        "an_equal_publication_conflicts": {
+          "function": "rtdb_tx::replay::replay_step::publication_conflicts_existing",
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "find": "    (opened_before_publish || rooted_catalog) && matches_own_root && publish_differs\n",
+          "replace": "    (opened_before_publish || rooted_catalog) && matches_own_root && !publish_differs\n",
+          "defect": "Refuses a publication that equals the folded one and takes one that differs."
+        },
+        "a_later_root_is_reused": {
+          "function": "rtdb_tx::replay::replay_step::publication_reusable_at",
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "find": "    root_through == requested_through && !catalog_dirty\n",
+          "replace": "    root_through >= requested_through && !catalog_dirty\n",
+          "defect": "Reuses a publication that reaches past the requested position."
+        },
+        "one_match_renews_the_binding": {
+          "function": "rtdb_tx::replay::replay_step::renews_staged_binding",
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "find": "    receipt_preserved && entry_matches\n",
+          "replace": "    receipt_preserved || entry_matches\n",
+          "defect": "Renews the binding although the receipt changed or the entry differs."
+        },
+        "a_marker_at_the_head_time_advances": {
+          "function": "rtdb_tx::replay::replay_step::restore_marker_order",
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "find": "    if marker_micros <= head_time_micros {\n",
+          "replace": "    if marker_micros < head_time_micros {\n",
+          "defect": "Takes a restore marker at the time of the head for one that advances it."
+        },
+        "empty_records_seed_a_state": {
+          "function": "rtdb_tx::replay::replay_step::resume_state_seeded",
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "find": "    !records_empty || has_root\n",
+          "replace": "    records_empty || has_root\n",
+          "defect": "Resumes from a state with no record and no root."
+        },
+        "a_root_above_the_floor_is_dropped": {
+          "function": "rtdb_tx::replay::replay_step::root_covered_at_or_above_floor",
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "find": "    publication >= floor\n",
+          "replace": "    publication <= floor\n",
+          "defect": "Keeps the root observations below the floor and drops those above it."
+        },
+        "live_times_release_the_log": {
+          "function": "rtdb_tx::replay::replay_step::root_releases_log",
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "find": "    !is_times_live\n",
+          "replace": "    is_times_live\n",
+          "defect": "Releases the log while batch times are live, and keeps it otherwise."
+        },
+        "a_group_with_an_erase_is_adopted": {
+          "function": "rtdb_tx::replay::replay_step::staged_group_precheck",
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "find": "    !has_prepared_census && stream_fixed && !multi_with_erase\n",
+          "replace": "    !has_prepared_census && stream_fixed && multi_with_erase\n",
+          "defect": "Adopts only the groups of several frames that carry an erase."
+        },
+        "an_unchanged_root_settles": {
+          "function": "rtdb_tx::replay::replay_step::staged_settlement_valid",
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "find": "    !has_decision_time && predecessor_matches && root_changed\n",
+          "replace": "    !has_decision_time && (predecessor_matches || root_changed)\n",
+          "defect": "Settles a staging root that did not change or that follows another one."
+        },
+        "an_observation_shares_its_frame": {
+          "function": "rtdb_tx::replay::replay_step::standalone_root_observation_valid",
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "find": "    is_beacon && section_count == 1\n",
+          "replace": "    is_beacon && section_count >= 1\n",
+          "defect": "Takes a root observation that shares its frame with other sections."
+        },
+        "corrections_need_both_carriers": {
+          "function": "rtdb_tx::replay::replay_step::text_erase_carrier_valid",
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "find": "    carries_tx_batch || carries_lineage_mask\n",
+          "replace": "    carries_tx_batch && carries_lineage_mask\n",
+          "defect": "Refuses corrections that only a batch or only a mask carries."
+        },
+        "a_forked_log_begins_at_genesis": {
+          "function": "rtdb_tx::replay::replay_step::zero_offset_genesis_fixed",
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "find": "    floor_lsn == 1 && !has_root && !has_forked\n",
+          "replace": "    floor_lsn == 1 && !has_root && has_forked\n",
+          "defect": "Fixes a genesis stream for a fork and for no other log."
+        },
+        "an_author_needs_no_schema": {
+          "function": "rtdb_tx::transact::db_writer::writer_step::address_authoring_enabled",
+          "file": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
+          "find": "    is_author && schema_admitted\n",
+          "replace": "    is_author || schema_admitted\n",
+          "defect": "Writes row addresses for a schema that does not admit them."
+        },
+        "a_sweep_advances_as_normal": {
+          "function": "rtdb_tx::transact::db_writer::writer_step::advance_mode",
+          "file": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
+          "find": "    if sweep {\n",
+          "replace": "    if !sweep {\n",
+          "defect": "Advances a sweep as an ordinary write, and an ordinary write as a sweep."
+        },
+        "an_erase_alone_is_planned": {
+          "function": "rtdb_tx::transact::db_writer::writer_step::author_text_erases_planned",
+          "file": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
+          "find": "    admits_corrections && has_erase_effect\n",
+          "replace": "    admits_corrections || has_erase_effect\n",
+          "defect": "Plans text erases where corrections are not admitted."
+        },
+        "a_dropped_table_is_counted": {
+          "function": "rtdb_tx::transact::db_writer::writer_step::census_table_applies",
+          "file": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
+          "find": "    included && !dropped\n",
+          "replace": "    included || !dropped\n",
+          "defect": "Updates the census of a dropped table, and of one that it does not include."
+        },
+        "a_standing_claim_reads_all_history": {
+          "function": "rtdb_tx::transact::db_writer::writer_step::claim_read_kind",
+          "file": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
+          "find": "    if standing {\n",
+          "replace": "    if !standing {\n",
+          "defect": "Reads the whole history for a standing claim, and only the changes for a new one."
+        },
+        "a_bounded_count_reads_what_is_present": {
+          "function": "rtdb_tx::transact::db_writer::writer_step::count_read_kind",
+          "file": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
+          "find": "    if unbounded {\n",
+          "replace": "    if !unbounded {\n",
+          "defect": "Reads a count without bounds by a key range."
+        },
+        "a_named_erase_needs_a_closing": {
+          "function": "rtdb_tx::transact::db_writer::writer_step::erased_after_metadata_hit",
+          "file": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
+          "find": "    retired_after || closing_after || named_after\n",
+          "replace": "    retired_after || (closing_after && named_after)\n",
+          "defect": "Misses an erase that only a closing or only a name shows."
+        },
+        "a_folded_count_and_a_group_agree": {
+          "function": "rtdb_tx::transact::db_writer::writer_step::expiry_fold_group_valid",
+          "file": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
+          "find": "    is_expiry_folded_count != has_group\n",
+          "replace": "    is_expiry_folded_count == has_group\n",
+          "defect": "Takes a folded count that has a group and refuses each of them alone."
+        },
+        "a_section_of_another_projection_is_valid": {
+          "function": "rtdb_tx::transact::db_writer::writer_step::kept_event_section_valid",
+          "file": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
+          "find": "    same_projection && gen_matches\n",
+          "replace": "    same_projection || gen_matches\n",
+          "defect": "Takes a kept event of another projection when its generation matches."
+        },
+        "a_live_version_is_a_target": {
+          "function": "rtdb_tx::transact::db_writer::writer_step::kept_event_target_valid",
+          "file": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
+          "find": "    same_table && same_place && same_iid && version_ended\n",
+          "replace": "    same_table && same_place && same_iid && !version_ended\n",
+          "defect": "Takes a version that has not ended and refuses one that has."
+        },
+        "a_receipt_alone_commits_the_pins": {
+          "function": "rtdb_tx::transact::db_writer::writer_step::pins_settled_as_committed",
+          "file": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
+          "find": "    outcome_is_then && adapter_applied\n",
+          "replace": "    outcome_is_then || adapter_applied\n",
+          "defect": "Commits history pins although the adapter applied nothing."
+        },
+        "a_bound_table_is_read_whole": {
+          "function": "rtdb_tx::transact::db_writer::writer_step::reads_all_valid_time",
+          "file": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
+          "find": "    is_typed_data && !is_bound_table\n",
+          "replace": "    is_typed_data && is_bound_table\n",
+          "defect": "Reads all valid time of a bound table and of no other one."
+        },
+        "an_empty_admission_is_present": {
+          "function": "rtdb_tx::transact::db_writer::writer_step::receipt_admission_present",
+          "file": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
+          "find": "    is_binary && bytes_len > 0\n",
+          "replace": "    is_binary || bytes_len > 0\n",
+          "defect": "Takes an empty admission for a present one."
+        },
+        "known_addresses_need_no_empty_renewal": {
+          "function": "rtdb_tx::transact::db_writer::writer_step::stage_single_pass",
+          "file": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
+          "find": "    renewed_empty && all_addressed_known\n",
+          "replace": "    renewed_empty || all_addressed_known\n",
+          "defect": "Stages in one pass while tables are renewed or an address is unknown."
+        },
+        "an_older_generation_ended": {
+          "function": "rtdb_tx::transact::db_writer::writer_step::table_ended_at_cut",
+          "file": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
+          "find": "    dropped || generation == cut_position\n",
+          "replace": "    dropped || generation <= cut_position\n",
+          "defect": "Ends every table that was declared before the cut."
+        },
+        "updates_that_fit_are_staged_again": {
+          "function": "rtdb_tx::transact::db_writer::writer_step::text_writes_restage_needed",
+          "file": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
+          "find": "    due_counted && has_updates && !leaves_room\n",
+          "replace": "    due_counted && has_updates && leaves_room\n",
+          "defect": "Stages the updates that leave room again, and keeps those that do not."
+        },
+        "an_older_put_is_in_the_generation": {
+          "function": "rtdb_tx::transact::db_writer::writer_step::version_in_generation",
+          "file": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
+          "find": "    !has_cells || !predates_gen\n",
+          "replace": "    !has_cells || predates_gen\n",
+          "defect": "Takes a put that is older than the table and refuses a newer one."
         }
       }
     },
@@ -139785,6 +140072,139 @@
           "find": "    held > before && (!charged || !room_free)",
           "replace": "    held > before && !charged",
           "defect": "Hides growth that found no free room."
+        },
+        "a_second_has_a_million_nanoseconds": {
+          "function": "rtdb_writer::pipeline::flow::flow_step::arriving",
+          "file": "rust/crates/writer/src/pipeline/flow/flow_step.rs",
+          "find": "(per_second as u128).saturating_mul(nanos) / 1_000_000_000;",
+          "replace": "(per_second as u128).saturating_mul(nanos) / 1_000_000;",
+          "defect": "Counts a thousand times the bytes that arrive."
+        },
+        "nothing_observed_clears_the_estimate": {
+          "function": "rtdb_writer::pipeline::flow::flow_step::averaged",
+          "file": "rust/crates/writer/src/pipeline/flow/flow_step.rs",
+          "find": "    if total == 0 || items == 0 { return previous; }",
+          "replace": "    if total == 0 || items == 0 { return 0; }",
+          "defect": "Forgets the estimate when nothing was observed."
+        },
+        "an_early_prefix_is_cut": {
+          "function": "rtdb_writer::pipeline::flow::flow_step::cut_due",
+          "file": "rust/crates/writer/src/pipeline/flow/flow_step.rs",
+          "find": "    if live < early || limit == 0 { return false; }",
+          "replace": "    if live < early || limit == 0 { return true; }",
+          "defect": "Starts a cut below the early mark."
+        },
+        "used_bytes_stay_free": {
+          "function": "rtdb_writer::pipeline::flow::flow_step::free_room",
+          "file": "rust/crates/writer/src/pipeline/flow/flow_step.rs",
+          "find": "    if used <= open { open - used } else { 0 }",
+          "replace": "    if used <= open { open } else { 0 }",
+          "defect": "Grants bytes that are already used."
+        },
+        "no_estimate_allows_one": {
+          "function": "rtdb_writer::pipeline::flow::flow_step::how_many",
+          "file": "rust/crates/writer/src/pipeline/flow/flow_step.rs",
+          "find": "    if each == 0 { return u64::MAX; }",
+          "replace": "    if each == 0 { return 1; }",
+          "defect": "Limits a group to one where no estimate exists."
+        },
+        "a_rate_past_the_range_is_zero": {
+          "function": "rtdb_writer::pipeline::flow::flow_step::rated",
+          "file": "rust/crates/writer/src/pipeline/flow/flow_step.rs",
+          "find": "{ rate as u64 } else { u64::MAX })",
+          "replace": "{ rate as u64 } else { 0 })",
+          "defect": "Takes a rate that no word holds for none."
+        },
+        "the_exact_share_is_not_reached": {
+          "function": "rtdb_writer::pipeline::flow::flow_step::reaches_share",
+          "file": "rust/crates/writer/src/pipeline/flow/flow_step.rs",
+          "find": "above as u128 * limit as u128 >= span as u128 * taken as u128",
+          "replace": "above as u128 * limit as u128 > span as u128 * taken as u128",
+          "defect": "Refuses the bytes that are exactly the share."
+        },
+        "a_rise_is_ignored": {
+          "function": "rtdb_writer::pipeline::flow::flow_step::sampled",
+          "file": "rust/crates/writer/src/pipeline/flow/flow_step.rs",
+          "find": "    if observed >= previous { return observed; }",
+          "replace": "    if observed >= previous { return previous; }",
+          "defect": "Keeps the old estimate when a higher one is observed."
+        },
+        "every_failure_owes_a_reservation": {
+          "function": "rtdb_writer::pipeline::seat::tenure_step::next_cause",
+          "file": "rust/crates/writer/src/pipeline/seat/tenure_step.rs",
+          "find": "        _ => cause,\n",
+          "replace": "        _ => RecoveryCause::Reservation,\n",
+          "defect": "Recovers from every failure as from a reservation."
+        },
+        "a_recorded_read_answers_below_its_cut": {
+          "function": "rtdb_writer::pipeline::seat::tenure_step::read_stands",
+          "file": "rust/crates/writer/src/pipeline/seat/tenure_step.rs",
+          "find": "if recorded { head == through }",
+          "replace": "if recorded { head <= through }",
+          "defect": "Answers at a recorded cut before the reader reached it."
+        },
+        "an_unseated_reader_waits_for_an_end": {
+          "function": "rtdb_writer::pipeline::seat::tenure_step::read_through",
+          "file": "rust/crates/writer/src/pipeline/seat/tenure_step.rs",
+          "find": "    if recorded || !seated {\n",
+          "replace": "    if recorded && !seated {\n",
+          "defect": "Asks a round for the end of a recorded cut, or of a prefix with no segment."
+        },
+        "a_recorded_reader_passes_its_cut": {
+          "function": "rtdb_writer::pipeline::seat::tenure_step::reads_on",
+          "file": "rust/crates/writer/src/pipeline/seat/tenure_step.rs",
+          "find": "head < through || !recorded && head != through",
+          "replace": "head < through || recorded && head != through",
+          "defect": "Reads on from a recorded cut that was passed."
+        },
+        "a_roll_for_space_never_waits_for_the_cut": {
+          "function": "rtdb_writer::pipeline::seat::tenure_step::roll_starts",
+          "file": "rust/crates/writer/src/pipeline/seat/tenure_step.rs",
+          "find": "        RollCause::Space => !roll_waits(cut_pending, forced),",
+          "replace": "        RollCause::Space => roll_waits(cut_pending, forced),",
+          "defect": "Starts a roll for space only while it has to wait."
+        },
+        "a_roll_waits_without_a_cut": {
+          "function": "rtdb_writer::pipeline::seat::tenure_step::roll_waits",
+          "file": "rust/crates/writer/src/pipeline/seat/tenure_step.rs",
+          "find": "    cut_pending && !forced\n",
+          "replace": "    cut_pending || !forced\n",
+          "defect": "Makes a roll wait although no cut is pending."
+        },
+        "the_first_hold_clamps_nothing": {
+          "function": "rtdb_writer::pipeline::floor_raise::raise_step::clamps_further",
+          "file": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
+          "find": "        Some(clamp) => at < clamp,\n        None => true,",
+          "replace": "        Some(clamp) => at < clamp,\n        None => false,",
+          "defect": "Ignores the first hold of a raise."
+        },
+        "a_hold_past_the_request_limits_it": {
+          "function": "rtdb_writer::pipeline::floor_raise::raise_step::limits_raise",
+          "file": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
+          "find": "    at < requested\n",
+          "replace": "    at > requested\n",
+          "defect": "Reports the holds above the request and hides those below it."
+        },
+        "a_raise_to_the_floor_needs_a_record": {
+          "function": "rtdb_writer::pipeline::floor_raise::raise_step::needs_record",
+          "file": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
+          "find": "        None => in_force < end,\n",
+          "replace": "        None => in_force <= end,\n",
+          "defect": "Records a raise that ends at the floor in force."
+        },
+        "a_raise_without_a_hold_ends_at_zero": {
+          "function": "rtdb_writer::pipeline::floor_raise::raise_step::raise_end",
+          "file": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
+          "find": "{ clamp } else { requested },\n        None => requested,",
+          "replace": "{ clamp } else { requested },\n        None => 0,",
+          "defect": "Raises nothing where no hold exists."
+        },
+        "a_root_below_the_raise_is_finished": {
+          "function": "rtdb_writer::pipeline::floor_raise::raise_step::unfinished",
+          "file": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
+          "find": "        Some(root) => in_force < end || root < end,",
+          "replace": "        Some(root) => in_force < end && root < end,",
+          "defect": "Ends a raise when only the head or only the root has it."
         }
       }
     },
