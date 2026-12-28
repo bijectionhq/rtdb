@@ -208,16 +208,19 @@ pub fn read_seek_score_admitted(pinned_len: usize, next_bounded: bool) -> bool {
     pinned_len > 0 || next_bounded
 }
 
-/// Computes the byte length consumed from `key` when `rest` bytes remain unread.
+/// The prefix of `key` consumed by a reader that left `rest` unread.
+/// Only the length of the remainder matters.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        rest_len <= key_len ==> out == Some((key_len - rest_len) as usize),
-        rest_len > key_len ==> out is None,
+        out is Some <==> rest@.len() <= key@.len(),
+        out matches Some(prefix) ==> prefix@.len() + rest@.len() == key@.len()
+            && prefix@ == key@.subrange(0, key@.len() - rest@.len()),
 ))]
-pub fn consumed_prefix_len(key_len: usize, rest_len: usize) -> Option<usize> {
-    if rest_len <= key_len {
-        Some(key_len - rest_len)
-    } else {
-        None
-    }
+pub fn consumed<'a>(key: &'a [u8], rest: &[u8]) -> Option<&'a [u8]> {
+    if rest.len() > key.len() { return None; }
+    let used = key.len() - rest.len();
+    let (prefix, _) = key.split_at(used);
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(prefix@ =~= key@.subrange(0, used as int)); }
+    Some(prefix)
 }

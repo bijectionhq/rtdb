@@ -39964,7 +39964,6 @@ rust/crates/typed-model/src/reservation.rs	image_touch	shell	checks the prepared
 rust/crates/typed-model/src/reservation.rs	predicate	shell	borrows the predicate shared by both footprint variants
 rust/crates/typed-model/src/reservation.rs	widened	shell	collects the named tables and sections and materializes whole table and range predicates
 rust/crates/typed-model/src/seek.rs	aggregate_prefix	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
-rust/crates/typed-model/src/seek.rs	consumed	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
 rust/crates/typed-model/src/seek.rs	digest	shell	names a unit by its key id
 rust/crates/typed-model/src/seek.rs	digest_entries_at	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
 rust/crates/typed-model/src/seek.rs	entries	shell	the range of one digest

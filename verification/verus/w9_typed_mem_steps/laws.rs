@@ -25,7 +25,7 @@ fn purge_projection_preserves_eligibility(local: bool, hit: bool, closed: bool) 
 /// Seek prefix product stays within `MAX_ORDERED_PREFIXES`, consumed prefix lengths
 /// never exceed key length, and place-label count admission refuses unverified counts.
 fn seek_prefix_and_count_invariants_hold(
-    product: usize, set_len: usize, key_len: usize, rest_len: usize,
+    product: usize, set_len: usize, key: &[u8], rest: &[u8],
 ) {
     let plcv0 = seek_step::place_label_count_verdict(true, true, false);
     assert(plcv0 is Refused);
@@ -42,8 +42,11 @@ fn seek_prefix_and_count_invariants_hold(
     if let Some(next) = seek_step::prefix_product_step(product, set_len) {
         assert(next <= seek_step::MAX_ORDERED_PREFIXES);
     }
-    if let Some(used) = seek_step::consumed_prefix_len(key_len, rest_len) {
-        assert(used <= key_len);
+    if let Some(prefix) = seek_step::consumed(key, rest) {
+        assert(prefix@.len() <= key@.len());
+        assert(prefix@ == key@.take(prefix@.len() as int));
+    } else {
+        assert(rest@.len() > key@.len());
     }
 }
 

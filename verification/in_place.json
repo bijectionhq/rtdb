@@ -131344,7 +131344,7 @@
         "rtdb_typed_model::operators::seek::choices::made_stays": "rust/crates/typed-model/src/operators/seek/choices.rs",
         "rtdb_typed_model::operators::seek::seek_step::aggregate_summary_needs_id": "rust/crates/typed-model/src/operators/seek/seek_step.rs",
         "rtdb_typed_model::operators::seek::seek_step::candidate_row_admitted": "rust/crates/typed-model/src/operators/seek/seek_step.rs",
-        "rtdb_typed_model::operators::seek::seek_step::consumed_prefix_len": "rust/crates/typed-model/src/operators/seek/seek_step.rs",
+        "rtdb_typed_model::operators::seek::seek_step::consumed": "rust/crates/typed-model/src/operators/seek/seek_step.rs",
         "rtdb_typed_model::operators::seek::seek_step::has_single_id_run": "rust/crates/typed-model/src/operators/seek/seek_step.rs",
         "rtdb_typed_model::operators::seek::seek_step::histories_cover_batch": "rust/crates/typed-model/src/operators/seek/seek_step.rs",
         "rtdb_typed_model::operators::seek::seek_step::next_range_bounded": "rust/crates/typed-model/src/operators/seek/seek_step.rs",
@@ -138497,11 +138497,11 @@
           "find": "    eligible && cursor_precedes",
           "replace": "    eligible"
         },
-        "w9_seek_consumed_prefix_returns_rest": {
-          "function": "rtdb_typed_model::operators::seek::seek_step::consumed_prefix_len",
+        "w9_seek_consumed_prefix_includes_unread_bytes": {
+          "function": "rtdb_typed_model::operators::seek::seek_step::consumed",
           "file": "rust/crates/typed-model/src/operators/seek/seek_step.rs",
-          "find": "    if rest_len <= key_len {\n        Some(key_len - rest_len)\n    } else {",
-          "replace": "    if rest_len <= key_len {\n        Some(rest_len)\n    } else {"
+          "find": "    Some(prefix)\n}",
+          "replace": "    Some(key)\n}"
         },
         "w9_seek_histories_accepts_short_batch": {
           "function": "rtdb_typed_model::operators::seek::seek_step::histories_cover_batch",

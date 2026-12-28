@@ -10,6 +10,7 @@ use rtdb_value::id::TableRef;
 use rtdb_value::key_id::KeyId;
 
 pub use super::filter::needs::conjuncts;
+pub use crate::operators::seek::seek_step::consumed;
 use super::{filter::{Column, Compare, Filter}, model::{Row, TableName, Value}};
 
 /// One index a typed table keeps.
@@ -175,11 +176,6 @@ impl AggregateFields {
     }
 }
 
-/// The bytes of `key` before `rest`, which a reader of `key` left.
-pub fn consumed<'a>(key: &'a [u8], rest: &[u8]) -> Option<&'a [u8]> {
-    key.get(..key.len().checked_sub(rest.len())?)
-}
-
 pub fn aggregate_prefix<'a>(entry: &'a [u8], columns: &[String], includes_id: bool) -> Option<AggregatePrefix<'a>> {
     let mut rest = skip_ordered_place(entry)?;
     let mut fields = std::collections::BTreeMap::new();
@@ -236,6 +232,15 @@ mod tests {
     use super::*;
 
     fn within(range: &KeyRange, key: &[u8]) -> bool { KeySpan::of(range).holds(key) }
+
+    #[test]
+    fn consumed_returns_the_prefix_before_the_unread_bytes() {
+        let key = b"abcde";
+        assert_eq!(consumed(key, b""), Some(key.as_slice()));
+        assert_eq!(consumed(key, b"de"), Some(b"abc".as_slice()));
+        assert_eq!(consumed(key, key), Some(b"".as_slice()));
+        assert_eq!(consumed(key, b"abcdef"), None);
+    }
 
     #[test]
     fn a_family_range_holds_its_root_and_members_and_no_other_place() {

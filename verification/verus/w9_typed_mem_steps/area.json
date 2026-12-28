@@ -29,7 +29,7 @@
     "proof::seek_step::ordered_page_refinement_admitted": "rust/crates/typed-model/src/operators/seek/seek_step.rs",
     "proof::seek_step::ordered_page_sets_admitted": "rust/crates/typed-model/src/operators/seek/seek_step.rs",
     "proof::seek_step::read_seek_score_admitted": "rust/crates/typed-model/src/operators/seek/seek_step.rs",
-    "proof::seek_step::consumed_prefix_len": "rust/crates/typed-model/src/operators/seek/seek_step.rs",
+    "proof::seek_step::consumed": "rust/crates/typed-model/src/operators/seek/seek_step.rs",
     "proof::planning_step::choose_join_access": "rust/crates/typed-model/src/planning/planning_step.rs",
     "proof::planning_step::choose_probe_access": "rust/crates/typed-model/src/planning/planning_step.rs",
     "proof::planning_step::adaptive_target_bytes": "rust/crates/typed-model/src/planning/planning_step.rs",
@@ -433,19 +433,19 @@
         }
       ]
     },
-    "w9_seek_consumed_prefix_returns_rest": {
-      "defect": "Returns remaining rest_len instead of consumed bytes.",
+    "w9_seek_consumed_prefix_includes_unread_bytes": {
+      "defect": "Returns the entire key even when the reader left bytes unread.",
       "mutate": [
         {
           "file": "rust/crates/typed-model/src/operators/seek/seek_step.rs",
-          "find": "    if rest_len <= key_len {\n        Some(key_len - rest_len)\n    } else {",
-          "replace": "    if rest_len <= key_len {\n        Some(rest_len)\n    } else {"
+          "find": "    Some(prefix)\n}",
+          "replace": "    Some(key)\n}"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/typed-model/src/operators/seek/seek_step.rs",
-          "function": "consumed_prefix_len",
+          "function": "consumed",
           "category": "postcondition not satisfied"
         }
       ]
