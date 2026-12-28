@@ -9054,6 +9054,426 @@
           "file": "rust/crates/adapter-services/src/data/adapter_step.rs",
           "find": "if requested != recorded { return None; }",
           "replace": "if requested > recorded { return None; }"
+        },
+        "a_refused_confirmation_asks_nobody_else": {
+          "function": "rtdb_adapter_services::cell::heads::address_step::asks_elsewhere",
+          "file": "rust/crates/adapter-services/src/cell/heads/address_step.rs",
+          "find": "Confirmed::Refused => true,",
+          "replace": "Confirmed::Refused => false,",
+          "defect": "Asks no other head after a refused confirmation."
+        },
+        "a_covered_name_is_not_named": {
+          "function": "rtdb_adapter_services::cell::heads::address_step::names",
+          "file": "rust/crates/adapter-services/src/cell/heads/address_step.rs",
+          "find": "        NameGrant::Covered => Some(true),",
+          "replace": "        NameGrant::Covered => Some(false),",
+          "defect": "Does not name what the grant covers."
+        },
+        "a_pool_inside_the_ceiling_is_hidden": {
+          "function": "rtdb_adapter_services::cell::heads::address_step::pool_told",
+          "file": "rust/crates/adapter-services/src/cell/heads/address_step.rs",
+          "find": "None | Some(true) => PoolTold::Named,",
+          "replace": "None | Some(true) => PoolTold::OutsideCeiling,",
+          "defect": "Says that every pool is outside the ceiling."
+        },
+        "a_cursor_at_the_terminal_is_beyond_it": {
+          "function": "rtdb_adapter_services::cell::heads::route::page_step::beyond_terminal",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/page_step.rs",
+          "find": "if after > terminal {",
+          "replace": "if after >= terminal {",
+          "defect": "Takes a cursor at the terminal position for one beyond it."
+        },
+        "a_history_without_a_seal_goes_on": {
+          "function": "rtdb_adapter_services::cell::heads::route::page_step::history_goes_on",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/page_step.rs",
+          "find": "Some(last) => last < through,\n        None => false,",
+          "replace": "Some(last) => last < through,\n        None => true,",
+          "defect": "Continues a history that has no seal."
+        },
+        "a_history_sealed_at_its_end_stays_closed": {
+          "function": "rtdb_adapter_services::cell::heads::route::page_step::history_opens",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/page_step.rs",
+          "find": "last <= through && same_database",
+          "replace": "last < through && same_database",
+          "defect": "Refuses a history whose seal is at the asked position."
+        },
+        "a_page_at_its_target_is_full": {
+          "function": "rtdb_adapter_services::cell::heads::route::page_step::room",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/page_step.rs",
+          "find": "if held > target ||",
+          "replace": "if held >= target ||",
+          "defect": "Closes a page whose held bytes just reach the target."
+        },
+        "an_older_position_is_reported": {
+          "function": "rtdb_adapter_services::cell::heads::route::pool_watch::subscription::opening::Reported::report",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/opening.rs",
+          "find": "unreported(self.0, position);",
+          "replace": "unreported(position, self.0);",
+          "defect": "Reports a position that is behind the last report."
+        },
+        "a_pool_of_a_later_name_is_this_pool": {
+          "function": "rtdb_adapter_services::cell::heads::route::reach_step::in_pool",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/reach_step.rs",
+          "find": "matches!(str::cmp(bound, asked), Ordering::Equal)",
+          "replace": "!matches!(str::cmp(bound, asked), Ordering::Less)",
+          "defect": "Takes a pool whose name sorts after the asked one for it."
+        },
+        "the_owner_of_another_database_is_the_same": {
+          "function": "rtdb_adapter_services::cell::heads::route::reach_step::same_owner",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/reach_step.rs",
+          "find": "same_database && match expected {",
+          "replace": "same_database || match expected {",
+          "defect": "Takes an equal ordinal in another database for the same owner."
+        },
+        "a_seat_not_yet_installed_is_elsewhere": {
+          "function": "rtdb_adapter_services::cell::heads::route::reach_step::seat_reach",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/reach_step.rs",
+          "find": "else { SeatReach::NotYet }",
+          "replace": "else { SeatReach::Elsewhere }",
+          "defect": "Sends the caller away from a seat of this pool that is not yet installed."
+        },
+        "a_seat_without_a_writer_epoch_does_not_stand": {
+          "function": "rtdb_adapter_services::cell::heads::route::reach_step::stands_without_epoch",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/reach_step.rs",
+          "find": "None => true,\n        Some(_) => false,",
+          "replace": "None => false,\n        Some(_) => false,",
+          "defect": "Finds no seat without an epoch."
+        },
+        "a_disposed_archive_is_told_as_gone": {
+          "function": "rtdb_adapter_services::cell::heads::route::told_step::archive_told",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/told_step.rs",
+          "find": "Unopened::Disposed => ArchiveTold::Disposed,",
+          "replace": "Unopened::Disposed => ArchiveTold::Gone,",
+          "defect": "Tells a disposed archive as one that is gone."
+        },
+        "a_feed_outside_the_scope_is_told_as_an_error": {
+          "function": "rtdb_adapter_services::cell::heads::route::told_step::feed_told",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/told_step.rs",
+          "find": "FeedFault::NotInScope => FeedTold::Forbidden,",
+          "replace": "FeedFault::NotInScope => FeedTold::Error,",
+          "defect": "Tells a feed outside the scope as a plain error."
+        },
+        "a_taken_id_is_told_as_unreached": {
+          "function": "rtdb_adapter_services::cell::lifecycle::reach_step::birth_told",
+          "file": "rust/crates/adapter-services/src/cell/lifecycle/reach_step.rs",
+          "find": "Some(true) => BirthTold::IdTaken,",
+          "replace": "Some(true) => BirthTold::Unreached,",
+          "defect": "Does not tell that another database holds the id."
+        },
+        "a_split_of_an_unread_source_stops": {
+          "function": "rtdb_adapter_services::cell::lifecycle::reach_step::split_goes_on",
+          "file": "rust/crates/adapter-services/src/cell/lifecycle/reach_step.rs",
+          "find": "None | Some(true) => true,",
+          "replace": "None => false,\n        Some(true) => true,",
+          "defect": "Stops a split whose source was not read."
+        },
+        "a_tag_beside_its_grant_is_lost": {
+          "function": "rtdb_adapter_services::data::adapter::authority_step::attributed",
+          "file": "rust/crates/adapter-services/src/data/adapter/authority_step.rs",
+          "find": "(Some(grant), tag) => Ok(Some((grant, tag))),",
+          "replace": "(Some(grant), _) => Ok(Some((grant, None))),",
+          "defect": "Drops the tag that came with a grant."
+        },
+        "a_call_that_changes_nothing_is_a_change": {
+          "function": "rtdb_adapter_services::data::adapter::authority_step::change",
+          "file": "rust/crates/adapter-services/src/data/adapter/authority_step.rs",
+          "find": "if changes { Some(Change",
+          "replace": "if !changes { Some(Change",
+          "defect": "Gives the token of a change to a call that changes nothing."
+        },
+        "a_writer_at_another_epoch_describes": {
+          "function": "rtdb_adapter_services::data::adapter::authority_step::describes",
+          "file": "rust/crates/adapter-services/src/data/adapter/authority_step.rs",
+          "find": "(at_epoch && held.writes)\n}",
+          "replace": "(at_epoch || held.writes)\n}",
+          "defect": "Lets a writer describe a database at another epoch."
+        },
+        "a_partial_read_away_from_the_epoch_is_refused": {
+          "function": "rtdb_adapter_services::data::adapter::authority_step::guard",
+          "file": "rust/crates/adapter-services/src/data/adapter/authority_step.rs",
+          "find": "if !every || at_epoch {",
+          "replace": "if !every && at_epoch {",
+          "defect": "Refuses the plain guard of a read that asks for some places only."
+        },
+        "another_caller_at_the_same_epoch_renews": {
+          "function": "rtdb_adapter_services::data::adapter::authority_step::renews",
+          "file": "rust/crates/adapter-services/src/data/adapter/authority_step.rs",
+          "find": "    same_epoch && same_caller && read_every",
+          "replace": "    (same_epoch || same_caller) && read_every",
+          "defect": "Renews the authority of another caller at the same epoch."
+        },
+        "a_grant_that_only_erases_submits_nothing": {
+          "function": "rtdb_adapter_services::data::adapter::authority_step::submits",
+          "file": "rust/crates/adapter-services/src/data/adapter/authority_step.rs",
+          "find": "    writes || erases_only\n",
+          "replace": "    writes && erases_only\n",
+          "defect": "Refuses a submission to a grant that writes and does not erase."
+        },
+        "a_call_that_needs_nothing_needs_owner_feeds": {
+          "function": "rtdb_adapter_services::data::service::call_step::has",
+          "file": "rust/crates/adapter-services/src/data/service/call_step.rs",
+          "find": "Needed::Nothing => true,",
+          "replace": "Needed::Nothing => listener.owner_feeds,",
+          "defect": "Refuses a call that needs nothing at a listener without owner feeds."
+        },
+        "a_refusal_without_a_grant_is_a_fault": {
+          "function": "rtdb_adapter_services::data::service::call_step::leaves",
+          "file": "rust/crates/adapter-services/src/data/service/call_step.rs",
+          "find": "ReplyKind::Refusal => if granted { Leaves::Granted } else { Leaves::Plain },",
+          "replace": "ReplyKind::Refusal => if granted { Leaves::Granted } else { Leaves::Fault },",
+          "defect": "Turns a refusal that has no grant into a fault."
+        },
+        "a_cancelled_call_is_told_as_over": {
+          "function": "rtdb_adapter_services::data::service::call_step::opening",
+          "file": "rust/crates/adapter-services/src/data/service/call_step.rs",
+          "find": "if cancelled { return Opening::Cancelled; }",
+          "replace": "if cancelled { return Opening::Over; }",
+          "defect": "Says that the time of a cancelled call ran out."
+        },
+        "a_page_at_the_most_does_not_fit": {
+          "function": "rtdb_adapter_services::data::service::call_step::page_fits",
+          "file": "rust/crates/adapter-services/src/data/service/call_step.rs",
+          "find": "{ 0 < limit && limit <= most }",
+          "replace": "{ 0 < limit && limit < most }",
+          "defect": "Refuses a page of the largest size."
+        },
+        "an_uncertified_head_reads_a_parked_database": {
+          "function": "rtdb_adapter_services::data::service::call_step::reads_parked",
+          "file": "rust/crates/adapter-services/src/data/service/call_step.rs",
+          "find": "    suspended && head && certified && !at_epoch\n",
+          "replace": "    suspended && (head || certified) && !at_epoch\n",
+          "defect": "Reads a parked database at its head without a certificate."
+        },
+        "a_call_without_a_known_rest_has_time": {
+          "function": "rtdb_adapter_services::data::service::call_step::time_left",
+          "file": "rust/crates/adapter-services/src/data/service/call_step.rs",
+          "find": "Some(left) => left > 0,\n        None => false,",
+          "replace": "Some(left) => left > 0,\n        None => true,",
+          "defect": "Finds time left where none is known."
+        },
+        "a_read_needs_the_whole_database": {
+          "function": "rtdb_adapter_services::data::writer_step::read_needs",
+          "file": "rust/crates/adapter-services/src/data/writer_step.rs",
+          "find": "Needs { grant: Grant::Read, whole: false, opens: if speculative",
+          "replace": "Needs { grant: Grant::Read, whole: true, opens: if speculative",
+          "defect": "Asks a read for access to every row."
+        },
+        "an_erase_reopens_a_writer_that_is_not_suspended": {
+          "function": "rtdb_adapter_services::data::writer_step::reopens",
+          "file": "rust/crates/adapter-services/src/data/writer_step.rs",
+          "find": "if suspended && !at_epoch =>",
+          "replace": "if suspended || !at_epoch =>",
+          "defect": "Reopens a writer that was not suspended."
+        },
+        "the_path_of_the_mark_is_not_known": {
+          "function": "rtdb_adapter_services::idle_owner::call_step::mark_path",
+          "file": "rust/crates/adapter-services/src/idle_owner/call_step.rs",
+          "find": "assert(path@ =~= mark@); }\n    true",
+          "replace": "assert(path@ =~= mark@); }\n    false",
+          "defect": "Refuses the path that is the mark itself."
+        },
+        "the_time_of_a_mark_is_lost": {
+          "function": "rtdb_adapter_services::idle_owner::idle_owner_step::mark_reply",
+          "file": "rust/crates/adapter-services/src/idle_owner/idle_owner_step.rs",
+          "find": "(version, time, None)",
+          "replace": "(version, None, None)",
+          "defect": "Answers with a mark that has lost its time."
+        },
+        "an_archive_page_of_one_position_is_refused": {
+          "function": "rtdb_adapter_services::protocol::decode::order_step::archive_fault",
+          "file": "rust/crates/adapter-services/src/protocol/decode/order_step.rs",
+          "find": "if ask.after > through {",
+          "replace": "if ask.after >= through {",
+          "defect": "Refuses an archive request that ends where it starts."
+        },
+        "a_whole_seal_is_a_fault": {
+          "function": "rtdb_adapter_services::protocol::decode::order_step::cursor_fault",
+          "file": "rust/crates/adapter-services/src/protocol/decode/order_step.rs",
+          "find": "if is_inline_seal(sent, whole) { None }",
+          "replace": "if !is_inline_seal(sent, whole) { None }",
+          "defect": "Takes a malformed seal and refuses a whole one."
+        },
+        "a_segment_of_any_length_is_sealed": {
+          "function": "rtdb_adapter_services::protocol::decode::order_step::is_inline_seal",
+          "file": "rust/crates/adapter-services/src/protocol/decode/order_step.rs",
+          "find": "    sent.genesis > 0 && sent.segment == 16 && sent.seal == whole\n}",
+          "replace": "    sent.genesis > 0 && sent.seal == whole\n}",
+          "defect": "Takes a segment id of any length."
+        },
+        "a_redemption_is_not_judged": {
+          "function": "rtdb_adapter_services::protocol::decode::order_step::redemption_fault",
+          "file": "rust/crates/adapter-services/src/protocol/decode/order_step.rs",
+          "find": "if !redeems { return None; }",
+          "replace": "if redeems { return None; }",
+          "defect": "Judges only the calls that redeem nothing."
+        },
+        "the_largest_size_is_too_large": {
+          "function": "rtdb_adapter_services::protocol::fields::shape_step::at_most",
+          "file": "rust/crates/adapter-services/src/protocol/fields/shape_step.rs",
+          "find": "    size <= most\n}",
+          "replace": "    size < most\n}",
+          "defect": "Refuses a field of the largest size."
+        },
+        "a_needed_partner_may_be_missing": {
+          "function": "rtdb_adapter_services::protocol::fields::shape_step::pair",
+          "file": "rust/crates/adapter-services/src/protocol/fields/shape_step.rs",
+          "find": "        Bound::Needs => second,\n",
+          "replace": "        Bound::Needs => true,\n",
+          "defect": "Takes a field without the one that it needs."
+        },
+        "an_empty_token_is_taken": {
+          "function": "rtdb_adapter_services::protocol::fields::shape_step::token",
+          "file": "rust/crates/adapter-services/src/protocol/fields/shape_step.rs",
+          "find": "Some(size) => one_to(size, most),",
+          "replace": "Some(size) => at_most(size, most),",
+          "defect": "Takes a token of no bytes."
+        },
+        "two_absent_authorities_do_not_agree": {
+          "function": "rtdb_adapter_services::protocol::interests::admission_step::names_authority",
+          "file": "rust/crates/adapter-services/src/protocol/interests/admission_step.rs",
+          "find": "{ held == renews }",
+          "replace": "{ held && renews }",
+          "defect": "Refuses a first registration that renews nothing."
+        },
+        "a_cursor_of_the_largest_size_is_refused": {
+          "function": "rtdb_adapter_services::protocol::interests::admission_step::subscribes",
+          "file": "rust/crates/adapter-services/src/protocol/interests/admission_step.rs",
+          "find": "cut_is_its_own && cursor <= most_cursor\n",
+          "replace": "cut_is_its_own && cursor < most_cursor\n",
+          "defect": "Refuses a cursor of the largest size."
+        },
+        "an_end_at_the_child_is_taken_from_the_child": {
+          "function": "rtdb_adapter_services::protocol::interests::interval_step::further",
+          "file": "rust/crates/adapter-services/src/protocol/interests/interval_step.rs",
+          "find": "Some(Ordering::Equal | Ordering::Greater) => Further::Held,",
+          "replace": "Some(Ordering::Equal | Ordering::Greater) => Further::Child,",
+          "defect": "Takes the end of the child although it is not later."
+        },
+        "a_key_before_the_start_is_here": {
+          "function": "rtdb_adapter_services::protocol::interests::interval_step::reached",
+          "file": "rust/crates/adapter-services/src/protocol/interests/interval_step.rs",
+          "find": "Reached { here: later && !matches!",
+          "replace": "Reached { here: !matches!",
+          "defect": "Says that an interval holds a key before its start."
+        },
+        "a_router_is_told_twice": {
+          "function": "rtdb_adapter_services::protocol::interests::interval_step::selects",
+          "file": "rust/crates/adapter-services/src/protocol/interests/interval_step.rs",
+          "find": "whole: !told.all && !told.whole && !told.routed, place",
+          "replace": "whole: !told.all && !told.whole, place",
+          "defect": "Selects the watchers of the router again."
+        },
+        "two_equal_entries_are_in_order": {
+          "function": "rtdb_adapter_services::protocol::interests::interval_tree::stands",
+          "file": "rust/crates/adapter-services/src/protocol/interests/interval_tree.rs",
+          "find": "if a.id < b.id { Ordering::Less }",
+          "replace": "if a.id <= b.id { Ordering::Less }",
+          "defect": "Puts an entry before itself."
+        },
+        "a_new_member_is_told_as_known": {
+          "function": "rtdb_adapter_services::protocol::interests::recheck_step::enter",
+          "file": "rust/crates/adapter-services/src/protocol/interests/recheck_step.rs",
+          "find": "    r.fresh.insert(id);\n    new\n",
+          "replace": "    r.fresh.insert(id);\n    !new\n",
+          "defect": "Says that a new member was there before."
+        },
+        "a_judged_member_stays_fresh": {
+          "function": "rtdb_adapter_services::protocol::interests::recheck_step::judged",
+          "file": "rust/crates/adapter-services/src/protocol/interests/recheck_step.rs",
+          "find": "    r.fresh.remove(&id);\n    let due",
+          "replace": "    let due",
+          "defect": "Leaves a judged member among those that wait for a judgement."
+        },
+        "a_member_that_left_is_still_due": {
+          "function": "rtdb_adapter_services::protocol::interests::recheck_step::leave",
+          "file": "rust/crates/adapter-services/src/protocol/interests/recheck_step.rs",
+          "find": "    scheduled(r, id, None);\n    r.fresh",
+          "replace": "    r.fresh",
+          "defect": "Keeps the deadlines of a member that left."
+        },
+        "an_uncertain_pass_judges_only_the_fresh": {
+          "function": "rtdb_adapter_services::protocol::interests::recheck_step::to_judge",
+          "file": "rust/crates/adapter-services/src/protocol/interests/recheck_step.rs",
+          "find": "        tell(found, &r.live);\n",
+          "replace": "        tell(found, &r.fresh);\n",
+          "defect": "Passes over members that are not fresh although the pass is uncertain."
+        },
+        "a_watcher_that_left_is_still_listed": {
+          "function": "rtdb_adapter_services::protocol::interests::witness_step::unwatch",
+          "file": "rust/crates/adapter-services/src/protocol/interests/witness_step.rs",
+          "find": "    w.all.remove(&id);\n",
+          "replace": "",
+          "defect": "Keeps a watcher that left among all watchers."
+        },
+        "the_keeper_must_confirm_an_ordered_deadline": {
+          "function": "rtdb_adapter_services::protocol::interests::witnesses::premise::deadline_selected",
+          "file": "rust/crates/adapter-services/src/protocol/interests/witnesses/premise.rs",
+          "find": "premise <= ordered || premise_selected(lower, premise)",
+          "replace": "premise <= ordered && premise_selected(lower, premise)",
+          "defect": "Selects a deadline only when the keeper has passed it too."
+        },
+        "versions_of_a_speculation_are_answered": {
+          "function": "rtdb_adapter_services::protocol::read_step::judge",
+          "file": "rust/crates/adapter-services/src/protocol/read_step.rs",
+          "find": "if speculative && asks.versions {",
+          "replace": "if !speculative && asks.versions {",
+          "defect": "Answers with the versions of a speculative cut."
+        },
+        "the_head_is_read_at_a_bounded_seat": {
+          "function": "rtdb_adapter_services::protocol::read_step::read_seat",
+          "file": "rust/crates/adapter-services/src/protocol/read_step.rs",
+          "find": "ReadCut::Head => ReadSeat::Certified,",
+          "replace": "ReadCut::Head => ReadSeat::Bounded,",
+          "defect": "Reads the head where nothing certifies it."
+        },
+        "a_relayed_head_is_read_at_one_position": {
+          "function": "rtdb_adapter_services::protocol::read_step::relayed_cut",
+          "file": "rust/crates/adapter-services/src/protocol/read_step.rs",
+          "find": "ReadCut::AtLeast(position),\n        _ => cut,\n    }\n}",
+          "replace": "ReadCut::Exact(position),\n        _ => cut,\n    }\n}",
+          "defect": "Turns the bound of a relayed read into an exact cut."
+        },
+        "one_open_reason_is_not_enough": {
+          "function": "rtdb_adapter_services::protocol::status::effect::behind_error",
+          "file": "rust/crates/adapter-services/src/protocol/status/effect.rs",
+          "find": "if prior_use_unknown || open {",
+          "replace": "if prior_use_unknown && open {",
+          "defect": "Says that a write was not sent although one reason leaves it open."
+        },
+        "a_final_retry_ends_the_session": {
+          "function": "rtdb_adapter_services::protocol::status::effect::ends_session",
+          "file": "rust/crates/adapter-services/src/protocol/status/effect.rs",
+          "find": "    unbound || (may_have_applied && !retry_is_final)\n}",
+          "replace": "    unbound || (may_have_applied && retry_is_final)\n}",
+          "defect": "Goes on with a session whose last request may have applied."
+        },
+        "a_terminal_status_is_refused": {
+          "function": "rtdb_adapter_services::protocol::verb::ingress_step::answer",
+          "file": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
+          "find": "} else if terminal {",
+          "replace": "} else if !terminal {",
+          "defect": "Refuses a bounded answer that ends in its status."
+        },
+        "a_settled_order_is_open": {
+          "function": "rtdb_adapter_services::protocol::verb::table::order_is_open",
+          "file": "rust/crates/adapter-services/src/protocol/verb/table.rs",
+          "find": "    is_order(verb) && !settled\n",
+          "replace": "    is_order(verb) || !settled\n",
+          "defect": "Leaves a settled order open."
+        },
+        "an_earlier_cursor_covers_a_later_one": {
+          "function": "rtdb_adapter_services::verbs::acknowledge_step::covers",
+          "file": "rust/crates/adapter-services/src/verbs/acknowledge_step.rs",
+          "find": "return through > after;",
+          "replace": "return through < after;",
+          "defect": "Says that a cursor covers one after it."
+        },
+        "the_same_event_at_a_later_position_stays": {
+          "function": "rtdb_adapter_services::verbs::answer_step::progress",
+          "file": "rust/crates/adapter-services/src/verbs/answer_step.rs",
+          "find": "if through == after && same_event {",
+          "replace": "if through == after || same_event {",
+          "defect": "Sees no progress where the position is the same but the event is not."
         }
       },
       "left_out": {
