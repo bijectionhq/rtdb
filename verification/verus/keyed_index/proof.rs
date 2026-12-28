@@ -18,6 +18,8 @@ pub mod iid_order;
 
 #[path = "../../../rust/crates/storage-encoding/src/keyed.rs"]
 pub mod keyed;
+#[path = "../../../rust/crates/storage-encoding/src/keyed_step.rs"]
+mod keyed_step;
 #[path = "../../../rust/crates/storage-encoding/src/keyed_index.rs"]
 pub mod keyed_index;
 mod laws;

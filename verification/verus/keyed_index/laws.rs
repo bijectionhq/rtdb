@@ -101,6 +101,82 @@ fn history_at_an_earlier_commit(
     }
 }
 
+/// The persistent collection exposes membership by stored key.
+/// A caller can name every such key, even when only the suffix is borrowed.
+spec fn contains_as<S, T: Stored<S>, G: Contained<T>>(group: G, keys: Set<S>) -> bool {
+    forall|item: T| #[trigger] group.has(item) == keys.contains(<T as Stored<S>>::stored(item))
+}
+
+proof fn persistent_membership<S, T: Stored<S>, G: Contained<T>>(group: G, keys: Set<S>, item: T, name: S)
+    requires contains_as::<S, T, G>(group, keys), name == <T as Stored<S>>::stored(item),
+    ensures keys.contains(name) == group.has(item),
+{
+}
+
+/// Both an empty constructor and an emptiness probe use this equivalence.
+/// A nonempty stored group has a witness in the caller's names.
+proof fn persistent_empty<S, T: Stored<S>, G: Contained<T>>(group: G, keys: Set<S>)
+    requires contains_as::<S, T, G>(group, keys),
+    ensures
+        keys == Set::<S>::empty() ==> forall|item: T| !#[trigger] group.has(item),
+        keys != Set::<S>::empty() ==> exists|item: T| group.has(item),
+{
+    if keys != Set::<S>::empty() {
+        if !(exists|name: S| keys.contains(name)) {
+            assert(keys =~= Set::<S>::empty());
+        }
+        let name = choose|name: S| keys.contains(name);
+        T::covers(name);
+        let item = choose|item: T| <T as Stored<S>>::stored(item) == name;
+        persistent_membership(group, keys, item, name);
+        assert(group.has(item));
+    }
+}
+
+/// Given the stored insertion and the displaced element, decode the change in caller names.
+fn persistent_enter<S, T: Stored<S>, G: Contained<T>>(
+    Ghost(before): Ghost<G>, Ghost(after): Ghost<G>, Ghost(keys): Ghost<Set<S>>,
+    Ghost(member): Ghost<T>, Ghost(name): Ghost<S>, replaced: Option<S>,
+) -> (fresh: bool)
+    requires
+        name == <T as Stored<S>>::stored(member),
+        contains_as::<S, T, G>(before, keys),
+        contains_as::<S, T, G>(after, keys.insert(name)),
+        replaced is Some <==> keys.contains(name),
+    ensures
+        fresh == !before.has(member),
+        forall|other: T| #[trigger] after.has(other) == (before.has(other) || other == member),
+{
+    proof {
+        assert forall|other: T| #[trigger] after.has(other) == (before.has(other) || other == member) by {
+            <T as Stored<S>>::same_name(member, other);
+        }
+    }
+    crate::keyed_step::is_new(replaced)
+}
+
+/// A successful removal changes exactly the caller's membership, even through a borrowed name.
+fn persistent_leave<S, T: Stored<S>, G: Contained<T>>(
+    Ghost(before): Ghost<G>, Ghost(after): Ghost<G>, Ghost(keys): Ghost<Set<S>>,
+    Ghost(member): Ghost<T>, Ghost(name): Ghost<S>, removed: Option<S>,
+) -> (changed: bool)
+    requires
+        name == <T as Stored<S>>::stored(member),
+        contains_as::<S, T, G>(before, keys),
+        contains_as::<S, T, G>(after, keys.remove(name)),
+        removed is Some <==> keys.contains(name),
+    ensures
+        changed == before.has(member),
+        forall|other: T| #[trigger] after.has(other) == (before.has(other) && other != member),
+{
+    proof {
+        assert forall|other: T| #[trigger] after.has(other) == (before.has(other) && other != member) by {
+            <T as Stored<S>>::same_name(member, other);
+        }
+    }
+    crate::keyed_step::was_present(removed)
+}
+
 /// All three representations of a key agree about an empty standard group.
 fn standard_group_starts_empty() -> (out: bool)
     ensures out,

@@ -1,5 +1,5 @@
 {
-  "summary": "A calendar of keys by time and a set of marked keys follow a change of one entry, and an item is listed under exactly the groups where it stands. The last decision for a membership wins. Distinct decisions commute on both the members and the surviving groups. Standard membership follows from vstd for a valid set, an order whose ties mean identity and a faithful clone of the borrowed component. The adapters and imbl operations remain premises. For the write's own standard map, the order of Iid and the vstd view establish that exactly the written rows are asked for, each from the minimum of the commit and that row's times.",
+  "summary": "A calendar of keys by time and a set of marked keys follow a change of one entry, and an item is listed under exactly the groups where it stands. The last decision for a membership wins. Distinct decisions commute on both the members and the surviving groups. Standard membership follows from vstd for a valid set, an order whose ties mean identity and a faithful clone of the borrowed component. Stored-key effects and the displaced elements determine membership changes and emptiness for borrowed names. Adapter conversion and raw imbl effects remain premises. For the write's own standard map, the order of Iid and the vstd view establish that exactly the written rows are asked for, each from the minimum of the commit and that row's times.",
   "caller_sources": [
     "rust/crates/fold-persisted/src/history/owner_counters.rs",
     "rust/crates/fold-persisted/src/history/text_epochs.rs",
@@ -9,6 +9,12 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::laws::persistent_membership": "verification/verus/keyed_index/laws.rs",
+    "proof::laws::persistent_empty": "verification/verus/keyed_index/laws.rs",
+    "proof::laws::persistent_enter": "verification/verus/keyed_index/laws.rs",
+    "proof::laws::persistent_leave": "verification/verus/keyed_index/laws.rs",
+    "proof::keyed_step::is_new": "rust/crates/storage-encoding/src/keyed_step.rs",
+    "proof::keyed_step::was_present": "rust/crates/storage-encoding/src/keyed_step.rs",
     "proof::laws::database_numbers_are_ordered": "verification/verus/keyed_index/laws.rs",
     "alloc::collections::btree::set::BTreeSet::none": "rust/crates/storage-encoding/src/keyed.rs",
     "alloc::collections::btree::set::BTreeSet::is_none": "rust/crates/storage-encoding/src/keyed.rs",
@@ -46,6 +52,74 @@
     "proof::laws::a_row_is_found_where_it_counts": "verification/verus/keyed_index/laws.rs"
   },
   "controls": {
+    "persistent_membership_wrong_result": {
+      "defect": "The stored probe reports absence for a member.",
+      "mutate": [
+        {
+          "file": "verification/verus/keyed_index/laws.rs",
+          "find": "ensures keys.contains(name) == group.has(item),",
+          "replace": "ensures keys.contains(name) != group.has(item),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/keyed_index/laws.rs",
+          "function": "persistent_membership",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "persistent_empty_wrong_result": {
+      "defect": "A nonempty group has no name for a stored member.",
+      "mutate": [
+        {
+          "file": "verification/verus/keyed_index/laws.rs",
+          "find": "keys != Set::<S>::empty() ==> exists|item: T| group.has(item),",
+          "replace": "keys != Set::<S>::empty() ==> forall|item: T| !#[trigger] group.has(item),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/keyed_index/laws.rs",
+          "function": "persistent_empty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "persistent_enter_wrong_result": {
+      "defect": "A replacement is mistaken for a first insertion.",
+      "mutate": [
+        {
+          "file": "verification/verus/keyed_index/laws.rs",
+          "find": "    crate::keyed_step::is_new(replaced)",
+          "replace": "    crate::keyed_step::was_present(replaced)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/keyed_index/laws.rs",
+          "function": "persistent_enter",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "persistent_leave_wrong_result": {
+      "defect": "A removal miss is counted as a membership change.",
+      "mutate": [
+        {
+          "file": "verification/verus/keyed_index/laws.rs",
+          "find": "    crate::keyed_step::was_present(removed)",
+          "replace": "    crate::keyed_step::is_new(removed)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/keyed_index/laws.rs",
+          "function": "persistent_leave",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_new_group_contains_the_default_key": {
       "defect": "The standard group starts with a sentinel key instead of being empty. The concrete keys used in the group law all have defaults.",
       "mutate": [
