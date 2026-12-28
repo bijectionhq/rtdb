@@ -128,8 +128,8 @@
       "mutate": [
         {
           "file": "rust/crates/storage-encoding/src/logical/time_unit.rs",
-          "find": "        TimeUnit::Nanosecond => 1_000_000_000,\n    }\n}\n\n/// The microsecond",
-          "replace": "        TimeUnit::Nanosecond => 1_000_000,\n    }\n}\n\n/// The microsecond"
+          "find": "pub(super) fn per_second(unit: TimeUnit) -> i64 {\n    match unit {\n        TimeUnit::Second => 1,\n        TimeUnit::Millisecond => 1_000,\n        TimeUnit::Microsecond => 1_000_000,\n        TimeUnit::Nanosecond => 1_000_000_000,\n    }",
+          "replace": "pub(super) fn per_second(unit: TimeUnit) -> i64 {\n    match unit {\n        TimeUnit::Second => 1,\n        TimeUnit::Millisecond => 1_000,\n        TimeUnit::Microsecond => 1_000_000,\n        TimeUnit::Nanosecond => 1_000_000,\n    }"
         }
       ],
       "expect": [
