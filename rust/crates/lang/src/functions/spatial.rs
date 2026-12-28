@@ -616,7 +616,7 @@ mod aggregate_tests {
         let rows = (0..count).map(|i| {
             let x = -50.0 + (i as f64) * 0.002;
             let y = -10.0 + ((i % 200) as f64) * 0.1;
-            super::GeometryInput::Point([x, y]).encode(&mut rtdb_geometry::GeometryWork::default()).map(Value::Binary)
+            super::GeometryInput::Point([x, y]).encode(&mut rtdb_geometry::GeometryWork::default()).map(|bytes| std::borrow::Cow::Owned(Value::Binary(bytes)))
         });
         let result = Extent.reduce(rows, &MemoryBudget::new(32 << 20)).unwrap();
         assert_eq!(call("st_geometrytype", std::slice::from_ref(&result)).unwrap(), Value::Utf8("ST_Polygon".into()));
@@ -635,7 +635,7 @@ mod aggregate_tests {
             let x = west + (i as f64) * step;
             super::GeometryInput::Point([x, 30.0])
                 .encode(&mut rtdb_geometry::GeometryWork::default())
-                .map(Value::Binary)
+                .map(|bytes| std::borrow::Cow::Owned(Value::Binary(bytes)))
         });
         let parallel = Extent.reduce(parallel_rows, &MemoryBudget::new(32 << 20)).unwrap();
         let expected_area = call(
@@ -654,7 +654,7 @@ mod aggregate_tests {
             let x = west + ((i % unique) as f64) * step;
             super::GeometryInput::Point([x, 30.0])
                 .encode(&mut rtdb_geometry::GeometryWork::default())
-                .map(Value::Binary)
+                .map(|bytes| std::borrow::Cow::Owned(Value::Binary(bytes)))
         });
         let amortized = Extent.reduce(amortized_rows, &MemoryBudget::new(32 << 20)).unwrap();
         let expected_amortized = call(
