@@ -21,6 +21,19 @@ fn decide(database: &mut Standalone, request: &Submit) -> Decided {
 fn existing(config: EmbeddedConfig) -> EmbeddedConfig { EmbeddedConfig { when_absent: WhenAbsent::Refuse, ..config } }
 
 #[test]
+fn an_unproven_erase_still_needs_work() {
+    use rtdb_storage_encoding::coord::{Cut, TimedCut};
+    use rtdb_typed_model::purge::{ErasureState, MissingLine};
+
+    let state = ErasureState::Unproven {
+        erased: TimedCut { basis: Cut::new([1; 16], 7), system_time: Timestamp(10) },
+        target: Timestamp(20), erase_by: Timestamp(30),
+        missing: BTreeSet::from([MissingLine::Audit]), may_remain: Default::default(),
+    };
+    assert!(super::erase_work(Ok(state)).unwrap());
+}
+
+#[test]
 fn a_reopened_database_has_every_decision_and_its_receipts() {
     let parent = tempfile::tempdir().unwrap();
     let path = parent.path().join("db");

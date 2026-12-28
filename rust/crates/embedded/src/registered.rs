@@ -13,11 +13,11 @@ use rtdb_typed_memory::{
     },
     memory::{CollectionPace, MemoryDatabase, RetentionPolicy, family::ManagedFamilies},
 };
-use rtdb_typed_model::purge::ErasureState;
 use rtdb_storage_encoding::coord::{TimedCut, Version};
 use rtdb_value::timestamp::Timestamp;
 use zeroize::Zeroizing;
 
+use crate::database::erase_work;
 use crate::maintenance::{Failure, Maintenance, Probe};
 use self::{registered_step::ClockWork, registered_w46_step::Replayed};
 
@@ -141,7 +141,7 @@ impl<P: HostProjection> Registered<P> {
     pub fn is_erase_pending(&mut self, id: &[u8; 16]) -> io::Result<bool> {
         let session = &self.live()?.session;
         let _guard = session.answer_guard()?;
-        session.erase_status(id).map(|state| !matches!(state, ErasureState::Purged { .. })).map_err(io::Error::other)
+        erase_work(session.erase_status(id)).map_err(io::Error::other)
     }
 
     /// The caller receives the entire batch after its barrier or no replies.
@@ -327,7 +327,7 @@ impl Linked {
     pub fn is_erase_pending(&mut self, member: Id, erase: &Id) -> io::Result<bool> {
         let live = self.live()?;
         let db = live.members.get(&member).ok_or(io::ErrorKind::NotFound)?;
-        live.directory.erase_status(db, erase).map(|state| !matches!(state, ErasureState::Purged { .. })).map_err(io::Error::other)
+        erase_work(live.directory.erase_status(db, erase)).map_err(io::Error::other)
     }
 
     /// Publish metadata, evidence edits and any newly collectible member history together.

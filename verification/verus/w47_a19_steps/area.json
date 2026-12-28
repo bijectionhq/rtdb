@@ -1,7 +1,8 @@
 {
   "summary": "Embedded checkpoint images respect both allocation limits and only a proven purge ends physical erase work.",
   "caller_sources": [
-    "rust/crates/embedded/src/database.rs"
+    "rust/crates/embedded/src/database.rs",
+    "rust/crates/embedded/src/registered.rs"
   ],
   "flags": [
     "--edition",

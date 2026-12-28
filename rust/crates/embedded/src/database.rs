@@ -207,6 +207,15 @@ impl Decided {
     pub fn applied(&self) -> bool { matches!(self.outcome, Ok(Evidence::Applied { .. })) }
 }
 
+/// Standalone, registered and linked writers report the same physical erase obligation.
+pub(crate) fn erase_work(status: Result<ErasureState, Anomaly>) -> Result<bool, Anomaly> {
+    database_w47_step::erase_pending(status.map(|state| match state {
+        ErasureState::Pending { .. } => Progress::Pending,
+        ErasureState::Purged { .. } => Progress::Purged,
+        ErasureState::Unproven { .. } => Progress::Unproven,
+    }))
+}
+
 /// Work that ends the life of data because its time is over.
 #[derive(Debug)]
 pub enum Lifetime<T> {
@@ -506,12 +515,7 @@ impl Standalone {
 
     /// Whether local maintenance still owes work. An embedded store cannot attest destruction.
     pub fn is_erase_pending(&self, id: &[u8; 16]) -> io::Result<Result<bool, Anomaly>> {
-        let progress = self.running()?.local.erase_status(id)?.map(|state| match state {
-            ErasureState::Pending { .. } => Progress::Pending,
-            ErasureState::Purged { .. } => Progress::Purged,
-            ErasureState::Unproven { .. } => Progress::Unproven,
-        });
-        Ok(database_w47_step::erase_pending(progress))
+        Ok(erase_work(self.running()?.local.erase_status(id)?))
     }
 
     /// Random bytes of the host.

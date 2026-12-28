@@ -10940,12 +10940,13 @@ rust/crates/embedded/src/database.rs	cut	shell	one call of the local database
 rust/crates/embedded/src/database.rs	decide	shell	attempts, opens again in place and attempts once more; database_w40_step::asks_again and replaces_first decide
 rust/crates/embedded/src/database.rs	draw	shell	fills an array from the entropy of the host
 rust/crates/embedded/src/database.rs	erase_through	shell	reclaims the history up to the erase, then runs a checkpoint that is due
+rust/crates/embedded/src/database.rs	erase_work	shell	Projects each ErasureState to its matching Progress variant and passes the result to database_w47_step::erase_pending.
 rust/crates/embedded/src/database.rs	excludes	shell	asks the log about the claim of an uncertain submission; only a refusal excludes it
 rust/crates/embedded/src/database.rs	failed	shell	names what each failure says of the decision for database_w40_step
 rust/crates/embedded/src/database.rs	fmt	shell	writes one fixed text or the text of the held error for each variant
 rust/crates/embedded/src/database.rs	from	shell	turns the failure of a lower layer into its own variant; database_w33_step::is_in_use tells an error of a database in use
 rust/crates/embedded/src/database.rs	guard_cut	shell	one call of the local database
-rust/crates/embedded/src/database.rs	is_erase_pending	shell	Projects the local erase status into Progress and forwards the result to database_w47_step::erase_pending.
+rust/crates/embedded/src/database.rs	is_erase_pending	shell	Reads the local erase status and passes it to erase_work, preserving the outer storage error.
 rust/crates/embedded/src/database.rs	keep_up	shell	resumes, then runs a checkpoint that is due
 rust/crates/embedded/src/database.rs	keeps_itself_up	shell	only a database in a directory has a thread of its own
 rust/crates/embedded/src/database.rs	limited	shell	sets the image limit of the local database
@@ -11000,7 +11001,7 @@ rust/crates/embedded/src/registered.rs	checkpoint_host_bytes	shell	hands on the 
 rust/crates/embedded/src/registered.rs	compact	shell	asks the directory for a checkpoint and hands its result to finish
 rust/crates/embedded/src/registered.rs	create	shell	registers each root and creates the directory of the family over them
 rust/crates/embedded/src/registered.rs	finish	shell	turns the error of the directory into an error of the host and marks the writer for a new opening
-rust/crates/embedded/src/registered.rs	is_erase_pending	shell	reads the state of an erase from the session or the directory and tells whether it is purged
+rust/crates/embedded/src/registered.rs	is_erase_pending	shell	Reads the guarded session or family status, passes it to erase_work and wraps any anomaly as an I/O error.
 rust/crates/embedded/src/registered.rs	live	shell	lends the writer, opened again if it has to be
 rust/crates/embedded/src/registered.rs	maintain	shell	lends the session to one turn of maintenance; Maintenance::turn and registered_w46_step::reopens decide
 rust/crates/embedded/src/registered.rs	observe	shell	reads the projection under the guard of the installed session or of the linked directory
