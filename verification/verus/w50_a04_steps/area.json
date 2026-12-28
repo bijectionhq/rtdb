@@ -140,8 +140,8 @@
       "mutate": [
         {
           "file": "rust/crates/tx/src/transact/adapter_resolve/replay/replay_w50_step.rs",
-          "find": "lineage || (settlement && !release)",
-          "replace": "lineage || (settlement && release)"
+          "find": "counter || (settlement && !release)",
+          "replace": "counter || (settlement && release)"
         }
       ],
       "expect": [

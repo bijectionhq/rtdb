@@ -104994,8 +104994,8 @@
         "w50-a04-requires-frame": {
           "function": "rtdb_tx::transact::adapter_resolve::replay::replay_w50_step::requires_frame",
           "file": "rust/crates/tx/src/transact/adapter_resolve/replay/replay_w50_step.rs",
-          "find": "lineage || (settlement && !release)",
-          "replace": "lineage || (settlement && release)"
+          "find": "counter || (settlement && !release)",
+          "replace": "counter || (settlement && release)"
         },
         "w50-a04-unwritten-birth": {
           "function": "rtdb_tx::replay::replay_w50_step::unwritten_birth",

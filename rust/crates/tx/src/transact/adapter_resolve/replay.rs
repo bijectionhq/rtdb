@@ -157,10 +157,9 @@ pub(in crate::transact) fn check_record(
 }
 
 fn check_unframed(tx: &ResolvedTransact) -> Result<()> {
-    let lineage = tx.effects.iter().any(|effect| matches!(effect, Effect::LineageAttach(_)));
     if replay_w50_step::requires_frame(
         tx.receipt.adapter.is_some(), tx.staging_settlement().is_some(), tx.has_erasure_staging_release(),
-        tx.metadata.fence_edits().is_some(), tx.metadata.sets_globals(), tx.metadata.owner_counter_edit().is_some(), lineage,
+        tx.metadata.fence_edits().is_some(), tx.metadata.sets_globals(), tx.metadata.owner_counter_edit().is_some(),
     ) { return Err(invalid_record()); }
     Ok(())
 }

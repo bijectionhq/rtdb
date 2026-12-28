@@ -34339,7 +34339,7 @@ rust/crates/tx/src/transact/adapter_resolve/replay.rs	check_submission	shell	Che
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	check_sweep	shell	walks the page beside its writes; page_step::sweeps decides
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	check_sweep_time	shell	Routes maintenance evidence through sweep, reclaim, seed and activation checks.
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	check_typed_identity	shell	compares the slot and the digest of the request
-rust/crates/tx/src/transact/adapter_resolve/replay.rs	check_unframed	shell	Checks record framing and binds the submitted request, receipt image and publication manifest.
+rust/crates/tx/src/transact/adapter_resolve/replay.rs	check_unframed	shell	Projects adapter evidence, settlement and erasure release, fence edits, globals and owner counter edits into requires_frame and returns the record refusal.
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	check_versions	shell	Consumes row effects in order, checking their identities, valid intervals and erasure versions.
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	check_visibility	shell	Checks recorded counter, global and definition changes against their ordered inputs.
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	counter_lower	shell	Checks recorded counter, global and definition changes against their ordered inputs.

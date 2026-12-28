@@ -62,7 +62,7 @@
         "rust/crates/tx/src/transact/outcome.rs"
       ],
       "require": {
-        "AD1 both recorded attachment routes decode a dated unit before accepting the witness": "(?s)Kind::LineageAttach\\(attach\\) => \\{.*?let unit = attach\\.unit\\.as_deref\\(\\)\\.and_then\\(BoundUnit::from_bytes\\)\\.ok_or_else\\(invalid_record\\)\\?;(?:(?!\\n        \\}).)*?Ok\\(Route::Birth\\) => AdoptionWitness::Birth\\(basis\\),\\s*Ok\\(Route::Probe\\) => AdoptionWitness::Probe\\(basis\\),"
+        "AD1 the record decodes each dated unit at the receipt basis and checks all mints before returning": "(?s)let dated_units = message\\.dated_units\\.into_iter\\(\\)\\s*\\.map\\(\\|unit\\| dated_work::unit_from_message\\(unit, &receipt\\)\\)\\.collect::<Result<_>>\\(\\)\\?;.*?let tx = ResolvedTransact \\{.*?receipt,\\s*metadata,\\s*dated_units,.*?tx\\.validate_admission\\(\\)\\?;\\s*tx\\.check_unit_mints\\(tx\\.dated_units\\(\\)\\)\\?;\\s*Ok\\(Self::Tx\\(tx\\)\\)"
       }
     },
     {
