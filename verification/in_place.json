@@ -61064,10 +61064,8 @@
         "rtdb_identity::trust::trust_step::has_anchor": "rust/crates/identity/src/trust/trust_step.rs",
         "rtdb_identity::trust::trust_step::last_place": "rust/crates/identity/src/trust/trust_step.rs",
         "rtdb_identity::trust::trust_step::starts_later": "rust/crates/identity/src/trust/trust_step.rs",
-        "rtdb_identity::urn::urn_step::issued_group": "rust/crates/identity/src/urn/urn_step.rs",
         "rtdb_identity::urn::urn_step::outside_namespace": "rust/crates/identity/src/urn/urn_step.rs",
         "rtdb_identity::urn::urn_step::peer_names": "rust/crates/identity/src/urn/urn_step.rs",
-        "rtdb_identity::urn::urn_step::certified_pool": "rust/crates/identity/src/urn/urn_step.rs",
         "rtdb_identity::urn::urn_step::certified_placement": "rust/crates/identity/src/urn/urn_step.rs"
       },
       "controls": {
@@ -61681,11 +61679,12 @@
           "replace": "length as u32 as u64",
           "defect": "Gives two parts one length."
         },
-        "a_keeper_states_a_group": {
-          "function": "rtdb_identity::urn::urn_step::issued_group",
+        "missing_group_reports_evidence": {
+          "function": "rtdb_identity::urn::urn_step::peer_names",
           "file": "rust/crates/identity/src/urn/urn_step.rs",
-          "find": "PoolKind::Keeper => None,",
-          "replace": "PoolKind::Keeper => Some(name),"
+          "find": "node.is_some(), cluster.is_some(), group.is_some(),",
+          "replace": "node.is_some(), cluster.is_some(), true,",
+          "defect": "A writer key takes precedence over a missing group."
         },
         "an_unrelated_uri_passes_as_logkeepers": {
           "function": "rtdb_identity::urn::urn_step::outside_namespace",
@@ -61696,14 +61695,16 @@
         "a_writer_key_names_a_peer": {
           "function": "rtdb_identity::urn::urn_step::peer_names",
           "file": "rust/crates/identity/src/urn/urn_step.rs",
-          "find": "(Some(n), Some(c), true, false) => Ok((n, c)),",
-          "replace": "(Some(n), Some(c), true, _) => Ok((n, c)),"
+          "find": "(Some(n), Some(c), Some(g), true, false) => Ok((n, c, g)),",
+          "replace": "(Some(n), Some(c), Some(g), true, _) => Ok((n, c, g)),",
+          "defect": "A certificate for evidence is taken as a peer."
         },
-        "a_group_claims_the_keeper_pool": {
-          "function": "rtdb_identity::urn::urn_step::certified_pool",
+        "a_zone_is_an_unbound_domain": {
+          "function": "rtdb_identity::urn::urn_step::certified_placement",
           "file": "rust/crates/identity/src/urn/urn_step.rs",
-          "find": "if name == keepers { None } else { Some(name) }",
-          "replace": "Some(name)"
+          "find": "None => Err(PlacementFault::Misplaced),",
+          "replace": "None => Err(PlacementFault::Unbound),",
+          "defect": "A forbidden zone is reported as an absent domain."
         },
         "a_data_peer_has_no_domain": {
           "function": "rtdb_identity::urn::urn_step::certified_placement",

@@ -2,7 +2,7 @@
 
 use rtdb_identity_records::{
     names_step::{self, Placement},
-    pool_role::{Access, PoolKind},
+    pool_role::PoolKind,
     subject_step,
 };
 
@@ -23,14 +23,6 @@ pub(super) enum PlacementFault {
     Unbound,
 }
 
-/// Every RTDB cell certificate carries its owner group.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == Some(name),
-))]
-pub(super) fn issued_group(_pool: PoolKind, name: &str) -> Option<&str> {
-    Some(name)
-}
-
 /// A URI outside Logkeeper's namespace still has to pass the process role reader.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == !names_step::leads(uri@, prefix@),
@@ -40,35 +32,27 @@ pub(super) fn outside_namespace(uri: &[u8], prefix: &[u8]) -> bool {
     uri.len() < prefix.len() || !names_step::same(&uri[0..prefix.len()], prefix)
 }
 
-/// Missing names take precedence over a writer key, which names an evidence certificate.
+/// A peer names one node, cluster and group. Missing names take precedence over a writer key.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out == Err::<(N, C), PeerFault>(PeerFault::Missing) <==>
-            node is None || cluster is None || !group,
-        out == Err::<(N, C), PeerFault>(PeerFault::Evidence) <==>
-            node is Some && cluster is Some && group && writer_key,
-        out matches Ok((n, c)) ==> node == Some(n) && cluster == Some(c)
-            && group && !writer_key,
+        out == Err::<(N, C, G), PeerFault>(PeerFault::Missing) <==>
+            node is None || cluster is None || group is None,
+        out == Err::<(N, C, G), PeerFault>(PeerFault::Evidence) <==>
+            node is Some && cluster is Some && group is Some && writer_key,
+        out matches Ok((n, c, g)) ==> node == Some(n) && cluster == Some(c)
+            && group == Some(g) && !writer_key,
 ))]
-pub(super) fn peer_names<N, C>(
-    node: Option<N>, cluster: Option<C>, group: bool, _access: Option<Access>, writer_key: bool,
-) -> Result<(N, C), PeerFault> {
+pub(super) fn peer_names<N, C, G>(
+    node: Option<N>, cluster: Option<C>, group: Option<G>, writer_key: bool,
+) -> Result<(N, C, G), PeerFault> {
     let present = subject_step::decoded_core_uris_present(
-        node.is_some(), cluster.is_some(), group,
+        node.is_some(), cluster.is_some(), group.is_some(),
     );
-    match (node, cluster, present, writer_key) {
-        (Some(n), Some(c), true, false) => Ok((n, c)),
-        (_, _, true, true) => Err(PeerFault::Evidence),
+    match (node, cluster, group, present, writer_key) {
+        (Some(n), Some(c), Some(g), true, false) => Ok((n, c, g)),
+        (_, _, _, true, true) => Err(PeerFault::Evidence),
         _ => Err(PeerFault::Missing),
     }
-}
-
-/// Every cell certificate carries the group of its pool.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == group,
-))]
-pub(super) fn certified_pool<'a>(group: Option<&'a str>, _access: Option<Access>) -> Option<&'a str> {
-    group
 }
 
 /// A data subject can await a binding during issuance. Its certificate must already name the domain.
@@ -77,6 +61,8 @@ pub(super) fn certified_pool<'a>(group: Option<&'a str>, _access: Option<Access>
         out == Ok::<Placement, PlacementFault>(Placement::Domain) <==> pool is Data && domain && !zone,
         out == Ok::<Placement, PlacementFault>(Placement::Nothing) <==>
             (pool is Control || pool is Ingress) && !domain && !zone,
+        out == Err::<Placement, PlacementFault>(PlacementFault::Misplaced) <==>
+            zone || (domain && !(pool is Data)),
         out == Err::<Placement, PlacementFault>(PlacementFault::Unbound) <==> pool is Data && !domain && !zone,
 ))]
 pub(super) fn certified_placement(pool: PoolKind, domain: bool, zone: bool) -> Result<Placement, PlacementFault> {

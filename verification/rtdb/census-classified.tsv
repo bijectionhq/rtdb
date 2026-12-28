@@ -20652,14 +20652,13 @@ rust/crates/identity/src/trust.rs	validate	shell	checks_client picks the verifie
 rust/crates/identity/src/trust.rs	verify	shell	validate and certified decide; open callees: validate (this file), leaf (identity/src/certificate.rs)
 rust/crates/identity/src/urn.rs	certificate_process	shell	Collects the URIs selected by outside_namespace and maps process_role refusals to certificate errors.
 rust/crates/identity/src/urn.rs	certificate_role	shell	Maps the results of reading_role, stated and certified_placement to a role and placement or a certificate error.
-rust/crates/identity/src/urn.rs	certificate_scope	shell	Passes the name selected by certified_pool and the parsed cluster to PoolAddress::new.
-rust/crates/identity/src/urn.rs	decode	shell	Parses Logkeeper SANs, passes their fields to peer_names and the scope and role readers, and assembles the subject.
+rust/crates/identity/src/urn.rs	decode	shell	Passes parsed SANs to peer_names, constructs the pool address from the returned cluster and group, then reads the role and placement.
 rust/crates/identity/src/urn.rs	encode	shell	Formats the optional role from uri_value and serializes the Logkeeper names in order.
-rust/crates/identity/src/urn.rs	finish_decoded_subject	shell	Parses the zone or domain selected by certified_placement and calls the corresponding NodeSubject constructor.
+rust/crates/identity/src/urn.rs	finish_decoded_subject	shell	Parses the domain when certified_placement selects Domain and constructs the subject of the checked role.
 rust/crates/identity/src/urn.rs	logkeeper	shell	Constructs the stateless Logkeeper subject codec.
-rust/crates/identity/src/urn.rs	logkeeper_names	shell	Wraps the node, cluster, issued_group, pool_role access and subject placement in Logkeeper SANs.
-rust/crates/identity/src/urn.rs	role_access	shell	Copies each Logkeeper SAN variant into the same access variant. The certificate-role shell rule binds all three pairs.
-rust/crates/identity/src/urn.rs	role_san	shell	Copies each access variant into the same Logkeeper SAN variant. The certificate-role shell rule binds all three pairs.
+rust/crates/identity/src/urn.rs	logkeeper_names	shell	Wraps the process node, cell, pool group, access and optional storage domain in Logkeeper SANs.
+rust/crates/identity/src/urn.rs	role_access	shell	Maps writer and reader access and refuses keeper SANs under the certificate-role rule.
+rust/crates/identity/src/urn.rs	role_san	shell	Maps writer and reader access to the matching Logkeeper SAN under the certificate-role rule.
 rust/crates/index-witness/src/footprint.rs	commit	shell	footprint_step::left_band and rechecks decide; gathers what the commit wrote
 rust/crates/index-witness/src/footprint.rs	contains_candidate	shell	Passes the key to Spans::contains on the candidate ranges and returns its membership result unchanged.
 rust/crates/index-witness/src/footprint.rs	containing_place	shell	Decodes the lower bound’s place prefix and passes the enclosure result and prefix range to holding_place.

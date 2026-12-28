@@ -39,10 +39,8 @@
     "proof::laws::a_name_of_others_gives_a_client_nothing": "verification/verus/certificate_names/laws.rs",
     "proof::laws::names_of_others_lock_no_client_out": "verification/verus/certificate_names/laws.rs",
     "proof::names_step::process_role": "rust/crates/identity-records/src/names_step.rs",
-    "proof::urn_step::issued_group": "rust/crates/identity/src/urn/urn_step.rs",
     "proof::urn_step::outside_namespace": "rust/crates/identity/src/urn/urn_step.rs",
     "proof::urn_step::peer_names": "rust/crates/identity/src/urn/urn_step.rs",
-    "proof::urn_step::certified_pool": "rust/crates/identity/src/urn/urn_step.rs",
     "proof::urn_step::certified_placement": "rust/crates/identity/src/urn/urn_step.rs"
   },
   "controls": {
@@ -442,19 +440,19 @@
         }
       ]
     },
-    "a_keeper_states_a_group": {
-      "defect": "A keeper issues a group name alongside its keeper role.",
+    "missing_group_reports_evidence": {
+      "defect": "A writer key takes precedence over a missing group.",
       "mutate": [
         {
           "file": "rust/crates/identity/src/urn/urn_step.rs",
-          "find": "PoolKind::Keeper => None,",
-          "replace": "PoolKind::Keeper => Some(name),"
+          "find": "node.is_some(), cluster.is_some(), group.is_some(),",
+          "replace": "node.is_some(), cluster.is_some(), true,"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/identity/src/urn/urn_step.rs",
-          "function": "issued_group",
+          "function": "peer_names",
           "category": "postcondition not satisfied"
         }
       ]
@@ -477,12 +475,12 @@
       ]
     },
     "a_writer_key_names_a_peer": {
-      "defect": "An evidence certificate with a writer key identifies a peer.",
+      "defect": "A certificate for evidence is taken as a peer.",
       "mutate": [
         {
           "file": "rust/crates/identity/src/urn/urn_step.rs",
-          "find": "(Some(n), Some(c), true, false) => Ok((n, c)),",
-          "replace": "(Some(n), Some(c), true, _) => Ok((n, c)),"
+          "find": "(Some(n), Some(c), Some(g), true, false) => Ok((n, c, g)),",
+          "replace": "(Some(n), Some(c), Some(g), true, _) => Ok((n, c, g)),"
         }
       ],
       "expect": [
@@ -493,19 +491,19 @@
         }
       ]
     },
-    "a_group_claims_the_keeper_pool": {
-      "defect": "A named group without keeper access claims the reserved keeper pool.",
+    "a_zone_is_an_unbound_domain": {
+      "defect": "A forbidden zone is reported as an absent domain.",
       "mutate": [
         {
           "file": "rust/crates/identity/src/urn/urn_step.rs",
-          "find": "if name == keepers { None } else { Some(name) }",
-          "replace": "Some(name)"
+          "find": "None => Err(PlacementFault::Misplaced),",
+          "replace": "None => Err(PlacementFault::Unbound),"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/identity/src/urn/urn_step.rs",
-          "function": "certified_pool",
+          "function": "certified_placement",
           "category": "postcondition not satisfied"
         }
       ]

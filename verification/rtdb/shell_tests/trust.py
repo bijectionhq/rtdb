@@ -1606,7 +1606,7 @@ class TrustShellTests(ShellCase):
             ("the Logkeeper role preserves issued access",
              "Access::Reader => RoleSan::Reader,", "Access::Reader => RoleSan::Writer,"),
             ("the decoded access preserves the Logkeeper role",
-             "RoleSan::Reader => Access::Reader,", "RoleSan::Reader => Access::Writer,"),
+             "RoleSan::Reader => Ok(Access::Reader),", "RoleSan::Reader => Ok(Access::Writer),"),
             ("the right to write comes from the certificate's role",
              "rtdb_identity_records::pool_role::may_write(self.role()).then(", "true.then("),
             ("a process advertises only what its certificate lets it run as",

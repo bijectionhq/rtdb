@@ -35,17 +35,16 @@ fn role_access(role: RoleSan) -> Result<Access> {
 /// [`SubjectCodec::decode`] refuses the same certificates.
 pub struct UrnSubjectCodec(());
 
-// `names_step` reads what is written here, and `logkeeper_net` what is of Logkeeper's namespace. A new kind of URI is read by
+// `names_step` reads what is written here, and `logkeeper_pki` what is of Logkeeper's namespace. A new kind of URI is read by
 // every node before an issuer writes it, and a kind that a Control certificate ever carried stays readable for good
 // (`names_step::Kind`).
 const ROLE_PREFIX: &str = "urn:rtdb:role:";
 
-/// The names of `subject` in Logkeeper's namespace, where the cell is a cluster, a data pool an owner group and a storage
-/// domain a scope. A keeper is of no group: its role says what it is. Each name of RTDB's is one that Logkeeper takes. A name that it did not take
-/// would be missing, and [`SubjectCodec::decode`] refuses a certificate without it.
+/// Every cell process names its cluster and pool group.
+/// A data process also names the storage domain of its pool.
 fn logkeeper_names(subject: &NodeSubject) -> impl Iterator<Item = San> {
     let pool = &subject.scope.pool;
-    let group = urn_step::issued_group(pool.kind(), pool.as_str()).and_then(OwnerGroup::new);
+    let group = OwnerGroup::new(pool.as_str());
     let placement = match subject.placement() {
         Some(CertificatePlacement::StorageDomain(domain)) => ScopeId::new(domain.as_str()).map(San::Scope),
         None => None,
@@ -81,13 +80,13 @@ impl SubjectCodec for UrnSubjectCodec {
         let named = certificate_process(&uris)?;
         let Sans { node, cluster, group, scope: domain, zone, role, writer_key } = stated;
         let access = role.map(role_access).transpose()?;
-        let (node, cluster) = urn_step::peer_names(node, cluster, group.is_some(), access, writer_key.is_some())
+        let (node, cluster, group) = urn_step::peer_names(node, cluster, group, writer_key.is_some())
             .map_err(|fault| invalid(match fault {
                 PeerFault::Missing => "The certificate lacks a node, cluster or group URI",
                 PeerFault::Evidence => "The certificate signs what a log keeps for another key, and no peer presents it",
             }))?;
         let node = NodeId::new(Uuid::from_u128(node.0)).map_err(|_| invalid("A node URI needs a nonzero UUID"))?;
-        let scope = certificate_scope(cluster.as_str(), group.as_ref().map(|name| name.as_str()), access)?;
+        let scope = PoolAddress::new(cluster.as_str(), group.as_str())?;
         let (role, placement) = certificate_role(&scope, named, access, domain.is_some(), zone.is_some())?;
         finish_decoded_subject(node, scope, role, placement, domain)
     }
@@ -100,12 +99,6 @@ fn certificate_process<'a>(uris: &[&'a str]) -> Result<Option<&'a [u8]>> {
         Unread::Repeated => "The certificate carries more than one URI beside Logkeeper's",
         Unread::Unknown | Unread::NotGranted => "The certificate carries a URI that names nothing of a process",
     }))
-}
-
-fn certificate_scope(cluster: &str, group: Option<&str>, access: Option<Access>) -> Result<PoolAddress> {
-    let pool = urn_step::certified_pool(group, access)
-        .ok_or_else(|| invalid("A cell certificate states the group of its pool"))?;
-    PoolAddress::new(cluster, pool)
 }
 
 fn certificate_role(
@@ -242,8 +235,6 @@ mod tests {
         let member = subject("orders");
         let domain = DomainName::try_from("blue".to_owned()).unwrap();
         let data = NodeSubject::follower(member.node, member.scope).unwrap().with_domain(domain.clone()).unwrap();
-        let zone = AvailabilityZoneId::parse("euw1-az1").unwrap();
-        let keeper = NodeSubject::keeper(member.node, "cell-a", zone.clone()).unwrap();
         let codec = UrnSubjectCodec::logkeeper();
         let uris = codec.encode(&data);
         assert!(uris.contains(&"urn:rtdb:role:follower".to_owned()));
@@ -251,12 +242,6 @@ mod tests {
         let certified = codec.decode(&mut uris.iter().map(String::as_str)).unwrap();
         assert_eq!(certified.domain(), Some(&domain));
         assert_eq!(certified, data);
-
-        let uris = codec.encode(&keeper);
-        assert!(uris.contains(&"urn:logkeeper:zone:euw1-az1".to_owned()));
-        let certified = codec.decode(&mut uris.iter().map(String::as_str)).unwrap();
-        assert_eq!(certified.zone(), Some(&zone));
-        assert_eq!(certified, keeper);
     }
 
     #[test]
@@ -268,10 +253,9 @@ mod tests {
             ("orders", &["urn:logkeeper:role:worker"][..]),
             ("ingress", &["urn:logkeeper:scope:blue"][..]),
             ("control", &["urn:logkeeper:scope:blue"][..]),
-            (KEEPERS_POOL, &[][..]),
-            (KEEPERS_POOL, &["urn:logkeeper:zone:eu-west-1a"][..]),
-            (KEEPERS_POOL, &["urn:logkeeper:zone:euw1-az1", "urn:logkeeper:zone:euw1-az1"][..]),
-            (KEEPERS_POOL, &["urn:logkeeper:zone:euw1-az1", "urn:logkeeper:scope:blue"][..]),
+            ("ingress", &["urn:logkeeper:zone:euw1-az1"][..]),
+            ("control", &["urn:logkeeper:zone:euw1-az1"][..]),
+            ("orders", &["urn:logkeeper:zone:euw1-az1", "urn:logkeeper:zone:euw1-az1"][..]),
         ] {
             let uris = codec.encode(&subject(pool));
             assert!(codec.decode(&mut uris.iter().map(String::as_str).chain(extra.iter().copied())).is_err());
@@ -305,25 +289,28 @@ mod tests {
     }
 
     #[test]
-    fn a_keeper_is_known_by_its_role_and_never_by_a_group() {
+    fn a_keeper_role_cannot_substitute_for_a_cell_role() {
         let codec = UrnSubjectCodec::logkeeper();
-        let zone = AvailabilityZoneId::parse("euw1-az1").unwrap();
-        let keeper = NodeSubject::keeper(subject("orders").node, "cell-a", zone).unwrap();
-        let uris = codec.encode(&keeper);
-        assert!(uris.contains(&"urn:logkeeper:role:keeper".to_owned()));
-        assert!(uris.iter().all(|uri| !uri.starts_with("urn:logkeeper:group:")));
-        let stated = |names: Vec<String>| codec.decode(&mut names.iter().map(String::as_str));
-        assert_eq!(stated(uris.clone()).unwrap(), keeper);
-
-        for group in ["keepers", "orders"] {
-            let grouped = uris.iter().cloned().chain([format!("urn:logkeeper:group:{group}")]).collect();
-            assert!(stated(grouped).is_err(), "{group}");
+        for pool in ["orders", CONTROL_POOL, INGRESS_POOL] {
+            let names = codec.encode(&subject(pool));
+            let mut as_keeper = names.iter().map(String::as_str)
+                .filter(|uri| !uri.starts_with("urn:logkeeper:role:"))
+                .chain(["urn:logkeeper:role:keeper"]);
+            let refused = codec.decode(&mut as_keeper).unwrap_err();
+            assert_eq!(refused.code, rtdb_identity_records::errors::INVALID_CERTIFICATE);
+            assert_eq!(refused.message.as_deref(), Some("The RTDB cell CA does not admit keeper certificates"));
         }
-        let by_group = uris.iter().map(|uri| uri.replace("urn:logkeeper:role:keeper", "urn:logkeeper:group:keepers")).collect();
-        assert!(stated(by_group).is_err());
-        let member = codec.encode(&subject("orders"));
-        let as_keeper = member.iter().map(|uri| uri.replace("role:writer", "role:keeper")).collect();
-        assert!(stated(as_keeper).is_err());
+    }
+
+    #[test]
+    fn every_cell_process_requires_its_group() {
+        let codec = UrnSubjectCodec::logkeeper();
+        for pool in ["orders", CONTROL_POOL, INGRESS_POOL] {
+            let names = codec.encode(&subject(pool));
+            let mut missing = names.iter().map(String::as_str).filter(|uri| !uri.starts_with("urn:logkeeper:group:"));
+            let refused = codec.decode(&mut missing).unwrap_err();
+            assert_eq!(refused.message.as_deref(), Some("The certificate lacks a node, cluster or group URI"));
+        }
     }
 
     #[test]
@@ -384,7 +371,7 @@ mod tests {
     #[test]
     fn a_reserved_pool_has_one_kind_of_process_and_it_is_never_a_member() {
         let codec = UrnSubjectCodec::logkeeper();
-        for (pool, role) in [(CONTROL_POOL, PoolRole::Control), (INGRESS_POOL, PoolRole::Ingress), (KEEPERS_POOL, PoolRole::Keeper)] {
+        for (pool, role) in [(CONTROL_POOL, PoolRole::Control), (INGRESS_POOL, PoolRole::Ingress)] {
             let process = subject(pool);
             assert_eq!(process.role, role);
             for other in [PoolRole::Member, PoolRole::Follower, PoolRole::AnalyticalReader] {
