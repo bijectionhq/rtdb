@@ -1,11 +1,9 @@
 use std::time::{Duration, SystemTime};
 
 use async_trait::async_trait;
-use logkeeper_pki::Sans;
 use rcgen::{PublicKeyData, SanType};
 use rtdb_crypto::PublicKey;
 use rtdb_value::{error::{Anomaly, Result}};
-use rtdb_domain::names::AvailabilityZoneId;
 use rustls::pki_types::CertificateSigningRequestDer;
 use x509_parser::{certification_request::X509CertificationRequest, prelude::FromDer};
 
@@ -21,7 +19,7 @@ pub const T_CERT: Duration = Duration::from_secs(issuance_step::validity_seconds
 pub trait PlatformAttestation: Send + Sync {
     type Identity: ?Sized + Sync;
 
-    async fn attest(&self, identity: &Self::Identity, requested_zone: Option<&AvailabilityZoneId>) -> Result<IssuableSubject>;
+    async fn attest(&self, identity: &Self::Identity) -> Result<IssuableSubject>;
 }
 
 #[async_trait]
@@ -91,23 +89,13 @@ impl<A: PlatformAttestation> Issuance<A> {
             .map_err(|_| forbidden("The CSR is malformed or not signed by its key"))?;
         PublicKey::from_spki(&request.public_key.subject_public_key_info())
             .map_err(|_| forbidden("The CSR does not use a supported key"))?;
-        let zone = requested_zone(&request.params.subject_alt_names)?;
+        let requested_uri = request.params.subject_alt_names.iter().find(|name| matches!(name, SanType::URI(_)));
         let expires_at = now.checked_add(T_CERT).ok_or_else(|| forbidden("Certificate validity is outside the clock range"))?;
-        let subject = self.attestation.attest(identity, zone.as_ref()).await?;
-        let subject = issuance_step::signable(subject, zone)
-            .ok_or_else(|| forbidden("Only a keeper may request exactly one zone, and it must equal its attested zone"))?;
+        let subject = self.attestation.attest(identity).await?;
+        let subject = issuance_step::signable(subject, requested_uri)
+            .ok_or_else(|| forbidden("The platform alone establishes the certificate URIs"))?;
         ca.issue(csr, &subject, expires_at).await
     }
-}
-
-fn requested_zone(names: &[SanType]) -> Result<Option<AvailabilityZoneId>> {
-    let uris = names.iter().filter_map(|name| match name {
-        SanType::URI(uri) => Some(uri.as_str()),
-        _ => None,
-    });
-    let asked = Sans::read(uris).map_err(|_| forbidden("The CSR repeats or misspells a Logkeeper URI"))?;
-    asked.zone.map(|zone| AvailabilityZoneId::parse(&zone.to_string())
-        .ok_or_else(|| forbidden("The keeper zone URI must name an AWS Availability Zone ID"))).transpose()
 }
 
 fn forbidden(message: &str) -> Anomaly {
@@ -125,13 +113,13 @@ mod tests {
     impl PlatformAttestation for AttestOperator {
         type Identity = OperatorSubject;
 
-        async fn attest(&self, identity: &OperatorSubject, _: Option<&AvailabilityZoneId>) -> Result<IssuableSubject> {
+        async fn attest(&self, identity: &OperatorSubject) -> Result<IssuableSubject> {
             Ok(IssuableSubject::operator(identity.clone()))
         }
     }
 
     #[tokio::test]
-    async fn a_zone_prevents_signing_even_when_attestation_succeeds() {
+    async fn a_requested_zone_prevents_the_issuer_signing_a_valid_request() {
         let ca = LocalAuthority::new(
             rtdb_effects::system::entropy().as_ref(), rtdb_effects::system::wall(), T_CERT, UrnSubjectCodec::logkeeper(),
         ).unwrap();

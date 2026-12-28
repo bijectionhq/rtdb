@@ -12971,3 +12971,7 @@ Verify directory create and restart, independent wall and monotonic clock overri
   Check the ledger deadline, storage deletion, writer and lifecycle specifications against the implementation.
   Retarget the verification mounts for the deleted Rust steps, update the inventory when verification sources change, and rerun the affected proofs and simulations.
   No build, test, lint, code generation, type check or formal verification ran for this cutover.
+
+- fix(identity): isolate cell issuance from keeper enrollment (unverified)
+  Exercise canonical node URIs, reserved roles, duplicate names, requested URI refusals and AWS attestation.
+  Check process renewal, the subject proof and the retired register admission step against the platform and pool-name validators.

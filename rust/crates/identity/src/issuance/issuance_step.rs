@@ -21,14 +21,14 @@ pub(super) const fn validity_seconds() -> u64 {
     86_400
 }
 
-/// A cell CA can sign exactly the attested subject of a request without a zone.
+/// A cell CA can sign exactly the attested subject of a request without a requested URI.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out == Some(subject) <==> requested_zone is None,
-        out is None <==> requested_zone is Some,
+        out == Some(subject) <==> requested_uri is None,
+        out is None <==> requested_uri is Some,
 ))]
-pub(super) fn signable<S, Z>(subject: S, requested_zone: Option<Z>) -> Option<S> {
-    match requested_zone {
+pub(super) fn signable<S, U>(subject: S, requested_uri: Option<U>) -> Option<S> {
+    match requested_uri {
         None => Some(subject),
         Some(_) => None,
     }

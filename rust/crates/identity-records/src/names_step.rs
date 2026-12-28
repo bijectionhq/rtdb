@@ -1,7 +1,7 @@
 //! What the names of a certificate say, read byte by byte.
 //!
 //! The readers of X.509 hand over what a certificate carries as plain values: a URI, another name that they know, or one that
-//! they do not understand. Logkeeper reads the URIs of its own namespace (`logkeeper_pki::Sans`). These steps say what each
+//! they do not understand. The cell codec reads process URIs. These steps say what each
 //! other URI is, refuse what nobody knows, compare names only as wholes, and say
 //! which peer a policy admits. The Verus area `certificate_names` proves this file.
 

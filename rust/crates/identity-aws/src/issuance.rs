@@ -6,7 +6,7 @@ use rtdb_domain::cell_account::{AccountId, CellAccountState};
 use rtdb_identity::{Certificate, issuance::{CertificateAuthority, IssuableSubject, Issuance, PlatformAttestation}};
 use rtdb_identity_records::{CONTROL_POOL, INGRESS_POOL, NodeSubject, PoolAddress, PoolRole};
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}};
-use rtdb_domain::{names::{AvailabilityZoneId, NodeId}};
+use rtdb_domain::names::NodeId;
 use uuid::Uuid;
 
 pub struct AwsAttestation {
@@ -95,11 +95,8 @@ impl AwsAttestation {
 impl PlatformAttestation for AwsAttestation {
     type Identity = str;
 
-    async fn attest(&self, caller_arn: &str, requested_zone: Option<&AvailabilityZoneId>) -> Result<IssuableSubject> {
+    async fn attest(&self, caller_arn: &str) -> Result<IssuableSubject> {
         let (account, role, session) = caller_parts(caller_arn)?;
-        if requested_zone.is_some() {
-            return Err(forbidden("Cell certificates cannot request a zone URI"));
-        }
         if let Some(operator) = self.try_attest_operator(account, role, session)? {
             return Ok(operator);
         }
@@ -239,7 +236,7 @@ mod tests {
     }
 
     async fn issued_task(attestation: &AwsAttestation, arn: &str) -> Result<NodeSubject> {
-        attestation.attest(arn, None).await?.process().cloned().ok_or_else(|| forbidden("Expected task"))
+        attestation.attest(arn).await?.process().cloned().ok_or_else(|| forbidden("Expected task"))
     }
 
     #[tokio::test]
@@ -247,12 +244,12 @@ mod tests {
         let (_, issuer) = attestation();
         let role = "rtdb.cell-a.operator.alice";
         let arn = caller(role).replace(TASK, "session");
-        let subject = issuer.attest(&arn, None).await.unwrap();
+        let subject = issuer.attest(&arn).await.unwrap();
         assert_eq!(subject.uris(&rtdb_identity::UrnSubjectCodec::logkeeper()), ["urn:rtdb:operator:cell-a/alice"]);
         assert!(subject.process().is_none());
-        assert!(issuer.attest(&caller_in("222233334444", role), None).await.is_err());
-        assert!(issuer.attest(&caller("rtdb.cell-b.operator.alice"), None).await.is_err());
-        assert!(issuer.attest(&caller("rtdb.cell-a.operator.bad.name"), None).await.is_err());
+        assert!(issuer.attest(&caller_in("222233334444", role)).await.is_err());
+        assert!(issuer.attest(&caller("rtdb.cell-b.operator.alice")).await.is_err());
+        assert!(issuer.attest(&caller("rtdb.cell-a.operator.bad.name")).await.is_err());
         for kind in ["node", "worker", "follower", "analytical"] {
             let task = issued_task(&issuer, &caller(&format!("rtdb.cell-a.operator.{kind}"))).await.unwrap();
             assert_eq!(task.scope.pool(), "operator");

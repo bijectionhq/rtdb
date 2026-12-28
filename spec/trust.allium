@@ -172,16 +172,16 @@ rule ConfiguredLoginSelectsAccountGrants {
 -- The issuance function names the analytical reader role only from a data pool's task role rtdb.<cell>.<pool>.analytical.
 -- Certificate validation, renewal and AWS signing fail when the required wall time cannot be represented.
 -- The AWS Lambda issuer bounds runtime API connection, invocation polling, event-body reads and response reporting.
--- The cell issuer reads the requested zone from the signed CSR and passes it to platform attestation.
--- Even if attestation succeeds, a request containing a zone returns issuance-refused before signing.
--- Logkeeper's own codec reads and writes every urn:logkeeper: name. A certificate or a CSR with a name there that is unknown, not canonical or repeated in kind is refused.
+-- The issuer derives process names from platform attestation and rejects URI requests before signing.
+-- The cell codec refuses unknown, repeated and noncanonical identity names.
 -- A process certificate carries at most one URI beside Logkeeper's, and it is one of RTDB's two reading roles.
 -- An operator certificate contains exactly one SAN, urn:rtdb:operator:<cell>/<name>, and is valid only for client authentication.
 -- Only the home account's rtdb.<cell>.operator.<name> role establishes the name, independent of the session and CSR.
 -- The name contains one to 64 lowercase ASCII letters, digits, underscores or hyphens and excludes node, worker, follower and analytical.
 -- The cell CA and certificate lifetime are shared with processes, but no process certificate may name an operator.
 -- Operator admission requires the same cell, HTTP/2 and a live chain on both sides, with Control as the server.
--- The hosted issuer and deployment trust use the same Logkeeper subject namespace.
+-- The hosted RTDB issuer and its peers use the RTDB subject namespace.
+-- Logkeeper clients use separate credentials issued for the cluster.
 -- Renewal preserves the certified pool, role and storage domain.
 -- Hosted keepers use the pinned Logkeeper cluster to request and renew their own certificates from AWS Private CA.
 -- The cluster grants its keeper role issuance on the cluster CA with the end-entity template and retrieval of the resulting certificate.
@@ -190,6 +190,7 @@ rule ConfiguredLoginSelectsAccountGrants {
 -- The cluster checks the keeper key, chain and local AZ ID on the host. The RTDB issuer has no EC2 placement grant.
 -- Renewal verifies the persisted node and local AZ ID before replacing the certificate over the same key.
 -- At keeper transport startup, the certificate's storage domain must agree with the domain of the pool's key home.
+-- The cell CA never issues keeper credentials or accepts a keeper as an RTDB process.
 -- A mutual TLS peer channel admits only through the earliest expiry in the presented certificate chain.
 -- An operator permit binds the complete request under the registered OperatorRequest domain.
 -- The digest covers compact UTF-8 JSON with object keys sorted recursively and array order preserved.

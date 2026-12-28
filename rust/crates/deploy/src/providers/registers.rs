@@ -13,7 +13,6 @@ use crate::deployment::KeeperBounds;
 use rtdb_blob::StorageRoot;
 use rtdb_cell_registers::records::{ControlRecords, Pool};
 use rtdb_effects::Effects;
-use rtdb_identity_records::KEEPERS_POOL;
 use rtdb_identity_aws::network::{Aws, AwsService};
 use rtdb_outbound::AwsScope;
 use rtdb_value::{error::{Anomaly, Result}};
@@ -99,9 +98,6 @@ pub async fn pool_domains<'a>(
 
 fn data_pool(name: &str) -> Result<Pool> {
     let pool = PoolName::try_from(name.to_owned())?;
-    if !step::data_pool(pool.as_str() == KEEPERS_POOL) {
-        return Err(Anomaly::from_code(rtdb_value::errors::INVALID_POOL_NAME, "keepers is reserved for Logkeeper"));
-    }
     Ok(Pool::new(pool.as_str()))
 }
 
