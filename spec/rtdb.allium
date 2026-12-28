@@ -830,8 +830,8 @@ invariant EncoderIdentity {
 --   RTDB raises one incident for each (Phase 21 lane 03): every claim is a write-ahead record of the served log of the node that keeps it, and the incidents are that log's Fold, settled at every checked head read, at restart and by the settler (RTDB.Log.Served).
 --   Residual R-04a: the served log's records survive within its keepers' wipe budget (X-10), and they are replayed by a node that starts under the same name or, once the node has ended, by another node of its pool.
 --   On AWS the node ID is the ECS task ID, so only the second happens there. It needs a running node in the pool.
---   A served log that lost its keepers takes no declared loss either. The node serves no position of an open segment then, tells an operator after a minute (log/src/served.rs Break, cell-custody/src/logkeeper_logs/served_watch.rs), and ends when its task is stopped.
---   It ends itself only once another node of its pool had the keepers take a new segment since the break began, and it won the pool's one exit in ten minutes (cell-custody/src/logkeeper_logs/give_up.rs, verification/verus/served_exit).
+--   A served log that lost its keepers takes no declared loss either. The node serves no position of an open segment then, tells an operator after a minute (log/src/served.rs Break, cell-custody/src/pools/served_watch.rs), and ends when its task is stopped.
+--   It ends itself only once another node of its pool had the keepers take a new segment since the break began, and it won the pool's one exit in ten minutes (cell-custody/src/pools/give_up.rs, verification/verus/served_exit).
 --   Eventual settlement also needs the settler to run and make progress through the lineage (X-17 and responsive storage). Replay alone cannot force a new settlement record.
 --   A store incarnation tells store creations apart, not copies: a restored copy of a revoked store carries the revoked incarnation, so a holder refuses it and the residue keeps it.
 --   Dropped: a named member that was only partitioned returns and admits an append of the lost segment after End{lost}; DeclaredLoss's drain ends before that acknowledgement.

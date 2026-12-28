@@ -4068,70 +4068,6 @@ rust/crates/cell-bridge/src/writer_ports.rs	read	shell	reads the restore time fe
 rust/crates/cell-bridge/src/writer_ports.rs	read_principal_revocations	shell	forwards the requested cell to the supplied ControlRecords, retaining its shared revocation observations and propagating lookup errors
 rust/crates/cell-custody/src/due_signing.rs	open	shell	passes the version to the custody of the keys
 rust/crates/cell-custody/src/due_signing.rs	stage	shell	passes the version to the custody of the keys
-rust/crates/cell-custody/src/head_objects.rs	beside_head	shell	head_objects_step::lies_below decides; names the key within the registers
-rust/crates/cell-custody/src/head_objects.rs	failure	shell	names the errors of the store for head_objects_step
-rust/crates/cell-custody/src/head_objects.rs	get	shell	reads the object where beside_head places it
-rust/crates/cell-custody/src/head_objects.rs	get_if_changed	shell	reads the object where beside_head places it, whole where no tag is known
-rust/crates/cell-custody/src/head_objects.rs	put_if	shell	puts the object under its condition where beside_head places it; an occupied or changed one is lost
-rust/crates/cell-custody/src/head_objects.rs	told	shell	words what head_objects_step tells of a failure as an error of Logkeeper
-rust/crates/cell-custody/src/head_objects.rs	unread	shell	head_objects_step::read_told decides
-rust/crates/cell-custody/src/head_objects.rs	unwritten	shell	head_objects_step::write_told decides
-rust/crates/cell-custody/src/logkeeper_logs.rs	bound	shell	gives a process without a member certificate the read-only ports alone
-rust/crates/cell-custody/src/logkeeper_logs.rs	carry_out	shell	does the one act that the core decided on, and tells how it ended
-rust/crates/cell-custody/src/logkeeper_logs.rs	claim_keeper	shell	claim_plan decides
-rust/crates/cell-custody/src/logkeeper_logs.rs	client	shell	takes the log of the tier
-rust/crates/cell-custody/src/logkeeper_logs.rs	databases	shell	Delegates database pagination to the pool head reader.
-rust/crates/cell-custody/src/logkeeper_logs.rs	ended_node_logs	shell	addresses the logs of an ended node after writes.member, which decides
-rust/crates/cell-custody/src/logkeeper_logs.rs	fed	shell	Opens the requested database on the node's own pool log.
-rust/crates/cell-custody/src/logkeeper_logs.rs	feed_key	shell	Returns the cached key or derives and caches it from the database birth record.
-rust/crates/cell-custody/src/logkeeper_logs.rs	lifecycle_logs	shell	Clones the pool log and parent root handles into the lifecycle ports.
-rust/crates/cell-custody/src/logkeeper_logs.rs	member	shell	gives the certificate of a member, or refuses
-rust/crates/cell-custody/src/logkeeper_logs.rs	members	shell	Reads the held head and forwards its value to open_members, treating retired or absent heads as missing.
-rust/crates/cell-custody/src/logkeeper_logs.rs	observe	shell	Passes the claim and the feed standing read to the shared head reader.
-rust/crates/cell-custody/src/logkeeper_logs.rs	of	shell	addresses the log of one pool in the node's own domain, with what the node holds for it
-rust/crates/cell-custody/src/logkeeper_logs.rs	over	shell	puts the tier together; placement, recovery_plan and claim_plan decide what it holds
-rust/crates/cell-custody/src/logkeeper_logs.rs	own_cell	shell	Builds the register cell name from the configured cell.
-rust/crates/cell-custody/src/logkeeper_logs.rs	own_claims	shell	gives the served log of a member, or refuses
-rust/crates/cell-custody/src/logkeeper_logs.rs	own_pool	shell	Builds the register pool name from the configured pool.
-rust/crates/cell-custody/src/logkeeper_logs.rs	part	shell	Reads one page from the pool index and unwraps database identifiers.
-rust/crates/cell-custody/src/logkeeper_logs.rs	placement	shell	the names of the certificate decide; each bad one keeps its own error
-rust/crates/cell-custody/src/logkeeper_logs.rs	pool_feed	shell	puts a feed over this tier
-rust/crates/cell-custody/src/logkeeper_logs.rs	read_commits	shell	Binds the pool group and passes the requested page to the shared commit reader.
-rust/crates/cell-custody/src/logkeeper_logs.rs	readiness	shell	Forwards the client health probe to Logkeeper.
-rust/crates/cell-custody/src/logkeeper_logs.rs	recover_served	shell	Opens the node's served log through own_claims and passes its revocations to settle_open_claims.
-rust/crates/cell-custody/src/logkeeper_logs.rs	register_append_metrics	shell	gives the registry the last coherent totals of the capacity
-rust/crates/cell-custody/src/logkeeper_logs.rs	report_acknowledgements	shell	When debug tracing is enabled, logs cumulative keeper acknowledgements if try_totals can sample them without blocking.
-rust/crates/cell-custody/src/logkeeper_logs.rs	run_served	shell	drives the settler, whose core decides
-rust/crates/cell-custody/src/logkeeper_logs.rs	segment_shipper	shell	recovery_plan decides
-rust/crates/cell-custody/src/logkeeper_logs.rs	served_claims	shell	opens the node's own served log and its probe
-rust/crates/cell-custody/src/logkeeper_logs.rs	settle_open_claims	shell	reads the checked head of each database with an open claim, which settles it
-rust/crates/cell-custody/src/logkeeper_logs.rs	sources	shell	settling_pause decides how long the settler waits; the core decides what each piece of news does
-rust/crates/cell-custody/src/logkeeper_logs.rs	tier_error	shell	tells an input error of the tier from any other
-rust/crates/cell-custody/src/logkeeper_logs/commit_reads.rs	drop	shell	removes the shared read only when lands identifies this flight
-rust/crates/cell-custody/src/logkeeper_logs/commit_reads.rs	end	shell	Forgets databases selected by absent_from_pass and records the pass verdict.
-rust/crates/cell-custody/src/logkeeper_logs/commit_reads.rs	feed_key	shell	clones the cached feed key under its map lock
-rust/crates/cell-custody/src/logkeeper_logs/commit_reads.rs	head	shell	shares reads of the same commit and gives the observed open members to the roster
-rust/crates/cell-custody/src/logkeeper_logs/commit_reads.rs	join	shell	shares an existing read or registers a weak handle under next_flight's identifier
-rust/crates/cell-custody/src/logkeeper_logs/commit_reads.rs	keep	shell	marks an unreadable database seen in this pass without replacing its keepers
-rust/crates/cell-custody/src/logkeeper_logs/commit_reads.rs	keep_feed_key	shell	Applies clear_feed_keys under the cache lock before inserting the key.
-rust/crates/cell-custody/src/logkeeper_logs/commit_reads.rs	keepers	shell	Waits for the pass lock until the first pass ends, then tries it without waiting. Reads a page only when roster_due permits it.
-rust/crates/cell-custody/src/logkeeper_logs/commit_reads.rs	learn	shell	replaces a database's membership and adjusts the seat counts under the roster lock
-rust/crates/cell-custody/src/logkeeper_logs/commit_reads.rs	leave	shell	Updates or removes each keeper's entry according to remaining_seats.
-rust/crates/cell-custody/src/logkeeper_logs/commit_reads.rs	new	shell	initializes empty shared reads, the roster locks and the in-flight map
-rust/crates/cell-custody/src/logkeeper_logs/commit_reads.rs	open_members	shell	projects keeper IDs from an open head and returns none for sealed or ended heads
-rust/crates/cell-custody/src/logkeeper_logs/commit_reads.rs	page	shell	checks the cached end with still_ends, joins the keeper read and records a current page
-rust/crates/cell-custody/src/logkeeper_logs/commit_reads.rs	read_heads	shell	reads bounded concurrent heads and retains the previous membership on a failed read
-rust/crates/cell-custody/src/logkeeper_logs/commit_reads.rs	read_part	shell	Lists one page, applies listing_failure on error and advances the cursor through advance after the head reads finish.
-rust/crates/cell-custody/src/logkeeper_logs/commit_reads.rs	roster	shell	copies the known keepers and the completion flag under the lock
-rust/crates/cell-custody/src/logkeeper_logs/ended_nodes.rs	carry_out	shell	carries out the one request that the proved plan makes; ended_nodes_step::answer words a yes or no
-rust/crates/cell-custody/src/logkeeper_logs/ended_nodes.rs	claimed	shell	names what came of the claims for the plan
-rust/crates/cell-custody/src/logkeeper_logs/ended_nodes.rs	end_served	shell	ends the served log and answers by ended_nodes_step::answer; logs what an operator gave up
-rust/crates/cell-custody/src/logkeeper_logs/ended_nodes.rs	found	shell	names where a log stands for the plan
-rust/crates/cell-custody/src/logkeeper_logs/ended_nodes.rs	log_node	shell	parses the ID of a node and refuses one that is no UUID
-rust/crates/cell-custody/src/logkeeper_logs/ended_nodes.rs	release	shell	Disposes of the named node's served log and passes retirement completion to ended_nodes_step::answer for Released or Not.
-rust/crates/cell-custody/src/logkeeper_logs/leaving.rs	write	shell	records the served log of this node
-rust/crates/cell-custody/src/logkeeper_logs/served_watch.rs	told	shell	Reads the break number and notification flag under the lock and passes them to served_watch_step::was_told.
-rust/crates/cell-custody/src/logkeeper_logs/writer_key.rs	register_writer_key	shell	registers one process counter with a reader of the rival batches that the log counted
 rust/crates/cell-custody/src/pool_kek/key_home.rs	answer	shell	Forwards newest and rotate requests to PoolKeyGenerations and maps each reply to the corresponding PoolKekAnswer.
 rust/crates/cell-custody/src/pool_kek/key_home.rs	newest	shell	passes the pool to the newest of the custody of the keys
 rust/crates/cell-custody/src/pool_kek/key_home.rs	rotate	shell	passes the pool and the expected generation to the rotation of the custody of the keys
@@ -4141,7 +4077,6 @@ rust/crates/cell-custody/src/read_only_reclaim.rs	default	shell	passes on to new
 rust/crates/cell-custody/src/read_only_reclaim.rs	dispose_ended	shell	a read follower refuses it
 rust/crates/cell-custody/src/read_only_reclaim.rs	erase_retirement_windows	shell	a read follower has none
 rust/crates/cell-custody/src/read_only_reclaim.rs	erasure_behind	shell	a read follower has the default
-rust/crates/cell-custody/src/read_only_reclaim.rs	followed_successors	shell	Forwards the store, units and database to ByReachability::followed_successors.
 rust/crates/cell-custody/src/read_only_reclaim.rs	new	shell	takes the reach that retires nothing
 rust/crates/cell-custody/src/read_only_reclaim.rs	owe_root	shell	a read follower refuses it
 rust/crates/cell-custody/src/read_only_reclaim.rs	page_kept_suspension	shell	a read follower holds no suspension

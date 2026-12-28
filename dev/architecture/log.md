@@ -262,9 +262,9 @@ Every follower of a pool may serve every database of that pool, so the pool is t
 The reader serves the position for 30 seconds from before it asked, and a replica asks again after 10.
 A lapsed replica withholds its head with `rtdb/follower-unavailable` until a node keeps its claim again.
 The claim itself does not lapse: the node that holds it settles it and raises its incident, and two nodes that each kept one raise one incident each.
-A served log belongs to one node ID, and a replaced ECS task has a new one, so another node of the pool settles the logs of a task that ended (`cell-custody/src/logkeeper_logs/ended_nodes.rs`).
+A served log belongs to one node ID, and a replaced ECS task has a new one, so another node of the pool settles the logs of a task that ended (`cell-custody/src/pools/ended_nodes.rs`).
 It does so once it has seen the node without a lease for ten minutes. The membership names one node of the pool for each ended one, and the name changes every four hours.
-The plan is in `cell-custody/src/logkeeper_logs/settle_node.rs`. It opens the served log, which tells the incidents in it, and settles each open claim by the head and the lineage of its database.
+The plan is in `cell-custody/src/pools/settle_node.rs`. It opens the served log, which tells the incidents in it, and settles each open claim by the head and the lineage of its database.
 While a claim is on a segment that is still written, the log stays open and the node looks again every minute.
 When no claim is open, it ends the log at the last position that it replayed, so an End never comes before the telling.
 A log that was never born is made impossible, because its birth can still be on its way. The register takes an end only for an ended node's log, and no birth for one.
@@ -277,7 +277,7 @@ After a minute the node logs an incident with its node ID and the served segment
 A node asks Logkeeper's health probe whether a new segment would find what it needs (`rtdb_cell::probe`): keepers in a quorum of zones, the head store and every copy of the key home.
 The probe writes nothing, places no segment and holds no lease, so it does not prove that the next write succeeds.
 No loss can be declared for a served log, so one that lost its keepers for good ends only with its ECS task.
-A node whose break lasted for a minute therefore tries once a minute to end itself (`cell-custody/src/logkeeper_logs/give_up.rs`).
+A node whose break lasted for a minute therefore tries once a minute to end itself (`cell-custody/src/pools/give_up.rs`).
 It asks up to three other nodes of its pool whether the keepers take a new segment (`ProbeKeepers`), and counts only a probe that began after its own break.
 An asked node answers only while its own served log works. It probes at most once a minute and gives everybody the same answer with its age, so a failed probe leaves it serving.
 Then the node has to win the row `served-exit` of its pool, which one node gets in ten minutes, by its own clock. If nobody knows who won, it stays.
