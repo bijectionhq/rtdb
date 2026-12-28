@@ -123,9 +123,9 @@ impl Slot<'_> {
             (&query.shape, &decoded.answer) else { return false };
         let join = JoinPage { left_len: left.rows.len(), left_resume: left.resume.as_ref(), right, resume: resume.as_ref() };
         query.check_nearest(self.def.as_ref(), right_def).is_ok()
-            && query.nearest_selection().is_ok_and(|q| {
+            && query.join_selection().is_ok_and(|q| {
                 let position = resume.as_ref().and_then(|c| c.left.as_ref());
-                nearest_left(&q, self.def, left, position, cut).is_some_and(|limit|
+                join_left(&q, self.def, left, position, cut).is_some_and(|limit|
                     join.nearest(after.as_ref(), true, limit, *per, *radius_m))
             })
             && right.iter().all(|page| nearest_page(cut, side, page, *per, *radius_m))
@@ -159,7 +159,7 @@ fn fused_leg(leg: &FuseComponent) -> Component<'_> {
 }
 
 /// Check the outer position against the same selection that produced this page.
-fn nearest_left(
+fn join_left(
     query: &Query, def: &TableDef, page: &RankedPage<AdapterRow, Bytes>, resume: Option<&JoinLeft>, cut: Cut,
 ) -> Option<u32> {
     match &query.shape {

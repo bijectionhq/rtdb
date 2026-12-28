@@ -440,7 +440,7 @@ fn join_right_to_wire(right: &JoinRight) -> Result<proto::query::spatial_join::R
 }
 
 /// Keep the row order distinct from text queries and reject nested compositions before encoding.
-fn nearest_left_to_wire(query: &Query, shape: &Shape) -> Result<proto::query::nearest_join::Left, Status> {
+fn join_selection_to_wire(query: &Query, shape: &Shape) -> Result<proto::query::nearest_join::Left, Status> {
     use proto::query::nearest_join::Left;
     match shape {
         Shape::Rows { project, order, limit, after }
@@ -629,7 +629,7 @@ fn join_shape(query: &Query) -> Result<Option<proto::query::Shape>, Status> {
             after: after.as_ref().map(join_cursor_to_wire),
         }),
         Shape::NearestJoin { left, origin, right, radius_m, per, after } => q::Shape::NearestJoin(q::NearestJoin {
-            left: Some(nearest_left_to_wire(query, left)?),
+            left: Some(join_selection_to_wire(query, left)?),
             origin: origin.clone(),
             right: Some(join_right_to_wire(right)?),
             radius_m: radius_m.map(|radius| radius.0),

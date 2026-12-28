@@ -1149,14 +1149,6 @@ fn spatial_column<'def>(def: &'def TableDef, index: &str) -> Result<&'def String
     }
 }
 
-/// Takes the ranked page out of the left side's answer.
-fn spatial_left_page(answer: &mut TypedAnswer) -> Result<RankedPage<AdapterRow>> {
-    let Answer::Ranked(page) = std::mem::replace(&mut answer.answer, Answer::Count(0)) else {
-        return Err(invalid_predicate("A spatial join's left side answers a ranked page"));
-    };
-    Ok(page)
-}
-
 /// The canonical bytes of each fact of a left page, by which a cursor names the fact it points at.
 fn left_identities(page: &RankedPage<AdapterRow>, budget: &mut impl Admission) -> Result<Vec<Vec<u8>>> {
     let mut identities = Vec::with_capacity(page.rows.len());
@@ -1209,7 +1201,7 @@ impl SpatialCursors {
     /// right cursor. `after` carries the start of the left page and `left_next` its end.
     fn resume(
         &self, stopped: Option<(usize, Option<rtdb_typed_model::query::RankedCursor>)>, after: Option<&JoinCursor>,
-        left_next: Option<rtdb_typed_model::query::RankedCursor>,
+        left_next: Option<JoinLeft>,
     ) -> Result<Option<JoinCursor>> {
         let cut = self.cut.basis;
         let mut resume = match read_step::join_resume_mode(stopped.as_ref().map(|(next, _)| *next), self.identities.len()) {
@@ -1218,7 +1210,7 @@ impl SpatialCursors {
                     skip: next as u32, right: stopped.and_then(|(_, r)| r) }),
             // Every left fact of the page is complete: resume after the left page.
             read_step::JoinResumeMode::AfterLeftPage =>
-                left_next.map(|left| JoinCursor { cut, generation: [0; 32], left: Some(JoinLeft::Ranked(left)), skip: 0, right: None }),
+                left_next.map(|left| JoinCursor { cut, generation: [0; 32], left: Some(left), skip: 0, right: None }),
         };
         if let Some(cursor) = &mut resume { cursor.generation = self.generation(cursor)?; }
         Ok(resume)
@@ -1300,7 +1292,7 @@ async fn join_answer<S: SectionSource>(
         captured, admission, definitions, &query.join_left().map_err(invalid_predicate)?, cut, scope, erasures, incarnation, clock,
         None, max_page_bytes, parts,
     ).await?.ok_or_else(|| invalid_predicate("A spatial join's left side has no answer"))?;
-    let mut page = spatial_left_page(&mut answer)?;
+    let (mut page, position) = join_left_page(&mut answer, &query.predicate)?;
     // The full ranking is input to the join. Only the final join cursor carries a continuation.
     let cursors = SpatialCursors { binding, identities: left_identities(&page, admission)?, cut };
     let skip = cursors.first_fact(after.as_ref())?;
@@ -1332,7 +1324,7 @@ async fn join_answer<S: SectionSource>(
             read_step::JoinProbeStep::Continue => {}
         }
     }
-    let resume = cursors.resume(stopped, after.as_ref(), page.resume.take())?;
+    let resume = cursors.resume(stopped, after.as_ref(), position)?;
     bytes.join(resume.as_ref());
     check_join_bytes(&bytes, max_page_bytes)?;
     page.rows = kept;
@@ -1355,7 +1347,7 @@ fn nearest_binding<S: SectionSource>(
             .map(|key| (key.generation, key.identity)).ok_or_else(|| invalid_predicate("No ranked projection"))
     };
     let left_generation = captured.generation(&left_def.table.table_ref());
-    let left_index = query.nearest_left_index().map(|name| selection(left_def, name)).transpose()?;
+    let left_index = query.join_left_index().map(|name| selection(left_def, name)).transpose()?;
     let indexes = (left_generation, left_index, selection(right_def, &right.index)?);
     let evaluation = page_evaluation(left_def, cut, captured.expiry_at());
     let mut binding = rtdb_typed_model::Sha256Writer::with_prefix(b"rtdb.typed-nearest-join.cursor.v3\0");
@@ -1415,7 +1407,7 @@ fn join_work(clocked: bool, parts: Vec<QueryWork>, answer: &Answer<AdapterRow>) 
 }
 
 /// Keep the left page in delivery order. The outer cursor owns the only continuation.
-fn nearest_left_page(answer: &mut TypedAnswer, predicate: &Predicate) -> Result<(RankedPage<AdapterRow>, Option<JoinLeft>)> {
+fn join_left_page(answer: &mut TypedAnswer, predicate: &Predicate) -> Result<(RankedPage<AdapterRow>, Option<JoinLeft>)> {
     match std::mem::replace(&mut answer.answer, Answer::Count(0)) {
         Answer::Ranked(mut page) | Answer::Nearest { mut page, .. } => {
             let resume = page.resume.take().map(JoinLeft::Ranked);
@@ -1426,16 +1418,8 @@ fn nearest_left_page(answer: &mut TypedAnswer, predicate: &Predicate) -> Result<
             let rows = rows.into_iter().map(|row| (row, rtdb_typed_model::model::F64(0.0))).collect();
             Ok((RankedPage { rows, resume: None, footprint, meta: None }, resume.map(JoinLeft::Rows)))
         }
-        _ => Err(invalid_predicate("A correlated nearest read requires an ordered or ranked left page")),
+        _ => Err(invalid_predicate("A join requires an ordered or ranked left page")),
     }
-}
-
-/// The left page reads every column, so each fact's origin is at hand; the caller's projection applies here.
-fn project_nearest_left(left: &Shape, row: Row) -> Result<Row> {
-    let (Shape::Rows { project, .. } | Shape::Text { project, .. } | Shape::Vector { project, .. } | Shape::Spatial { project, .. }) = left else {
-        return Err(rtdb_typed_model::query::other_shape());
-    };
-    Ok(project.apply(row))
 }
 
 /// No subsequent page can finish a byte-truncated nearest list.
@@ -1465,17 +1449,18 @@ async fn nearest_answer<S: SectionSource>(
     cut: Cut, scope: &ScopeFilter, erasures: [u8; 32], incarnation: u64, clock: Option<WorkClock<'_>>, parts: &mut Vec<QueryWork>,
     max_page_bytes: Option<u64>,
 ) -> Result<TypedAnswer> {
-    let Shape::NearestJoin { left, right, per, .. } = &query.shape else { return Err(rtdb_typed_model::query::other_shape()) };
+    let Shape::NearestJoin { right, per, .. } = &query.shape else { return Err(rtdb_typed_model::query::other_shape()) };
     let left_def = &definitions.get(&query.predicate.table).ok_or_else(|| unknown_table(&query.predicate.table))?.def;
     let right_def = &definitions.get(&right.predicate.table).ok_or_else(|| unknown_table(&right.predicate.table))?.def;
     let binding = nearest_binding(captured, query, (left_def, right_def), cut, scope, erasures, incarnation)?;
+    let project = query.join_projection().ok_or_else(rtdb_typed_model::query::other_shape)?;
     let mut bytes = AnswerCharge::new(max_page_bytes);
     check_join_bytes(&bytes, max_page_bytes)?;
     let mut answer = join_side(
-        captured, admission, definitions, &query.nearest_left().map_err(invalid_predicate)?, cut, scope, erasures, incarnation, clock,
+        captured, admission, definitions, &query.join_left().map_err(invalid_predicate)?, cut, scope, erasures, incarnation, clock,
         None, max_page_bytes, parts,
     ).await?.ok_or_else(|| invalid_predicate("A correlated nearest read's left side has no answer"))?;
-    let (mut page, position) = nearest_left_page(&mut answer, &query.predicate)?;
+    let (mut page, position) = join_left_page(&mut answer, &query.predicate)?;
     let resume = nearest_resume(&binding, cut, position);
     bytes.ranked(&page.footprint, None, page.meta.as_ref());
     bytes.join(resume.as_ref());
@@ -1484,7 +1469,7 @@ async fn nearest_answer<S: SectionSource>(
     let mut kept = Vec::with_capacity(page.rows.len());
     for ((row, origin), score) in page.rows {
         let probe = query.nearest_right(&row)?;
-        let projected = project_nearest_left(left, row)?;
+        let projected = project.apply(row);
         if max_page_bytes.is_some() { bytes.hold(rtdb_typed_model::query::checked_row_page_bytes(&projected)); }
         kept.push(((projected, origin), score));
         let side = if let Some(probe) = probe {

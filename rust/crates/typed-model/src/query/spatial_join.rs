@@ -218,24 +218,6 @@ fn stored_region(wkb: &[u8], work: &mut GeometryWork) -> ReadResult<Option<Prepa
 }
 
 impl Query {
-    /// The join's left page: its own index and area, every column, so each
-    /// fact's geometry is at hand, and the left cursor of `after`.
-    pub fn join_left(&self) -> Result<Query, String> {
-        let Shape::SpatialJoin { index, area, after, .. } = &self.shape else { return Err(super::OTHER_SHAPE.into()) };
-        if after.as_ref().is_some_and(|c| matches!(c.left, Some(JoinLeft::Rows(_)))) {
-            return Err("A spatial join resumes a spatial left page".into());
-        }
-        Ok(Query {
-            predicate: self.predicate.clone(),
-            shape: Shape::Spatial {
-                index: index.clone(), area: area.clone(), project: Projection::All, limit: JOIN_LEFT_ROWS,
-                after: after.as_ref().and_then(JoinCursor::ranked_left).cloned(),
-            },
-            staged: self.staged.clone(),
-            section_after: None,
-        })
-    }
-
     /// The right read of one left fact's stored geometry, at most `limit`
     /// matches from `after`. None for a missing or empty geometry.
     pub fn join_right(&self, row: &Row, column: &str, after: Option<RankedCursor>, limit: u32) -> ReadResult<Option<Query>> {
@@ -266,19 +248,36 @@ impl Query {
         Some([&self.predicate, &right.predicate])
     }
 
-    /// The index of a correlated nearest read's left ranking.
-    pub fn nearest_left_index(&self) -> Option<&str> {
-        let Shape::NearestJoin { left, .. } = &self.shape else { return None };
-        left_ranking(left)?.index
+    /// The caller's left projection, independent of the columns needed to probe.
+    pub fn join_projection(&self) -> Option<&Projection> {
+        match &self.shape {
+            Shape::SpatialJoin { project, .. } => Some(project),
+            Shape::NearestJoin { left, .. } => Some(left_ranking(left)?.project),
+            _ => None,
+        }
+    }
+
+    /// The index of a ranked left page. Ordered rows have no required index.
+    pub fn join_left_index(&self) -> Option<&str> {
+        match &self.shape {
+            Shape::SpatialJoin { index, .. } => Some(index),
+            Shape::NearestJoin { left, .. } => left_ranking(left)?.index,
+            _ => None,
+        }
     }
 
     /// The caller's left selection, resumed at the join's position, for reply admission.
-    pub fn nearest_selection(&self) -> Result<Query, String> {
-        let Shape::NearestJoin { left, after: cursor, .. } = &self.shape else { return Err(super::OTHER_SHAPE.into()) };
-        let mut shape = left.as_ref().clone();
-        let position = match cursor {
-            Some(cursor) => Some(cursor.left.as_ref().ok_or_else(|| nearest_refusal(NearestFault::Cursor))?),
-            None => None,
+    pub fn join_selection(&self) -> Result<Query, String> {
+        let (mut shape, position) = match &self.shape {
+            Shape::SpatialJoin { index, area, project, after, .. } => (
+                Shape::Spatial { index: index.clone(), area: area.clone(), project: project.clone(), limit: JOIN_LEFT_ROWS, after: None },
+                after.as_ref().and_then(|c| c.left.as_ref()),
+            ),
+            Shape::NearestJoin { left, after, .. } => {
+                let position = after.as_ref().map(|c| c.left.as_ref().ok_or_else(|| nearest_refusal(NearestFault::Cursor))).transpose()?;
+                (left.as_ref().clone(), position)
+            }
+            _ => return Err(super::OTHER_SHAPE.into()),
         };
         match (&mut shape, position) {
             (Shape::Rows { after, .. }, Some(JoinLeft::Rows(key))) if after.is_none() => *after = Some(key.clone()),
@@ -292,8 +291,8 @@ impl Query {
     }
 
     /// Execution needs the origin even when the caller's projection hides it.
-    pub fn nearest_left(&self) -> Result<Query, String> {
-        let mut query = self.nearest_selection()?;
+    pub fn join_left(&self) -> Result<Query, String> {
+        let mut query = self.join_selection()?;
         let (Shape::Rows { project, .. } | Shape::Text { project, .. } | Shape::Vector { project, .. } | Shape::Spatial { project, .. }) = &mut query.shape
             else { return Err(super::OTHER_SHAPE.into()) };
         *project = Projection::All;
@@ -337,7 +336,7 @@ impl Query {
             .map_err(|_| format!("Table {} has no point or geometry column {origin}", left_def.table))?;
         check_spatial_index(right_def, &right.index)?;
         ranking.ok_or(super::OTHER_SHAPE)?.project.check(left_def)?;
-        let selection = self.nearest_selection()?;
+        let selection = self.join_selection()?;
         if let Shape::Rows { after, .. } = &selection.shape {
             selection.check_row_page(left_def, after.as_ref())?;
         } else {
