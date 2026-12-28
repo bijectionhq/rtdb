@@ -399,7 +399,10 @@ async fn destroyed_keeper_store(arguments: &Arguments, effects: &rtdb_effects::E
     let keeper = arguments.required("keeper")?.parse().map_err(|_| usage("--keeper must be a UUID".into()))?;
     let store = arguments.required("store")?.parse().map_err(|_| usage("--store must be a UUID".into()))?;
     let seed = Path::new(arguments.required("operator-key")?);
-    operator::attest_destroyed_store(&config.deployment, arguments.required("cell")?, keeper, store, seed, effects).await
+    let cell = arguments.required("cell")?;
+    let bootstrap = Path::new(arguments.required("log-bootstrap")?);
+    let admin = operator::log_admin(&config.deployment, bootstrap, cell, effects).await?;
+    operator::attest_destroyed_store(admin, &config.deployment, cell, keeper, store, seed).await
 }
 
 /// `ended-node-logs`: records an operator's statement that what the logs of an ended node still held is given up.

@@ -41,7 +41,15 @@ fn distinct(home: Home) -> Result<Home> {
     }
 }
 
-type Home = (Arc<dyn bijection_object_store::Bucket>, Arc<dyn bijection_object_store::Bucket>, HomeMedium, Arc<DomainKey>);
+pub(super) fn log_home(bound: &Bound<'_>) -> Result<Home> {
+    let domain = StorageDomain::new(bound.deployment().domain())?;
+    distinct(match bound.deployment() {
+        Deployment::Local(local) => local_home(bound, &local.keys.directory.join(step::log_directory()))?,
+        Deployment::Cloud(cloud) => cloud_home(bound, &cloud.log.keys, &domain)?,
+    })
+}
+
+pub(super) type Home = (Arc<dyn bijection_object_store::Bucket>, Arc<dyn bijection_object_store::Bucket>, HomeMedium, Arc<DomainKey>);
 
 fn local_home(bound: &Bound<'_>, path: &std::path::Path) -> Result<Home> {
     let sync = super::apple_sync()?;

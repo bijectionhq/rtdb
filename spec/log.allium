@@ -240,3 +240,7 @@ invariant NoAppendWhileQuarantined {
     for writer in Writer:
         writer.log.quarantined implies writer.fenced
 }
+
+-- A store declaration uses an administrative client bound to the named cell and deployment domain.
+-- The operator supplies a separate signing seed matching the configured public key.
+-- The signing authority refuses every other cell, domain, keeper or store.

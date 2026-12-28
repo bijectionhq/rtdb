@@ -45,16 +45,18 @@ class StaticChecks(unittest.TestCase):
             shutil.copy2(source, target)
 
         cls.write("Cargo.toml", '[workspace]\nmembers = ["rust/crates/*"]\n\n[workspace.dependencies]\n' + "".join(
-            f'{name} = {{ git = "{LOGKEEPER}.git", rev = "{PIN}" }}\n' for name in ("logkeeper", "logkeeper-contract")
+            f'{name} = {{ git = "{LOGKEEPER}.git", rev = "{PIN}" }}\n' for name in ("logkeeper", "logkeeper-local")
         ))
         lock = "version = 4\n" + "".join(
             f'\n[[package]]\nname = "{name}"\nversion = "0.1.0"\nsource = "git+{LOGKEEPER}.git?rev={PIN}#{PIN}"\n'
-            for name in ("logkeeper", "logkeeper-contract")
+            for name in ("logkeeper", "logkeeper-local")
         )
         cls.write("Cargo.lock", lock + "".join(
             f'\n[[package]]\nname = "{name}"\nversion = "0.1.0"\n' for name in sorted(MAP)
         ))
-        cls.write("bench/Cargo.lock", lock.replace('"logkeeper-contract"', '"logkeeper-law"'))
+        cls.write("contracts/topology.json", json.dumps({"external_contracts": {"logkeeper": {
+            "repository": LOGKEEPER + ".git", "module_path": "deploy/terraform/logkeeper-cluster", "revision": PIN,
+        }}}))
         cls.write(
             "aws/terraform/rtdb-cell/keepers.tf",
             f'module "keepers" {{\n  source = "git::{LOGKEEPER}.git//deploy/terraform/logkeeper-cluster?ref={PIN}"\n}}\n',
@@ -153,7 +155,7 @@ class StaticChecks(unittest.TestCase):
     def test_every_logkeeper_site_must_fit_the_manifest_pin(self):
         for site, diagnostic in (
             ("Cargo.lock", "Cargo.lock"),
-            ("bench/Cargo.lock", "bench/Cargo.lock"),
+            ("contracts/topology.json", "contracts/topology.json"),
             ("aws/terraform/rtdb-cell/keepers.tf", "aws/terraform/rtdb-cell/keepers.tf"),
             ("verification/rtdb/lakefile.lean", "verification/rtdb/lakefile.lean and lake-manifest.json"),
             ("verification/rtdb/lake-manifest.json", "verification/rtdb/lakefile.lean and lake-manifest.json"),
@@ -176,6 +178,7 @@ class StaticChecks(unittest.TestCase):
         def decide(version):
             return lambda source: json.dumps({**json.loads(source), "revisions": {OTHER: version}})
 
+        self.edit("contracts/topology.json", lambda source: source.replace(PIN, OTHER))
         self.edit("aws/terraform/rtdb-cell/keepers.tf", lambda source: source.replace(PIN, OTHER))
         self.edit("verification/rtdb/lakefile.lean", lambda source: source.replace(PIN, OTHER))
         self.edit("verification/rtdb/lake-manifest.json", lambda source: source.replace(PIN, OTHER))

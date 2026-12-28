@@ -252,16 +252,16 @@ rtdb-trust = { path = "rust/crates/trust" }
 # round of opening a segment waits one more call timeout for a silent keeper. From 6333ac229 up to the commit before
 # 3c0e326f8, restoring the feed index of a keeper can take quadratic time.
 # Later pins also end the match of some source patterns under verification/rtdb/dependencies; VERIFY-DEBT.md lists them.
-logkeeper = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "d622055cc0f20113fecd4c92452520caec03dea5", features = ["host"] }
-bijection-sim-wire = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "d622055cc0f20113fecd4c92452520caec03dea5" }
-bijection-outbound = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "d622055cc0f20113fecd4c92452520caec03dea5" }
-bijection-object-store = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "d622055cc0f20113fecd4c92452520caec03dea5", default-features = false }
-bijection-effects = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "d622055cc0f20113fecd4c92452520caec03dea5" }
-logkeeper-local = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "d622055cc0f20113fecd4c92452520caec03dea5" }
-logkeeper-testkit = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "d622055cc0f20113fecd4c92452520caec03dea5" }
-dst-engine = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "d622055cc0f20113fecd4c92452520caec03dea5" }
-fault-sites = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "d622055cc0f20113fecd4c92452520caec03dea5" }
-keyhome = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "d622055cc0f20113fecd4c92452520caec03dea5", features = ["host"] }
+logkeeper = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "586564ec9e5e006688abc9d08296316d79fe92c2", features = ["host"] }
+bijection-sim-wire = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "586564ec9e5e006688abc9d08296316d79fe92c2" }
+bijection-outbound = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "586564ec9e5e006688abc9d08296316d79fe92c2" }
+bijection-object-store = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "586564ec9e5e006688abc9d08296316d79fe92c2", default-features = false }
+bijection-effects = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "586564ec9e5e006688abc9d08296316d79fe92c2" }
+logkeeper-local = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "586564ec9e5e006688abc9d08296316d79fe92c2" }
+logkeeper-testkit = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "586564ec9e5e006688abc9d08296316d79fe92c2" }
+dst-engine = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "586564ec9e5e006688abc9d08296316d79fe92c2" }
+fault-sites = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "586564ec9e5e006688abc9d08296316d79fe92c2" }
+keyhome = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "586564ec9e5e006688abc9d08296316d79fe92c2", features = ["host"] }
 rtdb-cell = { path = "rust/crates/cell" }
 rtdb-pool-feed = { path = "rust/crates/pool-feed" }
 rtdb-cell-custody = { path = "rust/crates/cell-custody" }

@@ -201,7 +201,7 @@ impl TimeOracle for Adapter {
 }
 
 /// Process-owned cluster configuration and renewable credentials for one owner.
-/// Logkeeper supervises connections and renewal for the lifetime of the client.
+/// The deployment reloads the credentials after renewal. Logkeeper refreshes connections.
 #[cfg(feature = "stream")]
 pub struct ClusterConnection {
     pub bootstrap: Arc<logkeeper::ClusterBootstrap>,
@@ -212,11 +212,20 @@ pub struct ClusterConnection {
 impl ClusterConnection {
     pub async fn connect(&self, scope: &Scope) -> Result<Adapter, StorageRefusal> {
         let client = logkeeper::Log::connect(&self.bootstrap, self.credentials.clone()).await
-            .map_err(|why| match why {
-                logkeeper::ConnectError::Identity(_) => StorageRefusal::Unauthorized,
-                logkeeper::ConnectError::Config(_) => StorageRefusal::Invalid,
-                logkeeper::ConnectError::NoExecutor => StorageRefusal::Transient,
-            })?;
+            .map_err(connection_error)?;
         Adapter::hosted(client, scope)
+    }
+
+    pub async fn admin(&self) -> Result<Admin, StorageRefusal> {
+        logkeeper::Admin::connect(&self.bootstrap, self.credentials.clone()).await.map(Admin).map_err(connection_error)
+    }
+}
+
+#[cfg(feature = "stream")]
+fn connection_error(why: logkeeper::ConnectError) -> StorageRefusal {
+    match why {
+        logkeeper::ConnectError::Identity(_) => StorageRefusal::Unauthorized,
+        logkeeper::ConnectError::Config(_) => StorageRefusal::Invalid,
+        logkeeper::ConnectError::NoExecutor => StorageRefusal::Transient,
     }
 }

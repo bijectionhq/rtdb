@@ -497,7 +497,7 @@ If a key became known to others, take it out at once, in the partners first. The
 
 == Keepers
 
-The cell downloads Logkeeper's `deploy/terraform/logkeeper-cluster` directly from Git at `1e02ba4444fdb8ab8c6f71ca7d86179deb7518f5`.
+The cell downloads Logkeeper's `deploy/terraform/logkeeper-cluster` directly from Git at `586564ec9e5e006688abc9d08296316d79fe92c2`.
 Keep the source in link:keepers.tf[keepers.tf], the topology and telemetry contracts, and the keeper image on the same revision.
 The pinned keeper permissions are described by Logkeeper's `contracts/keeper-storage-rights.json`.
 Run `dev/lint-topology-contract.py` with `LOGKEEPER_OBJECTS` set to a local Logkeeper Git repository if the revision is absent from the Lake and Cargo caches.
@@ -607,12 +607,19 @@ Only use the following procedure with a release that records RTDB's evidence in 
 
 . Establish the id of the keeper and of that very store, as the segment that waits names its member. A keeper that got an empty disk has another store.
 . Look the instance up in the provider's own record. Go on only if that says `terminated` and its volumes are deleted, and no copy of the data is kept, also not in a `refused-<number>` directory.
-. Run the command under the home control role, with <<deployment-document,the deployment document>> as FILE and `ca_bundle` as `trust.pem` in the working directory:
+. Run the command with Logkeeper maintenance access, a writer certificate and <<deployment-document,the deployment document>> as FILE.
 +
 [source,bash]
 ----
-rtdb destroyed-keeper-store --config FILE --cell CELL --keeper KEEPER --store STORE --operator-key operator.seed
+rtdb destroyed-keeper-store --config FILE --log-bootstrap log-client.json --cell CELL --keeper KEEPER --store STORE --operator-key operator.seed
 ----
+
+The Logkeeper client reads its deployment-specific connection settings from `log-client.json`.
+Set `scope` to an object containing `cell` and `pool`, with `domain` and `name` inside `pool`.
+Supply the node certificate, private key and active CA as PEM file paths in `certificate`, `privateKey` and `ca`.
+List retired CA file paths paired with Unix retirement times in milliseconds in the optional `retired` array.
+Each entry in `members` supplies `keeper` and `store` UUIDs, a configured `zone` and an array of dial `addresses`.
+Keep the operator seed separate from the node identity.
 
 A word is for good: nobody can replace or delete it, and to say it again changes nothing.
 It covers this store alone, and a store that answers outranks it.

@@ -79,6 +79,7 @@ rtdb-identity.workspace = true
 rtdb-identity-aws.workspace = true
 rtdb-keys = { workspace = true, features = ["aws"] }
 rtdb-keys-fs.workspace = true
+logkeeper = { workspace = true, features = ["stream"] }
 rtdb-log = { workspace = true, features = ["stream"] }
 rtdb-net = { workspace = true, features = ["tls"] }
 rtdb-recovery-proof.workspace = true

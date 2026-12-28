@@ -94,7 +94,7 @@ def retain_tzdb(context, override=None):
 
 
 LOGKEEPER_GIT = "https://github.com/bijectionhq/logkeeper.git"
-LOGKEEPER_CORE = frozenset({"logkeeper", "logkeeper-contract"})
+LOGKEEPER_CORE = frozenset({"logkeeper"})
 FOUNDATION_PACKAGES = {"bijection-effects", "bijection-outbound", "bijection-object-store", "bijection-sim-wire"}
 
 # The simulation engine and its fault sites come from the same repository at one revision of their own.

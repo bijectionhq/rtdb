@@ -12978,3 +12978,9 @@ Verify directory create and restart, independent wall and monotonic clock overri
 
 - fix(log): use the public bound, birth digest and operator statement (unverified)
   Check interval overflow and stale generation handling, wire agreement of signed store declarations and logical append, read and trim against the pinned client.
+
+- build(logkeeper): select the public hosted bootstrap at 586564ec9e5e006688abc9d08296316d79fe92c2 (unverified)
+  Check locked dependency resolution for the workspace and benchmark, static pin checks, proof imports, topology, IAM and telemetry against contract 38.
+  The workspace lock entries were edited by inspection only.
+  Qualify PEM loading and renewal, role and scope mismatch, configured endpoints, primary and replica access, and operator signature verification against a hosted cluster.
+  Check the CLI and service launch documents, including a non-writer denial and retries after a missing acknowledgement.

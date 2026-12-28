@@ -19,7 +19,7 @@ Usage: rtdb --build-info\n\
        rtdb store-admission show OPERATOR --control ADDR\n\
        rtdb store-admission set OPERATOR --control ADDR --expected-generation N --revisions COMMIT[,COMMIT...]\n\
        rtdb due-signing-key --config FILE --cell CELL --pool POOL --version N\n\
-       rtdb destroyed-keeper-store --config FILE --cell CELL --keeper UUID --store UUID --operator-key FILE\n\
+       rtdb destroyed-keeper-store --config FILE --log-bootstrap JSON --cell CELL --keeper UUID --store UUID --operator-key FILE\n\
        rtdb ended-node-logs --config FILE --cell CELL --pool POOL --node UUID --statement TEXT\n\
        rtdb failover-region cut OPERATOR --control ADDR --lost-cell CELL\n\
        rtdb failover-region take-over OPERATOR --control ADDR --lost-cell CELL --loss UUID --manifest HEX --databases LOST=NEW[,LOST=NEW...]\n\
@@ -221,7 +221,7 @@ const COMMAND_SPECS: &[(&str, &[&str], bool)] = &[
     ("store-admission show", &["control"], true),
     ("store-admission set", &["control", "expected-generation", "revisions"], true),
     ("due-signing-key", &["config", "cell", "pool", "version"], false),
-    ("destroyed-keeper-store", &["config", "cell", "keeper", "store", "operator-key"], false),
+    ("destroyed-keeper-store", &["config", "cell", "keeper", "store", "operator-key", "log-bootstrap"], false),
     ("ended-node-logs", &["config", "cell", "pool", "node", "statement"], false),
     ("failover-region cut", &["control", "lost-cell"], true),
     ("failover-region take-over", &["control", "lost-cell", "loss", "manifest", "databases"], true),
@@ -315,6 +315,16 @@ mod tests {
 
     fn parsed(command: &str, options: &[&str]) -> Result<Arguments> {
         Arguments::parse(command, &options.iter().map(|value| (*value).to_owned()).collect::<Vec<_>>())
+    }
+
+    #[test]
+    fn destroyed_store_takes_log_credentials_separately_from_the_operator_key() {
+        let args = parsed("destroyed-keeper-store", &[
+            "--config", "deployment.yaml", "--cell", "cell-a", "--keeper", "keeper", "--store", "store",
+            "--operator-key", "seed", "--log-bootstrap", "log-client.json",
+        ]).unwrap();
+        assert_eq!(args.required("operator-key").unwrap(), "seed");
+        assert_eq!(args.required("log-bootstrap").unwrap(), "log-client.json");
     }
 
     #[test]

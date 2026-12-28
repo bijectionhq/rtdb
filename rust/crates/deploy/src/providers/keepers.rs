@@ -1,6 +1,16 @@
 //! The deployment supplies Logkeeper's cluster bootstrap and renewable credentials.
 //! The pool directory never opens a bucket or issues transport requests.
-use std::{collections::BTreeMap, sync::Arc};
+use std::{collections::BTreeMap, path::{Path, PathBuf}, sync::Arc, time::Duration};
+
+use bijection_object_store::Objects;
+use logkeeper::{ClusterBootstrap, ClusterConfig, ClusterId, KeeperEndpoint, KeeperId, LogConfig, LogKeyHome,
+    Member, NodeCredentials, NodePorts, ScopeId, StoreIncarnation, Zone};
+use rtdb_identity_aws::network::AwsService;
+use serde::Deserialize;
+use uuid::Uuid;
+
+use super::Bound;
+use crate::deployment::{Deployment, KeeperBounds, invalid};
 
 use rtdb_cell_custody::pools::Directory;
 use rtdb_domain::placement::Scope;
@@ -8,9 +18,89 @@ use rtdb_log::{ClusterConnection, RtdbLog, SourceId, StorageRefusal};
 use rtdb_pool_feed::KeeperRoster;
 use rtdb_value::error::Result;
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct Bootstrap {
+    scope: Scope,
+    certificate: PathBuf,
+    private_key: PathBuf,
+    ca: PathBuf,
+    #[serde(default)]
+    retired: Vec<(PathBuf, u64)>,
+    members: Vec<Endpoint>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Endpoint {
+    keeper: Uuid,
+    store: Uuid,
+    zone: String,
+    addresses: Vec<String>,
+}
+
+fn registers(bound: &Bound<'_>) -> Result<Arc<dyn Objects>> {
+    let clock = bound.effects().monotonic().clone();
+    match bound.deployment() {
+        Deployment::Cloud(cloud) => {
+            let aws = bound.aws()?;
+            let bucket = &cloud.log.registers.bucket;
+            let sdk = aws.sdk_config(AwsService::S3 { bucket }, aws.region()?)?;
+            let client = aws_sdk_s3::Client::new(&sdk);
+            Ok(Arc::new(bijection_object_store::s3::S3Objects::new(client, bucket, clock)))
+        }
+        Deployment::Local(local) => Ok(Arc::new(bijection_object_store::fs::FileObjects::new(
+            local.directory.join("logkeeper"), clock,
+        ))),
+    }
+}
+
 pub struct PoolConnection {
     pub cluster: ClusterConnection,
     pub sources: Vec<SourceId>,
+}
+
+impl PoolConnection {
+    pub async fn open(bound: &Bound<'_>, file: &Path) -> Result<(Scope, Self)> {
+        let config: Bootstrap = serde_json::from_slice(&super::read(file)?)
+            .map_err(|_| invalid("Invalid Logkeeper bootstrap document"))?;
+        let scope = config.scope;
+        if scope.pool.domain.as_str() != bound.deployment().domain() {
+            return Err(StorageRefusal::Unauthorized.anomaly());
+        }
+        let cluster = ClusterId::new(scope.cell.as_str()).ok_or_else(|| invalid("Invalid Logkeeper cluster"))?;
+        let domain = ScopeId::new(scope.pool.domain.as_str()).ok_or_else(|| invalid("Invalid Logkeeper scope"))?;
+        let settings = bound.deployment().keepers();
+        let mut endpoints = Vec::new();
+        let mut sources = Vec::new();
+        for entry in config.members {
+            let source = SourceId(entry.keeper.as_u128());
+            if sources.contains(&source) || !settings.zones.contains(&entry.zone) || entry.keeper.is_nil() || entry.store.is_nil() {
+                return Err(invalid("Invalid or repeated keeper identity or unexpected zone"));
+            }
+            let zone = Zone::new(entry.zone).ok_or_else(|| invalid("Invalid Logkeeper zone"))?;
+            let member = Member { keeper: KeeperId(source.0), store: StoreIncarnation(entry.store.as_u128()), zone };
+            endpoints.push(KeeperEndpoint { member, addresses: entry.addresses });
+            sources.push(source);
+        }
+        let mut policy = LogConfig::new(Duration::from_millis(settings.quiet_ms));
+        policy.operator_key = settings.resolved_operator_key()?;
+        let cluster = ClusterConfig::new(cluster, endpoints, policy);
+        let effects = bound.effects();
+        let ports = NodePorts {
+            wall: effects.wall().clone(), entropy: effects.entropy().clone(), monotonic: effects.monotonic().clone(),
+        };
+        let credentials = NodeCredentials::from_pem_files(
+            config.certificate, config.private_key, config.ca, config.retired, ports.wall.clone(),
+        ).map_err(|_| StorageRefusal::Unauthorized.anomaly())?;
+        let (primary, secondary, _, kms) = super::key_home::log_home(bound)?;
+        let keys = LogKeyHome::open(&domain, primary, secondary, rtdb_keys::custody::SERVING_LOG, kms, &ports)
+            .await.map_err(|error| rtdb_keys::keyrings::custody_error(domain.as_str(), error))?;
+        let bootstrap = ClusterBootstrap::new(cluster, registers(bound)?, keys, ports)
+            .map_err(|error| invalid(error.to_string()))?;
+        let cluster = ClusterConnection { bootstrap: Arc::new(bootstrap), credentials };
+        Ok((scope, Self { cluster, sources }))
+    }
 }
 
 pub struct HostedLogs {
