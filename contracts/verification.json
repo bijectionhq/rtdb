@@ -4680,10 +4680,6 @@
       "status": "unproved"
     },
     {
-      "id": "verus/append_groups",
-      "status": "unproved"
-    },
-    {
       "id": "verus/append_send",
       "status": "unproved"
     },
@@ -6416,10 +6412,6 @@
       "status": "unproved"
     },
     {
-      "id": "verus/landed_batch",
-      "status": "unproved"
-    },
-    {
       "id": "verus/lang_kernel",
       "status": "unproved"
     },
@@ -6889,10 +6881,6 @@
     },
     {
       "id": "verus/packet_cover",
-      "status": "unproved"
-    },
-    {
-      "id": "verus/packet_end",
       "status": "unproved"
     },
     {
@@ -7905,10 +7893,6 @@
     },
     {
       "id": "verus/search_windows",
-      "status": "unproved"
-    },
-    {
-      "id": "verus/seat_custody",
       "status": "unproved"
     },
     {

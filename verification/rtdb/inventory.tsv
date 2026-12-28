@@ -5830,9 +5830,6 @@ rust/crates/log/src/ended/drop_read.rs	uncovered_extent	verus	retire	r-w1-core	R
 rust/crates/log/src/head_annex.rs	segment_collection	verus	keep	r-w3-reclaim	Exact collection readback in both head layouts and separation of held claims	design	active
 rust/crates/log/src/head_annex/collection.rs	segment_collection	verus	keep	r-w3-reclaim	Exact collection readback in both head layouts and separation of held claims	design	active
 rust/crates/log/src/head_annex/control.rs	segment_collection	verus	keep	r-w3-reclaim	Canonical control flags and neutral digest readback, exclusive preparation for move, resume and terminal operations, and the versions a selection keeps	design	active
-rust/crates/log/src/held_votes.rs	seat_custody	verus	keep	r-w1-core	What a seat keeps until its appends are settled: the packets that owe an answer and the latest votes of each segment (seat_custody)	design	active
-rust/crates/log/src/held_votes/ledger.rs	seat_custody	verus	keep	r-w1-core	What a seat keeps until its appends are settled: the packets that owe an answer and the latest votes of each segment (seat_custody)	design	active
-rust/crates/log/src/held_votes/quorum_step.rs	seat_custody	verus	keep	r-w1-core	What a seat keeps until its appends are settled: the packets that owe an answer and the latest votes of each segment (seat_custody)	design	active
 rust/crates/log/src/lib.rs	segment_collection	verus	keep	r-w3-reclaim	The scoped head and its annex use the same integer codec	design	active
 rust/crates/log/src/log_address.rs	w40_c05_steps	verus	keep	r-w1-core	W40-C05: Pure decisions for change interests, the answers to an order, the rights of a caller, service groups, the terminal reply of a Submit, embedded reads, cyclic listings and the pages of a custodian. (w40_c05_steps)	inferred	active
 rust/crates/log/src/log_address/log_address_w40_step.rs	w40_c05_steps	verus	keep	r-w1-core	W40-C05: Pure decisions for change interests, the answers to an order, the rights of a caller, service groups, the terminal reply of a Submit, embedded reads, cyclic listings and the pages of a custodian. (w40_c05_steps)	design	active
@@ -5867,38 +5864,23 @@ rust/crates/log/src/scoped_head/replaced_members.rs	w25_c18_steps	verus	retire	r
 rust/crates/log/src/scoped_head/replaced_members_step.rs	w25_c18_steps	verus	retire	r-w1-core	source deleted, area w25_c18_steps keeps its other files: Logkeeper 1da2852fb retires segments and keepers itself, and one log-retirement row holds what RTDB owes	design	retired
 rust/crates/log/src/scoped_head/restore.rs	segment_collection	verus	keep	r-w3-reclaim	Private restore framing, original and working byte selection, public write exclusion, predecessor checks and exact working image exposure	design	active
 rust/crates/log/src/scoped_head/revision.rs	segment_collection	verus	keep	r-w3-reclaim	Strict revision advance for every scoped conditional write, including restore cancellation	design	active
-rust/crates/log/src/scoped_head/seal_preparations.rs	seat_custody	verus	keep	r-w1-core	What a seat keeps until its appends are settled: the packets that owe an answer and the latest votes of each segment (seat_custody)	design	active
 rust/crates/log/src/seal_pack.rs	packet_cover	verus	keep	r-w1-log-link	Use one signed admission rule for encoding and the indexed range reply	design	active
 rust/crates/log/src/seal_pack/cuts.rs	packet_cover	verus	keep	r-w1-log-link	Store only interior relative boundaries for sparse packet indexes and frame opening offsets	design	active
 rust/crates/log/src/seal_pack/header.rs	packet_cover	verus	keep	r-w1-log-link	Bind both archive endpoints and the exact unit length to one canonical header	design	active
 rust/crates/log/src/seal_pack/seek.rs	packet_cover	verus	keep	r-w1-log-link	Select the least contiguous archive read from the entire sparse table and header	design	active
 rust/crates/log/src/seal_pack/window.rs	packet_cover	verus	keep	r-w1-log-link	Exact ordered window admission, first rejection cost and unique per-position coverage	design	active
 rust/crates/log/src/sealed_frame.rs	packet_cover	verus	keep	r-w1-log-link	RTDB.Log.PacketCover exact kept seal framing and storage cost	design	active
-rust/crates/log/src/seat.rs	append_groups	verus	keep	r-w1-log-link	Build the exact caller expectation for each sending stand	design	active
 rust/crates/log/src/seat.rs	packet_cover	verus	keep	r-w1-log-link	Identify owned predecessors for the retained path	design	active
-rust/crates/log/src/seat.rs	seat_custody	verus	keep	r-w1-core	What a seat keeps until its appends are settled: the packets that owe an answer and the latest votes of each segment (seat_custody)	design	active
-rust/crates/log/src/seat/claims.rs	seat_custody	verus	keep	r-w1-core	What a seat keeps until its appends are settled: the packets that owe an answer and the latest votes of each segment (seat_custody)	design	active
 rust/crates/log/src/seat/selection.rs	packet_cover	verus	keep	r-w1-log-link	Unique retained suffix and exact predecessor probe count	design	active
 rust/crates/log/src/segment_continuity.rs	packet_cover	verus	keep	r-w1-log-link	RTDB.Log.PacketCover bounded signed seal admission and exact path residual	design	active
 rust/crates/log/src/segment_continuity/carried.rs	packet_cover	verus	keep	r-w1-log-link	Shared input of packet_cover: the segment end that the record of a predecessor carries	inferred	active
-rust/crates/log/src/segment_log.rs	append_groups	verus	keep	r-w1-log-link	Preflight every group before first send and repeat for settlement	design	active
 rust/crates/log/src/segment_log.rs	covered_drop	verus	retire	r-w1-core	Retired with the covered_drop area	inferred	retired
-rust/crates/log/src/segment_log.rs	landed_batch	verus	keep	r-w1-core	The held prefix of a sent batch and what stopped the rest: a doubt is never told as a refusal (landed_batch)	design	active
 rust/crates/log/src/segment_log.rs	packet_cover	verus	keep	r-w1-log-link	Select the unspent signed path for each adjacent packet	design	active
 rust/crates/log/src/segment_log.rs	segment_collection	verus	keep	r-w3-reclaim	Expiry of certified journal ranges and terminal tiles at the witnessed keeper floor	inferred	active
-rust/crates/log/src/segment_log/consumed.rs	packet_end	verus	keep	r-w1-core	What the end of a packet is, what may follow it and which checkpoint may name it (packet_end)	design	active
 rust/crates/log/src/segment_log/cover.rs	packet_cover	verus	keep	r-w1-log-link	Exact overlap, settlement across rolls and aggregate comparison cost	design	active
 rust/crates/log/src/segment_log/drop_step.rs	covered_drop	verus	retire	r-w1-core	area covered_drop deleted: Logkeeper 1da2852fb retires segments and keepers itself, and one log-retirement row holds what RTDB owes	design	retired
-rust/crates/log/src/segment_log/groups.rs	append_groups	verus	keep	r-w1-log-link	Contiguous append ranges under both ceilings and exact ordered descriptor copy	design	active
-rust/crates/log/src/segment_log/image_end.rs	packet_end	verus	keep	r-w1-core	What the end of a packet is, what may follow it and which checkpoint may name it (packet_end)	design	active
-rust/crates/log/src/segment_log/landed.rs	landed_batch	verus	keep	r-w1-core	The held prefix of a sent batch and what stopped the rest: a doubt is never told as a refusal (landed_batch)	design	active
-rust/crates/log/src/segment_log/landing.rs	landed_batch	verus	keep	r-w1-core	The held prefix of a sent batch and what stopped the rest: a doubt is never told as a refusal (landed_batch)	design	active
-rust/crates/log/src/segment_log/packet_end.rs	packet_end	verus	keep	r-w1-core	What the end of a packet is, what may follow it and which checkpoint may name it (packet_end)	design	active
-rust/crates/log/src/segment_log/prepared.rs	append_groups	verus	keep	r-w1-log-link	Original ordered digest and exact reply match through the first failed group	design	active
 rust/crates/log/src/segment_log/replay_order.rs	own_cut	verus	keep	r-w2-fold	Exact physical successor of the sealed end	design	active
 rust/crates/log/src/segment_log/replay_order.rs	segment_collection	verus	keep	r-w3-reclaim	The successor position and the entry check that the replay visit takes	design	active
-rust/crates/log/src/segment_log/sealed.rs	append_groups	verus	keep	r-w1-log-link	Production grouping against the rtdb-log append and seal contracts	inferred	active
-rust/crates/log/src/segment_log/sealed_step.rs	append_groups	verus	keep	r-w1-log-link	Single positioned records and contiguous extensions give back the original first position and every descriptor in order.	design	active
 rust/crates/log/src/signed_time.rs	packet_cover	verus	keep	r-w1-log-link	Transfer the verified packet, votes and signed path from one reply	design	active
 rust/crates/log/src/time.rs	segment_collection	verus	keep	r-w3-reclaim	Expiry of certified journal ranges and terminal tiles at the witnessed keeper floor	design	active
 rust/crates/log/src/time/deadline.rs	segment_collection	verus	keep	r-w3-reclaim	Expiry of certified journal ranges and terminal tiles at the witnessed keeper floor	design	active
@@ -13039,18 +13021,6 @@ verification/rtdb/RTDB/Writer/SuspensionKind.lean	-	lean	keep	r-w6-tenure	RTDB.W
 verification/rtdb/RTDB/Writer/Tenure.lean	-	lean	keep	r-w6-tenure	RTDB.Writer.Tenure (released_refuses, retired_refuses, revalidate, exclusive, unique_append, displaced, succession (scoped tenure, unchecked)) [spec/log.allium; spec/writer.allium; rtdb-writer]	design	active
 verification/rtdb/RTDB/Writer/WidenedTurn.lean	-	lean	keep	r-w7-erase	RTDB.Writer.WidenedTurn (a_widened_footprint_covers_the_original, a_widened_turn_defers_what_the_original_would, tables_alone_miss_an_entry) [spec/erasure.allium PurgeWaitsForTurns; rtdb-typed-model reservation, rtdb-index-witness]	design	active
 verification/rtdb/RTDB/Writer/Window.lean	-	lean	keep	r-w6-tenure	RTDB.Writer.Window (assign_ge_hi, pendingWindow_some) [spec/writer.allium; rtdb-writer]	design	active
-verification/rtdb/dependencies/append_groups/area.json	-	verus	keep	r-w1-log-link	Production grouping against the rtdb-log append and seal contracts	design	active
-verification/rtdb/dependencies/append_groups/area.json	append_groups	verus	keep	r-w1-log-link	Production grouping against the rtdb-log append and seal contracts	design	active
-verification/rtdb/dependencies/append_groups/positioned.rs	-	verus	keep	r-w1-log-link	Exact sender and reconstructed receipt claims for every selected group	design	active
-verification/rtdb/dependencies/append_groups/positioned.rs	append_groups	verus	keep	r-w1-log-link	Exact sender and reconstructed receipt claims for every selected group	design	active
-verification/rtdb/dependencies/append_groups/proof.rs	-	verus	keep	r-w1-log-link	Greedy uniqueness and minimum count under both limits	design	active
-verification/rtdb/dependencies/append_groups/proof.rs	append_groups	verus	keep	r-w1-log-link	Greedy uniqueness and minimum count under both limits. Contiguous extension preserves the complete ordered claim.	design	active
-verification/rtdb/dependencies/landed_batch/area.json	-	verus	keep	r-w1-core	The held prefix of a sent batch and what stopped the rest: a doubt is never told as a refusal (landed_batch)	design	active
-verification/rtdb/dependencies/landed_batch/area.json	landed_batch	verus	keep	r-w1-core	The held prefix of a sent batch and what stopped the rest: a doubt is never told as a refusal (landed_batch)	design	active
-verification/rtdb/dependencies/landed_batch/laws.rs	-	verus	keep	r-w1-core	The held prefix of a sent batch and what stopped the rest: a doubt is never told as a refusal (landed_batch)	design	active
-verification/rtdb/dependencies/landed_batch/laws.rs	landed_batch	verus	keep	r-w1-core	The held prefix of a sent batch and what stopped the rest: a doubt is never told as a refusal (landed_batch)	design	active
-verification/rtdb/dependencies/landed_batch/proof.rs	-	verus	keep	r-w1-core	The held prefix of a sent batch and what stopped the rest: a doubt is never told as a refusal (landed_batch)	design	active
-verification/rtdb/dependencies/landed_batch/proof.rs	landed_batch	verus	keep	r-w1-core	The held prefix of a sent batch and what stopped the rest: a doubt is never told as a refusal (landed_batch)	design	active
 verification/rtdb/dependencies/own_cut/area.json	-	verus	keep	r-w2-fold	Canonical cut and catalog head bytes, complete consumption, exact seal and matching local key	design	active
 verification/rtdb/dependencies/own_cut/area.json	own_cut	verus	keep	r-w2-fold	Canonical cut and catalog head bytes, complete consumption, exact seal and matching local key	design	active
 verification/rtdb/dependencies/own_cut/basis.rs	-	verus	keep	r-w2-fold	Observation quotient and exact finite capacity for all interleavings of read basis capture, advance and inherited timestamp lookup	design	active
@@ -13069,12 +13039,6 @@ verification/rtdb/dependencies/packet_cover/proof.rs	-	verus	keep	r-w1-log-link	
 verification/rtdb/dependencies/packet_cover/proof.rs	packet_cover	verus	keep	r-w1-log-link	Production packet overlap against the rtdb-log checkpoint and seal contracts	design	active
 verification/rtdb/dependencies/packet_cover/seek_laws.rs	-	verus	keep	r-w1-log-link	Construct full compatible packet layouts and prove the indexed read least among all contiguous byte intervals	design	active
 verification/rtdb/dependencies/packet_cover/seek_laws.rs	packet_cover	verus	keep	r-w1-log-link	Construct full compatible packet layouts and prove the indexed read least among all contiguous byte intervals	design	active
-verification/rtdb/dependencies/packet_end/area.json	-	verus	keep	r-w1-core	What the end of a packet is, what may follow it and which checkpoint may name it (packet_end)	design	active
-verification/rtdb/dependencies/packet_end/area.json	packet_end	verus	keep	r-w1-core	What the end of a packet is, what may follow it and which checkpoint may name it (packet_end)	design	active
-verification/rtdb/dependencies/packet_end/laws.rs	-	verus	keep	r-w1-core	What the end of a packet is, what may follow it and which checkpoint may name it (packet_end)	design	active
-verification/rtdb/dependencies/packet_end/laws.rs	packet_end	verus	keep	r-w1-core	What the end of a packet is, what may follow it and which checkpoint may name it (packet_end)	design	active
-verification/rtdb/dependencies/packet_end/proof.rs	-	verus	keep	r-w1-core	What the end of a packet is, what may follow it and which checkpoint may name it (packet_end)	design	active
-verification/rtdb/dependencies/packet_end/proof.rs	packet_end	verus	keep	r-w1-core	What the end of a packet is, what may follow it and which checkpoint may name it (packet_end)	design	active
 verification/rtdb/dependencies/receipt_lifetime/area.json	-	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
 verification/rtdb/dependencies/receipt_lifetime/area.json	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
 verification/rtdb/dependencies/receipt_lifetime/opening.rs	-	verus	keep	r-w1-log-link	Exact signed restore bytes, indexed database, physical and logical addresses, and minimum worst-case control-field widths [N-T, A9]	design	active
@@ -13093,12 +13057,6 @@ verification/rtdb/dependencies/restore_pages/served.rs	-	verus	keep	r-w1-log-lin
 verification/rtdb/dependencies/restore_pages/served.rs	restore_pages	verus	keep	r-w1-log-link	Server pages above any observed floor are accepted by the client and omit only restores below the last floor [N-T, A9]	design	active
 verification/rtdb/dependencies/restore_pages/walk.rs	-	verus	keep	r-w1-log-link	A paged restore walk has the verdict of the same entries in one page, bound to its database and every unresolved newer cap [N-T, A9]	design	active
 verification/rtdb/dependencies/restore_pages/walk.rs	restore_pages	verus	keep	r-w1-log-link	A paged restore walk has the verdict of the same entries in one page, bound to its database and every unresolved newer cap [N-T, A9]	design	active
-verification/rtdb/dependencies/seat_custody/area.json	-	verus	keep	r-w1-core	What a seat keeps until its appends are settled: the packets that owe an answer and the latest votes of each segment (seat_custody)	design	active
-verification/rtdb/dependencies/seat_custody/area.json	seat_custody	verus	keep	r-w1-core	What a seat keeps until its appends are settled: the packets that owe an answer and the latest votes of each segment (seat_custody)	design	active
-verification/rtdb/dependencies/seat_custody/laws.rs	-	verus	keep	r-w1-core	What a seat keeps until its appends are settled: the packets that owe an answer and the latest votes of each segment (seat_custody)	design	active
-verification/rtdb/dependencies/seat_custody/laws.rs	seat_custody	verus	keep	r-w1-core	What a seat keeps until its appends are settled: the packets that owe an answer and the latest votes of each segment (seat_custody)	design	active
-verification/rtdb/dependencies/seat_custody/proof.rs	-	verus	keep	r-w1-core	What a seat keeps until its appends are settled: the packets that owe an answer and the latest votes of each segment (seat_custody)	design	active
-verification/rtdb/dependencies/seat_custody/proof.rs	seat_custody	verus	keep	r-w1-core	What a seat keeps until its appends are settled: the packets that owe an answer and the latest votes of each segment (seat_custody)	design	active
 verification/rtdb/dependencies/segment_collection/area.json	-	verus	keep	r-w3-reclaim	Expiry of certified journal ranges and terminal tiles at the witnessed keeper floor	design	active
 verification/rtdb/dependencies/segment_collection/area.json	segment_collection	verus	keep	r-w3-reclaim	Expiry of certified journal ranges and terminal tiles at the witnessed keeper floor	design	active
 verification/rtdb/dependencies/segment_collection/deliveries.rs	-	verus	keep	r-w3-reclaim	Two committed collection comparisons across arbitrary late delivery and writer replacement	design	active

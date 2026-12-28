@@ -21,7 +21,7 @@ rust/crates/storage-encoding/src/keyed_step.rs	*	named_keys::times_are_ordered, 
 rust/crates/storage-encoding/src/page.rs	open	paging::cursor_questions_obey_eq	(&str, &str); &[u8]; Vec<u8>
 rust/crates/storage-encoding/src/rows.rs	push_under	write_touch::iids_are_ordered, chosen_rows::bytes_are_keys	Iid; u8
 rust/crates/storage-encoding/src/tally.rs	*	lawful_keys::databases_are_ordered, rust/crates/bounds::actors_are_ordered, bound_account::numbers_are_orderly	DatabaseId; CounterActor; u64
-rust/crates/storage-encoding/src/tighter_limit.rs	tighter_limit	named_keys::times_are_ordered, tighter_limit::integer_limits_are_ordered, seat_custody::segments_are_ordered	Timestamp; i64; u64; SegmentId
+rust/crates/storage-encoding/src/tighter_limit.rs	tighter_limit	named_keys::times_are_ordered, tighter_limit::integer_limits_are_ordered	Timestamp; i64; u64
 rust/crates/query/src/judge/bounds/charges.rs	*	named_keys::bounds_are_ordered	BoundKey
 rust/crates/query/src/judge/bounds/rows.rs	*	named_keys::bounds_are_ordered	BoundKey
 rust/crates/query/src/judge/bounds/shifts.rs	*	named_keys::instants_are_ordered	At
