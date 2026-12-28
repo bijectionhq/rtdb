@@ -411,6 +411,40 @@
           "category": "precondition not satisfied"
         }
       ]
+    },
+    "branch_version_written_twice": {
+      "defect": "Append a second copy of the branch version after the canonical fields.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/identity/birth_image.rs",
+          "find": "put_number(&mut out, 16, self.version);\n        #[cfg(verus_keep_ghost)]\n        proof! { assert(out@ =~= self.image()); }",
+          "replace": "put_number(&mut out, 16, self.version);\n        #[cfg(verus_keep_ghost)]\n        proof! { assert(out@ =~= self.image()); }\n        put_number(&mut out, 16, self.version);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/identity/birth_image.rs",
+          "function": "encode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "branch_read_discards_version": {
+      "defect": "A branch reopens at version zero regardless of its recorded version.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/identity/birth_image.rs",
+          "find": "let out = Self { database, version };\n        #[cfg(verus_keep_ghost)]\n        proof! { assert(out.image() =~= bytes@); }\n        Ok(out)",
+          "replace": "let out = Self { database, version };\n        #[cfg(verus_keep_ghost)]\n        proof! { assert(out.image() =~= bytes@); }\n        Ok(Self { database, version: 0 })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/identity/birth_image.rs",
+          "function": "decode",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

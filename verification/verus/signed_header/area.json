@@ -1179,6 +1179,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "import_forgets_the_surviving_time": {
+      "defect": "The imported history binds the correct version to time zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/identity/birth.rs",
+          "find": "            point.cut.system_time.0,\n        );",
+          "replace": "            0,\n        );"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/identity/birth.rs",
+          "function": "imported",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }
