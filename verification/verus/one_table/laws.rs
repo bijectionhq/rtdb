@@ -1,7 +1,7 @@
 // What a reader of another table concludes from a definition.
 
 use crate::keyed::{
-    Ordered, Rows, Shown, Stored, Tables, alter, between, change_one, defined_entry, map_probe, map_replace, only, owned, picked, rejected,
+    Edited, Ordered, Rows, Shown, Stored, alter, between, change_one, defined_entry, map_probe, map_replace, only, owned, picked, rejected,
 };
 use std::collections::BTreeMap;
 use vstd::{laws_cmp::{obeys_cmp, obeys_cmp_concrete_eq}, prelude::*, std_specs::btree::*};
@@ -251,7 +251,7 @@ fn two_edits_in_order<K: Copy, V, M: Rows<K, V>, F: FnOnce(Option<V>) -> Option<
 }
 
 /// Whether it is taken or refused, a change of the entry of `table` leaves the entry of `other`.
-pub fn a_change_leaves_every_other_table<K: Copy, L, E, M: Tables<K, L>, Change: FnOnce(Option<&L>) -> Result<L, E>>(
+pub fn a_change_leaves_every_other_table<K: Copy, L, E, M: Edited<K, L>, Change: FnOnce(Option<&L>) -> Result<L, E>>(
     tables: &mut M, table: K, change: Change, other: Ghost<K>,
 )
     requires
@@ -263,7 +263,7 @@ pub fn a_change_leaves_every_other_table<K: Copy, L, E, M: Tables<K, L>, Change:
 }
 
 /// A change whose only refusal is a duplicate cannot report a duplicate for an absent entry.
-pub fn absent_is_not_duplicate<K: Copy, V, M: Tables<K, V>, Change: FnOnce(Option<&V>) -> Result<V, ()>>(
+pub fn absent_is_not_duplicate<K: Copy, V, M: Edited<K, V>, Change: FnOnce(Option<&V>) -> Result<V, ()>>(
     tables: &mut M, table: K, change: Change,
 ) -> (out: Result<(), ()>)
     requires

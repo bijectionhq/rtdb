@@ -31566,7 +31566,7 @@ rust/crates/storage-encoding/src/keyed.rs	holds	shell	keyed-adapters checks the 
 rust/crates/storage-encoding/src/keyed.rs	is_none	shell	keyed-adapters checks the wiring only, the adapter forwards persistent group emptiness to OrdSet::is_empty
 rust/crates/storage-encoding/src/keyed.rs	leave	shell	keyed-adapters checks the wiring only, the adapter lends the stored item to set_leave or decodes the persistent removal with was_present
 rust/crates/storage-encoding/src/keyed.rs	none	shell	keyed-adapters checks the wiring only, the adapter constructs an empty persistent group with OrdSet::new
-rust/crates/storage-encoding/src/keyed.rs	set	shell	keyed-adapters checks the wiring only, the adapter passes the supplied entry to map_replace or inserts it under the stored form of its key
+rust/crates/storage-encoding/src/keyed.rs	set	shell	keyed-adapters checks the wiring only, the adapter inserts the supplied entry into OrdMap under the stored form of its key
 rust/crates/storage-encoding/src/keyed.rs	take	shell	keyed-adapters checks the wiring only, the adapter returns the entry removed by OrdMap at the supplied key
 rust/crates/storage-encoding/src/list_value.rs	admit_signed	shell	thin packed list-value wrapper delegating pure bounds, time-bin, admission, element-type, and packing decisions to list_value_step/time_bins
 rust/crates/storage-encoding/src/list_value.rs	all_f32_or_null	shell	thin packed list-value wrapper delegating pure bounds, time-bin, admission, element-type, and packing decisions to list_value_step/time_bins

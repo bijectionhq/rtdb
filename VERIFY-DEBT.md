@@ -13382,7 +13382,7 @@ Verify directory create and restart, independent wall and monotonic clock overri
   - [ ] Run the Verus areas `flat_key`, `vector_hash`, `value_identity`, `w24_c15_steps`, `w25_c10_steps` and `w27_c07_steps`.
   - [ ] Run `python3 verification/in_place.py <crate> --verify` for `rust/crates/storage-encoding`, `rust/crates/columnar` and `rust/crates/query-operators`. The edit outdated the record of `columnar`.
   - [ ] Run `python3 -B verification/rtdb/shell_gate.py --selftest`: the law of the owned key in `keyed-adapters` repeated that of the borrowed one, and now has two planted errors of its own.
-  - [ ] The 14 adapters of `keyed::believed` answer for contracts that hold of every key and every map. `BTreeMap::{get, set}` and the three methods of `BTreeSet` need a lawful order and `btree_map_inv` or `btree_set_inv` in the traits, and so in their callers in `erase-ledger`, `reclaim-ledger`, `tx`, `fold-core` and `fold-persisted`.
+  - [ ] The 13 adapters of `keyed::believed` answer for contracts that hold of every key and every map. `BTreeMap::get` and the three methods of `BTreeSet` need a lawful order and `btree_map_inv` or `btree_set_inv` in the traits, and so in their callers in `erase-ledger`, `reclaim-ledger`, `tx`, `fold-core` and `fold-persisted`.
     The other nine, `first_where` and those of `imbl`, call code for which `vstd` states nothing. They need a contract that we assume of the library, or a collection of our own.
 - **fix(adapter-services): a hosted caller is compared with the audience of a birth again, and a query is refused by its size before it is decoded (2026-12-28, by reading).** `0a3eb5ae2d` replaced `binding.access.admits(Some(member))` with `is_allowed()` in `reaches_born` and `account_acts`, as it did for label access. `AttachmentAccess` has no such method, so the crate could not compile there. `48b818d6ff` renamed the read route to QUERY and gave it `checked_codec()`, which copies and decodes a frame before its byte limit is asked. QUERY has `read_codec()` again.
   Two laws of `lifecycle-receipts` and one of `read-consistency` hold with that. The law on who ends a suspension no longer names `Custody::Managed`, which `ec7d5c86a8` retired. Three planted errors are new: two drop the audience, and one makes every account an operator.
@@ -13420,3 +13420,9 @@ Verify directory create and restart, independent wall and monotonic clock overri
   - [ ] Run `python3 verification/in_place.py rust/crates/storage-encoding --verify`.
   - [ ] Run `python3 -B verification/rtdb/shell_gate.py --selftest` for `keyed-adapters`.
   - [ ] No law says yet what a clone of `Address` or of `SectionKey` keeps. Both hold more than bytes and belong to `rtdb-storage-encoding`'s callers.
+
+- [ ] refactor(storage-encoding): ask only a map that is changed to promise a change (unverified)
+  `Tables` only reads, and `Edited` replaces an entry. No shipped code replaced an entry of a `BTreeMap` through the trait, so that adapter and its unchecked promise are gone; 13 adapters of `keyed::believed` stay open.
+  The unit test of `live/install.rs` implemented the trait of another crate for `BTreeMap`, which rustc refuses. It uses `imbl::OrdMap` as production does.
+  - [ ] Run `cargo test --locked -p rtdb-storage-encoding keyed` and `cargo test --locked -p rtdb-fold-persisted live::install`.
+  - [ ] Run the Verus areas `one_table`, `live_install`, `census_rows` and `read_pieces`.

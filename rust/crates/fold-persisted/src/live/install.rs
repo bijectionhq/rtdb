@@ -10,7 +10,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_storage_encoding::keyed::Tables;
+use rtdb_storage_encoding::keyed::Edited;
 #[cfg(all(verus_keep_ghost, fold_area))]
 use rtdb_storage_encoding::keyed::owned;
 #[cfg(all(verus_keep_ghost, fold_area))]
@@ -250,7 +250,7 @@ impl<K, W> ByTable<K, W> {
                 && forall|i: int| 0 <= i < built@.len() ==> (#[trigger] built@[i]).0 == self.keys()[i]
                     && builds(self.keys()[i], self.of(i), built@[i].1),
     ))]
-    fn installed<L, E, M: Tables<K, L>, Append: Fn(Option<&L>, &K, &Vec<W>) -> Result<L, E>>(
+    fn installed<L, E, M: Edited<K, L>, Append: Fn(Option<&L>, &K, &Vec<W>) -> Result<L, E>>(
         &self, tables: &M, append: Append,
     ) -> Result<Vec<(K, L)>, E>
     where K: Copy {
@@ -380,7 +380,7 @@ verus! {
         out is Err ==> *final(tables) == *old(tables),
 ))]
 pub(super) fn install<
-    S, K: Copy, W: Copy, L, E, M: Tables<K, L>, Named: Fn(&S) -> Vec<(K, W)>,
+    S, K: Copy, W: Copy, L, E, M: Edited<K, L>, Named: Fn(&S) -> Vec<(K, W)>,
     Same: Copy + Fn(&K, &K) -> bool, Append: Fn(Option<&L>, &K, &Vec<W>) -> Result<L, E>,
 >(tables: &mut M, writes: &[S], named: Named, same: Same, append: Append) -> Result<(), E> {
     #[cfg(all(verus_keep_ghost, fold_area))]
@@ -583,18 +583,13 @@ pub(super) fn laid<W, B, Batch: Fn(&W) -> Option<(usize, B)>>(
 
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
-    use std::collections::BTreeMap;
+    use imbl::OrdMap;
 
-    use super::{Tables, install, laid};
-
-    impl Tables<&'static str, Vec<i32>> for BTreeMap<&'static str, Vec<i32>> {
-        fn get(&self, table: &&'static str) -> Option<&Vec<i32>> { BTreeMap::get(self, table) }
-        fn set(&mut self, table: &'static str, made: Vec<i32>) { self.insert(table, made); }
-    }
+    use super::{install, laid};
 
     #[test]
     fn a_group_adds_each_row_once_and_a_refused_table_changes_none() {
-        let mut tables = BTreeMap::from([("a", vec![0]), ("d", vec![9])]);
+        let mut tables = OrdMap::from_iter([("a", vec![0]), ("d", vec![9])]);
         let group = [vec![("a", 1), ("b", 2)], vec![], vec![("a", 3), ("c", 4)], vec![("b", 5), ("a", 6)]];
         let append = |refused: &'static str| move |held: Option<&Vec<i32>>, table: &&'static str, writes: &Vec<i32>| {
             if *table == refused { return Err(refused); }
@@ -604,7 +599,7 @@ mod tests {
         assert_eq!(install(&mut tables, &group, Vec::clone, |a, b| a == b, append("c")), Err("c"));
         assert_eq!(tables, before);
         assert_eq!(install(&mut tables, &group, Vec::clone, |a, b| a == b, append("")), Ok(()));
-        assert_eq!(tables, BTreeMap::from([("a", vec![0, 1, 3, 6]), ("b", vec![2, 5]), ("c", vec![4]), ("d", vec![9])]));
+        assert_eq!(tables, OrdMap::from_iter([("a", vec![0, 1, 3, 6]), ("b", vec![2, 5]), ("c", vec![4]), ("d", vec![9])]));
     }
 
     #[test]

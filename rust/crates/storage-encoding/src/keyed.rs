@@ -1,6 +1,6 @@
 //! The one form in which a proof speaks of a map and of a set by key.
 //!
-//! [`Tables`], [`Rows`], [`Ascending`] and [`Members`] say what is asked of the map or set behind them: it gives back what was put
+//! [`Tables`], [`Edited`], [`Rows`], [`Ascending`] and [`Members`] say what is asked of the map or set behind them: it gives back what was put
 //! into it, a change of one entry leaves the others, and a search between two bounds finds the lowest entry that passes a test.
 //! The Verus areas `one_table` and `keyed_index` prove [`change_one`] and [`alter`], respectively.
 //!
@@ -146,7 +146,11 @@ verus! {
 pub trait Tables<K, V>: Shown<K, V> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures owned(out) == self.held(*key)))]
     fn get(&self, key: &K) -> Option<&V>;
+}
 
+/// Entries that can be replaced. A map that is only read makes no promise about a change.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub trait Edited<K, V>: Tables<K, V> {
     #[cfg_attr(verus_keep_ghost, verus_spec(
         ensures forall|other: K| #[trigger] final(self).held(other)
             == if other == key { Some(made) } else { old(self).held(other) },
@@ -156,7 +160,7 @@ pub trait Tables<K, V>: Shown<K, V> {
 
 /// Entries that can go.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-pub trait Rows<K, V>: Tables<K, V> {
+pub trait Rows<K, V>: Edited<K, V> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out == old(self).held(*key),
         forall|other: K| #[trigger] final(self).held(other) == if other == *key { None } else { old(self).held(other) },
@@ -487,7 +491,7 @@ use keyed_step::bounds;
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
 mod believed {
-    use super::{Ascending, BTreeMap, BTreeSet, EmptyGroup, KeyOf, Members, Ordered, Rows, Tables, bounds, keyed_step};
+    use super::{Ascending, BTreeMap, BTreeSet, Edited, EmptyGroup, KeyOf, Members, Ordered, Rows, Tables, bounds, keyed_step};
 
     #[cfg(all(verus_keep_ghost, feature = "verus"))]
     vstd::prelude::verus! {
@@ -504,7 +508,6 @@ mod believed {
 
     impl<K: Ord, V> Tables<K, V> for BTreeMap<K, V> {
         fn get(&self, key: &K) -> Option<&V> { super::map_probe(self, key) }
-        fn set(&mut self, key: K, made: V) { super::map_replace(self, key, made); }
     }
 
     impl<K: Ord + Ordered, V> Ascending<K, V> for BTreeMap<K, V> {
@@ -516,6 +519,10 @@ mod believed {
     impl<S, K, V> Tables<K, V> for imbl::OrdMap<S, V>
     where S: Ord + Clone, K: KeyOf<S>, V: Clone {
         fn get(&self, key: &K) -> Option<&V> { key.with_ref(|k| imbl::OrdMap::get(self, k)) }
+    }
+
+    impl<S, K, V> Edited<K, V> for imbl::OrdMap<S, V>
+    where S: Ord + Clone, K: KeyOf<S>, V: Clone {
         fn set(&mut self, key: K, made: V) { self.insert(key.into_stored(), made); }
     }
 
@@ -555,7 +562,7 @@ mod believed {
         out matches Err(refused) ==> exists|given: Option<&V>| owned(given) == old(tables).held(table)
             && #[trigger] call_ensures(change, (given,), Err::<V, E>(refused)),
 ))]
-pub fn change_one<K: Copy, V, E, M: Tables<K, V>, Change: FnOnce(Option<&V>) -> Result<V, E>>(
+pub fn change_one<K: Copy, V, E, M: Edited<K, V>, Change: FnOnce(Option<&V>) -> Result<V, E>>(
     tables: &mut M, table: K, change: Change,
 ) -> Result<(), E> {
     let held = tables.get(&table);
@@ -663,7 +670,7 @@ mod tests {
             let key = step * 7 % 24;
             let held = plain.get(key);
             match (step + step / 24) % 6 {
-                0 | 2 => { Tables::set(&mut map, key, step); plain.put(key, Some(step)); }
+                0 | 2 => { Edited::set(&mut map, key, step); plain.put(key, Some(step)); }
                 1 => {
                     let result = change_one(&mut map, key, |previous| previous.map_or(Ok(step), |value| Err(*value)));
                     assert_eq!(result, held.map_or(Ok(()), Err));
@@ -682,8 +689,8 @@ mod tests {
             assert_eq!(map.len(), plain.0.len());
             agrees_table(&map, &plain);
         }
-        Tables::set(&mut map, 3_u32, 10);
-        Tables::set(&mut map, 8_u32, 20);
+        Edited::set(&mut map, 3_u32, 10);
+        Edited::set(&mut map, 8_u32, 20);
         let both = map.clone();
         alter(&mut map, 3, |held| held.filter(|&value| value != 10));
         assert_eq!((map.get(&3), map.get(&8)), (None, Some(&20)));
@@ -716,16 +723,13 @@ mod tests {
     #[test]
     fn a_standard_map_is_a_map() {
         let (mut map, mut plain) = (BTreeMap::<u32, u32>::default(), Plain::default());
-        let mut replacements = map.clone();
         let mut before = Vec::new();
         agrees_ascending(&map, &plain);
         for step in 0..96_u32 {
             if step % 16 == 0 { before.push((map.clone(), plain.clone())); }
             let key = step * 7 % 24;
-            assert_eq!(map_replace(&mut replacements, key, step), plain.get(key));
-            map.set(key, step);
+            assert_eq!(map_replace(&mut map, key, step), plain.get(key));
             plain.put(key, Some(step));
-            assert_eq!(replacements, map);
             agrees_ascending(&map, &plain);
         }
         for (map, plain) in &before { agrees_ascending(map, plain); }
