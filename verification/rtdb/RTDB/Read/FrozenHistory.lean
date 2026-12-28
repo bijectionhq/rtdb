@@ -4,10 +4,10 @@ import RTDB.Read.VisibleWindow
 set_option autoImplicit false
 
 /-!
-Independent typed-memory export, projected to one row, one series key and
-authenticated answer handles. Positions here are database versions, never WAL
-offsets. Hold names identify already admitted position-bearing pins. Expiration
-and settlement precede capture, with no new clock sample during collection.
+This model projects a frozen history onto one row, one series key and authenticated answer handles.
+Positions are database versions.
+Hold names identify already admitted position-bearing pins.
+Expiration and settlement precede capture, with no new clock sample during collection.
 -/
 namespace RTDB.Read.FrozenHistory
 

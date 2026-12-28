@@ -1,33 +1,5 @@
 [
   {
-    "name": "a_row_scope_overrides_a_total",
-    "file": "rust/crates/typed-memory/src/memory/memory_w33_step.rs",
-    "find": "Some(_) => total",
-    "replace": "Some(_) => rows",
-    "theorem": "link_recorded_boundary"
-  },
-  {
-    "name": "a_live_witness_stops_at_the_guard_clock",
-    "file": "rust/crates/typed-memory/src/memory/memory_w33_step.rs",
-    "find": "out == (if guard { Some(now) } else { None })",
-    "replace": "out == (if guard { Some(now) } else { Some(now) })",
-    "theorem": "link_asked_until"
-  },
-  {
-    "name": "the_walk_omits_expiries_at_the_guard_clock",
-    "file": "rust/crates/typed-memory/src/memory/engine_step.rs",
-    "find": "Some(limit) => at <= limit",
-    "replace": "Some(limit) => at < limit",
-    "theorem": "link_within_walk"
-  },
-  {
-    "name": "a_witness_survives_its_boundary",
-    "file": "rust/crates/typed-memory/src/memory/memory_step.rs",
-    "find": "Some(expiry) => expiry <= now",
-    "replace": "Some(expiry) => expiry < now",
-    "theorem": "link_witness_boundary_invalidated"
-  },
-  {
     "name": "the_read_at_expiry_still_sees_the_row",
     "file": "rust/crates/domain/src/liveness.rs",
     "find": "Some(clock) => clock < expiry,",

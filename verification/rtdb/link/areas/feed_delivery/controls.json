@@ -14,13 +14,6 @@
     "theorem": "link_covered_commit"
   },
   {
-    "name": "schema_precedes_a_tied_key",
-    "file": "rust/crates/typed-memory/src/memory/memory_w50_step.rs",
-    "find": "schema < key || (schema == key && schema_index < key_index)",
-    "replace": "schema < key || (schema == key && schema_index <= key_index)",
-    "theorem": "link_schema_before"
-  },
-  {
     "name": "resume_skips_later_commits",
     "file": "rust/crates/embedded/src/fold_step.rs",
     "find": "if commit == after { ordinal } else { 0 }",
@@ -76,34 +69,6 @@
     "find": "out == (same_database && since <= observed && (observed == 0 || timed) && (!drains || covered))",
     "replace": "out == (same_database && since <= observed && (observed == 0 || timed))",
     "theorem": "link_notice_admitted"
-  },
-  {
-    "name": "a_changed_range_end_retains_coverage",
-    "file": "rust/crates/typed-memory/src/memory/feeds/feed_step.rs",
-    "find": "if same_end { Some(if prior < offered { offered } else { prior }) } else { None }",
-    "replace": "if same_end { Some(if prior < offered { offered } else { prior }) } else { Some(prior) }",
-    "theorem": "link_range_union"
-  },
-  {
-    "name": "a_window_without_any_registration",
-    "file": "rust/crates/typed-memory/src/memory/feeds/feed_step.rs",
-    "find": "after <= through && through <= head && count > 0",
-    "replace": "after <= through && through <= head",
-    "theorem": "link_open_window"
-  },
-  {
-    "name": "a_cursor_repeats_its_restore_marker",
-    "file": "rust/crates/typed-memory/src/memory/feeds/feed_step.rs",
-    "find": "cap <= after && after < marker && marker <= head",
-    "replace": "cap <= after && after <= marker && marker <= head",
-    "theorem": "link_restore_here"
-  },
-  {
-    "name": "a_stale_witness_rewinds_coverage",
-    "file": "rust/crates/typed-memory/src/memory/feeds/feed_step.rs",
-    "find": "if stop < after { after } else { stop }",
-    "replace": "stop",
-    "theorem": "link_witness_bound"
   },
   {
     "name": "an_unregistered_name_needs_no_drop",

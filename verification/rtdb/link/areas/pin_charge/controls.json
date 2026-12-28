@@ -1,12 +1,5 @@
 [
   {
-    "name": "lapsed_pin_sets_a_fence",
-    "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
-    "find": "out == (if live && places {",
-    "replace": "out == (if places {",
-    "theorem": "link_freed_fence"
-  },
-  {
     "name": "placement_keeps_equality",
     "file": "rust/crates/fold-persisted/src/history/pins/placing/decision.rs",
     "find": "Some(lo) => lo < deadline,",

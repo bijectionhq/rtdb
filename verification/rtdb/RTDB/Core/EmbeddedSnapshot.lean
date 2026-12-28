@@ -1,9 +1,9 @@
 import RTDB.Core.Resolve
 
-/-! The retained projections of typed-memory/src/memory/snapshot.rs.
-The input is one frozen cut. Wire records are typed, after successful field
-codecs and validation, with the original database and key. No byte decoder,
-authenticity, matching of distinct fingerprints or atomic capture theorem. -/
+/-! Retained projections of a frozen snapshot.
+The input is one frozen cut.
+Wire records are typed, after successful field decoding and validation, with the original database and key.
+Byte decoding, authenticity, matching of distinct fingerprints and atomic capture are outside this model. -/
 
 namespace RTDB.Core.EmbeddedSnapshot
 

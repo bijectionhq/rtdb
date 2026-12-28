@@ -7,158 +7,11 @@
     "theorem": "link_erase_outstanding"
   },
   {
-    "name": "unchanged_cursor_reopens_a_commit",
-    "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
-    "find": "changed && held == Some(requested)",
-    "replace": "held == Some(requested)",
-    "theorem": "link_refresh_ordinal"
-  },
-  {
     "name": "local_custody_supports_destruction",
     "file": "rust/crates/typed-model/src/purge_step.rs",
     "find": "    attested && durable",
     "replace": "    durable",
     "theorem": "link_supports_destruction"
-  },
-  {
-    "name": "spec_skip_saturated_bytes",
-    "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
-    "find": "(low + high) as usize } else { ceiling }",
-    "replace": "low } else { ceiling }",
-    "theorem": "link_manifest_extent_spec"
-  },
-  {
-    "name": "spec_exclude_full_manifest",
-    "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
-    "find": "Some(size) => size <= limit,",
-    "replace": "Some(size) => size < limit,",
-    "theorem": "link_manifest_fits_spec"
-  },
-  {
-    "name": "spec_lose_rotation",
-    "file": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
-    "find": "failed || holders == Some(1usize)",
-    "replace": "failed || holders == Some(0usize)",
-    "theorem": "link_session_stopped"
-  },
-  {
-    "name": "spec_bypass_group",
-    "file": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
-    "find": "path is Direct && !grouped",
-    "replace": "path is Direct && grouped",
-    "theorem": "link_permits_reply"
-  },
-  {
-    "name": "spec_defer_pending_clock",
-    "file": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
-    "find": "out == (!stopped && !pending)",
-    "replace": "out == (!stopped || !pending)",
-    "theorem": "link_turn_settled"
-  },
-  {
-    "name": "spec_reuse_prior_time",
-    "file": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
-    "find": "previous == 0 || time < stamp",
-    "replace": "previous == 0 || time <= stamp",
-    "theorem": "link_submission_advance"
-  },
-  {
-    "name": "spec_advance_stationary_control",
-    "file": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
-    "find": "register && next as nat == previous as nat + 1",
-    "replace": "register && next as nat >= previous as nat + 1",
-    "theorem": "link_register_advance"
-  },
-  {
-    "name": "spec_skip_record_length",
-    "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
-    "find": "if decoded as nat + 29 <= room as nat",
-    "replace": "if decoded as nat + 29 < room as nat",
-    "theorem": "link_manifest_space_spec"
-  },
-  {
-    "name": "spec_drop_empty_checkpoint",
-    "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
-    "find": "out == (edit && encoded == 0)",
-    "replace": "out == (edit && encoded <= 4)",
-    "theorem": "link_drops_record"
-  },
-  {
-    "name": "spec_reuse_replaced_slot",
-    "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
-    "find": "!rotating && 0 < base",
-    "replace": "0 < base",
-    "theorem": "link_can_extend"
-  },
-  {
-    "name": "spec_ignore_framing",
-    "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
-    "find": "payload as nat + overhead as nat <= room as nat",
-    "replace": "payload as nat + overhead as nat < room as nat",
-    "theorem": "link_record_fits"
-  },
-  {
-    "name": "spec_missing_intake_head",
-    "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
-    "find": "same_database && recorded == Some(position)",
-    "replace": "recorded == Some(position)",
-    "theorem": "link_member_head"
-  },
-  {
-    "name": "spec_replace_lineage",
-    "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
-    "find": "same_key && born == prior_birth && same_root",
-    "replace": "same_key && same_root",
-    "theorem": "link_member_identity"
-  },
-  {
-    "name": "spec_retime_stationary_member",
-    "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
-    "find": "prior < position || (prior == position && same_cut)",
-    "replace": "prior < position",
-    "theorem": "link_member_motion"
-  },
-  {
-    "name": "spec_stale_issuer",
-    "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
-    "find": "current && entry == Some((true, true))",
-    "replace": "current && entry == Some((true, false))",
-    "theorem": "link_published_issuer"
-  },
-  {
-    "name": "unpublished_generation",
-    "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
-    "find": "base > 0 && base <= sequence",
-    "replace": "base <= sequence",
-    "theorem": "link_journal_generation"
-  },
-  {
-    "name": "receipt_after_a_later_turn",
-    "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
-    "find": "sequence == base && !dated",
-    "replace": "sequence >= base && !dated",
-    "theorem": "link_receipt_due"
-  },
-  {
-    "name": "misdirect_literal_marker",
-    "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
-    "find": "if count > 0 { Some(4294967295) }",
-    "replace": "if count > 0 { Some(4294967294) }",
-    "theorem": "link_literal_marker_spec"
-  },
-  {
-    "name": "use_delta_as_predecessor",
-    "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
-    "find": "offset as nat + count as nat <= prior as nat",
-    "replace": "offset as nat + count as nat <= remaining as nat",
-    "theorem": "link_delta_source_spec"
-  },
-  {
-    "name": "empty_delta_run",
-    "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
-    "find": "count > 0 && used as nat + count as nat",
-    "replace": "used as nat + count as nat",
-    "theorem": "link_delta_extent"
   },
   {
     "name": "local_settlement_ignores_publication",
@@ -168,116 +21,11 @@
     "theorem": "link_removal_time"
   },
   {
-    "name": "volatile_receipt_requires_publication_too",
-    "file": "rust/crates/typed-memory/src/memory/purge_step.rs",
-    "find": "out == (!durable || published)",
-    "replace": "out == published",
-    "theorem": "link_receipt_backed"
-  },
-  {
-    "name": "collection_reopens_retired_cuts",
-    "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
-    "find": "if old < limit { limit } else { old }",
-    "replace": "limit",
-    "theorem": "link_retained_floor_spec"
-  },
-  {
-    "name": "fork_wins_hold_tie",
-    "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
-    "find": "floor < requested && fork < hold",
-    "replace": "floor < requested && fork <= hold",
-    "theorem": "link_fork_clamps"
-  },
-  {
-    "name": "omit_floor_cursor_start",
-    "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
-    "find": "out == (started && after == Some(floor))",
-    "replace": "out == (after == Some(floor))",
-    "theorem": "link_cursor_at_floor"
-  },
-  {
-    "name": "erase_unfinished_floor",
-    "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
-    "find": "out == (names_keys_at_floor && tells_no_more)",
-    "replace": "out == names_keys_at_floor",
-    "theorem": "link_should_end_floor_commit"
-  },
-  {
-    "name": "floor_event_already_told",
-    "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
-    "find": "Some(count) => if at < told {",
-    "replace": "Some(count) => if at <= told {",
-    "theorem": "link_row_end_step_spec"
-  },
-  {
-    "name": "pin_refusal_crosses_databases",
-    "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
-    "find": "armed && !remains && same_database && head == proposed && same_parent",
-    "replace": "armed && !remains && head == proposed && same_parent",
-    "theorem": "link_refused_pin_image"
-  },
-  {
-    "name": "birth_forced_above_parent",
-    "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
-    "find": "Some(latest) => latest <= stamp",
-    "replace": "Some(latest) => latest < stamp",
-    "theorem": "link_child_stamp_spec"
-  },
-  {
-    "name": "sweep_accepts_stationary_stamp",
-    "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
-    "find": "witness <= stamp && last < stamp",
-    "replace": "witness <= stamp && last <= stamp",
-    "theorem": "link_expiry_plan_spec"
-  },
-  {
-    "name": "wrong_batch_receipt",
-    "file": "rust/crates/typed-memory/src/durable/local_step.rs",
-    "find": "observed == Some(through)",
-    "replace": "observed != Some(through)",
-    "theorem": "link_receipt_through_spec"
-  },
-  {
-    "name": "a_stopped_file_can_answer",
-    "file": "rust/crates/typed-memory/src/durable/local_step.rs",
-    "find": "stopped != Some(true)",
-    "replace": "stopped != Some(false)",
-    "theorem": "link_certain"
-  },
-  {
-    "name": "wait_at_exact_opening",
-    "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
-    "find": "Some(start) => start <= stamp",
-    "replace": "Some(start) => start < stamp",
-    "theorem": "link_window_admits"
-  },
-  {
     "name": "order_replaces_physical_witness",
     "file": "rust/crates/embedded/src/fold_step.rs",
     "find": "Some(bound) => Some(bound), None => ordered",
     "replace": "Some(bound) => ordered, None => ordered",
     "theorem": "link_clock_witness"
-  },
-  {
-    "name": "another_group_can_answer",
-    "file": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
-    "find": "same && start <= required && required <= through",
-    "replace": "start <= required && required <= through",
-    "theorem": "link_group_covers"
-  },
-  {
-    "name": "receipt_inherits_a_later_stamp",
-    "file": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
-    "find": "(pos < head && time < stamp)",
-    "replace": "(pos < head && time <= stamp)",
-    "theorem": "link_receipt_origin"
-  },
-  {
-    "name": "retention_excludes_exact_endpoint",
-    "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
-    "find": "recorded as int + micros as int <= lower as int",
-    "replace": "recorded as int + micros as int < lower as int",
-    "theorem": "link_window_elapsed"
   },
   {
     "name": "older_witness_lowers_time",
@@ -287,104 +35,6 @@
     "theorem": "link_later_time"
   },
   {
-    "name": "publish_a_fenced_family",
-    "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
-    "find": "!stopped && next as nat == current as nat + 1",
-    "replace": "next as nat == current as nat + 1",
-    "theorem": "link_family_successor"
-  },
-  {
-    "name": "reopen_an_unpublished_generation",
-    "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
-    "find": "{ sequence > 0 }",
-    "replace": "{ sequence >= 0 }",
-    "theorem": "link_published"
-  },
-  {
-    "name": "allow_a_partial_token_map",
-    "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
-    "find": "spec fn whole(members: usize, keys: usize, known: usize) -> bool { members == keys && keys == known }",
-    "replace": "spec fn whole(members: usize, keys: usize, known: usize) -> bool { members == keys }",
-    "theorem": "link_whole"
-  },
-  {
-    "name": "register_payload_changes_clock",
-    "file": "rust/crates/typed-memory/src/memory/control_step.rs",
-    "find": "out == (trailing == 0 && snapshot == prior)",
-    "replace": "out == (trailing == 0)",
-    "theorem": "link_register_fits"
-  },
-  {
-    "name": "recollect_the_restored_floor",
-    "file": "rust/crates/typed-memory/src/memory/control_step.rs",
-    "find": "out == (retained < recorded)",
-    "replace": "out == (retained <= recorded)",
-    "theorem": "link_raises_floor"
-  },
-  {
-    "name": "restore_a_short_floor",
-    "file": "rust/crates/typed-memory/src/memory/control_step.rs",
-    "find": "out == (observed == recorded)",
-    "replace": "out == (observed <= recorded)",
-    "theorem": "link_floor_agrees"
-  },
-  {
-    "name": "capture_drops_oldest_cut",
-    "file": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs",
-    "find": "out == (floor == captured_floor && head == captured_head)",
-    "replace": "out == (floor <= captured_floor && head == captured_head)",
-    "theorem": "link_capture_ready"
-  },
-  {
-    "name": "permit_unheld_prefix",
-    "file": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs",
-    "find": "out == (previous <= captured && captured <= accepted && accepted == keeper_end)",
-    "replace": "out == (previous <= captured && captured <= accepted)",
-    "theorem": "link_covers_prefix"
-  },
-  {
-    "name": "replay_on_another_parent",
-    "file": "rust/crates/typed-memory/src/memory/control_step.rs",
-    "find": "action == kind && same_parent && same_witness",
-    "replace": "action == kind && same_witness",
-    "theorem": "link_follows"
-  },
-  {
-    "name": "change_the_pin_witness",
-    "file": "rust/crates/typed-memory/src/memory/control_step.rs",
-    "find": "same_database && same_witness && prior == current",
-    "replace": "same_database && prior == current",
-    "theorem": "link_basis_stands"
-  },
-  {
-    "name": "reuse_a_foreign_stamp",
-    "file": "rust/crates/typed-memory/src/memory/control_step.rs",
-    "find": "if expected_parent { time } else { None }",
-    "replace": "time",
-    "theorem": "link_advanced_entry"
-  },
-  {
-    "name": "ignore_an_advanced_position",
-    "file": "rust/crates/typed-memory/src/memory/control_step.rs",
-    "find": "match position { Some(next) => next, None => head }",
-    "replace": "head",
-    "theorem": "link_register_head"
-  },
-  {
-    "name": "register_with_trailing_bytes",
-    "file": "rust/crates/typed-memory/src/memory/control_step.rs",
-    "find": "out == (trailing == 0 && snapshot == prior)",
-    "replace": "out == (snapshot == prior)",
-    "theorem": "link_register_fits"
-  },
-  {
-    "name": "substitute_a_later_collection",
-    "file": "rust/crates/typed-memory/src/memory/control_step.rs",
-    "find": "observed == recorded && same_clamp",
-    "replace": "observed >= recorded && same_clamp",
-    "theorem": "link_collection_admitted"
-  },
-  {
     "name": "drop_first_clock",
     "file": "rust/crates/embedded/src/fold_step.rs",
     "find": "None => Some(offered),",
@@ -392,31 +42,10 @@
     "theorem": "link_clock_move_spec"
   },
   {
-    "name": "accept_unwitnessed_clock_register",
-    "file": "rust/crates/typed-memory/src/memory/clock_step.rs",
-    "find": "out == (witnessed == Some(time))",
-    "replace": "out == (witnessed == Some(time) || witnessed == None)",
-    "theorem": "link_register_of_clock"
-  },
-  {
     "name": "replay_an_equal_clock",
     "file": "rust/crates/embedded/src/fold_step.rs",
     "find": "Some(lower) => lower < offered",
     "replace": "Some(lower) => lower <= offered",
     "theorem": "link_advances_clock"
-  },
-  {
-    "name": "rewind_the_register_floor",
-    "file": "rust/crates/typed-memory/src/memory/control_step.rs",
-    "find": "out == (retained <= recorded && recorded <= head)",
-    "replace": "out == (recorded <= head)",
-    "theorem": "link_register_floor"
-  },
-  {
-    "name": "ignore_collection_suffix",
-    "file": "rust/crates/typed-memory/src/memory/control_step.rs",
-    "find": "trailing == 0 && retained <= recorded",
-    "replace": "retained <= recorded",
-    "theorem": "link_collection_fits"
   }
 ]

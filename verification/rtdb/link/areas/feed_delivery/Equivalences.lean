@@ -44,16 +44,7 @@ theorem link_notice_admitted (sameDatabase timed : Bool) (since observed : Nat)
 #print axioms FeedPage.Assembly.notice_requires_evidence
 #print axioms FeedPage.Assembly.same_group_notice
 
-theorem link_range_union (prior offered : Nat) (sameEnd : Bool) :
-    range_union prior offered sameEnd = FeedPage.Assembly.rangeUnion prior offered sameEnd := by
-  cases sameEnd <;> simp [range_union, FeedPage.Assembly.rangeUnion, Nat.max_def] <;> grind
-
-#print axioms link_range_union
 #print axioms FeedPage.Assembly.range_coverage
-
-theorem link_schema_before (schema schemaIndex key keyIndex : Nat) :
-    schema_before schema schemaIndex key keyIndex ↔ FeedPage.Assembly.schemaFirst schema schemaIndex key keyIndex := by
-  simp [schema_before, FeedPage.Assembly.schemaFirst]
 
 theorem link_resume_skip (commit after ordinal : Nat) :
     resume_skip commit after ordinal = FeedPage.Assembly.resumeSkip commit after ordinal := by
@@ -63,7 +54,6 @@ theorem link_same_group (previous : Option Nat) (incoming : Nat) :
     same_group previous incoming ↔ FeedPage.Assembly.sameGroup previous incoming := by
   simp [same_group, FeedPage.Assembly.sameGroup]
 
-#print axioms link_schema_before
 #print axioms link_resume_skip
 #print axioms link_same_group
 #print axioms FeedPage.Assembly.keyed_first
@@ -72,21 +62,6 @@ theorem link_same_group (previous : Option Nat) (incoming : Nat) :
 #print axioms FeedPage.Assembly.stopped_prefix
 #print axioms FeedPage.Assembly.stopped_transition
 
-theorem link_open_window (after through head count : Nat) :
-    open_window after through head count ↔ FeedPage.Assembly.openWindow after through head count := by
-  simp [open_window, FeedPage.Assembly.openWindow, and_assoc]
-
-theorem link_restore_here (cap after marker head : Nat) :
-    restore_here cap after marker head ↔ FeedPage.Assembly.restoreHere cap after marker head := by
-  simp [restore_here, FeedPage.Assembly.restoreHere, and_assoc]
-
-theorem link_witness_bound (after invalidated upper : Nat) :
-    witness_bound after invalidated upper = FeedPage.Assembly.witnessEnd after invalidated upper := by
-  simp only [witness_bound, FeedPage.Assembly.witnessEnd, Nat.min_def, Nat.max_def] <;> grind
-
-#print axioms link_open_window
-#print axioms link_restore_here
-#print axioms link_witness_bound
 #print axioms FeedPage.Assembly.witness_prefix
 #print axioms FeedPage.marker_excludes_clear_page
 

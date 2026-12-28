@@ -11,26 +11,6 @@ namespace RTDB.Link.unchanged_guard
 
 open RTDB.Transaction RTDB.System.Compose
 
-theorem link_recorded_boundary (total rows : Option (Option Int)) :
-    recorded_boundary total rows = GuardAnswers.recordedBoundary total rows := by
-  cases total <;> rfl
-
-theorem link_asked_until (isGuard : Bool) (now : Int) :
-    asked_until isGuard now = GuardAnswers.guardLimit isGuard now := by
-  cases isGuard <;> simp [asked_until, GuardAnswers.guardLimit]
-
-theorem link_within_walk (expiry : Int) (limit : Option Int) :
-    within_walk expiry limit ↔ GuardAnswers.expiryInWalk expiry limit := by
-  cases limit <;> simp [within_walk, GuardAnswers.expiryInWalk]
-
-theorem link_witness_boundary_invalidated (boundary : Option Int) (now : Int) :
-    witness_boundary_invalidated boundary now ↔ GuardAnswers.boundaryReached boundary now := by
-  cases boundary <;> simp [witness_boundary_invalidated, GuardAnswers.boundaryReached]
-
-#print axioms link_recorded_boundary
-#print axioms link_asked_until
-#print axioms link_within_walk
-#print axioms link_witness_boundary_invalidated
 #print axioms GuardAnswers.recorded_no_end
 #print axioms GuardAnswers.guard_expiry_prefix
 

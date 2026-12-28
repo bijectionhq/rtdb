@@ -18,8 +18,8 @@ slice without an image. So the ledger keeps exactly what the history still shows
 A write refunds the slices it covers, as its judge sees them. A judge that already hides an erased row, while its erase is
 not resolved, refunds nothing for it, and the resolution later finds the row covered. The charge then stays for ever
 (`a_write_before_the_resolution_keeps_the_charge`). Resolved first, the ledger is exact
-(`a_write_after_the_resolution_keeps_the_ledger_exact`). The embedded store resolves first by
-`typed-memory/src/memory/erase_turn.rs` (Verus area `erase_turn`), and a hosted member resolves in order.
+(`a_write_after_the_resolution_keeps_the_ledger_exact`).
+The caller must establish that resolution precedes the write.
 
 Verus area `visible_slices` proves the pointwise statement over the shipped `Timeline`, whose slices are disjoint, so
 the instants of a slice are refunded by one row. Call-site reading: that both resolutions pass every slice of every

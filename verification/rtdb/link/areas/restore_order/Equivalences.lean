@@ -14,15 +14,6 @@ theorem link_publication_slot_spec (target owner slot : Nat) :
 
 #print axioms link_publication_slot_spec
 
-theorem link_marked_by (marker cut : Nat) :
-    marked_by marker cut ↔ OrderedRestore.markedBy marker cut := by rfl
-
-theorem link_same_reading (stored : Option (Option Int)) (selected : Option Int) :
-    same_reading stored selected ↔ OrderedRestore.sameReading stored selected := by rfl
-
-#print axioms link_marked_by
-#print axioms link_same_reading
-
 def orderOf : OrderedRestore.Order → RestoreOrder
   | .nothing => .Nothing
   | .rewind cap => .Rewind cap
@@ -33,33 +24,7 @@ theorem link_order (cut head : Nat) (rooted : Bool) :
   by_cases reaches : head ≤ cut <;> cases rooted <;>
     simp [order, OrderedRestore.order, orderOf, reaches]
 
-theorem link_restore_target_spec (own : Bool) (cap head floor : Nat) (undone sameTime : Bool) :
-    restore_target_spec own cap head floor undone sameTime ↔
-      OrderedRestore.restoreTarget own cap head floor undone sameTime := by
-  cases own <;> cases undone <;> cases sameTime <;>
-    simp [restore_target_spec, OrderedRestore.restoreTarget]
-
-theorem link_restore_marker_spec (cap head marker : Nat) :
-    restore_marker_spec cap head marker ↔ OrderedRestore.restoreMarker cap head marker := by
-  simp [restore_marker_spec, OrderedRestore.restoreMarker] <;> omega
-
-theorem link_same_family_cut (database position : Nat) (time : Option Int)
-    (other through : Nat) (reading : Option Int) :
-    same_family_cut database position time other through reading ↔
-      OrderedRestore.sameFamilyCut database position time other through reading := by
-  simp [same_family_cut, OrderedRestore.sameFamilyCut, and_assoc]
-
-#print axioms link_same_family_cut
-
-theorem link_settlement_time_spec (required previous stamp : Int) :
-    settlement_time_spec required previous stamp ↔ OrderedRestore.settlementTime required previous stamp := by
-  by_cases later : required > previous <;>
-    simp [settlement_time_spec, OrderedRestore.settlementTime, later] <;> omega
-
 #print axioms OrderedRestore.single_replacement
-#print axioms link_settlement_time_spec
-#print axioms link_restore_target_spec
-#print axioms link_restore_marker_spec
 #print axioms link_order
 
 end RTDB.Link.restore_order

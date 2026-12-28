@@ -7,27 +7,6 @@
     "theorem": "link_publication_slot_spec"
   },
   {
-    "name": "inherit_only_before_the_cut",
-    "file": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
-    "find": "out == (marker <= cut)",
-    "replace": "out == (marker < cut)",
-    "theorem": "link_marked_by"
-  },
-  {
-    "name": "absent_history_is_untimed",
-    "file": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
-    "find": "out == (stored == Some(selected))",
-    "replace": "out == (stored == None || stored == Some(selected))",
-    "theorem": "link_same_reading"
-  },
-  {
-    "name": "seal_ignores_the_reserved_reading",
-    "file": "rust/crates/typed-memory/src/memory/family_step.rs",
-    "find": "out == (database == other && position == through && time == reading)",
-    "replace": "out == (database == other && position == through)",
-    "theorem": "link_same_family_cut"
-  },
-  {
     "name": "lose_the_owners_publication_slot",
     "file": "rust/crates/reclaim-ledger/src/receipt_seals/address.rs",
     "find": "if target == owner { Some(slot) } else { None }",
@@ -35,45 +14,10 @@
     "theorem": "link_publication_slot_spec"
   },
   {
-    "name": "restore_beyond_the_head",
-    "file": "rust/crates/typed-memory/src/memory/family_step.rs",
-    "find": "own && floor <= cap && cap <= head && !undone && same_time",
-    "replace": "own && floor <= cap && !undone && same_time",
-    "theorem": "link_restore_target_spec"
-  },
-  {
-    "name": "local_restore_ignores_earlier_marker",
-    "file": "rust/crates/typed-memory/src/memory/family_step.rs",
-    "find": "own && floor <= cap && cap <= head && !undone && same_time",
-    "replace": "own && floor <= cap && cap <= head && same_time",
-    "theorem": "link_restore_target_spec"
-  },
-  {
-    "name": "local_restore_marker_reuses_head",
-    "file": "rust/crates/typed-memory/src/memory/family_step.rs",
-    "find": "(marker as int) == (head as int) + 1",
-    "replace": "(marker as int) == (head as int)",
-    "theorem": "link_restore_marker_spec"
-  },
-  {
     "name": "a_cut_at_the_head_goes_back",
     "file": "rust/crates/restore-plan/src/order_step.rs",
     "find": "    if cut >= head {\n        RestoreOrder::Nothing",
     "replace": "    if cut > head {\n        RestoreOrder::Nothing",
     "theorem": "link_order"
-  },
-  {
-    "name": "restore_before_the_floor",
-    "file": "rust/crates/typed-memory/src/memory/family_step.rs",
-    "find": "own && floor <= cap && cap <= head && !undone && same_time",
-    "replace": "own && cap <= head && !undone && same_time",
-    "theorem": "link_restore_target_spec"
-  },
-  {
-    "name": "settlement_reuses_last_time",
-    "file": "rust/crates/typed-memory/src/memory/family_step.rs",
-    "find": "(at as int) == (previous as int) + 1",
-    "replace": "(at as int) == (previous as int)",
-    "theorem": "link_settlement_time_spec"
   }
 ]
