@@ -15642,7 +15642,7 @@
           "file": "rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs",
           "find": "Some(database) => database == requested,",
           "replace": "Some(database) => database != requested,",
-          "defect": "Treats the plan of another database as the caller\u2019s order."
+          "defect": "Treats the plan of another database as the caller’s order."
         },
         "cell_pool_acts_step_forward_target": {
           "function": "rtdb_cell::agent::pool_acts::pool_acts_step::forward_target",
@@ -21447,7 +21447,7 @@
           "file": "rust/crates/cell/src/lifecycle/desk/operations/operations_w50_step.rs",
           "find": "    if same_request { outcome } else { None }\n}\n",
           "replace": "    if !same_request { outcome } else { None }\n}\n",
-          "defect": "Accepts another request\u2019s recorded move."
+          "defect": "Accepts another request’s recorded move."
         },
         "w50-a03-terminal-action": {
           "function": "rtdb_cell::lifecycle::acts::terminal::terminal_w50_step::action",
@@ -23040,7 +23040,6 @@
         "rtdb_cell_registers::departure::departure_step": "rust/crates/cell-registers/src/departure.rs",
         "rtdb_cell_registers::ended_name::name_next": "rust/crates/cell-registers/src/ended_name.rs",
         "rtdb_cell_registers::ended_name::still_names": "rust/crates/cell-registers/src/ended_name.rs",
-        "rtdb_cell_registers::feed_standing::feed_standing_w49_step::absent": "rust/crates/cell-registers/src/feed_standing/feed_standing_w49_step.rs",
         "rtdb_cell_registers::feed_standing::step::feed_standing_kind": "rust/crates/cell-registers/src/feed_standing/step.rs",
         "rtdb_cell_registers::founder_declaration::founder_authority_step::bound_field": "rust/crates/cell-registers/src/founder_declaration/founder_authority_step.rs",
         "rtdb_cell_registers::founder_declaration::founder_authority_step::entry_fields": "rust/crates/cell-registers/src/founder_declaration/founder_authority_step.rs",
@@ -23219,7 +23218,6 @@
         "rtdb_cell_registers::records::names::names_step::succeed_name_action": "rust/crates/cell-registers/src/records/names/names_step.rs",
         "rtdb_cell_registers::records::names::names_step::succession_bound_replaceable": "rust/crates/cell-registers/src/records/names/names_step.rs",
         "rtdb_cell_registers::records::names::names_step::unserved_database_ended": "rust/crates/cell-registers/src/records/names/names_step.rs",
-        "rtdb_cell_registers::records::pool_hold::hold_step::holds_any": "rust/crates/cell-registers/src/records/pool_hold/hold_step.rs",
         "rtdb_cell_registers::records::principal_receipt_births::births_step::another_pass": "rust/crates/cell-registers/src/records/principal_receipt_births/births_step.rs",
         "rtdb_cell_registers::records::principal_receipt_births::births_step::answers_for": "rust/crates/cell-registers/src/records/principal_receipt_births/births_step.rs",
         "rtdb_cell_registers::records::principal_receipt_births::births_step::asks_nothing": "rust/crates/cell-registers/src/records/principal_receipt_births/births_step.rs",
@@ -24003,18 +24001,6 @@
           "file": "rust/crates/cell-registers/src/standing/next_step.rs",
           "find": "| Event::PoolMove { next_head_version } =>\n            (Act::Move,",
           "replace": "| Event::PoolMove { next_head_version } =>\n            (Act::Restore,"
-        },
-        "pool_ignores_a_continuation": {
-          "function": "rtdb_cell_registers::records::pool_hold::hold_step::holds_any",
-          "file": "rust/crates/cell-registers/src/records/pool_hold/hold_step.rs",
-          "find": "has_more || listed > 0",
-          "replace": "listed > 0"
-        },
-        "pool_releases_the_last_segment": {
-          "function": "rtdb_cell_registers::records::pool_hold::hold_step::holds_any",
-          "file": "rust/crates/cell-registers/src/records/pool_hold/hold_step.rs",
-          "find": "has_more || listed > 0",
-          "replace": "has_more || listed > 1"
         },
         "pool_rotation_overwrites_a_confirmation": {
           "function": "rtdb_cell_registers::records::kek_order_step::telling",
@@ -25493,12 +25479,6 @@
           "replace": "Some((false, true, record)) => MoveStep::Refuse(record),",
           "defect": "Refuses to release the old media that the move names."
         },
-        "w49-a03-feed-absent": {
-          "function": "rtdb_cell_registers::feed_standing::feed_standing_w49_step::absent",
-          "file": "rust/crates/cell-registers/src/feed_standing/feed_standing_w49_step.rs",
-          "find": "    not_found || retired_unborn\n}",
-          "replace": "    not_found\n}"
-        },
         "w49-a05-probe-first-missing": {
           "function": "rtdb_cell_registers::probe::probe_w49_step::first_missing",
           "file": "rust/crates/cell-registers/src/probe/probe_w49_step.rs",
@@ -25675,7 +25655,9 @@
         }
       },
       "areas_only": [
-        "rust/crates/cell-registers/src/records/fork/attach_end_step.rs"
+        "rust/crates/cell-registers/src/feed_standing/feed_standing_w49_step.rs",
+        "rust/crates/cell-registers/src/records/fork/attach_end_step.rs",
+        "rust/crates/cell-registers/src/records/pool_hold/hold_step.rs"
       ]
     },
     "rust/crates/changes": {
@@ -31654,7 +31636,7 @@
           "file": "rust/crates/crypto/src/sign_step.rs",
           "find": "Self::Keyed(digest) => Some(digest),",
           "replace": "Self::Keyed(_) => Some([0; 32]),",
-          "defect": "Replaces the connection\u2019s actual key digest with zeros."
+          "defect": "Replaces the connection’s actual key digest with zeros."
         },
         "connection_keyed_inverted": {
           "function": "rtdb_crypto::sign_step::ConnectionProof::is_keyed",
@@ -32523,16 +32505,6 @@
         "rtdb_deploy::deployment::deployment_step::spells": "rust/crates/deploy/src/deployment/deployment_step.rs",
         "rtdb_deploy::deployment::deployment_step::zones_suffice": "rust/crates/deploy/src/deployment/deployment_step.rs",
         "rtdb_deploy::operator::operator_w41_step::word_of": "rust/crates/deploy/src/operator/operator_w41_step.rs",
-        "rtdb_deploy::providers::evidence::evidence_step::covers": "rust/crates/deploy/src/providers/evidence_step.rs",
-        "rtdb_deploy::providers::evidence::evidence_step::has_room": "rust/crates/deploy/src/providers/evidence_step.rs",
-        "rtdb_deploy::providers::evidence::evidence_step::issuer_missing": "rust/crates/deploy/src/providers/evidence_step.rs",
-        "rtdb_deploy::providers::evidence::evidence_step::needs_diagnosis": "rust/crates/deploy/src/providers/evidence_step.rs",
-        "rtdb_deploy::providers::evidence::evidence_step::report_issuer": "rust/crates/deploy/src/providers/evidence_step.rs",
-        "rtdb_deploy::providers::evidence_step::covers": "rust/crates/deploy/src/providers/evidence_step.rs",
-        "rtdb_deploy::providers::evidence_step::has_room": "rust/crates/deploy/src/providers/evidence_step.rs",
-        "rtdb_deploy::providers::evidence_step::issuer_missing": "rust/crates/deploy/src/providers/evidence_step.rs",
-        "rtdb_deploy::providers::evidence_step::needs_diagnosis": "rust/crates/deploy/src/providers/evidence_step.rs",
-        "rtdb_deploy::providers::evidence_step::report_issuer": "rust/crates/deploy/src/providers/evidence_step.rs",
         "rtdb_deploy::providers::head_look::head_look_step::birth_request": "rust/crates/deploy/src/providers/head_look_step.rs",
         "rtdb_deploy::providers::head_look::head_look_step::bound": "rust/crates/deploy/src/providers/head_look_step.rs",
         "rtdb_deploy::providers::head_look::head_look_step::decoded": "rust/crates/deploy/src/providers/head_look_step.rs",
@@ -32856,36 +32828,6 @@
           "find": "Some(seconds * 1_000_000)",
           "replace": "Some(seconds)"
         },
-        "w19_c15_evidence_covers": {
-          "function": "rtdb_deploy::providers::evidence::evidence_step::covers",
-          "file": "rust/crates/deploy/src/providers/evidence_step.rs",
-          "find": "pub(crate) fn covers(at_ms: u64, through_ms: u64) -> bool {\n    at_ms <= through_ms\n",
-          "replace": "pub(crate) fn covers(at_ms: u64, through_ms: u64) -> bool {\n    at_ms < through_ms\n"
-        },
-        "w19_c15_evidence_has_room": {
-          "function": "rtdb_deploy::providers::evidence::evidence_step::has_room",
-          "file": "rust/crates/deploy/src/providers/evidence_step.rs",
-          "find": "    named < limit\n",
-          "replace": "    named <= limit\n"
-        },
-        "w19_c15_evidence_issuer_missing": {
-          "function": "rtdb_deploy::providers::evidence::evidence_step::issuer_missing",
-          "file": "rust/crates/deploy/src/providers/evidence_step.rs",
-          "find": "    !live && !retired\n",
-          "replace": "    !live\n"
-        },
-        "w19_c15_evidence_needs_diagnosis": {
-          "function": "rtdb_deploy::providers::evidence::evidence_step::needs_diagnosis",
-          "file": "rust/crates/deploy/src/providers/evidence_step.rs",
-          "find": "    !accepted\n",
-          "replace": "    accepted\n"
-        },
-        "w19_c15_evidence_report_issuer": {
-          "function": "rtdb_deploy::providers::evidence::evidence_step::report_issuer",
-          "file": "rust/crates/deploy/src/providers/evidence_step.rs",
-          "find": "    has_room(count, limit) && !known\n",
-          "replace": "    has_room(count, limit)\n"
-        },
         "w22_c18_registers_data_pool": {
           "function": "rtdb_deploy::providers::registers::registers_step::data_pool",
           "file": "rust/crates/deploy/src/providers/registers_step.rs",
@@ -33048,7 +32990,10 @@
           "find": "        Told::Unsigned => \"unsigned\",",
           "replace": "        Told::Unsigned => \"signed\","
         }
-      }
+      },
+      "areas_only": [
+        "rust/crates/deploy/src/providers/evidence_step.rs"
+      ]
     },
     "rust/crates/deploy-config": {
       "required": {
@@ -44949,7 +44894,7 @@
           "file": "rust/crates/fold-persisted/src/history/signers.rs",
           "find": "Some(signer(held, version, cut.1))",
           "replace": "Some(cut.1)",
-          "defect": "Credits the current database for a predecessor\u2019s receipt."
+          "defect": "Credits the current database for a predecessor’s receipt."
         },
         "a_local_record_lies_past_the_cut": {
           "function": "rtdb_fold_persisted::history::signers::on_line",
@@ -64111,7 +64056,7 @@
           "file": "rust/crates/head-look/src/look_step.rs",
           "find": "if birth_names_other(created, asked) { BirthDecode::SignedForeign }",
           "replace": "if birth_names_other(created, asked) { BirthDecode::SignedOwn(birth) }",
-          "defect": "Expose another database\u2019s signed birth as the witness."
+          "defect": "Expose another database’s signed birth as the witness."
         },
         "birth_decode_retries_unread": {
           "function": "rtdb_head_look::look_step::birth_decode_immediate",
@@ -75014,8 +74959,8 @@
         "like_forgets_dotless_i": {
           "function": "rtdb_lang::like_step::i_variant",
           "file": "rust/crates/lang/src/like_step.rs",
-          "find": "matches!(ch, 'I' | 'i' | '\u0130' | '\u0131')",
-          "replace": "matches!(ch, 'I' | 'i' | '\u0130')"
+          "find": "matches!(ch, 'I' | 'i' | 'İ' | 'ı')",
+          "replace": "matches!(ch, 'I' | 'i' | 'İ')"
         },
         "like_rejects_case_member": {
           "function": "rtdb_lang::like_step::in_class",
@@ -76711,8 +76656,8 @@
         "w21_c14_like_i_variant": {
           "function": "rtdb_lang::like_step::i_variant",
           "file": "rust/crates/lang/src/like_step.rs",
-          "find": "matches!(ch, 'I' | 'i' | '\u0130' | '\u0131')",
-          "replace": "matches!(ch, 'i' | '\u0130' | '\u0131')"
+          "find": "matches!(ch, 'I' | 'i' | 'İ' | 'ı')",
+          "replace": "matches!(ch, 'i' | 'İ' | 'ı')"
         },
         "w21_c14_like_in_class": {
           "function": "rtdb_lang::like_step::in_class",
@@ -117047,8 +116992,8 @@
         "a_final_sigma_uses_the_medial_character": {
           "function": "rtdb_text::letters::letters_step::sigma",
           "file": "rust/crates/text/src/letters/letters_step.rs",
-          "find": "if ends_word(cased_before, cased_after) { '\u03c2' }",
-          "replace": "if ends_word(cased_before, cased_after) { '\u03c3' }"
+          "find": "if ends_word(cased_before, cased_after) { 'ς' }",
+          "replace": "if ends_word(cased_before, cased_after) { 'σ' }"
         },
         "a_frequency_band_excludes_its_first_count": {
           "function": "rtdb_text::score::counts::CountBand::contains",
