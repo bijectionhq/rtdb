@@ -31952,7 +31952,6 @@ rust/crates/sql/src/expression.rs	cast_comparison_literal	shell	thin SQL planner
 rust/crates/sql/src/expression.rs	cast_target	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	catalog_arguments	shell	Projects wildcard and single column syntax for constant_written
 rust/crates/sql/src/expression.rs	catalog_constant	shell	Dispatches the catalog_step identity and argument facts through constant_written
-rust/crates/sql/src/expression.rs	character_length_function	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	check_arity	shell	Renders the selected diagnostic only when accepts_arity refuses the argument count
 rust/crates/sql/src/expression.rs	children	shell	Projects fixed operand positions and delegates variadic syntax and leaves to variable_children
 rust/crates/sql/src/expression.rs	collection_value	shell	Uses element_demand for arrays and binds record fields and selectors in source order
@@ -31993,7 +31992,6 @@ rust/crates/sql/src/expression.rs	pattern_value	shell	Binds pattern and period p
 rust/crates/sql/src/expression.rs	percentile	shell	Binds the fraction accepted by fraction_fits and the key returned by percentile_order before constructing the ordered aggregate
 rust/crates/sql/src/expression.rs	percentile_fraction	shell	Maps bound parameter and numeric literal forms into plan fractions and propagates signed_i64_literal overflow
 rust/crates/sql/src/expression.rs	percentile_kind	shell	Folds case and delegates the two ordered-set names to percentile_named.
-rust/crates/sql/src/expression.rs	position_unit_function	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	predicate_value	shell	Uses truth_step, distinct_operator and quantified_test before binding the corresponding operands
 rust/crates/sql/src/expression.rs	projected_expr	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	query_or_scalar	shell	Binds query results through query_value and quantified_subquery before scalar syntax
@@ -32017,7 +32015,8 @@ rust/crates/sql/src/expression.rs	setting_expr	shell	thin SQL planner/AST shell 
 rust/crates/sql/src/expression.rs	sleep_value	shell	Resolves the duration overload and follows sleep_answer to attach, defer or call the effect
 rust/crates/sql/src/expression.rs	spelling	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	string_children	shell	Uses pattern_children for LIKE forms, then visits the written string operands or returns no children
-rust/crates/sql/src/expression.rs	string_value	shell	Binds POSITION, SUBSTRING, OVERLAY and TRIM operands and refuses row tuples
+rust/crates/sql/src/expression.rs	string_function	shell	Maps the rejected unit from string_unit_step to ILLEGAL_ARG with the original spelling
+rust/crates/sql/src/expression.rs	string_value	shell	Binds string operands in source order and uses string_unit_step and overlay_arguments_step for unit selection and length defaults
 rust/crates/sql/src/expression.rs	substring_value	shell	Requires the start position before binding the target, start and optional length
 rust/crates/sql/src/expression.rs	sum_inputs	shell	Folds include_scalar and scalar promotion over non-null legs before cast_shape
 rust/crates/sql/src/expression.rs	sum_type	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step

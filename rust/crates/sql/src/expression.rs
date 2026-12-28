@@ -24,7 +24,7 @@ use crate::subquery::{ExpressionAttachment, ExpressionInput, ExpressionScope, Su
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod call_step;
 pub(crate) use call_step::{ScalarName, Series};
-use call_step::{BindArgument, ScalarInputs, niladic_function, period_predicate, sql_rule};
+use call_step::{BindArgument, ScalarInputs, StringMeasure, niladic_function, period_predicate, sql_rule};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod expression_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -646,10 +646,8 @@ impl ExpressionBinder<'_, '_> {
             K::Position { needle, haystack, units } => {
                 let needle = self.expr_bound(needle, input, replacements)?;
                 let haystack = self.expr_bound(haystack, input, replacements)?;
-                let func = match units {
-                    Some(u) => position_unit_function(u)?,
-                    None => B::Position,
-                };
+                let unit = units.as_ref().map(|unit| unit.value.as_str());
+                let func = string_function(StringMeasure::Position(unit))?;
                 call(func, vec![needle, haystack])?
             }
             K::Substring { expr, from, length, .. } => self.substring_value(
@@ -659,11 +657,11 @@ impl ExpressionBinder<'_, '_> {
                 let target = self.expr_bound(expr, input, replacements)?;
                 let repl = self.expr_bound(placing, input, replacements)?;
                 let start = self.expr_bound(from, input, replacements)?;
-                let len = match length {
-                    Some(expr) => self.expr_bound(expr, input, replacements)?,
-                    None => call(B::DefaultOverlayLength, vec![repl.clone()])?,
-                };
-                call(B::SqlOverlay, vec![target, repl, start, len])?
+                let length = length.as_ref().map(|expr| self.expr_bound(expr, input, replacements)).transpose()?;
+                let args = call_step::overlay_arguments_step(target, repl, start, length, |replacement| {
+                    call(B::DefaultOverlayLength, vec![replacement.clone()])
+                })?;
+                call(B::SqlOverlay, args)?
             }
             K::Trim { side, chars, expr } => self.trim_value(*side, chars.as_deref(), expr, input, replacements)?,
             // The only non-scalar form admitted by bind_form is a row tuple.
@@ -718,7 +716,7 @@ impl ExpressionBinder<'_, '_> {
         )?;
         let scalar = match unit {
             LengthUnit::Default => scalar,
-            LengthUnit::Written(name) => ScalarName::Builtin(character_length_function(name)?),
+            LengthUnit::Written(name) => ScalarName::Builtin(string_function(StringMeasure::Length(&name.value))?),
             LengthUnit::InvalidTreatment => return Err(grammar_rejected("USING CHARACTERS/OCTETS with null treatment")),
         };
         self.finish_call(scalar, bound_args, input, demand)
@@ -1273,20 +1271,10 @@ fn reject_array_concat(left: &LogicalType, right: &LogicalType) -> Result<()> {
     Ok(())
 }
 
-fn character_length_function(unit: &ast::Ident) -> Result<B> {
-    match unit.value.as_str() {
-        "CHARACTERS" => Ok(B::Length),
-        "OCTETS" => Ok(B::OctetLength),
-        other => Err(rtdb_value::error::Anomaly::from_code(crate::errors::ILLEGAL_ARG, format!("No matching clause: {other}"))),
-    }
-}
-
-fn position_unit_function(unit: &ast::Ident) -> Result<B> {
-    match unit.value.as_str() {
-        "CHARACTERS" => Ok(B::Position),
-        "OCTETS" => Ok(B::OctetPosition),
-        other => Err(rtdb_value::error::Anomaly::from_code(crate::errors::ILLEGAL_ARG, format!("No matching clause: {other}"))),
-    }
+fn string_function(measure: StringMeasure<'_>) -> Result<B> {
+    call_step::string_unit_step(measure).map_err(|other| {
+        Anomaly::from_code(crate::errors::ILLEGAL_ARG, format!("No matching clause: {other}"))
+    })
 }
 
 impl ScalarName {

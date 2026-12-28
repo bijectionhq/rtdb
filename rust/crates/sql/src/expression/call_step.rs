@@ -194,6 +194,85 @@ pub(super) fn concat_step<T, E, F: FnOnce(Vec<T>) -> Result<T, E>>(
     if parts.len() == 1 { Ok(parts.remove(0)) } else { concat(parts) }
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum StringMeasure<'a> {
+    Length(&'a str),
+    Position(Option<&'a str>),
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match measure {
+        StringMeasure::Position(None) => Ok(B::Position),
+        StringMeasure::Position(Some(unit)) =>
+            if unit@ == "CHARACTERS"@ { Ok(B::Position) }
+            else if unit@ == "OCTETS"@ { Ok(B::OctetPosition) }
+            else { Err(unit) },
+        StringMeasure::Length(unit) =>
+            if unit@ == "CHARACTERS"@ { Ok(B::Length) }
+            else if unit@ == "OCTETS"@ { Ok(B::OctetLength) }
+            else { Err(unit) },
+    },
+))]
+pub(super) fn string_unit_step(measure: StringMeasure<'_>) -> Result<B, &str> {
+    let (unit, characters, octets) = match measure {
+        StringMeasure::Position(None) => return Ok(B::Position),
+        StringMeasure::Position(Some(unit)) => (unit, B::Position, B::OctetPosition),
+        StringMeasure::Length(unit) => (unit, B::Length, B::OctetLength),
+    };
+    if unit == "CHARACTERS" { Ok(characters) }
+    else if unit == "OCTETS" { Ok(octets) }
+    else { Err(unit) }
+}
+
+/// Only an omitted length uses the length of the replacement.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires length is None ==> call_requires(default_length, (&replacement,)),
+    ensures
+        match out {
+            Ok(args) => args@.len() == 4 && args@[0] == target && args@[1] == replacement
+                && args@[2] == start && match length {
+                    Some(n) => args@[3] == n,
+                    None => call_ensures(default_length, (&replacement,), Ok::<T, E>(args@[3])),
+                },
+            Err(error) => length is None && call_ensures(default_length, (&replacement,), Err::<T, E>(error)),
+        },
+))]
+pub(super) fn overlay_arguments_step<T, E, F: FnOnce(&T) -> Result<T, E>>(
+    target: T, replacement: T, start: T, length: Option<T>, default_length: F,
+) -> Result<Vec<T>, E> {
+    let count = match length {
+        Some(n) => n,
+        None => default_length(&replacement)?,
+    };
+    let mut args = Vec::with_capacity(4);
+    args.push(target);
+    args.push(replacement);
+    args.push(start);
+    args.push(count);
+    Ok(args)
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn string_units_preserve_the_operator_and_unknown_spelling() {
+    use StringMeasure::{Length, Position};
+    assert_eq!(string_unit_step(Position(None)), Ok(B::Position));
+    assert_eq!(string_unit_step(Position(Some("CHARACTERS"))), Ok(B::Position));
+    assert_eq!(string_unit_step(Position(Some("OCTETS"))), Ok(B::OctetPosition));
+    assert_eq!(string_unit_step(Length("CHARACTERS")), Ok(B::Length));
+    assert_eq!(string_unit_step(Length("OCTETS")), Ok(B::OctetLength));
+    assert_eq!(string_unit_step(Length("octets")), Err("octets"));
+    assert_eq!(string_unit_step(Position(Some("BITS"))), Err("BITS"));
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn overlay_defaults_only_the_last_operand_and_propagates_refusal() {
+    assert_eq!(overlay_arguments_step::<_, u8, _>(1, 2, 3, Some(0), |_| panic!()), Ok(vec![1, 2, 3, 0]));
+    assert_eq!(overlay_arguments_step::<_, u8, _>(1, 2, 3, None, |r| Ok(*r + 4)), Ok(vec![1, 2, 3, 6]));
+    assert_eq!(overlay_arguments_step(1, 2, 3, None, |_| Err(9)), Err(9));
+}
+
 /// MOD coerces exactly two operands in dividend, divisor order.
 /// Other arities reach the catalog unchanged.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

@@ -93125,12 +93125,14 @@
         "rtdb_sql::expression::call_step::default_space": "rust/crates/sql/src/expression/call_step.rs",
         "rtdb_sql::expression::call_step::mod_step": "rust/crates/sql/src/expression/call_step.rs",
         "rtdb_sql::expression::call_step::niladic_function": "rust/crates/sql/src/expression/call_step.rs",
+        "rtdb_sql::expression::call_step::overlay_arguments_step": "rust/crates/sql/src/expression/call_step.rs",
         "rtdb_sql::expression::call_step::percentile_named": "rust/crates/sql/src/expression/call_step.rs",
         "rtdb_sql::expression::call_step::period_predicate": "rust/crates/sql/src/expression/call_step.rs",
         "rtdb_sql::expression::call_step::range_arguments": "rust/crates/sql/src/expression/call_step.rs",
         "rtdb_sql::expression::call_step::scalar_inputs": "rust/crates/sql/src/expression/call_step.rs",
         "rtdb_sql::expression::call_step::series_step": "rust/crates/sql/src/expression/call_step.rs",
         "rtdb_sql::expression::call_step::sql_rule": "rust/crates/sql/src/expression/call_step.rs",
+        "rtdb_sql::expression::call_step::string_unit_step": "rust/crates/sql/src/expression/call_step.rs",
         "rtdb_sql::expression::call_step::temporal_syntax_step": "rust/crates/sql/src/expression/call_step.rs",
         "rtdb_sql::expression::call_step::truth_step": "rust/crates/sql/src/expression/call_step.rs",
         "rtdb_sql::expression::call_step::uri_component": "rust/crates/sql/src/expression/call_step.rs",
@@ -93866,6 +93868,12 @@
           "find": "    period_count >= 2\n}",
           "replace": "    period_count >= 1\n}"
         },
+        "sql_overlay_defaults_to_target_length": {
+          "function": "rtdb_sql::expression::call_step::overlay_arguments_step",
+          "file": "rust/crates/sql/src/expression/call_step.rs",
+          "find": "None => default_length(&replacement)?,",
+          "replace": "None => default_length(&target)?,"
+        },
         "sql_param_index_no_shift": {
           "function": "rtdb_sql::sql_step::parameter_one_based_to_zero_based",
           "file": "rust/crates/sql/src/sql_step.rs",
@@ -93901,6 +93909,12 @@
           "file": "rust/crates/sql/src/expression/lowering_step.rs",
           "find": "if keys.len() == 1 { Some(&keys[0]) } else { None }",
           "replace": "if keys.len() >= 1 { Some(&keys[0]) } else { None }"
+        },
+        "sql_position_counts_characters_for_octets": {
+          "function": "rtdb_sql::expression::call_step::string_unit_step",
+          "file": "rust/crates/sql/src/expression/call_step.rs",
+          "find": "(unit, B::Position, B::OctetPosition)",
+          "replace": "(unit, B::Position, B::Position)"
         },
         "sql_prepare_child_allows_eq_len": {
           "function": "rtdb_sql::sql_step::prepare_child_layer",
