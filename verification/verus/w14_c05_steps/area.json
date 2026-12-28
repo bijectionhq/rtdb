@@ -81,6 +81,7 @@
     "proof::unit_step::cursor_start": "rust/crates/unit-store/src/unit/unit_step.rs",
     "proof::unit_step::body_start": "rust/crates/unit-store/src/unit/unit_step.rs",
     "proof::unit_step::seal_capacity": "rust/crates/unit-store/src/unit/unit_step.rs",
+    "proof::logkeeper_logs_step::append_capacity_step": "rust/crates/cell-custody/src/logkeeper_logs/logkeeper_logs_step.rs",
     "proof::logkeeper_logs_step::claim_plan": "rust/crates/cell-custody/src/logkeeper_logs/logkeeper_logs_step.rs",
     "proof::logkeeper_logs_step::recovery_plan": "rust/crates/cell-custody/src/logkeeper_logs/logkeeper_logs_step.rs",
     "proof::logkeeper_logs_step::settling_pause": "rust/crates/cell-custody/src/logkeeper_logs/logkeeper_logs_step.rs",
@@ -88,6 +89,23 @@
     "proof::laws::a_cut_needs_one_opening_at_or_above_its_floor": "verification/verus/w14_c05_steps/laws.rs"
   },
   "controls": {
+    "append_capacity_foreign": {
+      "defect": "Spend local append capacity on a foreign pool.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-custody/src/logkeeper_logs/logkeeper_logs_step.rs",
+          "find": "    own && member\n}",
+          "replace": "    member\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-custody/src/logkeeper_logs/logkeeper_logs_step.rs",
+          "function": "append_capacity_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "recovery_birth_wrong_cut": {
       "defect": "The right certificate authorizes a replacement at a different source cut.",
       "mutate": [

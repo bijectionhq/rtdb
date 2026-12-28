@@ -482,7 +482,7 @@ impl PoolLogs for LogkeeperLogs {
             None => log,
         };
         // Only a local member spends this node's append capacity.
-        Ok(if own && matches!(&self.writes, KeeperWrites::Pool(_)) {
+        Ok(if step::append_capacity_step(own, matches!(&self.writes, KeeperWrites::Pool(_))) {
             log.with_append_capacity(Arc::clone(&self.append_capacity))
         } else {
             log

@@ -4325,17 +4325,19 @@ rust/crates/cell-custody/src/logkeeper_logs/commit_reads.rs	page	shell	checks th
 rust/crates/cell-custody/src/logkeeper_logs/commit_reads.rs	read_heads	shell	reads bounded concurrent heads and retains the previous membership on a failed read
 rust/crates/cell-custody/src/logkeeper_logs/commit_reads.rs	read_part	shell	lists one page and applies commit_reads_w49_step::advance after the head reads finish
 rust/crates/cell-custody/src/logkeeper_logs/commit_reads.rs	roster	shell	copies the known keepers and the completion flag under the lock
+rust/crates/cell-custody/src/logkeeper_logs/ended_nodes.rs	accepts_assignment	shell	resets the permanent refusal and its reporting state only when ended_nodes_step::remains_blocked releases it
 rust/crates/cell-custody/src/logkeeper_logs/ended_nodes.rs	carry_out	shell	carries out the one request that the proved plan makes; ended_nodes_step::answer words a yes or no
 rust/crates/cell-custody/src/logkeeper_logs/ended_nodes.rs	claimed	shell	names what came of the claims for the plan
 rust/crates/cell-custody/src/logkeeper_logs/ended_nodes.rs	end_served	shell	ends the served log and answers by ended_nodes_step::answer; logs what an operator gave up
 rust/crates/cell-custody/src/logkeeper_logs/ended_nodes.rs	forget	shell	deletes the row of the node
 rust/crates/cell-custody/src/logkeeper_logs/ended_nodes.rs	found	shell	names where a log stands for the plan
 rust/crates/cell-custody/src/logkeeper_logs/ended_nodes.rs	log_node	shell	parses the ID of a node and refuses one that is no UUID
+rust/crates/cell-custody/src/logkeeper_logs/ended_nodes.rs	note_outcome	shell	reports settlement and records the assignment on permanent refusal
 rust/crates/cell-custody/src/logkeeper_logs/ended_nodes.rs	pass	shell	lists the nodes with logs, forgets those that are gone and visits each other one
 rust/crates/cell-custody/src/logkeeper_logs/ended_nodes.rs	passes	shell	sleeps between two passes and logs a pass that failed
 rust/crates/cell-custody/src/logkeeper_logs/ended_nodes.rs	release	shell	reads the ended log, hands it to the ledger and answers by ended_nodes_step::answer
 rust/crates/cell-custody/src/logkeeper_logs/ended_nodes.rs	settle	shell	opens the ended logs once, drives the settlement plan with timed calls and delegates refusal precedence and the final reply to ended_nodes_step
-rust/crates/cell-custody/src/logkeeper_logs/ended_nodes.rs	settled	shell	retains a permanent refusal for this assignment and reports it immediately
+rust/crates/cell-custody/src/logkeeper_logs/ended_nodes.rs	settled	shell	reads the operator decision and settles only under an accepted assignment
 rust/crates/cell-custody/src/logkeeper_logs/ended_nodes.rs	stays	shell	ended_nodes_step::tells_operator decides; logs why the row stays
 rust/crates/cell-custody/src/logkeeper_logs/ended_nodes.rs	visit	shell	only a lease that was read as ended counts, then ended_nodes_step::has_lasted decides; keeps what is known of the node
 rust/crates/cell-custody/src/logkeeper_logs/ended_nodes.rs	works_on	shell	ended_nodes_step::turn_of and ended_nodes_step::is_named decide; asks the membership for the first node

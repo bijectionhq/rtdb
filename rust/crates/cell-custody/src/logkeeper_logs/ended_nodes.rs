@@ -58,6 +58,19 @@ struct Assignment {
     given_up: Option<bool>,
 }
 
+impl Ended {
+    fn accepts_assignment(&mut self, assignment: Assignment) -> bool {
+        let Some(blocked) = self.blocked else { return true; };
+        if ended_nodes_step::remains_blocked(blocked.turn, blocked.given_up, assignment.turn, assignment.given_up) {
+            return false;
+        }
+        self.blocked = None;
+        self.stuck = None;
+        self.told = false;
+        true
+    }
+}
+
 /// Active Object: this node's part in settling the logs of ended ones.
 pub struct EndedNodes {
     pub logs: Arc<LogkeeperLogs>,
@@ -134,20 +147,18 @@ impl EndedNodes {
     /// Whether the logs of `node` are settled and gone. If not, it notes since when the work gets nowhere.
     async fn settled(&self, node: &NodeId, ended: &mut Ended, turn: i64) -> bool {
         let decision = self.records.node_logs_given_up(&self.cell, &self.pool, node).await;
-        let assignment = Assignment { turn, given_up: decision.as_ref().ok().copied() };
-        if let Some(blocked) = ended.blocked {
-            // An unread decision is no permission to retry a refused act.
-            if ended_nodes_step::remains_blocked(blocked.turn, blocked.given_up, turn, assignment.given_up) {
-                return false;
-            }
-            ended.blocked = None;
-            ended.stuck = None;
-            ended.told = false;
-        }
+        let assignment = Assignment { turn, given_up: ended_nodes_step::assignment_step(&decision) };
+        if !ended.accepts_assignment(assignment) { return false; }
         let result = match decision {
             Ok(given_up) => self.settle(node, ended, given_up).await,
             Err(error) => Err(error),
         };
+        self.note_outcome(node, ended, assignment, result)
+    }
+
+    fn note_outcome(
+        &self, node: &NodeId, ended: &mut Ended, assignment: Assignment, result: Result<std::result::Result<(), Stays>>,
+    ) -> bool {
         match result {
             Ok(Ok(())) => {
                 tracing::info!(pool = %self.pool, node = %node.as_str(), "The served log of an ended node is settled and gone");
@@ -161,7 +172,7 @@ impl EndedNodes {
                 ended.logs = None;
                 tracing::error!(
                     target: "rtdb::incident", cell = %self.cell, pool = %self.pool, node = %node.as_str(),
-                    code = error.code.name, turn, given_up = ?assignment.given_up,
+                    code = error.code.name, turn = assignment.turn, given_up = ?assignment.given_up,
                     "Permanent refusal settling ended node logs. Inspect the retained row before reassignment"
                 );
             }

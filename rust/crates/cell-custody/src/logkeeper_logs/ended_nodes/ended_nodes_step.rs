@@ -82,6 +82,17 @@ pub(super) fn settled<S, E>(end: Result<(), S>, failure: Option<E>) -> Result<Re
     }
 }
 
+/// A failed read supplies no operator decision, even when the previous choice was false.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match *decision { Ok(value) => Some(value), Err(_) => None },
+))]
+pub(super) fn assignment_step<E>(decision: &Result<bool, E>) -> Option<bool> {
+    match decision {
+        Ok(value) => Some(*value),
+        Err(_) => None,
+    }
+}
+
 /// Only a new turn or a known change of decision releases a permanent refusal.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (held == turn && (decision is None || prior == decision)),

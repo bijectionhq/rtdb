@@ -140334,6 +140334,7 @@
         "rtdb_cell_custody::logkeeper_logs::commit_reads::commit_reads_step::next_flight": "rust/crates/cell-custody/src/logkeeper_logs/commit_reads_step.rs",
         "rtdb_cell_custody::logkeeper_logs::commit_reads::commit_reads_step::still_ends": "rust/crates/cell-custody/src/logkeeper_logs/commit_reads_step.rs",
         "rtdb_cell_custody::logkeeper_logs::commit_reads::commit_reads_w49_step::advance": "rust/crates/cell-custody/src/logkeeper_logs/commit_reads/commit_reads_w49_step.rs",
+        "rtdb_cell_custody::logkeeper_logs::ended_nodes::ended_nodes_step::assignment_step": "rust/crates/cell-custody/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
         "rtdb_cell_custody::logkeeper_logs::ended_nodes::ended_nodes_step::answer": "rust/crates/cell-custody/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
         "rtdb_cell_custody::logkeeper_logs::ended_nodes::ended_nodes_step::has_lasted": "rust/crates/cell-custody/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
         "rtdb_cell_custody::logkeeper_logs::ended_nodes::ended_nodes_step::is_named": "rust/crates/cell-custody/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
@@ -140350,6 +140351,7 @@
         "rtdb_cell_custody::logkeeper_logs::leaving::leaving_step::standing": "rust/crates/cell-custody/src/logkeeper_logs/leaving_step.rs",
         "rtdb_cell_custody::logkeeper_logs::leaving::leaving_step::told_millis": "rust/crates/cell-custody/src/logkeeper_logs/leaving_step.rs",
         "rtdb_cell_custody::logkeeper_logs::leaving::leaving_step::tries_again": "rust/crates/cell-custody/src/logkeeper_logs/leaving_step.rs",
+        "rtdb_cell_custody::logkeeper_logs::logkeeper_logs_step::append_capacity_step": "rust/crates/cell-custody/src/logkeeper_logs/logkeeper_logs_step.rs",
         "rtdb_cell_custody::logkeeper_logs::logkeeper_logs_step::claim_plan": "rust/crates/cell-custody/src/logkeeper_logs/logkeeper_logs_step.rs",
         "rtdb_cell_custody::logkeeper_logs::logkeeper_logs_step::recovery_plan": "rust/crates/cell-custody/src/logkeeper_logs/logkeeper_logs_step.rs",
         "rtdb_cell_custody::logkeeper_logs::logkeeper_logs_step::settling_pause": "rust/crates/cell-custody/src/logkeeper_logs/logkeeper_logs_step.rs",
@@ -140393,6 +140395,20 @@
         "rtdb_cell_custody::second_key_bucket::second_key_bucket_step::timeout_observation": "rust/crates/cell-custody/src/second_key_bucket_step.rs"
       },
       "controls": {
+        "unread_assignment": {
+          "function": "rtdb_cell_custody::logkeeper_logs::ended_nodes::ended_nodes_step::assignment_step",
+          "file": "rust/crates/cell-custody/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
+          "find": "        Ok(value) => Some(*value),\n        Err(_) => None,",
+          "replace": "        Ok(value) => Some(*value),\n        Err(_) => Some(false),",
+          "defect": "Treat an unread decision as an explicit refusal to give up."
+        },
+        "append_capacity_foreign": {
+          "function": "rtdb_cell_custody::logkeeper_logs::logkeeper_logs_step::append_capacity_step",
+          "file": "rust/crates/cell-custody/src/logkeeper_logs/logkeeper_logs_step.rs",
+          "find": "    own && member\n}",
+          "replace": "    member\n}",
+          "defect": "Spend local append capacity on a foreign pool."
+        },
         "cell_ended_nodes_step_remains_blocked": {
           "function": "rtdb_cell_custody::logkeeper_logs::ended_nodes::ended_nodes_step::remains_blocked",
           "file": "rust/crates/cell-custody/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",

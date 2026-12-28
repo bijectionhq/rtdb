@@ -24,6 +24,14 @@ pub(crate) enum RecoveryPlan {
     Refused,
 }
 
+/// Append capacity belongs only to a member writing its own pool.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (own && member),
+))]
+pub(crate) fn append_capacity_step(own: bool, member: bool) -> bool {
+    own && member
+}
+
 /// A pool member keeps its own claims, and any other process asks its pool.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Own <==> member && !asks_pool,
