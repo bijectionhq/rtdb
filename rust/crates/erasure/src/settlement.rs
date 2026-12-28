@@ -220,12 +220,12 @@ impl<'a> ErasureRecords<'a> {
                 "Staging or unretired payload keys still hold the erase's purge receipt")),
         };
         let settled = Settled { routers, kept_totals, purge, settlement, family_mask_digest, parts };
-        let evidence = self.purge_evidence(erased, entry, backups(erased.system_time), settled);
+        let evidence = self.purge_evidence(erased, backups(erased.system_time), settled);
         self.answered(erased, entry, target, evidence, parts).await
     }
 
     /// The evidence of what this store settled for the erase at `erased`.
-    fn purge_evidence(&self, erased: TimedCut, entry: &Entry, backups: u64, settled: Settled) -> PurgeEvidence {
+    fn purge_evidence(&self, erased: TimedCut, backups: u64, settled: Settled) -> PurgeEvidence {
         let Settled { routers, kept_totals, purge, settlement, family_mask_digest, .. } = settled;
         let issuer = DatabaseId::from_uuid(self.issuer);
         let databases = std::iter::once(issuer).chain(purge.logs.keys().copied()

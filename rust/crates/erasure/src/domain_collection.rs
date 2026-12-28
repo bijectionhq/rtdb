@@ -9,7 +9,7 @@ use rtdb_fold_persisted::{catalog::roots::{FollowedSuccessors, SuccessorSource},
 use rtdb_log::{DurableRoot, RtdbLog};
 use rtdb_writer_retention::standing::Standings;
 use rtdb_observe::IncidentSink;
-use rtdb_store::register::Db;
+use rtdb_store::register::Cell;
 use rtdb_keys::KeyService;
 use rtdb_domain::storage_domain::StorageDomain;
 use rtdb_unit_store::birth_records::StorageKeys;
@@ -30,6 +30,8 @@ pub trait TerminalRetentionReader: Send + Sync {
 
 /// What a domain's collection is built from: each field is the assembly's.
 pub struct CollectionParts {
+    /// The cell that runs the domain's passes. A rewrite that an erase owes names it.
+    pub cell: Cell,
     pub domain: StorageDomain,
     /// The domain's units as stored, the same the domain's opener reads.
     pub units: UnitStore,
@@ -52,6 +54,7 @@ pub struct CollectionParts {
 /// domain's writers ask through [`DomainReclaim`].
 pub struct DomainCollection {
     reach: ByReachability,
+    cell: Cell,
     domain: StorageDomain,
     units: UnitStore,
     store: Arc<UnitStore>,
@@ -70,12 +73,12 @@ pub struct DomainCollection {
 
 impl DomainCollection {
     pub fn new(reach: ByReachability, parts: CollectionParts) -> Result<Self> {
-        let CollectionParts { domain, units, keys, options, registers, incidents, terminals, objects, standings } = parts;
+        let CollectionParts { cell, domain, units, keys, options, registers, incidents, terminals, objects, standings } = parts;
         let store: Arc<UnitStore> = Arc::new(units.clone());
         let families = rtdb_unit_store::birth_records::StorageKeys::new(Arc::clone(&store), Arc::clone(units.keys().lineages()?));
         let pending_retirements = Arc::new(crate::PendingRetirements::new(Arc::clone(&options.wall)));
         Ok(Self {
-            reach, domain, units, store, keys, options, families, registers, incidents, terminals, objects, standings, retirement_windows: None,
+            reach, cell, domain, units, store, keys, options, families, registers, incidents, terminals, objects, standings, retirement_windows: None,
             pending_retirements,
         })
     }
@@ -128,7 +131,7 @@ impl DomainCollection {
         let collector = crate::Collector::over(&self.erasure_for(floor), time.clone());
         match floor.due_reporter() {
             Some(reporter) => collector.with_follow_ups(Arc::new(FollowUpDues {
-                reporter: Arc::clone(reporter), cell: time.cell().as_str().to_owned(),
+                reporter: Arc::clone(reporter), cell: self.cell.as_str().to_owned(),
             })),
             None => collector,
         }

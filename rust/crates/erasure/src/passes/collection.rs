@@ -1714,7 +1714,7 @@ fn registered_image<'a>(
     let identity = history_floor::root_identity(root);
     // Both callers opened this exact root through RootObject::stored,
     // which checked its bytes against the carried checkpoint's digest.
-    let entry = register.published_image(identity, &image.basis.own_checkpoint()?.opaque_root_digest)?;
+    let entry = register.published_image(identity, &image.basis.own()?.digest)?;
     if pass_step::reject_image(entry.object().is_some(), root.through.0, identity.0) { return None; }
     Some(entry)
 }

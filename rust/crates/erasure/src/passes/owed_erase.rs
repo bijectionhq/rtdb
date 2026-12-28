@@ -279,7 +279,6 @@ fn end_of(ended: EndedDatabase) -> u64 {
 struct Unpublished<'a> {
     marks: &'a MaskingMarks,
     ended: EndedDatabase,
-    order: &'a DropOrder<'a>,
     erased_through: Option<u64>,
     lost_mark: bool,
     /// The newest stored root.
@@ -326,13 +325,13 @@ impl Collector {
         let refused = publication_refused(&self.time, ended, order, lost_mark).await;
         facts.published = refused.is_none();
         if let OwedVerdict::Close(admission) = owed_verdict(database, &facts) { return Ok(admission); }
-        let owed = Unpublished { marks, ended, order, erased_through, lost_mark, rooted, refusal: refused.unwrap_or_default() };
+        let owed = Unpublished { marks, ended, erased_through, lost_mark, rooted, refusal: refused.unwrap_or_default() };
         self.judge_unpublished(owed, facts).await
     }
 
     /// Judges the close where the owed erase was not published, by what still opens of the log above the newest root.
     async fn judge_unpublished(&self, owed: Unpublished<'_>, mut facts: OwedFacts) -> Result<MarkCloseAdmission> {
-        let Unpublished { marks, ended, order, erased_through, lost_mark, rooted, refusal } = owed;
+        let Unpublished { marks, ended, erased_through, lost_mark, rooted, refusal } = owed;
         let (store, database, end) = (self.storage.store().as_ref(), ended.database(), end_of(ended));
         let above_root = [(rooted + 1, end)];
         let history = match uncertified::account(self.time.as_ref(), ended, end, &above_root, Asked::Every, erased_through).await? {

@@ -18,12 +18,11 @@ use rtdb_log::{DurableRoot, RtdbLog};
 use rtdb_writer_retention::standing::Standings;
 use rtdb_observe::IncidentSink;
 use rtdb_reclaim_ledger::collection::CollectionRecords;
-use rtdb_store::register::Db;
 use rtdb_keys::KeyService;
 use rtdb_domain::storage_domain::StorageDomain;
 use rtdb_unit_store::{cache::BufferPool, lineage, retirement::ObjectRetirement, unit_store::UnitStore};
 use rtdb_unit_store::birth_records::StorageKeys;
-use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_domain::lapse::WitnessedLower};
+use {rtdb_value::{error::Result, timestamp::Timestamp}, rtdb_domain::lapse::WitnessedLower};
 use uuid::Uuid;
 
 use crate::pending_retirements::PendingRetirements;

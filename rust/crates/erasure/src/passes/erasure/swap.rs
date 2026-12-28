@@ -338,6 +338,14 @@ impl ClosedSwap {
     }
 }
 
+/// The longest true time for which a process can still hold a key that was retired: its lease and the last sleep of the timer
+/// that clears it, on the slowest boot clock that a host may have.
+fn key_lease_wait() -> std::time::Duration {
+    use rtdb_domain::lapse::{HOST_SLOWEST_RATE_PPM, rate_inflated};
+    use rtdb_keys::keyrings::{KEY_WATCH, L_KEY};
+    rate_inflated(L_KEY.saturating_add(KEY_WATCH), HOST_SLOWEST_RATE_PPM)
+}
+
 impl SwapFloor {
     fn advance(&mut self, closed: ClosedSwap, retries: usize) -> Result<()> {
         if self.raise(closed.closed_through, retries) { Ok(()) } else { Err(closed.refusal()) }
@@ -1267,8 +1275,8 @@ impl<'a> EraseSwap<'a> {
         let sample = witnessed.ok();
         let witness = sample.map(|now| Witness { lower: now.lower(), upper: now.upper() });
         let verdict = match sample {
-            Some(now) => {
-                let wait = u64::try_from(now.key_lease_wait().as_micros()).unwrap_or(u64::MAX);
+            Some(_) => {
+                let wait = u64::try_from(key_lease_wait().as_micros()).unwrap_or(u64::MAX);
                 judge_deadline(erase_by.before_at_the_earliest(wait), witness)
             }
             None => DeadlineVerdict::Unjudged,
