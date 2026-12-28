@@ -45,7 +45,6 @@ lean_lib RTDB.Recovery where
     .one `RTDB.Recovery.CheckpointReadback,
     .one `RTDB.Recovery.Controls,
     .one `RTDB.Recovery.Cover,
-    .one `RTDB.Recovery.Derivation,
     .one `RTDB.Recovery.ForkLineage,
     .one `RTDB.Recovery.Framing,
     .one `RTDB.Recovery.Image,

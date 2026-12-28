@@ -11,7 +11,6 @@ import RTDB.System.Assumptions.RetryScope
 import RTDB.System.CallReceipts
 import RTDB.System.CommitStep
 import RTDB.System.Compose
-import RTDB.System.Compose.Installation
 import RTDB.System.Controls
 import RTDB.System.Discharge.Trace
 import RTDB.System.DroppedRecord
@@ -36,6 +35,7 @@ import RTDB.System.CommittedRead
 import RTDB.System.WholeRead
 import RTDB.System.KeptImage
 import RTDB.System.KeptOutcome
+import RTDB.System.ObservationProofs
 import RTDB.System.OneDecision
 import RTDB.System.OneRun
 import RTDB.System.DurableWrites

@@ -12203,3 +12203,15 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   - [ ] Run `dev/check-static.sh`, `dev/lint-vocabulary.sh`, and the affected crate, Verus, Lean, Link and TLA+ checks scheduled by `python3 verification/verify_queue.py --since bfc7211661d88dee450083df20f5c49b40b16009 --emit-commands`.
     Check replay and failover across encoded key boundaries, partition routing, projection of underscore-prefixed fields, rejection of retired grant bit 5 and wire number 6, and the all-owner guard proofs.
     No build, test, lint, generation or proof was run during implementation.
+
+- **refactor(verification): isolate the public database contract and retire application models (unverified)**
+  Wave 30 cut #86 received source, grep and diff review only.
+  In `verification/rtdb` run `lake build RTDB.Contract RTDB.System.ObservationProofs RTDB.System.Compose.ControlReplay RTDB.System.Compose.Reacquisition RTDB.System.Compose.RestartDepth RTDB`, `python3 audit_axioms.py --selftest`, `python3 audit_axioms.py --module RTDB.Contract.Observations --module RTDB.Contract --module RTDB.System.ObservationProofs --module RTDB.System.Compose.ControlReplay --module RTDB.System.Compose.Reacquisition --module RTDB.System.Compose.RestartDepth`, `python3 check_inventory.py` and `python3 proof_index.py --check`.
+  Reconcile the two removed and two added Lean area IDs in the out-of-scope `contracts/verification.json` before `python3 dev/lint-verification-contract.py`.
+  Retarget the restart proof references in `spec/rtdb.allium` and check the specification in its owning pass.
+  Run `dev/lint-vocabulary.sh` and `dev/check-static.sh` from the root and refresh proof indexes with `python3 verification/rtdb/proof_index.py --write` if needed.
+  No runtime, wire or generated binding changed.
+  Establish that the same production run meets the public premises, including pre-decision answers, masked change batches across restore, durable retry evidence, linked forks and recovery after erasure.
+  Exercise empty pages, overlapping restores, expired cursors, changed range answers and interrupted recovery on the pinned build.
+  At Bijection revision `9ae394314a3fec16f80a219e8735698b7dfd84e1` the 304 private imports span 162 of the 167 files importing RTDB.
+  Port the downstream proofs and retired public model uses before building the downstream Lean package against this cut.

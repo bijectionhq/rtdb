@@ -420,10 +420,10 @@ theorem boot {s : State (backend W X H d0 db recovery)} {n b cut : Nat}
         (observed s.log db) :=
     journal_self_eq s.log db recovery
   obtain ⟨next1, next2, next3, next4⟩ := (ControlReplay.served_boot_iff
-    (s1 := Installation.afterRestart s n b)
-    (s2 := Installation.atCursor s n b db cut)
-    (s3 := Installation.atCursor s n b db s.log.head)
-    (t := Installation.afterBoot s n b db s.log.head) stopped J).mpr
+    (s1 := ControlReplay.afterRestart s n b)
+    (s2 := ControlReplay.atCursor s n b db cut)
+    (s3 := ControlReplay.atCursor s n b db s.log.head)
+    (t := ControlReplay.afterBoot s n b db s.log.head) stopped J).mpr
       ⟨cert, floor, within, rfl, rfl, rfl, rfl⟩
   exact ⟨_, _, _, _, next1, next2, next3, next4, rfl, rfl, rfl, rfl,
     update (fun _ => Database.freshReplica) db (follower s.log.head), update_at _ _ _, update_at _ _ _⟩

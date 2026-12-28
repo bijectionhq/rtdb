@@ -223,7 +223,7 @@ theorem restart_samples {s : State B} {n i : Nat} (was : s.nodes n = .stopped i)
     accepts s (.restart n :: .replica db n .head ::
       List.replicate k (.log (.answer (c.request db seen)))) ↔
     k ≤ (s.pending ++ [(first n i).request db 0]).count (c.request db seen) := by
-  let r := Installation.afterRestart s n i
+  let r := ControlReplay.afterRestart s n i
   have running : r.nodes n = .running (i+1) fresh := update_at ..
   let u := r.applyCommand db ⟨n,i+1⟩ fresh .head
   have ask : Next r (.replica db n .head) u :=
@@ -231,9 +231,9 @@ theorem restart_samples {s : State B} {n i : Nat} (was : s.nodes n = .stopped i)
   have read := samples u c seen k
   constructor
   · rintro ⟨t,restart,v,step,rest⟩
-    have same : t = r := (Installation.restart_iff was).mp restart
+    have same : t = r := (ControlReplay.restart_iff was).mp restart
     subst t
-    have result : v = u := ((Installation.command_iff running).mp step).2.2
+    have result : v = u := ((ControlReplay.command_iff running).mp step).2.2
     subst v
     exact read.mp rest
   · intro enough

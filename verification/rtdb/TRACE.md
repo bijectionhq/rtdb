@@ -2471,12 +2471,17 @@ The table says what is registered. A run record says what passed.
 ## The contract for proofs outside this repository
 
 [`RTDB.Contract`](RTDB/Contract.lean) is the one module that a proof outside this repository should import and name.
-Its statements cover the birth and the end of a database, a read at a cut, the decision of a submit, a pinned history, a hold and an erase, a retired scope, a takeover, the pages of a feed, the times of commits and of a witness, and what a signed statement is worth.
-They rest on theorems of `Cell.FixedAudience`, `Read.Answer`, `Read.ReadNode`, `Read.Changes`, `Read.FeedPage`, `Core.DecidedOnce`, `Core.History.Time`, `Reclaim.HoldAdmission`, `Erase.ClosedUnits`, `Erase.HeldCopy`, `Erase.Physical`, `Erase.Receipts`, `Recovery.Image`, `System.CommittedRead`, `System.ErasedStays`, `System.RecordEffect` and `System.SuccessorCut`, and name neither the composed system nor Logkeeper.
-`audit_axioms.py` refuses in its code a name of the log service, of its storage or of the internal system model, and a `sorry` or an `axiom`, and reads the source alone for that.
-Lean's imports are transitive, so this boundary is a rule and not one that Lean enforces.
-They are laws of models: the tables below say what ties each model to production.
-The module says in its header which promises it does not state.
+It imports only [the public observations](RTDB/Contract/Observations.lean), which have no imports.
+The contract uses one logical history for transaction decisions, read cuts, change pages, restore markers, acknowledgements and recovery.
+A linked fork shares family erasure decisions, while a declared loss ends the old identity.
+The client supplies the query and transaction semantics in `Schema`.
+The obligations on a run are hypotheses in `Laws`.
+They include agreement on the transaction's questions at its basis and predecessor, exact change batches under the current mask, and recovery of the visible state at the named cut.
+Theorems derive stable acknowledged records, retry uniqueness, disjoint successive pages and the exclusion of erased rows from recovered and forked views.
+[ObservationProofs](RTDB/System/ObservationProofs.lean) projects the public reader, retry decisions, retained history and time line from storage models.
+It also keeps the proofs about birth, holds, retired scopes, failover, cursors and attestation internal.
+These projections do not establish that one production run satisfies all the obligations together.
+`audit_axioms.py` checks the root contract's names and proof dependencies.
 
 ## System guarantees
 
@@ -3842,12 +3847,10 @@ An opened root's record is the one its log frame or its digest-bound object hold
 An import publishes the seed itself at position 0.
 The bit-level hash function, the correspondence between the mathematical option map and the Verus byte projection, the log's batch authentication, the caller's header projection and propagation through the asynchronous writer remain separate obligations.
 The caller bindings live in `root-chain` and `multi-replay`.
-The [installation law](RTDB/System/Compose/Installation.lean) gives an exact state after each ordinary restart, checkpoint, replay and head inquiry for any backend.
+The [restart law](RTDB/System/Compose/ControlReplay.lean) gives an exact state after each ordinary restart, checkpoint, replay and head inquiry for any backend.
 When the backend action determines its request list, [deployment](RTDB/System/Compose/Deployment.lean) also fixes all process state after any common legal action prefix.
 `Next.process`, `Run.process_prefix` and `Run.process` compare node sessions, pending requests and the proposal counter without assuming that log contents or object storage agree.
-`boot_iff` preserves prior requests and appends one request from the new session.
-`load_afterRestart` and `resume_atCursor` identify the same intermediate states for an offered opening and decoded page.
-`current_afterBoot` still requires the journal head, even when replay to an earlier cut succeeds.
+`ControlReplay.boot_iff` preserves prior requests and appends one request from the new session.
 `ControlReplay.served_boot_iff` supplies the replay and head checks on the elected keeper, which yields `Reacquisition.boot`.
 `Reacquisition.sample_iff` consumes exactly the pending head inquiry. `ControlReplay.head_equivalence` separates every observable sample, including silence, at a fixed keeper epoch and head.
 `RestartDepth.complete` fixes the served log, store and proposal counter at two stopped deployments with only outstanding head requests.

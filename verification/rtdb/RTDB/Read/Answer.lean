@@ -22,7 +22,7 @@ physical path gives exactly that answer:
 A transaction reads its own writes as one more file above the others, so each path answers it too. `owed_over_own_writes`
 says what that answer is: what the transaction wrote, and the committed rows that it did not touch.
 
-So a read is `Owed` for the table at its valid time and cut, whichever path RTDB takes. `RTDB.Contract.Read.Owed` states
+So a read is `Owed` for the table at its valid time and cut, whichever path RTDB takes. `RTDB.System.ObservationProofs.Read.Owed` states
 that answer for a caller, over the rows alone.
 -/
 
