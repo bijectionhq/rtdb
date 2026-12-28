@@ -88,6 +88,27 @@ theorem a_free_replacement_name_is_absent_from_both_lists (behind hasCut : Bool)
     ¬ censusMember behind hasCut ↔ behind = false ∧ hasCut = false := by
   cases behind <;> cases hasCut <;> simp [censusMember]
 
+/-- A missed database has a census time exactly when it retained a cut. -/
+def retentionMatches (kept : Option Int) (held : Bool) : Prop :=
+  kept.isSome = held
+
+/-- Only a cut certified by this pass takes the current census time. -/
+def censusTime (behind : Option (Option Int)) (held : Bool) (census : Int) : Option Int :=
+  behind.getD (if held then some census else none)
+
+theorem a_valid_manifest_dates_exactly_its_cuts (behind : Option (Option Int)) (held : Bool) (census : Int)
+    (valid : ∀ kept, behind = some kept → retentionMatches kept held) :
+    (censusTime behind held census).isSome = held := by
+  cases behind with
+  | none => cases held <;> rfl
+  | some kept => exact valid kept rfl
+
+theorem a_missed_database_keeps_its_original_time (kept : Option Int) (held : Bool) (census : Int) :
+    censusTime (some kept) held census = kept := rfl
+
+#print axioms a_valid_manifest_dates_exactly_its_cuts
+#print axioms a_missed_database_keeps_its_original_time
+
 /-- The source and its settled fence bind the grant independently of its expiry. -/
 def settledGrant (source sameFence successor : Bool) : Prop :=
   source = true ∧ sameFence = true ∧ successor = true

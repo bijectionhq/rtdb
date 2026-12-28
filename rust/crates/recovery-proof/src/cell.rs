@@ -144,7 +144,9 @@ impl CellManifest {
 
     fn check_coordinates(&self) -> Result<()> {
         let ordered = self.databases.is_sorted_by(|a, b| a.bucket.database < b.bucket.database);
-        let kept = self.behind.iter().all(|(database, kept)| kept.is_some() == self.cut_of(*database).is_some());
+        let kept = self.behind.iter().all(|(database, time)| {
+            step::retention_matches(time.map(|at| at.0), self.cut_of(*database).is_some())
+        });
         if !step::manifest_admitted(
             !self.cell.is_empty(), !self.source_region.is_empty(), !self.partner_region.is_empty(),
             self.source_region == self.partner_region, ordered, kept,

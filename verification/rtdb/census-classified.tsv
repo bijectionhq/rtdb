@@ -28668,12 +28668,12 @@ rust/crates/recovery-proof/src/cell.rs	admit	shell	writer_serves decides, from t
 rust/crates/recovery-proof/src/cell.rs	admits_database	shell	gathers what is known of the cut; image_admitted decides
 rust/crates/recovery-proof/src/cell.rs	asked	shell	one search of the ordered census
 rust/crates/recovery-proof/src/cell.rs	buckets_by_database	shell	groups the live buckets by their database
-rust/crates/recovery-proof/src/cell.rs	census_of	shell	census_time decides, from what the point holds of the database
+rust/crates/recovery-proof/src/cell.rs	census_of	shell	Passes the missed entry, cut presence and current census to census_time for the requested database.
 rust/crates/recovery-proof/src/cell.rs	certified_cuts	shell	certifies decides on each cut; a second one of the same database is refused
 rust/crates/recovery-proof/src/cell.rs	certified_here	shell	gives the cuts that no earlier pass left behind
 rust/crates/recovery-proof/src/cell.rs	certifies	shell	cut_certified decides, from admits_database and the point before
 rust/crates/recovery-proof/src/cell.rs	check	shell	Checks literal prefix depth and unique scopes for a manifest and uses manifest_admitted, loss_declared and birth_bound for the corresponding coordinate checks.
-rust/crates/recovery-proof/src/cell.rs	check_coordinates	shell	Scans the database order and retained cuts and passes both results and the regional names to manifest_admitted.
+rust/crates/recovery-proof/src/cell.rs	check_coordinates	shell	Checks each missed database with retention_matches and passes the result, strict database order and regional names to manifest_admitted.
 rust/crates/recovery-proof/src/cell.rs	check_live	shell	check_live_bucket, cut_settled and cut_retained decide; each refusal keeps its own answer
 rust/crates/recovery-proof/src/cell.rs	checked_scope	shell	gathers where the prefixes and regions stand; place_admitted decides
 rust/crates/recovery-proof/src/cell.rs	cut_of	shell	one search of the ordered cuts

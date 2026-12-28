@@ -40,11 +40,21 @@ theorem link_census_member_spec (behind hasCut : Bool) :
     census_member_spec behind hasCut ↔ censusMember behind hasCut := by
   simp [census_member_spec, censusMember, or_comm]
 
+theorem link_retention_matches_spec (kept : Option Int) (held : Bool) :
+    retention_matches_spec kept held ↔ retentionMatches kept held := by
+  cases kept <;> cases held <;> simp [retention_matches_spec, retentionMatches]
+
+theorem link_census_time_spec (behind : Option (Option Int)) (held : Bool) (census : Int) :
+    census_time_spec behind held census = censusTime behind held census := by
+  cases behind <;> cases held <;> simp [census_time_spec, censusTime]
+
 theorem link_settled_grant_spec (source sameFence successor : Bool) :
     settled_grant_spec source sameFence successor ↔ settledGrant source sameFence successor := by
   simp [settled_grant_spec, settledGrant, and_assoc]
 
 #print axioms link_census_member_spec
+#print axioms link_retention_matches_spec
+#print axioms link_census_time_spec
 #print axioms link_settled_grant_spec
 
 theorem link_observed_point_spec {D : Type} [Nonempty D] (database : D) (version : Nat) (openErase : Option Nat) :

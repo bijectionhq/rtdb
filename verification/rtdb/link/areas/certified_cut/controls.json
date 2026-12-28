@@ -28,6 +28,20 @@
     "theorem": "link_census_member_spec"
   },
   {
+    "name": "a_missed_database_can_have_a_time_without_a_cut",
+    "file": "rust/crates/recovery-proof/src/cell/cell_step.rs",
+    "find": "Some(_time) => held,",
+    "replace": "Some(_time) => true,",
+    "theorem": "link_retention_matches_spec"
+  },
+  {
+    "name": "a_missed_database_takes_the_new_census_time",
+    "file": "rust/crates/recovery-proof/src/cell/cell_step.rs",
+    "find": "Some(earlier) => earlier,",
+    "replace": "Some(earlier) => Some(census),",
+    "theorem": "link_census_time_spec"
+  },
+  {
     "name": "the_right_generation_admits_another_fence",
     "file": "rust/crates/recovery-proof/src/cell/cell_step.rs",
     "find": "source && same_fence && successor",

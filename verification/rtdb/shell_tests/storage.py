@@ -108,6 +108,18 @@ class StorageShellTests(ShellCase):
         ):
             self.check_rejected_replacements("recovery-certificate", law, original, (mutant,))
 
+    def test_retained_census_time_and_cut(self):
+        check = "every missed census time is checked against the cut of the same database"
+        lookup = "the census lookup uses the requested database for both the missed entry and the cut"
+        for law, original, mutant in (
+            (check, "time.map(|at| at.0)", "None"),
+            (check, "self.cut_of(*database).is_some()", "true"),
+            (check, "ordered, kept,", "ordered, true,"),
+            (lookup, "self.behind.get(&database).map", "self.behind.get(&Uuid::nil()).map"),
+            (lookup, "behind, self.cut_of(database).is_some(), self.census.0", "behind, true, self.census.0"),
+        ):
+            self.check_rejected_replacements("recovery-certificate", law, original, (mutant,))
+
     def test_settled_cut_floor(self):
         for law, original, mutant in (
             ("live cut bounds use the certified times and the independent version floor",

@@ -66,6 +66,7 @@
     "proof::cell_step::pass_empty": "rust/crates/recovery-proof/src/cell/cell_step.rs",
     "proof::cell_step::census_member": "rust/crates/recovery-proof/src/cell/cell_step.rs",
     "proof::cell_step::census_time": "rust/crates/recovery-proof/src/cell/cell_step.rs",
+    "proof::cell_step::retention_matches": "rust/crates/recovery-proof/src/cell/cell_step.rs",
     "proof::cell_step::loss_declared": "rust/crates/recovery-proof/src/cell/cell_step.rs",
     "proof::cell_step::settled_grant": "rust/crates/recovery-proof/src/cell/cell_step.rs",
     "proof::cell_step::writer_serves": "rust/crates/recovery-proof/src/cell/cell_step.rs",
@@ -121,6 +122,40 @@
         {
           "file": "rust/crates/recovery-proof/src/cell/cell_step.rs",
           "function": "census_member",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "recovery_retained_cut_without_time": {
+      "defect": "A missed database retains a cut without its original census time.",
+      "mutate": [
+        {
+          "file": "rust/crates/recovery-proof/src/cell/cell_step.rs",
+          "find": "    kept.is_some() == held\n",
+          "replace": "    kept.is_none() || held\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/recovery-proof/src/cell/cell_step.rs",
+          "function": "retention_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "recovery_retained_time_replaced": {
+      "defect": "The current pass dates a cut that it did not certify.",
+      "mutate": [
+        {
+          "file": "rust/crates/recovery-proof/src/cell/cell_step.rs",
+          "find": "        Some(kept) => kept,",
+          "replace": "        Some(_kept) => Some(census),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/recovery-proof/src/cell/cell_step.rs",
+          "function": "census_time",
           "category": "postcondition not satisfied"
         }
       ]

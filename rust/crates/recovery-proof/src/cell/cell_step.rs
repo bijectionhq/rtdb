@@ -57,6 +57,22 @@ pub open spec fn census_member_spec(behind: bool, has_cut: bool) -> bool {
     has_cut || behind
 }
 
+// lean-link: certified_cut = RTDB.System.RegionReturn.retentionMatches
+pub open spec fn retention_matches_spec(kept: Option<i64>, held: bool) -> bool {
+    match kept {
+        Some(_time) => held,
+        None => !held,
+    }
+}
+
+// lean-link: certified_cut = RTDB.System.RegionReturn.censusTime
+pub open spec fn census_time_spec(behind: Option<Option<i64>>, held: bool, census: i64) -> Option<i64> {
+    match behind {
+        Some(earlier) => earlier,
+        None => if !held { None } else { Some(census) },
+    }
+}
+
 // lean-link: certified_cut = RTDB.System.RegionReturn.settledGrant
 pub open spec fn settled_grant_spec(source: bool, same_fence: bool, successor: bool) -> bool {
     source && same_fence && successor
@@ -184,8 +200,15 @@ pub(crate) fn census_member(behind: bool, has_cut: bool) -> bool {
     behind || has_cut
 }
 
+/// A missed database has a retained census time exactly when the manifest holds its cut.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == retention_matches_spec(kept, held)))]
+pub(crate) fn retention_matches(kept: Option<i64>, held: bool) -> bool {
+    kept.is_some() == held
+}
+
 /// The census that certified the cut of a database. `behind` is what the point says of one that its pass did not certify.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == census_time_spec(behind, held, census),
     behind matches Some(kept) ==> out == kept,
     behind is None ==> out == if held { Some(census) } else { None::<i64> },
 ))]
@@ -380,6 +403,19 @@ fn a_replacement_name_must_be_absent_from_both_lists() {
     assert!(census_member(true, false));
     assert!(census_member(false, true));
     assert!(census_member(true, true));
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn a_missed_database_keeps_its_own_census_time_or_none() {
+    assert!(retention_matches(Some(7), true));
+    assert!(retention_matches(None, false));
+    assert!(!retention_matches(Some(7), false));
+    assert!(!retention_matches(None, true));
+    assert_eq!(census_time(Some(Some(7)), true, 11), Some(7));
+    assert_eq!(census_time(Some(None), false, 11), None);
+    assert_eq!(census_time(None, true, 11), Some(11));
+    assert_eq!(census_time(None, false, 11), None);
 }
 
 #[cfg(all(test, not(verus_keep_ghost)))]
