@@ -66,7 +66,15 @@
     "proof::laws::a_policy_survives_its_record": "verification/verus/clock_policy/laws.rs",
     "proof::laws::a_replay_order_moves_no_floor": "verification/verus/clock_policy/laws.rs",
     "proof::laws::a_stamp_takes_nothing_from_its_floor": "verification/verus/clock_policy/laws.rs",
-    "proof::laws::a_round_judges_no_deadline_past_early": "verification/verus/clock_policy/laws.rs"
+    "proof::laws::a_round_judges_no_deadline_past_early": "verification/verus/clock_policy/laws.rs",
+    "proof::deadline::checked_micros_up": "rust/crates/domain/src/lapse/deadline.rs",
+    "proof::deadline::arm": "rust/crates/domain/src/lapse/deadline.rs",
+    "proof::deadline::arm_less": "rust/crates/domain/src/lapse/deadline.rs",
+    "proof::deadline::before_reserve": "rust/crates/domain/src/lapse/deadline.rs",
+    "proof::deadline::answering": "rust/crates/domain/src/lapse/deadline.rs",
+    "proof::deadline::lapsed": "rust/crates/domain/src/lapse/deadline.rs",
+    "proof::deadline::before": "rust/crates/domain/src/lapse/deadline.rs",
+    "proof::deadline::expired_deadline": "rust/crates/domain/src/lapse/deadline.rs"
   },
   "controls": {
     "a_policy_out_of_order_stands": {
@@ -694,6 +702,142 @@
         {
           "file": "rust/crates/domain/src/lapse/deadline.rs",
           "function": "with_rate_margin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "drop_largest_exact_wait": {
+      "defect": "Rejects a duration that rounds to the largest representable microsecond count.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/lapse/deadline.rs",
+          "find": "if micros > u64::MAX as u128 { None } else { Some(micros as u64) }",
+          "replace": "if micros >= u64::MAX as u128 { None } else { Some(micros as u64) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/lapse/deadline.rs",
+          "function": "checked_micros_up",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "arm_at_the_ceiling": {
+      "defect": "Arms a nonzero duration at its starting ceiling.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/lapse/deadline.rs",
+          "find": "Some(Timestamp(ceiling.0.checked_add_unsigned(length)?))",
+          "replace": "Some(ceiling)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/lapse/deadline.rs",
+          "function": "arm",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reserve_repairs_an_overflow": {
+      "defect": "Accepts a shortened deadline even though the full deadline cannot be represented.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/lapse/deadline.rs",
+          "find": "    ceiling.0.checked_add_unsigned(recorded)?;\n    Some(Timestamp(ceiling.0.checked_add_unsigned(recorded - reserve)?))",
+          "replace": "    Some(Timestamp(ceiling.0.checked_add_unsigned(recorded - reserve)?))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/lapse/deadline.rs",
+          "function": "arm_less",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "deliver_without_a_deadline": {
+      "defect": "Permits delivery when the reserved deadline cannot be formed.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/lapse/deadline.rs",
+          "find": "Some(by) => before(by, witnessed_upper),\n        None => false,",
+          "replace": "Some(by) => before(by, witnessed_upper),\n        None => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/lapse/deadline.rs",
+          "function": "before_reserve",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "end_on_the_first_witness": {
+      "defect": "Ends the evidence as soon as the clock answers, even before expiry.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/lapse/deadline.rs",
+          "find": "if lapsed(until, witnessed) { Answering::Ended }",
+          "replace": "if witnessed.is_some() { Answering::Ended }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/lapse/deadline.rs",
+          "function": "answering",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "silence_ends_a_claim": {
+      "defect": "Treats a missing lower bound as evidence of expiry.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/lapse/deadline.rs",
+          "find": "Some(lo) => lo.0 >= deadline.0, None => false",
+          "replace": "Some(lo) => lo.0 >= deadline.0, None => true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/lapse/deadline.rs",
+          "function": "lapsed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "act_at_the_deadline": {
+      "defect": "Lets the holder act at the exact deadline.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/lapse/deadline.rs",
+          "find": "witnessed_upper.0 < deadline.0\n}",
+          "replace": "witnessed_upper.0 <= deadline.0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/lapse/deadline.rs",
+          "function": "before",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "report_the_witness_as_the_deadline": {
+      "defect": "Returns the late witness time in place of the deadline it passed.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/lapse/deadline.rs",
+          "find": "if lapsed(deadline, witnessed) { Some(deadline) }",
+          "replace": "if lapsed(deadline, witnessed) { witnessed }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/lapse/deadline.rs",
+          "function": "expired_deadline",
           "category": "postcondition not satisfied"
         }
       ]
