@@ -31,6 +31,23 @@
         }
       ]
     },
+    "settling_ignores_owed_after_success": {
+      "defect": "Leaves the settler waiting when new work arrives after a successful pass.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-custody/src/logkeeper_logs/settling.rs",
+          "find": "(Self::Waiting { retry: false }, SettlingNews::Owed) => Self::Pass,",
+          "replace": "(Self::Waiting { retry: false }, SettlingNews::Owed) => Self::Waiting { retry: false },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-custody/src/logkeeper_logs/settling.rs",
+          "function": "turn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_failed_pass_spins": {
       "defect": "Every checked head wakes the settler after a failed pass, and it spins.",
       "mutate": [

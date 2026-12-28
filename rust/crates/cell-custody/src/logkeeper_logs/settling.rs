@@ -77,14 +77,20 @@ impl Settling {
             // A pass is taken up where it ended, and says whether the next one is a retry.
             self is Pass ==> (news matches SettlingNews::Settled { failed } ==> out == (Settling::Waiting { retry: failed })),
             self is Pass && !(news is Settled) ==> out is Pass,
-            // Only the passing of time leads on from a pass that failed.
-            self == (Settling::Waiting { retry: true }) ==> !(out is Pass),
+            // Owed work wakes a successful pass immediately and leaves a pending retry alone.
+            self is Waiting && news is Owed ==> out == if self == (Settling::Waiting { retry: true }) {
+                self
+            } else {
+                Settling::Pass
+            },
+            self is Waiting && (news is Settled || news is HeadsRead) ==> out == self,
             self is Waiting && news is TimeUp ==> out is Reading,
             self is Waiting && news is Stop ==> out is Stopped,
             self is Stopped ==> out is Stopped,
             out is Stopped ==> self is Stopped || self is Waiting && news is Stop,
             // What was read is settled next.
             self is Reading && news is HeadsRead ==> out is Pass,
+            self is Reading && !(news is HeadsRead) ==> out is Reading,
     ))]
     pub(super) fn turn(self, news: SettlingNews) -> Self {
         match (self, news) {

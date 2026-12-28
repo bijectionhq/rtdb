@@ -12,6 +12,19 @@ fn a_failed_pass_is_not_repeated_before_its_retry_is_due() {
 }
 
 #[test]
+fn owed_work_wakes_a_successful_pass_but_cannot_interrupt_a_head_read() {
+    let waiting = Settling::Pass.step(SettlingNews::Settled { failed: false });
+    assert_eq!(waiting.step(SettlingNews::Owed), Settling::Pass);
+    assert_eq!(waiting.step(SettlingNews::HeadsRead), waiting);
+    assert_eq!(waiting.step(SettlingNews::Settled { failed: true }), waiting);
+    let reading = waiting.step(SettlingNews::TimeUp);
+    assert_eq!(reading, Settling::Reading);
+    assert_eq!(reading.step(SettlingNews::Owed), reading);
+    assert_eq!(reading.step(SettlingNews::Stop), reading);
+    assert_eq!(reading.step(SettlingNews::HeadsRead), Settling::Pass);
+}
+
+#[test]
 fn a_stop_waits_for_the_pass_and_then_goes_first() {
     assert_eq!(Settling::Pass.rank(SettlingSource::Stop), None);
     assert_eq!(Settling::Reading.rank(SettlingSource::Stop), None);

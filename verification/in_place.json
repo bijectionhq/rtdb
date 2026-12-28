@@ -138592,6 +138592,13 @@
           "find": "if end == since { age < period } else { false }",
           "replace": "if end == since { true } else { false }"
         },
+        "settling_ignores_owed_after_success": {
+          "function": "rtdb_cell_custody::logkeeper_logs::settling::Settling::turn",
+          "file": "rust/crates/cell-custody/src/logkeeper_logs/settling.rs",
+          "find": "(Self::Waiting { retry: false }, SettlingNews::Owed) => Self::Pass,",
+          "replace": "(Self::Waiting { retry: false }, SettlingNews::Owed) => Self::Waiting { retry: false },",
+          "defect": "Leaves the settler waiting when new work arrives after a successful pass."
+        },
         "w27_c02_settling_source_collision": {
           "function": "rtdb_cell_custody::logkeeper_logs::settling::settling_step::a_place_names_one_source",
           "file": "rust/crates/cell-custody/src/logkeeper_logs/settling/settling_step.rs",
