@@ -26,6 +26,7 @@ use zeroize::Zeroizing;
 use {rtdb_keys::{KeyService, random_key, record_key_failure}, rtdb_keys::names::KeyName as ServiceGeneration};
 
 pub mod errors;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod stored;
 pub mod token_keys;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
