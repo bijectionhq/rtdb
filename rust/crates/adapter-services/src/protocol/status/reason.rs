@@ -136,3 +136,11 @@ pub(super) fn invalid_request_only(named: Option<Reason>, redacted: Reason) -> R
 pub(crate) fn no_archive(reason: &Reason) -> bool {
     matches!(reason, Reason::Unauthorized(_) | Reason::Forbidden(_) | Reason::NoDecision(_) | Reason::Unavailable(_) | Reason::Gone(_))
 }
+
+/// Generation loss leaves the submitted transaction unresolved even before handoff.
+#[cfg_attr(all(verus_keep_ghost, refusal_effect_model), verus_spec(out => ensures
+    out <==> verb is Transact && (*reason) is GenerationEnded,
+))]
+pub(super) fn ended_submit(verb: super::Verb, reason: &Reason) -> bool {
+    matches!((verb, reason), (super::Verb::Transact, Reason::GenerationEnded(_)))
+}

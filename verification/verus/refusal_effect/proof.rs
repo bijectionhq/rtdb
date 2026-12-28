@@ -11,6 +11,7 @@ mod class;
 mod effect;
 #[path = "../../../rust/crates/adapter-services/src/protocol/verb/table.rs"]
 mod table;
+use table::Verb;
 
 mod laws;
 

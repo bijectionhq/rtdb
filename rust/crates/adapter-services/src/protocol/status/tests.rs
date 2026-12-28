@@ -393,6 +393,7 @@ fn every_reason_and_verb_sets_a_non_unspecified_effect_and_round_trips_through_s
     for verb in verbs {
         for reason in &reasons {
             let ended_submit = *verb == Verb::Transact && matches!(reason, Reason::GenerationEnded(_));
+            assert_eq!(reason::ended_submit(*verb, reason), ended_submit);
             let pre = Refusal::for_verb(*verb, reason.clone(), false);
             assert!(pre.error.is_some());
             // Nothing compared the key's receipt, so no reason settles an earlier attempt under it.

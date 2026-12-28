@@ -25,6 +25,7 @@
     "laws"
   ],
   "required_functions": {
+    "proof::reason::ended_submit": "rust/crates/adapter-services/src/protocol/status/reason.rs",
     "proof::reason::no_archive": "rust/crates/adapter-services/src/protocol/status/reason.rs",
     "proof::laws::status_preserves_key_uncertainty": "verification/verus/refusal_effect/laws.rs",
     "proof::laws::a_change_stream_is_a_read": "verification/verus/refusal_effect/laws.rs",
@@ -76,6 +77,23 @@
     "proof::laws::an_open_order_says_so_in_its_detail": "verification/verus/refusal_effect/laws.rs"
   },
   "controls": {
+    "ended_basis_moves_to_status": {
+      "defect": "The receipt lookup inherits the unresolved transaction basis in place of the submission.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/status/reason.rs",
+          "find": "(super::Verb::Transact, Reason::GenerationEnded(_))",
+          "replace": "(super::Verb::TxStatus, Reason::GenerationEnded(_))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/status/reason.rs",
+          "function": "ended_submit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "archive_masks_incomplete_history": {
       "defect": "An incomplete history is hidden by the earlier live refusal.",
       "mutate": [

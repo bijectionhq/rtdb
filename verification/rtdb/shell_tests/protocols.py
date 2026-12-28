@@ -796,6 +796,10 @@ class ProtocolsShellTests(ShellCase):
             "self.restore_cut_proof(receipt, &cut.proof).await?",
             ("self.restore_cut_proof(receipt, &cut.proof).await.map_err(Anomaly::with_prior_use_unknown)?",))
         self.check_rejected_replacements(
+            "adapter-controls", "subscription rejection routes the named reason through the redaction filter",
+            "super::anomaly_refusal(error), Reason::InvalidRequest(Default::default()),",
+            ("super::anomaly_refusal(error), Reason::Unavailable(Empty {}),",))
+        self.check_rejected_replacements(
             "adapter-controls", "the subscription filter relays only an invalid request detail",
             "Some(cured @ Reason::InvalidRequest(_)) => cured,", ("Some(cured) => cured,",))
         self.check_rejected_replacements(
@@ -3249,8 +3253,8 @@ class ProtocolsShellTests(ShellCase):
              "let reason = anomaly.as_ref().map(reason_for_anomaly).unwrap_or_else(|| reason_for_code(error.code()));",
              ("let reason = reason_for_code(error.code());",)),
             ("a bare resource exhaustion status does not invent an overload dimension",
-             "Code::ResourceExhausted => busy_refusal(BusyKind::ResourceExhausted, Kind::Busy(BusyKind::ResourceExhausted).name()),",
-             (f"Code::ResourceExhausted => {connection_overload},",)),
+             "status_step::GrpcReasonGroup::ResourceExhausted => busy_refusal(BusyKind::ResourceExhausted, None, Kind::Busy(BusyKind::ResourceExhausted).name()),",
+             (f"status_step::GrpcReasonGroup::ResourceExhausted => {connection_overload},",)),
             ("a status replaces any prior detail with the supplied encoded error",
              "status.metadata_mut().insert_bin(", ("status.metadata_mut().append_bin(",)),
             ("the relay reads the same binary header through the canonical error decoder",

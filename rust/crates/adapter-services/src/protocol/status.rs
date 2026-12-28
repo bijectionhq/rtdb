@@ -116,7 +116,7 @@ pub fn effect_for(verb: Verb, reason: &Reason, after_handoff: bool) -> RefusalEf
 
 /// [`effect_for`] where `open` says whether the write can stand, beside what the reason and the verb say.
 fn effect_behind(verb: Verb, reason: &Reason, after_handoff: bool, open: bool) -> RefusalEffect {
-    let ended_submit = verb == Verb::Transact && matches!(reason, Reason::GenerationEnded(_));
+    let ended_submit = reason::ended_submit(verb, reason);
     let unknown = outcome_unknown(reason);
     let write = effect::write_behind(ended_submit, verb.order_is_open(false), verb.is_keyed_write(), verb.is_mutating(), after_handoff, unknown);
     told_of(effect::behind_error(open, told_of(write) == RefusalEffect::MayHaveApplied))
@@ -355,10 +355,7 @@ fn reason_for_group(group: status_step::GrpcReasonGroup) -> Reason {
 }
 
 fn reason_for_code(code: Code) -> Reason {
-    match code {
-        Code::ResourceExhausted => busy_refusal(BusyKind::ResourceExhausted, None, Kind::Busy(BusyKind::ResourceExhausted).name()),
-        other => reason_for_group(status_step::grpc_code_reason_group(other as i32)),
-    }
+    reason_for_group(status_step::grpc_code_reason_group(code as i32))
 }
 
 pub fn limit_exceeded_status(

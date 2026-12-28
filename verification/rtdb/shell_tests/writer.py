@@ -3597,7 +3597,7 @@ class WriterShellTests(ShellCase):
              '"The speculative basis generation ended").with_prior_use_unknown()',
              '"The speculative basis generation ended")'),
             ("the Submit wire effect for an ended basis does not depend on handoff",
-             "let ended_submit = verb == Verb::Submit && matches!(reason, Reason::GenerationEnded(_));",
+             "let ended_submit = reason::ended_submit(verb, reason);",
              "let ended_submit = false;"),
             ("a submit session is spent by a refusal that leaves its request open",
              "next: (!ends).then_some(self),", "next: Some(self),"),
