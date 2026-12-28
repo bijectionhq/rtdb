@@ -175,6 +175,43 @@ impl Connections {
 mod tests {
     use super::*;
 
+    #[tokio::test(start_paused = true)]
+    async fn admin_and_database_calls_take_ready_replies_at_the_deadline_and_refuse_silence() {
+        use crate::{FixedCredentials, HostedConfig, HostedDatabase, PoolName, admin::AdminConfig, test_clock::TestClock};
+        use rtdb_value::coord::DatabaseId;
+        use std::future::pending;
+        use tokio::time::{Instant, sleep, timeout};
+
+        let effects = Effects { clock: Arc::new(TestClock), entropy: rtdb_effects::system::entropy() };
+        let network = Arc::new(rtdb_net::MemoryNetwork::new(effects.clock.clone()));
+        let origin = Origin::loopback(network, "127.0.0.1:7000".parse().unwrap()).unwrap();
+        let connections = Arc::new(Connections::new(&origin, effects).unwrap());
+        let patience = Duration::from_secs(3);
+        let admin = crate::AdminClient::new(connections.clone(), AdminConfig {
+            entry: PoolName::try_from("pool".to_owned()).unwrap(), login: None, patience,
+        });
+        let database = HostedDatabase::new(connections, HostedConfig {
+            id: DatabaseId([7; 16]), name: "test".to_owned(), credentials: Arc::new(FixedCredentials(None)),
+            requires: Default::default(), evidence: None, patience,
+        });
+        let admin_reply = admin.in_time(async { sleep(patience).await; Ok(tonic::Response::new(1)) });
+        let database_reply = database.in_time(async { sleep(patience).await; Ok(2) });
+        let (first, second) = tokio::join!(admin_reply, database_reply);
+        assert_eq!(first.unwrap(), 1);
+        assert_eq!(second.unwrap(), 2);
+
+        let start = Instant::now();
+        let admin_timeout = timeout(patience * 2, admin.in_time::<()>(pending())).await.unwrap();
+        assert_eq!(start.elapsed(), patience);
+        let start = Instant::now();
+        let database_timeout = timeout(patience * 2, database.in_time::<()>(pending())).await.unwrap();
+        assert_eq!(start.elapsed(), patience);
+        for error in [admin_timeout.unwrap_err(), database_timeout.unwrap_err()] {
+            assert_eq!(error.code, crate::answers::unanswered().code);
+            assert!(error.prior_use_unknown());
+        }
+    }
+
     #[test]
     fn a_cell_is_reached_over_https_or_on_this_machine() {
         let network: Arc<dyn Network> = Arc::new(rtdb_net::MemoryNetwork::new(Arc::new(crate::test_clock::TestClock)));

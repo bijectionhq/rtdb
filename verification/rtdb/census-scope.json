@@ -714,10 +714,12 @@
       "test": "rust/crates/cli/src/main.rs::combined_readiness_names_control_and_node_and_reports_each_local_listener_independently"
     },
     "rust/crates/client/src/admin.rs::in_time": {
-      "model": "NetAndGrpcConcurrency"
+      "model": "NetAndGrpcConcurrency",
+      "test": "rust/crates/client/src/connections.rs::admin_and_database_calls_take_ready_replies_at_the_deadline_and_refuse_silence"
     },
     "rust/crates/client/src/database.rs::in_time": {
-      "model": "NetAndGrpcConcurrency"
+      "model": "NetAndGrpcConcurrency",
+      "test": "rust/crates/client/src/connections.rs::admin_and_database_calls_take_ready_replies_at_the_deadline_and_refuse_silence"
     },
     "rust/crates/client/src/feed/shared.rs::hear": {
       "model": "NetAndGrpcConcurrency",
@@ -1696,7 +1698,8 @@
       "test": "rust/crates/writer/src/pipeline/writer.rs::cut_lifecycle_starts_idle"
     },
     "rust/crates/writer/src/pipeline/writer.rs::order": {
-      "model": "WriterConcurrency"
+      "model": "WriterConcurrency",
+      "test": "rust/crates/writer/src/pipeline/writer/tests.rs::closing_the_fifo_before_and_after_handoff_has_different_retry_advice"
     },
     "rust/crates/writer/src/pipeline/writer.rs::prepare_work": {
       "model": "WriterConcurrency",
