@@ -399,45 +399,6 @@
         }
       ]
     },
-    "seal_tail": {
-      "defect": "Accept an extra byte after a complete seal.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/sections/catalog/cut_wire.rs",
-          "find": "bytes.len() != BATCH_SEAL_BYTES || !tail.is_empty()",
-          "replace": "bytes.len() != BATCH_SEAL_BYTES || tail.len() > 1"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/sections/catalog/cut_wire.rs",
-          "function": "read_payload",
-          "category": "assertion failed"
-        }
-      ]
-    },
-    "seal_tag": {
-      "defect": "Decode a different field as a seal.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/sections/catalog/cut_wire.rs",
-          "find": "submessage::split(tip, SEAL)?",
-          "replace": "submessage::split(tip, THROUGH)?"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/sections/catalog/cut_wire.rs",
-          "function": "read_payload",
-          "category": "postcondition not satisfied"
-        },
-        {
-          "file": "rust/crates/fold-persisted/src/sections/catalog/cut_wire.rs",
-          "function": "read_payload",
-          "category": "assertion failed"
-        }
-      ]
-    },
     "leading_tag": {
       "defect": "Interpret an end tag as an optional transaction.",
       "mutate": [
@@ -457,108 +418,6 @@
           "file": "rust/crates/fold-persisted/src/sections/catalog/cut_wire.rs",
           "function": "read_version",
           "category": "assertion failed"
-        }
-      ]
-    },
-    "wrong_span": {
-      "defect": "Use the batch end for the previous batch end when writing an own cut.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/replay/evidence.rs",
-          "find": "self.section(\n            Lsn(seal.previous_last.0),",
-          "replace": "self.section(\n            Lsn(seal.last.0),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/replay/evidence.rs",
-          "function": "with_seal",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "oversized_output": {
-      "defect": "Allow more records than a single append may carry.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/replay/evidence.rs",
-          "find": "MAX_APPEND_RECORDS, seal.bytes(),",
-          "replace": "usize::MAX, seal.bytes(),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/replay/evidence.rs",
-          "function": "with_seal",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "oversized_input": {
-      "defect": "Ignore the keeper append limit on restart.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/replay/evidence.rs",
-          "find": "Lsn(seal.commit.0), MAX_APPEND_RECORDS,\n        ) {",
-          "replace": "Lsn(seal.commit.0), usize::MAX,\n        ) {"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/replay/evidence.rs",
-          "function": "restore_own",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "uncommitted": {
-      "defect": "Replace the signed commitment with the purported end of an uncommitted batch.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/replay/evidence.rs",
-          "find": "Lsn(seal.commit.0), MAX_APPEND_RECORDS,\n        ) {",
-          "replace": "Lsn(seal.last.0), MAX_APPEND_RECORDS,\n        ) {"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/replay/evidence.rs",
-          "function": "restore_own",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "drop_pending": {
-      "defect": "Recover another own cut before settling its predecessor.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/replay/evidence.rs",
-          "find": "let hi = cut::own(latest, through, pending)?;",
-          "replace": "let hi = cut::own(latest, through, false)?;"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/replay/evidence.rs",
-          "function": "restore_own",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "oversized_span": {
-      "defect": "Drop the batch span limit even with a valid commit position.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/replay/cut.rs",
-          "find": "if last.0 - previous.0 > bound as u64 { return Err(BoundaryError::Misplaced); }",
-          "replace": ""
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/replay/cut.rs",
-          "function": "sealed",
-          "category": "postcondition not satisfied"
         }
       ]
     },
@@ -614,35 +473,18 @@
       ]
     },
     "boundary_tag": {
-      "defect": "Emit a seal tag in place of a physical boundary.",
+      "defect": "Emit a transaction tag in place of a physical boundary.",
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/sections/catalog/cut_wire.rs",
           "find": "out.push(END);",
-          "replace": "out.push(SEAL);"
+          "replace": "out.push(THROUGH);"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/fold-persisted/src/sections/catalog/cut_wire.rs",
           "function": "payload",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "seal_last": {
-      "defect": "Lose the final byte of a retained seal.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/sections/catalog/cut_wire.rs",
-          "find": "seal.copy_from_slice(bytes);",
-          "replace": "seal.copy_from_slice(bytes);\n        seal[183] = 0;"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/sections/catalog/cut_wire.rs",
-          "function": "read_payload",
           "category": "postcondition not satisfied"
         }
       ]

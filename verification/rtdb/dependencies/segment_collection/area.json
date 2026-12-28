@@ -117,7 +117,7 @@
     "proof::validation::words": "rust/crates/reclaim-ledger/src/collection/validation.rs",
     "proof::register::RootRegister::valid_entries": "rust/crates/reclaim-ledger/src/collection/validation.rs",
     "proof::register::RootRegister::stored": "rust/crates/reclaim-ledger/src/collection/validation.rs",
-    "proof::register::CoveredRoot::from_checkpoint": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+    "proof::register::CoveredRoot::from_installed": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
     "proof::installed_checkpoint": "verification/rtdb/dependencies/segment_collection/proof.rs",
     "proof::register::RootRegister::park": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
     "proof::coverage::RootCheckpoint::open": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
@@ -401,8 +401,8 @@
       "mutate": [
         {
           "file": "rust/crates/reclaim-ledger/src/collection/parked/identity.rs",
-          "find": "self.database != database || self.epoch != epoch ||",
-          "replace": "self.database != database ||"
+          "find": "if self.database != database || self.epoch != epoch\n",
+          "replace": "if self.database != database\n"
         }
       ],
       "expect": [
@@ -413,13 +413,13 @@
         }
       ]
     },
-    "park_ignores_the_cut_and_chain": {
-      "defect": "An equal image digest stands for a different chain, placement or cut.",
+    "park_ignores_the_cut": {
+      "defect": "An equal image digest stands for a different cut.",
       "mutate": [
         {
           "file": "rust/crates/reclaim-ledger/src/collection/parked/identity.rs",
-          "find": "self.log_ref != checkpoint.log_ref\n            || self.through.0 != checkpoint.through.0 || self.chain != checkpoint.chain\n            || self.root != checkpoint.opaque_root_digest",
-          "replace": "self.root != checkpoint.opaque_root_digest"
+          "find": "|| self.through.0 != installed.cursor().through().0 || self.root",
+          "replace": "|| self.root"
         }
       ],
       "expect": [
@@ -435,8 +435,8 @@
       "mutate": [
         {
           "file": "rust/crates/reclaim-ledger/src/collection/parked/identity.rs",
-          "find": "database, epoch, log_ref: checkpoint.log_ref.clone(),",
-          "replace": "database, epoch: 0, log_ref: checkpoint.log_ref.clone(),"
+          "find": "Self { database, epoch, through, root }",
+          "replace": "Self { database, epoch: 0, through, root }"
         }
       ],
       "expect": [
@@ -1093,23 +1093,6 @@
         }
       ]
     },
-    "another_segments_pack_accounts": {
-      "defect": "The pack of another segment counts for the same positions.",
-      "mutate": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/seal_archive/kept.rs",
-          "find": "if pack.segment == range.segment && pack.first.0 <= next",
-          "replace": "if pack.first.0 <= next"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/seal_archive/kept.rs",
-          "function": "first_missing",
-          "category": "assertion failed"
-        }
-      ]
-    },
     "an_account_ignores_the_missing_record": {
       "defect": "The account is given although the index misses a record.",
       "mutate": [
@@ -1431,76 +1414,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/durable_roots/retained/selection.rs",
-          "find": "if digest_eq(&a, &b) { Some(Self::Object(a)) } else { None }",
+          "find": "if same { Some(Self::Object(a)) } else { None }",
           "replace": "Some(Self::Object(a))"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/durable_roots/retained/selection.rs",
-          "function": "meet",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "selection_contradiction": {
-      "defect": "Accept an exact cut for a different sealed image.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/durable_roots/retained/selection.rs",
-          "find": "if digest_eq(&d, &r.opaque_root_digest) { Some(Self::Cut(r)) } else { None }",
-          "replace": "Some(Self::Cut(r))"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/durable_roots/retained/selection.rs",
-          "function": "meet",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "selection_coarsen": {
-      "defect": "Discard the position and the chain after a digest match.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/durable_roots/retained/selection.rs",
-          "find": "if digest_eq(&d, &r.opaque_root_digest) { Some(Self::Cut(r)) } else { None }",
-          "replace": "if digest_eq(&d, &r.opaque_root_digest) { Some(Self::Object(d)) } else { None }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/durable_roots/retained/selection.rs",
-          "function": "meet",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "selection_reference": {
-      "defect": "Compare only the object digests of two cuts.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/durable_roots/retained/selection.rs",
-          "find": "if same { Some(Self::Cut(a)) } else { None }",
-          "replace": "if digest_eq(&a.opaque_root_digest, &b.opaque_root_digest) { Some(Self::Cut(a)) } else { None }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/durable_roots/retained/selection.rs",
-          "function": "meet",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "selection_chain": {
-      "defect": "Try to bind the chain in place of the image digest.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/durable_roots/retained/selection.rs",
-          "find": "if digest_eq(&d, &r.opaque_root_digest) { Some(Self::Cut(r)) } else { None }",
-          "replace": "if digest_eq(&d, &r.chain) { Some(Self::Cut(r)) } else { None }"
         }
       ],
       "expect": [
@@ -1788,8 +1703,8 @@
       "mutate": [
         {
           "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
-          "find": "Coverage::ImportedBirth => self.root.0 == 0,\n            Coverage::Seal { object } => self.root.0 < u64::MAX && Checkpoint::names_root(&object),\n        }\n    }\n}\n\n#[cfg_attr",
-          "replace": "Coverage::ImportedBirth => true,\n            Coverage::Seal { object } => self.root.0 < u64::MAX && Checkpoint::names_root(&object),\n        }\n    }\n}\n\n#[cfg_attr"
+          "find": "Coverage::ImportedBirth => self.root.0 == 0,\n            Coverage::Seal { object } => self.root.0 < u64::MAX && names_root(&object),",
+          "replace": "Coverage::ImportedBirth => true,\n            Coverage::Seal { object } => self.root.0 < u64::MAX && names_root(&object),"
         }
       ],
       "expect": [
@@ -2564,18 +2479,18 @@
       ]
     },
     "install_wrong_database": {
-      "defect": "Admit the checkpoint of another database.",
+      "defect": "Admit the installed root of another database.",
       "mutate": [
         {
           "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
-          "find": "checkpoint.log_ref.log.0 != database || checkpoint.through.0 != root.0",
-          "replace": "checkpoint.through.0 != root.0"
+          "find": "cursor.database() != DatabaseId::from_log_number(database) || cursor.through().0 != root.0",
+          "replace": "cursor.through().0 != root.0"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
-          "function": "from_checkpoint",
+          "function": "from_installed",
           "category": "postcondition not satisfied"
         }
       ]
@@ -2585,65 +2500,65 @@
       "mutate": [
         {
           "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
-          "find": "checkpoint.log_ref.log.0 != database || checkpoint.through.0 != root.0",
-          "replace": "checkpoint.log_ref.log.0 != database"
+          "find": "cursor.database() != DatabaseId::from_log_number(database) || cursor.through().0 != root.0",
+          "replace": "cursor.database() != DatabaseId::from_log_number(database)"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
-          "function": "from_checkpoint",
+          "function": "from_installed",
           "category": "postcondition not satisfied"
         }
       ]
     },
     "install_unbounded": {
-      "defect": "Accept a checkpoint that leaves no position after its cut.",
+      "defect": "Accept an installed root that leaves no position after its cut.",
       "mutate": [
         {
           "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
-          "find": "|| !checkpoint.valid_cut() || !checkpoint.has_root()",
-          "replace": "|| !checkpoint.has_root()"
+          "find": "|| root.0 == u64::MAX || !names_root(&installed.digest())",
+          "replace": "|| !names_root(&installed.digest())"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
-          "function": "from_checkpoint",
+          "function": "from_installed",
           "category": "postcondition not satisfied"
         }
       ]
     },
     "install_bare": {
-      "defect": "Treat a terminal certificate with no root as an object.",
+      "defect": "Treat an installed cut with no root as an object.",
       "mutate": [
         {
           "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
-          "find": "|| !checkpoint.valid_cut() || !checkpoint.has_root()",
-          "replace": "|| !checkpoint.valid_cut()"
+          "find": "|| root.0 == u64::MAX || !names_root(&installed.digest())",
+          "replace": "|| root.0 == u64::MAX"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
-          "function": "from_checkpoint",
+          "function": "from_installed",
           "category": "postcondition not satisfied"
         }
       ]
     },
     "install_catalog": {
-      "defect": "Use the catalog digest as the complete object named by the checkpoint.",
+      "defect": "Use the catalog digest as the complete object that the log installed.",
       "mutate": [
         {
           "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
-          "find": "Some(Self { root, evidence: Coverage::Seal { object: checkpoint.opaque_root_digest } })",
+          "find": "Some(Self { root, evidence: Coverage::Seal { object: installed.digest() } })",
           "replace": "Some(Self { root, evidence: Coverage::Seal { object: root.1 } })"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
-          "function": "from_checkpoint",
+          "function": "from_installed",
           "category": "postcondition not satisfied"
         }
       ]
@@ -2653,7 +2568,7 @@
       "mutate": [
         {
           "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
-          "find": "Coverage::Seal { object } => self.root.0 < u64::MAX && Checkpoint::names_root(&object),",
+          "find": "Coverage::Seal { object } => self.root.0 < u64::MAX && names_root(&object),",
           "replace": "Coverage::Seal { .. } => self.root.0 < u64::MAX,"
         }
       ],
@@ -2670,8 +2585,8 @@
       "mutate": [
         {
           "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
-          "find": "Coverage::Seal { object } => self.root.0 < u64::MAX && Checkpoint::names_root(&object),",
-          "replace": "Coverage::Seal { object } => Checkpoint::names_root(&object),"
+          "find": "Coverage::Seal { object } => self.root.0 < u64::MAX && names_root(&object),",
+          "replace": "Coverage::Seal { object } => names_root(&object),"
         }
       ],
       "expect": [
@@ -3890,8 +3805,8 @@
       "mutate": [
         {
           "file": "rust/crates/reclaim-ledger/src/collection/register.rs",
-          "find": "ImageConstraint::Catalog => self.root.0 < u64::MAX - 1,\n            ImageConstraint::Seal { object } => self.root.0 < u64::MAX && logkeeper_contract::Checkpoint::names_root(&object)",
-          "replace": "ImageConstraint::Catalog => self.root.0 < u64::MAX,\n            ImageConstraint::Seal { object } => self.root.0 < u64::MAX && logkeeper_contract::Checkpoint::names_root(&object)"
+          "find": "ImageConstraint::Catalog => self.root.0 < u64::MAX - 1,\n            ImageConstraint::Seal { object } => self.root.0 < u64::MAX && names_root(&object)",
+          "replace": "ImageConstraint::Catalog => self.root.0 < u64::MAX,\n            ImageConstraint::Seal { object } => self.root.0 < u64::MAX && names_root(&object)"
         }
       ],
       "expect": [
@@ -3907,8 +3822,8 @@
       "mutate": [
         {
           "file": "rust/crates/reclaim-ledger/src/collection/register.rs",
-          "find": "self.root.0 < u64::MAX && logkeeper_contract::Checkpoint::names_root(&object)",
-          "replace": "self.root.0 < u64::MAX - 1 && logkeeper_contract::Checkpoint::names_root(&object)"
+          "find": "self.root.0 < u64::MAX && names_root(&object)",
+          "replace": "self.root.0 < u64::MAX - 1 && names_root(&object)"
         }
       ],
       "expect": [
@@ -3924,7 +3839,7 @@
       "mutate": [
         {
           "file": "rust/crates/reclaim-ledger/src/collection/register.rs",
-          "find": "self.root.0 < u64::MAX && logkeeper_contract::Checkpoint::names_root(&object)",
+          "find": "self.root.0 < u64::MAX && names_root(&object)",
           "replace": "self.root.0 < u64::MAX"
         }
       ],
