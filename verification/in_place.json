@@ -100049,6 +100049,7 @@
         }
       },
       "required": {
+        "rtdb_storage_encoding::budget::limits::Budget::burn": "rust/crates/storage-encoding/src/budget/limits.rs",
         "rtdb_storage_encoding::list_value_step::float_union_leg": "rust/crates/storage-encoding/src/list_value_step.rs",
         "rtdb_storage_encoding::list_value_step::admits_float_union": "rust/crates/storage-encoding/src/list_value_step.rs",
         "rtdb_storage_encoding::budget::limits::Budget::new": "rust/crates/storage-encoding/src/budget/limits.rs",
@@ -101457,6 +101458,13 @@
         "rtdb_storage_encoding::zone::zone_w35_step::names_offset": "rust/crates/storage-encoding/src/zone/zone_w35_step.rs"
       },
       "controls": {
+        "turn_spends_nothing": {
+          "function": "rtdb_storage_encoding::budget::limits::Budget::burn",
+          "file": "rust/crates/storage-encoding/src/budget/limits.rs",
+          "find": "self.spend(1)",
+          "replace": "self.spend(0)",
+          "defect": "Allow a turn without spending fuel, even at zero."
+        },
         "annotated_float_leg": {
           "function": "rtdb_storage_encoding::list_value_step::float_union_leg",
           "file": "rust/crates/storage-encoding/src/list_value_step.rs",

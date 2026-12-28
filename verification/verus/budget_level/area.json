@@ -10,6 +10,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::budget::Budget::burn": "rust/crates/storage-encoding/src/budget/limits.rs",
     "proof::budget::Budget::new": "rust/crates/storage-encoding/src/budget/limits.rs",
     "proof::budget::Budget::spent": "rust/crates/storage-encoding/src/budget/limits.rs",
     "proof::budget::Budget::left": "rust/crates/storage-encoding/src/budget/limits.rs",
@@ -66,6 +67,23 @@
     "proof::laws::delayed_root_charge": "verification/verus/budget_level/laws.rs"
   },
   "controls": {
+    "turn_spends_nothing": {
+      "defect": "Allow a turn without spending fuel, even at zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/budget/limits.rs",
+          "find": "self.spend(1)",
+          "replace": "self.spend(0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/budget/limits.rs",
+          "function": "burn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "budget_starts_empty": {
       "defect": "A new budget starts fully spent.",
       "mutate": [

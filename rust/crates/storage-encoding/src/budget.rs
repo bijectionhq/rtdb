@@ -29,19 +29,13 @@ use std::collections::VecDeque;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod limits;
-pub use limits::{Budget, budget_admits, count_admits, count_admits_one, slot_admits};
+pub use limits::{Budget, Turns, budget_admits, count_admits, count_admits_one, slot_admits};
 
 #[derive(Debug)]
 pub enum Bytes {}
-#[derive(Debug)]
-pub enum Turns {}
 
 pub type ByteBudget = Budget<Bytes>;
 pub type Fuel = Budget<Turns>;
-
-impl Budget<Turns> {
-    pub fn burn(&mut self) -> bool { self.spend(1) }
-}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BoundedVec<T, const N: usize>(VecDeque<T>);
@@ -102,6 +96,7 @@ mod tests {
         assert!(fuel.carve(0).is_some());
         assert!(fuel.burn());
         assert!(!fuel.burn());
+        assert_eq!((fuel.limit(), fuel.spent(), fuel.left()), (2, 2, 0));
     }
 
     #[test]

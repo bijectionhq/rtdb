@@ -104,6 +104,22 @@ impl<Unit> Budget<Unit> {
     }
 }
 
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub struct Turns(());
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Budget<Turns> {
+    /// Each successful turn spends exactly one unit, including the last one.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out <==> old(self).available() > 0,
+        final(self).ceiling() == old(self).ceiling(),
+        out ==> final(self).available() + 1 == old(self).available(),
+        !out ==> *final(self) == *old(self),
+    ))]
+    pub fn burn(&mut self) -> bool { self.spend(1) }
+}
+
 pub(super) enum Push { ReturnItem, DisplaceFront, Append }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
