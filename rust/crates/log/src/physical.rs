@@ -16,24 +16,24 @@ pub use {logkeeper_contract::{
     PlainCommitmentPath, Replication, chain_base, root_digest,
 }, logkeeper_law::DurableTimeFact, logkeeper_proto::{SegmentGenesis, SegmentRef}, logkeeper_primitives::digest_eq};
 /// The port that heads are read through.
-pub use logkeeper_proto::{AcceptedPage, BoxFuture, CommitPage, CommittedSeal, HeadReads, MAX_COMMITS, ReadResult, StorageAccess};
-pub use logkeeper_contract::{KeeperId, LogId, StoreIncarnation};
+pub use logkeeper_proto::{AcceptedPage, BoxFuture, CommitPage, HeadReads, MAX_COMMITS, ReadResult, StorageAccess};
+pub use logkeeper_contract::{KeeperId, StoreIncarnation};
 /// Refusals, which [`crate::refusal`] maps to anomalies.
 pub use logkeeper_proto::{Cause, WriteFailure};
 /// Writer installation, append and recovery evidence.
 pub use logkeeper_contract::{FenceCertificate, Generation, Member, PlainBatch, Record, SignedPosition};
 pub use logkeeper_proto::{
-    HeldVotes, LossEvidence, NamedCheckpoint, Next, Sealed, Unknown, UnknownCause, Writer,
+    HeldVotes, LossEvidence, NamedCheckpoint, Next, Sealed, UnknownCause, Writer,
 };
 /// Test fixtures construct keeper evidence and drive the underlying ports.
 #[cfg(any(test, feature = "test-fixtures"))]
 pub use logkeeper_contract::{
-    GroupRef, IdentitySignature, LOG_FORMAT, LogNode, LogRef, MAX_SEGMENT_RECORDS, NodeId, PositionState, Signer,
+    GroupRef, IdentitySignature, LOG_FORMAT, LogId, LogNode, LogRef, MAX_SEGMENT_RECORDS, NodeId, PositionState, Signer,
     SignerCredential, ZERO_NONCE, Zone, chain_step, plain_root,
 };
 #[cfg(any(test, feature = "test-fixtures"))]
 pub use logkeeper_proto::{
-    AppendExpectation, AppendSettlement, Pending, Clock, CommitBound, Disposed, Ending, Feed, Fresh, Heads, LeaseStart, LiveSettlement,
+    AppendExpectation, AppendSettlement, Pending, Clock, CommitBound, CommittedSeal, Disposed, Ending, Feed, Fresh, Heads, LeaseStart, LiveSettlement,
     LossCertificate, Maintenance, ResealFailed, SealEnvelope, SealedRun, SegState, SegmentKeyError, SegmentKeys,
     SegmentReads, ShredAttestation, Stamps, StateRound, StoreDestroyed, Trimmed, UnreadableProof, Witnessed,
     WriteResult, seal_record_payload,

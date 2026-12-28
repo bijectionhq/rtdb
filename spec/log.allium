@@ -1,4 +1,5 @@
 -- allium: 3
+-- Both forms of conflicting append evidence retain the original signed bytes and the sent packet's predecessor bound.
 -- A pull on a writer installation reads the next frame, including control frames at an unchanged database version.
 -- The commit envelope carries the exact signed opening and a writer commitment through that frame.
 -- Reading checks the installation, cursor, certified writer, frame inclusion and commitment before returning a cut.

@@ -2,7 +2,7 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod quarantine_step;
 
-use rtdb_log::physical::BatchSeal;
+use rtdb_log::CommitConflict;
 use rtdb_log::DatabaseLog;
 use rtdb_store::register::Db;
 use rtdb_value::error::Result;
@@ -32,24 +32,19 @@ impl WriterCore {
     /// The keeper's held seal is reported only when the end the writer acknowledged before withdrawing lies at or before
     /// the sent batch's predecessor end (`bound::bounds`), the bound the cell's recovery successor relies on; withdrawn,
     /// the writer acknowledges nothing more.
-    pub(super) async fn quarantine_writer(&mut self, held: Option<BatchSeal>, sent: BatchSeal) {
+    pub(super) async fn quarantine_writer(&mut self, evidence: CommitConflict) {
         let acknowledged = self.seat.phase.occupant().map(|occupant| occupant.writer.acknowledged.0);
         self.writes().withdraw_writer();
-        let held = quarantine_step::reportable(held, bound::bounds(acknowledged, sent.previous_last.0));
+        let held = quarantine_step::reportable(evidence.held_bytes(), bound::bounds(acknowledged, evidence.predecessor_end()));
         self.clear_exact_mirror();
         #[allow(clippy::expect_used, reason = "Only an append on a seat answers with an equivocation. Without its segment the incident has no report, so the withdrawn writer must end here.")]
         let seat = self.db_log.seat().expect("an equivocated append has a seat").clone();
         if quarantine_step::first_report(self.seat.admission.quarantined) {
             let (quarantined, recorded) = quarantine_step::new_incident();
-            let bytes = |seal: BatchSeal| {
-                let mut bytes = Vec::new();
-                seal.put(&mut bytes);
-                bytes
-            };
             self.seat.equivocation.report(super::EquivocationReport {
                 genesis: seat.segment().genesis.bytes(),
-                held: held.map(bytes),
-                sent: bytes(sent),
+                held,
+                sent: evidence.sent_bytes(),
                 recorded,
             });
             self.seat.phase.fail(Health::Unavailable);
@@ -80,9 +75,7 @@ impl WriterCore {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct WriterEquivocation {
     pub(crate) database: uuid::Uuid,
-    /// The keeper's seal, where it verified under the segment's key.
-    pub(crate) held: Option<rtdb_log::physical::BatchSeal>,
-    pub(crate) sent: rtdb_log::physical::BatchSeal,
+    pub(crate) evidence: CommitConflict,
 }
 
 impl WriterEquivocation {
@@ -93,18 +86,16 @@ impl WriterEquivocation {
             rtdb_log::errors::WRITER_EQUIVOCATED.name,
             format!("A keeper answered the append as equivocation: {self:?}"),
         ).with_database(self.database.to_string()));
-        let seal = |seal: &rtdb_log::physical::BatchSeal| {
-            let mut bytes = Vec::new();
-            seal.put(&mut bytes);
+        let seal = |bytes: Vec<u8>| {
             bytes.into_iter().flat_map(|byte| {
                 let (high, low) = quarantine_step::seal_pair(byte);
                 [char::from(high), char::from(low)]
             }).collect::<String>()
         };
         tracing::error!(target: "rtdb::incident", database = %self.database, code = rtdb_log::errors::WRITER_EQUIVOCATED.name,
-            held = ?self.held.as_ref().map(seal), sent = %seal(&self.sent), unverified_after = self.sent.previous_last.0,
+            held = ?self.evidence.held_bytes().map(seal), sent = %seal(self.evidence.sent_bytes()), unverified_after = self.evidence.predecessor_end(),
             "Possible key compromise: a keeper answered this writer's append as equivocation, a writer bug or a second process signing with the segment's key; history after position {} is unverified",
-            self.sent.previous_last.0);
+            self.evidence.predecessor_end());
         rtdb_value::error::Anomaly::from_code(crate::errors::WRITER_EQUIVOCATED,
             format!("Writer equivocation incident, possible key compromise; the write outcome is unknown: {self:?}"))
     }

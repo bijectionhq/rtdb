@@ -193,25 +193,77 @@ pub struct Stand {
 /// when the evidence read itself failed definitively.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RecoveryError {
-    Write(WriteFailure),
-    Settlement(Cause),
+    Write(RecoveryFailure),
+    Settlement(SettlementFailure),
+    Equivocated(crate::CommitConflict),
 }
 
-/// A later settlement pass cannot fix missing history, restore storage
-/// permissions, or resolve conflicting signatures. Keep custody and stop.
-pub fn settlement_stops_writer(refusal: &Cause) -> bool {
-    seat_w32_step::terminal_settlement(
-        matches!(refusal, Cause::EndUnrecorded), matches!(refusal, Cause::StorageDenied { .. }),
-        matches!(refusal, Cause::Equivocated { .. }),
-    )
+/// What the installation knows after a failed roll or live round.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RecoveryRefusal {
+    Unknown,
+    Superseded,
+    Quarantined,
+    Other,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RecoveryFailure(WriteFailure);
+
+impl RecoveryFailure {
+    pub fn kind(&self) -> RecoveryRefusal {
+        match &self.0 {
+            WriteFailure::Unknown(_) => RecoveryRefusal::Unknown,
+            WriteFailure::Definite(Cause::HeadMoved { .. } | Cause::Fenced) => RecoveryRefusal::Superseded,
+            error if crate::refusal::refused_by_quarantine(error) => RecoveryRefusal::Quarantined,
+            WriteFailure::Definite(_) => RecoveryRefusal::Other,
+        }
+    }
+
+    pub fn unreachable() -> Self { Self(WriteFailure::Definite(Cause::Unreachable)) }
+
+    pub fn into_log_error(self) -> Anomaly { crate::write_error(self.0) }
+
+    pub fn into_writer_anomaly(self) -> Anomaly { crate::write_anomaly(self.0) }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SettlementFailure(Cause);
+
+impl SettlementFailure {
+    /// A later settlement pass cannot fix missing history, restore storage permissions or resolve conflicting signatures.
+    pub fn stops_writer(&self) -> bool {
+        seat_w32_step::terminal_settlement(
+            matches!(self.0, Cause::EndUnrecorded), matches!(self.0, Cause::StorageDenied { .. }),
+            matches!(self.0, Cause::Equivocated { .. }),
+        )
+    }
+
+    pub fn into_anomaly(self) -> Result<Anomaly, crate::CommitConflict> {
+        match self.0 {
+            Cause::Equivocated { held, sent } => Err(crate::CommitConflict::new(held, sent)),
+            cause => Ok(crate::log_error(cause).with_prior_use_unknown()),
+        }
+    }
+}
+
+impl From<Cause> for SettlementFailure {
+    fn from(refusal: Cause) -> Self { Self(refusal) }
 }
 
 impl From<WriteFailure> for RecoveryError {
-    fn from(error: WriteFailure) -> Self { Self::Write(error) }
+    fn from(error: WriteFailure) -> Self {
+        match error {
+            WriteFailure::Definite(Cause::Equivocated { held, sent })
+            | WriteFailure::Unknown(Unknown { cause: UnknownCause::Equivocated { held, sent } }) =>
+                Self::Equivocated(crate::CommitConflict::new(held, sent)),
+            error => Self::Write(RecoveryFailure(error)),
+        }
+    }
 }
 
 impl From<Cause> for RecoveryError {
-    fn from(refusal: Cause) -> Self { Self::Write(WriteFailure::Definite(refusal)) }
+    fn from(refusal: Cause) -> Self { WriteFailure::Definite(refusal).into() }
 }
 
 /// How [`Resolution`] settled the unknown appends of its segment.
@@ -1334,7 +1386,7 @@ impl Seat {
         // Every call on `from` has drained under this lock, so a `Fenced` or `Unknown` answer that came back after the
         // caller's `unfenced` check is seen here, and refuses the roll in place.
         if stand.segment.id != from {
-            return stand.prior_roll(from).map_err(RecoveryError::Write);
+            return stand.prior_roll(from).map_err(RecoveryError::from);
         }
         let (claims, origin) = self.roll_claims(&stand).await?;
         self.store_votes(&stand).await;
@@ -1377,7 +1429,7 @@ impl Seat {
         match resealed {
             Ok(fresh) => match origin {
                 Some((log, epoch)) => self.install_settled(log, *epoch, held, stand, fresh, claims).await,
-                None => self.install_rolled(held, stand, fresh, Vec::new(), None).await.map_err(RecoveryError::Write),
+                None => self.install_rolled(held, stand, fresh, Vec::new(), None).await.map_err(RecoveryError::from),
             },
             Err(failed) => {
                 *held = failed.writer;
@@ -1385,7 +1437,7 @@ impl Seat {
                     stand.mark_fenced();
                     self.withdrawn.store(true, Ordering::Release);
                 }
-                self.observed(Err(failed.error)).map_err(RecoveryError::Write)
+                self.observed(Err(failed.error)).map_err(RecoveryError::from)
             }
         }
     }
@@ -1413,10 +1465,10 @@ impl Seat {
                 Ok(true)
             }
             Onward::ReadHead => Ok(false),
-            Onward::Stop => observed(stand, Err(error)).map_err(RecoveryError::Write),
+            Onward::Stop => observed(stand, Err(error)).map_err(RecoveryError::from),
             Onward::StopFenced => {
                 stand.mark_fenced();
-                observed(stand, Err(error)).map_err(RecoveryError::Write)
+                observed(stand, Err(error)).map_err(RecoveryError::from)
             }
         }
     }
@@ -1475,7 +1527,7 @@ impl Seat {
         claims: &[RetainedClaim], evidence: RecoveryEvidence<'_>,
     ) -> Result<bool, RecoveryError> {
         let agreed = settlement_agrees(log, stand, claims, evidence).await;
-        if let Err(RecoveryError::Settlement(refusal)) = &agreed && settlement_stops_writer(refusal) {
+        if let Err(RecoveryError::Settlement(refusal)) = &agreed && refusal.stops_writer() {
             held.take();
             self.withdrawn.store(true, Ordering::Release);
         }
@@ -1573,7 +1625,7 @@ impl Seat {
             return Err(Cause::Corrupted.into());
         };
         self.require_live_authority(log, stand, fresh.segment(), epoch).await?;
-        self.install_rolled(held, stand, fresh, intervening, Some((log, epoch, end))).await.map_err(RecoveryError::Write)
+        self.install_rolled(held, stand, fresh, intervening, Some((log, epoch, end))).await.map_err(RecoveryError::from)
     }
 
     async fn install_rolled(
@@ -1967,7 +2019,7 @@ async fn settlement_agrees(
         RecoveryEvidence::Rolled(_) => Seen::Rolled,
     };
     let agreed = drive(settle_claims::begin(claims, seen), |entry| settle_one_claim(log, stand, entry, &evidence))
-        .await.map_err(RecoveryError::Settlement)?;
+        .await.map_err(|cause| RecoveryError::Settlement(cause.into()))?;
     match agreed {
         Ok(()) => Ok(true),
         Err(Disagrees::Contradicts) => Ok(false),
@@ -2531,7 +2583,7 @@ mod tests {
             let _ = seat.observed::<()>(Err(WriteFailure::unknown(UnknownCause::Append)));
             let error = tokio::time::timeout(Duration::from_secs(10), seat.exercise_resolution(&db, from, head.version.0))
                 .await.expect("the roll must stop on the refusal").unwrap_err();
-            assert!(matches!(error, RecoveryError::Write(WriteFailure::Definite(_))));
+            assert!(matches!(error, RecoveryError::Write(RecoveryFailure(WriteFailure::Definite(_)))));
             assert_eq!(attempts.puts(), 0);
             assert_eq!(db.head().await.unwrap(), head);
         });
@@ -3546,7 +3598,7 @@ mod tests {
         let after_check = Lsn(first.0 + 1);
         assert_eq!(writer.append(after_check, record(), AppendKind::Other, verifier).await.map(|appended| appended.end()), Ok(after_check),
             "an append after the check");
-        assert!(matches!(writer.roll(old.id, None).await, Err(RecoveryError::Write(WriteFailure::Definite(Cause::HeadMoved { .. })))),
+        assert!(matches!(writer.roll(old.id, None).await, Err(RecoveryError::Write(RecoveryFailure(WriteFailure::Definite(Cause::HeadMoved { .. }))))),
             "the fencer's CAS won");
 
         assert_eq!(writer.unfenced(&log).await, Ok(false), "a lost CAS marks the seat fenced, so it never rolls in place again");
@@ -3786,7 +3838,7 @@ mod tests {
         bijection_object_store::Objects::put_if(registers.as_ref(), &key, forged_record.bytes().into(), bijection_object_store::Condition::Matches(tag2)).await.unwrap();
         let log = log.pool().with_scoped_heads(registers).database(db_uuid);
         let err = seat.exercise_resolution(&log, s1.id, 2).await.unwrap_err();
-        assert!(matches!(err, RecoveryError::Write(WriteFailure::Definite(Cause::HeadMoved { .. }))));
+        assert!(matches!(err, RecoveryError::Write(RecoveryFailure(WriteFailure::Definite(Cause::HeadMoved { .. })))));
         assert!(seat.stand().fence_seen());
         let _ = hot1;
     }
@@ -4161,7 +4213,7 @@ mod tests {
         assert_eq!(snapshot.len(), 1);
         let denied = Cause::StorageDenied { access: logkeeper_proto::StorageAccess::Read, object: "packet".into() };
         faults.inject(logkeeper_testkit::LogCall::Read, denied.clone().into());
-        assert_eq!(seat.writer.roll(old.segment.id, None).await, Err(RecoveryError::Settlement(denied)));
+        assert_eq!(seat.writer.roll(old.segment.id, None).await, Err(RecoveryError::Settlement(denied.into())));
         assert_eq!(lock(&seat.writer.unpublished_successors).len(), 1);
         assert!(old.same_opening(&seat.stand()) && old.unknown_seen());
         assert_eq!(queued.observe().packet.authority(), crate::segment_log::ObservedAuthority::HistoricalOnly);
@@ -4187,7 +4239,7 @@ mod tests {
             old.mark_unknown_claim(claim);
             for (refusal, withdrawn) in [(Cause::Busy, false), (terminal, true)] {
                 faults.inject(logkeeper_testkit::LogCall::Read, refusal.clone().into());
-                assert_eq!(seat.exercise_resolution(&log, from, 1).await, Err(RecoveryError::Settlement(refusal)));
+                assert_eq!(seat.exercise_resolution(&log, from, 1).await, Err(RecoveryError::Settlement(refusal.into())));
                 assert_eq!(seat.is_withdrawn(), withdrawn);
                 assert!(old.same_opening(&seat.stand()));
                 assert!(old.unknown_seen());
@@ -4345,7 +4397,7 @@ mod tests {
         else { panic!("the fencer takes the head") };
         seat.stand().mark_unknown();
 
-        assert!(matches!(seat.exercise_resolution(&log, old.id, 1).await, Err(RecoveryError::Write(WriteFailure::Definite(Cause::HeadMoved { .. })))));
+        assert!(matches!(seat.exercise_resolution(&log, old.id, 1).await, Err(RecoveryError::Write(RecoveryFailure(WriteFailure::Definite(Cause::HeadMoved { .. }))))));
         assert!(seat.stand().fence_seen(), "the seat marks itself displaced, not resumed");
         assert!(seat.stand().unknown_seen());
     }

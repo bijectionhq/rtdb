@@ -14,7 +14,7 @@ use rtdb_value::big_endian as head_word;
 
 mod adapter;
 pub use adapter::{
-    AppendBatch, AppendOutcome, Claim, CommitProof, CommitStreamItem, DurableRoot, LogCursor, NotSubmitted, PendingCommit,
+    AppendBatch, AppendOutcome, Claim, CommitConflict, CommitProof, CommitStreamItem, DurableRoot, LogCursor, NotSubmitted, PendingCommit,
     RollReason, RtdbLog, Settlement, StorageRefusal, VerifiedAppend, WriterPort,
 };
 

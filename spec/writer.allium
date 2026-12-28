@@ -1,4 +1,6 @@
 -- allium: 3
+-- A conflict during a roll or settlement reaches the same quarantine recorder as an append conflict.
+-- The recorder releases the held evidence only if the acknowledged prefix fits within the sent packet's predecessor bound.
 -- The writer drives interrupted appends and ambiguous maintenance rolls through the same settlement operations.
 -- Each operation keeps the original installation exclusive until settlement completes or the caller cancels.
 -- A different database or writer epoch cannot start settlement.

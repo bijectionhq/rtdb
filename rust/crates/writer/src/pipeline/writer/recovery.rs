@@ -18,7 +18,7 @@ mod recovery_w36_step;
 pub(in crate::pipeline) use cursor::{Claim as HeadClaim, Opening as LogOpening, Serving};
 
 use rtdb_value::error::public;
-use rtdb_log::physical::{BatchSeal, Cause, Unknown, UnknownCause, WriteFailure};
+use rtdb_log::{CommitConflict, seat::{RecoveryFailure, RecoveryRefusal, SettlementFailure}};
 use rtdb_log::{ends::SettledEnd, seat::RecoveryError, segment_log::SeatedLog};
 
 use super::*;
@@ -32,22 +32,13 @@ use machine::{RollOutcome, SeatRecoveryStep, StandFlags, StepOutcome};
 use recovery_step::{self as step, Advice, Hears};
 use recovery_w36_step::{AfterSettlement, LogRefusal};
 
-/// The two seals of a refusal that shows two histories, or the refusal as it was.
-fn equivocation(error: WriteFailure) -> std::result::Result<(Option<BatchSeal>, BatchSeal), WriteFailure> {
-    match error {
-        WriteFailure::Definite(Cause::Equivocated { held, sent })
-        | WriteFailure::Unknown(Unknown { cause: UnknownCause::Equivocated { held, sent } }) => Ok((held.map(|held| *held), *sent)),
-        error => Err(error),
-    }
-}
-
 impl Refused {
-    fn of(error: &WriteFailure) -> Self {
-        match error {
-            WriteFailure::Unknown(_) => Self::Unknown,
-            WriteFailure::Definite(Cause::HeadMoved { .. } | Cause::Fenced) => Self::Taken,
-            error if rtdb_log::refusal::refused_by_quarantine(error) => Self::Quarantined,
-            WriteFailure::Definite(_) => Self::Other,
+    fn of(error: &RecoveryFailure) -> Self {
+        match error.kind() {
+            RecoveryRefusal::Unknown => Self::Unknown,
+            RecoveryRefusal::Superseded => Self::Taken,
+            RecoveryRefusal::Quarantined => Self::Quarantined,
+            RecoveryRefusal::Other => Self::Other,
         }
     }
 }
@@ -140,7 +131,7 @@ struct SeatRun {
     target: Option<RecoveryTarget>,
     installed: Option<SettledEnd>,
     claimed: Option<cursor::Claim>,
-    roll_error: Option<WriteFailure>,
+    roll_error: Option<RecoveryFailure>,
 }
 
 impl SeatRun {
@@ -408,20 +399,20 @@ fn told_as(effect: OutcomeEffect, anomaly: Anomaly) -> Anomaly {
 
 impl Writes<'_> {
     pub(super) async fn append_failed(&mut self, error: AttemptError) -> Anomaly {
-        if let AttemptError::SegmentLog(SegmentLogError::Equivocated { held, sent })
-            | AttemptError::MayHold(SegmentLogError::Equivocated { held, sent }) = error
+        if let AttemptError::SegmentLog(SegmentLogError::Equivocated { evidence })
+            | AttemptError::MayHold(SegmentLogError::Equivocated { evidence }) = error
         {
-            return self.equivocated(held, sent).await;
+            return self.equivocated(evidence).await;
         }
         self.begin_write_recovery(error)
     }
 
     /// Raises the incident of two seals that cannot lie on one history and quarantines the writer over it: a keeper
     /// refused an append, or fencing this writer's segment read a fork.
-    pub(in crate::pipeline) async fn equivocated(&mut self, held: Option<BatchSeal>, sent: BatchSeal) -> Anomaly {
-        let incident = WriterEquivocation { database: self.database.options.database, held, sent };
+    pub(in crate::pipeline) async fn equivocated(&mut self, evidence: CommitConflict) -> Anomaly {
+        let incident = WriterEquivocation { database: self.database.options.database, evidence };
         let error = incident.raise(self.database.options.incidents.as_ref());
-        self.database.quarantine_writer(held, sent).await;
+        self.database.quarantine_writer(incident.evidence).await;
         error
     }
 
@@ -508,12 +499,12 @@ impl Writes<'_> {
     /// The packet remains in custody even if the read failed definitively.
     /// No later read of this history can recover a missing end. Give up the
     /// writer so its next owner can resolve requests by application receipt.
-    pub(in crate::pipeline) async fn settlement_refused(&mut self, refusal: Cause) -> Anomaly {
-        if let Cause::Equivocated { held, sent } = refusal {
-            return self.equivocated(held.map(|seal| *seal), *sent).await.with_prior_use_unknown();
-        }
-        let stops = rtdb_log::seat::settlement_stops_writer(&refusal);
-        let cause = rtdb_log::log_error(refusal).with_prior_use_unknown();
+    pub(in crate::pipeline) async fn settlement_refused(&mut self, refusal: SettlementFailure) -> Anomaly {
+        let stops = refusal.stops_writer();
+        let cause = match refusal.into_anomaly() {
+            Ok(cause) => cause,
+            Err(evidence) => return self.equivocated(evidence).await.with_prior_use_unknown(),
+        };
         match recovery_w36_step::after_settlement(stops, self.database.seat.phase.recovering()) {
             AfterSettlement::Withdraw => self.withdraw_unsettled(&cause),
             AfterSettlement::Recover => self.recover_unsettled(),
@@ -594,7 +585,7 @@ impl Writes<'_> {
                 let holds = !seat.writer.is_withdrawn() && seat.writer.holds().await;
                 return match answers::after_append(Refused::of(&error), holds) {
                     AfterAppend::Withdraw => Ok(StepOutcome::AppendFencedOrHeadMoved),
-                    AfterAppend::Fail => Err(rtdb_log::write_error(error)),
+                    AfterAppend::Fail => Err(error.into_log_error()),
                 };
             }
         };
@@ -615,14 +606,11 @@ impl Writes<'_> {
 
     /// The write error of a refused recovery, for the caller to judge. A refused settlement and two histories are dealt with
     /// here and end the recovery.
-    async fn unsettled_write(&mut self, error: RecoveryError) -> Result<WriteFailure> {
-        let error = match error {
-            RecoveryError::Settlement(refusal) => return Err(self.settlement_refused(refusal).await),
-            RecoveryError::Write(error) => error,
-        };
-        match equivocation(error) {
-            Ok((held, sent)) => Err(self.equivocated(held, sent).await),
-            Err(error) => Ok(error),
+    async fn unsettled_write(&mut self, error: RecoveryError) -> Result<RecoveryFailure> {
+        match error {
+            RecoveryError::Settlement(refusal) => Err(self.settlement_refused(refusal).await),
+            RecoveryError::Equivocated(evidence) => Err(self.equivocated(evidence).await),
+            RecoveryError::Write(error) => Ok(error),
         }
     }
 
@@ -664,14 +652,14 @@ impl Writes<'_> {
 
     /// Why a recovery ends at `step`, which asks for no outcome. A step that does ask is none to stop at, so the writer is
     /// withdrawn as for an outcome that no step asked for.
-    fn recovery_stopped(&mut self, step: SeatRecoveryStep, cause: RecoveryCause, roll_error: Option<WriteFailure>) -> Anomaly {
+    fn recovery_stopped(&mut self, step: SeatRecoveryStep, cause: RecoveryCause, roll_error: Option<RecoveryFailure>) -> Anomaly {
         match step {
             SeatRecoveryStep::Withdraw => {
                 self.withdraw_writer();
                 no_writer()
             }
-            SeatRecoveryStep::FailUnreachable => rtdb_log::log_error(rtdb_log::physical::Cause::Unreachable),
-            SeatRecoveryStep::FailRollError => roll_error.map_or_else(no_writer, rtdb_log::write_error),
+            SeatRecoveryStep::FailUnreachable => RecoveryFailure::unreachable().into_log_error(),
+            SeatRecoveryStep::FailRollError => roll_error.map_or_else(no_writer, RecoveryFailure::into_log_error),
             SeatRecoveryStep::Unasked | SeatRecoveryStep::RecoverAppend { .. } | SeatRecoveryStep::CheckUnfenced
                 | SeatRecoveryStep::RollSegment | SeatRecoveryStep::ReadFreshHead | SeatRecoveryStep::Proceed(_) => {
                 tracing::error!(?cause, "The writer recovery got an outcome that it did not ask for");
@@ -1165,7 +1153,7 @@ mod tests {
         let origin = seat.stand().cursor();
         assert!(matches!(
             seat.resolution(origin, rtdb_storage_encoding::coord::WriterEpoch::GENESIS).await,
-            Err(RecoveryError::Write(WriteFailure::Definite(Cause::Fenced))),
+            Err(RecoveryError::Write(error)) if error.kind() == RecoveryRefusal::Superseded,
         ));
         let round = seat.resolution(origin, seat.epoch).await.unwrap();
         assert!(matches!(&round, rtdb_log::seat::Resolution::Live(_)));
@@ -1191,13 +1179,14 @@ mod tests {
     #[tokio::test]
     async fn settlement_refusals_carry_the_prior_doubt_and_distinguish_an_unrecorded_end() {
         use crate::test_support::{Cell, DATABASE};
+        use rtdb_log::physical::Cause;
 
         let cell = Cell::new();
         cell.create(DATABASE).await;
         let mut db = cell.writer(DATABASE, 1).await;
         let denied = db.writes().settlement_refused(Cause::StorageDenied {
             access: rtdb_log::physical::StorageAccess::Read, object: "packet".into(),
-        }).await;
+        }.into()).await;
         assert_eq!(denied.code, rtdb_blob::error::PERMISSION_DENIED);
         assert_eq!(denied.context["object"], "packet");
         assert!(denied.prior_use_unknown());
@@ -1209,10 +1198,10 @@ mod tests {
         let cell = Cell::new();
         cell.create(DATABASE).await;
         let mut db = cell.writer(DATABASE, 1).await;
-        let busy = db.writes().settlement_refused(Cause::Busy).await;
+        let busy = db.writes().settlement_refused(Cause::Busy.into()).await;
         assert!(busy.prior_use_unknown());
         assert!(db.seat.phase.recovering());
-        let missing = db.writes().settlement_refused(Cause::EndUnrecorded).await;
+        let missing = db.writes().settlement_refused(Cause::EndUnrecorded.into()).await;
         assert_eq!(missing.code, rtdb_log::errors::LOG_END_UNRECORDED);
         assert_eq!(missing.effect(), OutcomeEffect::MayHaveApplied);
         assert!(db.seat.phase.writer().is_none());

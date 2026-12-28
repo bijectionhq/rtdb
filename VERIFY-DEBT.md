@@ -897,6 +897,12 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- [ ] refactor(writer): keep conflicting seals and recovery refusals behind the log boundary (unverified)
+  - [ ] Run `cargo test --locked -p rtdb-log refusal`, `cargo test --locked -p rtdb-log seat`, `cargo test --locked -p rtdb-writer equivocation` and `cargo test --locked -p rtdb-writer recovery`.
+    Check definite and unknown conflicts, byte identity, the acknowledged bound, settlement custody and incident ordering.
+  - [ ] Check the pool-feed test fixture features and compile and type-check the affected production and test consumers.
+    Run deferred lint, crate graph, code generation, inventory, Verus, Lean, TLA+, link, mutation and shell checks including seat-roll, frame-commitment, frame-extension and record-extension.
+
 - [ ] refactor(writer): drive live settlement and reseal retries in writer recovery (unverified)
   - [ ] Run `cargo test --locked -p rtdb-log seat`, `cargo test --locked -p rtdb-log segment_log`, `cargo test --locked -p rtdb-writer recovery` and `cargo test --locked -p rtdb-writer roll`.
     Qualify guard cancellation, stale epochs, live quorum, interrupted reseal, changed branch, registration, claim settlement and witness custody.
@@ -906,7 +912,7 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 - [ ] refactor(log): share verified append and commit reads across restore and local writers (unverified)
   - [ ] Run `cargo check --locked -p rtdb-log --features local,record-codec`, `cargo test --locked -p rtdb-log adapter`, `cargo test --locked -p rtdb-log seat`, `cargo test --locked -p rtdb-local-log log::tests` and `cargo test --locked -p rtdb-writer pipeline::restore`.
     Check local simulation, hosted cancellation and admission, rejected and ambiguous packets, proof tampering, foreign cursors, signed-only evidence and the exact restore fence.
-  - [ ] Qualify the local-log to log dependency with the crate-graph owner and reconcile LOCAL_LOG_USES in tools/crate-graph/ideal.py.
+  - [ ] Check the local-log dependency against the updated LOCAL_LOG_USES and feature rules in tools/crate-graph/ideal.py.
     Run `python3 tools/crate-graph/ideal.py`, `dev/check-static.sh` and `python3 verification/verify_queue.py --emit-commands`.
     Complete deferred build, feature, type, lockfile, lint, code generation, inventory, Verus, Lean, TLA+, link, mutation and shell checks for the log, local barrier and restore paths.
 

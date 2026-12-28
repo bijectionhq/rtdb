@@ -6,7 +6,7 @@
 
 use std::sync::Arc;
 
-use logkeeper_contract::{Checkpoint, EvidenceVerifier, Lsn, Record, SegmentId, root_digest};
+use logkeeper_contract::{BatchSeal, Checkpoint, EvidenceVerifier, Lsn, Record, SegmentId, root_digest};
 use logkeeper_proto::{
     AppendExpectation, AppendSettlement, Cause, HeadReads, Pending, SegmentReads, SegmentRef,
     VerifiedAppendError, WriteFailure, Writer,
@@ -64,6 +64,30 @@ pub struct DurableRoot(Checkpoint);
 impl DurableRoot {
     pub fn matches(&self, image: &[u8]) -> bool {
         self.0.opaque_root_digest == root_digest(image)
+    }
+}
+
+/// Evidence of conflicting histories, for the incident recorder.
+/// The writer uses the predecessor bound before releasing the held evidence.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CommitConflict {
+    held: Option<Box<BatchSeal>>,
+    sent: Box<BatchSeal>,
+}
+
+impl CommitConflict {
+    pub(crate) fn new(held: Option<Box<BatchSeal>>, sent: Box<BatchSeal>) -> Self { Self { held, sent } }
+
+    pub fn predecessor_end(&self) -> u64 { self.sent.previous_last.0 }
+
+    pub fn held_bytes(&self) -> Option<Vec<u8>> { self.held.as_deref().map(Self::bytes) }
+
+    pub fn sent_bytes(&self) -> Vec<u8> { Self::bytes(&self.sent) }
+
+    fn bytes(seal: &BatchSeal) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        seal.put(&mut bytes);
+        bytes
     }
 }
 

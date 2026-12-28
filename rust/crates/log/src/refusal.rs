@@ -883,11 +883,33 @@ mod tests {
         let (held, sent) = (seal(3, 2), seal(3, 1));
         let definite = WriteFailure::Definite(Cause::Equivocated { held: Some(Box::new(held)), sent: Box::new(sent) });
         let unknown = WriteFailure::unknown(UnknownCause::Equivocated { held: None, sent: Box::new(sent) });
-        assert_eq!(crate::segment_log::write_error(definite), SegmentLogError::Equivocated { held: Some(held), sent });
+        assert_eq!(crate::segment_log::write_error(definite), SegmentLogError::Equivocated { evidence: crate::CommitConflict::new(Some(Box::new(held)), Box::new(sent)) });
         let equivocated = crate::segment_log::write_error(unknown);
-        assert_eq!(equivocated, SegmentLogError::Equivocated { held: None, sent }, "not an unavailable log, nor nothing appended");
+        assert_eq!(equivocated, SegmentLogError::Equivocated { evidence: crate::CommitConflict::new(None, Box::new(sent)) }, "not an unavailable log, nor nothing appended");
         let anomaly = crate::segment_log::segment_log_error(equivocated);
         assert_eq!((anomaly.category(), anomaly.code.name), (AnomalyCategory::Interrupted, crate::errors::WRITER_EQUIVOCATED.name));
+    }
+
+    #[test]
+    fn recovery_preserves_the_conflict_bound_and_both_signed_packets() {
+        use crate::seat::{RecoveryError, SettlementFailure};
+        let (held, sent) = (seal(8, 6), seal(9, 6));
+        let cause = Cause::Equivocated { held: Some(Box::new(held)), sent: Box::new(sent) };
+        let settlement = SettlementFailure::from(cause.clone());
+        assert!(settlement.stops_writer());
+        let evidence = settlement.into_anomaly().unwrap_err();
+        let mut bytes = Vec::new();
+        held.put(&mut bytes);
+        assert_eq!(evidence.held_bytes(), Some(bytes));
+        let mut bytes = Vec::new();
+        sent.put(&mut bytes);
+        assert_eq!(evidence.sent_bytes(), bytes);
+        assert_eq!(evidence.predecessor_end(), 6);
+        let unknown = WriteFailure::unknown(UnknownCause::Equivocated {
+            held: Some(Box::new(held)), sent: Box::new(sent),
+        });
+        assert_eq!(RecoveryError::from(cause), RecoveryError::Equivocated(evidence.clone()));
+        assert_eq!(RecoveryError::from(unknown), RecoveryError::Equivocated(evidence));
     }
 
     #[test]

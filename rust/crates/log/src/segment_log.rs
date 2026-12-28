@@ -178,7 +178,7 @@ pub enum SegmentLogError {
     /// writer bug or another process signing with the segment's key signed one of them.
     /// `held` is the keeper's seal, where it verified, and `sent` the writer's. Whether the batch landed is unknown either
     /// way: Logkeeper's definite form stored nothing of the append, but its positions may hold the other signer's records.
-    Equivocated { held: Option<BatchSeal>, sent: BatchSeal },
+    Equivocated { evidence: crate::CommitConflict },
 }
 
 impl SegmentLogError {
@@ -1500,7 +1500,7 @@ impl SegmentLog {
     async fn commitment_fault(&self, segment: &SegmentRef, at: Lsn, seal: BatchSeal) -> SegmentLogError {
         if let Some(seat) = &self.seat { drop(seat.writer.withdraw().await); }
         if let Some(protection) = &self.protection { protection.fault(segment, at, seal).await; }
-        SegmentLogError::Equivocated { held: None, sent: seal }
+        SegmentLogError::Equivocated { evidence: crate::CommitConflict::new(None, Box::new(seal)) }
     }
 
     /// Hands on the evidence before the refusal leaves. The writer is not withdrawn: the votes are the keepers'.
@@ -2529,7 +2529,7 @@ fn error_row_integrity(error: Cause) -> SegmentLogError {
         Cause::Corrupted => SegmentLogError::Corrupted,
         Cause::DamagedHead { .. } => SegmentLogError::DamagedHead(error.to_string()),
         Cause::OtherReplication { .. } => SegmentLogError::OtherReplication(error.to_string()),
-        Cause::Equivocated { held, sent } => SegmentLogError::Equivocated { held: held.map(|held| *held), sent: *sent },
+        Cause::Equivocated { held, sent } => SegmentLogError::Equivocated { evidence: crate::CommitConflict::new(held, sent) },
         _ => SegmentLogError::Unavailable,
     }
 }
@@ -2549,7 +2549,7 @@ pub fn write_error(error: WriteFailure) -> SegmentLogError {
     match error {
         WriteFailure::Definite(refusal) => log_error(refusal),
         WriteFailure::Unknown(Unknown { cause: UnknownCause::Equivocated { held, sent } }) => {
-            SegmentLogError::Equivocated { held: held.map(|held| *held), sent: *sent }
+            SegmentLogError::Equivocated { evidence: crate::CommitConflict::new(held, sent) }
         }
         WriteFailure::Unknown(_) => SegmentLogError::Unavailable,
     }
