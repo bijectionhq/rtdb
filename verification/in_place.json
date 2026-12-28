@@ -73554,6 +73554,7 @@
         "rtdb_native_api::grpc::session_service::session_service_step::right_asked": "rust/crates/native-api/src/grpc/session_service_step.rs",
         "rtdb_native_api::grpc::session_service::session_service_step::runs_statement": "rust/crates/native-api/src/grpc/session_service_step.rs",
         "rtdb_native_api::grpc::session_service::session_service_step::sees_every_row": "rust/crates/native-api/src/grpc/session_service_step.rs",
+        "rtdb_native_api::transact::transact_step::interval_step": "rust/crates/native-api/src/transact_step.rs",
         "rtdb_native_api::transact::transact_step::bound": "rust/crates/native-api/src/transact_step.rs",
         "rtdb_native_api::transact::transact_step::columns_match": "rust/crates/native-api/src/transact_step.rs",
         "rtdb_native_api::transact::transact_step::end_of": "rust/crates/native-api/src/transact_step.rs",
@@ -73686,6 +73687,20 @@
           "file": "rust/crates/native-api/src/grpc/session_service_step.rs",
           "find": "    all_labels && unrestricted\n",
           "replace": "    all_labels || unrestricted\n"
+        },
+        "native_interval_start_reversed": {
+          "function": "rtdb_native_api::transact::transact_step::interval_step",
+          "file": "rust/crates/native-api/src/transact_step.rs",
+          "find": "(bound(from, first), bound(end_of(to), last))",
+          "replace": "(bound(from, last), bound(end_of(to), last))",
+          "defect": "Maps the beginning of time to the last instant."
+        },
+        "native_interval_forgets_end": {
+          "function": "rtdb_native_api::transact::transact_step::interval_step",
+          "file": "rust/crates/native-api/src/transact_step.rs",
+          "find": "bound(end_of(to), last)",
+          "replace": "bound(Said::Edge, last)",
+          "defect": "Ignores an explicitly stated interval end."
         },
         "w16_c09_transact_bound": {
           "function": "rtdb_native_api::transact::transact_step::bound",

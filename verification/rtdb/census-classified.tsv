@@ -24295,7 +24295,7 @@ rust/crates/native-api/src/grpc/session_service.rs	v1_tx_status	shell	resolves t
 rust/crates/native-api/src/grpc/session_service.rs	wire_attachment	shell	passes the principal and the right to resolve_and_check, which decides; open callees: resolve_and_check (session/src/admission.rs)
 rust/crates/native-api/src/grpc/session_service.rs	write_state	shell	names_a_key decides
 rust/crates/native-api/src/transact.rs	basis	shell	Basis::from_bytes decides
-rust/crates/native-api/src/transact.rs	bound	shell	the rule bound decides
+rust/crates/native-api/src/transact.rs	bound	shell	Translates an absolute or transaction-relative Bound into ValidTimeBound.
 rust/crates/native-api/src/transact.rs	bound_bytes	shell	takes the bytes of a binary or a text value
 rust/crates/native-api/src/transact.rs	cell	shell	names each kind of cell
 rust/crates/native-api/src/transact.rs	constraint_declaration	shell	states_expression decides; decodes each kind of constraint
@@ -24305,7 +24305,7 @@ rust/crates/native-api/src/transact.rs	declaration	shell	Dispatches the checked 
 rust/crates/native-api/src/transact.rs	decode_anchor	shell	requires a locality and decodes it
 rust/crates/native-api/src/transact.rs	decode_branch	shell	decodes the operations in the order of the client
 rust/crates/native-api/src/transact.rs	decode_guard	shell	decodes each kind of guard
-rust/crates/native-api/src/transact.rs	decode_op	shell	decodes each kind of operation
+rust/crates/native-api/src/transact.rs	decode_op	shell	Decodes mutation fields in request order and shares entity decoding between delete and erase.
 rust/crates/native-api/src/transact.rs	decode_retry_key	shell	ClientKey::until decides
 rust/crates/native-api/src/transact.rs	decode_row	shell	takes the id and the valid time out of the cells and decodes the rest
 rust/crates/native-api/src/transact.rs	entity	shell	reads the id from its column, or from the literal
@@ -24313,7 +24313,7 @@ rust/crates/native-api/src/transact.rs	grouped_count	shell	limit_of decides over
 rust/crates/native-api/src/transact.rs	index_declaration	shell	index_plan decides
 rust/crates/native-api/src/transact.rs	index_kind	shell	names each kind of index
 rust/crates/native-api/src/transact.rs	index_options	shell	copies the options into the names of the specification
-rust/crates/native-api/src/transact.rs	interval	shell	the rule bound decides over the two ends that are said
+rust/crates/native-api/src/transact.rs	interval	shell	Requires both delete bounds and projects them into valid_interval.
 rust/crates/native-api/src/transact.rs	literal	shell	takes the value of a literal cell and refuses the others
 rust/crates/native-api/src/transact.rs	lost	shell	puts the refusal of a field into words
 rust/crates/native-api/src/transact.rs	options_given	shell	names the options that are given
@@ -24321,7 +24321,7 @@ rust/crates/native-api/src/transact.rs	put_valid_bound	shell	names a transaction
 rust/crates/native-api/src/transact.rs	read_ipc_cell	shell	one_cell decides over the batch
 rust/crates/native-api/src/transact.rs	receipt	shell	copies the receipt into its wire form; wire_index decides over each failed guard
 rust/crates/native-api/src/transact.rs	request	shell	decodes each field of the request, or refuses the one that is left out
-rust/crates/native-api/src/transact.rs	row_valid	shell	row_time and end_of decide
+rust/crates/native-api/src/transact.rs	row_valid	shell	Uses row_time for presence and delegates stated endpoints to valid_interval.
 rust/crates/native-api/src/transact.rs	said_time	shell	limit_of decides over the valid time
 rust/crates/native-api/src/transact.rs	scalar_value	shell	one rtdb_columnar::read_value call
 rust/crates/native-api/src/transact.rs	schema_declaration	shell	schema_bytes and columns_match decide
@@ -24330,6 +24330,7 @@ rust/crates/native-api/src/transact.rs	status_anchor	shell	decodes the anchor wh
 rust/crates/native-api/src/transact.rs	table	shell	TableRef::parse decides
 rust/crates/native-api/src/transact.rs	table_setting	shell	Wraps each decoded table property in its transaction declaration.
 rust/crates/native-api/src/transact.rs	valid_bound	shell	instant decides over the value
+rust/crates/native-api/src/transact.rs	valid_interval	shell	Builds ValidTime from the two bounds returned by interval_step.
 rust/crates/native-api/src/transact.rs	version_expected	shell	names each expectation
 rust/crates/net/src/lib.rs	as_memory	shell	gives the name of its variant
 rust/crates/net/src/lib.rs	as_tcp	shell	gives the address of its variant

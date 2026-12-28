@@ -154,6 +154,9 @@ fn decode_branch(ops: Vec<rtdb_adapter_api::v1::tables::Mutation>, memory: &Arc<
 
 fn decode_op(op: rtdb_adapter_api::v1::tables::Mutation, branch: &mut Branch, memory: &Arc<MemoryBudget>, validate_spec: IndexSpecValidator<'_>) -> Result<(), Status> {
     use rtdb_adapter_api::v1::tables::mutation::Op as WireOp;
+    let decode_ids = |ids: Vec<proto::Cell>| -> Result<Vec<EntityId>, Status> {
+        ids.into_iter().map(|id| entity(Some(id), memory)).collect()
+    };
     let row = match op.op.ok_or_else(|| status::incorrect("Missing operation"))? {
         WireOp::PutRows(put) => RowWrite::Put {
             table: table(&put.table)?,
@@ -166,11 +169,7 @@ fn decode_op(op: rtdb_adapter_api::v1::tables::Mutation, branch: &mut Branch, me
         },
         WireOp::DeleteRows(delete) => RowWrite::Delete {
             table: table(&delete.table)?,
-            ids: delete
-                .ids
-                .into_iter()
-                .map(|id| entity(Some(id), memory))
-                .collect::<Result<_, _>>()?,
+            ids: decode_ids(delete.ids)?,
             valid: match present("delete.ends", delete.ends).map_err(lost)? {
                 proto::delete::Ends::Valid(valid) => Some(interval(valid)?),
                 proto::delete::Ends::FromCommit(()) => None,
@@ -178,11 +177,7 @@ fn decode_op(op: rtdb_adapter_api::v1::tables::Mutation, branch: &mut Branch, me
         },
         WireOp::EraseRows(erase) => RowWrite::Erase {
             table: table(&erase.table)?,
-            ids: erase
-                .ids
-                .into_iter()
-                .map(|id| entity(Some(id), memory))
-                .collect::<Result<_, _>>()?,
+            ids: decode_ids(erase.ids)?,
         },
         WireOp::Define(_) | WireOp::DropTable(_) | WireOp::Put(_) | WireOp::AtomicAdd(_) | WireOp::Erase(_)
         | WireOp::Floor(_) | WireOp::Retract(_) | WireOp::RequireUnique(_) | WireOp::DeleteRow(_) | WireOp::InstantSeries(_) =>
@@ -364,7 +359,7 @@ fn row_valid(from: Option<proto::Cell>, to: Option<proto::Cell>, memory: &Arc<Me
         (RowTime::From, Some(from)) => {
             let from = put_valid_bound(from, memory)?;
             let to = to.map(|to| put_valid_bound(to, memory)).transpose()?;
-            ValidTime::new(bound(from, Timestamp::MIN), bound(step::end_of(to), Timestamp::MAX)).map(Some).map_err(rtdb_wire::grpc::anomaly)
+            valid_interval(from, to).map(Some)
         }
         // SQL gives such a row the time of its statement, and the least instant would give it all of the past.
         (RowTime::EndAlone, _) => Err(status::incorrect("A row that names _valid_to must name _valid_from too")),
@@ -381,9 +376,13 @@ fn put_valid_bound(field: proto::Cell, memory: &Arc<MemoryBudget>) -> Result<Sai
     }
 }
 
-/// The bound that a request says, where `edge` is the first or the last instant.
-fn bound(said: Said, edge: Timestamp) -> ValidTimeBound {
-    match step::bound(said, edge.0) {
+fn valid_interval(from: Said, to: Option<Said>) -> Result<ValidTime, Status> {
+    let (start, end) = step::interval_step(from, to, Timestamp::MIN.0, Timestamp::MAX.0);
+    ValidTime::new(bound(start), bound(end)).map_err(rtdb_wire::grpc::anomaly)
+}
+
+fn bound(value: Bound) -> ValidTimeBound {
+    match value {
         Bound::Instant(at) => ValidTimeBound::Instant(Timestamp(at)),
         Bound::Transaction(offset) => ValidTimeBound::TransactionMicros(offset),
     }
@@ -416,7 +415,7 @@ fn interval(valid: proto::Interval) -> Result<ValidTime, Status> {
         End::ToTxOffsetMicros(offset) => Said::Offset(offset),
         End::EndOfTime(()) => Said::Edge,
     };
-    ValidTime::new(bound(from, Timestamp::MIN), bound(to, Timestamp::MAX)).map_err(rtdb_wire::grpc::anomaly)
+    valid_interval(from, Some(to))
 }
 
 /// The refusal of a request that left out a field that it has to say.

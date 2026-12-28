@@ -67,6 +67,7 @@
     "proof::transact_step::index_plan": "rust/crates/native-api/src/transact_step.rs",
     "proof::transact_step::row_time": "rust/crates/native-api/src/transact_step.rs",
     "proof::transact_step::end_of": "rust/crates/native-api/src/transact_step.rs",
+    "proof::transact_step::interval_step": "rust/crates/native-api/src/transact_step.rs",
     "proof::transact_step::bound": "rust/crates/native-api/src/transact_step.rs",
     "proof::transact_step::instant": "rust/crates/native-api/src/transact_step.rs",
     "proof::transact_step::one_cell": "rust/crates/native-api/src/transact_step.rs",
@@ -983,6 +984,40 @@
         {
           "file": "rust/crates/native-api/src/transact_step.rs",
           "function": "end_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "native_interval_start_reversed": {
+      "defect": "Maps the beginning of time to the last instant.",
+      "mutate": [
+        {
+          "file": "rust/crates/native-api/src/transact_step.rs",
+          "find": "(bound(from, first), bound(end_of(to), last))",
+          "replace": "(bound(from, last), bound(end_of(to), last))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/native-api/src/transact_step.rs",
+          "function": "interval_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "native_interval_forgets_end": {
+      "defect": "Ignores an explicitly stated interval end.",
+      "mutate": [
+        {
+          "file": "rust/crates/native-api/src/transact_step.rs",
+          "find": "bound(end_of(to), last)",
+          "replace": "bound(Said::Edge, last)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/native-api/src/transact_step.rs",
+          "function": "interval_step",
           "category": "postcondition not satisfied"
         }
       ]

@@ -185,6 +185,30 @@ pub(super) fn bound(said: Said, edge: i64) -> Bound {
     }
 }
 
+/// Put columns may omit the end. A delete supplies both bounds explicitly.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.0 == match from {
+        Said::Micros(at) => Bound::Instant(at),
+        Said::Offset(offset) => Bound::Transaction(offset),
+        Said::Edge => Bound::Instant(first),
+    },
+    out.1 == match to {
+        Some(Said::Micros(at)) => Bound::Instant(at),
+        Some(Said::Offset(offset)) => Bound::Transaction(offset),
+        Some(Said::Edge) | None => Bound::Instant(last),
+    },
+))]
+pub(super) fn interval_step(from: Said, to: Option<Said>, first: i64, last: i64) -> (Bound, Bound) {
+    (bound(from, first), bound(end_of(to), last))
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn interval_edges_bracket_absolute_and_relative_times() {
+    assert_eq!(interval_step(Said::Edge, None, -9, 9), (Bound::Instant(-9), Bound::Instant(9)));
+    assert_eq!(interval_step(Said::Offset(1), Some(Said::Micros(4)), -9, 9), (Bound::Transaction(1), Bound::Instant(4)));
+}
+
 /// The instant that a value names. A timestamp without a zone names none, and neither does any other value.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
