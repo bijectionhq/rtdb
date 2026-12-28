@@ -212,8 +212,12 @@ class LogShellTests(ShellCase):
         for law, original, mutants in (
             (writer, open_check, ("", "let _ = rtdb_log::backstop(won.log.limits.quota_bytes, self.database.options.limits.unpublished_bytes);",
                                   "rtdb_log::backstop(won.log.limits.quota_bytes, 0)?;")),
-            (node, "rtdb_log::backstop(own_log.limits.quota_bytes, opener.settings().limits.unpublished_bytes)?;",
-             ("", "let _ = rtdb_log::backstop(own_log.limits.quota_bytes, opener.settings().limits.unpublished_bytes);")),
+            (node, "covers_unpublished(settings.pool_limits.quota_bytes, opener.settings().limits.unpublished_bytes)?;",
+             ("", "let _ = covers_unpublished(settings.pool_limits.quota_bytes, opener.settings().limits.unpublished_bytes);",
+              "covers_unpublished(settings.pool_limits.quota_bytes, 0)?;")),
+            ("a node whose quota is below that U is refused by the declared code",
+             "if step::covers_unpublished(quota, unpublished) { return Ok(()); }",
+             ("if step::covers_unpublished(unpublished, quota) { return Ok(()); }", "return Ok(());")),
             (code, 'Code::new("rtdb.log/quota-below-unpublished", Kind::Incorrect(IncorrectKind::Invalid));',
              ('Code::new("rtdb.log/quota-below-unpublished", Kind::Fault(FaultKind::Internal));', 'Code::new("rtdb.log/renamed", Kind::Incorrect(IncorrectKind::Invalid));')),
         ):

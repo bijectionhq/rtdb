@@ -290,7 +290,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`public-health`](shells/public-health.json) | 4 | 0 | - | `host` |
 | [`purge-receipt`](shells/purge-receipt.json) | 43 | 2 | - | `adapter-api`, `cell-membership`, `cell-registers`, `cell`, `database`, `erase-ledger`, `erasure`, `fold-persisted`, `history`, `restore-plan`, `unit-store`, `writer` |
 | [`queries-filter`](shells/queries-filter.json) | 10 | 0 | - | `adapter-api`, `query-scan`, `query`, `session` |
-| [`quota-backstop`](shells/quota-backstop.json) | 3 | 1 | - | `adapter-services`, `cell-membership`, `cell-registers`, `cell`, `deploy`, `fold-persisted`, `host`, `log`, `restore-plan`, `tx`, `writer` |
+| [`quota-backstop`](shells/quota-backstop.json) | 4 | 1 | - | `adapter-services`, `cell-membership`, `cell-registers`, `cell`, `deploy`, `fold-persisted`, `host`, `log`, `restore-plan`, `tx`, `writer` |
 | [`r60-birth`](shells/r60-birth.json) | 2 | 0 | - | `fold-persisted`, `tx` |
 | [`r79-applied`](shells/r79-applied.json) | 1 | 0 | - | `adapter-services` |
 | [`r79-certified-fork`](shells/r79-certified-fork.json) | 1 | 1 | - | `cell` |

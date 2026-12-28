@@ -13,7 +13,8 @@
         "rust/crates/host/src/process.rs"
       ],
       "require": {
-        "a node starts only where its configured cell quota backstops the U its databases open under (SHARD-v2 R59, the Logkeeper backstop)": "rtdb_log::backstop\\(own_log\\.limits\\.quota_bytes,\\s+opener\\.settings\\(\\)\\.limits\\.unpublished_bytes\\)\\?;"
+        "a node starts only where its configured cell quota backstops the U its databases open under (SHARD-v2 R59, the Logkeeper backstop)": "\\n\\s*covers_unpublished\\(settings\\.pool_limits\\.quota_bytes,\\s+opener\\.settings\\(\\)\\.limits\\.unpublished_bytes\\)\\?;",
+        "a node whose quota is below that U is refused by the declared code": "fn\\s+covers_unpublished\\(quota:\\s+u64,\\s+unpublished:\\s+u64\\)\\s+->\\s+Result<\\(\\)>\\s+\\{\\s+if\\s+step::covers_unpublished\\(quota,\\s+unpublished\\)\\s+\\{\\s+return\\s+Ok\\(\\(\\)\\);\\s+\\}\\s+Err\\(Anomaly::from_code\\(rtdb_log::errors::QUOTA_BELOW_UNPUBLISHED,"
       }
     },
     {
