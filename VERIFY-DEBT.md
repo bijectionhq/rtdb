@@ -13351,11 +13351,9 @@ Verify directory create and restart, independent wall and monotonic clock overri
   - `answer-guard`, `derived-read-footprint` and `change-feed`: visibility is `is_allowed()` for the whole table, and no law asks for the label of a row. `authz-read-release` no longer asks that a page carries its release.
   - Retired: `fresh namespace actors use the ordered revocation checkpoint after exact receipt comparison` (`ordered-principal-revocations`), `offline evidence cannot enter ForkTime through the keeper producer` (`authz-receipt-birth`) and `due recovery closes admission on a signed lower bound before draining` (`staging-disposal`).
 
-  Of the 21 laws, `lifecycle-receipts` (2) and `read-consistency` (1) hold again since the entry on the audience of a hosted caller below. The other 18 still fail because the source and not the law has to change, or because a cutover has not said what takes the place of the old check:
-  - `plaintext-egress` "a crate that reads rows logs a refusal by its code, never by its text": `adapter-services/src/idle_owner.rs` logs the text of an error.
+  Of the 21 laws, `lifecycle-receipts` (2) and `read-consistency` (1) hold again since the entry on the audience of a hosted caller below. `plaintext-egress` (1) and `suspension` (1) hold again since the entry on the successor of an ended database below. The other 16 still fail because the source and not the law has to change, or because a cutover has not said what takes the place of the old check:
   - `restore-chain` "a segment drop first checks the head holds the newest restore": `give_up_covered` no longer asks `require_settled_restore`.
   - `inherited-restore` "disposal never drops a forked genesis without a durable birth copy": `require_durable_birth` has no caller.
-  - `suspension` "the successor of a loss is refused once the lost database has ended": `loss_successor_root` no longer checks for an End.
   - `typed-busy` "only the reader of the head register says that a database has no head": every refusal `NotFound` of the log becomes `UNKNOWN_DATABASE`.
   - `adapter-evidence` "Absence supplies the default and present evidence goes through the full decoder": `CommitProof::from_envelope` is called and not defined.
   - `checkpoint-made` (2 laws), `kept-evidence` (5 laws) and `seal-evidence` (5 laws): live callers name `newest_rooted`, `check_replay_base` or `PoolFeedVerifier`, which `writer/src/recovery.rs` and `pool-feed/src/lib.rs` no longer define.
@@ -13403,3 +13401,7 @@ Verify directory create and restart, independent wall and monotonic clock overri
   - [ ] Run the Verus area `restore_spans` with its controls, and the dependency area `receipt_lifetime`.
   - [ ] Run `python3 verification/in_place.py rust/crates/history --verify`. The edit outdated the record of the crate, so until then the census counts its functions that no area covers as open.
   - [ ] Run `cargo test --locked -p rtdb-history --lib basis`.
+- **fix(cell,adapter-services): the successor of an ended database is refused again, and an owner-time session ends without the text of its error (2026-12-28, by reading).** `cc5583dffe` dropped the check for an End from `Seats::loss_successor_root`. Without it, a database that was dropped after its forks were listed could still get a successor that no list names. The check reads the standing now, after the edge is open.
+  The law of `suspension` and its planted error follow the standing. The law of `plaintext-egress` has one planted error more, for `idle_owner.rs`.
+  Nothing was compiled, tested or proved. The law of `suspension` and its planted error were compared with the source by text search. `restore-chain`, `typed-busy`, `adapter-evidence`, `inherited-restore`, the paths under `rust/crates/log/src` and the areas `own_cut` and `segment_collection` wait for the scoped log cutover.
+  Owes `cargo test --locked -p rtdb-cell the_successor_of_an_ended_database_is_refused_as_gone` once `rtdb-cell` compiles, `cargo test --locked -p rtdb-adapter-services idle_owner`, `python3 -B verification/preflight.py --all`, and `python3 verification/rtdb/shell_gate.py` with `--selftest`.

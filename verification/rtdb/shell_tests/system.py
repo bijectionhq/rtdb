@@ -1031,6 +1031,8 @@ class SystemShellTests(ShellCase):
             ("a crate that reads rows logs a refusal by its code, never by its text",
              'tracing::error!(code = %error.code, %issuer,', 'tracing::error!(code = %error.code, reason = %error, %issuer,'),
             ("a crate that reads rows logs a refusal by its code, never by its text",
+             "\"A single-log owner reader's connection ended\"", "\"A single-log owner reader's connection ended: {error}\""),
+            ("a crate that reads rows logs a refusal by its code, never by its text",
              'code = %error.code.name, "Metric export failed"', '"Metric export failed: {error:?}"'),
             ("a crate that reads rows logs a refusal by its code, never by its text",
              'code = %error.code.name, "OTLP metric export failed"', '"OTLP metric export failed: {:#}", error'),

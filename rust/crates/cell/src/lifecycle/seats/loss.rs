@@ -103,10 +103,17 @@ impl Seats {
         Ok(Some(SurvivingCut::at(parent.source_through, time_micros)))
     }
 
+    /// Writes the birth root of `successor` over the installed root of `lost`.
     pub(super) async fn loss_successor_root(
         &self, lost: Db, successor: Db, evidence: &decide::LossEvidence,
         terms: rtdb_history::lineage::BirthTerms,
     ) -> Result<RootImage> {
+        // The edge is open, so a list of the forks of `lost` that does not name this successor saw an ended database before
+        // this read (`RTDB.Cell.ForkList`).
+        let standing = self.records.read_standing(&self.cell, lost).await?.ok_or_else(no_head)?;
+        if standing.value.standing()?.is_ended() {
+            return Err(Anomaly::gone(format!("{lost} has ended")));
+        }
         decide::check_loss_evidence(evidence)?;
         let lost_log = self.own.log.as_ref();
         let durable = self.durable(lost).await?.ok_or_else(|| mismatched(lost))?;
@@ -136,6 +143,31 @@ impl Seats {
 
 #[cfg(test)]
 pub(super) mod tests {
+    use super::*;
+    use crate::{lifecycle::seats::movement::tests::TestDatabases, maintenance::due_store::DueStore, residency::Residency, test_support::hosted_cell::HostedCell};
+    use rtdb_history::lineage::{AudienceDigest, BirthStatement, BirthTerms};
+
+    #[tokio::test]
+    async fn the_successor_of_an_ended_database_is_refused_as_gone() {
+        let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
+        let seats = Seats::new(SeatsParts {
+            cell: Cell::new("cell"), pool: Pool::new("pool"), node: NodeId::new("node-1"), me: [1; 32],
+            own: cell.logs().observer_pool(), databases: Arc::new(TestDatabases::of(&cell)),
+            registers: DueStore::in_memory(), residency: Arc::new(Residency::new(8, 4)),
+        });
+        let (lost, successor) = (Db(uuid::Uuid::from_u128(0x70d)), Db(uuid::Uuid::from_u128(0x70e)));
+        let ended = Standing::Ended(TerminalDecision::Dropped { end_position: 4 });
+        assert!(matches!(seats.records.create_standing(&seats.cell, lost, None, &ended).await.unwrap(), CasOutcome::Applied(_)));
+        let evidence = decide::LossEvidence {
+            keepers: vec![1, 2], replaced: Vec::new(), terminated: vec!["i-0abc".into(), "i-0def".into()],
+            statement: "both instances terminated in the console".into(), confirmed: true,
+        };
+        let terms = BirthTerms { statement: BirthStatement::new([0x5a; 32]).unwrap(), audience: AudienceDigest::new([0x5c; 32]) };
+
+        let refused = seats.loss_successor_root(lost, successor, &evidence, terms).await.unwrap_err();
+        assert_eq!(refused.code, Anomaly::gone("").code);
+    }
+
     pub(in crate::lifecycle::seats) async fn acknowledge(writer: &rtdb_writer::WriterHandle) {
         use rtdb_tx::transact::{Cell as Written, Effects, GuardedWrite, Row, RowEffect, Window};
         use {rtdb_storage_encoding::{id::{EntityId, TableRef}, value::Value}, rtdb_domain::retry_identity::RetryIdentity};

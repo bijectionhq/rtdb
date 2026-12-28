@@ -39,8 +39,8 @@ impl IdleOwnerTransport for MarkTransport {
         let incoming = tokio_stream::once(Ok::<_, io::Error>(PeerStream(stream)));
         let ended = tonic::transport::Server::builder()
             .add_service(IdleOwnerService(seat, self.0.clone(), clock)).serve_with_incoming(incoming).await;
-        if let Some(error) = idle_owner_step::session_failure(ended) {
-            tracing::debug!(%error, "A single-log owner reader's connection ended");
+        if idle_owner_step::session_failure(ended).is_some() {
+            tracing::debug!("A single-log owner reader's connection ended");
         }
     }
 

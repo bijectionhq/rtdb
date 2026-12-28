@@ -6801,7 +6801,7 @@ rust/crates/cell/src/lifecycle/seats/loss.rs	judge_loss	shell	gathers the durabl
 rust/crates/cell/src/lifecycle/seats/loss.rs	lose_act	shell	executes the loss plan requests for judgement, hold, accounting, seal, release, certification and collection in plan order
 rust/crates/cell/src/lifecycle/seats/loss.rs	loss_durable	shell	drives point_run, which decides, over what the hot genesis continues; open callees: point_act (this file)
 rust/crates/cell/src/lifecycle/seats/loss.rs	loss_refused	shell	maps loss_step::seal_refusal to its anomaly
-rust/crates/cell/src/lifecycle/seats/loss.rs	loss_successor_root	shell	gathers the durable point and stores the root of the successor; loss_step::terms_stand judges its terms; open callees: loss_durable, give_up_replaced (this file)
+rust/crates/cell/src/lifecycle/seats/loss.rs	loss_successor_root	shell	refuses an ended lost database, compares its durable point with the installed root and stores the root of the successor; loss_step::terms_stand judges its terms
 rust/crates/cell/src/lifecycle/seats/loss.rs	mismatched	shell	builds one anomaly
 rust/crates/cell/src/lifecycle/seats/loss.rs	point_act	shell	carries out one act of point_run, which decides; decide::loss_covers and keepers_gave_nothing judge the answers; open callees: recover_boundary (this file)
 rust/crates/cell/src/lifecycle/seats/loss.rs	point_refused	shell	maps how point_run failed to its anomaly; loss_step::frontier gives the position that was not reached

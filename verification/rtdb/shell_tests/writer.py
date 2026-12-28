@@ -3965,7 +3965,7 @@ class WriterShellTests(ShellCase):
              "        if ended && !self.retained_terminal_cut(&log, parent, &observed.head, Version(cut_position)).await? {",
              "        if false {"),
             ("the successor of a loss is refused once the lost database has ended",
-             "        if matches!(&observed.head.value, Head::Ended { .. }) {\n            return Err(Anomaly::gone(format!(\"{lost} has ended\")));\n        }\n",
+             "        if standing.value.standing()?.is_ended() {\n            return Err(Anomaly::gone(format!(\"{lost} has ended\")));\n        }\n",
              ""),
             ("a fork in one step opens its edge before its parent is judged, and so does the successor of a loss",
              "BirthPlan::Forked { parent, .. } => Some(self.arm_fork_edge(parent.db(), db, false).await?),",
