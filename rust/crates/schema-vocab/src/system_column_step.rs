@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
 
+use rtdb_value::logical::{ScalarType, TimeUnit};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -322,6 +323,29 @@ pub(crate) fn column_named(columns: &[SystemColumn], name: &str) -> Option<Syste
 ))]
 pub(crate) fn reserved(columns: &[SystemColumn], periods: &[Period], name: &str) -> bool {
     column_named(columns, name).is_some() || period_named(periods, name).is_some()
+}
+
+/// Only the document key takes its type from the table.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures match column {
+        SystemColumn::Id => out is None,
+        SystemColumn::Iid => out == Some(ScalarType::FixedSizeBinary(16)),
+        SystemColumn::ValidFrom | SystemColumn::ValidTo | SystemColumn::SystemFrom | SystemColumn::SystemTo =>
+            out matches Some(ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: Some(zone) }) && zone@ == "UTC"@,
+        SystemColumn::WrittenBasis | SystemColumn::RangeEventPosition => out == Some(ScalarType::Binary),
+    },
+))]
+pub(crate) fn fixed_scalar(column: SystemColumn) -> Option<ScalarType> {
+    match class(column) {
+        SystemColumnClass::Identity(IdentityKind::Id) => None,
+        SystemColumnClass::Identity(IdentityKind::Iid) => Some(ScalarType::FixedSizeBinary(16)),
+        SystemColumnClass::Temporal { .. } => Some(ScalarType::Timestamp {
+            unit: TimeUnit::Microsecond,
+            timezone: Some("UTC".to_string()),
+        }),
+        SystemColumnClass::Protected(ProtectedKind::WrittenBasis)
+        | SystemColumnClass::Event(EventKind::RangeEventPosition) => Some(ScalarType::Binary),
+    }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

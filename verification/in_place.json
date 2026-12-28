@@ -91077,6 +91077,7 @@
         "rtdb_schema_vocab::system_column::system_column_step::column_name": "rust/crates/schema-vocab/src/system_column_step.rs",
         "rtdb_schema_vocab::system_column::system_column_step::column_named": "rust/crates/schema-vocab/src/system_column_step.rs",
         "rtdb_schema_vocab::system_column::system_column_step::dml_admissibility": "rust/crates/schema-vocab/src/system_column_step.rs",
+        "rtdb_schema_vocab::system_column::system_column_step::fixed_scalar": "rust/crates/schema-vocab/src/system_column_step.rs",
         "rtdb_schema_vocab::system_column::system_column_step::nullable": "rust/crates/schema-vocab/src/system_column_step.rs",
         "rtdb_schema_vocab::system_column::system_column_step::period": "rust/crates/schema-vocab/src/system_column_step.rs",
         "rtdb_schema_vocab::system_column::system_column_step::period_name": "rust/crates/schema-vocab/src/system_column_step.rs",
@@ -91180,6 +91181,18 @@
           "file": "rust/crates/schema-vocab/src/system_column_step.rs",
           "find": "    match class {\n        SystemColumnClass::Identity(IdentityKind::Id) => DmlAdmissibility::KeyField,\n        SystemColumnClass::Temporal { axis: Period::Valid, .. } => DmlAdmissibility::ValidTimeBound,\n        SystemColumnClass::Identity(IdentityKind::Iid)\n        | SystemColumnClass::Temporal { axis: Period::System, .. }\n        | SystemColumnClass::Protected(_)\n        | SystemColumnClass::Event(_) => DmlAdmissibility::Forbidden,\n    }\n}\n",
           "replace": "    match class {\n        SystemColumnClass::Identity(IdentityKind::Id) => DmlAdmissibility::Forbidden,\n        SystemColumnClass::Temporal { axis: Period::Valid, .. } => DmlAdmissibility::ValidTimeBound,\n        SystemColumnClass::Identity(IdentityKind::Iid)\n        | SystemColumnClass::Temporal { axis: Period::System, .. }\n        | SystemColumnClass::Protected(_)\n        | SystemColumnClass::Event(_) => DmlAdmissibility::Forbidden,\n    }\n}\n"
+        },
+        "w20_c12_system_column_iid_width": {
+          "function": "rtdb_schema_vocab::system_column::system_column_step::fixed_scalar",
+          "file": "rust/crates/schema-vocab/src/system_column_step.rs",
+          "find": "IdentityKind::Iid) => Some(ScalarType::FixedSizeBinary(16)),",
+          "replace": "IdentityKind::Iid) => Some(ScalarType::FixedSizeBinary(8)),"
+        },
+        "w20_c12_system_column_time_unit": {
+          "function": "rtdb_schema_vocab::system_column::system_column_step::fixed_scalar",
+          "file": "rust/crates/schema-vocab/src/system_column_step.rs",
+          "find": "unit: TimeUnit::Microsecond,\n            timezone: Some(\"UTC\".to_string()),",
+          "replace": "unit: TimeUnit::Millisecond,\n            timezone: Some(\"UTC\".to_string()),"
         },
         "w20_c12_system_column_nullable": {
           "function": "rtdb_schema_vocab::system_column::system_column_step::nullable",

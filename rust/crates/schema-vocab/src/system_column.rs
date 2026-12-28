@@ -9,7 +9,7 @@
 mod system_column_step;
 use system_column_step as step;
 
-use rtdb_value::logical::{LogicalType, ScalarType, TimeUnit};
+use rtdb_value::logical::LogicalType;
 
 pub use system_column_step::{
     Addressability, Bound, DmlAdmissibility, EventKind, IdentityKind, Period, ProtectedKind, SystemColumn, SystemColumnClass,
@@ -101,27 +101,15 @@ impl SystemColumn {
 
     /// Fixed logical type of this system column, or `None` for `_id` (whose type is per-table).
     pub fn logical_type(self) -> Option<LogicalType> {
-        let utc_micros = || {
-            LogicalType::Scalar(ScalarType::Timestamp {
-                unit: TimeUnit::Microsecond,
-                timezone: Some("UTC".into()),
-            })
-        };
-        let class = self.class();
-        let ty = match class {
-            SystemColumnClass::Identity(IdentityKind::Id) => return None,
-            SystemColumnClass::Identity(IdentityKind::Iid) => LogicalType::Scalar(ScalarType::FixedSizeBinary(16)),
-            SystemColumnClass::Temporal { .. } => utc_micros(),
-            SystemColumnClass::Protected(ProtectedKind::WrittenBasis)
-            | SystemColumnClass::Event(EventKind::RangeEventPosition) => LogicalType::Scalar(ScalarType::Binary),
-        };
-        Some(if step::nullable(class) { ty.maybe() } else { ty })
+        let ty = LogicalType::Scalar(step::fixed_scalar(self)?);
+        Some(if step::nullable(self.class()) { ty.maybe() } else { ty })
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rtdb_value::logical::{ScalarType, TimeUnit};
 
     #[test]
     fn every_system_column_round_trips_and_derives_addressability_from_class() {
@@ -167,6 +155,17 @@ mod tests {
     fn dml_admissibility_and_logical_types_cover_every_variant() {
         assert_eq!(SystemColumn::Id.dml_admissibility(), DmlAdmissibility::KeyField);
         assert_eq!(SystemColumn::Id.logical_type(), None);
+        assert_eq!(SystemColumn::Iid.logical_type(), Some(LogicalType::Scalar(ScalarType::FixedSizeBinary(16))));
+        for &period in Period::ALL {
+            let (from, to) = period.bounds();
+            let timestamp = LogicalType::Scalar(ScalarType::Timestamp {
+                unit: TimeUnit::Microsecond,
+                timezone: Some("UTC".into()),
+            });
+            assert_eq!(from.logical_type(), Some(timestamp.clone()));
+            assert_eq!(to.logical_type(), Some(timestamp.maybe()));
+        }
+        assert_eq!(SystemColumn::RangeEventPosition.logical_type(), Some(LogicalType::Scalar(ScalarType::Binary).maybe()));
         assert_eq!(SystemColumn::ValidFrom.dml_admissibility(), DmlAdmissibility::ValidTimeBound);
         assert_eq!(SystemColumn::ValidTo.dml_admissibility(), DmlAdmissibility::ValidTimeBound);
         assert_eq!(SystemColumn::SystemFrom.dml_admissibility(), DmlAdmissibility::Forbidden);
