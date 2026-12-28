@@ -5824,6 +5824,7 @@ dependencies = [
  "rtdb-effects",
  "rtdb-frame-evidence",
  "rtdb-journal",
+ "rtdb-log",
  "rtdb-storage-encoding",
  "rtdb-value",
  "sha2 0.10.9",

@@ -59,6 +59,10 @@ impl SealedRecord {
         Ok((Self(Record::new(sealed, commit), SealedFor::One(frame.opening.header.segment())), accepted))
     }
 
+    pub(crate) fn for_segment(&self, segment: SegmentId) -> bool {
+        matches!(self.1, SealedFor::One(id) if id == segment) || self.1 == SealedFor::Any
+    }
+
     pub fn into_record(self) -> Record { self.0 }
 
     /// Any record, for a test of what the log does with one that is no frame.

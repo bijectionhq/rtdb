@@ -12,6 +12,12 @@
 // The scoped head and its annex share the same integer codec.
 use rtdb_value::big_endian as head_word;
 
+mod adapter;
+pub use adapter::{
+    AppendBatch, AppendOutcome, Claim, CommitProof, CommitStreamItem, DurableRoot, LogCursor, NotSubmitted, PendingCommit,
+    RollReason, RtdbLog, Settlement, StorageRefusal, VerifiedAppend, WriterPort,
+};
+
 pub mod append_capacity;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod append_capacity_step;

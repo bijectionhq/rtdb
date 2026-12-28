@@ -11,10 +11,11 @@ use std::{io, sync::Arc, time::Duration};
 use bijection_effects::Entropy;
 use logkeeper::NodePorts;
 use {logkeeper_proto::{
-    AppendExpectation, AppendSettlement, Birth, Head, HeadReads as _, Heads as _, NamedCheckpoint, Next, Pending, Predecessor,
+    AppendExpectation, AppendSettlement, Birth, Head, HeadReads as _, Heads as _, NamedCheckpoint, Next, Predecessor,
     Cause as LogRefusal, SealEnvelope, SegmentReads as _, SegmentRef, WriteFailure, Writer,
 }, logkeeper_contract::{Checkpoint, HeadVersion, LogId, LogRef, Lsn, MAX_APPEND_BYTES, MAX_APPEND_RECORDS, Record, SegmentId, root_digest}, logkeeper_primitives::Key32};
 use logkeeper_local::{InstallationId, LocalLog};
+use rtdb_log::{AppendOutcome, NotSubmitted, RtdbLog, StorageRefusal, WriterPort};
 use rtdb_frame_evidence::{certificate::SealedFrame, decision_log::{Claim, Decision, DecisionLog, Refusal, Replay, ReplayLog, ReplayedLog, Settled, Tip}, frame_header::{DecisionKind, FrameOpening, LocalPlace}};
 use zeroize::Zeroizing;
 
@@ -257,52 +258,47 @@ enum Sent {
     Unknown,
 }
 
-fn said(error: &WriteFailure) -> Said {
-    match error {
-        WriteFailure::Definite(LogRefusal::Busy) => Said::Busy,
-        WriteFailure::Definite(LogRefusal::Fenced) => Said::Fenced,
-        WriteFailure::Definite(_) => Said::Refused,
-        WriteFailure::Unknown(_) => Said::Unknown,
+fn local_port<'a>(log: &'a LocalLog, writer: &'a dyn Writer) -> Result<WriterPort<'a>, StorageRefusal> {
+    if log.log_ref_of(writer.segment().log_ref().log) != *writer.segment().log_ref() {
+        return Err(StorageRefusal::WrongStream);
     }
+    WriterPort::local(writer, log.verifier(), log, log, |segment, at, record| {
+        Frame::read(segment, at, record).ok().map(|frame| frame.opening)
+    })
 }
 
-/// What a sent append came to that the log did not acknowledge.
-fn failed(error: &WriteFailure) -> Sent {
-    match step::failure(said(error)) {
+async fn send(log: &LocalLog, writer: &dyn Writer, expected: &AppendExpectation, records: Vec<Record>) -> Sent {
+    let Ok(port) = local_port(log, writer) else { return Sent::Refused(Refusal::NotSent) };
+    let Ok(batch) = port.local_batch(expected, records) else { return Sent::Refused(Refusal::NotSent) };
+    let mut attempts = 0;
+    let pending = loop {
+        let said = match port.submit(&batch) {
+            Ok(pending) => break pending,
+            Err(NotSubmitted::Refused(StorageRefusal::Busy)) => Said::Busy,
+            Err(NotSubmitted::Refused(StorageRefusal::Superseded(_))) => Said::Fenced,
+            Err(NotSubmitted::Refused(_) | NotSubmitted::NeedsRoll(_)) => Said::Refused,
+        };
+        match step::unsent(said, attempts, ATTEMPTS) {
+            Unsent::Wait => {
+                attempts += 1;
+                port.ready().await;
+            }
+            Unsent::Superseded => return Sent::Refused(Refusal::Superseded),
+            Unsent::NotSent => return Sent::Refused(Refusal::NotSent),
+        }
+    };
+    let answer = bijection_effects::within(log.log().monotonic().as_ref(), ANSWER, pending.resolve()).await;
+    let said = match answer {
+        Some(AppendOutcome::Committed(_)) => return Sent::Held,
+        Some(AppendOutcome::Refused(StorageRefusal::Superseded(_))) => Said::Fenced,
+        Some(AppendOutcome::Refused(_) | AppendOutcome::NeedsRoll(_)) => Said::Refused,
+        Some(AppendOutcome::Unknown(..)) | None => Said::Unknown,
+    };
+    match step::failure(said) {
         Failure::Superseded => Sent::Refused(Refusal::Superseded),
         Failure::Excluded => Sent::Refused(Refusal::Excluded),
         Failure::Unknown => Sent::Unknown,
     }
-}
-
-/// Hands the records to the writer, once it has room for them.
-async fn offer(writer: &dyn Writer, at: Lsn, records: &[Record]) -> Result<Pending, Refusal> {
-    let mut attempts = 0;
-    loop {
-        let error = match writer.send(at, records.to_vec()) {
-            Ok(pending) => return Ok(pending),
-            Err(error) => error,
-        };
-        match step::unsent(said(&error), attempts, ATTEMPTS) {
-            Unsent::Wait => {
-                attempts += 1;
-                writer.ready().await;
-            }
-            Unsent::Superseded => return Err(Refusal::Superseded),
-            Unsent::NotSent => return Err(Refusal::NotSent),
-        }
-    }
-}
-
-async fn send(log: &LocalLog, writer: &dyn Writer, expected: &AppendExpectation, at: Lsn, records: Vec<Record>) -> Sent {
-    let segment = writer.segment().clone();
-    let pending = match offer(writer, at, &records).await {
-        Ok(pending) => pending,
-        Err(refusal) => return Sent::Refused(refusal),
-    };
-    let reply = pending.resolve_verified(&segment, expected, log.verifier().as_ref());
-    let answer = bijection_effects::within(log.log().monotonic().as_ref(), ANSWER, reply).await;
-    answer.map_or(Sent::Unknown, |settled| settled.map_or_else(|error| failed(&error.outcome()), |_| Sent::Held))
 }
 
 fn read_one(client: &Client, segment: &SegmentRef, at: Lsn) -> io::Result<Frame> {
@@ -431,7 +427,7 @@ impl EmbeddedLog {
         let expected = AppendExpectation::for_records(segment.id, at, &records)
             .ok_or_else(|| invalid("the segment has no room"))?;
         let (writer, sent) = self.client.run(move |log| async move {
-            let sent = send(&log, writer.as_ref(), &expected, at, records).await;
+            let sent = send(&log, writer.as_ref(), &expected, records).await;
             (writer, sent)
         })?;
         match sent {
@@ -509,7 +505,7 @@ impl EmbeddedLog {
         let bytes: usize = records.iter().map(|record| record.bytes.len()).sum();
         let expected = claim.expectation().clone();
         let sent = self.client.run(move |log| async move {
-            let sent = send(&log, writer.as_ref(), &expected, at, records).await;
+            let sent = send(&log, writer.as_ref(), &expected, records).await;
             (writer, sent)
         });
         match sent {
@@ -741,6 +737,35 @@ mod tests {
     }
 
     #[test]
+    fn committed_openings_are_bound_to_the_cursor_and_installation() -> io::Result<()> {
+        let parent = tempfile::tempdir()?;
+        let mut log = new_log(&parent.path().join("db"))?;
+        let decision = Decision::new(log.tip(), DecisionKind::Submit, Version(1), b"submit").unwrap();
+        log.append(decision).unwrap();
+        assert!(matches!(log.barrier(), Settled::Held(_)));
+        let Tenure { writer, .. } = log.tenure.take().unwrap();
+        let proof = log.client.run(move |local| async move {
+            let port = local_port(&local, writer.as_ref()).unwrap();
+            let start = port.start();
+            let opening = port.pull(start).await.unwrap();
+            assert!(opening.cut.is_at(ID, 0));
+            let item = port.pull(opening.next).await.unwrap();
+            assert!(item.cut.is_at(ID, 1));
+            assert!(matches!(port.verify(start, item.proof.clone()), Err(StorageRefusal::WrongStream)));
+            let mut altered = item.proof.bytes().to_vec();
+            *altered.last_mut().unwrap() ^= 1;
+            assert!(port.verify(opening.next, rtdb_log::CommitProof::from_bytes(altered.into())).is_err());
+            item.proof
+        })?;
+        drop(log);
+        let mut other = new_log(&parent.path().join("other"))?;
+        let Tenure { writer, .. } = other.tenure.take().unwrap();
+        let port = local_port(&other.client.log, writer.as_ref()).unwrap();
+        assert!(matches!(port.verify(port.start(), proof), Err(StorageRefusal::WrongStream)));
+        Ok(())
+    }
+
+    #[test]
     fn a_host_that_rejects_the_image_does_not_fence_the_head() -> io::Result<()> {
         let parent = tempfile::tempdir()?;
         let path = parent.path().join("db");
@@ -926,7 +951,7 @@ mod tests {
         let claim = Claim::for_append(origin, at, prior, &records, &opening).unwrap();
         let expected = claim.expectation().clone();
         let sent = log.client.run(move |client| async move {
-            send(&client, writer.as_ref(), &expected, at, records).await
+            send(&client, writer.as_ref(), &expected, records).await
         })?;
         assert!(matches!(sent, Sent::Held));
         drop(log);

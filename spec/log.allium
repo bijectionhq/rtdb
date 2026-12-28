@@ -1,4 +1,10 @@
 -- allium: 3
+-- A pull on a writer installation reads the next frame, including control frames at an unchanged database version.
+-- The commit envelope carries the exact signed opening and a writer commitment through that frame.
+-- Reading checks the installation, cursor, certified writer, frame inclusion and commitment before returning a cut.
+-- A malformed reply or an equivocation leaves the original claim unsettled.
+-- Backpressure before submission permits a retry on the same writer.
+-- A packet rejected by every member after submission needs a roll.
 -- A quiescent simulated keeper fork preserves live stores, stopped media, clock skews and pending fault observations.
 -- With independent effects at the same clock and entropy cursor, identical requests yield byte-identical replies.
 -- Process handles, disk writes and membership changes stay local to each branch.

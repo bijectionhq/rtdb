@@ -10,6 +10,8 @@ publish.workspace = true
 verify = true
 
 [features]
+# LocalLog supplies the embedded record decoder and the physical installation.
+local = []
 record-codec = ["dep:zstd"]
 # Only process boundaries discover network keepers and construct a loopback transport.
 stream = ["logkeeper/stream", "dep:logkeeper-net"]

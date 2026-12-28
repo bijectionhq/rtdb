@@ -15,6 +15,7 @@ sim = ["logkeeper-local/sim"]
 logkeeper-proto.workspace = true
 logkeeper-primitives.workspace = true
 rtdb-journal.workspace = true
+rtdb-log = { workspace = true, features = ["local"] }
 bytes.workspace = true
 logkeeper.workspace = true
 logkeeper-contract.workspace = true

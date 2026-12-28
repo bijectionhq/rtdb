@@ -109,7 +109,7 @@ pub(in crate::pipeline) use attempt::{RestoreAttempt, RestoreStep, Unsent, commi
 mod attempt {
     use super::*;
     use rtdb_unit_store::lineage::fork_fence::{GateTicket, FenceGate};
-    use rtdb_log::RestoreFence;
+    use rtdb_log::{AppendBatch, AppendOutcome, PendingCommit, RestoreFence, RtdbLog};
     use rtdb_log::scoped_head::{RestoreClaim, RestoreEnd};
     use rtdb_log::segment_log::SealedRecord;
     use std::sync::OnceLock;
@@ -154,8 +154,7 @@ mod attempt {
 
     /// An append the writer accepted, with the gate ticket that covers it.
     struct Started {
-        pending: rtdb_log::physical::Pending,
-        expected: rtdb_log::physical::AppendExpectation,
+        pending: PendingCommit,
         ticket: Option<GateTicket>,
     }
 
@@ -168,16 +167,6 @@ mod attempt {
     }
 
     impl NotLanded {
-        fn of(error: rtdb_log::physical::VerifiedAppendError) -> Self {
-            use rtdb_log::physical::{VerifiedAppendError, WriteFailure};
-            match error {
-                VerifiedAppendError::Write(error @ WriteFailure::Definite(Cause::Equivocated { .. })) => Self::unknown(write_anomaly(error)),
-                VerifiedAppendError::Write(error @ WriteFailure::Definite(_)) => Self::Refused(write_anomaly(error)),
-                VerifiedAppendError::Write(error @ WriteFailure::Unknown(_)) => Self::unknown(write_anomaly(error)),
-                VerifiedAppendError::ExpectationMismatch | VerifiedAppendError::InvalidAck(_) => Self::unknown(invalid_restore()),
-            }
-        }
-
         fn unknown(error: Anomaly) -> Self { Self::Unknown(error.with_prior_use_unknown()) }
     }
 
@@ -314,17 +303,14 @@ mod attempt {
                 None => None,
             };
             let started: Result<_> = async {
-                let records = vec![record.into_record()];
-                let expected = rtdb_log::physical::AppendExpectation::for_records(writer.segment().id, at, &records)
-                    .ok_or_else(invalid_restore)?;
-                // The append worker and fence both check the current head of the private restore. Nothing is awaited between
-                // this answer and the send, so no other work of this process can use up what is left of its term.
+                if at != writer.segment().genesis.base { return Err(invalid_restore()); }
+                let port = self.log.restore_port(writer.as_ref()).map_err(|error| error.anomaly())?;
+                let batch = AppendBatch::sealed(port.start(), record).map_err(|error| error.anomaly())?;
                 self.log.check_cell_writer().await.map_err(log_anomaly)?;
-                let pending = writer.send(at, records).map_err(write_anomaly)?;
-                Ok((pending, expected))
+                port.submit(&batch).map_err(|error| error.anomaly())
             }.await;
             match started {
-                Ok((pending, expected)) => Ok(Started { pending, expected, ticket }),
+                Ok(pending) => Ok(Started { pending, ticket }),
                 Err(error) => {
                     if let Some(ticket) = ticket { ticket.unsent(); }
                     Err(error)
@@ -334,15 +320,20 @@ mod attempt {
 
         /// Waits for a started append. Every error after its acknowledgement leaves the committed record where it is. The write
         /// fence is asked after the quorum answered, so a restore never goes on from a record that was stored out of its term.
-        async fn land(&self, at: Lsn, Started { pending, expected, ticket }: Started) -> std::result::Result<Landed, NotLanded> {
+        async fn land(&self, at: Lsn, Started { pending, ticket }: Started) -> std::result::Result<Landed, NotLanded> {
             let Stage::Reserved { head, writer } = &self.stage else { return Err(NotLanded::unknown(invalid_restore())) };
             let segment = writer.segment().clone();
-            let verified = pending.resolve_verified(&segment, &expected, self.log.verifier.as_ref()).await.map_err(NotLanded::of)?;
+            let verified = match pending.resolve().await {
+                AppendOutcome::Committed(verified) => verified,
+                AppendOutcome::Unknown(_, error) => return Err(NotLanded::unknown(error)),
+                AppendOutcome::Refused(error) => return Err(NotLanded::Refused(error.anomaly())),
+                AppendOutcome::NeedsRoll(reason) => return Err(NotLanded::Refused(reason.anomaly())),
+            };
             self.log.check_cell_writer().await.map_err(|error| NotLanded::unknown(log_anomaly(error)))?;
             drop(ticket);
             let fence = self.log.fence_restore(&segment).await.map_err(NotLanded::unknown)?;
             let ((end, chain), certificate) = (fence.recovered(), fence.certificate().clone());
-            if verified.end() != at || end != at || verified.chain() != chain { return Err(NotLanded::unknown(invalid_restore())); }
+            if end != at || !verified.closes(&fence) { return Err(NotLanded::unknown(invalid_restore())); }
             Ok((head.clone(), ClosedSegment { segment, chain, certificate }))
         }
     }
@@ -416,7 +407,7 @@ mod attempt {
     #[cfg(test)]
     mod tests {
         use rtdb_log::physical::{
-            AppendExpectation, LeaseStart, Pending, UnknownCause, WriteFailure, Record as KeeperRecord,
+            AppendExpectation, UnknownCause, WriteFailure, Record as KeeperRecord,
         };
 
         use super::*;
@@ -450,8 +441,8 @@ mod attempt {
             let records = vec![KeeperRecord::new(bytes::Bytes::from_static(b"restore"), [0; 32])];
             let expected = AppendExpectation::for_records(writer.segment().id, at, &records).unwrap();
             if stored { writer.send(at, records).unwrap().await.unwrap(); }
-            let pending = Pending::new(expected, LeaseStart::none(), Box::pin(async move { Err(error) }));
-            let refused = match attempt.land(at, Started { pending, expected, ticket: None }).await {
+            let pending = PendingCommit::refused_for_test(&private, writer.as_ref(), expected, error);
+            let refused = match attempt.land(at, Started { pending, ticket: None }).await {
                 Ok(_) => panic!("the append answered an error"),
                 Err(NotLanded::Unknown(error)) => error,
                 Err(NotLanded::Refused(error)) => {

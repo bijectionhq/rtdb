@@ -1116,22 +1116,16 @@ impl Seat {
         sent_segment: SegmentRef, bound: AppendExpectation, verifier: Arc<dyn EvidenceVerifier>,
         authority: Option<Arc<dyn crate::database_scope::CellWriteFence>>,
     ) -> Result<VerifiedAppend, VerifiedAppendError> {
-        let raw = observed(stand, pending.await);
-        if let Err(WriteFailure::Unknown(_)) = &raw {
-            stand.mark_unknown_claim(bound);
-        }
-        match raw {
-            Ok(appended) => match appended.verify(&sent_segment, &bound, verifier.as_ref()) {
-                Ok(verified) => {
-                    Self::record_ack(guard, stand, verified, authority).await
-                }
-                Err(error) => {
-                    stand.mark_unknown_claim(bound);
-                    guard.release_hold();
-                    Err(VerifiedAppendError::InvalidAck(error))
-                }
-            },
-            Err(error) => {
+        match pending.resolve_verified(&sent_segment, &bound, verifier.as_ref()).await {
+            Ok(verified) => Self::record_ack(guard, stand, verified, authority).await,
+            Err(error @ (VerifiedAppendError::ExpectationMismatch | VerifiedAppendError::InvalidAck(_))) => {
+                stand.mark_unknown_claim(bound);
+                guard.release_hold();
+                Err(error)
+            }
+            Err(VerifiedAppendError::Write(error)) => {
+                mark_observed(stand, answer_of(&error));
+                if matches!(&error, WriteFailure::Unknown(_)) { stand.mark_unknown_claim(bound); }
                 guard.sending.judge(reply_of(&error));
                 guard.release_hold();
                 Err(VerifiedAppendError::Write(error))
@@ -2085,12 +2079,16 @@ async fn settlement_agrees(
 /// `outcome` of a call on the capability `stand` names, marking its segment when the call was answered `Fenced` or
 /// `Equivocated`, or separately when an append needs its end recovered. A pending append observes the stand it sent on.
 fn observed<T>(stand: &Stand, outcome: WriteResult<T>) -> WriteResult<T> {
-    match turn::mark(outcome.as_ref().map_or_else(answer_of, |_| Answer::Done)) {
+    mark_observed(stand, outcome.as_ref().map_or_else(answer_of, |_| Answer::Done));
+    outcome
+}
+
+fn mark_observed(stand: &Stand, answer: Answer) {
+    match turn::mark(answer) {
         Mark::Nothing => {}
         Mark::Fenced => stand.mark_fenced(),
         Mark::Doubtful => stand.mark_unknown(),
     }
-    outcome
 }
 
 /// The refusal a read-only call's outcome carries; such a call is never `Unknown`.

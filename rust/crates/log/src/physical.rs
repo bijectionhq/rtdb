@@ -23,8 +23,7 @@ pub use logkeeper_proto::{Cause, WriteFailure};
 /// Writer installation, append and recovery evidence.
 pub use logkeeper_contract::{FenceCertificate, Generation, Member, PlainBatch, Record, SignedPosition};
 pub use logkeeper_proto::{
-    AppendExpectation, HeldVotes, LossEvidence, NamedCheckpoint, Next, Pending, Sealed, Unknown, UnknownCause,
-    VerifiedAppendError, Writer,
+    HeldVotes, LossEvidence, NamedCheckpoint, Next, Sealed, Unknown, UnknownCause, Writer,
 };
 /// Test fixtures construct keeper evidence and drive the underlying ports.
 #[cfg(any(test, feature = "test-fixtures"))]
@@ -34,7 +33,7 @@ pub use logkeeper_contract::{
 };
 #[cfg(any(test, feature = "test-fixtures"))]
 pub use logkeeper_proto::{
-    AppendSettlement, Clock, CommitBound, Disposed, Ending, Feed, Fresh, Heads, LeaseStart, LiveSettlement,
+    AppendExpectation, AppendSettlement, Pending, Clock, CommitBound, Disposed, Ending, Feed, Fresh, Heads, LeaseStart, LiveSettlement,
     LossCertificate, Maintenance, ResealFailed, SealEnvelope, SealedRun, SegState, SegmentKeyError, SegmentKeys,
     SegmentReads, ShredAttestation, Stamps, StateRound, StoreDestroyed, Trimmed, UnreadableProof, Witnessed,
     WriteResult, seal_record_payload,
