@@ -90,8 +90,8 @@
         "rust/crates/adapter-services/src/verbs.rs"
       ],
       "require": {
-        "erase status dispatches on the decoded database": "at_bound\\(bound, Some\\(request\\.database\\), \\|\\| status\\(request\\)\\)\\.await;",
-        "raise floor dispatches the admitted cut and checks the same decoded request": "let \\(answered, _\\) = write_at_bound\\(bound, Some\\(request\\.database\\), \\|\\| raise\\(request\\.floor\\)\\)\\.await;\\s*let outcome = match answered \\{\\s*Ok\\(raised\\) => \\{\\s*data::raised_floor\\(request, &raised\\)\\?;"
+        "erase status dispatches on the decoded database": "let mut issuer_lineage = Vec::new\\(\\);\\s+let answered = match admit\\(bound, \\&request\\.database\\.0\\) \\{\\s+Ok\\(\\(\\)\\) => status\\(request\\)\\.await,\\s+Err\\(reason\\) => Err\\(reason\\),\\s+\\};\\s+let outcome = match answered \\{\\s+Ok\\(answer\\) => \\{",
+        "raise floor dispatches the admitted cut and checks the same decoded request": "let answered = match admit\\(bound, \\&request\\.database\\.0\\) \\{\\s+Ok\\(\\(\\)\\) => raise\\(request\\.floor\\)\\.await,\\s+Err\\(reason\\) => Err\\(WriteRefused::settled\\(reason\\)\\),\\s+\\};\\s+let outcome = match answered \\{\\s+Ok\\(raised\\) => \\{\\s+data::raised_floor\\(request, \\&raised\\)\\?;"
       }
     },
     {
@@ -125,8 +125,8 @@
         "rust/crates/adapter-services/src/verbs.rs"
       ],
       "require": {
-        "a writing port gets only a request that names the bound database": "async fn write_at_bound<T, F>\\([^{]*\\{\\s*if named == Some\\(bound\\) \\{ \\(port\\(\\)\\.await, true\\) \\} else \\{ \\(Err\\(WriteRefused::settled\\(rebound\\(bound\\)\\)\\), false\\) \\}\\s*\\}",
-        "a port gets only a request that names the bound database": "async fn at_bound<T, F>\\([^{]*\\{\\s*if named == Some\\(bound\\) \\{ \\(port\\(\\)\\.await, true\\) \\} else \\{ \\(Err\\(rebound\\(bound\\)\\), false\\) \\}\\s*\\}"
+        "a writing port gets only a request that names the bound database": "let answered = match admit\\(bound, \\&request\\.database\\.0\\) \\{\\s+Ok\\(\\(\\)\\) => raise\\(request\\.floor\\)\\.await,\\s+Err\\(reason\\) => Err\\(WriteRefused::settled\\(reason\\)\\),\\s+\\};",
+        "a port gets only a request that names the bound database": "let answered = match admit\\(bound, \\&request\\.database\\.0\\) \\{\\s+Ok\\(\\(\\)\\) => status\\(request\\)\\.await,\\s+Err\\(reason\\) => Err\\(reason\\),\\s+\\};"
       }
     }
   ]

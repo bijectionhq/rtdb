@@ -2811,7 +2811,6 @@ rust/crates/adapter-services/src/protocol/watch.rs	watch_bytes_refusal	shell	ren
 rust/crates/adapter-services/src/protocol/watch.rs	watch_resume_bytes	shell	measures a full Subscribe with prost and passes both field keys, the id and delimiter width to cursor_room
 rust/crates/adapter-services/src/protocol/watch.rs	watch_subscription_refusal	shell	Passes the subscription anomaly to routed_refusal at the subscription site
 rust/crates/adapter-services/src/verbs.rs	admit_interest_form	shell	Projects the owner, event mode, target kind and live id into registers and returns the admitted kind.
-rust/crates/adapter-services/src/verbs.rs	at_bound	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-services/src/verbs.rs	build_submit_reply	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-services/src/verbs.rs	capabilities	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-services/src/verbs.rs	check_read_page	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
@@ -2822,14 +2821,14 @@ rust/crates/adapter-services/src/verbs.rs	data_features	shell	Reads the feature 
 rust/crates/adapter-services/src/verbs.rs	database_route	shell	Dispatches the entire DecodedRoute including its optional fork reservation and echoes the decoded directory identity.
 rust/crates/adapter-services/src/verbs.rs	drain	shell	Moves the ready prefix of pending invalidations into delivery order and stops at the first witness still awaiting rows.
 rust/crates/adapter-services/src/verbs.rs	drop_database	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
-rust/crates/adapter-services/src/verbs.rs	erase_status	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
+rust/crates/adapter-services/src/verbs.rs	erase_status	shell	Calls status only after database::admit accepts the requested identity and encodes the certificate with its issuer lineage or the refusal.
 rust/crates/adapter-services/src/verbs.rs	feed_position	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-services/src/verbs.rs	floors_rose	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-services/src/verbs.rs	keep	shell	Retains pending invalidations only for ids that the supplied live-interest lookup still finds.
 rust/crates/adapter-services/src/verbs.rs	pool_envelope	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-services/src/verbs.rs	pool_watch	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-services/src/verbs.rs	pool_watch_reply	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
-rust/crates/adapter-services/src/verbs.rs	raise_floor	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
+rust/crates/adapter-services/src/verbs.rs	raise_floor	shell	Calls raise only after database::admit accepts the identity, settles rebound refusals and checks the answer against the original request with raised_floor.
 rust/crates/adapter-services/src/verbs.rs	read	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-services/src/verbs.rs	read_refusal_with_work	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-services/src/verbs.rs	register	shell	Checks the encoded registration with registration_fits, reserves entry_charge and installs the target only after port admission.
@@ -2850,7 +2849,6 @@ rust/crates/adapter-services/src/verbs.rs	start_read_stream	shell	thin verb disp
 rust/crates/adapter-services/src/verbs.rs	submit	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-services/src/verbs.rs	suspend	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-services/src/verbs.rs	through	shell	Reads the last observation position in the ordered pending invalidations.
-rust/crates/adapter-services/src/verbs.rs	write_at_bound	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-services/src/verbs/data.rs	answer_erased	shell	checks database identity with outcome_cut and delegates the proof fields to erased_evidence
 rust/crates/adapter-services/src/verbs/data.rs	applied	shell	checks the cut and fences, projects frame and decision widths to reply_step and verifies the Exact frame with exact_applied_frame
 rust/crates/adapter-services/src/verbs/data.rs	change_frontier	shell	Decodes the through cut and checks the requested database and page_fits before disclosure.

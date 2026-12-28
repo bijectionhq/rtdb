@@ -14,7 +14,7 @@ use rtdb_query::sections::read::ReadReport;
 use rtdb_adapter_api::carried::{self, RestoredForm};
 use rtdb_adapter_api::{status::{field_refused, invalid_request_status}, told::field::present};
 use rtdb_adapter_api::typed as typed_wire;
-use crate::protocol::database::{admit, rebound, to_wire};
+use crate::protocol::database::{admit, to_wire};
 use crate::protocol::read_step::{ReadCut, may_leave};
 use crate::protocol::release::UnaryAnswer;
 use rtdb_database::delivery::cleared::{Cleared, NoErasable};
@@ -61,23 +61,6 @@ use crate::protocol::{
 pub struct Answered<R> {
     pub reply: R,
     pub handed_off: bool,
-}
-
-/// Gives `port` only a request that names the bound database, and says whether the port got it. Any other request is
-/// refused as rebound.
-async fn at_bound<T, F>(bound: DatabaseId, named: Option<DatabaseId>, port: impl FnOnce() -> F) -> (Outcome<T>, bool)
-where
-    F: Future<Output = Outcome<T>>,
-{
-    if named == Some(bound) { (port().await, true) } else { (Err(rebound(bound)), false) }
-}
-
-/// [`at_bound`] for a `port` that writes. A call for another database writes nothing.
-async fn write_at_bound<T, F>(bound: DatabaseId, named: Option<DatabaseId>, port: impl FnOnce() -> F) -> (WriteOutcome<T>, bool)
-where
-    F: Future<Output = WriteOutcome<T>>,
-{
-    if named == Some(bound) { (port().await, true) } else { (Err(WriteRefused::settled(rebound(bound))), false) }
 }
 
 /// One admitted submit session, with its fixed writer binding. A submit consumes the session and gives it back only when a
@@ -811,7 +794,10 @@ where
     use proto::erase_status_reply::Outcome;
     let database_id = to_wire(request.database);
     let mut issuer_lineage = Vec::new();
-    let (answered, _) = at_bound(bound, Some(request.database), || status(request)).await;
+    let answered = match admit(bound, &request.database.0) {
+        Ok(()) => status(request).await,
+        Err(reason) => Err(reason),
+    };
     let outcome = match answered {
         Ok(answer) => {
             issuer_lineage = answer.issuer_lineage.iter().map(|proof| prost::Message::encode_to_vec(proof).into()).collect();
@@ -834,7 +820,10 @@ where
 {
     use proto::advance_retention_floor_reply::Outcome;
     let database_id = to_wire(request.database);
-    let (answered, _) = write_at_bound(bound, Some(request.database), || raise(request.floor)).await;
+    let answered = match admit(bound, &request.database.0) {
+        Ok(()) => raise(request.floor).await,
+        Err(reason) => Err(WriteRefused::settled(reason)),
+    };
     let outcome = match answered {
         Ok(raised) => {
             data::raised_floor(request, &raised)?;

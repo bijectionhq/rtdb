@@ -733,13 +733,14 @@ class ProtocolsShellTests(ShellCase):
     def test_erase_status_binds_the_database_and_decoded_ledger_position(self):
         for law, original, mutants in (
             ("erase status dispatches on the decoded database",
-             "at_bound(bound, Some(request.database), || status(request))", ("at_bound(bound, Some(bound), || status(request))",)),
+             "match admit(bound, &request.database.0) {\n        Ok(()) => status(request).await,",
+             ("match admit(bound, &bound.0) {\n        Ok(()) => status(request).await,",)),
             ("a port gets only a request that names the bound database",
-             "if named == Some(bound) { (port().await, true) } else { (Err(rebound(bound)), false) }",
-             ("if true { (port().await, true) } else { (Err(rebound(bound)), false) }",)),
+             "Ok(()) => status(request).await,\n        Err(reason) => Err(reason),",
+             ("Ok(()) | Err(_) => status(request).await,",)),
             ("a writing port gets only a request that names the bound database",
-             "if named == Some(bound) { (port().await, true) } else { (Err(WriteRefused::settled(rebound(bound))), false) }",
-             ("if true { (port().await, true) } else { (Err(WriteRefused::settled(rebound(bound))), false) }",)),
+             "Ok(()) => raise(request.floor).await,\n        Err(reason) => Err(WriteRefused::settled(reason)),",
+             ("Ok(()) | Err(_) => raise(request.floor).await,",)),
             ("erase status checks writer scope and reads the decoded erasure position",
              "let (position, ordinal) = request.operation.ok_or(Reason::InvalidRequest(Default::default()))?;",
              ("let (position, ordinal) = (rtdb_value::coord::Version(1), 0);",)),
@@ -839,8 +840,9 @@ class ProtocolsShellTests(ShellCase):
     def test_raise_floor_dispatches_and_checks_the_same_requested_cut(self):
         for law, original, mutants in (
             ("raise floor dispatches the admitted cut and checks the same decoded request",
-             "at_bound(bound, Some(request.database), || raise(request.floor))",
-             ("at_bound(bound, Some(bound), || raise(request.floor))", "at_bound(bound, Some(request.database), || raise(Version(0)))")),
+             "match admit(bound, &request.database.0) {\n        Ok(()) => raise(request.floor).await,",
+             ("match admit(bound, &bound.0) {\n        Ok(()) => raise(request.floor).await,",
+              "match admit(bound, &request.database.0) {\n        Ok(()) => raise(Version(0)).await,")),
             ("raise floor reply binds its requested cut, bounds and database",
              "floors::admit_raise(&request.database.0, request.floor.0, raised)",
              ("floors::admit_raise(&[0; 16], request.floor.0, raised)",
