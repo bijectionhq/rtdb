@@ -26827,7 +26827,7 @@ rust/crates/query-operators/src/batch_join.rs	ask_failed	shell	thin batch hash/d
 rust/crates/query-operators/src/batch_join.rs	ask_failed_builds	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
 rust/crates/query-operators/src/batch_join.rs	ask_failed_pair	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
 rust/crates/query-operators/src/batch_join.rs	ask_spilled_probe_failures	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
-rust/crates/query-operators/src/batch_join.rs	build	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
+rust/crates/query-operators/src/batch_join.rs	build	shell	Polls and validates build batches, records failed keys and uses sum_of and build_exceeds_spill_threshold to switch to spill.
 rust/crates/query-operators/src/batch_join.rs	build_general_index	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
 rust/crates/query-operators/src/batch_join.rs	build_pushdowns	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
 rust/crates/query-operators/src/batch_join.rs	candidate_accepts	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
@@ -26840,17 +26840,17 @@ rust/crates/query-operators/src/batch_join.rs	direct_anti_equality	shell	thin ba
 rust/crates/query-operators/src/batch_join.rs	drop	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
 rust/crates/query-operators/src/batch_join.rs	emit_inner_matches	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
 rust/crates/query-operators/src/batch_join.rs	end_row	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
-rust/crates/query-operators/src/batch_join.rs	ensure_build_table	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
+rust/crates/query-operators/src/batch_join.rs	ensure_build_table	shell	Reads every frame once into the cached partition, totals rows with sum_of and initializes unmatched flags for the chosen layout.
 rust/crates/query-operators/src/batch_join.rs	equal_keys	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
 rust/crates/query-operators/src/batch_join.rs	eval_failed_pair	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
-rust/crates/query-operators/src/batch_join.rs	eval_residual_truths	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
+rust/crates/query-operators/src/batch_join.rs	eval_residual_truths	shell	Reserves descriptor_bytes, gathers candidate columns from their bound sides, absorbs their leases and evaluates the Arrow predicate.
 rust/crates/query-operators/src/batch_join.rs	finish_in_memory_build	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
-rust/crates/query-operators/src/batch_join.rs	gather	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
+rust/crates/query-operators/src/batch_join.rs	gather	shell	Funds positions with array_bytes and attempts to retain the selected span before gathering explicit picks.
 rust/crates/query-operators/src/batch_join.rs	gather_matches	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
-rust/crates/query-operators/src/batch_join.rs	gather_matches_with	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
+rust/crates/query-operators/src/batch_join.rs	gather_matches_with	shell	Reserves descriptor_bytes for the combined width from sum_of, gathers in gather_side_order and transfers column charges to the output.
 rust/crates/query-operators/src/batch_join.rs	general_index	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
 rust/crates/query-operators/src/batch_join.rs	hash	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
-rust/crates/query-operators/src/batch_join.rs	hash_probe	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
+rust/crates/query-operators/src/batch_join.rs	hash_probe	shell	Binds a typed key projection when can_hash_probe allows it and reserves hash_bytes for the hashes before filling them.
 rust/crates/query-operators/src/batch_join.rs	hashed_probe_key	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
 rust/crates/query-operators/src/batch_join.rs	init_beside_keys	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
 rust/crates/query-operators/src/batch_join.rs	init_unmatched_flags	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
@@ -26862,7 +26862,7 @@ rust/crates/query-operators/src/batch_join.rs	key_order	shell	thin batch hash/di
 rust/crates/query-operators/src/batch_join.rs	matches_residual	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
 rust/crates/query-operators/src/batch_join.rs	matching_build_rows	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
 rust/crates/query-operators/src/batch_join.rs	matching_rows	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
-rust/crates/query-operators/src/batch_join.rs	new	shell	Binds the predicate selected by residual_expression, maps referenced fields to input positions and funds the layout. PeriodProbe reads the pair selected by period_columns. Other constructors store inputs or initialize match buffers.
+rust/crates/query-operators/src/batch_join.rs	new	shell	Reserves layout_bytes for the schema and predicate selected by residual_expression and binds referenced fields to input positions. PeriodProbe funds the ranges selected by period_columns using array_bytes. Other constructors store inputs or initialize match buffers.
 rust/crates/query-operators/src/batch_join.rs	next	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
 rust/crates/query-operators/src/batch_join.rs	next_batch	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
 rust/crates/query-operators/src/batch_join.rs	open	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
@@ -26878,7 +26878,7 @@ rust/crates/query-operators/src/batch_join.rs	probe_arrow_keys	shell	thin batch 
 rust/crates/query-operators/src/batch_join.rs	probe_batch	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
 rust/crates/query-operators/src/batch_join.rs	probe_flat	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
 rust/crates/query-operators/src/batch_join.rs	probe_flat_inner	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
-rust/crates/query-operators/src/batch_join.rs	probe_flat_inner_count	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
+rust/crates/query-operators/src/batch_join.rs	probe_flat_inner_count	shell	Checks cancellation, totals matching rows within and across morsels with sum_of and emits a count batch for a nonzero result.
 rust/crates/query-operators/src/batch_join.rs	probe_flat_members	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
 rust/crates/query-operators/src/batch_join.rs	probe_flat_outer	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
 rust/crates/query-operators/src/batch_join.rs	probe_inner_batch	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
@@ -26886,22 +26886,22 @@ rust/crates/query-operators/src/batch_join.rs	probe_inner_rows	shell	thin batch 
 rust/crates/query-operators/src/batch_join.rs	probe_membership	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
 rust/crates/query-operators/src/batch_join.rs	probe_outer	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
 rust/crates/query-operators/src/batch_join.rs	probe_outer_row	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
-rust/crates/query-operators/src/batch_join.rs	probe_partition	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
+rust/crates/query-operators/src/batch_join.rs	probe_partition	shell	Reserves probe_queue_reservation_bytes, stages the partition until all frames succeed and applies disk_join_rows_fit_i32 before publishing matches.
 rust/crates/query-operators/src/batch_join.rs	probe_ranges	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
 rust/crates/query-operators/src/batch_join.rs	probe_residual_columns	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
 rust/crates/query-operators/src/batch_join.rs	process_probe_batch	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
-rust/crates/query-operators/src/batch_join.rs	push	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
-rust/crates/query-operators/src/batch_join.rs	queue_probe_outputs	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
+rust/crates/query-operators/src/batch_join.rs	push	shell	Adds one match with sum_of for a count or stores its build coordinate in the funded positions.
+rust/crates/query-operators/src/batch_join.rs	queue_probe_outputs	shell	Returns the first output directly, reserves pending_bytes for the remaining batches and appends them in order.
 rust/crates/query-operators/src/batch_join.rs	reads_probe_alone	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
 rust/crates/query-operators/src/batch_join.rs	record_matching_candidate	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
-rust/crates/query-operators/src/batch_join.rs	residual_key_fallback	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
+rust/crates/query-operators/src/batch_join.rs	residual_key_fallback	shell	Reserves uncached cell bounds with sum_of, restores operand order, checks absent_equality and delegates present values to sql_eq_in_timezone.
 rust/crates/query-operators/src/batch_join.rs	residual_keys	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
 rust/crates/query-operators/src/batch_join.rs	residual_pass	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
 rust/crates/query-operators/src/batch_join.rs	residual_passes	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
 rust/crates/query-operators/src/batch_join.rs	size_error	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
 rust/crates/query-operators/src/batch_join.rs	spill_arrow	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
 rust/crates/query-operators/src/batch_join.rs	step_probe	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
-rust/crates/query-operators/src/batch_join.rs	table	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
+rust/crates/query-operators/src/batch_join.rs	table	shell	Reserves descriptor_bytes for batch starts, accumulates offsets with sum_of and tries a flat index only when can_use_flat_index allows it.
 rust/crates/query-operators/src/batch_join.rs	take_pending_output	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
 rust/crates/query-operators/src/batch_join.rs	try_probe_arrow_residual	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
 rust/crates/query-operators/src/batch_join.rs	try_probe_flat	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step

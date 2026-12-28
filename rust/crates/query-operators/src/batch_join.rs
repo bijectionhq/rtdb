@@ -19,12 +19,12 @@ use crate::expression_execution::ExpressionExecution;
 use crate::flat_keys::KeyColumn;
 use crate::hash_split::{Step, Walk};
 use crate::invalid;
-use crate::join_key::{FailedRows, JoinLayout, KeyedBatches};
+use crate::join_key::{FailedRows, JoinLayout, KeyedBatches, hash_bytes, layout_bytes, sum_of};
 use crate::join_sides::{self, KeyFamily};
 use crate::join_spill::{BlockWriter, Partitions, ReplayStats};
 use crate::join_storage::HashIndex;
 use crate::morsel::{MorselConfig, ScopedMorselWork, run_morsels_ordered};
-use crate::vectorized_join::{BoundProbe, EqualRows, FlatJoinIndex};
+use crate::vectorized_join::{BoundProbe, EqualRows, FlatJoinIndex, array_bytes};
 use crate::keys::combine_cell_hash;
 use crate::join_filters::{JoinProbe, PushdownBuilder, Pushdowns};
 use crate::spill::{SpillFile, SpillReader, SpillWriter};
@@ -82,7 +82,7 @@ impl PeriodProbe {
         let Some((period, point)) = residual.period_point else { return Ok(None); };
         let Some((period, point)) = batch_join_step::period_columns(residual.sides, period, point)
             else { return Ok(None); };
-        let bytes = table.rows.checked_mul(size_of::<Option<Period>>()).ok_or_else(size_error)?;
+        let bytes = array_bytes(table.rows, size_of::<Option<Period>>()).ok_or_else(size_error)?;
         let Ok(reservation) = context.memory().reserve(bytes) else { return Ok(None); };
         let mut ranges = Vec::with_capacity(table.rows);
         for batch in &table.batches {
@@ -165,9 +165,12 @@ impl Residual {
         let Some(expression) = batch_join_step::residual_expression(&layout.comparisons, layout.left.key_count()) else {
             return Err(invalid(crate::errors::JOIN_KEY, "A residual join requires one predicate"));
         };
-        let bytes = rtdb_plan::schema_allocation_bound(&layout.theta_schema)?
-            .checked_add(rtdb_plan::expression_allocation_bound(expression)?).ok_or_else(size_error)?;
-        let reservation = memory.reserve(bytes.checked_mul(4).and_then(|bytes| bytes.checked_add(1024)).ok_or_else(size_error)?)?;
+        let bytes = layout_bytes(
+            rtdb_plan::schema_allocation_bound(&layout.theta_schema)?,
+            rtdb_plan::expression_allocation_bound(expression)?,
+            1024,
+        ).ok_or_else(size_error)?;
+        let reservation = memory.reserve(bytes)?;
         let columns = expression.referenced_columns();
         let mut sides = Vec::with_capacity(columns.len());
         let mut fields = Vec::with_capacity(columns.len());
@@ -346,7 +349,7 @@ impl DiskJoin {
                 spec.work.check_cancelled()?;
                 let batch = self.build.read(part, frame).await?;
                 if let Some(stats) = &mut spec.spill_stats { stats.replay.build_frame(batch.len); }
-                rows = rows.checked_add(batch.len).ok_or_else(size_error)?;
+                rows = sum_of(rows, batch.len).ok_or_else(size_error)?;
                 batches.push(batch)?;
             }
             let mut table = spec.table(batches, rows)?;
@@ -360,8 +363,8 @@ impl DiskJoin {
         self.ensure_build_table(part, spec).await?;
         let table = self.table.as_mut().ok_or_else(|| crate::broken("The build partition is not loaded"))?;
         let count = self.probe.frames(partition)?;
-        let inventory = count.checked_mul(2 * std::mem::size_of::<ColumnBatch>())
-            .and_then(|bytes| bytes.checked_add(256)).ok_or_else(size_error)?;
+        let inventory = crate::mark_step::probe_queue_reservation_bytes(count, size_of::<ColumnBatch>())
+            .ok_or_else(size_error)?;
         let reservation = spec.work.memory().reserve(inventory)?;
         let mut ready = VecDeque::with_capacity(count);
         let mut rows = 0usize;
@@ -555,7 +558,7 @@ impl Spec {
             self.work.check_cancelled()?;
             self.failed.extend(failed);
             batch.validate_readable(self.work.as_ref())?;
-            rows = rows.checked_add(batch.len).ok_or_else(size_error)?;
+            rows = sum_of(rows, batch.len).ok_or_else(size_error)?;
             batches.push(batch)?;
             if batch_join_step::build_exceeds_spill_threshold(rows, threshold) {
                 return Ok(self.spill_arrow(batches, build, probe, &layout).await?.map_or(State::Done, State::Disk));
@@ -566,13 +569,13 @@ impl Spec {
 
     fn table(&self, batches: PaidVec<ColumnBatch>, rows: usize) -> Result<Table> {
         let context = self.work.as_ref();
-        let starts_bytes = batches.len().checked_mul(std::mem::size_of::<usize>()).and_then(|bytes| bytes.checked_add(256)).ok_or_else(size_error)?;
+        let starts_bytes = batch_join_step::descriptor_bytes(batches.len(), size_of::<usize>()).ok_or_else(size_error)?;
         let reservation = context.memory().reserve(starts_bytes)?;
         let mut starts = Vec::with_capacity(batches.len());
         let mut offset = 0usize;
         for batch in &batches {
             starts.push(offset);
-            offset = offset.checked_add(batch.len).ok_or_else(size_error)?;
+            offset = sum_of(offset, batch.len).ok_or_else(size_error)?;
         }
         let index = if batch_join_step::can_use_flat_index(self.build_keys.len(), self.probe_keys.len(), self.theta.is_empty(), self.residual.is_some())
             && let Some(&build_key) = self.build_keys.first()
@@ -710,7 +713,7 @@ impl Spec {
         if !batch_join_step::can_hash_probe(self.kind == JoinKind::Anti, probe.len, self.probe_keys.is_empty()) { return Ok(None); }
         let context = self.work.as_ref();
         let Some(keys) = KeyColumns::projection(probe, &self.probe_keys).bind_typed(context)? else { return Ok(None); };
-        let reservation = context.memory().reserve(probe.len.checked_mul(size_of::<u32>()).ok_or_else(size_error)?)?;
+        let reservation = context.memory().reserve(hash_bytes(probe.len).ok_or_else(size_error)?)?;
         let mut hashes = vec![0; probe.len];
         keys.hash_into(&mut hashes, context, self.hash)?;
         Ok(Some(HashedProbe { keys, hashes, _reservation: reservation }))
@@ -862,7 +865,7 @@ impl Spec {
     ) -> Result<(Vec<Option<bool>>, Option<Arc<MemoryReservation>>)> {
         if candidates.is_empty() { return Ok((Vec::new(), None)); }
         let memory = self.work.memory();
-        let bytes = residual.sides.len().checked_mul(size_of::<Column>()).and_then(|bytes| bytes.checked_add(256)).ok_or_else(size_error)?;
+        let bytes = batch_join_step::descriptor_bytes(residual.sides.len(), size_of::<Column>()).ok_or_else(size_error)?;
         let mut reservation = memory.reserve(bytes)?;
         let lease = crate::sole(&mut reservation)?;
         let mut columns = Vec::with_capacity(residual.sides.len());
@@ -1079,7 +1082,7 @@ impl Spec {
     ) -> Result<Option<bool>> {
         let left_bytes = left.bound(build_row)?;
         let right_bytes = if cached.is_some() { 0 } else { right.bound(probe_row)? };
-        let _scratch = self.work.memory().reserve(left_bytes.checked_add(right_bytes).ok_or_else(size_error)?)?;
+        let _scratch = self.work.memory().reserve(sum_of(left_bytes, right_bytes).ok_or_else(size_error)?)?;
         let left = self.cell(left, build_row, 0)?;
         let right = match cached { Some(value) => Cow::Borrowed(value), None => Cow::Owned(self.cell(right, probe_row, 1)?) };
         let (left, right) = if build_first { (&left, right.as_ref()) } else { (right.as_ref(), &left) };
@@ -1228,11 +1231,11 @@ impl Spec {
             let mut total = 0usize;
             for row in range {
                 work.check_cancelled_at(row)?;
-                if let Some(found) = find(row) { total = total.checked_add(found.count()).ok_or_else(size_error)?; }
+                if let Some(found) = find(row) { total = sum_of(total, found.count()).ok_or_else(size_error)?; }
             }
             Ok(total)
         })?;
-        let total = counts.into_iter().try_fold(0, usize::checked_add).ok_or_else(size_error)?;
+        let total = counts.into_iter().try_fold(0, sum_of).ok_or_else(size_error)?;
         if total == 0 { return Ok(Vec::new()); }
         Ok(vec![ColumnBatch::settled(Vec::new(), total, self.work.memory().reserve(256)?)?])
     }
@@ -1366,7 +1369,7 @@ impl KeptRows {
     pub(crate) fn gather(mut self, probe: &ColumnBatch, width: usize, work: &dyn BatchWork) -> Result<Option<ColumnBatch>> {
         if self.span.is_empty() { return Ok(None); }
         let memory = work.memory();
-        let _columns = memory.reserve(width.checked_mul(std::mem::size_of::<usize>()).ok_or_else(size_error)?)?;
+        let _columns = memory.reserve(array_bytes(width, size_of::<usize>()).ok_or_else(size_error)?)?;
         let columns = (0..width).collect::<Vec<_>>();
         if self.picks.rows.is_empty() {
             if let Some(output) = rtdb_columnar::gather::retain_scalar_span(probe, self.span.clone(), &columns, memory)? {
@@ -1391,7 +1394,7 @@ impl InnerMatches {
 
     fn push(&mut self, position: (usize, usize), memory: &Arc<MemoryBudget>) -> Result<()> {
         match self {
-            Self::Count(count) => { *count = count.checked_add(1).ok_or_else(size_error)?; Ok(()) }
+            Self::Count(count) => { *count = sum_of(*count, 1).ok_or_else(size_error)?; Ok(()) }
             Self::Positions { build, .. } => build.push(position, memory),
         }
     }
@@ -1455,8 +1458,7 @@ impl BatchJoin {
             return Ok(None);
         }
         let first = outputs.remove(0);
-        if !outputs.is_empty() {
-            let bytes = outputs.len().saturating_mul(std::mem::size_of::<ColumnBatch>()).saturating_add(256);
+        if let Some(bytes) = batch_join_step::pending_bytes(outputs.len(), size_of::<ColumnBatch>()) {
             pending_reservation = Some(self.spec.work.memory().reserve(bytes)?);
             pending.extend(outputs);
         }
@@ -1502,8 +1504,8 @@ fn gather_matches_with(
     if count == 0 { return Ok(None); }
     context.check_cancelled()?;
     let memory = context.memory();
-    let width = widths[0].checked_add(widths[1]).ok_or_else(size_error)?;
-    let bound = width.checked_mul(std::mem::size_of::<Column>()).and_then(|bytes| bytes.checked_add(256)).ok_or_else(size_error)?;
+    let width = sum_of(widths[0], widths[1]).ok_or_else(size_error)?;
+    let bound = batch_join_step::descriptor_bytes(width, size_of::<Column>()).ok_or_else(size_error)?;
     let mut reservation = memory.reserve(bound)?;
     let lease = crate::sole(&mut reservation)?;
     let mut columns = Vec::with_capacity(width);

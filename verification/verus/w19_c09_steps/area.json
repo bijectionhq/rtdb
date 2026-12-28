@@ -2,6 +2,7 @@
   "summary": "Pure decisions for custody dependencies, query encoding, join layouts, held session reads, due firings and parks.",
   "caller_sources": [
     "rust/crates/adapter-api/src/typed/encode.rs",
+    "rust/crates/query-operators/src/batch_join.rs",
     "rust/crates/query-operators/src/join_key.rs",
     "rust/crates/session/src/capture.rs",
     "rust/crates/cell/src/maintenance/due_runner/firing.rs",

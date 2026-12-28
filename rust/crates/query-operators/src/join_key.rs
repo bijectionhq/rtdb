@@ -18,7 +18,8 @@ use crate::keys::{KeyColumns, KeyHash, Key, KeyWork};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod join_key_step;
-use join_key_step::{ColumnCheck, HashPage, KeyColumn, KeyFailure, key_column, larger_id, layout_bytes, sum_of};
+use join_key_step::{ColumnCheck, HashPage, KeyColumn, KeyFailure, key_column, larger_id};
+pub(crate) use join_key_step::{hash_bytes, layout_bytes, sum_of};
 
 pub(crate) fn hash_join_row(
     batch: &ColumnBatch, row: usize, positions: &[usize], shape: BatchShape, hashing: KeyHash, context: &dyn KeyWork,
@@ -30,7 +31,7 @@ pub(crate) fn hash_join_row(
 pub(crate) fn index_rows(
     batches: &[ColumnBatch], rows: usize, positions: &[usize], shape: BatchShape, hashing: KeyHash, context: &dyn KeyWork,
 ) -> Result<HashIndex> {
-    let _hashes = context.memory().reserve(join_key_step::hash_bytes(rows).ok_or_else(size_error)?)?;
+    let _hashes = context.memory().reserve(hash_bytes(rows).ok_or_else(size_error)?)?;
     let mut hashes = Vec::with_capacity(rows);
     for batch in batches {
         let keys = match join_key_step::hash_page(batch.len, positions) {

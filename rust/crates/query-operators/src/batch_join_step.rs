@@ -9,6 +9,33 @@ use vstd::prelude::*;
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub(crate) const RESIDUAL_PAIRS_PER_PASS: usize = 65_536;
 
+/// A batch or offset table owns its header even when its descriptor array is empty.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> count * width + 256 <= usize::MAX,
+    out matches Some(bytes) ==> bytes == count * width + 256,
+))]
+pub(crate) fn descriptor_bytes(count: usize, width: usize) -> Option<usize> {
+    match count.checked_mul(width) {
+        Some(payload) => payload.checked_add(256),
+        None => None,
+    }
+}
+
+/// Only outputs left after delivery need queue space. Overflow requests the largest reservation.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> remaining == 0,
+    out matches Some(bytes) ==> bytes == (if remaining * width + 256 <= usize::MAX {
+        remaining * width + 256
+    } else { usize::MAX as int }),
+))]
+pub(crate) fn pending_bytes(remaining: usize, width: usize) -> Option<usize> {
+    if remaining == 0 { return None; }
+    match descriptor_bytes(remaining, width) {
+        Some(bytes) => Some(bytes),
+        None => Some(usize::MAX),
+    }
+}
+
 /// Failed rows store a dense mask of computed columns only.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == (width <= position && position < columns
@@ -327,6 +354,18 @@ pub(crate) fn gather_side_order(swapped: bool) -> [usize; 2] {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod failure_tests {
     use super::*;
+
+    #[test]
+    fn descriptor_overflow_refuses_tables_and_saturates_pending_outputs() {
+        assert_eq!(descriptor_bytes(0, usize::MAX), Some(256));
+        assert_eq!(pending_bytes(0, usize::MAX), None);
+        assert_eq!(pending_bytes(3, 10), Some(286));
+        assert_eq!(descriptor_bytes(1, usize::MAX - 256), Some(usize::MAX));
+        for (count, width) in [(1, usize::MAX - 255), (2, usize::MAX / 2 + 1)] {
+            assert_eq!(descriptor_bytes(count, width), None);
+            assert_eq!(pending_bytes(count, width), Some(usize::MAX));
+        }
+    }
 
     #[test]
     fn exactly_one_comparison_must_follow_the_keys() {

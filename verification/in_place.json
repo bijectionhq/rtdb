@@ -80796,6 +80796,7 @@
         "rtdb_query_operators::batch_join_step::can_use_arrow_residual": "rust/crates/query-operators/src/batch_join_step.rs",
         "rtdb_query_operators::batch_join_step::can_use_flat_index": "rust/crates/query-operators/src/batch_join_step.rs",
         "rtdb_query_operators::batch_join_step::can_use_period_probe": "rust/crates/query-operators/src/batch_join_step.rs",
+        "rtdb_query_operators::batch_join_step::descriptor_bytes": "rust/crates/query-operators/src/batch_join_step.rs",
         "rtdb_query_operators::batch_join_step::direct_anti_equality_ok": "rust/crates/query-operators/src/batch_join_step.rs",
         "rtdb_query_operators::batch_join_step::disk_join_rows_fit_i32": "rust/crates/query-operators/src/batch_join_step.rs",
         "rtdb_query_operators::batch_join_step::failed_key": "rust/crates/query-operators/src/batch_join_step.rs",
@@ -80803,6 +80804,7 @@
         "rtdb_query_operators::batch_join_step::kept_rows_is_whole": "rust/crates/query-operators/src/batch_join_step.rs",
         "rtdb_query_operators::batch_join_step::kept_rows_step": "rust/crates/query-operators/src/batch_join_step.rs",
         "rtdb_query_operators::batch_join_step::need_beside_keys_residual": "rust/crates/query-operators/src/batch_join_step.rs",
+        "rtdb_query_operators::batch_join_step::pending_bytes": "rust/crates/query-operators/src/batch_join_step.rs",
         "rtdb_query_operators::batch_join_step::period_columns": "rust/crates/query-operators/src/batch_join_step.rs",
         "rtdb_query_operators::batch_join_step::probe_error_ignored_on_empty_build": "rust/crates/query-operators/src/batch_join_step.rs",
         "rtdb_query_operators::batch_join_step::probe_membership_mode": "rust/crates/query-operators/src/batch_join_step.rs",
@@ -81829,6 +81831,18 @@
           "file": "rust/crates/query-operators/src/batch_join_step.rs",
           "find": "        Some(acc + batch_len)\n    }",
           "replace": "        Some(acc)\n    }"
+        },
+        "batch_join_drops_descriptor_header": {
+          "function": "rtdb_query_operators::batch_join_step::descriptor_bytes",
+          "file": "rust/crates/query-operators/src/batch_join_step.rs",
+          "find": "Some(payload) => payload.checked_add(256),",
+          "replace": "Some(payload) => Some(payload),"
+        },
+        "batch_join_drops_pending_overflow": {
+          "function": "rtdb_query_operators::batch_join_step::pending_bytes",
+          "file": "rust/crates/query-operators/src/batch_join_step.rs",
+          "find": "None => Some(usize::MAX),",
+          "replace": "None => None,"
         },
         "batch_join_drops_predicate": {
           "function": "rtdb_query_operators::batch_join_step::residual_expression",

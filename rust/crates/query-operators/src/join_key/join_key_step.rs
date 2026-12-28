@@ -8,7 +8,7 @@ use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
 verus! {
 
-pub(super) open spec fn layout(left: int, right: int, held: int) -> int {
+pub(crate) open spec fn layout(left: int, right: int, held: int) -> int {
     (left + right) * 4 + held
 }
 
@@ -27,7 +27,7 @@ pub(super) open spec fn highest(left: Option<u32>, right: Option<u32>) -> Option
     out is Some <==> left + right <= usize::MAX,
     out matches Some(total) ==> total == left + right,
 ))]
-pub(super) fn sum_of(left: usize, right: usize) -> Option<usize> {
+pub(crate) fn sum_of(left: usize, right: usize) -> Option<usize> {
     left.checked_add(right)
 }
 
@@ -35,7 +35,7 @@ pub(super) fn sum_of(left: usize, right: usize) -> Option<usize> {
     out is Some <==> layout(left as int, right as int, held as int) <= usize::MAX,
     out matches Some(bytes) ==> bytes == layout(left as int, right as int, held as int),
 ))]
-pub(super) fn layout_bytes(left: usize, right: usize, held: usize) -> Option<usize> {
+pub(crate) fn layout_bytes(left: usize, right: usize, held: usize) -> Option<usize> {
     let both = match sum_of(left, right) { Some(bytes) => bytes, None => return None };
     match both.checked_mul(4) {
         Some(bytes) => sum_of(bytes, held),
@@ -79,7 +79,7 @@ pub(super) fn with_condition(layout_bytes: usize, condition: usize) -> Option<us
     out is Some <==> rows * 4 <= usize::MAX,
     out matches Some(bytes) ==> bytes == rows * 4,
 ))]
-pub(super) fn hash_bytes(rows: usize) -> Option<usize> {
+pub(crate) fn hash_bytes(rows: usize) -> Option<usize> {
     rows.checked_mul(4)
 }
 

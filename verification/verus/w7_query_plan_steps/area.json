@@ -56,6 +56,8 @@
     "proof::batch_join_step::residual_expression": "rust/crates/query-operators/src/batch_join_step.rs",
     "proof::batch_join_step::period_columns": "rust/crates/query-operators/src/batch_join_step.rs",
     "proof::batch_join_step::residual_cell": "rust/crates/query-operators/src/batch_join_step.rs",
+    "proof::batch_join_step::descriptor_bytes": "rust/crates/query-operators/src/batch_join_step.rs",
+    "proof::batch_join_step::pending_bytes": "rust/crates/query-operators/src/batch_join_step.rs",
     "proof::batch_join_step::can_use_period_probe": "rust/crates/query-operators/src/batch_join_step.rs",
     "proof::batch_join_step::residual_pass_ready": "rust/crates/query-operators/src/batch_join_step.rs",
     "proof::batch_join_step::probe_membership_mode": "rust/crates/query-operators/src/batch_join_step.rs",
@@ -677,6 +679,40 @@
         {
           "file": "rust/crates/query-operators/src/batch_join_step.rs",
           "function": "residual_cell",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "batch_join_drops_descriptor_header": {
+      "defect": "Reserve only the array and omit its header.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/batch_join_step.rs",
+          "find": "Some(payload) => payload.checked_add(256),",
+          "replace": "Some(payload) => Some(payload),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/batch_join_step.rs",
+          "function": "descriptor_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "batch_join_drops_pending_overflow": {
+      "defect": "Treat an oversized output queue as empty.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/batch_join_step.rs",
+          "find": "None => Some(usize::MAX),",
+          "replace": "None => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/batch_join_step.rs",
+          "function": "pending_bytes",
           "category": "postcondition not satisfied"
         }
       ]
