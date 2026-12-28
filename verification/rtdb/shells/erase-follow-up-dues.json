@@ -97,7 +97,7 @@
         "rust/crates/cell/src/node_dues.rs"
       ],
       "require": {
-        "a suspended database is woken for the due of an erase and gives its answer": "async fn wake_suspended_for_held_copies\\(&self, db: Db\\) -> Result<bool> \\{\\s*let head = self\\.log\\.database\\(db\\.0\\)\\.head\\(\\)\\.await\\.map_err\\(log_error\\)\\?;\\s*let \\(Head::Sealed \\{ \\.\\. \\}, Some\\(mover\\)\\) = \\(&head\\.value, &self\\.family_peers\\) else \\{ return Ok\\(false\\) \\};\\s*let turn = self\\.wake_turn\\(db\\);\\s*let _turn = had_turn\\(&turn\\)\\.await;\\s*mover\\.finish_parked_erases\\(db\\)\\.await\\s*\\}"
+        "a suspended database is woken for the due of an erase and gives its answer": "async fn wake_suspended_for_finish_erase\\(&self, db: Db\\) -> Result<bool> \\{\\s*let head = self\\.log\\.database\\(db\\.0\\)\\.head\\(\\)\\.await\\.map_err\\(log_error\\)\\?;\\s*let \\(Head::Sealed \\{ \\.\\. \\}, Some\\(mover\\)\\) = \\(&head\\.value, &self\\.family_peers\\) else \\{ return Ok\\(false\\) \\};\\s*let turn = self\\.wake_turn\\(db\\);\\s*let _turn = had_turn\\(&turn\\)\\.await;\\s*mover\\.finish_parked_erases\\(db\\)\\.await\\s*\\}[\\s\\S]*?MaintenanceAction::SuspendedFinishErase =>\\s*Ok\\(if self\\.work\\.wake_suspended_for_finish_erase\\(db\\)\\.await\\? \\{ FireOutcome::Done \\} else \\{ FireOutcome::NotYet \\}\\)"
       }
     }
   ]

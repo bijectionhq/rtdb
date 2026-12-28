@@ -427,7 +427,7 @@ class ControlPlaneShellTests(ShellCase):
              'let parking = acts.park(issuer).await;\n            if parking.is_err() {\n                acts.release_unserved(issuer).await;\n            }',
              ('let parking = acts.park(issuer).await;',)),
             ('hold-close-due', 'A hold-close visit reparks a transient seat and retries only an unreachable Home',
-             'Ok(FireOutcome::Later { at: rtdb_cell::maintenance::pacing::pacing_millis(now.0.saturating_add(5_000_000)) })',
+             'Ok(FireOutcome::Later { at: crate::maintenance::pacing::pacing_millis(now.0.saturating_add(5_000_000)) })',
              ('Ok(FireOutcome::Done)',)),
             ('hold-close-due', 'The base hold-close reply decodes only the existing Nothing and Elsewhere results',
              '    /// The visit needs a later attempt to reach Home.\n    Elsewhere,\n}',
@@ -3252,6 +3252,8 @@ class ControlPlaneShellTests(ShellCase):
               "                    Some(at) => Ok(FireOutcome::Later { at }),"), ("return match self.work.dispose(ended).await? {\n"
                                                             "                    None => Ok(FireOutcome::Done),\n"
                                                             "                    Some(_) => Ok(FireOutcome::NotYet),")),
+            ("self.dispose_terminal(db, head).await", "Ok(FireOutcome::Done)"),
+            ("None => self.look_at_unended(db, since).await,", "None => Ok(FireOutcome::Done),"),
             ("            Unended::Wait => {}\n", "            Unended::Wait => return Ok(FireOutcome::NotYet),\n"),
         ):
             self.check_rejected_replacements(
@@ -4650,6 +4652,9 @@ class ControlPlaneShellTests(ShellCase):
              "&& self.database.erasure_reader.reading().is_some_and(|read| !read.erasures().has_unresolved()))", (")",)),
             ("a parked database answers the due of an erase as a seated one does",
              "if finishes { handle.writer().finish_erases().await } else { Ok(true) }", ("Ok(true)",)),
+            ("a suspended database is woken for the due of an erase and gives its answer",
+             "if self.work.wake_suspended_for_finish_erase(db).await? { FireOutcome::Done } else { FireOutcome::NotYet }",
+             ("FireOutcome::Done",)),
             ("a suspended database is woken for the due of an erase and gives its answer",
              "        mover.finish_parked_erases(db).await\n", ("        mover.prune_parked_history(db).await.map(|()| true)\n",)),
             ("the due of an erase stays while its record can still land",
