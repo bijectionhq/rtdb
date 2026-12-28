@@ -8,6 +8,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::entity::EntityId::handle_parts": "rust/crates/value/src/id/entity.rs",
     "proof::signed_word::signed_order": "rust/crates/value/src/signed_word.rs",
     "proof::signed_word::signed_words": "rust/crates/value/src/signed_word.rs",
     "proof::signed_word::ordered_instant": "rust/crates/value/src/signed_word.rs",
@@ -19,6 +20,23 @@
     "proof::laws::a_written_handle_reads_back": "verification/verus/entity_handle/laws.rs"
   },
   "controls": {
+    "borrowed_handle_drops_its_tag": {
+      "defect": "Every borrowed handle reports the string tag.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/id/entity.rs",
+          "find": "        handle.parts(integer)",
+          "replace": "        (0, handle.parts(integer).1)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/id/entity.rs",
+          "function": "handle_parts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_keyword_writes_the_tag_of_a_text": {
       "defect": "A keyword and a text of the same characters share one handle.",
       "mutate": [

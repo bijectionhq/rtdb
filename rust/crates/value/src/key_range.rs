@@ -9,7 +9,7 @@ use std::cmp::Ordering;
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 use serde::{Deserialize, Serialize};
 #[cfg(verus_keep_ghost)]
-use vstd::prelude::*;
+use vstd::{prelude::*, std_specs::cmp as orders};
 
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 use crate::error::{Anomaly, Result};
@@ -21,7 +21,8 @@ use crate::lex_native;
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const MAX_KEY_RANGE_BYTES: usize = 64;
 
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, Eq, Hash, PartialEq, Serialize, Deserialize))]
+#[allow(clippy::derived_hash_with_manual_eq, reason = "Both the order and the hash use the two endpoints.")]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, Hash, Serialize, Deserialize))]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(try_from = "KeyRangeFields", into = "KeyRangeFields"))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub struct KeyRange {
@@ -42,6 +43,21 @@ impl KeyRange {
         }
     }
 
+    /// Ranges with the same start sort by end, with an absent end last.
+    pub open spec fn precedes(self, other: Self) -> bool {
+        lex::before(self.low(), other.low()) || self.low() == other.low() && match (self.high(), other.high()) {
+            (Some(end), Some(right)) => lex::before(end, right),
+            (Some(_), None) => true,
+            (None, _) => false,
+        }
+    }
+
+    pub open spec fn range_order(self, other: Self) -> Ordering {
+        if self.precedes(other) { Ordering::Less }
+        else if other.precedes(self) { Ordering::Greater }
+        else { Ordering::Equal }
+    }
+
     pub open spec fn holds(self, key: Seq<u8>) -> bool {
         !lex::before(key, self.low()) && match self.high() {
             Some(end) => lex::before(key, end),
@@ -57,6 +73,23 @@ impl KeyRange {
             (Some(_), None) => false,
         }
     }
+}
+
+impl orders::PartialEqSpecImpl for KeyRange {
+    open spec fn obeys_eq_spec() -> bool { true }
+    open spec fn eq_spec(&self, other: &Self) -> bool {
+        self.low() == other.low() && self.high() == other.high()
+    }
+}
+
+impl orders::PartialOrdSpecImpl for KeyRange {
+    open spec fn obeys_partial_cmp_spec() -> bool { true }
+    open spec fn partial_cmp_spec(&self, other: &Self) -> Option<Ordering> { Some(self.range_order(*other)) }
+}
+
+impl orders::OrdSpecImpl for KeyRange {
+    open spec fn obeys_cmp_spec() -> bool { true }
+    open spec fn cmp_spec(&self, other: &Self) -> Ordering { self.range_order(*other) }
 }
 
 pub proof fn a_spanned_key_is_held(outer: KeyRange, inner: KeyRange, key: Seq<u8>)
@@ -242,19 +275,34 @@ impl KeyRange {
     }
 }
 
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Ord for KeyRange {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == self.range_order(*other),
+        (out == Ordering::Equal) == (self.low() == other.low() && self.high() == other.high()),
+    ))]
     fn cmp(&self, other: &Self) -> Ordering {
         self.bounds().order(other.bounds())
     }
 }
 
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl PartialOrd for KeyRange {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(self.range_order(*other))))]
     fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
         Some(self.cmp(other))
+    }
+}
+
+impl Eq for KeyRange {}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl PartialEq for KeyRange {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == (self.low() == other.low() && self.high() == other.high()),
+    ))]
+    fn eq(&self, other: &Self) -> bool {
+        matches!(self.cmp(other), Ordering::Equal)
     }
 }
 
@@ -279,6 +327,24 @@ impl From<KeyRange> for KeyRangeFields {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn range_order_breaks_start_ties_by_end_with_unbounded_last() {
+        let ranges = [
+            KeyRange::bounded(vec![1], vec![1, 0]).unwrap(),
+            KeyRange::bounded(vec![1], vec![2]).unwrap(),
+            KeyRange::new(vec![1], None).unwrap(),
+            KeyRange::new(vec![1, 0], None).unwrap(),
+        ];
+        for (i, left) in ranges.iter().enumerate() {
+            for (j, right) in ranges.iter().enumerate() {
+                let copy = right.clone();
+                assert_eq!(left.cmp(&copy), i.cmp(&j));
+                assert_eq!(left.partial_cmp(&copy), Some(i.cmp(&j)));
+                assert_eq!(*left == copy, i == j);
+            }
+        }
+    }
 
     #[test]
     fn both_bounds_accept_exactly_sixty_four_bytes_and_preserve_every_byte() {

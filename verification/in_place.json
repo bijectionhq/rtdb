@@ -113947,6 +113947,10 @@
         "rust/crates/value/src/tree.rs": 2
       },
       "required": {
+        "rtdb_value::id::entity::EntityId::handle_parts": "rust/crates/value/src/id/entity.rs",
+        "rtdb_value::key_range::KeyRange::cmp": "rust/crates/value/src/key_range.rs",
+        "rtdb_value::key_range::KeyRange::partial_cmp": "rust/crates/value/src/key_range.rs",
+        "rtdb_value::key_range::KeyRange::eq": "rust/crates/value/src/key_range.rs",
         "rtdb_value::error::code::Code::new": "rust/crates/value/src/error/code.rs",
         "rtdb_value::error::public::Detail::number": "rust/crates/value/src/error/public.rs",
         "rtdb_value::error::anomaly::Anomaly::with_known": "rust/crates/value/src/error/anomaly.rs",
@@ -115536,6 +115540,30 @@
         "rtdb_value::zone_label::zone_label_w41_step::hashed_length": "rust/crates/value/src/zone_label/zone_label_w41_step.rs"
       },
       "controls": {
+        "borrowed_handle_drops_its_tag": {
+          "function": "rtdb_value::id::entity::EntityId::handle_parts",
+          "file": "rust/crates/value/src/id/entity.rs",
+          "find": "        handle.parts(integer)",
+          "replace": "        (0, handle.parts(integer).1)"
+        },
+        "key_range_compares_in_reverse": {
+          "function": "rtdb_value::key_range::KeyRange::cmp",
+          "file": "rust/crates/value/src/key_range.rs",
+          "find": "self.bounds().order(other.bounds())",
+          "replace": "other.bounds().order(self.bounds())"
+        },
+        "key_range_order_is_partial": {
+          "function": "rtdb_value::key_range::KeyRange::partial_cmp",
+          "file": "rust/crates/value/src/key_range.rs",
+          "find": "Some(self.cmp(other))",
+          "replace": "None"
+        },
+        "key_range_mistakes_precedence_for_equality": {
+          "function": "rtdb_value::key_range::KeyRange::eq",
+          "file": "rust/crates/value/src/key_range.rs",
+          "find": "matches!(self.cmp(other), Ordering::Equal)",
+          "replace": "matches!(self.cmp(other), Ordering::Less)"
+        },
         "declared_code_loses_name": {
           "function": "rtdb_value::error::code::Code::new",
           "file": "rust/crates/value/src/error/code.rs",

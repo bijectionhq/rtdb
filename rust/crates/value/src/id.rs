@@ -48,13 +48,6 @@ impl EntityId {
         }
     }
 
-    /// The handle's tag and payload; the sign-biased integer payload keeps typed identity order bytewise.
-    pub fn handle_parts<'a>(&'a self, integer: &'a mut [u8; 8]) -> (u8, &'a [u8]) {
-        let handle = self.handle();
-        *integer = handle.word();
-        handle.parts(integer)
-    }
-
     pub fn from_handle_bytes(handle: &[u8]) -> Result<Self> {
         let invalid = || Anomaly::from_code(crate::errors::INVALID_HANDLE, "Invalid complete typed identity");
         let text = |bytes| std::str::from_utf8(bytes).map(str::to_owned).map_err(|_| invalid());
@@ -171,6 +164,15 @@ mod typed_range_tests {
     }
 
     fn corpus() -> Vec<EntityId> { boundaries().into_iter().chain(drawn(400)).collect() }
+
+    #[test]
+    fn borrowed_handle_parts_match_the_complete_encoding() {
+        for id in boundaries() {
+            let mut word = [0xff; 8];
+            let (tag, payload) = id.handle_parts(&mut word);
+            assert_eq!(id.handle_bytes().split_first(), Some((&tag, payload)));
+        }
+    }
 
     #[test]
     fn the_typed_encodings_byte_order_is_the_ids_order() {

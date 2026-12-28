@@ -128,6 +128,18 @@ impl EntityId {
         }
     }
 
+    /// The handle's tag and payload; the sign-biased integer payload keeps typed identity order bytewise.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.0 == tag(identity_of(*self)),
+        out.1@ == super::handle::payload(identity_of(*self)),
+        seq![out.0] + out.1@ == handle_of(*self),
+    ))]
+    pub fn handle_parts<'a>(&'a self, integer: &'a mut [u8; 8]) -> (u8, &'a [u8]) {
+        let handle = self.handle();
+        *integer = handle.word();
+        handle.parts(integer)
+    }
+
     /// Complete typed handle bytes. The enclosing value frames its length.
     /// No logical identifier equality depends on the IID digest.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == handle_of(*self)))]

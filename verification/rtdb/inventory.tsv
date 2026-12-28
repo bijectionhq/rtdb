@@ -7493,6 +7493,7 @@ rust/crates/scalar/src/byte_order_keys.rs	closed_bounds	verus	keep	r-w2-fold	A r
 rust/crates/scalar/src/byte_order_keys.rs	commit_walk	verus	keep	r-w4-query	COMMIT-WALK-1: an answer that the judge leaves standing has none of the written keys in its ranges	design	active
 rust/crates/scalar/src/byte_order_keys.rs	conformance_vectors	verus	keep	r-w11-adapter	Vector builders preserve schema and lease inputs, select the exact fixture place and query shape, and retain each operation's expected answer. [rtdb-conformance]	design	active
 rust/crates/scalar/src/byte_order_keys.rs	cow_range	verus	keep	r-w1-core	RTDB.Read.FileReach for the page tree: a range read of a page leaves out no row of a leaf and no child that can hold a key of the range	design	active
+rust/crates/scalar/src/byte_order_keys.rs	entity_handle	verus	keep	r-w1-core	Borrowed and owned entity handles carry the same tag and payload.	design	active
 rust/crates/scalar/src/byte_order_keys.rs	equal_keys	verus	keep	r-w4-query	RTDB.Query.KeyHash (Scalar.hash_of_same, matched by reading): numbers that = puts together have one word in a key hash, and a flat key that decides alone separates what = separates (equal_keys)	design	active
 rust/crates/scalar/src/byte_order_keys.rs	error_codes	verus	keep	r-w1-core	Key range admission preserves both endpoints and reports the declared invalid range code.	design	active
 rust/crates/scalar/src/byte_order_keys.rs	every_value_order	verus	keep	r-w1-core	EVERY-VALUE-1..2: the order of the typed values of every kind is lawful as it ships, and what ties is written alike (every_value_order)	design	active
@@ -7709,6 +7710,7 @@ rust/crates/scalar/src/lex.rs	contributor_page	verus	keep	r-w4-query	RTDB.Read.C
 rust/crates/scalar/src/lex.rs	cow_range	verus	keep	r-w1-core	RTDB.Read.FileReach for the page tree: a range read of a page leaves out no row of a leaf and no child that can hold a key of the range	design	active
 rust/crates/scalar/src/lex.rs	decimal20	verus	keep	r-w2-fold	twenty decimal digits in the name of a stored object spell one number, and the names are listed in the order of the numbers	design	active
 rust/crates/scalar/src/lex.rs	directory_reach	verus	keep	r-w1-core	A directory read of a node is served to its cell, its pool and its right alone [rtdb-adapter-services]	design	active
+rust/crates/scalar/src/lex.rs	entity_handle	verus	keep	r-w1-core	Borrowed and owned entity handles carry the same tag and payload.	design	active
 rust/crates/scalar/src/lex.rs	entry	verus	keep	r-w1-core	Shared input of entry: byte order	inferred	active
 rust/crates/scalar/src/lex.rs	equal_keys	verus	keep	r-w4-query	RTDB.Query.KeyHash (Scalar.hash_of_same, matched by reading): numbers that = puts together have one word in a key hash, and a flat key that decides alone separates what = separates (equal_keys)	design	active
 rust/crates/scalar/src/lex.rs	error_codes	verus	keep	r-w1-core	Key range admission preserves both endpoints and reports the declared invalid range code.	design	active
@@ -7824,6 +7826,7 @@ rust/crates/scalar/src/lex_native.rs	capability_narrowing	verus	keep	r-w1-core	S
 rust/crates/scalar/src/lex_native.rs	change_reach	verus	keep	r-w4-query	RTDB.Read.IndexPostings CHANGE-REACH-2..3: a put posts its unit and expiry entries where the seeks look, and a sweep ends no needed entry	design	active
 rust/crates/scalar/src/lex_native.rs	commit_walk	verus	keep	r-w4-query	COMMIT-WALK-1: an answer that the judge leaves standing has none of the written keys in its ranges	design	active
 rust/crates/scalar/src/lex_native.rs	cow_range	verus	keep	r-w1-core	RTDB.Read.FileReach for the page tree: a range read of a page leaves out no row of a leaf and no child that can hold a key of the range	design	active
+rust/crates/scalar/src/lex_native.rs	entity_handle	verus	keep	r-w1-core	Borrowed and owned entity handles carry the same tag and payload.	design	active
 rust/crates/scalar/src/lex_native.rs	equal_keys	verus	keep	r-w4-query	RTDB.Query.KeyHash (Scalar.hash_of_same, matched by reading): numbers that = puts together have one word in a key hash, and a flat key that decides alone separates what = separates (equal_keys)	design	active
 rust/crates/scalar/src/lex_native.rs	error_codes	verus	keep	r-w1-core	Key range admission preserves both endpoints and reports the declared invalid range code.	design	active
 rust/crates/scalar/src/lex_native.rs	every_value_order	verus	keep	r-w1-core	EVERY-VALUE-1..2: the order of the typed values of every kind is lawful as it ships, and what ties is written alike (every_value_order)	design	active
@@ -11348,6 +11351,7 @@ rust/crates/value/src/id.rs	receipt_visibility	verus	keep	r-w1-core	Bitemporal r
 rust/crates/value/src/id.rs	row_identity	verus	keep	r-w1-core	Ids, table names and placement classes (row_identity)	inferred	active
 rust/crates/value/src/id.rs	row_placing	verus	keep	r-w1-core	RTDB.Writer.PlacedKeys.{rowIid, keyPlaced}: the decision and staging take a row's place from one value, and a write by _id alone of a table placed by another column is refused (row_placing)	inferred	active
 rust/crates/value/src/id.rs	w15_c10_steps	verus	keep	r-w1-core	W15-C10: read token, label scope, id, submission, argument memory and table statistic decisions (w15_c10_steps)	inferred	active
+rust/crates/value/src/id/entity.rs	entity_handle	verus	keep	r-w1-core	Borrowed and owned entity handles carry the same tag and payload.	design	active
 rust/crates/value/src/id/entity.rs	row_identity	verus	keep	r-w1-core	Ids, table names and placement classes (row_identity)	design	active
 rust/crates/value/src/id/handle.rs	entity_handle	verus	keep	r-w1-core	The bytes of a typed identity	design	active
 rust/crates/value/src/id/handle.rs	row_identity	verus	keep	r-w1-core	Ids, table names and placement classes (row_identity)	design	active

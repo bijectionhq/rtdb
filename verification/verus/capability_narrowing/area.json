@@ -7,6 +7,9 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::key_range::KeyRange::cmp": "rust/crates/value/src/key_range.rs",
+    "proof::key_range::KeyRange::partial_cmp": "rust/crates/value/src/key_range.rs",
+    "proof::key_range::KeyRange::eq": "rust/crates/value/src/key_range.rs",
     "proof::key_range::KeyRange::start": "rust/crates/value/src/key_range.rs",
     "proof::key_range::KeyRange::end": "rust/crates/value/src/key_range.rs",
     "proof::key_bounds::KeyBounds::is_proper": "rust/crates/scalar/src/key_bounds.rs",
@@ -25,6 +28,57 @@
     "proof::laws::spans_chain": "verification/verus/capability_narrowing/laws.rs"
   },
   "controls": {
+    "key_range_compares_in_reverse": {
+      "defect": "The later start sorts before the earlier one.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/key_range.rs",
+          "find": "self.bounds().order(other.bounds())",
+          "replace": "other.bounds().order(self.bounds())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/key_range.rs",
+          "function": "cmp",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "key_range_order_is_partial": {
+      "defect": "Two ranges are reported as incomparable.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/key_range.rs",
+          "find": "Some(self.cmp(other))",
+          "replace": "None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/key_range.rs",
+          "function": "partial_cmp",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "key_range_mistakes_precedence_for_equality": {
+      "defect": "The earlier of two ranges compares equal to the later one.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/key_range.rs",
+          "find": "matches!(self.cmp(other), Ordering::Equal)",
+          "replace": "matches!(self.cmp(other), Ordering::Less)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/key_range.rs",
+          "function": "eq",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "key_range_start_loses_bound": {
       "defect": "Returns an empty lower endpoint for every key range.",
       "mutate": [
