@@ -81,7 +81,7 @@
     },
     {
       "paths": [
-        "rust/crates/erasure/src/passes/erasure/patch.rs"
+        "rust/crates/fold-persisted/src/catalog/successors.rs"
       ],
       "require": {
         "a metadata patch is decoded only behind its tag": "let bytes = rtdb_storage_encoding::format_tag::body\\(METADATA_PATCH, bytes\\)[\\s\\S]*?\\?;\\s*let MetadataPatch \\{ file, overlay \\} = rtdb_storage_encoding::cbor_record::decode\\(bytes\\)"

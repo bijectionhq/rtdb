@@ -10,7 +10,7 @@
     {
       "paths": ["rust/crates/storage-encoding/src/keyed/conversion.rs"],
       "require": {
-        "an owned key is lent and stored unchanged": "impl<T> KeyOf<T> for T \\{\\s*type Cloned = \\(\\);\\s*fn with_ref<R, F: FnOnce[^{}]+>\\([^{}]+\\{ f\\(self\\) \\}\\s*fn into_stored\\(self\\) -> T \\{ self \\}\\s*\\}",
+        "an owned key is lent and stored unchanged": "impl<Borrowed: Clone> KeyOf<Borrowed> for &Borrowed \\{\\s*type Cloned = Borrowed;\\s*fn with_ref<R, F: FnOnce[^{}]+>\\([^{}]+\\{ f\\(\\*self\\) \\}\\s*fn into_stored\\(self\\) -> Borrowed \\{ stored_key\\(self\\) \\}\\s*\\}",
         "a borrowed key is lent directly and cloned only for storage": "impl<Borrowed: Clone> KeyOf<Borrowed> for &Borrowed \\{\\s*type Cloned = Borrowed;\\s*fn with_ref<R, F: FnOnce[^{}]+>\\([^{}]+\\{ f\\(\\*self\\) \\}\\s*fn into_stored\\(self\\) -> Borrowed \\{ stored_key\\(self\\) \\}\\s*\\}",
         "both pair conversions preserve the prefix and clone the same suffix": "impl<A: Copy, T: Clone> KeyOf<\\(A, T\\)> for \\(A, &T\\) \\{\\s*type Cloned = T;\\s*fn with_ref<R, F: FnOnce[^{}]+>\\([^{}]+\\{ f\\(&stored_pair\\(\\*self\\)\\) \\}\\s*fn into_stored\\(self\\) -> \\(A, T\\) \\{ stored_pair\\(self\\) \\}\\s*\\}"
       }

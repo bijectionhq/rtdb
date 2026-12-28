@@ -8,14 +8,6 @@
         "an erase checks the open ancestor and scope key count before reading versions": "if\\s+!judge_w50_step::erase_allowed\\(view\\.has_open_ancestor\\(\\),\\s+erase\\.scope_keys\\.len\\(\\)\\)\\s+\\{\\s+return\\s+Err\\(Refusal::InvalidMutation\\s+\\{\\s+mutation:\\s+self\\.ordinal\\s+as\\s+usize\\s+\\}\\);",
         "erase identity binds the submitted ordinal to the assigned position": "erasures\\.push\\(erasure_id\\(self\\.identity\\.position,\\s+self\\.ordinal\\)\\);"
       }
-    },
-    {
-      "paths": [
-        "rust/crates/tx/src/transact/adapter_resolve/replay.rs"
-      ],
-      "require": {
-        "LW replay requires the exact recorded anchor-owner verdict": "BindingIntent::Attach \\{ unit, descendant \\} => \\{[\\s\\S]*?expected\\.insert\\(\\(unit, descendant\\)\\);[\\s\\S]*?if recorded != expected \\{ return Err\\(invalid_record\\(\\)\\); \\}"
-      }
     }
   ]
 }

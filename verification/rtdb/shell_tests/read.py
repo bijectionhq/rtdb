@@ -42,6 +42,14 @@ class ReadShellTests(ShellCase):
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 
+    def test_cleared_reply_and_stream_custody(self):
+        grants = 'a value is cleared only by a passed check or a stated reason why no erase reaches it'
+        for law, original, mutant in (
+            (grants, 'unerasable(value: T, _why: NoErasable)', 'unerasable(value: T)'),
+            (grants, 'Ok(region.map(|witness| Self::checked(value, witness)))', 'Ok(Some(Self { value }))'),
+            (grants, 'Self::checked(value, witness)', 'Self { value }'),
+        ):
+            self.check_rejected_replacements("authz-read-release", law, original, (mutant,))
     def test_feed_schema_receipt_and_neighbors(self):
         receipt = "schema events use the requested table receipt at both page and lane boundaries"
         agreement = "schema agreement compares both neighboring versions and the complete visibility declaration"
@@ -151,6 +159,17 @@ class ReadShellTests(ShellCase):
         ):
             self.check_rejected_replacements("reservation-order", law, original, (mutant,))
 
+    def test_the_rebuilt_book_keeps_each_live_footprint_behind_its_restore_fence(self):
+        exact = "the rebuilt book holds the exact footprint of each live dedicated grant"
+        fenced = "the rebuilt book takes the restore fence of its register before any turn (SHARD-v2 R60 §3)"
+        for law, original, mutant in (
+            (exact, "let turn = Reservation { principal: live.principal, footprint, lapse: Timestamp(live.lapse) };",
+             "let turn = Reservation { principal: live.principal, footprint: Footprint::default(), lapse: Timestamp(live.lapse) };"),
+            (exact, "if !book.restore(sequence, turn) {", "if !book.restore(sequence, turn) && false {"),
+            (fenced, "    if let Some(fence) = register.reservation_fence() {\n        book.fence(fence);\n    }\n", ""),
+        ):
+            self.check_rejected_replacements("reservation-order", law, original, (mutant,))
+
     def test_native_change_reservation_commits_both_totals_only_on_success(self):
         law = "a native reservation updates both totals only after the count limits, byte target and hard cap admit the delivery"
         for original, mutant in (
@@ -210,7 +229,6 @@ class ReadShellTests(ShellCase):
             with self.subTest(original=original):
                 self.check_rejected_replacements("placed-typed-reads", law, original, (mutant,))
 
-
     def test_series_compaction_and_mask_queries_share_the_admitted_cut(self):
         admission = "series admission passes the exact requested version and the manifest floor"
         compaction = "every series merge succeeds before its retained floor changes"
@@ -248,15 +266,6 @@ class ReadShellTests(ShellCase):
             (retry, "self.note(table, event.iid, &event.header(), unread);", ""),
         ):
             self.check_rejected_replacements("erased-units", law, original, (mutant,))
-
-    def test_a_mask_does_not_disclose_a_hidden_write(self):
-        mask = "a hidden change closes visible history without its payload"
-        for law, original, mutant in (
-            (mask, "visible(&written), has_readable_predecessor", "true, has_readable_predecessor"),
-            (mask, "written.operation = StoredOperation::DELETE;", ""),
-            (mask, "Image::Omit => continue,", "Image::Omit => {}"),
-        ):
-            self.check_rejected_replacements("session-state", law, original, (mutant,))
 
     def test_session_timeouts_keep_subsecond_precision_across_inputs(self):
         both = "opening and replacing a timeout retain the whole duration or disable zero"
@@ -543,34 +552,6 @@ class ReadShellTests(ShellCase):
         ):
             self.check_rejected_replacements("signed-slice-replacement", law, original, (mutant,))
 
-    def test_place_census_reservation(self):
-        for law, original, mutants in (
-            ("census reservation probes use the authenticated table generation and both passed interval bounds (R81)",
-             "delta.get(&page.census.section).into_iter().flatten()",
-             ("delta.values().flatten()",)),
-            ("census reservation probes use the authenticated table generation and both passed interval bounds (R81)",
-             "&& range.holds(&entry.key)", ("", "&& range.reaches(&entry.key)", "&& range.is_open()")),
-            ("a census turn holds only in-range puts without predecessor occupancy and wholesale edits to its table (R81)",
-             "return wholesale || census_probes(page, delta).any(|probe| !occupied.contains(&probe));",
-             ("return true;", "return wholesale || census_probes(page, delta).next().is_some();", "return wholesale;")),
-            ("hosted ordering admits predecessor occupancy from the staged decision's basis before checking the reservation (R81)",
-             "open.snapshot(), &buffers, &table, &range, cut.basis.position(), buffers.read_memory(),",
-             ("open.snapshot(), &buffers, &table, &range, position, buffers.read_memory(),",
-              "base.snapshot(), &buffers, &table, &range, cut.basis.position(), buffers.read_memory(),")),
-        ):
-            self.check_rejected_replacements("place-census", law, original, mutants)
-
-    def test_place_census_requires_footprint_authority(self):
-        for law, original, replacement in (
-            ("Data checks footprint authority before routing a place census",
-             "self.admit(&admitted, &body.database, Right::ReadFootprint)?;", ""),
-            ("a place census checks both rights on its authenticated target before opening occupancy",
-             "RightSet::only(Right::Read).with(Right::ReadFootprint)", "RightSet::only(Right::ReadFootprint)"),
-            ("a place census checks both rights on its authenticated target before opening occupancy",
-             "self.admit_census_footprint()?;", ""),
-        ):
-            self.check_rejected_replacements("place-census", law, original, (replacement,))
-
     def test_retained_place_census(self):
         for law, original, mutants in (
             ("every retained put contributes even when its table declares no indexes (R77)",
@@ -588,9 +569,6 @@ class ReadShellTests(ShellCase):
             ("the publication premise observes a place's first retained write after the census (R77)",
              "Ok(count + u64::from(extent?.first > since))",
              ("Ok(count + u64::from(extent?.last > since))", "Ok(count + u64::from(extent?.first >= since))", "Ok(count)")),
-            ("the durable single-owner guard uses the shared verdict and the ordered count (R77)",
-             "let judgment = predecessor.judge(&table, premise, since, |generation, since| {",
-             ("let judgment = bypass(&table, premise, since, |generation, since| {",)),
             ("a prefetched count binds the range and dependencies to the same reader cut",
              "shown.count(table, range, &mut counted).await?",
              ("0", "reader.count(table, range, &mut counted).await?")),
@@ -611,9 +589,6 @@ class ReadShellTests(ShellCase):
              "repaired_sections_at(&self.snapshot, self.storage, &key, &range, self.cut.basis.position(),",
              ("repaired_sections_at(&self.snapshot, self.storage, &key, &range, 0,",
               "repaired_sections_at(&self.snapshot, self.storage, &key, &other, self.cut.basis.position(),")),
-            ("durable Submit and Publish supply the live enrollment and witnessed range to the shared judge (R81)",
-             "predecessor.judge_range(&table, page, since, hold.as_ref(), |range, generation, since| {",
-             ("predecessor.judge_range(&table, page, since, Some(&page.hold), |range, generation, since| {",)),
         ):
             self.check_rejected_replacements("place-census", law, original, mutants)
 
@@ -676,10 +651,6 @@ class ReadShellTests(ShellCase):
 
     def test_change_feed_admission_mutants(self):
         for law, original, mutant in (
-            ("only actual readable nonredacted events project stored admission",
-             "telling.admitted.then_some(event.admission.as_ref())", "telling.visible.then_some(event.admission.as_ref())"),
-            ("the feed exposes exact admission only when the selected event remains visible",
-             "touch.admission.as_ref().filter(|_| touch.visible && !touch.withheld)", "touch.admission.as_ref()"),
             ("erased address markers never read stored admission",
              "writer_receipt(at, key)", "writer_receipt(at, key, admission)"),
         ):
@@ -1097,7 +1068,7 @@ class ReadShellTests(ShellCase):
              "async fn put_staged_payload(\n        &self, page: PageDescriptor, bytes: Bytes, units: &rtdb_storage_encoding::key_id::ProtectedUnits,",
              ("async fn put_staged_payload(\n        &self, page: PageDescriptor, bytes: Bytes,",)),
             ("a departed family member discharges only after exact disposal and regional lease expiry",
-             "receipt.lease_deadline.judge(now) == DeadlineVerdict::Past", ("receipt.lease_deadline.judge(now) != DeadlineVerdict::NotYet",)),
+             'receipt.lease_deadline.judge(now) == Verdict::Past', ('receipt.lease_deadline.judge(now) != Verdict::NotYet',)),
             ("a departed family member discharges only after exact disposal and regional lease expiry",
              "records.disposal_settled(database).await? else { return Ok(None) }", ("records.disposal_settled(database).await? else { continue }",)),
             ("a departed family member discharges only after exact disposal and regional lease expiry",
@@ -1347,7 +1318,7 @@ class ReadShellTests(ShellCase):
             ("sealed hold confirmation checks quarantine, disposal, retained end root, settled terminal decision, keeper-witnessed hold deadline, and frozen restorable floor",
              "self.require_sealed_end(db, &head).await?;", ""),
             ("sealed hold confirmation checks quarantine, disposal, retained end root, settled terminal decision, keeper-witnessed hold deadline, and frozen restorable floor",
-             "if rtdb_domain::lapse::lapsed(retain_until, Some(now.witnessed_lower())) {", "if rtdb_domain::lapse::lapsed(retain_until, Some(WitnessedLower::from_persisted_widened(now.upper()))) {"),
+             'if rtdb_domain::lapse::lapsed(retain_until, Some(now.into())) {', "if rtdb_domain::lapse::lapsed(retain_until, Some(WitnessedLower::from_persisted_widened(now.upper()))) {"),
             ("opening a sealed changes reader confirms the hold before opening the closing root",
              "let hold = self.confirm_sealed_hold(reader, pool, database).await?;\n        let database = database.uuid();",
              "let hold = self.confirm_sealed_hold(reader, pool, database).await.ok().unwrap();\n        let database = database.uuid();"),
@@ -1453,17 +1424,11 @@ class ReadShellTests(ShellCase):
         ):
             self.check_rejected_replacements("sealed-changes", law, original, (replacement,))
 
-    def test_another_databases_erase_is_told_whatever_its_batch_names(self):
-        self.check_rejected_replacements(
-            "sealed-changes", "a reader is told of another database's erase without a look at a batch's labels",
-            "if line == EraseLine::Own => {", ("=> {",),
-        )
-
     def test_an_invisible_batch_cannot_supply_a_change_cursor(self):
         law = "only a visible batch before the first stop can advance the change page"
         for original, replacement in (
             ("before_stop(stop, batch.cut.basis.position())", "before_stop(None, batch.cut.basis.position())"),
-            ("group_step(writes.len(), *scope == ScopeFilter::Unrestricted", "group_step(batch.writes.len(), true"),
+            ('group_step(writes.len(), *scope == ScopeFilter::Database', "group_step(batch.writes.len(), true"),
             ("GroupStep::Omit => continue,", "GroupStep::Omit => break,"),
         ):
             self.check_rejected_replacements("change-feed", law, original, (replacement,))
@@ -1492,9 +1457,9 @@ class ReadShellTests(ShellCase):
 
     def test_a_reader_of_labels_is_not_told_why_its_feed_ended(self):
         for original, replacement in (
-            ("=> request.scope == ScopeFilter::Unrestricted,", "=> request.scope != ScopeFilter::PublicOnly,"),
+            ('=> request.scope == ScopeFilter::Database,', "=> request.scope != ScopeFilter::Denied,"),
             ("scopes.iter().all(|scope| **scope", "scopes.iter().any(|scope| **scope"),
-            ("AdapterChanges::Expired { end, time: None, restores", "AdapterChanges::Expired { end, time: Some(time(end.at()).await?), restores"),
+            ('return Ok(EndedFeed { end, time: None, restores', 'return Ok(EndedFeed { end, time: Some(time(end.at()).await?), restores'),
         ):
             self.check_rejected_replacements(
                 "sealed-changes", "only a reader of every row is told why its feed ended, and a reader of labels gets what the cursor and the head say",

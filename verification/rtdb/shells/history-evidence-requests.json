@@ -5,9 +5,19 @@
         "rust/crates/adapter-services/src/verbs.rs"
       ],
       "require": {
-        "history evidence directory calls pass decoded database identities": "let database_id = request\\.database_id\\.clone\\(\\);\\s*let reply = \\|outcome\\| proto::RetainedFloorReply \\{ database_id: database_id\\.clone\\(\\), outcome: Some\\(outcome\\) \\};\\s*let refused = [^\\n]+\\s*if let Err\\(reason\\) = backend\\.footprint_right\\(\\) \\{ return Ok\\(refused\\(reason\\)\\); \\}\\s*let DecodedFloorRequest\\(database\\) = DecodedFloorRequest::try_from\\(request\\)\\?;\\s*Ok\\(match backend\\.retained_floor\\(database\\)\\.await \\{\\s*Ok\\(\\(retained, release\\)\\) => \\{\\s*directory::retained_floor_reply\\(&database_id, &retained\\)\\?;",
-        "a named feed pin dispatches only for the decoded database and records after its cursor": "(?s)PinFeedOrder::UnboundDatabase => \\(Err\\(WriteRefused::settled\\(rebound\\(bound\\)\\)\\), false\\),\\s*PinFeedOrder::Record\\(hold, settlement\\) => \\{\\s*let \\(cut, handed_off\\) = write_at_bound\\(bound, Some\\(hold\\.database\\), \\|\\| record\\(hold, settlement\\)\\)\\.await;\\s*\\(cut\\.map\\(\\|cut\\| \\(hold\\.after, cut\\)\\), handed_off\\).*?Ok\\(\\(after, cut\\)\\) => \\{\\s*fields::outcome_cut\\(Some\\(&cut\\), &bound\\.0\\)\\.map_err\\(post\\)\\?;\\s*if !cut\\.position\\.is_some_and\\(\\|at\\| pin_fits\\(after\\.0, at\\)\\)",
-        "a named feed pin release dispatches only for the decoded database": "let \\(outcome, after_handoff\\) = write_at_bound\\(bound, request\\.database, \\|\\| release\\(request\\.pin_id\\)\\)\\.await;"
+        "history evidence directory calls pass decoded database identities": "let database_id = request\\.database_id\\.clone\\(\\);\\s*let reply = \\|outcome\\| proto::RetainedFloorReply \\{ database_id: database_id\\.clone\\(\\), outcome: Some\\(outcome\\) \\};\\s*let refused = [^\\n]+\\s*if let Err\\(reason\\) = backend\\.footprint_right\\(\\) \\{ return Ok\\(refused\\(reason\\)\\); \\}\\s*let DecodedFloorRequest\\(database\\) = DecodedFloorRequest::try_from\\(request\\)\\?;\\s*Ok\\(match backend\\.retained_floor\\(database\\)\\.await \\{\\s*Ok\\(retained\\) => \\{\\s*directory::retained_floor_reply\\(&database_id, &retained\\)\\?;"
+      }
+    },
+    {
+      "paths": ["rust/crates/client/src/database/pins.rs"],
+      "require": {
+        "a client takes a placed history pin only from its own database and only when recorded after its cursor": "answers::from_database\\(database\\.id\\(\\),\\s+&receipt\\.database_id\\)\\?;[\\s\\S]*?let\\s+Outcome::Recorded\\(cut\\)\\s+=\\s+self\\.order\\(pin\\.id,\\s+action\\)\\.await\\?\\s+else\\s+\\{\\s+return\\s+Err\\(malformed\\(\\)\\)\\s+\\};\\s*let\\s+recorded\\s+=\\s+answers::cut\\(self\\.database\\.id\\(\\),\\s+&cut\\)\\?;\\s*if\\s+!step::pin_advances\\(pin\\.after\\.0,\\s+recorded\\.basis\\.version\\(\\)\\.0\\)\\s+\\{\\s+return\\s+Err\\(malformed\\(\\)\\);\\s+\\}"
+      }
+    },
+    {
+      "paths": ["rust/crates/adapter-services/src/data/adapter.rs"],
+      "require": {
+        "a history pin is placed and released only for the decoded database and under the name of its owner": "crate::protocol::database::admit\\(self\\.database_id\\(\\),\\s+&order\\.database_id\\)\\.map_err\\(WriteRefused::settled\\)\\?;[\\s\\S]*?let\\s+change\\s+=\\s+self\\.admit_change\\(\\)\\.await\\?;\\s*let\\s+name\\s+=\\s+feed_pin_name\\(&self\\.receipt_principal\\(\\),\\s+id\\);[\\s\\S]*?port\\.release_pin\\(&name\\)\\.await[\\s\\S]*?let\\s+\\(after,\\s+until,\\s+class\\)\\s+=\\s+adapter_step::pin_hold\\(hold\\.after,\\s+hold\\.until_micros,\\s+class\\)\\.ok_or_else\\(malformed\\)\\?;\\s*let\\s+recorded\\s+=\\s+port\\.pin_feed\\(&name,\\s+Version\\(after\\),\\s+Timestamp\\(until\\),\\s+class\\)\\.await"
       }
     }
   ]

@@ -14,7 +14,7 @@
       ],
       "require": {
         "the hosted owner projects only routed receipts from point histories (R74)": "(?s)pub async fn read_keyed_owner_touches.*?feed_point_histories\\(\\s*head, table,\\s*by_row\\.keys\\(\\)\\.copied\\(\\),\\s*Some\\(told\\),\\s*request\\.columns\\.as_ref\\(\\),\\s*&request\\.scope,\\s*&mut\\s*scratch,?\\s*\\)\\.await\\?;.*?let selected_receipt = \\|at, key\\| selected\\.contains\\(&EventPosition \\{ at: Version\\(at\\), key \\}\\);.*?project_row_touches\\(.*?&selected_receipt, time_at, &mut touches",
-        "a possible survivor repair with no image does not produce a keyed marker (R74)": "(?s)for \\(position, access\\) in addressed \\{\\s*if !is_exact_image_change_key\\(&position\\.key\\) && admits_reader\\(&request\\.scope, &access\\).*?markers\\.push\\(Marker \\{ position, table: table\\.clone\\(\\) \\}\\);",
+        "a possible survivor repair with no image does not produce a keyed marker (R74)": "(?s)for position in addressed \\{\\s*if !is_exact_image_change_key\\(&position\\.key\\) && request\\.scope\\.access\\(\\)\\.is_allowed\\(\\).*?markers\\.push\\(Marker \\{ position, table: table\\.clone\\(\\) \\}\\);",
         "ordinary Changes bounds and resumes on physical writer slots (R74)": "(?s)fn local_slot_frontier.*?let slots = commit\\.local_writer_slots\\(\\)\\.unwrap_or_default\\(\\);.*?fn collect_address_markers.*?if let Some\\(slots\\) = commit\\.local_writer_slots\\(\\)"
       }
     }

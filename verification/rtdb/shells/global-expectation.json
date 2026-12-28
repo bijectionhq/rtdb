@@ -36,7 +36,7 @@
       ],
       "require": {
         "a staged global mutation is restricted to the Home part (R94)": "(?s)if scope != PartCell::HOME && ops\\.iter\\(\\)\\.any\\(\\|op\\| matches!\\(op,.*?Mutation::Erase\\(_\\) \\| Mutation::SetGlobal \\{ \\.\\. \\}\\)\\) \\{\\s*return Err\\(PartError::CellMismatch\\);",
-        "only incarnation-bound common global guards join a publication (R94)": "(?s)if self\\.expected_incarnation\\.is_none\\(\\) && self\\.guards\\.iter\\(\\)\\.any\\(\\|guard\\| matches!\\(guard, Guard::Global \\{ \\.\\. \\}\\)\\) \\{\\s*return Err\\(PartError::MissingIncarnation\\);.*?for \\(at, part\\) in parts\\.iter\\(\\)\\.enumerate\\(\\) \\{\\s*part\\.require_expected_incarnation\\(\\)\\?;[\\s\\S]*?guards: gather\\(&parts, \\|part\\| part\\.guards\\.as_slice\\(\\)\\),"
+        "only incarnation-bound common global guards join a publication (R94)": "(?s)if self\\.expected_incarnation\\.is_none\\(\\) && self\\.guards\\.iter\\(\\)\\.any\\(\\|guard\\| matches!\\(guard, Guard::Global \\{ \\.\\. \\}\\)\\) \\{\\s*return Err\\(PartError::MissingIncarnation\\);.*?for part in &parts \\{ part\\.require_expected_incarnation\\(\\)\\?; \\}\\s*Ok\\(Submit \\{[\\s\\S]*?guards: gather\\(&parts, \\|part\\| part\\.guards\\.as_slice\\(\\)\\),"
       }
     },
     {
@@ -52,7 +52,7 @@
         "rust/crates/tx/src/transact.rs"
       ],
       "require": {
-        "publication assembly carries one agreed incarnation to the deciding owner (R94)": "(?s)if let Some\\(expected\\) = part\\.expected_incarnation\\(\\) \\{\\s*if adapter\\.fences\\.expected_incarnation\\.is_some_and\\(\\|existing\\| existing != expected\\).*?INCARNATION_CHANGED.*?adapter\\.fences\\.expected_incarnation = Some\\(expected\\);"
+        "publication assembly carries one agreed incarnation to the deciding owner (R94)": "(?s)if let Some\\(expected\\) = part\\.expected_incarnation\\(\\) \\{\\s*if adapter\\.expected_incarnation\\.is_some_and\\(\\|existing\\| existing != expected\\).*?INCARNATION_CHANGED.*?adapter\\.expected_incarnation = Some\\(expected\\);"
       }
     },
     {

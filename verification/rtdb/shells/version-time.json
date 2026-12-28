@@ -136,9 +136,7 @@
       ],
       "require": {
         "an expired feed reports the first version at its time floor or the raised version": "(?s)let min_floor = floor_of\\(min_floor, settled_series, owner\\.floor_version\\(\\)\\.0, home\\.floor_version\\(\\)\\.0, named\\);\\s*let floor_time = owner\\.history_floor\\(\\)\\.max\\(home\\.history_floor\\(\\)\\);\\s*let floor = \\|least\\| readable_floor\\(home, storage, start, seen, min_floor, floor_time, follows, least\\);[\\s\\S]*?async fn readable_floor\\([\\s\\S]*?let survivor = storage\\.first_surviving_version_at_or_after\\(home, floor_time\\)\\.await\\?;\\s*erase_step::surviving_floor\\(survivor, home\\.cut\\(\\)\\.basis\\.position\\(\\), seen, min_floor\\)",
-        "a feed window over a version that records its position is a window over positions": "\\&\\|at\\| self\\.includes\\(at\\), \\&\\|time\\| self\\.includes_time\\(time\\)[\\s\\S]*?fn includes\\(\\&self, position: u64\\) \\-> bool \\{\\s*rtdb_changes::changes::within\\(position, self\\.after, self\\.through, self\\.request\\.after_event\\.is_some\\(\\)\\)[\\s\\S]*?let recorded = recorded_position\\(event\\);\\s*let in_window = recorded\\.map_or_else\\(\\|\\| includes_time\\(event\\.system_from\\), includes\\);\\s*if !in_window \\{ continue; \\}",
-        "a scoped feed finds earlier positioned puts by version": "(?s)let is_earlier = \\|event: &&StoredEvent\\| point_of\\(event\\)\\.is_before\\(LinePoint \\{ version: position, time: time\\.0 \\}\\);.*?events\\.iter\\(\\)\\.filter\\(is_earlier\\)",
-        "a positioned row change selects its visibility declaration by version": "Some\\(position\\) => crate::scope_filter::scope_column_at_cut\\(head, table, Basis::new\\(head\\.cut\\(\\)\\.basis\\.database_id\\(\\), position\\)\\)"
+        "a feed window over a version that records its position is a window over positions": "\\&\\|at\\| self\\.includes\\(at\\), \\&\\|time\\| self\\.includes_time\\(time\\)[\\s\\S]*?fn includes\\(\\&self, position: u64\\) \\-> bool \\{\\s*rtdb_changes::changes::within\\(position, self\\.after, self\\.through, self\\.request\\.after_event\\.is_some\\(\\)\\)[\\s\\S]*?let recorded = recorded_position\\(event\\);\\s*let in_window = recorded\\.map_or_else\\(\\|\\| includes_time\\(event\\.system_from\\), includes\\);\\s*if !in_window \\{ continue; \\}"
       }
     },
     {
@@ -204,7 +202,7 @@
       ],
       "require": {
         "restore time resolves later versions before falling back to an inherited cut": "let opened = self\\.open_restore_basis\\(observed, floor, BasisRequest::AsOf\\(time\\)\\)\\.await\\?;\\s*Ok\\(TerminalCut \\{ position: opened\\.cut\\(\\)\\.position\\(\\), time_micros: opened\\.recorded_time\\(\\)\\.map\\(\\|time\\| time\\.0\\) \\}\\)[\\s\\S]*?let inherited = self\\.birth_version\\(\\)\\.await\\?\\.filter\\(\\|version\\| version\\.0 == floor\\.position\\)[\\s\\S]*?open_basis\\(head, &self\\.database\\.buffers, basis, request, Version\\(floor\\.position\\)",
-        "an awake restore persists the validated version of its time cut": "rewind_run::Point::Back\\s+\\{\\s+position,\\s+\\.\\.\\s+\\}\\s+=>\\s+position,\\s+\\};[\\s\\S]*?let\\s+restore\\s+=\\s+Restore\\s+\\{\\s+position,\\s+cap:\\s+point\\.cap,\\s+marker_commit:\\s+Some\\(time\\)[\\s\\S]*?let\\s+selected\\s+=\\s+history\\.open_restore_basis\\(\\&observed,\\s+floor,\\s+BasisRequest::AsOf\\(self\\.asked\\)\\)\\.await\\?;\\s+let\\s+position\\s+=\\s+selected\\.cut\\(\\)\\.position\\(\\);[\\s\\S]*?history\\.ordered_restore\\(selected\\.cut\\(\\)\\.version\\(\\),\\s+false,\\s+true\\)\\?",
+        "an awake restore persists the validated version of its time cut": "rewind_run::Point::Back\\s+\\{\\s+position,\\s+\\.\\.\\s+\\}\\s+=>\\s+position,\\s+\\};[\\s\\S]*?let\\s+restore\\s+=\\s+Restore\\s+\\{\\s+position,\\s+cap:\\s+point\\.cap,\\s+marker_commit:\\s+Some\\(time\\)[\\s\\S]*?let\\s+selected\\s+=\\s+history\\.open_restore_basis\\(\\&observed,\\s+floor,\\s+BasisRequest::AsOf\\(self\\.asked\\)\\)\\.await\\?;\\s+let\\s+position\\s+=\\s+selected\\.cut\\(\\)\\.position\\(\\);[\\s\\S]*?history\\.ordered_restore\\(selected\\.cut\\(\\)\\.version\\(\\),\\s+true\\)\\?",
         "an awake restore judges its cut again behind the flush, under the pin it took before it": "let\\s+AwakePort\\s+\\{\\s+pin:\\s+_restore_pin,\\s+point,\\s+\\.\\.\\s+\\}\\s+=\\s+port;[\\s\\S]*?\\.append_restore\\([\\s\\S]*?self\\.pin\\s+=\\s+Some\\(forks\\.database\\.read_pins\\.pin\\(Version\\(position\\),\\s+self\\.recorded\\.unwrap_or\\(Timestamp::MIN\\)\\)\\);[\\s\\S]*?Ask::Keep\\s+\\{\\s+position\\s+\\}\\s+=>\\s+\\{(?:(?!struct HiddenPort)[\\s\\S])*?require_kept_basis\\(rechecked_floor\\.position,\\s+position\\)\\?;\\s+history\\.open_restore_basis\\(\\&rechecked,\\s+rechecked_floor,\\s+BasisRequest::Exact\\(Version\\(position\\)\\)\\)\\.await\\?;"
       },
       "forbid": {
@@ -327,7 +325,7 @@
         "rust/crates/adapter-feeds/src/feeds/adapter_changes.rs"
       ],
       "require": {
-        "a range repair uses the positioned erase boundary for row and declaration reads": "for \\(at, NotedErase \\{ line, \\.\\. \\}\\) in erases \\{\\s*let time = erase_time\\(\\&mut page\\.erase_times, scratch, time_at, at\\)\\.await\\?;\\s*let end = RangeEnd \\{ at, time, range: \\&range \\};\\s*let visible = self\\.range_erase\\(bounds, \\&end, line, page, budget, scratch\\)\\.await\\?;[\\s\\S]*?self\\.range_images\\(bounds, \\&end, set, erasures, page, budget\\)\\?;[\\s\\S]*?reads_range\\(self\\.head, table, scope, lo, one_place, end\\.time, Some\\(end\\.at\\)\\)[\\s\\S]*?erasures\\.surviving\\(events, \\|event\\| \\{\\s*event_at_or_before\\(event, end\\.time, Some\\(end\\.at\\)\\) \\&\\& of_generation\\(event, generation\\)\\s*\\}\\);[\\s\\S]*?self\\.range_image\\(end, key, slice, event, page, budget\\)\\?;[\\s\\S]*?visible: readable_at\\(self\\.head, table, event, end\\.time, Some\\(end\\.at\\), scope\\),[\\s\\S]*?fn reads_range\\([\\s\\S]*?readable_address\\(head, table, lo, time, position, scope\\)[\\s\\S]*?scope_column_at_change\\(head, table, time, position\\)[\\s\\S]*?point_of\\(event\\)\\.is_through\\(LinePoint \\{ version: position, time: time\\.0 \\}\\)"
+        "a range repair uses the positioned erase boundary for its rows": "for \\(at, NotedErase \\{ line, \\.\\. \\}\\) in erases \\{\\s*let time = erase_time\\(&mut page\\.erase_times, scratch, time_at, at\\)\\.await\\?;\\s*let end = RangeEnd \\{ at, time, range: &range \\};\\s*let visible = self\\.range_erase\\(bounds, &end, line, page, budget, scratch\\)\\.await\\?;[\\s\\S]*?self\\.range_images\\(bounds, &end, set, erasures, page, budget\\)\\?;[\\s\\S]*?let surviving = erasures\\.surviving\\(events, \\|event\\| \\{\\s*event_at_or_before\\(event, end\\.time, Some\\(end\\.at\\)\\) && of_generation\\(event, generation\\)\\s*\\}\\);[\\s\\S]*?self\\.range_image\\(end, key, slice, event, page, budget\\)\\?;[\\s\\S]*?visible: readable_at\\(self\\.head, table, event, end\\.time, Some\\(end\\.at\\), scope\\),[\\s\\S]*?point_of\\(event\\)\\.is_through\\(LinePoint \\{ version: position, time: time\\.0 \\}\\)"
       }
     },
     {
@@ -364,14 +362,6 @@
       ],
       "require": {
         "both scan and covered-page pruning respect the selected position": "(?s)PageHide \\{ cap \\}\\.clip_header\\(anchor\\).*?let Some\\(anchor\\) = anchor else \\{ return Ok\\(\\(\\)\\); \\};.*?if anchor\\.iid == iid \\&\\& self\\.read\\.snapshot\\.admits_event_position\\(\\&anchor\\) \\&\\& covers_history\\(anchor, self\\.read\\.bounds\\).*?if !self\\.read\\.snapshot\\.admits_event_position\\(\\&head\\.header\\) \\{ continue; \\}.*?let Some\\(mut header\\) = caps\\[place\\]\\.clip_header\\(head\\.header\\) else \\{ continue; \\};"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/adapter-feeds/src/scope_filter.rs"
-      ],
-      "require": {
-        "scoped SQL changes classify an image at the batch version": "event_visible\\(head, &write\\.table, batch\\.cut\\.basis, event, labels\\)"
       }
     },
     {

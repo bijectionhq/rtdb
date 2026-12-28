@@ -20,20 +20,6 @@
       }
     },
     {
-      "paths": ["rust/crates/cell/src/lifecycle/seats/fork.rs"],
-      "require": {
-        "the staging timer is durable before admission and the write precedes its completion": "self\\.registers\\.timers\\(\\)\\.arm_named\\(\\&due, self\\.node\\.as_str\\(\\), Some\\(\\&token\\)\\)\\.await\\?;\\s+let writing = stages\\.start\\(preparing\\)\\.await\\?;\\s+let admission = async \\{\\s+if self\\.records\\.fork_disposition\\(\\&self\\.pool, child\\)\\.await\\?\\.is_some\\(\\) \\{\\s+return Err\\(Anomaly::gone\\(\"The fork reservation has a disposition\"\\)\\);\\s+\\}\\s+let records = rtdb_reclaim_ledger::collection::CollectionRecords::new\\(self\\.databases\\.opener\\(\\)\\.store\\(\\)\\.as_ref\\(\\)\\);\\s+if records\\.fork_staging_closed\\(child\\.0\\)\\.await\\? \\{\\s+return Err\\(Anomaly::gone\\(\"The fork child is retiring\"\\)\\);\\s+\\}\\s+Ok\\(\\(\\)\\)\\s+\\}\\.await;\\s+if let Err\\(error\\) = admission \\{\\s+writing\\.finish\\(\\)\\.await\\?;\\s+return Err\\(error\\);\\s+\\}\\s+match write\\(writing\\.clone\\(\\)\\)\\.await \\{\\s+Ok\\(staged\\) => \\{\\s+writing\\.finish\\(\\)\\.await\\?;\\s+Ok\\(staged\\)\\s+\\}\\s+Err\\(error\\) => \\{\\s+let _ = writing\\.abort\\(\\)\\.await;\\s+Err\\(error\\)\\s+\\}\\s+\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/cell/src/maintenance/executor.rs"
-      ],
-      "require": {
-        "due recovery closes admission on a signed lower bound before draining": "(?s)if\\s+!matches!\\(observed\\.value,\\s+ForkStagingPhase::Finished\\)\\s+\\{\\s+let Some\\(settled\\)\\s+=\\s+self\\.drain_staging\\(child,\\s+attempt,\\s+&stages,\\s+&observed\\.value\\)\\.await\\?\\s+else\\s+\\{\\s+return Ok\\(FireOutcome::Done\\);\\s+\\};\\s+observed\\s+=\\s+settled;\\s+\\}\\s+self\\.finish_staging\\(child,\\s+&stages,\\s+observed\\)\\.await.*?async fn drain_staging\\(.*?if phase\\.deadline\\(\\)\\.is_some\\(\\)\\s+\\{\\s+let log\\s+=\\s+self\\.log\\.database\\(child\\.0\\);\\s+let time\\s+=\\s+KeeperTime::new\\(&log\\)\\.witness\\(\\)\\.await\\?;\\s+stages\\.close_expired\\(attempt,\\s+time\\.lower\\(\\)\\.0\\.div_euclid\\(1_000\\)\\)\\.await\\?;\\s+\\}\\s+let visit\\s+=\\s+stages\\.drain\\(attempt,\\s+self\\.databases\\.opener\\(\\)\\.store\\(\\)\\.as_ref\\(\\)\\)\\.await;\\s+let Some\\(settled\\)\\s+=\\s+stages\\.observe_identified\\(attempt\\)\\.await\\?\\s+else\\s+\\{\\s+return Ok\\(None\\)\\s+\\};\\s+let closed\\s+=\\s+settled\\.value\\.is_logically_closed\\(\\);\\s+let\\s+\\(settled,\\s+deferred\\)\\s+=\\s+executor_step::drained_stage\\(settled,\\s+closed,\\s+visit\\.err\\(\\)\\)\\s+\\.map_err\\(\\|error\\|\\s+error\\.unwrap_or_else\\(staging_pending\\)\\)\\?;\\s+if let Some\\(error\\)\\s+=\\s+deferred\\s+\\{\\s+tracing::warn!\\(%child,\\s+%attempt,\\s+code\\s+=\\s+%error\\.code\\.name,\\s+\"Fork settlement deferred after durable closure\"\\);\\s+\\}\\s+Ok\\(Some\\(settled\\)\\).*?async fn finish_staging\\(.*?if let Some\\(rtdb_cell_registers::records::ForkDisposition::Discarding \\{ order, target \\}\\) =\\s+self\\.registers\\.control_records\\(\\)\\.fork_disposition\\(\\&self\\.pool, child\\)\\.await\\?\\.map\\(\\|s\\| s\\.value\\)\\s+\\{\\s+self\\.acts\\.discard_fork\\(child, order, target\\)\\.await\\?;\\s+\\}\\s+if let Some\\(named\\) = self\\.registers\\.control_records\\(\\)\\.named\\(\\&self\\.cell, child\\)\\.await\\?\\.map\\(\\|s\\| s\\.value\\)\\s+\\&\\& let Some\\(source\\) = named\\.fork_source\\s+\\&\\& matches!\\(\\s+self\\.registers\\.control_records\\(\\)\\.fork_disposition\\(\\&self\\.pool, child\\)\\.await\\?\\.map\\(\\|s\\| s\\.value\\),\\s+Some\\(rtdb_cell_registers::records::ForkDisposition::Discarded \\{ \\.\\. \\}\\)\\s+\\)\\s+\\{\\s+self\\.close_fork_edge\\(source\\.parent, child\\)\\.await\\?;\\s+\\}\\s+if observed\\.value\\.has_physical_obligations\\(\\) \\{\\s*(?://[^\\n]*\\n\\s*)*return Ok\\(FireOutcome::NotYet\\);\\s+\\}\\s+stages\\.settle_identified\\(\\&observed\\)\\.await\\?;\\s+Ok\\(FireOutcome::Done\\)"
-      }
-    },
-    {
       "paths": [
         "rust/crates/erasure/src/passes/collection.rs"
       ],
@@ -75,25 +61,7 @@
         "rust/crates/cell/src/lifecycle/pool_heads.rs"
       ],
       "require": {
-        "the unborn fence is built from the receipt that the head register answers for this retirement": "let\\s+retirement\\s+=\\s+RetireUnborn\\s+\\{\\s+child:\\s+log\\.db\\.clone\\(\\),\\s+feed_key,\\s+reservation:\\s+order\\.reservation,\\s+decision:\\s+order\\.decision,\\s+\\};\\s*let\\s+retired\\s+=\\s+own_write\\(log\\.retire_unborn\\(retirement\\),\\s+\\|answer\\|\\s+matches!\\(answer,\\s+Err\\(WriteFailure::Definite\\(_\\)\\)\\s+\\|\\s+Ok\\(RetireUnbornOutcome::Occupied\\(_\\)\\)\\)\\)\\.await;\\s+match\\s+retired\\.map_err\\(rtdb_log::write_error\\)\\?\\s+\\{\\s+RetireUnbornOutcome::RetiredUnborn\\(receipt\\)\\s+=>\\s+Ok\\(RetireOutcome::Unborn\\(receipt\\.bytes\\(\\)\\)\\),\\s+RetireUnbornOutcome::Occupied\\(record\\)\\s+=>\\s+Self::check_retire_unborn_occupied\\(\\&log,\\s+\\&record\\),",
-        "the retirement request binds the child feed key and discard order": "if\\s+named\\.feed_key\\s*!=\\s*expected_feed_key\\s*\\{\\s*return\\s+Err\\(fork_conflict\\(\\)\\);\\s*\\}\\s*let\\s+feed_key\\s*=\\s*FeedKey::new\\(named\\.feed_key\\)\\.ok_or_else\\(fork_conflict\\)\\?;\\s*let\\s+log\\s*=\\s*self\\.log\\(child\\);\\s*let\\s+retirement\\s+=\\s+RetireUnborn\\s+\\{\\s+child:\\s+log\\.db\\.clone\\(\\),\\s+feed_key,\\s+reservation:\\s+order\\.reservation,\\s+decision:\\s+order\\.decision,\\s+\\};"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/cell/src/lifecycle/acts/birth.rs"
-      ],
-      "require": {
-        "the unsealed fork witness takes the inherited source cut": "VerifiedDiscardBirth::Unsealed\\s+\\{\\s+root_lsn\\s+\\}\\s+if\\s+Lsn\\(position\\)\\s+==\\s+root_lsn\\s+=>\\s+DiscardedBirth::EndedBeforeSeal,\\s+VerifiedDiscardBirth::Unsealed\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+return\\s+discard_run::Told::Another,",
-        "discard reclaims on the named reservation feed key": "let\\s+expected_feed_key\\s*=\\s*rtdb_domain::feed_key::at_birth\\(&target\\.feed_key,\\s*child\\.0\\);[\\s\\S]*?self\\.heads\\.retire_unborn\\(child,\\s*order,\\s*&expected_feed_key\\)\\.await\\?"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/cell/src/maintenance/executor.rs"
-      ],
-      "require": {
-        "staging retries take the feed key from the named reservation": "if\\s+let\\s+Some\\(named\\)\\s*=\\s*self\\.registers\\.control_records\\(\\)\\.named\\(&self\\.cell,\\s*child\\)\\.await\\?\\.map\\(\\|s\\|\\s*s\\.value\\)\\s*&&\\s*let\\s+Some\\(source\\)\\s*=\\s*named\\.fork_source\\s*&&\\s*matches!\\(\\s*self\\.registers\\.control_records\\(\\)\\.fork_disposition\\(&self\\.pool,\\s*child\\)\\.await\\?\\.map\\(\\|s\\|\\s*s\\.value\\),\\s*Some\\(rtdb_cell_registers::records::ForkDisposition::Discarded\\s*\\{\\s*\\.\\.\\s*\\}\\)\\s*\\)"
+        "the unborn fence is built from the receipt that the head register answers for this retirement": "let feed_key = self\\.abandoned_birth_feed_key\\(db\\)\\.await\\?;\\s*let retirement = abandoned_birth_retirement\\(&log, db, feed_key\\);\\s*match log\\.retire_unborn\\(retirement\\)\\.await \\{\\s*Ok\\(RetireUnbornOutcome::RetiredUnborn\\(_\\)\\) => Ok\\(super::acts::AbandonedUnborn::Retired\\),\\s*Ok\\(RetireUnbornOutcome::Occupied\\(_\\)\\) => Ok\\(super::acts::AbandonedUnborn::Occupied\\),\\s*Err\\(error\\) => reconcile_unborn_retirement\\(&log, error\\)\\.await,[\\s\\S]*?match log\\.unborn_receipt\\(\\)\\.await \\{\\s*Ok\\(Some\\(_\\)\\) => Ok\\(super::acts::AbandonedUnborn::Retired\\),\\s*Ok\\(None\\) \\| Err\\(_\\) => Err\\(rtdb_log::write_error\\(error\\)\\),[\\s\\S]*?RetireUnborn \\{\\s*child: log\\.db\\.clone\\(\\),\\s*feed_key,\\s*reservation: hash\\(b\"rtdb/abandoned-birth-reservation\"\\),\\s*decision: hash\\(b\"rtdb/abandoned-birth-decision\"\\),"
       }
     },
     {
@@ -122,34 +90,11 @@
       }
     },
     {
-      "paths": ["rust/crates/cell/src/lifecycle/seats/birth.rs"],
-      "require": {
-        "ordinary birth checks the staging child after witnessing time": "\\.witness\\(\\)\\.await\\?;\\s*staging\\.ensure_open_for\\(child\\.0\\)\\.await\\?;\\s*let objects = store\\.with_fork_staging\\(staging\\);\\s*match rtdb_fold_persisted::durable_roots::put_birth_root\\(&objects, child\\.0, &cold, Some\\(witnessed\\)\\)\\.await"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/cell/src/lifecycle/seats/fork.rs"
-      ],
-      "require": {
-        "prepared birth checks the staging child after witnessing time": "\\.witness\\(\\)\\.await\\?;\\s*staging\\.ensure_open_for\\(child\\.0\\)\\.await\\?;\\s*let objects = storage\\.units\\(\\)\\.with_fork_staging\\(staging\\);\\s*match rtdb_fold_persisted::durable_roots::put_birth_root\\(&objects, child\\.0, &cold, Some\\(witnessed\\)\\)\\.await"
-      }
-    },
-    {
       "paths": ["rust/crates/unit-store/src/unit_store.rs"],
       "require": {
         "root uploads use an announced immutable create and compare occupied bytes afresh": "(?s)async fn create_root\\([^{]*\\{\\s*self\\.store_announced\\(key, self\\.inner\\.immutable\\.create\\(key, bytes\\)\\)\\.await\\s*\\}.*?pub async fn put\\([^{]*\\{\\s*let family = mutation_family\\(key\\)\\?;\\s*if family == KeyFamily::RootOfPositions \\{\\s*(?://[^\\n]*\\n\\s*)*return match self\\.create_root\\(key, bytes\\.clone\\(\\)\\)\\.await\\? \\{\\s*CreateOutcome::Created\\(_\\) => Ok\\(\\(\\)\\),\\s*CreateOutcome::Occupied => self\\.accept_same_root\\(key, &bytes\\)\\.await,.*?async fn accept_same_root\\([^{]*\\{\\s*if self\\.read_fresh\\(key\\)\\.await\\? == \\*bytes \\{ Ok\\(\\(\\)\\) \\} else \\{ Err\\(Error::ConflictingObject\\(key\\.to_string\\(\\)\\)\\) \\}",
         "byte and scratch uploads use the same store and compare the attempted layout and digest on collision": "(?s)pub async fn put_unit\\([^{]*\\{\\s*let sealer = self\\.sealer\\(name\\)\\.await\\?;\\s*let unit = sealer\\.seal\\(pager, &bytes\\)\\.await\\?;\\s*match self\\.store\\(unit\\)\\.await\\? \\{\\s*UnitCreate::Created\\(stored\\) => Ok\\(stored\\),\\s*UnitCreate::Occupied\\(layout\\) => \\{\\s*let digest = sha256\\(&bytes\\);\\s*drop\\(bytes\\);\\s*self\\.existing_stream\\(sealer, layout, digest\\)\\.await.*?pub async fn put_unit_scratch\\([^{]*\\{\\s*let ctx = self\\.read_ctx\\.current\\(\\);\\s*let sealer = self\\.sealer\\(name\\)\\.await\\?;\\s*let \\(unit, digest\\) = sealer\\.seal_source\\(self\\.scratch_parent\\(\\), pager, source, &self\\.local_io, &ctx\\)\\.await\\?;\\s*match self\\.store\\(unit\\)\\.await\\? \\{\\s*UnitCreate::Created\\(stored\\) => Ok\\(stored\\),\\s*UnitCreate::Occupied\\(layout\\) => self\\.existing_stream\\(sealer, layout, digest\\)\\.await,.*?async fn existing_stream\\(.*?if !header\\.matches_layout\\(&layout\\) \\{\\s*return Err\\(Error::ConflictingObject\\(key\\.to_string\\(\\)\\)\\);.*?let observed: \\[u8; 32\\] = plaintext_digest\\.finalize\\(\\)\\.into\\(\\);\\s*if observed != expected \\{\\s*return Err\\(Error::ConflictingObject\\(key\\.to_string\\(\\)\\)\\);",
         "the sealer checks the claim mount and publishes the keyring tag before sealing": "let family = self\\.check_sealer_precheck\\(key\\)\\?;\\s*let Some\\(sealing\\) = &self\\.sealing else \\{ return Err\\(Error::UntaggedUpload \\{ key: key\\.to_string\\(\\) \\}\\) \\};\\s*if sealer_needs_claim_tag\\(matches!\\(announcement\\(family\\), Announcement::Claim\\), sealing\\.tag\\.is_some\\(\\)\\)\\s*&& let Some\\(tag\\) = &sealing\\.tag\\s*\\{\\s*if !tag\\.covers\\(self\\) \\{\\s*return Err\\(Error::UntaggedUpload \\{ key: key\\.to_string\\(\\) \\}\\);\\s*\\}\\s*tag\\.tag\\(key, sealing\\.keys\\.ring\\(\\)\\?\\)\\.await\\?;\\s*\\}\\s*let keys = sealing\\.keys\\.as_ref\\(\\);\\s*Ok\\(Sealer \\{ name, keys \\}\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/writer/src/pipeline/fork.rs"
-      ],
-      "require": {
-        "fork birth output and its genesis tag use the same staged attempt": "fn birth_uploads\\([^{]*\\{\\s*let parent_units = &self\\.database\\.options\\.units;\\s*let \\(units, tag_store\\) = match staging \\{\\s*Some\\(staging\\) => \\(\\s*parent_units\\.with_fork_staging\\(staging\\.clone\\(\\)\\),\\s*Arc::new\\(parent_units\\.units\\(\\)\\.with_fork_staging\\(staging\\.clone\\(\\)\\)\\),\\s*\\),\\s*None => \\(parent_units\\.clone\\(\\), Arc::clone\\(&self\\.database\\.store\\)\\),\\s*\\};\\s*(?://[^\\n]*\\n\\s*)*\\(units, UploadTag::writer\\(tag_store, child, WriterEpoch::GENESIS\\)\\)",
-        "filtered fork births use the shared fork upload binding": "let birth_version = fork\\.frontier;\\s*let \\(units, tag\\) = self\\.birth_uploads\\(child, staging\\);[\\s\\S]*?let projection = Projection \\{ buffers: &self\\.database\\.buffers, memory, units: &units, tag: &tag \\};[\\s\\S]*?let \\(root, _\\) = rebuilt\\.write\\(self\\.database\\.catalogs\\(\\), &meta, rtdb_value::coord::Lsn\\(0\\), child\\)"
       }
     },
     {

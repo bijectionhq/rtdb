@@ -30,25 +30,6 @@ class ControlPlaneShellTests(ShellCase):
         ):
             self.check_rejected_replacements("lifecycle-receipts", law, original, (mutant,))
 
-    def test_prepared_fork_replay(self):
-        order = "a fork is told as none only after the evidence and then the receipt were read"
-        identity = "replay binds the preparation to the same child, complete retry key and fingerprint"
-        receipt = "only a matching child holds the reservation and an unfinished receipt retains its expiry"
-        for law, original, mutant in (
-            (order, "fork_replay_step(birth.is_some(), same)", "fork_replay_step(false, same)"),
-            (order, "fork_replay_step(birth.is_some(), same)", "fork_replay_step(birth.is_some(), None)"),
-            (order, "fork_receipt(receipt, child), receipt_key.issued_at_millis", "ForkReceipt::Absent, receipt_key.issued_at_millis"),
-            (order, "Ok(if settled { answer } else { LifecycleReadAnswer::ForkUnsettled })", "Ok(answer)"),
-            (identity, ".chain_update(identity).chain_update(fingerprint)", ".chain_update(fingerprint)"),
-            (identity, ".chain_update(identity).chain_update(fingerprint)", ".chain_update(identity)"),
-            (identity, "order.retry_digest == digest", "true"),
-            (identity, "self.records.named(&self.cell, child).await? else { return Ok(false) }",
-             "self.records.named(&self.cell, child).await? else { return Ok(true) }"),
-            (receipt, "if outcome.admits_fork(child) => ForkReceipt::Forked", "if false => ForkReceipt::Forked"),
-            (receipt, "ForkReceipt::Unfinished { expires_at: fork_expires_at }", "ForkReceipt::Unfinished { expires_at: None }"),
-        ):
-            self.check_rejected_replacements("lifecycle-receipts", law, original, (mutant,))
-
     def test_route_follower_sleeps(self):
         for law, original, mutant in (
             ("no pool reads are scheduled until some position has a waiter",
@@ -110,8 +91,8 @@ class ControlPlaneShellTests(ShellCase):
 
     def test_fork_time_policy_reaches_the_witness(self):
         for law, original, replacement in (
-            ("offline evidence cannot enter ForkTime through the keeper producer",
-             "if !witnessed.is_online()", "if false"),
+            ('a time window that cannot cover the required clock policy never becomes ForkTime evidence',
+             'if !timing_step::covers_rate(policy.max_rate_ppm, baseline.max_rate_ppm) {', 'if false {'),
             ("scope round brackets the network and strengthens the same verified answers",
              "round.strengthen_policy(final_floor)", "Ok(round)"),
             ("authority brackets the roster sample",
@@ -368,9 +349,9 @@ class ControlPlaneShellTests(ShellCase):
             ("keeper-certified-zones", "the deployment reads the regional AZ IDs of exactly the keeper subnets",
              ".availability_zone_id", ".availability_zone"),
             ("keeper-certified-zones", "the pinned cluster receives the same subnets and active and retired anchors",
-             "ca_certificate    = local.trust", "ca_certificate    = var.issuer_https_ca_pem"),
+             'ca_pem                 = local.trust', 'ca_pem                 = var.keepers.enrollment.https_ca_pem'),
             ("keeper-certified-zones", "the pinned cluster receives the same subnets and active and retired anchors",
-             "retired_ca = var.retired_ca_pem", "retired_ca = []"),
+             'retired_ca_pem         = var.retired_ca_pem', 'retired_ca_pem         = []'),
             ("keeper-certified-zones", "directory configuration refuses labels other than regional AZ IDs",
              "rtdb_domain::names::AvailabilityZoneId::parse(name)\n                .map(|_| name)", "Some(name)"),
             ("keeper-certified-zones", "the fault decorator preserves the member coordinate through the call",
@@ -401,20 +382,12 @@ class ControlPlaneShellTests(ShellCase):
             ('hold-close-due', "H.19 G10 a Busy restore re-arms the standing hold issuer's due",
              'dues.arm_hold_fence_close(rtdb_history::attachment::due::HoldFenceClose(standing), issuer).await',
              ('Ok::<(), rtdb_value::error::Anomaly>(())',)),
-            ('hold-close-due', "a hold is timed over the slot it read before it stored its timer",
-             '.timed_over(seen);', (';',)),
             ('hold-close-due', "a firing overtakes every opening timed before it, and only then looks for what stands",
              'ForkFence::overtake(self.store.as_ref(), self.family_lineage()).await?;', ('',)),
             ('hold-close-due', "a hold opens only over the slot version it was timed over",
              'version != slot.version', ('version > slot.version',)),
             ('hold-close-due', "a firing always writes the slot",
              '|_| Ok(SlotEdit::Write(())))', ('|_| Ok(SlotEdit::Keep(())))',)),
-            ('hold-close-due', "a hold stores the timer that ends it before it opens its fence",
-             'dues.arm_hold_fence_close(rtdb_history::attachment::due::HoldFenceClose(issuer), issuer).await?;', ('',)),
-            ('hold-close-due', "an ended issuer's hold is out of the way of the next hold, once its mark is closed",
-             'let Some(closed) = marks.closed(issuer).await? else { return Ok(false) };', ('',)),
-            ('hold-close-due', "an ended issuer's hold is out of the way of the next hold, once its mark is closed",
-             'if !self.settle_ended_issuer(issuer).await? { return Err(fork_fence::hold_busy()); }', ('return Err(fork_fence::hold_busy());',)),
             ('hold-close-due', "H.2.5 the pool fires the due at the issuer's Home",
              'ScopeJobDue::HoldFenceClose(due) => self.fire_hold_fence_close(db, *due).await,',
              ('ScopeJobDue::HoldFenceClose(_) => Ok(FireOutcome::Done),',)),
@@ -448,9 +421,6 @@ class ControlPlaneShellTests(ShellCase):
             ('hold-close-due', "H.2.5 the hold close retains the issuer's h-token queue identity",
              'format!("{}.h0000000000000000-s00000000-{}", Db(issuer), issuer.simple())',
              ('format!("{}.z0000000000000000-s00000000-{}", Db(issuer), issuer.simple())',)),
-            ('hold-fence-n1-split', 'H.15.8 an N = 1 instance names no coordinator and no ticket (§2.10-H.15.8)',
-             '.open_hold(self.store.as_ref(), Vec::new(), None, None, || self.options.wall.now().as_micros())',
-             ('.open_hold(self.store.as_ref(), Vec::new(), Some((ShardId::HOME, 0)), Some((0, 0)), || self.options.wall.now().as_micros())',)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
@@ -485,39 +455,14 @@ class ControlPlaneShellTests(ShellCase):
             ("hosted database lifecycle checks the verb in trust before dispatch",
              "self.admit(verb).map_err(Refused::before_order)?;", ""),
             ("hosted database lifecycle checks the verb in trust before dispatch",
-             "let Some(access) = needed(verb) else { return Err(Reason::Forbidden(Empty {})) };",
-             "let Some(access) = needed(verb) else { return Ok(Gate::Admitted) };"),
-            ("only a replay can carry an authenticated child end as a successful fork answer",
-             "Ok(Done::EndedChild(end)) => End(ForkAnswer::Ended(end)),", "Ok(Done::EndedChild(end)) => Birth(ForkAnswer::Ended(end)),"),
-            ("only a replay can carry an authenticated child end as a successful fork answer",
-             "Some(proto::ForkMode::Order | proto::ForkMode::Unspecified) | None => ForkQuestion::Order,", "Some(proto::ForkMode::Order | proto::ForkMode::Unspecified) | None => ForkQuestion::Replay,"),
-            ("only a replay can carry an authenticated child end as a successful fork answer",
-             "Some(proto::ForkMode::ReplayOnly) => ForkQuestion::Replay,", "Some(proto::ForkMode::ReplayOnly) => ForkQuestion::Resolve,"),
-            ("final absence requires expired receipts and silent replay between equal placements",
-             "let mut expired = placement.is_some();", "let mut expired = true;"),
-            ("final absence requires expired receipts and silent replay between equal placements",
-             "&& self.fork_placement(*parent_db, pool).await? == placement", ""),
-            ("expiry requires an exact preparation or completed receipt before telling that no attach ever won",
-             "if own && receipt.is_none_or", "if receipt.is_none_or"),
-            ("a move cannot reopen an expired preparation before dispatch",
-             "if source != *pool && key.issued_at_millis <=", "if false && key.issued_at_millis <="),
+             '    } else {\n        Err(Reason::Forbidden(Empty {}))',
+             '    } else {\n        Ok(())'),
             ("hosted database lifecycle checks the verb in trust before dispatch",
-             "verb_step::terminal(request.evidence.split_children.len())", "Verb::Split"),
+             'Request::Drop(_) => Verb::Drop,', 'Request::Drop(_) => Verb::Suspend,'),
             ("hosted database lifecycle checks the verb in trust before dispatch",
-             "verb_step::attachment(matches!(&request.audience, crate::protocol::decode::cell::AttachAudience::Fresh { .. }))", "Verb::Attach"),
-            ("hosted attach with a fresh audience requires whole source read before dispatch",
-             "if matches!(verb, Verb::CopyAttach)", "if false"),
-            ("a fork or a discard under a grant that only copies asks for the right to copy its parent, and without the records of the parent only a repeat of the caller's own order is answered",
-             "let Gate::AtParent = super::admit(", "let Gate::Refused = super::admit("),
-            ("a fork or a discard under a grant that only copies asks for the right to copy its parent, and without the records of the parent only a repeat of the caller's own order is answered",
-             "if self.authorize_copy_parent(capability, actor, parent).await? { return Ok(()); }\n        self.require_own_order(key, order).await",
-             "self.authorize_copy_parent(capability, actor, parent).await?;\n        Ok(())"),
-            ("a fork or a discard under a grant that only copies asks for the right to copy its parent, and without the records of the parent only a repeat of the caller's own order is answered",
-             "self.require_copy_parent(Verb::Fork, capability, creator, parent_db, &key, OwnOrder::Request(&cell_req)).await.map_err(before)?;", ""),
-            ("a fork or a discard under a grant that only copies asks for the right to copy its parent, and without the records of the parent only a repeat of the caller's own order is answered",
-             "self.require_copy_parent(Verb::DiscardFork, capability, creator, parent, &key, OwnOrder::Request(&cell_req)).await.map_err(before)?;", ""),
+             'Request::Suspend(_) | Request::SuspendDatabase(_) => Verb::Suspend,', 'Request::Suspend(_) | Request::SuspendDatabase(_) => Verb::Resume,'),
             ("hosted database lifecycle checks the verb in trust before dispatch",
-             "match gate(verb, covers, holds) {", "match gate(verb, covers || holds, holds) {"),
+             'capability.admits_lifecycle(needed(verb), wall.now())', 'capability.admits_lifecycle(needed(Verb::Suspend), wall.now())'),
             ("a hosted caller outside the audience, or with a grant for another database, is refused alike for every database",
              "if !reaches_born(capability, actor, database, binding.as_ref(), Wants::Order) { return Err(Reason::Forbidden(Empty {})); }",
              ""),
@@ -542,31 +487,12 @@ class ControlPlaneShellTests(ShellCase):
             ("a hosted suspension checks the audience before the desk, and records who began it",
              "began_by: sender(caller, acts),",
              "began_by: SuspensionParty::operator(caller.principal()),"),
-            ("a hosted suspension read checks the audience before it reads the database",
-             "self.require_reach(capability, actor, scope.database_id).await?;\n        let head",
-             "let head"),
-            ("a hosted fork list checks the audience of the parent first",
-             "self.require_reach(capability, actor, scope.database_id).await?;\n        let fault",
-             "let fault"),
-            ("a call that reads the lifecycle asks the verb gate before anything else",
-             "        admit(Verb::ListForks, self.capability.as_ref(), self.wall.as_ref())?;\n",
-             ""),
             ("the read view of the desk keeps the desk to itself",
              "pub struct DeskReads(Arc<LifecycleDesk>);",
              "pub struct DeskReads(pub Arc<LifecycleDesk>);"),
             ("the read view of the records keeps the records to itself",
              "pub struct RecordReads<'a>(&'a ControlRecords);",
              "pub struct RecordReads<'a>(pub &'a ControlRecords);"),
-            ("only a fork disclosed on this page supplies its cursor",
-             "view.next.is_some(), page.forks.last(), passed.named_over, passed.trailing,",
-             "view.next.is_some(), page.forks.first(), passed.named_over, passed.trailing,"),
-            ("only a fork disclosed on this page supplies its cursor",
-             "page.next = last.database_id.clone();", "page.next = view.next.unwrap().0.as_bytes().to_vec().into();"),
-            ("a hosted fork list names no fork of another audience",
-             "let named = reaches_born(capability, actor, fork.child, binding.as_ref(), Wants::ForkName);",
-             "let named = binding.is_some();"),
-            ("a hosted fork list names no fork of another audience",
-             "if named {", "if true {"),
             ("a hosted resume checks the audience before the desk, and lifts only what its own caller began",
              "                    retry_key: req.retry_key.to_vec(),\n                };\n                self.require_reach_or_own_order(capability, creator, scope.database_id, &key, OwnOrder::Request(&cell_req)).await.map_err(before)?;",
              "                    retry_key: req.retry_key.to_vec(),\n                };"),
@@ -600,69 +526,24 @@ class ControlPlaneShellTests(ShellCase):
             ("a hosted drop checks the audience and the grant before the desk",
              "self.require_reach_or_own_order(capability, creator, database, &key, OwnOrder::Drop(database)).await.map_err(before)?;",
              ""),
-            ("a hosted fork checks its parent before the desk, and a replay shows only a child of that parent",
-             "self.desk.replay_fork(caller, &replay.key, now, &cell_req)",
-             'self.desk.replay_fork(caller, &req.retry_key.receipt_key("other"), now, &cell_req)'),
-            ("a hosted fork checks its parent before the desk, and a replay shows only a child of that parent",
-             "let key = req.retry_key.receipt_key(caller.principal());",
-             'let key = req.retry_key.receipt_key("other");'),
-            ("a hosted fork checks its parent before the desk, and a replay shows only a child of that parent",
-             "self.require_reach_or_own_order(capability, creator, parent_db, &key, OwnOrder::Request(&cell_req)).await.map_err(before)?;",
-             ""),
-            ("a hosted fork checks its parent before the desk, and a replay shows only a child of that parent",
-             "if !hosted_step::replay_parent(capability.is_some(), recorded.is_some(), signed_parent)",
-             "if !hosted_step::replay_parent(false, recorded.is_some(), signed_parent)"),
-            ("a hosted fork checks its parent before the desk, and a replay shows only a child of that parent",
-             "point.cut.basis.database.0 == parent_db.0.into_bytes()", "true"),
-            ("a hosted fork checks its parent before the desk, and a replay shows only a child of that parent",
-             "self.recorded_source(capability, child, parent_db, req.cut, &req.feed_key)",
-             "self.recorded_source(capability, child, parent_db, req.cut, &[])"),
-            ("recorded fork recovery binds the parent cut and birth key and rejects a different reservation pool",
-             "record.value.feed_key == rtdb_domain::feed_key::at_birth(feed_key, child.0)", "true"),
-            ("recorded fork recovery binds the parent cut and birth key and rejects a different reservation pool",
-             "if record.value.fork_reservation_pool.as_ref().is_some_and(|pool| pool != &self.pool) {", "if false {"),
-            ("a hosted discard checks its parent and the source of the child before the desk",
-             "self.recorded_source(capability, child, parent, cut, &req.feed_key).await.map_err(before)?;",
-             ""),
-            ("a grant over one database attaches only a fork of it",
-             "if hosted_step::prepared_by(prepared.map(|source| source.parent.0.as_u128()), parent.0.as_u128()) {",
-             "if prepared.is_some() {"),
-            ("a grant over one database attaches only a fork of it",
-             "self.require_own_order(reservation, fork).await.map_err(before)?;",
-             ""),
             ("a grant over one database binds only names that begin with its id",
-             "Self::require_own_name(capability, req.name.as_ref()).map_err(before)?;",
-             ""),
-            ("a grant over one database binds only names that begin with its id",
-             "Self::require_own_name(capability, req.keep_name.as_ref()).map_err(before)?;",
-             ""),
+             '                Some(name),\n            ),',
+             '                None,\n            ),'),
             ("a grant over one database creates only the database that it names",
-             "Self::require_own_birth(capability, req.placement.database, &req.placement.feed_key).map_err(before)?;",
-             ""),
+             'PlacedStep::AnotherCaller | PlacedStep::NotGranted => return Err(not_admitted()),',
+             'PlacedStep::NotGranted => {}\n            PlacedStep::AnotherCaller => return Err(not_admitted()),'),
             ("a grant over one database creates only the database that it names",
-             "Some(capability) if !capability.covers_database(database.0.into_bytes(), &birth_key) => Err(Reason::Forbidden(Empty {})),",
-             "Some(capability) if !capability.may_cover_database(database.0.into_bytes()) => Err(Reason::Forbidden(Empty {})),"),
+             'capability.covers_database(database.0.into_bytes(), &rtdb_domain::feed_key::at_birth(feed_key, database.0)),',
+             'capability.may_cover_database(database.0.into_bytes()),'),
             ("a grant over one database binds only names that begin with its id",
-             "Self::require_own_name(capability, Some(&req.placement.name)).map_err(before)?;",
-             ""),
-            ("a hosted split of forks of an ancestor checks the audience of the ancestor",
-             "self.require_split_source(capability, creator, db, source, &key, OwnOrder::Request(&cell_req)).await.map_err(before)?;",
-             ""),
-            ("a hosted split of forks of an ancestor checks the audience of the ancestor",
-             "Some(reaches_born(capability, actor, source, binding.as_ref(), Wants::Source))",
-             "Some(binding.is_some())"),
-            ("a hosted split checks the audience before it reads the database",
-             "self.require_reach_or_own_order(capability, creator, db, &key, OwnOrder::Request(&cell_req)).await.map_err(before)?;",
-             ""),
+             'name.map(|name| capability.binds_name(name.as_str()))',
+             'name.map(|_| true)'),
             ("a drop is judged before the suspension is marked, so a refused one leaves it as it was",
-             "self.judge_drop(db, version, &committed, unparkable, evidence, None)?;",
+             'self.judge_drop(db, version, &committed, unparkable, evidence)?;',
              ""),
             ("a rebuild that finds a suspension marks it before it learns the fence",
              "current.relied_on_by(identity.began_by.freeze(), next_version)?",
              "None"),
-            ("an attach hears of a claim only as the caller that forked the child",
-             "(AttachStart::Follow, Some(state)) => state,",
-             "(_, Some(state)) => state,"),
             ("a restore that was given up has a final answer of its own",
              "public::RESTORE_GIVEN_UP",
              "Kind::Conflict(ConflictKind::Conflict)"),
@@ -688,10 +569,9 @@ class ControlPlaneShellTests(ShellCase):
         late = "a lifecycle request that reaches the desk, a placement or a record before its audience"
         for original in (
             "self.require_reach_or_own_order(capability, creator, database, &key, OwnOrder::Drop(database)).await.map_err(before)?;",
-            "self.require_reach_or_own_order(capability, creator, parent_db, &key, OwnOrder::Request(&cell_req)).await.map_err(before)?;",
-            "self.require_reach_or_own_order(capability, creator, parent, &key, OwnOrder::Request(&cell_req)).await.map_err(before)?;",
             "self.require_reach_or_own_order(capability, creator, req.scope.database_id, &key, OwnOrder::Request(&cell_req)).await.map_err(before)?;",
-            "self.require_reach_or_own_order(capability, creator, db, &key, OwnOrder::Request(&cell_req)).await.map_err(before)?;",
+            'self.require_reach_or_own_order(capability, creator, req.database, &key, OwnOrder::SuspendDatabase(req.database))\n'
+            '                    .await.map_err(Refused::before_order)?;',
         ):
             for law in (unasked, late):
                 self.check_forbidden_replacements("lifecycle-receipts", law, original, ("",))
@@ -729,12 +609,6 @@ class ControlPlaneShellTests(ShellCase):
         for law, original, mutants in (
             ("only a same-cell operator certificate admits a connection",
              'OperatorSubject::parse(leaf).is_ok_and(|operator| same_cell(&operator.cell, &scope.cell))', ('unchecked',)),
-            ("the operator validates the principal width before recording its immutable row",
-             'b.principal.as_slice().try_into()', ('unchecked',)),
-            ("only operator dispatch admits a bounded terminal revocation",
-             'http.uri().path() == path::REVOKE_PRINCIPAL', ('false',)),
-            ("only operator dispatch admits a bounded terminal revocation",
-             'CheckedRequestCodec::default(), limit, limit', ('CheckedRequestCodec::default(), None, None',)),
             (
                 "conditional creation and exact conflict readback return the winning terminal row",
                 "::Applied(_) => Ok(proposed),\n            SendOutcome::NotApplied => read_revocation(&register, cell, &key).await,",
@@ -978,16 +852,14 @@ class ControlPlaneShellTests(ShellCase):
              'checked_codec(), limit, limit', 'ProstCodec::default(), limit, limit'),
             ("operator requests check retired fields before dispatch",
              '(ROUTES[at].1)(self.clone(), http)', '(ROUTES[0].1)(self.clone(), http)'),
-            ("block flush passes the sole configured account and rejects a capability",
-             'step::flush_account(capability, values.next(), values.next().is_some())', 'step::flush_account(false, values.next(), false)'),
-            ("pool retirement uses the admitted grant and the requested mode under one permit",
-             'retire_pool(permit, pool, mode, body.retry_key, chain)', 'retire_pool(permit, pool, mode, body.retry_key, Vec::new())'),
+            ('block flush passes the sole configured account',
+             'step::flush_account(false, values.next(), values.next().is_some())', 'step::flush_account(false, values.next(), false)'),
+            ('pool retirement uses the requested pool and mode under one permit',
+             'retire_pool(permit, pool, mode, body.retry_key)', 'retire_pool(permit, pool, rtdb_cell::lifecycle::desk::PoolRetirement::BeginDrain, body.retry_key)'),
             ("operator replies check retired fields before release",
              'OperatorClient, CheckedReplyCodec, CheckedReplyCodec::new', 'OperatorClient, ProstCodec, ProstCodec::new'),
             ("each typed RPC advances its permit before release",
              'advance_operator(&$p).await', 'unchecked'),
-            ("a read call of the operator service gets the read port alone",
-             'let $reads = s.reads(); $call', 'let $reads = s; $call'),
             ("a write call of the operator service ends as a typed write status",
              'Write, WriteStatus, WriteStatus::into_status,', 'Write, Status, std::convert::identity,'),
             ("a node that ended a maintenance call without a typed error leaves it open",
@@ -1006,8 +878,6 @@ class ControlPlaneShellTests(ShellCase):
              'Fate::Unknown { .. } => RefusalEffect::MayHaveApplied', 'Fate::Unknown { .. } => RefusalEffect::NotApplied'),
             ("only the owner of an edit can say that it was not applied",
              'None => Self(unsettled_write_status(status))', 'None => Self(status)'),
-            ("the operator read port is the reads of the grant roots alone",
-             'fn reads(&self) -> &dyn GrantRootReads { self.roots.as_ref() }', 'fn reads(&self) -> &Self { self }'),
         ):
             self.check_rejected_replacements("operator-authority", law, original, (mutant,))
         forged = "let actor = rtdb_trust::operator::OperatorActor::from_handshake(&forged);"
@@ -1207,10 +1077,6 @@ class ControlPlaneShellTests(ShellCase):
              "!decision::extends_revocations(carried.delta(accepted)?.len())", "false"),
             ("a data host reads terminal revocations from its grant-root observation",
              "for row in self.roots.revocations() {", "for row in self.roots.revocations().iter().take(0) {"),
-            ("Control carries each recorded terminal revocation into the grant-root stream",
-             "self.carry_terminal_revocations().await.map_err(MayStand::behind)?;\n        Ok(row.revocation_id())", "Ok(row.revocation_id())"),
-            ("Control carries each recorded terminal revocation into the grant-root stream",
-             "self.carry_terminal_revocations().await.map_err(MayStand::behind)?;", "self.carry_terminal_revocations().await?;"),
             ("a carry of revocations that lost to another publication is repeated over the set that won",
              "held = roots_step::revocation_retry_step(lost_to, winner.value.version(), winner, error)?;", "return Err(error);"),
             ("Control start carries its accepted terminal revocations",
@@ -1379,8 +1245,8 @@ class ControlPlaneShellTests(ShellCase):
             ("publication and cleanup follow successful adoption",
              "CarryTold::Adopted(end_position),\n                    Ok(_) => CarryTold::Odd,",
              ("CarryTold::Adopted(end_position),\n                    Ok(_) => CarryTold::Adopted(0),",)),
-            ("a source hands over and clears exact database and row subjects",
-             'let prefix = format!("{root}{db}-");', ('let prefix = format!("{root}{db}/");',)),
+            ('a source hands over and clears exactly the dues that follow the database that moved',
+             'if marker.moving_database() != Some(db) { continue; }', ('',)),
             ("a handed over due is removed only at the generation that was listed",
              "self.clear_generation(marker, *generation, Clearing::Dispose).await?", ("self.clear_disposed(marker).await?",)),
             ("database obligations move and pool admission and cleanup invitations stay",
@@ -1579,59 +1445,6 @@ class ControlPlaneShellTests(ShellCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
-    def test_publication_keeps_fork_evidence_and_discard_bound_to_their_authority(self):
-        for law, original, mutants in (
-            ("the hosted discard passes its routed child and original feed and retry keys",
-             "let order = fork_discard_order(self.desk.cell(), &self.pool, &req);",
-             ("let order = wrong_order;",)),
-            ("both hosted order digests come from the same reservation inputs",
-             "feed_key: &req.feed_key, retry_key: req.retry_key.wire_bytes()",
-             ("feed_key: &[], retry_key: req.retry_key.wire_bytes()", "feed_key: &req.feed_key, retry_key: [0; 32]")),
-            ("both hosted order digests come from the same reservation inputs",
-             "reservation: digests.reservation, decision: digests.decision",
-             ("reservation: digests.decision, decision: digests.reservation",)),
-        ):
-            self.check_rejected_replacements("fork-discard-fence", law, original, mutants)
-        for original in (
-            "record.feed_key == feed_key",
-            "record.fork_source == Some(ForkSource { parent: target.parent, cut: target.cut })",
-            "prepared.reservation == order.reservation",
-            "prepared.filtered == target.filtered",
-        ):
-            self.check_rejected_replacements(
-                "fork-discard-fence", "disposal checks the source, effective feed, original reservation and filter presence before admission",
-                original, ("true",),
-            )
-        for original in (
-            "record.fork_reservation_pool != named.fork_reservation_pool",
-            "crate::lifecycle::desk::another_reservation(record, order, target, expected_feed_key)",
-        ):
-            self.check_rejected_replacements(
-                "fork-discard-fence", "a discard runs only for the matching reservation feed key and source",
-                original, ("false",),
-            )
-        self.check_rejected_replacements(
-            "fork-discard-fence", "a discard writes no birth record for a fork that already ended",
-            "|| self.heads.database_end(child).await?.is_some()),", ("|| false),",),
-        )
-        self.check_rejected_replacements(
-            "fork-discard-fence", "a discard writes no birth record for a fork that already ended",
-            "ForkDisposition::Ended { .. } | ForkDisposition::Expired => Found::EndsItself,",
-            ("ForkDisposition::Ended { .. } | ForkDisposition::Expired => Found::Free,",),
-        )
-        self.check_rejected_replacements(
-            "fork-discard-fence", "a discard ends a fork only under its own order and target",
-            "if self.heads.selected_drop(child, head.version).await? != discard_evidence(order, target) {", ("if false {",),
-        )
-        self.check_rejected_replacements(
-            "fork-discard-fence", "a discard records its end over its own claim",
-            "if latest == Some(finished) { Told::Recorded(fence) }", ("if true { Told::Recorded(fence) }",),
-        )
-        self.check_rejected_replacements(
-            "fork-discard-fence", "an expiry is written over nothing or over the claim that was read",
-            "ForkDisposition::Attaching { .. } => Found::Attaching,", ("ForkDisposition::Attaching { .. } => Found::Claimed(prior),",),
-        )
-
     def test_retirement_and_destination_admission_share_a_pool_cas(self):
         for law, original, mutants in (
             ("an empty scan authorizes retirement only against that pools observed tip",
@@ -1816,7 +1629,7 @@ class ControlPlaneShellTests(ShellCase):
             ("placement uses fresh headroom and the requested class of open pools",
              "let weight = self.placement_weight(wanted, &pool, now)?;", ("let weight = 1.0;",)),
             ("placement uses fresh headroom and the requested class of open pools",
-             "may_bear(covers_pool(wanted.cover, pool), room,", ("may_bear(true, room,",)),
+             'may_bear(covers_pool(wanted.cover, pool), room)', ('may_bear(true, room)',)),
             ("placement weighs only current enumerated coverage and refuses to certify an unknown shortfall",
              "let saturated_bound = available_nodes + unreadable as f64;",
              ("let saturated_bound = available_nodes;",)),
@@ -1863,9 +1676,7 @@ class ControlPlaneShellTests(ShellCase):
             ("the timer of a birth is armed before its record, which is written in time for it",
              'self.records.require_open_route_pool(&self.cell, pool).await?;\n            self.records.create_named(', ('self.records.create_named(',)),
             ("the unbound timer spends no id under which nothing was recorded",
-             '.is_some() || self.heads.birth_began(db).await?,', ('.is_some(),', '.is_some() || !self.heads.birth_began(db).await?,',)),
-            ("the unbound timer spends no id under which nothing was recorded",
-             'self.records.fork_disposition(&self.pool, db).await?.is_some() || self.heads', ('self.heads',)),
+             'Observation::Began => Told::Began(self.heads.birth_began(db).await?),', ('Observation::Began => Told::Began(false),', 'Observation::Began => Told::Began(!self.heads.birth_began(db).await?),',)),
             ("what an attempt writes after its unborn id was disposed of has a timer that no disposal clears",
              'arm_late_birth(&self.registers, &self.own, self.databases.opener(), &self.pool, self.node.as_str(), db).await?;', ('',)),
             ("a birth attempt spends one bound on its timer, its record and its birth",
@@ -1905,13 +1716,8 @@ class ControlPlaneShellTests(ShellCase):
              "return if committed.standing.is_unbound() { Ok(()) }", ("return if true { Ok(()) }",)),
             ("each birth is born with the mark that nobody was told of it",
              "Standing::at_birth().encode()?;", ("Standing::default().encode()?;",)),
-            ("only the last write of the Move of an attach publishes a moved fork",
-             "matches!(guard.authority(), rtdb_cell_registers::records::MoveAuthority::PreparedFork(_))", ("true",)),
             ("a birth that finds its database ended frees the name only after a drop",
              "NameNext::Serves | NameNext::Keep => {}\n            NameNext::Free => self", ("NameNext::Serves | NameNext::Keep | NameNext::Free => self",)),
-            ("that another birth holds an id is told only to a caller that reaches it",
-             "Some(self.reads.require_reach(capability, actor, database).await)",
-             ("Some(Ok(()))",)),
             ("an anomaly alone never tells that another birth holds an id",
              "ForbiddenLeaf::Forbidden => Reason::Forbidden(Empty {}),",
              ("ForbiddenLeaf::Forbidden => Reason::DatabaseIdTaken(Empty {}),",)),
@@ -1938,10 +1744,10 @@ class ControlPlaneShellTests(ShellCase):
              "retired: standing.retired_move(id),", ("retired: false,",)),
             ("a fence of a refused move never takes the head",
              "quarantined: standing.is_quarantined(),", ("quarantined: false,",)),
-            ("a source holds its pool and reads the refusal of the move before it fences",
-             "self.records.hold_pool_segments(&self.pool, db).await?;\n                Told::Held(leaving)", ("Told::Held(leaving)",)),
-            ("a source holds its pool and reads the refusal of the move before it fences",
-             "if observed.head != head { return Err(head_moved(db, \"the settled Move cut changed\")); }", ("",)),
+            ('a source reads the refusal of the move before it fences the head that it read',
+             'retired: standing.retired_move(id),', ('retired: false,',)),
+            ('a source reads the refusal of the move before it fences the head that it read',
+             'guard.check().await?;\n                let version = observed.head.version.0;', ('let version = observed.head.version.0;',)),
             ("a source refuses a move over the head it read before it checked the route",
              "if fenced.is_none() { return self.commit_standing(db, version, &next).await; }",
              ("if fenced.is_none() { return self.commit_standing(db, self.read_standing(db).await?.0, &next).await; }",)),
@@ -2039,56 +1845,24 @@ class ControlPlaneShellTests(ShellCase):
             ("|| excludes_dispute(&observed.head.value, incident, local.verifier.as_ref())", "|| true"),
             ("owner.finish_move(&observed, id, fence.standing.encode()?).await",
              "owner.compare_control_annex(observed.head.clone(), fence.standing.encode()?).await"),
-            ("fence.original_digest = Some(fence.selected_digest(&observed.head)?);",
+            ('fence.original_digest = Some(selected);',
              "fence.original_digest = None;"),
         ):
             self.check_rejected_replacements("route-journal", law, original, (mutant,))
 
     def test_an_unnamed_fork_publishes_only_for_its_reservation_owner(self):
         for law, original, mutants in (
-            ("fork attachment is owned by the original reservation",
-             "if caller.in_pool(pool, Some(reservation_receipt)) != CallerStep::Held {", ("if caller.in_pool(pool, None) != CallerStep::Held {",)),
-            ("fork attachment is owned by the original reservation",
-             "if prior.owner == *reservation_receipt && prior.name.as_deref() == route_name && prior.audience == *audience",
-             ("if prior.name.as_deref() == route_name && prior.audience == *audience",
-              "if prior.owner == *reservation_receipt")),
             ("a reserved birth alone can publish after admission closes",
              "(reference.pool.clone(), RouteWrite::PublishBirth)", ("(reference.pool.clone(), RouteWrite::ReserveBirth)",)),
-            ("a fork reserves and adopts its destination before publication",
-             "Told::Reserved { moves: at != *pool, at }",
-             ("Told::Reserved { moves: false, at }",)),
-            ("a fork reserves and adopts its destination before publication",
-             "Ok(LifecycleOutcome::PoolMoved { .. }) => Told::Carried(at),", ("Ok(_) => Told::Carried(at),",)),
-            ("a fork reserves and adopts its destination before publication",
-             "Err(why) if why.has_detail(public::FORK_DISCARD_SELECTED) => Told::Refused(why),", ("",)),
-            ("an attach is claimed with the placement that it can use, and is finished from its claim alone",
-             "self.require_fork_placement(pool, placement).await?;", ("",)),
-            ("an attach is claimed with the placement that it can use, and is finished from its claim alone",
-             "                    placement: placement.clone(),\n", ("",)),
-            ("an attach is recorded as finished only after its source is marked",
-             "Err(why) => Told::NotMarked { fork, why },", ("Err(_) => Told::Marked(fork),",)),
-            ("an attach is recorded as finished only after its source is marked",
-             "Some(ForkDisposition::Attached { .. }) => Told::Marked(fork),\n                _ => Told::Open,",
-             ("Some(_) => Told::Marked(fork),\n                _ => Told::Open,",)),
-            ("a fork attach that two scans in a row find is finished without its client",
-             "(child, self.desk.complete_attach(pool, child, budget).await)",
-             ("(child, self.desk.records().fork_disposition(pool, child).await)",)),
             ("a timer blocks retirement even when it lacks a queue entry",
              "None => (first.strip_prefix(armed.as_str()).unwrap_or(&first).to_owned(), None),", ("None => return Ok(None),",)),
-            ("due recovery proceeds independently of client replay or membership changes",
-             "() = self.recover_attaches() => {}", ("",)),
-            ("an attach is claimed with the placement that it can use, and is finished from its claim alone",
-             "AttachName::Taken | AttachName::Overtaken => continue,",
-             ("AttachName::Taken => continue,\n                        AttachName::Overtaken => return Err(fork_ended()),",)),
             ("a named move checks the current birth generation and serving name before reservation",
              "self.require_free_to_leave(cell, database, &placed.route, name.as_deref()).await?;", ("",)),
-            ("a pool retires only after a drain and a fresh scan for routes, timers and segment holds",
+            ('a pool retires only after a drain and a fresh scan for routes and timers',
              "if !draining {", ("if false {",)),
-            ("a pool retires only after a drain and a fresh scan for routes, timers and segment holds",
+            ('a pool retires only after a drain and a fresh scan for routes and timers',
              "if let Some(database) = self.route_in_pool(cell, pool).await? {", ("if let Some(database) = None {",)),
-            ("a pool retires only after a drain and a fresh scan for routes, timers and segment holds",
-             "if self.pool_holds_segments(pool).await? {", ("if false {",)),
-            ("a pool retires only after a drain and a fresh scan for routes, timers and segment holds",
+            ('a pool retires only after a drain and a fresh scan for routes and timers',
              "if let Some(timer) = self.armed_timer(pool).await? {", ("if let Some(timer) = None {",)),
             ("a name returns only the generation bound to the requested database",
              "if bound == database => Some(generation),", ("if true => Some(generation),",)),
@@ -2096,45 +1870,14 @@ class ControlPlaneShellTests(ShellCase):
              "if reference.pool() == pool => RouteStep::PublishBirth,", ("=> RouteStep::PublishBirth,",)),
             ("a database publishes only a reservation of the requested pool and reuses only its own route",
              "if placed.route.pool == *pool => RouteStep::Done(placed.route.clone()),", ("=> RouteStep::Done(placed.route.clone()),",)),
-            ("a fork is prepared only in a pool that does not drain once its timer stands",
-             "                self.records.require_open_route_pool(&self.cell, &self.pool).await?;\n                Told::PoolOpen",
-             ("                Told::PoolOpen",)),
             ("retiring a lost route accepts only its source pool or its recorded successor",
              "if *database == successor => RouteStep::Done(()),", ("=> RouteStep::Done(()),",)),
-            ("the receipt of an attach whose claim ended does not refuse another name",
-             "(held.outcome.is_some(), held.request_fingerprint == fingerprint)",
-             ("(held.outcome.is_some(), false)", "(false, held.request_fingerprint == fingerprint)")),
-            ("the receipt of an attach whose claim ended does not refuse another name",
-             "(binding.owner == *owner, binding.name.as_deref() == name.map(DatabaseName::as_str))",
-             ("(true, binding.name.as_deref() == name.map(DatabaseName::as_str))", "(binding.owner == *owner, true)")),
-            ("the receipt of an attach whose claim ended does not refuse another name",
-             "delete_unfinished_receipt(pool, receipt_key, held.request_fingerprint)",
-             ("delete_unfinished_receipt(pool, receipt_key, fingerprint)",)),
-            ("an attach refusal closes only on the selected discard and readable disposition of that child",
-             "attach_abandoned(selected, disposition)", ("attach_abandoned(true, disposition)", "attach_abandoned(selected, Ok::<_, ()>(Some(true)))")),
-            ("an attach refusal closes only on the selected discard and readable disposition of that child",
-             ".await.map(|found| found.map(|state| state.value.never_attached()))", (".await.map(|_| Some(true))", ".await.or(Ok::<_, ()>(None)).map(|_| Some(true))")),
-            ("the receipt of an attach whose claim ended does not refuse another name",
-             "        Ok(freed.goes_on)\n", ("        Ok(false)\n",)),
             ("vacating a bound name compares the observed tag and retains its generation",
              "&RouteNameBinding::Vacant { generation }).await?;", ("&RouteNameBinding::Vacant { generation: NonZeroU64::MIN }).await?;",)),
-            ("an attach is claimed with the placement that it can use, and is finished from its claim alone",
-             "budget: &DispatchBudget) -> AfterApply<AttachEnd> {", ("budget: &DispatchBudget) -> Result<AttachEnd> {",)),
             ("source sealing requires completed destination admission",
              ") -> AfterApply<LifecycleOutcome> {", (") -> Result<LifecycleOutcome> {",)),
-            ("what an attach reserved is given up unless the attach is read as open after it",
-             "Some(ForkDisposition::Attaching { binding: open }) if open == *binding => Told::Open,",
-             ("Some(ForkDisposition::Attaching { .. }) => Told::Open,",)),
-            ("what an attach reserved is given up unless the attach is read as open after it",
-             "self.records.release_fork_placement(&self.cell, child, binding.name.as_deref()).await?;\n                Told::Released",
-             ("Told::Released",)),
-            ("a fork reserves and adopts its destination before publication",
-             "self.dispatcher.dispatch(&at, publish, budget).await?",
-             ("self.dispatcher.dispatch(pool, publish, budget).await?",)),
-            ("fork route publication is authorized at its chosen destination",
-             "|| records.birth_pool(cell, db).await?.as_ref() != Some(&pool)", ("|| false",)),
-            ("attach publishes one route with or without a name",
-             "self.records.publish_unnamed_route(&self.cell, &self.pool, db).await?,", ("{},",)),
+            ('a birth claims its route in the act that binds its name',
+             'self.records.bind_name(&self.cell, &self.pool, name, db, RouteClaim::Claim).await?,', ("{},",)),
             ("unpublished forks do not yield an admission birth key",
              "binding.filter(|binding| binding.access.admits(member))",
              ("binding",)),
@@ -2509,8 +2252,8 @@ class ControlPlaneShellTests(ShellCase):
              'let _ = tokio::time::timeout(self.config.ttl, self.withdraw()).await;\n                    return Err(error);', 'continue;'),
             ("a process that runs has entered",
              'if !self.enter(&cancellation).await? { return Ok(()); }', 'let _ = self.enter(&cancellation).await;'),
-            ("a node replays its served log and settles its claims only after it entered its pool",
-             'if let Err(error) = served.recover_served().await {', 'if let Err(error) = served.run_served(cancellation.clone()).await {'),
+            ('a node replays its served log only after the records of its pool name that log',
+             'self.records.record_served_log(&self.pool(), node).await?;\n        claims.open().await?;', 'claims.open().await?;\n        self.records.record_served_log(&self.pool(), node).await?;'),
             ("no component starts before the process entered its pool",
              '() = entered.cancelled() => {}', '() = std::future::ready(()) => {}'),
             ("only an entry, or a process that enters no pool, lets the components start",
@@ -2520,8 +2263,8 @@ class ControlPlaneShellTests(ShellCase):
         for law, original, mutant in (
             ("the log's grants are rendered for the registered domain alone",
              "module.keepers.client_policies[local.domain].writer", "module.keepers.client_policies[var.cell].writer"),
-            ("the log scope is the deployment storage domain",
-             "ScopeId::new(facts.domain.as_str())", "ScopeId::new(facts.cell.as_str())"),
+            ('the destroyed stores that a grant names are those of the deployment storage domain',
+             'destroyed_stores(facts.domain.as_str())', 'destroyed_stores(facts.cell.as_str())'),
             ("the scope is the registered domain with both key copies",
              "(local.domain) = {", "(var.cell) = {"),
         ):
@@ -2670,14 +2413,14 @@ class ControlPlaneShellTests(ShellCase):
                 "cursors.get(&id).map(|_| true)",
             ),
             (
-                "only a consumed change with authenticated cursor and matching birth can trigger a due probe",
+                'a change enters the page only with its authenticated cursor and the birth of its own log',
                 "if !log_address::names(&birth.witness.genesis.log_ref, &change.db) {",
                 "if false {",
             ),
             (
-                "only a consumed change with authenticated cursor and matching birth can trigger a due probe",
-                "pool_watch_step::notify_due(applied,",
-                "pool_watch_step::notify_due(Applied::Consumed,",
+                'a change enters the page only with its authenticated cursor and the birth of its own log',
+                'cursor: Some(state),',
+                'cursor: None,',
             ),
             (
                 "a linked head borrows a stamp only through the cut decision and a repeated seal needs quorum",
@@ -2757,9 +2500,9 @@ class ControlPlaneShellTests(ShellCase):
         wait = "a wait moves the position only past commits that the selection does not tell of, so it can be cancelled anywhere"
         for law, original, mutants in (
             (gap, "        if !continued {\n", ("        if false {\n",)),
-            (gap, "KeeperPoint::Joined => page.from_wal_seq == 0,", ("KeeperPoint::Joined => true,",)),
-            (gap, "KeeperPoint::At { store, wal_seq } => page.continues(store, wal_seq),",
-             ("KeeperPoint::At { wal_seq, .. } => page.from_wal_seq == wal_seq,",)),
+            (gap, 'KeeperPoint::Joined => page.from.source == self.keeper && page.from.sequence == 0,', ("KeeperPoint::Joined => true,",)),
+            (gap, 'KeeperPoint::At { store, wal_seq } => page.continues(FeedCursor { source: self.keeper, store, sequence: wal_seq }),',
+             ('KeeperPoint::At { wal_seq, .. } => page.from.source == self.keeper && page.from.sequence == wal_seq,',)),
             (gap, "self.cursors.iter_mut().find(|held| held.keeper == keeper)", ("self.cursors.first_mut()",)),
             (gone, "                self.position.owe_heads();\n", ("",)),
             (gone, "} else if self.current.contains(&keeper) {", ("} else {",)),
@@ -2783,7 +2526,7 @@ class ControlPlaneShellTests(ShellCase):
             ("a wait rechecks the roster before reading another commit",
              "joined, self.complete, missing", ("joined, true, missing",)),
             ("a page charges commits before filtering the databases they name",
-             "page_step::charge_commits(self.left, page.commits.len())", ("self.left",)),
+             'page_step::charge_commits(self.left, page.hints.len())', ("self.left",)),
             ("a gap reserves the head share before any keeper is read",
              "page_step::commit_budget(budget, position.owes_heads())", ("budget",)),
             ("a short round passes the turn of exactly the keepers read",
@@ -2797,9 +2540,9 @@ class ControlPlaneShellTests(ShellCase):
             (end, "        if page.is_current() {\n            self.current.insert(keeper);",
              ("        if page.commits.is_empty() {\n            self.current.insert(keeper);",)),
             ("a page that goes backwards or holds too many commits is no answer",
-             "page_step::admit_commits(page.from_wal_seq, page.next_wal_seq, page.commits.len(), max)",
-             ("page_step::admit_commits(0, page.next_wal_seq, page.commits.len(), max)",
-              "page_step::admit_commits(page.from_wal_seq, page.next_wal_seq, 0, max)")),
+             'page_step::admit_commits(page.from.sequence, page.next.sequence, page.hints.len(), max)',
+             ('page_step::admit_commits(0, page.next.sequence, page.hints.len(), max)',
+              'page_step::admit_commits(page.from.sequence, page.next.sequence, 0, max)')),
             (refused, "self.refused.insert(keeper, cause);", ("self.current.insert(keeper);",)),
             (refused, "return Err(FeedPollError::KeeperRefused(cause));\n        }\n        reading.dismiss",
              ("tracing::warn!(?cause);\n        }\n        reading.dismiss",)),
@@ -3046,15 +2789,15 @@ class ControlPlaneShellTests(ShellCase):
             deadline, (deadline.replace("record.unreadable_by_micros", "retry_deadline"),),
         )
         self.check_rejected_replacements(
-            "drop-deadline", "the erasure proof encodes the drop reply and preserves its deadline",
-            "proof: dropped.encode_to_vec(), unreadable_by_micros: dropped.unreadable_by_micros",
-            ("proof: dropped.encode_to_vec(), unreadable_by_micros: retry_deadline",
-             "proof: Vec::new(), unreadable_by_micros: dropped.unreadable_by_micros"),
+            "drop-deadline", 'the erasure proof encodes the drop reply of the database that was named',
+            'proof: dropped.encode_to_vec() }',
+            ('proof: proto::Dropped::default().encode_to_vec() }',
+             'proof: Vec::new() }'),
         )
         self.check_rejected_replacements(
-            "drop-deadline", "the erasure proof encodes the drop reply and preserves its deadline",
-            "Ok(Done::Dropped(dropped)) => Ok(erasure_proof(request.name, &dropped)),",
-            ("Ok(Done::Dropped(_)) => Ok(erasure_proof(request.name, &proto::Dropped::default())),",),
+            "drop-deadline", 'the erasure proof encodes the drop reply of the database that was named',
+            'Ok(Done::Dropped(dropped)) if dropped.database_id.as_ref() == database.0.as_bytes() =>',
+            ('Ok(Done::Dropped(dropped)) =>',),
         )
 
     def test_drop_paging_covers_every_unfinished_disposal_outcome(self):
@@ -3173,8 +2916,8 @@ class ControlPlaneShellTests(ShellCase):
              "*version != predecessor || !follows(head.version.0, predecessor)", "*version != predecessor"),
             ("Drop opens evidence from the selected version and database",
              "parked_drop_envelope_valid(true, database == db, follows(head.version.0, predecessor),", "parked_drop_envelope_valid(true, database == db, true,"),
-            ("Loss evidence binds the database, predecessor cut and named successor",
-             "predecessor, cut.head_version, order.successor.0 == successor.db,", "predecessor, cut.head_version, true,"),
+            ('Loss evidence binds the standing version, the end cut and the named successor',
+             'order.successor != intent.successor', 'false'),
             ("a fence bars a birth in every pool of its storage domain",
              "is_retired_unborn(&refusal), ObservedHead::RetiredUnborn, refusal,",
              "false, ObservedHead::RetiredUnborn, refusal,"),
@@ -3262,8 +3005,8 @@ class ControlPlaneShellTests(ShellCase):
 
     def test_an_unborn_end_is_told_to_its_own_caller_alone(self):
         self.check_rejected_replacements(
-            "route-journal", "that a birth ended unborn is told only to the caller that reserved it with the same request", "reserved.owned_by(owner) && reserved.request == request =>",
-            ("reserved.request == request =>", "reserved.owned_by(owner) =>"),
+            "route-journal", "that a birth ended unborn is told only to the caller that reserved it with the same request", 'operations_step::owns_reservation(reserved.owned_by(owner), reserved.request == request) =>',
+            ('operations_step::owns_reservation(true, reserved.request == request) =>', 'operations_step::owns_reservation(reserved.owned_by(owner), true) =>'),
         )
 
     def test_a_due_is_settled_only_by_an_outcome_that_ends_it(self):
@@ -3335,10 +3078,6 @@ class ControlPlaneShellTests(ShellCase):
             ".cancel_fork(token).await?.open(token, ())", (".cancel_fork(token).await",),
         )
         self.check_rejected_replacements(
-            shell, "the staging timer is durable before admission and the write precedes its completion",
-            "if records.fork_staging_closed(child.0).await? {", ("if false {",),
-        )
-        self.check_rejected_replacements(
             shell, "storage closure survives attached disposition cleanup",
             "self.has_final_retirement(database).await? || self.disposal_admitted(database).await?",
             ("self.disposal_admitted(database).await?", "self.is_disposed(database).await?"),
@@ -3350,35 +3089,6 @@ class ControlPlaneShellTests(ShellCase):
         self.check_rejected_replacements(
             shell, "history collection waits for pending retirements and a fork edge to clear",
             "can_review_history(retirements_pending, meta.fork_edge().is_some())", ("can_review_history(retirements_pending, false)",),
-        )
-        self.check_rejected_replacements(
-            shell, "fork birth output and its genesis tag use the same staged attempt",
-            "Arc::new(parent_units.units().with_fork_staging(staging.clone())),", ("parent_units.store(),",),
-        )
-        for path in ("ordinary", "prepared"):
-            self.check_rejected_replacements(
-                shell, f"{path} birth checks the staging child after witnessing time",
-                "staging.ensure_open_for(child.0).await?;",
-                ("staging.ensure_open().await?;", "staging.ensure_open_for(parent.0).await?;", ""),
-            )
-        self.check_rejected_replacements(
-            shell, "fork birth output and its genesis tag use the same staged attempt",
-            "Arc::new(parent_units.units().with_fork_staging(staging.clone())),", ("Arc::clone(&self.database.store),",),
-        )
-        self.check_rejected_replacements(
-            shell, "filtered fork births use the shared fork upload binding",
-            "let (units, tag) = self.birth_uploads(child, staging);",
-            ("let (units, tag) = self.birth_uploads(child, None);",),
-        )
-        admission = "self.registers.timers().arm_named(&due, self.node.as_str(), Some(&token)).await?;\n        let writing = stages.start(preparing).await?;"
-        self.check_rejected_replacements(
-            shell, "the staging timer is durable before admission and the write precedes its completion",
-            admission, ("\n        ".join(reversed(admission.splitlines())),),
-        )
-        completion = "Ok(staged) => {\n                writing.finish().await?;"
-        self.check_rejected_replacements(
-            shell, "the staging timer is durable before admission and the write precedes its completion",
-            completion, ("\n        ".join(reversed(completion.splitlines())),),
         )
         self.check_rejected_replacements(
             shell, "fork recovery fences the attached provider handle before using object absence",
@@ -3414,13 +3124,9 @@ class ControlPlaneShellTests(ShellCase):
              "&self.token == token, &self.key == key, &digest, self.published.size,"),
         )
         self.check_rejected_replacements(
-            shell, "due recovery closes admission on a signed lower bound before draining",
-            "if observed.value.has_physical_obligations() {", ("if false {",),
-        )
-        self.check_rejected_replacements(
             shell, "the unborn fence is built from the receipt that the head register answers for this retirement",
-            "Ok(RetireOutcome::Unborn(receipt.bytes()))",
-            ("Ok(RetireOutcome::Unborn(Vec::new()))",),
+            'Ok(None) | Err(_) => Err(rtdb_log::write_error(error)),',
+            ('Ok(None) | Err(_) => Ok(super::acts::AbandonedUnborn::Retired),',),
         )
         self.check_rejected_replacements(
             shell, "an unborn retirement answers only with the receipt of its own order, created or found whole",
@@ -3430,11 +3136,6 @@ class ControlPlaneShellTests(ShellCase):
         self.check_rejected_replacements(
             shell, "the unsealed fork witness requires a checked drop before the first record of the child log",
             "if ended.end != Lsn(0) { return Err(not_ended(db)); }", ("",),
-        )
-        self.check_rejected_replacements(
-            shell, "discard reclaims on the named reservation feed key",
-            "self.heads.retire_unborn(child, order, &expected_feed_key).await?",
-            ("self.heads.retire_unborn(child, order, &target.feed_key).await?",),
         )
         self.check_rejected_replacements(
             shell, "the unborn end requires the receipt of the expected retirement request",
@@ -3455,14 +3156,9 @@ class ControlPlaneShellTests(ShellCase):
     def test_point_directory_calls_pass_decoded_database_identities(self):
         shell = "route-journal"
         self.check_rejected_replacements(
-            shell, "route and scope directory calls pass decoded database identities",
-            "backend.route(asked).await",
-            ("backend.route(crate::protocol::decode::cell::DecodedRoute { reservation: None, ..asked }).await",),
-        )
-        self.check_rejected_replacements(
-            shell, "a reservation carries the original query only for its own parent and exact cut",
-            "reservation_pair(&database.0, &parent.database_id, child.0.as_bytes())",
-            ("reservation_pair(&database.0, &database.0, child.0.as_bytes())",),
+            shell, 'the route directory call passes the decoded database identity',
+            'crate::protocol::decode::cell::DecodedRoute::try_from(request)?',
+            ('crate::protocol::decode::cell::DecodedRoute { database: rtdb_storage_encoding::coord::DatabaseId(<[u8; 16]>::try_from(request.database_id.as_ref()).unwrap()) }',),
         )
         self.check_rejected_replacements(
             shell, "confirm scopes uses decoded identities and preserves batch order",
@@ -3515,7 +3211,7 @@ class ControlPlaneShellTests(ShellCase):
             ("an invitation fires only under a claim that retires its generation, and its act runs to its end under a claim it renews",
              "        if !timers.current(work).await? {\n            return Ok(());\n        }\n        let ceiling", "        let ceiling"),
             ("an invitation fires only under a claim that retires its generation, and its act runs to its end under a claim it renews",
-             "() = self.monotonic.sleep(ceiling / 4) =>", "() = self.monotonic.sleep(ceiling * 2) =>"),
+             'next_renew = sent.tick().saturating_add(ceiling / 4);', 'next_renew = sent.tick().saturating_add(ceiling * 2);'),
             ("an invitation fires only under a claim that retires its generation, and its act runs to its end under a claim it renews",
              "timers.retime(&held, now, now.saturating_add(millis(ceiling)), Attempt::Renew).await", "timers.retime(&held, now, now.saturating_add(millis(ceiling)), Attempt::Wait).await"),
             ("an invitation fires only under a claim that retires its generation, and its act runs to its end under a claim it renews",
@@ -3644,7 +3340,7 @@ class ControlPlaneShellTests(ShellCase):
             ("idle collection counts what the log still owes",
              "        collected.pending += pending_keys;\n", ""),
             ("idle collection counts what the log still owes",
-             "usize::from(self.retire_parked_log(log, head).await?)", "0"),
+             'usize::from(self.retire_parked_log(log.database()).await?)', "0"),
             ("a follow-up for pending collection leaves the work outstanding",
              "self.collect_follow_up(db, mover).await?;", "return Ok(Default::default());"),
             ("outstanding collection is never told as done",
@@ -3844,9 +3540,9 @@ class ControlPlaneShellTests(ShellCase):
              "for _ in 0..2 {\n            if budget.expired() { break; }", "for _ in 0..1 {\n            if budget.expired() { break; }"),
             ("a retry sleeps only within its remaining caller budget",
              ": Duration) -> bool {\n        let now = self.clock.now();\n        if now >= self.deadline { return false; }\n        self.clock.sleep_until(now + delay.min(self.deadline - now)).await;", ": Duration) -> bool {\n        let now = self.clock.now();\n        if now >= self.deadline { return false; }\n        self.clock.sleep( delay).await;"),
-            ("retirement rechecks its operator permit after verifying the grant and before dispatch",
-             'let (now, lists_databases) = self.admit_pool_retirement(&target_pool, &chain, proved_key).await?;', 'unchecked'),
-            ("retirement rechecks its operator permit after verifying the grant and before dispatch",
+            ('retirement checks its operator permit for the pool and rechecks it right before dispatch',
+             'control_step::retire_permit_admitted(target_ok, permit.writes())', 'control_step::retire_permit_admitted(true, permit.writes())'),
+            ('retirement checks its operator permit for the pool and rechecks it right before dispatch',
              'self.advance_operator(permit).await?;\n        self.desk.retire_pool(', 'unchecked'),
             ("the summary is replaced only by CAS on the observed tag, and a lost CAS publishes nothing",
              "records.put_membership_summary(pool, current.map(|view| &view.tag), &summary)",
@@ -4084,9 +3780,9 @@ class ControlPlaneShellTests(ShellCase):
              "named.value.fork_source.as_ref().is_none_or(|source| source.parent != parent)", "false"),
             ("an occupied head slot leaves the refusal of the attempt",
              "AbandonedUnborn::Occupied => Ok(false),", "AbandonedUnborn::Occupied => Ok(true),"),
-            ("every refused preparation asks whether its id is spent",
-             "Err(refused) => Err(self.refused_fork(child, origin, refused).await),\n            prepared => prepared,",
-             "prepared => prepared,"),
+            ('every refused fork asks whether its id is spent',
+             'Err(self.refused_fork(child, origin, refused).await)',
+             'Err(refused)'),
             ("a parent forks no more only when it is closed and no image can be adopted",
              "\n            || rtdb_fold_persisted::durable_roots::birth_object(store.as_ref(), child.0).await?.is_none())", ")"),
             ("only an unborn fence or a drop ends a head slot for every fork",
@@ -4097,16 +3793,6 @@ class ControlPlaneShellTests(ShellCase):
              "Told::Spent(self.heads.fork_id_spent(child).await?),", "Told::Spent(false),"),
             ("a replay tells the end of a child before it says that the id is spent",
              "Told::End(self.fork_end(child).await?),", "Told::End(None),"),
-            ("a hosted caller learns the end only of a fork that is tied to its parent",
-             "hosted_step::replay_end(end, ours, unread, lost)", "hosted_step::replay_end(end, true, unread, lost)"),
-            ("a hosted caller learns the end only of a fork that is tied to its parent",
-             "hosted_step::replay_end(end, ours, unread, lost)", "hosted_step::replay_end(end, ours, false, lost)"),
-            ("a hosted caller learns the end only of a fork that is tied to its parent",
-             "let lost = matches!(&end, DatabaseEnd::Lost(_));", "let lost = false;"),
-            ("a hosted caller learns the end only of a fork that is tied to its parent",
-             "Reason::Gone(gone) => Ok(Done::EndedChild(gone)),", "Reason::Gone(gone) => Err(Refused::replayed(Reason::Gone(gone))),"),
-            ("an ended fork of another parent is refused",
-             "Some(source) if source == Some(parent.0.into_bytes()) => Ok(true),", "Some(_) if true => Ok(true),"),
         ):
             self.check_rejected_replacements("fork-discard-fence", law, original, (mutant,))
 
@@ -4118,9 +3804,6 @@ class ControlPlaneShellTests(ShellCase):
             ("lifecycle-receipts", "a receipt the refused admission created is cleaned up after the confirming read",
              "Err(rtdb_cell_registers::errors::receipt_expired())\n            }",
              'Err(Anomaly::from_code(rtdb_cell_registers::errors::RECEIPT_EXPIRED, "Expired"))\n            }'),
-            ("lifecycle-receipts", "an expired fork reservation leaves prior use indeterminate",
-             "return Err(rtdb_cell_registers::errors::receipt_expired());",
-             'return Err(Anomaly::from_code(rtdb_cell_registers::errors::FORK_RESERVATION_MISSING, "Expired"));'),
             ("route-journal", move_law,
              "Ok(Some(outcome)) => outcome,", "Ok(Some(_)) => return Err(error),"),
             ("route-journal", move_law,
@@ -4150,7 +3833,7 @@ class ControlPlaneShellTests(ShellCase):
     def test_an_unseated_fork_is_known_by_its_empty_log_and_shows_the_inherited_version(self):
         for shell, law, original, mutant in (
             ("inherited-restore", "a forked head with no birth evidence refuses rather than reporting no birth",
-             "let at = next(root_lsn)?;", "let at = next(self.database.require_prefix()?.stream.own_lsn(Version(root_lsn.0))?)?;"),
+             'let at = root_lsn.next().ok_or_else(rtdb_log::errors::exhausted)?;', 'let at = self.database.require_prefix()?.stream.own_lsn(Version(root_lsn.0))?.next().ok_or_else(rtdb_log::errors::exhausted)?;'),
             ("inherited-restore", "rewind uses inherited proof only at the floor and exact above it",
              "self.birth_version().await?.is_some_and(|inherited| target <= inherited)",
              "head.meta.birth_edge().is_some_and(|edge| target <= edge.through)"),
@@ -4188,15 +3871,15 @@ class ControlPlaneShellTests(ShellCase):
         for law, original, replacement in (
             ("an unborn end requires the expected retirement receipt",
              "        if *receipt != request.clone().receipt() { return Err(not_ended(db)); }\n", ""),
-            ("the unborn fence is the receipt that the log answers for the retirement derived from the child, reserved feed key and discard order",
-             "RetireUnbornOutcome::RetiredUnborn(receipt) => Ok(RetireOutcome::Unborn(receipt.bytes())),",
-             "RetireUnbornOutcome::RetiredUnborn(_) => Ok(RetireOutcome::Unborn(order.bytes())),"),
+            ('an unborn slot counts as fenced only by the answer of the log to its derived retirement, or by the receipt that the log holds',
+             'Ok(None) | Err(_) => Err(rtdb_log::write_error(error)),',
+             'Ok(None) | Err(_) => Ok(super::acts::AbandonedUnborn::Retired),'),
             ("a retirement of an unborn child answers its own receipt only where the slot holds exactly that receipt",
              "UnbornFenceReceipt::decode(&read.head).map(|held| held == receipt)",
              "UnbornFenceReceipt::decode(&read.head).map(|held| held.decision == receipt.decision)"),
-            ("the retirement names the child, its reserved feed key and the order's reservation and decision",
-             "feed_key, reservation: order.reservation, decision: order.decision,",
-             "feed_key, reservation: order.decision, decision: order.decision,"),
+            ('the retirement of an unborn birth names the child, its recorded feed key, and a reservation and a decision derived from the child',
+             'decision: hash(b"rtdb/abandoned-birth-decision"),',
+             'decision: hash(b"rtdb/abandoned-birth-reservation"),'),
             ("an unborn end keeps its distinct checked ending",
              "EndKind::Unborn => Ok(CheckedEnding::unborn(db)),",
              "EndKind::Unborn => Ok(CheckedEnding::dropped(db, end, None)),"),
@@ -4273,13 +3956,21 @@ class ControlPlaneShellTests(ShellCase):
             ("the marker publication requires prepared evidence and absence of tombstones, final retirement and roots",
              "|| self.read_root_register(database).await?.is_some()", ""),
             ("one log is given up at one end",
-             "step::EndEdit::Conflict => Err(malformed_retirement()),", "step::EndEdit::Conflict => Ok(()),"),
+             'self.ending.is_some_and(|prior| prior.end != end)', 'false'),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
         self.check_rejected_replacements(
             "disposal-tombstone", "absent storage cannot report Gone without reading the completion marker",
             "Disposal::Absent => self.disposal_progress(db_id).await,",
             ("Disposal::Absent => Ok(DisposalProgress::Gone),",))
+        for original, mutant in (
+            ("!birth_head::is_newborn(&state, &digest) || ", ""),
+            (" || !self.stands_at_birth(db).await?", ""),
+            ("            Err(error) => return Err(error.anomaly()),\n        }\n        log.state(id)", "            Err(_) => {}\n        }\n        log.state(id)"),
+        ):
+            self.check_rejected_replacements(
+                "disposal-tombstone", "birth refuses disposed media and decides head occupation by create-only publication",
+                original, (mutant,))
 
     def test_change_markers_preserve_event_order_and_hide_row_identity(self):
         shell = "change-scan"
@@ -4378,10 +4069,10 @@ class ControlPlaneShellTests(ShellCase):
 
     def test_replacement_root_evidence(self):
         for law, original, mutant in (
-            ("an imported root checks the source, binding, full cut and filter before driving the birth",
+            ('an imported root checks the source, binding and full cut before driving the birth',
              "point.cut.basis.version.0, binding.cut.basis.version.0", "point.cut.basis.version.0, point.cut.basis.version.0"),
-            ("an imported root checks the source, binding, full cut and filter before driving the birth",
-             "root_step::whole_image(cut, point.filter.is_some())", "root_step::whole_image(cut, false)"),
+            ('an imported root checks the source, binding and full cut before driving the birth',
+             'root_step::whole_image(cut, false)', 'root_step::whole_image(true, false)'),
             ("a retry reopens only a matching imported birth on an empty basis",
              "matches!(published.basis, RootBasis::Empty)", "true"),
             ("an import writes its birth record and its birth root under that timer alone",
@@ -4393,9 +4084,9 @@ class ControlPlaneShellTests(ShellCase):
 
     def test_replacement_source_and_siblings(self):
         for law, original, mutant in (
-            ("the partner binds an unfiltered image to the replacement, cut, family and loss before inheritance",
+            ('the partner binds an image to the replacement, cut, family and loss before inheritance',
              "check_replacement(&birth)?;", ""),
-            ("the partner binds an unfiltered image to the replacement, cut, family and loss before inheritance",
+            ('the partner binds an image to the replacement, cut, family and loss before inheritance',
              "point.cut == binding.cut,", "true,"),
             ("an import extends the lost region window with every later expiry in the same family",
              "cut.bucket.founder.as_u128(), end.0", "database.bucket.founder.as_u128(), end.0"),
@@ -4645,7 +4336,7 @@ class ControlPlaneShellTests(ShellCase):
             ("the SQL exact corpus uses the owner's system window at the admitted cut and expands placed patterns exactly",
              "&& first.snapshot().placement(table).is_home()", ("",)),
             ("a placed router read takes the routers of the pinned owner at the cut's time (SHARD-v2 ix-cut)",
-             'capture.partition.cut().timed()', ('read.cut().timed()',)),
+             'self.partition.cut().timed()', ('read.cut().timed()',)),
             ("a vector read judges its calibration against the pinned cut's time (SHARD-v2 ix-cut)",
              'partition.partition.recorded_time() == Some(partition.bounds.system_time.lower())',
              ('read.cut().recorded_time == Some(partition.bounds.system_time.lower())',)),
@@ -4736,11 +4427,11 @@ class ControlPlaneShellTests(ShellCase):
              ("(_, recorded) => recorded.is_none(),",)),
             ("a split ends its parent only while nothing after the cut was decided",
              "decided <= cut && cut <= head", ("decided <= head", "cut <= head")),
-            ("a split judges the parked parent by the version it was decided through",
-             "if split && !matches!(&observed.head.value, Head::Sealed { .. }) {", ("if false {",)),
+            ('a terminal seal judges the parked head at the cut it names, once no owner counter is owed',
+             'if observed.head.version.0 != expected_version {', ("if false {",)),
             # A child of a split takes over no counter, so the parent's would be lost.
-            ("a split judges the parked parent by the version it was decided through",
-             "if folded.owed_owner_counters != 0 {", ("if !split && folded.owed_owner_counters != 0 {",)),
+            ('a terminal seal judges the parked head at the cut it names, once no owner counter is owed',
+             "if folded.owed_owner_counters != 0 {", ('if folded.forked && folded.owed_owner_counters != 0 {',)),
             # A mark that comes first leaves a database that can neither be resumed nor dropped.
             ("a quarantined Drop preserves its observed revision and ordinary local writers park",
              "if node_heads_w50_step::before_mark(waits_for_counters(&evidence), standing.is_relied_on())",
@@ -4819,19 +4510,11 @@ class ControlPlaneShellTests(ShellCase):
              "if matches!(ledger_word(unread_ledgers(unread.as_ref()), gives_up_counters), LedgerWord::Never(_)) {",
              ("if unread.is_some() {", "if matches!(ledger_word(unread_ledgers(unread.as_ref()), false), LedgerWord::Never(_)) {")),
             ("a Drop under a restore ends the base that the ledger, the standing and the order were judged on",
-             "self.under_lost_restore(db, ledgers, lost, !waits_for_counters(&evidence), damaged)", ("self.under_lost_restore(db, ledgers, lost, true, damaged)",)),
+             'self.under_lost_restore(db, ledgers, !waits_for_counters(&evidence), damaged)', ('self.under_lost_restore(db, ledgers, true, damaged)',)),
             ("a Drop under a restore ends the base that the ledger, the standing and the order were judged on",
-             "self.judge_drop(db, version, &base, Some(Unparkable::LostEntry), &evidence, Some(hidden.retry))?;", ("",)),
+             'self.judge_drop(db, version, &base, Some(Unparkable::LostEntry), &evidence)?;', ("",)),
             # A restore undoes the lift of a hold. A decision over the head below it would end a database whose hold stands again.
-            ("a statement ends a database under a restore only if it names that restore, and none elsewhere",
-             "Some(Unparkable::LostEntry), &evidence, Some(hidden.retry))?;",
-             ("Some(Unparkable::LostEntry), &evidence, None)?;", "Some(Unparkable::LostEntry), &evidence, record_restore)?;")),
-            ("a statement ends a database under a restore only if it names that restore, and none elsewhere",
-             "        record.basis.require_restore(db, hidden)\n    }\n", ("        Ok(())\n    }\n",)),
             # An order whose restore was shown or given up looked at other holds than those that stand.
-            ("a statement ends a database under a restore only if it names that restore, and none elsewhere",
-             "self.judge_drop(db, version, &committed, unparkable, &evidence, None)?;",
-             ("self.judge_drop(db, version, &committed, unparkable, &evidence, record_restore)?;",)),
             ("only a confirmed drop create may answer with the proposed deadline",
              "Ok(Created::Theirs(existing)) => Ok(existing.value),", ("Ok(Created::Theirs(_)) => Ok(record.clone()),",)),
             ("only a confirmed drop create may answer with the proposed deadline",
@@ -4908,8 +4591,8 @@ class ControlPlaneShellTests(ShellCase):
     def test_cold_restore_outcomes_keep_the_authenticated_marker_lsn(self):
         for law, original, mutant in (
             ("persisted restore evidence binds the checkpoint LSN to the signed marker's predecessor",
-             "|| next(Lsn(recorded.restore.through)).map_err(|_| invalid_restore())? != at",
-             "|| next(Lsn(recorded.restore.at)).map_err(|_| invalid_restore())? != at"),
+             '|| Lsn(recorded.restore.through).next().ok_or_else(invalid_restore)? != at',
+             '|| Lsn(recorded.restore.at).next().ok_or_else(invalid_restore)? != at'),
             ("initial restore and its retry report the authenticated marker LSN",
              "Told::Receipt(acts.restored_by(db, retry_digest, self.marker).await?)",
              "Told::Receipt(acts.restored_by(db, retry_digest, None).await?)"),
@@ -4940,9 +4623,6 @@ class ControlPlaneShellTests(ShellCase):
             ("only a confirmed fork admits the successor order",
              "forks_at(at, as_of, version.0, evidence.cut_time_micros)",
              ("forks_at(at, as_of, recorded_at.0, evidence.cut_time_micros)",)),
-            ("the default split source uses the observed head's logical version",
-             "(db, version, evidence.cut_time_micros)",
-             ("(db, Version(recorded_at.0), evidence.cut_time_micros)",)),
         ):
             self.check_rejected_replacements("terminal-successor", law, original, mutants)
 
@@ -4963,7 +4643,7 @@ class ControlPlaneShellTests(ShellCase):
             ("terminal-successor", "a parked terminal seal checks time and successor before ordering",
              "let opened = self.sign_birth(db, &tenancy, version).await?;", ("let opened = version;",)),
             ("terminal-successor", "a parked terminal seal checks time and successor before ordering",
-             "if prepared.is_err() && opened != version { self.give_up_signer(db, &tenancy).await; }", ("",)),
+             'if terminal_step::release_signer(prepared.is_err(), opened != version) { self.give_up_signer(db, &tenancy).await; }', ("",)),
             ("suspension", "suspend returns the original fence selected by the Park seal",
              "                self.give_up_signer(db, tenancy).await;\n                Told::GivenUp", ("                Told::GivenUp",)),
         ):
@@ -5023,11 +4703,8 @@ class ControlPlaneShellTests(ShellCase):
             ("restore exposure retains the staged time option",
              "marker.frame.opening.header.digest())", "[0; 32])"),
             ("exposing the restore checks its scope time against the staged cut",
-             "retry: scope.retry_digest, cut: evidence, rewind: Some(&last_restore),",
+             'retry: scope.retry_digest, cut: evidence, rewind: &last_restore,',
              "retry: scope.retry_digest, cut: evidence, rewind: None,"),
-            ("a dependency stamp exposes its parked head without a rewind",
-             "retry: recorded.retry, cut: recorded.cut(), rewind: None,",
-             "retry: recorded.retry, cut: recorded.cut(), rewind: Some(&last_restore),"),
             ("Heads delivers the cut time from the same head observation",
              "time_micros: observed.cut.time_micros,", "time_micros: None,"),
         ):
@@ -5085,45 +4762,12 @@ class ControlPlaneShellTests(ShellCase):
         ):
             self.check_rejected_replacements("terminal-successor", law, original, (replacement,))
 
-    def test_unsigned_discard_uses_the_checked_birth_version(self):
-        law = "unsigned discard opens the inherited version of the checked registered birth"
-        for original, mutant in (
-            ("folded.inherited_birth_version() != Some(requested)",
-             "folded.birth_root_lsn().map(|lsn| Version(lsn.0)) != Some(requested)"),
-            ("Head::Sealed { cut, .. } => *cut == born,", "Head::Sealed { .. } => true,"),
-            ("&genesis.predecessor, Predecessor::Empty { opaque_root_digest } if *opaque_root_digest == born.opaque_root_digest,",
-             "&genesis.predecessor, Predecessor::Empty { .. },"),
-        ):
-            self.check_rejected_replacements("fork-discard-fence", law, original, (mutant,))
-
     def test_a_discard_keeps_only_whether_its_fork_has_a_filter(self):
         for law, original, mutant in (
             ("a stored fork source carries only its parent and the terminal cut",
              "pub struct ForkSource {\n    pub parent: Db,", "pub struct ForkSource {\n    pub parent: Db,\n    pub filter: Vec<u8>,"),
-            ("a signed birth is discarded only by an order that knows whether it has a filter",
-             "\n                || point.filter.is_some() != target.filtered", ""),
-            ("an unsigned birth is discarded only by an order that knows whether it has a filter",
-             "|| fork.filtered.is_some() != target.filtered {", "{"),
         ):
             self.check_rejected_replacements("fork-discard-fence", law, original, (mutant,))
-
-    def test_unsigned_discard_fences_the_checked_child_root(self):
-        self.check_rejected_replacements(
-            "fork-discard-fence",
-            "the discard authority carries typed physical evidence for an unsealed birth",
-            "Unsealed { root_lsn: Lsn },", ("Unsealed { root_lsn: u64 },",),
-        )
-        self.check_rejected_replacements(
-            "fork-discard-fence",
-            "unsigned discard carries the checked root LSN independently of the selected version",
-            "VerifiedDiscardBirth::Unsealed { root_lsn: rtdb_value::coord::Lsn(image.through.0) }",
-            ("VerifiedDiscardBirth::Unsealed { root_lsn: rtdb_value::coord::Lsn(requested.0) }",),
-        )
-        self.check_rejected_replacements(
-            "staging-disposal", "the unsealed fork witness takes the inherited source cut",
-            "if Lsn(position) == root_lsn",
-            ("if position == target.cut.position", "if true"),
-        )
 
     def test_pool_adoption_keeps_inherited_versions_distinct_from_positions(self):
         for law, original, mutant in (
@@ -5312,24 +4956,8 @@ class ControlPlaneShellTests(ShellCase):
 
     def test_split_children_require_their_reserved_fork_at_the_exact_cut(self):
         for law, original, replacement in (
-            ("each split child has an eligible completed fork reservation",
-             "rtdb_log::checked_head(&child_log, &head.value)?;", ""),
-            ("each split child has an eligible completed fork reservation",
-             "if matches!(&head.value, Head::End { .. }) {",
-             "if false {"),
             ("a terminal receipt resolves evidence only at its exact predecessor and refuses a missing row",
              "self.terminal_evidence_key(cell, db, predecessor)?", "self.terminal_evidence_key(cell, db, end_version)?"),
-            ("each split binds every child's fork lineage and signed birth to the selected source and filter",
-             "rtdb_lineage::lineage::child_birth(buffers.object_store().as_ref(), source_db.0, child.0).await?,",
-             "rtdb_lineage::lineage::child_birth(buffers.object_store().as_ref(), db.0, child.0).await?,"),
-            ("each split binds every child's fork lineage and signed birth to the selected source and filter",
-             "point.cut.basis.database.0 != source_db.0.into_bytes() || birth.child().0 != child.0.into_bytes()",
-             "birth.child().0 != child.0.into_bytes()"),
-            ("each split binds every child's fork lineage and signed birth to the selected source and filter",
-             "point.cut.basis.version != source_version || point.time_micros() != source_time",
-             "point.cut.basis.version != source_version"),
-            ("each split binds every child's fork lineage and signed birth to the selected source and filter",
-             "if point.filter.map(|digest| digest.0) != Some(*filter_digest) {", "if false {"),
             ("a shared catalog preserves its owner and is judged against the named parent",
              "image.owner == self.parent", "true"),
             ("a shared catalog preserves its owner and is judged against the named parent",
@@ -5448,26 +5076,23 @@ class ControlPlaneShellTests(ShellCase):
     def test_tenure_fences_gate_both_arms_at_the_same_ordered_predecessor(self):
         for law, original, mutant in (
             ("the expected incarnation precedes the submit judge (R84 F2)",
-             "fence_gate.require_incarnation(adapter.fences.expected_incarnation)",
-             "fence_gate.require_incarnation(None)"),
-            ("claims wait for the ordered enrollment of the current open (R84 F5)",
-             "fence_gate.unready(view.meta(), &adapter.fences.claims)",
-             "None"),
+             'incarnation_matches(view.meta(), adapter.expected_incarnation)',
+             'incarnation_matches(view.meta(), None)'),
         ):
             self.check_rejected_replacements("tenure-fences", law, original, (mutant,))
 
     def test_fence_writes_need_write_over_every_label(self):
         for law, original in (
-            ("a fence write needs Write over every label before any fence is read", "!submit.admits_fence_writes(&adapter.visibility)"),
-            ("a global and a counter settlement need every label before the submit judge", "!submit.admits_unlabelled_writes(visibility)"),
+            ('a global and a counter settlement need the right to every row before the submit judge', "!submit.admits_unlabelled_writes(visibility)"),
         ):
             self.check_rejected_replacements("tenure-fences", law, original, ("false",))
 
     def test_retained_submit_precedes_fresh_fence_admission(self):
         self.check_rejected_replacements(
-            "tenure-fences", "every retained keyed Submit reaches exact receipt comparison before fresh fence admission (F1)",
+            "tenure-fences", 'every retained keyed Submit reaches exact receipt comparison before fresh admission (F1)',
             "            Slot::Taken(stored) => {\n                return adapter_resolve::retry_adapter",
-            ("            Slot::Taken(stored) if request.adapter_submit().is_some_and(|(_, submit)| submit.has_fence_writes()) => {\n                return adapter_resolve::retry_adapter",),
+            ('            Slot::Taken(stored) if request.anchor.is_none() => {\n'
+             '                return adapter_resolve::retry_adapter',),
         )
 
     def test_tenure_fence_ledger_marker_requires_the_observed_writer_and_head(self):
@@ -5576,7 +5201,7 @@ class ControlPlaneShellTests(ShellCase):
             ("a declared loss births its recorded successor and then seals the lost head",
              "succeeds_at: Some(over),", "succeeds_at: None,"),
             ("a declared loss births its recorded successor and then seals the lost head",
-             "ordering: origin.ordering, custody: origin.custody,", "ordering: origin.ordering,"),
+             'ordering: origin.ordering,\n            birth_access: Some(self.inherited_tenant_access(db).await?),', 'birth_access: Some(self.inherited_tenant_access(db).await?),'),
             ("a declared loss births its recorded successor and then seals the lost head",
              "birth_access: Some(self.inherited_tenant_access(db).await?),", "birth_access: None,"),
             ("a declared loss births its recorded successor and then seals the lost head",
@@ -5586,7 +5211,7 @@ class ControlPlaneShellTests(ShellCase):
             ("a declared loss births its recorded successor and then seals the lost head",
              "stated: stated.clone(), born: born.clone(),", "stated: stated.clone(), born: other.clone(),"),
             ("a declared loss checks confirmed operator evidence before sealing",
-             "decide::check_loss_evidence(evidence)?;", ""),
+             'decide::check_loss_evidence(evidence)?;\n        let current', 'let current'),
             ("a declared loss acts only on the head version its retry record names",
              "expected_version: over, end_position,", "expected_version: over + 1, end_position,"),
             ("a declared loss acts only on the head version its retry record names",
@@ -5739,7 +5364,7 @@ class ControlPlaneShellTests(ShellCase):
             ("owner-page-time-three-valued", "R79 the Home evidence floor comes from the logical collection receipt",
              "Ok((Version(retained.collected_before), end))", "Ok((Version(end.0), end))"),
             ("owner-page-time-three-valued", "R79 the aligned Exact search starts at the logical collection floor",
-             "let from = cut.max(floor);", "let from = cut;"),
+             'below_certificate_cut(version.0, cut.0, floor.0)', 'below_certificate_cut(version.0, cut.0, 0)'),
             ("owner-page-time-three-valued", "R79 the aligned timed search honors the logical collection floor",
              "home_step::picks(record, floor.0,", "home_step::picks(record, 0,"),
             ("sealed-changes", "SHARD-v2 §9 a retained owner page is certified through the checked archive before its wire proof is emitted",

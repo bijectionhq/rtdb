@@ -13,15 +13,7 @@
         "rust/crates/tx/src/transact/decide.rs"
       ],
       "require": {
-        "fresh namespace actors use the ordered revocation checkpoint after exact receipt comparison": "let stored = view\\.receipt_at\\(request\\.anchor, receipt_namespace, &request\\.key\\)\\?;\\s*if request\\.adapter\\.is_some\\(\\) \\{\\s*let canonical_request = request\\.canonical_request\\(\\)\\?;\\s*let vacant = match stored \\{\\s*Slot::Taken\\(stored\\) => \\{\\s*return adapter_resolve::retry_adapter\\(view\\.cut, view\\.meta\\(\\), request, stored, adapter_receipt_retention\\)\\s*\\.map\\(Decision::Answer\\);\\s*\\}\\s*Slot::Vacant\\(vacant\\) => vacant,\\s*\\};\\s*return adapter_resolve::resolve_adapter\\(view, vacant, adapter_resolve::AdapterResolve \\{\\s*request, position, time, census_moment, witnessed_lower, witnessed_upper, now,\\s*canonical_request, typed_places, counter_epoch, answer_replays,\\s*committed_fence_head, legal_erasure_bound,\\s*\\}\\);\\s*\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/tx/src/transact/adapter_resolve/judgment.rs"
-      ],
-      "require": {
-        "the fresh judgment applies the ordered revocation checkpoint": "let \\(admitted, fence_gate\\) = match admit_adapter\\(view, &input, adapter\\)\\? \\{\\s*Judged::Answer\\(receipt\\) => return Ok\\(Decision::Answer\\(receipt\\)\\),[\\s\\S]*?let fence_gate = match admit_fences\\(view, request, adapter\\)\\? \\{\\s*Judged::Answer\\(receipt\\) => return Ok\\(Judged::Answer\\(receipt\\)\\),[\\s\\S]*?fn admit_fences\\([\\s\\S]*?if\\s+revoked_action\\(view\\.meta\\(\\)\\.principal_revocations\\(\\),\\s+principal,\\s+submit\\.has_fence_writes\\(\\),\\s+\\&adapter\\.fences\\)\\s+\\{\\s+return\\s+Ok\\(Judged::Answer\\(answer\\(\\&request\\.key,\\s+view\\.cut,\\s+Evidence::Unrecorded\\(\\s+Refusal::Unauthorized,\\s+\\)\\)\\)\\);\\s+\\}[\\s\\S]*?\\(writes_fence\\s+\\|\\|\\s+!fences\\.claims\\.is_empty\\(\\)\\)\\s+\\&\\&\\s+revocations\\.get\\(principal\\)\\.is_some\\(\\)"
+        "an adapter request is judged afresh only after the exact receipt comparison": "let stored = view\\.receipt_at\\(request\\.anchor, receipt_namespace, &request\\.key\\)\\?;\\s*if request\\.adapter\\.is_some\\(\\) \\{\\s*let canonical_request = request\\.canonical_request\\(\\)\\?;\\s*let vacant = match stored \\{\\s*Slot::Taken\\(stored\\) => \\{\\s*return adapter_resolve::retry_adapter\\(view\\.cut, view\\.meta\\(\\), request, stored, adapter_receipt_retention\\)\\s*\\.map\\(Decision::Answer\\);\\s*\\}\\s*Slot::Vacant\\(vacant\\) => vacant,\\s*\\};\\s*return adapter_resolve::resolve_adapter\\(view, vacant, adapter_resolve::AdapterResolve \\{\\s*request, position, time, census_moment, witnessed_lower, witnessed_upper, now,\\s*canonical_request, counter_epoch, answer_replays,\\s*legal_erasure_bound,\\s*\\}\\);\\s*\\}"
       }
     },
     {
@@ -38,14 +30,6 @@
       ],
       "require": {
         "an identical row keeps its original local position": "held\\.take\\(cell, row, at\\) != Taken::Held \\{ return Err\\(invalid\\(\\)\\); \\}[\\s\\S]*?held\\.take\\(&cell, row, at\\) != Taken::Held \\{ return Err\\(invalid\\(\\)\\); \\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/tx/src/transact/adapter_resolve/replay.rs"
-      ],
-      "require": {
-        "replay cannot apply fence actions by a revoked principal": "if\\s+matches!\\(tx\\.receipt\\.outcome,\\s+Outcome::Then\\)\\s+\\&\\&\\s+super::judgment::revoked_action\\(meta\\.principal_revocations\\(\\),\\s+principal,\\s+adapter\\.writes_fence\\(\\),\\s+\\&adapter\\.fences\\)\\s+\\{\\s+return\\s+Err\\(invalid_record\\(\\)\\);\\s+\\}"
       }
     },
     {

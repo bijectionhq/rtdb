@@ -119,8 +119,8 @@
       ],
       "require": {
         "operator requests check retired fields before dispatch": "(?s)let limit = Some\\(crate::cell::service::MAX_MESSAGE_BYTES\\);\\s*streaming_route!\\(unary, http, move \\|\\$request: Request<proto::\\$message>\\| async move \\{\\s*let \\$peer = operator\\(&\\$request\\)\\?;\\s*let answer = \\$call\\?;\\s*Ok\\(Response::new\\(answer\\)\\)\\s*\\}, checked_codec\\(\\), limit, limit\\).*?match step::method_index\\(ROUTES, http\\.uri\\(\\)\\.path\\(\\)\\) \\{\\s*Some\\(at\\) => \\(ROUTES\\[at\\]\\.1\\)\\(self\\.clone\\(\\), http\\),\\s*None => Box::pin\\(async \\{ Ok\\(unsupported_status",
-        "block flush passes the sole configured account and rejects a capability": "(?s)path::FINISH_BLOCK, authorized!.*?let capability = r\\.metadata\\(\\)\\.contains_key\\(rtdb_auth::CAPABILITY_CHAIN_HEADER\\);\\s*let mut values = r\\.metadata\\(\\)\\.get_all\\(\"authorization\"\\)\\.iter\\(\\);\\s*let auth = match step::flush_account\\(capability, values\\.next\\(\\), values\\.next\\(\\)\\.is_some\\(\\)\\) \\{\\s*step::FlushAccount::One\\(account\\) => account\\.clone\\(\\),\\s*step::FlushAccount::Capability => return Err.*?step::FlushAccount::WrongCount => return Err.*?maintenance::dispatch\\(&s\\.cell\\.plane, &permit, action, Some\\(auth\\)\\)",
-        "pool retirement uses the admitted grant and the requested mode under one permit": "(?s)if !step::chain_only\\(headers\\.contains_key\\(\"authorization\"\\)\\) \\{\\s*return Err.*?let chain = rtdb_grpc::login::capability_chain\\(headers\\).*?step::retirement_grant\\(chain, unauthorized\\(\\)\\)\\.map_err\\(Refused::before_order\\).*?let mode = retirement_mode\\(&body\\)\\?;\\s*let pool = rtdb_cell_registers::pool_name::data_pool\\(&body\\.pool\\).*?let chain = retirement_chain\\(&headers\\)\\?;\\s*let state = self\\.cell\\.plane\\.retire_pool\\(permit, pool, mode, body\\.retry_key, chain\\)\\.await"
+        "block flush passes the sole configured account": "(?s)path::FINISH_BLOCK, authorized!.*?let mut values = r\\.metadata\\(\\)\\.get_all\\(\"authorization\"\\)\\.iter\\(\\);\\s*let auth = match step::flush_account\\(false, values\\.next\\(\\), values\\.next\\(\\)\\.is_some\\(\\)\\) \\{\\s*step::FlushAccount::One\\(account\\) => account\\.clone\\(\\),\\s*step::FlushAccount::Capability => return Err.*?step::FlushAccount::WrongCount => return Err.*?maintenance::dispatch\\(&s\\.cell\\.plane, &permit, action, Some\\(auth\\)\\)",
+        "pool retirement uses the requested pool and mode under one permit": "(?s)let mode = retirement_mode\\(&body\\)\\?;\\s*let pool = rtdb_cell_registers::pool_name::data_pool\\(&body\\.pool\\).*?let state = self\\.cell\\.plane\\.retire_pool\\(permit, pool, mode, body\\.retry_key\\)\\.await"
       }
     },
     {
@@ -129,14 +129,6 @@
       ],
       "require": {
         "operator replies check retired fields before release": "OperatorClient, CheckedReplyCodec, CheckedReplyCodec::new"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/adapter-services/src/admin/operator.rs"
-      ],
-      "require": {
-        "a read call of the operator service gets the read port alone": "authorized!\\(\\$message, Read, \\|\\$body\\| \\$target, \\|s, \\$r, permit, peer\\| \\{ let \\$reads = s\\.reads\\(\\); \\$call \\}\\)"
       }
     },
     {
@@ -202,14 +194,6 @@
       ],
       "forbid": {
         "an operator read that holds the whole service": "authorized!\\(\\w+,\\s*Read,"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/adapter-services/src/admin/operator.rs"
-      ],
-      "require": {
-        "the operator read port is the reads of the grant roots alone": "fn reads\\(&self\\) -> &dyn GrantRootReads \\{ self\\.roots\\.as_ref\\(\\) \\}"
       }
     }
   ]

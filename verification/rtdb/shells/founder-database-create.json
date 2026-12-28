@@ -15,7 +15,7 @@
     {
       "paths": ["rust/crates/cell/src/lifecycle/placement.rs"],
       "require": {
-        "The receiving Control binds founder access and settlement to the same current receipt actor": "(?s)impl DatabaseCreate \\{.*?let principal = rtdb_trust::actor::administrator_principal\\(&self\\.actor\\);\\s*if matches!\\(self\\.actor, TenantSelector::CapabilityKey \\{ \\.\\. \\}\\) \\|\\| order\\.principal != principal \\{\\s*return Err.*?records\\.require_current_actor\\(cell, &self\\.actor\\)\\.await\\?;\\s*let audience = TenantSelectors::provision\\(self\\.actor\\.clone\\(\\), None\\)\\?;\\s*let caller = CallerScope::Pool \\{ principal, pool: pool\\.clone\\(\\) \\};.*?let outcome = desk\\.admit_placed\\(&caller, order, now, request, node\\)\\.await;\\s*records\\.require_current_actor\\(cell, &self\\.actor\\)\\.await\\.map_err\\(Anomaly::with_prior_use_unknown\\)\\?;\\s*outcome"
+        "The receiving Control binds founder access and settlement to the same current receipt actor": "(?s)impl DatabaseCreate \\{.*?let principal = rtdb_trust::actor::administrator_principal\\(&self\\.actor\\);\\s*if matches!\\(self\\.actor, PrincipalIdentity::CapabilityKey \\{ \\.\\. \\}\\) \\|\\| order\\.principal != principal \\{\\s*return Err.*?records\\.require_current_actor\\(cell, &self\\.actor\\)\\.await\\?;\\s*let audience = DatabaseAudience::provision\\(self\\.actor\\.clone\\(\\), None\\)\\?;\\s*let caller = CallerScope::Pool \\{ principal, pool: pool\\.clone\\(\\) \\};.*?let outcome = desk\\.admit_placed\\(&caller, order, now, request, node\\)\\.await;\\s*records\\.require_current_actor\\(cell, &self\\.actor\\)\\.await\\.map_err\\(Anomaly::with_prior_use_unknown\\)\\?;\\s*outcome"
       }
     },
     {

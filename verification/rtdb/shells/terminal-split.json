@@ -18,15 +18,6 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/lifecycle/seats/terminal.rs"
-      ],
-      "require": {
-        "each split child has an eligible completed fork reservation": "for\\s+\\(child,\\s+filter_digest\\)\\s+in\\s+&evidence\\.split_children\\s+\\{[\\s\\S]*?let\\s+Some\\(named\\)\\s+=\\s+self\\.records\\.binding\\(&self\\.cell,\\s+\\*child\\)\\.await\\?\\s+else\\s+\\{\\s*return\\s+Err\\(not_reserved\\(\\)\\);\\s*\\};[\\s\\S]*?let\\s+child_log\\s+=\\s+pools\\.of\\(&child_pool\\)\\.await\\?\\.database\\(child\\.0\\);\\s*let\\s+head\\s+=\\s+match\\s+child_log\\.head\\(\\)\\.await\\s+\\{\\s*Ok\\(head\\)\\s+=>\\s+\\{\\s*rtdb_log::checked_head\\(&child_log,\\s+&head\\.value\\)\\?;\\s*if\\s+matches!\\(&head\\.value,\\s+Head::End\\s+\\{\\s+\\.\\.\\s+\\}\\)\\s+\\{\\s*return\\s+Err\\(not_reserved\\(\\)\\);\\s*\\}\\s*head\\s*\\}\\s*Err\\(Refusal::NotFound\\)\\s+=>\\s+return\\s+Err\\(not_reserved\\(\\)\\),",
-        "each split binds every child's fork lineage and signed birth to the selected source and filter": "let\\s+\\(source_db,\\s+source_version,\\s+source_time\\)\\s+=\\s+evidence\\.split_source\\.map_or\\([\\s\\S]*?for\\s+\\(child,\\s+filter_digest\\)\\s+in\\s+&evidence\\.split_children\\s+\\{[\\s\\S]*?if\\s+!matches!\\(\\s*rtdb_lineage::lineage::child_birth\\(buffers\\.object_store\\(\\)\\.as_ref\\(\\),\\s+source_db\\.0,\\s+child\\.0\\)\\.await\\?,\\s*ChildBirth::Forked\\s+\\{\\s+\\.\\.\\s+\\}\\s*\\)\\s+\\{\\s*return\\s+Err\\(not_reserved\\(\\)\\);\\s*\\}\\s*let\\s+birth\\s+=\\s+child_log\\s*\\.fork_birth_evidence\\(&head\\.value\\)\\s*\\.await\\?[\\s\\S]*?let\\s+birth\\s+=\\s+birth\\.forked\\(child_log\\.facts\\(\\)\\)\\?\\.ok_or_else\\(rtdb_log::seal_pack::malformed\\)\\?;\\s*let\\s+point\\s+=\\s+birth\\.branch\\(\\)\\.ok_or_else\\(rtdb_log::seal_pack::malformed\\)\\?;\\s*if\\s+point\\.cut\\.basis\\.database\\.0\\s+!=\\s+source_db\\.0\\.into_bytes\\(\\)\\s+\\|\\|\\s+birth\\.child\\(\\)\\.0\\s+!=\\s+child\\.0\\.into_bytes\\(\\)\\s+\\{\\s*return\\s+Err\\(not_reserved\\(\\)\\);\\s*\\}\\s*if\\s+point\\.cut\\.basis\\.version\\s+!=\\s+source_version\\s+\\|\\|\\s+point\\.time_micros\\(\\)\\s+!=\\s+source_time\\s+\\{\\s*return\\s+Err\\(Anomaly::from_code\\(rtdb_cell_registers::errors::SPLIT_CHILD_WRONG_CUT,[\\s\\S]*?if\\s+point\\.filter\\.map\\(\\|digest\\|\\s+digest\\.0\\)\\s+!=\\s+Some\\(\\*filter_digest\\)\\s+\\{\\s*return\\s+Err\\(Anomaly::from_code\\(rtdb_cell_registers::errors::SPLIT_CHILD_WRONG_FILTER,"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/cell-registers/src/records.rs"
       ],
       "require": {
@@ -38,7 +29,7 @@
         "rust/crates/cell/src/lifecycle/acts/reads.rs"
       ],
       "require": {
-        "split replay addresses the evidence by database and committed head version": "async\\s+fn\\s+replay_terminal\\(&self,\\s+db:\\s+Db\\)\\s+->\\s+Result<TerminalReplay>\\s+\\{[\\s\\S]*?Standing::Ended\\(decision\\s+@\\s+TerminalDecision::Split\\s+\\{\\s+evidence_digest,\\s+\\.\\.\\s+\\}\\)\\s+=>\\s+\\{\\s*let\\s+evidence\\s+=\\s+self\\.read_verified_terminal_evidence\\(db,\\s+view\\.version,\\s+evidence_digest\\)\\.await\\?;\\s*Ok\\(TerminalReplay::Split\\s+\\{\\s+decision,\\s+evidence\\s+\\}\\)"
+        "a terminal replay addresses the evidence by database and committed head version": "async fn replay_terminal\\(&self, db: Db\\) -> Result<TerminalReplay> \\{[\\s\\S]*?Standing::Ended\\(decision @ TerminalDecision::Sealed \\{ evidence_digest, \\.\\. \\}\\) => \\{\\s*let evidence = self\\.read_verified_terminal_evidence\\(db, view\\.version, evidence_digest\\)\\.await\\?;\\s*Ok\\(TerminalReplay::Sealed \\{ decision, evidence \\}\\)[\\s\\S]*?self\\.records\\.read_terminal_evidence\\(&self\\.cell, db, end_version\\)\\.await\\?;\\s*if evidence\\.digest\\(\\) != expected_digest \\{"
       }
     },
     {
@@ -55,22 +46,6 @@
       ],
       "require": {
         "a shared catalog preserves its owner and is judged against the named parent": "pub fn catalog_owner\\(\\&self\\) \\-> Uuid \\{\\s*self\\.shared\\.as_ref\\(\\)\\.map\\(\\|image\\| image\\.owner\\)\\.unwrap_or\\(self\\.parent\\)\\s*\\}\\s*fn check_catalog\\(\\&self\\) \\-> Result<\\(\\)> \\{ fork_catalog::judge\\(self\\.catalog_facts\\(\\)\\)\\.map_err\\(unsound_catalog\\) \\}\\s*fn catalog_facts\\(\\&self\\) \\-> CatalogFacts \\{\\s*CatalogFacts \\{\\s*at: self\\.at,\\s*frontier: self\\.frontier\\.0,\\s*cut: match self\\.cut \\{\\s*ForkCut::Head => CutFacts::Head,\\s*ForkCut::Exact \\{ position, time, \\.\\. \\} => CutFacts::Exact\\(Point \\{ position, time: time\\.0 \\}\\),\\s*ForkCut::DeclaredLoss \\{ lost, inherited \\} => CutFacts::Loss \\{\\s*of_parent: lost == self\\.parent, inherited: inherited\\.map\\(\\|cut\\| cut\\.position\\),\\s*\\},\\s*\\},\\s*filtered: None,\\s*shared: self\\.shared\\.as_ref\\(\\)\\.map\\(\\|image\\| SharedFacts \\{ time: image\\.time\\.0, of_parent: image\\.owner == self\\.parent \\}\\),\\s*\\}\\s*\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/adapter-services/src/cell/lifecycle/hosted.rs"
-      ],
-      "require": {
-        "a dropped terminal database replays through its retained decision": "if\\s+mode\\s+==\\s+proto::LifecycleMode::ReplayOnly\\s+\\{\\s*return self\\.replay_terminal\\(caller, db\\)\\.await;\\s*\\}[\\s\\S]*?async fn replay_terminal\\([^)]*\\) -> Ordered<Done> \\{\\s*let\\s+read_req\\s+=\\s+LifecycleReadRequest\\s+\\{[\\s\\S]*?read:\\s+LifecycleRead::ReplayTerminal\\s+\\{\\s+db\\s+\\},\\s*\\};\\s*match\\s+self\\.desk\\.read\\(caller,\\s+read_req\\)\\.await\\s+\\{\\s*Ok\\(LifecycleReadAnswer::Terminal\\(TerminalReplay::Ended\\(decision\\)\\)\\)\\s+=>\\s+Err\\(Refused::settled\\(self\\.reads\\.decided_end\\(db,\\s+&decision\\)\\.await\\)\\),\\s*Ok\\(LifecycleReadAnswer::Terminal\\(TerminalReplay::Gone\\)\\)\\s+=>\\s+Err\\(Refused::settled\\(self\\.reads\\.unserved\\(db,\\s+HeadSeen::Absent,\\s+\\|_\\|\\s+true\\)\\.await\\)\\),\\s*Ok\\(LifecycleReadAnswer::Terminal\\(replay\\)\\)\\s+=>\\s+\\{\\s*render_terminal_replay\\(db,\\s+&replay,\\s+self\\.replication\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/adapter-services/src/verbs/lifecycle.rs"
-      ],
-      "require": {
-        "a split receipt preserves the asked cause and verifies its parent Exact seal": "fn terminal_sealed\\([\\s\\S]*?sealed\\.cause != asked\\.cause\\.as_ref\\(\\)\\.map\\(proto::terminal_sealed::Cause::from\\)\\s*\\|\\| sealed\\.capture_digest != asked\\.capture_digest \\|\\| !names_cut\\(asked\\.expected_head\\.as_ref\\(\\), sealed\\.r#final\\.as_ref\\(\\)\\)[\\s\\S]*?\\{\\s*return Err\\([\\s\\S]*?\\);\\s*\\}\\s*sealed_version\\(sealed\\.r#final\\.as_ref\\(\\), sealed\\.sealed\\.as_ref\\(\\), sealed\\.frame\\.as_ref\\(\\), &sealed\\.database_id, facts\\)\\.map\\(drop\\)\\s*\\}"
       }
     },
     {

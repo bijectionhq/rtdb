@@ -25,7 +25,7 @@
         "rust/crates/adapter-services/src/data/service.rs"
       ],
       "require": {
-        "erase status and floor raising select different authorities and seats": "(?s)async fn erase_status\\((?:(?!\\n    async fn ).)*?request\\.admitted\\.principal\\(\\)\\.require_erasure\\(&body\\.database\\)\\.map_err\\(pre\\)\\?;\\s*let decoded = DecodedEraseStatus::try_from\\(body\\)\\?;\\s*let route = WriterRoute \\{\\s*verb: WriterVerb::EraseStatus \\{ at_epoch: decoded\\.writer_epoch\\.is_some\\(\\) \\},\\s*name: body\\.database\\.clone\\(\\), epoch: decoded\\.writer_epoch,\\s*\\};\\s*self\\.unary_writer_write\\(\\s*request, route,.*?async fn raise_floor\\((?:(?!\\n    async fn ).)*?let principal = request\\.admitted\\.principal\\(\\);\\s*if let Some\\(capability\\) = principal\\.capability\\(\\) \\{\\s*let decoded = DecodedRaiseFloor::try_from\\(body\\)\\.map_err\\(before\\)\\?;\\s*if !capability\\.admits_floor_request\\(decoded\\.database\\.0, self\\.0\\.wall\\.now\\(\\)\\)\\.map_err\\(\\|error\\| before\\(pre\\(error\\)\\)\\)\\? \\{\\s*return Err\\(before\\(forbidden_status\\(\"History floor authority requires a grant for this database\"\\)\\)\\);\\s*\\}\\s*\\} else \\{\\s*if principal\\.proved_account\\(\\)\\.is_none\\(\\) \\{\\s*return Err\\(before\\(forbidden_status\\(\"History floor authority requires a proved account\"\\)\\)\\);\\s*\\}\\s*principal\\.authorize_control\\(\\&body\\.database\\)\\.map_err\\(\\|error\\| before\\(pre\\(error\\)\\)\\)\\?;\\s*\\}\\s*let route = WriterRoute \\{ verb: WriterVerb::RaiseFloor, name: body\\.database\\.clone\\(\\), epoch: body\\.writer_epoch \\};\\s*self\\.unary_write\\(\\s*request, route,"
+        "erase status and floor raising select different authorities and seats": "async fn erase_status\\([\\s\\S]*?request\\.admitted\\.principal\\(\\)\\.require_erasure\\(&body\\.database\\)\\.map_err\\(pre\\)\\?;\\s+let decoded = DecodedEraseStatus::try_from\\(body\\)\\?;\\s+let route = WriterRoute \\{\\s+verb: WriterVerb::EraseStatus \\{ at_epoch: false \\},\\s+name: body\\.database\\.clone\\(\\), epoch: None,\\s+\\};\\s+self\\.unary_writer_write\\(\\s+request, route,[\\s\\S]*?async fn advance_retention_floor\\([\\s\\S]*?let principal = request\\.admitted\\.principal\\(\\);\\s+if let Some\\(capability\\) = principal\\.role_session\\(\\) \\{\\s+let decoded = DecodedRaiseFloor::try_from\\(body\\)\\.map_err\\(before\\)\\?;\\s+if !capability\\.admits_floor_request\\(decoded\\.database\\.0, self\\.0\\.wall\\.now\\(\\)\\)\\.map_err\\(\\|error\\| before\\(pre\\(error\\)\\)\\)\\? \\{\\s+return Err\\(before\\(forbidden_status\\(\"History floor authority requires a grant for this database\"\\)\\)\\);\\s+\\}\\s+\\} else \\{\\s+if principal\\.proved_account\\(\\)\\.is_none\\(\\) \\{\\s+return Err\\(before\\(forbidden_status\\(\"History floor authority requires a proved account\"\\)\\)\\);\\s+\\}\\s+principal\\.authorize_control\\(&body\\.database\\)\\.map_err\\(\\|error\\| before\\(pre\\(error\\)\\)\\)\\?;\\s+\\}\\s+let route = WriterRoute \\{ verb: WriterVerb::AdvanceRetentionFloor,"
       }
     },
     {
@@ -99,18 +99,16 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/lifecycle/desk/operations.rs"
-      ],
-      "require": {
-        "an inherited Attach never widens its source's explicit ceilings": "let inherited = source\\.access\\.explicit_ceilings\\(\\)\\.within\\(audience\\);\\s*if !inherited\\.covers\\(declared\\) \\{"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/cell/src/control.rs"
       ],
       "require": {
         "Control admits only extensions naming members of the final audience": "request\\.ceilings\\.require_within\\(&request\\.audience\\)\\?;"
+      }
+    },
+    {
+      "paths": ["rust/crates/cell/src/lifecycle/acts/birth.rs"],
+      "require": {
+        "a fork keeps the audience and the explicit ceilings of its source and widens neither": "pub\\(super\\) async fn inherited_tenant_access\\(&self, source: Db\\) -> Result<TenantAccess> \\{\\s+let access = self\\.records\\.binding\\(&self\\.cell, source\\)\\.await\\?\\.map\\(\\|binding\\| binding\\.access\\);\\s+let tag = match &access \\{\\s+Some\\(AttachmentAccess::Open\\) => birth_step::AttachmentAccessTag::Open,\\s+Some\\(AttachmentAccess::Restricted \\{ \\.\\. \\}\\) => birth_step::AttachmentAccessTag::Restricted,\\s+Some\\(AttachmentAccess::Closed\\) \\| None => birth_step::AttachmentAccessTag::ClosedOrAbsent,\\s+\\};\\s+Ok\\(match \\(birth_step::inherited_access_kind\\(tag\\), access\\) \\{\\s+\\(birth_step::TenantAccessTag::Open, _\\) => TenantAccess::Open,\\s*(?://[^\\n]*\\s*)*\\(birth_step::TenantAccessTag::Restricted, Some\\(AttachmentAccess::Restricted \\{ identities, ceilings, \\.\\. \\}\\)\\) => \\{\\s+TenantAccess::restricted\\(identities, ceilings\\)\\s+\\}\\s+_ => TenantAccess::Hidden,"
       }
     }
   ]

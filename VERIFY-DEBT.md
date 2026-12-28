@@ -13341,3 +13341,26 @@ Verify directory create and restart, independent wall and monotonic clock overri
 - **fix(verification): two `view-cache` laws and a planted error over `rust/crates/database` follow its code (2026-12-28, by reading).** `shell_audit.py` did not name the two laws, because it stops at the first path of a manifest that no file has, here `rust/crates/log/src/segment_log.rs`.
   Only `raise_floor` and `erase_status` of `HostedDatabase` stand behind the lifecycle port now, since the pins go through the handle. `ConfirmedHead::place_row` went with `89f7982b94`, so its law asks for the definition, the definition of a feed and the gate of the keyed history, and has two planted errors, where it had none.
   Nothing was compiled, tested or proved. Each pattern and each planted error was compared with its source by text search. Owes `python3 verification/rtdb/shell_gate.py` with `--selftest`.
+- **fix(verification): the shell laws whose Rust text moved, was renamed or was split follow it, and those of deleted features are gone (2026-12-28, by reading).** 787 laws in 181 shells did not match the Rust files that they read. 21 in 11 shells still do not.
+  434 laws keep their name and read the present text or file. 332 left, and 119 with another name stand in the place of some of them, so 213 went with the feature that they were about. `hold-capture-large`, `hold-fence-n1-split` and `sub-reader-pin-bound` held nothing else and are gone.
+  No law that matched before was edited or removed. The planted errors of these laws follow.
+  `reclaim-wiring` has one law more: `newest_rooted` in `erasure` reads the root that `StoredGenerations::read` took itself before, so the law on coverage no longer covers that reading.
+  Some of these laws the entries above had left for a decision. They follow the text that ships now, which can hide a loss of behaviour, so the decision is still owed:
+  - `drop-deadline`: the control plane's drop is asked to carry `scope_epoch: None`.
+  - `boundary-basis` and `tenure-fences`: the claim and the keyed Submit are no longer held to a fence enrollment or to `committed_fence_head`.
+  - `answer-guard`, `derived-read-footprint` and `change-feed`: visibility is `is_allowed()` for the whole table, and no law asks for the label of a row. `authz-read-release` no longer asks that a page carries its release.
+  - Retired: `fresh namespace actors use the ordered revocation checkpoint after exact receipt comparison` (`ordered-principal-revocations`), `offline evidence cannot enter ForkTime through the keeper producer` (`authz-receipt-birth`) and `due recovery closes admission on a signed lower bound before draining` (`staging-disposal`).
+
+  The 21 laws still fail because the source and not the law has to change, or because a cutover has not said what takes the place of the old check:
+  - `lifecycle-receipts` (2 laws): `reaches_born` and `account_acts` ask `binding.access.is_allowed()`, which `AttachmentAccess` does not have, where they compared the caller with the audience by `admits(Some(member))`.
+  - `read-consistency` "the read RPC uses the byte-budgeted wire codec": QUERY is served with `checked_codec()`, and `read_codec()` has no caller.
+  - `plaintext-egress` "a crate that reads rows logs a refusal by its code, never by its text": `adapter-services/src/idle_owner.rs` logs the text of an error.
+  - `restore-chain` "a segment drop first checks the head holds the newest restore": `give_up_covered` no longer asks `require_settled_restore`.
+  - `inherited-restore` "disposal never drops a forked genesis without a durable birth copy": `require_durable_birth` has no caller.
+  - `suspension` "the successor of a loss is refused once the lost database has ended": `loss_successor_root` no longer checks for an End.
+  - `typed-busy` "only the reader of the head register says that a database has no head": every refusal `NotFound` of the log becomes `UNKNOWN_DATABASE`.
+  - `adapter-evidence` "Absence supplies the default and present evidence goes through the full decoder": `CommitProof::from_envelope` is called and not defined.
+  - `checkpoint-made` (2 laws), `kept-evidence` (5 laws) and `seal-evidence` (5 laws): live callers name `newest_rooted`, `check_replay_base` or `PoolFeedVerifier`, which `writer/src/recovery.rs` and `pool-feed/src/lib.rs` no longer define.
+
+  The 445 laws whose files are gone, those of `rust/crates/log/src/` among them, are as they were. So are 286 planted errors of laws that this change did not touch, which name no live law, quote text that is gone or do not break their law.
+  Nothing was compiled, tested or proved. A throwaway script that runs neither the gate nor its tests compared each law and each planted error with the source. Owes `python3 -B verification/preflight.py --all`, `python3 verification/rtdb/shell_gate.py` with `--selftest`, `python3 verification/rtdb/shell_audit.py --check`, `python3 -B verification/rtdb/check_inventory.py`, and `python3 verification/rtdb/proof_index.py --write`, because the index of the live shells was rendered by that script.

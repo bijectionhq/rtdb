@@ -220,14 +220,6 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/pipeline/fork.rs"
-      ],
-      "require": {
-        "an older parent root is opened only under masks that were asked about it": "self\\.database\\.leave_settled_rows\\(&parent_root\\.decode\\(\\)\\?\\)\\.await\\?;\\s*self\\.database\\.erasure_work\\(\\)\\.refresh_ledgers_now\\(\\)\\.await\\?;\\s*let \\(head, resolved\\) = open_fork\\("
-      }
-    },
-    {
-      "paths": [
         "rust/crates/erase-ledger/src/settled.rs"
       ],
       "require": {

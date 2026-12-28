@@ -3,20 +3,19 @@
     {
       "paths": ["rust/crates/ffi-core/src/region.rs"],
       "require": {
-        "the counter is on the embedded catalog lookup": "pub\\(crate\\) fn catalog\\(&self, name: &str\\) -> Result<&str> \\{\\s*#\\[cfg\\(test\\)\\]\\s*self\\.catalog_lookups\\.fetch_add\\(1, Ordering::Relaxed\\);\\s*if name == self\\.name"
+        "the embedded catalog lookup admits only the name of its own region": "pub\\(crate\\) fn catalog\\(&self, name: &str\\) -> Result<&str> \\{\\s+if name == self\\.name \\{ Ok\\(self\\.database\\.catalog\\(\\)\\) \\}\\s+else \\{ Err\\(rtdb_session::catalog_not_admitted\\(\\)\\) \\}"
       }
     },
     {
       "paths": ["rust/crates/ffi-core/src/tests.rs"],
       "require": {
-        "both denied sessions leave their own catalog lookup baseline fixed": "for world in \\[&absent, &present\\] \\{[\\s\\S]+?let before = region\\.catalog_lookup_count\\(\\);[\\s\\S]+?\\(abi\\(\\)\\.session_open\\)\\(world\\.database,[\\s\\S]+?assert_eq!\\(region\\.catalog_lookup_count\\(\\), before\\);",
-        "opening the same database as the configured owner exercises the counted port": "\\(abi\\(\\)\\.session_open\\)\\(present\\.database, name\\.as_ptr\\(\\), name\\.len\\(\\), app\\.as_ptr\\(\\), app\\.len\\(\\), 0,[\\s\\S]+?assert_eq!\\(region\\.catalog_lookup_count\\(\\), before \\+ 1\\);"
+        "a session of a database that is not attached is refused as one that was not granted": "let other = b\"not-attached\";\\s+let app = b\"ffi-test\";\\s+let refused = unsafe \\{\\s+\\(abi\\(\\)\\.session_open\\)\\(\\s+native\\.database, given\\(&other\\), given\\(&app\\), &mut session, &mut error,\\s+\\)\\s+\\};\\s+let refusal = diagnostic\\(refused, error\\);\\s+assert_eq!\\(refusal\\.code, rtdb_trust::principal::errors::DATABASE_NOT_GRANTED\\);\\s+assert_eq!\\(refusal\\.message\\.as_deref\\(\\), Some\\(\"The database is not available to this reader\"\\)\\);"
       }
     },
     {
       "paths": ["rust/crates/ffi-core/src/statement.rs"],
       "require": {
-        "C row and schema publication claim retained delivery after preparing the output": "(?s)fn deliver_schema.*?let output = prepare\\(self\\.schema\\(\\)\\)\\?;\\s*self\\.claim_delivery\\(\\|_\\| accept\\(output\\)\\).*?let output = prepare\\(batch\\).*?self\\.claim_delivery\\(\\|state\\| \\{\\s*let accepted = accept\\(output\\);.*?fn claim_delivery.*?session\\.session\\(\\)\\.await\\?\\.grant_retained_delivery\\(&read, &token\\)\\.await.*?grant\\.check\\(\\)\\?;\\s*Ok\\(accept\\(state\\.as_mut\\(\\)\\.map_err\\(\\|ended\\| ended\\.clone\\(\\)\\)\\?\\)\\)"
+        "C row and schema publication claim retained delivery after preparing the output": "(?s)fn deliver_schema.*?let output = prepare\\(self\\.schema\\(\\)\\)\\?;\\s*self\\.claim_delivery\\(\\|_\\| accept\\(output\\)\\).*?let output = prepare\\(batch\\).*?self\\.claim_delivery\\(\\|state\\| \\{\\s*let accepted = accept\\(output\\);.*?fn claim_delivery.*?session\\.session\\(\\)\\.await\\?\\.check_retained_delivery\\(&read,\\s+&token\\)\\.await.*?if\\s+self\\.token\\.is_cancelled\\(\\)\\s+\\{\\s+return\\s+Err\\(self\\.ended\\(\\)\\);\\s+\\}\\s+let\\s+mut\\s+state\\s+=\\s+self\\.state\\.lock\\(\\);\\s+Ok\\(accept\\(state\\.as_mut\\(\\)\\.map_err\\(\\|ended\\| ended\\.clone\\(\\)\\)\\?\\)\\)"
       }
     },
     {

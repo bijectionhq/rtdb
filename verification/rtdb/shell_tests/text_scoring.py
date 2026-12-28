@@ -51,7 +51,7 @@ class TextScoringShellTests(ShellCase):
         inline = "inline scoring exposes the active prefix and the same counted document length"
         for rule, original, mutant in (
             (route, "self.score_patterns(terms, visit)", "self.score_exact(visit)"),
-            (route, "tally_step::inline_width(self.query().terms().len())", "Some(8)"),
+            (route, 'document_step::plan(self.query.expanded_idfs.as_ref(), self.query().terms().len())', 'document_step::plan(None, self.query().terms().len())'),
             (route, "self.score_inline(width, visit)", "self.score_inline(0, visit)"),
             (inline, "tally_step::tally(&mut counts, width, query.exact_operand(token));",
              "tally_step::tally(&mut counts, width, None);"),

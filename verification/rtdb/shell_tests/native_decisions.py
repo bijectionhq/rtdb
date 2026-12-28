@@ -58,14 +58,14 @@ class NativeDecisions(ShellCase):
              "let current = self.database.refresh_receipts().await.map_err(Anomaly::with_prior_use_unknown)?;\n        let receipt = self.database.write_view().current_tx_status",
              "let current = self.database.refresh().await?;\n        let receipt = self.database.write_view().current_tx_status"),
             ("current and anchored receipt reads propagate refresh failure before looking up the key",
-             "let receipt = self.tell(receipt).await?;", ""),
+             'current_tx_status(key, scope).await?.answer(&current)?.map_err(unread_status)?;\n'
+             '        Ok(self.tell(receipt).await?)', 'current_tx_status(key, scope).await?.answer(&current)?.map_err(unread_status)?;\n        Ok(receipt)'),
             ("current and anchored receipt reads propagate refresh failure before looking up the key",
              "async fn tell(&mut self, receipt: Receipt) -> AfterApply<Receipt> {", "async fn tell(&mut self, receipt: Receipt) -> Result<Receipt> {"),
             ("current and anchored receipt reads propagate refresh failure before looking up the key",
-             "answer(&current)?.map_err(unread_status)?;\n        Ok(self.tell(receipt).await?)",
-             "answer(&current)?.map_err(unread_status)?;\n        Ok(receipt)"),
-            ("current and anchored receipt reads propagate refresh failure before looking up the key",
-             "ProjectedReceipt::into_receipt).map_err(Anomaly::with_prior_use_unknown)", "ProjectedReceipt::into_receipt)"),
+             'Recorded::at(applied, found).answer(&current)?.map_err(unread_status)?;\n'
+             '        Ok(self.tell(receipt).await?)',
+             'Recorded::at(applied, found).answer(&current)?.map_err(unread_status)?;\n        Ok(receipt)'),
             ("current and anchored receipt reads propagate refresh failure before looking up the key",
              "current_tx_status(key, scope).await?.answer(&current)?.map_err(unread_status)?;",
              "current_tx_status(key, scope).await?.answer(&current)??;"),
@@ -94,7 +94,7 @@ class NativeDecisions(ShellCase):
             ("AfterFailure::Withdraw(result) => Err(result)", "AfterFailure::Withdraw(_) => Err(Ok(()))"),
             ("seat.holds_segment(expected)", "seat.owned_head()"),
             ("&head, self.seat.phase.serves_now().as_ref(), None", "&head, Some(&token), None"),
-            ("self.writes().withdraw_writer();\n                        result?;", "result?;\n                        self.writes().withdraw_writer();"),
+            ('self.writes().withdraw_writer();\n                result?;', 'result?;\n                self.writes().withdraw_writer();'),
         ):
             self.check_rejected_replacements("multi-replay", law, before, (after,))
 
@@ -175,8 +175,8 @@ class NativeDecisions(ShellCase):
         self.check_rejected_replacements(
             "boundary-basis", fence, "stand.segment_holding(first)", ("stand.segment_holding(end)",))
         self.check_rejected_replacements(
-            "boundary-basis", fence, "continuing.genesis.base == first && *sealed == end",
-            ("*sealed == end", "continuing.genesis.base == first"))
+            "boundary-basis", fence, 'boundary_matches(continuing.genesis.base.0, first.0, sealed.0, end.0)',
+            ('boundary_matches(first.0, first.0, sealed.0, end.0)', 'boundary_matches(continuing.genesis.base.0, first.0, end.0, end.0)'))
         self.check_rejected_replacements(
             "seat-roll", "page reads use the published current segment and its tail",
             "stand.segment_holding(from)", ("stand.segment_holding(floor)",))

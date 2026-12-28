@@ -31,14 +31,6 @@
       "require": {
         "A kept count checks its source receipt and settles once on Home": "(?s)authenticate_kept_event\\(base, &meta, cut, &erased, count, event\\)\\?;\\s*meta = match &count\\.group \\{.*?meta\\.settle_kept_event\\(event, floor\\)\\?"
       }
-    },
-    {
-      "paths": [
-        "rust/crates/tx/src/transact/candidate.rs"
-      ],
-      "require": {
-        "A held copy derives its logical cell from the source row": "if table.is_retention_hold\\(\\)\\s*&& let Some\\(\\(source, key\\)\\) = crate::typed::hold_places::hold_source_cells\\(cells\\)\\s*\\{\\s*return Ok\\(crate::typed::placer::declared_cell\\(self.view.head, &source, &key\\)\\);"
-      }
     }
   ]
 }

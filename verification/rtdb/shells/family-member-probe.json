@@ -17,7 +17,7 @@
       ],
       "require": {
         "FX2 only a connection of the pool relay carries a call about a family member": "if admission_step::stray_member\\(route, origin\\.relayed\\) \\{\\s*return Err\\(routed_origin_refused\\(\\)\\);\\s*\\}",
-        "FX2 certificate login uses the proof of the admitted origin": "let logging_in = self\\.log_in\\(&origin, credentials\\);[\\s\\S]*?Credentials::None => inner\\.authenticator\\.admit_certificate\\(origin\\.proof\\)\\.map_err\\(login::auth_error\\),",
+        "FX2 certificate login uses the proof of the admitted origin": "let logging_in = self\\.log_in\\(&origin, credentials\\);[\\s\\S]*?_ => login::configured\\(&inner\\.authenticator, origin\\.listener, origin\\.proof, &credentials,",
         "FX2 bearer login requires secret transport and checks the presented token at the listener time": "Credentials::Bearer\\(token\\) => match login::bearer_route\\(origin\\.listener\\.require_secret_transport\\(\\), inner\\.bearers\\.as_ref\\(\\)\\) \\{\\s*login::BearerRoute::Refused\\(error\\) => Err\\(login::auth_error\\(error\\)\\),\\s*login::BearerRoute::MissingIssuer => Err\\(login::unauthenticated\\(\"No database issuer configured\"\\)\\),\\s*login::BearerRoute::Check\\(issuer\\) => issuer\\.admit\\(token\\.as_bytes\\(\\), inner\\.wall\\.now\\(\\)\\)\\.await\\.map_err\\(login::auth_error\\),\\s*\\},",
         "FX2 the listener checks the origin before assigning the route its seat": "let origin = self\\.origin_for\\(origin, route\\)\\?;\\s*let delegation = parse_delegation\\(headers\\)\\?;\\s*let seat = admission_step::seat\\(route\\);"
       }
@@ -35,7 +35,7 @@
         "rust/crates/adapter-services/src/ingress.rs"
       ],
       "require": {
-        "FX1 a client of the ingress asks for no family exchange": "refuse_private_exchange\\(request\\.uri\\(\\)\\.path\\(\\)\\)\\?;\\s*route_database\\([\\s\\S]*?fn refuse_private_exchange\\(path: &str\\)[^{]*\\{\\s*if family_exchange_path\\(path\\) \\{\\s*return Err\\("
+        "FX1 a client of the ingress asks for no path of the peer directory": "refuse_private_exchange\\(request\\.uri\\(\\)\\.path\\(\\)\\)\\?;\\s+let\\s+pool\\s+=\\s+route_database\\([\\s\\S]*?fn\\s+refuse_private_exchange\\(path:\\s+&str\\)[^{]*\\{\\s+if\\s+ingress_only_path\\(path\\)\\s+\\{\\s+return\\s+Err\\("
       }
     },
     {

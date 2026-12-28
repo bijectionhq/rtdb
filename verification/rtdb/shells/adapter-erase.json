@@ -38,7 +38,7 @@
         "rust/crates/adapter-services/src/data/service.rs"
       ],
       "require": {
-        "the Submit session opens its serving writer without gating on the requested epoch": "let binding = run\\(&admitted, call\\.bind_submit_writer\\(\\), relay_effect\\(Verb::Submit\\)\\)\\.await\\?"
+        "the Submit session opens its serving writer without gating on the requested epoch": "let binding = run\\(admitted, call\\.bind_submit_writer\\(\\), relay_effect\\(Verb::Transact\\)\\)\\.await\\?"
       }
     }
   ]

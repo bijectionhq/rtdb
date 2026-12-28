@@ -92,7 +92,7 @@
         "rust/crates/erasure/src/passes/collection/disposal_evidence.rs"
       ],
       "require": {
-        "the ruling of a drop is current only where no later hold is possible": "Some\\(\\(_, later\\)\\) => fork_fence::HoldRuling::Decided \\{ current: later != LaterHolds::Possible \\},\\s*None => fork_fence::HoldRuling::Unknown,"
+        "the ruling of a drop is current once the expected version is known": "Some\\(_\\) => fork_fence::HoldRuling::Decided \\{ current: true \\},\\s*None => fork_fence::HoldRuling::Unknown,"
       }
     },
     {

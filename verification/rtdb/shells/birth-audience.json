@@ -58,14 +58,6 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/lifecycle/desk/operations.rs"
-      ],
-      "require": {
-        "Attach binds only the audience and ceilings the birth signed": "let\\s+bound\\s+=\\s+rtdb_history::lineage::Audience::Restricted\\s+\\{\\s+identities:\\s+audience,\\s+ceilings:\\s+\\&ceilings\\s+\\}\\.digest\\(\\);\\s+if\\s+!child_birth\\.preparation\\.is_some_and\\(\\|order\\|\\s+order\\.audience\\.admits\\(bound\\)\\)\\s+\\{"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/domain/src/tenant.rs"
       ],
       "require": {

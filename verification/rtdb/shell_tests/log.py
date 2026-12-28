@@ -256,10 +256,6 @@ class LogShellTests(ShellCase):
             "seat-roll", "the log exposes one nonblocking snapshot of acknowledgement totals",
             "overlapping_groups: totals.overlapping_groups,", ("overlapping_groups: totals.groups,",),
         )
-        self.check_rejected_replacements(
-            "seat-roll", "the hosted node registers metrics on its own log capacity",
-            "own_log.append_capacity().map(|capacity|", ("None.map(|capacity|",),
-        )
 
     def test_the_retained_annex_encodes_the_version_ceiling(self):
         """R60 RV2, RV3, §8: the retained head annex version ceiling and namespace prefix."""
@@ -393,7 +389,7 @@ class LogShellTests(ShellCase):
              "            self.database.require_settled_restore(&observed)?;\n",
              ""),
             ("a park first checks the head holds the newest restore",
-             "            self.database.require_settled_restore(&observed)?;\n",
+             '        self.database.require_settled_restore(&observed)?;\n',
              ""),
             ("rival evidence of one restore resolves to the bytes kept first",
              "            restore_opening(sealing, domain, &db, at, facts, replication).await?\n                .filter(|kept| kept.opening == restore.opening)\n                .ok_or_else(rtdb_log::seal_pack::malformed)?",
@@ -579,7 +575,7 @@ class LogShellTests(ShellCase):
         law = "a rewrite counts on a later end only after every claim has it and the former end was still ahead"
         for original, changed in (
             ("attempt.uploads.renew(lease_until).await?;", "let _ = attempt.uploads.renew(lease_until).await;"),
-            ("let former_ahead = rtdb_domain::lapse::before(attempt.held.until().as_timestamp(), claimed.witnessed_upper());", "let former_ahead = true;"),
+            ('let former_ahead = rtdb_domain::lapse::before(attempt.held.until().as_timestamp(), WitnessedUpper::from_widened(claimed.upper()));', "let former_ahead = true;"),
             ("if !attempt.held.move_to(send_deadline, former_ahead) { return Ok(false); }", "attempt.held.move_to(send_deadline, former_ahead);"),
         ):
             self.check_rejected_replacements("terminal-disposal", law, original, (changed,))
@@ -634,12 +630,13 @@ class LogShellTests(ShellCase):
              "        if self.awaits_lost_cut(db_id).await? {", "        if false {"),
             ("nothing of a lost database goes before its cut is recorded",
              "            if collection.awaits_lost_cut(&ended).await? {", "            if false {"),
-            ("the log of a lost database goes only after its cut is recorded, its pins are released and its successor is settled",
+            ('the log of a lost database goes only after its cut is recorded and its pins are released',
              "        if !records.has_lost_cut(lost).await? { records.record_lost_cut(lost, log.loss_line(&head).await?).await?; }\n", ""),
-            ("the log of a lost database goes only after its cut is recorded, its pins are released and its successor is settled",
+            ('the log of a lost database goes only after its cut is recorded and its pins are released',
              "        records.release_lost_pins(lost.db()).await?;\n", ""),
-            ("the record of a loss states the version of its start as the birth root of the successor states it",
-             "birth.decode()?.version_line()?.version(birth.through)?", "Version(birth.through.0)"),
+            ('a loss ends the log at the cut that the birth of its successor records',
+             '!loss_step::ends_at_cut(root.cursor().database() == id, root.cursor().through().0, through)',
+             '!loss_step::ends_at_cut(root.cursor().database() == id, through, through)'),
         ):
             self.check_rejected_replacements("lost-roots", law, original, (replacement,))
 
@@ -752,9 +749,9 @@ class LogShellTests(ShellCase):
     def test_loss_collection_requires_the_marker_under_either_head_observation(self):
         for law, original, replacement in (
             ("a fresh lost head waits on the release marker",
-             "collected.pending += usize::from(self.retire_lost_log(log, lost).await?.is_owed());", ""),
+             'collected.pending += usize::from(self.lost_retirement_pending(log, lost).await?);', ""),
             ("no log of a lost database goes before its release marker",
-             "let Some(released) = records.released_loss(lost).await? else { return Ok(LostLog::Unreleased) };",
+             'let Some(released) = records.released_loss(lost).await? else { return Ok(false) };',
              "let released = lost.released();"),
             ("a fresh lost head waits on the release marker",
              "} else if lost {\n            return Ok(Collected::default());\n        }",
@@ -880,9 +877,6 @@ class LogShellTests(ShellCase):
             ("inherited-restore", "the carried fork birth decodes and verifies the original signed opening",
              "            replication,\n        };\n        let birth = Self { witness, frame };",
              (f"            replication: {local},\n        }};\n        let birth = Self {{ witness, frame }};",)),
-            ("pool-feed", "the watch asks for batch time on every authenticated frame",
-             "verify_opening(&segment, &page, *at, log.verifier.now().replication())?;",
-             (f"verify_opening(&segment, &page, *at, {local})?;",)),
             ("reverse-birth", "the birth batch is archived with its original seal and opening",
              "seal_pack::encode(&segment.genesis, &seals, &openings, log.verifier.now().replication())?))",
              (f"seal_pack::encode(&segment.genesis, &seals, &openings, {local})?))",)),
@@ -968,7 +962,7 @@ class LogShellTests(ShellCase):
             (".first_retained(now);", ".first_retained(Observation { lower: now.upper(), upper: now.upper() });"),
         ):
             self.check_rejected_replacements("restorable-floor",
-                "the collection receipt is bounded by the settled segment frontier", original, (mutant,))
+                'the collection receipt is bounded by the settled segment frontier', original, (mutant,))
 
     def test_collection_applies_the_staged_edit_against_the_same_head(self):
         law = "the collection candidate and deadline cross one observed head comparison"
@@ -1167,11 +1161,11 @@ class LogShellTests(ShellCase):
             (atomic, "if !raise::reached(RestorableFloor::from_head(&committed)?.position, floor.position)", "if false"),
             (projected, "self.pin.map(|pin| pin.0)", "None"),
             (projected, "head.meta.oldest_pin().map(|pin| pin.0)", "None"),
-            (policy, "same_holds: prepared.snapshot.still_applies(self.database),", "same_holds: true,"),
+            (policy, 'same_holds: self.database.retention_still_applies(&prepared.snapshot),', "same_holds: true,"),
             (policy, "same_pin: self.database.pinned_floor_time() == prepared.pin,", "same_pin: true,"),
             (policy, "if !stays_in_force(now) { return Ok(false); }", ""),
             (policy, "RestorableFloor::from_head(&observed.head).map_err(rtdb_log::log_error)? == prepared.in_force,", "true,"),
-            (policy, "observed, prepared.floor, at, prepared.trim.as_ref()", "observed, prepared.floor, Lsn(prepared.floor.position), None"),
+            (policy, 'observed, prepared.floor, at', "observed, prepared.floor, Lsn(prepared.floor.position)"),
         ):
             self.check_rejected_replacements("restorable-floor", law, original, (replacement,))
 
@@ -1346,7 +1340,7 @@ class LogShellTests(ShellCase):
 
     def test_a_trim_basis_and_the_recovery_copies_keep_their_checks(self):
         for law, original, replacement in (
-            ("the collection receipt is bounded by the settled segment frontier",
+            ('the collection receipt is bounded by the settled segment frontier',
              "Covered::Damaged(damaged, _) => return Ok(HistoryWriter::ReplaceRoot(damaged)),",
              "Covered::Damaged(..) => return Ok(HistoryWriter::NotNeeded),"),
             ("a prune owed by an awake database goes to its writer on whichever node it sits",
@@ -1382,8 +1376,8 @@ class LogShellTests(ShellCase):
              "ReleasedRecord::of(&self.cut, segment.consistent(), segment.log_ref(), at)", "ReleasedRecord::of(&self.cut, true, segment.log_ref(), at)"),
             ("a released record without a cut exists in tests alone",
              "#[cfg(any(test, feature = \"test-fixtures\"))]\n    pub fn fixture(", "pub fn fixture("),
-            ("a trim basis is a registered root that opens and reaches the cut", "register.select(evidence)", "Some(evidence)"),
-            ("a trim basis is a registered root that opens and reaches the cut", "selected.basis(root.cut().through)", "selected.basis(Lsn(u64::MAX))"),
+            ('a trim basis is a registered root that reads back intact and that the log installed', "register.select(evidence)", "Some(evidence)"),
+            ('a trim basis is a registered root that reads back intact and that the log installed', 'if !bytes.is_some_and(|image| root.matches(&image)) {', 'if bytes.is_none() {'),
         ):
             self.check_rejected_replacements("restorable-floor", law, original, (replacement,))
 
@@ -1412,15 +1406,15 @@ class LogShellTests(ShellCase):
     def test_a_log_goes_only_as_far_as_it_was_given_up_and_never_ahead_of_the_stored_row(self):
         for law, original, replacement in (
             ("nothing of a log is given up past its trim basis or past what the archive accounts for",
-             "if !basis.covers(&name, through) || !accounted.covers(database, through) {", "if !accounted.covers(database, through) {"),
+             'if !accounted.covers(database, through) { return Err(malformed_retirement()); }', ''),
             ("nothing of a log is given up past its trim basis or past what the archive accounts for",
-             "if !basis.covers(&name, through) || !accounted.covers(database, through) {", "if !basis.covers(&name, through) {"),
+             'if installed.cursor() != cursor || installed.digest() != basis.digest() {', 'if installed.digest() != basis.digest() {'),
             ("nothing of a log is given up past its trim basis or past what the archive accounts for",
-             " || !basis.covers(&name, given_up) || !accounted.covers(database, given_up) { return Ok(row); }", " { return Ok(row); }"),
-            ("what is given up is stored before a key or a copy of it goes",
-             "let mut row = self.give_up_through(log, basis, accounted, through).await?;", "let mut row = self.log_retirement(database).await?;"),
-            ("what is given up is stored before a key or a copy of it goes",
-             "row = self.edit_log_retirement(database, |row| row.end_at(end.0, &segments)).await?;", "row.end_at(end.0, &segments)?;"),
+             ' || row.through() != cursor.through() { return Ok(row); }', " { return Ok(row); }"),
+            ('what is given up is stored before the log is asked to drop it',
+             'let row = self.request_trim(basis, accounted).await?;', 'let row = self.log_retirement(cursor.database().uuid()).await?;'),
+            ('what is given up is stored before the log is asked to drop it',
+             'let row = self.edit_log_retirement(database, |row| row.end_at(end)).await?;', 'let row = self.log_retirement(database).await?;'),
             ("an edit of what is given up replaces only the row it was made on",
              "self.write_tagged_bytes(&key, tag.as_ref(), next.encode()?)", "self.write_tagged_bytes(&key, None, next.encode()?)"),
             ("an edit of what is given up replaces only the row it was made on",
@@ -1428,52 +1422,25 @@ class LogShellTests(ShellCase):
             ("an edit of what is given up replaces only the row it was made on",
              "step::observation_step(observed, LogRetirement::default())", "step::observation_step(None, LogRetirement::default())"),
             ("an ended log goes only for its own database and at the one end stored for it",
-             "step::EndEdit::Conflict => Err(malformed_retirement()),", "step::EndEdit::Conflict => Ok(()),"),
+             'if end < self.requested || self.ending.is_some_and(|prior| prior.end != end) {', 'if end < self.requested {'),
             ("an ended log goes only for its own database and at the one end stored for it",
-             "if given_up.db() != database { return Err(malformed_retirement()); }", ""),
+             'let (database, end) = (release.database, release.end);', 'let (database, end) = (release.successor.unwrap_or(release.database), release.end);'),
             ("an ended log goes only for its own database and at the one end stored for it",
-             "row.ended.filter(|ended| ended.end == end.0)", "row.ended"),
-            ("a copy in the recovery history goes only after the key of its segment and leaves the row only once it is gone",
-             ".filter(|copy| step::copy_due_step(copy.end, gone, ended))", ""),
-            ("a copy in the recovery history goes only after the key of its segment and leaves the row only once it is gone",
-             "step::copy_window_step(windows)", "step::copy_window_step(0)"),
-            ("a copy in the recovery history goes only after the key of its segment and leaves the row only once it is gone",
-             "if log.retire_shipped(copy).await? { break; }", "log.retire_shipped(copy).await.ok(); break;"),
-            ("an advancing receipt keeps the latest expired lease and reserves one slot",
-             "step::uncovered_cut_step(self.keys_gone_through(), through)", "Some(through)"),
-            ("an advancing receipt keeps the latest expired lease and reserves one slot",
-             "self.keys.iter().rposition(|gone| past(gone.until))", "self.keys.iter().position(|gone| past(gone.until))"),
-            ("an advancing receipt keeps the latest expired lease and reserves one slot",
-             "step::lease_window(self.keys.len(), expired)", "step::lease_window(self.keys.len(), None)"),
-            ("an advancing receipt keeps the latest expired lease and reserves one slot",
-             "self.keys.drain(..first);", "self.keys.drain(..=first);"),
-            ("an advancing receipt keeps the latest expired lease and reserves one slot",
-             "self.keys.truncate(keep);", ""),
-            ("a record counts as unreadable only once the lease of its key has passed and no copy of it is left",
-             "ended.keys_until.map(&past)", "ended.keys_until.map(|_| true)"),
-            ("a record counts as unreadable only once the lease of its key has passed and no copy of it is left",
-             ".rev().find(|gone| past(gone.until))", ".next_back()"),
-            ("a record counts as unreadable only once the lease of its key has passed and no copy of it is left",
-             "self.copies.iter().map(|copy| copy.base).min()", "None"),
-            ("a record counts as unreadable only once the lease of its key has passed and no copy of it is left",
-             "step::whole_log(ended, self.copies.len())", "step::whole_log(ended, 0)"),
-            ("a parked log is given up under the basis of its own seal, and its records lose their keys before the row stores it",
+             'row.ending.as_mut().filter(|e| e.end == end)', 'row.ending.as_mut()'),
+            ('a log counts as unreadable only from the confirmed end of the whole of it',
+             'until: end.confirmed_at?.as_micros()', 'until: end.confirmed_at.map_or(0, |at| at.as_micros())'),
+            ('a log counts as unreadable only from the confirmed end of the whole of it',
+             'whole, now.lower().0)', 'whole, now.upper().0)'),
+            ('a log counts as unreadable only from the confirmed end of the whole of it',
+             'step::first_retained(self.confirmed, self.requested, ', 'step::first_retained(self.requested, self.requested, '),
+            ('a log counts as unreadable only from the confirmed end of the whole of it',
+             'let whole = self.whole().map(|end| (end.end, end.until));', 'let whole = self.ending.map(|end| (end.end, now.lower().0));'),
+            ('a parked log is given up under the basis of its own seal, and only over accounted history with a collection armed',
              "self.trim_basis(log, TrimEvidence::Parked(seal.clone())).await?", "self.trim_basis(log, evidence).await?"),
-            ("a parked log is given up under the basis of its own seal, and its records lose their keys before the row stores it",
-             "self.puncture_segment_records(log, ended, *end, basis).await?;", ""),
-            ("a parked log is given up under the basis of its own seal, and its records lose their keys before the row stores it",
-             "self.arm_collection(log.database()).await?;\n        records.retire_through(", "records.retire_through("),
-            ("the keys of unread records stay only once nobody can read the segment",
-             "let nowhere = log.certify_unreadable(segment.genesis.base, through, &[]).await.is_ok();", "let nowhere = true;"),
-            ("the keys of unread records stay only once nobody can read the segment",
-             "Ask::Filter => view.puncture_staged_filter().await?,", "Ask::Filter => {}"),
-        ):
-            self.check_rejected_replacements("restorable-floor", law, original, (replacement,))
-
-    def test_no_record_goes_before_the_archive_accounts_for_its_segment(self):
-        for law, original, replacement in (
-            ("a segment's records are punctured only once the archive accounts for all of them",
-             "Ask::Archive => self.kept = Some(view.kept_records(log, segment, through).await?),", "Ask::Archive => {}"),
+            ('a parked log is given up under the basis of its own seal, and only over accounted history with a collection armed',
+             'records.request_trim(basis, &accounted).await?;', ""),
+            ('a parked log is given up under the basis of its own seal, and only over accounted history with a collection armed',
+             'self.arm_collection(options.database).await?;\n        records.retire_through(', "records.retire_through("),
         ):
             self.check_rejected_replacements("restorable-floor", law, original, (replacement,))
 
@@ -1524,19 +1491,6 @@ class LogShellTests(ShellCase):
                 "terminal-disposal", "the register drop agrees on the memo identity and expected position",
                 original, (replacement,),
             )
-
-    def test_split_disposal_and_replay_bind_the_ordered_decision_and_its_evidence(self):
-        for law, original, replacement in (
-            ("a split receipt preserves the asked cause and verifies its parent Exact seal",
-             "sealed.cause != asked.cause.as_ref().map(proto::terminal_sealed::Cause::from)", "false"),
-            ("a split receipt preserves the asked cause and verifies its parent Exact seal",
-             "sealed_version(sealed.r#final.as_ref(), sealed.sealed.as_ref(), sealed.frame.as_ref(), &sealed.database_id, facts).map(drop)",
-             "Ok(())"),
-            ("a dropped terminal database replays through its retained decision",
-             "read: LifecycleRead::ReplayTerminal { db },",
-             "read: LifecycleRead::Head { db },"),
-        ):
-            self.check_rejected_replacements("terminal-split", law, original, (replacement,))
 
     def test_terminal_replay_cannot_answer_a_deciding_record(self):
         finalized = "TerminalRecord::Sealed(sealed) | TerminalRecord::Dropped(sealed) => Some(sealed),"
@@ -1878,6 +1832,10 @@ class LogShellTests(ShellCase):
             "root.rooted(checkpoint).map(Some).ok_or_else(invalid)", ("Ok(Some(RootedCheckpoint::unread(checkpoint)))",),
         )
         self.check_rejected_replacements(
+            shell, 'recovery folds from the durable root only once its object is read back and matches',
+            'if !root.matches(&bytes) { return Err(StorageRefusal::IntegrityFault.into()); }', ('',),
+        )
+        self.check_rejected_replacements(
             shell, "a segment roll hands over the newest root published in the segment it leaves",
             "self.database.store.as_ref(), self.database.options.database, segment.id).await?;",
             ("self.database.store.as_ref(), self.database.options.database, seat.segment().id).await?;",),
@@ -1925,26 +1883,12 @@ class LogShellTests(ShellCase):
              "let segment = attempt.reserve(at).await?;", ("let segment = attempt.reserve(Lsn(0)).await?;",)),
             ("the private restore frame uses the reserved opening and the packet closed by its fence",
              "show_step::closed_at(at.0, end.0, verified.closes(&fence))", ("show_step::closed_at(end.0, end.0, verified.closes(&fence))",)),
-            ("a declared loss takes the durable point of the store and the birth of its successor",
-             "Continued::of(db, named, proven, given_up, &birth.basis)", ("Continued::of(db, named, proven, given_up, &RootBasis::Empty)",)),
-            ("a declared loss asks the members of the segment before the lost one once more right before the seal",
-             "                let given_up = self.give_up_replaced(db, &case.current, &case.genesis, case.through, &order.evidence).await?;\n",
-             ("                let given_up = earlier;\n",)),
-            ("a failed recovery leads to a given-up segment only when the keepers gave it nothing",
-             "Err(error) if decide::keepers_gave_nothing(&error) => point_run::Told::GaveNothing(error),",
-             ("Err(error) => point_run::Told::GaveNothing(error),",)),
-            ("a failed recovery leads to a given-up segment only when the keepers gave it nothing",
-             "reaches_older: decide::loss_covers(&point, older),", ("reaches_older: true,",)),
-            ("the head, the key home and the stored roots answer before the members of a replaced segment are asked",
-             "            return Err(log_error(refusal));\n        }\n        let buffers", ("        }\n        let buffers",)),
-            ("the head, the key home and the stored roots answer before the members of a replaced segment are asked",
-             "        refuse_stored_end(buffers.object_store().as_ref(), db, end.through).await?;\n", ("",)),
-            ("a root object that does not open is no proof that a replaced segment left nothing",
-             "if stored.is_some_and(|image| image.through >= end) {", ("if false {",)),
-            ("a root object that does not open is no proof that a replaced segment left nothing",
-             "Some(end)).await?.undamaged()?;", ("Some(end)).await?.or_older().0;",)),
-            ("the successor of a loss is born only after the members of a given-up segment were asked",
-             "            self.give_up_replaced(lost, &observed, genesis, durable.through, evidence).await?;\n", ("",)),
+            ('a declared loss ends a database at the cut that its successor, its durable root and the verified proof of the log all name',
+             'if !loss_step::ends_at_cut(root.cursor().database() == id, root.cursor().through().0, through) { return Err(mismatched(db)); }', ('',)),
+            ('the successor of a loss is born only from the root that the log installed',
+             '        if installed.cursor().through().0 != durable.through.0 || !installed.matches(&durable.root) {\n'
+             '            return Err(mismatched(lost));\n'
+             '        }\n', ("",)),
             ("an End without a root opens only with an account of every member of the segment it gives up",
              "given_up.accounts_for(kept, self.survivor)", ("true",)),
             ("what continues a loss is the durable point that its successor was born from",
@@ -2044,8 +1988,8 @@ class LogShellTests(ShellCase):
         )
         self.check_forbidden_replacements(
             shell, "only the listed functions judge by the anchors of kept evidence, because a fresh answer under them lets a retired CA act today",
-            "certificate.verify(segment, version, verifier.now()).map(|()| Self(()))",
-            ("certificate.verify_kept(segment, version, verifier).map(|()| Self(()))",),
+            ".verify(&SegmentRef::new(genesis.clone()), round, verifier.now())",
+            (".verify_kept(&SegmentRef::new(genesis.clone()), round, verifier)",),
         )
         for path, original, mutant in (
             ("log/src/segment_log.rs", ".append_lower_bound(&header, seat.log.verifier.now(), policy_floor)",

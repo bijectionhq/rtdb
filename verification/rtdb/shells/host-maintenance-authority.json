@@ -30,7 +30,7 @@
     {
       "paths": ["rust/crates/cell/src/agent/residency.rs"],
       "require": {
-        "Cell nominates expiry through its held seat's maintenance port": "seat\\.writer\\(\\)\\.expire_index_stage\\(expiry\\.clone\\(\\)\\)\\.await\\?"
+        "Cell activates a stored index stage through its held seat's maintenance port": "seat\\.writer\\(\\)\\.activate_index_stage\\(expiry\\.clone\\(\\)\\)\\.await\\?"
       }
     }
   ]

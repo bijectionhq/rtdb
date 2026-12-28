@@ -6,7 +6,7 @@
       ],
       "require": {
         "H.15.1 publishing a lease never waits on the stream: it records the sent extent every released ticket raised (\u00a72.10-H.15.1)": "FenceLeaseState::Open \\{ fence_seen: view\\.gating_gen, sent_through: self\\.sent_through\\(\\) \\}",
-        "H.15.1 the sent extent only rises with released tickets; only recovery republishes it at the recovered end (§2.10-H.15.1, H.19 U1)": "impl Drop for GateTicket \\{\\s*fn drop\\(&mut self\\) \\{\\s*if let Some\\(last\\) = self\\.last \\{\\s*self\\.sent_through\\.fetch_max\\(last\\.0, Ordering::AcqRel\\);[\\s\\S]*?pub async fn settle_recovered\\(&self, through: Lsn\\) -> Result<\\(\\)> \\{[\\s\\S]*?self\\.sent_through\\.store\\(through\\.0, Ordering::Release\\);"
+        "H.15.1 the sent extent only rises with released tickets; only recovery republishes it at the recovered end (\u00a72.10-H.15.1, H.19 U1)": "impl Drop for GateTicket \\{\\s*fn drop\\(&mut self\\) \\{\\s*if let Some\\(last\\) = self\\.last \\{\\s*self\\.sent_through\\.fetch_max\\(last\\.0, Ordering::AcqRel\\);[\\s\\S]*?pub async fn settle_recovered\\(&self, through: Lsn\\) -> Result<\\(\\)> \\{[\\s\\S]*?self\\.sent_through\\.store\\(through\\.0, Ordering::Release\\);"
       }
     },
     {
@@ -22,7 +22,7 @@
         "rust/crates/writer/src/pipeline/writer/submission.rs"
       ],
       "require": {
-        "U3 a recovered not-landed batch is re-sent as a new gated send: it re-enters the send path, whose every batch is gate-checked (\u00a72.10-H.19 U3)": "gate\\.settle_recovered\\(writer\\.acknowledged\\)\\.await[\\s\\S]*?for batch in again\\.into_iter\\(\\)\\.rev\\(\\) \\{\\s*unclaimed\\.push_front\\(batch\\);\\s*\\}"
+        "U3 a recovered not-landed batch is re-sent as a new gated send: it re-enters the send path, whose every batch is gate-checked (\u00a72.10-H.19 U3)": "gate\\.settle_recovered\\(rtdb_storage_encoding::coord::Lsn\\(writer\\.acknowledged\\.0\\)\\)\\.await[\\s\\S]*?for batch in again\\.into_iter\\(\\)\\.rev\\(\\) \\{\\s*unclaimed\\.push_front\\(batch\\);\\s*\\}"
       }
     },
     {
@@ -30,7 +30,7 @@
         "rust/crates/writer/src/pipeline/writer/append.rs"
       ],
       "require": {
-        "U3 every send, a re-send included, is gate-checked afresh before it is handed to the keeper (\u00a72.10-H.19 U3)": "(?s)let\\s+mut\\s+batch\\s+=\\s+batch;\\s+let\\s+\\(sending,\\s+ticket\\)\\s+=\\s+match\\s+self\\.prepare_send\\(\\&mut\\s+batch\\)\\.await\\s+\\{\\s+Ok\\(ready\\)\\s+=>\\s+ready,\\s+Err\\(error\\)\\s+=>\\s+return\\s+Sending::Refused\\(AttemptError::BeforeAppend\\(error\\),\\s+batch\\),\\s+\\};\\s+let\\s+reply\\s+=\\s+self\\.claim_batch\\(\\&batch,\\s+kind\\)\\.await;.*?let\\s+ticket\\s+=\\s+self\\.gate_ticket\\(batch\\)\\.await\\?;\\s+let\\s+Some\\(seat\\)\\s+=\\s+self\\.db_log\\.seat\\(\\)\\s+else\\s+\\{\\s+if\\s+let\\s+Some\\(ticket\\)\\s+=\\s+ticket\\s+\\{\\s+ticket\\.unsent\\(\\);\\s+\\}\\s+return\\s+Err\\(no_writer\\(\\)\\);\\s+\\};\\s+let\\s+sending\\s+=\\s+seat\\.clone\\(\\);.*?let gated = FenceGate::classify\\(batch\\.frames\\.iter\\(\\)\\.map\\(\\|Frame \\{ write, \\.\\. \\}\\| \\{\\s*rtdb_tx::log_entry::HoldFrame\\(self\\.stream\\.stream, &write\\.entry\\.record, &write\\.entry\\.sections, self\\.db_log\\.record_facts\\(\\)\\)\\s*\\}\\)\\)\\?;\\s*match gate\\.check\\(&gated, \\|index, ancestor\\| batch\\.frames\\.get\\(index\\)\\?\\.write\\.family_mask_read\\.newest\\(ancestor\\.into_bytes\\(\\)\\), batch\\.cut\\.through\\)\\.await \\{"
+        "U3 every send, a re-send included, is gate-checked afresh before it is handed to the keeper (\u00a72.10-H.19 U3)": "(?s)let\\s+mut\\s+batch\\s+=\\s+batch;\\s+let\\s+\\(sending,\\s+ticket\\)\\s+=\\s+match\\s+self\\.prepare_send\\(\\&mut\\s+batch\\)\\.await\\s+\\{\\s+Ok\\(ready\\)\\s+=>\\s+ready,\\s+Err\\(error\\)\\s+=>\\s+return\\s+Sending::Refused\\(AttemptError::BeforeAppend\\(error\\),\\s+batch\\),\\s+\\};\\s+let\\s+reply\\s+=\\s+self\\.claim_batch\\(\\&batch,\\s+kind\\)\\.await;.*?let\\s+ticket\\s+=\\s+self\\.gate_ticket\\(batch\\)\\.await\\?;\\s+let\\s+Some\\(seat\\)\\s+=\\s+self\\.db_log\\.seat\\(\\)\\s+else\\s+\\{\\s+if\\s+let\\s+Some\\(ticket\\)\\s+=\\s+ticket\\s+\\{\\s+ticket\\.unsent\\(\\);\\s+\\}\\s+return\\s+Err\\(no_writer\\(\\)\\);\\s+\\};\\s+let\\s+sending\\s+=\\s+seat\\.clone\\(\\);.*?let gated = FenceGate::classify\\(batch\\.frames\\.iter\\(\\)\\.map\\(\\|Frame \\{ write, \\.\\. \\}\\| \\{\\s*rtdb_tx::log_entry::HoldFrame\\(self\\.stream\\.stream, &write\\.entry\\.record, &write\\.entry\\.sections, self\\.db_log\\.record_facts\\(\\)\\)\\s*\\}\\)\\)\\?;\\s*let last = rtdb_storage_encoding::coord::Lsn\\(batch\\.cut\\.through\\.0\\);\\s*match gate\\.check\\(&gated, \\|index, ancestor\\| \\{\\s*batch\\.frames\\.get\\(index\\)\\?\\.write\\.family_mask_read\\.newest\\(ancestor\\.into_bytes\\(\\)\\)\\s*\\}, last\\)\\.await \\{"
       }
     },
     {
@@ -38,7 +38,7 @@
         "rust/crates/writer/src/pipeline/writer/recovery.rs"
       ],
       "require": {
-        "U8 an unknown append's recovery republishes the recovered end on its own, whatever a renewal saw (\u00a72.10-H.19 U8)": "if let Some\\(gate\\) = self\\.database\\.seat\\.phase\\.writer\\(\\)\\.and_then\\(\\|writer\\| writer\\.hold_gate\\.as_ref\\(\\)\\) \\{\\s*gate\\.settle_recovered\\(head\\)\\.await\\?;"
+        "U8 an unknown append's recovery republishes the recovered end on its own, whatever a renewal saw (\u00a72.10-H.19 U8)": "if let Some\\(gate\\) = self\\.database\\.seat\\.phase\\.writer\\(\\)\\.and_then\\(\\|writer\\| writer\\.hold_gate\\.as_ref\\(\\)\\) \\{\\s*gate\\.settle_recovered\\(rtdb_storage_encoding::coord::Lsn\\(head\\.0\\)\\)\\.await\\?;"
       }
     }
   ]

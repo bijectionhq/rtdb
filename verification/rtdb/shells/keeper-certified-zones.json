@@ -13,7 +13,7 @@
         "aws/terraform/rtdb-cell/keepers.tf"
       ],
       "require": {
-        "the pinned cluster receives the same subnets and active and retired anchors": "(?s)logkeeper-cluster\\?ref=[a-f0-9]{40}.*?private_subnet_ids\\s*=\\s*var\\.keepers\\.subnet_ids.*?pki\\s*=\\s*\\{\\s*ca_arn\\s*=\\s*local\\.ca_arn\\s*signing_algorithm\\s*=\\s*local\\.signing_algorithm\\s*ca_certificate\\s*=\\s*local\\.trust\\s*\\}\\s*retired_ca\\s*=\\s*var\\.retired_ca_pem"
+        "the pinned cluster receives the same subnets and active and retired anchors": "(?s)logkeeper-cluster\\?ref=[a-f0-9]{40}.*?private_subnet_ids\\s*=\\s*var\\.keepers\\.subnet_ids.*?ca_pem\\s*=\\s*local\\.trust\\s*retired_ca_pem\\s*=\\s*var\\.retired_ca_pem"
       }
     },
     {

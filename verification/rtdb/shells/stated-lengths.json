@@ -22,7 +22,7 @@
         "rust/crates/tx/src/transact/receipts/body.rs",
         "rust/crates/tx/src/transact/recorded.rs",
         "rust/crates/typed-model/src/procedure.rs", "rust/crates/query/src/procedure.rs",
-        "rust/crates/tx-contract/src/reservation.rs"
+        "rust/crates/tx/src/reservation.rs"
       ],
       "forbid": {
         "memory is made for a stated number only through its door": "(?:vec!\\[0(?:u8)?; *|\\bwith_capacity\\(|\\.resize\\()[^;)\\n]*(?:\\bas usize\\b|usize::try_from)"

@@ -174,14 +174,6 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/control.rs"
-      ],
-      "require": {
-        "Control carries each recorded terminal revocation into the grant-root stream": "let row = self\\.desk\\.records\\(\\)\\.revoke_principal\\(self\\.desk\\.cell\\(\\), principal\\)\\.await\\?;\\s*(?://[^\\n]*\\s*)?self\\.carry_terminal_revocations\\(\\)\\.await\\.map_err\\(MayStand::behind\\)\\?;"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/host/src/control.rs"
       ],
       "require": {

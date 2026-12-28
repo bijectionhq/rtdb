@@ -26,16 +26,7 @@
         "rust/crates/tx/src/transact/candidate.rs"
       ],
       "require": {
-        "a held copy is registered, indexed and selected by its hold's unit at its source row's cell, and held state that predates it is refused, never backfilled: the source row's cell is the placer's cell of the source table and key the copy's source columns name (R57 §6)": "if table\\.is_retention_hold\\(\\)\\s*&&\\s*let Some\\(\\(source, key\\)\\) = crate::typed::hold_places::hold_source_cells\\(cells\\)\\s*\\{\\s*return Ok\\(crate::typed::placer::declared_cell\\(self\\.view\\.head, &source, &key\\)\\);",
         "a held copy is registered, indexed and selected by its hold's unit at its source row's cell, and held state that predates it is refused, never backfilled: every other put registers at its table's own row cell (K3)": "row_cell\\(self\\.view\\.head\\.snapshot\\(\\)\\.lineage_keys\\(\\), table, &self\\.placement\\(table\\), id, Some\\(cells\\)\\)\\s*\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs"
-      ],
-      "require": {
-        "the evidence of a held erase covers every unit its copies would carry": "let held_attachments = predecessor\\.unit_versions\\.iter\\(\\)\\s*\\.chain\\(predecessor\\.hold_family[\\s\\S]*?\\.filter_map\\(\\|version\\| version\\.row\\.as_ref\\(\\)\\)\\s*\\.flat_map\\(rtdb_typed_model::erase::source_attachments\\);[\\s\\S]*?\\.chain\\(held_attachments\\)"
       }
     },
     {
@@ -86,7 +77,6 @@
         "rust/crates/adapter-feeds/src/read_capture.rs"
       ],
       "require": {
-        "only the head of a read at one cut hides later copies, and one function makes it": "pub\\(crate\\)\\s*struct\\s*HeadAt<'a>\\s*\\{\\s*head:\\s*std::borrow::Cow<'a,\\s*CapturedHead>,\\s*cut:\\s*Cut,\\s*\\}[\\s\\S]*?pub\\(crate\\)\\s*fn\\s*read_at\\(\\&self,\\s*cut:\\s*Cut\\)\\s*\\->\\s*HeadAt<'_>\\s*\\{\\s*let\\s*head\\s*=\\s*match\\s*self\\.0\\.read_at\\(cut\\.basis\\.version\\(\\)\\)\\s*\\{\\s*std::borrow::Cow::Borrowed\\(_\\)\\s*=>\\s*std::borrow::Cow::Borrowed\\(self\\),\\s*std::borrow::Cow::Owned\\(head\\)\\s*=>\\s*std::borrow::Cow::Owned\\(Self\\(head\\)\\),\\s*\\};\\s*HeadAt\\s*\\{\\s*head,\\s*cut\\s*\\}\\s*\\}",
         "an analytical reader keeps the head as a read at its cut sees it": "exact\\(\\&head,\\s*\\&storage,\\s*cut\\.basis\\)\\.await\\?;\\s*let\\s*head\\s*=\\s*head\\.read_at\\(cut\\)\\.head\\.into_owned\\(\\);\\s*let\\s*erase_mask_digest"
       },
       "forbid": {

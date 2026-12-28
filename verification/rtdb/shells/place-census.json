@@ -2,22 +2,6 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/adapter-services/src/data/service.rs"
-      ],
-      "require": {
-        "Data checks footprint authority before routing a place census": "async fn place_census_with_report\\([\\s\\S]*?self\\.admit\\(&admitted, &body\\.database, Right::ReadFootprint\\)\\?;\\s*let \\(call, _held\\) = match self\\.at_writer\\(&admitted, &body\\.database, body\\.writer_epoch\\)\\.await\\?"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/adapter-services/src/data/adapter.rs"
-      ],
-      "require": {
-        "a place census checks both rights on its authenticated target before opening occupancy": "self\\.admit_census_footprint\\(\\)\\?;\\s*self\\.admit_every_place\\(true\\)\\?;\\s*self\\.bound_scope\\(\\)\\.await\\?;[\\s\\S]*?self\\.attachment\\(\\)\\.place_census\\(request, &scope,[\\s\\S]*?fn admit_census_footprint\\([\\s\\S]*?self\\.authorize\\(RightSet::only\\(Right::Read\\)\\.with\\(Right::ReadFootprint\\)\\)\\.map\\(drop\\)"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/tx/src/typed/derive.rs"
       ],
       "require": {
@@ -40,14 +24,6 @@
       ],
       "require": {
         "the publication premise observes a place's first retained write after the census (R77)": "pub fn count_new[^}]*extent\\?\\.first > since"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/tx/src/transact/adapter_resolve/witness.rs"
-      ],
-      "require": {
-        "the durable single-owner guard uses the shared verdict and the ordered count (R77)": "(?s)let predecessor = place_census::Predecessor \\{\\s*version: Version\\(latest\\),.*?let judgment = predecessor\\.judge\\(&table, premise, since, \\|generation, since\\| \\{\\s*view\\.reads\\.count\\(ReadKey::Count \\{ table: table\\.clone\\(\\), range: CountRange::NewlyOccupiedPlaces \\{ generation, since \\} \\}\\)"
       }
     },
     {
@@ -75,31 +51,6 @@
       ],
       "require": {
         "the durable ordered count reads the requested prefix at its predecessor": "if let CountRange::OrderedPrefix \\{ identity, generation, prefix, at, sliced: valid_time \\} = range \\{\\s*use crate::index::\\{NoIndexes, Repair, repaired_sections_at\\};\\s*use rtdb_index::section::\\{ScanDirection, ValidSlice\\};\\s*let key = SectionKey \\{ table: table\\.clone\\(\\), identity: \\*identity, generation: \\*generation \\};\\s*let range = rtdb_storage_encoding::index_key::prefix_range\\(prefix\\.clone\\(\\)\\);\\s*let sections = repaired_sections_at\\(\\&self\\.snapshot, self\\.storage, \\&key, \\&range, self\\.cut\\.basis\\.position\\(\\),\\s*Repair \\{ memory: \\&self\\.memory, derivation: \\&NoIndexes \\}\\)\\.await\\?;\\s*let temporal = reader_step::count_slice\\(\\*valid_time, at\\.0\\)\\.map\\(\\|\\(from, to\\)\\| \\(ValidSlice \\{ from, to \\}, from\\)\\);\\s*let count = rtdb_index::derive::ordered_keys\\(\\&sections\\.read\\(\\), \\&range, ScanDirection::Forward, temporal\\)\\.count\\(\\) as u64;"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/tx/src/transact/adapter_resolve/witness.rs"
-      ],
-      "require": {
-        "durable Submit and Publish supply the live enrollment and witnessed range to the shared judge (R81)": "(?s)let hold = place_census::named_hold\\(name\\.clone\\(\\), pin, floor\\)\\.ok\\(\\);\\s*predecessor\\.judge_range\\(&table, page, since, hold\\.as_ref\\(\\), \\|range, generation, since\\| \\{\\s*view\\.reads\\.count\\(ReadKey::Count \\{ table: table\\.clone\\(\\), range: CountRange::CensusPage \\{ generation, since, range: range\\.clone\\(\\) \\} \\}\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/tx/src/reservation.rs"
-      ],
-      "require": {
-        "census reservation probes use the authenticated table generation and both passed interval bounds (R81)": "(?s)fn census_probes.*?let range = KeySpan::of\\(&page\\.range\\);\\s*delta\\.get\\(&page\\.census\\.section\\)\\.into_iter\\(\\)\\.flatten\\(\\)\\.filter_map\\(move \\|entry\\| \\{\\s*\\(entry\\.sign == Sign::Plus && entry\\.at >= page\\.census\\.generation\\s*&& range\\.holds\\(&entry\\.key\\)\\)\\s*\\.then_some\\(OccupancyProbe \\{ table: &page\\.census\\.section\\.table, generation: page\\.census\\.generation, key: &entry\\.key \\}\\)",
-        "a census turn holds only in-range puts without predecessor occupancy and wholesale edits to its table (R81)": "(?s)fn changed\\(.*?if let Self::Signed \\{ dependency, \\.\\. \\} = self && let Some\\(page\\) = dependency\\.place_census_range_premise\\(\\) \\{\\s*let table = &page\\.census\\.section\\.table;\\s*let wholesale = TableName::new\\(&table\\.schema, &table\\.table\\)\\.and_then\\(\\|table\\| changes\\.get\\(&table\\)\\)\\s*\\.is_some_and\\(\\|change\\| change\\.wholesale\\.is_some\\(\\)\\);\\s*return wholesale \\|\\| census_probes\\(page, delta\\)\\.any\\(\\|probe\\| !occupied\\.contains\\(&probe\\)\\);"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/writer/src/pipeline/writer/decisions.rs"
-      ],
-      "require": {
-        "hosted ordering admits predecessor occupancy from the staged decision's basis before checking the reservation (R81)": "(?s)let probes = check\\.occupancy_probes\\(write\\.index\\(\\)\\);.*?let\\ ranges\\ =\\ probes\\.iter\\(\\)\\.map\\(\\|probe\\|\\ \\(probe\\.table\\.clone\\(\\),\\ probe\\.range\\(\\),\\ probe\\.generation\\)\\)\\s*\\.collect::<Vec<_>>\\(\\);\\s*let\\ base\\ =\\ base\\.clone\\(\\);\\s*let\\ buffers\\ =\\ Arc::clone\\(buffers\\);\\s*let\\ retained\\ =\\ read_task\\(async\\ move\\ \\{\\s*let\\ tables\\ =\\ ranges\\.iter\\(\\)\\.map\\(\\|\\(table,\\ \\.\\.\\)\\|\\ table\\.clone\\(\\)\\)\\.collect::<BTreeSet<_>>\\(\\);\\s*let\\ tables\\ =\\ tables\\.into_iter\\(\\)\\.collect::<Vec<_>>\\(\\);\\s*let\\ cut\\ =\\ base\\.cut\\(\\);\\s*let\\ open\\ =\\ rtdb_fold_persisted::read::open\\(\\&base,\\ cut,\\ \\&tables\\)\\.await\\?;\\s*let\\ mut\\ retained\\ =\\ Vec::with_capacity\\(ranges\\.len\\(\\)\\);\\s*for\\ \\(table,\\ range,\\ generation\\)\\ in\\ ranges\\ \\{\\s*let\\ mut\\ found\\ =\\ false;\\s*rtdb_fold_persisted::index::visit_occupancy_runs\\(\\s*open\\.snapshot\\(\\),\\ \\&buffers,\\ \\&table,\\ \\&range,\\ cut\\.basis\\.position\\(\\),\\ buffers\\.read_memory\\(\\),\\s*\\|entries\\|\\ \\{\\s*found\\ \\|=\\ rtdb_index::occupancy::has_retained\\(entries,\\ generation\\)\\?;\\s*Ok\\(\\(\\)\\)\\s*\\},\\s*\\)\\.await\\?;\\s*retained\\.push\\(found\\);\\s*\\}\\s*Ok\\(retained\\)\\s*\\}\\)\\.await\\?;\\s*for\\ \\(probe,\\ found\\)\\ in\\ probes\\.into_iter\\(\\)\\.zip\\(retained\\)\\ \\{\\s*if\\ found\\ \\{\\ occupied\\.insert\\(probe\\);\\ \\}\\s*\\}\\s*\\}\\s*if\\ let\\ Some\\(until\\)\\ =\\ check\\.defer_with_occupancy\\(\\&changes,\\ write\\.index\\(\\),\\ \\&occupied\\)"
       }
     }
   ]

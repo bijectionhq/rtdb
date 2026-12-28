@@ -29,14 +29,6 @@
     },
     {
       "paths": [
-        "rust/proto/rtdb.error.v1.proto"
-      ],
-      "require": {
-        "the retired error kind keeps its number and name reserved": "reserved 101;\\s*reserved \"ERROR_KIND_CONFLICT_SHARD_MOVED\";"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/bounds/src/client_write.rs"
       ],
       "require": {

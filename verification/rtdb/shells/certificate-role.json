@@ -15,10 +15,10 @@
         "rust/crates/identity/src/urn.rs"
       ],
       "require": {
-        "a certificate's role is the one that its names state": "let access = role\\.map\\(role_access\\)\\.transpose\\(\\)\\?;[\\s\\S]*?certificate_role\\(&scope, named, access, domain\\.is_some\\(\\), zone\\.is_some\\(\\)\\)\\?;[\\s\\S]*?let role = pool_role::stated\\(scope\\.pool\\.kind\\(\\), named, access\\)\\s*\\.ok_or_else\\(",
-        "an issued certificate states the access of its role": "pool_role::access\\(subject\\.role\\)\\.map\\(\\|access\\| San::Role\\(role_san\\(access\\)\\)\\),",
-        "the Logkeeper role preserves issued access": "fn role_san\\(access: Access\\) -> RoleSan \\{\\s*match access \\{\\s*Access::Writer => RoleSan::Writer,\\s*Access::Reader => RoleSan::Reader,\\s*\\}\\s*\\}",
-        "the decoded access preserves the Logkeeper role": "fn role_access\\(role: RoleSan\\) -> Result<Access> \\{\\s*match role \\{\\s*RoleSan::Writer => Ok\\(Access::Writer\\),\\s*RoleSan::Reader => Ok\\(Access::Reader\\),\\s*RoleSan::Keeper => Err\\(invalid\\(\"The RTDB cell CA does not admit keeper certificates\"\\)\\),\\s*\\}\\s*\\}"
+        "a certificate's role is the one that its names state": "fn access_named\\(role: &str\\) -> Result<Access> \\{\\s*match role \\{\\s*\"reader\" => Ok\\(Access::Reader\\),\\s*\"writer\" => Ok\\(Access::Writer\\),\\s*\"keeper\" => Err\\([^\\n]*\\n\\s*_ => Err\\([^\\n]*\\n\\s*\\}\\s*\\}[\\s\\S]*?let access = role\\.map\\(access_named\\)\\.transpose\\(\\)\\?;[\\s\\S]*?certificate_role\\(&scope, named, access, domain\\.is_some\\(\\), false\\)\\?;[\\s\\S]*?let role = pool_role::stated\\(scope\\.pool\\.kind\\(\\), named, access\\)\\s*\\.ok_or_else\\(",
+        "an issued certificate states the access of its role": "if let Some\\(access\\) = pool_role::access\\(subject\\.role\\) \\{\\s+let name = match access \\{ Access::Reader => \"reader\", Access::Writer => \"writer\" \\};\\s+names\\.push\\(format!\\(\"\\{SAN_PREFIX\\}role:\\{name\\}\"\\)\\);",
+        "the Logkeeper role preserves issued access": "let name = match access \\{ Access::Reader => \"reader\", Access::Writer => \"writer\" \\};",
+        "the decoded access preserves the Logkeeper role": "fn access_named\\(role: &str\\) -> Result<Access> \\{\\s*match role \\{\\s*\"reader\" => Ok\\(Access::Reader\\),\\s*\"writer\" => Ok\\(Access::Writer\\),\\s*\"keeper\" => Err\\(invalid\\(\"The RTDB cell CA does not admit keeper certificates\"\\)\\),"
       }
     },
     {

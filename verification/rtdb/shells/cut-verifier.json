@@ -50,7 +50,7 @@
         "rust/crates/adapter-services/src/verbs.rs"
       ],
       "require": {
-        "Head, restore-chain, fork, attach and restore replies check aligned evidence": "directory::head_evidence\\(&request, answer\\.reply\\(\\), backend\\.frame_facts\\(\\)\\)[\\s\\S]*?directory::restore_chain_reply\\(decoded, page, backend\\.frame_facts\\(\\)\\)[\\s\\S]*?lifecycle::forked\\(&forked, child, parent, cut, filtered\\)[\\s\\S]*?lifecycle::attached\\(attached, child\\.as_bytes\\(\\)\\)[\\s\\S]*?lifecycle::restore_done\\([^;]*backend\\.frame_facts\\(\\)\\)"
+        "Head, restore-chain, restore, suspension and resumption replies check aligned evidence": "directory::head_evidence\\(&request, answer\\.reply\\(\\), backend\\.frame_facts\\(\\)\\)[\\s\\S]*?directory::restore_chain_reply\\(decoded, page, backend\\.frame_facts\\(\\)\\)[\\s\\S]*?lifecycle::restore_done\\([^;]*backend\\.frame_facts\\(\\)\\)"
       }
     },
     {

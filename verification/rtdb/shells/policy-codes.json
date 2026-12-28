@@ -38,7 +38,7 @@
         "rust/crates/value/src/error.rs"
       ],
       "require": {
-        "the encoder carries each refusal leaf as its own error kind": "NO_STABLE_ACTOR: Detail = Detail\\(188\\);\\s*#\\[cfg_attr\\(verus_keep_ghost, verus_spec\\)\\]\\s*pub const CONFIGURATION_DRIFT: Detail = Detail\\(189\\);",
+        "the encoder carries each refusal leaf as its own error kind": "NO_STABLE_ACTOR: Detail = Detail\\(188\\);\\s*#\\[cfg_attr\\(verus_keep_ghost, verus_spec\\(ensures CONFIGURATION_DRIFT == Detail::of_wire\\(189\\)\\)\\)\\]\\s*pub const CONFIGURATION_DRIFT: Detail = Detail\\(189\\);",
         "the encoder carries the declared detail number alongside its kind": "detail: anomaly\\.code\\.detail\\.map\\(public::Detail::number\\),\\s*kind: anomaly\\.kind,",
         "the decoder restores a declared detail only when its kind agrees": "let code = public::detail\\(number\\)\\.ok_or\\(\"Unknown refusal detail\"\\)\\?\\.code\\(\\);\\s*if !same_kind\\(&code\\.kind, &carried\\.kind\\) \\{ return Err\\(\"Refusal detail disagrees with its kind\"\\); \\}\\s*code\\s*\\}"
       }
@@ -83,7 +83,7 @@
         "aws/terraform/rtdb-cell/main.tf"
       ],
       "require": {
-        "the launcher appends the node's authn after any engine settings": "if \\[ -n \\\"\\$\\$\\{RTDB_ENGINE:-\\}\\\" \\]; then\\s*printf '%s\\\\n' \\\"\\$RTDB_ENGINE\\\" \\| sed 's/\\^/      /'\\s*fi\\s*if \\[ -n \\\"\\$\\$\\{RTDB_AUTHN:-\\}\\\" \\]; then\\s*printf '%s\\\\n' \\\"\\$RTDB_AUTHN\\\" \\| sed 's/\\^/      /'"
+        "the launcher appends the node's authn after any engine settings": "if \\[ -n \\\"\\$\\$\\{RTDB_DOMAIN_STORAGE:-\\}\\\" \\]; then\\s*printf '%s\\\\n' \\\"\\$RTDB_DOMAIN_STORAGE\" \\| sed 's/\\^/      /'\\s*fi\\s*if \\[ -n \\\"\\$\\$\\{RTDB_AUTHN:-\\}\\\" \\]; then\\s*printf '%s\\\\n' \\\"\\$RTDB_AUTHN\\\" \\| sed 's/\\^/      /'"
       }
     }
   ]

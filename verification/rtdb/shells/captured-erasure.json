@@ -181,7 +181,7 @@
         "rust/crates/query-scan/src/visibility.rs"
       ],
       "require": {
-        "SQL preserves redaction coverage under a restricted row scope": "fn project_operation\\(&self, op: EventOp\\) -> EventOp \\{\\s*project_read_op\\(op, self\\.visibility\\.row_access\\(self\\.column\\.is_some\\(\\)\\)\\)"
+        "SQL preserves redaction coverage under a restricted row scope": "fn project_operation\\(&self, op: EventOp\\) -> EventOp \\{\\s*project_read_op\\(op, self\\.visibility\\.row_access\\(\\)\\)"
       }
     },
     {
@@ -255,7 +255,7 @@
         "rust/crates/adapter-feeds/src/read_files.rs"
       ],
       "require": {
-        "point histories project under the declaration at the admitted cut": "reads\\.project_point_redactions\\(\\|table\\| scope\\.for_table\\(crate::scope_filter::scope_column_at_cut\\(head, table, cut\\.basis\\)\\.is_some\\(\\)\\)\\);"
+        "point histories project under the admitted access": "reads\\.project_point_redactions\\(\\|table\\| scope\\.access\\(\\)\\);"
       }
     },
     {
@@ -280,8 +280,8 @@
         "rust/crates/adapter-feeds/src/feeds/adapter_read.rs"
       ],
       "require": {
-        "typed row versions resolve the ordered projection under their admitted access": "fn typed_put<'a>\\([^{}]*\\{\\s*move \\|event\\| \\{\\s*if !access\\.admits\\(visibility\\.and_then\\(\\|held\\| cells::event_scope_label\\(event, &held\\.column\\)\\)\\)\\s*\\{\\s*return Ok\\(None\\);\\s*\\}",
-        "columnar row versions resolve the ordered projection under their admitted access": "fn columnar_put<'a>\\([^{}]*\\{\\s*move \\|event\\| \\{\\s*if !access\\.admits\\(visibility\\.and_then\\(\\|held\\| cells::event_scope_label\\(event, &held\\.column\\)\\)\\)\\s*\\{\\s*return Ok\\(None\\);\\s*\\}"
+        "typed row versions resolve the ordered projection under their admitted access": "fn typed_put<'a>\\([^{}]*\\{\\s*move \\|event\\| \\{\\s*if !access\\.is_allowed\\(\\)\\s*\\{\\s*return Ok\\(None\\);\\s*\\}",
+        "columnar row versions resolve the ordered projection under their admitted access": "fn columnar_put<'a>\\([^{}]*\\{\\s*move \\|event\\| \\{\\s*if !access\\.is_allowed\\(\\)\\s*\\{\\s*return Ok\\(None\\);\\s*\\}"
       }
     },
     {
@@ -289,15 +289,7 @@
         "rust/crates/adapter-feeds/src/feeds/adapter_changes.rs"
       ],
       "require": {
-        "typed feed projects both the receipt and predecessor under the receipt visibility": "let disclose_redaction = redaction_disclosed\\(scope\\.for_table\\(scope_column_at_change\\(head, table, event\\.system_from, Some\\(at\\)\\)\\.is_some\\(\\)\\)\\);[\\s\\S]*?let\\s*version\\s*=\\s*RowVersion\\s*\\{\\s*stored:\\s*stored\\(\\&event\\.operation\\),\\s*hidden,\\s*alone:\\s*change_policy::inspect_tombstone\\(hidden, erased_from\\.covers\\(event\\)\\)\\s*\\&\\&\\s*erasures\\.slot\\(event\\)\\s*==\\s*Some\\(Slot::Tombstone\\),[^{}]*commit:\\s*RowCommit\\s*\\{\\s*at,\\s*newest_erase:\\s*erases\\.newest,\\s*discloses:\\s*disclose_redaction\\s*\\},\\s*\\};[\\s\\S]*?if version\\.asks_ended\\(\\) \\{\\s*change_before_images\\(prior\\.map\\(\\|previous\\| \\{\\s*let image = prior_image\\(previous, version, erasures, erased_from, \\&reads_prior\\);[\\s\\S]*?fn prior_image[\\s\\S]*?let\\s*masked\\s*=\\s*\\|previous:\\s*\\&StoredEvent\\|\\s*version\\.commit\\.replaced_hidden\\(matches!\\(previous\\.operation,\\s*StoredOperation::Redacted\\)\\)\\s*\\.then_some\\(PriorImage::Masked\\);[\\s\\S]*?StoredOperation::Redacted => masked\\(previous\\),[\\s\\S]*?StoredOperation::Put\\(cells\\)\\s*=>\\s*reads_prior\\(previous\\)\\.then_some\\(PriorImage::Readable\\(cells\\)\\),[\\s\\S]*?let\\s*ended\\s*=\\s*Ended\\s*\\{\\s*readable:\\s*!images\\.readable\\.is_empty\\(\\),\\s*masked:\\s*images\\.masked\\s*\\};\\s*let\\s*telling\\s*=\\s*version\\.telling\\(ended,\\s*visible,\\s*admits_marker,\\s*event\\.valid_time\\s*==\\s*Interval::ALL\\);\\s*if\\s*matches!\\(telling\\.told,\\s*Told::ErasedRemoval\\)\\s*\\{\\s*change\\s*=\\s*AdapterChange::ErasedRemoval;\\s*\\}\\s*if\\s*telling\\.shows_ended\\s*\\{\\s*for\\s*\\(valid,\\s*cells\\)\\s*in\\s*images\\.readable\\s*\\{(?:(?!visible)[^}])*before\\.push\\([^}]*\\}\\s*\\}[\\s\\S]*?project_read_op\\(EventOp::Redacted, access\\) == EventOp::Redacted"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/adapter-feeds/src/scope_filter.rs"
-      ],
-      "require": {
-        "scoped SQL feeds project the written image and keep denied predecessor coverage": "for event in &mut visible_before \\{\\s*has_readable_predecessor = image_step::project_predecessor\\(\\s*has_readable_predecessor, visible\\(event\\), &mut event\\.operation, StoredOperation::DELETE,\\s*\\);\\s*\\}[\\s\\S]*?project_event_at_cut\\(head, &write\\.table, batch\\.cut\\.basis, &mut written, &scope\\);"
+        "typed feed projects both the receipt and predecessor under the receipt visibility": "let disclose_redaction = redaction_disclosed\\(scope\\.access\\(\\)\\);[\\s\\S]*?let\\s*version\\s*=\\s*RowVersion\\s*\\{\\s*stored:\\s*stored\\(\\&event\\.operation\\),\\s*hidden,\\s*alone:\\s*change_policy::inspect_tombstone\\(hidden, erased_from\\.covers\\(event\\)\\)\\s*\\&\\&\\s*erasures\\.slot\\(event\\)\\s*==\\s*Some\\(Slot::Tombstone\\),[^{}]*commit:\\s*RowCommit\\s*\\{\\s*at,\\s*newest_erase:\\s*erases\\.newest,\\s*discloses:\\s*disclose_redaction\\s*\\},\\s*\\};[\\s\\S]*?if version\\.asks_ended\\(\\) \\{\\s*change_before_images\\(prior\\.map\\(\\|previous\\| \\{\\s*let image = prior_image\\(previous, version, erasures, erased_from, \\&reads_prior\\);[\\s\\S]*?fn prior_image[\\s\\S]*?let\\s*masked\\s*=\\s*\\|previous:\\s*\\&StoredEvent\\|\\s*version\\.commit\\.replaced_hidden\\(matches!\\(previous\\.operation,\\s*StoredOperation::Redacted\\)\\)\\s*\\.then_some\\(PriorImage::Masked\\);[\\s\\S]*?StoredOperation::Redacted => masked\\(previous\\),[\\s\\S]*?StoredOperation::Put\\(cells\\)\\s*=>\\s*reads_prior\\(previous\\)\\.then_some\\(PriorImage::Readable\\(cells\\)\\),[\\s\\S]*?let\\s*ended\\s*=\\s*Ended\\s*\\{\\s*readable:\\s*!images\\.readable\\.is_empty\\(\\),\\s*masked:\\s*images\\.masked\\s*\\};\\s*let\\s*telling\\s*=\\s*version\\.telling\\(ended,\\s*visible,\\s*admits_marker,\\s*event\\.valid_time\\s*==\\s*Interval::ALL\\);\\s*if\\s*matches!\\(telling\\.told,\\s*Told::ErasedRemoval\\)\\s*\\{\\s*change\\s*=\\s*AdapterChange::ErasedRemoval;\\s*\\}\\s*if\\s*telling\\.shows_ended\\s*\\{\\s*for\\s*\\(valid,\\s*cells\\)\\s*in\\s*images\\.readable\\s*\\{(?:(?!visible)[^}])*before\\.push\\([^}]*\\}\\s*\\}[\\s\\S]*?project_read_op\\(EventOp::Redacted, access\\) == EventOp::Redacted"
       }
     },
     {
@@ -430,7 +422,7 @@
       ],
       "require": {
         "the relay rounds both parts of the measured duration": "fn micros_up\\(counted: Duration\\) -> u64 \\{\\s*step::counted_us\\(counted\\.as_secs\\(\\), counted\\.subsec_nanos\\(\\)\\)\\s*\\}",
-        "the hop reserves a millisecond before rate conversion": "fn available_us\\(true_us: u64\\) -> Option<u64> \\{\\s*bijection_effects::counted_within_us\\(step::after_handoff\\(true_us\\)\\?, HOST_SLOWEST_RATE_PPM\\)\\s*\\}",
+        "the hop reserves a millisecond before rate conversion": "fn available_us\\(true_us: u64\\) -> Option<u64> \\{\\s+let remaining = u128::from\\(step::after_handoff\\(true_us\\)\\?\\);\\s+let factor = 1_000_000 - u128::from\\(HOST_SLOWEST_RATE_PPM\\);\\s+u64::try_from\\(remaining \\* factor / 1_000_000\\)\\.ok\\(\\)\\s+\\}",
         "the public count preserves the converted duration including zero": "pub fn counted_within\\(true_us: u64\\) -> Option<Duration> \\{\\s*available_us\\(true_us\\)\\.map\\(Duration::from_micros\\)\\s*\\}",
         "the relay release counts only a positive joint margin": "pub fn release_allowance\\(witness: &RelayWitness, counted: Duration, fence_us: i64\\) -> Option<Duration> \\{\\s*let joint = witness\\.release_margin_us\\(elapsed_bound_us\\(counted\\)\\?, fence_us\\)\\?;\\s*step::positive\\(available_us\\(joint\\)\\?\\)\\.map\\(Duration::from_micros\\)\\s*\\}",
         "a relay hop judges the carried keeper witness and counts only the time left within it at the slowest clock rate": "pub fn hop_allowance\\(witness: &RelayWitness, counted: Duration\\) -> Option<Duration> \\{\\s*let remaining = witness\\.left_us\\(elapsed_bound_us\\(counted\\)\\?\\)\\?;\\s*step::positive\\(available_us\\(remaining\\)\\?\\)\\.map\\(Duration::from_micros\\)\\s*\\}",
@@ -507,10 +499,10 @@
     },
     {
       "paths": [
-        "rust/crates/erasure/src/passes/erasure.rs"
+        "rust/crates/fold-persisted/src/catalog/successors.rs"
       ],
       "require": {
-        "the successor walk names the erase of each patch it follows": "(?s)async\\s+fn\\s+follow_with\\(&self,\\s+file:\\s+&Arc<publication::File>,\\s+read:\\s+ChainRead\\)\\s+->\\s+Result<Option<FollowedFile>>\\s+\\{(?>.*?while\\s+let\\s+Some\\(\\(key,\\s+seal,\\s+_\\)\\)\\s+=\\s+metadata\\.as_ref\\(\\)\\s+\\{\\s*let\\s+Some\\(successor\\)\\s+=\\s+self\\.successor\\(key,\\s+\\*seal,\\s+0,\\s+read\\)\\.await\\?\\s+else\\s+\\{\\s+break\\s+\\};\\s*links\\s+\\+=\\s+1;\\s*if\\s+erasure_step::successor_chain_exceeded\\(links,\\s+SUCCESSOR_CHAIN\\)\\s+\\{\\s*return\\s+Err\\(Self::chain_too_long\\(file\\)\\);\\s*\\}\\s*patched_by\\.insert\\(patching_erase\\(&successor\\.patch\\)\\?\\);\\s*let\\s+patch\\s+=\\s+read_metadata_patch\\(self\\.store\\.as_ref\\(\\),\\s+&successor\\)\\.await\\?;\\s*patch_overlay\\s+=\\s+erasure_step::overlay_after\\(patch_overlay,\\s+patch\\.overlay,\\s+patch\\.file\\.data\\.is_some\\(\\)\\);)(?>.*?self\\.follow_data\\(file,\\s+read,\\s+&mut\\s+followed,\\s+patch_overlay,\\s+&mut\\s+patched_by\\)\\.await\\?;\\s*Ok\\(followed\\.map\\(\\|file\\|\\s+FollowedFile\\s+\\{\\s+file:\\s+Arc::new\\(file\\),\\s+patched_by\\s+\\}\\)\\))(?>.*?async\\s+fn\\s+follow_data\\()(?>.*?if\\s+erasure_step::attach_overlay\\(overlay\\.len\\(\\)\\)\\s+\\{\\s*for\\s+page\\s+in\\s+overlay\\.values\\(\\)\\s+\\{\\s+patched_by\\.insert\\(patching_erase\\(page\\.patch\\.as_str\\(\\)\\)\\?\\);\\s+\\})"
+        "the successor walk names the erase of each patch it follows": "(?s)async\\s+fn\\s+follow_with\\(&self,\\s+file:\\s+&Arc<publication::File>,\\s+read:\\s+ChainRead\\)\\s+->\\s+Result<Option<FollowedFile>>\\s+\\{(?>.*?while\\s+let\\s+Some\\(\\(key,\\s+seal,\\s+_\\)\\)\\s+=\\s+metadata\\.as_ref\\(\\)\\s+\\{\\s*let\\s+Some\\(successor\\)\\s+=\\s+self\\.successor\\(key,\\s+\\*seal,\\s+0,\\s+read\\)\\.await\\?\\s+else\\s+\\{\\s+break\\s+\\};\\s*links\\s+\\+=\\s+1;\\s*if\\s+step::successor_chain_exceeded\\(links,\\s+SUCCESSOR_CHAIN\\)\\s+\\{\\s*return\\s+Err\\(Self::chain_too_long\\(file\\)\\);\\s*\\}\\s*patched_by\\.insert\\(patching_erase\\(&successor\\.patch\\)\\?\\);\\s*let\\s+patch\\s+=\\s+read_metadata_patch\\(self\\.store\\.as_ref\\(\\),\\s+&successor\\)\\.await\\?;\\s*patch_overlay\\s+=\\s+step::overlay_after\\(patch_overlay,\\s+patch\\.overlay,\\s+patch\\.file\\.data\\.is_some\\(\\)\\);)(?>.*?self\\.follow_data\\(file,\\s+read,\\s+&mut\\s+followed,\\s+patch_overlay,\\s+&mut\\s+patched_by\\)\\.await\\?;\\s*Ok\\(followed\\.map\\(\\|file\\|\\s+FollowedFile\\s+\\{\\s+file:\\s+Arc::new\\(file\\),\\s+patched_by\\s+\\}\\)\\))(?>.*?async\\s+fn\\s+follow_data\\()(?>.*?if\\s+step::attach_overlay\\(overlay\\.len\\(\\)\\)\\s+\\{\\s*for\\s+page\\s+in\\s+overlay\\.values\\(\\)\\s+\\{\\s+patched_by\\.insert\\(patching_erase\\(page\\.patch\\.as_str\\(\\)\\)\\?\\);\\s+\\})"
       }
     },
     {

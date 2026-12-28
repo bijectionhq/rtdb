@@ -54,14 +54,6 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/pipeline/fork.rs"
-      ],
-      "require": {
-        "a filtered fork materializes the version selected by its parent fold": "let \\(head, resolved\\) = open_fork\\(child, registered, fork\\.as_of\\(\\), origin\\.exact\\(\\), fork\\.valid_time\\(\\), fork\\.birth_time, &self\\.database\\.catalogs\\)\\.await\\?;\\s+check_filtered_cut\\(fork\\.parent, head\\.meta\\.inherited_birth_version\\(\\), resolved\\)\\?;\\s+if cut != resolved \\{\\s+return Err\\(Anomaly::from_code\\(rtdb_fold_persisted::errors::FORK_POSITION,[\\s\\S]*?self\\.filtered_root\\(child, fork, &origin\\.parent, parent_root, head, filter, resolved, staging\\)\\.await[\\s\\S]*?fn check_filtered_cut\\(parent: Uuid, selected: Option<Version>, cut: Cut\\) -> Result<\\(\\)> \\{\\s+if cut\\.basis\\.database_id\\(\\) != \\*parent\\.as_bytes\\(\\) \\|\\| selected != Some\\(cut\\.basis\\.version\\(\\)\\)"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/tx/src/replay.rs"
       ],
       "require": {
@@ -160,7 +152,7 @@
         "rust/crates/writer/src/pipeline/fork.rs"
       ],
       "require": {
-        "the writer's exact child basis crosses the root opener as a version": "owner:\\s*EdgeOwner,\\s*pub\\s+point:\\s*PinnedRoot,\\s*pub\\s+parent:\\s*Checkpoint,\\s*exact:\\s*Option<ExactFork>,[\\s\\S]*?struct ExactFork \\{\\s*version: Version,\\s*time: Timestamp,\\s*valid_time: Option<Timestamp>,\\s*\\}[\\s\\S]*?self\\.exact\\.map\\(\\|cut\\| \\(cut\\.version, cut\\.time\\)\\)[\\s\\S]*?open_fork\\(child, registered, fork\\.as_of\\(\\), origin\\.exact\\(\\), fork\\.valid_time\\(\\), fork\\.birth_time, &self\\.database\\.catalogs\\)\\.await\\?;"
+        "the writer's exact child basis crosses the root opener as a version": "owner:\\s*EdgeOwner,\\s*pub\\s+point:\\s*PinnedRoot,\\s*pub\\s+parent:\\s*Checkpoint,\\s*exact:\\s*Option<ExactFork>,[\\s\\S]*?struct ExactFork \\{\\s*version: Version,\\s*time: Timestamp,\\s*valid_time: Option<Timestamp>,\\s*\\}[\\s\\S]*?self\\.exact\\.map\\(\\|cut\\| \\(cut\\.version, cut\\.time\\)\\)[\\s\\S]*?\\) -> Result<ForkSelection> \\{\\s*let \\(request, asserted_time\\) = basis_request\\(from\\);\\s*let database = registered\\.database\\(\\);\\s*let \\(head, publication, opened\\) = rtdb_fold_persisted::catalog::roots::open_fork_basis\\(\\s*registered, request, ceiling, &self\\.database\\.catalogs,\\s*\\)\\.await\\?;[\\s\\S]*?let exact = \\(!matches!\\(from, ForkFrom::Head\\) \\|\\| version != publication\\.frontier\\)\\.then_some\\(\\(version, time\\)\\);[\\s\\S]*?ForkFrom::Exact \\{ position, time \\} => \\(BasisRequest::Exact\\(Version\\(position\\)\\), Some\\(time\\)\\),"
       }
     },
     {
@@ -168,7 +160,7 @@
         "rust/crates/tx/src/replay.rs"
       ],
       "require": {
-        "replay takes the pin's physical position from the signed fork catalog": "self\\.forked\\s*=\\s*Some\\(\\(parent,\\s*ForkPin\\s*\\{\\s*root_lsn:\\s*catalog\\.through,\\s*root:\\s*catalog\\.root,\\s*cap:\\s*catalog\\.cap_time\\.map\\(Timestamp\\),\\s*exact:\\s*None\\s*\\}\\)\\);"
+        "replay takes the parent cut only from a signed fork genesis that matches the registered birth edge": "let cut = fork\\.point\\(\\)\\.ok_or_else\\(\\|\\| invalid\\(\"A fork requires a parent cut\"\\)\\)\\?\\.cut\\.basis;[\\s\\S]*?let edge = meta\\.birth_edge\\(\\)\\.ok_or_else\\(\\|\\| invalid\\(\"A fork requires its registered birth edge\"\\)\\)\\?;\\s*if !control_order::fork_edge_matches\\(\\s*control_order::opens_fork\\(self\\.root\\.is_some\\(\\), self\\.head\\.0, lsn\\.0\\),\\s*edge\\.predecessor == rtdb_catalog::page_names::database_id\\(Uuid::from\\(cut\\.database\\)\\),\\s*edge\\.frontier\\.0, frame_version\\.0, meta\\.inherited_birth_version\\(\\)\\.map\\(\\|version\\| version\\.0\\), cut\\.version\\.0,\\s*\\) \\{\\s*return Err\\(invalid\\(\"A fork genesis must match its inherited version and parent\"\\)\\);\\s*\\}[\\s\\S]*?self\\.pending_fork = None;\\s*self\\.forked = Some\\(cut\\);"
       }
     },
     {
@@ -232,7 +224,7 @@
         "rust/crates/cell/src/seal_history.rs"
       ],
       "require": {
-        "a restore's predecessor is the Restored opening the retained restore index resolves, and nothing else is (A9)": "pub async fn predecessor\\(&self, log: &DatabaseLog, version: Version\\) -> Result<SealedRestore, HistoryError> \\{\\s*rtdb_reclaim_ledger::receipt_seals::restore_marker\\(self\\.store\\.as_ref\\(\\), &self\\.domain, &log\\.db, version, log\\.facts\\(\\)\\)\\.await\\?\\s*\\.ok_or\\(HistoryError::Unsealable\\)\\s*\\}"
+        "a restore's predecessor is the Restored opening the retained restore index resolves, and nothing else is (A9)": "async fn predecessor\\(&self, log: &DatabaseLog, version: Version\\) -> Result<SealedRestore, HistoryError<RouteGeneration>> \\{\\s*rtdb_reclaim_ledger::receipt_seals::restore_marker\\(self\\.store\\.as_ref\\(\\), &self\\.domain, &log\\.db, version, log\\.facts\\(\\)\\)\\.await\\?\\s*\\.ok_or\\(HistoryError::Unsealable\\)\\s*\\}"
       }
     },
     {
@@ -249,7 +241,7 @@
         "rust/crates/cell/src/lifecycle/acts/restoration.rs"
       ],
       "require": {
-        "an unchanged restore and its optional kept fork use the recorded frontier version": "(?s)Ask::Keep\\s+=>\\s+self\\.keep_copy\\(\\)\\.await\\?,\\s+Ask::Again\\s+=>\\s+Told::Same\\(self\\.same_frontier\\(\\)\\.await\\?\\),.*?let Judged\\s+\\{\\s+recorded:\\s+RestoreFrontier\\s+\\{\\s+version:\\s+frontier,\\s+\\.\\.\\s+\\},\\s+admitted,\\s+\\.\\.\\s+\\}\\s+=\\s+\\*self\\.judged\\(\\)\\?;\\s+let\\s+\\(name,\\s+kept\\)\\s+=\\s+self\\.order\\.keep_as\\.as_ref\\(\\)\\.ok_or_else\\(astray\\)\\?;\\s+acts\\.fork_kept_by\\(db,\\s+\\*kept,\\s+name,\\s+frontier\\.0,\\s+None,\\s+self\\.order\\.window,\\s+None,\\s+Some\\(admitted\\)\\)\\.await\\s+\\.map_err\\(\\|error\\|\\s+other_copy\\(db,\\s+\\*kept,\\s+frontier,\\s+error\\)\\)\\?;\\s+Ok\\(Told::Done\\).*?let judged\\s+=\\s+self\\.judged\\(\\)\\?;\\s+let\\s+\\(now_version,\\s+now_lsn,\\s+now_standing\\)\\s+=\\s+acts\\.heads\\.read_standing\\(db\\)\\.await\\?;\\s+if\\s+!step::reread_frontier\\(now_version,\\s+judged\\.version,\\s+now_lsn,\\s+judged\\.position\\.0,\\s+now_standing\\s+==\\s+judged\\.standing\\)\\s+\\{\\s+return Ok\\(false\\);\\s+\\}\\s+Ok\\(acts\\.heads\\.restore_frontier\\(db,\\s+rtdb_log::physical::HeadVersion\\(now_version\\)\\)\\.await\\?\\s+==\\s+judged\\.recorded\\).*?Ok\\(Told::Admitted\\s+\\{\\s+frontier:\\s+frontier\\.0,\\s+ends_suspension:\\s+admitted\\.ends_suspension\\(\\)\\s+\\}\\)"
+        "a restore is admitted against the recorded frontier of the head version that it read": "let HeadView \\{ version, position, writer_epoch: head_epoch, standing: current, \\.\\. \\} =\\s*acts\\.heads\\.head_view\\(db\\)\\.await\\?\\.ok_or_else\\(rtdb_log::no_head\\)\\?;[\\s\\S]*?let recorded = acts\\.heads\\.restore_frontier\\(db, logkeeper_contract::HeadVersion\\(version\\)\\)\\.await\\?;\\s*let RestoreFrontier \\{ version: frontier, last_commit, \\.\\. \\} = recorded;[\\s\\S]*?\\}, &current, last_commit, sender\\) \\{[\\s\\S]*?self\\.judged = Some\\(Judged \\{ version, position, standing: current, recorded, admitted, source \\}\\);\\s*Ok\\(Told::Admitted \\{ frontier: frontier\\.0 \\}\\)"
       }
     },
     {

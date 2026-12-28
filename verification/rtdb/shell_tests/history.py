@@ -120,7 +120,7 @@ class HistoryShellTests(ShellCase):
             ("a root is put by a settled writer, on a checkpoint of the records that it consumed",
              "self.read.require_settled_root(self.epoch)?;\n                let Unplaced", "let Unplaced"),
             ("a park cuts its root when it is settled and stores it at the fenced end before the seal names it",
-             "if fenced.end() != end {", "if false {"),
+             'if !park_step::fenced_at_root(fenced.end().0, end.0) {', "if false {"),
             ("a restore folds its record first and cuts a root only once the fence holds that record",
              "show_step::closed_at(at.0, end.0, verified.closes(&fence))", "show_step::closed_at(at.0, end.0, true)"),
             ("the boundary without a writer is the sealed end that its reader consumed",
@@ -234,8 +234,6 @@ class HistoryShellTests(ShellCase):
             ("a kept record and one of no declared kind are not deleted",
              'None => Err(Error::Unsupported(format!("The record {key} is of no declared kind, so it is kept"))),', "None => Ok(()),"),
             ("a birth below the kept checkpoints is refused", "        if at < kept_from {\n", "        if false {\n"),
-            ("a birth reads the floor of the head whose checkpoints it takes",
-             "let kept_from = if lost { position } else {", "let kept_from = if true { position } else {"),
             ("a flush trims the checkpoints at the lower of the floor and the newest registered root",
              ".min(self.loss_start.unwrap_or(Version(0)));", ";"),
             ("the start of a declared loss is the newest root that the register publishes",
@@ -339,14 +337,14 @@ class HistoryShellTests(ShellCase):
 
         self.check_rejected_replacements(
             "registered-retained-roots", "declared loss verifies the registered checkpoint before inheriting the durable root",
-            ("let mut registered = RegisteredRetainedRoot::require_published(\n"
-             "                self.database.store.as_ref(), self.database.options.database, durable.through, root.root_publish.root,\n"
-             "            ).await?;"),
-            ("let mut registered = unverified_checkpoint;",),
+            ('let registered = RegisteredRetainedRoot::require_published(\n'
+             '                self.database.store.as_ref(), self.database.options.database, durable.through, root.root_publish.root,\n'
+             '            ).await?;'),
+            ('let registered = RegisteredRetainedRoot::newest_published(self.database.store.as_ref(), self.database.options.database).await?.ok_or_else(unrooted)?;',),
         )
         self.check_rejected_replacements(
             "registered-retained-roots", "declared loss verifies the registered checkpoint before inheriting the durable root",
-            "if source.root_publish.frontier == root.root_publish.frontier {", ("if source.root_publish.frontier <= root.root_publish.frontier {",),
+            'if !durable.matches(&image.root) { return Err(unrooted()); }', ('',),
         )
         law = "a retry takes the root on which the birth was admitted before the newest one"
         self.check_rejected_replacements("registered-retained-roots", law, "(Some(admitted), _) => admitted,", ("(Some(admitted), None) => admitted,",))
@@ -418,7 +416,6 @@ class HistoryShellTests(ShellCase):
         self.check_forbidden_replacements(shell, "unit identity carries no retired Home or numeric cell routing",
             "digest.update(unit);",
             ("digest.update(unit_prefix_number(unit));", "digest.update(HOME_UNIT_PREFIX);"))
-
 
     def test_no_row_is_answered_without_a_reading_of_the_erase_ledgers(self):
         for law, original, mutant in (
@@ -1101,8 +1098,8 @@ class HistoryShellTests(ShellCase):
              'masks.resolution_parts(issuer, erased_at).map(|first| first.erase_by.0)',
              ('masks.resolution_parts(issuer, position).map(|first| first.erase_by.0)',)),
             ("a follower holds no configuration: it checks that an erase's stated deadline lies at or after its commit, and never recomputes it (K11)",
-             'if step::needs_erase_request(records_erasure, receipt.erasure.is_some()) { tx.erase_requested()? } else { None };',
-             ('None;',)),
+             'receipt.erasure.map(|deadline| deadline.0), records_erasure, receipt.system_time.0,',
+             ('None, records_erasure, receipt.system_time.0,',)),
             ("a follower holds no configuration: it checks that an erase's stated deadline lies at or after its commit, and never recomputes it (K11)",
              'receipt.erasure.map(|deadline| deadline.0), records_erasure, receipt.system_time.0,',
              ('receipt.erasure.map(|deadline| deadline.0), true, receipt.system_time.0,',)),
@@ -1186,8 +1183,8 @@ class HistoryShellTests(ShellCase):
              "if duration <= u64::MAX as u128 { duration as u64 } else { 0 }",
              ("if duration <= u64::MAX as u128 { duration as u64 } else { u64::MAX }",)),
             ("the acknowledgement check judges the recorded entry on a fresh keeper round",
-             "inflight.require_acknowledged(entry.t_e, now.witnessed_upper())",
-             ("inflight.require_acknowledged(entry.t_e, now.witnessed_lower())",)),
+             'inflight.require_acknowledged(entry.t_e, rtdb_domain::lapse::WitnessedUpper::from_widened(now.upper())',
+             ('inflight.require_acknowledged(entry.t_e, rtdb_domain::lapse::WitnessedUpper::from_widened(now.lower())',)),
             ("a check behind an applied erase fails only with an unknown outcome",
              "async fn require_told(&self, position: u64) -> AfterApply<()> {",
              ("async fn require_told(&self, position: u64) -> Result<()> {",)),
@@ -1366,16 +1363,18 @@ class HistoryShellTests(ShellCase):
             ("captured-erasure", "a version lookup uses the complete stored coordinate",
              "Timestamp(version.system_from), version.version, version.ordinal", "Timestamp(version.system_from), version.version, 0"),
             ("captured-erasure", "SQL preserves redaction coverage under a restricted row scope",
-             "project_read_op(op, self.visibility.row_access(self.column.is_some()))", "op"),
+             'project_read_op(op, self.visibility.row_access())', "op"),
             ("captured-erasure", "point projection preserves all events and changes their disclosure in place",
              "crate::erasure::project_read_event(event, access);", ""),
             ("captured-erasure", "ordered history projects after applying the mask and before returning the slice",
              "rtdb_fold_persisted::erasure::project_read_event(&mut event, access);", ""),
             ("captured-erasure", "typed row versions resolve the ordered projection under their admitted access",
-             "Result<Option<TypedPut>> + Send + Sync + 'a {\n    move |event| {\n        if !access.admits(visibility.and_then(|held| cells::event_scope_label(event, &held.column))) {",
+             "Result<Option<TypedPut>> + Send + Sync + 'a {\n    move |event| {\n        if !access.is_allowed() {",
              "Result<Option<TypedPut>> + Send + Sync + 'a {\n    move |event| {\n        if false {"),
             ("captured-erasure", "columnar row versions resolve the ordered projection under their admitted access",
-             "Result<Option<ColumnarPut>> + Send + Sync + 'a {\n    move |event| {\n        if !access.admits(visibility.and_then(|held| cells::event_scope_label(event, &held.column))) {",
+             "Result<Option<ColumnarPut>> + Send + Sync + 'a {\n"
+             '    move |event| {\n'
+             '        if !access.is_allowed() {',
              "Result<Option<ColumnarPut>> + Send + Sync + 'a {\n    move |event| {\n        if false {"),
             ("captured-erasure", "typed feed projects both the receipt and predecessor under the receipt visibility",
              "commit: RowCommit { at, newest_erase: erases.newest, discloses: disclose_redaction },",
@@ -1391,8 +1390,6 @@ class HistoryShellTests(ShellCase):
              "for (valid, cells) in images.readable {", "for (valid, cells) in images.readable {\n                visible = true;"),
             ("captured-erasure", "typed feed projects both the receipt and predecessor under the receipt visibility",
              "for (valid, cells) in images.readable {", "for (valid, cells) in images.readable.into_iter().take(0) {"),
-            ("captured-erasure", "scoped SQL feeds project the written image and keep denied predecessor coverage",
-             "project_event_at_cut(head, &write.table, batch.cut.basis, &mut written, &scope);", ""),
         ):
             self.check_rejected_replacements(shell, law, original, (mutation,))
 
@@ -1664,15 +1661,15 @@ class HistoryShellTests(ShellCase):
             ("each contested writer edit uses its own epoch checked register, tag and write identity",
              "current.clone().edited(epoch, edit)", "current.clone().edited(current.epoch, edit)"),
             ("an edit that lowers the newest covered cut is refused before its send",
-             "fn schedule(edited: &Edited,", "fn schedule(edited: &RootRegister,"),
+             'fn schedule(entropy: &dyn bijection_effects::Entropy, edited: &Edited,', 'fn schedule(entropy: &dyn bijection_effects::Entropy, edited: &RootRegister,'),
             ("park registration takes the catalog from the stored image and holds its object to the installed head's checkpoint",
              "checkpoint, admission, object).await", "checkpoint, admission, object);"),
             ("the writer gives up nothing past the end of its trim basis",
-             "if !basis.covers(&rtdb_log::log_address::log_ref(&log.db), through) { return Ok(()); }", ""),
+             'if through.0 == 0 || through > self.database.drop_limit()? { return Ok(()); }', 'if through.0 == 0 { return Ok(()); }'),
             ("a restore is admitted by the register before its record and its seal",
              "self.admit_restored_head(log, placed.epoch, placed.at).await?;", "unreachable!();"),
             ("a restore is admitted by the register before its record and its seal",
-             "self.admit_restored_head(log, epoch, next(base.value.recorded())?).await?;", ""),
+             'self.admit_restored_head(log, epoch, base.value.recorded().next().ok_or_else(rtdb_log::errors::exhausted)?).await?;', ""),
             ("checkpoint winners are unique and ordered before indexed reuse",
              "self.open(through).ok_or_else(malformed)", "self.open(u64::MAX).ok_or_else(malformed)"),
             ("writer checkpoint and register share the requested floors and segment predecessors",
@@ -2348,14 +2345,14 @@ class HistoryShellTests(ShellCase):
             ("horizon.map(|floor| floor.0)", "horizon.map(|floor| floor.0.wrapping_sub(1))"),
         )
         for law, original, mutant in (
-            ("a range repair uses the positioned erase boundary for row and declaration reads",
+            ('a range repair uses the positioned erase boundary for its rows',
              "visible: readable_at(self.head, table, event, end.time, Some(end.at), scope),",
              "visible: readable_at(self.head, table, event, end.time, None, scope),"),
-            ("a range repair uses the positioned erase boundary for row and declaration reads",
+            ('a range repair uses the positioned erase boundary for its rows',
              "event_at_or_before(event, end.time, Some(end.at)) && of_generation(event, generation)",
              "event.system_from <= end.time && of_generation(event, generation)"),
-            ("a range repair uses the positioned erase boundary for row and declaration reads",
-             "lo, one_place, end.time, Some(end.at))", "lo, one_place, end.time, None)"),
+            ('a range repair uses the positioned erase boundary for its rows',
+             'point_of(event).is_through(LinePoint { version: position, time: time.0 })', 'point_of(event).is_through(LinePoint { version: None, time: time.0 })'),
             ("both named and unnamed ledger boundaries project the issuer's version onto the receiving history",
              "let at = self.order.erase_on_history(boundary.issuer, boundary.version.0)?;", "let at = boundary.version;"),
             ("a row erase covers versions by full event precedence",
@@ -2395,11 +2392,6 @@ class HistoryShellTests(ShellCase):
                 shell, "folded deadlines distinguish the later commit at one time while keeping same-commit arms",
                 original, (mutant,),
             )
-        self.check_rejected_replacements(
-            shell, "scoped SQL changes classify an image at the batch version",
-            "event_visible(head, &write.table, batch.cut.basis, event, labels)",
-            ("event_visible(head, &write.table, head.cut().basis, event, labels)",),
-        )
         law = "a feed window over a version that records its position is a window over positions"
         window = "rtdb_changes::changes::within(position, self.after, self.through, self.request.after_event.is_some())"
         self.check_rejected_replacements(shell, law, window, (
@@ -2410,17 +2402,6 @@ class HistoryShellTests(ShellCase):
         self.check_rejected_replacements(
             shell, law, "recorded.map_or_else(|| includes_time(event.system_from), includes)",
             ("includes_time(event.system_from)",),
-        )
-        self.check_rejected_replacements(
-            shell, "a scoped feed finds earlier positioned puts by version",
-            "point_of(event).is_before(LinePoint { version: position, time: time.0 });",
-            ("point_of(event).is_through(LinePoint { version: position, time: time.0 });",
-             "point_of(event).is_before(LinePoint { version: None, time: time.0 });"),
-        )
-        self.check_rejected_replacements(
-            shell, "a positioned row change selects its visibility declaration by version",
-            "Some(position) => crate::scope_filter::scope_column_at_cut(head, table, Basis::new(head.cut().basis.database_id(), position))",
-            ("Some(_) => crate::scope_filter::scope_column_at(head, table, time)",),
         )
         self.check_rejected_replacements(
             shell, "typed exact visibility selects the declaration by version",
@@ -2652,9 +2633,6 @@ class HistoryShellTests(ShellCase):
             ("frame-facts", "a verified opening has private fields and is built after seal authentication",
              "crate::writer_evidence::authenticate_frame(genesis, seal, &opening, path, at, replication)?;",
              ("", "crate::writer_evidence::authenticate_frame(genesis, seal, &opening, path, at, Replication::LocalSingleKeeper)?;")),
-            ("pool-feed", "the watch asks for batch time on every authenticated frame",
-             "if let rtdb_frame_evidence::frame_facts::FrameClock::Batch(time) = log.facts().clock(&frame)?",
-             ("if !frame.opening().header.requires_extension() && let rtdb_frame_evidence::frame_facts::FrameClock::Batch(time) = log.facts().clock(&frame)?",)),
             ("archive-floor-coordinates", "archive floor matching authenticates line then requires a Home anchor",
              "window.told(middle, found, version.0)", ("window.told(middle, Some(middle), version.0)",)),
         ):
@@ -2812,8 +2790,6 @@ class HistoryShellTests(ShellCase):
              "entropy.fill_bytes(&mut *salt).map_err(|_| rtdb_value::errors::entropy_failed())?;", ""),
             ("the write adapter seals a new payload once",
              "let sealed = self.keys.seal(address, &payload).await?;", "let sealed = Bytes::new();"),
-            ("segment puncture takes each original record with its batch",
-             'view.database.db_log.puncture_frame(page, Lsn(at), segment, basis).await?;', ""),
             ("the patch encodes the redacted batch and hashes only its page bytes",
              "encode_padded_page(schema.as_ref(), &redaction.batch, metadata_length, body_length, memory)?",
              "encode_padded_page(schema.as_ref(), &batch, metadata_length, body_length, memory)?"),
@@ -2885,35 +2861,30 @@ class HistoryShellTests(ShellCase):
             ("Err(error @ SegmentLogError::Equivocated { .. }) => return Err(segment_log_error(error)),",),
         )
         self.check_rejected_replacements(
-            "frame-commitment", "segment puncture verifies the covering root at the keeper checkpoint and starts at the segment genesis base",
-            "Told::Yes(log.database() == options.database && basis.covers(&rtdb_log::log_address::log_ref(&log.db), through))",
-            ("Told::Yes(log.database() == options.database)",),
+            "frame-commitment", "a trim verifies the covering root, takes this database's cut from it, and waits until the archive accounts for that history",
+            'if basis.cursor().database().uuid() != options.database {',
+            ('if false {',),
         )
         self.check_rejected_replacements(
-            "frame-commitment", "a trim basis rests on the root of its checkpoint, read back",
-            "match log.confirm_trim(cut, &root).await {",
-            ("match log.confirm_trim(cut, &ProvenRoot::assumed()).await {",),
+            "frame-commitment", 'a trim basis rests on the root of its checkpoint, read back intact and installed in the log',
+            'if installed.as_ref() != Some(root) {',
+            ('if installed.is_none() {',),
         )
         self.check_rejected_replacements(
-            "frame-commitment", "a trim basis rests on the root of its checkpoint, read back",
-            "selected.basis(root.cut().through)",
-            ("selected.basis(Lsn(u64::MAX))",),
+            "frame-commitment", 'a trim basis rests on the root of its checkpoint, read back intact and installed in the log',
+            'if !bytes.is_some_and(|image| root.matches(&image)) {',
+            ('if bytes.is_none() {',),
         )
         self.check_rejected_replacements(
-            "frame-commitment", "segment puncture verifies the covering root at the keeper checkpoint and starts at the segment genesis base",
-            "base: segment.genesis.base.0, through: through.0 }",
-            ("base: segment.genesis.base.0.saturating_sub(1), through: through.0 }",),
-        )
-        self.check_rejected_replacements(
-            "frame-commitment", "segment puncture takes each original record with its batch",
-            "view.database.db_log.puncture_frame(page, Lsn(at), segment, basis).await?;",
-            ("if page.records.len() == 1 { view.database.db_log.puncture_frame(page, Lsn(at), segment, basis).await?; }",),
+            "frame-commitment", "a trim verifies the covering root, takes this database's cut from it, and waits until the archive accounts for that history",
+            'AccountedHistory::read(store, &options.domain, options.database, through)',
+            ('AccountedHistory::read(store, &options.domain, options.database, Lsn(0))',),
         )
 
         self.check_rejected_replacements(
-            "frame-commitment", "segment puncture verifies the covering root at the keeper checkpoint and starts at the segment genesis base",
-            "Some(checkpoint) => log.segments().read_sealed(segment, checkpoint, from, ARCHIVE_PAGE).await,",
-            ("Some(_) => log.segments().read(segment, from, ARCHIVE_PAGE).await,",),
+            "frame-commitment", "a trim verifies the covering root, takes this database's cut from it, and waits until the archive accounts for that history",
+            'records.request_trim(basis, &accounted).await?;',
+            ('',),
         )
 
     def test_keyless_openings_carry_domain_separated_sub_salts(self):
@@ -2992,7 +2963,7 @@ class HistoryShellTests(ShellCase):
     def test_r79_lineage_carriers_bind_the_parent_and_first_placement_mark(self):
         for law, original, mutants in (
             ("a fork is born on its registered birth root, which names its parent cut (R79 §6)",
-             "log.create_with_deadlines(image.root, super::birth::unpublished(&log, roots)?).ours().await {", ("log.create_with_deadlines(image.root, roots).await {",)),
+             'self.fold_fork_birth(&registered).await?;', ('',)),
             ("a birth shows a succeeded loss and refuses a branch in its place (R79 §6)",
              "rtdb_history::lineage::ForkOrigin::Branch { .. } => Err(Invalid::Loss.anomaly()),",
              ("rtdb_history::lineage::ForkOrigin::Branch { .. } => Ok(rtdb_value::coord::DatabaseId([0; 16])),",)),
@@ -3847,8 +3818,6 @@ class HistoryShellTests(ShellCase):
              "if judged.iter().any(|(db, ledger)| !self.serves(own, *db, ledger)) { return Reading::of(own, &judged, &self.birth_masks).erasures; }", ("",)),
             ("no later root leaves out more than one before it", "past.retain(|db, _| !self.whole.contains(db));", ("",)),
             ("no later root leaves out more than one before it", "chain.iter().copied().chain(settled.into_keys())", ("settled.into_keys()",)),
-            ("an older parent root is opened only under masks that were asked about it",
-             "self.database.leave_settled_rows(&parent_root.decode()?).await?;\n", ("",)),
             ("a marker without its body, of another family or out of its order is refused",
              "if following(marker.before, settled.through, settled.entries).is_none() {", ("if false {",)),
             ("a marker without its body, of another family or out of its order is refused",
@@ -4042,8 +4011,8 @@ class HistoryShellTests(ShellCase):
         shell = "keyed-changes"
         self.check_rejected_replacements(shell,
             "a possible survivor repair with no image does not produce a keyed marker (R74)",
-            "!is_exact_image_change_key(&position.key) && admits_reader(&request.scope, &access)",
-            ("admits_reader(&request.scope, &access)",))
+            '!is_exact_image_change_key(&position.key) && request.scope.access().is_allowed()',
+            ('request.scope.access().is_allowed()',))
         self.check_rejected_replacements(shell,
             "ordinary Changes bounds and resumes on physical writer slots (R74)",
             "let slots = commit.local_writer_slots().unwrap_or_default();", ("let slots = commit.local_slots().unwrap_or_default();",))

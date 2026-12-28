@@ -232,7 +232,7 @@
         "rust/crates/writer/src/pipeline/park.rs"
       ],
       "require": {
-        "a park cuts its root when it is settled and stores it at the fenced end before the seal names it": "if !self\\.database\\.flush_read\\(\\)\\.settled_for_flush\\(writer_epoch\\)\\? \\{\\s*return Err\\([\\s\\S]*?let end = self\\.database\\.require_prefix\\(\\)\\?\\.head;[\\s\\S]*?\\.cut_root\\(writer_epoch, end, chain,[\\s\\S]*?if fenced\\.end\\(\\) != end \\{\\s*return Err\\(tail_moving\\(\\)\\);[\\s\\S]*?let \\(next, stored\\) = parked\\.root\\.store\\(self\\.database\\.store\\.as_ref\\(\\), &seat\\.log, own, parked\\.image, parked\\.end\\)\\.await\\?;\\s*let sealed = match prepared \\{[\\s\\S]*?match sealed \\{\\s*Ok\\(head\\) => \\{"
+        "a park cuts its root when it is settled and stores it at the fenced end before the seal names it": "if\\s+!self\\.database\\.flush_read\\(\\)\\.settled_for_flush\\(writer_epoch\\)\\?\\s+\\{\\s+return\\s+Err\\([\\s\\S]*?let\\s+end\\s+=\\s+self\\.database\\.require_prefix\\(\\)\\?\\.head;[\\s\\S]*?self\\.park_root\\(seat,\\s+writer_epoch,\\s+opened,\\s+end\\)\\.await\\?;[\\s\\S]*?if\\s+!park_step::fenced_at_root\\(fenced\\.end\\(\\)\\.0,\\s+end\\.0\\)\\s+\\{\\s+return\\s+Err\\(tail_moving\\(\\)\\);[\\s\\S]*?async\\s+fn\\s+park_root\\((?:(?!\\n    \\}\\n)[\\s\\S])*?\\.cut_root\\(writer_epoch,\\s+end,\\s+chain,[\\s\\S]*?let\\s+\\(next,\\s+stored\\)\\s+=\\s+parked\\.root\\.store\\(self\\.database\\.store\\.as_ref\\(\\),\\s+&seat\\.log,\\s+own,\\s+parked\\.image,\\s+parked\\.end\\)\\.await\\?;\\s+let\\s+sealed\\s+=\\s+match\\s+prepared\\s+\\{[\\s\\S]*?match\\s+sealed\\s+\\{\\s+Ok\\(head\\)\\s+=>\\s+\\{"
       }
     },
     {

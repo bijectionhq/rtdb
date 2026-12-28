@@ -77,7 +77,9 @@
         "rust/crates/tx/src/transact/adapter_resolve/erasure.rs",
         "rust/crates/tx/src/transact/adapter_resolve/witness.rs",
         "rust/crates/fold-persisted/src/router_rows.rs",
-        "rust/crates/writer/src/pipeline/erasure/hold.rs"
+        "rust/crates/writer/src/pipeline/erasure/hold.rs",
+        "rust/crates/embedded/src/reference.rs",
+        "rust/crates/embedded/src/reference/vopr_tree.rs"
       ],
       "note": "Each file left out was read: it asks for what stands and takes no new version by the answer. Why the hold gate may do so stands at AncestorLedgers::closes.",
       "forbid": {
@@ -99,7 +101,8 @@
         "rust/crates/tx/src/replay.rs",
         "rust/crates/writer/src/pipeline/fork.rs",
         "rust/crates/writer/src/pipeline/fork/import.rs",
-        "rust/crates/writer/src/pipeline/lineage_masks.rs"
+        "rust/crates/writer/src/pipeline/lineage_masks.rs",
+        "rust/crates/embedded/src/reference/vopr_tree.rs"
       ],
       "note": "Each file left out was read. The readers skip pages and tries that hold a closed unit only, so a unit that is missing here costs a read and shows no row. The rewrites take out what stands. An import knows the closures of its image alone, never the runs, which EnabledRetirement names.",
       "forbid": {

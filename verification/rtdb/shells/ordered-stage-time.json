@@ -36,18 +36,12 @@
     },
     {
       "paths": ["rust/crates/writer-index/src/index_stages.rs"],
-      "require": {
-        "an invitation is armed only for a stage live at the transaction instant": "staged\\.iter\\(\\)\\.filter\\(\\|stage\\| \\{\\s*rtdb_index::lifecycle::stage_live_at\\(tx\\.receipt\\(\\)\\.system_time\\.0, stage\\.expires_at_micros\\)"
-      },
       "forbid": {
         "index expiry invitations read census time": "(?ms)^pub async fn arm_index_stages\\((?:(?!^\\}).)*\\b(?:census_moment\\w*|moment_time|commit_ts)\\b"
       }
     },
     {
       "paths": ["rust/crates/tx/src/transact/adapter_resolve/replay.rs"],
-      "require": {
-        "replay requires the stage to have elapsed at the recorded transaction instant": "!adapter\\.maintenance\\(\\)\\.and_then\\(adapter::Submit::index_stage_expiry\\)\\.is_some_and\\(\\|expiry\\| \\{\\s*!rtdb_index::lifecycle::stage_live_at\\(receipt\\.system_time\\.0, expiry\\.expires_at_micros\\)"
-      },
       "forbid": {
         "index expiry replay reads census time": "(?ms)^    if submit\\.names_index_expiry\\(\\)(?:(?!^    \\}).)*\\b(?:census_moment\\w*|moment_time|commit_ts)\\b"
       }

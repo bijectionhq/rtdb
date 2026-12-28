@@ -5,7 +5,7 @@
         "rust/crates/iam/src/lib.rs"
       ],
       "require": {
-        "the log scope is the deployment storage domain": "fn log_scope\\(facts: &Facts\\) -> ScopeId \\{\\s*ScopeId::new\\(facts\\.domain\\.as_str\\(\\)\\)\\.expect\\(\"validated domain name\"\\)\\s*\\}"
+        "the destroyed stores that a grant names are those of the deployment storage domain": "fn destroyed_stores\\(domain: &str\\) -> String \\{\\s*format!\\(\"head-annex/\\{domain\\}/destroyed-stores/\\*\"\\)\\s*\\}[\\s\\S]*?Self::DestroyedStores => vec!\\[destroyed_stores\\(facts\\.domain\\.as_str\\(\\)\\)\\],"
       }
     },
     {
@@ -91,14 +91,6 @@
     },
     {
       "paths": [
-        "rust/crates/host/src/process.rs"
-      ],
-      "require": {
-        "a node replays its served log and settles its claims only after it entered its pool": "driver\\.spawn\\(async move \\{\\s*(?://[^\\n]*\\n\\s*)*if let Err\\(error\\) = served\\.recover_served\\(\\)\\.await \\{"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/host/src/driver.rs"
       ],
       "require": {
@@ -122,6 +114,12 @@
       ],
       "require": {
         "the scope is the registered domain with both key copies": "(?s)key_buckets\\s*=\\s*\\{\\s*\\(local\\.domain\\)\\s*=\\s*\\{\\s*primary\\s*=\\s*aws_s3_bucket\\.primary_log_keys\\.bucket\\s*secondary\\s*=\\s*aws_s3_bucket\\.replica_log_keys\\.bucket"
+      }
+    },
+    {
+      "paths": ["rust/crates/cell-custody/src/pools.rs"],
+      "require": {
+        "a node replays its served log only after the records of its pool name that log": "pub async fn open_served\\(&self, node: &NodeId\\) -> Result<NodeClaims> \\{\\s*let claims = Arc::new\\(self\\.journal\\(node\\)\\?\\);\\s*self\\.records\\.record_served_log\\(&self\\.pool\\(\\), node\\)\\.await\\?;\\s*claims\\.open\\(\\)\\.await\\?;"
       }
     }
   ]

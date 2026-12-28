@@ -82,7 +82,7 @@
         "rust/crates/tx/src/transact/adapter_resolve/judgment.rs"
       ],
       "require": {
-        "the deciding frame supplies only the exact failed guard of its submission": "let \\(mut predecessor, resolution, time\\) = match judge_adapter\\(view, &input, adapter, admitted, fence_gate\\)\\? \\{\\s*Judged::Answer\\(receipt\\) => return Ok\\(Decision::Answer\\(receipt\\)\\),[\\s\\S]*?Err\\(refusal\\) => return Ok\\(Judged::Answer\\(refused_answer\\(view, &mut predecessor, request, &adapter\\.submit, refusal\\)\\?\\)\\),[\\s\\S]*?fn refused_answer\\([\\s\\S]*?let reservation_guard = match &refusal \\{\\s*Refusal::AssertFailed \\{ guard, \\.\\. \\} => submit\\.all_guards\\(\\)\\.nth\\(\\*guard\\)\\.cloned\\(\\),\\s*_ => None,\\s*\\};\\s*let receipt = answer\\(&request\\.key, view\\.cut, Evidence::Unrecorded\\(refusal\\)\\);\\s*Ok\\(Receipt \\{ reservation_guard, \\.\\.receipt \\}\\)"
+        "the deciding frame supplies only the exact failed guard of its submission": "let \\(mut predecessor, resolution, time\\) = match judge_adapter\\(view, &input, adapter, admitted\\)\\? \\{\\s*Judged::Answer\\(receipt\\) => return Ok\\(Decision::Answer\\(receipt\\)\\),[\\s\\S]*?Err\\(refusal\\) => return Ok\\(Judged::Answer\\(refused_answer\\(view, &mut predecessor, request, &adapter\\.submit, refusal\\)\\?\\)\\),[\\s\\S]*?fn refused_answer\\([\\s\\S]*?let reservation_guard = match &refusal \\{\\s*Refusal::AssertFailed \\{ guard, \\.\\. \\} => submit\\.all_guards\\(\\)\\.nth\\(\\*guard\\)\\.cloned\\(\\),\\s*_ => None,\\s*\\};\\s*let receipt = answer\\(&request\\.key, view\\.cut, Evidence::Unrecorded\\(refusal\\)\\);\\s*Ok\\(Receipt \\{ reservation_guard, \\.\\.receipt \\}\\)"
       }
     },
     {
@@ -140,7 +140,9 @@
       ],
       "require": {
         "A widened footprint holds every table and every section the original depends on": "table: &one\\.predicate\\(\\)\\.table,[\\s\\S]*?dependency\\.sections\\(\\)\\s*\\.map\\(\\|section\\| \\(section, TableName::new\\(&section\\.table\\.schema, &section\\.table\\.table\\)\\)\\)\\.collect\\(\\),[\\s\\S]*?let \\(tables, sections\\) = named::named\\(&held\\);\\s*let \\(tables, sections\\) = \\(BTreeSet::from_iter\\(tables\\), BTreeSet::from_iter\\(sections\\)\\);[\\s\\S]*?rows\\.chain\\(entries\\)\\.collect\\(\\)",
-        "A widened section is held over its whole range": "vec!\\[rtdb_typed_model::seek::whole_range\\(\\)\\]"
+        "A widened section is held over its whole range": "vec!\\[rtdb_typed_model::seek::whole_range\\(\\)\\]",
+        "the rebuilt book holds the exact footprint of each live dedicated grant": "for \\(sequence, live\\) in register\\.live_turns\\(now, incarnation\\) \\{\\s*let footprint = Footprint::decode_all\\(&live\\.footprint\\)\\.map_err\\((?:(?!\\n\\}\\n)[\\s\\S])*?let turn = Reservation \\{ principal: live\\.principal, footprint, lapse: Timestamp\\(live\\.lapse\\) \\};\\s*if !book\\.restore\\(sequence, turn\\) \\{\\s*return Err\\(",
+        "the rebuilt book takes the restore fence of its register before any turn (SHARD-v2 R60 §3)": "if let Some\\(fence\\) = register\\.reservation_fence\\(\\) \\{\\s*book\\.fence\\(fence\\);\\s*\\}\\s*for \\(sequence, live\\) in register\\.live_turns\\(now, incarnation\\) \\{"
       }
     },
     {
@@ -159,7 +161,7 @@
         "a ticket of an earlier single-log incarnation returns the restore refusal": "let ticket = match ticket_check\\(turn\\.attempt\\.as_ref\\(\\), self\\.turns_disabled\\(\\)\\) \\{\\s*TicketCheck::Absent => return Ok\\(\\(\\)\\),\\s*TicketCheck::Disabled => return Err\\(rtdb_tx_contract::reservation::reservation_refused\\(Refusal::Disabled\\)\\),\\s*TicketCheck::Judge\\(ticket\\) => ticket,\\s*\\};\\s*let head = self\\.applied_head\\(\\)\\?;\\s*let basis = head\\.cut\\(\\)\\.basis;\\s*let history = if ticket\\.database\\(\\) == basis\\.database_id\\(\\) \\{\\s*TicketHistory::Local\\(match head\\.meta\\.restore_coverage\\(head\\.ordering_position\\(\\)\\) \\{\\s*RestoreCoverage::Last\\(mark\\) => Some\\(\\(mark\\.at, mark\\)\\),\\s*RestoreCoverage::None => None,\\s*\\}\\)\\s*\\} else \\{\\s*TicketHistory::Foreign\\(succession\\(&head\\.meta, ticket\\.database\\(\\)\\)\\)\\s*\\};\\s*match ticket_status\\(history, ticket\\.sequence\\(\\)\\) \\{\\s*TicketStatus::Unfenced => Ok\\(\\(\\)\\),\\s*TicketStatus::Succeeded\\(succession\\) => Err\\(rtdb_tx_contract::reservation::reservation_succeeded\\(succession\\)\\),\\s*TicketStatus::Restored\\(mark\\) => Err\\(rtdb_tx_contract::reservation::reservation_restored\\(\\s*basis\\.database_id\\(\\), mark\\.at, mark\\.position, Some\\(mark\\.cap\\.0\\),\\s*\\)\\),\\s*\\}",
         "a local conflict receipt follows the durable redemption append after a first-grant lookup": "(?s)let deciding = conflict\\.deciding\\(\\).*?match reservations\\.redemption_state\\(deciding, conflict\\.principal\\(\\)\\) \\{\\s*RedemptionState::Replay\\(receipt\\) => return Ok\\(receipt\\.grant\\(basis\\.database_id\\(\\)\\)\\),.*?let grant = book\\.reserve\\(.*?event: ReservationEvent::Redeemed.*?append_group\\(writer, records\\)\\.await\\?;\\s*Ok\\(grant\\)",
         "a single-log redemption is judged by the one rule home shares: the same attempt of the same caller replays its original grant and any other caller is refused (SHARD-v2 R40)": "(?s)match reservations\\.redemption_state\\(deciding, conflict\\.principal\\(\\)\\) \\{\\s*RedemptionState::Replay\\(receipt\\) => return Ok\\(receipt\\.grant\\(basis\\.database_id\\(\\)\\)\\),\\s*RedemptionState::Refused => return Err\\(Anomaly::from_code\\(rtdb_tx::errors::RESERVATION_REDEEMED,.*?RedemptionState::Fresh => \\{\\}\\s*\\}",
-        "a dedicated grant charges its exact lease and every turn without a recorded end before recording the redemption (P11)": "(?s)let grant = book\\.reserve\\(.*?let live: Vec<_> = reservations\\.reservation_charges\\(now\\)\\.collect\\(\\);\\s*limits\\.require_stock\\(LiveCharge \\{ lease_micros: grant\\.lease_micros \\}, &live\\)\\s*\\.map_err\\(rtdb_tx_contract::reservation::reservation_refused\\)\\?;.*?event: ReservationEvent::Redeemed"
+        "a dedicated grant is booked beside every turn without a recorded end and its exact lease is recorded (P11)": "let judged = Self::fold_conflict_lapses\\(&head\\.meta, &records\\)\\?;(?:(?!\\n    \\}\\n)[\\s\\S])*?let reservations = judged\\.reservation_register\\(\\);\\s*let mut book = rtdb_tx::reservation::reopen_local_book\\(reservations, now, incarnation\\)\\?;(?:(?!\\n    \\}\\n)[\\s\\S])*?let grant = book\\.reserve\\(basis\\.database_id\\(\\), incarnation, conflict, started\\.max\\(now\\), deadline, limits\\)(?:(?!\\n    \\}\\n)[\\s\\S])*?event: ReservationEvent::Redeemed \\{(?:(?!\\n    \\}\\n)[\\s\\S])*?lease_micros: grant\\.lease_micros,(?:(?!\\n    \\}\\n)[\\s\\S])*?records\\.push\\(Record::Reservation\\(redeemed\\)\\);"
       }
     },
     {
@@ -210,9 +212,9 @@
         "rust/crates/writer/src/pipeline/turns.rs"
       ],
       "require": {
-        "an N = 1 reservation is judged on the authority's own clock, never a request's (SHARD-v2 R40)": "self\\.vouch_for_wall\\(\\)\\.await\\?;\\s*let now = self\\.reservation_now\\(\\);[\\s\\S]*?let reservations = judged\\.reservation_register\\(\\);\\s*let mut book = rtdb_tx::reservation::reopen_local_book\\(reservations, now, incarnation\\)\\?;",
+        "an N = 1 reservation is judged on the authority's own clock, never a request's (SHARD-v2 R40)": "let started = self\\.refresh_turn_time\\(\\)\\.await\\?;\\s*let now = self\\.reservation_now\\(\\);(?:(?!\\n    \\}\\n)[\\s\\S])*?let reservations = judged\\.reservation_register\\(\\);\\s*let mut book = rtdb_tx::reservation::reopen_local_book\\(reservations, now, incarnation\\)\\?;",
         "an N = 1 check judges the attempt on the authority's own clock after ending the lapsed turns (SHARD-v2 R40)": "let mut book = rtdb_tx::reservation::reopen_local_book\\(head\\.meta\\.reservation_register\\(\\), now, incarnation\\)\\?;[\\s\\S]*?let own = book\\.admit\\(basis\\.database_id\\(\\), \\*principal, turn\\.attempt\\.as_ref\\(\\), now\\)",
-        "a requester's deadline is the book's, which only shortens the turn (SHARD-v2 R40)": "book\\.reserve\\(basis\\.database_id\\(\\), incarnation, conflict, now, deadline, limits\\.turn_limits\\(\\)\\)"
+        "a requester's deadline is the book's, which only shortens the turn (SHARD-v2 R40)": "book\\.reserve\\(basis\\.database_id\\(\\), incarnation, conflict, started\\.max\\(now\\), deadline, limits\\)"
       }
     },
     {
@@ -238,7 +240,7 @@
         "rust/crates/fold-persisted/src/history/reservation.rs"
       ],
       "require": {
-        "the checkpoint preserves the exact footprint of each live dedicated grant": "let footprint = Footprint::decode_all\\(&live\\.footprint\\)[\\s\\S]+?turns: self\\.reservations\\.iter\\(\\)\\.map\\(\\|\\(&sequence, turn\\)\\| proto::ReservationEntry \\{\\s*sequence: Some\\(sequence\\), principal: Some\\(turn\\.principal\\.to_vec\\(\\)\\),\\s*lapse: Some\\(turn\\.lapse\\), footprint: Some\\(turn\\.footprint\\.clone\\(\\)\\),"
+        "the checkpoint preserves the exact footprint of each live dedicated grant": "turns: self\\.reservations\\.iter\\(\\)\\.map\\(\\|\\(&sequence, turn\\)\\| proto::ReservationEntry \\{\\s*sequence: Some\\(sequence\\), principal: Some\\(turn\\.principal\\.to_vec\\(\\)\\),\\s*lapse: Some\\(turn\\.lapse\\), footprint: Some\\(turn\\.footprint\\.clone\\(\\)\\),"
       }
     },
     {
@@ -256,7 +258,7 @@
       "require": {
         "a placed database's restore lapses every live turn and fences every sequence it could have issued, at the restore itself (SHARD-v2 R60 §3)": "pub\\(super\\) fn fence\\(&mut self, marker: u64, cap: u64, cap_time: Option<i64>, issued_floor: u64\\) \\{\\s*let issued = issued_floor\\.max\\(self\\.through_sequence\\);\\s*self\\.through_sequence = issued;\\s*Arc::make_mut\\(&mut self\\.reservations\\)\\.clear\\(\\);\\s*self\\.reservation_fence = Some\\(rtdb_tx_contract::reservation::ticket::RestoreFence \\{ through: issued, marker, cap, cap_time \\}\\);",
         "a turn issued before a restore whose record lands after it is never live, its conflict still consumed (SHARD-v2 R60 §3)": "fn fenced_through\\(&self\\) -> Option<u64> \\{ self\\.reservation_fence\\.map\\(\\|fence\\| fence\\.through\\) \\}",
-        "the restore fence round-trips a root and the rebuilt book refuses below it (SHARD-v2 R60 §3)": "if let Some\\(fence\\) = self\\.reservation_fence \\{\\s*book\\.fence\\(fence\\);\\s*\\}[\\s\\S]+?fence: self\\.reservation_fence\\.map\\(\\|fence\\| proto::DedicatedTurnFence \\{\\s*through: Some\\(fence\\.through\\), marker: Some\\(fence\\.marker\\), cap: Some\\(fence\\.cap\\), cap_time: fence\\.cap_time,[\\s\\S]+?let reservation_fence = snapshot\\.fence\\.map\\([\\s\\S]+?let book = Self \\{ through_sequence, reservation_fence, \\.\\.Self::default\\(\\) \\};\\s*let fence = book\\.fenced_through\\(\\);\\s*grants::reopened\\(book, through_sequence, fence, "
+        "the restore fence round-trips a root and the rebuilt book refuses below it (SHARD-v2 R60 §3)": "fence: self\\.reservation_fence\\.map\\(\\|fence\\| proto::DedicatedTurnFence \\{\\s*through: Some\\(fence\\.through\\), marker: Some\\(fence\\.marker\\), cap: Some\\(fence\\.cap\\), cap_time: fence\\.cap_time,[\\s\\S]+?let reservation_fence = snapshot\\.fence\\.map\\([\\s\\S]+?let book = Self \\{ through_sequence, reservation_fence, \\.\\.Self::default\\(\\) \\};\\s*let fence = book\\.fenced_through\\(\\);\\s*grants::reopened\\(book, through_sequence, fence, "
       }
     },
     {
@@ -354,7 +356,7 @@
         "rust/crates/tx/src/transact/adapter_resolve/receipt_admission.rs"
       ],
       "require": {
-        "the retained Submit compares at the witnessed cutoff with the canonical request fingerprint (F1)": "let retention = adapter_receipt_retention\\(configured_retention, meta\\.readable_window\\(\\)\\);\\s*let retained = match stored\\.at_floor\\(&request\\.key, retention, meta\\.witnessed_lower\\(\\)\\) \\{\\s*Retained::Expired \\{ \\.\\. \\} => RetainedReceipt::Expired,[\\s\\S]*?Retained::Redacted \\{ position, \\.\\. \\} => RetainedReceipt::Redacted \\{ position: Version\\(position\\) \\},\\s*Retained::Body\\(stored\\) => retained\\(stored\\)\\?,\\s*\\};\\s*let compared = check_slot\\(cut, adapter, &request\\.key\\)\\.and_then\\(\\|\\(\\)\\| \\{\\s*SubmitJudge::compare_receipt\\(Some\\(retained\\), adapter\\.work\\.as_ref\\(\\), \\|\\| crate::adapter::ordered_fingerprint\\(adapter, submit, request\\.client_admission_digest\\(\\)\\)\\)"
+        "the retained Submit compares at the witnessed cutoff with the canonical request fingerprint (F1)": "let retention = adapter_receipt_retention\\(configured_retention, meta\\.readable_window\\(\\)\\);\\s*let retained = match stored\\.at_floor\\(&request\\.key, retention, meta\\.witnessed_lower\\(\\)\\) \\{\\s*Retained::Expired \\{ \\.\\. \\} => RetainedReceipt::Expired,[\\s\\S]*?Retained::Redacted \\{ position, \\.\\. \\} => RetainedReceipt::Redacted \\{ position: Version\\(position\\) \\},\\s*Retained::Body\\(stored\\) => retained\\(stored\\)\\?,\\s*\\};\\s*let compared = check_slot\\(cut, adapter, &request\\.key\\)\\.and_then\\(\\|\\(\\)\\| \\{\\s*SubmitJudge::compare_receipt\\(Some\\(retained\\), adapter\\.work\\.as_ref\\(\\), \\|\\| crate::adapter::ordered_fingerprint\\(adapter, submit\\)\\)"
       }
     },
     {
@@ -370,7 +372,7 @@
         "rust/crates/writer/src/pipeline/turns.rs"
       ],
       "require": {
-        "a conflict from a prior incarnation cannot replay its reservation grant": "if conflict\\.incarnation\\(\\) != incarnation \\|\\| head\\.meta\\.incarnation_at\\(deciding\\.predecessor\\) != incarnation \\{[\\s\\S]*?reservation_restored\\(basis\\.database_id\\(\\), mark\\.at, mark\\.position, Some\\(mark\\.cap\\.0\\)\\)[\\s\\S]*?match reservations\\.redemption_state"
+        "a conflict from a prior incarnation cannot replay its reservation grant": "Self::require_conflict_origin\\(&head, &conflict, deciding\\)\\?;\\s*let reservations = head\\.meta\\.reservation_register\\(\\);\\s*match reservations\\.redemption_state[\\s\\S]*?Self::require_conflict_history\\(head, conflict, deciding\\)[\\s\\S]*?if !turns_step::current_conflict\\(conflict\\.incarnation\\(\\), head\\.meta\\.incarnation_at\\(deciding\\.predecessor\\), incarnation\\) \\{[\\s\\S]*?rtdb_tx_contract::reservation::reservation_restored\\(basis\\.database_id\\(\\), mark\\.at, mark\\.position, Some\\(mark\\.cap\\.0\\)\\),"
       }
     },
     {
@@ -395,7 +397,7 @@
       ],
       "require": {
         "The writer makes the redemption durable before answering its grant": "self\\.writes\\(\\)\\.append_group\\(writer, records\\)\\.await\\?;\\s*Ok\\(grant\\)",
-        "The writer folds its records before it appends them": "judged = judged\\.fold_reservation\\(record\\)\\?;[\\s\\S]+?judged\\.fold_reservation\\(&redeemed\\)\\?;\\s*records\\.push\\(Record::Reservation\\(redeemed\\)\\);[\\s\\S]+?self\\.writes\\(\\)\\.append_group\\(writer, records\\)\\.await\\?;\\s*Ok\\(grant\\)"
+        "The writer folds its records before it appends them": "judged = Self::fold_conflict_lapses\\(&head\\.meta, &records\\)\\?;[\\s\\S]+?judged\\.fold_reservation\\(&redeemed\\)\\?;\\s*records\\.push\\(Record::Reservation\\(redeemed\\)\\);[\\s\\S]+?self\\.writes\\(\\)\\.append_group\\(writer, records\\)\\.await\\?;\\s*Ok\\(grant\\)"
       }
     },
     {
@@ -403,7 +405,7 @@
         "rust/crates/writer/src/pipeline/turns.rs"
       ],
       "require": {
-        "The reservation clock applies the keeper lower bound": "pub\\(super\\) fn reservation_now\\(&self\\) -> Timestamp \\{\\s*let wall = self\\.options\\.wall\\.now\\(\\)\\.as_micros\\(\\);\\s*let Some\\(seat\\) = self\\.db_log\\.seat\\(\\) else \\{ return Timestamp\\(wall\\) \\};\\s*let lower = seat\\.witnessed\\.latest_safe_lower\\(\\)\\.map_or\\(Timestamp::MIN, \\|witness\\| Timestamp\\(witness\\.as_micros\\(\\)\\)\\);\\s*seat\\.lapse_time\\(wall\\)\\.max\\(lower\\)"
+        "The reservation clock applies the keeper lower bound": "async fn refresh_turn_time\\(&self\\) -> Result<Timestamp> \\{\\s*let sample = self\\.keeper_time\\(\\)\\.await\\?;\\s*self\\.reservation_floor\\.fetch_max\\(sample\\.lower\\(\\)\\.bound_us\\(\\), std::sync::atomic::Ordering::Relaxed\\);\\s*Ok\\(sample\\.upper\\(\\)\\)\\s*\\}[\\s\\S]*?fn reservation_now\\(&self\\) -> Timestamp \\{\\s*Timestamp\\(self\\.reservation_floor\\.load\\(std::sync::atomic::Ordering::Relaxed\\)\\)\\s*\\}"
       }
     },
     {
@@ -420,7 +422,7 @@
         "rust/crates/writer/src/pipeline/turns.rs"
       ],
       "require": {
-        "Redemption records the lapsed turns before its grant": "let mut turns: Vec<_> = reservations\\.lapsed_turns\\(now, incarnation\\)\\.collect\\(\\);[\\s\\S]*?let ends = lapses::ends\\(turns\\.len\\(\\), self\\.write_view\\(\\)\\.burst_capacity\\(\\)\\);\\s*let unrecorded = turns\\.split_off\\(ends\\.ahead\\);\\s*for turns in turns\\.chunks\\(ends\\.group\\) \\{\\s*let writer = self\\.authority\\(\\)\\?;\\s*self\\.writes\\(\\)\\.append_group\\(writer, turns\\.iter\\(\\)\\.copied\\(\\)\\.map\\(lapsed\\)\\.collect\\(\\)\\)\\.await\\?;\\s*\\}\\s*if !ends\\.grant \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_tx::errors::RESERVATION_LAPSES,[^;]*;\\s*\\}\\s*let head = self\\.applied_head\\(\\)\\?;\\s*let mut records: Vec<_> = unrecorded\\.into_iter\\(\\)\\.map\\(lapsed\\)\\.collect\\(\\);",
+        "Redemption records the lapsed turns before its grant": "let turns = reservations\\.lapsed_turns\\(now, incarnation\\)\\.collect\\(\\);\\s*let unrecorded = self\\.record_conflict_lapses\\(turns\\)\\.await\\?;\\s*let head = self\\.applied_head\\(\\)\\?;\\s*let mut records: Vec<_> = unrecorded\\.into_iter\\(\\)\\.map\\(lapsed\\)\\.collect\\(\\);[\\s\\S]*?async fn record_conflict_lapses\\(&mut self, mut turns: Vec<u64>\\) -> Result<Vec<u64>> \\{[\\s\\S]*?let ends = lapses::ends\\(turns\\.len\\(\\), self\\.write_view\\(\\)\\.burst_capacity\\(\\)\\);\\s*let unrecorded = turns\\.split_off\\(ends\\.ahead\\);\\s*for turns in turns\\.chunks\\(ends\\.group\\) \\{\\s*let writer = self\\.authority\\(\\)\\?;\\s*self\\.writes\\(\\)\\.append_group\\(writer, turns\\.iter\\(\\)\\.copied\\(\\)\\.map\\(lapsed\\)\\.collect\\(\\)\\)\\.await\\?;\\s*\\}\\s*if !ends\\.grant \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_tx::errors::RESERVATION_LAPSES,[^;]*;\\s*\\}\\s*Ok\\(unrecorded\\)",
         "Every stored turn that ended is recorded, however many": "self\\.ask_for_turn_time\\(\\)\\.await;\\s+let\\s+head\\s+=\\s+self\\.applied_head\\(\\)\\?;\\s+let\\s+turns:\\s+Vec<_>\\s+=\\s+head\\.meta\\.reservation_register\\(\\)\\.lapsed_turns\\(self\\.reservation_now\\(\\),\\s+head\\.incarnation\\(\\)\\)\\.collect\\(\\);\\s+if\\s+!turns\\.is_empty\\(\\)\\s+&&\\s+self\\.leaves_lapses\\(\\)\\s+\\{\\s+self\\.report_lapse_left\\(\\);\\s+return\\s+Ok\\(\\(\\)\\);\\s+\\}\\s+let\\s+group\\s+=\\s+self\\.write_view\\(\\)\\.burst_capacity\\(\\)\\.max\\(1\\);\\s+for\\s+turns\\s+in\\s+turns\\.chunks\\(group\\)\\s+\\{\\s+self\\.writes\\(\\)\\.append_group\\(writer,\\s+turns\\.iter\\(\\)\\.copied\\(\\)\\.map\\(lapsed\\)\\.collect\\(\\)\\)\\.await\\?;\\s+\\}"
       }
     },

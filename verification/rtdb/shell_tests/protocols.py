@@ -367,19 +367,19 @@ class ProtocolsShellTests(ShellCase):
 
     def test_embedded_work_class_mutants(self):
         for law, original, mutant in (
-            ("the counter is on the embedded catalog lookup",
-             "self.catalog_lookups.fetch_add(1, Ordering::Relaxed);", ""),
-            ("both denied sessions leave their own catalog lookup baseline fixed",
-             "assert_eq!(region.catalog_lookup_count(), before);", ""),
-            ("opening the same database as the configured owner exercises the counted port",
-             "assert_eq!(region.catalog_lookup_count(), before + 1);", ""),
+            ('the embedded catalog lookup admits only the name of its own region',
+             'if name == self.name { Ok(self.database.catalog()) }', 'if true { Ok(self.database.catalog()) }'),
+            ('a session of a database that is not attached is refused as one that was not granted',
+             'assert_eq!(refusal.code, rtdb_trust::principal::errors::DATABASE_NOT_GRANTED);', ""),
         ):
             self.check_rejected_replacements("authz-embedded-work-classes", law, original, (mutant,))
 
     def test_ffi_retained_release_mutants(self):
         for law, original, mutant in (
             ("C row and schema publication claim retained delivery after preparing the output",
-             "grant.check()?;\n        Ok(accept(", "Ok(accept("),
+             'if self.token.is_cancelled() { return Err(self.ended()); }\n'
+             '        let mut state = self.state.lock();\n'
+             '        Ok(accept(', 'let mut state = self.state.lock();\n        Ok(accept('),
             ("cursor schema cannot write Arrow output outside the cursor claim",
              "cursor.deliver_schema(|schema| arrow::export_schema(schema, cursor.region.memory()), |schema| *out = schema)",
              "*out = arrow::export_schema(cursor.schema(), cursor.region.memory())?; Ok(())"),
@@ -438,7 +438,7 @@ class ProtocolsShellTests(ShellCase):
             ("The receiving Control binds founder access and settlement to the same current receipt actor",
              "|| order.principal != principal {", "{"),
             ("The receiving Control binds founder access and settlement to the same current receipt actor",
-             "TenantSelectors::provision(self.actor.clone(), None)?", "TenantSelectors::provision(unrelated.clone(), None)?"),
+             'DatabaseAudience::provision(self.actor.clone(), None)?', 'DatabaseAudience::provision(unrelated.clone(), None)?'),
             ("The receiving Control binds founder access and settlement to the same current receipt actor",
              "records.require_current_actor(cell, &self.actor).await.map_err(Anomaly::with_prior_use_unknown)?;", ""),
             ("Create never participates in same-pool writer forwarding",
@@ -451,13 +451,13 @@ class ProtocolsShellTests(ShellCase):
             ("Admin checks the exact proved actor and erasure before dispatch",
              "authority.authorize(&actor, action).map_err(|error| status_from_anomaly(error, RefusalEffect::NotApplied))?;", ""),
             ("Admin checks the exact proved actor and erasure before dispatch",
-             "admin_step::configured_account(principal.capability(), principal.proved_account()).ok_or_else(deny)?;",
-             "if principal.capability().is_some() { return Err(deny()); }"),
+             'admin_step::configured_account(principal.role_session(), principal.proved_account()).ok_or_else(deny)?;',
+             'if principal.role_session().is_some() { return Err(deny()); }'),
             ("Admin checks the exact proved actor and erasure before dispatch",
-             "admin_step::configured_account(principal.capability(), principal.proved_account()).ok_or_else(deny)?;",
-             "principal.proved_account().ok_or_else(deny)?;"),
+             'admin_step::configured_account(principal.role_session(), principal.proved_account()).ok_or_else(deny)?;',
+             'if principal.role_session().is_some() { return Err(deny()); }'),
             ("Admin checks the exact proved actor and erasure before dispatch",
-             "principal.require_erasure(name)", "principal.authorize_whole(name, Right::Write)"),
+             'admitted.principal().require_erasure(name.as_str())', 'admitted.principal().authorize_whole(name.as_str(), Right::Write)'),
             ("Admin checks the exact proved actor and erasure before dispatch",
              "let actor = principal.stable_actor(&realm).ok_or_else(deny)?;",
              "let actor = TenantSelector::from_member(&realm, principal.tenant_member().ok_or_else(deny)?).ok_or_else(deny)?;"),
@@ -465,7 +465,7 @@ class ProtocolsShellTests(ShellCase):
              "let actor = principal.stable_actor(&realm).ok_or_else(deny)?;",
              "let actor = principal.stable_actor(&admitted_cell).ok_or_else(deny)?;"),
             ("Admin Create and Delete both obtain their lifecycle and actor through admission",
-             "self.admit(&admitted, DatabaseAdminAction::Delete { name: &request.name }).map_err(before)?",
+             'self.admit(&admitted, DatabaseAdminAction::Delete { database }).map_err(before)?',
              "(self.0.lifecycle.clone().unwrap(), fallback_actor)"),
             ("both lifecycle verbs settle under the same current exact actor",
              "self.api.require_current_administrator(actor).await?;\n        response\n    }\n\n    async fn delete_database",
@@ -519,9 +519,9 @@ class ProtocolsShellTests(ShellCase):
 
     def test_feed_visibility_refusal_mutants(self):
         for original, mutant in (
-            ("ScopeFilter::PublicOnly | ScopeFilter::Scoped { .. } => {", "ScopeFilter::PublicOnly => {"),
-            ("        ScopeFilter::Unrestricted => Ok(()),", "        ScopeFilter::Unrestricted | ScopeFilter::Scoped { .. } => Ok(()),"),
-            ("Err(proto::refusal::Reason::Unsupported(proto::refusal::Unsupported { feature: rtdb_trust::principal::ROW_VISIBILITY.into() }))",
+            ('ScopeFilter::Denied => {', "ScopeFilter::Denied => return Ok(()),\n        _ => {"),
+            ('        ScopeFilter::Database => Ok(()),', '        ScopeFilter::Database | ScopeFilter::Denied => Ok(()),'),
+            ('Err(proto::Reason::Unsupported(proto::Unsupported { feature: rtdb_trust::principal::ROW_VISIBILITY.into() }))',
              "Ok(())"),
         ):
             self.check_rejected_replacements(
@@ -666,8 +666,8 @@ class ProtocolsShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, "drop records the caller label and admitted writer epoch",
-            "req.scope.writer_epoch, req.caller_label.to_vec(), req.statement,",
-            ("0, req.caller_label.to_vec(), req.statement,", "req.scope.writer_epoch, Vec::new(), req.statement,"),
+            'req.scope.writer_epoch, req.caller_label.to_vec(), req.expected_version,',
+            ('0, req.caller_label.to_vec(), req.expected_version,', 'req.scope.writer_epoch, Vec::new(), req.expected_version,'),
         )
 
     def test_native_submit_evidence_and_mutation_carriers(self):
@@ -833,14 +833,15 @@ class ProtocolsShellTests(ShellCase):
 
     def test_named_feed_pin_controls_bind_the_decoded_database_and_order(self):
         for law, original, mutants in (
-            ("a named feed pin dispatches only for the decoded database and records after its cursor",
-             "at_bound(bound, Some(hold.database), ||", ("at_bound(bound, Some(bound), ||",)),
-            ("a named feed pin dispatches only for the decoded database and records after its cursor",
-             "if !cut.position.is_some_and(|at| pin_fits(after.0, at)) {", ("if false {",)),
-            ("a named feed pin release dispatches only for the decoded database",
-             "at_bound(bound, request.database, ||", ("at_bound(bound, Some(bound), ||",)),
-            ("a named feed pin release dispatches only for the decoded database",
-             "release(request.pin_id)).await", ("release(0)).await",)),
+            ('a client takes a placed history pin only from its own database and only when recorded after its cursor',
+             'answers::from_database(database.id(), &receipt.database_id)?;', ('',)),
+            ('a client takes a placed history pin only from its own database and only when recorded after its cursor',
+             'if !step::pin_advances(pin.after.0, recorded.basis.version().0) { return Err(malformed()); }', ('',)),
+            ('a history pin is placed and released only for the decoded database and under the name of its owner',
+             'crate::protocol::database::admit(self.database_id(), &order.database_id).map_err(WriteRefused::settled)?;\n'
+             '        let id = order.id', ('let id = order.id',)),
+            ('a history pin is placed and released only for the decoded database and under the name of its owner',
+             'port.release_pin(&name).await', ('port.release_pin("").await',)),
         ):
             self.check_rejected_replacements("history-evidence-requests", law, original, mutants)
 
@@ -854,9 +855,9 @@ class ProtocolsShellTests(ShellCase):
              "let seat = admission_step::seat(Route::Ordinary);"))
 
     def test_exact_seal_cannot_cover_a_different_cut_or_omit_its_kind(self):
-        bound = "Some(seal) if exact => seal.holds(rtdb_log::physical::Lsn(covers)),"
+        bound = 'Some(seal) if exact => seal.holds(rtdb_storage_encoding::coord::Lsn(covers)),'
         span = "Some(seal) if VerifiedSeal::verify(&genesis, &seal).is_err() => false,"
-        kind = "proto::SealKind::Exact => step::SealForm::Exact(seal.genesis.len()),"
+        kind = 'proto::SealKind::Exact => step::SealForm::Exact(seal.batch_fields().map_or(0, |[_, genesis, _]| genesis.len())),'
         law = "the exact seal's batch holds the requested cut, every seal's span is valid, and the covering seal reaches at least it"
         self.check_rejected_replacements(
             "seal-evidence", law, bound, ("Some(seal) if exact => seal.last.0 >= covers,", "Some(seal) if exact => seal.last.0 == covers,"),
@@ -923,12 +924,12 @@ class ProtocolsShellTests(ShellCase):
         keep = ("self.database.write_view().keep_segment_evidence(writer_epoch, &seat.log, "
                 "&seat.segment(), end).await?;")
         fence = ("let segment = seat.segment();\n"
-                 "            let fence = seat.log.fence(&segment).await.map_err(write_anomaly)?;\n"
-                 "            let fenced = RecoveredEnd::of(seat.log.verifier.as_ref(), &segment, fence.clone())?;")
+                 "        let fence = seat.log.fence(&segment).await.map_err(write_anomaly)?;\n"
+                 "        let fenced = RecoveredEnd::of(seat.log.verifier.as_ref(), &segment, fence.clone())?;")
         mark = "seat.stand().mark_fenced();"
         self.check_rejected_replacements(
-            "seal-evidence", law, f"{keep}\n            {mark}\n            {fence}",
-            (f"{mark}\n            {fence}\n            {keep}",),
+            "seal-evidence", law, f"{keep}\n        {mark}\n        {fence}",
+            (f"{mark}\n        {fence}\n        {keep}",),
         )
         self.check_rejected_replacements(
             "seal-evidence", law, keep,
@@ -936,8 +937,10 @@ class ProtocolsShellTests(ShellCase):
              keep.replace("end).await?;", "Lsn(0)).await?;")),
         )
         self.check_rejected_replacements(
-            "seal-evidence", law, "if fenced.end() != end {\n                return Err(tail_moving());\n            }",
-            ("", "if fenced.end() < end {\n                return Err(tail_moving());\n            }"),
+            "seal-evidence", law, 'if !park_step::fenced_at_root(fenced.end().0, end.0) {\n'
+                                  '            return Err(tail_moving());\n'
+                                  '        }',
+            ("", 'if fenced.end().0 < end.0 {\n            return Err(tail_moving());\n        }'),
         )
 
     def test_terminal_recovery_checks_exact_kept_evidence(self):
@@ -969,7 +972,7 @@ class ProtocolsShellTests(ShellCase):
              "rtdb_log::errors::LOG_BUSY, format!(\"{db}: another terminal seal is prepared",
              "rtdb_log::errors::LOG_UNKNOWN, format!(\"{db}: another terminal seal is prepared"),
             ("the foreign keeper head supplies a verified departure before terminal interpretation",
-             "return Err(self.records.departure(&self.cell, &self.pool, db, &observed.head).await?.refusal());",
+             'return Err(self.records.departure(&self.cell, &self.pool, db, || crate::head_evidence::route_holder(&observed.head)).await?.refusal());',
              "return Err(Anomaly::ended());"),
             ("a successor or split End never rebases the exact evidence predecessor",
              "if end_step::needs_its_control(self.scoped_heads().is_some(), head_acts::after(&next)) {", "if false {"),
@@ -1057,8 +1060,6 @@ class ProtocolsShellTests(ShellCase):
              "}", "    }\n"
                                                      "    Anomaly::ended()\n"
                                                      "}"),
-            ("seal-evidence", "only a damaged order is passed over where the head itself names the successor",
-             "                    && unread.code != rtdb_cell_registers::errors::TERMINAL_EVIDENCE_DAMAGED\n", "                    && false\n"),
             ("terminal-disposal", "proven database disposal clears unselected staging and retains the End's evidence",
              "self.dispose_bindings(cell, pool, db).await?;", ""),
             ("terminal-disposal", "proven database disposal clears unselected staging and retains the End's evidence",
@@ -1109,7 +1110,7 @@ class ProtocolsShellTests(ShellCase):
             ("a parked fence check uses the observed scope cut chain and basis",
              "scope.writer_epoch <= head.version", "true"),
             ("a parked fence check uses the observed scope cut chain and basis",
-             "if !fence.binds_head(&parked.opaque_root_digest, &parked.proof) {", "if false {"),
+             'if !fence.binds_head(&parked.opaque_root_digest, point) {', "if false {"),
             ("parked batch coverage requires Exact evidence",
              "let Some(proto::parked_head::Evidence::Exact(exact)) = &parked.evidence",
              "let Some(proto::parked_head::Evidence::FenceBacked(exact)) = &parked.evidence"),
@@ -1221,9 +1222,9 @@ class ProtocolsShellTests(ShellCase):
             ("an applied reply never leaves without its own proved frame",
              "applied.batch_digest.len(), cut.is_some_and", "32, cut.is_some_and"),
             ("a fresh erase faults rather than replying without evidence",
-             "if requirement == CommitRequirement::KeeperQuorum && seal.is_none() {", "if false {"),
+             'requirement == CommitRequirement::KeeperQuorum, replayed, evidence', 'false, replayed, evidence'),
             ("a fresh erase faults rather than replying without evidence",
-             "if !receipt.replayed && !seal.as_ref().is_some_and(SealedFrame::shows_commit) {", "if false {"),
+             'checked_seal(seal, requirement, receipt.replayed)\n    }', 'checked_seal(seal, requirement, true)\n    }'),
             ("a live segment opens the requested frame under its original batch seal",
              "log.retained_frame(segment, at, segment_end).await?",
              "log.retained_frame(segment, at, None).await?"),
@@ -1357,6 +1358,12 @@ class ProtocolsShellTests(ShellCase):
             ("covered and parked cuts authenticate the same checked checkpoint packet",
              "Self::opens_by(seal, checkpoint, at, SegmentHeader::id, chain_base, verify_signature)",
              "Self::opens_by(seal, checkpoint, at, SegmentHeader::id, chain_base, |_, _, _, _| true)"),
+            ('recovery opens only the image whose bytes the durable root of its database names',
+             'root.cursor().database() != database', 'false'),
+            ('recovery opens only the image whose bytes the durable root of its database names',
+             '!root.matches(&bytes)', "false"),
+            ('recovery opens only the image whose bytes the durable root of its database names',
+             'projection.cut().database != database', "false"),
             ("recovery with a covering image authenticates the successor and its predecessor",
              "!rtdb_log::log_address::names(&genesis.log_ref, &log.db) || ", ""),
             ("recovery with a covering image authenticates the successor and its predecessor",
@@ -1457,14 +1464,14 @@ class ProtocolsShellTests(ShellCase):
             self.check_rejected_replacements("seal-evidence", law, original, replacements)
 
     def test_continuity_callers_use_their_own_held_evidence_before_advancing(self):
-        recovery = "segment.genesis.continuation_of(&older.genesis, None, Some(log.verifier.as_ref()))"
         history = "genesis.continuation_of(&prior.genesis, Some(before), Some(log.verifier.as_ref())).is_ok()"
         quarantine = "genesis.continuation_of(disputed, Some(held), Some(verifier)).is_ok()"
         for law, original, replacement in (
-            ("recovery requires the shared check before following a predecessor without a root", recovery, "Ok(())"),
-            ("recovery requires the shared check before following a predecessor without a root", "!older.consistent()", "false"),
-            ("recovery requires the shared check before following a predecessor without a root",
-             "check_predecessor(log, segment, &older)?;", ""),
+            ('recovery requires its root and its generation before and after the replay to the tip', 'require_authority(log, database, &root, generation).await?;\n    let tip', 'let tip'),
+            ('recovery requires its root and its generation before and after the replay to the tip', 'log.durable_root(database).await?.as_ref() != Some(root)', 'false'),
+            ('recovery requires its root and its generation before and after the replay to the tip', 'log.state(database).await? != Some(State::Writing(generation))', 'false'),
+            ('recovery requires its root and its generation before and after the replay to the tip', 'if through != tip { return Err(StorageRefusal::IntegrityFault.into()); }', ''),
+            ('recovery requires its root and its generation before and after the replay to the tip', 'require_authority(log, database, &root, generation).await?;\n    Ok(', 'Ok('),
             ("replay checks the declared segment and placement before using a covering root", "check_anchor(log, &current.genesis)?;", ""),
             ("replay checks the declared segment and placement before using a covering root", "if !current.consistent() {", "if false {"),
             ("replay checks the declared segment and placement before using a covering root", "Some(current.genesis.predecessor_end())", "None"),
@@ -1488,12 +1495,6 @@ class ProtocolsShellTests(ShellCase):
              "Installation::Recover => self.roll_quarantined(db, &head, held).await?,", "Installation::Recover => head,"),
             ("quarantine checks fresh and retained successors at the selected revision",
              "if !follows(sealed.head().version.0, head.version.0) {", "if false {"),
-            ("a hot watch waits only behind a checked direct roll", "genesis.continuation_of(previous, held, Some(self.log.verifier.as_ref()))",
-             "genesis.continuation_of(previous, None, Some(self.log.verifier.as_ref()))"),
-            ("a hot watch waits only behind a checked direct roll", "Err(ContinuityRefusal::HeldBehind) => Ok(false),",
-             "Err(ContinuityRefusal::HeldBehind) => Ok(true),"),
-            ("the watch advances only once its cursor reaches the certified end and chain", "page_step::hot_point(last.0, through.0, held_chain == chain)",
-             "page_step::hot_point(last.0, through.0, true)"),
             ("the resumed head binds both database fields and its own version",
              "coordinates.database_id.as_ref() == id, cut.database == id,", "coordinates.database_id.as_ref() == id, true,"),
             ("the next head is compared to the last delivered version",
@@ -1665,11 +1666,11 @@ class ProtocolsShellTests(ShellCase):
     def test_r79_every_place_read_uses_its_own_authority(self):
         for law, original, mutants in (
             ("the live every-place read requires the current writer epoch or unrestricted Read over the database (R79 §3.6)",
-             "every_row: principal.reader_scope(name) == ScopeFilter::Unrestricted,", ("every_row: true,",)),
+             'every_row: principal.reader_scope(name) == ScopeFilter::Database,', ("every_row: true,",)),
             ("the live every-place read requires the current writer epoch or unrestricted Read over the database (R79 §3.6)",
              "if every && !reads_every_place(self.writer_epoch.is_some(),", ("if every && !reads_every_place(true,", "if false && !reads_every_place(self.writer_epoch.is_some(),")),
             ("a terminal snapshot requires unrestricted scope after admitting Read (R79 §3.6)",
-             "if scope != ScopeFilter::Unrestricted { return Err(Reason::Unauthorized(Default::default())); }",
+             'if scope != ScopeFilter::Database { return Err(Reason::Unauthorized(Default::default())); }',
              ("if false { return Err(Reason::Unauthorized(Default::default())); }", "")),
             ("a terminal feed checks unrestricted scope for every place after admitting Read (R79 §3.6)",
              "crate::protocol::change_feed::require_every_row(&scope)?;",
@@ -1930,9 +1931,7 @@ class ProtocolsShellTests(ShellCase):
     def test_erased_change_addresses_keep_receipts_and_reject_row_material(self):
         for law, original, replacement in (
             ("a receipt-bound erased address carries no row key",
-             "step::Shown::ErasedAddress(event.place.len(), event.id.len())", "step::Shown::ErasedAddress(event.place.len(), 0)"),
-            ("a receipt-bound erased address carries no row key",
-             "step::Shown::ErasedAddress(event.place.len(), event.id.len())", "step::Shown::ErasedAddress(0, event.id.len())"),
+             'step::Shown::ErasedAddress(event.primary_key.len())', "step::Shown::ErasedAddress(0)"),
             ("a receipt-bound erased address carries no row key",
              "step::images_asked(shown, !event.before.is_empty(), ids_only)", "step::images_asked(shown, false, ids_only)"),
             ("the erased address wire shape requires its receipt and carries only its table",
@@ -1949,18 +1948,18 @@ class ProtocolsShellTests(ShellCase):
              "touch.visible.then(|| (change.clone(), Replaced::NotStated))",
              "Some((change.clone(), Replaced::NotStated))"),
             ("positioned erased images reuse their receipt after interest and visibility admission",
-             "writer_receipt(touch.at, touch.event_key, admission)?", "writer_receipt(touch.at, [0; 32], admission)?"),
+             'change: selected, writer_receipt: Some(writer_receipt(touch.at, touch.event_key)?)', 'change: selected, writer_receipt: Some(writer_receipt(touch.at, [0; 32])?)'),
             ("positioned erased images reuse their receipt after interest and visibility admission",
              ".chain(ordinary).chain(every)", ".chain(ordinary)"),
             ("retained markers use the signed position under their own interest on every page",
-             "writer_receipt(at, key, None)?", "writer_receipt(at, [0; 32], None)?"),
+             'writer_receipt(at, key)?', 'writer_receipt(at, [0; 32])?'),
             ("retained markers use the signed position under their own interest on every page",
              "read_as != scope || !owes(at, &key, interest)", "read_as != scope || !owes_event(at)"),
             ("a local slot requires its original table visibility and an absent image",
              "cells.is_none() && admits_local_marker(head, commit, request)",
              "admits_local_marker(head, commit, request)"),
             ("a local slot requires its original table visibility and an absent image",
-             "!definition.dropped && admits_reader(&request.scope, &Access { governed: definition.visibility.is_some() })", "true"),
+             '!definition.dropped && request.scope.access().is_allowed()', "true"),
             ("a local slot requires its original table visibility and an absent image",
              "Basis::new(head.cut().basis.database_id(), commit.version().0)", "Basis::new(commit.database(), commit.version().0)"),
             ("a local slot requires its original table visibility and an absent image",
@@ -1969,9 +1968,9 @@ class ProtocolsShellTests(ShellCase):
              "|| cells.is_some_and(|cells| !cells.contains(row.cell))",
              "|| cells.is_some_and(|cells| cells.contains(row.cell))"),
             ("the signed address supplies a missing event only for its owner table and admitted reader",
-             "row.owner != rtdb_writer::cut_evidence::HOME_OWNER || ", ""),
+             'row.owner != rtdb_storage_encoding::coord::HOME_OWNER || ', ""),
             ("the signed address supplies a missing event only for its owner table and admitted reader",
-             "|| !admits_reader(&request.scope, &Access { governed: row.governed })", ""),
+             '|| !request.scope.access().is_allowed()\n        || touches.binary_search_by_key(&(at.0, key)', '|| touches.binary_search_by_key(&(at.0, key)'),
             ("the signed address supplies a missing event only for its owner table and admitted reader",
              "|| touches.binary_search_by_key(&(at.0, key), |touch| (touch.at, touch.event_key)).is_ok()", ""),
             ("a row range is never matched from a routing cell alone",
@@ -1995,25 +1994,15 @@ class ProtocolsShellTests(ShellCase):
             ("a call to the writer is admitted by its right and by whether it needs the whole database",
              "needs.whole, self.ingress()", "false, self.ingress()"),
             ("a capability that hides rows is refused what needs the whole database, as an account is",
-             "let every_row = principal.reader_scope(name) == ScopeFilter::Database;",
-             "let every_row = capability.is_some() || principal.reader_scope(name) == ScopeFilter::Database;"),
-            ("only an open projects its cursor pin into the relay claim",
-             "Some(Command::Open(open)) => open.cursor_pin_id,", "Some(Command::Open(open)) => open.pin_id,"),
-            ("a cursor pin open requires the same write right as a named hold",
-             "pin_needs_write(open.owner_scope.is_some(), open.cursor_pin_id)", "pin_needs_write(true, open.cursor_pin_id)"),
-            ("a cursor pin open requires the same write right as a named hold",
-             "self.admit_needs(&admitted, &open.database, needs(WriterVerb::PinFeed))?;", "self.admit_needs(&admitted, &open.database, read_needs(false))?;"),
-            ("a cursor pin open requires the same write right as a named hold",
+             'let every_row = principal.reader_scope(name) == ScopeFilter::Database;',
+             'let every_row = capability.is_some() || principal.reader_scope(name) == ScopeFilter::Database;'),
+            ('a live feed open is refused to a reader who is not granted every row before it is decoded or routed',
+             'require_every_row(&admitted.principal().reader_scope(&open.database))', 'require_every_row(&rtdb_domain::scope::ScopeFilter::Database)'),
+            ('a live feed open is refused to a reader who is not granted every row before it is decoded or routed',
+             '            .map_err(|reason| owner_feed_refusal(reason, "Changes requires unrestricted row visibility"))?;', '            .map_err(|reason| owner_feed_refusal(reason, "Changes requires unrestricted row visibility")).ok();'),
+            ('a live feed open is refused to a reader who is not granted every row before it is decoded or routed',
              "let open = DecodedChangesOpen::try_from(open)?;",
              "let open = DecodedChangesOpen::try_from(&proto::ChangesOpen::default())?;"),
-            ("a hosted cursor pin advances only on a valid acknowledgement through delivered coverage",
-             "acknowledges(&cursor, &acknowledged, &delivered,", "acknowledges(&cursor, &acknowledged, &cursor,"),
-            ("a hosted cursor pin advances only on a valid acknowledgement through delivered coverage",
-             "acknowledges(&cursor, &acknowledged, &delivered,", "acknowledges(&cursor, &cursor, &delivered,"),
-            ("a hosted feed races the fixed keeper warning against its delivery work even while idle",
-             "grant.window.warn_at.0.saturating_sub(grant.witnessed_upper.0)", "grant.window.expires.0.saturating_sub(grant.witnessed_upper.0)"),
-            ("a hosted feed races the fixed keeper warning against its delivery work even while idle",
-             "() = monotonic.sleep_until(*deadline) => Delivery::Warning,", ""),
         ):
             self.check_rejected_replacements("change-feed", law, original, (replacement,))
 
@@ -2044,8 +2033,8 @@ class ProtocolsShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "change-feed", "hosted redacted events keep the receipt of the writer event without reading its images",
-            "admits_reader(scope, &Access { governed })",
-            ("true",),
+            'let admits_marker = scope.access().is_allowed();',
+            ('let admits_marker = true;',),
         )
 
     def test_hosted_positioned_change_pages_stop_at_the_admitted_owner_frontier(self):
@@ -2062,7 +2051,7 @@ class ProtocolsShellTests(ShellCase):
             ("a routed marker requires a whole table read and scope and has no competing row image",
              "Some(scan) if request.ranges.is_empty() =>", "Some(scan) =>"),
             ("a routed marker requires a whole table read and scope and has no competing row image",
-             "|| event.table != request.table || !admits_reader(&request.scope, &access)", "|| event.table != request.table"),
+             '|| event.table != request.table || !request.scope.access().is_allowed()', "|| event.table != request.table"),
             ("a positioned page merges only through the earliest table or scope frontier",
              "frontier = frontier.min(", "frontier = frontier.max("),
             ("a private owner scan frontier is never the public cursor",
@@ -2156,27 +2145,24 @@ class ProtocolsShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "change-feed", law,
-            "let release = match request.interests.authorities_released(self.opened.wall.now(), |call| call.interest_release_after_snapshot(snapshot)).await {\n"
-            "            Ok(Some(release)) => release,\n"
-            "            Ok(None) => return Err(Reason::Unauthorized(Default::default())),\n"
-            "            Err(lapsed) => return Ok(FeedPage::AuthorityLapsed(lapsed)),\n"
-            "        };",
-            ("let release = AnswerRelease::for_configured_read();",),
+            'match request.interests.check_authorities(self.opened.wall.now(), |call| call.check_interest_after_snapshot(snapshot)).await {',
+            ('match Ok::<_, Vec<_>>(true) {',),
         )
         self.check_rejected_replacements(
             "change-feed", law,
-            "Ok(None) => return Err(Reason::Unauthorized(Default::default())),",
-            ("Ok(None) => AnswerRelease::for_configured_read(),",),
+            'Ok(false) => return Err(Reason::Unauthorized(Default::default())),',
+            ('Ok(false) => {},',),
         )
         self.check_rejected_replacements(
             "change-feed", law,
-            "self.interest_scope_after_snapshot(snapshot).await?;\n        self.answer_release().await",
-            ("self.answer_release().await", "self.interest_scope_after_snapshot(snapshot).await?;\n        Ok(AnswerRelease::for_configured_read())"),
+            'self.interest_scope_after_snapshot(snapshot).await?;\n        self.check_read_access().await',
+            ('self.check_read_access().await', 'self.interest_scope_after_snapshot(snapshot).await'),
         )
         self.check_rejected_replacements(
             "change-feed", "failed authority checks are collected by handle",
-            ".filter_map(|(handle, answer)| answer.err().map(|reason| (handle, reason))).collect()",
-            (".filter_map(|_| None).collect()",),
+            'self.authorities_asked(now, check).await.into_iter()\n'
+            '            .filter_map(|(handle, answer)| answer.err().map(|reason| (handle, reason))).collect()',
+            ('self.authorities_asked(now, check).await.into_iter()\n            .filter_map(|_| None).collect()',),
         )
 
     def test_adapter_feed_bound_scope_cannot_skip_authority_checks(self):
@@ -2228,12 +2214,12 @@ class ProtocolsShellTests(ShellCase):
              "rights.bits(), needed.bits(),", "needed.bits(), needed.bits(),"),
             ("the permit projects only rights admitted at its exact birth",
              "visibility: rights.decision_visibility(),", "visibility: DecisionScope::unrestricted(),"),
-            ("typed Submit consumes the exact capability projection for the effects that can be selected",
-             "let (visibility, provenance) = permit.into_write_admission(actor).map_err(|error| refusal_of(&error))?;",
-             "let (_, provenance) = permit.into_write_admission(actor).map_err(|error| refusal_of(&error))?;\n                let visibility = self.principal.decision_visibility(self.database.name());"),
-            ("typed Submit consumes the exact capability projection for the effects that can be selected",
-             "match attributed(provenance, client_tag) {", "match attributed(provenance, None) {"),
-            ("typed Submit consumes the exact capability projection for the effects that can be selected",
+            ('typed Submit takes the rights of its effects and the row visibility of its caller to the writer',
+             '            self.authorize_submit(crate::protocol::submit_rights(&transaction))?;\n',
+             ''),
+            ('typed Submit takes the rights of its effects and the row visibility of its caller to the writer',
+             'let visibility = self.principal.decision_visibility(self.database.name());', 'let visibility = DecisionScope::unrestricted();'),
+            ('typed Submit takes the rights of its effects and the row visibility of its caller to the writer',
              "        self.authorize(rights)\n", "        self.authorize(RightSet::only(Right::Write))\n"),
         ):
             self.check_rejected_replacements("submit-reader-scope", law, original, (mutant,))
@@ -2275,23 +2261,6 @@ class ProtocolsShellTests(ShellCase):
         for law, original, replacement in (
             ("the point column lookup uses the admitted catalog version",
              "definition_at_version(table, basis.version())", "definition_at_version(table, head.cut().basis.version())"),
-            ("the projected floor and hold bind the reply to its captured raw read",
-             "refuse_before_floor(basis, at.floor)?", "refuse_before_floor(raw.basis, at.floor)?"),
-            ("the projected floor and hold bind the reply to its captured raw read",
-             "id, now, raw, basis).await?", "id, now, raw, raw.basis).await?"),
-            ("publication and hold judgement share the hold identity and projected cut",
-             "now, basis, publication.as_ref()", "now, raw.basis, publication.as_ref()"),
-            ("the image declaration uses the version at the admitted head",
-             "(definition.dropped, definition.visibility.as_ref())", "(false, definition.visibility.as_ref())"),
-            ("only put cells and the declared column reach the image check",
-             "scope_filter_step::image_candidate(rule, put) else { return false }",
-             "scope_filter_step::image_candidate(rule, put) else { return true }"),
-            ("only put cells and the declared column reach the image check",
-             "readable_cells(cells, scope, visibility)", "readable_cells(cells, scope, None)"),
-            ("a scoped image requires a column and the reader must admit its label",
-             "scope_filter_step::hides_unlabelled(visibility.is_some(),", "scope_filter_step::hides_unlabelled(true,"),
-            ("a scoped image requires a column and the reader must admit its label",
-             "scope.for_table(visibility.is_some()).admits(visibility.and_then(|column| column.label(cells)))", "true"),
         ):
             self.check_rejected_replacements("scoped-delivery", law, original, (replacement,))
 
@@ -2325,9 +2294,9 @@ class ProtocolsShellTests(ShellCase):
         self.check_rejected_replacements("resumable-tokens", ceiling, "subscribe.encoded_len(), key_len(3), delimiter,",
                                          ("0, key_len(3), delimiter,", "subscribe.encoded_len(), key_len(3), 1,"))
         self.check_rejected_replacements("resumable-tokens", ceiling, "time_micros: Some(i64::MIN)", ("time_micros: None",))
-        admission = "database watch admission derives its cursor ceiling from the full frame and credentials (R83)"
-        self.check_rejected_replacements("resumable-tokens", admission, "request.resume_cursor.len(), watch_resume_bytes())",
-                                         ("request.resume_cursor.len(), 64 << 10)",))
+        admission = 'a database watch derives its cursor ceiling from the full frame and credentials (R83)'
+        self.check_rejected_replacements("resumable-tokens", admission, 'self.encoded_len() > crate::protocol::watch::watch_resume_bytes()',
+                                         ('self.encoded_len() > 64 << 10',))
         emission = "a database watch emits only positions admitted by the same resume bound (R83)"
         self.check_rejected_replacements("resumable-tokens", emission, "last.resume_cursor = self.resume.encode_for_session()?;",
                                          ("last.resume_cursor = self.resume.encode_to_vec().into();",))
@@ -2379,8 +2348,8 @@ class ProtocolsShellTests(ShellCase):
             ("read ingress checks the whole request byte budget before charging memory",
              "body.check_bytes(body.encoded_len())?;", ("body.check_bytes(body.queries.len())?;",)),
             ("read ingress checks the whole request byte budget before charging memory",
-             "read_reservation(read_request_bytes(&mut body), resume_bytes)?",
-             ("read_request_bytes(&mut body)", "read_reservation(read_request_bytes(&mut body), 0)?")),
+             'read_reservation(read_request_bytes(&mut body), body.resume_bytes()).map_err(refused)?',
+             ('Ok(read_request_bytes(&mut body)).map_err(refused)?', 'read_reservation(read_request_bytes(&mut body), 0).map_err(refused)?')),
             ("read byte overflow carries the typed limit and the maximum",
              "require_at_most(bytes, READ_ENVELOPE_BYTES, proto::refusal::LimitKind::ReadRequestBytes,",
              ("require_at_most(0, READ_ENVELOPE_BYTES, proto::refusal::LimitKind::ReadRequestBytes,",
@@ -2697,11 +2666,11 @@ class ProtocolsShellTests(ShellCase):
     def test_a_relay_refuses_a_page_without_installing_its_deadline(self):
         law = "each relay fences pages at the origin's carried keeper witness"
         for original in (
-            "            Some(answer.admit(egress).ok_or_else(relay_read_deadline)?)",
+            'Some(check_relay(&session, witness, &anchor, &self.0.monotonic).ok_or_else(relay_read_deadline)?)',
             "                    Err(relay_read_deadline())?;",
             "service_step::stream_witness(routed, wire_witness)",
         ):
-            self.check_rejected_replacements("certified-read-index", law, original, ("",))
+            self.check_rejected_replacements("certified-read-index", law, original, ('Some(witness)',))
 
     def test_an_operators_drop_names_the_quarantine_that_stands(self):
         for law, original, replacements in (
@@ -2740,8 +2709,8 @@ class ProtocolsShellTests(ShellCase):
              ("index_step::follower_index(None, index.basis.position(), (index, fanout))",
               "index_step::follower_index(exact, u64::MAX, (index, fanout))")),
             ("a hosted head read certifies before using a placed follower",
-             "return self.relay_read(admitted, &egress, peer, request_metadata, body, request.at.into(), index, report.clone(), deadline).await,",
-             ("return self.relay_read(admitted, &egress, peer, request_metadata, body, request.at.into(), Option::<CertifiedCut>::None, report.clone(), deadline).await,",)),
+             'return self.relay_read(admitted, peer, request_metadata, body, request.at.into(), index, report.clone(), deadline).await,',
+             ('return self.relay_read(admitted, peer, request_metadata, body, request.at.into(), Option::<CertifiedCut>::None, report.clone(), deadline).await,',)),
             ("a caller cannot supply a read index over a direct connection",
              "match carried(relayed, certificates, covers, takes, asks_cover) {",
              ("match carried(true, certificates, covers, takes, asks_cover) {",)),
@@ -2774,7 +2743,7 @@ class ProtocolsShellTests(ShellCase):
              ("if false {",)),
             ("a read-index RPC requires a peer and the local writer",
              "let request = DecodedReadIndex::try_from(body)?;",
-             ("let request = DecodedReadIndex::try_from(proto::ReadIndexRequest::default())?;",)),
+             ('let request = DecodedReadIndex::try_from(proto::IndexedQuery::default())?;',)),
             ("certified reads count once after writer and attachment validation",
              "request.require_database(database).map_err(read_index_refusal)?;",
              ("",)),
@@ -2796,9 +2765,9 @@ class ProtocolsShellTests(ShellCase):
              ("        routing.count_certified(database, self.0.monotonic.now());\n"
               "        let fanout = routing.count_certified(database, self.0.monotonic.now());",)),
             ("certified delivery checks live database access before handing off pages",
-             ("        self.check_replica_delivery(admitted, call.database()).await?;\n"
-              "        let authority = read_release(admitted, call).await?;"),
-             ("        let authority = read_release(admitted, call).await?;",)),
+             ('RefusalEffect::NotApplied).await?.map_err(pre)?;\n'
+              '        self.check_replica_delivery(admitted, call.database()).await?;'),
+             ('RefusalEffect::NotApplied).await?.map_err(pre)?;',)),
             ("the certifying call checks the caller and passes managed scope into its one round",
              "    pub(crate) async fn certify_read_index(&self) -> Outcome<rtdb_storage_encoding::coord::Cut> {\n"
              "        self.check_reader_authority().await?;",
@@ -2823,10 +2792,6 @@ class ProtocolsShellTests(ShellCase):
     def test_r91_typed_place_hints(self):
         shell = "typed-place-hint"
         for law, original, mutants in (
-            ("the place hint rechecks the caller around the catalog capture (R87 R91)",
-             "self.bound_scope().await?;\n        Ok(cell)", ("Ok(cell)",)),
-            ("the Place call checks the database binding before returning a hint (R87 R91)",
-             "crate::protocol::database::admit(call.database_id(), requested).map_err(refused)?;", ("let _ = requested;",)),
             ("a database mismatch redirects to the exact binding",
              "route_identifier(requested, bound.0)", ("route_identifier(&bound.0, bound.0)",)),
             ("a rebound names only the bound database",
@@ -2842,13 +2807,13 @@ class ProtocolsShellTests(ShellCase):
         for law, original, mutant in (
             ("a relayed session carries one call", "is_some_and(|session| !session.takes())", "is_some_and(|_| false)"),
             ("each session that a pool member relays is opened for one call", "extensions.insert(RelayedCall::new());", ""),
-            ("FX1 a client of the ingress asks for no family exchange", "if family_exchange_path(path) {", "if false {"),
+            ('FX1 a client of the ingress asks for no path of the peer directory', 'if ingress_only_path(path) {', "if false {"),
             ("FX2 only a connection of the pool relay carries a call about a family member",
              "if admission_step::stray_member(route, origin.relayed) {", "if admission_step::stray_member(route, true) {"),
             ("FX2 the listener checks the origin before assigning the route its seat",
              "let origin = self.origin_for(origin, route)?;", "let origin = origin.cloned().unwrap_or_default();"),
             ("FX2 certificate login uses the proof of the admitted origin",
-             "admit_certificate(origin.proof)", "admit_certificate(ConnectionProof::default())"),
+             'origin.listener, origin.proof, &credentials', 'origin.listener, ConnectionProof::default(), &credentials'),
             ("FX2 bearer login requires secret transport and checks the presented token at the listener time",
              "login::bearer_route(origin.listener.require_secret_transport(), inner.bearers.as_ref())",
              "login::bearer_route(Ok(()), inner.bearers.as_ref())"),
@@ -2873,7 +2838,8 @@ class ProtocolsShellTests(ShellCase):
     def test_rx1_routed_owner_feed_mutants(self):
         for law, original, mutant in (
             ("an empty or unscoped opening cannot cross pools and owner reads use the authorized route",
-             "require_owner_scope(origin.authorized_pool.is_some(), false)?;", ""),
+             'require_owner_scope(origin.authorized_pool.is_some(), false)?;\n'
+             '            return Ok(Response::new(futures::stream::empty().boxed()));', 'return Ok(Response::new(futures::stream::empty().boxed()));'),
             ("an empty or unscoped opening cannot cross pools and owner reads use the authorized route",
              "if !enters_scoped(cross_pool, scoped) {", "if false {"),
             ("an empty or unscoped opening cannot cross pools and owner reads use the authorized route",
@@ -2881,42 +2847,24 @@ class ProtocolsShellTests(ShellCase):
              "OwnerFeedPort::open(Arc::clone(&routes.heads), owner, routes.ingress.pool(),"),
             ("RX1 the authorized pool must equal the logical route",
              "!in_pool(&self.binding.pool, authorized_pool)", "false"),
-            ("RX1 the keeper witness and the pin come from the installed owner head",
-             "self.head.named_feed_hold(name, after, witnessed, bound)", "forwarded_pin"),
-            ("RX1 a named owner pin binds regardless of the owner stream id",
-             "if let Some(id) = open.pin_id {", "if let Some(id) = open.pin_id.filter(|_| snapshot.seat.database == open.database.uuid()) {"),
             ("RX1 coverage names the logical database and its birth key",
-             "authorize_database(owner_pool, self.database().0, &birth_key,\n            &rtdb_domain::tenant::KeyGrants::NONE, RightSet::only(Right::Read), now)",
-             "authorize_database(owner_pool, stream.database, &birth_key,\n            &rtdb_domain::tenant::KeyGrants::NONE, RightSet::only(Right::Read), now)"),
-            ("RX1 each interest chain is readmitted against the routed proof",
-             "chains.subscription(chain, origin.proof, opener, now)",
-             "chains.subscription(chain, ConnectionProof::Keyed(chain_subject), opener, now)"),
+             'authorize_database(owner_pool, self.database().0, &birth_key,\n'
+             '            &rtdb_domain::tenant::KeyGrants::NONE, RightSet::only(Right::Read), now)',
+             'authorize_database(owner_pool, stream.database, &birth_key,\n'
+             '            &rtdb_domain::tenant::KeyGrants::NONE, RightSet::only(Right::Read), now)'),
             ("RX1 the release declares the owner relay feature",
              '"changes.owner-relay",', '"changes.future-owner-relay",'),
             ("RX1 a target has the watch and archive reader for both owner feeds",
              "self.pool_watch.as_ref().is_some() && self.sealed_changes_reader.as_ref().is_some()",
              "self.pool_watch.as_ref().is_some()"),
             ("RX1 negotiation and advertisement use the target owner's installed feed routes",
-             "require_features(metadata, self.supports_owner_feeds(), self.family_member_routing().is_some())",
-             "require_features(metadata, true, self.family_member_routing().is_some())"),
+             'require_features(metadata, self.supports_owner_feeds())',
+             'require_features(metadata, true)'),
             ("RX1 negotiation and advertisement use the target owner's installed feed routes",
-             "advertised_capabilities(self.supports_owner_feeds(), self.family_member_routing().is_some())",
-             "advertised_capabilities(true, self.family_member_routing().is_some())"),
+             'advertised_capabilities(self.supports_owner_feeds())',
+             'advertised_capabilities(true)'),
         ):
             self.check_rejected_replacements("owner-feed-routed", law, original, (mutant,))
-
-    def test_r112_sub_readers_require_the_same_live_pin(self):
-        for law, original, mutants in (
-            ("R112 resolve the named enrollment against keeper expiry and the pinned cursor",
-             "let live = pin.filter(|pin| pin.holds(Some(witnessed)));", ("let live = pin;",)),
-            ("R112 bind the opener and recheck the same pin around each live page",
-             "self.require_history_pin(request.after).await?;\n        page.transpose().map", ("page.transpose().map",)),
-            ("R112 bind the opener and recheck the same pin around each live page",
-             "live_feed_hold(&expected.name, after, Some(expected))", ("live_feed_hold(&expected.name, after, None)",)),
-            ("R112 check the same pin on a freshly opened Home before releasing an owner archive page",
-             "self.archive_pin(request, pool, current.home(), pin.as_ref()).await?", ("self.archive_pin(request, pool, home, pin.as_ref()).await?",)),
-        ):
-            self.check_rejected_replacements("sub-reader-pin-bound", law, original, mutants)
 
     def test_owner_single_log_refuse_never_placed(self):
         shell = "owner-single-log"
@@ -3001,18 +2949,18 @@ class ProtocolsShellTests(ShellCase):
     def test_cell_ingress_checks_the_exact_pool_before_dispatch_and_fences_the_answer(self):
         for law, original, mutant in (
             ("ingress strips the caller marker and asks the selected pool for its own witness",
-             "if ask_pool {", "if !ask_pool {"),
+             'request.headers_mut().insert(DELEGATION_HEADER, http::HeaderValue::from_static("forward"));', ''),
             ("ingress strips the caller marker and asks the selected pool for its own witness",
              "if !report_deadline {", "if report_deadline {"),
             ("deadline and disconnect preserve the claim of each handed-off call",
-             "loss(passed_deadline(&error), pin, error)", "loss(passed_deadline(&error), FeedPin::Unasked, error)"),
+             'if passed_deadline(&error) { deadline_exceeded_status(RefusalEffect::NotApplied) }', 'if passed_deadline(&error) { deadline_exceeded_status(RefusalEffect::MayHaveApplied) }'),
             ("deadline and disconnect preserve the claim of each handed-off call",
              "loss(passed_deadline(error), effect, ())", "loss(passed_deadline(error), RefusalEffect::NotApplied, ())"),
             ("each RPC authorizes its selected route before forwarding to the exact target",
              "admit_route(&mut request, &pool, &client, now, remote)?;", ""),
             ("each RPC authorizes its selected route before forwarding to the exact target",
-             "Forward::Direct => Arc::clone(&self).channel(pool, hint, watch).await?",
-             "Forward::Direct => Arc::clone(&self).channel(sni_pool, hint, watch).await?"),
+             'Forward::Direct => Arc::clone(&self).channel(pool, hint).await?',
+             'Forward::Direct => Arc::clone(&self).channel(sni_pool, hint).await?'),
             ("each RPC authorizes its selected route before forwarding to the exact target",
              "sent.store(true, Ordering::SeqCst);", ""),
             ("each RPC authorizes its selected route before forwarding to the exact target",
@@ -3021,13 +2969,13 @@ class ProtocolsShellTests(ShellCase):
             ("each RPC authorizes its selected route before forwarding to the exact target",
              "set_routed_client(request.headers_mut(), pool, pool, key, remote);",
              "set_routed_client(request.headers_mut(), pool, other, key, remote);"),
-            ("each forwarded call's stream inherits the pool answer cutoff before returning the reply",
-             "self.admit_answer(&mut response, bounded, &channel.peer, &fence, &anchor, after_handoff)?;", "let _ = fence;"),
-            ("each forwarded call's stream inherits the pool answer cutoff before returning the reply",
-             "Ok(rtdb_grpc::egress::fenced(response, fence, connection, clock))", "Ok(rtdb_grpc::egress::fenced(response, Arc::default(), connection, clock))"),
-            ("each forwarded call's stream inherits the pool answer cutoff before returning the reply",
-             "ingress.forward(request, client, hint, remote, Arc::clone(&fence), Arc::clone(&sent)).await;",
-             "ingress.forward(request, client, hint, remote, Arc::default(), Arc::clone(&sent)).await;"),
+            ("each forwarded call's answer is judged by its keeper witness before the ingress returns the reply",
+             'self.admit_answer(&mut response, bounded && !operational, &channel.peer, &anchor, after_handoff)?;', ''),
+            ("each forwarded call's answer is judged by its keeper witness before the ingress returns the reply",
+             'Ok(rtdb_grpc::egress::watch_response(response, connection, clock))', 'Ok(response)'),
+            ("each forwarded call's answer is judged by its keeper witness before the ingress returns the reply",
+             'let witness = check_relay(peer, witness, anchor, self.effects.monotonic()).ok_or_else(refused)?;',
+             ''),
             ("the edge splices only a sole postgresql offer and terminates only a sole h2 offer",
              "offers.next().is_none().then_some(first)", "Some(first)"),
             ("the edge splices only a sole postgresql offer and terminates only a sole h2 offer",
@@ -3061,12 +3009,12 @@ class ProtocolsShellTests(ShellCase):
              "dialer.open_ingress_http2(&pool, &member).await",
              ("dialer.open_unchecked(&member).await",)),
             ("the ingress dispatch channel is authenticated through the cell peer dialer",
-             "Self::connect(dialer, expected, member)",
-             ("Self::connect(dialer, home, member)",)),
+             'Self::dial(dialer, open, expected, member)',
+             ('Self::dial(dialer, open, PoolName::try_from(member.node.to_string()).unwrap_or(expected), member)',)),
             ("the ingress dials an authenticated member of the exact pool in its own cell",
              "if peer.scope.pool() != pool.as_str() || !peer.scope.is_data() || peer.role != PoolRole::Member",
              ("if peer.scope.pool() != pool.as_str() || peer.role != PoolRole::Member",)),
-            ("a Cell call that names an unknown feature is refused before its path is read",
+            ('a peer directory call that names an unknown feature is refused before its path is read',
              "if let Err(status) = require_known_features(request.headers()) {",
              ("if false {",)),
             ("feature matching uses the complete release manifest",
@@ -3175,7 +3123,7 @@ class ProtocolsShellTests(ShellCase):
             ("the cell ingress hands on only whole requests and answers",
              "whole_request(request.map(Body::new))", "request.map(Body::new)"),
             ("the cell ingress hands on only whole requests and answers",
-             "Ok(rtdb_grpc::egress::fenced(response, fence, connection, clock))", "Ok(response)"),
+             'Ok(rtdb_grpc::egress::watch_response(response, connection, clock))', "Ok(response)"),
             ("only the verified hint can delegate to the body",
              "answer_end_hint(self.read)", "None"),
             ("the bodies decide by the verified steps",

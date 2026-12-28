@@ -13,7 +13,7 @@
         "rust/crates/cell/src/floor_evidence.rs"
       ],
       "require": {
-        "nonzero floors require an exact boundary and unavailable evidence fails closed": "(?s)if floor\\.position > 0 \\{\\s*let boundary = exact_floor_frame\\(&VerifiedFloorFrames, log, head, history, Version\\(floor\\.position\\)\\)\\.await\\?;\\s*return Ok\\(FloorEvidence::Exact \\{ floor, boundary \\}\\);.*?pub async fn exact_floor_frame\\(.*?let archive = history\\.map\\(\\|history\\| history\\.archive\\(log\\)\\);\\s*read\\.floor_frame\\(log, head, archive\\.as_ref\\(\\), version\\)\\.await\\?\\s*\\.ok_or_else\\(floor_unavailable\\)"
+        "nonzero floors require an exact boundary and unavailable evidence fails closed": "(?s)if floor\\.position > 0 \\{\\s*let boundary = exact_floor_frame\\(&VerifiedFloorFrames, log, head, history, Version\\(floor\\.position\\)\\)\\.await\\?;\\s*return Ok\\(FloorEvidence::Exact \\{ floor, boundary \\}\\);.*?pub\\(crate\\) async fn exact_floor_frame\\(.*?let archive = history\\.map\\(\\|history\\| history\\.archive\\(log\\)\\);\\s*read\\.floor_frame\\(log, head, archive\\.as_ref\\(\\), version\\)\\.await\\?\\s*\\.ok_or_else\\(floor_unavailable\\)"
       }
     },
     {
@@ -49,7 +49,7 @@
         "rust/crates/reclaim-ledger/src/collection/log_retirement.rs"
       ],
       "require": {
-        "one log is given up at one end": "fn\\s+end_at\\((?:(?!\\n    \\}\\n)[\\s\\S])*?match\\s+step::end_edit\\(self\\.ended\\.map\\(\\|ended\\|\\s+ended\\.end\\),\\s+end\\)\\s+\\{\\s+step::EndEdit::Replay\\s+=>\\s+Ok\\(\\(\\)\\),\\s+step::EndEdit::Conflict\\s+=>\\s+Err\\(malformed_retirement\\(\\)\\),\\s+step::EndEdit::Record\\(end\\)\\s+=>\\s+\\{\\s+self\\.ended\\s+=\\s+Some\\(EndedLog\\s+\\{\\s+end,\\s+keys_until:\\s+None,\\s+disposed:\\s+false\\s+\\}\\);\\s+self\\.owe_copies\\(segments\\);"
+        "one log is given up at one end": "fn\\s+end_at\\(&mut\\s+self,\\s+end:\\s+u64\\)\\s+->\\s+Result<\\(\\)>\\s+\\{\\s+if\\s+end\\s+<\\s+self\\.requested\\s+\\|\\|\\s+self\\.ending\\.is_some_and\\(\\|prior\\|\\s+prior\\.end\\s+!=\\s+end\\)\\s+\\{\\s+return\\s+Err\\(malformed_retirement\\(\\)\\);\\s+\\}\\s+self\\.ending\\.get_or_insert\\(Ending\\s+\\{\\s+end,\\s+confirmed_at:\\s+None\\s+\\}\\);"
       }
     }
   ]

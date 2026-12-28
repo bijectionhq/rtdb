@@ -27,7 +27,7 @@
         "rust/crates/text-epochs/src/epochs.rs"
       ],
       "require": {
-        "a reader whose admitted labels exceed the cap over the read's places reads the exact summary (SHARD-v2 ix-stats, R36)": "if !whole\\.admits\\(per_place\\.saturating_mul\\(places\\) as u64\\) \\{ return Err\\(PartitionLimit\\); \\}",
+        "a read that admits more text partitions than its limit takes no published statistics (SHARD-v2 ix-stats, R36)": "fn admitted_labels\\([\\s\\S]*?if admitted::exceeds_budget\\(selected\\.len\\(\\), limit\\) \\{ return Err\\(PartitionLimit\\); \\}\\s*Ok\\(selected\\)[\\s\\S]*?let selected = self\\.admitted_labels\\(at, labels, limit\\)\\?;",
         "a place's admitted epochs are charged against the whole read's cap (SHARD-v2 ix-stats, R36)": "if self\\.0\\.spend\\(epochs\\.len\\(\\) as u64\\) \\{ Ok\\(\\(\\)\\) \\} else \\{ Err\\(PartitionLimit\\) \\}"
       }
     },

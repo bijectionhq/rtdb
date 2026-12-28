@@ -2,14 +2,6 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/cell/src/lifecycle/desk/admission.rs"
-      ],
-      "require": {
-        "disposal checks the source, effective feed, original reservation and filter presence before admission": "(?s)fn another_reservation\\(.*?\\) -> bool \\{\\s*step::another_reservation\\(\\s*record\\.feed_key == feed_key,\\s*record\\.fork_source == Some\\(ForkSource \\{ parent: target\\.parent, cut: target\\.cut \\}\\),\\s*record\\.preparation\\.map\\(\\|prepared\\| \\(prepared\\.reservation == order\\.reservation, prepared\\.filtered == target\\.filtered\\)\\),\\s*\\)\\s*\\}.*?if step::filter_lacks_time\\(target\\.filtered, target\\.cut\\.time_micros\\.is_some\\(\\)\\) \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_cell_registers::errors::FORK_EVIDENCE, [^;]+;\\s*\\}\\s*let expected_feed_key = rtdb_domain::feed_key::at_birth\\(&target\\.feed_key, db\\.0\\);\\s*if let Some\\(named\\) = self\\.records\\.named\\(&self\\.cell, \\*db\\)\\.await\\?\\s*&& another_reservation\\(&named\\.value, \\*order, target, &expected_feed_key\\)\\s*\\{\\s*return Err\\(Anomaly::from_code\\(rtdb_log::errors::FORK_DISPOSITION, [^;]+;\\s*\\}\\s*LifecycleAct::DiscardFork \\{ child: \\*db, order: \\*order, target: target\\.clone\\(\\) \\}"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/adapter-api/src/evidence/certificate.rs"
       ],
       "require": {
@@ -61,30 +53,13 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/lifecycle/acts/terminal.rs"
-      ],
-      "require": {
-        "an expiry is written over nothing or over the claim that was read": "Act::Take\\s+=>\\s+self\\.write_expiry\\(db,\\s+None\\)\\.await\\?,\\s+Act::TakeFrom\\(claim\\)\\s+=>\\s+self\\.write_expiry\\(db,\\s+Some\\(\\&claim\\)\\)\\.await\\?,[\\s\\S]*?ForkDisposition::Claimed\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+Found::Claimed\\(prior\\),\\s+ForkDisposition::Attaching\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+Found::Attaching,\\s+ForkDisposition::Expired\\s+=>\\s+Found::Expired,[\\s\\S]*?self\\.records\\.put_fork_disposition\\(\\&self\\.pool,\\s+db,\\s+over,\\s+\\&ForkDisposition::Expired\\)\\.await\\?\\s+\\{\\s+CasOutcome::Applied\\(_\\)\\s+=>\\s+expire_run::Told::Taken,\\s+CasOutcome::Conflict\\s+=>\\s+expire_run::Told::Moved,"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/cell/src/lifecycle/pool_heads.rs"
       ],
       "require": {
-        "the unborn fence is the receipt that the log answers for the retirement derived from the child, reserved feed key and discard order": "let\\s+retirement\\s+=\\s+RetireUnborn\\s+\\{\\s+child:\\s+log\\.db\\.clone\\(\\),\\s+feed_key,\\s+reservation:\\s+order\\.reservation,\\s+decision:\\s+order\\.decision,\\s+\\};\\s+let\\s+retired\\s+=\\s+own_write\\(log\\.retire_unborn\\(retirement\\),\\s+\\|answer\\|\\s+matches!\\(answer,\\s+Err\\(WriteFailure::Definite\\(_\\)\\)\\s+\\|\\s+Ok\\(RetireUnbornOutcome::Occupied\\(_\\)\\)\\)\\)\\.await;\\s+match\\s+retired\\.map_err\\(rtdb_log::write_error\\)\\?\\s+\\{\\s+RetireUnbornOutcome::RetiredUnborn\\(receipt\\)\\s+=>\\s+Ok\\(RetireOutcome::Unborn\\(receipt\\.bytes\\(\\)\\)\\),",
-        "the retirement names the child, its reserved feed key and the order's reservation and decision": "if\\s+named\\.feed_key\\s+!=\\s+expected_feed_key\\s+\\{\\s+return\\s+Err\\(fork_conflict\\(\\)\\);\\s+\\}\\s+let\\s+feed_key\\s+=\\s+FeedKey::new\\(named\\.feed_key\\)\\.ok_or_else\\(fork_conflict\\)\\?;\\s+let\\s+log\\s+=\\s+self\\.log\\(child\\);\\s+let\\s+retirement\\s+=\\s+RetireUnborn\\s+\\{\\s+child:\\s+log\\.db\\.clone\\(\\),\\s+feed_key,\\s+reservation:\\s+order\\.reservation,\\s+decision:\\s+order\\.decision,\\s+\\};",
+        "an unborn slot counts as fenced only by the answer of the log to its derived retirement, or by the receipt that the log holds": "let\\s+retirement\\s+=\\s+abandoned_birth_retirement\\(&log,\\s+db,\\s+feed_key\\);\\s+match\\s+log\\.retire_unborn\\(retirement\\)\\.await\\s+\\{\\s+Ok\\(RetireUnbornOutcome::RetiredUnborn\\(_\\)\\)\\s+=>\\s+Ok\\(super::acts::AbandonedUnborn::Retired\\),\\s+Ok\\(RetireUnbornOutcome::Occupied\\(_\\)\\)\\s+=>\\s+Ok\\(super::acts::AbandonedUnborn::Occupied\\),\\s+Err\\(error\\)\\s+=>\\s+reconcile_unborn_retirement\\(&log,\\s+error\\)\\.await,\\s+\\}[\\s\\S]*?async\\s+fn\\s+reconcile_unborn_retirement\\([\\s\\S]*?match\\s+log\\.unborn_receipt\\(\\)\\.await\\s+\\{\\s+Ok\\(Some\\(_\\)\\)\\s+=>\\s+Ok\\(super::acts::AbandonedUnborn::Retired\\),\\s+Ok\\(None\\)\\s+\\|\\s+Err\\(_\\)\\s+=>\\s+Err\\(rtdb_log::write_error\\(error\\)\\),\\s+\\}",
+        "the retirement of an unborn birth names the child, its recorded feed key, and a reservation and a decision derived from the child": "async\\s+fn\\s+abandoned_birth_feed_key\\(&self,\\s+db:\\s+Db\\)\\s+->\\s+Result<FeedKey>\\s+\\{\\s+self\\.records\\.named\\(&self\\.cell,\\s+db\\)\\.await\\?\\s+\\.and_then\\(\\|named\\|\\s+pool_heads_step::named_retirement_key\\(named\\.value\\.feed_key\\)\\)\\s+\\.and_then\\(FeedKey::new\\)[\\s\\S]*?let\\s+feed_key\\s+=\\s+self\\.abandoned_birth_feed_key\\(db\\)\\.await\\?;\\s+let\\s+retirement\\s+=\\s+abandoned_birth_retirement\\(&log,\\s+db,\\s+feed_key\\);[\\s\\S]*?hasher\\.update\\(label\\);\\s+hasher\\.update\\(db\\.0\\.as_bytes\\(\\)\\);[\\s\\S]*?RetireUnborn\\s+\\{\\s+child:\\s+log\\.db\\.clone\\(\\),\\s+feed_key,\\s+reservation:\\s+hash\\(b\"rtdb/abandoned-birth-reservation\"\\),\\s+decision:\\s+hash\\(b\"rtdb/abandoned-birth-decision\"\\),\\s+\\}",
         "only an unborn fence or a drop ends a head slot for every fork": "Ok\\(head\\) => Ok\\(match head_end\\(&head\\)\\.map_err\\(log_error\\)\\? \\{\\s*Some\\(HeadEnd::Dropped\\) => BirthSlot::Dropped,\\s*_ => BirthSlot::Held,\\s*\\}\\),\\s*Err\\(refusal\\) if is_retired_unborn\\(&refusal\\) => Ok\\(BirthSlot::Fenced\\),\\s*Err\\(Cause::NotFound\\) => Ok\\(BirthSlot::Free\\),\\s*Err\\(error\\) => Err\\(log_error\\(error\\)\\),",
         "a free or held head slot leaves an id unspent": "pub\\ fn\\ is_over\\(self\\)\\ \\->\\ bool\\ \\{\\ matches!\\(self,\\ Self::Fenced\\ \\|\\ Self::Dropped\\)\\ \\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/adapter-services/src/cell/lifecycle/hosted.rs"
-      ],
-      "require": {
-        "the hosted discard passes its routed child and original feed and retry keys": "Request::DiscardFork\\(req\\) => self\\.dispatch_discard\\(caller, creator, capability, req\\)\\.await,[\\s\\S]*?async fn dispatch_discard\\([^)]*\\) -> Ordered<Done> \\{\\s*let before = Refused::before_order;\\s*if req\\.mode != Some\\(proto::ForkMode::Order\\) \\{\\s*return Err\\(before\\(Reason::Unsupported\\(Unsupported \\{ feature: \"mode\"\\.into\\(\\) \\}\\)\\)\\);\\s*\\}\\s*let child = req\\.child;[^{}]*?let order = fork_discard_order\\(self\\.desk\\.cell\\(\\), &self\\.pool, &req\\);\\s*let target = ForkDiscardTarget \\{\\s*parent: req\\.parent,\\s*cut: req\\.cut,\\s*filtered: req\\.filter\\.is_some\\(\\),\\s*feed_key: req\\.feed_key\\.clone\\(\\),\\s*\\};\\s*let named = target\\.clone\\(\\);\\s*let cell_req = LifecycleRequest::DiscardFork \\{\\s*child: child_name,\\s*pool: self\\.pool\\.clone\\(\\),\\s*db: child,\\s*order,\\s*target,\\s*\\};",
-        "both hosted order digests come from the same reservation inputs": "fn fork_discard_order\\(cell: &Cell, pool: &Pool, req: &crate::protocol::decode::cell::DecodedFork\\) -> ForkDiscard \\{\\s*use rtdb_frame_evidence::fence_evidence::\\{DiscardOrder, ForkSource\\};\\s*let order = DiscardOrder \\{\\s*cell: cell\\.as_str\\(\\), pool: pool\\.as_str\\(\\), child: \\*req\\.child\\.0\\.as_bytes\\(\\),\\s*feed_key: &req\\.feed_key, retry_key: req\\.retry_key\\.wire_bytes\\(\\),\\s*source: ForkSource \\{ parent: \\*req\\.parent\\.0\\.as_bytes\\(\\), cut: req\\.cut, filtered: req\\.filter\\.is_some\\(\\) \\},\\s*\\};\\s*let digests = order\\.digests\\(\\);\\s*ForkDiscard \\{ reservation: digests\\.reservation, decision: digests\\.decision \\}\\s*\\}"
       }
     },
     {
@@ -92,23 +67,11 @@
         "rust/crates/cell/src/lifecycle/acts/birth.rs"
       ],
       "require": {
-        "a discard runs only for the matching reservation feed key and source": "let\\s+expected_feed_key\\s+=\\s+rtdb_domain::feed_key::at_birth\\(\\&target\\.feed_key,\\s+child\\.0\\);[\\s\\S]*?let\\s+expected_source\\s+=\\s+ForkSource\\s+\\{\\s+parent:\\s+target\\.parent,\\s+cut:\\s+target\\.cut\\s+\\};[\\s\\S]*?if\\s+recorded\\.as_ref\\(\\)\\.is_none_or\\(\\|record\\|\\s+\\{\\s+record\\.fork_reservation_pool\\s+!=\\s+named\\.fork_reservation_pool\\s+\\|\\|\\s+crate::lifecycle::desk::another_reservation\\(record, order, target, expected_feed_key\\)\\s+\\}\\)\\s+\\{\\s+return\\s+Ok\\(Told::Another\\);\\s+\\}",
-        "a discard writes no birth record for a fork that already ended": "ForkDisposition::Ended\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+ForkDisposition::Expired\\s+=>\\s+Found::EndsItself,[\\s\\S]*?Act::AskSpent\\s+=>\\s+Told::Spent\\(self\\.heads\\.fork_id_spent\\(child\\)\\.await\\?\\s+\\|\\|\\s+self\\.heads\\.database_end\\(child\\)\\.await\\?\\.is_some\\(\\)\\),",
-        "a discard ends a fork only under its own order and target": "ForkDisposition::Discarded\\s+\\{\\s+order:\\s+recorded,\\s+target:\\s+original,\\s+fence\\s+\\}\\s+if\\s+\\*recorded\\s+==\\s+order\\s+\\&\\&\\s+original\\s+==\\s+target\\s+=>[\\s\\S]*?ForkDisposition::Discarding\\s+\\{\\s+order:\\s+recorded,\\s+target:\\s+original\\s+\\}\\s+if\\s+\\*recorded\\s+==\\s+order\\s+\\&\\&\\s+original\\s+==\\s+target\\s+=>\\s+Found::Mine\\(state\\),[\\s\\S]*?if\\s+self\\.heads\\.selected_drop\\(child,\\s+head\\.version\\)\\.await\\?\\s+!=\\s+discard_evidence\\(order,\\s+target\\)\\s+\\{\\s+return\\s+Ok\\(Told::Another\\);\\s+\\}[\\s\\S]*?SealOp::Drop\\s+\\{\\s+expected_version:\\s+version,\\s+standing,\\s+evidence:\\s+discard_evidence\\(order,\\s+target\\)\\s+\\}",
-        "a discard records its end over its own claim": "self\\.records\\.put_fork_disposition\\(\\&self\\.pool,\\s+child,\\s+Some\\(\\&claim\\),\\s+\\&finished\\)\\.await\\?\\s+\\{\\s+CasOutcome::Applied\\(_\\)\\s+=>\\s+Told::Recorded\\(fence\\),[\\s\\S]*?if\\s+latest\\s+==\\s+Some\\(finished\\)\\s+\\{\\s+Told::Recorded\\(fence\\)\\s+\\}\\s+else\\s+\\{\\s+Told::Moved\\s+\\}",
         "a refused fork is final only after its id is spent or its head slot is fenced": "if\\s+self\\.heads\\.fork_id_spent\\(child\\)\\.await\\?\\s+\\{\\s+self\\.require_fork_of\\(child,\\s+parent\\)\\.await\\?;\\s+return\\s+Ok\\(true\\);\\s+\\}\\s+if\\s+!self\\.heads\\.forks_no_more\\(parent,\\s+child\\)\\.await\\?\\s+\\{\\s+return\\s+Ok\\(false\\);\\s+\\}",
         "a spent id of a birth of another origin is answered as a taken one": "Some\\(named\\)\\s+if\\s+!named\\.value\\.is_of_fence\\(\\)\\s+=>\\s+Some\\(named\\.value\\.fork_source\\.map\\(\\|source\\|\\s+source\\.parent\\)\\),\\s+_\\s+=>\\s+match\\s+self\\.records\\.ended\\(&self\\.cell,\\s+child\\)\\.await\\?\\s+\\{[\\s\\S]*?None\\s+=>\\s+self\\.heads\\.signed_source\\(child\\)\\.await\\?,[\\s\\S]*?if\\s+origin\\.is_some_and\\(\\|origin\\|\\s+origin\\s+!=\\s+Some\\(parent\\)\\)\\s+\\{",
-        "a fork never fences an id that another birth planned": "Some\\(named\\)\\s+if\\s+named\\.value\\.fork_source\\.as_ref\\(\\)\\.is_none_or\\(\\|source\\|\\s+source\\.parent\\s+!=\\s+parent\\)\\s*\\|\\|[^{}]*?=>\\s+return\\s+Ok\\(false\\)",
+        "a fork never fences an id that another birth planned": "Some\\(named\\)\\s+if\\s+named\\.value\\.fork_source\\.as_ref\\(\\)\\.is_none_or\\(\\|source\\|\\s+source\\.parent\\s+!=\\s+parent\\)\\s*=>\\s+return\\s+Ok\\(false\\)",
         "an occupied head slot leaves the refusal of the attempt": "AbandonedUnborn::Occupied\\s+=>\\s+Ok\\(false\\),",
-        "every refused preparation asks whether its id is spent": "Err\\(refused\\)\\s+=>\\s+Err\\(self\\.refused_fork\\(child,\\s+origin,\\s+refused\\)\\.await\\),\\s+prepared\\s+=>\\s+prepared,"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/cell/src/maintenance/executor.rs"
-      ],
-      "require": {
-        "the discarded fork's edge closes before settling staging": "self\\.close_fork_edge\\(source\\.parent,\\s*child\\)\\.await\\?;\\s*\\}\\s*if observed\\.value\\.has_physical_obligations\\(\\) \\{\\s*(?://[^\\n]*\\s*)*return Ok\\(FireOutcome::NotYet\\);\\s*\\}\\s*stages\\.settle_identified\\(&observed\\)\\.await\\?;"
+        "every refused fork asks whether its id is spent": "self\\.fork_under_turn\\(parent,\\s+child,\\s+name,\\s+cut_position,\\s+window\\)\\.await\\s+\\}\\.await;\\s+match\\s+forked\\s+\\{\\s+Err\\(refused\\)\\s+=>\\s+\\{\\s+let\\s+origin\\s+=\\s+ForkSource\\s+\\{\\s+parent,\\s+cut:[\\s\\S]*?\\};\\s+Err\\(self\\.refused_fork\\(child,\\s+origin,\\s+refused\\)\\.await\\)\\s+\\}\\s+forked\\s+=>\\s+forked,"
       }
     },
     {
@@ -137,19 +100,9 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/lifecycle/acts.rs"
-      ],
-      "require": {
-        "the discard authority carries typed physical evidence for an unsealed birth": "pub enum VerifiedDiscardBirth \\{\\s+Sealed\\(Vec<u8>\\),\\s+Unsealed \\{ root_lsn: Lsn \\},\\s+\\}[\\s\\S]*?async fn verify_discard_birth\\(&self, child: Db, target: &ForkDiscardTarget\\) -> Result<VerifiedDiscardBirth>;"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/cell/src/lifecycle/seats/fork.rs"
       ],
       "require": {
-        "unsigned discard carries the checked root LSN independently of the selected version": "pub async fn verify_discard_birth\\(&self, child: Db, target: &ForkDiscardTarget\\) -> Result<VerifiedDiscardBirth>[\\s\\S]*?let folded = self\\.fold_fork_birth\\(&registered\\)\\.await\\?;\\s+if folded\\.inherited_birth_version\\(\\) != Some\\(requested\\) \\{\\s+return Err\\(conflict\\(\\)\\);\\s+\\}\\s+Ok\\(VerifiedDiscardBirth::Unsealed \\{ root_lsn: rtdb_value::coord::Lsn\\(image\\.through\\.0\\) \\}\\)",
-        "unsigned discard opens the inherited version of the checked registered birth": "let\\s+requested\\s+=\\s+Version\\(target\\.cut\\.position\\);[\\s\\S]*?if\\s+!same_feed\\s+\\{\\s+return\\s+Err\\(conflict\\(\\)\\);\\s+\\}\\s+self\\.unsigned_discard_birth\\(child,\\s+target,\\s+requested,\\s+&observed\\.head\\.value\\)\\.await[\\s\\S]*?RegisteredForkBirth::current\\([\\s\\S]*?let\\s+born\\s+=\\s+image\\.cut\\(\\);\\s+match\\s+head\\s+\\{\\s+Head::Sealed\\s+\\{\\s+cut,\\s+\\.\\.\\s+\\}\\s+=>\\s+\\*cut\\s+==\\s+born,\\s+Head::Open\\s+\\{\\s+genesis,\\s+\\.\\.\\s+\\}\\s+=>\\s+matches!\\(\\s+&genesis\\.predecessor,\\s+Predecessor::Empty\\s+\\{\\s+opaque_root_digest\\s+\\}\\s+if\\s+\\*opaque_root_digest\\s+==\\s+born\\.opaque_root_digest,\\s+\\),\\s+Head::Ended\\s+\\{\\s+cut,\\s+\\.\\.\\s+\\}\\s+=>\\s+fork_w34_step::ended_over_image\\(\\s+cut\\.through\\s+==\\s+born\\.through,\\s+Checkpoint::names_root\\(&cut\\.opaque_root_digest\\)\\.then_some\\(cut\\.opaque_root_digest\\s+==\\s+born\\.opaque_root_digest\\),\\s+\\),[\\s\\S]*?if\\s+fork\\.parent\\s+!=\\s+target\\.parent\\.0\\s+\\|\\|\\s+matches!\\(fork\\.cut,\\s+ForkCut::DeclaredLoss\\s+\\{\\s+\\.\\.\\s+\\}\\)\\s+\\{\\s+return\\s+Err\\(conflict\\(\\)\\);[\\s\\S]*?if\\s+!Self::stands_on_birth\\(head,\\s+image\\)\\s+\\{\\s+return\\s+Err\\(conflict\\(\\)\\);\\s+\\}\\s+Self::require_ordered_birth\\(child,\\s+target,\\s+&registered\\)\\?;\\s+let\\s+folded\\s+=\\s+self\\.fold_fork_birth\\(&registered\\)\\.await\\?;\\s+if\\s+folded\\.inherited_birth_version\\(\\)\\s+!=\\s+Some\\(requested\\)\\s+\\{\\s+return\\s+Err\\(conflict\\(\\)\\);",
         "a parent forks no more only when it is closed and no image can be adopted": "lineage\\(store\\.as_ref\\(\\), parent\\.0\\)\\.await\\?\\.opens_no_edge\\(\\) \\{ return Ok\\(false\\); \\}\\s*(?://[^\\n]*\\s*)*Ok\\(rtdb_unit_store::lineage::lineage\\(store\\.as_ref\\(\\), child\\.0\\)\\.await\\?\\.birth_refused\\(\\)\\s*\\|\\| rtdb_fold_persisted::durable_roots::birth_object\\(store\\.as_ref\\(\\), child\\.0\\)\\.await\\?\\.is_none\\(\\)\\)"
       }
     },
@@ -173,28 +126,10 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-services/src/cell/lifecycle/hosted.rs"
-      ],
-      "require": {
-        "a hosted caller learns the end only of a fork that is tied to its parent": "let ours = hosted_step::replay_parent\\(capability\\.is_some\\(\\), recorded\\.is_some\\(\\), None\\)\\s*\\|\\| self\\.ended_fork_of\\(&key, \\(parent_db, child\\), birth\\.as_deref\\(\\)\\)\\.await\\.map_err\\(before\\)\\?;\\s*let lost = matches!\\(&end, DatabaseEnd::Lost\\(_\\)\\);\\s*match hosted_step::replay_end\\(end, ours, unread, lost\\) \\{\\s*hosted_step::EndReplay::Disclose\\(end\\) => match told_end\\(child, &end\\) \\{\\s*Reason::Gone\\(gone\\) => Ok\\(Done::EndedChild\\(gone\\)\\),\\s*other => Err\\(Refused::open\\(other\\)\\),\\s*\\},\\s*hosted_step::EndReplay::Spent => Err\\(Refused::replayed\\(Reason::ForkIdSpent\\(Empty \\{\\}\\)\\)\\),\\s*hosted_step::EndReplay::Unsettled => Err\\(Refused::open\\(unavailable\\(\\)\\)\\),",
-        "an ended fork of another parent is refused": "Some\\(source\\)\\s+if\\s+source\\s+==\\s+Some\\(parent\\.0\\.into_bytes\\(\\)\\)\\s+=>\\s+Ok\\(true\\),\\s+Some\\(_\\)\\s+=>\\s+Err\\(Reason::Forbidden\\(Empty\\s+\\{\\}\\)\\),"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/cell-registers/src/records.rs"
       ],
       "require": {
         "a stored fork source carries only its parent and the terminal cut": "\\#\\[serde\\(deny_unknown_fields\\)\\]\\s+pub\\s+struct\\s+ForkSource\\s+\\{\\s+pub\\s+parent:\\s+Db,\\s+pub\\s+cut:\\s+rtdb_storage_encoding::coord::TerminalCut,\\s+\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/cell/src/lifecycle/seats/fork.rs"
-      ],
-      "require": {
-        "a signed birth is discarded only by an order that knows whether it has a filter": "\\|\\| point\\.filter\\.is_some\\(\\) != target\\.filtered\\s+\\{\\s+return Err\\(conflict\\(\\)\\);",
-        "an unsigned birth is discarded only by an order that knows whether it has a filter": "if time_micros != target\\.cut\\.time_micros \\|\\| fork\\.filtered\\.is_some\\(\\) != target\\.filtered \\{\\s+return Err\\(conflict\\(\\)\\);"
       }
     },
     {

@@ -50,7 +50,7 @@
       ],
       "require": {
         "replay localizes a fork's pages once the version of its root is settled": "head\\.meta\\.fork_edge\\(\\)\\.is_some_and\\(\\|edge\\|\\s*edge\\.frontier\\s*<=\\s*materialized\\.at\\)",
-        "a fork genesis stands right after the version its root covers": "frontier:\\s*Version\\(frame_version\\.0\\.checked_sub\\(1\\)\\.ok_or_else\\("
+        "a fork genesis stands right after the version its root covers": "if !control_order::fork_edge_matches\\(\\s+control_order::opens_fork\\(self\\.root\\.is_some\\(\\), self\\.head\\.0, lsn\\.0\\),\\s+edge\\.predecessor == rtdb_catalog::page_names::database_id\\(Uuid::from\\(cut\\.database\\)\\),\\s+edge\\.frontier\\.0, frame_version\\.0, meta\\.inherited_birth_version\\(\\)\\.map\\(\\|version\\| version\\.0\\), cut\\.version\\.0,\\s+\\) \\{\\s+return Err\\(invalid\\(\"A fork genesis must match its inherited version and parent\"\\)\\);"
       }
     },
     {
@@ -78,7 +78,7 @@
       ],
       "require": {
         "a parked fork's stream is the line of its birth": "fn root_line\\(root: ColdRoot\\)[^{]*\\{\\s*root\\.version_line\\(\\)\\.map_err\\(\\|_\\|\\s*unreadable_stream\\(\\)\\)\\s*\\}",
-        "a fork's position is judged on the line that the parent's birth fixed while its new segment is empty": "if\\s*newest\\s*<\\s*segment\\.genesis\\.base\\s*\\{[\\s\\S]*?if\\s*let\\s*Some\\(birth\\)\\s*=\\s*observed\\.birth\\(\\&log\\.db\\)\\.map_err\\(log_error\\)\\?\\s*\\{\\s*return\\s*birth\\.version_line\\(log\\.facts\\(\\)\\);\\s*\\}"
+        "a fork's position is judged on the line that the parent's birth fixed while its new segment is empty": "if\\s*crate::pipeline::adapter_submit::submit_step::is_unwritten\\(newest\\.0,\\s*segment\\.genesis\\.base\\.0\\) \\{[\\s\\S]*?if\\s*let\\s*Some\\(birth\\)\\s*=\\s*observed\\.birth\\(\\&log\\.db\\)\\.map_err\\(log_error\\)\\?\\s*\\{\\s*return\\s*birth\\.version_line\\(log\\.facts\\(\\)\\);\\s*\\}"
       }
     },
     {

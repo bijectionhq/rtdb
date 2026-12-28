@@ -20,7 +20,7 @@
         "rust/crates/writer/src/pipeline/restore.rs"
       ],
       "require": {
-        "a restore from a cold head links its frame to the chain of the root or image it parked at": "\\(Some\\(root\\), _\\) => rtdb_tx::replay::published_chain\\(&root\\.root_publish\\),\\s*\\(None, Some\\(imported\\)\\) => rtdb_tx::replay::published_chain\\(&imported\\.root_publish\\),\\s*\\(None, None\\) => rtdb_tx::replay::seeded_chain\\(log\\.database\\(\\), through\\),[\\s\\S]*?let chain = basis\\s*\\.link\\(at\\.0, digest, rtdb_fold_core::digest::chain_link\\)"
+        "a restore links its frame to the chain of the root that it parked at": "let chain = rtdb_tx::replay::published_chain\\(&parked\\.root_publish\\)\\s*\\.link\\(at\\.0, digest, rtdb_fold_core::digest::chain_link\\)\\.ok_or_else\\(invalid_restore\\)\\?;"
       }
     },
     {

@@ -21,7 +21,7 @@
         "rust/crates/fold-persisted/src/durable_roots.rs"
       ],
       "require": {
-        "a loss successor accepts only empty, inherited fork or imported births on their own basis": "Empty \\{\\s*window: Duration, terms: BirthTerms, lost: Option<Uuid>,\\s*\\},\\s*Root\\(RootRef\\),\\s*Fork\\(ForkRoot\\),\\s*(?://[^\\n]*\\s*)*Imported\\(ImportedRoot\\),\\s*\\}[\\s\\S]*?let cold = match \\(birth\\.decode\\(\\)\\?, \\&birth\\.basis\\) \\{\\s*\\(ColdRoot::Empty \\{ window, terms, \\.\\. \\}, RootBasis::Empty\\) =>\\s*ColdImage::of\\(\\&ColdRoot::Empty \\{ window, terms, lost: Some\\(lost\\) \\}, RootBasis::Empty\\)\\?,\\s*\\(ColdRoot::Fork\\(mut fork\\), RootBasis::Fork \\{ \\.\\. \\}\\) => \\{\\s*fork\\.birth_time = witnessed\\.upper\\(\\);\\s*fork\\.witnessed_floor = inherited_bound\\(fork\\.witnessed_floor, Some\\(witnessed\\.lower\\(\\)\\)\\);\\s*ColdImage::of\\(\\&ColdRoot::Fork\\(fork\\.after_loss\\(lost\\)\\), birth\\.basis\\.clone\\(\\)\\)\\?\\s*\\}\\s*\\(ColdRoot::Imported\\(imported\\), RootBasis::Empty\\) => \\{\\s*let witnessed_floor = inherited_bound\\(imported\\.witnessed_floor, Some\\(witnessed\\.lower\\(\\)\\)\\);\\s*ColdImage::of\\(\\&ColdRoot::Imported\\(ImportedRoot \\{ lost: Some\\(lost\\), witnessed_floor, \\.\\.imported \\}\\), RootBasis::Empty\\)\\?\\s*\\}\\s*_ => return Err\\(malformed\\(\"a birth root object is not on its birth basis\"\\)\\),\\s*\\};"
+        "a loss successor accepts only empty, inherited fork or imported births on their own basis": "Empty \\{\\s*window: Duration, terms: BirthTerms, lost: Option<Uuid>,\\s*\\},\\s*Root\\(RootRef\\),\\s*Fork\\(ForkRoot\\),\\s*(?://[^\\n]*\\s*)*Imported\\(ImportedRoot\\),\\s*\\}[\\s\\S]*?let cold = match \\(birth\\.decode\\(\\)\\?, \\&birth\\.basis\\) \\{\\s*\\(ColdRoot::Empty \\{ window, terms, \\.\\. \\}, RootBasis::Empty\\) =>\\s*ColdImage::of\\(\\&ColdRoot::Empty \\{ window, terms, lost: Some\\(lost\\) \\}, RootBasis::Empty\\)\\?,\\s*\\(ColdRoot::Fork\\(mut fork\\), RootBasis::Fork \\{ \\.\\. \\}\\) => \\{\\s*fork\\.birth_time = witnessed\\.upper\\(\\);\\s*fork\\.witnessed_floor = inherited_bound\\(fork\\.witnessed_floor, Some\\(witnessed\\.lower\\(\\)\\.timestamp\\(\\)\\)\\);\\s*ColdImage::of\\(\\&ColdRoot::Fork\\(fork\\.after_loss\\(lost\\)\\), birth\\.basis\\.clone\\(\\)\\)\\?\\s*\\}\\s*\\(ColdRoot::Imported\\(imported\\), RootBasis::Empty\\) => \\{\\s*let witnessed_floor = inherited_bound\\(imported\\.witnessed_floor, Some\\(witnessed\\.lower\\(\\)\\.timestamp\\(\\)\\)\\);\\s*ColdImage::of\\(\\&ColdRoot::Imported\\(ImportedRoot \\{ lost: Some\\(lost\\), witnessed_floor, \\.\\.imported \\}\\), RootBasis::Empty\\)\\?\\s*\\}\\s*_ => return Err\\(malformed\\(\"a birth root object is not on its birth basis\"\\)\\),\\s*\\};"
       }
     },
     {
@@ -45,8 +45,13 @@
         "rust/crates/cell/src/lifecycle/seats/fork.rs"
       ],
       "require": {
-        "a retry finds a fork born only through the register of the child": "async fn prepared_fork_image\\((?:(?!birth_object)[\\s\\S])*?durable_roots::born_object\\(buffers\\.object_store\\(\\)\\.as_ref\\(\\), child\\.0\\)\\.await\\?(?:(?!birth_object)[\\s\\S])*?async fn prepared_filtered_fork\\((?:(?!birth_object)[\\s\\S])*?durable_roots::born_object\\(buffers\\.object_store\\(\\)\\.as_ref\\(\\), child\\.0\\)\\.await\\?",
         "a failed birth closes only the edge its own attempt opened": "pub\\(super\\)\\s+async\\s+fn\\s+abort_fork_edge\\(\\&self,\\s+edge:\\s+\\&ArmedForkEdge\\)\\s+\\{\\s+let\\s+opener\\s+=\\s+self\\.databases\\.opener\\(\\);\\s+match\\s+rtdb_unit_store::lineage::close_birth_edge\\(\\s+opener\\.buffers\\(\\)\\.object_store\\(\\)\\.as_ref\\(\\),\\s+edge\\.parent\\.0,\\s+edge\\.child\\.0,\\s+edge\\.attempt,\\s+None,\\s+\\)\\.await\\s+\\{\\s+Ok\\(rtdb_unit_store::lineage::AttemptEdge::Unsettled\\)\\s+=>\\s+\\{[\\s\\S]*?Ok\\(_\\)\\s+=>\\s+\\{\\s+let\\s+_\\s+=\\s+self\\.registers\\.timers\\(\\)\\.clear\\(\\&edge\\.marker\\)\\.await;\\s+\\}"
+      }
+    },
+    {
+      "paths": ["rust/crates/cell/src/lifecycle/seats/birth.rs"],
+      "require": {
+        "a retry finds a fork born only through the register of the child": "pub\\(super\\) async fn publish_birth_root\\((?:(?!birth_object)[\\s\\S])*?let Some\\(published\\) = rtdb_fold_persisted::durable_roots::born_object\\(store\\.as_ref\\(\\), child\\.0\\)\\.await\\? else \\{\\s*return Err\\(error\\);\\s*\\};\\s*match published\\.decode\\(\\)\\? \\{\\s*ColdRoot::Fork\\(fork\\) if fork\\.parent == parent\\.0 => Ok\\(published\\),"
       }
     }
   ]

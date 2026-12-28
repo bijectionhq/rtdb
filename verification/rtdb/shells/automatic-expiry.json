@@ -16,8 +16,7 @@
       ],
       "require": {
         "the sweep waits after a failure by the monotonic clock": "let retry = self\\.row_expiry\\.retry_at\\.map_or\\(Duration::ZERO, \\|at\\| at\\.saturating_duration_since\\(self\\.options\\.monotonic\\.now\\(\\)\\)\\);\\s*Some\\(due\\.max\\(retry\\)\\)[\\s\\S]*?self\\.row_expiry\\.retry_at = Some\\(self\\.options\\.monotonic\\.now\\(\\)\\.saturating_add\\(wait\\)\\)",
-        "the writer installs the expiry deadline and retry pause from one decision": "fn arm\\(&mut self, deadline: i64\\) \\{\\s*\\(self\\.next, self\\.retry_at\\) = owner_step::arm\\(self\\.next, self\\.retry_at, deadline\\);\\s*\\}",
-        "a seed checks the exact row end before installing it": "let shown = shown_ends\\(&resident, &self\\.buffers, &self\\.options\\.memory, &rows, cut, nominated\\)\\.await\\?;\\s*let entries = named\\.into_iter\\(\\)\\s*\\.filter\\(\\|\\(key, at\\)\\| !owner_step::has_ended\\(shown\\.get\\(key\\)\\.map\\(\\|ends\\| takes_up\\(ends, \\*at\\)\\)\\)\\)\\s*\\.map\\(\\|\\(row_key, at\\)\\| \\(ExpiryDeadline::row\\(RowAddress \\{ table: rows\\.clone\\(\\), row_key \\}, at\\), true\\)\\)\\.collect\\(\\);"
+        "the writer installs the expiry deadline and retry pause from one decision": "fn arm\\(&mut self, deadline: i64\\) \\{\\s*\\(self\\.next, self\\.retry_at\\) = owner_step::arm\\(self\\.next, self\\.retry_at, deadline\\);\\s*\\}"
       },
       "forbid": {
         "the serving expiry pass never walks an index by place, table, or head version (R69)": "async fn sweep_row_expiry_page(?:(?!\\n    (?:pub|async fn|fn)\\b)[\\s\\S])*?\\b(?:expiry_step|expiry_keys|expiry_indexes|seek_ranges|seed_automatic_expiry)\\s*\\("
@@ -45,7 +44,13 @@
         "rust/crates/writer/src/pipeline/writer/append.rs"
       ],
       "require": {
-        "the row expiry due is armed before the group with the first expiring row takes its place in the log": "filter_map\\(\\|frame\\| frame\\.write\\.armed_expiry_micros\\)\\.min\\(\\) \\{\\s*Box::pin\\(self\\.invite_row_expiry\\(row\\)\\)\\.await;\\s*\\}\\s*let cut = acknowledged::Cut \\{[\\s\\S]*?self\\.next = next\\(expected\\)"
+        "the row expiry due is armed before the group with the first expiring row takes its place in the log": "filter_map\\(\\|frame\\| frame\\.write\\.armed_expiry_micros\\)\\.min\\(\\) \\{\\s*Box::pin\\(self\\.invite_row_expiry\\(row\\)\\)\\.await;\\s*\\}\\s*let cut = acknowledged::Cut \\{[\\s\\S]*?self\\.next = expected\\.next\\(\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/fold-persisted/src/expiry_entries.rs"],
+      "require": {
+        "an expiry page checks the exact row end before nominating the row": "let shown = shown_ends\\(&resident, buffers, memory, &rows, cut, nominated\\)\\.await\\?;\\s+let entries = named\\.into_iter\\(\\)\\.filter\\(\\|\\(key, at\\)\\| shown\\.get\\(key\\)\\.is_some_and\\(\\|ends\\| nominates\\(ends, \\*at\\)\\)\\);\\s+retain_earliest\\(&mut earliest, &rows, entries, page_size, &in_window\\);"
       }
     }
   ]

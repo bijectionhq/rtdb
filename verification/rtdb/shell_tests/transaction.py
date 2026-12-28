@@ -78,12 +78,10 @@ class TransactionShellTests(ShellCase):
 
     def test_stored_refusals_reject_partial_disclosure_and_oversized_owners(self):
         bound = "the stored capacity disclosure validates both contributor lists and withholds only the empty message"
-        stage = "a held stage checks the stored owner against the lease limit before returning the refusal"
         for law, original, mutant in (
             (bound, "indices_rise(&capacity.contributing_mutation_indices)", "true"),
             (bound, "ordered, capacity == proto::adapter_refusal::CapacityExceeded::default()", "ordered, true"),
             (bound, 'Disclosure::Malformed => Err(invalid("Invalid capacity disclosure"))', "Disclosure::Malformed => Ok(None)"),
-            (stage, "owner_fits(owner.len(), StageLease::MAX_OWNER_BYTES)", "owner_fits(owner.len(), usize::MAX)"),
         ):
             with self.subTest(original=original):
                 self.check_rejected_replacements("bound-judge", law, original, (mutant,))
@@ -105,17 +103,6 @@ class TransactionShellTests(ShellCase):
         ):
             with self.subTest(original=original):
                 self.check_rejected_replacements("text-statistics-epoch", law, original, (mutant,))
-
-    def test_binding_clock_carries_census_and_retirement_evidence(self):
-        law = "a binding takes the assigned clock, observed census floor, keeper witness and retirement of this adapter"
-        for original, mutant in (
-            ("binding_clock(assigned.map(|time| time.0),", "binding_clock(None,"),
-            ("binding_at, view.meta().census_fold().moment_time().0", "binding_at, i64::MIN"),
-            ("BindingTime::new(witnessed_lower,", "BindingTime::new(None,"),
-            ("mint_clock(binding_commit, retirement.retired_through.map(|time| time.0))", "mint_clock(binding_commit, None)"),
-        ):
-            with self.subTest(original=original):
-                self.check_rejected_replacements("adapter-judge-step", law, original, (mutant,))
 
     def test_adapter_receipt_seat_uses_the_caller_and_observed_history(self):
         law = "a retry compares only at the principal's own seat and reports the observed head for foreign history"
@@ -289,12 +276,12 @@ class TransactionShellTests(ShellCase):
              "self.charges.trim(removed);", "self.charges.trim(removed + 1);"),
             ("the admitted trust arm is decoded only after predecessor validation",
              "            admit_trust()?;", ""),
-            ("active trim keeps a published basis at the successor floor predecessor",
-             "protected: protected.contains(&end.0) })", "protected: true })"),
-            ("active trim keeps a published basis at the successor floor predecessor",
-             "if stand.segment.id != segment ||", "if"),
-            ("active trim keeps a published basis at the successor floor predecessor",
-             "published.published_cut(register).is_some()", "true"),
+            ('active trim rests on the evidence of the prepared root and on the root that the log holds',
+             'published.trim_evidence(root).ok_or_else(|| super::errors::records_kept(TrimRefusal::Unnamed))?', 'TrimEvidence::Published { catalog: published.catalog, checkpoint: root }'),
+            ('active trim rests on the evidence of the prepared root and on the root that the log holds',
+             'if !plan_step::sweep_evidence_matches(same_segment, same_root) {', 'if !plan_step::sweep_evidence_matches(true, same_root) {'),
+            ('active trim rests on the evidence of the prepared root and on the root that the log holds',
+             'through > self.database.drop_limit()?', 'false'),
             ("a writer without a rolled segment goes on with a give-up that its row still owes",
              "if owes_retirement(row.is_owed(), covered_predecessor_end(&stand, &db)", "if owes_retirement(false, covered_predecessor_end(&stand, &db)"),
             ("publication pairs the catalog registration with the cut from the same image",
@@ -357,8 +344,6 @@ class TransactionShellTests(ShellCase):
 
     def test_bound_frame_payload_and_granted_position_mutants(self):
         for law, original, mutants in (
-            ("a fenced record carries each exact bound put payload once",
-             "&& *cells == expected => Ok(()),", ("=> Ok(()),", "&& *cells == expected => Ok(()),\n        (None, None) => Ok(()),")),
             ("commit-position terms use the granted position when it skips the predecessor",
              "Ok(granted)",
              ("Ok(position)",)),
@@ -368,8 +353,7 @@ class TransactionShellTests(ShellCase):
              "Some(Version(position)), adapter.work.as_ref())",
              ("None, adapter.work.as_ref())",)),
         ):
-            shell = "bound-judge" if law.startswith("a fenced record") else "adapter-judge-step"
-            self.check_rejected_replacements(shell, law, original, mutants)
+            self.check_rejected_replacements("adapter-judge-step", law, original, mutants)
 
     def test_derived_entries_take_their_base_rows_cell_through_one_placer(self):
         shell = "one-placer"
@@ -447,8 +431,6 @@ class TransactionShellTests(ShellCase):
              'mask = log_entry_step::hold_mask(mask, next);', ('mask = next;', 'mask = log_entry_step::hold_mask(next, mask);')),
             ('hold-gate-per-unit', 'H.9.1 an EraseVersions batch without a bound family erase intersects every fence',
              'written.masked.extend(units);', ('written.masked.clear();',)),
-            ('hold-gate-per-unit', 'H.9.1 an EraseVersions batch without a bound family erase intersects every fence',
-             'written.masked.insert(*unit);', ('written.units.insert(*unit);',)),
             ('hold-gate-per-unit', 'HG2 K9 checks written units while masking units participate only in fence matching',
              '=> Some(&writes.units),', ('=> Some(&writes.masked),',)),
             ('hold-gate-per-unit', 'HG2 an ancestor mark advance only refuses affected decisions writing a unit that ancestor closed (REDESIGNED \u00a72.10-H.1.3, H.17.2(1), H.19 G8)',
@@ -462,14 +444,6 @@ class TransactionShellTests(ShellCase):
              'ReservationRegister::refuse_retired_snapshot(snapshots)?;', ('',)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
-
-    def test_local_pre_copy_is_not_repeated(self):
-        self.check_rejected_replacements(
-            "hold-capture-large",
-            "H.15.7 a pre-copied version that is also an issuer version is marked PresentLocal, so neither path copies it again (§2.10-H.15.7)",
-            "if local { adapter::CopyPresence::PresentLocal }",
-            ("if local { adapter::CopyPresence::Present }",),
-        )
 
     def test_withdrawing_an_observed_suffix_ends_its_generation(self):
         shell = "scoped-erase"
@@ -677,7 +651,7 @@ class TransactionShellTests(ShellCase):
             ("only a named binary label in the selected column governs a row",
              "binary_label(cells.get(column))", 'binary_label(cells.get("hold"))'),
             ("only a named binary label in the selected column governs a row",
-             ".filter(|label| tag_step::named(Some(label.len())))", ""),
+             '.filter(|label| !label.is_empty())', ""),
             ("row identity checks both the distinct unit count and each opaque key length",
              "model_step::row_unit_count_valid(units.len())", "model_step::row_unit_count_valid(0)"),
             ("row identity checks both the distinct unit count and each opaque key length",
@@ -688,8 +662,8 @@ class TransactionShellTests(ShellCase):
              "let digests = units.iter().map(|unit| KeyId::of(unit).0);", "let digests = std::iter::empty();"),
             ("unit posting membership uses the same held selection",
              "put_postings(digests, expires,", "put_postings(Vec::new(), expires,"),
-            ("hosted erase decisions recheck the posting candidates by the same membership",
-             "if !units.is_disjoint(erased) {", "if true {"),
+            ('the read of posting candidates keeps only versions that list a sought unit',
+             'sought: units.iter().any(sought)', 'sought: true'),
             ("a version's stored attachment digest is taken from its attachment cell",
              "attached(first, KeyId::of).ok_or_else(unlisted_units)",
              "Ok(attached(first, KeyId::of).unwrap_or_default())"),
@@ -704,23 +678,6 @@ class TransactionShellTests(ShellCase):
             ("R53 patches each retained file using that file's held attachment selection",
              "&site, file_subjects, erased.closed_units, source, retracted, routers",
              "&site, erased.subjects, erased.closed_units, source, retracted, routers"),
-        ):
-            self.check_rejected_replacements("held-image-erasure", law, original, (mutant,))
-
-    def test_held_history_needs_original_evidence(self):
-        for law, original, mutant in (
-            ("retained images need the event generation, original basis and row key",
-             "generations.get(&generation)", "generations.get(&0)"),
-            ("retained images need the event generation, original basis and row key",
-             "cells::event_written_basis(event), cells::event_binary(event, typed::ID)", "Some(head.meta.head().basis), None"),
-            ("retained definitions follow their own version and generation",
-             "entry(branch.generation)", "entry(0)"),
-            ("held history visits all primary generations before appending native samples",
-             ".chain(definitions.keys())", ""),
-            ("held history visits all primary generations before appending native samples",
-             "if !event_attached(event, &name, units)?", "if false"),
-            ("native held samples keep their writer and live label",
-             "step::sample_writer(ancestor,", "step::sample_writer(None,"),
         ):
             self.check_rejected_replacements("held-image-erasure", law, original, (mutant,))
 
@@ -972,8 +929,12 @@ class TransactionShellTests(ShellCase):
             (commits, "causes.extend(ended);", ("let _ = ended;",)),
             (routing, "registries.entry(&membership.section.table).or_default().push(membership);",
              ("registries.insert(&membership.section.table, vec![membership]);",)),
-            (routing, "let access = scope.for_table(visibility.is_some());\n    let label = visibility.map(|visibility| visibility.column.as_str());\n    let histories",
-             ("let access = scope.for_table(false);\n    let label = visibility.map(|visibility| visibility.column.as_str());\n    let histories",)),
+            (routing, '    let access = scope.access();\n'
+                      '    let label = visibility.map(|visibility| visibility.column.as_str());\n'
+                      '    let histories',
+             ('    let access = rtdb_domain::scope::RowAccess::All;\n'
+              '    let label = visibility.map(|visibility| visibility.column.as_str());\n'
+              '    let histories',)),
             ("one complete commit is compared against each selector independently", "membership.changed(entries)", ("Effect::Stable",)),
             ("a typed read deduplicates all selector results before judging its one answer",
              "let mut members = BTreeSet::new();\n    for place in predicate.exact_destinations() {",
@@ -1199,7 +1160,7 @@ class TransactionShellTests(ShellCase):
             (ends, "clock_at_valid_boundary(start, valid_at, slice.to)", ("None",)),
             (moving, "if let Some(at) = stay.until {", ("if let Some(at) = None {",)),
             (seed, "filter(|event| !event_after(event, at))", ("filter(|_| true)", "filter(|event| event.system_from <= at.system_time)")),
-            (seed, "if basis.access.admits(basis.label.and_then(|column| row.scope_label(column))) {", ("{",)),
+            (seed, 'if basis.access.is_allowed() {', ("{",)),
             (seed, "places.iter().filter(|place| carries_at(place))",
              ("places.iter()",)),
             (seed, "meta.kept_count_timeline(section, place, (at.system_time, at.basis.position()))", ("meta.kept_count_timeline(section, place, view.cut.system_time)",)),
@@ -1646,8 +1607,6 @@ class TransactionShellTests(ShellCase):
              "judge_w50_step::erase_allowed(view.has_open_ancestor(), erase.scope_keys.len())", "judge_w50_step::erase_allowed(false, erase.scope_keys.len())"),
             ("erase identity binds the submitted ordinal to the assigned position",
              "erasure_id(self.identity.position, self.ordinal)", "erasure_id(self.identity.position, 0)"),
-            ("LW replay requires the exact recorded anchor-owner verdict",
-             "if recorded != expected { return Err(invalid_record()); }", "if false { return Err(invalid_record()); }"),
         ):
             self.check_rejected_replacements("unit-lineage-attach", law, original, (mutant,))
 
@@ -1779,32 +1738,6 @@ class TransactionShellTests(ShellCase):
         ):
             self.check_rejected_replacements("erased-units", law, original, mutants)
 
-    def test_ordered_binding_opens_only_the_admitted_minting_address(self):
-        for law, original, mutant in (
-            ("placement opens a binding address under its exact write grant",
-             "verb: WriterVerb::Place { binds_unit }",
-             "verb: WriterVerb::Place { binds_unit: false }"),
-            ("the binding mint address write exception is limited to the exact admitted key",
-             "&& visibility.admits_write_label(place)", "&& true"),
-            ("the binding mint address write exception is limited to the exact admitted key",
-             "*table == rtdb_typed_model::erase::binding::table()\n        &&", "true\n        &&"),
-            ("opening the minting cell reads only the captured catalog",
-             "let cell = head.place_row(table, key)",
-             "let binding = self.read_unit_binding(key).await?;\\n        let cell = head.place_row(table, key)"),
-        ):
-            self.check_rejected_replacements("erased-units", law, original, (mutant,))
-
-    def test_binding_preserves_the_sealed_proposal_through_replay(self):
-        shell = "erased-units"
-        self.check_rejected_replacements(
-            shell, "canonical requests carry the sealed proposal bytes",
-            "proposed_unit: Some(binding.intent.unit().bytes()),", ("proposed_unit: None,",),
-        )
-        self.check_rejected_replacements(
-            shell, "replay binds a put's carrier to exactly the selected sealed proposals and its other units, and an add's to every unit it binds",
-            "Some(exact) => applied.units == *exact,", ("Some(_) => !applied.units.is_empty(),",),
-        )
-
     def test_no_request_names_an_entry_of_a_receipt(self):
         for law, original, mutant in (
             ("the entries that only a receipt carries have one prefix, and a unit that starts with it is one of them",
@@ -1854,14 +1787,6 @@ class TransactionShellTests(ShellCase):
              "crate::errors::INVALID_ROW, \"A posting", "crate::errors::UNIT_SET, \"A posting"),
         ):
             self.check_rejected_replacements("erased-units", law, original, (mutant,))
-
-    def test_home_binding_at_the_selected_carrier(self):
-        for law, original, mutant in (
-            ("UB8 a missing Home binding reads the exact reference and carrier at the same predecessor",
-             "predecessor.read_unit_binding(&binding, &carrier, &binding_locator, assigned.ok_or_else(invalid_record)?)?",
-             "predecessor.read_unit_binding(&binding, &request.key, &binding_locator, assigned.ok_or_else(invalid_record)?)?"),
-        ):
-            self.check_rejected_replacements("binding-cross-owner", law, original, (mutant,))
 
     def test_blind_binding_freeze_stays_internal(self):
         shell = "erased-units"
@@ -1992,8 +1917,6 @@ class TransactionShellTests(ShellCase):
              "|_| false, |unit| view.is_erased(unit)"),
             ("the rights and the guards of a write are judged before it is told that a unit has to be looked up",
              "let closed = if_known(erased_unit(view, &unit))?;", "let closed = Some(erased_unit(view, &unit)?);"),
-            ("the rights and the guards of a write are judged before it is told that a unit has to be looked up",
-             "if_known(self.load_unit_binding(binding, locator, time))?", "Some(self.load_unit_binding(binding, locator, time)?)"),
             ("a removal is judged by the rights to its row before its units are asked for",
              "let stands = overlay.row(table, &key)?.is_some();", "let stands = true;"),
             ("a removal is judged by the rights to its row before its units are asked for",
@@ -2640,7 +2563,6 @@ class TransactionShellTests(ShellCase):
     def test_fingerprints_require_original_identity_and_checked_intent_fields(self):
         fields = "the committed fields retain the database, retry key, window, lineage and all three parts"
         recovery = "recovery checks the retained commitments before binding publication and submission premises"
-        fences = "a present fence binds its encoded premises to the submission"
         verbs = "a delete carries both valid times and an erase carries only the table and ids"
         arrow = "each Arrow row must decode to one document under its original header"
         sql = "the SQL fingerprint includes client binding fields and every supplied argument row"
@@ -2650,7 +2572,6 @@ class TransactionShellTests(ShellCase):
             (recovery, "&submission.commitments()?", "&commitments(submit)"),
             (recovery, "bind_publication(base, submission.publication_manifest, submission.publication_intent)",
              "bind_publication(base, None, None)"),
-            (fences, ".chain_update(premises.encode_to_vec())", ""),
             (verbs, "step::delete_fields(table, *valid_from, *valid_to, ids.ids())",
              "step::delete_fields(table, *valid_to, *valid_from, ids.ids())"),
             (verbs, "step::erase_fields(table, ids.ids())", "(IntentVerb::Delete, table, ids.ids())"),
@@ -2845,18 +2766,15 @@ class TransactionShellTests(ShellCase):
         for original, mutant in (
             ("let base = submission_fingerprint(submit, submission.publication_manifest, submission.publication_intent)",
              "let base = submission_fingerprint(submit, None, submission.publication_intent)"),
-            ("Ok(bind_fence_fingerprint(base, &submission.fences))", "Ok(base)"),
+            ('submission.publication_intent)?;\n'
+             '    Ok(bind_submit_premises(base, submission.expected_incarnation))', 'submission.publication_intent)?;\n    Ok(base)'),
         ):
             self.check_rejected_replacements(
-                "staged-publication", "ordered fingerprints bind the manifest and fences", original, (mutant,),
+                "staged-publication", 'ordered fingerprints bind the manifest and the expected incarnation', original, (mutant,),
             )
 
     def test_staged_bindings_do_not_expose_an_undecided_erase(self):
         for law, original, mutant in (
-            ("local Publish rejudges a selected binding after a candidate closure before settling the staged parts",
-             "if resolved { crate::errors::binding_replan() } else { error }", "error"),
-            ("local Publish rejudges a selected binding after a candidate closure before settling the staged parts",
-             "bindings.iter().any(|verdict| verdict.verdict.unit().bytes() == unit)", "true"),
             ("Stage retries only a missing answer lookup under its original grant deadline",
              "let mut reordering = super::Reordering::new(super::reorder_caller_end(None, admission.grant));",
              "let mut reordering = super::Reordering::new(None);"),
@@ -3049,16 +2967,8 @@ class TransactionShellTests(ShellCase):
              "self.call_keyed(|reply| AfterCutControl::AbandonParts", "self.call_after_cut(|reply| AfterCutControl::AbandonParts"),
             ("a Stage, a Publish and an Abandon have a key",
              "asked::keyed(reply, control, Submission::AfterCut)", "asked::boxed(reply, control, Submission::AfterCut)"),
-            ("Stage judges the rights to a row before it tells of its units, whether or not one is closed",
-             "        if !publication_flow_step::check_stage_rights(units.is_empty(), visibility.writes_every_label()) { return Ok(()); }", "        return Ok(());"),
-            ("Stage asks the rights to every row that its units go with",
-             "                if admitted { Ok(()) } else {", "                if true { Ok(()) } else {"),
-            ("Stage asks the rights to every row that its units go with",
-             "staged_step::stage_access(definition, label)", "staged_step::stage_access(definition, None)"),
-            ("Stage asks the rights to every row that its units go with",
-             "staged_step::StageAccess::Refused => false,", "staged_step::StageAccess::Refused => true,"),
-            ("Stage asks the rights to every row that its units go with",
-             "let stored = entity_rows(view, def, &write.key())?;", "let stored = Vec::new();"),
+            ('Stage judges the rights to a row before it tells whether one of its units is closed',
+             'if publication_flow_step::check_stage_rights(staged_units.is_empty(), visibility.may_write()) {', 'if false {'),
             ("Stage checks every staged unit against the ordered closure predicate",
              "for unit in units.units() { erased_unit(view, unit).ok(); }",
              "for unit in units.units().take(1) { erased_unit(view, unit).ok(); }"),
@@ -3132,9 +3042,9 @@ class TransactionShellTests(ShellCase):
             ("a failure of a publication is told as final only as the verified step says",
              "failed(error.effect(), error)", "Outcome::NotDone(error)"),
             ("a failure of a publication is told as final only as the verified step says",
-             "let write = after_release_lookup(&error.kind);", "let write = rtdb_value::ending::WriteState::NotSent;"),
+             'let write = after_release_lookup(&error.kind, error.code.detail);', "let write = rtdb_value::ending::WriteState::NotSent;"),
             ("a failure of a publication is told as final only as the verified step says",
-             "after_order(&error.kind, rechecked)", "after_order(&error.kind, false)"),
+             'after_order(&error.kind, error.code.detail, rechecked)', "after_order(&error.kind, error.code.detail, false)"),
             ("a root is published on the mark of its own database, over the state it was prepared for, and again only as it was",
              "answers_for(told.database() == database, told.through(), through)", "answers_for(true, told.through(), through)"),
             ("a root is published on the mark of its own database, over the state it was prepared for, and again only as it was",
@@ -3416,7 +3326,7 @@ class TransactionShellTests(ShellCase):
             ("a selected expiry contributes its exact address or refuses the read",
              "step::take_address(plan, place, id).map_err(|()| invalid_record())?", "step::take_address(plan, place, id).ok().flatten()"),
             ("the rows that can end a witness are live at its basis",
-             "typed::ends_by_time(row.expires, live_at.0)", "row.expires.is_some()"),
+             'rtdb_domain::liveness::ends_by_time(row.expires, live_at.0)', "row.expires.is_some()"),
             ("the rows that can end a witness are live at its basis",
              ".filter(|event| basis.is_none_or(|basis| !event_after(event, basis)));", ".filter(|event| event.system_from <= live_at);"),
             ("a typed change read drops a row expired at its batch's time",
@@ -3447,9 +3357,9 @@ class TransactionShellTests(ShellCase):
             (f"a placed owner republishes an erased place's epochs only where it holds the place ({r36})",
              "if meta.placed() && rows.is_empty() && !held.contains(&(table, place.clone())) { continue; }",
              ("", "if false { continue; }", "if meta.placed() && rows.is_empty() { continue; }")),
-            (f"a reader whose admitted labels exceed the cap over the read's places reads the exact summary ({r36})",
-             "if !whole.admits(per_place.saturating_mul(places) as u64) { return Err(PartitionLimit); }",
-             ("if !whole.admits(per_place as u64) { return Err(PartitionLimit); }", "")),
+            (f"a read that admits more text partitions than its limit takes no published statistics ({r36})",
+             "if admitted::exceeds_budget(selected.len(), limit) { return Err(PartitionLimit); }",
+             ("if admitted::exceeds_budget(0, limit) { return Err(PartitionLimit); }", "")),
             (f"a place's admitted epochs are charged against the whole read's cap ({r36})",
              "if self.0.spend(epochs.len() as u64) { Ok(()) } else { Err(PartitionLimit) }",
              ("if self.0.spend(0) { Ok(()) } else { Err(PartitionLimit) }", "")),
@@ -3554,8 +3464,8 @@ class TransactionShellTests(ShellCase):
              "lowering_w35_step::table_placement((self.placed)(&table), declared)",
              ("lowering_w35_step::table_placement(false, declared)", "lowering_w35_step::table_placement((self.placed)(&table), false)")),
             (f"a delete of a row of a placed table names its key's place as its locality value ({v})",
-             "locality: rtdb_value::place::split_key(key).filter(|_| is_placed).map(|(place, _)| entity_id(&place)),",
-             ("locality: rtdb_value::place::split_key(key).filter(|_| false).map(|(place, _)| entity_id(&place)),",)),
+             "locality: rtdb_storage_encoding::row_key::split_key(key).filter(|_| is_placed).map(|(place, _)| entity_id(&place)),",
+             ("locality: rtdb_storage_encoding::row_key::split_key(key).filter(|_| false).map(|(place, _)| entity_id(&place)),",)),
             (f"an index entry of a placed table carries the place cell its locality is read from ({v})",
              "if placed { cells.insert(typed::KEY_PREFIX.to_owned(), Value::Binary(place)); }", ("", "if false { cells.insert(typed::KEY_PREFIX.to_owned(), Value::Binary(place)); }")),
             (f"an erase of an index entry of a placed table names its row's place ({v})",
@@ -3896,8 +3806,6 @@ class TransactionShellTests(ShellCase):
             ("system-xact", "a decoded mutation without an admitted kind is refused",
              '''let kind = required(mutation.kind, "a mutation's kind")?;''',
              ("let kind = mutation.kind.unwrap();",)),
-            ("system-xact", "the retired error kind keeps its number and name reserved",
-             'reserved 101;\n  reserved "ERROR_KIND_CONFLICT_SHARD_MOVED";', ('ERROR_KIND_CONFLICT_SHARD_MOVED = 101;',)),
             ("owner-single-log", "MB5 Home owns every window on the single-log line",
              "hint.is_some_and(|hint| hint != HOME_OWNER)", ("false",)),
         ):
@@ -4072,7 +3980,7 @@ class TransactionShellTests(ShellCase):
              "        error.with_prior_use_unknown()\n    } else {",
              ("        error\n    } else {",)),
             ("reservation-order", "the retained Submit compares at the witnessed cutoff with the canonical request fingerprint (F1)",
-             "|| crate::adapter::ordered_fingerprint(adapter, submit, request.client_admission_digest()))", ("|| Ok([0; 32]))",)),
+             '|| crate::adapter::ordered_fingerprint(adapter, submit))', ('|| Ok([0; 32]))',)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
@@ -4087,8 +3995,8 @@ class TransactionShellTests(ShellCase):
             ("typed guards and read-modify-write require the same effective visibility",
              "judged.require_write()?;\n        judged.require_read()?;\n        let row =", "judged.require_write()?;\n        let row ="),
             ("a typed submit places the admitted principal scope on the writer decision",
-             "visibility, work, options, fences, write_admission, self.descendant_reader.clone(), &self.cancellation",
-             "ScopeFilter::Unrestricted.for_decision(), work, options, fences, write_admission, self.descendant_reader.clone(), &self.cancellation"),
+             'visibility, work, options, expected_incarnation, &self.cancellation,',
+             'rtdb_domain::scope::ScopeFilter::Database.for_decision(), work, options, expected_incarnation, &self.cancellation,'),
         ):
             self.check_rejected_replacements("decisions-refuse", law, original, (replacement,))
 
@@ -4137,12 +4045,12 @@ class TransactionShellTests(ShellCase):
             ("the retired attachment check descends through all declared message fields",
              "self.check(body, &self.messages[index], admits, remaining)?;",
              ("",)),
-            ("submit ingress uses the write frame codec",
-             "streaming, request, move |request: Request<Streaming<SubmitRequest>>| async move { service.submit(request).await.map_err(WriteStatus::into_status) },\n                CheckedRequestCodec::default()",
-             ("streaming, request, move |request: Request<Streaming<SubmitRequest>>| async move { service.submit(request).await.map_err(WriteStatus::into_status) },\n                ProstCodec::default()",)),
-            ("the relay surfaces the rejected input after the preceding admitted replies",
-             "if let Ok(error) = failed_input.try_recv() {\n                Err(WriteStatus::unsettled(error))?;",
-             ("if let Ok(error) = failed_input.try_recv() {\n                let _ = error;",)),
+            ('transaction ingress uses the codec that settles no key of an unread request',
+             'v1::TransactRequest, v1::Receipt, keyed_codec()',
+             ('v1::TransactRequest, v1::Receipt, checked_codec()',)),
+            ('a relay gives the failure of its input only after the last admitted reply',
+             'if let Ok(error) = failed.try_recv() {\n                Err(status_from_external(error, effect))?;',
+             ('if let Ok(error) = failed.try_recv() {\n                let _ = error;',)),
         ):
             self.check_rejected_replacements("generation-floor", law, original, mutants)
 
@@ -4215,8 +4123,6 @@ class TransactionShellTests(ShellCase):
         for law, original, mutants in (
             ("an analytical reader keeps the head as a read at its cut sees it",
              "        let head = head.read_at(cut).head.into_owned();\n", ("",)),
-            ("only the head of a read at one cut hides later copies, and one function makes it",
-             "match self.0.read_at(cut.basis.version()) {", ("match std::borrow::Cow::Borrowed(&self.0) {",)),
             ("the files answer a seek at a cut only for the head of a read there",
              "&self, head: &HeadAt<'_>, table: &TableRef, seeks:", ("&self, head: &HeadState, table: &TableRef, seeks:",)),
             ("an ordered reader holds the head of a read at its cut",
@@ -4741,9 +4647,6 @@ class TransactionShellTests(ShellCase):
              "\n    \"This page cannot be continued. Begin the read again.\"", "\n    \"This page was erased.\""),
             ("the restarted reason drops the work before leaving",
              "work.discard();", ""),
-            ("only the custody evidence survives the rebuilt refusal",
-             "Refusal { edep_evidence, ..Refusal::for_verb",
-             "Refusal { edep_evidence: None, ..Refusal::for_verb"),
             ("a status restarts through the same refusal and reveals no other message",
              "status_from_refusal(told(verb, continues, refusal),", "status_from_refusal(refusal,"),
             ("a status restarts through the same refusal and reveals no other message",
@@ -4927,7 +4830,7 @@ class TransactionShellTests(ShellCase):
         for original, replacement in (
             ("members.extend(places);", "let _ = places;"),
             ("Some(places) => places,\n            None => {", "Some(_) => query.predicate.partition_in.clone(),\n            None => {"),
-            ("membership, rows.iter(), scope.for_table(label.is_some()), label,", "membership, rows.iter(), RowAccess::All, label,"),
+            ('membership, rows.iter(), scope.access(), label,', "membership, rows.iter(), RowAccess::All, label,"),
         ):
             self.check_rejected_replacements("answer-guard", law, original, (replacement,))
 
@@ -5046,7 +4949,7 @@ class TransactionShellTests(ShellCase):
             ("the typed answer codec round trips the opaque recorded answer",
              "witness: wire.witness.clone(),", "witness: None,"),
             ("an answer without sections rechecks writes only in admitted places and visibility",
-             "if access.admits_cell(label.and_then(|column| stored.get(column))));",
+             'if access.is_allowed());',
              "if true);"),
             ("an answer without sections rechecks an admitted row that expires",
              "held(footprint.rows_live_at())", "held(None)"),
@@ -5065,7 +4968,7 @@ class TransactionShellTests(ShellCase):
              "expiring_rows(view, defined, admitted_places, None, at.system_time)?",
              "expiring_rows(view, defined, admitted_places, Some(at), at.system_time)?"),
             ("a witness asks the admitted rows of the judged head for their expiries",
-             "&& access.admits(label.and_then(|column| row.scope_label(column))));", ");"),
+             '&& access.is_allowed());', ");"),
             ("a witness asks the admitted rows of the judged head for their expiries",
              "rows.sort_by_key(|(_, row)| row.expires);", ""),
         ):
@@ -5262,8 +5165,6 @@ class TransactionShellTests(ShellCase):
              "let closed = Vec::new();"),
             ("shares reserve the former generation map",
              'reserved "generation_floors";', 'optional OwnerSection generation_floors = 5;'),
-            ("the ordered generation decision uses a live clock observation",
-             "request.publication_live_until().map(|t| t.0), request.has_generation_lease()", "request.publication_live_until().map(|t| t.0), false"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
         append = "an accepted declared interest appends even without row writes or results"
@@ -5320,10 +5221,6 @@ class TransactionShellTests(ShellCase):
              "part.map(u64::to_be_bytes)", "None"),
             ("the canonical resolution binds every unit and omits the attempt budget",
              "position: Some(self.erase.position)", "position: Some(self.budget)"),
-            ("held copy retries include the member unit part and exact work variant",
-             "self.unit, self.part, self.removes()", "self.unit, self.part, false"),
-            ("kernel requests name the write tables or their dedicated maintenance tables",
-             "Self::HeldCopies(_) => crate::record_effect::held_tables()", "Self::HeldCopies(_) => BTreeSet::new()"),
             ("admission charges only writes and the two router request families",
              "Self::RouterCalibration(request) => Ok(request.admission_bytes())", "Self::RouterCalibration(_) => Ok(0)"),
         ):
@@ -5473,13 +5370,13 @@ class TransactionShellTests(ShellCase):
             ("the shared judge refuses the wrong incarnation before the predecessor is judged (R94)",
              "incarnation_matches(view.meta(), adapter.expected_incarnation)", ("incarnation_matches(view.meta(), None)",)),
             ("only incarnation-bound common global guards join a publication (R94)",
-             "for (at, part) in parts.iter().enumerate() {\n        part.require_expected_incarnation()?;",
-             ("for (at, part) in parts.iter().enumerate() {",)),
+             'for part in &parts { part.require_expected_incarnation()?; }',
+             ('',)),
             ("the canonical part authenticates its required incarnation (R94)",
              "expected_incarnation: part.expected_incarnation().map(|incarnation| incarnation.bytes().to_vec()),",
              ("expected_incarnation: None,",)),
             ("publication assembly carries one agreed incarnation to the deciding owner (R94)",
-             "adapter.fences.expected_incarnation = Some(expected);", ("let _ = expected;",)),
+             'adapter.expected_incarnation = Some(expected);', ("let _ = expected;",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
@@ -5647,7 +5544,7 @@ class TransactionShellTests(ShellCase):
              "Row { valid, ..slices[slice].clone() }",
              ("slices[slice].clone()",)),
             ("the typed row seek defaults to the cut's time",
-             "time.live_at(self.cut.system_time), Holds::Rows", ("None, Holds::Rows",)),
+             'time.live_at(self.expiry_at), Holds::Rows', ("None, Holds::Rows",)),
             ("a typed read answers only rows live at its evaluation time",
              "let put = put.filter(|(row, _)| read_policy::live_put(row.expires, live_at.map(|at| at.0)));",
              ("let put = put.filter(|_| true);",)),

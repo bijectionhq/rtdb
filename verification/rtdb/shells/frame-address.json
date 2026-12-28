@@ -27,7 +27,7 @@
       ],
       "require": {
         "the unit name is the database and the address in fixed-width fields": "let\\s+FrameAddress\\s+\\{\\s+stream,\\s+version,\\s+ordinal\\s+\\}\\s+=\\s+address;\\s*Ok\\(ObjectKey::new\\(format!\\(\"log\\-records/\\{\\}/\\{stream:08x\\}/\\{:016x\\}/\\{ordinal:08x\\}\",\\s+database\\.simple\\(\\),\\s+version\\.0\\)\\)\\?\\)",
-        "seal, staging, fork birth, open and puncture name the unit of the address they are given": "pub\\s+async\\s+fn\\s+seal\\(\\&self,\\s+address:\\s+FrameAddress,\\s+payload:\\s+\\&RecordPayload\\)\\s+\\->\\s+Result<Bytes>\\s+\\{\\s*let\\s+name\\s+=\\s+record_object\\(self\\.database,\\s+address\\)\\?;[\\s\\S]*?pub\\s+async\\s+fn\\s+stage_fork_filter\\(\\&self,\\s+address:\\s+FrameAddress,\\s+filter:\\s+\\&ForkScopeFilter\\)\\s+\\->\\s+Result<\\(\\[u8;\\s+32\\],\\s+Bytes\\)>\\s+\\{[\\s\\S]*?self\\.seal\\(address,\\s+\\&payload\\)\\.await\\?[\\s\\S]*?pub\\s+async\\s+fn\\s+open_staged_fork_filter\\(\\&self,\\s+address:\\s+FrameAddress,\\s+sealed:\\s+\\&\\[u8\\]\\)\\s+\\->\\s+Result<Option<ForkBirthProof>>\\s+\\{\\s*let\\s+name\\s+=\\s+record_object\\(self\\.database,\\s+address\\)\\?;[\\s\\S]*?\\&self,\\s+address:\\s+FrameAddress,\\s+filter:\\s+\\&ForkScopeFilter,\\s+staged:\\s+\\&\\[u8\\],\\s+plain:\\s+\\&\\[u8\\],[\\s\\S]*?let\\s+name\\s+=\\s+record_object\\(self\\.database,\\s+address\\)\\?;[\\s\\S]*?pub\\s+async\\s+fn\\s+open\\(\\&self,\\s+address:\\s+FrameAddress,\\s+header:\\s+\\&FrameHeader,\\s+commit:\\s+\\&\\[u8;\\s+32\\],\\s+bytes:\\s+\\&\\[u8\\]\\)\\s+\\->\\s+Result<Option<RecordPayload>>\\s+\\{\\s*let\\s+name\\s+=\\s+record_object\\(self\\.database,\\s+address\\)\\?;[\\s\\S]*?pub\\s+async\\s+fn\\s+puncture\\(\\&self,\\s+address:\\s+FrameAddress,\\s+bytes:\\s+\\&\\[u8\\]\\)\\s+\\->\\s+Result<\\(\\)>\\s+\\{\\s*let\\s+name\\s+=\\s+record_object\\(self\\.database,\\s+address\\)\\?;"
+        "seal, open and puncture name the unit of the address they are given": "pub\\s+async\\s+fn\\s+seal\\(&self,\\s+address:\\s+FrameAddress,\\s+payload:\\s+&RecordPayload\\)\\s+->\\s+Result<Bytes>\\s+\\{\\s+let\\s+name\\s+=\\s+record_object\\(self\\.database,\\s+address\\)\\?;[\\s\\S]*?pub\\s+async\\s+fn\\s+open\\(&self,\\s+address:\\s+FrameAddress,\\s+header:\\s+&FrameHeader,\\s+commit:\\s+&\\[u8;\\s+32\\],\\s+bytes:\\s+&\\[u8\\]\\)\\s+->\\s+Result<Option<RecordPayload>>\\s+\\{\\s+let\\s+name\\s+=\\s+record_object\\(self\\.database,\\s+address\\)\\?;[\\s\\S]*?pub\\s+async\\s+fn\\s+puncture\\(&self,\\s+address:\\s+FrameAddress,\\s+bytes:\\s+&\\[u8\\]\\)\\s+->\\s+Result<\\(\\)>\\s+\\{\\s+let\\s+name\\s+=\\s+record_object\\(self\\.database,\\s+address\\)\\?;"
       }
     },
     {
@@ -45,16 +45,7 @@
       "require": {
         "opening names the header's address at the frame's log position": "let coordinates = opening\\.header\\.coordinates\\(\\)\\?;\\s+let\\s+Some\\(payload\\)\\s+=\\s+self\\.keys\\.open\\(coordinates\\.address\\(at\\)\\?,\\s+\\&opening\\.header,\\s+commit,\\s+sealed\\)\\.await\\?\\s+else\\s+\\{\\s+return\\s+Ok\\(None\\);\\s+\\};",
         "puncture names the header's address at the frame's log position": "async\\s+fn\\s+puncture\\(\\&self,\\s+released:\\s+rtdb_log::ReleasedRecord,\\s+opening:\\s+\\&FrameOpening,\\s+sealed:\\s+\\&\\[u8\\],\\s+_:\\s+&dyn RecordFacts\\)\\s+\\->\\s+Result<\\(\\)>\\s+\\{\\s*let\\s+at\\s+=\\s+released\\.at\\(\\);\\s+let\\s+address\\s+=\\s+opening\\.header\\.coordinates\\(\\)\\?\\.address\\(at\\)\\?;[\\s\\S]*?self\\.keys\\.puncture\\(address,\\s+sealed\\)\\.await",
-        "the record sealer uses the appender's address for staged and fresh records": "let \\(payload, sealed\\) = match &header \\{\\s+SealHeader::Genesis \\{ filter: Some\\(\\(filter, staged\\)\\), \\.\\. \\} =>\\s+self\\.keys\\.seal_fork_birth\\(address, filter, staged, plain\\)\\.await\\?,\\s+SealHeader::Genesis \\{ filter: None, \\.\\. \\} \\| SealHeader::Continuing\\(_\\) \\| SealHeader::Restored \\{ \\.\\. \\} => \\{\\s+let payload = self\\.keys\\.payload\\(plain\\)\\?;\\s+let sealed = self\\.keys\\.seal\\(address, &payload\\)\\.await\\?;\\s+\\(payload, sealed\\)\\s+\\}\\s+\\};"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/writer/src/record_protection.rs"
-      ],
-      "require": {
-        "a fork's filter is staged and opened at the address of its birth record, on the line of its root": "\\.stage_fork_filter\\(birth_address\\(fork\\)\\?,\\s+filter\\)\\.await[\\s\\S]*?\\.open_staged_fork_filter\\(birth_address\\(fork\\)\\?,\\s+\\&image\\.sealed_filter\\)\\.await\\?;[\\s\\S]*?fn\\s*birth_address\\(fork:\\s*\\&rtdb_fold_persisted::durable_roots::ForkRoot\\)\\s*\\->\\s*Result<FrameAddress>\\s*\\{\\s*fork\\.birth_address\\(\\)",
-        "the puncture of a staged selection names the address it was staged at": "StagedSelection \\{ keys: self\\.log_record_keys\\(database, founder\\), address: birth_address\\(fork\\)\\?, sealed: image\\.sealed_filter\\.clone\\(\\) \\}\\s*\\.destroy\\(\\)\\.await"
+        "the record sealer uses the appender's address for every record": "async\\s+fn\\s+seal_payload\\(&self,\\s+address:\\s+FrameAddress,\\s+plain:\\s+&\\[u8\\]\\)\\s+->\\s+Result<\\(RecordPayload,\\s+Bytes\\)>\\s+\\{\\s+let\\s+payload\\s+=\\s+self\\.keys\\.payload\\(plain\\)\\?;\\s+let\\s+sealed\\s+=\\s+self\\.keys\\.seal\\(address,\\s+&payload\\)\\.await\\?;\\s+Ok\\(\\(payload,\\s+sealed\\)\\)\\s+\\}[\\s\\S]*?async\\s+fn\\s+seal\\(\\s+&self,\\s+at:\\s+Lsn,\\s+address:\\s+FrameAddress,\\s+header:\\s+SealHeader<'_>,\\s+plain:\\s+&\\[u8\\],\\s+\\)[^{]*\\{\\s+let\\s+\\(payload,\\s+sealed\\)\\s+=\\s+self\\.seal_payload\\(address,\\s+plain\\)\\.await\\?;"
       }
     },
     {
@@ -91,7 +82,7 @@
         "rust/crates/tx/src/log_entry.rs"
       ],
       "require": {
-        "a genesis frame is sealed under home's aligned coordinates": "(?s)impl RecordLog for SegmentLog \\{.*?async fn encode_genesis\\(.*?let coordinates = stream\\.require_aligned\\(\\)\\?;.*?let header = HeaderInput::Genesis \\{ birth, filter \\};\\s*let frame = self\\.frame\\(lsn, coordinates, entry\\.epoch, &body\\.encode\\(\\)\\?, true, false, header\\)\\.await\\?;"
+        "a genesis frame is sealed under home's aligned coordinates": "(?s)impl RecordLog for SegmentLog \\{.*?async fn encode_genesis\\(.*?let coordinates = stream\\.require_aligned\\(\\)\\?;.*?let header = HeaderInput::Genesis \\{ birth\\s+\\};\\s*let frame = self\\.frame\\(lsn, coordinates, entry\\.epoch, &body\\.encode\\(\\)\\?, true, false, header\\)\\.await\\?;"
       }
     }
   ]

@@ -30,8 +30,7 @@
       ],
       "require": {
         "the execution leaf decodes each unsigned scalar at its original width": "Value::U8\\(raw\\) => \\*value = Value::I8\\(raw_cell_step::signed_byte\\(\\*raw\\)\\),\\s+Value::U16\\(raw\\) => \\*value = Value::I16\\(raw_cell_step::signed_short\\(\\*raw\\)\\),\\s+Value::U32\\(raw\\) => \\*value = Value::I32\\(raw_cell_step::signed_word\\(\\*raw\\)\\),\\s+Value::U64\\(raw\\) => \\*value = Value::I64\\(raw_cell_step::signed_long\\(\\*raw\\)\\),",
-        "map admission visits each key and each value and delegates scalar leaves": "Value::Map \\{ entries, \\.\\. \\} => for \\(key, value\\) in entries \\{ admit_execution_value\\(key\\)\\?; admit_execution_value\\(value\\)\\?; \\},\\s+scalar => admit_execution_scalar\\(scalar\\)\\?,",
-        "the execution layout uses the scalar table and keeps unchanged types": "T::Scalar\\(scalar\\) => match rtdb_storage_encoding::scalar_table::signed_type\\(scalar\\) \\{\\s+Some\\(signed\\) => T::Scalar\\(signed\\),\\s+None => physical\\.clone\\(\\),"
+        "map admission visits each key and each value and delegates scalar leaves": "Value::Map \\{ entries, \\.\\. \\} => for \\(key, value\\) in entries \\{ admit_execution_value\\(key\\)\\?; admit_execution_value\\(value\\)\\?; \\},\\s+scalar => admit_execution_scalar\\(scalar\\)\\?,"
       }
     },
     {
@@ -122,6 +121,14 @@
       ],
       "require": {
         "a slice of a union moves each row by the start of its own leg": "i32::try_from\\(moved_offset\\(usize::try_from\\(offset\\)\\.ok\\(\\)\\?,\\s+\\*starts\\.get\\(tag\\s+as\\s+usize\\)\\?,\\s+0\\)\\?\\)\\.ok\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/storage-encoding/src/logical.rs"
+      ],
+      "require": {
+        "the execution layout uses the scalar table and keeps unchanged types": "T::Scalar\\(scalar\\) => match crate::scalar_table::signed_type\\(scalar\\) \\{\\s+Some\\(signed\\) => T::Scalar\\(signed\\),\\s+None => physical\\.clone\\(\\),"
       }
     }
   ]

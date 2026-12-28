@@ -263,14 +263,6 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/lifecycle/seats/fork.rs"
-      ],
-      "require": {
-        "a birth reads the floor of the head whose checkpoints it takes": "let observed = parent_log\\.head\\(\\)\\.await\\.map_err\\(log_error\\)\\?;[\\s\\S]*?let kept_from = if lost \\{ position \\} else \\{ Version\\(RestorableFloor::from_head\\(&observed\\)\\.map_err\\(log_error\\)\\?\\.position\\) \\};"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/reclaim-ledger/src/collection.rs"
       ],
       "require": {

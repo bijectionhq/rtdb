@@ -375,7 +375,7 @@
         "rust/crates/cell/src/control.rs"
       ],
       "require": {
-        "retirement rechecks its operator permit after verifying the grant and before dispatch": "(?s)let \\(now, lists_databases\\) = self\\.admit_pool_retirement\\(\\&target_pool, \\&chain, proved_key\\)\\.await\\?;.*?self\\.advance_operator\\(permit\\)\\.await\\?;\\\n        self\\.desk\\.retire_pool\\("
+        "retirement checks its operator permit for the pool and rechecks it right before dispatch": "(?s)if !control_step::retire_permit_admitted\\(target_ok, permit\\.writes\\(\\)\\) \\{\\s*return Err.*?self\\.advance_operator\\(permit\\)\\.await\\?;\\s*self\\.desk\\.retire_pool\\("
       }
     },
     {

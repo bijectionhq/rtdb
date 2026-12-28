@@ -5,8 +5,7 @@
         "rust/crates/identity/src/issuance.rs"
       ],
       "require": {
-        "the signed CSR supplies the zone claim before attestation and signing": "CertificateSigningRequestParams::from_der[\\s\\S]*?let zone = requested_zone\\(&request\\.params\\.subject_alt_names\\)\\?;[\\s\\S]*?let subject = self\\.attestation\\.attest\\(identity, zone\\.as_ref\\(\\)\\)\\.await\\?;\\s*let subject = issuance_step::signable\\(subject, zone\\)\\s*\\.ok_or_else\\(\\|\\| forbidden\\(\"[^\"]+\"\\)\\)\\?;\\s*ca\\.issue\\(csr, &subject, expires_at\\)\\.await",
-        "a repeated zone or an account-local AZ name is refused": "Sans::read\\(uris\\)\\.map_err\\(\\|_\\| forbidden\\([^;]*\\)\\)\\?;[\\s\\S]*?AvailabilityZoneId::parse\\(&zone\\.to_string\\(\\)\\)\\s*\\.ok_or_else\\(\\|\\| forbidden",
+        "a request that names a certificate URI is refused, and the platform attests the subject that is signed": "let requested_uri = request\\.params\\.subject_alt_names\\.iter\\(\\)\\.find\\(\\|name\\| matches!\\(name, SanType::URI\\(_\\)\\)\\);[\\s\\S]*?let subject = self\\.attestation\\.attest\\(identity\\)\\.await\\?;\\s*let subject = issuance_step::signable\\(subject, requested_uri\\)\\s*\\.ok_or_else\\([^;]*;\\s*ca\\.issue\\(csr, &subject, expires_at\\)\\.await",
         "the task carries only the placement of its own pool": "let placed = names_step::placement\\(subject\\.scope\\.pool\\.kind\\(\\), subject\\.domain\\(\\)\\.is_some\\(\\), false\\);\\s*if placed\\.is_none\\(\\) \\{\\s*return Err\\(forbidden\\(\"[^\"]+\"\\)\\);\\s*\\}\\s*Ok\\(Self\\(Subject::Process\\(subject\\)\\)\\)"
       }
     },
@@ -15,17 +14,9 @@
         "rust/crates/identity/src/urn.rs"
       ],
       "require": {
-        "a cell certificate names the group of its own pool": "let pool = &subject\\.scope\\.pool;\\s*let group = OwnerGroup::new\\(pool\\.as_str\\(\\)\\);[\\s\\S]*?group\\.map\\(San::Group\\),",
-        "the codec emits a storage domain or no placement": "let placement = match subject\\.placement\\(\\) \\{\\s*Some\\(CertificatePlacement::StorageDomain\\(domain\\)\\) => ScopeId::new\\(domain\\.as_str\\(\\)\\)\\.map\\(San::Scope\\),\\s*None => None,\\s*\\};[\\s\\S]*?placement,\\s*\\]\\.into_iter\\(\\)\\.flatten\\(\\)",
-        "a peer supplies its own group and both placement claims for validation": "let \\(node, cluster, group\\) = urn_step::peer_names\\(node, cluster, group, writer_key\\.is_some\\(\\)\\)[\\s\\S]*?let scope = PoolAddress::new\\(cluster\\.as_str\\(\\), group\\.as_str\\(\\)\\)\\?;\\s*let \\(role, placement\\) = certificate_role\\(&scope, named, access, domain\\.is_some\\(\\), zone\\.is_some\\(\\)\\)\\?;[\\s\\S]*?urn_step::certified_placement\\(scope\\.pool\\.kind\\(\\), domain, zone\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/identity-aws/src/issuance.rs"
-      ],
-      "require": {
-        "AWS refuses a requested zone before attesting any cell role": "if requested_zone\\.is_some\\(\\) \\{\\s*return Err\\(forbidden\\(\"Cell certificates cannot request a zone URI\"\\)\\);\\s*\\}\\s*if let Some\\(operator\\) = self\\.try_attest_operator[\\s\\S]*?IssuableSubject::task\\(self\\.subject\\(account, role, session\\)\\.await\\?\\)"
+        "a cell certificate names the group of its own pool": "let\\s+pool\\s+=\\s+&subject\\.scope\\.pool;[\\s\\S]*?format!\\(\"\\{SAN_PREFIX\\}group:\\{\\}\",\\s+pool\\.as_str\\(\\)\\)",
+        "the codec emits a storage domain or no placement": "if\\s+let\\s+Some\\(CertificatePlacement::StorageDomain\\(domain\\)\\)\\s+=\\s+subject\\.placement\\(\\)\\s+\\{\\s*names\\.push\\(format!\\(\"\\{SAN_PREFIX\\}scope:\\{\\}\",\\s+domain\\.as_str\\(\\)\\)\\);\\s*\\}",
+        "a peer supplies its own group and both placement claims for validation": "let \\(node, cluster, group\\) = urn_step::peer_names\\(node, cluster, group, writer_key\\.is_some\\(\\)\\)[\\s\\S]*?let scope = PoolAddress::new\\(cluster, group\\)\\?;\\s*let \\(role, placement\\) = certificate_role\\(&scope, named, access, domain\\.is_some\\(\\), false\\)\\?;[\\s\\S]*?urn_step::certified_placement\\(scope\\.pool\\.kind\\(\\), domain, zone\\)"
       }
     },
     {

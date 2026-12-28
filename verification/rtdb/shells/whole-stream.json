@@ -29,7 +29,7 @@
         "rust/crates/adapter-services/src/ingress.rs"
       ],
       "require": {
-        "the cell ingress hands on only whole requests and answers": "let request = whole_request\\(request\\.map\\(Body::new\\)\\);[\\s\\S]*?ingress\\.forward\\(request,[\\s\\S]*?Ok\\(rtdb_grpc::egress::fenced\\(response, fence, connection, clock\\)\\)"
+        "the cell ingress hands on only whole requests and answers": "let request = whole_request\\(request\\.map\\(Body::new\\)\\);[\\s\\S]*?ingress\\.forward\\(request,[\\s\\S]*?Ok\\(rtdb_grpc::egress::watch_response\\(response, connection, clock\\)\\)"
       }
     },
     {
@@ -47,7 +47,7 @@
         "rust/crates/*/src/**/*.rs"
       ],
       "exclude": [
-        "rust/crates/cell/src/head_access/remote_idle_beacon.rs",
+        "rust/crates/adapter-services/src/idle_owner.rs",
         "rust/crates/grpc/src/client.rs"
       ],
       "forbid": {
@@ -59,7 +59,7 @@
         "rust/crates/*/src/**/*.rs"
       ],
       "exclude": [
-        "rust/crates/cell/src/peer/idle_owner.rs",
+        "rust/crates/adapter-services/src/idle_owner.rs",
         "rust/crates/grpc/src/server.rs",
         "rust/crates/adapter-services/src/ingress.rs"
       ],

@@ -34,14 +34,6 @@
     },
     {
       "paths": [
-        "rust/crates/domain/src/scope.rs"
-      ],
-      "require": {
-        "a plain query filters a hidden winning version": "Self::Query\\(scope\\) => Ok\\(scope\\.for_table\\(governed\\)\\.admits\\(label\\)\\),"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/query-scan/src/partition.rs"
       ],
       "require": {

@@ -196,7 +196,7 @@
         "rust/crates/writer/src/pipeline/flush.rs"
       ],
       "require": {
-        "the page cache of a process ages": "pub fn page_cache\\([\\s\\S]{0,400}?PageCache::funding_reads_from\\([^\\n]*\\n\\s*\\.ageing\\(Arc::clone\\(monotonic\\)\\)"
+        "the page cache of a process ages": "pub fn page_cache\\([\\s\\S]{0,400}?PageCache::funding_reads_from\\([^\\n]*\\n\\s*drop\\(rtdb_effects::task::spawn\\(cache\\.ageing\\(Arc::clone\\(monotonic\\)\\)\\)\\)"
       }
     },
     {
@@ -204,7 +204,7 @@
         "rust/crates/erasure/src/storage.rs"
       ],
       "require": {
-        "the page cache of a collection or erase pass ages": "pub\\(crate\\) fn page_cache\\([\\s\\S]{0,300}?PageCache::funding_reads_from\\([^\\n]*\\n\\s*\\.ageing\\(Arc::clone\\(&options\\.monotonic\\)\\)"
+        "the page cache of a collection or erase pass ages": "pub\\(crate\\) fn page_cache\\([\\s\\S]{0,300}?PageCache::funding_reads_from\\([^\\n]*\\n\\s*drop\\(rtdb_effects::task::spawn\\(cache\\.ageing\\(Arc::clone\\(&options\\.monotonic\\)\\)\\)\\)"
       }
     },
     {
