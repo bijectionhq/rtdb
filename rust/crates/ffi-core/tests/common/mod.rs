@@ -10,8 +10,7 @@ use arrow_schema::{DataType, Field, Schema, ffi::FFI_ArrowSchema};
 use prost::Message;
 use rtdb_adapter_api::{v1::tables as data, typed};
 use rtdb_ffi_core::{RtdbKey, RtdbKeystore, RtdbSlice};
-#[cfg(feature = "ephemeral")]
-use rtdb_ffi_core::{RtdbAbi, ephemeral_abi};
+use crate::abi;
 use rtdb_typed_model::{
     filter::{Predicate, ValidSelect}, model::{ColumnDef, ColumnType, TableDef, TableName},
     query::{Projection, Query, Shape},
@@ -31,10 +30,6 @@ pub const MEMORY: usize = 64 << 20;
 pub const ID: [u8; 16] = [7; 16];
 pub const NOTHING: RtdbSlice = RtdbSlice { data: std::ptr::null(), length: 0 };
 
-#[cfg(all(feature = "sql", not(feature = "ephemeral")))]
-pub fn abi() -> &'static rtdb_ffi_core::RtdbEmbeddedAbi { rtdb_ffi_core::sql_abi().directory }
-#[cfg(feature = "ephemeral")]
-pub fn abi() -> &'static RtdbAbi { unsafe { &*ephemeral_abi() } }
 pub fn given(value: &(impl AsRef<[u8]> + ?Sized)) -> RtdbSlice {
     let value = value.as_ref();
     RtdbSlice { data: value.as_ptr(), length: value.len() }

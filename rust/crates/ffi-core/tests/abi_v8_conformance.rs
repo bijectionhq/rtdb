@@ -2,6 +2,8 @@
 
 mod common;
 
+fn abi() -> &'static rtdb_ffi_core::RtdbAbi { unsafe { &*rtdb_ffi_core::ephemeral_abi() } }
+
 use std::sync::Arc;
 use arrow_array::{Array, ffi::FFI_ArrowArray};
 use arrow_schema::{Schema, ffi::FFI_ArrowSchema};

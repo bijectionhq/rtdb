@@ -96,7 +96,7 @@ impl StatementHandle {
     }
     /// Begins a call on the statement under the operation of that handle.
     pub(crate) fn enter(&self, operation: u64) -> Answer<Running> {
-        let token = handles::cancellation(operation, &self.session)?;
+        let token = handles::EPHEMERAL.cancellation(operation, &self.session)?;
         Ok(self.session.region.calls().enter(&token, &self.session, Some(self)))
     }
     pub(crate) fn replace_source(&self, text: &str, bulk: bool) -> Result<()> {

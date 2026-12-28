@@ -13,7 +13,7 @@ use rtdb_embedded::{DriveError, EmbeddedConfig, EmbeddedDatabase, OpenError, Whe
 use rtdb_domain::scope::ScopeFilter;
 use rtdb_storage_encoding::{coord::DatabaseId, hash::Digest};
 use rtdb_value::{error::Anomaly, timestamp::Timestamp};
-use crate::{errors, fault::{Answer, Effect, Fault, Standing}, handles::{Handle, Reply, Room}, keystore::Bridge, wire};
+use crate::{errors, fault::{Answer, Effect, Fault, Standing}, handles::{Handle, Handles, Reply, Room}, keystore::Bridge, wire};
 
 pub(crate) use cursor::TypedCursor;
 pub(crate) use write::Write;
@@ -28,6 +28,7 @@ struct Open {
 }
 
 pub(crate) struct Durable {
+    handles: &'static Handles,
     id: DatabaseId,
     standing: Arc<Standing>,
     memory: Arc<MemoryBudget>,
@@ -50,13 +51,13 @@ fn ready<F: Future>(future: F) -> Answer<F::Output> {
 impl Durable {
     /// Opens the database of a directory and gives its handle. The keystore is let go before this returns, whatever comes of
     /// it.
-    pub(crate) fn open(config: &wire::OpenConfig, keys: Bridge, memory_bytes: usize) -> Answer<u64> {
+    pub(crate) fn open(handles: &'static Handles, config: &wire::OpenConfig, keys: Bridge, memory_bytes: usize) -> Answer<u64> {
         crate::keep_memory_out_of_dumps()?;
         if memory_bytes == 0 { return Err(super::invalid("A positive allocation limit is required").into()); }
         let place = directory::Place::of(config)?;
         // Before the directory is touched, so that a process without room for the handle leaves none behind.
         let memory = MemoryBudget::new(memory_bytes);
-        let room = Room::take(&memory)?;
+        let room = Room::take(handles, &memory)?;
         let (lock, key) = place.claim(&keys)?;
         drop(keys);
         let engine = EmbeddedConfig {
@@ -70,7 +71,7 @@ impl Durable {
             OpenError::Storage(error) => storage(&error),
         })?;
         let durable = Self {
-            id: DatabaseId(place.id), standing: Arc::default(), memory, open: Mutex::new(Some(Open { database, _lock: lock })),
+            handles, id: DatabaseId(place.id), standing: Arc::default(), memory, open: Mutex::new(Some(Open { database, _lock: lock })),
         };
         Ok(room.fill(Handle::Durable(Arc::new(DurableHandle(Arc::new(durable)))))?)
     }
@@ -110,7 +111,7 @@ impl Durable {
     /// more than another drive.
     pub(crate) fn drive(&self, request: &wire::DriveRequest) -> Answer<u64> {
         let unknown = |error: io::Error| Fault::unknown(errors::DRIVE_UNKNOWN, format!("The maintenance did not end: {error}"));
-        let reply = Reply::reserve(1024, &self.memory, &self.standing)?;
+        let reply = Reply::reserve(self.handles, 1024, &self.memory, &self.standing)?;
         self.writes(|database| {
             if let Some(about) = request.clock_confirmed_about_micros
                 && !database.confirm_clock(Timestamp(about)).map_err(|error| storage(&error))?

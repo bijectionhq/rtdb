@@ -33,16 +33,19 @@ impl EmbeddedRegion {
         crate::keep_memory_out_of_dumps()?;
         if !is_database_name(name) { return Err(super::invalid("A database name has 1 to 255 bytes and no control character, '#' or '/'")); }
         if memory_bytes == 0 { return Err(super::invalid("A positive allocation limit is required")); }
-        rtdb_engine::process_runtime::remove_abandoned_files();
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .thread_stack_size(rtdb_engine::process_runtime::WORKER_STACK_BYTES)
             .enable_all()
             .build()
             .map_err(|error| Anomaly::from_code(crate::errors::RUNTIME, error.to_string()))?;
         let (database, driver, reservation) = Self::run_on(&runtime, move || async move {
-            let scratch = std::path::Path::new(rtdb_engine::process_runtime::SCRATCH_PARENT);
-            let (database, driver) = rtdb_engine_memory::open(rtdb_effects::system::effects(), memory_bytes, scratch).await?;
-            let driver = tokio::spawn(driver.run());
+            let scratch = rtdb_engine::process_runtime::private_scratch()
+                .map_err(|error| Anomaly::from_code(crate::errors::STORAGE, error.to_string()))?;
+            let (database, driver) = rtdb_engine_memory::open(rtdb_effects::system::effects(), memory_bytes, scratch.path()).await?;
+            let driver = tokio::spawn(async move {
+                let _scratch = scratch;
+                driver.run().await
+            });
             let served = database.serving().await
                 .and_then(|()| database.node().memory().reserve(std::mem::size_of::<Self>() + 8192));
             match served {

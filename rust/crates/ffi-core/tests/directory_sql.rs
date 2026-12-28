@@ -1,5 +1,7 @@
 mod common;
 
+fn abi() -> &'static rtdb_ffi_core::RtdbEmbeddedAbi { sql_abi().directory }
+
 use common::*;
 use rtdb_ffi_core::sql_abi;
 
@@ -13,8 +15,10 @@ fn select(database: u64, source: &str) -> u64 {
 fn sql_reads_the_directory_through_its_arrow_cursors() {
     let directory = tempfile::tempdir().unwrap();
     let database = open(&directory.path().join("notes"));
+    assert_eq!(database >> 56, 0xDD);
     seed(database, &[(1, "one"), (2, "two")]);
     let rows = select(database, "SELECT * FROM app.notes");
+    assert_eq!(rows >> 56, 0xDD);
     assert_eq!(texts(&next(rows).unwrap().0), ["one", "two"]);
     assert!(next(rows).is_none());
     release(rows);

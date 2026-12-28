@@ -103,7 +103,7 @@ impl Write {
         // Everything that the receipt needs is there before the decision. None is lost for want of room.
         let erases = draft.request.ops.iter().filter(|op| matches!(op, Mutation::Erase(_))).count();
         let memory = self.durable.memory();
-        let reply = Reply::reserve(crate::add(1024, crate::mul(erases, 64)?)?, memory, self.durable.standing())?;
+        let reply = Reply::reserve(self.durable.handles, crate::add(1024, crate::mul(erases, 64)?)?, memory, self.durable.standing())?;
         draft.sealed = true;
         let key = &draft.request.retry_key;
         let answer = self.durable.writes(|database| {

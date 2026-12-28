@@ -49,10 +49,10 @@ pub(crate) unsafe extern "C" fn session_open(
     database: u64, name: RtdbSlice, application_name: RtdbSlice, out: *mut u64, error: *mut u64,
 ) -> i32 {
     unsafe {
-        call(error, || {
+        call::<crate::RtdbAbi>(error, |handles| {
             let out = output(out)?;
             *out = 0;
-            let database = handles::database(database)?;
+            let database = handles.database(database)?;
             *out = database.0.reads(|| {
                 let db_name = text(name)?;
                 let app_name = text(application_name)?;
@@ -67,7 +67,7 @@ pub(crate) unsafe extern "C" fn session_open(
                 let principal = rtdb_trust::principal::Principal::embedded_owner(database.0.memory())?;
                 let session = database.0.node().session(database.0.catalog(db_name)?, principal)?;
                 let session = statement::SessionHandle::new(Arc::clone(&database.0), session, db_name, app_name)?;
-                Ok(handles::insert(Handle::Session(session))?)
+                Ok(handles.insert(Handle::Session(session))?)
             })?;
             Ok(())
         })
@@ -84,10 +84,10 @@ pub(crate) unsafe extern "C" fn session_configure(
     use rtdb_session::txn::TxnCharacteristics;
 
     unsafe {
-        call(error, || {
-            let session = handles::session(session)?;
+        call::<crate::RtdbAbi>(error, |handles| {
+            let session = handles.session(session)?;
             session.region.reads(|| {
-                let running = session.region.calls().enter(&handles::cancellation(operation, &session)?, &session, None);
+                let running = session.region.calls().enter(&handles.cancellation(operation, &session)?, &session, None);
                 let token = running.token().clone();
                 let settings_bytes = bytes(settings)?;
                 let txn_bytes = bytes(characteristics)?;
@@ -154,14 +154,14 @@ pub(crate) unsafe extern "C" fn session_configure(
 
 pub(crate) unsafe extern "C" fn session_driver_info(session: u64, out: *mut u64, error: *mut u64) -> i32 {
     unsafe {
-        call(error, || {
+        call::<crate::RtdbAbi>(error, |handles| {
             let out = output(out)?;
             *out = 0;
-            let session = handles::session(session)?;
+            let session = handles.session(session)?;
             session.region.reads(|| {
                 session.ensure_open()?;
                 let info = rtdb_session::metadata::DriverInfo::default();
-                *out = message(&wire::DriverInfo {
+                *out = message(handles, &wire::DriverInfo {
                     server_name: info.server_name.to_string(),
                     server_version: info.server_version.to_string(),
                     sql_version: info.sql_version.to_string(),
@@ -178,17 +178,17 @@ pub(crate) unsafe extern "C" fn session_driver_info(session: u64, out: *mut u64,
 
 pub(crate) unsafe extern "C" fn operation_new(session: u64, out: *mut u64, error: *mut u64) -> i32 {
     unsafe {
-        call(error, || {
+        call::<crate::RtdbAbi>(error, |handles| {
             let out = output(out)?;
             *out = 0;
-            let session = handles::session(session)?;
+            let session = handles.session(session)?;
             session.region.reads(|| {
                 if session.cancellation.is_cancelled() {
                     return Err(closed().into());
                 }
                 let reservation = session.region.memory().reserve(std::mem::size_of::<handles::OperationToken>() + 256)?;
                 let token = session.cancellation.child_token();
-                *out = handles::insert(Handle::Cancellation(Arc::new(handles::OperationToken {
+                *out = handles.insert(Handle::Cancellation(Arc::new(handles::OperationToken {
                     token,
                     session: Arc::clone(&session),
                     _reservation: reservation,
@@ -201,9 +201,9 @@ pub(crate) unsafe extern "C" fn operation_new(session: u64, out: *mut u64, error
 
 pub(crate) unsafe extern "C" fn session_action(session: u64, operation: u64, action: u32, error: *mut u64) -> i32 {
     unsafe {
-        call(error, || {
-            let session = handles::session(session)?;
-            let running = session.region.calls().enter(&handles::cancellation(operation, &session)?, &session, None);
+        call::<crate::RtdbAbi>(error, |handles| {
+            let session = handles.session(session)?;
+            let running = session.region.calls().enter(&handles.cancellation(operation, &session)?, &session, None);
             let token = running.token().clone();
             let commits = matches!(action, 1 | 3 | 5 | 6);
             let work = || act(&session, token, action, if commits { WriteState::MaybeHeld } else { WriteState::NotSent });
@@ -254,7 +254,7 @@ pub(crate) unsafe extern "C" fn session_commit_result(
     use rtdb_schema_vocab::control_modes::CommitMode;
 
     unsafe {
-        call(error, || {
+        call::<crate::RtdbAbi>(error, |handles| {
             let out = output(out)?;
             *out = 0;
             let mode = match asynchronous {
@@ -262,11 +262,11 @@ pub(crate) unsafe extern "C" fn session_commit_result(
                 1 => CommitMode::Async,
                 _ => return Err(invalid("Commit mode must be 0 (sync) or 1 (async)").into()),
             };
-            let session = handles::session(session)?;
-            let running = session.region.calls().enter(&handles::cancellation(operation, &session)?, &session, None);
+            let session = handles.session(session)?;
+            let running = session.region.calls().enter(&handles.cancellation(operation, &session)?, &session, None);
             let token = running.token().clone();
             let session_handle = Arc::clone(&session);
-            let reply = Reply::reserve(COMMIT_RESULT_BYTES, session.region.memory(), session.region.standing())?;
+            let reply = Reply::reserve(handles, COMMIT_RESULT_BYTES, session.region.memory(), session.region.standing())?;
             *out = session.region.writes(|| {
                 if token.is_cancelled() { return Err(cancelled()); }
                 let result = session.region.run(move || async move {
@@ -287,16 +287,16 @@ pub(crate) unsafe extern "C" fn statement_new(
     session: u64, source: RtdbSlice, bulk: u32, out: *mut u64, error: *mut u64,
 ) -> i32 {
     unsafe {
-        call(error, || {
+        call::<crate::RtdbAbi>(error, |handles| {
             let out = output(out)?;
             *out = 0;
             if bulk > 1 {
                 return Err(invalid("Only CREATE_APPEND bulk ingest is supported").into());
             }
-            let session = handles::session(session)?;
+            let session = handles.session(session)?;
             session.region.reads(|| {
                 let statement = statement::StatementHandle::new(Arc::clone(&session), text(source)?, bulk == 1)?;
-                *out = handles::insert(Handle::Statement(statement))?;
+                *out = handles.insert(Handle::Statement(statement))?;
                 Ok(())
             })
         })
@@ -305,8 +305,8 @@ pub(crate) unsafe extern "C" fn statement_new(
 
 pub(crate) unsafe extern "C" fn statement_set_sql(statement: u64, source: RtdbSlice, error: *mut u64) -> i32 {
     unsafe {
-        call(error, || {
-            let statement = handles::statement(statement)?;
+        call::<crate::RtdbAbi>(error, |handles| {
+            let statement = handles.statement(statement)?;
             statement.session.region.reads(|| Ok(statement.replace_source(text(source)?, false)?))
         })
     }
@@ -314,8 +314,8 @@ pub(crate) unsafe extern "C" fn statement_set_sql(statement: u64, source: RtdbSl
 
 pub(crate) unsafe extern "C" fn statement_prepare(statement: u64, operation: u64, error: *mut u64) -> i32 {
     unsafe {
-        call(error, || {
-            let statement = handles::statement(statement)?;
+        call::<crate::RtdbAbi>(error, |handles| {
+            let statement = handles.statement(statement)?;
             let running = statement.enter(operation)?;
             statement.session.region.reads(|| Ok(statement.prepare(running.token())?))
         })
@@ -326,8 +326,8 @@ pub(crate) unsafe extern "C" fn statement_bind(
     statement: u64, array: *const FFI_ArrowArray, schema: *const FFI_ArrowSchema, error: *mut u64,
 ) -> i32 {
     unsafe {
-        call(error, || {
-            let statement = handles::statement(statement)?;
+        call::<crate::RtdbAbi>(error, |handles| {
+            let statement = handles.statement(statement)?;
             statement.session.region.reads(|| {
                 let rows = arrow::import_arguments(input(array)?, input(schema)?, statement.session.region.memory())?;
                 Ok(statement.bind(rows)?)
@@ -340,8 +340,8 @@ pub(crate) unsafe extern "C" fn statement_bind_retained(
     statement: u64, array: *mut FFI_ArrowArray, schema: *mut FFI_ArrowSchema, error: *mut u64,
 ) -> i32 {
     unsafe {
-        call(error, || {
-            let statement = handles::statement(statement)?;
+        call::<crate::RtdbAbi>(error, |handles| {
+            let statement = handles.statement(statement)?;
             statement.session.region.reads(|| {
                 let rows = arrow::import_retained_arguments(output(array)?, output(schema)?, statement.session.region.memory())?;
                 Ok(statement.bind(rows)?)
@@ -354,10 +354,10 @@ pub(crate) unsafe extern "C" fn statement_schema(
     statement: u64, operation: u64, parameters: u32, out: *mut FFI_ArrowSchema, error: *mut u64,
 ) -> i32 {
     unsafe {
-        call(error, || {
+        call::<crate::RtdbAbi>(error, |handles| {
             let out = output(out)?;
             vacant(out)?;
-            let statement = handles::statement(statement)?;
+            let statement = handles.statement(statement)?;
             let running = statement.enter(operation)?;
             statement.session.region.reads(|| {
                 let schema = statement.schema(parameters != 0, running.token())?;
@@ -372,14 +372,14 @@ pub(crate) unsafe extern "C" fn statement_schema_with_parameters(
     statement: u64, operation: u64, parameters: *const FFI_ArrowSchema, out: *mut FFI_ArrowSchema, error: *mut u64,
 ) -> i32 {
     unsafe {
-        call(error, || {
+        call::<crate::RtdbAbi>(error, |handles| {
             if std::ptr::eq(parameters, out) {
                 return Err(invalid("Parameter and output schemas must be distinct").into());
             }
             let out = output(out)?;
             vacant(out)?;
             let parameters = input(parameters)?;
-            let statement = handles::statement(statement)?;
+            let statement = handles.statement(statement)?;
             let running = statement.enter(operation)?;
             statement.session.region.reads(|| {
                 let memory = statement.session.region.memory();
@@ -394,13 +394,13 @@ pub(crate) unsafe extern "C" fn statement_schema_with_parameters(
 
 pub(crate) unsafe extern "C" fn statement_query(statement: u64, operation: u64, out: *mut u64, error: *mut u64) -> i32 {
     unsafe {
-        call(error, || {
+        call::<crate::RtdbAbi>(error, |handles| {
             let out = output(out)?;
             *out = 0;
-            let statement = handles::statement(statement)?;
+            let statement = handles.statement(statement)?;
             let running = statement.enter(operation)?;
             statement.session.region.reads(|| {
-                *out = handles::insert(Handle::Cursor(statement.query(running.token())?))?;
+                *out = handles.insert(Handle::Cursor(statement.query(running.token())?))?;
                 Ok(())
             })
         })
@@ -409,10 +409,10 @@ pub(crate) unsafe extern "C" fn statement_query(statement: u64, operation: u64, 
 
 pub(crate) unsafe extern "C" fn statement_update(statement: u64, operation: u64, affected: *mut i64, error: *mut u64) -> i32 {
     unsafe {
-        call(error, || {
+        call::<crate::RtdbAbi>(error, |handles| {
             let affected = output(affected)?;
             *affected = -1;
-            let statement = handles::statement(statement)?;
+            let statement = handles.statement(statement)?;
             let running = statement.enter(operation)?;
             *affected = statement.session.region.writes(|| statement.update(running.token()))?;
             Ok(())

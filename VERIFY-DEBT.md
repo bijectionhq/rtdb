@@ -12486,3 +12486,7 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   - [ ] Regenerate schema and review serialized batch fingerprints, inventory, proof manifests and crate-graph checks.
   - [ ] Compile and typecheck all affected typed-model, engine, client, adapter, tx and writer consumers, including examples, conformance, fixture and integration targets. Run mutation address, replay, erasure, columnar, admission, conflict tracking and retry coverage.
   - [ ] Run affected lints, vocabulary and proof checks including mutation admission and storage identity.
+
+- [ ] fix(ffi): isolate ABI registries and ephemeral scratch (unverified)
+  - [ ] `cargo test --locked -p rtdb-ffi-core --features sql,ephemeral`, `cargo test --locked -p rtdb-ffi-core --test library_handles`, `cargo test --locked -p rtdb-engine private_scratch`.
+  - [ ] Check the three exported libraries together and separately, including SQL directory cursors, diagnostic budgets, scratch cleanup on failed opens and shutdown, and preservation of abandoned sibling directories.

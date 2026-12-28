@@ -56,7 +56,7 @@
  *   stale_handle      released, or never issued
  *   wrong_handle      names an object of another kind
  *   foreign_handle    issued by another library
- *   handle_limit      the process holds 262144 handles
+ *   handle_limit      the library holds 262144 handles
  *   reentrant_call    a keystore callback called the library
  *   session_stopped   the database stopped after a 2 or a panic
  *   commit_unknown    nobody knows whether the write is durable
@@ -136,7 +136,7 @@
  * construction, bytes, and arrays until their release. For an ephemeral database
  * it bounds the whole node. Work beyond it is refused before it starts, and goes
  * again after a release. A slot that changes something has the room for its answer
- * first. A process holds at most 262144 handles beside its errors, and the next
+ * first. Each library holds at most 262144 handles beside its errors, and the next
  * one is refused as `handle_limit`. All live errors share 16 MiB. The result of a
  * SQL commit counts 16 KiB until its release.
  *

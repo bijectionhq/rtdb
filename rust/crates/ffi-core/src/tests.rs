@@ -7,6 +7,7 @@ use rtdb_columnar::FundedBatch;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_trust::rights::{Right, RightSet};
 use super::*;
+use crate::handles::EPHEMERAL;
 
 /// # Safety
 /// Keep the producer's buffers and child pointers valid for the selected range.
@@ -45,8 +46,8 @@ fn imported_row(arguments: &rtdb_session::UploadedSqlArguments, row: usize) -> V
 #[track_caller]
 fn ok(status: i32, error: u64) {
     if status != 0 {
-        let message = match handles::any(error) { Ok(Handle::Error(error)) => error.error.to_string(), _ => "diagnostic unavailable".into() };
-        let _ = handles::release(error);
+        let message = match EPHEMERAL.any(error) { Ok(Handle::Error(error)) => error.error.to_string(), _ => "diagnostic unavailable".into() };
+        let _ = EPHEMERAL.release(error);
         panic!("{message}");
     }
     assert_eq!(error, 0);
@@ -73,8 +74,8 @@ fn incorrect_anomaly(status: i32, error: u64, code: &str) -> rtdb_value::error::
 }
 
 fn diagnostic(status: i32, error: u64) -> rtdb_value::error::Anomaly {
-    let Handle::Error(diagnostic) = handles::any(error).unwrap() else { panic!("expected diagnostic") };
-    handles::release(error).unwrap();
+    let Handle::Error(diagnostic) = EPHEMERAL.any(error).unwrap() else { panic!("expected diagnostic") };
+    EPHEMERAL.release(error).unwrap();
     let told = wire::Error::decode(diagnostic.wire.as_ref()).unwrap();
     assert_eq!(status, told.status as i32);
     assert_eq!(told.code, diagnostic.error.code.name);
@@ -169,7 +170,7 @@ fn structured_commit_keeps_the_abort_after_the_session_closes() {
     let (mut result, mut error) = (0, 0);
     ok(unsafe { (abi().session_commit_result)(native.session, operation, 0, &mut result, &mut error) }, error);
     assert_eq!(read(result), wire::CommitResult { outcome: Outcome::NoTransaction.into(), ..Default::default() });
-    handles::release(result).unwrap();
+    EPHEMERAL.release(result).unwrap();
 
     let expiry = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() + 300;
     let rw = rtdb_wire::session::v1::TxnCharacteristics {
@@ -199,7 +200,7 @@ fn structured_commit_keeps_the_abort_after_the_session_closes() {
         assert_eq!(last.outcome(), outcome);
         assert!(last.tx_id.is_some() && last.system_time_micros.is_some());
         assert_eq!(last.error.is_some(), outcome == Outcome::Aborted);
-        if outcome == Outcome::Committed { handles::release(result).unwrap(); }
+        if outcome == Outcome::Committed { EPHEMERAL.release(result).unwrap(); }
     }
     ok(unsafe { (abi().close)(native.database, &mut error) }, error);
 
@@ -287,12 +288,12 @@ fn error_bytes_round_trips_rtdb_error_v1_protobuf_without_sqlstate_or_transit() 
         "échec",
     )
     .with_retry_after(std::time::Duration::from_millis(250));
-    let original = handles::diagnostic(anomaly.into());
+    let original = EPHEMERAL.diagnostic(anomaly.into());
     assert_ne!(original, 1);
     let mut retained = 0;
     let mut error = 0;
     ok(unsafe { (abi().retain)(original, &mut retained, &mut error) }, error);
-    handles::release(original).unwrap();
+    EPHEMERAL.release(original).unwrap();
     let mut slice = RtdbSlice { data: std::ptr::null(), length: 0 };
     ok(unsafe { (abi().error_bytes)(retained, &mut slice, &mut error) }, error);
     assert!(!slice.data.is_null());
@@ -301,7 +302,7 @@ fn error_bytes_round_trips_rtdb_error_v1_protobuf_without_sqlstate_or_transit() 
     assert_eq!(decoded.message.as_deref(), Some("échec"));
     assert_eq!(decoded.kind, rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::Overloaded(rtdb_value::error::Overload::Connections)));
     assert_eq!(decoded.retry_after(), Some(std::time::Duration::from_millis(250)));
-    handles::release(retained).unwrap();
+    EPHEMERAL.release(retained).unwrap();
 
     // Emergency handle 1 decodes cleanly as typed ResourceExhausted protobuf bytes.
     ok(unsafe { (abi().error_bytes)(1, &mut slice, &mut error) }, error);
@@ -331,12 +332,12 @@ impl Native {
     }
 
     /// The catalog name the node attached this database under.
-    fn catalog(&self) -> String { handles::database(self.database).unwrap().0.catalog(&self.name).unwrap().to_owned() }
+    fn catalog(&self) -> String { EPHEMERAL.database(self.database).unwrap().0.catalog(&self.name).unwrap().to_owned() }
     /// Opens another session on the same database, for an account that has only `rights`.
     fn admit_session_rights(&mut self, rights: RightSet) {
         use rtdb_trust::principal::{AccessPolicy, AccountIdentity, AccountProof, ConfiguredAuthority, Principal};
 
-        let session = handles::session(self.session).unwrap();
+        let session = EPHEMERAL.session(self.session).unwrap();
         let region = Arc::clone(&session.region);
         let principal = Principal::configured(ConfiguredAuthority {
             account: AccountIdentity::root().unwrap(), policy: AccessPolicy::new(rights, Default::default()),
@@ -345,7 +346,7 @@ impl Native {
         let connection = region.node().session(self.catalog(), principal).unwrap();
         let session = crate::statement::SessionHandle::new(region, connection, &self.name, "ffi-test").unwrap();
         self.retained.push(self.session);
-        self.session = handles::insert(Handle::Session(session)).unwrap();
+        self.session = EPHEMERAL.insert(Handle::Session(session)).unwrap();
     }
     fn operation(&mut self) -> u64 {
         let mut out = 0; let mut error = 0;
@@ -360,7 +361,7 @@ impl Native {
         ok(unsafe { (abi().statement_set_sql)(statement, given(&sql), &mut error) }, error);
     }
     fn memory_used(&self) -> usize {
-        handles::database(self.database).unwrap().0.memory().used_bytes()
+        EPHEMERAL.database(self.database).unwrap().0.memory().used_bytes()
     }
     fn query(&mut self, statement: u64, operation: u64) -> u64 {
         let mut out = 0; let mut error = 0;
@@ -383,8 +384,8 @@ impl Native {
 
 impl Drop for Native {
     fn drop(&mut self) {
-        for handle in self.retained.drain(..).rev() { let _ = handles::release(handle); }
-        let _ = handles::release(self.session); let _ = handles::release(self.database);
+        for handle in self.retained.drain(..).rev() { let _ = EPHEMERAL.release(handle); }
+        let _ = EPHEMERAL.release(self.session); let _ = EPHEMERAL.release(self.database);
     }
 }
 
@@ -393,17 +394,17 @@ fn adbc_system_table_endpoints_keep_declared_schema_and_conformed_null_buffers()
     let mut native = Native::open_ephemeral();
     let sql = "SELECT _valid_from,_valid_time FROM pg_catalog.pg_namespace LIMIT 1";
     let operation = native.operation();
-    let session = handles::session(native.session).unwrap();
-    let token = handles::cancellation(operation, &session).unwrap();
-    let restricted = handles::statement(native.statement("SELECT * FROM xt.live_tables")).unwrap();
+    let session = EPHEMERAL.session(native.session).unwrap();
+    let token = EPHEMERAL.cancellation(operation, &session).unwrap();
+    let restricted = EPHEMERAL.statement(native.statement("SELECT * FROM xt.live_tables")).unwrap();
     let error = restricted.prepare(&token).unwrap_err();
     assert_eq!(error.kind, rtdb_value::error::Kind::Forbidden(rtdb_value::error::ForbiddenKind::PermissionDenied));
 
     native.admit_session_rights(RightSet::only(Right::Read));
     let operation = native.operation();
-    let session = handles::session(native.session).unwrap();
-    let token = handles::cancellation(operation, &session).unwrap();
-    let statement = handles::statement(native.statement(sql)).unwrap();
+    let session = EPHEMERAL.session(native.session).unwrap();
+    let token = EPHEMERAL.cancellation(operation, &session).unwrap();
+    let statement = EPHEMERAL.statement(native.statement(sql)).unwrap();
     statement.prepare(&token).unwrap();
     let prepared = statement.schema(false, &token).unwrap();
     assert!(!prepared.schema.field(0).is_nullable());
@@ -425,8 +426,8 @@ fn adbc_system_table_endpoints_keep_declared_schema_and_conformed_null_buffers()
 fn a_c_cursor_whose_batch_was_lost_answers_its_error_and_never_the_end() {
     let mut native = Native::open_ephemeral();
     let operation = native.operation();
-    let statement = handles::statement(native.statement("SELECT series.v FROM GENERATE_SERIES(1, 2049) AS series(v)")).unwrap();
-    let token = handles::cancellation(operation, &statement.session).unwrap();
+    let statement = EPHEMERAL.statement(native.statement("SELECT series.v FROM GENERATE_SERIES(1, 2049) AS series(v)")).unwrap();
+    let token = EPHEMERAL.cancellation(operation, &statement.session).unwrap();
     let control = statement.query(&token).unwrap();
     assert!(control.deliver(Ok, std::convert::identity).unwrap().is_some());
     assert!(control.deliver(Ok, std::convert::identity).unwrap().is_some());
@@ -451,8 +452,8 @@ fn a_c_cursor_whose_batch_was_lost_answers_its_error_and_never_the_end() {
 fn c_cursor_close_orders_with_publication_of_prepared_arrow_owners() {
     let mut native = Native::open_ephemeral();
     let operation = native.operation();
-    let statement = handles::statement(native.statement("SELECT 1 AS v")).unwrap();
-    let token = handles::cancellation(operation, &statement.session).unwrap();
+    let statement = EPHEMERAL.statement(native.statement("SELECT 1 AS v")).unwrap();
+    let token = EPHEMERAL.cancellation(operation, &statement.session).unwrap();
     let first = statement.query(&token).unwrap();
     let (array, schema) = first.deliver(
         |batch| arrow::export_declared_batch(batch, first.region.memory()),
@@ -489,8 +490,8 @@ fn c_cursor_rechecks_the_producing_attachment_before_arrow_release() {
     for detached in [false, true] {
         let mut native = Native::open_ephemeral();
         let operation = native.operation();
-        let statement = handles::statement(native.statement("SELECT 1 AS visible_value")).unwrap();
-        let token = handles::cancellation(operation, &statement.session).unwrap();
+        let statement = EPHEMERAL.statement(native.statement("SELECT 1 AS visible_value")).unwrap();
+        let token = EPHEMERAL.cancellation(operation, &statement.session).unwrap();
         let cursor = statement.query(&token).unwrap();
         let batch = cursor.deliver(
             |batch| {
@@ -512,7 +513,7 @@ fn c_cursor_rechecks_the_producing_attachment_before_arrow_release() {
             assert_eq!(Schema::try_from(&schema).unwrap().field(0).name(), "visible_value");
         }
 
-        let handle = handles::insert(Handle::Cursor(cursor)).unwrap();
+        let handle = EPHEMERAL.insert(Handle::Cursor(cursor)).unwrap();
         native.retained.push(handle);
         let mut schema = FFI_ArrowSchema::empty();
         let mut error = 0;
@@ -531,8 +532,8 @@ fn c_cursor_rechecks_the_producing_attachment_before_arrow_release() {
 fn adbc_session_show_survives_failed_transaction_while_queries_and_pgwire_show_reject() {
     let mut native = Native::open_ephemeral();
     let operation = native.operation();
-    let session = handles::session(native.session).unwrap();
-    let token = handles::cancellation(operation, &session).unwrap();
+    let session = EPHEMERAL.session(native.session).unwrap();
+    let token = EPHEMERAL.cancellation(operation, &session).unwrap();
     {
         let mut connection = session.blocking_session().unwrap();
         connection.state_mut().set_parameter("application_name", Some("inspectable".into())).unwrap();
@@ -540,13 +541,13 @@ fn adbc_session_show_survives_failed_transaction_while_queries_and_pgwire_show_r
         connection.state_mut().fail_transaction();
     }
     let show = native.statement("SHOW application_name");
-    let show = handles::statement(show).unwrap();
+    let show = EPHEMERAL.statement(show).unwrap();
     show.prepare(&token).unwrap();
     let batch = show.query(&token).unwrap().deliver(Ok, std::convert::identity).unwrap().unwrap();
     assert_eq!(rtdb_columnar::read_value(batch.batch().schema().field(0), batch.batch().column(0).as_ref(), 0).unwrap(), rtdb_value::value::Value::Utf8("inspectable".into()));
     for sql in ["SELECT 1", "SHOW TIME ZONE", "SHOW SNAPSHOT_TOKEN"] {
         let statement = native.statement(sql);
-        assert_eq!(handles::statement(statement).unwrap().query(&token).err().unwrap().code.name, "rtdb.session/tx-failed");
+        assert_eq!(EPHEMERAL.statement(statement).unwrap().query(&token).err().unwrap().code.name, "rtdb.session/tx-failed");
     }
     let error = {
         let session_handle = Arc::clone(&session);
@@ -566,16 +567,16 @@ fn adbc_session_show_survives_failed_transaction_while_queries_and_pgwire_show_r
 
 #[test]
 fn released_ids_are_rejected_and_retained_ids_are_independent() {
-    let first = handles::diagnostic(invalid("first").into());
+    let first = EPHEMERAL.diagnostic(invalid("first").into());
     assert_ne!(first, 1);
-    let second = handles::insert(handles::get(first).unwrap()).unwrap();
-    handles::release(first).unwrap();
-    assert!(handles::get(first).is_err());
-    assert!(handles::release(first).is_err());
-    assert!(matches!(handles::get(second), Ok(Handle::Error(_))));
-    handles::release(second).unwrap();
-    let third = handles::diagnostic(invalid("third").into());
-    assert_ne!(third, second); assert_ne!(third, first); handles::release(third).unwrap();
+    let second = EPHEMERAL.insert(EPHEMERAL.get(first).unwrap()).unwrap();
+    EPHEMERAL.release(first).unwrap();
+    assert!(EPHEMERAL.get(first).is_err());
+    assert!(EPHEMERAL.release(first).is_err());
+    assert!(matches!(EPHEMERAL.get(second), Ok(Handle::Error(_))));
+    EPHEMERAL.release(second).unwrap();
+    let third = EPHEMERAL.diagnostic(invalid("third").into());
+    assert_ne!(third, second); assert_ne!(third, first); EPHEMERAL.release(third).unwrap();
 }
 
 #[test]
@@ -585,7 +586,7 @@ fn ffi_batch_survives_statement_cursor_and_database_close() {
         let statement = native.statement("SELECT 42 AS answer");
         let operation = native.operation();
         let cursor = native.query(statement, operation);
-        let memory = Arc::clone(handles::database(native.database).unwrap().0.memory());
+        let memory = Arc::clone(EPHEMERAL.database(native.database).unwrap().0.memory());
         let mut array = FFI_ArrowArray::empty();
         let mut schema = FFI_ArrowSchema::empty();
         let mut present = 0;
@@ -859,8 +860,8 @@ fn adbc_unsigned_parameter_buffers_execute_as_signed_and_preserve_typed_nulls() 
     let mut native = Native::open_ephemeral();
     let operation = native.operation();
     let handle = native.statement("SELECT ? AS value");
-    let statement = handles::statement(handle).unwrap();
-    let token = handles::cancellation(operation, &statement.session).unwrap();
+    let statement = EPHEMERAL.statement(handle).unwrap();
+    let token = EPHEMERAL.cancellation(operation, &statement.session).unwrap();
     statement.prepare(&token).unwrap();
     for value in [Some(7), None] {
         let batch = RecordBatch::try_new(Arc::new(Schema::new(vec![Field::new("", DataType::UInt64, true)])), vec![Arc::new(arrow_array::UInt64Array::from(vec![value]))]).unwrap();
@@ -882,8 +883,8 @@ fn adbc_unsigned_bulk_documents_admit_ids_before_submission() {
     let mut native = Native::open_ephemeral();
     let operation = native.operation();
     let handle = native.statement("SELECT 1");
-    let statement = handles::statement(handle).unwrap();
-    let token = handles::cancellation(operation, &statement.session).unwrap();
+    let statement = EPHEMERAL.statement(handle).unwrap();
+    let token = EPHEMERAL.cancellation(operation, &statement.session).unwrap();
     statement.replace_source("unsigned_docs", true).unwrap();
     let batch = RecordBatch::try_new(Arc::new(Schema::new(vec![Field::new("_id", DataType::UInt64, false), Field::new("v", DataType::UInt64, false)])), vec![Arc::new(arrow_array::UInt64Array::from(vec![7])), Arc::new(arrow_array::UInt64Array::from(vec![7]))]).unwrap();
     let schema = FFI_ArrowSchema::try_from(batch.schema().as_ref()).unwrap();
@@ -907,8 +908,8 @@ fn adbc_embedded_vectors_stay_typed_from_bulk_ingest_through_bound_top_k() {
     let mut native = Native::open_ephemeral();
     let handle = native.statement("SELECT 1");
     let operation = native.operation();
-    let statement = handles::statement(handle).unwrap();
-    let token = handles::cancellation(operation, &statement.session).unwrap();
+    let statement = EPHEMERAL.statement(handle).unwrap();
+    let token = EPHEMERAL.cancellation(operation, &statement.session).unwrap();
     let bind = |batch: RecordBatch| {
         let schema = FFI_ArrowSchema::try_from(batch.schema().as_ref()).unwrap();
         let array = FFI_ArrowArray::new(&StructArray::from(batch).to_data());
@@ -1136,8 +1137,8 @@ fn cancelling_one_stream_preserves_the_session_and_sibling_stream() {
     let second = native.statement("SELECT 2 AS v"); let second_operation = native.operation(); let second = native.query(second, second_operation);
     let mut error = 0;
     ok(unsafe { (abi().cancel)(first_operation, &mut error) }, error);
-    assert!(handles::cursor(first).unwrap().deliver(Ok, std::convert::identity).is_err());
-    assert_eq!(handles::cursor(second).unwrap().deliver(Ok, std::convert::identity).unwrap().unwrap().batch().num_rows(), 1);
+    assert!(EPHEMERAL.cursor(first).unwrap().deliver(Ok, std::convert::identity).is_err());
+    assert_eq!(EPHEMERAL.cursor(second).unwrap().deliver(Ok, std::convert::identity).unwrap().unwrap().batch().num_rows(), 1);
 }
 
 #[test]
@@ -1145,12 +1146,12 @@ fn cursor_cancel_and_close_interrupt_active_pulls_without_cancelling_the_operati
     use std::{sync::{Barrier, mpsc}, thread, time::Duration};
     let mut native = Native::open_ephemeral();
     let operation = native.operation();
-    let session = handles::session(native.session).unwrap();
-    let token = handles::cancellation(operation, &session).unwrap();
+    let session = EPHEMERAL.session(native.session).unwrap();
+    let token = EPHEMERAL.cancellation(operation, &session).unwrap();
     for close in [false, true] {
         let statement = native.statement("SELECT COUNT(*) FROM GENERATE_SERIES(1, 2000000000) AS series(v) WHERE v % 2 = 0");
         let cursor = native.query(statement, operation);
-        let value = handles::cursor(cursor).unwrap();
+        let value = EPHEMERAL.cursor(cursor).unwrap();
         let barrier = Arc::new(Barrier::new(2));
         let started = Arc::clone(&barrier);
         let reader = Arc::clone(&value);
@@ -1176,7 +1177,7 @@ fn cursor_cancel_and_close_interrupt_active_pulls_without_cancelling_the_operati
         assert!(!token.is_cancelled());
     }
     let statement = native.statement("SELECT 1");
-    assert!(handles::statement(statement).unwrap().query(&token).unwrap().deliver(Ok, std::convert::identity).unwrap().is_some());
+    assert!(EPHEMERAL.statement(statement).unwrap().query(&token).unwrap().deliver(Ok, std::convert::identity).unwrap().is_some());
 }
 
 #[test]
@@ -1186,7 +1187,7 @@ fn a_cancel_of_a_statement_a_session_or_a_database_ends_the_call_that_runs_and_n
     let insert = native.statement("INSERT INTO docs (_id) VALUES (1)");
     let mut error = 0;
     ok(unsafe { (abi().statement_prepare)(insert, operation, &mut error) }, error);
-    let session = handles::session(native.session).unwrap();
+    let session = EPHEMERAL.session(native.session).unwrap();
     let update = || {
         let (mut affected, mut error) = (0, 0);
         (unsafe { (abi().statement_update)(insert, operation, &mut affected, &mut error) }, error)
@@ -1216,16 +1217,16 @@ fn a_cancel_of_a_statement_a_session_or_a_database_ends_the_call_that_runs_and_n
 fn adbc_set_query_rejection_has_no_side_effect_and_show_schema_requires_prepare() {
     let mut native = Native::open_ephemeral();
     let operation = native.operation();
-    let session = handles::session(native.session).unwrap();
-    let token = handles::cancellation(operation, &session).unwrap();
+    let session = EPHEMERAL.session(native.session).unwrap();
+    let token = EPHEMERAL.cancellation(operation, &session).unwrap();
     let application_name = session.blocking_session().unwrap().state().settings().application_name().map(str::to_owned);
     let set = native.statement("SET application_name = 'changed'");
-    let set = handles::statement(set).unwrap();
+    let set = EPHEMERAL.statement(set).unwrap();
     assert!(matches!(set.query(&token), Err(error) if error.code.name == "rtdb.ffi/not-a-query"));
     assert_eq!(session.blocking_session().unwrap().state().settings().application_name(), application_name.as_deref());
     assert!(set.schema(true, &token).unwrap().schema.fields().is_empty());
     let show = native.statement("SHOW application_name");
-    let show = handles::statement(show).unwrap();
+    let show = EPHEMERAL.statement(show).unwrap();
     assert!(matches!(show.schema(false, &token), Err(error) if error.code.name == "rtdb.ffi/not-prepared"));
     show.prepare(&token).unwrap();
     assert_eq!(show.schema(false, &token).unwrap().schema.fields()[0].name(), "application_name");
@@ -1272,10 +1273,10 @@ fn a_write_in_doubt_stops_the_database_and_leaves_close_release_and_its_error() 
     let mut native = Native::open_ephemeral();
     let operation = native.operation();
     let statement = native.statement("SELECT 1 AS v");
-    let region = Arc::clone(&handles::database(native.database).unwrap().0);
+    let region = Arc::clone(&EPHEMERAL.database(native.database).unwrap().0);
     let doubt = region.writes(|| Err::<(), _>(super::cancelled_at(WriteState::MaybeHeld))).unwrap_err();
     assert_eq!(doubt.status, fault::Status::Unknown);
-    let error_handle = handles::diagnostic(doubt);
+    let error_handle = EPHEMERAL.diagnostic(doubt);
 
     let (mut out, mut error) = (0, 0);
     let stopped = |status: i32, error: u64| {
@@ -1440,7 +1441,7 @@ fn adbc_prepared_schemas_admit_positional_fields_and_unknown_binding_types() {
     let mut error = 0;
     ok(unsafe { (abi().statement_prepare)(statement, operation, &mut error) }, error);
 
-    let session = handles::session(native.session).unwrap();
+    let session = EPHEMERAL.session(native.session).unwrap();
     let memory = session.region.memory();
     let baseline = native.memory_used();
     let headroom = memory.limit_bytes() - baseline;
@@ -1466,7 +1467,7 @@ fn adbc_prepared_schemas_admit_positional_fields_and_unknown_binding_types() {
     drop(parameters);
     assert_eq!(native.memory_used(), baseline);
 
-    let token = handles::cancellation(operation, &session).unwrap();
+    let token = EPHEMERAL.cancellation(operation, &session).unwrap();
     let context = {
         let session_handle = Arc::clone(&session);
         let token = token.clone();
@@ -1531,7 +1532,7 @@ fn adbc_statement_replacement_keeps_the_previous_lease_during_admission() {
     let current_sql = "SHOW application_name";
     let replacement_sql = "SELECT 1";
     let statement = native.statement(current_sql);
-    let memory = Arc::clone(handles::database(native.database).unwrap().0.memory());
+    let memory = Arc::clone(EPHEMERAL.database(native.database).unwrap().0.memory());
 
     let calibration = MemoryBudget::new(1 << 20);
     let options = rtdb_session::StatementOptions::in_public();
@@ -1594,7 +1595,7 @@ fn adbc_statement_replacement_keeps_the_previous_lease_during_admission() {
 fn show_latest_submitted_after_async_submit_does_not_await_a_future_token() {
     let mut native = Native::open_ephemeral();
     native.admit_session_rights(RightSet::only(Right::Read).with(Right::Write));
-    let session = handles::session(native.session).unwrap();
+    let session = EPHEMERAL.session(native.session).unwrap();
     let operation = native.operation();
     let update = native.statement("INSERT INTO docs (_id) VALUES (1)");
     let mut error = 0;
@@ -1612,8 +1613,8 @@ fn show_latest_submitted_after_async_submit_does_not_await_a_future_token() {
         }).unwrap();
     }
     let statement = native.statement("SHOW latest_submitted_tx");
-    let statement = handles::statement(statement).unwrap();
-    let token = handles::cancellation(operation, &session).unwrap();
+    let statement = EPHEMERAL.statement(statement).unwrap();
+    let token = EPHEMERAL.cancellation(operation, &session).unwrap();
     let cancellation = token.clone();
     let (sender, receiver) = std::sync::mpsc::channel();
     let worker = std::thread::spawn(move || { let result = statement.query(&token).and_then(|cursor| cursor.deliver(Ok, std::convert::identity)).map(|batch| batch.unwrap().batch().num_rows()); let _ = sender.send(result); });
@@ -1625,7 +1626,7 @@ fn show_latest_submitted_after_async_submit_does_not_await_a_future_token() {
 #[test]
 fn concurrent_close_cancels_admitted_work_before_joining() {
     let native = Native::open_ephemeral();
-    let region = Arc::clone(&handles::database(native.database).unwrap().0);
+    let region = Arc::clone(&EPHEMERAL.database(native.database).unwrap().0);
     let waiting = Arc::clone(&region); let barrier = Arc::new(Barrier::new(2)); let entered = Arc::clone(&barrier);
     let thread = std::thread::spawn(move || {
         let _admitted = waiting.enter().unwrap();
@@ -1641,8 +1642,8 @@ fn adbc_set_reaches_a_bound_arrow_list_with_null_components() {
     let mut native = Native::open_ephemeral();
     let operation = native.operation();
     let handle = native.statement("SET TIME ZONE CASE WHEN CARDINALITY(?) = 3 THEN 'Europe/Paris' ELSE 'UTC' END");
-    let statement = handles::statement(handle).unwrap();
-    let token = handles::cancellation(operation, &statement.session).unwrap();
+    let statement = EPHEMERAL.statement(handle).unwrap();
+    let token = EPHEMERAL.cancellation(operation, &statement.session).unwrap();
     statement.prepare(&token).unwrap();
     let values = arrow_array::ListArray::from_iter_primitive::<arrow_array::types::Float64Type, _, _>([
         Some([Some(-0.0), None, Some(1.25)]),
@@ -1766,13 +1767,13 @@ fn embedded_ffi_calls_succeed_from_a_constrained_host_thread_stack() {
 fn an_idle_cursor_that_must_go_answers_why_and_its_region_forgets_it() {
     let mut native = Native::open_ephemeral();
     let operation = native.operation();
-    let session = handles::session(native.session).unwrap();
-    let token = handles::cancellation(operation, &session).unwrap();
+    let session = EPHEMERAL.session(native.session).unwrap();
+    let token = EPHEMERAL.cancellation(operation, &session).unwrap();
     let held = Arc::clone(&session.region.held);
     let sessions = held.judgements().len();
 
     let query = native.statement("SELECT 1");
-    let cursor = handles::statement(query).unwrap().query(&token).unwrap();
+    let cursor = EPHEMERAL.statement(query).unwrap().query(&token).unwrap();
     assert_eq!(held.judgements().len(), sessions + 1);
     let judged = Arc::clone(&held);
     session.region.run(move || async move { for judgement in judged.judgements() { judgement.await; } Ok(()) }).unwrap();

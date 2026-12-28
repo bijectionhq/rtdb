@@ -1,6 +1,8 @@
-//! The limits of the whole process, in one test: it fills what every other call needs.
+//! The limits of the ephemeral library, in one test: it fills what every other call needs.
 
 mod common;
+
+fn abi() -> &'static rtdb_ffi_core::RtdbAbi { unsafe { &*rtdb_ffi_core::ephemeral_abi() } }
 
 use common::*;
 

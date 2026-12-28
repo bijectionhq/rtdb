@@ -1,4 +1,4 @@
-//! The process's table of handles.
+//! Each ABI table owns a separate handle registry.
 //!
 //! A handle names a slot of the table, the generation of that slot and this library. Releasing one ends its generation, so
 //! it never names a later object.
@@ -45,7 +45,7 @@ pub(crate) enum Handle {
     Bytes(Arc<NativeBytes>),
 }
 impl Handle {
-    pub(crate) fn memory(&self) -> &Arc<MemoryBudget> {
+    fn memory<'a>(&'a self, handles: &'a Handles) -> &'a Arc<MemoryBudget> {
         match self {
             #[cfg(feature = "ephemeral")]
             Self::Database(value) => value.0.memory(),
@@ -60,7 +60,7 @@ impl Handle {
             Self::Write(value) => value.durable().memory(),
             #[cfg(feature = "ephemeral")]
             Self::Cancellation(value) => value.session.region.memory(),
-            Self::Error(_) => &ERROR_MEMORY,
+            Self::Error(_) => &handles.errors,
             Self::Bytes(value) => &value.memory,
         }
     }
@@ -105,27 +105,37 @@ impl Handle {
     }
 }
 
-/// The handles that a process holds at most, beside those of its errors.
+/// The handles that a library holds at most, beside those of its errors.
 pub(crate) const MAX_LIVE: usize = 1 << 18;
-/// The library that issued a handle, in its highest byte.
+pub(crate) static DIRECTORY: Handles = Handles::new(0xDC);
+#[cfg(feature = "sql")]
+pub(crate) static SQL: Handles = Handles::new(0xDD);
 #[cfg(feature = "ephemeral")]
-const LIBRARY: u64 = 0xDB;
-#[cfg(all(feature = "sql", not(feature = "ephemeral")))]
-const LIBRARY: u64 = 0xDD;
-#[cfg(not(any(feature = "ephemeral", feature = "sql")))]
-const LIBRARY: u64 = 0xDC;
+pub(crate) static EPHEMERAL: Handles = Handles::new(0xDB);
 const LAST_GENERATION: u32 = (1 << 24) - 1;
 
 pub(crate) struct Entry { value: Handle, _reservation: Arc<MemoryReservation> }
 struct Slot { generation: u32, entry: Option<Entry> }
-#[derive(Default)]
-struct Registry { slots: Vec<Slot>, free: Vec<u32>, live: usize }
-static REGISTRY: LazyLock<Mutex<Registry>> = LazyLock::new(Mutex::default);
-static ERROR_MEMORY: LazyLock<Arc<MemoryBudget>> = LazyLock::new(|| MemoryBudget::new(16 * 1024 * 1024));
+struct Registry { tag: u8, slots: Vec<Slot>, free: Vec<u32>, live: usize }
+pub(crate) struct Handles {
+    registry: Mutex<Registry>,
+    errors: LazyLock<Arc<MemoryBudget>>,
+}
 
-fn compose(generation: u32, index: u32) -> u64 { LIBRARY << 56 | u64::from(generation) << 32 | u64::from(index) }
+impl Handles {
+    const fn new(tag: u8) -> Self {
+        Self {
+            registry: Mutex::new(Registry::new(tag)),
+            errors: LazyLock::new(|| MemoryBudget::new(16 * 1024 * 1024)),
+        }
+    }
+}
 
 impl Registry {
+    const fn new(tag: u8) -> Self { Self { tag, slots: Vec::new(), free: Vec::new(), live: 0 } }
+    fn compose(&self, generation: u32, index: u32) -> u64 {
+        u64::from(self.tag) << 56 | u64::from(generation) << 32 | u64::from(index)
+    }
     fn place(&mut self, entry: Entry) -> Option<u64> {
         let index = match self.free.pop() {
             Some(index) => index,
@@ -137,11 +147,12 @@ impl Registry {
         };
         let slot = self.slots.get_mut(index as usize)?;
         slot.entry = Some(entry);
-        Some(compose(slot.generation, index))
+        let generation = slot.generation;
+        Some(self.compose(generation, index))
     }
     fn held(&mut self, id: u64) -> Answer<&mut Slot> {
         if id <= 1 { return Err(Fault::refused(errors::INVALID_HANDLE, "The number names no object")); }
-        if id >> 56 != LIBRARY { return Err(Fault::refused(errors::FOREIGN_HANDLE, "Another library issued the handle")); }
+        if id >> 56 != u64::from(self.tag) { return Err(Fault::refused(errors::FOREIGN_HANDLE, "Another library issued the handle")); }
         let generation = (id >> 32) as u32 & LAST_GENERATION;
         self.slots.get_mut(id as u32 as usize).filter(|slot| slot.generation == generation && slot.entry.is_some())
             .ok_or_else(|| Fault::refused(errors::STALE_HANDLE, "The handle was released, or never issued"))
@@ -157,55 +168,57 @@ impl Registry {
 }
 
 /// Room for one handle, taken before the work whose result it names. So no work is lost for want of a handle.
-pub(crate) struct Room { reservation: Arc<MemoryReservation>, counted: Counted }
-struct Counted(bool);
-impl Drop for Counted { fn drop(&mut self) { if self.0 { REGISTRY.lock().live -= 1; } } }
+pub(crate) struct Room { handles: &'static Handles, reservation: Arc<MemoryReservation>, refund_on_drop: bool }
+impl Drop for Room { fn drop(&mut self) { if self.refund_on_drop { self.handles.registry.lock().live -= 1; } } }
 impl Room {
-    pub(crate) fn take(memory: &Arc<MemoryBudget>) -> Result<Self> {
+    pub(crate) fn take(handles: &'static Handles, memory: &Arc<MemoryBudget>) -> Result<Self> {
         let reservation = memory.reserve(std::mem::size_of::<Entry>() + 512)?;
-        let mut registry = REGISTRY.lock();
-        if registry.live >= MAX_LIVE { return Err(Anomaly::from_code(errors::HANDLE_LIMIT, "The process holds as many handles as it may")); }
+        let mut registry = handles.registry.lock();
+        if registry.live >= MAX_LIVE { return Err(Anomaly::from_code(errors::HANDLE_LIMIT, "The library holds as many handles as it may")); }
         registry.live += 1;
-        Ok(Self { reservation, counted: Counted(true) })
+        Ok(Self { handles, reservation, refund_on_drop: true })
     }
     pub(crate) fn fill(mut self, value: Handle) -> Result<u64> {
+        let diagnostic = matches!(&value, Handle::Error(_));
         let entry = Entry { value, _reservation: Arc::clone(&self.reservation) };
-        let placed = REGISTRY.lock().place(entry);
+        let placed = self.handles.registry.lock().place(entry);
         let id = placed.ok_or_else(|| Anomaly::from_code(errors::HANDLE_LIMIT, "Every handle has been used"))?;
-        // The entry counts now, until its release.
-        self.counted.0 = false;
+        // A retained diagnostic is charged only to the diagnostic budget, like the original.
+        self.refund_on_drop = diagnostic;
         Ok(id)
     }
 }
 
-pub(crate) fn insert(value: Handle) -> Result<u64> { Room::take(value.memory())?.fill(value) }
-/// The object of a handle, also of a database that has stopped.
-pub(crate) fn any(id: u64) -> Answer<Handle> {
-    let mut registry = REGISTRY.lock();
-    registry.held(id)?.entry.as_ref().map(|entry| entry.value.clone())
-        .ok_or_else(|| Fault::refused(errors::STALE_HANDLE, "The handle was released"))
-}
-/// The object of a handle, unless its database has stopped.
-pub(crate) fn get(id: u64) -> Answer<Handle> {
-    let value = any(id)?;
-    if let Some(standing) = value.standing() { standing.check()?; }
-    Ok(value)
-}
-pub(crate) fn release(id: u64) -> Answer<()> {
-    if id == 0 || id == 1 { return Ok(()); }
-    let removed = REGISTRY.lock().take(id)?;
-    // Outside the table's lock: the object may close a database here.
-    drop(removed);
-    Ok(())
+impl Handles {
+    pub(crate) fn insert(&'static self, value: Handle) -> Result<u64> { Room::take(self, value.memory(self))?.fill(value) }
+    /// The object of a handle, also of a database that has stopped.
+    pub(crate) fn any(&self, id: u64) -> Answer<Handle> {
+        let mut registry = self.registry.lock();
+        registry.held(id)?.entry.as_ref().map(|entry| entry.value.clone())
+            .ok_or_else(|| Fault::refused(errors::STALE_HANDLE, "The handle was released"))
+    }
+    /// The object of a handle, unless its database has stopped.
+    pub(crate) fn get(&self, id: u64) -> Answer<Handle> {
+        let value = self.any(id)?;
+        if let Some(standing) = value.standing() { standing.check()?; }
+        Ok(value)
+    }
+    pub(crate) fn release(&self, id: u64) -> Answer<()> {
+        if id == 0 || id == 1 { return Ok(()); }
+        let removed = self.registry.lock().take(id)?;
+        // Outside the table's lock: the object may close a database here.
+        drop(removed);
+        Ok(())
+    }
 }
 
 /// Room for one message and its handle, taken before the work. So a slot that did something never says that it did not.
 pub(crate) struct Reply { room: Room, reservation: Arc<MemoryReservation>, memory: Arc<MemoryBudget>, standing: Arc<Standing> }
 impl Reply {
     /// For a message of at most `bytes`.
-    pub(crate) fn reserve(bytes: usize, memory: &Arc<MemoryBudget>, standing: &Arc<Standing>) -> Result<Self> {
+    pub(crate) fn reserve(handles: &'static Handles, bytes: usize, memory: &Arc<MemoryBudget>, standing: &Arc<Standing>) -> Result<Self> {
         let reservation = memory.reserve(bytes)?;
-        Ok(Self { room: Room::take(memory)?, reservation, memory: Arc::clone(memory), standing: Arc::clone(standing) })
+        Ok(Self { room: Room::take(handles, memory)?, reservation, memory: Arc::clone(memory), standing: Arc::clone(standing) })
     }
     pub(crate) fn give(self, message: &impl prost::Message) -> Result<u64> {
         let Self { room, reservation, memory, standing } = self;
@@ -232,51 +245,56 @@ pub(crate) fn untold() -> wire::Error {
 static EMERGENCY_ERROR_BYTES: LazyLock<Vec<u8>> = LazyLock::new(|| untold().encode_to_vec());
 pub(crate) fn emergency_error_bytes() -> &'static [u8] { EMERGENCY_ERROR_BYTES.as_slice() }
 
-/// Keeps an error for the caller. 1 stands for one that found no room.
-pub(crate) fn diagnostic(fault: Fault) -> u64 {
-    let Fault { status, anomaly, detail } = fault;
-    let bytes = told(status, &anomaly, detail.map_or_else(Default::default, |detail| *detail)).encode_to_vec();
-    let kept = RetainedBytes::new(bytes, &ERROR_MEMORY).and_then(|wire| {
-        let reservation = ERROR_MEMORY.reserve(std::mem::size_of::<Entry>() + 512)?;
-        let kept = Diagnostic { #[cfg(test)] error: *anomaly, wire };
-        Ok(Entry { value: Handle::Error(Arc::new(kept)), _reservation: reservation })
-    });
-    kept.ok().and_then(|entry| REGISTRY.lock().place(entry)).unwrap_or(1)
+impl Handles {
+    /// Keeps an error for the caller. 1 stands for one that found no room.
+    pub(crate) fn diagnostic(&self, fault: Fault) -> u64 {
+        let Fault { status, anomaly, detail } = fault;
+        let bytes = told(status, &anomaly, detail.map_or_else(Default::default, |detail| *detail)).encode_to_vec();
+        let kept = RetainedBytes::new(bytes, &self.errors).and_then(|wire| {
+            let reservation = self.errors.reserve(std::mem::size_of::<Entry>() + 512)?;
+            let kept = Diagnostic { #[cfg(test)] error: *anomaly, wire };
+            Ok(Entry { value: Handle::Error(Arc::new(kept)), _reservation: reservation })
+        });
+        kept.ok().and_then(|entry| self.registry.lock().place(entry)).unwrap_or(1)
+    }
 }
 
 fn wrong(expected: &str, found: &Handle) -> Fault {
     Fault::refused(errors::WRONG_HANDLE, format!("Expected {expected}, and the handle names {}", found.kind()))
 }
-#[cfg(feature = "ephemeral")]
-pub(crate) fn database(id: u64) -> Answer<Arc<DatabaseHandle>> { match get(id)? { Handle::Database(value) => Ok(value), found => Err(wrong("an ephemeral database", &found)) } }
-pub(crate) fn durable(id: u64) -> Answer<Arc<Durable>> { match get(id)? { Handle::Durable(value) => Ok(Arc::clone(&value.0)), found => Err(wrong("a database of a directory", &found)) } }
-pub(crate) fn write(id: u64) -> Answer<Arc<Write>> { match get(id)? { Handle::Write(value) => Ok(value), found => Err(wrong("a write", &found)) } }
-#[cfg(feature = "ephemeral")]
-pub(crate) fn session(id: u64) -> Answer<Arc<SessionHandle>> { match get(id)? { Handle::Session(value) => Ok(value), found => Err(wrong("a session", &found)) } }
-#[cfg(feature = "ephemeral")]
-pub(crate) fn statement(id: u64) -> Answer<Arc<StatementHandle>> { match get(id)? { Handle::Statement(value) => Ok(value), found => Err(wrong("a statement", &found)) } }
-#[cfg(test)]
-#[cfg(feature = "ephemeral")]
-pub(crate) fn cursor(id: u64) -> Answer<Arc<CursorHandle>> { match get(id)? { Handle::Cursor(value) => Ok(value), found => Err(wrong("a cursor", &found)) } }
 pub(crate) enum AnyCursor {
     #[cfg(feature = "ephemeral")]
     Sql(Arc<CursorHandle>),
     Typed(Arc<TypedCursor>),
 }
-pub(crate) fn any_cursor(id: u64) -> Answer<AnyCursor> {
-    match get(id)? {
-        #[cfg(feature = "ephemeral")]
-        Handle::Cursor(value) => Ok(AnyCursor::Sql(value)),
-        Handle::TypedCursor(value) => Ok(AnyCursor::Typed(value)),
-        found => Err(wrong("a cursor", &found)),
+
+impl Handles {
+    #[cfg(feature = "ephemeral")]
+    pub(crate) fn database(&self, id: u64) -> Answer<Arc<DatabaseHandle>> { match self.get(id)? { Handle::Database(value) => Ok(value), found => Err(wrong("an ephemeral database", &found)) } }
+    pub(crate) fn durable(&self, id: u64) -> Answer<Arc<Durable>> { match self.get(id)? { Handle::Durable(value) => Ok(Arc::clone(&value.0)), found => Err(wrong("a database of a directory", &found)) } }
+    pub(crate) fn write(&self, id: u64) -> Answer<Arc<Write>> { match self.get(id)? { Handle::Write(value) => Ok(value), found => Err(wrong("a write", &found)) } }
+    #[cfg(feature = "ephemeral")]
+    pub(crate) fn session(&self, id: u64) -> Answer<Arc<SessionHandle>> { match self.get(id)? { Handle::Session(value) => Ok(value), found => Err(wrong("a session", &found)) } }
+    #[cfg(feature = "ephemeral")]
+    pub(crate) fn statement(&self, id: u64) -> Answer<Arc<StatementHandle>> { match self.get(id)? { Handle::Statement(value) => Ok(value), found => Err(wrong("a statement", &found)) } }
+    #[cfg(test)]
+    #[cfg(feature = "ephemeral")]
+    pub(crate) fn cursor(&self, id: u64) -> Answer<Arc<CursorHandle>> { match self.get(id)? { Handle::Cursor(value) => Ok(value), found => Err(wrong("a cursor", &found)) } }
+    pub(crate) fn any_cursor(&self, id: u64) -> Answer<AnyCursor> {
+        match self.get(id)? {
+            #[cfg(feature = "ephemeral")]
+            Handle::Cursor(value) => Ok(AnyCursor::Sql(value)),
+            Handle::TypedCursor(value) => Ok(AnyCursor::Typed(value)),
+            found => Err(wrong("a cursor", &found)),
+        }
     }
-}
-#[cfg(feature = "ephemeral")]
-pub(crate) fn cancellation(id: u64, session: &Arc<SessionHandle>) -> Answer<CancellationToken> {
-    match get(id)? {
-        Handle::Cancellation(value) if Arc::ptr_eq(&value.session, session) => Ok(value.token.clone()),
-        Handle::Cancellation(_) => Err(Fault::refused(errors::WRONG_HANDLE, "The operation belongs to another session")),
-        found => Err(wrong("an operation", &found)),
+    #[cfg(feature = "ephemeral")]
+    pub(crate) fn cancellation(&self, id: u64, session: &Arc<SessionHandle>) -> Answer<CancellationToken> {
+        match self.get(id)? {
+            Handle::Cancellation(value) if Arc::ptr_eq(&value.session, session) => Ok(value.token.clone()),
+            Handle::Cancellation(_) => Err(Fault::refused(errors::WRONG_HANDLE, "The operation belongs to another session")),
+            found => Err(wrong("an operation", &found)),
+        }
     }
 }
 
@@ -285,13 +303,23 @@ mod tests {
     use super::*;
 
     fn entry() -> Entry {
-        let wire = RetainedBytes::new(vec![1], &ERROR_MEMORY).unwrap();
-        Entry { value: Handle::Error(Arc::new(Diagnostic { error: crate::invalid("kept"), wire })), _reservation: ERROR_MEMORY.reserve(1).unwrap() }
+        let wire = RetainedBytes::new(vec![1], &DIRECTORY.errors).unwrap();
+        Entry { value: Handle::Error(Arc::new(Diagnostic { error: crate::invalid("kept"), wire })), _reservation: DIRECTORY.errors.reserve(1).unwrap() }
+    }
+
+    #[test]
+    fn retaining_a_diagnostic_returns_the_reserved_live_slot() {
+        static HANDLES: Handles = Handles::new(0xDC);
+        let id = HANDLES.diagnostic(crate::invalid("diagnostic").into());
+        let retained = HANDLES.insert(HANDLES.get(id).unwrap()).unwrap();
+        HANDLES.release(id).unwrap();
+        HANDLES.release(retained).unwrap();
+        assert_eq!(HANDLES.registry.lock().live, 0);
     }
 
     #[test]
     fn a_slot_is_used_again_under_another_handle_and_never_after_its_last_generation() {
-        let mut registry = Registry::default();
+        let mut registry = Registry::new(0xDC);
         let first = registry.place(entry()).unwrap();
         assert!(registry.held(first).is_ok());
         registry.take(first).unwrap();
@@ -301,16 +329,16 @@ mod tests {
         assert_eq!(registry.held(first).err().unwrap().anomaly.code, errors::STALE_HANDLE);
 
         registry.slots[0].generation = LAST_GENERATION;
-        registry.take(compose(LAST_GENERATION, 0)).unwrap();
+        registry.take(registry.compose(LAST_GENERATION, 0)).unwrap();
         assert_eq!(registry.place(entry()).unwrap() as u32, 1);
     }
 
     #[test]
     fn a_number_of_another_library_is_told_from_a_stale_one() {
-        let mut registry = Registry::default();
+        let mut registry = Registry::new(0xDC);
         for (id, code) in [
             (0, errors::INVALID_HANDLE), (1, errors::INVALID_HANDLE), (0xB2 << 56 | 1 << 32, errors::FOREIGN_HANDLE),
-            (compose(1, 7), errors::STALE_HANDLE),
+            (registry.compose(1, 7), errors::STALE_HANDLE),
         ] {
             assert_eq!(registry.held(id).err().unwrap().anomaly.code, code);
         }
