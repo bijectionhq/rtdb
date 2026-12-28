@@ -35383,9 +35383,9 @@ rust/crates/typed-engine/src/judge.rs	classify_receipt	shell	names the state of 
 rust/crates/typed-engine/src/judge.rs	clear	shell	Passes written-key coverage to DecisionScope::clear and checks read permission for membership dependencies.
 rust/crates/typed-engine/src/judge.rs	closing_units	shell	Collects the units of every erase in the arm.
 rust/crates/typed-engine/src/judge.rs	collect_folded_ended_rows	shell	thin judge shell over verified decision_step and judge submodules
-rust/crates/typed-engine/src/judge.rs	collect_put_ends	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed-engine/src/judge.rs	collect_put_ends	shell	Groups deadlines of replacement puts by table and storage key for RowEnds::taken.
 rust/crates/typed-engine/src/judge.rs	compare_receipt	shell	counts the check and classifies the receipt
-rust/crates/typed-engine/src/judge.rs	counter_row	shell	Validates the counter address, type and write authority before handing back the stored row.
+rust/crates/typed-engine/src/judge.rs	counter_row	shell	Checks counter address, type and database read and write authority before opening the live row through the overlay.
 rust/crates/typed-engine/src/judge.rs	covers	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/typed-engine/src/judge.rs	declare_indexes	shell	Uses reuse_stage and generation to retain matching declarations and preserve bound seeds in index order.
 rust/crates/typed-engine/src/judge.rs	defer_erases	shell	Applies splits_erase and leave to the ordered writes and refuses a partially named row.
@@ -35421,7 +35421,7 @@ rust/crates/typed-engine/src/judge.rs	judge_at_reporting	shell	thin judge shell 
 rust/crates/typed-engine/src/judge.rs	judge_admitted	shell	Replays a retained receipt or assigns position and time, calls guarded_outcome only after check_window and assembles the resolution selected by publication.
 rust/crates/typed-engine/src/judge.rs	judge_changes	shell	Projects admitted predecessor evidence into unchanged_conflict and requests erase clearance for disclosures outside place scope.
 rust/crates/typed-engine/src/judge.rs	label_column	shell	thin judge shell over verified decision_step and judge submodules
-rust/crates/typed-engine/src/judge.rs	labelled	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed-engine/src/judge.rs	labelled	shell	Checks that each emitted put supplies a nonempty label when its table declares a scope column.
 rust/crates/typed-engine/src/judge.rs	live_row	shell	Filters the stored row at commit time and asks for read permission only when a live row remains.
 rust/crates/typed-engine/src/judge.rs	materialize	shell	Visits operations in order and checks labels and erasure before appending each write to the overlay.
 rust/crates/typed-engine/src/judge.rs	of	shell	thin judge shell over verified decision_step and judge submodules
@@ -35447,7 +35447,7 @@ rust/crates/typed-engine/src/judge.rs	stored	shell	thin judge shell over verifie
 rust/crates/typed-engine/src/judge.rs	stored_row	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/typed-engine/src/judge.rs	sweep_expired	shell	Projects deadlines for removals::all_due and table-key pairs for sweep_page::runs, passing each original slice to sweep_expired_group.
 rust/crates/typed-engine/src/judge.rs	sweep_expired_group	shell	thin judge shell over verified decision_step and judge submodules
-rust/crates/typed-engine/src/judge.rs	take_ends	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed-engine/src/judge.rs	take_ends	shell	Passes erased versions and replacement deadlines to RowEnds::taken and records each returned deadline once per row.
 rust/crates/typed-engine/src/judge.rs	unchanged_guard	shell	Checks the basis and evidence window before asking guard_reads::reads for the history to inspect.
 rust/crates/typed-engine/src/judge.rs	unclosed	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/typed-engine/src/judge.rs	unerased	shell	thin judge shell over verified decision_step and judge submodules
