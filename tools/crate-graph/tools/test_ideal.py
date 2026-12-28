@@ -228,13 +228,15 @@ class Architecture(unittest.TestCase):
         for name in ('rtdb-embedded', 'rtdb-ffi'):
             self.assertFalse(ideal.permits(name, 'rtdb-client', 'normal'), name)
 
-    def test_client_operators_do_not_open_the_typed_engine_to_sql_or_storage(self):
+    def test_client_api_only_takes_contracts_and_evidence(self):
         facade = 'rtdb-client-api'
         self.assertEqual(ideal.MAP[facade], 'Data models and wire contracts')
-        for name in ('budget', 'typed-model'):
+        for name in ('domain', 'frame-evidence', 'history', 'index', 'typed-model', 'value'):
             self.assertTrue(ideal.permits(facade, f'rtdb-{name}', 'normal'), name)
-        for name in ('typed-engine', 'query', 'sql', 'store', 'database', 'writer', 'typed-memory', 'client', 'wire'):
-            self.assertFalse(ideal.permits(facade, f'rtdb-{name}', 'normal'), name)
+        for kind in ('normal', 'build', 'dev'):
+            for name in ('budget', 'plan', 'query-operators', 'typed-engine', 'query', 'sql', 'store', 'database',
+                         'writer', 'typed-memory', 'client', 'wire'):
+                self.assertFalse(ideal.permits(facade, f'rtdb-{name}', kind), (name, kind))
         for name in ('typed-model', 'typed-engine', 'query', 'sql', 'sql-indexes', 'session', 'store', 'adapter-api'):
             self.assertFalse(ideal.permits(f'rtdb-{name}', facade, 'normal'), name)
 
@@ -330,6 +332,19 @@ class Architecture(unittest.TestCase):
                      'typed-engine', 'typed-memory'):
             for kind in ('normal', 'build'):
                 self.assertFalse(ideal.permits('rtdb-ffi', f'rtdb-{name}', kind), f'{kind} rtdb-ffi -> rtdb-{name}')
+
+    def test_client_cannot_reexport_execution_through_the_typed_model(self):
+        with tempfile.TemporaryDirectory() as directory:
+            repo = Path(directory)
+            packages = {'rtdb-client-api': dict(manifest_path=str(repo / 'Cargo.toml'))}
+            source = repo / 'lib.rs'
+            source.write_text('// maintained views\npub use rtdb_typed_model::query::Query; fn show(maintained: bool) {}')
+            self.assertEqual(ideal.module_uses(packages, repo), set())
+            for module in ('operators', 'planning', 'workspace', 'algebra', 'replication', 'maintained'):
+                source.write_text(f'use rtdb_typed_model as model; pub use model::{{query::Query, {module} as leaked}};')
+                edge = ('module', 'lib.rs', f'rtdb-typed-model::{module}')
+                self.assertEqual(ideal.module_uses(packages, repo), {edge})
+                self.assertEqual(ideal.outright_reason(edge), ideal.CLIENT_MODULE_REASON)
 
     def test_only_the_ledger_names_what_releases_log_records(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -456,6 +471,10 @@ class Architecture(unittest.TestCase):
 
     def test_each_forbidden_edge_fires_under_every_dependency_kind(self):
         self.assertEqual(set(ideal.FORBIDDEN), {
+            ('rtdb-client-api', 'rtdb-budget'),
+            ('rtdb-client-api', 'rtdb-plan'),
+            ('rtdb-client-api', 'rtdb-query-operators'),
+            ('rtdb-client-api', 'rtdb-typed-engine'),
             ('rtdb-cell-custody', 'rtdb-cell'),
             ('rtdb-cell-custody', 'rtdb-cell-ingress'),
             ('rtdb-cell-ingress', 'rtdb-cell'),

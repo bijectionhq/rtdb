@@ -209,7 +209,8 @@ The others take Foundation only, plus `logkeeper-contract` for the frames that `
 **Owns.** The passive contracts and codecs that several bands above speak, over the values of Foundation.
 `rtdb-history` owns what the control plane and the serving layer agree on about an attached database: whom its birth admits (`TenantAccess`, `AttachmentAccess`), the tenure it is of (`AttachmentGeneration`), which head or cut a read asks for (`ReadSelector`, `ReadConsistency`, `ReplicaRead`), what the database owes and how a report of it is ordered (`DueSet`, `ReportPosition`), and its refusal once the node lost it.
 `rtdb-client-api` owns the shared [database interface](client.md) and the loop that applies a schema over it.
-It exposes passive query operators and guarded publication contracts over inputs the caller already holds.
+It exposes declarative reads, joins, windows and change selections.
+The crate graph also checks its Rust sources for references to the internal algebra, planning, operator, workspace, maintenance and replication modules of `rtdb-typed-model`.
 It owns no runtime, clock, transport, storage port or copy custody.
 `rtdb-typed-model` owns the planner, optimizer and passive operators shared with the typed engine.
 `rtdb-budget` accounts for the workspace they hold.
@@ -236,7 +237,7 @@ The table of codes, reasons and remedies is the module documentation of `rtdb-ad
 
 **Allowed dependencies.** Foundation, plus these named edges.
 
-- `rtdb-client-api -> rtdb-typed-model` for typed requests, replies and passive operators.
+- `rtdb-client-api` takes only `rtdb-typed-model` for typed requests and replies and `rtdb-domain`, `rtdb-frame-evidence`, `rtdb-history`, `rtdb-index` and `rtdb-value` for their values and evidence.
 - `rtdb-tx-contract -> rtdb-typed-model` for the typed request that a submission carries.
 
 No crate of Foundation takes one of these.
@@ -775,6 +776,10 @@ The layer permissions alone would admit some of them, so each is its own rule in
 
 | Source | Target | Reason |
 | --- | --- | --- |
+| `rtdb-client-api` | `rtdb-budget` | The database owns planning, execution and operator memory. |
+| `rtdb-client-api` | `rtdb-plan` | The database owns planning, execution and operator memory. |
+| `rtdb-client-api` | `rtdb-query-operators` | The database owns planning, execution and operator memory. |
+| `rtdb-client-api` | `rtdb-typed-engine` | The database owns planning, execution and operator memory. |
 | `rtdb-cell-ingress` | `rtdb-cell` | The ingress takes routed members and authenticated channels without control authority. |
 | `rtdb-cell-custody` | `rtdb-cell` | Custody implements pool contracts without depending on the lifecycle executor. |
 | `rtdb-cell-custody` | `rtdb-cell-ingress` | Custody implements pool ports and has no client listener. |
@@ -914,7 +919,7 @@ The layer permissions alone would admit some of them, so each is its own rule in
 
 Only RTDB depends directly on the storage model, budget and typed execution crates.
 A consumer names a pin or a floor through the types that `rtdb-client-api` exports.
-It names passive query operations through `rtdb_client_api::operators` and guarded observations through `rtdb_client_api::publication`.
+It asks the database to evaluate a join through `Database::query_join` and follows whole commits through `Database::changes`.
 It judges evidence through `rtdb_client::evidence`, and holds the conclusions of `rtdb-client-api::evidence`.
 
 **Internal to RTDB.** `rtdb-budget`, `rtdb-frame-evidence`, `rtdb-history`, `rtdb-typed-engine`, `rtdb-typed-memory`, `rtdb-typed-model`.

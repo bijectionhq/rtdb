@@ -897,6 +897,18 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- **feat(client-api): run joined windows in the database and retire client operators (unverified)**
+  Wave 29 cut #81 received source and diff review only.
+  Regenerate the data adapter bindings, descriptors and size tables with `cargo build --locked -p rtdb-adapter-api` and check every language binding of `v1/read.proto` against the new window output.
+  Run `cargo check --locked -p rtdb-client-api -p rtdb-client -p rtdb-adapter-services -p rtdb-adapter-feeds -p rtdb-database -p rtdb-embedded -p rtdb-sim` and `cargo doc --locked --no-deps -p rtdb-client-api`.
+  Run `cargo test --locked -p rtdb-client-api`, `cargo test --locked -p rtdb-typed-model query::join_read`, `cargo test --locked -p rtdb-typed-model operators::query`, `cargo test --locked -p rtdb-typed-model series_query` and `cargo test --locked -p rtdb-typed-engine query::join_read`.
+  Run `cargo test --locked -p rtdb-adapter-api typed::join`, `cargo test --locked -p rtdb-adapter-services a_join_is_the_one_question`, `cargo test --locked -p rtdb-client a_page_answers_the_join`, `cargo test --locked -p rtdb-embedded --test session join` and `cargo test --locked -p rtdb-sim --test facade`.
+  With the disposable Atlas fixture, run `cargo test --locked -p rtdb-conformance --features adapter --test adapter adapter_server -- --ignored`.
+  Qualify equal ranks across byte and row boundaries, refusal on exhausted memory, exact-cut rereads after changes, scope and erasure coverage, and the downstream Bijection cutover at this pin.
+  Run `python3 tools/crate-graph/tools/test_ideal.py`, `python3 tools/crate-graph/ideal.py --check`, `dev/check-static.sh`, `allium check spec/read.allium`, `allium check spec/transaction.allium` and `cargo clippy --locked -p rtdb-client-api -p rtdb-typed-model -p rtdb-typed-engine -p rtdb-adapter-api --all-targets`.
+  Refresh the census and proof inventories, review window admission, multiplicity paging and rank decoding, and run `python3 verification/rtdb/check_verus_bindings.py` and `python3 verification/rtdb/run_area.py <area>` for `w39_c01_steps`, `w39_c09_steps`, `w18_c07_steps`, `run_order`, `w12_qtqtls_steps` and `w16_c07_steps`.
+  Requalify the in-place, link, mutation and Lean read and transaction obligations in the final pass.
+
 - **build(storage): activate Cut #69b on Logkeeper f1d2d1eca (unverified)**
   Reviewed source and diffs only against `f1d2d1eca6bffb64ab8ca9eddd64ad346c8b4401`.
   Both lockfiles were edited by hand.

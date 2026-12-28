@@ -1,7 +1,7 @@
 //! Joins on the wire: the request in `ReadRequest.join`, and its rows in `ReadPage.join`.
 use rtdb_typed_model::query::{
     equijoin::Mode, join_chain::TupleColumn,
-    join_read::{Join, JoinAnswer, JoinMeasure, JoinOn, JoinOrder, JoinOutput, JoinQuery},
+    join_read::{Join, JoinAnswer, JoinMeasure, JoinOn, JoinOrder, JoinOutput, JoinQuery, JoinWindow, WindowOp},
 };
 use rtdb_wire::status::Status;
 
@@ -92,8 +92,37 @@ fn columns_to_wire(columns: &[TupleColumn]) -> Result<Vec<wire::Column>, Status>
 
 fn columns(told: &[wire::Column]) -> Result<Vec<TupleColumn>, Status> { told.iter().map(column).collect() }
 
+fn window_to_wire(window: &JoinWindow) -> Result<wire::Window, Status> {
+    use wire::window::Operation;
+    let operation = match window.op {
+        WindowOp::Deduplicate => Operation::Deduplicate(proto::Empty {}),
+        WindowOp::Rank { per_partition_limit } => Operation::Rank(wire::Rank { per_partition_limit }),
+    };
+    Ok(wire::Window {
+        columns: columns_to_wire(&window.columns)?,
+        partition_by: window.partition_by.iter().copied().map(ordinal).collect::<Result<_, _>>()?,
+        order: window.order.iter().map(order_to_wire).collect::<Result<_, _>>()?,
+        operation: Some(operation),
+    })
+}
+
+fn window(told: &wire::Window) -> Result<JoinWindow, Status> {
+    use wire::window::Operation;
+    let op = match told.operation.as_ref().ok_or_else(|| invalid("a join window names its operation"))? {
+        Operation::Deduplicate(_) => WindowOp::Deduplicate,
+        Operation::Rank(rank) => WindowOp::Rank { per_partition_limit: rank.per_partition_limit },
+    };
+    Ok(JoinWindow {
+        columns: columns(&told.columns)?,
+        partition_by: told.partition_by.iter().map(|&at| place(Some(at))).collect::<Result<_, _>>()?,
+        order: told.order.iter().map(order).collect::<Result<_, _>>()?,
+        op,
+    })
+}
+
 fn output_to_wire(output: &JoinOutput) -> Result<wire::Output, Status> {
     Ok(match output {
+        JoinOutput::Window(asked) => wire::Output::Window(window_to_wire(asked)?),
         JoinOutput::Rows(shown) => wire::Output::Rows(wire::Columns { columns: columns_to_wire(shown)? }),
         JoinOutput::Groups { by, measures } => wire::Output::Groups(wire::Groups {
             by: columns_to_wire(by)?, measures: measures.iter().map(measure_to_wire).collect::<Result<_, _>>()?,
@@ -103,6 +132,7 @@ fn output_to_wire(output: &JoinOutput) -> Result<wire::Output, Status> {
 
 fn output(told: Option<&wire::Output>) -> Result<JoinOutput, Status> {
     Ok(match told.ok_or_else(|| invalid("a join names its output"))? {
+        wire::Output::Window(told) => JoinOutput::Window(window(told)?),
         wire::Output::Rows(shown) => JoinOutput::Rows(columns(&shown.columns)?),
         wire::Output::Groups(groups) => JoinOutput::Groups {
             by: columns(&groups.by)?,
@@ -158,7 +188,18 @@ pub fn join_answer(asked: &JoinQuery, told: &proto::JoinRows) -> Result<JoinAnsw
         Judged::Unasked => return Err(invalid("a join answered with rows that were not asked for")),
         Judged::Stalled => return Err(invalid("a join that goes on answered nothing")),
     }
-    let rows = told.rows.iter().map(|row| row.values.iter().map(|item| value(Some(item))).collect()).collect::<Result<_, Status>>()?;
+    let rows: Vec<Vec<_>> = told.rows.iter().map(|row| row.values.iter().map(|item| value(Some(item))).collect())
+        .collect::<Result<_, Status>>()?;
+    if let JoinOutput::Window(JoinWindow { op: WindowOp::Rank { per_partition_limit }, .. }) = &asked.output {
+        for row in &rows {
+            let Some(rtdb_typed_model::model::Value::Int64(rank)) = row.last() else {
+                return Err(invalid("a ranked join ends each row with its Int64 rank"));
+            };
+            if *rank < 1 || per_partition_limit.is_some_and(|k| *rank > i64::from(k)) {
+                return Err(invalid("a ranked join returned a rank outside the requested window"));
+            }
+        }
+    }
     Ok(JoinAnswer { rows, more: told.more })
 }
 
@@ -201,6 +242,38 @@ mod tests {
         for query in [asked(JoinOutput::Rows(vec![of(0, "_id"), of(2, "name")])), asked(groups)] {
             let sent = join_to_wire(&query).unwrap().encode_to_vec();
             assert_eq!(join(&proto::Join::decode(sent.as_slice()).unwrap()).unwrap(), query);
+        }
+    }
+
+    #[test]
+    fn windows_require_an_operation_and_keys_in_the_input_projection() {
+        for op in [WindowOp::Deduplicate, WindowOp::Rank { per_partition_limit: None }, WindowOp::Rank { per_partition_limit: Some(3) }] {
+            let query = asked(JoinOutput::Window(JoinWindow {
+                columns: vec![of(1, "region"), of(0, "n")], partition_by: vec![0],
+                order: vec![JoinOrder { output: 1, descending: true }], op,
+            }));
+            let mut sent = join_to_wire(&query).unwrap();
+            assert_eq!(join(&proto::Join::decode(sent.encode_to_vec().as_slice()).unwrap()).unwrap(), query);
+            let Some(wire::Output::Window(window)) = &mut sent.output else { panic!() };
+            window.order[0].output = Some(2);
+            assert!(join(&sent).is_err());
+            let Some(wire::Output::Window(window)) = &mut sent.output else { panic!() };
+            window.order[0].output = Some(1);
+            window.operation = None;
+            assert!(join(&sent).is_err());
+        }
+    }
+
+    #[test]
+    fn a_rank_must_be_positive_and_within_the_requested_window() {
+        let query = asked(JoinOutput::Window(JoinWindow {
+            columns: vec![of(1, "region")], partition_by: vec![], order: vec![],
+            op: WindowOp::Rank { per_partition_limit: Some(2) },
+        }));
+        let sent = |rank| join_answer_to_wire(&JoinAnswer { rows: vec![vec![Value::Null, rank]], more: false });
+        assert!(join_answer(&query, &sent(Value::Int64(2))).is_ok());
+        for rank in [Value::Null, Value::Int64(0), Value::Int64(3)] {
+            assert!(join_answer(&query, &sent(rank)).is_err());
         }
     }
 

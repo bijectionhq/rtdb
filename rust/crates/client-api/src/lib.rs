@@ -3,7 +3,8 @@
 //! `rtdb-embedded` answers [`Database`] from a directory of this process, and `rtdb-client` from a cell over gRPC.
 //! A handle is bound to one database and one authority when it is made, so no call names either.
 //! [`AnalyticalReader`] answers the rows of a table as Arrow, and every [`Database`] implements it as well.
-//! [`operators`] work on admitted inputs, [`publication`] describes guarded copies, and [`evidence`] records what a client has verified.
+//! [`Database::query_join`] runs a multi-table read at one cut. [`Database::changes`] follows a selection from that cut.
+//! [`evidence`] records what a client has verified.
 //! `dev/architecture/client.md` states the contract. This crate holds no runtime, no clock and no transport.
 #![forbid(unsafe_code)]
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
@@ -16,19 +17,39 @@ mod decision;
 pub mod evidence;
 mod feed;
 mod interests;
-pub mod operators;
-pub mod publication;
+pub mod query;
 mod read;
 pub mod schema;
 mod view;
 
 use async_trait::async_trait;
 pub use rtdb_typed_model::{
-    fence, filter, instant, interest, model, query, series_buckets, series_frames, series_query, series_resample, submit,
+    fence, filter, instant, interest, model, submit,
     read::{AdapterOrigin, AdapterRow, Described, ExactFallback},
     recorded_answer::AnswerObservation,
     view::{ViewContent, ViewDef, ViewKind},
 };
+
+/// Time series reductions and their input formats.
+pub mod series_query {
+    pub use rtdb_typed_model::series_query::{
+        Input, Operator, Reduction, encode_fields, encode_fields_with_attachment, fields_attachment, replace_fields_attachment,
+        encode_frame, encode_frame_with_attachment, frame_attachment, replace_frame_attachment,
+    };
+}
+
+pub mod series_buckets {
+    pub use rtdb_typed_model::series_buckets::{MAX_SERIES_BUCKETS, SeriesMeasure};
+}
+
+pub mod series_frames {
+    pub use rtdb_typed_model::series_frames::{Frame, MAX_FRAME_SAMPLES, Spacing};
+}
+
+pub mod series_resample {
+    pub use rtdb_typed_model::series_resample::{Basis, MAX_RESAMPLE_INSTANTS, Method};
+}
+
 pub use rtdb_domain::{scope, table_versions, typed_tables};
 pub use rtdb_value::{hash::Digest, key_range::KeyRange};
 pub use rtdb_typed_model::submit::{EraseUnits, Mutation, Submit};
@@ -79,7 +100,7 @@ pub trait Database: Send + Sync {
     /// Answers every ask at one cut.
     async fn read(&self, request: &ReadRequest) -> Result<ReadPage, Anomaly>;
 
-    /// Joins several tables at one cut, where the data is, and answers with rows or with groups.
+    /// Joins several tables at one cut, where the data is, and answers with rows, groups or partitioned windows.
     ///
     /// The answer is whole up to its limit, or the call fails: a join that needs more than its share of memory is refused, and
     /// no part of it passes for the whole. `JoinAnswer::more` tells that rows follow. Nothing of the answer can be guarded.

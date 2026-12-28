@@ -17,7 +17,7 @@ A handle is bound to one database and one authority when it is made, so no call 
 | `submit` | Decides one request. The decision is durable before it is returned, and the same request again gets the same decision. |
 | `settle` | Finds out what became of a request whose answer was lost, and closes its key if nothing did. |
 | `read` | Answers every ask at one cut: the head, an exact version, or a version and whatever is newer. |
-| `query_join` | Joins two to eight tables at one cut inside the database, and answers with rows or with groups. |
+| `query_join` | Joins two to eight tables at one cut inside the database, and answers with rows, groups or windows. |
 | `read_view` | What a maintained sum, set of distinct values or top k holds for one scope at one cut. |
 | `changes` | Waits for a commit after the cursor, and returns the first page that follows it, in whole commits. |
 | `pin`, `unpin` | Hold the history after a version, until a time, under a name of the caller's choice. |
@@ -87,6 +87,22 @@ A join has a base and one to seven steps. Each step joins one table to a table b
 It answers with columns of the pairs, or with groups and their counts, sums, least and greatest values. Groups without a measure are the distinct keys.
 Every table is read at the cut of the page and under the authority of the handle, so a join shows no row that a read of its table would not show.
 An expired row that no sweep has removed yet is joined, as a read returns it. Name `_expires` in the filter of a table to leave such rows out.
+
+`JoinOutput::Window` applies a `JoinWindow` to the joined tuples before the database orders and pages the answer.
+Project each input column once.
+Use zero-based positions in that projection for up to eight partition keys and sixteen order terms.
+An empty partition key puts every row in the same partition.
+Within a partition, nulls come last in both directions and the complete projected row breaks ties in relation and field name order.
+`WindowOp::Deduplicate` returns the first row per partition.
+`WindowOp::Rank` appends an Int64 rank starting at one.
+Identical rows share a rank and each copy counts toward the next rank.
+A positive `per_partition_limit` keeps every copy with rank at most that limit.
+
+For example, to read the three highest amounts per region, project region and amount, partition by position 0 and order by position 1 descending.
+Set `per_partition_limit` to `Some(3)`.
+The result columns are region, amount and rank.
+Order the final answer by positions 0 and 2 to read each region in rank order.
+Use the outer `limit` to size the page independently of the rank threshold.
 
 The rows go by the order of the request and then by the whole row.
 A page ends at the limit, which is at most 4096 rows, or at 8 MiB, and then says `more`. The next page names the cut of the first and skips the rows that the caller has.
@@ -439,6 +455,11 @@ No call names a frame, a segment, a seal or a certificate authority of RTDB or L
 ## External copies
 
 A consumer reads one consistent snapshot through Query and follows its cursor through Changes.
+For a join, start each input selection at the version of the joined page.
+`Database::changes` takes one `Follow`, and an `InterestStream` can carry several selections on one cursor.
+Changes reports whole source commits.
+To refresh a ranked or grouped answer at a page boundary, submit the same join at `ReadAt::Exact(page.through.basis.version())`.
+The database evaluates the full request at that version.
 The consumer owns the lifecycle and publication of any copy it keeps.
 Admin provides database backup and restore.
 
@@ -469,24 +490,12 @@ A test can sever, delay and heal one client link, stop or restart a keeper, cras
 The paused runtime advances the client, node and keeper clocks together.
 See `rust/crates/testkit/tests/hosted.rs` for a two-node example.
 
-## Work on admitted inputs
-
-`rtdb_client_api::operators` composes query properties, plans from declarations, merges aggregate fragments and maintains joins, windows and rankings.
-The caller supplies admitted rows and charges their working state through `operators::workspace`.
-Join ordering reads no snapshot statistics.
-An explanation reports the access class and exactness of a choice, with no measured work.
-Its detail is diagnostic text that the caller can remove with `redacted()`.
-The `changes` module exposes page assembly limits and refusals, and combines overlapping interests within a commit.
-
-`rtdb_client_api::publication` supplies guarded observations, bounded history and maintained reductions.
-The caller owns release authority and custody of external copies.
-The source tip and its dependency set stay with that owner.
-
 ## What may depend on what
 
 `rtdb-client-api` belongs to Data models and wire contracts.
-It uses Arrow arrays, Foundation and the passive operators of `rtdb-typed-model`.
-The typed engine consumes those same operators and owns the reads that feed them.
+Its typed query and change modules expose declarations, results and cursor data.
+The database chooses the physical plan, owns traversal and memory accounting, and executes the request.
+The public interface supplies no publication closures, release authority or history of external copies.
 Consumers use this facade for the contracts of [internal crates](README.md#internal-crates).
 `rtdb-client` is a protocol client.
 It uses Foundation, `rtdb-adapter-api` for the messages and codecs, `rtdb-trust` for the chain that `narrow_read_token` signs, `rtdb-identity` for the authority that certifies the writers of a cell, and the Arrow crates for scans.

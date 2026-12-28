@@ -568,7 +568,7 @@ message SystemQuery {
   }
 }
 
-// Two to eight tables joined by equality at the cut of the read, and answered as rows or as groups. The server runs the
+// Two to eight tables joined by equality at the cut of the read, and answered as rows, groups or windows. The server runs the
 // whole join. What the join would hold beyond its limit refuses it, and it never answers a part as the whole.
 message Join {
   // Relation 0 is `base`, and relation n is that of the n-th step.
@@ -614,7 +614,24 @@ message Join {
     repeated Column by = 1;
     repeated Measure measures = 2;
   }
-  // Orders by one value of the answer's rows. A null comes first where the order ascends.
+  message Rank {
+    // Keep every copy with rank at most this positive value. Absent keeps all ranks.
+    optional uint32 per_partition_limit = 1;
+  }
+  message Window {
+    repeated Column columns = 1;
+    // Positions in columns. Empty means one global partition.
+    repeated uint32 partition_by = 2;
+    // Positions in columns, nulls last in both directions. The complete projected row breaks ties.
+    repeated Order order = 3;
+    oneof operation {
+      // One winning row per partition.
+      Empty deduplicate = 4;
+      // Append the one-based Int64 competition rank to the projected row.
+      Rank rank = 5;
+    }
+  }
+  // The final answer order puts nulls first where the order ascends.
   message Order {
     // Required, because 0 is the first value.
     optional uint32 output = 1;
@@ -629,6 +646,8 @@ message Join {
     Columns rows = 3;
     // A row for each group: its key, then its measures. Groups without a measure are the distinct keys.
     Groups groups = 4;
+    // Evaluate the window before final ordering, skip and limit.
+    Window window = 8;
   }
   // The rows go by these values and then by the whole row, so a request has one order at one cut.
   repeated Order order = 5;

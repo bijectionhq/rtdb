@@ -1755,9 +1755,10 @@ mod tests {
     use crate::operators::{
         query::{
             equijoin::{Column, ComputedMeasure, Fold, JoinReduction, MaterializedRight, SIDE_LIMIT, Side},
-            window::{PartitionWindow, WindowOp, WindowOrder, WindowSpec, WindowedRows},
+            window::{PartitionWindow, WindowOrder, WindowSpec, WindowedRows},
         },
     };
+    use crate::query::join_read::WindowOp;
     use crate::workspace::Account;
     use rtdb_value::error::{BusyKind, Kind, Result};
 

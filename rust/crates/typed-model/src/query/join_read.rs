@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use rtdb_value::error::{Anomaly, Result};
 
-use super::{equijoin::{shows_right, MAX_JOIN_KEYS, Mode}, join_chain::{self, DagRelationship, TupleColumn}, Measure};
+use super::{equijoin::{shows_right, MAX_JOIN_KEYS, Mode}, join_chain::{self, TupleColumn, window_step::{count_fits, emits_rows}}, Measure};
 use crate::{errors::INVALID_PREDICATE, filter::Predicate, model::{MAX_COLUMNS, Value}};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -13,6 +13,61 @@ pub const JOIN_FEATURE: &str = "typed.join";
 
 /// The most rows of one answer.
 pub const MAX_JOIN_ROWS: u32 = 4096;
+
+/// Maximum partition expressions one partitioned window may declare.
+pub const MAX_WINDOW_PARTITIONS: usize = 8;
+
+/// Maximum intra-partition ordering terms one partitioned window may declare.
+pub const MAX_WINDOW_ORDERS: usize = 16;
+
+/// Window operation (`ties: complete_row`).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum WindowOp {
+    /// Emit exactly one canonical representative (`copies = 1`) per non-empty partition.
+    Deduplicate,
+    /// Compute 1-based competition `RANK()` within each partition (`ties: complete_row`).
+    /// When `per_partition_limit` is `Some(k)` (`k >= 1`), retain every copy of every
+    /// distinct complete row with `rank <= k`.
+    Rank { per_partition_limit: Option<u32> },
+}
+
+/// A window over the projected columns of a joined tuple.
+/// Partition and order positions are zero-based, before the rank is appended.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct JoinWindow {
+    pub columns: Vec<TupleColumn>,
+    /// An empty key selects one global partition.
+    pub partition_by: Vec<usize>,
+    /// Nulls last in both directions. The complete projected row breaks ties.
+    pub order: Vec<JoinOrder>,
+    pub op: WindowOp,
+}
+
+impl JoinWindow {
+    fn check(&self) -> Result<()> {
+        if self.columns.is_empty() || self.partition_by.len() > MAX_WINDOW_PARTITIONS || self.order.len() > MAX_WINDOW_ORDERS {
+            return Err(invalid("A join window needs columns and admits at most 8 partition keys and 16 order terms"));
+        }
+        let names: BTreeSet<_> = self.columns.iter().map(|column| (column.relation, &column.field)).collect();
+        if names.len() != self.columns.len() {
+            return Err(invalid("A window projects each input column at most once"));
+        }
+        if matches!(self.op, WindowOp::Rank { per_partition_limit: Some(0) }) {
+            return Err(invalid("A rank limit must be positive"));
+        }
+        check_positions(self.partition_by.iter().copied(), self.columns.len())?;
+        check_positions(self.order.iter().map(|key| key.output), self.columns.len())
+    }
+}
+
+fn check_positions(positions: impl ExactSizeIterator<Item = usize>, width: usize) -> Result<()> {
+    let count = positions.len();
+    let distinct: BTreeSet<_> = positions.collect();
+    if !join_read_step::orders_each_once(distinct.len(), count, distinct.last().copied(), width) {
+        return Err(invalid("Each key must name a column of the row at most once"));
+    }
+    Ok(())
+}
 
 /// What a join reads and how it answers.
 ///
@@ -54,6 +109,8 @@ pub struct JoinOn {
 pub enum JoinOutput {
     /// One row for each joined tuple.
     Rows(Vec<TupleColumn>),
+    /// Deduplication returns the projected columns. Ranking appends a one-based Int64 rank.
+    Window(JoinWindow),
     /// One row for each group: its key, then its measures. Without a measure it is `DISTINCT`, and without a key there is one
     /// group, also over nothing.
     Groups { by: Vec<TupleColumn>, measures: Vec<JoinMeasure> },
@@ -68,7 +125,8 @@ pub enum JoinMeasure {
     Max(TupleColumn),
 }
 
-/// Orders by the value at `output` of the answer's rows. A null comes first where the order ascends.
+/// A zero-based position in the row being ordered.
+/// Ascending answer order puts nulls first. Window order always puts them last.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct JoinOrder {
     pub output: usize,
@@ -107,7 +165,7 @@ impl JoinOutput {
     pub fn columns(&self) -> impl Iterator<Item = &TupleColumn> {
         let unmeasured: &[JoinMeasure] = &[];
         let (shown, measures) = match self {
-            Self::Rows(columns) => (columns.as_slice(), unmeasured),
+            Self::Rows(columns) | Self::Window(JoinWindow { columns, .. }) => (columns.as_slice(), unmeasured),
             Self::Groups { by, measures } => (by.as_slice(), measures.as_slice()),
         };
         shown.iter().chain(measures.iter().filter_map(JoinMeasure::column))
@@ -117,6 +175,7 @@ impl JoinOutput {
     pub fn width(&self) -> usize {
         match self {
             Self::Rows(columns) => columns.len(),
+            Self::Window(window) => window.columns.len().saturating_add(usize::from(matches!(window.op, WindowOp::Rank { .. }))),
             Self::Groups { by, measures } => by.len().saturating_add(measures.len()),
         }
     }
@@ -130,7 +189,18 @@ impl JoinQuery {
 
     /// Refuses a join that no table could answer. What a table does not have is refused once its definition is read.
     pub fn check(&self) -> Result<()> {
-        self.run_order()?;
+        if !count_fits(self.joins.len(), join_chain::MAX_RELATIONSHIPS) {
+            return Err(invalid("A join names 1 to 7 relationships"));
+        }
+        let shown: Vec<_> = self.joins.iter().map(|join| shows_right(join.mode)).collect();
+        for (at, join) in self.joins.iter().enumerate() {
+            if !join_read_step::is_bounded(join.on.len(), MAX_JOIN_KEYS) {
+                return Err(invalid(format!("A join key names 1 to {MAX_JOIN_KEYS} fields")));
+            }
+            if !join.on.iter().all(|on| emits_rows(&shown, at, on.left.relation)) {
+                return Err(invalid("A relationship joins from an earlier relation that emits its rows"));
+            }
+        }
         if !join_read_step::is_bounded(self.limit as usize, MAX_JOIN_ROWS as usize) {
             return Err(invalid(format!("A join answers 1 to {MAX_JOIN_ROWS} rows")));
         }
@@ -138,32 +208,11 @@ impl JoinQuery {
         if !join_read_step::is_bounded(width, MAX_COLUMNS) {
             return Err(invalid(format!("A join answers 1 to {MAX_COLUMNS} columns")));
         }
-        if self.output.columns().any(|column| !self.shows(column.relation)) {
+        if let JoinOutput::Window(window) = &self.output { window.check()?; }
+        if self.output.columns().any(|column| !emits_rows(&shown, shown.len(), column.relation)) {
             return Err(invalid("A join answers with columns of the relations that show their rows"));
         }
-        let ordered: BTreeSet<_> = self.order.iter().map(|key| key.output).collect();
-        if !join_read_step::orders_each_once(ordered.len(), self.order.len(), ordered.last().copied(), width) {
-            return Err(invalid("A join orders by columns of its answer, each once"));
-        }
-        Ok(())
-    }
-
-    fn shows(&self, relation: usize) -> bool {
-        match join_read_step::joined_at(relation) {
-            None => true,
-            Some(at) => self.joins.get(at).is_some_and(|join| shows_right(join.mode)),
-        }
-    }
-
-    /// The order in which the joins run. Each comes after those that its key reads.
-    pub fn run_order(&self) -> Result<Vec<usize>> {
-        if self.joins.iter().any(|join| !join_read_step::is_bounded(join.on.len(), MAX_JOIN_KEYS)) {
-            return Err(invalid(format!("A join key names 1 to {MAX_JOIN_KEYS} fields")));
-        }
-        let edges: Vec<_> = self.joins.iter().map(|join| DagRelationship {
-            parents: join.on.iter().map(|on| on.left.relation).collect(), mode: join.mode, unique: false,
-        }).collect();
-        join_chain::order_dag(&edges)
+        check_positions(self.order.iter().map(|key| key.output), width)
     }
 
     /// The columns that the join reads of `relation`.

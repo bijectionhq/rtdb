@@ -3,7 +3,7 @@ use rtdb_typed_model::{
     filter::{Predicate, ValidSelect}, model::{ColumnDef, ColumnType, TableDef, TableName, Value},
     query::{
         equijoin::Mode, join_chain::TupleColumn,
-        join_read::{Join, JoinAnswer, JoinMeasure, JoinOn, JoinOrder, JoinOutput, JoinQuery}, Query, Shape,
+        join_read::{Join, JoinAnswer, JoinMeasure, JoinOn, JoinOrder, JoinOutput, JoinQuery, JoinWindow, WindowOp}, Query, Shape,
     },
     submit::{Guard, Mutation, PutRow, Submit, Term},
 };
@@ -117,7 +117,7 @@ impl Adapter {
         Ok(())
     }
 
-    /// A join answers pairs and groups at one named cut, goes on from the rows that the caller has, and stands alone in its read.
+    /// A join answers pairs, windows and groups at one named cut, goes on from the rows that the caller has, and stands alone in its read.
     pub(super) async fn join(&mut self) -> Result<()> {
         let table = self.work_table().await?;
         let notes = Predicate {
@@ -151,6 +151,21 @@ impl Adapter {
         assert!(rules::join_pages(begun.rows.len(), begun.more, rest.rows.len(), rest.more));
         let rows: Vec<_> = begun.rows.into_iter().chain(rest.rows).collect();
         assert!(rows.is_sorted_by(|one, next| rules::join_order(next[1] < one[1], next[1] == one[1], one[0] < next[0])));
+
+        let best = JoinQuery {
+            output: JoinOutput::Window(JoinWindow {
+                columns: vec![id(0), id(1)], partition_by: vec![0],
+                order: vec![JoinOrder { output: 1, descending: true }], op: WindowOp::Rank { per_partition_limit: Some(1) },
+            }),
+            ..query.clone()
+        };
+        let ranked = answer(self, &best).await?;
+        assert!(!ranked.more);
+        assert_eq!(ranked.rows, rows.iter().take(2).map(|row| {
+            let mut row = row.clone();
+            row.push(Value::Int64(1));
+            row
+        }).collect::<Vec<_>>());
 
         let counted = JoinQuery { output: JoinOutput::Groups { by: vec![id(0)], measures: vec![JoinMeasure::Count] }, order: vec![], ..query };
         let groups = answer(self, &counted).await?;

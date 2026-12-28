@@ -1892,7 +1892,7 @@ No strategy enters a cursor, so every resumed window chooses again from its own 
 ### Operator state
 
 Operators charge the state they hold to one `rtdb_typed_model::read::Admission` before they allocate it.
-A native read passes its own budget, and a caller that runs passive operators over rows it already admitted passes one `rtdb_typed_model::workspace::Workspace` or hierarchical `rtdb_typed_model::workspace::Account` to every operator of the request.
+RTDB passes one workspace or hierarchical account to the operators of a request.
 `Account` issues owned RAII `Hold` leases that release charged bytes exactly once on completion, refusal, retry or async cancellation, and `RetainedBudget` bounds standing state (retained continuation pages, maintained views) under `RetainedEntry` leases outside any single request future.
 `Admission::headroom` exposes remaining admitted headroom without consulting undisclosed rows so adaptive operators can size windows safely.
 `AggregateFold`, `AggregateMerger` and `JoinReduction` charge each new group's key, map entry, accumulators and finished answer, and each extremum and floating sum as it grows.
@@ -1948,7 +1948,11 @@ The terminal relationship streams surviving `(left, right)` pairs directly into 
 ### One read that joins several tables
 
 `ReadRequest.join` (`typed.join`) asks one join in the place of the queries, and `ReadPage.join` answers it.
-`rtdb_typed_model::query::join_read` holds the question and the one operator that answers it, and a host gives it the pages of one table at a time through `JoinPages`.
+`rtdb_typed_model::query::join_read` holds the question and checks the declared columns and relationships.
+`rtdb_typed_engine::query::join_read` orders the relationships and runs the join over the pages the host supplies through `JoinPages`.
+A window passes each terminal pair to `WindowConsumer` and keeps one `PartitionWindow` across all base pages.
+The engine sorts the finished entries by the requested answer order and expands only the copies on the page.
+The same join account covers the window, rank columns and additional copies.
 The hosted read gives them from `read_typed_at` with one head, one cut, one scope and the report of the read. The embedded database gives them from its own read while it holds the database.
 Admission, labels, masks and epochs are therefore those of a read of each table, and the operator adds no way around them.
 
