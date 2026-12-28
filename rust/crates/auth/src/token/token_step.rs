@@ -20,6 +20,21 @@ pub(crate) fn claims_header(fields: u64) -> bool {
     fields == 8
 }
 
+/// Only zero omits the access restriction. An invalid nonzero mask invalidates the entire claim.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out == Some(None) <==> bits == 0,
+        out is None <==> bits != 0 && decoded is None,
+        bits != 0 && decoded is Some ==> out == Some(decoded),
+))]
+pub(crate) fn access_field<T>(bits: u16, decoded: Option<T>) -> Option<Option<T>> {
+    match (bits, decoded) {
+        (0, _) => Some(None),
+        (_, Some(access)) => Some(Some(access)),
+        (_, None) => None,
+    }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (finished && !empty_rights && valid_coverage && expires > 0),
 ))]

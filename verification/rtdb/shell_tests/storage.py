@@ -683,8 +683,8 @@ class StorageShellTests(ShellCase):
     def test_what_is_remembered_ends(self):
         for law, original, mutant in (
             ("a verified password is remembered for its time and not longer",
-             "entry.verified.elapsed(clock) >= self.ttl)",
-             "entry.verified.elapsed(clock) > self.ttl * 2)"),
+             "password_step::is_spent(age, self.ttl.as_nanos())",
+             "password_step::is_spent(age, self.ttl.as_nanos() * 2)"),
             ("a remembered password is of one stored hash",
              "        hasher.update(encoded);\n",
              ""),

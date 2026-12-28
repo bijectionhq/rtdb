@@ -7534,6 +7534,8 @@
         "oidc"
       ],
       "required": {
+        "rtdb_auth::password::password_step::verified_digest": "rust/crates/auth/src/password/password_step.rs",
+        "rtdb_auth::token::token_step::access_field": "rust/crates/auth/src/token/token_step.rs",
         "rtdb_auth::login_step::development_place": "rust/crates/auth/src/login_step.rs",
         "rtdb_auth::login_step::resume_allowed": "rust/crates/auth/src/login_step.rs",
         "rtdb_auth::auth_step::account_incarnation": "rust/crates/auth/src/auth_step.rs",
@@ -7635,6 +7637,27 @@
         "rtdb_auth::token::token_step::within_limit": "rust/crates/auth/src/token/token_step.rs"
       },
       "controls": {
+        "auth_cache_failed_check": {
+          "function": "rtdb_auth::password::password_step::verified_digest",
+          "file": "rust/crates/auth/src/password/password_step.rs",
+          "find": "if verified { Some(digest) } else { None }",
+          "replace": "Some(digest)",
+          "defect": "Cache the digest of a refused password."
+        },
+        "auth_cache_exact_expiry": {
+          "function": "rtdb_auth::password::password_step::is_spent",
+          "file": "rust/crates/auth/src/password/password_step.rs",
+          "find": "Some(age) => age >= ttl_nanos,",
+          "replace": "Some(age) => age > ttl_nanos,",
+          "defect": "Reuse a password digest at the exact end of its lifetime."
+        },
+        "auth_invalid_access_unrestricted": {
+          "function": "rtdb_auth::token::token_step::access_field",
+          "file": "rust/crates/auth/src/token/token_step.rs",
+          "find": "        (_, None) => None,\n    }\n}",
+          "replace": "        (_, None) => Some(None),\n    }\n}",
+          "defect": "Read a rejected nonzero access mask as unrestricted access."
+        },
         "auth_unknown_peer_inside": {
           "function": "rtdb_auth::login_step::development_place",
           "file": "rust/crates/auth/src/login_step.rs",

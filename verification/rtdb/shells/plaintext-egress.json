@@ -269,7 +269,7 @@
         "rust/crates/auth/src/password.rs"
       ],
       "require": {
-        "a verified password is remembered for its time and not longer": "entry\\.verified\\.elapsed\\(clock\\) >= self\\.ttl\\)",
+        "a verified password is remembered for its time and not longer": "let age = self\\.entries\\.get\\(index\\)\\.map\\(\\|entry\\| entry\\.verified\\.elapsed\\(clock\\)\\.as_nanos\\(\\)\\);\\s*if password_step::is_spent\\(age, self\\.ttl\\.as_nanos\\(\\)\\) \\{\\s*self\\.entries\\.remove\\(index\\);\\s*return false;",
         "a remembered password is of one stored hash": " hasher\\.update\\(encoded\\);\\s*"
       }
     },

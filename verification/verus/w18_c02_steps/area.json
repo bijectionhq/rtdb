@@ -16,6 +16,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::password_step::verified_digest": "rust/crates/auth/src/password/password_step.rs",
     "proof::cells_step::is_whole_decimal": "rust/crates/tx/src/typed/cells/cells_step.rs",
     "proof::cells_step::same": "rust/crates/tx/src/typed/cells/cells_step.rs",
     "proof::cells_step::names_place": "rust/crates/tx/src/typed/cells/cells_step.rs",
@@ -88,6 +89,40 @@
     "proof::laws::no_fence_holds_nothing": "verification/verus/w18_c02_steps/laws.rs"
   },
   "controls": {
+    "auth_cache_failed_check": {
+      "defect": "Cache the digest of a refused password.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/password/password_step.rs",
+          "find": "if verified { Some(digest) } else { None }",
+          "replace": "Some(digest)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/password/password_step.rs",
+          "function": "verified_digest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "auth_cache_exact_expiry": {
+      "defect": "Reuse a password digest at the exact end of its lifetime.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/password/password_step.rs",
+          "find": "Some(age) => age >= ttl_nanos,",
+          "replace": "Some(age) => age > ttl_nanos,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/password/password_step.rs",
+          "function": "is_spent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w18_c02_cells_is_whole_decimal": {
       "defect": "Reads a decimal of another width.",
       "mutate": [

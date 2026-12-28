@@ -3033,17 +3033,17 @@ rust/crates/auth/src/password.rs	argon2id_hash	shell	parses the text and keeps a
 rust/crates/auth/src/password.rs	bcrypt	shell	passes the password and a salt to the bcrypt library
 rust/crates/auth/src/password.rs	cache_digest	shell	hashes the kind, the text and the password; password_step::kind_byte tells the kinds apart
 rust/crates/auth/src/password.rs	cache_hit	shell	asks the cache under its lock
-rust/crates/auth/src/password.rs	contains	shell	password_step::forgets_all and is_spent decide whether the entry counts
+rust/crates/auth/src/password.rs	contains	shell	Uses forgets_all and is_spent on the sampled entry age, removes a spent match and promotes a live one.
 rust/crates/auth/src/password.rs	encoded	shell	gives the text of either kind of hash
 rust/crates/auth/src/password.rs	fmt	shell	names the kind of a hash and hides its text
 rust/crates/auth/src/password.rs	hash_error	shell	constructs typed refusal anomaly
 rust/crates/auth/src/password.rs	hash_memory	shell	names the refusal where password_step::memory_bytes has no answer
-rust/crates/auth/src/password.rs	insert	shell	password_step::forgets_all and evictions decide what is kept
+rust/crates/auth/src/password.rs	insert	shell	Uses forgets_all and is_spent to discard expired entries and evictions to make room for a new digest.
 rust/crates/auth/src/password.rs	new	shell	builds the empty state; password_step::first_room bounds what is held at once
 rust/crates/auth/src/password.rs	place_of	shell	compares every entry in constant time; password_step::last_match keeps the place
 rust/crates/auth/src/password.rs	salt	shell	fills a 16-byte salt from the supplied entropy source and maps failure to entropy_failed
 rust/crates/auth/src/password.rs	verification_bytes	shell	reads the parameters of an Argon2id hash; password_step::memory_bytes counts the memory
-rust/crates/auth/src/password.rs	verify	shell	the hash libraries judge the password, and password_step::accepts reads the answer of bcrypt
+rust/crates/auth/src/password.rs	verify	shell	The hash libraries check the password, accepts reads the bcrypt answer, and the admission task inserts only a verified_digest after offloaded work.
 rust/crates/auth/src/password.rs	with_cache	shell	password_step::turns_of, costlier and room_for decide the memory that logins share
 rust/crates/auth/src/policy_cache.rs	admit	shell	Combines proof_sample, snapshot and token verification, converts remaining into a checked deadline and asks the resulting session to check itself.
 rust/crates/auth/src/policy_cache.rs	attest	shell	Asks the currently available signer for a timestamped attestation and maps absence to unavailable.
@@ -3072,7 +3072,7 @@ rust/crates/auth/src/policy_cache/signer_watch.rs	new	shell	Builds a credential 
 rust/crates/auth/src/policy_cache/signer_watch.rs	open_signer	shell	Skips custody when a signer is already available or no slot exists, otherwise opens that slot and delegates installation to the cache.
 rust/crates/auth/src/policy_cache/signer_watch.rs	with_proof_clock	shell	Connects the policy cache, register reader and custody port.
 rust/crates/auth/src/token.rs	decode_base64url	shell	Applies within_limit before the base64url library and hands the result to decode_cbor.
-rust/crates/auth/src/token.rs	decode_cbor	shell	Reads typed fields under claims_header and complete, or checks envelope_size before passing the bytes to Signed.
+rust/crates/auth/src/token.rs	decode_cbor	shell	Reads fields under claims_header, access_field and complete, or checks envelope_size before passing the bytes to Signed.
 rust/crates/auth/src/token.rs	decode_coverage	shell	Reads the payload selected by coverage_form and delegates range decoding to decode_ranges.
 rust/crates/auth/src/token.rs	decode_pool_ceiling	shell	Reads the form selected by lists_pools, checks each adjacent pair with pool_order and constructs NonemptyPools.
 rust/crates/auth/src/token.rs	decode_ranges	shell	Reads range_count bounded entries using range_has_end and delegates endpoint validation to KeyRange.

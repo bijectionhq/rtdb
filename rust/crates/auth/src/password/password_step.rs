@@ -108,14 +108,24 @@ pub(super) fn last_match(held: Option<usize>, place: usize, same: bool) -> Optio
     if same { Some(place) } else { held }
 }
 
-/// Whether a matched entry no longer counts. `outlived` is none where nothing stands there, and else says whether its time is over.
+/// Only a positive verification may supply a digest to the cache.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out <==> outlived != Some(false),
+        out is Some <==> verified,
+        verified ==> out == Some(digest),
 ))]
-pub(super) fn is_spent(outlived: Option<bool>) -> bool {
-    match outlived {
-        Some(outlived) => outlived,
+pub(super) fn verified_digest<T>(verified: bool, digest: T) -> Option<T> {
+    if verified { Some(digest) } else { None }
+}
+
+/// A missing entry and one at its exact lifetime are both spent.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        !out <==> (age_nanos matches Some(age) && age < ttl_nanos),
+))]
+pub(super) fn is_spent(age_nanos: Option<u128>, ttl_nanos: u128) -> bool {
+    match age_nanos {
+        Some(age) => age >= ttl_nanos,
         None => true,
     }
 }

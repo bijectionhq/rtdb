@@ -20,6 +20,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::token_step::access_field": "rust/crates/auth/src/token/token_step.rs",
     "proof::auth_step::account_incarnation": "rust/crates/auth/src/auth_step.rs",
     "proof::auth_step::cidr_prefix_max": "rust/crates/auth/src/auth_step.rs",
     "proof::auth_step::parse_cidr_prefix": "rust/crates/auth/src/auth_step.rs",
@@ -127,6 +128,23 @@
     "proof::principal_step::has_subject": "rust/crates/trust/src/principal/principal_step.rs"
   },
   "controls": {
+    "auth_invalid_access_unrestricted": {
+      "defect": "Read a rejected nonzero access mask as unrestricted access.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/token/token_step.rs",
+          "find": "        (_, None) => None,\n    }\n}",
+          "replace": "        (_, None) => Some(None),\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/token/token_step.rs",
+          "function": "access_field",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "auth_fixed_root_shadows_listing": {
       "defect": "Let a listed account with the root name inherit the fixed incarnation.",
       "mutate": [

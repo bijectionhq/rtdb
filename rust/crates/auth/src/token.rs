@@ -50,7 +50,8 @@ impl Signable for DatabaseClaims {
         let coverage = decode_coverage(&mut decoder)?;
         let rights = RightSet::from_bits(decoder.u16()?)?;
         let expires_at = Timestamp(decoder.i64()?);
-        let access = match decoder.u16()? { 0 => None, bits => Some(Access::from_bits(bits)?) };
+        let bits = decoder.u16()?;
+        let access = token_step::access_field(bits, Access::from_bits(bits))?;
         if !token_step::complete(decoder.finished(), rights.is_empty(), coverage.valid(), expires_at.0) { return None; }
         Some(Self { cell, issued_at, subject_key, pool_ceiling, coverage, rights, expires_at, access })
     }
@@ -196,6 +197,15 @@ mod tests {
     use super::*;
     use rtdb_trust::{access::AssignmentRoot, policy::CellPolicySnapshot};
     use rtdb_crypto::evidence::PoolSigner;
+
+    #[test]
+    fn an_unknown_access_bit_cannot_remove_the_restriction() {
+        let field = |bits| token_step::access_field(bits, Access::from_bits(bits));
+        assert_eq!(field(0), Some(None));
+        assert_eq!(field(Access::READ.bits()), Some(Some(Access::READ)));
+        assert_eq!(field(0x8000), None);
+        assert_eq!(field(0x8000 | Access::READ.bits()), None);
+    }
 
     #[test]
     fn coverage_and_pool_lists_require_canonical_forms() {

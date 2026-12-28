@@ -139,7 +139,8 @@ impl VerifiedCache {
         let Some(index) = self.place_of(digest) else {
             return false;
         };
-        if password_step::is_spent(self.entries.get(index).map(|entry| entry.verified.elapsed(clock) >= self.ttl)) {
+        let age = self.entries.get(index).map(|entry| entry.verified.elapsed(clock).as_nanos());
+        if password_step::is_spent(age, self.ttl.as_nanos()) {
             self.entries.remove(index);
             return false;
         }
@@ -153,8 +154,8 @@ impl VerifiedCache {
         if password_step::forgets_all(self.capacity, self.ttl.is_zero()) {
             return;
         }
-        let ttl = self.ttl;
-        self.entries.retain(|entry| entry.verified.elapsed(clock) < ttl);
+        let ttl = self.ttl.as_nanos();
+        self.entries.retain(|entry| !password_step::is_spent(Some(entry.verified.elapsed(clock).as_nanos()), ttl));
         let verified = HeldSince::now(clock);
         if let Some(index) = self.place_of(&digest) {
             self.entries.remove(index);
@@ -247,7 +248,7 @@ impl PasswordAdmission {
             let _turn = turn;
             hash.verify(&password, &memory)
         }).await?;
-        if verified {
+        if let Some(digest) = password_step::verified_digest(verified, digest) {
             self.cache.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).insert(digest, self.monotonic.as_ref());
         }
         Ok(verified)
@@ -382,6 +383,17 @@ mod tests {
 
         assert!(verifier.verify(&second, "same-secret").await.unwrap());
         assert!(verifier.cache_hit(&verifier.cache_digest(&second, "same-secret")));
+    }
+
+    #[test]
+    fn only_a_verified_digest_before_exact_expiry_can_be_reused() {
+        assert_eq!(password_step::verified_digest(false, 42), None);
+        assert_eq!(password_step::verified_digest(true, 42), Some(42));
+        assert!(password_step::is_spent(None, 10));
+        assert!(!password_step::is_spent(Some(9), 10));
+        assert!(password_step::is_spent(Some(10), 10));
+        assert!(password_step::is_spent(Some(11), 10));
+        assert!(password_step::is_spent(Some(0), 0));
     }
 
     #[tokio::test]
