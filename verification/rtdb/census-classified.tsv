@@ -24344,6 +24344,7 @@ rust/crates/native-api/src/grpc/query.rs	encode	shell	Slices and encodes the pag
 rust/crates/native-api/src/grpc/query.rs	execute_catalog	shell	Decodes parameters, prepares the statement in its plan scope and executes it.
 rust/crates/native-api/src/grpc/query.rs	fingerprint	shell	hashes the parts of a request that a page token binds
 rust/crates/native-api/src/grpc/query.rs	first_batch_once	shell	opens the query and pulls one batch; loss_judged_by judges a lost file
+rust/crates/native-api/src/grpc/query.rs	frame_database	shell	Encodes the database ID selected by frame_identity as frame bytes or an empty field.
 rust/crates/native-api/src/grpc/query.rs	main_statement	shell	Opens the attached read under caller cancellation and rechecks the attachment.
 rust/crates/native-api/src/grpc/query.rs	next_encoded	shell	Consumes the prefetched batch before advancing the held cursor and propagates lost-file judgements.
 rust/crates/native-api/src/grpc/query.rs	of	shell	reads the two stated proofs of a request

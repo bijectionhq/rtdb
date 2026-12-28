@@ -18,6 +18,7 @@
     "proof::bound_step::current_slice": "rust/crates/query/src/sections/read/bound_step.rs",
     "proof::bound_step::add_mass": "rust/crates/query/src/sections/read/bound_step.rs",
     "proof::laws::unread_expiry_survives_without_a_root": "verification/verus/w19_c04_steps/laws.rs",
+    "proof::query_step::frame_identity": "rust/crates/native-api/src/grpc/query/query_step.rs",
     "proof::query_step::trailer_progress": "rust/crates/native-api/src/grpc/query/query_step.rs",
     "proof::query_step::query_progress": "rust/crates/native-api/src/grpc/query/query_step.rs",
     "proof::query_step::is_single_row": "rust/crates/native-api/src/grpc/query/query_step.rs",
@@ -116,6 +117,23 @@
         {
           "file": "rust/crates/query/src/sections/read/bound_step.rs",
           "function": "add_mass",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "native_frame_identity": {
+      "defect": "Discloses the database ID when the trailer hides its basis.",
+      "mutate": [
+        {
+          "file": "rust/crates/native-api/src/grpc/query/query_step.rs",
+          "find": "if basis.is_some() { Some(database) } else { None }",
+          "replace": "if basis.is_none() { Some(database) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/native-api/src/grpc/query/query_step.rs",
+          "function": "frame_identity",
           "category": "postcondition not satisfied"
         }
       ]

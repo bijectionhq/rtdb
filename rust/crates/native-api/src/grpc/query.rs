@@ -170,10 +170,8 @@ struct OpenedQuery {
 
 impl OpenedQuery {
     fn frame_database(&self) -> bytes::Bytes {
-        match &self.trailer.basis {
-            Some(_) => bytes::Bytes::copy_from_slice(&self.page.basis.database_id()),
-            None => bytes::Bytes::new(),
-        }
+        query_step::frame_identity(&self.trailer.basis, self.page.basis.database_id())
+            .map_or_else(bytes::Bytes::new, |id| bytes::Bytes::copy_from_slice(&id))
     }
 }
 
@@ -754,6 +752,21 @@ mod tests {
         }
         let visible = query_step::query_progress(true, false, false, true, true).unwrap();
         assert_eq!(query_step::trailer_progress(visible, 7u64, 12, 7), (Some(7), 12, Some(7)));
+    }
+
+    #[test]
+    fn frame_identity_follows_basis_visibility_even_without_an_applied_position() {
+        use query_step::Progress;
+
+        let database = [0x73; 16];
+        for (progress, expected) in [
+            (Progress::Hidden, None),
+            (Progress::Basis, Some(database)),
+            (Progress::Position, Some(database)),
+        ] {
+            let (basis, _, _) = query_step::trailer_progress(progress, 7u64, 12, 7);
+            assert_eq!(query_step::frame_identity(&basis, database), expected);
+        }
     }
 
     #[test]

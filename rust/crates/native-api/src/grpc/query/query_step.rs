@@ -198,3 +198,12 @@ pub(super) fn trailer_progress<B>(
         Progress::Position => (Some(basis), system, Some(position)),
     }
 }
+
+/// Every frame names the page's database exactly when the trailer reveals the basis.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (*basis) is None ==> out is None,
+    (*basis) is Some ==> out == Some(database),
+))]
+pub(super) fn frame_identity<B>(basis: &Option<B>, database: [u8; 16]) -> Option<[u8; 16]> {
+    if basis.is_some() { Some(database) } else { None }
+}

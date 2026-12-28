@@ -74790,6 +74790,7 @@
         "rtdb_native_api::grpc::query::page_cut::page_cut": "rust/crates/native-api/src/grpc/query/page_cut.rs",
         "rtdb_native_api::grpc::query::query_step::claim_source": "rust/crates/native-api/src/grpc/query/query_step.rs",
         "rtdb_native_api::grpc::query::query_step::ends_early": "rust/crates/native-api/src/grpc/query/query_step.rs",
+        "rtdb_native_api::grpc::query::query_step::frame_identity": "rust/crates/native-api/src/grpc/query/query_step.rs",
         "rtdb_native_api::grpc::query::query_step::is_paged": "rust/crates/native-api/src/grpc/query/query_step.rs",
         "rtdb_native_api::grpc::query::query_step::is_single_row": "rust/crates/native-api/src/grpc/query/query_step.rs",
         "rtdb_native_api::grpc::query::query_step::lacks_clear_input": "rust/crates/native-api/src/grpc/query/query_step.rs",
@@ -74860,6 +74861,13 @@
           "find": "if !progress_only { Some(true) }\n    else if matches!",
           "replace": "if !progress_only { Some(false) }\n    else if matches!",
           "defect": "Suppresses the rows of an ordinary change request."
+        },
+        "native_frame_identity": {
+          "function": "rtdb_native_api::grpc::query::query_step::frame_identity",
+          "file": "rust/crates/native-api/src/grpc/query/query_step.rs",
+          "find": "if basis.is_some() { Some(database) } else { None }",
+          "replace": "if basis.is_none() { Some(database) } else { None }",
+          "defect": "Discloses the database ID when the trailer hides its basis."
         },
         "native_key_image": {
           "function": "rtdb_native_api::grpc::changes::changes_step::key_image",
