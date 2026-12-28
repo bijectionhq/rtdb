@@ -1,9 +1,8 @@
 //! The signed answer to how a database ended.
 
 use bytes::Bytes;
-use rtdb_reclaim_ledger::collection::{LostCut, PinsLost};
 use rtdb_adapter_api::evidence::database_end::{EndStatedByPool, SharedCut, StatedCause, birth_key_digest, sign_database_end};
-use rtdb_cell::head_access::ended::{END_DISAGREES_TOTAL, EndAnswer, StatedEnd};
+use rtdb_cell::head_access::ended::{END_DISAGREES_TOTAL, EndAnswer, StatedEnd, StatedLostCut};
 use rtdb_cell_registers::{errors::TERMINAL_EVIDENCE_UNSETTLED, records::DatabaseEnd};
 use rtdb_trust::authorization::DirectoryRead;
 use rtdb_value::timestamp::Timestamp;
@@ -20,9 +19,8 @@ pub(crate) struct SignedEnd {
     pub(crate) lost_cut: Option<proto::LostCut>,
 }
 
-/// The log position of the cut stays inside. A caller knows versions only.
-fn wire_cut(cut: LostCut) -> proto::LostCut {
-    let LostCut { database: _, successor, end_at: _, end_version, sealed_at_end, pins_lost: PinsLost { pin_ids, complete } } = cut;
+fn wire_cut(cut: StatedLostCut) -> proto::LostCut {
+    let StatedLostCut { successor, end_version, sealed_at_end, pin_ids, complete } = cut;
     proto::LostCut {
         successor_database_id: Bytes::copy_from_slice(successor.as_bytes()), end_version: Some(end_version.0), sealed_at_end,
         pins_lost: Some(proto::PinsLost { pin_ids: pin_ids.iter().map(|id| Bytes::copy_from_slice(id)).collect(), complete }),

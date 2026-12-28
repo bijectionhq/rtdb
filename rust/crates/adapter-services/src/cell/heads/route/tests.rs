@@ -1398,9 +1398,10 @@ async fn while_the_birth_record_stands_every_grant_that_could_read_a_database_he
         bound.database_end(end_asked(lost.0, lost.0.as_bytes())).await.map(|end| end.unwrap().lost_cut)
     };
     assert_eq!(lost_cut().await, Ok(None));
+    let pin_ids = [[8u8; 32], [7u8; 32]];
     let recorded = |successor: Uuid| Bytes::from(serde_json::json!({
         "format": 1, "successor": successor, "end_at": 1, "end_version": 101, "sealed_at_end": false,
-        "pins_lost": { "pin_ids": [[7u8; 32], [8u8; 32]], "complete": true },
+        "pins_lost": { "pin_ids": pin_ids, "complete": true },
     }).to_string());
     let at = |db: Uuid| rtdb_blob::key::ObjectKey::new(format!("collection/lost-cut/{}", db.simple())).unwrap();
     let units = storage.storage().store();

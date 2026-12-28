@@ -5,7 +5,9 @@ use rtdb_cell_registers::records::{ControlRecords, DatabaseEnd, EndedAt, EndedDa
 use rtdb_head_look::told_end::{AudienceRead, EndRead, EndStatement, HeadLook, KeptEnd, hears_end, state_end};
 use rtdb_domain::tenant::TenantMember;
 use rtdb_log::{DatabaseLog, ended::HeadEnd, refusal::is_retired_unborn};
-use rtdb_reclaim_ledger::collection::{CollectionRecords, LostCut};
+use rtdb_reclaim_ledger::collection::CollectionRecords;
+use rtdb_value::coord::Version;
+use std::collections::BTreeSet;
 use {rtdb_domain::end_order::{DropOrdered, EndOrder}, rtdb_value::error::{Anomaly, Code, Result}};
 use uuid::Uuid;
 
@@ -58,7 +60,18 @@ pub struct StatedEnd {
     pub recorded_at_millis: Option<i64>,
     /// What a loss lost, with the pins that ended with it. `None` for any other end, and until a pass recorded it, which it
     /// does before anything of the lost database goes. The pool does not sign it.
-    pub lost_cut: Option<LostCut>,
+    pub lost_cut: Option<StatedLostCut>,
+}
+
+/// What a caller may learn from the recorded cut. The log position stays with the ledger.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StatedLostCut {
+    pub successor: Uuid,
+    pub end_version: Version,
+    pub sealed_at_end: bool,
+    pub pin_ids: BTreeSet<[u8; 32]>,
+    /// If the list is incomplete, every pin on the lost database counts as lost.
+    pub complete: bool,
 }
 
 impl StatedEnd {
@@ -246,7 +259,16 @@ async fn with_lost_cut(answer: EndAnswer, db: Db, inventory: Option<&FootprintIn
         Ok(Some(cut)) if cut.successor.as_u128() != heir => {
             EndAnswer::Disagreement("The head and the record of the lost cut name different successors".to_owned())
         }
-        Ok(lost_cut) => EndAnswer::Ended(Box::new(StatedEnd { lost_cut, ..*stated })),
+        Ok(lost_cut) => EndAnswer::Ended(Box::new(StatedEnd {
+            lost_cut: lost_cut.map(|cut| StatedLostCut {
+                successor: cut.successor,
+                end_version: cut.end_version,
+                sealed_at_end: cut.sealed_at_end,
+                pin_ids: cut.pins_lost.pin_ids,
+                complete: cut.pins_lost.complete,
+            }),
+            ..*stated
+        })),
         Err(error) => EndAnswer::AskAgain(Some(error)),
     }
 }
