@@ -75,7 +75,7 @@ async fn uniform_multi_row_values_gather_bound_cells_with_order_duplicates_and_n
 
 #[test]
 fn only_an_unevaluated_singleton_probes_for_a_borrow() {
-    use literals_step::prepared_step;
+    use literals_step::{PreparedCell, prepared_step};
     let pending = ColumnInput::<()>::Evaluate;
     assert!(matches!(prepared_step(&pending, 1), PreparedCell::TryBorrow));
     assert!(matches!(prepared_step(&pending, 2), PreparedCell::Evaluate));

@@ -16,7 +16,7 @@ use rtdb_columnar::{ColumnBatch, pack_scalar_values, scalar_result_type, size_er
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod literals_step;
-use literals_step::{ColumnInput, Gather, MeasureLimit, Packing, PreparedCell};
+use literals_step::{ColumnInput, Gather, MeasureLimit, Packing};
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_columnar::FundedArrowCell;
 
@@ -115,16 +115,10 @@ async fn fill_columns<'a>(
         let scope = execution.scope()?;
         for (expression, (column, reservation, mode)) in expressions.iter().zip(columns.iter_mut()) {
             let invocation = execution.prepare_expression(expression, &input, &scope)?;
-            match literals_step::prepared_step(mode, rows.len()) {
-                PreparedCell::Ready => continue,
-                PreparedCell::TryBorrow => {
-                    if let Some(cell) = borrowed_cell(rows.len(), expression, execution, invocation.result_type()) {
-                        *mode = ColumnInput::Borrow(cell);
-                        continue;
-                    }
-                }
-                PreparedCell::Evaluate => {}
-            }
+            let evaluate = literals_step::evaluate_step(mode, rows.len(), || {
+                borrowed_cell(rows.len(), expression, execution, invocation.result_type())
+            });
+            if !evaluate { continue; }
             let value = execution.evaluate_invocation(&scope, &invocation, &[]).await?;
             let lease = crate::sole(reservation)?;
             lease.extend(value.retained_bytes()?)?;

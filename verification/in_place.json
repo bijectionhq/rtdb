@@ -79875,6 +79875,7 @@
         "rtdb_query_operators::literals::literals_step::all_null": "rust/crates/query-operators/src/literals/literals_step.rs",
         "rtdb_query_operators::literals::literals_step::cell_allowed": "rust/crates/query-operators/src/literals/literals_step.rs",
         "rtdb_query_operators::literals::literals_step::copy_bound": "rust/crates/query-operators/src/literals/literals_step.rs",
+        "rtdb_query_operators::literals::literals_step::evaluate_step": "rust/crates/query-operators/src/literals/literals_step.rs",
         "rtdb_query_operators::literals::literals_step::field_bytes": "rust/crates/query-operators/src/literals/literals_step.rs",
         "rtdb_query_operators::literals::literals_step::fits_offsets": "rust/crates/query-operators/src/literals/literals_step.rs",
         "rtdb_query_operators::literals::literals_step::gather_cell": "rust/crates/query-operators/src/literals/literals_step.rs",
@@ -80047,10 +80048,12 @@
         "rtdb_query_operators::runtime_schema::schema_step::binary_plan": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
         "rtdb_query_operators::runtime_schema::schema_step::aggregate_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
         "rtdb_query_operators::runtime_schema::schema_step::binary_rule": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+        "rtdb_query_operators::runtime_schema::schema_step::call_result_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
         "rtdb_query_operators::runtime_schema::schema_step::child_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
         "rtdb_query_operators::runtime_schema::schema_step::declares": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
         "rtdb_query_operators::runtime_schema::schema_step::dependent_scopes": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
         "rtdb_query_operators::runtime_schema::schema_step::emitted_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+        "rtdb_query_operators::runtime_schema::schema_step::equality_pair_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
         "rtdb_query_operators::runtime_schema::schema_step::keeps_declared": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
         "rtdb_query_operators::runtime_schema::schema_step::like_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
         "rtdb_query_operators::runtime_schema::schema_step::node_shape": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
@@ -81569,6 +81572,18 @@
           "find": "(wide + 0x1_0000_0000) as u32",
           "replace": "(wide + 0x8000_0000) as u32"
         },
+        "runtime_call_reuses_stale_result": {
+          "function": "rtdb_query_operators::runtime_schema::schema_step::call_result_step",
+          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "find": "if agrees { Ok(declared()) } else { infer() }",
+          "replace": "if !agrees { Ok(declared()) } else { infer() }"
+        },
+        "runtime_equality_repeats_left_operand": {
+          "function": "rtdb_query_operators::runtime_schema::schema_step::equality_pair_step",
+          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "find": "Some((&types[0], &types[1]))",
+          "replace": "Some((&types[0], &types[0]))"
+        },
         "runtime_like_uses_wrong_signature": {
           "function": "rtdb_query_operators::runtime_schema::schema_step::like_step",
           "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
@@ -82036,6 +82051,12 @@
           "file": "rust/crates/query-operators/src/literals/literals_step.rs",
           "find": "Some(n) => plus(n, 4096)",
           "replace": "Some(n) => Some(n)"
+        },
+        "values_evaluates_a_borrowed_cell": {
+          "function": "rtdb_query_operators::literals::literals_step::evaluate_step",
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "find": "*input = ColumnInput::Borrow(cell);\n                false",
+          "replace": "*input = ColumnInput::Borrow(cell);\n                true"
         },
         "values_gather_ignores_ragged_row": {
           "function": "rtdb_query_operators::literals::literals_step::gather_row",

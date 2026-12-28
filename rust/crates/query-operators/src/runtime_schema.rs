@@ -505,12 +505,12 @@ fn call_type(id: rtdb_plan::ScalarId, args: &[Expr], return_type: &L, input: &Sc
         return replacement_type(expression_type(source, input, emitter)?, (pattern, replacement, tail), return_type, emitter);
     }
     let types = args.iter().map(|arg| expression_type(arg, input, emitter)).collect::<Result<Vec<_>>>()?;
-    if matches!(id, NullEq | DistinctFrom | Nullif) && let [left, right] = types.as_slice() {
+    let equality = matches!(id, NullEq | DistinctFrom | Nullif);
+    if let Some((left, right)) = schema_step::equality_pair_step(equality, &types) {
         rtdb_plan::validate_equality_types(left, right)?;
     }
-    if args.iter().map(Expr::data_type).eq(types.iter().cloned()) { return Ok(return_type.clone()); }
-    // What a function gives beside NULL is in its own result rule, which every overload must have.
-    scalar_result_type(id, &types)
+    let agrees = args.iter().map(Expr::data_type).eq(types.iter().cloned());
+    schema_step::call_result_step(agrees, || return_type.clone(), || scalar_result_type(id, &types))
 }
 
 /// The type of a `REGEXP_REPLACE` whose pattern and replacement stand in the plan. They are compiled here once, so that a wrong

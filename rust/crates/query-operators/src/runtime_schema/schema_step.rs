@@ -207,6 +207,45 @@ pub(super) fn dependent_scopes<T>(mut scopes: Vec<T>, input: T) -> Vec<T> {
     scopes
 }
 
+/// Only binary equality calls require a comparable pair, even when the plan type still applies.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> (equality && types@.len() == 2),
+    out matches Some((left, right)) ==> types@.len() == 2 && *left == types@[0] && *right == types@[1],
+))]
+pub(super) fn equality_pair_step<T>(equality: bool, types: &[T]) -> Option<(&T, &T)> {
+    if equality && types.len() == 2 { Some((&types[0], &types[1])) } else { None }
+}
+
+/// Changed argument types require a fresh overload selection, including its refusal.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires
+        agrees ==> call_requires(declared, ()),
+        !agrees ==> call_requires(infer, ()),
+    ensures
+        agrees ==> match out {
+            Ok(ty) => call_ensures(declared, (), ty),
+            Err(_) => false,
+        },
+        !agrees ==> call_ensures(infer, (), out),
+))]
+pub(super) fn call_result_step<T, E, D: FnOnce() -> T, I: FnOnce() -> Result<T, E>>(
+    agrees: bool, declared: D, infer: I,
+) -> Result<T, E> {
+    if agrees { Ok(declared()) } else { infer() }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn equality_checks_binary_operands_in_order_and_changed_calls_can_refuse() {
+    assert_eq!(equality_pair_step(true, &[3, 5]), Some((&3, &5)));
+    assert_eq!(equality_pair_step(false, &[3, 5]), None);
+    assert_eq!(equality_pair_step(true, &[3]), None);
+    assert_eq!(equality_pair_step(true, &[3, 5, 7]), None);
+    assert_eq!(call_result_step(true, || 3, || panic!()), Ok::<_, u8>(3));
+    assert_eq!(call_result_step(false, || panic!(), || Ok(5)), Ok::<_, u8>(5));
+    assert_eq!(call_result_step(false, || 3, || Err(7)), Err(7));
+}
+
 /// A projected field may have a declared type wider than the expression in the plan.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires !agrees ==> call_requires(infer, ()),

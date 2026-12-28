@@ -27475,7 +27475,7 @@ rust/crates/query-operators/src/literals.rs	bound_table_cell	shell	Borrows an Ar
 rust/crates/query-operators/src/literals.rs	bound_values_nulls	shell	Visits same-type parameter cells with cancellation and returns the null count from measure_cell under the signed offset limit.
 rust/crates/query-operators/src/literals.rs	cell_payload	shell	Reads validity before the Arrow UTF-8 or binary length and reports no variable payload for fixed width cells.
 rust/crates/query-operators/src/literals.rs	compatible_rows	shell	Feeds the Arrow layouts of each row to gather_row and gather_cell with cancellation
-rust/crates/query-operators/src/literals.rs	fill_columns	shell	Prepares cells in row order and follows prepared_step before evaluating and charging a value
+rust/crates/query-operators/src/literals.rs	fill_columns	shell	Prepares cells in row order and follows evaluate_step to retain funded inputs or evaluate and charge the value
 rust/crates/query-operators/src/literals.rs	finish_columns	shell	Packs each gathered or evaluated column or retains the borrowed cell backing and releases scratch before append
 rust/crates/query-operators/src/literals.rs	gather_column	shell	Follows plan_gather to append a funded Arrow column after gather_measure
 rust/crates/query-operators/src/literals.rs	gather_measure	shell	Folds measure_cell over admitted cells, polling cancellation before each payload lookup
@@ -27674,7 +27674,7 @@ rust/crates/query-operators/src/runtime_schema.rs	aggregates	shell	Borrows the t
 rust/crates/query-operators/src/runtime_schema.rs	appended_schema	shell	Validates arguments and appends the fields selected by schema_step, widening outer unnest elements with null_extend
 rust/crates/query-operators/src/runtime_schema.rs	binary_type	shell	binary_rule of the verified schema_step decides; one answer for each rule
 rust/crates/query-operators/src/runtime_schema.rs	bitwise_type	shell	validates the operator over the execution types of its operands
-rust/crates/query-operators/src/runtime_schema.rs	call_type	shell	names the functions with a rule of their own; select_scalar decides the others
+rust/crates/query-operators/src/runtime_schema.rs	call_type	shell	Handles coalesce and literal replacements, validates the operands from equality_pair_step and supplies call_result_step with planned and inferred results
 rust/crates/query-operators/src/runtime_schema.rs	check_operands	shell	operand_check of the verified schema_step decides; the validators of the plan refuse
 rust/crates/query-operators/src/runtime_schema.rs	check_temporal	shell	types each bound that a temporal filter states
 rust/crates/query-operators/src/runtime_schema.rs	child	shell	Clones the input selected by child_step or reports a missing runtime child

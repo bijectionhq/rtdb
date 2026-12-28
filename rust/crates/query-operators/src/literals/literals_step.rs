@@ -261,6 +261,48 @@ pub(super) fn prepared_step<T>(input: &ColumnInput<T>, rows: usize) -> PreparedC
     }
 }
 
+/// Keep an already funded column. Only a successful singleton probe replaces evaluation.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires (*old(input)) is Evaluate && rows == 1 ==> call_requires(probe, ()),
+    ensures
+        out <==> (*final(input)) is Evaluate,
+        !((*old(input)) is Evaluate && rows == 1) ==> *final(input) == *old(input),
+        (*old(input)) is Evaluate && rows == 1 ==> match *final(input) {
+            ColumnInput::Borrow(cell) => call_ensures(probe, (), Some(cell)),
+            ColumnInput::Evaluate => call_ensures(probe, (), None::<T>),
+            ColumnInput::Gather { .. } => false,
+        },
+))]
+pub(super) fn evaluate_step<T, F: FnOnce() -> Option<T>>(
+    input: &mut ColumnInput<T>, rows: usize, probe: F,
+) -> bool {
+    match prepared_step(input, rows) {
+        PreparedCell::Ready => false,
+        PreparedCell::Evaluate => true,
+        PreparedCell::TryBorrow => match probe() {
+            Some(cell) => {
+                *input = ColumnInput::Borrow(cell);
+                false
+            }
+            None => true,
+        },
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn singleton_borrow_keeps_the_owner_and_a_miss_still_evaluates() {
+    let mut input = ColumnInput::Evaluate;
+    assert!(evaluate_step(&mut input, 2, || panic!()));
+    assert!(evaluate_step(&mut input, 1, || None));
+    assert!(!evaluate_step(&mut input, 1, || Some(7)));
+    assert!(!evaluate_step(&mut input, 1, || panic!()));
+    assert!(matches!(input, ColumnInput::Borrow(7)));
+    let mut gathered = ColumnInput::<u8>::Gather { nulls: 2 };
+    assert!(!evaluate_step(&mut gathered, 3, || panic!()));
+    assert!(matches!(gathered, ColumnInput::Gather { nulls: 2 }));
+}
+
 /// A borrowed singleton has no nullable wrapper and must retain the adopted source reservation.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == if rows == 1 && plain && valid && same_type { owner } else { None },
