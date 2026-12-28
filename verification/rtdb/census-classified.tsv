@@ -3618,12 +3618,11 @@ rust/crates/blob/src/spaces.rs	get_if_changed	shell	Passes the qualified key, kn
 rust/crates/blob/src/spaces.rs	get_tagged	shell	one tagged read of the qualified key
 rust/crates/blob/src/spaces.rs	head	shell	reads the metadata of the qualified key and names it by the caller's key
 rust/crates/blob/src/spaces.rs	into_publication	shell	Passes both identity comparisons, both digests and both lengths to matches_transfer before returning the receipt.
-rust/crates/blob/src/spaces.rs	is_pending	shell	thin mounted blob-space wrapper delegating pure key, token, prefix, marker, and coverage decisions to spaces_step/read_back/key
+rust/crates/blob/src/spaces.rs	is_pending	shell	Passes the lease marker prefix and provider bytes to pending_generation and reports whether it found a generation.
 rust/crates/blob/src/spaces.rs	list_all	shell	thin mounted blob-space wrapper delegating pure key, token, prefix, marker, and coverage decisions to spaces_step/read_back/key
 rust/crates/blob/src/spaces.rs	list_children	shell	thin mounted blob-space wrapper delegating pure key, token, prefix, marker, and coverage decisions to spaces_step/read_back/key
 rust/crates/blob/src/spaces.rs	list_page	shell	thin mounted blob-space wrapper delegating pure key, token, prefix, marker, and coverage decisions to spaces_step/read_back/key
 rust/crates/blob/src/spaces.rs	list_prefix	shell	thin mounted blob-space wrapper delegating pure key, token, prefix, marker, and coverage decisions to spaces_step/read_back/key
-rust/crates/blob/src/spaces.rs	marker_nonce	shell	thin mounted blob-space wrapper delegating pure key, token, prefix, marker, and coverage decisions to spaces_step/read_back/key
 rust/crates/blob/src/spaces.rs	namespace	shell	thin mounted blob-space wrapper delegating pure key, token, prefix, marker, and coverage decisions to spaces_step/read_back/key
 rust/crates/blob/src/spaces.rs	new	shell	thin mounted blob-space wrapper delegating pure key, token, prefix, marker, and coverage decisions to spaces_step/read_back/key
 rust/crates/blob/src/spaces.rs	open_units	shell	hands the four spaces to the caller's opener
@@ -3633,8 +3632,8 @@ rust/crates/blob/src/spaces.rs	publish	shell	thin mounted blob-space wrapper del
 rust/crates/blob/src/spaces.rs	qualify	shell	passes the key to ObjectKey::join
 rust/crates/blob/src/spaces.rs	read	shell	thin mounted blob-space wrapper delegating pure key, token, prefix, marker, and coverage decisions to spaces_step/read_back/key
 rust/crates/blob/src/spaces.rs	replace	shell	Qualifies the register key and forwards the supplied tag and bytes to one conditional replacement.
-rust/crates/blob/src/spaces.rs	reserve	shell	one conditional create of the marker
-rust/crates/blob/src/spaces.rs	resume	shell	thin mounted blob-space wrapper delegating pure key, token, prefix, marker, and coverage decisions to spaces_step/read_back/key
+rust/crates/blob/src/spaces.rs	reserve	shell	Creates the qualified key once with the exact prefix and nonce encoded by pending_marker.
+rust/crates/blob/src/spaces.rs	resume	shell	Reads one tagged value and follows resume_marker on its pending_generation. Only a successful conditional replacement supplies a fresh tag.
 rust/crates/blob/src/spaces.rs	settle_attached	shell	Races cancellation with the ownership lookup, follows committed_first and recheck_after_cancel, then performs only the read-back authorized by attachment.
 rust/crates/blob/src/spaces.rs	stage	shell	qualifies the key and passes the payload to the store
 rust/crates/blob/src/spaces.rs	transfer_fork	shell	thin mounted blob-space wrapper delegating pure key, token, prefix, marker, and coverage decisions to spaces_step/read_back/key

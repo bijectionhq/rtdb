@@ -2115,6 +2115,8 @@ class ReadShellTests(ShellCase):
             ("a durable purge fence precedes the first page",
              "if &self.key(address)? != key { return Ok(true); }", ("",)),
             ("a fresh reservation replaces an older marker before spending its tag",
+             "spaces_step::resume_marker(stored, &nonce)", ("Resume::Reuse",)),
+            ("a fresh reservation replaces an older marker before spending its tag",
              "ReplaceOutcome::Replaced(fresh) => Ok(Some(fresh))", ("ReplaceOutcome::Replaced(_) => Ok(Some(tag))",)),
             ("the family purge retires held ranges before recording settlement",
              "if retirement::addressed(cut.basis.position(), position) => Some((cut, erasure)),", ("=> Some((cut, erasure)),",)),

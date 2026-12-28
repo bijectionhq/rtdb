@@ -2,13 +2,14 @@
 //!
 //! Covers upload-completion identity verification, mount prefix checks, listing
 //! prefix mode selection, fork token and completion validation, pending lease
-//! marker sizing, child-listing unreadable accounting, retirement extent and
+//! marker recognition and takeover, child-listing unreadable accounting, retirement extent and
 //! coverage checks, and lease-store namespace parity.
 //!
 //! `verification/verus/w9_ffcb_steps` mounts this file and `rust/crates/blob` verifies it in place.
 
 #![allow(unexpected_cfgs)]
 
+use rtdb_value::big_endian;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -75,6 +76,75 @@ pub fn pending_marker_len_valid(bytes_len: usize, marker_len: usize, nonce_len: 
     match marker_len.checked_add(nonce_len) {
         Some(expected) => bytes_len == expected,
         None => false,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out@ == prefix@ + nonce@,
+))]
+pub(crate) fn pending_marker(prefix: &[u8], nonce: &[u8; 32]) -> Vec<u8> {
+    let mut marker = Vec::with_capacity(prefix.len().saturating_add(nonce.len()));
+    marker.extend_from_slice(prefix);
+    marker.extend_from_slice(nonce);
+    marker
+}
+
+/// Only a complete marker names a generation. The last 24 nonce bytes distinguish occurrences.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> bytes@.len() == prefix@.len() + 32 && bytes@.take(prefix@.len() as int) == prefix@,
+        out matches Some(generation) ==> generation == big_endian::value(bytes@.skip(prefix@.len() as int)),
+))]
+#[allow(clippy::indexing_slicing, reason = "The exact marker length bounds the prefix and its suffix.")]
+pub(crate) fn pending_generation(prefix: &[u8], bytes: &[u8]) -> Option<u64> {
+    if !pending_marker_len_valid(bytes.len(), prefix.len(), 32) { return None; }
+    let mut at = 0usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            at <= prefix.len(),
+            bytes@.len() == prefix@.len() + 32,
+            forall|i: int| 0 <= i < at ==> bytes@[i] == prefix@[i],
+        decreases prefix.len() - at,
+    ))]
+    while at < prefix.len() {
+        if bytes[at] != prefix[at] {
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(bytes@.take(prefix@.len() as int)[at as int] != prefix@[at as int]); }
+            return None;
+        }
+        at += 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(bytes@.take(prefix@.len() as int) =~= prefix@); }
+    let (generation, _) = big_endian::split(&bytes[prefix.len()..])?;
+    Some(generation)
+}
+
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum Resume {
+    Reuse,
+    Replace,
+    Refuse,
+}
+
+/// RTDB.Read.WitnessCustody.resume permits the observed tag only in the sampled generation.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Reuse <==> stored == Some(big_endian::value(nonce@)),
+        out is Replace <==> (stored matches Some(old) && old < big_endian::value(nonce@)),
+        out is Refuse <==> (stored is None || (stored matches Some(old) && old > big_endian::value(nonce@))),
+))]
+pub(crate) fn resume_marker(stored: Option<u64>, nonce: &[u8; 32]) -> Resume {
+    let Some(old) = stored else { return Resume::Refuse };
+    let Some((sample, _)) = big_endian::split(nonce) else { return Resume::Refuse };
+    if old == sample {
+        Resume::Reuse
+    } else if old < sample {
+        Resume::Replace
+    } else {
+        Resume::Refuse
     }
 }
 

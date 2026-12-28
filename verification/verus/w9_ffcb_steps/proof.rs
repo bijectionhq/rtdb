@@ -1,5 +1,9 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_value;
+
+#[path = "../../../rust/crates/scalar/src/big_endian.rs"]
+pub mod big_endian;
 #[path = "../../../rust/crates/fold-persisted/src/live/state/table_step.rs"]
 mod table_step;
 #[path = "../../../rust/crates/fold-persisted/src/history/history_step.rs"]

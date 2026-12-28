@@ -76,6 +76,9 @@
     "proof::spaces_step::lease_namespace_matches": "rust/crates/blob/src/spaces_step.rs",
     "proof::spaces_step::list_prefix_mode": "rust/crates/blob/src/spaces_step.rs",
     "proof::spaces_step::pending_marker_len_valid": "rust/crates/blob/src/spaces_step.rs",
+    "proof::spaces_step::pending_marker": "rust/crates/blob/src/spaces_step.rs",
+    "proof::spaces_step::pending_generation": "rust/crates/blob/src/spaces_step.rs",
+    "proof::spaces_step::resume_marker": "rust/crates/blob/src/spaces_step.rs",
     "proof::spaces_step::retirement_covers_space": "rust/crates/blob/src/spaces_step.rs",
     "proof::spaces_step::space_extent_fits": "rust/crates/blob/src/spaces_step.rs",
     "proof::spaces_step::upload_token_in_mount": "rust/crates/blob/src/spaces_step.rs",
@@ -977,6 +980,74 @@
         {
           "file": "rust/crates/blob/src/spaces_step.rs",
           "function": "pending_marker_len_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "blob_marker_drops_nonce": {
+      "defect": "Writes the marker prefix twice and loses the reservation nonce.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/spaces_step.rs",
+          "find": "marker.extend_from_slice(nonce);",
+          "replace": "marker.extend_from_slice(prefix);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/spaces_step.rs",
+          "function": "pending_marker",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "blob_marker_accepts_wrong_prefix": {
+      "defect": "Credits generation zero to a body with the wrong marker prefix.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/spaces_step.rs",
+          "find": "            return None;\n        }\n        at += 1;",
+          "replace": "            return Some(0);\n        }\n        at += 1;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/spaces_step.rs",
+          "function": "pending_generation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "blob_marker_reuses_old_tag": {
+      "defect": "Spends a stale tag after a purge without first replacing the marker.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/spaces_step.rs",
+          "find": "if old == sample {",
+          "replace": "if old <= sample {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/spaces_step.rs",
+          "function": "resume_marker",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "blob_marker_replaces_newer_generation": {
+      "defect": "Lets a stale reader replace a newer reservation.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/spaces_step.rs",
+          "find": "} else if old < sample {",
+          "replace": "} else if old > sample {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/spaces_step.rs",
+          "function": "resume_marker",
           "category": "postcondition not satisfied"
         }
       ]

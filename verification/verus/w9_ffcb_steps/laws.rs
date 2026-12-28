@@ -225,7 +225,7 @@ fn funded_state_machine_invariants_hold(a: usize, b: usize, idx: usize, cols: us
 }
 
 /// Mounted blob-space token/key/extent/coverage validation and listing mode selection.
-fn spaces_state_machine_invariants_hold(size: usize, mlen: usize, nlen: usize) {
+fn spaces_state_machine_invariants_hold(size: usize, mlen: usize, nlen: usize, prefix: &[u8], nonce: &[u8; 32]) {
     let ckm0 = spaces_step::completion_key_matches(true);
     assert(ckm0);
     let ckm1 = spaces_step::completion_key_matches(false);
@@ -258,6 +258,13 @@ fn spaces_state_machine_invariants_hold(size: usize, mlen: usize, nlen: usize) {
         let pmlv = spaces_step::pending_marker_len_valid(mlen + nlen, mlen, nlen);
         assert(pmlv);
     }
+    let marker = spaces_step::pending_marker(prefix, nonce);
+    assert(marker@.take(prefix@.len() as int) =~= prefix@);
+    assert(marker@.skip(prefix@.len() as int) =~= nonce@);
+    let stored = spaces_step::pending_generation(prefix, &marker);
+    assert(stored == Some(crate::big_endian::value(nonce@)));
+    let action = spaces_step::resume_marker(stored, nonce);
+    assert(action is Reuse);
 }
 
 /// ListValue bounds, time-bin geometry, element-type classification, and packing dispatch.

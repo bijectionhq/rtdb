@@ -17,7 +17,7 @@ use crate::{
     profile::ProviderProfile,
     publish::{Published, publish, publish_staged, verify_occupied},
     read_back::{ByHead, by_head, holds, matches_transfer},
-    spaces_step,
+    spaces_step::{self, Resume},
     store::{BlobRetirement, BlobStore, DEFAULT_LIST_PAGE_LIMIT, list_all},
 };
 
@@ -552,20 +552,13 @@ impl LeaseSpace {
 
     const MARKER: &'static [u8] = b"rtdb.pending-witness\0";
 
-    fn marker_nonce(bytes: &[u8]) -> Option<&[u8; 32]> {
-        if !spaces_step::pending_marker_len_valid(bytes.len(), Self::MARKER.len(), 32) {
-            return None;
-        }
-        bytes.strip_prefix(Self::MARKER)?.try_into().ok()
-    }
-
     pub fn is_pending(bytes: &[u8]) -> bool {
-        Self::marker_nonce(bytes).is_some()
+        spaces_step::pending_generation(Self::MARKER, bytes).is_some()
     }
 
     /// One conditional create, never retried with the same nonce on a content-tagged store.
     pub async fn reserve(&self, key: &ObjectKey, nonce: [u8; 32]) -> Result<CreateOutcome> {
-        let marker = [Self::MARKER, &nonce].concat();
+        let marker = spaces_step::pending_marker(Self::MARKER, &nonce);
         self.0.create(key, marker.into()).await
     }
 
@@ -574,13 +567,12 @@ impl LeaseSpace {
     /// conditionally before granting a send, revoking the old tag in the same step.
     pub async fn resume(&self, key: &ObjectKey, nonce: [u8; 32], ctx: &ReadContext) -> Result<Option<Tag>> {
         let Some((bytes, tag)) = self.0.get_tagged(key, ctx).await? else { return Ok(None) };
-        let Some(old) = Self::marker_nonce(&bytes) else { return Ok(None) };
-        // Big-endian purge generations, followed by independent random bytes.
-        match old.first_chunk::<8>().cmp(&nonce.first_chunk::<8>()) {
-            std::cmp::Ordering::Equal => Ok(Some(tag)),
-            std::cmp::Ordering::Greater => Ok(None),
-            std::cmp::Ordering::Less => {
-                let marker = [Self::MARKER, &nonce].concat();
+        let stored = spaces_step::pending_generation(Self::MARKER, &bytes);
+        match spaces_step::resume_marker(stored, &nonce) {
+            Resume::Reuse => Ok(Some(tag)),
+            Resume::Refuse => Ok(None),
+            Resume::Replace => {
+                let marker = spaces_step::pending_marker(Self::MARKER, &nonce);
                 match self.0.store.replace(&self.0.qualify(key)?, &tag, marker.into()).await? {
                     ReplaceOutcome::Replaced(fresh) => Ok(Some(fresh)),
                     ReplaceOutcome::Conflict => Ok(None),
@@ -886,6 +878,41 @@ impl OpenedProvider {
 mod tests {
     use super::*;
     use crate::{memory::MemoryBlobStore, object::sha256};
+
+    #[test]
+    fn pending_markers_require_the_complete_prefix_and_exact_nonce_width() {
+        let mut bytes = [b"rtdb.pending-witness\0".as_slice(), &[0xff; 32]].concat();
+        assert!(LeaseSpace::is_pending(&bytes));
+        assert!(!LeaseSpace::is_pending(&bytes[..bytes.len() - 1]));
+        bytes[0] ^= 1;
+        assert!(!LeaseSpace::is_pending(&bytes));
+        bytes[0] ^= 1;
+        bytes.push(0);
+        assert!(!LeaseSpace::is_pending(&bytes));
+    }
+
+    #[tokio::test]
+    async fn only_the_same_generation_reuses_the_observed_marker_tag() {
+        let store = MemoryBlobStore::content_tagged("lease-resume");
+        let (opened, _) = store.open_with_retirement(rtdb_effects::system::monotonic(), &StorageRoot::root()).unwrap();
+        let leases = opened.leases;
+        let key = ObjectKey::new("witness").unwrap();
+        let ctx = ReadContext::foreground();
+        let mut nonce = [0xff; 32];
+        nonce[..8].copy_from_slice(&255u64.to_be_bytes());
+        assert_eq!(leases.resume(&key, nonce, &ctx).await.unwrap(), None);
+        let CreateOutcome::Created(old) = leases.reserve(&key, nonce).await.unwrap() else { panic!() };
+        nonce[8..].fill(0);
+        assert_eq!(leases.resume(&key, nonce, &ctx).await.unwrap(), Some(old.clone()));
+        let mut next = nonce;
+        next[..8].copy_from_slice(&256u64.to_be_bytes());
+        let fresh = leases.resume(&key, next, &ctx).await.unwrap().unwrap();
+        assert_ne!(fresh, old);
+        assert_eq!(leases.resume(&key, nonce, &ctx).await.unwrap(), None);
+        assert_eq!(leases.fill(&key, &old, Bytes::new()).await.unwrap(), ReplaceOutcome::Conflict);
+        assert!(matches!(leases.fill(&key, &fresh, Bytes::from_static(b"answer")).await.unwrap(), ReplaceOutcome::Replaced(_)));
+        assert_eq!(leases.resume(&key, next, &ctx).await.unwrap(), None);
+    }
 
     #[test]
     fn fork_replies_and_receipts_are_bound_to_the_exact_transfer() {

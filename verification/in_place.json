@@ -8024,6 +8024,9 @@
         "rtdb_blob::spaces_step::lease_namespace_matches": "rust/crates/blob/src/spaces_step.rs",
         "rtdb_blob::spaces_step::list_prefix_mode": "rust/crates/blob/src/spaces_step.rs",
         "rtdb_blob::spaces_step::pending_marker_len_valid": "rust/crates/blob/src/spaces_step.rs",
+        "rtdb_blob::spaces_step::pending_marker": "rust/crates/blob/src/spaces_step.rs",
+        "rtdb_blob::spaces_step::pending_generation": "rust/crates/blob/src/spaces_step.rs",
+        "rtdb_blob::spaces_step::resume_marker": "rust/crates/blob/src/spaces_step.rs",
         "rtdb_blob::spaces_step::retirement_covers_space": "rust/crates/blob/src/spaces_step.rs",
         "rtdb_blob::spaces_step::space_extent_fits": "rust/crates/blob/src/spaces_step.rs",
         "rtdb_blob::spaces_step::upload_token_in_mount": "rust/crates/blob/src/spaces_step.rs",
@@ -8979,6 +8982,34 @@
           "find": "        Some(expected) => bytes_len == expected,",
           "replace": "        Some(expected) => bytes_len >= expected,",
           "defect": "Accepts markers longer than marker_len + nonce_len."
+        },
+        "blob_marker_drops_nonce": {
+          "function": "rtdb_blob::spaces_step::pending_marker",
+          "file": "rust/crates/blob/src/spaces_step.rs",
+          "find": "marker.extend_from_slice(nonce);",
+          "replace": "marker.extend_from_slice(prefix);",
+          "defect": "Writes the marker prefix twice and loses the reservation nonce."
+        },
+        "blob_marker_accepts_wrong_prefix": {
+          "function": "rtdb_blob::spaces_step::pending_generation",
+          "file": "rust/crates/blob/src/spaces_step.rs",
+          "find": "            return None;\n        }\n        at += 1;",
+          "replace": "            return Some(0);\n        }\n        at += 1;",
+          "defect": "Credits generation zero to a body with the wrong marker prefix."
+        },
+        "blob_marker_reuses_old_tag": {
+          "function": "rtdb_blob::spaces_step::resume_marker",
+          "file": "rust/crates/blob/src/spaces_step.rs",
+          "find": "if old == sample {",
+          "replace": "if old <= sample {",
+          "defect": "Spends a stale tag after a purge without first replacing the marker."
+        },
+        "blob_marker_replaces_newer_generation": {
+          "function": "rtdb_blob::spaces_step::resume_marker",
+          "file": "rust/crates/blob/src/spaces_step.rs",
+          "find": "} else if old < sample {",
+          "replace": "} else if old > sample {",
+          "defect": "Lets a stale reader replace a newer reservation."
         },
         "w9_spaces_retirement_covers_or": {
           "function": "rtdb_blob::spaces_step::retirement_covers_space",
