@@ -292,6 +292,19 @@ fn codec_round_trips_membership_interval_sets_and_refuses_unordered_or_overlappi
     };
     let wire = protobuf(predicate_to_wire(&selected));
     assert_eq!(predicate(Some(&wire)).unwrap(), selected);
+    for ordered in [false, true] {
+        let mut malformed = wire.clone();
+        let Some(proto::filter::Filter::KeyIn(union)) = malformed.filter.as_mut().unwrap().filter.as_mut()
+            else { unreachable!() };
+        let Some(proto::filter::key_in::source::Input::Ranges(ranges)) = &mut union.sources[0].input else { unreachable!() };
+        let scan = ranges.query.as_mut().unwrap();
+        if ordered {
+            scan.ordered_selector = Some(proto::filter::index_scan::OrderedSelector::Prefix(Default::default()));
+        } else {
+            scan.group.push(value_to_wire(&Value::Int64(1)));
+        }
+        assert_eq!(key_source(&union.sources[0]).unwrap_err().message(), "an interval scan supplies its bounds once");
+    }
     let invalid = |edit: fn(&mut Vec<proto::filter::key_in::Interval>)| {
         let mut malformed = wire.clone();
         let Some(proto::filter::Filter::KeyIn(union)) = malformed.filter.as_mut().unwrap().filter.as_mut()

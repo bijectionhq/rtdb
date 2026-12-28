@@ -41,6 +41,7 @@
     "proof::typed_step::stage_failure_shape": "rust/crates/adapter-api/src/typed_step.rs",
     "proof::typed_step::decoded_entries_unique": "rust/crates/adapter-api/src/typed_step.rs",
     "proof::typed_step::index_options_consistent": "rust/crates/adapter-api/src/typed_step.rs",
+    "proof::typed_step::interval_scan_step": "rust/crates/adapter-api/src/typed_step.rs",
     "proof::typed_step::membership_group_conflicts_ordered": "rust/crates/adapter-api/src/typed_step.rs",
     "proof::typed_step::queries_within_limit": "rust/crates/adapter-api/src/typed_step.rs",
     "proof::typed_step::staged_budget_within_limits": "rust/crates/adapter-api/src/typed_step.rs",
@@ -557,6 +558,23 @@
         {
           "file": "rust/crates/adapter-api/src/typed_step.rs",
           "function": "index_options_consistent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "typed_interval_scan_ignores_ordered_bound": {
+      "defect": "Accept a second ordered bound alongside the interval set.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed_step.rs",
+          "find": "    group_len == 0 && !ordered\n}",
+          "replace": "    group_len == 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed_step.rs",
+          "function": "interval_scan_step",
           "category": "postcondition not satisfied"
         }
       ]

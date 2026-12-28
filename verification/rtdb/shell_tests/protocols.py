@@ -96,7 +96,7 @@ class ProtocolsShellTests(ShellCase):
         for law, original, mutant in (
             (filters, "KeysetSide::Through => true,", "KeysetSide::Through => false,"),
             (filters, "Wire::Or(filters(terms))", "Wire::And(filters(terms))"),
-            (filters, "place_set_to_wire(membership, residual.as_deref())", "place_set_to_wire(membership, None)"),
+            (filters, "residual: residual.as_deref().map(|operand| filter_to_wire(operand).into()),", "residual: None,"),
             (shape, "check_continuation(query, section_after)?;", ""),
             (shape, "total_frame::fields(frame.live_at.0, frame.moving_valid_time)", "total_frame::fields(0, false)"),
             (shape, "outer_predicate(matches!(query.shape, Shape::Fuse { .. }),", "outer_predicate(false,"),

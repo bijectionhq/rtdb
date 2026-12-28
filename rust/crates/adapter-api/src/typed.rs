@@ -650,7 +650,7 @@ fn key_source(source: &proto::filter::key_in::Source) -> Result<KeySource, Statu
         }),
         Input::Ranges(ranges) => {
             let query = ranges.query.as_ref().ok_or_else(|| invalid("missing index scan"))?;
-            if !query.group.is_empty() || query.ordered_selector.is_some() {
+            if !step::interval_scan_step(query.group.len(), query.ordered_selector.is_some()) {
                 return Err(invalid("an interval scan supplies its bounds once"));
             }
             let intervals = ranges.intervals.iter().map(|interval| {

@@ -470,7 +470,7 @@
         "rtdb_adapter_api::typed_step::stage_failure_shape": "rust/crates/adapter-api/src/typed_step.rs",
         "rtdb_adapter_api::typed_step::staged_budget_within_limits": "rust/crates/adapter-api/src/typed_step.rs",
         "rtdb_adapter_api::typed_step::staged_overlay_kind": "rust/crates/adapter-api/src/typed_step.rs",
-        "rtdb_adapter_api::typed_step::union_selector_kind": "rust/crates/adapter-api/src/typed_step.rs",
+        "rtdb_adapter_api::typed_step::interval_scan_step": "rust/crates/adapter-api/src/typed_step.rs",
         "rtdb_adapter_api::typed_step::wkb_within_limit": "rust/crates/adapter-api/src/typed_step.rs",
         "rtdb_adapter_api::v1::tables::causes_w50_step::classify": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs",
         "rtdb_adapter_api::v1::tables::causes_w50_step::fallback": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs"
@@ -1713,6 +1713,13 @@
           "find": "    } else if !is_vector && !vector_opts_empty {\n        IndexOptionsVerdict::RequiresVector\n    } else if !is_spatial && !spatial_opts_empty {",
           "replace": "    } else if !is_spatial && !spatial_opts_empty {"
         },
+        "typed_interval_scan_ignores_ordered_bound": {
+          "function": "rtdb_adapter_api::typed_step::interval_scan_step",
+          "file": "rust/crates/adapter-api/src/typed_step.rs",
+          "find": "    group_len == 0 && !ordered\n}",
+          "replace": "    group_len == 0\n}",
+          "defect": "Accept a second ordered bound alongside the interval set."
+        },
         "typed_membership_group_ignores_empty": {
           "function": "rtdb_adapter_api::typed_step::membership_group_conflicts_ordered",
           "file": "rust/crates/adapter-api/src/typed_step.rs",
@@ -1754,12 +1761,6 @@
           "file": "rust/crates/adapter-api/src/typed_step.rs",
           "find": "        if has_proto_rows {\n            StagedOverlayKind::ConflictArrow\n        } else {\n            StagedOverlayKind::ArrowIpc\n        }",
           "replace": "        StagedOverlayKind::ArrowIpc"
-        },
-        "typed_union_selector_indexed_ignores_residual": {
-          "function": "rtdb_adapter_api::typed_step::union_selector_kind",
-          "file": "rust/crates/adapter-api/src/typed_step.rs",
-          "find": "    } else if !has_exact && has_membership && !has_interval_set && !family_empty && residual_none {\n        UnionSelectorKind::Indexed",
-          "replace": "    } else if !has_exact && has_membership && !has_interval_set && !family_empty {\n        UnionSelectorKind::Indexed"
         },
         "typed_wkb_within_limit_strict": {
           "function": "rtdb_adapter_api::typed_step::wkb_within_limit",

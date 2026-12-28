@@ -476,7 +476,6 @@ rust/crates/adapter-api/src/typed.rs	decode_strict_scan_shape	shell	thin wire-co
 rust/crates/adapter-api/src/typed.rs	decode_total_index_kind	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	decode_total_policies	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	decode_total_shape	shell	Projects index and group, delegating both optional frame coordinates to total_frame::read.
-rust/crates/adapter-api/src/typed.rs	decode_union_selector	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	decode_value_leaf	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	decoded_query_staged_edits	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	definition	shell	thin wire-codec wrapper delegating pure validation to typed_step
@@ -505,6 +504,7 @@ rust/crates/adapter-api/src/typed.rs	invalid_membership_intervals	shell	thin wir
 rust/crates/adapter-api/src/typed.rs	join_cursor	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	join_right	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	joined_after	shell	thin wire-codec wrapper delegating pure validation to typed_step
+rust/crates/adapter-api/src/typed.rs	key_source	shell	Projects the IN source and checks interval_scan_step before decoding the ordered bounds.
 rust/crates/adapter-api/src/typed.rs	keyset	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	keyset_to_wire	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	knn	shell	thin wire-codec wrapper delegating pure validation to typed_step
@@ -704,6 +704,7 @@ rust/crates/adapter-api/src/typed/encode.rs	describe_query	shell	describes_alone
 rust/crates/adapter-api/src/typed/encode.rs	filter_area	shell	Copies all coordinates, geometry bytes and optional distance to the spatial oneof.
 rust/crates/adapter-api/src/typed/encode.rs	filter_to_wire	shell	Exhaustive filter-to-oneof projection, preserving nested operands, keyset and membership residuals.
 rust/crates/adapter-api/src/typed/encode.rs	guard_to_wire	shell	Projects predicate and seal payloads and delegates global exclusion and recipe pairing to encode_step::guard_fields.
+rust/crates/adapter-api/src/typed/encode.rs	index_scan_to_wire	shell	Encodes the registry and the selected group, prefix or ordered range.
 rust/crates/adapter-api/src/typed/encode.rs	join_area_to_wire	shell	gives each area to the variant of the same name
 rust/crates/adapter-api/src/typed/encode.rs	join_cursor_to_wire	shell	copies the fields of a cursor
 rust/crates/adapter-api/src/typed/encode.rs	join_right_to_wire	shell	maps the parts of the right side
@@ -715,7 +716,6 @@ rust/crates/adapter-api/src/typed/encode.rs	membership_tuple_to_wire	shell	maps 
 rust/crates/adapter-api/src/typed/encode.rs	nearest_left_to_wire	shell	gives each ranked shape to the variant of the same name; refuses any other shape
 rust/crates/adapter-api/src/typed/encode.rs	nearness_to_wire	shell	packs the exact marker or supplied recall value into the vector oneof
 rust/crates/adapter-api/src/typed/encode.rs	order_to_wire	shell	copies each column and sort direction into a protobuf order key
-rust/crates/adapter-api/src/typed/encode.rs	place_set_to_wire	shell	one wire form for each membership selector
 rust/crates/adapter-api/src/typed/encode.rs	predicate_to_wire	shell	passes the encoded table, places, families, time and filter to guarded_message
 rust/crates/adapter-api/src/typed/encode.rs	projection_to_wire	shell	packs all, expiry or column names into the corresponding projection oneof
 rust/crates/adapter-api/src/typed/encode.rs	query_to_wire	shell	Checks the continuation before projecting the shape and keeps Describe outside the data envelope.

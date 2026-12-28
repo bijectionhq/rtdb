@@ -227,7 +227,15 @@ pub fn index_options_consistent(
     }
 }
 
-/// Whether a `IndexScan` membership wire message illegally specifies both a group and an ordered selector.
+/// An interval set supplies every bound. Its shared scan cannot also select a group or a range.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (group_len == 0 && !ordered),
+))]
+pub(crate) fn interval_scan_step(group_len: usize, ordered: bool) -> bool {
+    group_len == 0 && !ordered
+}
+
+/// Whether an `IndexScan` membership wire message illegally specifies both a group and an ordered selector.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out == (has_ordered_selector && !group_empty),
