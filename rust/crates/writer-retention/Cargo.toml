@@ -43,6 +43,10 @@ verus = [
     "rtdb-tx?/verus",
     "rtdb-storage-encoding?/verus",
     "rtdb-value/verus",
+    "rtdb-catalog?/verus",
+    "rtdb-keys?/verus",
+    "rtdb-observe?/verus",
+    "rtdb-unit-store?/verus",
 ]
 
 [dependencies]

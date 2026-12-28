@@ -37,6 +37,8 @@ verus = [
     "rtdb-unit-store/verus",
     "rtdb-storage-encoding/verus",
     "rtdb-value/verus",
+    "rtdb-effects/verus",
+    "rtdb-scratch/verus",
 ]
 
 [dependencies]

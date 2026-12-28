@@ -28,6 +28,7 @@ verus = [
     "rtdb-sql-indexes/verus",
     "rtdb-value/verus",
     "rtdb-xtql/verus",
+    "rtdb-observe/verus",
 ]
 
 [dependencies]

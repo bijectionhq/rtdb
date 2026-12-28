@@ -27,6 +27,7 @@ verus = [
     "rtdb-storage-encoding/verus",
     "rtdb-scalar/verus",
     "rtdb-value/verus",
+    "rtdb-ipc/verus",
 ]
 
 [dependencies]

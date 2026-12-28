@@ -11,7 +11,7 @@ verify = true
 
 [features]
 test-support = []
-verus = ["bijection-effects/verus", "rtdb-blob/verus", "rtdb-effects/verus", "rtdb-storage-encoding/verus", "rtdb-value/verus"]
+verus = ["bijection-effects/verus", "rtdb-blob/verus", "rtdb-effects/verus", "rtdb-storage-encoding/verus", "rtdb-value/verus", "rtdb-register-schema/verus"]
 
 [dependencies]
 bijection-effects.workspace = true

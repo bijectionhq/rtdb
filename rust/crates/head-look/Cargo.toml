@@ -11,7 +11,7 @@ publish.workspace = true
 verify = true
 
 [features]
-verus = ["bijection-object-store/verus", "rtdb-frame-evidence/verus", "rtdb-storage-encoding/verus", "rtdb-value/verus"]
+verus = ["bijection-object-store/verus", "rtdb-frame-evidence/verus", "rtdb-storage-encoding/verus", "rtdb-value/verus", "rtdb-domain/verus", "rtdb-log/verus"]
 
 [dependencies]
 bijection-object-store.workspace = true

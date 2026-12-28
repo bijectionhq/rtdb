@@ -37,6 +37,11 @@ verus = [
     "rtdb-value/verus",
     "rtdb-domain/verus",
     "rtdb-frame-evidence/verus",
+    "rtdb-index/verus",
+    "rtdb-keys/verus",
+    "rtdb-unit-store/verus",
+    "rtdb-catalog/verus",
+    "rtdb-observe/verus",
 ]
 
 [dependencies]

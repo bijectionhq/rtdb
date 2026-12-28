@@ -30,6 +30,16 @@ verus = [
     "rtdb-typed-model/verus", "rtdb-changes/verus", "rtdb-submit/verus",
     "rtdb-storage-encoding/verus",
     "rtdb-value/verus",
+    "rtdb-reclaim-ledger/verus",
+    "rtdb-index-witness/verus",
+    "rtdb-effects/verus",
+    "rtdb-erasure/verus",
+    "rtdb-log/verus",
+    "rtdb-observe/verus",
+    "rtdb-reclaim/verus",
+    "rtdb-tx/verus",
+    "rtdb-unit-store/verus",
+    "rtdb-writer/verus",
 ]
 
 [dependencies]

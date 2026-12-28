@@ -28,6 +28,9 @@ verus = [
     "rtdb-unit-store/verus",
     "rtdb-storage-encoding/verus",
     "rtdb-value/verus",
+    "rtdb-observe/verus",
+    "rtdb-eval/verus",
+    "rtdb-sql/verus",
 ]
 
 [dependencies]

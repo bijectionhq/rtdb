@@ -65,6 +65,12 @@ verus = [
     "rtdb-unit-store?/verus",
     "rtdb-storage-encoding/verus",
     "rtdb-value/verus",
+    "rtdb-text-epochs/verus",
+    "rtdb-eval?/verus",
+    "rtdb-query-scan?/verus",
+    "rtdb-ipc?/verus",
+    "rtdb-keys?/verus",
+    "rtdb-observe?/verus",
 ]
 
 [dependencies]

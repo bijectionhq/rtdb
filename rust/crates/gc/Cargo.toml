@@ -20,6 +20,8 @@ verus = [
     "rtdb-reclaim/verus",
     "rtdb-scalar/verus",
     "rtdb-value/verus",
+    "rtdb-keys/verus",
+    "rtdb-unit-store/verus",
 ]
 
 [dependencies]

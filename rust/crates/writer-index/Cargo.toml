@@ -45,6 +45,10 @@ verus = [
     "rtdb-submit?/verus",
     "rtdb-storage-encoding?/verus",
     "rtdb-value/verus",
+    "rtdb-blob?/verus",
+    "rtdb-cow-tree?/verus",
+    "rtdb-keys?/verus",
+    "rtdb-unit-store?/verus",
 ]
 
 [dependencies]
