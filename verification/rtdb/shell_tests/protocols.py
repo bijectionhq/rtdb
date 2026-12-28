@@ -1119,6 +1119,14 @@ class ProtocolsShellTests(ShellCase):
 
     def test_private_roll_cannot_drop_either_seal_input(self):
         for law, original, mutant in (
+            ("every seal is judged before Logkeeper fences, and one over another version is left to Logkeeper to settle",
+             "turn.is_some(), observed.is_hidden(),", "turn.is_some(), false,"),
+            ("an ordinary wake cannot consume the prepared Resume",
+             "self.prepare_resume_seal(envelope, resume).await?;", ""),
+            ("a seal is written over exactly the object its quarantine check judged",
+             "self.release(object, moves || wakes, ending, said.recovers)", "self.release(object, true, ending, true)"),
+            ("the exact annex and held seal reach the End CAS",
+             "register_w50_step::held_end(genesis == last.as_ref(),", "register_w50_step::held_end(true,"),
             ("a private writer can replace only an empty segment and park only its singleton",
              "if !restore::claim_room(bytes, base.version.0, base.head.recorded().0) { return Err(Cause::Exhausted); }", ""),
             ("a public seal checks the restore over its object and the segment that it rolls from independently",
