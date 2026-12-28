@@ -92002,6 +92002,426 @@
           "find": "InputOrder::Kept => !distinct,",
           "replace": "InputOrder::Kept => true,",
           "defect": "A collection without repeated members takes the order of the ones that it dropped."
+        },
+        "a_selection_crosses_an_apply_from_its_dependent": {
+          "function": "rtdb_plan::apply_push::selection_moves",
+          "file": "rust/crates/plan/src/apply_push.rs",
+          "find": "ApplyKind::Exists | ApplyKind::Mark => outer,",
+          "replace": "ApplyKind::Exists | ApplyKind::Mark => true,",
+          "defect": "Moves a selection into the dependent side of an apply that keeps its input rows."
+        },
+        "a_count_swaps_its_match_and_its_filter": {
+          "function": "rtdb_plan::apply_shapes::counted",
+          "file": "rust/crates/plan/src/apply_shapes.rs",
+          "find": "        Some(filter) => CountFilter::Both(matched, filter),\n",
+          "replace": "        Some(filter) => CountFilter::Both(filter, matched),\n",
+          "defect": "Asks the filter of a count before the match that guards it."
+        },
+        "a_single_apply_is_one_value": {
+          "function": "rtdb_plan::apply_shapes::fits",
+          "file": "rust/crates/plan/src/apply_shapes.rs",
+          "find": "Way::OneValue => matches!(kind, ApplyKind::Scalar),",
+          "replace": "Way::OneValue => matches!(kind, ApplyKind::Scalar | ApplyKind::Single),",
+          "defect": "Takes a single apply for one that asks for one value."
+        },
+        "a_row_number_follows_the_own_keys": {
+          "function": "rtdb_plan::apply_shapes::group_keys",
+          "file": "rust/crates/plan/src/apply_shapes.rs",
+          "find": "    keys.push(number);\n    keys.append(&mut own);",
+          "replace": "    keys.append(&mut own);\n    keys.push(number);",
+          "defect": "Puts the number of an input row behind the own keys of the group."
+        },
+        "a_copy_of_the_dependent_is_guarded": {
+          "function": "rtdb_plan::apply_shapes::is_guarded",
+          "file": "rust/crates/plan/src/apply_shapes.rs",
+          "find": "{ keeps_input && !copies_dependent }",
+          "replace": "{ keeps_input || !copies_dependent }",
+          "defect": "Guards an output that only copies the dependent side."
+        },
+        "a_semi_apply_joins_as_an_anti_join": {
+          "function": "rtdb_plan::apply_shapes::joined",
+          "file": "rust/crates/plan/src/apply_shapes.rs",
+          "find": "ApplyKind::Semi => JoinKind::Semi,",
+          "replace": "ApplyKind::Semi => JoinKind::Anti,",
+          "defect": "Keeps the rows without a match where a semi apply keeps those with one."
+        },
+        "an_apply_lifts_over_a_single_join": {
+          "function": "rtdb_plan::apply_shapes::lifts_over",
+          "file": "rust/crates/plan/src/apply_shapes.rs",
+          "find": "Operator::Join { kind: JoinKind::Single, .. } => false,",
+          "replace": "Operator::Join { kind: JoinKind::Single, .. } => true,",
+          "defect": "Lifts an operator over a join that refuses a second match."
+        },
+        "a_mark_joins_with_the_other_sense": {
+          "function": "rtdb_plan::apply_shapes::mark_joined",
+          "file": "rust/crates/plan/src/apply_shapes.rs",
+          "find": "kind: join_push::of_mark(negated)",
+          "replace": "kind: join_push::of_mark(!negated)",
+          "defect": "Joins a negated mark as a semi join."
+        },
+        "a_mark_swaps_its_two_inputs": {
+          "function": "rtdb_plan::apply_shapes::marked",
+          "file": "rust/crates/plan/src/apply_shapes.rs",
+          "find": "MarkPlan { input, dependent, on, comparison, column }",
+          "replace": "MarkPlan { input: dependent, dependent: input, on, comparison, column }",
+          "defect": "Marks the rows of the dependent side."
+        },
+        "a_computed_column_loses_the_wanted_rows": {
+          "function": "rtdb_plan::bound_reach::beneath",
+          "file": "rust/crates/plan/src/bound_reach.rs",
+          "find": "Step::Computes => wanted,",
+          "replace": "Step::Computes => None,",
+          "defect": "Forgets the wanted rows beneath a step that keeps every row."
+        },
+        "the_last_countable_bound_is_refused": {
+          "function": "rtdb_plan::bound_reach::rows_wanted",
+          "file": "rust/crates/plan/src/bound_reach.rs",
+          "find": "if fetch > usize::MAX - offset",
+          "replace": "if fetch >= usize::MAX - offset",
+          "defect": "Refuses an offset and a fetch that reach the largest count exactly."
+        },
+        "any_value_is_accepted_as_text": {
+          "function": "rtdb_plan::failure_step::accepted",
+          "file": "rust/crates/plan/src/failure_step.rs",
+          "find": "Asks::Texts => operand.answers && operand.text && !operand.open,",
+          "replace": "Asks::Texts => operand.answers && !operand.open,",
+          "defect": "Holds a function of texts for one that never fails on another value."
+        },
+        "an_interval_on_the_right_compares": {
+          "function": "rtdb_plan::failure_step::comparable",
+          "file": "rust/crates/plan/src/failure_step.rs",
+          "find": "first.no_interval && other.no_interval && !(first.open && other.open)",
+          "replace": "first.no_interval && !(first.open && other.open)",
+          "defect": "Compares an open operand with one that can be an interval."
+        },
+        "identical_kinds_answer_only_comparisons": {
+          "function": "rtdb_plan::group_filter::answers_alike",
+          "file": "rust/crates/plan/src/group_filter.rs",
+          "find": "Kinds::Identical => true,",
+          "replace": "Kinds::Identical => matches!(reading, Reading::Equality | Reading::Order),",
+          "defect": "Refuses a reading of two values of one kind that is no comparison."
+        },
+        "a_join_run_names_another_place": {
+          "function": "rtdb_plan::join_order::place_of",
+          "file": "rust/crates/plan/src/join_order.rs",
+          "find": "if items[at] == one { return Some(at); }",
+          "replace": "if items[at] != one { return Some(at); }",
+          "defect": "Answers with the place of the first item that is not the asked one."
+        },
+        "a_join_run_repeats_its_own_tests": {
+          "function": "rtdb_plan::join_order::further_tests",
+          "file": "rust/crates/plan/src/join_order.rs",
+          "find": "    besides(tests, found.tests)\n",
+          "replace": "    Some(tests)\n",
+          "defect": "Counts the tests that a run holds already as further ones."
+        },
+        "every_condition_keeps_the_left_side": {
+          "function": "rtdb_plan::join_push::condition_keeps",
+          "file": "rust/crates/plan/src/join_push.rs",
+          "find": "        _ => preserved(kind),",
+          "replace": "        _ => Preserved::Left,",
+          "defect": "Lets the condition of an inner join keep the rows of its left side."
+        },
+        "a_condition_of_an_anti_join_moves_left": {
+          "function": "rtdb_plan::join_push::condition_moves",
+          "file": "rust/crates/plan/src/join_push.rs",
+          "find": "_ => condition_pushes_into(condition_keeps(kind), left),",
+          "replace": "_ => condition_pushes_into(preserved(kind), left),",
+          "defect": "Moves the condition of an anti join into the side that it keeps."
+        },
+        "a_condition_moves_where_a_selection_cannot": {
+          "function": "rtdb_plan::join_push::condition_pushes_into",
+          "file": "rust/crates/plan/src/join_push.rs",
+          "find": "    pushes_into(preserved, !left)\n}",
+          "replace": "    !pushes_into(preserved, left)\n}",
+          "defect": "Refuses a condition below a join that keeps neither side."
+        },
+        "an_anti_join_extends_its_right_side": {
+          "function": "rtdb_plan::join_push::extends_side",
+          "file": "rust/crates/plan/src/join_push.rs",
+          "find": "    null_extends(preserved(kind), left)\n}",
+          "replace": "    null_extends(condition_keeps(kind), left)\n}",
+          "defect": "Reports nulls for a side that an anti join never shows."
+        },
+        "a_filter_passes_an_anti_join_from_the_right": {
+          "function": "rtdb_plan::join_push::filter_passes",
+          "file": "rust/crates/plan/src/join_push.rs",
+          "find": "        JoinKind::Semi | JoinKind::Anti | JoinKind::Single => left,",
+          "replace": "        JoinKind::Anti => true,\n        JoinKind::Semi | JoinKind::Single => left,",
+          "defect": "Passes a filter of the right side through an anti join."
+        },
+        "a_join_that_keeps_no_side_extends_both": {
+          "function": "rtdb_plan::join_push::null_extends",
+          "file": "rust/crates/plan/src/join_push.rs",
+          "find": "pub fn null_extends(preserved: Preserved, left: bool) -> bool {\n    match preserved {\n        Preserved::Neither => false,",
+          "replace": "pub fn null_extends(preserved: Preserved, left: bool) -> bool {\n    match preserved {\n        Preserved::Neither => true,",
+          "defect": "Extends both sides of an inner join with nulls."
+        },
+        "a_mark_takes_the_opposite_join": {
+          "function": "rtdb_plan::join_push::of_mark",
+          "file": "rust/crates/plan/src/join_push.rs",
+          "find": "    if negated { JoinKind::Anti } else { JoinKind::Semi }\n}",
+          "replace": "    if negated { JoinKind::Semi } else { JoinKind::Anti }\n}",
+          "defect": "Joins a mark as the join of its negation."
+        },
+        "a_left_join_keeps_its_right_side": {
+          "function": "rtdb_plan::join_push::preserved",
+          "file": "rust/crates/plan/src/join_push.rs",
+          "find": "pub fn preserved(kind: JoinKind) -> Preserved {\n    match kind {\n        JoinKind::Inner => Preserved::Neither,\n        JoinKind::Left => Preserved::Left,",
+          "replace": "pub fn preserved(kind: JoinKind) -> Preserved {\n    match kind {\n        JoinKind::Inner => Preserved::Neither,\n        JoinKind::Left => Preserved::Right,",
+          "defect": "Keeps the unmatched rows of the right side of a left join."
+        },
+        "a_selection_enters_the_extended_side": {
+          "function": "rtdb_plan::join_push::pushes_into",
+          "file": "rust/crates/plan/src/join_push.rs",
+          "find": "    !null_extends(preserved, left)\n}",
+          "replace": "    null_extends(preserved, !left)\n}",
+          "defect": "Refuses a selection below a join that extends neither side."
+        },
+        "a_selection_stays_above_an_anti_join": {
+          "function": "rtdb_plan::join_push::selection_moves",
+          "file": "rust/crates/plan/src/join_push.rs",
+          "find": "    pushes_into(preserved(kind), left)\n}",
+          "replace": "    pushes_into(condition_keeps(kind), left)\n}",
+          "defect": "Reads the side that the condition of an anti join keeps as one that a selection must respect."
+        },
+        "a_reversed_equality_is_no_key": {
+          "function": "rtdb_plan::key_sides::key_side",
+          "file": "rust/crates/plan/src/key_sides.rs",
+          "find": "        (Some(Side::Right), Some(Side::Left)) => Some(Side::Right),\n        _ => None,\n",
+          "replace": "        (Some(Side::Right), Some(Side::Left)) => None,\n        _ => None,\n",
+          "defect": "Drops the key of an equality that names its right side first."
+        },
+        "a_constant_is_a_key_of_the_left_side": {
+          "function": "rtdb_plan::key_sides::side_of",
+          "file": "rust/crates/plan/src/key_sides.rs",
+          "find": "    if operand.volatile || !operand.reads {\n",
+          "replace": "    if operand.volatile {\n",
+          "defect": "Gives a side to an operand that reads no column."
+        },
+        "a_lookup_that_changed_is_replayed": {
+          "function": "rtdb_plan::lookup_replay::replays_every",
+          "file": "rust/crates/plan/src/lookup_replay.rs",
+          "find": "            other => return other,",
+          "replace": "            _ => return Ok(true),",
+          "defect": "Replays an answer although a lookup answers differently or fails."
+        },
+        "a_missing_table_is_reached": {
+          "function": "rtdb_plan::names_once::reaches",
+          "file": "rust/crates/plan/src/names_once.rs",
+          "find": "if missing { None } else { now }",
+          "replace": "if missing { now } else { None }",
+          "defect": "Reaches a table only where it was missing."
+        },
+        "a_found_table_stays_missing": {
+          "function": "rtdb_plan::names_once::stays_missing",
+          "file": "rust/crates/plan/src/names_once.rs",
+          "find": "-> bool { !applied && !found }",
+          "replace": "-> bool { !applied || !found }",
+          "defect": "Keeps a name missing after its table was found."
+        },
+        "a_strict_bound_of_one_wants_no_rows": {
+          "function": "rtdb_plan::number_bound::first_rows",
+          "file": "rust/crates/plan/src/number_bound.rs",
+          "find": "} else if bound > 1 {",
+          "replace": "} else if bound >= 1 {",
+          "defect": "Answers with a count of zero for the numbers below one."
+        },
+        "a_fused_page_forgets_the_inner_offset": {
+          "function": "rtdb_plan::one_page::one_page",
+          "file": "rust/crates/plan/src/one_page.rs",
+          "find": "        None => inner.offset,",
+          "replace": "        None => None,",
+          "defect": "Drops the offset of the inner page where the outer one has none."
+        },
+        "a_larger_id_is_the_asked_one": {
+          "function": "rtdb_plan::output_sources::place_of",
+          "file": "rust/crates/plan/src/output_sources.rs",
+          "find": "if ids[at] == id { return Some(at); }",
+          "replace": "if ids[at] >= id { return Some(at); }",
+          "defect": "Answers with the place of a larger id."
+        },
+        "an_unread_column_counts_as_a_draw": {
+          "function": "rtdb_plan::output_sources::reads_each_draw",
+          "file": "rust/crates/plan/src/output_sources.rs",
+          "find": "if output.volatile && place_of(read, output.id).is_none() {",
+          "replace": "if place_of(read, output.id).is_none() {",
+          "defect": "Refuses outputs for a steady column that nothing reads."
+        },
+        "a_passed_column_needs_no_input": {
+          "function": "rtdb_plan::output_sources::source_of",
+          "file": "rust/crates/plan/src/output_sources.rs",
+          "find": "if passes && place_of(inputs, read).is_some() {",
+          "replace": "if passes {",
+          "defect": "Names a passed column that the input does not hold as its own source."
+        },
+        "a_join_without_key_counts_takes_the_smaller_side": {
+          "function": "rtdb_plan::row_estimate::joined_rows",
+          "file": "rust/crates/plan/src/row_estimate.rs",
+          "find": "None => Some(if left < right { right } else { left }),",
+          "replace": "None => Some(if left < right { left } else { right }),",
+          "defect": "Estimates an equijoin by its smaller side."
+        },
+        "a_share_forgets_its_first_row": {
+          "function": "rtdb_plan::row_estimate::share",
+          "file": "rust/crates/plan/src/row_estimate.rs",
+          "find": "    (rows - 1) / values + 1\n}",
+          "replace": "    (rows - 1) / values\n}",
+          "defect": "Estimates no row for a group that has one."
+        },
+        "one_known_estimate_is_dropped": {
+          "function": "rtdb_plan::row_estimate::smaller_estimate",
+          "file": "rust/crates/plan/src/row_estimate.rs",
+          "find": "(Some(rows), None) | (None, Some(rows)) => Some(rows),",
+          "replace": "(Some(_), None) | (None, Some(_)) => None,",
+          "defect": "Forgets the only estimate that is known."
+        },
+        "a_selection_over_counted_rows_needs_a_set": {
+          "function": "rtdb_plan::row_need::beneath_selection",
+          "file": "rust/crates/plan/src/row_need.rs",
+          "find": "        Needed::Rows => Needed::Rows,\n    }\n}",
+          "replace": "        Needed::Rows => Needed::RowSet,\n    }\n}",
+          "defect": "Lets the input of a selection drop repeated rows that its reader counts."
+        },
+        "one_offset_keeps_two_bounds_apart": {
+          "function": "rtdb_plan::row_need::bounds_fuse",
+          "file": "rust/crates/plan/src/row_need.rs",
+          "find": "    !counted && !(outer && inner)\n}",
+          "replace": "    !counted && !(outer || inner)\n}",
+          "defect": "Refuses to fuse two bounds of which only one skips rows."
+        },
+        "a_limit_that_skips_rows_is_dropped": {
+          "function": "rtdb_plan::row_need::drops_limit",
+          "file": "rust/crates/plan/src/row_need.rs",
+          "find": "Needed::Existence => !skips && takes,",
+          "replace": "Needed::Existence => !skips || takes,",
+          "defect": "Drops a limit whose skipped rows decide whether one is left."
+        },
+        "a_row_set_keeps_its_order": {
+          "function": "rtdb_plan::row_need::drops_order",
+          "file": "rust/crates/plan/src/row_need.rs",
+          "find": "        Needed::Existence | Needed::RowSet => true,\n        Needed::Rows => false,",
+          "replace": "        Needed::Existence => true,\n        Needed::RowSet | Needed::Rows => false,",
+          "defect": "Sorts rows whose order nothing reads."
+        },
+        "a_read_value_is_served_by_its_presence": {
+          "function": "rtdb_plan::row_need::presence_serves",
+          "file": "rust/crates/plan/src/row_need.rs",
+          "find": "pub fn presence_serves(counted: bool, valued: bool) -> bool { counted && !valued }",
+          "replace": "pub fn presence_serves(counted: bool, valued: bool) -> bool { counted || !valued }",
+          "defect": "Serves a column by its presence where its value is read."
+        },
+        "a_bound_passes_a_computing_projection": {
+          "function": "rtdb_plan::rule_shapes::bound_below_projection",
+          "file": "rust/crates/plan/src/rule_shapes.rs",
+          "find": "    if !query.is_copying { return None; }\n    Some(Built::OverSlice",
+          "replace": "    Some(Built::OverSlice",
+          "defect": "Moves a bound below a projection that computes."
+        },
+        "a_bound_swaps_its_offset_and_fetch": {
+          "function": "rtdb_plan::rule_shapes::bound_with_no_sort",
+          "file": "rust/crates/plan/src/rule_shapes.rs",
+          "find": "    Built::Page { order: OutputOrder::None, offset: query.offset, fetch: query.fetch, input: query.input }\n}",
+          "replace": "    Built::Page { order: OutputOrder::None, offset: query.fetch, fetch: query.offset, input: query.input }\n}",
+          "defect": "Skips as many rows as the bound takes."
+        },
+        "a_restated_condition_is_not_written": {
+          "function": "rtdb_plan::rule_shapes::condition_by_conjuncts",
+          "file": "rust/crates/plan/src/rule_shapes.rs",
+          "find": "Some(Built::Under { node: query.node, on: condition })",
+          "replace": "Some(Built::Keep(query.node))",
+          "defect": "Keeps the join as it was and drops its restated condition."
+        },
+        "a_fused_bound_swaps_its_offset_and_fetch": {
+          "function": "rtdb_plan::rule_shapes::fuse_bounds",
+          "file": "rust/crates/plan/src/rule_shapes.rs",
+          "find": "offset: page.offset, fetch: page.fetch,",
+          "replace": "offset: page.fetch, fetch: page.offset,",
+          "defect": "Skips as many rows as the fused page takes."
+        },
+        "projections_fuse_where_a_draw_is_lost": {
+          "function": "rtdb_plan::rule_shapes::fuse_projections",
+          "file": "rust/crates/plan/src/rule_shapes.rs",
+          "find": "if !query.keeps_draws { return None; }",
+          "replace": "if query.keeps_draws { return None; }",
+          "defect": "Fuses two projections only where a volatile column would be drawn anew."
+        },
+        "a_volatile_condition_is_steady": {
+          "function": "rtdb_plan::rule_shapes::is_steady",
+          "file": "rust/crates/plan/src/rule_shapes.rs",
+          "find": "Some(on) => on.is_steady,",
+          "replace": "Some(on) => !on.is_steady,",
+          "defect": "Reports a volatile condition as steady."
+        },
+        "a_volatile_first_selection_is_merged": {
+          "function": "rtdb_plan::rule_shapes::merge_selections",
+          "file": "rust/crates/plan/src/rule_shapes.rs",
+          "find": "    if !query.test.is_steady || !query.first.is_steady { return None; }\n",
+          "replace": "    if !query.test.is_steady { return None; }\n",
+          "defect": "Merges a selection with a volatile one beneath it."
+        },
+        "a_conjunct_enters_a_kept_right_side": {
+          "function": "rtdb_plan::rule_shapes::place_of_conjunct",
+          "file": "rust/crates/plan/src/rule_shapes.rs",
+          "find": "} else if join_push::condition_moves(kind, false) && test.binds_right {",
+          "replace": "} else if test.binds_right {",
+          "defect": "Moves a conjunct into the right side of a join that keeps it."
+        },
+        "a_weaker_test_that_fails_moves_down": {
+          "function": "rtdb_plan::rule_shapes::restrict_below_projection",
+          "file": "rust/crates/plan/src/rule_shapes.rs",
+          "find": "    if !weaker.total { return None; }\n",
+          "replace": "",
+          "defect": "Asks a weaker test that can fail of rows that were never shown."
+        },
+        "a_volatile_test_passes_a_projection": {
+          "function": "rtdb_plan::rule_shapes::select_below_projection",
+          "file": "rust/crates/plan/src/rule_shapes.rs",
+          "find": "    if !query.is_steady || !query.is_copying { return None; }\n    let Some(below)",
+          "replace": "    if !query.is_copying { return None; }\n    let Some(below)",
+          "defect": "Moves a volatile test below a projection."
+        },
+        "a_true_constant_selects_nothing": {
+          "function": "rtdb_plan::rule_shapes::select_constant",
+          "file": "rust/crates/plan/src/rule_shapes.rs",
+          "find": "Some(true) => Some(Built::Keep(query.input)),",
+          "replace": "Some(true) => Some(Built::Empty { of: query.input }),",
+          "defect": "Empties the input of a selection that passes every row."
+        },
+        "a_condition_reads_columns_outside_its_join": {
+          "function": "rtdb_plan::rule_shapes::select_into_condition",
+          "file": "rust/crates/plan/src/rule_shapes.rs",
+          "find": " || !query.test.binds_input { return None; }",
+          "replace": " { return None; }",
+          "defect": "Moves a test into a join that does not bind its columns."
+        },
+        "a_member_test_that_fails_is_asked_of_each_row": {
+          "function": "rtdb_plan::rule_shapes::select_membership",
+          "file": "rust/crates/plan/src/rule_shapes.rs",
+          "find": "    if !member.total { return None; }\n",
+          "replace": "",
+          "defect": "Asks a member test that can fail of a row whose list is empty."
+        },
+        "a_sort_with_no_bound_takes_one": {
+          "function": "rtdb_plan::rule_shapes::sort_with_no_bound",
+          "file": "rust/crates/plan/src/rule_shapes.rs",
+          "find": "    Built::Page { order: OutputOrder::Given(query.order), offset: None, fetch: None, input: query.input }\n}",
+          "replace": "    Built::Page { order: OutputOrder::Given(query.order), offset: None, fetch: Some(()), input: query.input }\n}",
+          "defect": "Gives a fetch to a sort that has none."
+        },
+        "a_sort_by_exactly_the_asked_keys_is_refused": {
+          "function": "rtdb_plan::sorted_prefix::sorted_by",
+          "file": "rust/crates/plan/src/sorted_prefix.rs",
+          "find": "if asked.len() > sorted.len() { return false; }",
+          "replace": "if asked.len() >= sorted.len() { return false; }",
+          "defect": "Refuses an input that is sorted by the asked keys and no others."
+        },
+        "a_needle_is_the_candidate_itself": {
+          "function": "rtdb_plan::tests_beneath::needle",
+          "file": "rust/crates/plan/src/tests_beneath.rs",
+          "find": "        Some(left)\n    } else if left == candidate",
+          "replace": "        Some(right)\n    } else if left == candidate",
+          "defect": "Asks the candidate column for its own value."
         }
       }
     },
