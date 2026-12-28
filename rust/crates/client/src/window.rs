@@ -27,7 +27,7 @@ impl FeedWindow {
         step
     }
 
-    pub fn ready(&self) -> bool { self.pending.is_empty() }
+    pub fn ready(&self) -> bool { window_step::all_registered(self.pending.len()) }
 
     pub fn page(&self, own: bool, covers: bool) -> PageStep {
         window_step::page_step(self.pending.len(), own, covers)
@@ -74,11 +74,15 @@ mod tests {
     #[test]
     fn only_a_complete_registration_at_the_original_cursor_covers_a_page() {
         let mut window = FeedWindow::new(8, NonZeroUsize::new(2).unwrap());
+        assert!(!window.ready());
         assert_eq!(window.register(0, 8), Registration::Take);
+        assert!(!window.ready());
         assert_eq!(window.register(0, 8), Registration::Foreign);
         assert_eq!(window.register(1, 9), Registration::Reopen);
+        assert!(!window.ready());
         assert_eq!(window.page(true, true), PageStep::Reopen);
         assert_eq!(window.register(1, 8), Registration::Take);
+        assert!(window.ready());
         assert_eq!(window.page(false, true), PageStep::Uncovered);
         assert_eq!(window.page(true, false), PageStep::Uncovered);
         assert_eq!(window.page(true, true), PageStep::Answer);

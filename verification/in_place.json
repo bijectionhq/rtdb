@@ -20834,6 +20834,7 @@
         "rtdb_client::watch::watch_admission": "rust/crates/client/src/watch.rs",
         "rtdb_client::window::window_w39_step::is_new_outage": "rust/crates/client/src/window/window_w39_step.rs",
         "rtdb_client::window::window_w39_step::takes": "rust/crates/client/src/window/window_w39_step.rs",
+        "rtdb_client::window_step::all_registered": "rust/crates/client/src/window_step.rs",
         "rtdb_client::window_step::page_step": "rust/crates/client/src/window_step.rs",
         "rtdb_client::window_step::registration": "rust/crates/client/src/window_step.rs"
       },
@@ -21175,11 +21176,18 @@
           "find": "fn watch_admission(known_change: bool, from: u64, after: u64) -> WatchAdmission {\n    if known_change {\n        WatchAdmission::Answer\n    } else if from <= after",
           "replace": "fn watch_admission(known_change: bool, from: u64, after: u64) -> WatchAdmission {\n    if known_change {\n        WatchAdmission::Answer\n    } else if after <= from"
         },
+        "client_window_last_registration": {
+          "function": "rtdb_client::window_step::all_registered",
+          "file": "rust/crates/client/src/window_step.rs",
+          "find": "fn all_registered(awaited: usize) -> bool {\n    awaited == 0",
+          "replace": "fn all_registered(awaited: usize) -> bool {\n    awaited <= 1",
+          "defect": "Allow a feed to serve pages while one registration is still pending."
+        },
         "client_window_step_page_step_broken": {
           "function": "rtdb_client::window_step::page_step",
           "file": "rust/crates/client/src/window_step.rs",
-          "find": "fn page_step(awaited: usize, own: bool, covers: bool) -> PageStep {\n    if awaited > 0 {\n        PageStep::Reopen",
-          "replace": "fn page_step(awaited: usize, own: bool, covers: bool) -> PageStep {\n    if awaited > 0 {\n        PageStep::Answer"
+          "find": "fn page_step(awaited: usize, own: bool, covers: bool) -> PageStep {\n    if !all_registered(awaited) {\n        PageStep::Reopen",
+          "replace": "fn page_step(awaited: usize, own: bool, covers: bool) -> PageStep {\n    if !all_registered(awaited) {\n        PageStep::Answer"
         },
         "client_window_step_registration_broken": {
           "function": "rtdb_client::window_step::registration",

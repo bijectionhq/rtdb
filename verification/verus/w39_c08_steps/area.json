@@ -17,6 +17,9 @@
     "proof::admin_step::account_fits": "rust/crates/client/src/admin/admin_step.rs",
     "proof::admin_step::key_fits": "rust/crates/client/src/admin/admin_step.rs",
     "proof::admin_step::key_millis": "rust/crates/client/src/admin/admin_step.rs",
+    "proof::window_step::registration": "rust/crates/client/src/window_step.rs",
+    "proof::window_step::all_registered": "rust/crates/client/src/window_step.rs",
+    "proof::window_step::page_step": "rust/crates/client/src/window_step.rs",
     "proof::window_w39_step::takes": "rust/crates/client/src/window/window_w39_step.rs",
     "proof::window_w39_step::is_new_outage": "rust/crates/client/src/window/window_w39_step.rs",
     "proof::head_objects_step::lies_below": "rust/crates/cell-custody/src/head_objects/head_objects_step.rs",
@@ -192,13 +195,30 @@
         }
       ]
     },
+    "client_window_last_registration": {
+      "defect": "Allow a feed to serve pages while one registration is still pending.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/window_step.rs",
+          "find": "fn all_registered(awaited: usize) -> bool {\n    awaited == 0",
+          "replace": "fn all_registered(awaited: usize) -> bool {\n    awaited <= 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/window_step.rs",
+          "function": "all_registered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "foreign_page_answers": {
       "defect": "A covering page answers a window that does not own it.",
       "mutate": [
         {
           "file": "rust/crates/client/src/window_step.rs",
-          "find": "pub(super) fn page_step(awaited: usize, own: bool, covers: bool) -> PageStep {\n    if awaited > 0 {\n        PageStep::Reopen\n    } else if own && covers {",
-          "replace": "pub(super) fn page_step(awaited: usize, own: bool, covers: bool) -> PageStep {\n    if awaited > 0 {\n        PageStep::Reopen\n    } else if covers {"
+          "find": "pub(super) fn page_step(awaited: usize, own: bool, covers: bool) -> PageStep {\n    if !all_registered(awaited) {\n        PageStep::Reopen\n    } else if own && covers {",
+          "replace": "pub(super) fn page_step(awaited: usize, own: bool, covers: bool) -> PageStep {\n    if !all_registered(awaited) {\n        PageStep::Reopen\n    } else if covers {"
         }
       ],
       "expect": [

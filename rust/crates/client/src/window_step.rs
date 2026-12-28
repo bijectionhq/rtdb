@@ -63,13 +63,22 @@ pub(super) fn registration(at_cursor: bool, awaited: bool) -> Registration {
     }
 }
 
+/// A feed is ready exactly when its own covering page can answer the window.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> awaited == 0,
+    out <==> (page_step_spec(awaited, true, true) is Answer),
+))]
+pub(super) fn all_registered(awaited: usize) -> bool {
+    awaited == 0
+}
+
 /// What a page does to a window while `awaited` interests have not registered.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == page_step_spec(awaited, own, covers),
     out is Answer ==> awaited == 0 && own && covers,
 ))]
 pub(super) fn page_step(awaited: usize, own: bool, covers: bool) -> PageStep {
-    if awaited > 0 {
+    if !all_registered(awaited) {
         PageStep::Reopen
     } else if own && covers {
         PageStep::Answer
