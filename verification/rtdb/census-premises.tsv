@@ -27,6 +27,5 @@ rust/crates/query/src/judge/bounds/charges.rs	*	named_keys::bounds_are_ordered	B
 rust/crates/query/src/judge/bounds/rows.rs	*	named_keys::bounds_are_ordered	BoundKey
 rust/crates/query/src/judge/bounds/shifts.rs	*	named_keys::instants_are_ordered	At
 rust/crates/query/src/judge/sweep_page.rs	*	named_keys::the_judge_asks_with_lawful_keys	(&TableName, &[u8])
-rust/crates/typed-model/src/planning/join_runs.rs	*	join_key::keys_are_ordered	JoinKey
 rust/crates/typed-model/src/seen.rs	*	byte_keys::byte_strings_are_ordered	&[u8]
 rust/crates/query/src/submit/distinct.rs	*	named_keys::bounds_are_ordered	BoundKey

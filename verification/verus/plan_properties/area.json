@@ -148,8 +148,8 @@
       "mutate": [
         {
           "file": "rust/crates/typed-model/src/planning/scope_admitted.rs",
-          "find": "        && !access_predicate.expiry_enforced\n}\n\n/// [`is_public",
-          "replace": "}\n\n/// [`is_public"
+          "find": "        && !access_predicate.expiry_enforced\n}",
+          "replace": "}"
         }
       ],
       "expect": [
@@ -343,74 +343,6 @@
         {
           "file": "rust/crates/typed-model/src/algebra/properties.rs",
           "function": "can_use_existence_access",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "asks_inverts_mask_1_u8_at_u8": {
-      "defect": "`asks` compares `mask & (1u8 << (at as u8)) != 0` with `==` in place of `!=`.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/planning/checked.rs",
-          "find": "fn asks(mask: u8, at: usize) -> bool { mask & (1u8 << (at as u8)) != 0 }",
-          "replace": "fn asks(mask: u8, at: usize) -> bool { mask & (1u8 << (at as u8)) == 0 }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/planning/checked.rs",
-          "function": "asks",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "is_public_clear_atemporal_without_is_public_clear_props_disclosure_allow_cost_alternatives": {
-      "defect": "`is_public_clear_atemporal` no longer asks for `is_public_clear(&props.access_predicate, allow_cost_alternatives)`.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/planning/scope_admitted.rs",
-          "find": "is_public_clear(&props.access_predicate, allow_cost_alternatives) && matches!(props.valid_time, ValidTime::Atemporal)",
-          "replace": "matches!(props.valid_time, ValidTime::Atemporal)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/planning/scope_admitted.rs",
-          "function": "is_public_clear_atemporal",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "rejectionreason_is_data_dependent_answers_true_for_disallowedbydisclosure_requiresexactans": {
-      "defect": "`is_data_dependent` answers `true` where it must answer `false` for `Self::DisallowedByScope | Self::RequiresExactAnswer | Self::ContinuationForbidsApproximate |...`.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/planning/scope_admitted.rs",
-          "find": "| Self::NonCommutingJoin => false,",
-          "replace": "| Self::NonCommutingJoin => true,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/planning/scope_admitted.rs",
-          "function": "is_data_dependent",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "statsprovenance_is_stale_for_omits_sketches_dropped": {
-      "defect": "`is_stale_for` omits the check `self.sketches_dropped`.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/planning/scope_admitted.rs",
-          "find": "if self.sketches_dropped {",
-          "replace": "if false && self.sketches_dropped {"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/planning/scope_admitted.rs",
-          "function": "is_stale_for",
           "category": "postcondition not satisfied"
         }
       ]
@@ -615,6 +547,23 @@
         {
           "file": "rust/crates/typed-model/src/algebra/properties.rs",
           "function": "snapshot",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "structural_rejections_depend_on_rows": {
+      "defect": "Treats structural reasons for rejecting a strategy as dependent on row data.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-model/src/planning/scope_admitted.rs",
+          "find": "| Self::UnsupportedShape => false,",
+          "replace": "| Self::UnsupportedShape => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-model/src/planning/scope_admitted.rs",
+          "function": "is_data_dependent",
           "category": "postcondition not satisfied"
         }
       ]

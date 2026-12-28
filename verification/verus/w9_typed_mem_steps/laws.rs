@@ -50,38 +50,16 @@ fn seek_prefix_and_count_invariants_hold(
     }
 }
 
-/// Planning join access forbids per-row membership batches, adaptive windows stay
-/// within `1..=SIDE_LIMIT`, and join multipliers preserve left-join floor (`>= 1_000`)
-/// and semi/anti probability ceiling (`<= 1_000`).
-fn planning_access_window_and_multiplier_invariants_hold(
-    remaining: u64, max_read: u64, observed: Option<u64>, max_rows: usize,
-    fanout: u64, left_domain: Option<u64>, right_ndv: Option<u64>, sel: Option<u16>,
+/// A receipt never appends a duplicate or an alternative outside its domain.
+/// It can explain rejecting the chosen ordered seek only for cost or budget.
+fn receipt_admission_respects_limits_and_domain(
+    count: usize, duplicate: bool, compatible: bool, same: bool, ordered: bool, cost: bool,
 ) {
-    let per_row_non_unique = planning_step::choose_join_access(false, true, false, false, true, false);
-    let per_row_unique_res = planning_step::choose_join_access(false, true, true, false, true, true);
-    let clear_semi = planning_step::choose_join_access(false, false, false, false, true, false);
-    assert(per_row_non_unique is Runs);
-    assert(per_row_unique_res is Runs);
-    assert(clear_semi is Existence);
-    let target = planning_step::adaptive_target_bytes(remaining, max_read);
-    assert(target <= remaining);
-    let rows = planning_step::adaptive_window_rows(target, observed, max_rows);
-    assert(1usize <= rows && rows <= planning_step::SIDE_LIMIT);
-    let sel_bps = planning_step::multiplier_clamp_bps(sel);
-    let prob = planning_step::match_prob_milli(left_domain, right_ndv);
-    assert(sel_bps <= 10_000u64);
-    assert(1u64 <= prob && prob <= 1_000u64);
-    let left_mult = planning_step::inner_or_left_multiplier(true, fanout, prob, sel_bps);
-    assert(left_mult >= 1_000u64);
-    if let Some(semi_mult) = planning_step::semi_or_anti_multiplier(false, true, prob, sel_bps) {
-        assert(semi_mult <= 1_000u64);
-    }
-    let rcv = planning_step::relationship_count_valid(0usize);
-    assert(!rcv);
-    let jodv = planning_step::join_order_determine_verdict(true, false, true, true, true, true, true, false);
-    assert(jodv is Fixed);
-    let pobs = planning_step::probe_overhead_by_shape(0u8, fanout);
-    assert(pobs == 1_000u64);
+    let room = planning_step::receipt_push_admitted(count, duplicate);
+    let allowed = planning_step::may_reject_candidate(compatible, same, ordered, cost);
+    assert(room && allowed ==> count < planning_step::MAX_REJECTED_ALTERNATIVES && !duplicate && compatible);
+    assert(allowed && same ==> ordered && cost);
+    assert(compatible && !same && !duplicate && count == 0 ==> room && allowed);
 }
 
 /// Recorded-answer replay bounds reject backward cuts, ranked capture requires a derived

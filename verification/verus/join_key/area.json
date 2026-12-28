@@ -62,8 +62,8 @@
       "mutate": [
         {
           "file": "rust/crates/typed-model/src/interest/ordered_key.rs",
-          "find": "    match value {\n        Value::Null | Value::Bool(_) | Value::Int64(_) | Value::Float64(_) | Value::Utf8(_) | Value::Binary(_)\n        | Value::Timestamp(_) | Value::Id(_) | Value::Decimal { .. } => true,\n        Value::Vector(_) | Value::Point { .. } | Value::List(_) | Value::Struct(_) | Value::Geometry(_) => false,\n    }\n}\n\n/// The key of a row, from",
-          "replace": "    match value {\n        Value::Null | Value::Bool(_) | Value::Int64(_) | Value::Float64(_) | Value::Utf8(_) | Value::Binary(_)\n        | Value::Timestamp(_) | Value::Id(_) | Value::Decimal { .. } | Value::List(_) => true,\n        Value::Vector(_) | Value::Point { .. } | Value::Struct(_) | Value::Geometry(_) => false,\n    }\n}\n\n/// The key of a row, from"
+          "find": "pub fn has_order(value: &Value) -> bool {\n    match value {\n        Value::Null | Value::Bool(_) | Value::Int64(_) | Value::Float64(_) | Value::Utf8(_) | Value::Binary(_)\n        | Value::Timestamp(_) | Value::Id(_) | Value::Decimal { .. } => true,\n        Value::Vector(_) | Value::Point { .. } | Value::List(_) | Value::Struct(_) | Value::Geometry(_) => false,",
+          "replace": "pub fn has_order(value: &Value) -> bool {\n    match value {\n        Value::Null | Value::Bool(_) | Value::Int64(_) | Value::Float64(_) | Value::Utf8(_) | Value::Binary(_)\n        | Value::Timestamp(_) | Value::Id(_) | Value::Decimal { .. } | Value::List(_) => true,\n        Value::Vector(_) | Value::Point { .. } | Value::Struct(_) | Value::Geometry(_) => false,"
         }
       ],
       "expect": [

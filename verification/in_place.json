@@ -129599,61 +129599,14 @@
         "rtdb_typed_model::owner_counter::admission::counter_key": "rust/crates/typed-model/src/owner_counter/admission.rs",
         "rtdb_typed_model::owner_counter::admission::settlement": "rust/crates/typed-model/src/owner_counter/admission.rs",
         "rtdb_typed_model::owner_counter::admission::wait_allowed": "rust/crates/typed-model/src/owner_counter/admission.rs",
-        "rtdb_typed_model::planning::checked::asks": "rust/crates/typed-model/src/planning/checked.rs",
         "rtdb_typed_model::planning::checked::may_list": "rust/crates/typed-model/src/planning/checked.rs",
-        "rtdb_typed_model::planning::checked::order_fault": "rust/crates/typed-model/src/planning/checked.rs",
-        "rtdb_typed_model::planning::join_runs::JoinRuns::run": "rust/crates/typed-model/src/planning/join_runs.rs",
-        "rtdb_typed_model::planning::join_runs::Right::matched_by": "rust/crates/typed-model/src/planning/join_runs.rs",
-        "rtdb_typed_model::planning::join_runs::Right::of": "rust/crates/typed-model/src/planning/join_runs.rs",
-        "rtdb_typed_model::planning::join_runs::Right::rises": "rust/crates/typed-model/src/planning/join_runs.rs",
-        "rtdb_typed_model::planning::join_runs::Run::get": "rust/crates/typed-model/src/planning/join_runs.rs",
-        "rtdb_typed_model::planning::join_runs::Run::is_empty": "rust/crates/typed-model/src/planning/join_runs.rs",
-        "rtdb_typed_model::planning::join_runs::Run::len": "rust/crates/typed-model/src/planning/join_runs.rs",
-        "rtdb_typed_model::planning::join_runs::compare": "rust/crates/typed-model/src/planning/join_runs.rs",
-        "rtdb_typed_model::planning::join_runs::listed_in_order": "rust/crates/typed-model/src/planning/join_runs.rs",
-        "rtdb_typed_model::planning::join_runs::place": "rust/crates/typed-model/src/planning/join_runs.rs",
-        "rtdb_typed_model::planning::join_runs::rises": "rust/crates/typed-model/src/planning/join_runs.rs",
-        "rtdb_typed_model::planning::join_runs::stands_in_turn": "rust/crates/typed-model/src/planning/join_runs.rs",
-        "rtdb_typed_model::planning::planning_step::ProbeInputs::batched": "rust/crates/typed-model/src/planning/planning_step.rs",
-        "rtdb_typed_model::planning::planning_step::ProbeInputs::fresh": "rust/crates/typed-model/src/planning/planning_step.rs",
-        "rtdb_typed_model::planning::planning_step::ProbeInputs::ran": "rust/crates/typed-model/src/planning/planning_step.rs",
-        "rtdb_typed_model::planning::planning_step::adaptive_right_window": "rust/crates/typed-model/src/planning/planning_step.rs",
-        "rtdb_typed_model::planning::planning_step::adaptive_target_bytes": "rust/crates/typed-model/src/planning/planning_step.rs",
-        "rtdb_typed_model::planning::planning_step::adaptive_window_rows": "rust/crates/typed-model/src/planning/planning_step.rs",
-        "rtdb_typed_model::planning::planning_step::adjusted_fanout": "rust/crates/typed-model/src/planning/planning_step.rs",
-        "rtdb_typed_model::planning::planning_step::choose_join_access": "rust/crates/typed-model/src/planning/planning_step.rs",
-        "rtdb_typed_model::planning::planning_step::dp_candidate_better": "rust/crates/typed-model/src/planning/planning_step.rs",
-        "rtdb_typed_model::planning::planning_step::inner_or_left_multiplier": "rust/crates/typed-model/src/planning/planning_step.rs",
-        "rtdb_typed_model::planning::planning_step::join_order_determine_verdict": "rust/crates/typed-model/src/planning/planning_step.rs",
-        "rtdb_typed_model::planning::planning_step::join_probe_empty": "rust/crates/typed-model/src/planning/planning_step.rs",
-        "rtdb_typed_model::planning::planning_step::match_evidence": "rust/crates/typed-model/src/planning/planning_step.rs",
-        "rtdb_typed_model::planning::planning_step::match_prob_milli": "rust/crates/typed-model/src/planning/planning_step.rs",
-        "rtdb_typed_model::planning::planning_step::materialized_cardinality_valid": "rust/crates/typed-model/src/planning/planning_step.rs",
         "rtdb_typed_model::planning::planning_step::may_reject_candidate": "rust/crates/typed-model/src/planning/planning_step.rs",
-        "rtdb_typed_model::planning::planning_step::mean_fanout_milli_calc": "rust/crates/typed-model/src/planning/planning_step.rs",
-        "rtdb_typed_model::planning::planning_step::multiplier_clamp_bps": "rust/crates/typed-model/src/planning/planning_step.rs",
-        "rtdb_typed_model::planning::planning_step::probe_access": "rust/crates/typed-model/src/planning/planning_step.rs",
-        "rtdb_typed_model::planning::planning_step::probe_overhead_by_shape": "rust/crates/typed-model/src/planning/planning_step.rs",
         "rtdb_typed_model::planning::planning_step::strategy_name_step": "rust/crates/typed-model/src/planning/planning_step.rs",
         "rtdb_typed_model::planning::planning_step::receipt_push_admitted": "rust/crates/typed-model/src/planning/planning_step.rs",
-        "rtdb_typed_model::planning::planning_step::relationship_count_valid": "rust/crates/typed-model/src/planning/planning_step.rs",
-        "rtdb_typed_model::planning::planning_step::retain_budget_fits": "rust/crates/typed-model/src/planning/planning_step.rs",
-        "rtdb_typed_model::planning::planning_step::right_domain": "rust/crates/typed-model/src/planning/planning_step.rs",
-        "rtdb_typed_model::planning::planning_step::scan_ordered_verdict": "rust/crates/typed-model/src/planning/planning_step.rs",
-        "rtdb_typed_model::planning::planning_step::semi_or_anti_multiplier": "rust/crates/typed-model/src/planning/planning_step.rs",
-        "rtdb_typed_model::planning::planning_step::skew_fanout_bound_milli": "rust/crates/typed-model/src/planning/planning_step.rs",
-        "rtdb_typed_model::planning::planning_step::step_stats_usable": "rust/crates/typed-model/src/planning/planning_step.rs",
-        "rtdb_typed_model::planning::planning_step::table_target_shape_valid": "rust/crates/typed-model/src/planning/planning_step.rs",
-        "rtdb_typed_model::planning::planning_step::unkeyed_fanout": "rust/crates/typed-model/src/planning/planning_step.rs",
-        "rtdb_typed_model::planning::planning_step::vector_rank_verdict": "rust/crates/typed-model/src/planning/planning_step.rs",
         "rtdb_typed_model::planning::scope_admitted::RejectionReason::is_data_dependent": "rust/crates/typed-model/src/planning/scope_admitted.rs",
         "rtdb_typed_model::planning::scope_admitted::RejectionReason::is_shown": "rust/crates/typed-model/src/planning/scope_admitted.rs",
         "rtdb_typed_model::planning::scope_admitted::SelectionBasis::shown": "rust/crates/typed-model/src/planning/scope_admitted.rs",
-        "rtdb_typed_model::planning::scope_admitted::StatsProvenance::is_admissible": "rust/crates/typed-model/src/planning/scope_admitted.rs",
-        "rtdb_typed_model::planning::scope_admitted::StatsProvenance::is_stale_for": "rust/crates/typed-model/src/planning/scope_admitted.rs",
-        "rtdb_typed_model::planning::scope_admitted::admissible_statistics_are_not_stale": "rust/crates/typed-model/src/planning/scope_admitted.rs",
         "rtdb_typed_model::planning::scope_admitted::is_public_clear": "rust/crates/typed-model/src/planning/scope_admitted.rs",
-        "rtdb_typed_model::planning::scope_admitted::is_public_clear_atemporal": "rust/crates/typed-model/src/planning/scope_admitted.rs",
         "rtdb_typed_model::primary_order::compare": "rust/crates/typed-model/src/primary_order.rs",
         "rtdb_typed_model::primary_order::primary_cmp": "rust/crates/typed-model/src/primary_order.rs",
         "rtdb_typed_model::purge::purge_step::attests_destruction": "rust/crates/typed-model/src/purge_step.rs",
@@ -129731,42 +129684,6 @@
         "rtdb_typed_model::query::group_limits::merge_sum": "rust/crates/typed-model/src/query/group_limits.rs",
         "rtdb_typed_model::query::group_limits::next_distinct": "rust/crates/typed-model/src/query/group_limits.rs",
         "rtdb_typed_model::query::group_limits::released": "rust/crates/typed-model/src/query/group_limits.rs",
-        "rtdb_typed_model::query::join_chain::run_order::holds": "rust/crates/typed-model/src/query/join_chain/run_order.rs",
-        "rtdb_typed_model::query::join_chain::run_order::next": "rust/crates/typed-model/src/query/join_chain/run_order.rs",
-        "rtdb_typed_model::query::join_chain::run_order::ready": "rust/crates/typed-model/src/query/join_chain/run_order.rs",
-        "rtdb_typed_model::query::join_chain::window_step::after_last_fallible": "rust/crates/typed-model/src/query/join_chain/window_step.rs",
-        "rtdb_typed_model::query::join_chain::window_step::all_earlier": "rust/crates/typed-model/src/query/join_chain/window_step.rs",
-        "rtdb_typed_model::query::join_chain::window_step::barriers_fit": "rust/crates/typed-model/src/query/join_chain/window_step.rs",
-        "rtdb_typed_model::query::join_chain::window_step::check_run": "rust/crates/typed-model/src/query/join_chain/window_step.rs",
-        "rtdb_typed_model::query::join_chain::window_step::count_fits": "rust/crates/typed-model/src/query/join_chain/window_step.rs",
-        "rtdb_typed_model::query::join_chain::window_step::emits_rows": "rust/crates/typed-model/src/query/join_chain/window_step.rs",
-        "rtdb_typed_model::query::join_chain::window_step::held_after": "rust/crates/typed-model/src/query/join_chain/window_step.rs",
-        "rtdb_typed_model::query::join_chain::window_step::holds_relation": "rust/crates/typed-model/src/query/join_chain/window_step.rs",
-        "rtdb_typed_model::query::join_chain::window_step::lacks_required": "rust/crates/typed-model/src/query/join_chain/window_step.rs",
-        "rtdb_typed_model::query::join_chain::window_step::place_below": "rust/crates/typed-model/src/query/join_chain/window_step.rs",
-        "rtdb_typed_model::query::join_chain::window_step::place_of": "rust/crates/typed-model/src/query/join_chain/window_step.rs",
-        "rtdb_typed_model::query::join_chain::window_step::ready_after": "rust/crates/typed-model/src/query/join_chain/window_step.rs",
-        "rtdb_typed_model::query::join_chain::window_step::widens": "rust/crates/typed-model/src/query/join_chain/window_step.rs",
-        "rtdb_typed_model::query::join_chain::window_step::with_relation": "rust/crates/typed-model/src/query/join_chain/window_step.rs",
-        "rtdb_typed_model::query::join_mode::alone_on_page": "rust/crates/typed-model/src/query/join_mode.rs",
-        "rtdb_typed_model::query::join_mode::left_alone": "rust/crates/typed-model/src/query/join_mode.rs",
-        "rtdb_typed_model::query::join_mode::reads_on": "rust/crates/typed-model/src/query/join_mode.rs",
-        "rtdb_typed_model::query::join_mode::shows_right": "rust/crates/typed-model/src/query/join_mode.rs",
-        "rtdb_typed_model::query::join_read::join_read_step::directed": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
-        "rtdb_typed_model::query::join_read::join_read_step::ends_answer": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
-        "rtdb_typed_model::query::join_read::join_read_step::has_to_settle": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
-        "rtdb_typed_model::query::join_read::join_read_step::is_bounded": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
-        "rtdb_typed_model::query::join_read::join_read_step::answer_bounds_step": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
-        "rtdb_typed_model::query::join_read::join_read_step::window_width_step": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
-        "rtdb_typed_model::query::join_read::join_read_step::rank_step": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
-        "rtdb_typed_model::query::join_read::join_read_step::is_of_partner": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
-        "rtdb_typed_model::query::join_read::join_read_step::is_over_account": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
-        "rtdb_typed_model::query::join_read::join_read_step::is_stalled": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
-        "rtdb_typed_model::query::join_read::join_read_step::joined_at": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
-        "rtdb_typed_model::query::join_read::join_read_step::kept_rows": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
-        "rtdb_typed_model::query::join_read::join_read_step::orders_each_once": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
-        "rtdb_typed_model::query::join_read::join_read_step::relation_of": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
-        "rtdb_typed_model::query::join_read::join_read_step::wanted": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
         "rtdb_typed_model::query::names::first_unserved": "rust/crates/typed-model/src/query/names.rs",
         "rtdb_typed_model::query::names::keyed": "rust/crates/typed-model/src/query/names.rs",
         "rtdb_typed_model::query::names::misgrouped": "rust/crates/typed-model/src/query/names.rs",
@@ -129908,34 +129825,6 @@
         "rtdb_typed_model::query::staged::admission::sample_fits": "rust/crates/typed-model/src/query/staged/admission.rs",
         "rtdb_typed_model::query::staged::admission::storage_fits": "rust/crates/typed-model/src/query/staged/admission.rs",
         "rtdb_typed_model::query::staged::admission::valid_address": "rust/crates/typed-model/src/query/staged/admission.rs",
-        "rtdb_typed_model::query::tuple_expr::connective::Connective::and": "rust/crates/typed-model/src/query/tuple_expr/connective.rs",
-        "rtdb_typed_model::query::tuple_expr::connective::Connective::finish": "rust/crates/typed-model/src/query/tuple_expr/connective.rs",
-        "rtdb_typed_model::query::tuple_expr::connective::Connective::or": "rust/crates/typed-model/src/query/tuple_expr/connective.rs",
-        "rtdb_typed_model::query::tuple_expr::connective::Connective::take": "rust/crates/typed-model/src/query/tuple_expr/connective.rs",
-        "rtdb_typed_model::query::tuple_expr::kind::Kind::compares": "rust/crates/typed-model/src/query/tuple_expr/kind.rs",
-        "rtdb_typed_model::query::tuple_expr::kind::Kind::is_truth": "rust/crates/typed-model/src/query/tuple_expr/kind.rs",
-        "rtdb_typed_model::query::tuple_expr::kind::Kind::or": "rust/crates/typed-model/src/query/tuple_expr/kind.rs",
-        "rtdb_typed_model::query::tuple_expr::rescale::rescaled": "rust/crates/typed-model/src/query/tuple_expr/rescale.rs",
-        "rtdb_typed_model::query::tuple_expr::tuple_expr_w43_step::value_kind": "rust/crates/typed-model/src/query/tuple_expr/tuple_expr_w43_step.rs",
-        "rtdb_typed_model::query::tuple_expr::tuple_step::arity": "rust/crates/typed-model/src/query/tuple_expr/tuple_step.rs",
-        "rtdb_typed_model::query::tuple_expr::tuple_step::branch_failure": "rust/crates/typed-model/src/query/tuple_expr/tuple_step.rs",
-        "rtdb_typed_model::query::tuple_expr::tuple_step::case_width": "rust/crates/typed-model/src/query/tuple_expr/tuple_step.rs",
-        "rtdb_typed_model::query::tuple_expr::tuple_step::cast_target": "rust/crates/typed-model/src/query/tuple_expr/tuple_step.rs",
-        "rtdb_typed_model::query::tuple_expr::tuple_step::child_depth": "rust/crates/typed-model/src/query/tuple_expr/tuple_step.rs",
-        "rtdb_typed_model::query::tuple_expr::tuple_step::comparison_failure": "rust/crates/typed-model/src/query/tuple_expr/tuple_step.rs",
-        "rtdb_typed_model::query::tuple_expr::tuple_step::holds_truth": "rust/crates/typed-model/src/query/tuple_expr/tuple_step.rs",
-        "rtdb_typed_model::query::tuple_expr::tuple_step::instant_valid": "rust/crates/typed-model/src/query/tuple_expr/tuple_step.rs",
-        "rtdb_typed_model::query::tuple_expr::tuple_step::node_count": "rust/crates/typed-model/src/query/tuple_expr/tuple_step.rs",
-        "rtdb_typed_model::query::tuple_expr::tuple_step::operands_present": "rust/crates/typed-model/src/query/tuple_expr/tuple_step.rs",
-        "rtdb_typed_model::query::tuple_expr::tuple_step::truth_failure": "rust/crates/typed-model/src/query/tuple_expr/tuple_step.rs",
-        "rtdb_typed_model::query::tuple_predicate::predicate_step::comparison_fails": "rust/crates/typed-model/src/query/tuple_predicate/predicate_step.rs",
-        "rtdb_typed_model::query::tuple_predicate::predicate_step::counted": "rust/crates/typed-model/src/query/tuple_predicate/predicate_step.rs",
-        "rtdb_typed_model::query::tuple_predicate::predicate_step::is_trivial": "rust/crates/typed-model/src/query/tuple_predicate/predicate_step.rs",
-        "rtdb_typed_model::query::tuple_predicate::predicate_step::keeps": "rust/crates/typed-model/src/query/tuple_predicate/predicate_step.rs",
-        "rtdb_typed_model::query::tuple_predicate::predicate_step::nested_depth": "rust/crates/typed-model/src/query/tuple_predicate/predicate_step.rs",
-        "rtdb_typed_model::query::tuple_predicate::predicate_step::refuses_constant": "rust/crates/typed-model/src/query/tuple_predicate/predicate_step.rs",
-        "rtdb_typed_model::query::tuple_predicate::predicate_step::within_depth": "rust/crates/typed-model/src/query/tuple_predicate/predicate_step.rs",
-        "rtdb_typed_model::query::tuple_predicate::predicate_step::within_terms": "rust/crates/typed-model/src/query/tuple_predicate/predicate_step.rs",
         "rtdb_typed_model::read::answer_charge::answer_charge_step::count_bytes": "rust/crates/typed-model/src/read/answer_charge_step.rs",
         "rtdb_typed_model::read::answer_charge::answer_charge_step::field_total": "rust/crates/typed-model/src/read/answer_charge_step.rs",
         "rtdb_typed_model::read::answer_charge::answer_charge_step::held_bytes": "rust/crates/typed-model/src/read/answer_charge_step.rs",
@@ -130344,7 +130233,6 @@
         "rust/crates/typed-model/src/model/index_value.rs",
         "rust/crates/typed-model/src/ordered_merge/keyset.rs",
         "rust/crates/typed-model/src/ordered_merge/position.rs",
-        "rust/crates/typed-model/src/query/equijoin/join_key.rs",
         "rust/crates/typed-model/src/query/tuple_expr/alike.rs",
         "rust/crates/typed-model/src/query/tuple_expr/group_key.rs",
         "rust/crates/typed-model/src/query/tuple_expr/number_form.rs",
@@ -130991,30 +130879,6 @@
           "file": "rust/crates/typed-model/src/owner_counter/admission.rs",
           "find": "delay <= limit,\n        Terms::Retire |",
           "replace": "delay < limit,\n        Terms::Retire |"
-        },
-        "planning_adjusted_fanout_boundary": {
-          "function": "rtdb_typed_model::planning::planning_step::adjusted_fanout",
-          "file": "rust/crates/typed-model/src/planning/planning_step.rs",
-          "find": "    if skew > mean { skew } else { mean }",
-          "replace": "    if skew < mean { skew } else { mean }"
-        },
-        "planning_match_evidence_boundary": {
-          "function": "rtdb_typed_model::planning::planning_step::match_evidence",
-          "file": "rust/crates/typed-model/src/planning/planning_step.rs",
-          "find": "    domain || selectivity || unkeyed",
-          "replace": "    domain || selectivity"
-        },
-        "planning_right_domain_boundary": {
-          "function": "rtdb_typed_model::planning::planning_step::right_domain",
-          "file": "rust/crates/typed-model/src/planning/planning_step.rs",
-          "find": "Some(d) if d > 0 => Some(d),",
-          "replace": "Some(d) if d > 0 => Some(rows),"
-        },
-        "planning_unkeyed_fanout_boundary": {
-          "function": "rtdb_typed_model::planning::planning_step::unkeyed_fanout",
-          "file": "rust/crates/typed-model/src/planning/planning_step.rs",
-          "find": "if rows <= u64::MAX / 1_000 { rows * 1_000 } else { u64::MAX }",
-          "replace": "if rows <= u64::MAX / 1_000 { rows * 1_000 } else { 0 }"
         },
         "point_accepts_another_sample": {
           "function": "rtdb_typed_model::query::series_admission::series_admission_step::follows_sample",
@@ -131889,42 +131753,6 @@
           "find": "    is_finite && non_negative\n}",
           "replace": "    is_finite\n}"
         },
-        "w13_c06_arity": {
-          "function": "rtdb_typed_model::query::tuple_expr::tuple_step::arity",
-          "file": "rust/crates/typed-model/src/query/tuple_expr/tuple_step.rs",
-          "find": "pub(crate) fn arity(count: usize, exact: Option<usize>) -> bool {\n    match exact {\n        Some(n) => count == n,\n        None => count > 0,\n    }\n}",
-          "replace": "pub(crate) fn arity(count: usize, exact: Option<usize>) -> bool {\n    match exact {\n        Some(n) => count == n,\n        None => count > 1,\n    }\n}"
-        },
-        "w13_c06_branch_failure": {
-          "function": "rtdb_typed_model::query::tuple_expr::tuple_step::branch_failure",
-          "file": "rust/crates/typed-model/src/query/tuple_expr/tuple_step.rs",
-          "find": "pub(crate) fn branch_failure(left: bool, right: bool) -> bool {\n    left || right\n}",
-          "replace": "pub(crate) fn branch_failure(left: bool, right: bool) -> bool {\n    left && right\n}"
-        },
-        "w13_c06_case_width": {
-          "function": "rtdb_typed_model::query::tuple_expr::tuple_step::case_width",
-          "file": "rust/crates/typed-model/src/query/tuple_expr/tuple_step.rs",
-          "find": "pub(crate) fn case_width(count: usize, bound: usize) -> bool {\n    count > 0 && count <= bound\n}",
-          "replace": "pub(crate) fn case_width(count: usize, bound: usize) -> bool {\n    count > 0 && count < bound\n}"
-        },
-        "w13_c06_cast_target": {
-          "function": "rtdb_typed_model::query::tuple_expr::tuple_step::cast_target",
-          "file": "rust/crates/typed-model/src/query/tuple_expr/tuple_step.rs",
-          "find": "pub(crate) fn cast_target(precision: u8, scale: u8, bound: u8) -> bool {\n    precision > 0 && precision <= bound && scale <= precision\n}",
-          "replace": "pub(crate) fn cast_target(precision: u8, scale: u8, bound: u8) -> bool {\n    precision > 0 && precision <= bound && scale < precision\n}"
-        },
-        "w13_c06_child_depth": {
-          "function": "rtdb_typed_model::query::tuple_expr::tuple_step::child_depth",
-          "file": "rust/crates/typed-model/src/query/tuple_expr/tuple_step.rs",
-          "find": "pub(crate) fn child_depth(depth: usize) -> usize {\n    depth.saturating_add(1)\n}",
-          "replace": "pub(crate) fn child_depth(depth: usize) -> usize {\n    depth\n}"
-        },
-        "w13_c06_comparison_failure": {
-          "function": "rtdb_typed_model::query::tuple_expr::tuple_step::comparison_failure",
-          "file": "rust/crates/typed-model/src/query/tuple_expr/tuple_step.rs",
-          "find": "pub(crate) fn comparison_failure(left: bool, right: bool, comparable: bool) -> bool {\n    left || right || !comparable\n}",
-          "replace": "pub(crate) fn comparison_failure(left: bool, right: bool, comparable: bool) -> bool {\n    left || right || comparable\n}"
-        },
         "w13_c06_covered_term": {
           "function": "rtdb_typed_model::index_projection::projection_step::covered_term",
           "file": "rust/crates/typed-model/src/index_projection/projection_step.rs",
@@ -131956,18 +131784,6 @@
           "find": "pub(crate) fn hash_backfills(non_null: usize) -> bool {\n    non_null != 0\n}",
           "replace": "pub(crate) fn hash_backfills(non_null: usize) -> bool {\n    non_null > 1\n}"
         },
-        "w13_c06_holds_truth": {
-          "function": "rtdb_typed_model::query::tuple_expr::tuple_step::holds_truth",
-          "file": "rust/crates/typed-model/src/query/tuple_expr/tuple_step.rs",
-          "find": "pub(crate) fn holds_truth(value: Option<bool>) -> bool {\n    matches!(value, Some(true))\n}",
-          "replace": "pub(crate) fn holds_truth(value: Option<bool>) -> bool {\n    matches!(value, Some(false))\n}"
-        },
-        "w13_c06_instant_valid": {
-          "function": "rtdb_typed_model::query::tuple_expr::tuple_step::instant_valid",
-          "file": "rust/crates/typed-model/src/query/tuple_expr/tuple_step.rs",
-          "find": "pub(crate) fn instant_valid(instant: i64, min: i64, max: i64) -> bool {\n    min <= instant && instant <= max\n}",
-          "replace": "pub(crate) fn instant_valid(instant: i64, min: i64, max: i64) -> bool {\n    min < instant && instant <= max\n}"
-        },
         "w13_c06_keep_erasure": {
           "function": "rtdb_typed_model::index_projection::projection_step::keep_erasure",
           "file": "rust/crates/typed-model/src/index_projection/projection_step.rs",
@@ -131980,23 +131796,11 @@
           "find": "pub(crate) fn needs_slices(valid_time: bool, expires: bool) -> bool {\n    valid_time || expires\n}",
           "replace": "pub(crate) fn needs_slices(valid_time: bool, expires: bool) -> bool {\n    valid_time && expires\n}"
         },
-        "w13_c06_node_count": {
-          "function": "rtdb_typed_model::query::tuple_expr::tuple_step::node_count",
-          "file": "rust/crates/typed-model/src/query/tuple_expr/tuple_step.rs",
-          "find": "pub(crate) fn node_count(used: usize, added: usize) -> usize {\n    used.saturating_add(added)\n}",
-          "replace": "pub(crate) fn node_count(used: usize, added: usize) -> usize {\n    used\n}"
-        },
         "w13_c06_omit_group": {
           "function": "rtdb_typed_model::index_projection::projection_step::omit_group",
           "file": "rust/crates/typed-model/src/index_projection/projection_step.rs",
           "find": "pub(crate) fn omit_group(sums: usize, bare_place: bool) -> bool {\n    sums == 0 && bare_place\n}",
           "replace": "pub(crate) fn omit_group(sums: usize, bare_place: bool) -> bool {\n    sums == 0 || bare_place\n}"
-        },
-        "w13_c06_operands_present": {
-          "function": "rtdb_typed_model::query::tuple_expr::tuple_step::operands_present",
-          "file": "rust/crates/typed-model/src/query/tuple_expr/tuple_step.rs",
-          "find": "pub(crate) fn operands_present(left_null: bool, right_null: bool) -> bool {\n    !left_null && !right_null\n}",
-          "replace": "pub(crate) fn operands_present(left_null: bool, right_null: bool) -> bool {\n    !left_null || !right_null\n}"
         },
         "w13_c06_retain_measure": {
           "function": "rtdb_typed_model::index_projection::projection_step::retain_measure",
@@ -132015,12 +131819,6 @@
           "file": "rust/crates/typed-model/src/index_projection/projection_step.rs",
           "find": "pub(crate) fn sample_suffix(kind_integer: bool, instant_timestamp: bool) -> bool {\n    kind_integer && instant_timestamp\n}",
           "replace": "pub(crate) fn sample_suffix(kind_integer: bool, instant_timestamp: bool) -> bool {\n    kind_integer || instant_timestamp\n}"
-        },
-        "w13_c06_truth_failure": {
-          "function": "rtdb_typed_model::query::tuple_expr::tuple_step::truth_failure",
-          "file": "rust/crates/typed-model/src/query/tuple_expr/tuple_step.rs",
-          "find": "pub(crate) fn truth_failure(failed: bool, truth: bool) -> bool {\n    failed || !truth\n}",
-          "replace": "pub(crate) fn truth_failure(failed: bool, truth: bool) -> bool {\n    failed && !truth\n}"
         },
         "w13_c10_rows_encoded_from": {
           "function": "rtdb_typed_model::read::arrow_rows::arrow_rows_step::encoded_from",
@@ -132511,90 +132309,6 @@
           "replace": "    changed\n",
           "defect": "Tells a change before the end of the window."
         },
-        "w18_c07_window_after_last_fallible": {
-          "function": "rtdb_typed_model::query::join_chain::window_step::after_last_fallible",
-          "file": "rust/crates/typed-model/src/query/join_chain/window_step.rs",
-          "find": "        left -= 1;\n    }\n    0\n}",
-          "replace": "        left -= 1;\n    }\n    fallible.len()\n}"
-        },
-        "w18_c07_window_all_earlier": {
-          "function": "rtdb_typed_model::query::join_chain::window_step::all_earlier",
-          "file": "rust/crates/typed-model/src/query/join_chain/window_step.rs",
-          "find": "        next += 1;\n    }\n    true\n}",
-          "replace": "        next += 1;\n    }\n    false\n}"
-        },
-        "w18_c07_window_barriers_fit": {
-          "function": "rtdb_typed_model::query::join_chain::window_step::barriers_fit",
-          "file": "rust/crates/typed-model/src/query/join_chain/window_step.rs",
-          "find": "    barriers == 0 || barriers == relationships\n",
-          "replace": "    barriers <= relationships\n"
-        },
-        "w18_c07_window_check_run": {
-          "function": "rtdb_typed_model::query::join_chain::window_step::check_run",
-          "file": "rust/crates/typed-model/src/query/join_chain/window_step.rs",
-          "find": "        next += 1;\n    }\n    RunCheck::Sound\n}",
-          "replace": "        next += 1;\n    }\n    RunCheck::Unknown\n}"
-        },
-        "w18_c07_window_count_fits": {
-          "function": "rtdb_typed_model::query::join_chain::window_step::count_fits",
-          "file": "rust/crates/typed-model/src/query/join_chain/window_step.rs",
-          "find": "    count >= 1 && count <= most\n",
-          "replace": "    count <= most\n"
-        },
-        "w18_c07_window_emits_rows": {
-          "function": "rtdb_typed_model::query::join_chain::window_step::emits_rows",
-          "file": "rust/crates/typed-model/src/query/join_chain/window_step.rs",
-          "find": "    step < before && step < shown.len() && shown[step]\n",
-          "replace": "    step < shown.len() && shown[step]\n"
-        },
-        "w18_c07_window_held_after": {
-          "function": "rtdb_typed_model::query::join_chain::window_step::held_after",
-          "file": "rust/crates/typed-model/src/query/join_chain/window_step.rs",
-          "find": "{ held - dropped } else { 0 }",
-          "replace": "{ held - dropped } else { held }"
-        },
-        "w18_c07_window_holds_relation": {
-          "function": "rtdb_typed_model::query::join_chain::window_step::holds_relation",
-          "file": "rust/crates/typed-model/src/query/join_chain/window_step.rs",
-          "find": "    relation < 8 && (mask >> (relation as u8)) & 1 == 1\n",
-          "replace": "    relation >= 8 || (mask >> (relation as u8)) & 1 == 1\n"
-        },
-        "w18_c07_window_lacks_required": {
-          "function": "rtdb_typed_model::query::join_chain::window_step::lacks_required",
-          "file": "rust/crates/typed-model/src/query/join_chain/window_step.rs",
-          "find": "        None => false,\n",
-          "replace": "        None => true,\n"
-        },
-        "w18_c07_window_place_below": {
-          "function": "rtdb_typed_model::query::join_chain::window_step::place_below",
-          "file": "rust/crates/typed-model/src/query/join_chain/window_step.rs",
-          "find": "        next += 1;\n    }\n    None\n}",
-          "replace": "        next += 1;\n    }\n    Some(before)\n}"
-        },
-        "w18_c07_window_place_of": {
-          "function": "rtdb_typed_model::query::join_chain::window_step::place_of",
-          "file": "rust/crates/typed-model/src/query/join_chain/window_step.rs",
-          "find": "    place_below(run, run.len(), step)\n",
-          "replace": "    place_below(run, 0, step)\n"
-        },
-        "w18_c07_window_ready_after": {
-          "function": "rtdb_typed_model::query::join_chain::window_step::ready_after",
-          "file": "rust/crates/typed-model/src/query/join_chain/window_step.rs",
-          "find": "if ready > place { ready } else { place + 1 }",
-          "replace": "if ready > place { place + 1 } else { place + 1 }"
-        },
-        "w18_c07_window_widens": {
-          "function": "rtdb_typed_model::query::join_chain::window_step::widens",
-          "file": "rust/crates/typed-model/src/query/join_chain/window_step.rs",
-          "find": "    } else if unique {\n        1\n",
-          "replace": "    } else if unique {\n        0\n"
-        },
-        "w18_c07_window_with_relation": {
-          "function": "rtdb_typed_model::query::join_chain::window_step::with_relation",
-          "file": "rust/crates/typed-model/src/query/join_chain/window_step.rs",
-          "find": "    mask | (1u8 << bit)\n}",
-          "replace": "    1u8 << bit\n}"
-        },
         "w19_c11_digest_step_accepted": {
           "function": "rtdb_typed_model::digest_step::accepted",
           "file": "rust/crates/typed-model/src/digest_step.rs",
@@ -133032,54 +132746,6 @@
           "file": "rust/crates/typed-model/src/summary_witness/witness_step.rs",
           "find": "if count <= i128::MAX - delta { Some(count + delta) } else { None }",
           "replace": "if count <= i128::MAX - delta { Some(count) } else { None }"
-        },
-        "w21_c06_predicate_comparison_fails": {
-          "function": "rtdb_typed_model::query::tuple_predicate::predicate_step::comparison_fails",
-          "file": "rust/crates/typed-model/src/query/tuple_predicate/predicate_step.rs",
-          "find": "fn comparison_fails(compares: bool) -> bool {\n    !compares\n",
-          "replace": "fn comparison_fails(compares: bool) -> bool {\n    compares\n"
-        },
-        "w21_c06_predicate_counted": {
-          "function": "rtdb_typed_model::query::tuple_predicate::predicate_step::counted",
-          "file": "rust/crates/typed-model/src/query/tuple_predicate/predicate_step.rs",
-          "find": "usize::MAX } else { terms + 1 }",
-          "replace": "usize::MAX } else { terms }"
-        },
-        "w21_c06_predicate_is_trivial": {
-          "function": "rtdb_typed_model::query::tuple_predicate::predicate_step::is_trivial",
-          "file": "rust/crates/typed-model/src/query/tuple_predicate/predicate_step.rs",
-          "find": "Some(terms) => terms == 0,",
-          "replace": "Some(terms) => terms <= 1,"
-        },
-        "w21_c06_predicate_keeps": {
-          "function": "rtdb_typed_model::query::tuple_predicate::predicate_step::keeps",
-          "file": "rust/crates/typed-model/src/query/tuple_predicate/predicate_step.rs",
-          "find": "        Some(held) => held,\n        None => false,\n",
-          "replace": "        Some(held) => held,\n        None => true,\n"
-        },
-        "w21_c06_predicate_nested_depth": {
-          "function": "rtdb_typed_model::query::tuple_predicate::predicate_step::nested_depth",
-          "file": "rust/crates/typed-model/src/query/tuple_predicate/predicate_step.rs",
-          "find": "if depth < usize::MAX { depth + 1 } else { depth }",
-          "replace": "depth"
-        },
-        "w21_c06_predicate_refuses_constant": {
-          "function": "rtdb_typed_model::query::tuple_predicate::predicate_step::refuses_constant",
-          "file": "rust/crates/typed-model/src/query/tuple_predicate/predicate_step.rs",
-          "find": "fn refuses_constant(comparable: bool) -> bool {\n    !comparable\n",
-          "replace": "fn refuses_constant(comparable: bool) -> bool {\n    comparable\n"
-        },
-        "w21_c06_predicate_within_depth": {
-          "function": "rtdb_typed_model::query::tuple_predicate::predicate_step::within_depth",
-          "file": "rust/crates/typed-model/src/query/tuple_predicate/predicate_step.rs",
-          "find": "    depth <= most\n",
-          "replace": "    depth < most\n"
-        },
-        "w21_c06_predicate_within_terms": {
-          "function": "rtdb_typed_model::query::tuple_predicate::predicate_step::within_terms",
-          "file": "rust/crates/typed-model/src/query/tuple_predicate/predicate_step.rs",
-          "find": "    terms <= most\n",
-          "replace": "    terms < most\n"
         },
         "w21_c07_address_end_agrees": {
           "function": "rtdb_typed_model::owner_counter::address::address_step::end_agrees",
@@ -134321,125 +133987,6 @@
           "find": "Some(end) => end == support.1",
           "replace": "Some(end) => end >= support.1"
         },
-        "w39_c01_join_directed": {
-          "function": "rtdb_typed_model::query::join_read::join_read_step::directed",
-          "file": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
-          "find": "    if !descending { return order; }\n    match order {",
-          "replace": "    match order {",
-          "defect": "Every order descends."
-        },
-        "w39_c01_join_ends_answer": {
-          "function": "rtdb_typed_model::query::join_read::join_read_step::ends_answer",
-          "file": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
-          "find": "    (bytes > most && shown > 0) || shown >= limit\n}\n\n/// The order of two",
-          "replace": "    bytes > most || shown >= limit\n}\n\n/// The order of two",
-          "defect": "A row above the byte bound is never answered."
-        },
-        "w39_c01_join_has_to_settle": {
-          "function": "rtdb_typed_model::query::join_read::join_read_step::has_to_settle",
-          "file": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
-          "find": "    rows >= twice && rows >= least\n",
-          "replace": "    rows >= least\n",
-          "defect": "A long answer sorts its rows again for each one that it takes."
-        },
-        "join_bad_rows_blame_width": {
-          "function": "rtdb_typed_model::query::join_read::join_read_step::answer_bounds_step",
-          "file": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
-          "find": "if !is_bounded(rows, max_rows) { return Err(AnswerBound::Rows); }",
-          "replace": "if !is_bounded(rows, max_rows) { return Err(AnswerBound::Columns); }",
-          "defect": "Reports a width error when the requested page length is invalid."
-        },
-        "join_accepts_oversized_projection": {
-          "function": "rtdb_typed_model::query::join_read::join_read_step::answer_bounds_step",
-          "file": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
-          "find": "if !is_bounded(width, max_columns) { return Err(AnswerBound::Columns); }",
-          "replace": "if width == 0 { return Err(AnswerBound::Columns); }",
-          "defect": "Accepts an answer above the column cap."
-        },
-        "join_omits_rank_column": {
-          "function": "rtdb_typed_model::query::join_read::join_read_step::window_width_step",
-          "file": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
-          "find": "if ranked && columns < usize::MAX { columns + 1 } else { columns }",
-          "replace": "if !ranked && columns < usize::MAX { columns + 1 } else { columns }",
-          "defect": "Adds a column for deduplication and omits the rank column."
-        },
-        "join_rank_uncharged": {
-          "function": "rtdb_typed_model::query::join_read::join_read_step::rank_step",
-          "file": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
-          "find": "if ranked { Some((rank, value_bytes)) } else { None }",
-          "replace": "if ranked { Some((rank, 0u64)) } else { None }",
-          "defect": "Appends a rank without charging its stored value."
-        },
-        "join_rank_on_dedup": {
-          "function": "rtdb_typed_model::query::join_read::join_read_step::rank_step",
-          "file": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
-          "find": "if ranked { Some((rank, value_bytes)) } else { None }",
-          "replace": "Some((rank, value_bytes))",
-          "defect": "Adds a rank to a deduplicated answer."
-        },
-        "w39_c01_join_is_bounded": {
-          "function": "rtdb_typed_model::query::join_read::join_read_step::is_bounded",
-          "file": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
-          "find": "    count >= 1 && count <= most\n",
-          "replace": "    count <= most\n",
-          "defect": "A join answers no rows or no columns."
-        },
-        "w39_c01_join_is_of_partner": {
-          "function": "rtdb_typed_model::query::join_read::join_read_step::is_of_partner",
-          "file": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
-          "find": "        None => false,\n",
-          "replace": "        None => true,\n",
-          "defect": "A join without steps reads its columns of a partner."
-        },
-        "w39_c01_join_is_over_account": {
-          "function": "rtdb_typed_model::query::join_read::join_read_step::is_over_account",
-          "file": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
-          "find": "    exhausted && !by_host\n",
-          "replace": "    exhausted\n",
-          "defect": "A host without memory at the time refuses the join for good."
-        },
-        "w39_c01_join_is_stalled": {
-          "function": "rtdb_typed_model::query::join_read::join_read_step::is_stalled",
-          "file": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
-          "find": "    resumes && same\n",
-          "replace": "    same\n",
-          "defect": "The last page of a relation counts as one that did not advance."
-        },
-        "w39_c01_join_joined_at": {
-          "function": "rtdb_typed_model::query::join_read::join_read_step::joined_at",
-          "file": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
-          "find": "if relation == 0 { None } else { Some(relation - 1) }\n",
-          "replace": "if relation == 0 { None } else { Some(relation) }\n",
-          "defect": "A column is read of the relation behind its own."
-        },
-        "w39_c01_join_kept_rows": {
-          "function": "rtdb_typed_model::query::join_read::join_read_step::kept_rows",
-          "file": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
-          "find": "if wanted < rows { wanted } else { rows }\n",
-          "replace": "wanted\n",
-          "defect": "Rows are drained from behind the end."
-        },
-        "w39_c01_join_orders_each_once": {
-          "function": "rtdb_typed_model::query::join_read::join_read_step::orders_each_once",
-          "file": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
-          "find": "    distinct == keys && match last {",
-          "replace": "    match last {",
-          "defect": "A join orders twice by one column."
-        },
-        "w39_c01_join_relation_of": {
-          "function": "rtdb_typed_model::query::join_read::join_read_step::relation_of",
-          "file": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
-          "find": "if at < usize::MAX { at + 1 } else { at }\n",
-          "replace": "at\n",
-          "defect": "The first join takes the number of the base."
-        },
-        "w39_c01_join_wanted": {
-          "function": "rtdb_typed_model::query::join_read::join_read_step::wanted",
-          "file": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
-          "find": "{ usize::MAX } else { skip + limit + 1 }",
-          "replace": "{ usize::MAX } else { skip + limit }",
-          "defect": "No row is held that says whether more follow."
-        },
         "w39_c02_view_counted": {
           "function": "rtdb_typed_model::view::view_step::counted",
           "file": "rust/crates/typed-model/src/view/view_step.rs",
@@ -134724,12 +134271,6 @@
           "file": "rust/crates/typed-model/src/query/query_w43_step.rs",
           "find": "    expires && !descending && keys == 1",
           "replace": "    expires && !descending && keys >= 1"
-        },
-        "w43-a19-value-kind": {
-          "function": "rtdb_typed_model::query::tuple_expr::tuple_expr_w43_step::value_kind",
-          "file": "rust/crates/typed-model/src/query/tuple_expr/tuple_expr_w43_step.rs",
-          "find": "        Value::Int64(_) | Value::Decimal { .. } => Kind::Exact,",
-          "replace": "        Value::Int64(_) => Kind::Exact,\n        Value::Decimal { .. } => Kind::Float,"
         },
         "w44_a15_is_applied": {
           "function": "rtdb_typed_model::submit::submit_step::is_applied",
@@ -135076,95 +134617,11 @@
           "find": "pub fn vector_dims_valid(dims: u16, maximum: u16) -> bool {\n    dims >= 1 && dims <= maximum\n}",
           "replace": "pub fn vector_dims_valid(dims: u16, maximum: u16) -> bool {\n    dims <= maximum\n}"
         },
-        "w9_plan_adaptive_rows_allows_zero": {
-          "function": "rtdb_typed_model::planning::planning_step::adaptive_window_rows",
-          "file": "rust/crates/typed-model/src/planning/planning_step.rs",
-          "find": "    if raw < 1 {\n        1\n    } else if raw > cap_u64 {",
-          "replace": "    if raw < 1 {\n        0\n    } else if raw > cap_u64 {"
-        },
-        "w9_plan_adaptive_target_exceeds_read_half": {
-          "function": "rtdb_typed_model::planning::planning_step::adaptive_target_bytes",
-          "file": "rust/crates/typed-model/src/planning/planning_step.rs",
-          "find": "        if mem_half <= read_half { mem_half } else { read_half }",
-          "replace": "        if mem_half >= read_half { mem_half } else { read_half }"
-        },
-        "w9_plan_clamp_bps_unclamped": {
-          "function": "rtdb_typed_model::planning::planning_step::multiplier_clamp_bps",
-          "file": "rust/crates/typed-model/src/planning/planning_step.rs",
-          "find": "            if bps > 10_000 { 10_000 } else { bps as u64 }",
-          "replace": "            bps as u64"
-        },
-        "w9_plan_dp_drops_tie_break": {
-          "function": "rtdb_typed_model::planning::planning_step::dp_candidate_better",
-          "file": "rust/crates/typed-model/src/planning/planning_step.rs",
-          "find": ") -> bool {\n    !existing_reachable || cand_work < existing_work || (cand_work == existing_work && cand_tie_lt)\n}",
-          "replace": ") -> bool {\n    !existing_reachable || cand_work < existing_work\n}"
-        },
-        "w9_plan_join_access_per_row_batch": {
-          "function": "rtdb_typed_model::planning::planning_step::choose_join_access",
-          "file": "rust/crates/typed-model/src/planning/planning_step.rs",
-          "find": "        if unique_point && !residual {\n            JoinAccessTag::Points\n        } else {\n            JoinAccessTag::Runs\n        }",
-          "replace": "        if unique_point && !residual {\n            JoinAccessTag::Points\n        } else {\n            JoinAccessTag::Batch\n        }"
-        },
-        "w9_plan_join_probe_empty_needs_both": {
-          "function": "rtdb_typed_model::planning::planning_step::join_probe_empty",
-          "file": "rust/crates/typed-model/src/planning/planning_step.rs",
-          "find": "pub fn join_probe_empty(left: usize, right: usize) -> bool {\n    left == 0 || right == 0\n}",
-          "replace": "pub fn join_probe_empty(left: usize, right: usize) -> bool {\n    left == 0 && right == 0\n}"
-        },
-        "w9_plan_left_multiplier_drops_floor": {
-          "function": "rtdb_typed_model::planning::planning_step::inner_or_left_multiplier",
-          "file": "rust/crates/typed-model/src/planning/planning_step.rs",
-          "find": "    if is_left {\n        if raw < 1_000 { 1_000 } else { raw }\n    } else if raw == 0 {",
-          "replace": "    if is_left {\n        raw\n    } else if raw == 0 {"
-        },
-        "w9_plan_mat_card_allows_distinct_over_rows": {
-          "function": "rtdb_typed_model::planning::planning_step::materialized_cardinality_valid",
-          "file": "rust/crates/typed-model/src/planning/planning_step.rs",
-          "find": "            if d > rows {\n                return MaterializedCardVerdict::DistinctExceedsRows;\n            }",
-          "replace": "            if d > rows {\n                return MaterializedCardVerdict::Ok;\n            }"
-        },
-        "w9_plan_match_prob_allows_zero": {
-          "function": "rtdb_typed_model::planning::planning_step::match_prob_milli",
-          "file": "rust/crates/typed-model/src/planning/planning_step.rs",
-          "find": "            if p == 0 {\n                1\n            } else if p > 1_000 {",
-          "replace": "            if p == 0 {\n                0\n            } else if p > 1_000 {"
-        },
         "w9_plan_may_reject_ignores_domain": {
           "function": "rtdb_typed_model::planning::planning_step::may_reject_candidate",
           "file": "rust/crates/typed-model/src/planning/planning_step.rs",
           "find": ") -> bool {\n    domain_compat && (!same_strategy || (chosen_is_ordered_seek && reason_is_cost_or_budget))\n}",
           "replace": ") -> bool {\n    !same_strategy || (chosen_is_ordered_seek && reason_is_cost_or_budget)\n}"
-        },
-        "w9_plan_mean_fanout_returns_zero": {
-          "function": "rtdb_typed_model::planning::planning_step::mean_fanout_milli_calc",
-          "file": "rust/crates/typed-model/src/planning/planning_step.rs",
-          "find": "            Some(if ratio == 0 { 1 } else { ratio })",
-          "replace": "            Some(ratio)"
-        },
-        "w9_plan_order_verdict_ignores_staged": {
-          "function": "rtdb_typed_model::planning::planning_step::join_order_determine_verdict",
-          "file": "rust/crates/typed-model/src/planning/planning_step.rs",
-          "find": "    } else if any_staged {\n        OrderDetermineVerdict::Staged\n    } else {",
-          "replace": "    } else if any_staged {\n        OrderDetermineVerdict::NeedsSnapshot\n    } else {"
-        },
-        "w9_plan_probe_ignores_backoff": {
-          "function": "rtdb_typed_model::planning::planning_step::probe_access",
-          "file": "rust/crates/typed-model/src/planning/planning_step.rs",
-          "find": "    if unsettled < 2 || room < 2 || runs < backoff {\n        ProbeAccess::Run\n    } else {",
-          "replace": "    if unsettled < 2 || room < 2 {\n        ProbeAccess::Run\n    } else {"
-        },
-        "w9_plan_probe_wraps_wait": {
-          "function": "rtdb_typed_model::planning::planning_step::probe_access",
-          "file": "rust/crates/typed-model/src/planning/planning_step.rs",
-          "find": "let backoff = if misses >= usize::BITS { usize::MAX }",
-          "replace": "let backoff = if misses >= usize::BITS { 0 }"
-        },
-        "w9_plan_probe_overhead_drops_base": {
-          "function": "rtdb_typed_model::planning::planning_step::probe_overhead_by_shape",
-          "file": "rust/crates/typed-model/src/planning/planning_step.rs",
-          "find": "            1_000 + capped * 1_000",
-          "replace": "            capped * 1_000"
         },
         "strategy_mislabels_exact": {
           "function": "rtdb_typed_model::planning::planning_step::strategy_name_step",
@@ -135185,54 +134642,6 @@
           "file": "rust/crates/typed-model/src/planning/planning_step.rs",
           "find": "pub fn receipt_push_admitted(current_len: usize, already_contains: bool) -> bool {\n    current_len < MAX_REJECTED_ALTERNATIVES && !already_contains\n}",
           "replace": "pub fn receipt_push_admitted(current_len: usize, already_contains: bool) -> bool {\n    current_len < MAX_REJECTED_ALTERNATIVES\n}"
-        },
-        "w9_plan_rel_count_allows_zero": {
-          "function": "rtdb_typed_model::planning::planning_step::relationship_count_valid",
-          "file": "rust/crates/typed-model/src/planning/planning_step.rs",
-          "find": "pub fn relationship_count_valid(n: usize) -> bool {\n    n >= 1 && n <= MAX_RELATIONSHIPS\n}",
-          "replace": "pub fn relationship_count_valid(n: usize) -> bool {\n    n <= MAX_RELATIONSHIPS\n}"
-        },
-        "w9_plan_retain_budget_off_by_one": {
-          "function": "rtdb_typed_model::planning::planning_step::retain_budget_fits",
-          "file": "rust/crates/typed-model/src/planning/planning_step.rs",
-          "find": "pub fn retain_budget_fits(estimated_bytes: Option<u64>, remaining_bytes: Option<u64>) -> bool {\n    match (estimated_bytes, remaining_bytes) {\n        (Some(bytes), Some(remaining)) => bytes <= remaining,",
-          "replace": "pub fn retain_budget_fits(estimated_bytes: Option<u64>, remaining_bytes: Option<u64>) -> bool {\n    match (estimated_bytes, remaining_bytes) {\n        (Some(bytes), Some(remaining)) => bytes < remaining,"
-        },
-        "w9_plan_scan_ordered_ignores_disclosure": {
-          "function": "rtdb_typed_model::planning::planning_step::scan_ordered_verdict",
-          "file": "rust/crates/typed-model/src/planning/planning_step.rs",
-          "find": "    } else if !clear_fields_only {\n        ScanOrderedVerdict::DisallowedScope\n    } else if has_plan {",
-          "replace": "    } else if !clear_fields_only {\n        ScanOrderedVerdict::UseOrdered\n    } else if has_plan {"
-        },
-        "w9_plan_semi_anti_ignores_missing_evidence": {
-          "function": "rtdb_typed_model::planning::planning_step::semi_or_anti_multiplier",
-          "file": "rust/crates/typed-model/src/planning/planning_step.rs",
-          "find": "    if !has_evidence {\n        return None;\n    }",
-          "replace": "    if !has_evidence {\n        return Some(0);\n    }"
-        },
-        "w9_plan_skew_bound_nonzero_empty": {
-          "function": "rtdb_typed_model::planning::planning_step::skew_fanout_bound_milli",
-          "file": "rust/crates/typed-model/src/planning/planning_step.rs",
-          "find": "pub const fn skew_fanout_bound_milli(committed_rows: u64, max_key_fanout: Option<u64>) -> u64 {\n    if committed_rows == 0 {\n        return 0;\n    }",
-          "replace": "pub const fn skew_fanout_bound_milli(committed_rows: u64, max_key_fanout: Option<u64>) -> u64 {\n    if committed_rows == 0 {\n        return 1;\n    }"
-        },
-        "w9_plan_step_stats_allows_dropped_sketches": {
-          "function": "rtdb_typed_model::planning::planning_step::step_stats_usable",
-          "file": "rust/crates/typed-model/src/planning/planning_step.rs",
-          "find": "    if sketches_dropped {\n        return false;\n    }",
-          "replace": "    if sketches_dropped {\n        return true;\n    }"
-        },
-        "w9_plan_table_target_accepts_materialized": {
-          "function": "rtdb_typed_model::planning::planning_step::table_target_shape_valid",
-          "file": "rust/crates/typed-model/src/planning/planning_step.rs",
-          "find": "    } else if is_materialized_shape {\n        TableTargetVerdict::MaterializedShape\n    } else {",
-          "replace": "    } else if is_materialized_shape {\n        TableTargetVerdict::Ok\n    } else {"
-        },
-        "w9_plan_vector_rank_ignores_exact": {
-          "function": "rtdb_typed_model::planning::planning_step::vector_rank_verdict",
-          "file": "rust/crates/typed-model/src/planning/planning_step.rs",
-          "find": "    if exact_requested {\n        VectorRankVerdict::ExactRequested\n    } else if per_row || !clear_fields_only {",
-          "replace": "    if exact_requested {\n        VectorRankVerdict::Approximate\n    } else if per_row || !clear_fields_only {"
         },
         "w9_prim_access_path_swaps_place": {
           "function": "rtdb_typed_model::read::primary::primary_step::choose_primary_access_path",
@@ -135479,30 +134888,6 @@
           "file": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
           "find": ") -> bool {\n    resumes && valid_admits && !staged_edits\n}",
           "replace": ") -> bool {\n    resumes && valid_admits\n}"
-        },
-        "typed_planning_adaptive_right_window": {
-          "function": "rtdb_typed_model::planning::planning_step::adaptive_right_window",
-          "file": "rust/crates/typed-model/src/planning/planning_step.rs",
-          "find": "    RightWindow { rows, target_bytes }\n",
-          "replace": "    RightWindow { rows, target_bytes: inputs.max_read_bytes }\n"
-        },
-        "typed_planning_probeinputs_batched": {
-          "function": "rtdb_typed_model::planning::planning_step::ProbeInputs::batched",
-          "file": "rust/crates/typed-model/src/planning/planning_step.rs",
-          "find": "if settled_any { 0 } else { self.misses.saturating_add(1) }",
-          "replace": "if settled_any { self.misses } else { self.misses.saturating_add(1) }"
-        },
-        "typed_planning_probeinputs_fresh": {
-          "function": "rtdb_typed_model::planning::planning_step::ProbeInputs::fresh",
-          "file": "rust/crates/typed-model/src/planning/planning_step.rs",
-          "find": "Self { unsettled, room, misses: 0, runs: 0 }",
-          "replace": "Self { unsettled, room, misses: 1, runs: 0 }"
-        },
-        "typed_planning_probeinputs_ran": {
-          "function": "rtdb_typed_model::planning::planning_step::ProbeInputs::ran",
-          "file": "rust/crates/typed-model/src/planning/planning_step.rs",
-          "find": "self.runs = self.runs.saturating_add(1);",
-          "replace": "self.runs = self.runs.saturating_add(2);"
         },
         "w27_c07_whole_admits": {
           "function": "rtdb_typed_model::changes::whole::whole_step::admits",

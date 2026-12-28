@@ -37885,9 +37885,7 @@ rust/crates/typed-model/src/model.rs	activation	shell	Encode the staged index wi
 rust/crates/typed-model/src/model.rs	admits	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed-model/src/model.rs	admits_decimal	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed-model/src/model.rs	admitted_row_units	shell	Pass the distinct unit count from the row set to model_step::row_unit_count_valid.
-rust/crates/typed-model/src/model.rs	bits	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed-model/src/model.rs	bound	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
-rust/crates/typed-model/src/model.rs	canonical	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed-model/src/model.rs	canonical_geometry	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed-model/src/model.rs	charged_bytes	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed-model/src/model.rs	check_added_columns	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
@@ -37897,18 +37895,14 @@ rust/crates/typed-model/src/model.rs	check_kept_column	shell	thin typed-model sh
 rust/crates/typed-model/src/model.rs	check_row_column	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed-model/src/model.rs	check_row_identity	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed-model/src/model.rs	check_row_times	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
-rust/crates/typed-model/src/model.rs	cmp	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed-model/src/model.rs	column	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed-model/src/model.rs	column_fits	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed-model/src/model.rs	column_fits_dyn	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed-model/src/model.rs	conforms	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed-model/src/model.rs	declared_column	shell	Passes the full byte count, ordinary and underscore-stripped identifier checks and storage reservation to model_step::column_name_admitted.
-rust/crates/typed-model/src/model.rs	default	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
-rust/crates/typed-model/src/model.rs	deserialize	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed-model/src/model.rs	digest	shell	hashes the encoded definition behind its domain
 rust/crates/typed-model/src/model.rs	direction	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed-model/src/model.rs	distinct_names	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
-rust/crates/typed-model/src/model.rs	eq	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed-model/src/model.rs	evolution	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed-model/src/model.rs	evolves_to	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed-model/src/model.rs	fields	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
@@ -37917,20 +37911,16 @@ rust/crates/typed-model/src/model.rs	fits_compound	shell	thin typed-model shell 
 rust/crates/typed-model/src/model.rs	fits_scalar	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed-model/src/model.rs	fits_struct	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed-model/src/model.rs	fits_struct_field	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
-rust/crates/typed-model/src/model.rs	fixed_charged_bytes	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed-model/src/model.rs	fresh	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed-model/src/model.rs	fresh_at	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed-model/src/model.rs	from	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed-model/src/model.rs	has_instant_column	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed-model/src/model.rs	has_stored_label_key	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
-rust/crates/typed-model/src/model.rs	hash	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
-rust/crates/typed-model/src/model.rs	heap_bytes	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed-model/src/model.rs	held_bytes	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed-model/src/model.rs	holds	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed-model/src/model.rs	image_bytes	shell	model_w41_step::row_bytes sums the parts; folds the bytes of the units
 rust/crates/typed-model/src/model.rs	index	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed-model/src/model.rs	instant_series	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
-rust/crates/typed-model/src/model.rs	is_null	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed-model/src/model.rs	is_spatial_type	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed-model/src/model.rs	is_summable_type	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed-model/src/model.rs	is_utf8_type	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
@@ -37938,21 +37928,14 @@ rust/crates/typed-model/src/model.rs	is_vector_type	shell	thin typed-model shell
 rust/crates/typed-model/src/model.rs	kept_bounds	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed-model/src/model.rs	kept_column_verdict	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed-model/src/model.rs	live_staged	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
-rust/crates/typed-model/src/model.rs	normalize_f32s	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
-rust/crates/typed-model/src/model.rs	normalize_f64	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
-rust/crates/typed-model/src/model.rs	normalize_floats	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
-rust/crates/typed-model/src/model.rs	of_bits	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
-rust/crates/typed-model/src/model.rs	order_key	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed-model/src/model.rs	ordered	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed-model/src/model.rs	ordered_columns_fit	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
-rust/crates/typed-model/src/model.rs	partial_cmp	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed-model/src/model.rs	plain_components	shell	Collects the inner f32 of each F32 component into a Cow in input order.
 rust/crates/typed-model/src/model.rs	predates	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed-model/src/model.rs	primary_address	shell	Encodes each component into the buffer selected by primary_part_step and checks both sizes after primary_suffix_step.
 rust/crates/typed-model/src/model.rs	readable_type	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed-model/src/model.rs	scope_label	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed-model/src/model.rs	seeded	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
-rust/crates/typed-model/src/model.rs	serialize	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed-model/src/model.rs	shows_rows_as	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed-model/src/model.rs	total_index_columns_fit	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed-model/src/model.rs	try_from	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
@@ -37974,17 +37957,10 @@ rust/crates/typed-model/src/owner_counter.rs	valid	shell	Passes key, add or sett
 rust/crates/typed-model/src/owner_counter.rs	waits_within_bound	shell	Projects outcome terms and the current delay ceiling into wait_allowed.
 rust/crates/typed-model/src/planning.rs	as_str	shell	Uses strategy_name_step for the physical strategy and maps the domain, selection basis and rejection reason to their public names.
 rust/crates/typed-model/src/planning.rs	as_str_cost_stats	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
-rust/crates/typed-model/src/planning.rs	as_str_group	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
 rust/crates/typed-model/src/planning.rs	as_str_index_filter	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
-rust/crates/typed-model/src/planning.rs	as_str_join_access	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
-rust/crates/typed-model/src/planning.rs	as_str_join_probe_order	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
-rust/crates/typed-model/src/planning.rs	as_str_rank	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
-rust/crates/typed-model/src/planning.rs	as_str_scan	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
 rust/crates/typed-model/src/planning.rs	as_str_scope_temporal	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
 rust/crates/typed-model/src/planning.rs	as_str_state_bound	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
-rust/crates/typed-model/src/planning.rs	as_str_window	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
 rust/crates/typed-model/src/planning.rs	domain	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
-rust/crates/typed-model/src/planning.rs	from	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
 rust/crates/typed-model/src/planning.rs	is_rejected_compatible_with	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
 rust/crates/typed-model/src/planning.rs	is_well_formed	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
 rust/crates/typed-model/src/planning.rs	may_reject	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
@@ -38109,11 +38085,6 @@ rust/crates/typed-model/src/query/carry.rs	carry	shell	Rebuilds each answer vari
 rust/crates/typed-model/src/query/carry.rs	carry_derived	shell	maps the derived witnesses; every other field stays
 rust/crates/typed-model/src/query/carry.rs	carry_footprints	shell	Maps the caller's witness conversion over component footprints in order.
 rust/crates/typed-model/src/query/carry.rs	carry_pages	shell	Maps the caller's witness conversion over joined pages in order.
-rust/crates/typed-model/src/query/equijoin.rs	cmp_prefix	shell	thin equijoin wrapper delegating window/page/run bounds, right-column gating, on-match emission, key-run accounting, and measure guards to equijoin_step
-rust/crates/typed-model/src/query/equijoin.rs	held_bytes	shell	sums the key storage and the resident bytes of each value with saturating byte accounting
-rust/crates/typed-model/src/query/equijoin.rs	key_of	shell	thin equijoin wrapper delegating window/page/run bounds, right-column gating, on-match emission, key-run accounting, and measure guards to equijoin_step
-rust/crates/typed-model/src/query/equijoin.rs	new	shell	asks key_of for exact equality and translates the missing-key case into INVALID_PREDICATE
-rust/crates/typed-model/src/query/equijoin.rs	row_key	shell	thin equijoin wrapper delegating window/page/run bounds, right-column gating, on-match emission, key-run accounting, and measure guards to equijoin_step
 rust/crates/typed-model/src/query/fuse.rs	check_components	shell	asks the proved weight rule after the checks of each component
 rust/crates/typed-model/src/query/fuse.rs	check_fuse	shell	passes component bounds, selection equality and continuation membership to fusion rules
 rust/crates/typed-model/src/query/fuse.rs	checked_fused_report_bytes	shell	passes both report slice sizes to checked accounting
@@ -38132,23 +38103,6 @@ rust/crates/typed-model/src/query/fuse.rs	shares_fuse_selection	shell	passes com
 rust/crates/typed-model/src/query/fuse.rs	valid_weights	shell	Folds include_weight over binary64 words, accepting only the positive terminal state of FusionAdmission.accepts.
 rust/crates/typed-model/src/query/fuse.rs	within_fuse_ceilings	shell	asks each ceiling of the table
 rust/crates/typed-model/src/query/group_page.rs	checked_group_bytes	shell	Folds key and measure storage over the group slot through workspace::checked_add_bytes, propagating conversion and addition errors.
-rust/crates/typed-model/src/query/join_chain.rs	invalid	shell	words the refusal
-rust/crates/typed-model/src/query/join_chain.rs	order_dag	shell	passes the relationships on without barriers
-rust/crates/typed-model/src/query/join_chain.rs	order_dag_with_barriers	shell	count_fits, barriers_fit and require_earlier decide; run_all orders
-rust/crates/typed-model/src/query/join_chain.rs	require_earlier	shell	emits_rows and all_earlier decide; the shell words the refusals
-rust/crates/typed-model/src/query/join_chain.rs	run_all	shell	run_order::next decides each step
-rust/crates/typed-model/src/query/join_chain.rs	steps_of	shell	collects what each relationship needs for run_order::next
-rust/crates/typed-model/src/query/join_chain.rs	widening	shell	widens decides from the two answers of the mode
-rust/crates/typed-model/src/query/join_read.rs	check	shell	Checks output bounds through answer_bounds_step, resolves visible columns with emits_rows and checks window and order positions.
-rust/crates/typed-model/src/query/join_read.rs	check_positions	shell	Collects the distinct positions and passes their count and greatest position to orders_each_once.
-rust/crates/typed-model/src/query/join_read.rs	column	shell	gives the column that a measure reads
-rust/crates/typed-model/src/query/join_read.rs	columns	shell	lists the columns of the output and of its measures
-rust/crates/typed-model/src/query/join_read.rs	invalid	shell	names one refusal
-rust/crates/typed-model/src/query/join_read.rs	named	shell	names the measure under the column's name in the join
-rust/crates/typed-model/src/query/join_read.rs	needs	shell	gathers the names that the keys and the output have for the relation that joined_at places
-rust/crates/typed-model/src/query/join_read.rs	predicates	shell	lists the predicates, the base first
-rust/crates/typed-model/src/query/join_read.rs	shown_relations	shell	Applies count_fits and is_bounded before checking every key against the prefix visible through emits_rows.
-rust/crates/typed-model/src/query/join_read.rs	width	shell	Uses window_width_step for rank and counts the projected fields or group keys and measures otherwise.
 rust/crates/typed-model/src/query/page_admission.rs	admits	shell	gathers the table, versions and cursors of a page and leaves each test to page_admission_step, answer_admission and the page order
 rust/crates/typed-model/src/query/page_admission.rs	admits_header	shell	joins the header bounds, the width and the weights of a fusion
 rust/crates/typed-model/src/query/page_admission.rs	admits_rank	shell	notes the rank as used and asks page_admission_step::rank_admitted
@@ -38305,68 +38259,10 @@ rust/crates/typed-model/src/query/staged.rs	edits	shell	Looks up the supplied ro
 rust/crates/typed-model/src/query/staged.rs	keys	shell	Projects split_key over map keys validated by construction or split_rows.
 rust/crates/typed-model/src/query/staged.rs	new	shell	Checks edits_fit, folds charge_bytes over both lists and passes each prior map entry to accepts_edit after checked_row_key.
 rust/crates/typed-model/src/query/staged.rs	split_rows	shell	Deserializes the map and returns a serde error on the first key refused by place::split_key.
-rust/crates/typed-model/src/query/tuple_expr.rs	add_micros	shell	scalar operation dispatch over checked arithmetic, truth and tuple_step rules
-rust/crates/typed-model/src/query/tuple_expr.rs	apply_outcome	shell	expression traversal and domain checks over tuple_step and Kind
-rust/crates/typed-model/src/query/tuple_expr.rs	can_fail	shell	expression traversal and domain checks over tuple_step and Kind
-rust/crates/typed-model/src/query/tuple_expr.rs	can_fail_as_truth	shell	expression traversal and domain checks over tuple_step and Kind
-rust/crates/typed-model/src/query/tuple_expr.rs	cast_decimal	shell	scalar operation dispatch over checked arithmetic, truth and tuple_step rules
-rust/crates/typed-model/src/query/tuple_expr.rs	charge_nodes	shell	expression traversal and domain checks over tuple_step and Kind
-rust/crates/typed-model/src/query/tuple_expr.rs	check	shell	expression traversal and domain checks over tuple_step and Kind
-rust/crates/typed-model/src/query/tuple_expr.rs	check_arity	shell	expression traversal and domain checks over tuple_step and Kind
-rust/crates/typed-model/src/query/tuple_expr.rs	check_branches	shell	expression traversal and domain checks over tuple_step and Kind
-rust/crates/typed-model/src/query/tuple_expr.rs	check_depth	shell	expression traversal and domain checks over tuple_step and Kind
-rust/crates/typed-model/src/query/tuple_expr.rs	check_members	shell	expression traversal and domain checks over tuple_step and Kind
-rust/crates/typed-model/src/query/tuple_expr.rs	check_target	shell	expression traversal and domain checks over tuple_step and Kind
-rust/crates/typed-model/src/query/tuple_expr.rs	check_within	shell	expression traversal and domain checks over tuple_step and Kind
-rust/crates/typed-model/src/query/tuple_expr.rs	collect_columns	shell	expression traversal and domain checks over tuple_step and Kind
-rust/crates/typed-model/src/query/tuple_expr.rs	columns	shell	expression traversal and domain checks over tuple_step and Kind
-rust/crates/typed-model/src/query/tuple_expr.rs	compare_truth	shell	typed scalar conversion and ordering adapter
-rust/crates/typed-model/src/query/tuple_expr.rs	comparison	shell	scalar operation dispatch over checked arithmetic, truth and tuple_step rules
-rust/crates/typed-model/src/query/tuple_expr.rs	decimal_arithmetic	shell	scalar operation dispatch over checked arithmetic, truth and tuple_step rules
-rust/crates/typed-model/src/query/tuple_expr.rs	enter_expression	shell	expression traversal and domain checks over tuple_step and Kind
-rust/crates/typed-model/src/query/tuple_expr.rs	eval	shell	scalar operation dispatch over checked arithmetic, truth and tuple_step rules
-rust/crates/typed-model/src/query/tuple_expr.rs	eval_apply	shell	scalar operation dispatch over checked arithmetic, truth and tuple_step rules
-rust/crates/typed-model/src/query/tuple_expr.rs	eval_arithmetic	shell	scalar operation dispatch over checked arithmetic, truth and tuple_step rules
-rust/crates/typed-model/src/query/tuple_expr.rs	eval_coalesce	shell	scalar operation dispatch over checked arithmetic, truth and tuple_step rules
-rust/crates/typed-model/src/query/tuple_expr.rs	eval_comparison	shell	scalar operation dispatch over checked arithmetic, truth and tuple_step rules
-rust/crates/typed-model/src/query/tuple_expr.rs	eval_connective	shell	scalar operation dispatch over checked arithmetic, truth and tuple_step rules
-rust/crates/typed-model/src/query/tuple_expr.rs	eval_is_null	shell	checks unary arity and returns the evaluated operand’s null flag
-rust/crates/typed-model/src/query/tuple_expr.rs	eval_membership	shell	scalar operation dispatch over checked arithmetic, truth and tuple_step rules
-rust/crates/typed-model/src/query/tuple_expr.rs	eval_not	shell	scalar operation dispatch over checked arithmetic, truth and tuple_step rules
-rust/crates/typed-model/src/query/tuple_expr.rs	eval_numeric	shell	scalar operation dispatch over checked arithmetic, truth and tuple_step rules
-rust/crates/typed-model/src/query/tuple_expr.rs	eval_numeric_pair	shell	dispatches evaluated operands to checked arithmetic or timestamp addition
-rust/crates/typed-model/src/query/tuple_expr.rs	eval_text	shell	adapts a unary text call to lowercase or character counting and maps operand errors
-rust/crates/typed-model/src/query/tuple_expr.rs	exact_of	shell	typed scalar conversion and ordering adapter
-rust/crates/typed-model/src/query/tuple_expr.rs	float_arithmetic	shell	scalar operation dispatch over checked arithmetic, truth and tuple_step rules
-rust/crates/typed-model/src/query/tuple_expr.rs	from_truth	shell	typed scalar conversion and ordering adapter
-rust/crates/typed-model/src/query/tuple_expr.rs	holds	shell	scalar operation dispatch over checked arithmetic, truth and tuple_step rules
 rust/crates/typed-model/src/query/tuple_expr.rs	in_key_order	shell	typed scalar conversion and ordering adapter
-rust/crates/typed-model/src/query/tuple_expr.rs	integer_arithmetic	shell	scalar operation dispatch over checked arithmetic, truth and tuple_step rules
-rust/crates/typed-model/src/query/tuple_expr.rs	into_anomaly	shell	scalar operation dispatch over checked arithmetic, truth and tuple_step rules
-rust/crates/typed-model/src/query/tuple_expr.rs	keeps	shell	scalar operation dispatch over checked arithmetic, truth and tuple_step rules
-rust/crates/typed-model/src/query/tuple_expr.rs	map	shell	expression traversal and domain checks over tuple_step and Kind
-rust/crates/typed-model/src/query/tuple_expr.rs	membership_outcome	shell	expression traversal and domain checks over tuple_step and Kind
-rust/crates/typed-model/src/query/tuple_expr.rs	named	shell	scalar operation dispatch over checked arithmetic, truth and tuple_step rules
-rust/crates/typed-model/src/query/tuple_expr.rs	of_type	shell	typed scalar conversion and ordering adapter
-rust/crates/typed-model/src/query/tuple_expr.rs	one_of	shell	expression traversal and domain checks over tuple_step and Kind
-rust/crates/typed-model/src/query/tuple_expr.rs	outcome	shell	expression traversal and domain checks over tuple_step and Kind
-rust/crates/typed-model/src/query/tuple_expr.rs	truth	shell	typed scalar conversion and ordering adapter
-rust/crates/typed-model/src/query/tuple_expr.rs	try_compare_values	shell	typed scalar conversion and ordering adapter
 rust/crates/typed-model/src/query/tuple_expr/group_key.rs	deserialize	shell	reads the values and gives them to group_key; words the refusal
 rust/crates/typed-model/src/query/tuple_expr/group_key.rs	serialize	shell	writes the held values, from which the bytes follow
 rust/crates/typed-model/src/query/tuple_expr/written_order.rs	into_anomaly	shell	puts the refusal of in_order under its code
-rust/crates/typed-model/src/query/tuple_predicate.rs	can_fail	shell	walks the terms; predicate_step::comparison_fails and ScalarExpr::can_fail_as_truth decide for a leaf
-rust/crates/typed-model/src/query/tuple_predicate.rs	check	shell	starts check_within at the first term
-rust/crates/typed-model/src/query/tuple_predicate.rs	check_operand	shell	turns predicate_step::refuses_constant into a refusal
-rust/crates/typed-model/src/query/tuple_predicate.rs	check_size	shell	turns predicate_step::within_depth and within_terms into refusals
-rust/crates/typed-model/src/query/tuple_predicate.rs	check_within	shell	walks the terms at the depths of predicate_step::nested_depth, with check_size and check_operand
-rust/crates/typed-model/src/query/tuple_predicate.rs	columns	shell	lists the columns of each term
-rust/crates/typed-model/src/query/tuple_predicate.rs	conjuncts	shell	opens nested conjunctions into one list
-rust/crates/typed-model/src/query/tuple_predicate.rs	connected	shell	feeds the terms to the proved connective until one decides
-rust/crates/typed-model/src/query/tuple_predicate.rs	holds_checked	shell	asks for the truth of the terms; predicate_step::keeps decides
-rust/crates/typed-model/src/query/tuple_predicate.rs	is_trivial	shell	gives the number of conjuncts to predicate_step::is_trivial
-rust/crates/typed-model/src/query/tuple_predicate.rs	map	shell	rebuilds the predicate with each column renamed
-rust/crates/typed-model/src/query/tuple_predicate.rs	truth	shell	walks the terms; compare_truth, the connective and truth::not decide
 rust/crates/typed-model/src/query/vector.rs	requires_exact	shell	compares the recall with one
 rust/crates/typed-model/src/query/vector.rs	resolve	shell	falls back from the request to the declared recall
 rust/crates/typed-model/src/read.rs	attach_memberships	shell	thin variant projection or dispatch shell over typed enum variants
@@ -38910,10 +38806,7 @@ rust/crates/budget/src/workspace.rs	admit	shell	asks the meter to judge the char
 rust/crates/budget/src/workspace.rs	admitted	shell	thin workspace-accounting shell delegating hold adjustment and checked arithmetic to workspace_step
 rust/crates/budget/src/workspace.rs	checked_add_bytes	shell	thin workspace-accounting shell delegating hold adjustment and checked arithmetic to workspace_step
 rust/crates/budget/src/workspace.rs	default	shell	constructs a workspace with the operator byte limit
-rust/crates/typed-model/src/workspace.rs	entry_bytes	shell	thin workspace-accounting shell delegating hold adjustment and checked arithmetic to workspace_step
 rust/crates/budget/src/workspace.rs	exhausted	shell	thin workspace-accounting shell delegating hold adjustment and checked arithmetic to workspace_step
-rust/crates/typed-model/src/workspace.rs	field_bytes	shell	thin workspace-accounting shell delegating hold adjustment and checked arithmetic to workspace_step
-rust/crates/typed-model/src/workspace.rs	fields_bytes	shell	thin workspace-accounting shell delegating hold adjustment and checked arithmetic to workspace_step
 rust/crates/budget/src/workspace.rs	unlimited	shell	Constructs the replay workspace with the maximum byte limit through Workspace::new.
 rust/crates/lang/src/cast/execution.rs	apply_cast_value	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
 rust/crates/lang/src/cast/execution.rs	apply_decimal_default	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step

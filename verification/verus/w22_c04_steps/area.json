@@ -499,7 +499,7 @@
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/model/charge.rs",
+          "file": "rust/crates/value/src/model/charge.rs",
           "function": "plus",
           "category": "postcondition not satisfied"
         }
@@ -550,7 +550,7 @@
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/model/charge.rs",
+          "file": "rust/crates/value/src/model/charge.rs",
           "function": "named",
           "category": "postcondition not satisfied"
         }
@@ -567,7 +567,7 @@
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/model/charge.rs",
+          "file": "rust/crates/value/src/model/charge.rs",
           "function": "vector",
           "category": "postcondition not satisfied"
         }
