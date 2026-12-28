@@ -124,6 +124,21 @@ Five changes moved identities after the pins of 2026-12-23: a new value in the r
 | The files that a catalog forgets (`rtdb.fold.Removed`, `catalog.proto`), and with it every family of the row above whose file imports `catalog.proto`; the top page of a catalog | the record names its table (`table_oid`, 1) before the files (`names`, 2), and the top page keeps for each table the highest version at which a forgotten file was taken, and no longer when the table was retired, nor a floor of the table | The same as above. No earlier build wrote a `Removed`. The identities are not pinned yet |
 | The staging root and its edit (`rtdb.fold.StagingRoot`, `rtdb.fold.StagingRootEdit`, `staging.proto`) | `70ab462aaf`: the release of a publication can say that the lease of a part ended, `LAPSED` (4). No earlier value changed | The database is refused with `BehindSchema` when it opens, because the identity of both families moved |
 
+**The identities pinned on 2026-12-28.** The pins of an ordinary open follow the descriptors again, so the identities that the rows above call not pinned yet are pinned, except those of the instant series, which an ordinary open does not admit.
+33 identities moved since 2026-12-23. The rows above give the reason for the catalog, the root, the head snapshots, the census, the staging root and the grouped expiries, and the table below for the others.
+A database of an earlier build is refused with `BehindSchema` when it opens. Reset it.
+
+| Record | What changed since the pins of 2026-12-23 |
+|---|---|
+| The history of row addresses (`rtdb.fold.RowAddressHistory`) | `signed_from` (2) says from which version the addresses of a line are signed, and `continued` (3) names the lines that a replacement continues (`af997d3ad6`). It imports the row addresses, so it moves with them too |
+| The row addresses (`rtdb.fold.RowAddresses`) | a keyed address has no coordinates of declared columns (5) any more |
+| The birth of a database (`rtdb.history.Birth`) | a created database states no class (3), and a fork names the database and the version of its parent (`Branch`) in place of a position, a time and a filter |
+| The control messages of a history (`rtdb.history.ForkMaterialized`, `rtdb.history.Restored`) | a restore keeps no fork (`Restored.kept`, `RestoreScopeChange.kept_database`), and the pin and the release of a fork left the file |
+| The erased subjects of a history (`rtdb.fold.Punctured`, `rtdb.fold.LineageMask`) | the mask states the number of its rows, of its subjects and of the exact entries of each subject |
+| The text records (`rtdb.fold.TextEpochsSnapshot`, `TextEraseCorrections`, `TextSamplePublished`, `TextWriteUpdates`) | each field whose empty value means something has presence |
+| The transaction batch (`rtdb.fold.TxBatch`) | rows, deletes and adds name a row by its primary key in place of a place and an id; a table names the column that partitions it, or `home`; a read of many keys is one `KeyIn`; a guard carries a query witness; an erase names scope keys; fences, permits and their refusals are gone |
+| The families of an ordinary open | `rtdb.fold.GenerationFloors` and `rtdb.format.WriteAdmission` are not among them any more |
+
 **No refusal here deletes anything.** The head stays as it is, and the build that wrote it still reads it. A cell never runs nodes of both builds across this step.
 
 The other records that took the derived codec kept their bytes and close nothing.
