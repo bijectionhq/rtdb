@@ -460,7 +460,7 @@ fn measurement_boundaries_preserve_endpoint_priority_and_work_charges() {
 
 #[test]
 fn along_follows_arcs_interpolate_on_nearly_antipodal_geographic_arc() {
-    let space = GeometrySpace::wgs84_xy();
+    let space = crate::GeometrySpace::wgs84_xy();
     let piece = ([0.0, 10.0], [179.999_999_999_999_9, -9.999_999_999_999_9]);
     let (a, b) = (crate::arcs::direction(piece.0), crate::arcs::direction(piece.1));
     for t in [0.125, 0.25, 0.5, 0.75, 0.875] {

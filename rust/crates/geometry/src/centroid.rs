@@ -795,11 +795,12 @@ mod tests {
             Ok(p)
         };
 
-        // Two disjoint overlapping cm-scale clusters at (0, 0) and (90, 0) with equal areas.
-        let c1_a = square(0.0, 0.0, 1e-7);
-        let c1_b = square(5e-8, 5e-8, 1e-7);
-        let c2_a = square(90.0, 0.0, 1e-7);
-        let c2_b = square(90.0 + 5e-8, 5e-8, 1e-7);
+        // Two disjoint overlapping cm-scale clusters at (0, 0) and (90, 0) with equal areas: `90 + SIZE` is exact.
+        const SIZE: f64 = 1.0 / 8_388_608.0;
+        let c1_a = square(0.0, 0.0, SIZE);
+        let c1_b = square(SIZE / 2.0, SIZE / 2.0, SIZE);
+        let c2_a = square(90.0, 0.0, SIZE);
+        let c2_b = square(90.0 + SIZE / 2.0, SIZE / 2.0, SIZE);
         let forward = point_of(&admit(json!({
             "type": "GeometryCollection",
             "geometries": [c1_a.clone(), c1_b.clone(), c2_a.clone(), c2_b.clone()]
@@ -846,7 +847,9 @@ mod tests {
                 ]
             }))?;
             let c = point_of(&mp)?;
-            let expected = far / 2.0 + size / 2.0;
+            let far_size = (far + size) - far;
+            let share = far_size * far_size / (size * size + far_size * far_size);
+            let expected = (1.0 - share) * (size / 2.0) + share * (far + far_size / 2.0);
             assert!(
                 (c[0] - expected).abs() < 1e-6 && (c[1] - expected).abs() < 1e-6,
                 "size={size}: expected ({expected}, {expected}), got {c:?}",

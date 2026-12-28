@@ -533,7 +533,7 @@ mod tests {
     #[test]
     fn extent_enforces_ground_space_even_on_empty_inputs() {
         let xyz = GeometrySpace::wgs84_xyz();
-        let err = State::new(xyz.clone()).expect_err("XYZ must be refused");
+        let err = State::new(xyz.clone()).err().expect("XYZ must be refused");
         assert_eq!(err.code, GeometryRefusalCode::UnsupportedCoordinateSpace);
         let empty = Geometry::new(Kind::Point, Coords::Empty, xyz);
         let mut state = State::new(GeometrySpace::wgs84_xy()).expect("wgs84 xy");
@@ -615,7 +615,7 @@ mod tests {
             );
             stream.add(&line, &mut work)?;
         }
-        assert!(stream.spans.len() < 100, "spans did not compact: {}", stream.spans.len());
+        assert!(stream.spans.len() < INITIAL_COMPACT_THRESHOLD, "spans did not compact: {}", stream.spans.len());
         let bounds = stream.bounds(&mut work)?.expect("stream bounds");
         assert!((bounds[0] - (-10.0)).abs() < 1e-9 && (bounds[2] - 10.4).abs() < 1e-9, "{bounds:?}");
         Ok(())
