@@ -445,6 +445,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "difference_invents_a_reserved_bit": {
+      "defect": "Removing rights introduces an unnamed bit.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "find": "Self(self.0 & !other.0)",
+          "replace": "Self((self.0 & !other.0) | 0x8000)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "function": "without",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "intersection_invents_a_reserved_bit": {
+      "defect": "Narrowing adds an unnamed bit absent from both inputs.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "find": "Self(self.0 & other.0)",
+          "replace": "Self((self.0 & other.0) | 0x8000)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "function": "intersection",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

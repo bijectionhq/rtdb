@@ -121,6 +121,7 @@ pub(crate) fn a_grant_admits_what_the_write_needs(held: RightSet, path: WritePat
     let needed = RightSet::of_write(path, used);
     let answer = held.grant(needed);
     let ghost asked = needs(path, used);
+    assert(needed.mask() == 0 <==> !asked.erase && !asked.write && !asked.read);
     assert(held.covers(needed) <==> {
         &&& asked.erase ==> held.holds(Right::Erase)
         &&& asked.write ==> held.holds(Right::Write)

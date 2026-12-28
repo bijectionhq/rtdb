@@ -41,7 +41,8 @@
     "proof::laws::a_grant_grows_by_what_is_named": "verification/verus/write_rights/laws.rs",
     "proof::laws::a_counted_effect_is_asked": "verification/verus/write_rights/laws.rs",
     "proof::typed_rights::typed_use": "rust/crates/adapter-services/src/protocol/native/typed_rights.rs",
-    "proof::typed_rights::required": "rust/crates/adapter-services/src/protocol/native/typed_rights.rs"
+    "proof::typed_rights::required": "rust/crates/adapter-services/src/protocol/native/typed_rights.rs",
+    "proof::set::RightSet::empty": "rust/crates/trust/src/rights/set.rs"
   },
   "controls": {
     "a_nonreader_is_told_as_read_only": {
@@ -448,6 +449,91 @@
         {
           "file": "rust/crates/adapter-services/src/protocol/native/typed_rights.rs",
           "function": "required",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "typed_empty_demand_gains_read": {
+      "defect": "A typed request with no effects and no reads now demands Read.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "find": "        needed\n    }",
+          "replace": "        if needed.is_empty() { Self::only(Right::Read) } else { needed }\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "function": "of_write",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "union_adds_a_reserved_bit": {
+      "defect": "Joining with an empty set adds an unnamed bit that changes coverage.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "find": "        Self(self.0 | other.0)\n",
+          "replace": "        Self(self.0 | other.0 | if other.0 == 0 { 0x8000 } else { 0 })\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "function": "union",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "adding_to_empty_introduces_a_reserved_bit": {
+      "defect": "Adding a right to an empty mask also sets a reserved bit.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "find": "-> Self { self.union(Self::only(right)) }",
+          "replace": "-> Self { Self(self.union(Self::only(right)).0 | if self.0 == 0 { 0x8000 } else { 0 }) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "function": "with",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "empty_demands_an_unnamed_bit": {
+      "defect": "An empty demand blocks holders that lack a reserved bit.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "find": "        Self(0)\n    }",
+          "replace": "        Self(0x8000)\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "function": "empty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "handoff_includes_an_unnamed_bit": {
+      "defect": "The one-bit HandoffWriter mask includes a reserved bit.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "find": "        Self(1u16 << at)\n",
+          "replace": "        Self(if at == 2 { 0x8004 } else { 1u16 << at })\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "function": "only",
           "category": "postcondition not satisfied"
         }
       ]

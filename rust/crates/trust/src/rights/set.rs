@@ -220,6 +220,7 @@ impl RightSet {
     /// Every right that a write needs on its path. Native Transact, a session and typed Submit all ask here.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
+            out.mask() == 0 <==> path is Typed && !used.erases && !used.writes && !used.reads,
             forall|held: Self| #[trigger] held.covers(out) <==> {
                 &&& used.erases ==> held.holds(Right::Erase)
                 &&& used.writes || path is Session ==> held.holds(Right::Write)
@@ -262,12 +263,14 @@ impl RightSet {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             out.mask() == 1u16 << right.place(),
+            out.mask() != 0,
             forall|other: Right| #[trigger] out.holds(other) <==> other == right,
     ))]
     pub const fn only(right: Right) -> Self {
         let at = right.ordinal();
         #[cfg(verus_keep_ghost)]
         proof! {
+            single(at, at);
             assert forall|other: Right| (1u16 << at) & (1u16 << #[trigger] other.place()) == 1u16 << other.place()
                 <==> other == right by { single(at, other.place()); }
         }
@@ -275,16 +278,30 @@ impl RightSet {
     }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        ensures forall|other: Right| #[trigger] out.holds(other) <==> self.holds(other) || other == right,
+        ensures
+            out.mask() == (self.mask() | (1u16 << right.place())),
+            out.mask() != 0,
+            forall|held: Self| #[trigger] held.covers(out) <==> held.covers(self) && held.holds(right),
+            forall|other: Right| #[trigger] out.holds(other) <==> self.holds(other) || other == right,
     ))]
     pub const fn with(self, right: Right) -> Self { self.union(Self::only(right)) }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        ensures forall|right: Right| #[trigger] out.holds(right) <==> self.holds(right) || other.holds(right),
+        ensures
+            out.mask() == (self.mask() | other.mask()),
+            out.mask() == 0 <==> self.mask() == 0 && other.mask() == 0,
+            forall|held: Self| #[trigger] held.covers(out) <==> held.covers(self) && held.covers(other),
+            forall|right: Right| #[trigger] out.holds(right) <==> self.holds(right) || other.holds(right),
     ))]
     pub const fn union(self, other: Self) -> Self {
         #[cfg(verus_keep_ghost)]
         proof! {
+            let (a, b) = (self.0, other.0);
+            assert((a | b) == 0u16 <==> a == 0u16 && b == 0u16) by (bit_vector);
+            assert forall|held: Self| #[trigger] held.covers(Self(a | b)) <==> held.covers(self) && held.covers(other) by {
+                let h = held.0;
+                assert((h & (a | b)) == (a | b) <==> (h & a) == a && (h & b) == b) by (bit_vector);
+            };
             assert forall|right: Right| (self.0 | other.0) & (1u16 << #[trigger] right.place()) == 1u16 << right.place()
                 <==> self.holds(right) || other.holds(right) by { joined(self.0, other.0, right.place()); }
         }
@@ -292,10 +309,18 @@ impl RightSet {
     }
 
     /// The set that holds no right.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.mask() == 0, forall|right: Right| !#[trigger] out.holds(right)))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.mask() == 0,
+        forall|held: Self| #[trigger] held.covers(out),
+        forall|right: Right| !#[trigger] out.holds(right),
+    ))]
     pub const fn empty() -> Self {
         #[cfg(verus_keep_ghost)]
         proof! {
+            assert forall|held: Self| #[trigger] held.covers(Self(0)) by {
+                let h = held.0;
+                assert((h & 0u16) == 0u16) by (bit_vector);
+            };
             assert forall|right: Right| 0u16 & (1u16 << #[trigger] right.place()) != 1u16 << right.place() by {
                 single(right.place(), right.place());
                 let bit = 1u16 << right.place();
@@ -317,7 +342,9 @@ impl RightSet {
 
     /// The rights that both sets hold.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        ensures forall|right: Right| #[trigger] out.holds(right) <==> self.holds(right) && other.holds(right),
+        ensures
+            out.mask() == (self.mask() & other.mask()),
+            forall|right: Right| #[trigger] out.holds(right) <==> self.holds(right) && other.holds(right),
     ))]
     pub const fn intersection(self, other: Self) -> Self {
         #[cfg(verus_keep_ghost)]
@@ -330,7 +357,9 @@ impl RightSet {
 
     /// The rights of this set that `other` does not hold.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        ensures forall|right: Right| #[trigger] out.holds(right) <==> self.holds(right) && !other.holds(right),
+        ensures
+            out.mask() == (self.mask() & !other.mask()),
+            forall|right: Right| #[trigger] out.holds(right) <==> self.holds(right) && !other.holds(right),
     ))]
     pub const fn without(self, other: Self) -> Self {
         #[cfg(verus_keep_ghost)]

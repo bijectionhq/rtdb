@@ -55,6 +55,14 @@ theorem every_effect_is_asked (path : WritePath) (used : WriteUse) :
   obtain ⟨erases, writes, reads⟩ := used
   cases path <;> cases erases <;> cases writes <;> cases reads <;> simp [needs]
 
+/-- Only a typed request without effects or reads has no demand.
+A native validation still reads and a session still writes. -/
+theorem empty_demand_iff (path : WritePath) (used : WriteUse) :
+    needs path used = ⟨false, false, false⟩ ↔
+      path = .typed ∧ used = ⟨false, false, false⟩ := by
+  obtain ⟨erases, writes, reads⟩ := used
+  cases path <;> cases erases <;> cases writes <;> cases reads <;> decide
+
 /-- Erase is asked of an erase alone. -/
 theorem erase_is_asked_of_an_erase_alone (path : WritePath) (used : WriteUse) :
     (needs path used).erase = used.erases := rfl
@@ -153,6 +161,7 @@ theorem a_branch_counts_no_more_than_it_has (writes : Bool) (effects : List Does
     exact eq_of_beq same ▸ named
 
 #print axioms typed_rights
+#print axioms empty_demand_iff
 #print axioms every_effect_is_asked
 #print axioms each_effect_of_either_branch_is_asked
 #print axioms a_branch_counts_no_more_than_it_has

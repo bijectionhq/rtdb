@@ -27,6 +27,12 @@ theorem link_needs (path : WritePath) (used : WriteUse) :
     (dsimp only [needs, RTDB.Transaction.WriteRights.needs, writeNeedsOf, writeUseOf, writePathOf];
      simp [BEq.beq])
 
+theorem empty_demand_iff (path : WritePath) (used : WriteUse) :
+    writeNeedsOf (needs path used) = ⟨false, false, false⟩ ↔
+      writePathOf path = .typed ∧ writeUseOf used = ⟨false, false, false⟩ := by
+  rw [link_needs]
+  exact RTDB.Transaction.WriteRights.empty_demand_iff _ _
+
 theorem link_typed_use_spec (erases onlyErases guarded readsRows : Bool) :
     writeUseOf (typed_use_spec erases onlyErases guarded readsRows) =
       RTDB.Transaction.WriteRights.typedUse erases onlyErases guarded readsRows := by
@@ -62,6 +68,7 @@ theorem link_joined (first second : EffectUse) :
   cases erases <;> cases writes <;> cases others <;> cases more <;> rfl
 
 #print axioms link_needs
+#print axioms empty_demand_iff
 #print axioms link_typed_use_spec
 #print axioms typed_plan_rights
 #print axioms link_grown

@@ -112891,6 +112891,55 @@
           "find": "compare(&policy.digest, digest)",
           "replace": "compare(digest, digest)",
           "defect": "Treats a different recorded digest as current."
+        },
+        "typed_empty_demand_gains_read": {
+          "function": "rtdb_trust::rights::set::RightSet::of_write",
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "find": "        needed\n    }",
+          "replace": "        if needed.is_empty() { Self::only(Right::Read) } else { needed }\n    }",
+          "defect": "A typed request with no effects and no reads now demands Read."
+        },
+        "union_adds_a_reserved_bit": {
+          "function": "rtdb_trust::rights::set::RightSet::union",
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "find": "        Self(self.0 | other.0)\n",
+          "replace": "        Self(self.0 | other.0 | if other.0 == 0 { 0x8000 } else { 0 })\n",
+          "defect": "Joining with an empty set adds an unnamed bit that changes coverage."
+        },
+        "adding_to_empty_introduces_a_reserved_bit": {
+          "function": "rtdb_trust::rights::set::RightSet::with",
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "find": "-> Self { self.union(Self::only(right)) }",
+          "replace": "-> Self { Self(self.union(Self::only(right)).0 | if self.0 == 0 { 0x8000 } else { 0 }) }",
+          "defect": "Adding a right to an empty mask also sets a reserved bit."
+        },
+        "empty_demands_an_unnamed_bit": {
+          "function": "rtdb_trust::rights::set::RightSet::empty",
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "find": "        Self(0)\n    }",
+          "replace": "        Self(0x8000)\n    }",
+          "defect": "An empty demand blocks holders that lack a reserved bit."
+        },
+        "handoff_includes_an_unnamed_bit": {
+          "function": "rtdb_trust::rights::set::RightSet::only",
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "find": "        Self(1u16 << at)\n",
+          "replace": "        Self(if at == 2 { 0x8004 } else { 1u16 << at })\n",
+          "defect": "The one-bit HandoffWriter mask includes a reserved bit."
+        },
+        "difference_invents_a_reserved_bit": {
+          "function": "rtdb_trust::rights::set::RightSet::without",
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "find": "Self(self.0 & !other.0)",
+          "replace": "Self((self.0 & !other.0) | 0x8000)",
+          "defect": "Removing rights introduces an unnamed bit."
+        },
+        "intersection_invents_a_reserved_bit": {
+          "function": "rtdb_trust::rights::set::RightSet::intersection",
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "find": "Self(self.0 & other.0)",
+          "replace": "Self((self.0 & other.0) | 0x8000)",
+          "defect": "Narrowing adds an unnamed bit absent from both inputs."
         }
       },
       "areas_only": [
