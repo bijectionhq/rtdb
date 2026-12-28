@@ -12597,6 +12597,12 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   - [ ] Build and typecheck rtdb-served and its rtdb-log consumer with locked dependencies, then run the targeted served journal tests, including replay across page boundaries, gaps and expiry.
   - [ ] Run the crate graph, lint and code generation checks, refresh the census, and recheck Verus replay, equality and incident laws, their mutation controls and the related Lean, TLA+ and shell checks.
 
+- [ ] refactor(head-look): inspect a durable root through the reader port (Wave 37 Lane 4, unverified)
+  - [ ] Build and typecheck rtdb-head-look, rtdb-deploy and adapter test callers with locked dependencies.
+    Run head-look and the adapter end and birth tests, including malformed and foreign records, retirement, signed birth and mismatched positions.
+  - [ ] Run lint, code generation, graph, census and shell checks, Verus told_end and look_step controls, and the related Lean and TLA+ checks.
+    The register adapter still needs the operator lookup port in rtdb-log for the head locator and projection.
+
 - [ ] refactor(net): own the deterministic stream fault port (Wave 37 Lane 5, unverified)
   - [ ] Reconcile the lockfiles and run targeted builds, type checks, tests and lints for net, grpc and host with test support.
     Exercise fragment limits across pending reads and writes, stalls, resets, byte accounting, gRPC framing and host simulation.

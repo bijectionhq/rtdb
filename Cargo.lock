@@ -5369,8 +5369,6 @@ name = "rtdb-head-look"
 version = "0.1.0"
 dependencies = [
  "bijection-object-store",
- "bytes",
- "logkeeper-contract",
  "logkeeper-proto",
  "rtdb-domain",
  "rtdb-frame-evidence",
