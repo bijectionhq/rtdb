@@ -19828,6 +19828,7 @@
         "rtdb_cell_membership::dispatch::dispatch_step::is_spent": "rust/crates/cell-membership/src/dispatch_step.rs",
         "rtdb_cell_membership::membership::absence_step::covers": "rust/crates/cell-membership/src/membership/absence_step.rs",
         "rtdb_cell_membership::membership::absence_step::exact_negative": "rust/crates/cell-membership/src/membership/absence_step.rs",
+        "rtdb_cell_membership::membership::absence_step::fence_matches": "rust/crates/cell-membership/src/membership/absence_step.rs",
         "rtdb_cell_membership::membership::agent::agent_step::advertisement": "rust/crates/cell-membership/src/membership/agent_step.rs",
         "rtdb_cell_membership::membership::agent::agent_step::drain_update": "rust/crates/cell-membership/src/membership/agent_step.rs",
         "rtdb_cell_membership::membership::agent::agent_step::duration_parts": "rust/crates/cell-membership/src/membership/agent_step.rs",
@@ -19878,6 +19879,7 @@
         "rtdb_cell_membership::membership::renew_step::plan_renew": "rust/crates/cell-membership/src/membership/renew_step.rs",
         "rtdb_cell_membership::membership::renew_step::renew_step": "rust/crates/cell-membership/src/membership/renew_step.rs",
         "rtdb_cell_membership::membership::rounds::Rounds::starting": "rust/crates/cell-membership/src/membership/rounds.rs",
+        "rtdb_cell_membership::membership::rounds::Rounds::step": "rust/crates/cell-membership/src/membership/rounds.rs",
         "rtdb_cell_membership::membership::rounds::Rounds::turn": "rust/crates/cell-membership/src/membership/rounds.rs",
         "rtdb_cell_membership::membership::rounds::rounds_step::started": "rust/crates/cell-membership/src/membership/rounds_step.rs",
         "rtdb_cell_membership::membership::snapshot_step::is_snapshot_fresh": "rust/crates/cell-membership/src/membership/snapshot_step.rs",
@@ -19921,6 +19923,144 @@
         "rtdb_cell_membership::routing::routing_step::within_ttl": "rust/crates/cell-membership/src/routing_step.rs"
       },
       "controls": {
+        "a_later_segment_fences_an_earlier_installation": {
+          "function": "rtdb_cell_membership::membership::absence_step::fence_matches",
+          "file": "rust/crates/cell-membership/src/membership/absence_step.rs",
+          "find": "    installation == fenced\n",
+          "replace": "    installation <= fenced\n"
+        },
+        "a_kept_discovery_is_dropped": {
+          "function": "rtdb_cell_membership::membership::rounds::Rounds::turn",
+          "file": "rust/crates/cell-membership/src/membership/rounds.rs",
+          "find": "Self::starting(Round::Follow, discover, false)",
+          "replace": "Self::starting(Round::Follow, false, false)"
+        },
+        "rounds_starting_confuses_round_discover": {
+          "function": "rtdb_cell_membership::membership::rounds::Rounds::starting",
+          "file": "rust/crates/cell-membership/src/membership/rounds.rs",
+          "find": "Round::Discover => (Self::Running { round: Round::Discover, discover, follow }, Some(Round::Discover)),",
+          "replace": "Round::Discover => (Self::Running { round: Round::Follow, discover, follow }, Some(Round::Follow)),"
+        },
+        "summary_log_ignores_checkpoint_order": {
+          "function": "rtdb_cell_membership::membership::membership_step::summary_log_consistent",
+          "file": "rust/crates/cell-membership/src/membership/membership_step.rs",
+          "find": "    log_through == summary_through && log_floor <= checkpoint && checkpoint <= summary_through\n}",
+          "replace": "    log_through == summary_through && checkpoint <= summary_through\n}"
+        },
+        "coverage_complete_ignores_missing_leases": {
+          "function": "rtdb_cell_membership::membership::membership_step::coverage_complete",
+          "file": "rust/crates/cell-membership/src/membership/membership_step.rs",
+          "find": "    joined_len == lease_len && summary_complete\n}",
+          "replace": "    summary_complete\n}"
+        },
+        "member_record_live_accepts_expired_boundary": {
+          "function": "rtdb_cell_membership::membership::membership_step::member_record_live",
+          "file": "rust/crates/cell-membership/src/membership/membership_step.rs",
+          "find": "    view_fresh && expires_at > now\n}",
+          "replace": "    view_fresh && expires_at >= now\n}"
+        },
+        "follower_live_includes_draining": {
+          "function": "rtdb_cell_membership::membership::membership_step::follower_live",
+          "file": "rust/crates/cell-membership/src/membership/membership_step.rs",
+          "find": "    view_fresh && expires_at > now && !draining\n}",
+          "replace": "    view_fresh && expires_at > now\n}"
+        },
+        "cache_peer_allows_draining": {
+          "function": "rtdb_cell_membership::membership::membership_step::cache_peer_eligible",
+          "file": "rust/crates/cell-membership/src/membership/membership_step.rs",
+          "find": "    !draining && serves_cache\n}",
+          "replace": "    serves_cache\n}"
+        },
+        "cache_entry_newer_accepts_equal": {
+          "function": "rtdb_cell_membership::membership::membership_step::cache_entry_newer",
+          "file": "rust/crates/cell-membership/src/membership/membership_step.rs",
+          "find": "    held_expires < next_expires\n}",
+          "replace": "    held_expires <= next_expires\n}"
+        },
+        "delta_follows_accepts_gap": {
+          "function": "rtdb_cell_membership::membership::membership_step::delta_follows",
+          "file": "rust/crates/cell-membership/src/membership/membership_step.rs",
+          "find": "    current_through < u64::MAX && delta_version == current_through + 1\n}",
+          "replace": "    current_through < u64::MAX && delta_version > current_through\n}"
+        },
+        "pool_view_incomplete_includes_control": {
+          "function": "rtdb_cell_membership::membership::membership_step::pool_view_incomplete",
+          "file": "rust/crates/cell-membership/src/membership/membership_step.rs",
+          "find": "    !is_control && (!has_view || !coverage_complete)\n}",
+          "replace": "    !has_view || !coverage_complete\n}"
+        },
+        "log_floor_drop_returns_zero": {
+          "function": "rtdb_cell_membership::membership::membership_step::log_floor_drop",
+          "file": "rust/crates/cell-membership/src/membership/membership_step.rs",
+          "find": "        if diff <= max_drop {\n            diff as usize\n        } else {\n            entry_len\n        }",
+          "replace": "        0"
+        },
+        "neighbor_window_ignores_nonwrapping_offset": {
+          "function": "rtdb_cell_membership::membership::membership_step::neighbor_window_start",
+          "file": "rust/crates/cell-membership/src/membership/membership_step.rs",
+          "find": "    if mine >= step {\n        mine - step",
+          "replace": "    if mine >= step {\n        mine"
+        },
+        "neighbor_window_count_exceeds_len": {
+          "function": "rtdb_cell_membership::membership::membership_step::neighbor_window_count",
+          "file": "rust/crates/cell-membership/src/membership/membership_step.rs",
+          "find": "    if two_k < len { two_k } else { len }\n}",
+          "replace": "    two_k\n}"
+        },
+        "subject_in_scope_ignores_cell": {
+          "function": "rtdb_cell_membership::membership::membership_step::subject_in_scope",
+          "file": "rust/crates/cell-membership/src/membership/membership_step.rs",
+          "find": "    same_pool && same_cell\n}",
+          "replace": "    same_pool\n}"
+        },
+        "replace_matches_expected_accepts_mismatch": {
+          "function": "rtdb_cell_membership::membership::membership_step::replace_matches_expected",
+          "file": "rust/crates/cell-membership/src/membership/membership_step.rs",
+          "find": "        (Some(a), Some(b)) => a == b,",
+          "replace": "        (Some(_), Some(_)) => true,"
+        },
+        "dispatch_settlement_ignores_budget_expiry": {
+          "function": "rtdb_cell_membership::membership::membership_step::dispatch_settlement_outcome",
+          "file": "rust/crates/cell-membership/src/membership/membership_step.rs",
+          "find": "    if !budget_expired && (probe_complete || complete_pub_empty) {\n        DispatchStepOutcome::NoEligibleMember",
+          "replace": "    if probe_complete || complete_pub_empty {\n        DispatchStepOutcome::NoEligibleMember"
+        },
+        "draining_node_attempts_recovery": {
+          "function": "rtdb_cell_membership::membership::membership_step::refresh_role_action",
+          "file": "rust/crates/cell-membership/src/membership/membership_step.rs",
+          "find": "    if draining {\n        RefreshAction::Follow",
+          "replace": "    if draining {\n        RefreshAction::RefreshThenRecover"
+        },
+        "should_skip_publish_skips_incomplete": {
+          "function": "rtdb_cell_membership::membership::membership_step::should_skip_publish",
+          "file": "rust/crates/cell-membership/src/membership/membership_step.rs",
+          "find": "    if !view_fresh || !coverage_complete {\n        return false;\n    }",
+          "replace": "    if !view_fresh {\n        return false;\n    }"
+        },
+        "compaction_skips_the_threshold": {
+          "function": "rtdb_cell_membership::membership::membership_step::compaction_plan",
+          "file": "rust/crates/cell-membership/src/membership/membership_step.rs",
+          "find": "    if through - checkpoint >= compact_every {\n        CompactionPlan {\n            compacts: true,",
+          "replace": "    if through - checkpoint > compact_every {\n        CompactionPlan {\n            compacts: true,"
+        },
+        "next_refresh_deadline_ignores_prior": {
+          "function": "rtdb_cell_membership::membership::membership_step::next_refresh_deadline",
+          "file": "rust/crates/cell-membership/src/membership/membership_step.rs",
+          "find": "    if base >= floor { base } else { floor }\n}",
+          "replace": "    base\n}"
+        },
+        "gossip_parent_drops_non_root_parent": {
+          "function": "rtdb_cell_membership::membership::membership_step::gossip_parent_slot",
+          "file": "rust/crates/cell-membership/src/membership/membership_step.rs",
+          "find": "        Some(diff / fanout)\n",
+          "replace": "        let _ = diff / fanout;\n        None\n"
+        },
+        "rounds_step_rests_while_an_effect_runs": {
+          "function": "rtdb_cell_membership::membership::rounds::Rounds::step",
+          "file": "rust/crates/cell-membership/src/membership/rounds.rs",
+          "find": "        (next, started)\n",
+          "replace": "        let _ = next;\n        (Rounds::Resting, started)\n"
+        },
         "a_clock_set_back_lengthens_a_lease": {
           "function": "rtdb_cell_membership::membership::peer_step::lease_runs",
           "file": "rust/crates/cell-membership/src/membership/peer_step.rs",
