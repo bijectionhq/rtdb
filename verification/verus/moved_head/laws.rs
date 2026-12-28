@@ -13,12 +13,14 @@ pub(crate) fn a_seal_prepared_again_follows_the_same_seal(
     requires
         prepared.0 <= expected <= prepared.1,
     ensures
+        again <==> (refused.version > prepared.1 && refused.same_pool && refused.annex_only
+            && read.version >= refused.version && read.same_pool && read.annex_only && sealed_at == prepared.0),
         again ==> sealed_at <= expected <= read.version && read.version > prepared.1 && read.annex_only && read.same_pool,
 {
     if !annex_moved(prepared.1, refused) || !prepares_again(refused.version, prepared.0, sealed_at, read) {
         return false;
     }
-    same_seal(expected, sealed_at, read.version)
+    seal_scope(read.same_pool, true) && predecessor_version(expected, sealed_at, read.version) == read.version
 }
 
 }

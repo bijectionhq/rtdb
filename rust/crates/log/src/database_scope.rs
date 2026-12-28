@@ -1804,10 +1804,8 @@ impl DatabaseLog {
     }
 
     fn require_same_seal(observed: &HeadObservation, expected: HeadVersion) -> ReadResult<()> {
-        if change_step::same_seal(expected.0, observed.last_seal.0, observed.head.version.0) {
-            return check_seal_predecessor(&observed.head, observed.head.version);
-        }
-        check_seal_predecessor(&observed.head, expected)
+        let version = change_step::predecessor_version(expected.0, observed.last_seal.0, observed.head.version.0);
+        check_seal_predecessor(&observed.head, HeadVersion(version))
     }
 
     fn require_same_control(decided: &Versioned<Head>, current: &Versioned<Head>) -> ReadResult<()> {
@@ -1817,7 +1815,7 @@ impl DatabaseLog {
     }
 
     async fn require_open_seal(&self, current: &Versioned<Head>) -> ReadResult<()> {
-        if !self.holds_pool(current) && self.scoped_heads().is_some() {
+        if !change_step::seal_scope(self.holds_pool(current), self.scoped_heads().is_some()) {
             return Err(Cause::HeadMoved { current: Box::new(current.clone()) });
         }
         self.require_not_moving(current).await?;
@@ -1849,10 +1847,11 @@ impl DatabaseLog {
 
     /// Reopens selected custody evidence before a checked End releases keys or serves its successor.
     pub async fn require_end_envelope(&self, head: &Versioned<Head>) -> ReadResult<()> {
-        if crate::lost_end::LostEnd::is_lost(&head.value) {
-            self.lost_segment(head).await?;
-        } else if self.scoped_heads().is_some() {
-            self.terminal_evidence(head).await?;
+        use change_step::EndEvidence;
+        match change_step::end_evidence(crate::lost_end::LostEnd::is_lost(&head.value), self.scoped_heads().is_some()) {
+            EndEvidence::Loss => { self.lost_segment(head).await?; }
+            EndEvidence::Terminal => { self.terminal_evidence(head).await?; }
+            EndEvidence::Unscoped => {}
         }
         Ok(())
     }

@@ -67410,6 +67410,9 @@
         "rtdb_log::database_scope::boundary_step::restore_only": "rust/crates/log/src/database_scope/boundary_step.rs",
         "rtdb_log::database_scope::boundary_step::uncommitted_at": "rust/crates/log/src/database_scope/boundary_step.rs",
         "rtdb_log::database_scope::change_step::annex_moved": "rust/crates/log/src/database_scope/change_step.rs",
+        "rtdb_log::database_scope::change_step::predecessor_version": "rust/crates/log/src/database_scope/change_step.rs",
+        "rtdb_log::database_scope::change_step::seal_scope": "rust/crates/log/src/database_scope/change_step.rs",
+        "rtdb_log::database_scope::change_step::end_evidence": "rust/crates/log/src/database_scope/change_step.rs",
         "rtdb_log::database_scope::change_step::prepares_again": "rust/crates/log/src/database_scope/change_step.rs",
         "rtdb_log::database_scope::change_step::same_seal": "rust/crates/log/src/database_scope/change_step.rs",
         "rtdb_log::database_scope::database_scope_w31_step::Selection::standing": "rust/crates/log/src/database_scope/database_scope_w31_step.rs",
@@ -69189,6 +69192,24 @@
           "file": "rust/crates/log/src/time/deadline.rs",
           "find": "    pub const fn as_micros(self) -> i64 {\n        self.0.0\n    }",
           "replace": "    pub const fn as_micros(self) -> i64 {\n        0\n    }"
+        },
+        "log_predecessor_skips_intervening_seal": {
+          "function": "rtdb_log::database_scope::change_step::predecessor_version",
+          "file": "rust/crates/log/src/database_scope/change_step.rs",
+          "find": "if same_seal(expected, last_seal, version) { version } else { expected }",
+          "replace": "version"
+        },
+        "log_foreign_scoped_head": {
+          "function": "rtdb_log::database_scope::change_step::seal_scope",
+          "file": "rust/crates/log/src/database_scope/change_step.rs",
+          "find": "holds_pool || !scoped",
+          "replace": "holds_pool || scoped"
+        },
+        "log_loss_skips_segment": {
+          "function": "rtdb_log::database_scope::change_step::end_evidence",
+          "file": "rust/crates/log/src/database_scope/change_step.rs",
+          "find": "if lost { EndEvidence::Loss }",
+          "replace": "if lost && scoped { EndEvidence::Loss }"
         },
         "trim_cut_checkpoint_claims_genesis": {
           "function": "rtdb_log::release_evidence::trim_cut::TrimCut::checkpoint",

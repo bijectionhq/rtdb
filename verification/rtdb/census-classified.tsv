@@ -23451,20 +23451,20 @@ rust/crates/log/src/database_scope.rs	read_annex	shell	thin async I/O shell dele
 rust/crates/log/src/database_scope.rs	read_checkpoint_genesis	shell	terminal_segments::undescribed, scope_step::walk_descends decides; thin async I/O shell over log ports
 rust/crates/log/src/database_scope.rs	read_loss	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/database_scope.rs	recover_hot_at	shell	end_step::takes, end_step::needs_its_control decides; thin async I/O shell over log ports
-rust/crates/log/src/database_scope.rs	refresh_seal_predecessor	shell	thin predicate/accessor over log state
+rust/crates/log/src/database_scope.rs	refresh_seal_predecessor	shell	Reads the head again only after annex_moved and returns the observation only when prepares_again accepts its pool, version, annex and seal.
 rust/crates/log/src/database_scope.rs	refusal	shell	key_step::after decides; thin structural adapter
 rust/crates/log/src/database_scope.rs	refusal_as_gone	shell	scope_step::gone_asks_coverage decides; thin structural adapter
 rust/crates/log/src/database_scope.rs	region	shell	thin log engine shell
 rust/crates/log/src/database_scope.rs	region_coverage	shell	thin adapter delegating to log contract or runtime primitives
 rust/crates/log/src/database_scope.rs	release	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/database_scope.rs	replayed_resume	shell	Reobserves a refused wake and reconstructs its installed head from is_this_wake and the preparation register.
-rust/crates/log/src/database_scope.rs	require_end_envelope	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/database_scope.rs	require_end_envelope	shell	Reopens the loss segment or terminal evidence selected by change_step::end_evidence and propagates the read error.
 rust/crates/log/src/database_scope.rs	require_move_room	shell	passes the observed version and the initial cold Move to control::has_room and maps insufficient space to Exhausted
 rust/crates/log/src/database_scope.rs	require_not_moving	shell	thin async I/O shell delegating to head, segment, or keeper ports
-rust/crates/log/src/database_scope.rs	require_open_seal	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/database_scope.rs	require_open_seal	shell	Uses change_step::seal_scope before reading the Move control and refusing a selected Resume.
 rust/crates/log/src/database_scope.rs	require_region	shell	thin structural dispatch over log state and verified helpers
 rust/crates/log/src/database_scope.rs	require_same_control	shell	thin structural dispatch over log state and verified helpers
-rust/crates/log/src/database_scope.rs	require_same_seal	shell	thin structural dispatch over log state and verified helpers
+rust/crates/log/src/database_scope.rs	require_same_seal	shell	Checks the predecessor at the revision selected by change_step::predecessor_version from the observed seal interval.
 rust/crates/log/src/database_scope.rs	reseal	shell	Passes the handover checkpoint, when present, to the writer for resealing.
 rust/crates/log/src/database_scope.rs	resend_annex	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/database_scope.rs	resolve_history_holding	shell	thin async I/O shell delegating to head, segment, or keeper ports

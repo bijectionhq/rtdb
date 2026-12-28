@@ -1365,7 +1365,7 @@ The table says what is registered. A run record says what passed.
 | [`move_claim`](../verus/move_claim/area.json) | 2 | 9 | `rust/crates/cell-registers/src/records/move_claim.rs` |
 | [`move_order`](../verus/move_order/area.json) | 11 | 18 | `rust/crates/cell/src/lifecycle/desk/move_order.rs` |
 | [`moved_entry`](../verus/moved_entry/area.json) | 6 | 8 | `rust/crates/index/src/moved_entry.rs` |
-| [`moved_head`](../verus/moved_head/area.json) | 4 | 4 | `rust/crates/log/src/database_scope/change_step.rs` |
+| [`moved_head`](../verus/moved_head/area.json) | 7 | 7 | `rust/crates/log/src/database_scope/change_step.rs` |
 | [`name_bind_run`](../verus/name_bind_run/area.json) | 6 | 8 | `rust/crates/cell-registers/src/records/names/name_bind_run.rs` |
 | [`name_create`](../verus/name_create/area.json) | 5 | 5 | `rust/crates/cell-registers/src/records/names/create_step.rs` |
 | [`named_cut`](../verus/named_cut/area.json) | 6 | 5 | `rust/crates/fold-persisted/src/history/named_cut.rs` |

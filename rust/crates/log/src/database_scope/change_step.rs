@@ -14,6 +14,37 @@ pub(super) fn same_seal(expected: u64, last_seal: u64, version: u64) -> bool {
     last_seal <= expected && expected <= version
 }
 
+/// Follow annex edits only within the observed seal's version interval.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if last_seal <= expected <= version { version } else { expected },
+    last_seal <= version ==> ((out == version) <==> last_seal <= expected <= version),
+))]
+pub(super) fn predecessor_version(expected: u64, last_seal: u64, version: u64) -> u64 {
+    if same_seal(expected, last_seal, version) { version } else { expected }
+}
+
+/// A scoped register rejects a seal after the head leaves its pool.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (scoped ==> holds_pool)))]
+pub(super) fn seal_scope(holds_pool: bool, scoped: bool) -> bool {
+    holds_pool || !scoped
+}
+
+pub(super) enum EndEvidence {
+    Loss,
+    Terminal,
+    Unscoped,
+}
+
+/// A declared loss requires its segment even when there is no scoped register.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Loss <==> lost,
+    out is Terminal <==> !lost && scoped,
+    out is Unscoped <==> !lost && !scoped,
+))]
+pub(super) fn end_evidence(lost: bool, scoped: bool) -> EndEvidence {
+    if lost { EndEvidence::Loss } else if scoped { EndEvidence::Terminal } else { EndEvidence::Unscoped }
+}
+
 /// A head beside the one that a seal was prepared over.
 #[derive(Clone, Copy)]
 pub(super) struct Found {
