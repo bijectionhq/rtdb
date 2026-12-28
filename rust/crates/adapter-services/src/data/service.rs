@@ -1872,6 +1872,22 @@ impl RtdbService {
         Ok(Ok(Response::new(v1::BatchReceipt { publication, terminal })))
     }
 
+    async fn history_pin(&self, request: Request<proto::HistoryPinOrder>) -> Result<Response<proto::HistoryPinReceipt>, WriteStatus> {
+        let request = self.unary_request(request, UnaryBudget::Message(32))
+            .map_err(|status| WriteStatus::before(Verb::Transact, status))?;
+        let route = WriterRoute { verb: WriterVerb::Submit { writes: true }, name: request.body.database.clone(), epoch: None };
+        self.unary_write(
+            request, route,
+            |call, order, _, _| async move {
+                call.history_pin(order).await.map_err(|refused| {
+                    let refusal = proto::Refusal::for_write(Verb::Transact, refused);
+                    WriteStatus::refused(status_from_refusal(refusal, "The writer refused the history pin"))
+                })
+            },
+            |mut client, request| async move { client.history_pin(request).await },
+        ).await
+    }
+
     async fn transact(&self, request: Request<v1::TransactRequest>) -> Result<Response<v1::Receipt>, Status> {
         use v1::{receipt::Decision, transact_request::Transaction};
         let (metadata, extensions, body) = request.into_parts();
@@ -1881,6 +1897,9 @@ impl RtdbService {
                 let response = self.batch(request).await.map_err(WriteStatus::unappended).and_then(|result| result)
                     .map_err(WriteStatus::into_status)?;
                 response.map(Decision::Batch)
+            }
+            Some(Transaction::HistoryPin(order)) => {
+                self.history_pin(Request::from_parts(metadata, extensions, order)).await?.map(Decision::HistoryPin)
             }
             Some(Transaction::Statement(statement)) => {
                 self.statements()?.transact(Request::from_parts(metadata, extensions, statement)).await?.map(Decision::Statement)
@@ -2812,6 +2831,23 @@ mod tests {
         let truncated_mismatch = refused(client.read(read(None, expect(None, &[("grants", Some(2))]))).await.err().unwrap());
         assert!(truncated_mismatch.history_truncated);
         assert!(truncated_mismatch.cut.as_ref().is_some_and(|cut| cut.position > Some(answered)));
+
+        use proto::{history_pin_order::{Action, Hold}, history_pin_receipt::Outcome};
+        let cut = truncated_mismatch.cut.unwrap();
+        let mut order = proto::HistoryPinOrder {
+            database: "orders".into(), database_id: to_wire(db_id), id: Some(42),
+            action: Some(Action::Read(Hold { after: cut.position, until_micros: Some(cut.time_micros.unwrap() + 60_000_000) })),
+        };
+        let placed = client.history_pin(order.clone()).await.unwrap().into_inner();
+        assert!(matches!(&placed.outcome, Some(Outcome::Recorded(record)) if record.position > cut.position));
+        assert_eq!(client.history_pin(order.clone()).await.unwrap().into_inner(), placed);
+        order.action = Some(Action::Release(proto::Empty {}));
+        let other = proto::HistoryPinOrder { database_id: to_wire(DatabaseId([43; 16])), ..order.clone() };
+        assert!(client.history_pin(other).await.is_err());
+        for _ in 0..2 {
+            let released = client.history_pin(order.clone()).await.unwrap().into_inner();
+            assert!(matches!(released.outcome, Some(Outcome::Released(_))));
+        }
         drop(seat);
     }
 

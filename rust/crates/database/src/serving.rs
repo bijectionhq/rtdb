@@ -434,6 +434,14 @@ pub struct HealthPort<'a>(&'a HostedDatabase);
 pub struct AdapterLifecyclePort<'a>(&'a HostedDatabase);
 
 impl AdapterLifecyclePort<'_> {
+    pub async fn pin_feed(
+        &self, name: &str, after: Version, until: Timestamp, class: rtdb_history::history_pin::PinClass,
+    ) -> Result<Cut> {
+        self.0.handle.writes.pin_feed(name, after.0, until, class, Default::default()).await
+    }
+
+    pub async fn release_pin(&self, name: &str) -> Result<()> { self.0.handle.release_pin(name).await }
+
     /// A submission's definite refusal with no receipt settles the pins armed on it and fences its key
     /// (`HistoryPinRequestRefused`). `false` when a receipt of the key recorded them first: the key applied after all.
     pub async fn refuse_pin_request(&self, transaction_key: Vec<u8>, _cancellation: &CancellationToken) -> Result<bool> {

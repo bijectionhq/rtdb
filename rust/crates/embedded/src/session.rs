@@ -23,6 +23,7 @@ use tokio::sync::watch;
 use crate::{EmbeddedConfig, Lifetime, OpenError, Standalone, database, inline::run_inline, upkeep::Upkeep};
 use self::session_step::{Asked, Fault, PageEnd, Start};
 
+mod interests;
 mod session_step;
 mod session_w40_step;
 
@@ -421,6 +422,8 @@ impl Database for EmbeddedDatabase {
         }
     }
 
+    fn history_pins(self: Arc<Self>) -> Result<Arc<dyn rtdb_client_api::PinStore>, Anomaly> { Ok(self) }
+
     async fn retained_floor(&self) -> Result<Version, Anomaly> { self.held(|database| Ok(database.snapshot()?.retained_floor())).map_err(storage) }
 
     async fn raise_floor(&self, floor: Version) -> Result<RaisedFloor<rtdb_client_api::Cut>, Anomaly> {
@@ -437,6 +440,32 @@ impl Database for EmbeddedDatabase {
     /// An index is whole when its preparation is decided, so this never waits. A bound over a table that has rows is counted
     /// only by a cell, and ends in [`SchemaError::Unbuilt`] here.
     async fn apply_schema(&self, schema: &Schema) -> Result<SchemaStatus, SchemaError> { schema::apply(self, self, schema).await }
+}
+
+impl EmbeddedDatabase {
+    fn release_pin(&self, id: u64) -> Result<(), Anomaly> {
+        self.turn(|database| database.release_feed_pin(id, &self.principal)).map_err(unsettled)?
+    }
+}
+
+#[async_trait]
+impl rtdb_client_api::PinStore for EmbeddedDatabase {
+    fn database(&self) -> DatabaseId { self.id() }
+
+    fn fresh_id(&self) -> Result<u64, Anomaly> {
+        self.held(|database| database.draw()).map(u64::from_le_bytes).map_err(storage)
+    }
+
+    async fn place(&self, pin: crate::Pin) -> Result<rtdb_client_api::Cut, Anomaly> {
+        use rtdb_history::history_pin::{FeedPinRequest, PinClass};
+        let class = match pin.class { crate::PinClass::Read => PinClass::Read, crate::PinClass::Durable => PinClass::Durable };
+        let request = FeedPinRequest { database: self.id(), client_id: pin.id, after: pin.after, until: pin.until, class };
+        self.turn(|database| database.pin_feed(request, &self.principal)).map_err(unsettled)?.map(Into::into)
+    }
+
+    async fn release(&self, id: u64) -> Result<(), Anomaly> { self.release_pin(id) }
+
+    fn release_on_drop(self: Arc<Self>, id: u64) { let _ = self.release_pin(id); }
 }
 
 #[async_trait]

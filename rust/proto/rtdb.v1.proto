@@ -44,6 +44,7 @@ message TransactRequest {
   oneof transaction {
     sql.TransactRequest statement = 1;
     tables.SubmitRequest batch = 2;
+    tables.HistoryPinOrder history_pin = 3;
   }
 }
 message Receipt {
@@ -51,6 +52,7 @@ message Receipt {
     sql.Receipt statement = 1;
     // The CommitProof in a recorded decision is opaque to the transport.
     BatchReceipt batch = 2;
+    tables.HistoryPinReceipt history_pin = 3;
   }
 }
 

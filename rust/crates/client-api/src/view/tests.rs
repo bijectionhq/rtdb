@@ -35,6 +35,7 @@ impl Database for Pages {
     }
     async fn query_join(&self, _: &JoinRequest) -> Result<JoinedPage, Anomaly> { unimplemented!() }
     async fn changes(&self, _: &Follow) -> Result<Feed, Anomaly> { unimplemented!() }
+    fn history_pins(self: std::sync::Arc<Self>) -> Result<std::sync::Arc<dyn crate::PinStore>, Anomaly> { panic!("not asked") }
     async fn retained_floor(&self) -> Result<Version, Anomaly> { unimplemented!() }
     async fn raise_floor(&self, _: Version) -> Result<RaisedFloor<crate::Cut>, Anomaly> { unimplemented!() }
     async fn witnessed_time(&self) -> Result<Timestamp, Anomaly> { unimplemented!() }

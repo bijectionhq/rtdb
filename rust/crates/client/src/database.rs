@@ -30,6 +30,7 @@ mod database_w40_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod database_w45_step;
 mod evidenced;
+mod pins;
 
 /// Feeds between two calls of their followers.
 const IDLE_FEEDS: usize = 16;
@@ -409,25 +410,21 @@ struct Sent<'a> {
     verified_by: Option<(&'a HandleEvidence, DecisionRequest)>,
 }
 
-/// The streams of a database that carry many interests.
-pub(crate) struct HostedInterests(pub(crate) Arc<HostedDatabase>);
-
-impl InterestSource for HostedInterests {
-    fn open(&self, after: Version) -> Box<dyn InterestStream> {
-        let database = Arc::clone(&self.0);
-        let HostedConfig { id, patience, .. } = self.0.config;
-        let clock = Arc::clone(&self.0.connections.effects.clock);
+impl InterestSource for HostedDatabase {
+    fn open(self: Arc<Self>, after: Version) -> Box<dyn InterestStream> {
+        let HostedConfig { id, patience, .. } = self.config;
+        let clock = Arc::clone(&self.connections.effects.clock);
         Box::new(SharedFeed::new(id, after, clock, patience, |rest: Commands| {
             async move {
-                let HostedConfig { credentials, name, .. } = &database.config;
+                let HostedConfig { credentials, name, .. } = &self.config;
                 let token = credentials.bearer().await?;
                 let opening = Opening { id, database: name, after, limit_commits: 0 };
-                opening.send(database.connections.feed(), token, |request| database.address(request), rest).await
+                opening.send(self.connections.feed(), token, |request| self.address(request), rest).await
             }.boxed()
         }))
     }
 
-    fn learn(&self, anomaly: &Anomaly) { self.0.session.learn(anomaly); }
+    fn learn(&self, anomaly: &Anomaly) { self.session.learn(anomaly); }
 }
 
 /// How a feed ended without an answer.
@@ -503,6 +500,10 @@ impl Database for HostedDatabase {
             let Some(pause) = recovery.broken(&anomaly, standing, &*effects.entropy) else { return Err(anomaly) };
             effects.clock.sleep(pause).await;
         }
+    }
+
+    fn history_pins(self: Arc<Self>) -> Result<Arc<dyn rtdb_client_api::PinStore>, Anomaly> {
+        pins::capture(self)
     }
 
     async fn retained_floor(&self) -> Result<Version, Anomaly> {

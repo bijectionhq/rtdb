@@ -528,6 +528,17 @@ impl Standalone {
         self.at_end_of_life(|local, now| local.sweep_expired(now, nonce))
     }
 
+    pub(crate) fn pin_feed(
+        &mut self, request: rtdb_history::history_pin::FeedPinRequest, principal: &[u8],
+    ) -> io::Result<Result<TimedCut, Anomaly>> {
+        let Running { local, client } = self.resumed()?;
+        local.pin_feed(request, principal, Default::default(), client.clock()?.now)
+    }
+
+    pub(crate) fn release_feed_pin(&mut self, id: u64, principal: &[u8]) -> io::Result<Result<(), Anomaly>> {
+        let Running { local, client } = self.resumed()?;
+        local.release_feed_pin(id, principal, client.clock()?.now)
+    }
 
     /// Gives up the history below `floor`, as far as no pin keeps it. The caller names the version, so the clock has no say.
     pub fn raise_floor(&mut self, floor: Version) -> io::Result<Result<RaisedFloor<TimedCut>, Anomaly>> {

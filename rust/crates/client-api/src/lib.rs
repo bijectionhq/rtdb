@@ -16,9 +16,12 @@ mod client_api_step;
 mod decision;
 pub mod evidence;
 mod feed;
+mod fingerprint;
 mod interests;
+mod lease;
 pub mod query;
 mod read;
+mod retry_key;
 pub mod schema;
 mod view;
 
@@ -60,8 +63,11 @@ pub use analytics::{AnalyticalReader, ArrowPage, ArrowScan, Fetched, read_arrow_
 pub use decision::{Applied, Decision, Rejection, Settlement, SubmitError, closing_request};
 pub use evidence::{CommitProof, CommitProver, CommitReceipt, CutRecord, CutWriter, VerifiedCut, Verify};
 pub use feed::{ChangeEvent, ChangePage, Feed, Follow, Rebuild};
+pub use fingerprint::{STORAGE_CONTRACT_VERSION, storage_fingerprint};
 pub use interests::{COMMANDS_IN_FLIGHT, CursorEnd, InterestEvent, InterestPage, InterestSource, InterestStream, Notice};
+pub use lease::{Pin, PinClass, PinLease, PinStore};
 pub use read::{Answered, Ask, Continuation, JoinRequest, JoinedPage, ReadAt, ReadPage, ReadRequest};
+pub use retry_key::RetryKey;
 pub use schema::{IndexBuild, Schema, SchemaError, SchemaStatus, TableSchema, TableState};
 pub use view::{ViewPage, ViewRequest};
 /// The position of a record in the log of a database.
@@ -96,6 +102,25 @@ pub trait Database: Send + Sync {
 
     /// Decides one request. A decision is durable before it is returned, and the same request again gets the same decision.
     async fn submit(&self, request: &Submit) -> Result<Decision, SubmitError>;
+
+    /// Submit once, resolving any lost answer by closing the key. A cancelled call resumes settlement on the same key.
+    /// Use the same handle throughout. A forgotten outcome leaves any carried pins to witnessed expiry.
+    async fn submit_settled(&self, key: &mut RetryKey) -> Result<Settlement, SubmitError> { key.send(self).await }
+
+    /// The release executor for pins placed under this handle's authority.
+    fn history_pins(self: std::sync::Arc<Self>) -> Result<std::sync::Arc<dyn PinStore>, Anomaly>;
+
+    /// Arm cleanup before placing a fresh pin. Dropping the future also drops an unacknowledged placement.
+    async fn pin_lease(self: std::sync::Arc<Self>, pin: Pin) -> Result<PinLease, Anomaly> {
+        PinLease::acquire(self.history_pins()?, pin).await
+    }
+
+    /// Draw a private name from the handle's entropy source and arm it before placement.
+    async fn fresh_pin_lease(self: std::sync::Arc<Self>, after: Version, until: Timestamp, class: PinClass) -> Result<PinLease, Anomaly> {
+        let store = self.history_pins()?;
+        let pin = Pin { id: store.fresh_id()?, after, until, class };
+        PinLease::acquire(store, pin).await
+    }
 
     /// Answers every ask at one cut.
     async fn read(&self, request: &ReadRequest) -> Result<ReadPage, Anomaly>;

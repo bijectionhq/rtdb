@@ -20,7 +20,8 @@ A handle is bound to one database and one authority when it is made, so no call 
 | `query_join` | Joins two to eight tables at one cut inside the database, and answers with rows, groups or windows. |
 | `read_view` | What a maintained sum, set of distinct values or top k holds for one scope at one cut. |
 | `changes` | Waits for a commit after the cursor, and returns the first page that follows it, in whole commits. |
-| `pin`, `unpin` | Hold the history after a version, until a time, under a name of the caller's choice. |
+| `pin_lease`, `fresh_pin_lease` | Hold history under an exclusive name chosen by the caller or drawn by the handle. |
+| `submit_settled` | Submit a frozen request and settle a lost answer under the same retry identity. |
 | `retained_floor` | The oldest version that can still be read and followed. A cursor below it has expired. |
 | `raise_floor` | Gives up the history below a version, as far as nothing keeps it, and names what kept it. |
 | `retire_scope` | Closes the erasure units that a set of rows was written under. No later read returns such a row, and no later write uses such a unit. |
@@ -28,7 +29,7 @@ A handle is bound to one database and one authority when it is made, so no call 
 | `apply_schema` | Takes every table of a schema to its definition, builds the indexes that this needs, and returns once all of them stand. |
 | `schema_status` | How far each table of a schema is. It changes nothing. |
 
-`settle`, `retire_scope`, `read_view` and the schema calls are written once, over the other calls, so they cannot differ between the two.
+`submit_settled`, `settle`, `retire_scope`, `read_view` and the schema calls are written once, over the other calls, so they cannot differ between the two.
 
 ### Applying a schema
 
@@ -355,7 +356,32 @@ Every call but `submit` has the same effect however often it is sent, so it is r
 A read at a cut that is not there yet is not: its caller knows how long it is worth waiting for.
 A submission is repeated as it was, under its key.
 Once one send has no answer, the client answers only with a decision of the key itself, and otherwise with `Unknown`.
-It never settles a key on its own, because `settle` closes it for good.
+Plain `submit` leaves the choice of closing the key to its caller.
+For automatic settlement, keep a `RetryKey` and call `submit_settled` on the same handle.
+It remembers the exact request, starts settlement on an unknown answer and keeps the terminal decision for subsequent calls.
+Each phase allows four calls for immediate failures without a server delay.
+The hosted transport owns timed backoff within each call.
+A cancelled wait leaves the key ready to resume settlement, including when the first reply never arrived.
+After a restart, `RetryKey::unanswered` starts with settlement of the saved request.
+
+### History leases
+
+`PinLease` arms drop cleanup before placement and renews the same exclusive name at the same cursor.
+A name supplied by the caller must be fresh even across cancelled placements.
+The embedded handle releases inline and the hosted handle schedules release on the runtime captured at acquisition.
+Use explicit `release` when the result matters.
+The hosted `Transact` order checks the database birth and derives the pin name from the submit principal and identifier.
+The holder can carry new placements and recorded removals on a retry key before dispatch.
+Dispatch transfers cleanup to settlement.
+A confirmed refusal or exclusion frees placements and a commit frees recorded removals.
+An unresolved or forgotten outcome keeps both kinds protected until settlement or witnessed expiry.
+Expiry also bounds a failed or interrupted release.
+
+### Storage build label
+
+Both SDKs expose `STORAGE_CONTRACT_VERSION` and `storage_fingerprint()` from the client API.
+The opaque diagnostic label covers the version, supplied revision metadata, workspace dependency lock and public wire definitions.
+It does not identify a remote server or participate in compatibility checks.
 
 ### Feeds
 
@@ -400,7 +426,13 @@ At most 64 commands wait for an answer of the cell (`COMMANDS_IN_FLIGHT`). Each 
 The last follower of a selection ends its interest, and the last one of the hub ends the feed, so that an idle process holds no stream.
 
 `rtdb-client-api` declares the stream as `InterestSource` and `InterestStream`, without a transport.
-`InterestHub::apart` serves the same followers over a `Database` without such a stream, such as the embedded one, where each follower asks for its own changes.
+`InterestHub::new` takes an `Arc` of either database and the caller's effects.
+Its `InterestSource` is also the database for every replay and refresh, so the two cannot cross authorities.
+`follow_many` delivers whole commits through the minimum covered cut, preserving repeated fragments within each leg.
+`watch_rows` reads a snapshot across selections at one cut, then follows full images and takes a new snapshot when required.
+`subscribe_view` derives a selection from the view scope and reads again after a matching touch, history loss, restore or deadline.
+A `Perishable` copy requires a runtime for idle eviction and refuses new readers at the same deadline even if its timer runs late.
+`watch_head` samples the head with an empty read, shares it across watchers within their cadence and reports advances even when all selections are quiet.
 
 ### What it verifies
 
@@ -509,7 +541,5 @@ Both still reach `h2` and `rustls` through Logkeeper's network client.
 - No `VerifiedCut`, `CommitReceipt`, purge receipt or lineage of the client is tested against signed replies. The verifier under each is, except for lineages of forks.
 - Bijection still judges evidence through `rtdb-history` and `rtdb-identity`. It can leave both once it uses `rtdb_client::evidence`.
 - Recording a destroyed cell remains an internal operator procedure.
-- Bijection's `store_interests` can be deleted once it follows through `InterestHub`. Its delay between the last follower and the end of an interest has no counterpart here: a reader that comes back at once registers again.
-- The kept commits of a selection are bounded by their number and not by their bytes.
-- An embedded database shares no feed among its followers.
+- Bijection must switch its consumers to the shared hub and the SDK lease and settlement APIs.
 - No test runs both implementations through one suite against a cell. The hosted one is tested only in its parts.

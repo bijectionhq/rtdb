@@ -25,6 +25,12 @@ pub struct ViewRequest {
 }
 
 impl ViewRequest {
+    /// Select any edit that can change the view, including edits that remove a row from its scope.
+    pub fn selection(&self) -> Result<crate::interest::Selection, Anomaly> {
+        let query = self.view.query(self.selected.clone(), &self.scope)?;
+        Ok(crate::interest::Selection::of(query.predicate, crate::interest::ChangeProjection::Ids))
+    }
+
     fn asking(&self, at: ReadAt, ask: Ask) -> ReadRequest {
         ReadRequest { at, asks: vec![ask], expect_versions: self.expect_versions.clone(), verify: self.verify, ..Default::default() }
     }

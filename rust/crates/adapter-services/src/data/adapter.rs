@@ -1408,6 +1408,32 @@ impl WriteCall {
         Ok(change)
     }
 
+    pub(crate) async fn history_pin(&self, order: proto::HistoryPinOrder) -> WriteOutcome<proto::HistoryPinReceipt> {
+        use proto::{history_pin_order::Action, history_pin_receipt::Outcome};
+        use rtdb_history::history_pin::{PinClass, feed_pin_name};
+        let malformed = || WriteRefused::settled(Reason::InvalidRequest(Default::default()));
+        crate::protocol::database::admit(self.database_id(), &order.database_id).map_err(WriteRefused::settled)?;
+        let id = order.id.ok_or_else(malformed)?;
+        let change = self.admit_change().await?;
+        let name = feed_pin_name(&self.receipt_principal(), id);
+        let port = self.lifecycle().change(&change);
+        let (hold, class) = match order.action.ok_or_else(malformed)? {
+            Action::Read(hold) => (hold, PinClass::Read),
+            Action::Durable(hold) => (hold, PinClass::Durable),
+            Action::Release(_) => {
+                port.release_pin(&name).await.map_err(|error| write_refused(&error))?;
+                return Ok(proto::HistoryPinReceipt {
+                    database_id: order.database_id, id: Some(id), outcome: Some(Outcome::Released(proto::Empty {})),
+                });
+            }
+        };
+        let after = Version(hold.after.ok_or_else(malformed)?);
+        let until = Timestamp(hold.until_micros.ok_or_else(malformed)?);
+        let recorded = port.pin_feed(&name, after, until, class).await.map_err(|error| write_refused(&error))?;
+        let cut = crate::protocol::pages::timed_cut_to_wire(self.database_id(), recorded).map_err(WriteRefused::open)?;
+        Ok(proto::HistoryPinReceipt { database_id: order.database_id, id: Some(id), outcome: Some(Outcome::Recorded(cut)) })
+    }
+
     /// A raise of the database's history floor (spec/history.allium `RaiseFloor`).
     pub(crate) async fn raise_floor(&self, requested: Version) -> WriteOutcome<proto::RaisedFloor> {
         let change = self.admit_change().await?;

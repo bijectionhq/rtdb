@@ -15,9 +15,9 @@ pub enum CursorEnd {
 }
 
 /// A database that serves many selections over one stream.
-pub trait InterestSource: Send + Sync {
+pub trait InterestSource: crate::Database {
     /// Begins a stream at a cursor. It holds no interest yet, and the first [`InterestStream::next`] says whether it opened.
-    fn open(&self, after: Version) -> Box<dyn InterestStream>;
+    fn open(self: std::sync::Arc<Self>, after: Version) -> Box<dyn InterestStream>;
 
     /// Hears why a stream broke, such as a move of the database, before the next one is opened.
     fn learn(&self, anomaly: &Anomaly);

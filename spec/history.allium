@@ -834,6 +834,11 @@ entity ReplayCursor {
 entity FeedPin {
     -- This record belongs to the storage retention register.
     -- Data.Changes never enrolls, advances or releases a durable hold.
+    -- A typed Transact pin order binds the database birth, authenticated principal and caller's exclusive identifier.
+    -- The client arms cleanup before sending a placement and requests release even if the placement wait is cancelled.
+    -- Dispatch of a carrying submission suspends this release until a definite non-application or exclusion.
+    -- Only a committed removal authorizes cleanup of a pin already owned by a record.
+    -- Cancellation after dispatch, an unknown answer or a forgotten decision leaves the pin to settlement or witnessed expiry.
     -- A recorded release succeeds even if the floor can not advance past the pin at once, because every collection advances it again.
     -- An error after a pin is recorded says that the outcome is open.
     -- The embedded database records the same principal-scoped pin, renewal and release on its own cut line and takes witnessed time from its caller.

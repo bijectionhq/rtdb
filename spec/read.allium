@@ -1963,6 +1963,16 @@ entity TypedChangeFeed {
     -- An idle attached feed reads a page when applied writer receipts touch its tables and places.
     -- Control boundaries, a bounded feed's terminal cut and incomplete address coverage also demand a read.
     -- A feed with no interest reads nothing.
+    -- One client hub shares registrations within a single database handle and authority.
+    -- Each subscriber has its own cursor and receives only the changes of its selections.
+    -- The embedded stream judges every registered selection against one snapshot and delivers only their common covered prefix.
+    -- A lagging cursor replays from its own position on the same handle and rejects a gap or an unordered commit.
+    -- A union advances only through common coverage and removes overlap without collapsing repetitions from one selection.
+    -- Cancellation preserves pending pages, buffered touches and any refresh required by a consumed wake.
+    -- Row watches replace their snapshot at one cut after history loss, restoration or an unidentifiable edit.
+    -- View subscriptions rearm at the actual read cut after a matching change, restore, history loss or expiry.
+    -- At the exclusive deadline an idle copy leaves the cache and no new reader can acquire it.
+    -- Head watches share samples and reject a lower version or a contradictory timestamp at the same version.
     -- Interests are charged to the feed's memory, CHANGE_FEED_BYTES (64 MiB) at most; a registration past it is
     -- refused Overloaded{CHANGE_FEED_BYTES} and the feed goes on. A refusal or a restore marker ends the feed.
     -- An encoded selection registration draws from the 4 MiB Read request envelope, irrespective of how many places or families it names.

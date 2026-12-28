@@ -207,6 +207,20 @@ where
         self.inner.unary(request, PathAndQuery::from_static(rtdb_paths::TRANSACT), Projection::new(rpc::batch)).await
     }
 
+    pub async fn history_pin(
+        &mut self, request: impl IntoRequest<data::HistoryPinOrder>,
+    ) -> Result<Response<data::HistoryPinReceipt>, Status> {
+        self.ready().await?;
+        let request = request.into_request().map(|order| v1::TransactRequest {
+            transaction: Some(v1::transact_request::Transaction::HistoryPin(order)),
+        });
+        let projection = Projection::new(|receipt: v1::Receipt| {
+            let v1::receipt::Decision::HistoryPin(pin) = receipt.decision? else { return None };
+            Some(pin)
+        });
+        self.inner.unary(request, PathAndQuery::from_static(rtdb_paths::TRANSACT), projection).await
+    }
+
     /// One typed change feed: its first command opens it, each later one registers, renews or unregisters one interest
     /// under that interest's own authority, and the server pushes pages, registration, renewal and end answers per
     /// interest, and a final refusal or restore marker.

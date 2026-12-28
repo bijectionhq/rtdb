@@ -2365,6 +2365,13 @@ invariant SeriesRemovalVisibleToPriorSubscribers {
 -- Opening an embedded database returns a client handle already bound to the opening authority.
 -- A retry keeps its principal across recovery and compares the same submission at the same logical database.
 -- A lookup of an unused identity leaves it free, while explicit settlement closes it.
+-- The client retry key owns one frozen request and remembers its terminal answer.
+-- Before handing that request to the database it marks the outcome open, including when the wait is cancelled.
+-- Each call admits at most four immediate attempts per phase and leaves delayed retries to the transport.
+-- A definite refusal ends the request.
+-- After a lost answer the client only asks for settlement, replaying the original solely to recover an occupied key.
+-- A recorded late closure excludes the request and a forgotten receipt leaves its historical effect unknown.
+-- The SDK storage fingerprint describes the local build and grants no evidence about the serving database.
 -- A handle keeps one place per submission. Two submissions meet if one names a row or a table that the other names.
 -- A guard counts as a write. A request that does not say which rows it reaches meets every other one.
 -- Submissions of one handle that meet are sent one after the other, in the order in which they were made, and a repeat keeps its place.

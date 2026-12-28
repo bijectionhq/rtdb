@@ -29,11 +29,16 @@ impl Database for Scripted {
     fn id(&self) -> DatabaseId { ID }
     async fn submit(&self, request: &Submit) -> Result<Decision, SubmitError> {
         self.asked.lock().unwrap().push(request.clone());
-        self.answers.lock().unwrap().pop_front().unwrap()
+        let next = self.answers.lock().unwrap().pop_front();
+        match next {
+            Some(answer) => answer,
+            None => std::future::pending().await,
+        }
     }
     async fn read(&self, _: &ReadRequest) -> Result<ReadPage, Anomaly> { unimplemented!() }
     async fn query_join(&self, _: &JoinRequest) -> Result<JoinedPage, Anomaly> { unimplemented!() }
     async fn changes(&self, _: &Follow) -> Result<Feed, Anomaly> { unimplemented!() }
+    fn history_pins(self: std::sync::Arc<Self>) -> Result<std::sync::Arc<dyn crate::PinStore>, Anomaly> { panic!("not asked") }
     async fn retained_floor(&self) -> Result<Version, Anomaly> { unimplemented!() }
     async fn raise_floor(&self, _: Version) -> Result<RaisedFloor<Cut>, Anomaly> { unimplemented!() }
     async fn witnessed_time(&self) -> Result<Timestamp, Anomaly> { unimplemented!() }
@@ -154,4 +159,104 @@ fn only_a_decision_with_a_record_takes_a_receipt() {
 fn a_submission_for_another_database_is_refused_before_it_is_sent() {
     assert_eq!(require_log(ID, &request()), Ok(()));
     assert!(matches!(require_log(DatabaseId([8; 16]), &request()), Err(SubmitError::NotApplied(_))));
+}
+
+#[test]
+fn retry_key_recovers_once_with_the_frozen_request() {
+    let decision = Decision::of(Ok(applied())).unwrap();
+    let database = Scripted::new([Err(SubmitError::Unknown(lost())), refused(Refusal::KeyConflict, false), Ok(decision.clone())]);
+    let mut key = RetryKey::new(request());
+    for _ in 0..2 {
+        assert_eq!(wait(database.submit_settled(&mut key)), Ok(Settlement::Decided(decision.clone())));
+    }
+    assert_eq!(database.asked(), [request(), closing_request(&request()), request()]);
+}
+
+#[test]
+fn retry_key_bounds_immediate_retries_and_never_repeats_a_definite_refusal() {
+    let error = SubmitError::NotApplied(Anomaly::moved("pool", 3));
+    let database = Scripted::new((0..4).map(|_| Err(error.clone())));
+    assert_eq!(wait(database.submit_settled(&mut RetryKey::new(request()))), Err(error));
+    assert_eq!(database.asked(), vec![request(); 4]);
+
+    let refusal = Decision::of(Err(Refusal::LeadsTooFar)).unwrap();
+    let database = Scripted::new([Ok(refusal.clone())]);
+    assert_eq!(wait(database.submit_settled(&mut RetryKey::new(request()))), Ok(Settlement::Decided(refusal)));
+    assert_eq!(database.asked(), [request()]);
+}
+
+#[test]
+fn retry_key_retries_only_settlement_while_the_original_is_in_doubt() {
+    let database = Scripted::new([Err(SubmitError::Unknown(lost())), refused(late(), false), refused(late(), true)]);
+    let mut key = RetryKey::new(request());
+    assert!(matches!(wait(database.submit_settled(&mut key)), Err(SubmitError::Unknown(_))));
+    assert_eq!(wait(database.submit_settled(&mut key)), Ok(Settlement::Excluded));
+    assert_eq!(database.asked(), [request(), closing_request(&request()), closing_request(&request())]);
+}
+
+#[derive(Default)]
+struct Pins(Mutex<Vec<u64>>);
+
+#[async_trait]
+impl PinStore for Pins {
+    fn database(&self) -> DatabaseId { ID }
+    fn fresh_id(&self) -> Result<u64, Anomaly> { Ok(3) }
+    async fn place(&self, pin: Pin) -> Result<Cut, Anomaly> {
+        match pin.id {
+            1 => std::future::pending().await,
+            2 => Err(lost()),
+            _ => Ok(Cut { basis: rtdb_value::coord::Cut::new(ID.0, 4), timestamp: Timestamp(9) }),
+        }
+    }
+    async fn release(&self, id: u64) -> Result<(), Anomaly> { self.0.lock().unwrap().push(id); Ok(()) }
+    fn release_on_drop(self: std::sync::Arc<Self>, id: u64) { wait(self.release(id)).unwrap(); }
+}
+
+fn hold(id: u64) -> Pin { Pin { id, after: Version(2), until: Timestamp(40), class: PinClass::Read } }
+
+#[test]
+fn pin_cleanup_is_armed_before_the_placement_wait_and_releases_once() {
+    let store = std::sync::Arc::new(Pins::default());
+    {
+        let mut placement = pin!(PinLease::acquire(store.clone(), hold(1)));
+        assert!(placement.as_mut().poll(&mut Context::from_waker(Waker::noop())).is_pending());
+    }
+    assert!(wait(PinLease::acquire(store.clone(), hold(2))).is_err());
+    wait(wait(PinLease::acquire(store.clone(), hold(3))).unwrap().release()).unwrap();
+    drop(wait(PinLease::acquire(store.clone(), hold(4))).unwrap());
+    assert_eq!(*store.0.lock().unwrap(), [1, 2, 3, 4]);
+}
+
+#[test]
+fn the_append_outcome_selects_which_pin_to_release() {
+    for (answer, released) in [
+        (Decision::of(Ok(applied())), vec![4]),
+        (refused(late(), true), vec![3]),
+        (Err(SubmitError::Forgotten(expired())), vec![]),
+    ] {
+        let store = std::sync::Arc::new(Pins::default());
+        let mut key = RetryKey::new(request());
+        key.carry(wait(PinLease::acquire(store.clone(), hold(3))).unwrap()).unwrap();
+        key.carry(PinLease::recorded(store.clone(), hold(4))).unwrap();
+        wait(Scripted::new([answer]).submit_settled(&mut key)).unwrap();
+        drop(key);
+        assert_eq!(*store.0.lock().unwrap(), released);
+    }
+}
+
+#[test]
+fn retry_key_resumes_a_cancelled_submission_by_settlement_only() {
+    let store = std::sync::Arc::new(Pins::default());
+    let mut key = RetryKey::new(request());
+    key.carry(wait(PinLease::acquire(store.clone(), hold(3))).unwrap()).unwrap();
+    let database = Scripted::new([]);
+    {
+        let mut call = pin!(database.submit_settled(&mut key));
+        assert!(call.as_mut().poll(&mut Context::from_waker(Waker::noop())).is_pending());
+    }
+    assert!(store.0.lock().unwrap().is_empty());
+    database.answers.lock().unwrap().push_back(refused(late(), true));
+    assert_eq!(wait(database.submit_settled(&mut key)), Ok(Settlement::Excluded));
+    assert_eq!(*store.0.lock().unwrap(), [3]);
+    assert_eq!(database.asked(), [request(), closing_request(&request())]);
 }

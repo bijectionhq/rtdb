@@ -8,17 +8,21 @@ use bijection_effects::Tick;
 use parking_lot::Mutex;
 use prost::Message;
 use rtdb_adapter_api::typed;
-use rtdb_client_api::{CursorEnd, Database, InterestSource, InterestStream, Notice};
+use rtdb_client_api::{CursorEnd, InterestSource, InterestStream, Notice};
 use rtdb_typed_model::interest::Selection;
 use rtdb_value::{coord::Version, error::Anomaly};
 use tokio::sync::{Mutex as Turn, Notify};
 
-use crate::{Effects, HostedDatabase, database::HostedInterests, retry::Sends, window::STANDING};
+use crate::{Effects, retry::Sends, window::STANDING};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod interests_step;
+mod rows;
+pub use rows::{MultiFollower, RowUpdate, RowWatch};
 mod state;
 mod subscription;
+mod views;
+pub use views::{HeadWatch, Perishable, ViewSubscription};
 
 use state::{Commit, Look, Order, Place, State};
 pub use subscription::{Subscription, Touched, Wake};
@@ -45,11 +49,10 @@ pub struct FollowedPage {
 pub struct InterestHub(Arc<Hub>);
 
 struct Hub {
-    database: Arc<dyn Database>,
-    /// None where a feed costs no more than a share of one.
-    source: Option<Arc<dyn InterestSource>>,
+    source: Arc<dyn InterestSource>,
     effects: Effects,
     state: Mutex<State>,
+    head: Turn<Option<(Tick, rtdb_client_api::Cut)>>,
     /// The stream belongs to the follower that drives it. The others wait for news or for the turn.
     stream: Turn<Stream>,
     /// A follower came or went, so the stream has an order to send.
@@ -68,23 +71,19 @@ struct Stream {
 }
 
 impl InterestHub {
-    /// A hub over one stream of a cell.
-    pub fn hosted(database: Arc<HostedDatabase>) -> Self {
-        let effects = database.connections.effects.clone();
-        Self::new(Arc::clone(&database) as Arc<dyn Database>, Some(Arc::new(HostedInterests(database))), effects)
+    /// Bind live delivery and replay to the very same database and authority.
+    pub fn new(source: Arc<dyn InterestSource>, effects: Effects) -> Self {
+        Self(Arc::new(Hub {
+            source, effects, state: Mutex::default(), head: Turn::default(), stream: Turn::default(), ordered: Notify::new(),
+        }))
     }
 
-    /// A hub over a database whose feeds cost no stream, such as the embedded one. Each follower asks for its own changes.
-    pub fn apart(database: Arc<dyn Database>, effects: Effects) -> Self { Self::new(database, None, effects) }
-
-    pub fn new(database: Arc<dyn Database>, source: Option<Arc<dyn InterestSource>>, effects: Effects) -> Self {
-        Self(Arc::new(Hub { database, source, effects, state: Mutex::default(), stream: Turn::default(), ordered: Notify::new() }))
-    }
+    pub fn database_id(&self) -> rtdb_client_api::DatabaseId { self.0.source.id() }
 
     /// Follows one selection. Every commit up to `after` is known to the caller.
     pub fn follow(&self, selection: Selection, after: Version) -> Follower {
         let key = typed::selection_to_wire(&selection).encode_to_vec();
-        let (place, news) = self.0.state.lock().join(key, selection, after, self.0.source.is_some());
+        let (place, news) = self.0.state.lock().join(key, selection, after);
         self.0.ordered.notify_one();
         Follower { hub: Arc::clone(&self.0), place, news }
     }
@@ -156,7 +155,10 @@ impl Follower {
                 Look::Broken(anomaly) => return Err(anomaly),
                 Look::Apart(follow, era) => {
                     turn = None;
-                    let feed = hub.database.changes(&follow).await?;
+                    let feed = hub.source.changes(&follow).await?;
+                    if let rtdb_client_api::Feed::Page(page) = &feed && !page.follows(hub.source.id(), &follow) {
+                        return Err(crate::answers::malformed());
+                    }
                     let told = hub.state.lock().answered(self.place, era, feed);
                     if told.is_some() { return Ok(told); }
                 }
@@ -194,12 +196,11 @@ impl Hub {
     /// Opens a stream where there is none for this run, and sends what was asked, as far as its credit goes. The rest follows as
     /// the answers come.
     fn order(&self, stream: &mut Stream, place: Place) {
-        let Some(source) = &self.source else { return };
         let mut state = self.state.lock();
         if !interests_step::is_current(stream.open.as_ref().map(|(era, _)| *era), state.era()) {
             let Some(after) = state.open(place) else { return };
             stream.stands_since = None;
-            stream.open = Some((state.era(), source.open(after)));
+            stream.open = Some((state.era(), Arc::clone(&self.source).open(after)));
         }
         let Some((_, open)) = &mut stream.open else { return };
         for order in state.orders() {
@@ -242,7 +243,7 @@ impl Hub {
 
     /// How long to wait after a stream broke. None once it was tried often enough.
     fn pause(&self, stream: &mut Stream, anomaly: &Anomaly) -> Option<Duration> {
-        if let Some(source) = &self.source { source.learn(anomaly); }
+        self.source.learn(anomaly);
         let stood = stream.stands_since.take().map(|since| self.effects.clock.now().saturating_duration_since(since));
         if interests_step::is_new_outage(stood.map(|stood| stood.as_nanos()), STANDING.as_nanos()) { stream.sends = None; }
         stream.sends.get_or_insert_with(Sends::new).pause(anomaly, &*self.effects.entropy)

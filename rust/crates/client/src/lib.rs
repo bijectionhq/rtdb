@@ -55,9 +55,11 @@ pub use rtdb_trust::receipt_namespace::OwnerId;
 pub use admin::{AdminClient, RestoredDatabase};
 pub use database::{HostedConfig, HostedDatabase, SpeculativeCut};
 pub use evidence::{CellTrustAnchors, EvidenceVerifier, HandleEvidence, PoolKey};
-pub use interests::{Followed, FollowedPage, Follower, InterestHub, Subscription, Touched, Wake};
+pub use interests::{Followed, FollowedPage, Follower, HeadWatch, InterestHub, MultiFollower, Perishable, RowUpdate, RowWatch, Subscription, Touched, ViewSubscription, Wake};
 use session::DatabaseSession;
 use window::FeedWindow;
 use window_step::{PageStep, Registration};
 use footprint::Footprint as SubmissionFootprint;
 use pipeline::{Pipeline as SubmissionQueue, Place as SubmissionTurn};
+
+pub use rtdb_client_api::{Database, Pin, PinClass, PinLease, RetryKey, STORAGE_CONTRACT_VERSION, storage_fingerprint};

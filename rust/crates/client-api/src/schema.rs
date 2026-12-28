@@ -10,7 +10,7 @@ use rtdb_typed_model::{
 };
 use {rtdb_value::{coord::LogId, error::{Anomaly, Retry}, timestamp::Timestamp}, rtdb_domain::{retry_identity::{BoundedIdentity, RetryIdentity}, scope::ScopeTagColumn}};
 
-use crate::{Database, Decision, ReadRequest, Settlement, SubmitError};
+use crate::{Database, Decision, ReadRequest, RetryKey, Settlement, SubmitError};
 
 mod schema_step;
 use schema_step::Rest;
@@ -291,22 +291,16 @@ async fn submit<D: Database + ?Sized>(
         retry_key: RetryIdentity::from(BoundedIdentity::minted(Timestamp(schema_step::ends_at(now.0, KEY_MICROS)), host.draw()?)?),
         guards: Vec::new(), ops: vec![step], within: None, fence_lineage: None, blinding: None,
     };
-    match database.submit(&request).await {
-        Ok(decision) => Ok(Some(decision)),
-        Err(SubmitError::NotApplied(anomaly)) => Err(anomaly.into()),
-        Err(SubmitError::Forgotten(_)) => Ok(None),
-        Err(SubmitError::Unknown(_)) => settle(database, host, &request).await,
-    }
-}
-
-/// Asks for the fate of a step whose answer was lost, until somebody can say it.
-async fn settle<D: Database + ?Sized>(database: &D, host: &dyn SchemaHost, request: &Submit) -> Result<Option<Decision>, SchemaError> {
+    let mut key = RetryKey::new(request);
     let mut waits = Waits::new();
     loop {
-        match database.settle(request).await {
+        match database.submit_settled(&mut key).await {
             Ok(Settlement::Decided(decision)) => return Ok(Some(decision)),
-            Ok(Settlement::Excluded | Settlement::Forgotten(_)) => return Ok(None),
-            Err(anomaly) => if !waits.goes_on(host, false, true).await { return Err(SchemaError::Unsettled(anomaly)); },
+            Ok(Settlement::Excluded | Settlement::Forgotten(_)) | Err(SubmitError::Forgotten(_)) => return Ok(None),
+            Err(SubmitError::NotApplied(anomaly)) => return Err(anomaly.into()),
+            Err(SubmitError::Unknown(anomaly)) => {
+                if !waits.goes_on(host, false, true).await { return Err(SchemaError::Unsettled(anomaly)); }
+            }
         }
     }
 }

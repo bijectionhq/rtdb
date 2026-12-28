@@ -93,7 +93,7 @@ impl Database for Model {
         let loss = stored.losses.pop_front().flatten();
         if loss == Some(Loss::Request) { return Err(SubmitError::Unknown(lost())); }
         let decision = stored.decide(&request.ops[0]);
-        stored.decided.push((request.retry_key, decision.clone()));
+        stored.decided.push((request.retry_key.clone(), decision.clone()));
         if loss == Some(Loss::Answer) { Err(SubmitError::Unknown(lost())) } else { Ok(decision) }
     }
 
@@ -126,6 +126,7 @@ impl Database for Model {
     async fn witnessed_time(&self) -> Result<Timestamp, Anomaly> { Ok(Timestamp(self.0.lock().unwrap().now)) }
     async fn apply_schema(&self, schema: &Schema) -> Result<SchemaStatus, SchemaError> { apply(self, self, schema).await }
     async fn changes(&self, _: &Follow) -> Result<Feed, Anomaly> { unimplemented!() }
+    fn history_pins(self: std::sync::Arc<Self>) -> Result<std::sync::Arc<dyn crate::PinStore>, Anomaly> { panic!("not asked") }
     async fn retained_floor(&self) -> Result<Version, Anomaly> { unimplemented!() }
     async fn raise_floor(&self, _: Version) -> Result<RaisedFloor<crate::Cut>, Anomaly> { unimplemented!() }
 }

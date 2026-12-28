@@ -187,7 +187,7 @@ impl State {
     }
 
     /// Takes a seat at a selection. `key` names it, so that equal selections are registered once.
-    pub(super) fn join(&mut self, key: Vec<u8>, selection: Selection, after: Version, shared: bool) -> (Place, Arc<Notify>) {
+    pub(super) fn join(&mut self, key: Vec<u8>, selection: Selection, after: Version) -> (Place, Arc<Notify>) {
         let seat = self.number();
         let taken = Seat { cursor: after, era: self.era, outages: self.outages, expired: None, awaits: None };
         let known = self.keys.get(&key).copied();
@@ -196,11 +196,9 @@ impl State {
             return (Place { interest: id, seat }, Arc::clone(&interest.news));
         }
         let id = self.number();
-        let cover = if shared { Cover::Asked } else { Cover::Alone };
-        if shared {
-            self.unanswered.insert(id);
-            self.orders.push_back(Order::Register(id, selection.clone()));
-        }
+        let cover = Cover::Asked;
+        self.unanswered.insert(id);
+        self.orders.push_back(Order::Register(id, selection.clone()));
         let news = Arc::new(Notify::new());
         self.keys.insert(key.clone(), id);
         self.interests.insert(id, Interest {

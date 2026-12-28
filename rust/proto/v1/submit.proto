@@ -442,3 +442,28 @@ message RecordedRefusalEvidence {
   bool replayed = 4;
   CommitProof commit = 5;
 }
+
+// A principal's exclusive name is the identity of this order, independent of any feed or connection.
+message HistoryPinOrder {
+  bytes database_id = 1;
+  string database = 2;
+  optional uint64 id = 3;
+  message Hold {
+    optional uint64 after = 1;
+    optional sint64 until_micros = 2;
+  }
+  oneof action {
+    Hold read = 4;
+    Hold durable = 5;
+    Empty release = 6;
+  }
+}
+
+message HistoryPinReceipt {
+  bytes database_id = 1;
+  optional uint64 id = 2;
+  oneof outcome {
+    Cut recorded = 3;
+    Empty released = 4;
+  }
+}

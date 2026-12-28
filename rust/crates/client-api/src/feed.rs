@@ -32,6 +32,20 @@ pub struct ChangePage {
     pub commits: Vec<ChangeGroup<ChangeEvent>>,
 }
 
+impl ChangePage {
+    /// A replay can advance only the requested cursor, over an ordered prefix of whole commits.
+    pub fn follows(&self, database: crate::DatabaseId, follow: &Follow) -> bool {
+        let end = self.through.basis.version();
+        if self.through.basis.database != database || self.after != follow.after || end <= self.after { return false; }
+        let mut previous = self.after;
+        for group in &self.commits {
+            if group.at <= previous || group.at > end || group.events.is_empty() { return false; }
+            previous = group.at;
+        }
+        true
+    }
+}
+
 /// The caller reads again what it follows, in place of all that it holds, and goes on from the cut of that read.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Rebuild {

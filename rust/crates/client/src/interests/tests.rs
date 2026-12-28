@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use bijection_effects::{Entropy, EntropyFailed};
 use futures::{FutureExt, StreamExt, channel::mpsc, join, poll};
 use rtdb_client_api::{
-    COMMANDS_IN_FLIGHT, ChangeEvent, ChangePage, Decision, Feed, Follow, InterestEvent, InterestPage, JoinRequest, JoinedPage,
+    COMMANDS_IN_FLIGHT, ChangeEvent, ChangePage, Database, Decision, Feed, Follow, InterestEvent, InterestPage, JoinRequest, JoinedPage,
     ReadPage, ReadRequest, Rebuild, Schema, SchemaError, SchemaStatus, SubmitError,
 };
 use rtdb_client_api::RaisedFloor;
@@ -25,13 +25,32 @@ impl Entropy for NoDraw {
 
 /// A database that answers `changes` from a list, and says what it was asked.
 #[derive(Default)]
-struct Listed { feeds: Mutex<VecDeque<Feed>>, asked: Mutex<Vec<u64>> }
+struct Listed {
+    heads: Mutex<VecDeque<u64>>,
+    rows: Mutex<VecDeque<(rtdb_client_api::ReadAt, ReadPage)>>,
+    streams: Arc<Streams>,
+    feeds: Mutex<VecDeque<Feed>>,
+    asked: Mutex<Vec<u64>>,
+}
 
 #[async_trait]
 impl Database for Listed {
     fn id(&self) -> DatabaseId { ID }
     async fn submit(&self, _: &Submit) -> Result<Decision, SubmitError> { panic!("not asked") }
-    async fn read(&self, _: &ReadRequest) -> Result<ReadPage, Anomaly> { panic!("not asked") }
+    async fn read(&self, request: &ReadRequest) -> Result<ReadPage, Anomaly> {
+        if !request.asks.is_empty() {
+            let (at, page) = self.rows.lock().pop_front().unwrap();
+            assert_eq!(request.at, at);
+            return Ok(page);
+        }
+        Ok(ReadPage { cut: cut(self.heads.lock().pop_front().unwrap()), answers: vec![], versions: None, verified: None })
+    }
+    async fn read_view(&self, _: &rtdb_client_api::ViewRequest) -> Result<rtdb_client_api::ViewPage, Anomaly> {
+        Ok(rtdb_client_api::ViewPage {
+            cut: cut(self.heads.lock().pop_front().unwrap()), content: rtdb_client_api::ViewContent::Top(vec![]),
+            versions: None, verified: None,
+        })
+    }
     async fn query_join(&self, _: &JoinRequest) -> Result<JoinedPage, Anomaly> { panic!("not asked") }
     async fn changes(&self, follow: &Follow) -> Result<Feed, Anomaly> {
         self.asked.lock().push(follow.after.0);
@@ -41,6 +60,7 @@ impl Database for Listed {
             None => std::future::pending().await,
         }
     }
+    fn history_pins(self: std::sync::Arc<Self>) -> Result<std::sync::Arc<dyn rtdb_client_api::PinStore>, Anomaly> { panic!("not asked") }
     async fn retained_floor(&self) -> Result<Version, Anomaly> { panic!("not asked") }
     async fn raise_floor(&self, _: Version) -> Result<RaisedFloor<rtdb_client_api::Cut>, Anomaly> { panic!("not asked") }
     async fn witnessed_time(&self) -> Result<Timestamp, Anomaly> { panic!("not asked") }
@@ -56,12 +76,12 @@ struct Streams { asked: Arc<Mutex<Vec<Asked>>>, notices: Mutex<Option<mpsc::Unbo
 
 struct Stream { asked: Arc<Mutex<Vec<Asked>>>, notices: mpsc::UnboundedReceiver<Notice> }
 
-impl InterestSource for Streams {
-    fn open(&self, after: Version) -> Box<dyn InterestStream> {
-        self.asked.lock().push(Asked::Open(after.0));
+impl InterestSource for Listed {
+    fn open(self: Arc<Self>, after: Version) -> Box<dyn InterestStream> {
+        self.streams.asked.lock().push(Asked::Open(after.0));
         let (sender, notices) = mpsc::unbounded();
-        *self.notices.lock() = Some(sender);
-        Box::new(Stream { asked: Arc::clone(&self.asked), notices })
+        *self.streams.notices.lock() = Some(sender);
+        Box::new(Stream { asked: Arc::clone(&self.streams.asked), notices })
     }
     fn learn(&self, _: &Anomaly) {}
 }
@@ -77,9 +97,10 @@ struct Setup { hub: InterestHub, database: Arc<Listed>, streams: Arc<Streams> }
 
 impl Setup {
     fn new() -> Self {
-        let (database, streams) = (Arc::new(Listed::default()), Arc::new(Streams::default()));
+        let database = Arc::new(Listed::default());
+        let streams = database.streams.clone();
         let effects = Effects { clock: Arc::new(TestClock), entropy: Arc::new(NoDraw) };
-        Self { hub: InterestHub::new(database.clone(), Some(streams.clone()), effects), database, streams }
+        Self { hub: InterestHub::new(database.clone(), effects), database, streams }
     }
 
     fn say(&self, notice: Notice) { self.streams.notices.lock().as_ref().expect("a stream is open").unbounded_send(notice).unwrap(); }
@@ -98,7 +119,7 @@ fn selection(table: &str) -> Selection {
     }
 }
 
-fn cut(at: u64) -> rtdb_client_api::Cut { rtdb_client_api::Cut { basis: Cut::new(ID, at), timestamp: Timestamp(1) } }
+fn cut(at: u64) -> rtdb_client_api::Cut { rtdb_client_api::Cut { basis: Cut::new(ID.0, at), timestamp: Timestamp(1) } }
 
 fn event() -> ChangeEvent { ChangeEvent::Unnamed { table: TableName::new("app", "notes").unwrap() } }
 
@@ -118,8 +139,8 @@ fn commits(told: Result<Followed, Anomaly>) -> Vec<u64> {
     }
 }
 
-fn direct(through: u64) -> Feed {
-    Feed::Page(ChangePage { after: Version(through - 1), through: cut(through), commits: vec![ChangeGroup { at: Version(through), events: vec![event()] }] })
+fn direct(after: u64, through: u64) -> Feed {
+    Feed::Page(ChangePage { after: Version(after), through: cut(through), commits: vec![ChangeGroup { at: Version(through), events: vec![event()] }] })
 }
 
 fn outage() -> Anomaly { Anomaly::from_code(Kind::Unavailable(UnavailableKind::Unavailable).code(), "gone") }
@@ -151,7 +172,7 @@ async fn a_follower_behind_the_stream_reads_the_gap_from_the_history_and_then_jo
     setup.say(registered(id, 9));
     assert!(ahead.next().now_or_never().is_none());
     let mut behind = setup.hub.follow(selection("notes"), Version(4));
-    setup.database.feeds.lock().push_back(direct(9));
+    setup.database.feeds.lock().push_back(direct(4, 9));
     assert_eq!(commits(behind.next().await), [9]);
     assert_eq!(*setup.database.asked.lock(), [4]);
     setup.say(page(12, &[id]));
@@ -195,7 +216,7 @@ async fn a_page_before_a_repeated_registration_leaves_a_gap_that_is_read() {
     assert!(follower.next().now_or_never().is_none());
     setup.say(page(6, &[]));
     setup.say(registered(id, 6));
-    setup.database.feeds.lock().push_back(direct(6));
+    setup.database.feeds.lock().push_back(direct(3, 6));
     assert_eq!(commits(follower.next().await), [6]);
     assert_eq!(*setup.database.asked.lock(), [3]);
 }
@@ -260,7 +281,7 @@ async fn a_selection_that_the_stream_refuses_is_followed_apart() {
     let mut follower = setup.hub.follow(selection("notes"), Version(3));
     assert!(follower.next().now_or_never().is_none());
     setup.say(Notice::Refused { id: setup.registered()[0], anomaly: outage() });
-    setup.database.feeds.lock().extend([direct(5), direct(7)]);
+    setup.database.feeds.lock().extend([direct(3, 5), direct(5, 7)]);
     assert_eq!(commits(follower.next().await), [5]);
     assert_eq!(commits(follower.next().await), [7]);
     assert_eq!(*setup.database.asked.lock(), [3, 5]);
@@ -310,7 +331,7 @@ async fn a_follower_that_does_not_read_keeps_a_bounded_number_of_commits() {
         setup.say(page(at, &[id]));
         assert_eq!(commits(reader.next().await), [at]);
     }
-    setup.database.feeds.lock().push_back(direct(100));
+    setup.database.feeds.lock().push_back(direct(0, 100));
     assert_eq!(commits(idle.next().await), [100]);
     assert_eq!(commits(idle.next().await), (101..=300).collect::<Vec<_>>());
 }
@@ -330,7 +351,7 @@ async fn the_selection_that_holds_the_most_is_the_one_that_reads_the_history() {
     assert!(driver.next().now_or_never().is_none());
     assert_eq!(commits(small.next().await), [5]);
     assert!(setup.database.asked.lock().is_empty());
-    setup.database.feeds.lock().push_back(direct(4));
+    setup.database.feeds.lock().push_back(direct(3, 4));
     assert_eq!(commits(large.next().await), [4]);
     assert_eq!(*setup.database.asked.lock(), [3]);
 }
@@ -364,7 +385,7 @@ async fn an_interest_that_the_stream_drops_goes_on_apart_and_the_others_stay() {
     setup.say(Notice::Dropped { id: ids[0], anomaly: outage() });
     setup.say(page(8, &[ids[1]]));
     assert_eq!(commits(two.next().await), [8]);
-    setup.database.feeds.lock().push_back(direct(9));
+    setup.database.feeds.lock().push_back(direct(6, 9));
     assert_eq!(commits(one.next().await), [9]);
     assert_eq!(*setup.database.asked.lock(), [6]);
 }
@@ -424,11 +445,110 @@ async fn a_restore_wakes_a_subscription_once_and_arms_it_again() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_hub_without_a_stream_asks_for_each_follower() {
-    let database = Arc::new(Listed::default());
-    let hub = InterestHub::apart(database.clone(), Effects { clock: Arc::new(TestClock), entropy: Arc::new(NoDraw) });
-    let mut follower = hub.follow(selection("notes"), Version(3));
-    database.feeds.lock().push_back(direct(5));
-    assert_eq!(commits(follower.next().await), [5]);
-    assert_eq!(*database.asked.lock(), [3]);
+async fn replay_cannot_skip_a_gap_or_move_the_cursor_on_error() {
+    let setup = Setup::new();
+    let mut reader = setup.hub.follow(selection("notes"), Version(3));
+    assert!(reader.next().now_or_never().is_none());
+    setup.say(Notice::Refused { id: setup.registered()[0], anomaly: outage() });
+    setup.database.feeds.lock().extend([direct(4, 6), direct(3, 6)]);
+    assert!(reader.next().await.is_err());
+    assert_eq!(reader.covered_through(), Version(3));
+    assert_eq!(commits(reader.next().await), [6]);
+    assert_eq!(*setup.database.asked.lock(), [3, 3]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_cancelled_coalescing_wait_leaves_its_wake_for_an_ordinary_wait() {
+    let setup = Setup::new();
+    let mut reader = setup.hub.subscribe([selection("notes")], Version(3));
+    assert!(reader.wake().now_or_never().is_none());
+    let id = setup.registered()[0];
+    setup.say(registered(id, 3));
+    setup.say(page(4, &[id]));
+    assert!(reader.wake_within(Duration::from_secs(2)).now_or_never().is_none());
+    assert_eq!(reader.wake().await, Ok(Wake::Touched(Touched { at: cut(4), selections: [0].into() })));
+}
+
+#[tokio::test(start_paused = true)]
+async fn overlapping_selections_deliver_each_fragment_once_in_a_whole_commit() {
+    let setup = Setup::new();
+    let mut other = selection("notes");
+    other.places.insert(b"one".to_vec());
+    let mut many = setup.hub.follow_many([selection("notes"), other], Version(2)).unwrap();
+    assert!(many.next().now_or_never().is_none());
+    let ids = setup.registered();
+    for &id in &ids { setup.say(registered(id, 2)); }
+    setup.say(page(4, &[ids[0], ids[1], ids[1]]));
+    let Followed::Page(page) = many.next().await.unwrap() else { panic!("expected a page") };
+    assert_eq!(page.commits.len(), 1);
+    assert_eq!(page.commits[0].events, [event(), event()]);
+    assert_eq!(many.covered_through(), Version(4));
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_idle_copy_is_reaped_without_another_read() {
+    let setup = Setup::new();
+    let value = setup.hub.perishable(vec![3], Duration::from_secs(1)).unwrap();
+    let weak = Arc::downgrade(&value.current().unwrap());
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert!(weak.upgrade().is_none());
+    assert!(value.current().is_none());
+}
+
+#[tokio::test(start_paused = true)]
+async fn head_readers_share_samples_skip_quiet_rounds_and_reject_regression() {
+    let setup = Setup::new();
+    setup.database.heads.lock().extend([3, 3, 7, 6, 8]);
+    let mut a = setup.hub.watch_head(Duration::from_secs(1)).unwrap();
+    let mut b = setup.hub.watch_head(Duration::from_secs(1)).unwrap();
+    assert_eq!(a.next().await, Ok(cut(3)));
+    assert_eq!(b.next().await, Ok(cut(3)));
+    assert_eq!(a.next().await, Ok(cut(7)));
+    assert_eq!(b.next().await, Ok(cut(7)));
+    assert!(a.next().await.is_err());
+    assert_eq!(a.next().await, Ok(cut(8)));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_view_refreshes_on_a_selected_change_and_after_idle_expiry() {
+    use rtdb_client_api::{ReadAt, Verify, ViewDef, ViewKind, ViewRequest};
+    let setup = Setup::new();
+    setup.database.heads.lock().extend([3, 5, 6]);
+    let request = ViewRequest {
+        at: ReadAt::Head, selected: selection("notes").predicate(), scope: vec![], expect_versions: None, verify: Verify::No,
+        view: ViewDef { name: "newest".into(), scope: vec![], kind: ViewKind::TopK { order: vec!["at".into()], descending: true, limit: 3 } },
+    };
+    let mut view = setup.hub.subscribe_view(request, Duration::from_secs(2)).unwrap();
+    assert_eq!(view.next().await.unwrap().cut, cut(3));
+    assert!(view.next().now_or_never().is_none());
+    let id = setup.registered()[0];
+    setup.say(registered(id, 3));
+    setup.say(page(4, &[id]));
+    assert_eq!(view.next().await.unwrap().cut, cut(5));
+    assert_eq!(view.current().unwrap().cut, cut(5));
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    assert!(view.current().is_none());
+    assert_eq!(view.next().await.unwrap().cut, cut(6));
+}
+
+#[tokio::test(start_paused = true)]
+async fn row_watch_replaces_all_selections_at_one_cut_after_an_unnamed_change() {
+    use rtdb_client_api::{Answered, ReadAt, model::TableDef, query::Answer};
+    let setup = Setup::new();
+    let mut watch = setup.hub.watch_rows(vec![selection("notes"), selection("tasks")]).unwrap();
+    watch.resume(Version(2)).unwrap();
+    assert!(watch.next().now_or_never().is_none());
+    let ids = setup.registered();
+    for &id in &ids { setup.say(registered(id, 2)); }
+    setup.say(page(4, &[ids[0]]));
+    for (name, at) in [("notes", ReadAt::Head), ("tasks", ReadAt::Exact(Version(5)))] {
+        let def = TableDef {
+            table: selection(name).table, columns: vec![], indexes: vec![], valid_mode: false.into(),
+            expires: false, primary_key: vec!["_id".into()], partition_by: None,
+        };
+        let answer = Answered { def: Arc::new(def), answer: Answer::Rows { rows: vec![], resume: None }, observation: None };
+        setup.database.rows.lock().push_back((at, ReadPage { cut: cut(5), answers: vec![answer], versions: None, verified: None }));
+    }
+    assert_eq!(watch.next().await, Ok(RowUpdate::Snapshot { at: cut(5), rows: vec![vec![], vec![]] }));
+    assert_eq!(watch.cursor(), Some(Version(5)));
 }

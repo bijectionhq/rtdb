@@ -56,6 +56,11 @@ impl Subscription {
 
     /// Waits until one of the selections changes. Dropping the wait loses nothing.
     pub async fn wake(&mut self) -> Result<Wake, Anomaly> {
+        if let Some((touched, _)) = self.held.take() { return Ok(Wake::Touched(touched)); }
+        self.wait().await
+    }
+
+    async fn wait(&mut self) -> Result<Wake, Anomaly> {
         if self.legs.is_empty() { return pending().await; }
         let ((first, told), ..) = select_all(self.legs.iter_mut().enumerate().map(|(at, leg)| leg.next().map(move |told| (at, told)).boxed())).await;
         self.woken(first, told?)
@@ -75,7 +80,7 @@ impl Subscription {
             let woken = tokio::select! {
                 biased;
                 () = clock.sleep_until(due) => None,
-                woken = self.wake() => Some(woken),
+                woken = self.wait() => Some(woken),
             };
             match woken {
                 Some(Ok(Wake::Touched(later))) => if let Some((touched, _)) = &mut self.held { touched.merge(later); },

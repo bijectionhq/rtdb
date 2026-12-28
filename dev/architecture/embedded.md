@@ -17,7 +17,10 @@ The directory owner has an unrestricted scope and a stable principal across open
 `open_local` and `open_memory` take an explicit principal and scope.
 `with_authority` gives another caller a handle sharing the writer and its notifications.
 The handle also provides analytical reads, commit proofs and schema operations.
-A client can pass it to `InterestHub::apart` for subscriptions.
+A client can pass it to `InterestHub::new` for subscriptions.
+A shared stream takes one immutable snapshot per turn and applies the handle's scope to each selection.
+It delivers through the earliest covered cut, including quiet intervals, and uses the same turn notification as a single follower.
+Named leases use the local retention register and run drop cleanup on the caller's thread.
 A call works on the caller's thread and holds the database for that long.
 Only `changes` waits, and it holds nothing while it does: each turn that can have committed wakes it, and it looks again.
 The writer wakes followers after local maintenance and recovery as well as after submissions.

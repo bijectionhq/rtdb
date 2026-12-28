@@ -446,3 +446,55 @@ fn opening_returns_the_client_contract_and_lookup_leaves_an_unused_key_free() {
     assert_eq!(wait(reopened.settle(&write)).unwrap(), Settlement::Decided(decision));
     assert_eq!(count(&reopened, ReadAt::Head), 1);
 }
+
+#[test]
+fn shared_interests_filter_one_embedded_snapshot_and_unregister_independently() {
+    use rtdb_client_api::{InterestSource, Notice};
+    let (_parent, session) = open();
+    let session = Arc::new(session);
+    let at = commit(&session, 1, vec![define()]);
+    let mut feed = session.clone().open(at);
+    let all = follow(at, 0).selection;
+    let mut elsewhere = all.clone();
+    elsewhere.places.insert(b"elsewhere".to_vec());
+    feed.register(10, &all);
+    feed.register(20, &elsewhere);
+    for id in [10, 20] { assert_eq!(wait(feed.next()), Notice::Registered { id, after: at }); }
+    let head = commit(&session, 2, vec![put(1, "a")]);
+    let Notice::Page(page) = wait(feed.next()) else { panic!("missing page") };
+    assert_eq!(page.through.basis.version(), head);
+    assert_eq!(page.commits[0].events.iter().map(|event| event.interest).collect::<Vec<_>>(), [10]);
+    feed.unregister(10);
+    assert_eq!(wait(feed.next()), Notice::Unregistered { id: 10 });
+    let head = commit(&session, 3, vec![put(2, "b")]);
+    let Notice::Page(page) = wait(feed.next()) else { panic!("missing quiet page") };
+    assert_eq!(page.through.basis.version(), head);
+    assert!(page.commits.is_empty());
+}
+
+#[test]
+fn a_renewed_pin_holds_the_floor_until_the_lease_drops() {
+    use rtdb_client_api::{Pin, PinClass};
+    let (_parent, session) = open();
+    let session: Arc<dyn Database> = Arc::new(session);
+    let applied = |tag, ops| {
+        let Ok(Decision::Applied(done)) = wait(session.submit(&request(tag, ops))) else { panic!("not applied") };
+        done.head.cut.through
+    };
+    let after = applied(1, vec![define()]);
+    let now = wait(session.witnessed_time()).unwrap().0;
+    let pin = Pin { id: 42, after, until: Timestamp(now + MINUTE), class: PinClass::Read };
+    let mut lease = wait(session.clone().pin_lease(pin)).unwrap();
+    wait(lease.renew(Timestamp(now + HOUR))).unwrap();
+    let head = applied(2, vec![put(1, "a")]);
+    assert_eq!(wait(session.raise_floor(head)).unwrap().floor.basis.version(), after);
+    drop(lease);
+    assert_eq!(wait(session.raise_floor(head)).unwrap().floor.basis.version(), head);
+}
+
+#[test]
+fn an_embedded_handle_uses_the_sdk_storage_label() {
+    assert_eq!(rtdb_embedded::STORAGE_CONTRACT_VERSION, rtdb_client_api::STORAGE_CONTRACT_VERSION);
+    assert_eq!(rtdb_embedded::storage_fingerprint(), rtdb_client_api::storage_fingerprint());
+    assert!(rtdb_embedded::storage_fingerprint().starts_with(rtdb_embedded::STORAGE_CONTRACT_VERSION));
+}

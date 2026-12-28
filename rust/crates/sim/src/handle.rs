@@ -3,7 +3,7 @@ use std::{future::Future, pin::pin, sync::Arc, task::{Context, Poll, Waker}, tim
 
 use async_trait::async_trait;
 use rtdb_client_api::{
-    AnalyticalReader, ArrowScan, Database, Decision, Feed, Fetched, Follow, JoinRequest, JoinedPage, RaisedFloor, ReadPage, ReadRequest, Schema, SchemaError, SchemaStatus, SubmitError,
+    AnalyticalReader, ArrowScan, Database, Decision, Feed, Fetched, Follow, JoinRequest, JoinedPage, PinStore, RaisedFloor, ReadPage, ReadRequest, Schema, SchemaError, SchemaStatus, SubmitError,
     schema::{self, Awaited, SchemaHost},
 };
 use rtdb_embedded::EmbeddedDatabase;
@@ -80,7 +80,7 @@ impl Database for SimHandle {
         }
     }
 
-
+    fn history_pins(self: Arc<Self>) -> Result<Arc<dyn PinStore>, Anomaly> { Ok(self) }
 
     async fn retained_floor(&self) -> Result<Version, Anomaly> { self.ask(Call::RetainedFloor, |session| now(session.retained_floor())) }
 
@@ -94,6 +94,23 @@ impl Database for SimHandle {
 
     /// Each look and each step is a call of its own over the link.
     async fn apply_schema(&self, schema: &Schema) -> Result<SchemaStatus, SchemaError> { schema::apply(self, self, schema).await }
+}
+
+#[async_trait]
+impl PinStore for SimHandle {
+    fn database(&self) -> DatabaseId { self.id() }
+
+    fn fresh_id(&self) -> Result<u64, Anomaly> { Ok(u128::from_le_bytes(self.machine.draw()?) as u64) }
+
+    async fn place(&self, pin: rtdb_client_api::Pin) -> Result<rtdb_client_api::Cut, Anomaly> {
+        self.ask(Call::Pin, |session| now(session.place(pin)))
+    }
+
+    async fn release(&self, id: u64) -> Result<(), Anomaly> {
+        self.ask(Call::Unpin, |session| now(session.release(id)))
+    }
+
+    fn release_on_drop(self: Arc<Self>, id: u64) { let _ = now(self.release(id)); }
 }
 
 #[async_trait]

@@ -909,6 +909,17 @@ Bisect skip list for the final pass: these commits do not compile on their own.
   Refresh the census and proof inventories, review window admission, multiplicity paging and rank decoding, and run `python3 verification/rtdb/check_verus_bindings.py` and `python3 verification/rtdb/run_area.py <area>` for `w39_c01_steps`, `w39_c09_steps`, `w18_c07_steps`, `run_order`, `w12_qtqtls_steps` and `w16_c07_steps`.
   Requalify the in-place, link, mutation and Lean read and transaction obligations in the final pass.
 
+- **feat(client): share interests and settle retry keys and pin leases (unverified)**
+  Wave 29 cuts 84 and 85 received source and diff review only.
+  Run `cargo build --locked -p rtdb-adapter-api` to regenerate the v1 Transact bindings and descriptors, then check the pin order and receipt projections in both directions and the downstream SDK generators.
+  Run `cargo check --locked --all-targets -p rtdb-client-api -p rtdb-client -p rtdb-embedded -p rtdb-sim -p rtdb-adapter-api -p rtdb-adapter-services -p rtdb-database`.
+  Run `cargo test --locked -p rtdb-client-api --lib tests::`, `cargo test --locked -p rtdb-client interests`, `cargo test --locked -p rtdb-client retry`, `cargo test --locked -p rtdb-embedded --test session`, `cargo test --locked -p rtdb-adapter-services table_versions_at_read_and_submit_cuts` and `cargo test --locked -p rtdb-sim link`.
+  Run `cargo clippy --locked --all-targets -p rtdb-client-api -p rtdb-client -p rtdb-embedded -p rtdb-sim -p rtdb-adapter-api -p rtdb-adapter-services -p rtdb-database`, `dev/check-static.sh` and `dev/lint-vocabulary.sh`.
+  Run `python3 verification/rtdb/check_verus_bindings.py`, `python3 verification/rtdb/shell_gate.py`, `python3 verification/rtdb/census.py` and `python3 verification/verify_queue.py --since bfc7211661d --emit-commands`.
+  Reconcile the Allium clauses, census and proof mounts, then run the affected Lean, Verus, link and TLA+ obligations and controls for read coverage, transaction settlement, simulation calls and pin retention.
+  Qualify both drivers under cancellation, slow replay, overlapping filters, paged snapshots, idle view expiry, head regression, lost receipts, cross-principal pin isolation, renewal, runtime shutdown and witnessed expiry.
+  Verify label parity and revision sensitivity with and without injected build metadata and qualify the Bijection cutover separately.
+
 - **build(storage): activate Cut #69b on Logkeeper f1d2d1eca (unverified)**
   Reviewed source and diffs only against `f1d2d1eca6bffb64ab8ca9eddd64ad346c8b4401`.
   Both lockfiles were edited by hand.
