@@ -319,39 +319,30 @@ impl SpatialClaimPayload {
         let scalar = dispatch.scalar_id();
         let column = declaration.columns.first()?;
         let (region, operation, radius) = if scalar == ScalarId::SpatialMatch {
-            let names_radius = spatial_step::names_radius(args.len())?;
-            let [Expr::Column { id, .. }, region, operation, rest @ ..] = args.as_slice() else { return None; };
-            if context.column_name(*id)? != column { return None; }
-            let (region, operation) = match (region, operation) {
-                (Expr::Literal(Value::Utf8(name)), _) if name == "within_distance" => (operation, region),
-                _ => (region, operation),
-            };
-            (Region::of(region)?, operand(operation)?, if names_radius { Some(operand(rest.first()?)?) } else { None })
+            match_operands(args, column, context)?
         } else {
-            let [left, right, rest @ ..] = args.as_slice() else { return None; };
-            let (id, region, reversed) = indexed_pair(left, right)?;
-            if context.column_name(id)? != column { return None; }
-            let name = match (scalar, reversed) {
-                (ScalarId::StContains, false) | (ScalarId::StWithin, true) => "contains",
-                (ScalarId::StWithin, false) | (ScalarId::StContains, true) => "within",
-                (ScalarId::StCovers, false) | (ScalarId::StCoveredBy, true) => "covers",
-                (ScalarId::StCoveredBy, false) | (ScalarId::StCovers, true) => "covered_by",
-                (ScalarId::StIntersects, _) => "intersects",
-                (ScalarId::StTouches, _) => "touches",
-                (ScalarId::StCrosses, _) => "crosses",
-                (ScalarId::StOverlaps, _) => "overlaps",
-                (ScalarId::StEquals, _) => "equals",
-                (ScalarId::StDWithin, _) => "within_distance",
-                _ => return None,
-            };
-            let radius = match (scalar == ScalarId::StDWithin, rest) {
-                (true, [distance]) => Some(operand(distance)?),
-                (false, []) => None,
-                _ => return None,
-            };
-            (Region::of(region)?, Fixed::Literal(SpatialLiteral::Text(name.into())), radius)
+            relation_operands(scalar, args, column, context)?
         };
         Some(Self { region, operation, radius, filters: Vec::new() })
+    }
+
+    fn restriction(&self, order: Option<&Region>) -> spatial_step::Restriction {
+        let name = match &self.operation {
+            Fixed::Literal(SpatialLiteral::Text(name)) => name.as_str(),
+            _ => return spatial_step::Restriction::Narrow,
+        };
+        spatial_step::restriction_step(
+            name == "within_distance", self.radius.is_some(), order.map(|probe| probe == &self.region),
+            matches!(name, "disjoint" | "all"),
+        )
+    }
+
+    /// Keep a parameter until a finite nonnegative literal is available for this probe.
+    fn literal_bound(&self) -> f64 {
+        match &self.radius {
+            Some(Fixed::Literal(SpatialLiteral::Number(r))) if r.is_finite() && *r >= 0.0 => *r,
+            _ => f64::INFINITY,
+        }
     }
 
     fn bind_filters<'a>(&'a self, parameters: &'a BoundParameters) -> Result<Vec<Vec<AtomRef<'a>>>> {
@@ -361,6 +352,55 @@ impl SpatialClaimPayload {
                 Fixed::Parameter(index) => AtomRef::of(parameters.get(*index)?).unwrap_or(AtomRef::Unordered),
             })).collect()
         }).collect()
+    }
+}
+
+fn match_operands(args: &[Expr], column: &str, context: &ClaimContext<'_>) -> Option<(Region, Operand, Option<Operand>)> {
+    let names_radius = spatial_step::names_radius(args.len())?;
+    let [Expr::Column { id, .. }, region, operation, rest @ ..] = args else { return None; };
+    if context.column_name(*id)? != column { return None; }
+    let (region, operation) = match (region, operation) {
+        (Expr::Literal(Value::Utf8(name)), _) if name == "within_distance" => (operation, region),
+        _ => (region, operation),
+    };
+    let region = Region::of(region)?;
+    let operation = operand(operation)?;
+    let radius = if names_radius { Some(operand(rest.first()?)?) } else { None };
+    Some((region, operation, radius))
+}
+
+fn relation_operands(
+    scalar: ScalarId, args: &[Expr], column: &str, context: &ClaimContext<'_>,
+) -> Option<(Region, Operand, Option<Operand>)> {
+    let [left, right, rest @ ..] = args else { return None; };
+    let (id, region, reversed) = indexed_pair(left, right)?;
+    if context.column_name(id)? != column { return None; }
+    let name = relation_name(scalar, reversed)?;
+    let distance = spatial_step::distance_arity_step(scalar == ScalarId::StDWithin, rest.len())?;
+    let radius = if distance { Some(operand(rest.first()?)?) } else { None };
+    Some((Region::of(region)?, Fixed::Literal(SpatialLiteral::Text(name.into())), radius))
+}
+
+fn relation_name(scalar: ScalarId, reversed: bool) -> Option<&'static str> {
+    let (direct, inverse) = match scalar {
+        ScalarId::StContains => ("contains", "within"),
+        ScalarId::StWithin => ("within", "contains"),
+        ScalarId::StCovers => ("covers", "covered_by"),
+        ScalarId::StCoveredBy => ("covered_by", "covers"),
+        _ => return symmetric_name(scalar),
+    };
+    Some(spatial_step::direction_step(reversed, direct, inverse))
+}
+
+fn symmetric_name(scalar: ScalarId) -> Option<&'static str> {
+    match scalar {
+        ScalarId::StIntersects => Some("intersects"),
+        ScalarId::StTouches => Some("touches"),
+        ScalarId::StCrosses => Some("crosses"),
+        ScalarId::StOverlaps => Some("overlaps"),
+        ScalarId::StEquals => Some("equals"),
+        ScalarId::StDWithin => Some("within_distance"),
+        _ => None,
     }
 }
 
@@ -406,52 +446,38 @@ impl ClaimProvider for SpatialClaimProvider {
 
     fn propose(&self, context: &ClaimContext<'_>) -> Vec<AccessClaim> {
         if context.points { return Vec::new(); }
-        let mut claims = Vec::new();
-        for declaration in declarations(context, SPATIAL_KIND) {
-            let order = order_claim(context, declaration);
-            let mut narrow = None;
-            let mut unrestricted = None;
-            let mut capped: Option<SpatialClaimPayload> = None;
-            for expr in conjuncts(context.predicates) {
-                let Some(payload) = SpatialClaimPayload::of(expr, declaration, context) else { continue; };
-                if let Fixed::Literal(SpatialLiteral::Text(name)) = &payload.operation {
-                    if name == "within_distance" && payload.radius.is_some()
-                        && order.as_ref().is_none_or(|(_, probe)| *probe == payload.region)
-                    {
-                        // Only literal bounds on the same target are comparable at plan time.
-                        // Retain a parameter when no finite nonnegative literal is available.
-                        let bound = |claim: &SpatialClaimPayload| match &claim.radius {
-                            Some(Fixed::Literal(SpatialLiteral::Number(r))) if r.is_finite() && *r >= 0.0 => *r,
-                            _ => f64::INFINITY,
-                        };
-                        if capped.as_ref().is_none_or(|old| old.region == payload.region && bound(&payload) < bound(old)) {
-                            capped = Some(payload);
-                        }
-                        continue;
-                    }
-                    if matches!(name.as_str(), "disjoint" | "all") {
-                        unrestricted.get_or_insert(payload);
-                        continue;
-                    }
-                }
-                narrow = Some(payload);
-            }
-            // A same-probe radius bounds the ordered stream. For any other
-            // spatial restriction, sort the bounded candidates exactly.
-            let (shape, cost, mut payload) = if let Some((shape, region)) = order.filter(|_| capped.is_some() || narrow.is_none()) {
-                let radius = capped.and_then(|claim| claim.radius);
-                let operation = Fixed::Literal(SpatialLiteral::Text("nearest".into()));
-                (shape, 15, SpatialClaimPayload { region, operation, radius, filters: Vec::new() })
-            } else if let Some(payload) = capped.or(narrow).or(unrestricted) {
-                (ClaimShape::Narrow, 25, payload)
-            } else {
-                continue;
-            };
-            payload.filters = inline_filters(declaration, context);
-            claims.push(claim(declaration, shape, cost, payload.encode()));
-        }
-        claims
+        declarations(context, SPATIAL_KIND).filter_map(|declaration| propose_for(context, declaration)).collect()
     }
+}
+
+fn propose_for(context: &ClaimContext<'_>, declaration: &IndexDeclaration) -> Option<AccessClaim> {
+    use spatial_step::{Restriction, Selection};
+
+    let order = order_claim(context, declaration);
+    let mut narrow = None;
+    let mut unrestricted = None;
+    let mut capped: Option<SpatialClaimPayload> = None;
+    for expr in conjuncts(context.predicates) {
+        let Some(payload) = SpatialClaimPayload::of(expr, declaration, context) else { continue; };
+        match payload.restriction(order.as_ref().map(|(_, probe)| probe)) {
+            Restriction::Cap => {
+                let prior = capped.as_ref().map(|old| (old.region == payload.region, payload.literal_bound() < old.literal_bound()));
+                if spatial_step::replace_cap_step(prior) { capped = Some(payload); }
+            }
+            Restriction::Unrestricted => { unrestricted.get_or_insert(payload); }
+            Restriction::Narrow => narrow = Some(payload),
+        }
+    }
+    let (shape, cost, mut payload) = match spatial_step::selection_step(order, capped, narrow, unrestricted)? {
+        Selection::Ordered((shape, region), cap) => {
+            let radius = cap.and_then(|claim| claim.radius);
+            let operation = Fixed::Literal(SpatialLiteral::Text("nearest".into()));
+            (shape, 15, SpatialClaimPayload { region, operation, radius, filters: Vec::new() })
+        }
+        Selection::Narrow(payload) => (ClaimShape::Narrow, 25, payload),
+    };
+    payload.filters = inline_filters(declaration, context);
+    Some(claim(declaration, shape, cost, payload.encode()))
 }
 
 pub struct SpatialReader;

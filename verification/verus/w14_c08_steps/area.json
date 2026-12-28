@@ -77,6 +77,11 @@
     "proof::spatial_step::posting_kind": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
     "proof::spatial_step::read_whole": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
     "proof::spatial_step::registered_scalar": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+    "proof::spatial_step::direction_step": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+    "proof::spatial_step::distance_arity_step": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+    "proof::spatial_step::restriction_step": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+    "proof::spatial_step::replace_cap_step": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+    "proof::spatial_step::selection_step": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
     "proof::spatial_step::nearest_probe_step": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
     "proof::spatial_step::nearest_target_step": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
     "proof::spatial_step::ring_step": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
@@ -96,6 +101,91 @@
     "proof::laws::literal_tags_read_back": "verification/verus/w14_c08_steps/laws.rs"
   },
   "controls": {
+    "spatial_direction_step_defect": {
+      "defect": "Inverts the relation when the indexed column is already on the left.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+          "find": "    if reversed { inverse } else { direct }",
+          "replace": "    if reversed { direct } else { inverse }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+          "function": "direction_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "spatial_distance_arity_step_defect": {
+      "defect": "Allows a trailing operand on a binary relation.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+          "find": "(false, 0) => Some(false),",
+          "replace": "(false, 1) => Some(false),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+          "function": "distance_arity_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "spatial_restriction_step_defect": {
+      "defect": "Bounds the ordered scan by a distance to a different probe.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+          "find": "if distance && has_radius && !matches!(order_matches, Some(false))",
+          "replace": "if distance && has_radius"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+          "function": "restriction_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "spatial_replace_cap_step_defect": {
+      "defect": "Replaces a cap with a wider bound or one for another probe.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+          "find": "Some((same_probe, tighter)) => same_probe && tighter,",
+          "replace": "Some((same_probe, tighter)) => same_probe || tighter,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+          "function": "replace_cap_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "spatial_selection_step_defect": {
+      "defect": "Uses unbounded nearest order despite a competing narrow predicate.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+          "find": "if cap.is_some() || narrow.is_none()",
+          "replace": "if cap.is_some() || narrow.is_some()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+          "function": "selection_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "spatial_nearest_probe_step_defect": {
       "defect": "Orders by a probe different from the one in the claim.",
       "mutate": [

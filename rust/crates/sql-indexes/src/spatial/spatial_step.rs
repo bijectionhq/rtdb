@@ -247,3 +247,84 @@ pub(super) fn ring_step<T, R>(radius: T, cover: Option<R>, below_cap: Option<boo
     };
     Some((next, ranges))
 }
+
+/// Reversing the indexed and constant arguments reverses a directed predicate.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if reversed { inverse } else { direct },
+))]
+pub(super) fn direction_step<T>(reversed: bool, direct: T, inverse: T) -> T {
+    if reversed { inverse } else { direct }
+}
+
+/// Only the distance predicate takes a third argument.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == Some(true) <==> (distance && extra == 1),
+    out == Some(false) <==> (!distance && extra == 0),
+))]
+pub(super) fn distance_arity_step(distance: bool, extra: usize) -> Option<bool> {
+    match (distance, extra) {
+        (true, 1) => Some(true),
+        (false, 0) => Some(false),
+        _ => None,
+    }
+}
+
+pub(super) enum Restriction {
+    Cap,
+    Narrow,
+    Unrestricted,
+}
+
+/// Only a radius about the order probe may stop its nearest scan.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Cap <==> (distance && has_radius && order_matches != Some(false)),
+    out is Unrestricted <==> (unrestricted && !(out is Cap)),
+    out is Narrow <==> (!unrestricted && !(out is Cap)),
+))]
+pub(super) fn restriction_step(
+    distance: bool, has_radius: bool, order_matches: Option<bool>, unrestricted: bool,
+) -> Restriction {
+    if distance && has_radius && !matches!(order_matches, Some(false)) { return Restriction::Cap; }
+    if unrestricted { Restriction::Unrestricted } else { Restriction::Narrow }
+}
+
+/// An existing radius wins ties and cannot be displaced by a radius around another probe.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (prior is None || prior == Some((true, true))),
+))]
+pub(super) fn replace_cap_step(prior: Option<(bool, bool)>) -> bool {
+    match prior {
+        None => true,
+        Some((same_probe, tighter)) => same_probe && tighter,
+    }
+}
+
+pub(super) enum Selection<O, P> {
+    Ordered(O, Option<P>),
+    Narrow(P),
+}
+
+/// An order with no competing restriction can stand alone.
+/// A narrow predicate without a same-probe cap requires an exact sort.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> (order is None && cap is None && narrow is None && unrestricted is None),
+    out matches Some(Selection::Ordered(chosen, bound)) ==> {
+        &&& order == Some(chosen) && cap == bound
+        &&& cap is Some || narrow is None
+    },
+    out matches Some(Selection::Narrow(chosen)) ==> {
+        &&& order is None || (cap is None && narrow is Some)
+        &&& Some(chosen) == if cap is Some { cap } else if narrow is Some { narrow } else { unrestricted }
+    },
+))]
+pub(super) fn selection_step<O, P>(order: Option<O>, cap: Option<P>, narrow: Option<P>, unrestricted: Option<P>) -> Option<Selection<O, P>> {
+    if let Some(request) = order {
+        if cap.is_some() || narrow.is_none() { return Some(Selection::Ordered(request, cap)); }
+    }
+    match (cap, narrow, unrestricted) {
+        (Some(payload), _, _) => Some(Selection::Narrow(payload)),
+        (None, Some(payload), _) => Some(Selection::Narrow(payload)),
+        (None, None, Some(payload)) => Some(Selection::Narrow(payload)),
+        (None, None, None) => None,
+    }
+}
