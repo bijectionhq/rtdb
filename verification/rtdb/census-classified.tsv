@@ -41519,7 +41519,6 @@ rust/crates/writer/src/pipeline/writer.rs	asks_to_leave	shell	matches the contro
 rust/crates/writer/src/pipeline/writer.rs	authority	shell	Projects the optional receipt namespace of an admitted order into WriteAuthority and returns no authority for other orders.
 rust/crates/writer/src/pipeline/writer.rs	bar	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/writer.rs	base_anchored_receipt	shell	thin async I/O orchestration shell
-rust/crates/writer/src/pipeline/writer.rs	batchable	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/writer.rs	begin_cut	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/writer.rs	bind_answer_holds	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/writer.rs	bind_submit_writer	shell	thin shell; delegates decision to verified asked
@@ -42223,8 +42222,9 @@ rust/crates/writer/src/pipeline/writer/submission.rs	answer_parts_slow	shell	Ans
 rust/crates/writer/src/pipeline/writer/submission.rs	answer_unsent	shell	thin submission wrapper delegating coalescing, intake, side-refresh, receipt-scan, and settlement decisions to submission_step
 rust/crates/writer/src/pipeline/writer/submission.rs	applied_receipt	shell	thin submission wrapper delegating coalescing, intake, side-refresh, receipt-scan, and settlement decisions to submission_step
 rust/crates/writer/src/pipeline/writer/submission.rs	authority_mut	shell	thin submission wrapper delegating coalescing, intake, side-refresh, receipt-scan, and settlement decisions to submission_step
+rust/crates/writer/src/pipeline/writer/submission.rs	batchable	shell	Projects erasure use, validation-only status and reservation ticket presence from the request for intake_step::joins_burst.
 rust/crates/writer/src/pipeline/writer/submission.rs	burst	shell	thin submission wrapper delegating coalescing, intake, side-refresh, receipt-scan, and settlement decisions to submission_step
-rust/crates/writer/src/pipeline/writer/submission.rs	can_bypass	shell	thin submission wrapper delegating coalescing, intake, side-refresh, receipt-scan, and settlement decisions to submission_step
+rust/crates/writer/src/pipeline/writer/submission.rs	can_bypass	shell	Supplies preparation pinning, publication deadline presence and Work::batchable to intake_step::bypasses_refresh.
 rust/crates/writer/src/pipeline/writer/submission.rs	classify_submission	shell	thin submission wrapper delegating coalescing, intake, side-refresh, receipt-scan, and settlement decisions to submission_step
 rust/crates/writer/src/pipeline/writer/submission.rs	collect_receipt_positions	shell	thin submission wrapper delegating coalescing, intake, side-refresh, receipt-scan, and settlement decisions to submission_step
 rust/crates/writer/src/pipeline/writer/submission.rs	decision_window	shell	Passes the unpublished limit, current usage and available slots to Flow::window.

@@ -120334,6 +120334,7 @@
         "rtdb_writer::pipeline::writer::submission::intake_step::can_fill": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
         "rtdb_writer::pipeline::writer::submission::intake_step::deadline_must_wait": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
         "rtdb_writer::pipeline::writer::submission::intake_step::intake_open": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
+        "rtdb_writer::pipeline::writer::submission::intake_step::joins_burst": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
         "rtdb_writer::pipeline::writer::submission::intake_step::mutation_cost": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
         "rtdb_writer::pipeline::writer::submission::intake_step::nonempty_window": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
         "rtdb_writer::pipeline::writer::submission::intake_step::refresh_priority": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
@@ -123819,6 +123820,12 @@
           "file": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
           "find": "    !(preparing || unclaimed || staged || refresh)\n}",
           "replace": "    !(preparing || unclaimed || staged)\n}"
+        },
+        "writer_dedicated_turn_joins_burst": {
+          "function": "rtdb_writer::pipeline::writer::submission::intake_step::joins_burst",
+          "file": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
+          "find": "    !erases && !validation_only && !ticketed\n}",
+          "replace": "    !erases && !validation_only\n}"
         },
         "writer_bypasses_refresh_wrong_result": {
           "function": "rtdb_writer::pipeline::writer::submission::intake_step::bypasses_refresh",

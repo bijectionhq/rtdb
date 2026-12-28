@@ -501,10 +501,6 @@ impl Work {
     fn key(&self) -> TxKey {
         TxKey { namespace: self.origin.receipt_namespace(), key: self.request.key.clone() }
     }
-
-    fn batchable(&self) -> bool {
-        !self.request.uses_erasure() && !self.request.validates_only() && self.request.ticket().is_none()
-    }
 }
 
 /// The assembly's executor owns the judge. A port that hands tasks back

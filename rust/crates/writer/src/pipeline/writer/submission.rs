@@ -35,6 +35,14 @@ use submission_w29_step::{Seal, first_window, gives_way, spent};
 
 pub(super) type Staged = queue::Staged<Work, Append>;
 
+impl Work {
+    pub(super) fn batchable(&self) -> bool {
+        intake_step::joins_burst(
+            self.request.uses_erasure(), self.request.validates_only(), self.request.ticket().is_some(),
+        )
+    }
+}
+
 /// One batch of a burst in flight (Logkeeper API-v1 §5.4): the writes it carries, in position order, and its outcome.
 struct InFlight {
     waiters: Vec<Work>,

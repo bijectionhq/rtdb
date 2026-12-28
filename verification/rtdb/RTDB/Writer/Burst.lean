@@ -26,8 +26,8 @@ def intakeOpen (allows pending barrier held : Bool) : Prop :=
 def canFill (queued limit : Nat) (full barrier priority : Bool) : Prop :=
   queued < limit ∧ full = false ∧ barrier = false ∧ priority = false
 
-def requiresIndividual (publication fence : Bool) : Prop :=
-  publication = true ∨ fence = true
+def joinsBurst (erases validationOnly ticketed : Bool) : Prop :=
+  erases = false ∧ validationOnly = false ∧ ticketed = false
 
 def bypassesRefresh (pinned individual batchable : Bool) : Prop :=
   pinned = false ∧ individual = false ∧ batchable = true
@@ -115,12 +115,18 @@ theorem priority_blocks_fill {held batches priority : Bool}
   have high := observed.mpr busy
   simp [canFill, high]
 
-theorem publication_or_fence_waits {publication fence individual : Bool}
-    (observed : individual = true ↔ requiresIndividual publication fence)
-    (alone : publication = true ∨ fence = true) (pinned batchable : Bool) :
+theorem publication_waits (pinned batchable : Bool) :
+    ¬ bypassesRefresh pinned true batchable := by
+  simp [bypassesRefresh]
+
+theorem serial_work_cannot_bypass {erases validationOnly ticketed batchable : Bool}
+    (observed : batchable = true ↔ joinsBurst erases validationOnly ticketed)
+    (serial : erases = true ∨ validationOnly = true ∨ ticketed = true) (pinned individual : Bool) :
     ¬ bypassesRefresh pinned individual batchable := by
-  have separate := observed.mpr alone
-  simp [bypassesRefresh, separate]
+  intro bypass
+  have admitted := observed.mp bypass.2.2
+  unfold joinsBurst at admitted
+  grind
 
 theorem oversized_never_waits {record reads large : Bool}
     (observed : large = true ↔ oversizedCopies record reads)

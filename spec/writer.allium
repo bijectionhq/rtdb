@@ -766,7 +766,8 @@ rule GroupCommitQueuedWrites {
     -- A typed submit that can erase checks its writer scope before dispatch, including when it carries a speculative basis.
     -- At fresh order a workload grant that lacks erasure authority refuses any primary or alternate branch that can erase, even on an unsuspended writer.
     -- A grant that carries erasure authority still requires an ordinary writer seat when the request can also make an ordinary write.
-    -- A batchable write (no erase, not validation-only) is decided in arrival order on the speculative head, so each decision reads the head every earlier decision of its group staged, and a later write's guards see an earlier write's effects.
+    -- A write can enter a batch exactly when it uses no erasure, does more than validate and carries no dedicated ticket.
+    -- A batchable write is decided in arrival order on the speculative head, so each decision reads the head every earlier decision of its group staged, and a later write's guards see an earlier write's effects.
     -- Sealed records in position order cost max(1, payload bytes) each.
     -- Preparation must fit the held stock and the group's summed cost under the applicable log limit, and it reserves nothing beyond the group.
     -- A sum past the counter's width is refused like any other group over its limit.

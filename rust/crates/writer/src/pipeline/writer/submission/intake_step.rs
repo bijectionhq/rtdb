@@ -43,6 +43,10 @@ pub open spec fn can_fill_spec(queued: usize, limit: usize, full: bool, barrier:
     queued < limit && !(full || barrier || priority)
 }
 
+// lean-link: writer_burst = RTDB.Writer.Burst.joinsBurst
+pub open spec fn joins_burst_spec(erases: bool, validation_only: bool, ticketed: bool) -> bool {
+    !(erases || validation_only || ticketed)
+}
 
 // lean-link: writer_burst = RTDB.Writer.Burst.bypassesRefresh
 pub open spec fn bypasses_refresh_spec(pinned: bool, individual: bool, batchable: bool) -> bool {
@@ -122,6 +126,14 @@ pub(super) fn intake_open(allows: bool, pending: bool, barrier: bool, held: bool
 ))]
 pub(super) fn can_fill(queued: usize, limit: usize, full: bool, barrier: bool, priority: bool) -> bool {
     queued < limit && !full && !barrier && !priority
+}
+
+/// Erasures, validation-only requests and dedicated attempts each require serial admission.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> joins_burst_spec(erases, validation_only, ticketed),
+))]
+pub(super) fn joins_burst(erases: bool, validation_only: bool, ticketed: bool) -> bool {
+    !erases && !validation_only && !ticketed
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

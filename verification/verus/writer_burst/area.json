@@ -16,6 +16,7 @@
     "proof::intake_step::burst_drained": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
     "proof::intake_step::intake_open": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
     "proof::intake_step::can_fill": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
+    "proof::intake_step::joins_burst": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
     "proof::intake_step::bypasses_refresh": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
     "proof::intake_step::refresh_priority": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
     "proof::intake_step::start_refresh": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
@@ -152,6 +153,23 @@
         {
           "file": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
           "function": "can_fill",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_burst_joins_burst": {
+      "defect": "Let an erasing write enter a burst.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
+          "find": "    !erases && !validation_only && !ticketed\n}",
+          "replace": "    !validation_only && !ticketed\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
+          "function": "joins_burst",
           "category": "postcondition not satisfied"
         }
       ]

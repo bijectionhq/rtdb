@@ -49,6 +49,13 @@
     "theorem": "link_can_fill_spec"
   },
   {
+    "name": "validation_joins_burst",
+    "file": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
+    "find": "    !(erases || validation_only || ticketed)\n}",
+    "replace": "    !(erases || ticketed)\n}",
+    "theorem": "link_joins_burst_spec"
+  },
+  {
     "name": "individual_requests_skip_refresh",
     "file": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
     "find": "batchable && !(pinned || individual)\n}",

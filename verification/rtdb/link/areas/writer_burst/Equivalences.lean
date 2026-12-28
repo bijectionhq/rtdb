@@ -40,6 +40,11 @@ theorem link_can_fill_spec (queued limit : Nat) (full barrier priority : Bool) :
   unfold can_fill_spec Burst.canFill
   grind
 
+theorem link_joins_burst_spec (erases validation_only ticketed : Bool) :
+    joins_burst_spec erases validation_only ticketed ↔ Burst.joinsBurst erases validation_only ticketed := by
+  unfold joins_burst_spec Burst.joinsBurst
+  grind
+
 theorem link_bypasses_refresh_spec (pinned individual batchable : Bool) :
     bypasses_refresh_spec pinned individual batchable ↔ Burst.bypassesRefresh pinned individual batchable := by
   unfold bypasses_refresh_spec Burst.bypassesRefresh

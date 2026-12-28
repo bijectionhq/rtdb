@@ -89,9 +89,10 @@ fn a_transaction_that_is_not_one_typed_submit_is_a_write() {
 }
 
 #[test]
-fn an_erase_in_a_write_blocks_burst_entry_even_for_write_admission() {
+fn erasure_validation_and_dedicated_turns_each_block_burst_entry() {
     use super::super::tests::{put, request, table as native_table};
     use rtdb_storage_encoding::id::EntityId;
+    use rtdb_typed_model::reservation::{Ticket, Turn};
 
     let batchable = |request| Work {
         request, origin: Origin::Local(oneshot::channel().0), claims: VerifiedClaims::default(),
@@ -107,6 +108,12 @@ fn an_erase_in_a_write_blocks_burst_entry_even_for_write_admission() {
         assert!(write.uses_erasure());
         assert!(!batchable(write));
     }
+    let mut validation = put(5, 1, "validation");
+    validation.then = Default::default();
+    assert!(validation.validates_only());
+    assert!(!batchable(validation));
+    let ticket = Ticket::new([1; 16], 1, rtdb_value::timestamp::Timestamp(i64::MAX));
+    assert!(!batchable(submit(vec![delete()]).with_turn(Turn { attempt: Some(ticket) })));
     assert!(batchable(put(4, 1, "ordinary")));
     assert!(batchable(submit(vec![delete()])));
 }

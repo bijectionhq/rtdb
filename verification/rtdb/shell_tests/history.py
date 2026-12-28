@@ -3695,13 +3695,11 @@ class HistoryShellTests(ShellCase):
 
     def test_erasure_cannot_enter_a_burst(self):
         shell = "custody-destroy"
-        gate = "!self.request.uses_erasure() && !self.request.validates_only()"
-        self.check_rejected_replacements(
-            shell, "the batch predicate rejects erasures and validation-only transactions", gate,
-            ("!self.request.validates_only()", "!self.request.uses_erasure()"),
-        )
+        gate = "the batch predicate rejects erasures and validation-only transactions"
+        for original in ("self.request.uses_erasure()", "self.request.validates_only()", "self.request.ticket().is_some()"):
+            self.check_rejected_replacements(shell, gate, original, ("false",))
         for law, original in (
-            ("filling a burst stops at a nonbatchable command", "Ok(Submission::Write(work)) if work.batchable() => {\n                budget.admit(&work);"),
+            ("filling a burst stops at a nonbatchable command", "Ok(Submission::Write(work)) if joins_intake(side, &work) => {\n                budget.admit(&work);"),
             ("pre-publication intake also requires batchability", "Ok(Submission::Write(work)) if work.batchable() => {\n                            Box::pin(burst("),
             ("a command arriving during an append joins only if it is batchable", "Some(Submission::Write(work)) if work.batchable() => {"),
             ("possible erases include both native arms and the typed submit", ".and(self.otherwise.used())"),
