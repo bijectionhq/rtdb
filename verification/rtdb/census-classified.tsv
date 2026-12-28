@@ -8497,15 +8497,11 @@ rust/crates/columnar/src/cells.rs	null_field	shell	Checks Arrow nullability and 
 rust/crates/columnar/src/cells.rs	read_period	shell	Opens the child range and passes both timestamp counts to period construction
 rust/crates/columnar/src/cells.rs	ticks	shell	Projects a nullable 64-bit count and declines unsupported cell representations
 rust/crates/columnar/src/cells.rs	timestamp_ticks	shell	Validates the field and logical declaration before opening the count reader
-rust/crates/columnar/src/client_input.rs	at	shell	Formats the shared judge's refusal with the input value and width.
 rust/crates/columnar/src/client_input.rs	can_be_refused	shell	Delegates column eligibility to the scalar table.
 rust/crates/columnar/src/client_input.rs	check_leg	shell	Resolves the first matching leg and reports the type conflict selected by client_input_step.
 rust/crates/columnar/src/client_input.rs	entering_cell	shell	Converts eligible raw cells to inputs for the coercion judge.
-rust/crates/columnar/src/client_input.rs	first_refused	shell	Converts unsigned parameters by width and delegates nested traversal.
-rust/crates/columnar/src/client_input.rs	nested_refusal	shell	Traverses containers in value order and visits map keys before values.
 rust/crates/columnar/src/client_input.rs	own_leg_names	shell	Walks nested Arrow fields and forwards each union leg to check_leg.
 rust/crates/columnar/src/client_input.rs	validate_client_columns	shell	Traverses Arrow columns and delegates each validation to the shared judges.
-rust/crates/columnar/src/client_input.rs	validate_client_parameters	shell	Locates the first refused parameter and adds its position.
 rust/crates/columnar/src/conform.rs	adapt_batch	shell	page_bytes decides; puts the adapted columns under one charge
 rust/crates/columnar/src/conform.rs	adapted_column	shell	lacks_required and unchanged_leaf decide; hands over the column, or NULLs for one that is absent
 rust/crates/columnar/src/conform.rs	add	shell	one checked sum
@@ -8816,9 +8812,6 @@ rust/crates/columnar/src/entity_id.rs	read_id	shell	reads the logical type of a 
 rust/crates/columnar/src/entity_id.rs	read_owned_entity_id	shell	reads an id that may own its bytes
 rust/crates/columnar/src/execution.rs	admit_execution_scalar	shell	Forwards dates to the calendar object writer and each unsigned word to its matching raw_cell_step decoder, leaving other scalars unchanged.
 rust/crates/columnar/src/execution.rs	admit_execution_value	shell	Walks owned children including both map fields, delegating packed lists to admit_signed and leaves to admit_execution_scalar.
-rust/crates/columnar/src/execution.rs	execution_field_type	shell	passes the field decoder's result directly to execution_type
-rust/crates/columnar/src/execution.rs	read_execution_value	shell	admit_execution_value processes the value returned by read_value
-rust/crates/columnar/src/execution.rs	read_execution_value_as	shell	admit_execution_value processes the value returned by read_value_as
 rust/crates/columnar/src/float_vector.rs	accepts_row	shell	Delegates to float_vector_step::null_target_leg
 rust/crates/columnar/src/float_vector.rs	append_component	shell	Arrow vector conversion and builder dispatch around float_vector_step
 rust/crates/columnar/src/float_vector.rs	append_padding	shell	Arrow vector conversion and builder dispatch around float_vector_step
@@ -8927,7 +8920,6 @@ rust/crates/columnar/src/funded.rs	from_struct	shell	thin funded Arrow allocatio
 rust/crates/columnar/src/funded.rs	from_union	shell	thin funded Arrow allocation/column/batch wrapper delegating pure empty, backing, relayout, and schema-width decisions to funded_step/charge_step/picks
 rust/crates/columnar/src/funded.rs	from_vec	shell	thin funded Arrow allocation/column/batch wrapper delegating pure empty, backing, relayout, and schema-width decisions to funded_step/charge_step/picks
 rust/crates/columnar/src/funded.rs	from_vec_with_custody	shell	thin funded Arrow allocation/column/batch wrapper delegating pure empty, backing, relayout, and schema-width decisions to funded_step/charge_step/picks
-rust/crates/columnar/src/funded.rs	interleave_distinct_rows	shell	thin funded Arrow allocation/column/batch wrapper delegating pure empty, backing, relayout, and schema-width decisions to funded_step/charge_step/picks
 rust/crates/columnar/src/funded.rs	is_empty	shell	thin funded Arrow allocation/column/batch wrapper delegating pure empty, backing, relayout, and schema-width decisions to funded_step/charge_step/picks
 rust/crates/columnar/src/funded.rs	list_values	shell	thin funded Arrow allocation/column/batch wrapper delegating pure empty, backing, relayout, and schema-width decisions to funded_step/charge_step/picks
 rust/crates/columnar/src/funded.rs	num_rows	shell	thin funded Arrow allocation/column/batch wrapper delegating pure empty, backing, relayout, and schema-width decisions to funded_step/charge_step/picks
@@ -8938,8 +8930,6 @@ rust/crates/columnar/src/funded.rs	retain_backing	shell	thin funded Arrow alloca
 rust/crates/columnar/src/funded.rs	retained_bytes	shell	thin funded Arrow allocation/column/batch wrapper delegating pure empty, backing, relayout, and schema-width decisions to funded_step/charge_step/picks
 rust/crates/columnar/src/funded.rs	retained_bytes_of	shell	thin funded Arrow allocation/column/batch wrapper delegating pure empty, backing, relayout, and schema-width decisions to funded_step/charge_step/picks
 rust/crates/columnar/src/funded.rs	rewrap_array_data	shell	thin funded Arrow allocation/column/batch wrapper delegating pure empty, backing, relayout, and schema-width decisions to funded_step/charge_step/picks
-rust/crates/columnar/src/funded.rs	rows_only	shell	thin funded Arrow allocation/column/batch wrapper delegating pure empty, backing, relayout, and schema-width decisions to funded_step/charge_step/picks
-rust/crates/columnar/src/funded.rs	select	shell	thin funded Arrow allocation/column/batch wrapper delegating pure empty, backing, relayout, and schema-width decisions to funded_step/charge_step/picks
 rust/crates/columnar/src/funded.rs	slice	shell	thin funded Arrow allocation/column/batch wrapper delegating pure empty, backing, relayout, and schema-width decisions to funded_step/charge_step/picks
 rust/crates/columnar/src/funded.rs	sole_adopted_reservation	shell	thin funded Arrow allocation/column/batch wrapper delegating pure empty, backing, relayout, and schema-width decisions to funded_step/charge_step/picks
 rust/crates/columnar/src/funded.rs	try_view_column	shell	thin funded Arrow allocation/column/batch wrapper delegating pure empty, backing, relayout, and schema-width decisions to funded_step/charge_step/picks
@@ -9104,6 +9094,7 @@ rust/crates/columnar/src/kernel.rs	index_column	shell	Arrow kernel dispatch and 
 rust/crates/columnar/src/kernel.rs	interleave_arrays_bound	shell	Delegates to kernel_step::row_held, kernel_step::bitmap_bytes
 rust/crates/columnar/src/kernel.rs	interleave_batches	shell	Arrow kernel dispatch and reservation ownership around kernel_step bounds
 rust/crates/columnar/src/kernel.rs	interleave_batches_bound	shell	Arrow kernel dispatch and reservation ownership around kernel_step bounds
+rust/crates/columnar/src/kernel.rs	interleave_distinct_rows	shell	refuses no input, unequal schemas and a position that all_held or the ordered set of positions rejects, then hands the rows to interleave_batches and clears what lies under a null
 rust/crates/columnar/src/kernel.rs	interleave_from_arrays	shell	Arrow kernel dispatch and reservation ownership around kernel_step bounds
 rust/crates/columnar/src/kernel.rs	mul_bound	shell	Arrow kernel dispatch and reservation ownership around kernel_step bounds
 rust/crates/columnar/src/kernel.rs	prep_null_mask_filter_bound	shell	Delegates to kernel_step::bitmap_bytes
@@ -9111,6 +9102,7 @@ rust/crates/columnar/src/kernel.rs	prep_null_mask_filter_from_array	shell	Arrow 
 rust/crates/columnar/src/kernel.rs	run_bounded_array	shell	Arrow kernel dispatch and reservation ownership around kernel_step bounds
 rust/crates/columnar/src/kernel.rs	run_bounded_batch	shell	Arrow kernel dispatch and reservation ownership around kernel_step bounds
 rust/crates/columnar/src/kernel.rs	run_take_bound	shell	Arrow kernel dispatch and reservation ownership around kernel_step bounds
+rust/crates/columnar/src/kernel.rs	select	shell	forwards to select_batch and keeps the schema reservation of the source
 rust/crates/columnar/src/kernel.rs	select_batch	shell	Arrow kernel dispatch and reservation ownership around kernel_step bounds
 rust/crates/columnar/src/kernel.rs	sum_bound	shell	Arrow kernel dispatch and reservation ownership around kernel_step bounds
 rust/crates/columnar/src/kernel.rs	take_any_indices_bound	shell	Delegates to kernel_step::run_scratch, kernel_step::bitmap_bytes, kernel_step::take_offsets
@@ -9131,7 +9123,6 @@ rust/crates/columnar/src/layout.rs	nested_layout	shell	maps the nested column cl
 rust/crates/columnar/src/layout.rs	primitive_numeric	shell	visits nullable and union children and classifies scalar families with numeric_scalar
 rust/crates/columnar/src/layout.rs	readable_leg	shell	decodes a leg and supplies its canonical name comparison to the layout step
 rust/crates/columnar/src/layout.rs	readable_numeric_union	shell	checks Arrow support and visits each dense union leg
-rust/crates/columnar/src/layout.rs	scalar_layout	shell	maps the scalar table classification through known_layout
 rust/crates/columnar/src/lib.rs	arrow_error	shell	Projects the Arrow offset, then formats the anomaly with the code and offset selected by batch_work_step::arrow_failure.
 rust/crates/columnar/src/lib.rs	check_cancelled	shell	Forwards the cancellation query through Arc to the underlying BatchWork.
 rust/crates/columnar/src/lib.rs	check_cancelled_at	shell	Invokes the cancellation port only at the block boundaries selected by batch_work_step::check_due.
@@ -9154,6 +9145,7 @@ rust/crates/columnar/src/parts.rs	cast	shell	takes Arrow arrays apart and maps a
 rust/crates/columnar/src/parts.rs	children	shell	takes Arrow arrays apart and maps a misfit to its error; parts_step and page decide every place and span
 rust/crates/columnar/src/parts.rs	fixed_bytes	shell	takes Arrow arrays apart and maps a misfit to its error; parts_step and page decide every place and span
 rust/crates/columnar/src/parts.rs	held	shell	takes Arrow arrays apart and maps a misfit to its error; parts_step and page decide every place and span
+rust/crates/columnar/src/parts.rs	held_type	shell	takes the value type of a run or the leg type of the same name, and else decodes the field of the cell
 rust/crates/columnar/src/parts.rs	id_count	shell	takes Arrow arrays apart and maps a misfit to its error; parts_step and page decide every place and span
 rust/crates/columnar/src/parts.rs	layout	shell	takes Arrow arrays apart and maps a misfit to its error; parts_step and page decide every place and span
 rust/crates/columnar/src/parts.rs	leg	shell	takes Arrow arrays apart and maps a misfit to its error; parts_step and page decide every place and span
@@ -9291,6 +9283,7 @@ rust/crates/columnar/src/rows_only.rs	nulls_hold_only	shell	under_null::marks_ar
 rust/crates/columnar/src/rows_only.rs	other_values_hold_only	shell	one arm for each of the other layouts
 rust/crates/columnar/src/rows_only.rs	page_holds_only_rows	shell	asks holds_only_rows and nothing_outside of each column
 rust/crates/columnar/src/rows_only.rs	row_offsets	shell	reads the offsets of the rows or refuses
+rust/crates/columnar/src/rows_only.rs	rows_only	shell	asks column_rows_only_within for each column and rebuilds the batch, with its schema reservation, once one was copied
 rust/crates/columnar/src/rows_only.rs	rows_only_paid	shell	lends the page where no copy was needed
 rust/crates/columnar/src/rows_only.rs	rows_only_within	shell	puts the copy of each unclear column in its place and keeps its charge
 rust/crates/columnar/src/rows_only.rs	runs_hold_only	shell	rows_only_step::rows_agree and under_null::shown_runs decide; reads the run ends
@@ -9302,9 +9295,11 @@ rust/crates/columnar/src/rows_only.rs	texts_hold_only	shell	under_null::offsets_
 rust/crates/columnar/src/rows_only.rs	values_hold_only	shell	one arm for each layout with a rule of its own
 rust/crates/columnar/src/rows_only.rs	views_hold_only	shell	rows_only_step::texts_are_whole decides; reads the views and their buffers
 rust/crates/columnar/src/rows_only.rs	with_columns	shell	builds the page from the columns
+rust/crates/columnar/src/scalar_layout.rs	scalar_layout	shell	asks is_flat of the scalar table for a layout that ColumnKind names
 rust/crates/columnar/src/schema.rs	arrow_interval	shell	translates column storage to Arrow types and attaches extension metadata
 rust/crates/columnar/src/schema.rs	arrow_type	shell	translates column storage to Arrow types and attaches extension metadata
 rust/crates/columnar/src/schema.rs	arrow_unit	shell	translates column storage to Arrow types and attaches extension metadata
+rust/crates/columnar/src/schema.rs	build_struct_array	shell	hands fields, children, length and nulls to the checked Arrow builder
 rust/crates/columnar/src/schema.rs	byte_or_decimal	shell	translates column storage to Arrow types and attaches extension metadata
 rust/crates/columnar/src/schema.rs	check_children	shell	visits union fields and applies schema_step null and cardinality decisions
 rust/crates/columnar/src/schema.rs	extension_layout_error	shell	decodes Arrow fields recursively and reports invalid layouts through typed anomalies
@@ -9364,17 +9359,11 @@ rust/crates/columnar/src/unnest_runs.rs	reserve_to	shell	forwards the charged un
 rust/crates/columnar/src/unnest_runs.rs	runs	shell	iterates RowRuns::count in order and pairs each borrowed piece with RowRuns::length
 rust/crates/columnar/src/values.rs	accepts	shell	thin columnar value-codec wrapper delegating pure admission, union leg counts, row bounds, decimal width/offset, and scalar repack guards to values_step/parts/union_legs
 rust/crates/columnar/src/values.rs	borrow_entity_id	shell	thin columnar value-codec wrapper delegating pure admission, union leg counts, row bounds, decimal width/offset, and scalar repack guards to values_step/parts/union_legs
-rust/crates/columnar/src/values.rs	build_array	shell	thin columnar value-codec wrapper delegating pure admission, union leg counts, row bounds, decimal width/offset, and scalar repack guards to values_step/parts/union_legs
-rust/crates/columnar/src/values.rs	build_array_refs	shell	thin columnar value-codec wrapper delegating pure admission, union leg counts, row bounds, decimal width/offset, and scalar repack guards to values_step/parts/union_legs
 rust/crates/columnar/src/values.rs	build_list_array	shell	thin columnar value-codec wrapper delegating pure admission, union leg counts, row bounds, decimal width/offset, and scalar repack guards to values_step/parts/union_legs
-rust/crates/columnar/src/values.rs	build_struct_array	shell	thin columnar value-codec wrapper delegating pure admission, union leg counts, row bounds, decimal width/offset, and scalar repack guards to values_step/parts/union_legs
 rust/crates/columnar/src/values.rs	check_union_child_offset	shell	thin columnar value-codec wrapper delegating pure admission, union leg counts, row bounds, decimal width/offset, and scalar repack guards to values_step/parts/union_legs
 rust/crates/columnar/src/values.rs	check_union_child_rows	shell	thin columnar value-codec wrapper delegating pure admission, union leg counts, row bounds, decimal width/offset, and scalar repack guards to values_step/parts/union_legs
 rust/crates/columnar/src/values.rs	collect_scalar_list_cells	shell	thin columnar value-codec wrapper delegating pure admission, union leg counts, row bounds, decimal width/offset, and scalar repack guards to values_step/parts/union_legs
-rust/crates/columnar/src/values.rs	copy_array	shell	thin columnar value-codec wrapper delegating pure admission, union leg counts, row bounds, decimal width/offset, and scalar repack guards to values_step/parts/union_legs
-rust/crates/columnar/src/values.rs	copy_array_refs	shell	thin columnar value-codec wrapper delegating pure admission, union leg counts, row bounds, decimal width/offset, and scalar repack guards to values_step/parts/union_legs
 rust/crates/columnar/src/values.rs	copy_dense_numeric_union	shell	thin columnar value-codec wrapper delegating pure admission, union leg counts, row bounds, decimal width/offset, and scalar repack guards to values_step/parts/union_legs
-rust/crates/columnar/src/values.rs	copy_evaluated_cells	shell	thin columnar value-codec wrapper delegating pure admission, union leg counts, row bounds, decimal width/offset, and scalar repack guards to values_step/parts/union_legs
 rust/crates/columnar/src/values.rs	copy_float_components	shell	thin columnar value-codec wrapper delegating pure admission, union leg counts, row bounds, decimal width/offset, and scalar repack guards to values_step/parts/union_legs
 rust/crates/columnar/src/values.rs	copy_numeric_components	shell	thin columnar value-codec wrapper delegating pure admission, union leg counts, row bounds, decimal width/offset, and scalar repack guards to values_step/parts/union_legs
 rust/crates/columnar/src/values.rs	copy_union_child_ranges	shell	thin columnar value-codec wrapper delegating pure admission, union leg counts, row bounds, decimal width/offset, and scalar repack guards to values_step/parts/union_legs
@@ -9395,13 +9384,13 @@ rust/crates/columnar/src/values.rs	decode_signed_int_scalar	shell	thin columnar 
 rust/crates/columnar/src/values.rs	decode_temporal_scalar	shell	thin columnar value-codec wrapper delegating pure admission, union leg counts, row bounds, decimal width/offset, and scalar repack guards to values_step/parts/union_legs
 rust/crates/columnar/src/values.rs	decode_unsigned_int_scalar	shell	thin columnar value-codec wrapper delegating pure admission, union leg counts, row bounds, decimal width/offset, and scalar repack guards to values_step/parts/union_legs
 rust/crates/columnar/src/values.rs	downcast	shell	thin columnar value-codec wrapper delegating pure admission, union leg counts, row bounds, decimal width/offset, and scalar repack guards to values_step/parts/union_legs
+rust/crates/columnar/src/values.rs	execution_field_type	shell	passes the field decoder's result directly to execution_type
 rust/crates/columnar/src/values.rs	find_scalar_representative	shell	thin columnar value-codec wrapper delegating pure admission, union leg counts, row bounds, decimal width/offset, and scalar repack guards to values_step/parts/union_legs
 rust/crates/columnar/src/values.rs	finish_list_value	shell	thin columnar value-codec wrapper delegating pure admission, union leg counts, row bounds, decimal width/offset, and scalar repack guards to values_step/parts/union_legs
 rust/crates/columnar/src/values.rs	finish_map_value	shell	thin columnar value-codec wrapper delegating pure admission, union leg counts, row bounds, decimal width/offset, and scalar repack guards to values_step/parts/union_legs
 rust/crates/columnar/src/values.rs	finish_mixed_scalar_single	shell	thin columnar value-codec wrapper delegating pure admission, union leg counts, row bounds, decimal width/offset, and scalar repack guards to values_step/parts/union_legs
 rust/crates/columnar/src/values.rs	finish_timestamp_range	shell	thin columnar value-codec wrapper delegating pure admission, union leg counts, row bounds, decimal width/offset, and scalar repack guards to values_step/parts/union_legs
 rust/crates/columnar/src/values.rs	has_nested_leaf	shell	thin columnar value-codec wrapper delegating pure admission, union leg counts, row bounds, decimal width/offset, and scalar repack guards to values_step/parts/union_legs
-rust/crates/columnar/src/values.rs	held_type	shell	thin columnar value-codec wrapper delegating pure admission, union leg counts, row bounds, decimal width/offset, and scalar repack guards to values_step/parts/union_legs
 rust/crates/columnar/src/values.rs	is_nullable_type	shell	thin columnar value-codec wrapper delegating pure admission, union leg counts, row bounds, decimal width/offset, and scalar repack guards to values_step/parts/union_legs
 rust/crates/columnar/src/values.rs	is_reinterpreted_leg	shell	thin columnar value-codec wrapper delegating pure admission, union leg counts, row bounds, decimal width/offset, and scalar repack guards to values_step/parts/union_legs
 rust/crates/columnar/src/values.rs	join_normal	shell	thin columnar value-codec wrapper delegating pure admission, union leg counts, row bounds, decimal width/offset, and scalar repack guards to values_step/parts/union_legs
@@ -9422,6 +9411,8 @@ rust/crates/columnar/src/values.rs	read	shell	thin columnar value-codec wrapper 
 rust/crates/columnar/src/values.rs	read_allocation_bound	shell	thin columnar value-codec wrapper delegating pure admission, union leg counts, row bounds, decimal width/offset, and scalar repack guards to values_step/parts/union_legs
 rust/crates/columnar/src/values.rs	read_entity_id	shell	thin columnar value-codec wrapper delegating pure admission, union leg counts, row bounds, decimal width/offset, and scalar repack guards to values_step/parts/union_legs
 rust/crates/columnar/src/values.rs	read_execution_entity_id_as	shell	thin columnar value-codec wrapper delegating pure admission, union leg counts, row bounds, decimal width/offset, and scalar repack guards to values_step/parts/union_legs
+rust/crates/columnar/src/values.rs	read_execution_value	shell	admit_execution_value processes the value returned by read_value
+rust/crates/columnar/src/values.rs	read_execution_value_as	shell	admit_execution_value processes the value returned by read_value_as
 rust/crates/columnar/src/values.rs	read_id	shell	thin columnar value-codec wrapper delegating pure admission, union leg counts, row bounds, decimal width/offset, and scalar repack guards to values_step/parts/union_legs
 rust/crates/columnar/src/values.rs	read_list	shell	thin columnar value-codec wrapper delegating pure admission, union leg counts, row bounds, decimal width/offset, and scalar repack guards to values_step/parts/union_legs
 rust/crates/columnar/src/values.rs	read_owned_entity_id	shell	thin columnar value-codec wrapper delegating pure admission, union leg counts, row bounds, decimal width/offset, and scalar repack guards to values_step/parts/union_legs
@@ -9440,7 +9431,6 @@ rust/crates/columnar/src/values.rs	struct_field_cell	shell	thin columnar value-c
 rust/crates/columnar/src/values.rs	try_read_float_list	shell	thin columnar value-codec wrapper delegating pure admission, union leg counts, row bounds, decimal width/offset, and scalar repack guards to values_step/parts/union_legs
 rust/crates/columnar/src/values.rs	try_read_packed_list	shell	thin columnar value-codec wrapper delegating pure admission, union leg counts, row bounds, decimal width/offset, and scalar repack guards to values_step/parts/union_legs
 rust/crates/columnar/src/values.rs	try_repack_list_children	shell	thin columnar value-codec wrapper delegating pure admission, union leg counts, row bounds, decimal width/offset, and scalar repack guards to values_step/parts/union_legs
-rust/crates/columnar/src/values.rs	unbounded_value_budget	shell	thin columnar value-codec wrapper delegating pure admission, union leg counts, row bounds, decimal width/offset, and scalar repack guards to values_step/parts/union_legs
 rust/crates/columnar/src/values.rs	union_aliases_agree	shell	thin columnar value-codec wrapper delegating pure admission, union leg counts, row bounds, decimal width/offset, and scalar repack guards to values_step/parts/union_legs
 rust/crates/columnar/src/values.rs	union_child_aliases_agree	shell	thin columnar value-codec wrapper delegating pure admission, union leg counts, row bounds, decimal width/offset, and scalar repack guards to values_step/parts/union_legs
 rust/crates/columnar/src/values.rs	validate_mixed_scalar_rows	shell	thin columnar value-codec wrapper delegating pure admission, union leg counts, row bounds, decimal width/offset, and scalar repack guards to values_step/parts/union_legs
@@ -9448,6 +9438,8 @@ rust/crates/columnar/src/values.rs	wrap_list_value	shell	thin columnar value-cod
 rust/crates/columnar/src/values_funded.rs	align	shell	values_funded_w29_step::keeps_layout keeps an array; another is laid out again under its own reservation
 rust/crates/columnar/src/values_funded.rs	append	shell	carries out the plan of values_funded_w29_step::packed_cell for one row
 rust/crates/columnar/src/values_funded.rs	append_floats	shell	appends a page that fits_width admits, or the padding of an absent list
+rust/crates/columnar/src/values_funded.rs	build_array	shell	takes the array of build_funded_column under a budget without a bound
+rust/crates/columnar/src/values_funded.rs	build_array_refs	shell	takes the array of build_funded_column_refs under a budget without a bound
 rust/crates/columnar/src/values_funded.rs	build_binary	shell	sums the byte lengths for the capacity and appends each value or a null
 rust/crates/columnar/src/values_funded.rs	build_booleans	shell	appends each boolean or a null
 rust/crates/columnar/src/values_funded.rs	build_bytes	shell	one builder for each layout of texts and bytes; a URI is parsed first
@@ -9480,6 +9472,9 @@ rust/crates/columnar/src/values_funded.rs	build_timestamp	shell	one funded build
 rust/crates/columnar/src/values_funded.rs	build_union	shell	writing_leg selects the first accepting position or padding and UnionPlaces assigns its offset before the builder appends the corresponding tag and child
 rust/crates/columnar/src/values_funded.rs	build_unsigned	shell	one funded builder for each unsigned width
 rust/crates/columnar/src/values_funded.rs	close	shell	ends a row at the offset that list_end gives; a fixed layout has no offsets
+rust/crates/columnar/src/values_funded.rs	copy_array	shell	takes the array of copy_funded_column under a budget without a bound
+rust/crates/columnar/src/values_funded.rs	copy_array_refs	shell	takes the array of copy_funded_column_refs under a budget without a bound
+rust/crates/columnar/src/values_funded.rs	copy_evaluated_cells	shell	takes the array of copy_evaluated_funded_column, which keeps its own charge, beside an empty reservation
 rust/crates/columnar/src/values_funded.rs	copy_evaluated_funded_column	shell	reserves, reads and copies one group of cells after the other; values_funded_step::group_end and has_parts decide the groups and the concatenation
 rust/crates/columnar/src/values_funded.rs	copy_funded_column	shell	passes the call on; open callees: copy_funded_column_slice (this file)
 rust/crates/columnar/src/values_funded.rs	copy_funded_column_refs	shell	passes the call on; open callees: copy_funded_column_slice (this file)
@@ -9506,6 +9501,7 @@ rust/crates/columnar/src/values_funded.rs	push_entries	shell	appends each entry 
 rust/crates/columnar/src/values_funded.rs	require_uris	shell	parses each URI with UriParts::parse and answers its first refusal
 rust/crates/columnar/src/values_funded.rs	take	shell	reads the packed array of a list and checks its decimals
 rust/crates/columnar/src/values_funded.rs	time_overflow	shell	names the overflow error
+rust/crates/columnar/src/values_funded.rs	unbounded_value_budget	shell	makes a budget of the largest size, for callers that account for the output themselves
 rust/crates/columnar/src/values_funded.rs	viewed	shell	maps each list view to its tag for values_funded_w29_step
 rust/crates/conformance/src/client.rs	answer_guard	shell	Obtains the guard from single_answer, applies the intervening batch, and submits the guarded check.
 rust/crates/conformance/src/client.rs	apply	shell	Submits a setup request and requires setup_applied on its public decision.
