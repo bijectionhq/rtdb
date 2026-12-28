@@ -11,10 +11,8 @@ mod query_step;
 #[path = "../../../rust/crates/typed-model/src/read/primary/primary_step.rs"]
 mod primary_step;
 
-#[path = "../../../rust/crates/typed-model/src/seek/prefix.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/index_key/prefix.rs"]
 pub mod prefix;
-extern crate self as rtdb_typed_model;
-pub mod seek { pub use crate::prefix; }
 
 mod laws;
 

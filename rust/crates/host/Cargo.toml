@@ -225,6 +225,7 @@ rtdb-tx = { workspace = true, features = ["test-support"] }
 rtdb-text-epochs.workspace = true
 rtdb-pg-codec.workspace = true
 rtdb-embedded = { workspace = true, features = ["test-support"] }
+rtdb-typed-index.workspace = true
 rtdb-typed-model = { workspace = true, features = ["execution", "arrow"] }
 arrow-array.workspace = true
 arrow-buffer.workspace = true

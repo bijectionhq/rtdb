@@ -6,7 +6,7 @@ use arrow_array::RecordBatch;
 #[cfg(feature = "arrow")]
 use arrow_schema::{DataType, Field, Fields, Schema, TimeUnit};
 
-use crate::{filter::{Column, Keyset, OrderKey, Predicate}, seek};
+use crate::filter::{Column, Keyset, OrderKey, Predicate, sought::sought_posting};
 use rtdb_schema::model::Value;
 #[cfg(feature = "arrow")]
 use rtdb_schema::model::{ColumnType, EXPIRES, FieldType, ID, TableDef, UNITS, VALID_FROM, VALID_TO};
@@ -159,7 +159,7 @@ pub fn primary_order(predicate: &Predicate, order: &[OrderKey]) -> bool {
         predicate.has_membership(),
         order.len(),
         order.iter().all(|key| key.column == Column::Id),
-        predicate.row_filter().and_then(seek::sought_posting).is_some(),
+        predicate.row_filter().and_then(sought_posting).is_some(),
     )
 }
 

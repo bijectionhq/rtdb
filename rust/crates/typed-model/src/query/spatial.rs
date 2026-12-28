@@ -19,7 +19,6 @@ use rtdb_index::{
         admitted_shape, canonical_meeting, clip, intersect, point_leaves, shape_cover, LeafRange, PointRegion, Posted,
     },
 };
-use crate::index_projection::{CoveredFilter, projection};
 use rtdb_schema::model::{ColumnType, F64, IndexKind, Row, TableDef, Value};
 
 use super::{ranked::{Rank, RankedPosition}, Query, Shape};
@@ -76,25 +75,24 @@ pub enum SpatialArea {
 pub struct SpatialPremise<'a> {
     pub column: &'a str,
     pub area: Area,
-    pub filter: CoveredFilter<'a>,
+    /// The columns that the postings cover.
+    pub filter_fields: &'a [String],
     /// Whether the column stores geometries, whose shapes post their cover cells.
     pub shapes: bool,
 }
 
 impl<'a> SpatialPremise<'a> {
-    pub fn of(def: &'a TableDef, query: &'a Query) -> Result<Self, String> {
+    pub fn of(def: &'a TableDef, query: &Query) -> Result<Self, String> {
         let Shape::Spatial { index, area, .. } = &query.shape else { return Err(super::OTHER_SHAPE.into()) };
-        Self::at(def, query, index, area)
+        Self::at(def, index, area)
     }
 
-    pub fn at(def: &'a TableDef, query: &'a Query, index: &str, area: &SpatialArea) -> Result<Self, String> {
+    pub fn at(def: &'a TableDef, index: &str, area: &SpatialArea) -> Result<Self, String> {
         let index = def.index(index).ok_or("No spatial projection")?;
         let IndexKind::Spatial { column, filter_fields } = &index.kind else { return Err("No spatial projection".into()) };
-        projection(def, index, &[]).ok_or("No spatial projection")?;
         let shapes = def.column(column).is_some_and(|column| column.ty == ColumnType::Geometry);
         let area = area.prepare()?;
-        let filter = CoveredFilter::new(filter_fields, query.predicate.row_filter());
-        Ok(Self { column, area, filter, shapes })
+        Ok(Self { column, area, filter_fields, shapes })
     }
 }
 
@@ -183,13 +181,13 @@ pub fn cover_cell_in(cover: &[cells::CellId], full: &[LeafRange]) -> Option<u64>
 /// The refusal of a row's geometry names the row, so that whoever may see it can replace or erase it. A read scores only
 /// rows that its access admits.
 pub fn of_row(refusal: Anomaly, row: &Row) -> Anomaly {
-    if !refusal.code.is(&crate::errors::STORED_GEOMETRY) { return refusal; }
+    if !refusal.code.is(&rtdb_schema::errors::STORED_GEOMETRY) { return refusal; }
     let hex = |bytes: &[u8]| format!("{:x}", bytes::Bytes::copy_from_slice(bytes));
     refusal.with_context("row-id", hex(&row.key.suffix).into()).with_context("row-place", hex(&row.key.prefix).into())
 }
 
 pub(super) fn stored_geometry(wkb: &[u8]) -> ReadResult<Geometry> {
-    admitted_shape(wkb).map_err(|refusal| Anomaly::from_code(crate::errors::STORED_GEOMETRY,
+    admitted_shape(wkb).map_err(|refusal| Anomaly::from_code(rtdb_schema::errors::STORED_GEOMETRY,
         format!("A geometry that a row holds cannot be read, and the query is not at fault: {refusal}")))
 }
 
@@ -762,7 +760,7 @@ mod tests {
         assert!(!ColumnType::Geometry.holds(&Value::Bool(true)));
         for area in [region(&[SHELL], None), SpatialArea::Knn { lon: F64(0.0), lat: F64(0.0) }] {
             let refused = SpatialRowScorer::new(&area, "shape").unwrap().score_value(&held).unwrap_err();
-            assert!(refused.code.is(&crate::errors::STORED_GEOMETRY));
+            assert!(refused.code.is(&rtdb_schema::errors::STORED_GEOMETRY));
         }
         let row = Row {
             key: rtdb_schema::model::PrimaryKey { prefix: vec![7], suffix: vec![0x0a, 0xff] }, units: Default::default(), valid: rtdb_schema::model::ValidTime::ALWAYS, expires: None,

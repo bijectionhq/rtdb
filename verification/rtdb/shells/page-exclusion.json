@@ -179,7 +179,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/seek/term.rs"
+        "rust/crates/typed-model/src/filter/term.rs"
       ],
       "require": {
         "the greatest instant leaves an expiry range open": "(?s)fn next\\(at: i64\\) \\-> Option<i64> \\{\\s*if at < i64::MAX \\{ Some\\(at \\+ 1\\) \\} else \\{ None \\}.*?Compare::Le => \\(None, next\\(at\\)\\),\\s*Compare::Eq => \\(Some\\(at\\), next\\(at\\)\\),.*?let to = match \\(window\\.1, upper\\) \\{\\s*\\(Some\\(held\\), Some\\(new\\)\\) => Some\\(if new < held \\{ new \\} else \\{ held \\}\\),\\s*\\(Some\\(held\\), None\\) => Some\\(held\\),\\s*\\(None, new\\) => new,\\s*\\};\\s*\\(from, to\\)\\s*\\}.*?window = narrowed\\(window, op, at\\);\\s*index \\+= 1;\\s*\\}\\s*if terms\\.is_empty\\(\\) \\{ None \\} else \\{ Some\\(window\\) \\}"

@@ -1,7 +1,8 @@
 use std::{collections::VecDeque, sync::{Arc, Mutex}};
 
 use futures::{StreamExt, executor::block_on};
-use rtdb_typed_model::{errors::{read_page_bytes_exceeded, READ_PAGE_BYTES}, filter::ValidSelect};
+use rtdb_typed_model::filter::ValidSelect;
+use rtdb_schema::errors::{READ_PAGE_BYTES, read_page_bytes_exceeded};
 use rtdb_schema::model::TableName;
 use rtdb_storage_encoding::coord::Cut;
 use rtdb_value::timestamp::Timestamp;

@@ -50,7 +50,7 @@ pub mod index_key {
 #[path = "../../../rust/crates/storage-encoding/src/row_key/key.rs"]
 pub mod row_key;
 
-#[path = "../../../rust/crates/typed-model/src/seek/posting.rs"]
+#[path = "../../../rust/crates/typed-index/src/seek/posting.rs"]
 pub mod posting;
 
 #[path = "../../../rust/crates/storage-encoding/src/key_span.rs"]
@@ -66,10 +66,10 @@ pub mod model { pub(crate) use crate::primary_key::encode_row_key; }
 #[path = "../../../rust/crates/bounds/src/bound/addresses.rs"]
 pub mod addresses;
 
-#[path = "../../../rust/crates/typed-model/src/seek/keys.rs"]
+#[path = "../../../rust/crates/typed-index/src/seek/keys.rs"]
 pub mod keys;
 
-#[path = "../../../rust/crates/typed-model/src/seek/row_postings.rs"]
+#[path = "../../../rust/crates/typed-index/src/seek/row_postings.rs"]
 pub mod row_postings;
 
 /// The operators `term.rs` matches. Its exhaustive matches compile against this declaration and the crate's.
@@ -82,10 +82,10 @@ pub mod filter {
     }
 }
 
-#[path = "../../../rust/crates/typed-model/src/seek/term.rs"]
+#[path = "../../../rust/crates/typed-model/src/filter/term.rs"]
 pub mod term;
 
-#[path = "../../../rust/crates/typed-model/src/seek/reach.rs"]
+#[path = "../../../rust/crates/typed-index/src/seek/reach.rs"]
 pub mod reach;
 
 mod laws;

@@ -30,8 +30,8 @@ mod tests {
             checked_within, narrow_vector, AggregateFold, Answer, Group, LiveRows, Measure,
             Projection, Query, Shape,
         },
-        workspace::Workspace,
     };
+    use rtdb_budget::workspace::Workspace;
     use rtdb_schema::model::{ColumnDef, IndexDef, TableName, ValidTime};
     use rtdb_storage_encoding::coord::Cut;
     use rtdb_value::timestamp::Timestamp;

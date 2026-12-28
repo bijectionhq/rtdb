@@ -15,8 +15,9 @@ pub use ranked_step::RankedPageOrder;
 
 use super::answer_admission as admission;
 use super::{binding::{self, at_cut, same_digest, Taken}, Projection};
-use crate::{filter::{Keyset, Predicate}, maintained::{RankedIndexVersion, TextCorpusMode, TextStatistics}, read::{Described, DescribedStage}};
+use crate::{filter::{Keyset, Predicate}, read::{Described, DescribedStage}};
 use rtdb_schema::model::{ColumnDef, F64, IndexDef, Row, TableName};
+use rtdb_text::score::stability::TextStatistics;
 
 /// The most hits a text, vector or fused page holds. A spatial page holds up to the answer limit.
 pub const MAX_RANKED_HITS: usize = 128;
@@ -155,7 +156,7 @@ pub struct RankedPosition {
 impl RankedPosition {
     /// Bind the actual work cut or last retained hit after final page accounting.
     pub fn binding(&self, generation: [u8; 32], ranking: [u8; 32]) -> [u8; 32] {
-        let mut writer = crate::Sha256Writer::with_prefix(b"rtdb.typed-ranked.position\0");
+        let mut writer = rtdb_storage_encoding::digest::Sha256Writer::with_prefix(b"rtdb.typed-ranked.position\0");
         writer.update(&binding::joined(&generation, &ranking));
         writer.value(self);
         writer.finalize()
@@ -197,7 +198,7 @@ impl RankedCursor {
 pub fn check_ranked_cut(offered: Cut, selected: Cut) -> Result<()> {
     match at_cut(offered, selected) {
         Taken::GoesOn => Ok(()),
-        Taken::OtherDatabase => Err(Anomaly::from_code(crate::errors::INVALID_PREDICATE, "The ranked cursor names another database")),
+        Taken::OtherDatabase => Err(Anomaly::from_code(rtdb_schema::errors::INVALID_PREDICATE, "The ranked cursor names another database")),
         Taken::Ended => Err(page_ended()),
     }
 }
@@ -307,6 +308,29 @@ impl VectorServed {
     pub fn answers(&self, asked: Option<Nearness>, within: Option<F64>) -> bool {
         admission::vector_answers(asked.map(vector_mode), self.report(), within.map(|w| self.bound.0 > w.0))
     }
+}
+
+/// Whether the baseline text read used exact signed-entry statistics or published epoch statistics.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum TextCorpusMode {
+    /// Exact signed-entry corpus statistics (`N`, `length`, `df` reflect every committed row).
+    Exact,
+    /// Published epoch statistics (`AxisHistory` drift bands): any corpus delta could cross
+    /// an epoch publication or rare-term threshold and forces a new baseline read.
+    PublishedEpoch,
+}
+
+/// Immutable index version identity bound to a ranked page.
+/// Any change in table generation, index projection identity, or router generation
+/// invalidates what was derived from the page immediately.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub struct RankedIndexVersion {
+    pub table_generation: u64,
+    pub projection_identity: [u8; 32],
+    /// Active learned router generation when approximate or router-dependent; `None` for exact-only reads.
+    pub router_generation: Option<u64>,
 }
 
 /// Scope-safe baseline corpus metadata for an exact pattern-free text read on an
@@ -536,7 +560,7 @@ impl<'q> After<'q> {
 pub fn validate_cursor_prefix(cursor: &RankedCursor, cut: Cut, generation: [u8; 32]) -> Result<()> {
     cursor.check_cut(cut)?;
     if !ranked_step::ranked_score_valid(cursor.position.score.0.is_finite(), cursor.position.score.0 >= 0.0) {
-        return Err(Anomaly::from_code(crate::errors::INVALID_PREDICATE, "Invalid ranked cursor score"));
+        return Err(Anomaly::from_code(rtdb_schema::errors::INVALID_PREDICATE, "Invalid ranked cursor score"));
     }
     if !same_digest(cursor.generation, generation) {
         return Err(page_ended());
@@ -547,7 +571,7 @@ pub fn validate_cursor_prefix(cursor: &RankedCursor, cut: Cut, generation: [u8; 
 /// The ranking a cursor binds once a page of its continuation was approximate.
 /// The binding carries this fact, so a caller cannot lose it between pages.
 pub fn approximate_ranking(ranking: [u8; 32]) -> [u8; 32] {
-    let mut writer = crate::Sha256Writer::with_prefix(b"rtdb.typed-ranked.approximate\0");
+    let mut writer = rtdb_storage_encoding::digest::Sha256Writer::with_prefix(b"rtdb.typed-ranked.approximate\0");
     writer.update(&ranking);
     writer.finalize()
 }

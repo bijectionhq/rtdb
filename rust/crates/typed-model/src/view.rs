@@ -13,11 +13,10 @@ use serde::{Deserialize, Serialize};
 
 use view_step::{Fault, Misread};
 use crate::{
-    errors::INVALID_PREDICATE,
     filter::{Column, Compare, Filter, OrderKey, Predicate},
     query::{Answer, Group, Measure, Projection, Query, Shape},
 };
-use rtdb_schema::model::{IndexDef, IndexKind, TableDef, Value};
+use rtdb_schema::{errors::INVALID_PREDICATE, model::{IndexDef, IndexKind, TableDef, Value}};
 
 /// One view of a table. A scope is one value for each of the columns `scope`, at the places that a read names.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]

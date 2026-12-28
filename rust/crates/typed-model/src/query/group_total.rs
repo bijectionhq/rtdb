@@ -1,21 +1,16 @@
+//! The exact total of a group that rows join and leave, and what a snapshot and a live query show of it.
+
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod counts;
 pub mod coverage;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod decimal_sum;
-#[path = "maintained_w45_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod maintained_w45_step;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub mod shown;
-pub mod text_top_k;
-pub mod top_k;
 
 pub use counts::Refusal;
 pub(crate) use decimal_sum::DecimalGroup;
-pub use text_top_k::{TextAnalyzerKind, TextCandidate, TextCorpusMode, TextQuery, TextStatistics};
-pub use top_k::RankedIndexVersion;
 
 use maintained_w45_step::Live;
 use rtdb_schema::model::{F64, Value};

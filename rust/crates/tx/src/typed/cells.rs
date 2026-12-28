@@ -271,7 +271,7 @@ fn read_columns(
         let cell = match (source, default) {
             (ColumnSource::Stored, _) => value(&column.name, &column.ty)?,
             (ColumnSource::Default, Some(default)) => {
-                admit_default(rtdb_typed_model::workspace::checked_field_bytes(&column.name, default)?)?;
+                admit_default(rtdb_query::row_bytes::checked_field_bytes(&column.name, default)?)?;
                 default.clone()
             }
             (ColumnSource::Default | ColumnSource::Absent, _) => continue,
@@ -285,7 +285,7 @@ fn read_columns(
 
 /// The stored typed row encoding's payload-free kept groups (SHARD-v2 R44): the version is read as a typed row under its
 /// definition, and only the fields a grouped kept total's admission leaves uncovered reach its group
-/// ([`rtdb_typed_model::index_projection::kept_group`]). What an inherited mask's evidence carries of a grouped total.
+/// ([`rtdb_typed_index::index_projection::kept_group`]). What an inherited mask's evidence carries of a grouped total.
 pub struct StoredGroups;
 
 impl rtdb_fold_persisted::head::StoredKeptGroups for StoredGroups {
@@ -294,8 +294,8 @@ impl rtdb_fold_persisted::head::StoredKeptGroups for StoredGroups {
         key: &[u8], valid: Interval, version: rtdb_index::projection::VersionId, cells: &StructFields<Stored>,
     ) -> Result<Option<rtdb_index::kept_total::KeptGroup>> {
         use rtdb_index::derive::ProjectableImage;
-        let image = rtdb_typed_model::index_projection::Image { row: row(defined, key, valid, cells)?, version };
-        rtdb_typed_model::index_projection::kept_group(defined, projection, &image.project(added))
+        let image = rtdb_typed_index::index_projection::Image { row: row(defined, key, valid, cells)?, version };
+        rtdb_typed_index::index_projection::kept_group(defined, projection, &image.project(added))
     }
 }
 
@@ -565,8 +565,8 @@ mod tests {
 
     #[test]
     fn a_change_scan_admits_only_needed_defaults_before_copying_them() {
-        use rtdb_typed_model::workspace::Workspace;
-        use rtdb_typed_model::workspace::checked_field_bytes;
+        use rtdb_budget::workspace::Workspace;
+        use rtdb_query::row_bytes::checked_field_bytes;
         use rtdb_budget::admission::Admission;
         let mut defined = backfilled();
         let key = rtdb_storage_encoding::row_key::row_key(b"p", b"k");

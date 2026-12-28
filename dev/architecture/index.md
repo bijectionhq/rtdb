@@ -1,6 +1,6 @@
 # Index subsystem
 
-Spec: [index.allium](../../spec/index.allium) · Lean namespace: `RTDB.Index` · Crates: `rtdb-index`, `rtdb-value` (`index_key`).
+Spec: [index.allium](../../spec/index.allium) · Lean namespace: `RTDB.Index` · Crates: `rtdb-index`, `rtdb-typed-index`, `rtdb-storage-encoding` (`index_key`).
 
 ## Persisted signed keys
 
@@ -80,7 +80,7 @@ The serving read requires complete coverage and opens only index sections.
 ## Scope and invariants
 
 `rtdb-index` owns the passive model for ordered, text, spatial and vector indexes (wave 46 I1 and round 27 converged 1, 3 and tie-break E1).
-Typed tables supply declarations and rows through `rtdb-typed-model::index_projection` and SQL supplies them through `rtdb-fold-persisted::index::sql`.
+Typed tables supply declarations and rows through `rtdb-typed-index::index_projection` and SQL supplies them through `rtdb-fold-persisted::index::sql`.
 `rtdb-index::lifecycle` owns the preparation deadline, the normalized coverage counts and the activation predicate shared by typed and SQL decisions.
 The typed judge supplies a matching live stage for each new projection during evolution, and SQL supplies a matching live stage or a direct declaration.
 The catalog supplies the observed counts at the decision basis.

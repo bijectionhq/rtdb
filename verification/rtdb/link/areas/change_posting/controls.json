@@ -15,21 +15,21 @@
   },
   {
     "name": "wrong_position",
-    "file": "rust/crates/typed-model/src/seek/posting.rs",
+    "file": "rust/crates/typed-index/src/seek/posting.rs",
     "find": "(position / 256) as u8",
     "replace": "(position / 255) as u8",
     "theorem": "link_position_spec"
   },
   {
     "name": "wrong_row",
-    "file": "rust/crates/typed-model/src/seek/posting.rs",
+    "file": "rust/crates/typed-index/src/seek/posting.rs",
     "find": "row == storage_key",
     "replace": "row == id",
     "theorem": "link_published_spec"
   },
   {
     "name": "an_entry_before_its_row_counts_for_none",
-    "file": "rust/crates/typed-model/src/seek/posting.rs",
+    "file": "rust/crates/typed-index/src/seek/posting.rs",
     "find": "exists|j: int| i < j < puts.len() && posts_row(#[trigger] puts[j], key, position),\n        None",
     "replace": "exists|j: int| 0 <= j < puts.len() && posts_row(#[trigger] puts[j], key, position),\n        None",
     "theorem": "link_every_row_posted"
@@ -43,7 +43,7 @@
   },
   {
     "name": "a_posting_uses_the_place_as_its_id",
-    "file": "rust/crates/typed-model/src/seek/posting.rs",
+    "file": "rust/crates/typed-index/src/seek/posting.rs",
     "find": "posted == changes_key_spec(place, position, id)",
     "replace": "posted == changes_key_spec(place, position, place)",
     "theorem": "link_change_of"

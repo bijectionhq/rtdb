@@ -2,11 +2,11 @@
 //! A count, group or independently ordered page depends on the entire cover, including empty ranges.
 
 use rtdb_typed_model::{
-    index_projection::section_key,
     query::{Answer, Query, ReadFootprint, Shape},
     read::{invalid_predicate, AccessPath, AdapterOrigin, AdapterRow},
     query_witness::{AnswerErasure, RowEvidence},
 };
+use rtdb_typed_index::index_projection::section_key;
 use rtdb_typed_plan::planning::{PhysicalStrategy, PlanDomain, PlanReceipt, SelectionBasis};
 use rtdb_schema::model::{Defined, Row};
 use super::{
@@ -102,7 +102,7 @@ async fn indexed_candidates<S: SectionSource>(
                 let before = budget.charged();
                 let nominated = nominate(&probe, query, entries.by_ref().take(BATCH), budget)?;
                 if nominated.is_empty() { continue; }
-                let points = nominated.keys().map(|key| rtdb_typed_model::seek::row_point(key)).collect();
+                let points = nominated.keys().map(|key| rtdb_typed_index::seek::row_point(key)).collect();
                 let batch = source.rows(defined, points, crate::sections::read::RowTime::Cut, budget).await?;
                 groups.extend(retain_batch(&mut probe, nominated, batch, admits, budget, before)?);
             }
@@ -193,7 +193,8 @@ pub(super) async fn answer<S: SectionSource>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_typed_model::{filter::{Filter, Predicate, ValidSelect}, query::SpatialArea, workspace::Workspace};
+    use rtdb_typed_model::{filter::{Filter, Predicate, ValidSelect}, query::SpatialArea};
+    use rtdb_budget::workspace::Workspace;
     use rtdb_schema::model::{ColumnDef, ColumnType, F64, IndexDef, IndexKind, TableDef, TableName, ValidTime};
 
     #[test]

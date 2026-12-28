@@ -3,7 +3,8 @@
 //! for itself.
 
 use crate::sections::total_rule::{self, Carry};
-use rtdb_typed_model::{filter::{Predicate, ValidSelect, WitnessSelection}, index_projection::section_keys, summary_witness::SummaryWitness};
+use rtdb_typed_model::{filter::{Predicate, ValidSelect, WitnessSelection}, summary_witness::SummaryWitness};
+use rtdb_typed_index::index_projection::section_keys;
 use rtdb_schema::model::{IndexKind, OnExpire, KEY_PREFIX, Row, TableDef};
 use std::collections::BTreeSet;
 

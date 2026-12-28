@@ -21,7 +21,7 @@ pub mod filter {
     }
 }
 
-#[path = "../../../rust/crates/typed-model/src/seek/term.rs"]
+#[path = "../../../rust/crates/typed-model/src/filter/term.rs"]
 pub mod term;
 
 #[path = "../../../rust/crates/adapter-api/src/typed/comparison_step.rs"]

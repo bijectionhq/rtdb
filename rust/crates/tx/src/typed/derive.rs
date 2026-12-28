@@ -16,7 +16,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_index::occupancy;
 use rtdb_index::derive::{Asserted, Edit, IndexTarget, Timeline, carries_valid_slices, signed};
-use rtdb_typed_model::index_projection::{index_targets, maintained_keys, router_target, Image};
+use rtdb_typed_index::index_projection::{Image, index_targets, maintained_keys, router_target};
 use rtdb_text_epochs::{epochs::{PartitionDelta, PlaceEpochs, SourceDeltas, TextLabel}, signed_corpus_delta};
 use rtdb_fold_core::erasure::{EraseMark, LineageErasures, Slot};
 use rtdb_index::{projection::{Kind, Projection, VersionId}, section::{Section, SectionKey, Sign, SignedEntry, ValidSlice}};
@@ -1596,14 +1596,15 @@ mod tests {
     use rtdb_text_epochs::epochs::CorpusDelta;
     use rtdb_index::ranked_sections::RankedSectionsAtPlace;
     use rtdb_index::section::{EraseMask, IndexRead, Section};
-    use rtdb_typed_model::{index_projection::{projection, section_key, section_keys}, query::Staged};
+    use rtdb_typed_model::query::Staged;
+    use rtdb_typed_index::index_projection::{projection, section_key, section_keys};
     use rtdb_query::sections::text::{ScoredText, TextRead};
     use rtdb_storage_encoding::{position::TxId, time::EventPosition};
     use rtdb_value::{time::Interval, timestamp::Timestamp};
 
     use super::*;
     use rtdb_schema::model::{ColumnDef, ColumnType, F64, IndexDef, IndexKind, TableDef, ValidTime, Value};
-    use rtdb_typed_model::seek::ordered_prefix;
+    use rtdb_typed_model::filter::ordered_key::ordered_prefix;
 
     fn rank_text<'r>(
         text: &TextRead<'_>, partitions: &[(&BTreeSet<Vec<u8>>, IndexRead<'_>)],
@@ -2215,8 +2216,8 @@ mod tests {
         use rtdb_typed_model::{
             filter::{Predicate, ValidSelect},
             query::{Answer, Nearness, Projection, Query, Shape, SpatialArea},
-            workspace::Workspace,
         };
+        use rtdb_budget::workspace::Workspace;
         use rtdb_schema::model::{F32, TextAnalyzer};
         use rtdb_query::sections::query::SpatialProbe;
 

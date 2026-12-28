@@ -146,7 +146,7 @@ impl TypedAnswer {
         let mut charge = AnswerCharge::new(limit);
         charge.materialized(&self.answer, self.count_contributors.as_ref());
         match step::refused(cap, charge.fits()) {
-            Some(limit) => Err(crate::errors::read_page_bytes_exceeded(limit)),
+            Some(limit) => Err(rtdb_schema::errors::read_page_bytes_exceeded(limit)),
             None => Ok(()),
         }
     }

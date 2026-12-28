@@ -12,7 +12,9 @@ use rtdb_typed_model::query::tuple_expr::{
     group_key::said_of, value_order::rank_of, written_order::{is_ordered, written},
 };
 #[cfg(all(verus_keep_ghost, typed_area))]
-use rtdb_typed_model::{count_contributors::value_bytes::{code, sound, Said}, seek::term::ordered};
+use rtdb_typed_model::count_contributors::value_bytes::{code, sound, Said};
+#[cfg(all(verus_keep_ghost, typed_area))]
+use rtdb_typed_model::filter::term::ordered;
 #[cfg(all(verus_keep_ghost, typed_area))]
 use vstd::{prelude::*, std_specs::cmp as orders};
 

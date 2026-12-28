@@ -15,9 +15,8 @@ use rtdb_index_witness::witness::{DerivedFootprint, MembershipRange};
 use crate::query_witness::RowEvidence;
 use rtdb_index::lifecycle::SectionCoverage;
 use crate::{
-    filter::{Predicate, ValidSelect},
+    filter::{Predicate, ValidSelect, sought::{Posting, sought_posting}},
     query::{binding::before_request, Answer, Query, ReadFootprint, SectionCursor, Shape},
-    seek::{self as index, Posting},
 };
 use rtdb_schema::model::{Row, TableDef, TableName};
 
@@ -268,13 +267,13 @@ pub trait ReadSections: Send + Sync {
 pub fn query_posting(query: &Query) -> Option<Posting> {
     match query.shape {
         Shape::Rows { .. } | Shape::UnitRows { .. } | Shape::Count | Shape::CompleteCount | Shape::CountContributors(_) | Shape::Aggregate { .. } =>
-            query.predicate.row_filter().and_then(index::sought_posting),
+            query.predicate.row_filter().and_then(sought_posting),
         _ => None,
     }
 }
 
 pub fn invalid_predicate(message: impl rtdb_value::error::Wording) -> Anomaly {
-    Anomaly::from_code(crate::errors::INVALID_PREDICATE, message)
+    Anomaly::from_code(rtdb_schema::errors::INVALID_PREDICATE, message)
 }
 
 /// Retained identity shared by ordinary and covering section readers.

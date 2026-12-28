@@ -20,7 +20,7 @@ use super::{unkeyed_order::well_kept, value_order::order};
 use super::value_order::{compare_values, numbers};
 use rtdb_schema::model::Value;
 #[cfg(all(verus_keep_ghost, typed_area))]
-use crate::seek::term::ordered;
+use crate::filter::term::ordered;
 #[cfg(all(verus_keep_ghost, typed_area))]
 use vstd::prelude::*;
 
@@ -94,7 +94,7 @@ impl std::fmt::Display for NoOrder {
 #[cfg(not(typed_area))]
 impl NoOrder {
     pub fn into_anomaly(self) -> rtdb_value::error::Anomaly {
-        rtdb_value::error::Anomaly::from_code(crate::errors::INVALID_PREDICATE, self.to_string())
+        rtdb_value::error::Anomaly::from_code(rtdb_schema::errors::INVALID_PREDICATE, self.to_string())
     }
 }
 

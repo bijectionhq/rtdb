@@ -123,6 +123,7 @@ default-members = [
     "rust/crates/trust",
     "rust/crates/tx",
     "rust/crates/tx-contract",
+    "rust/crates/typed-index",
     "rust/crates/typed-model",
     "rust/crates/typed-plan",
     "rust/crates/unit-store",
@@ -228,6 +229,7 @@ rtdb-bounds = { path = "rust/crates/bounds" }
 rtdb-changes = { path = "rust/crates/changes" }
 rtdb-series = { path = "rust/crates/series" }
 rtdb-submit = { path = "rust/crates/submit" }
+rtdb-typed-index = { path = "rust/crates/typed-index" }
 rtdb-typed-model = { path = "rust/crates/typed-model" }
 rtdb-typed-plan = { path = "rust/crates/typed-plan" }
 rtdb-tx = { path = "rust/crates/tx" }

@@ -53,10 +53,8 @@ pub mod position;
 pub mod keyset;
 pub mod ordered_merge { pub use crate::{keyset, page, position}; }
 
-#[path = "../../../rust/crates/typed-model/src/seek/term.rs"]
+#[path = "../../../rust/crates/typed-model/src/filter/term.rs"]
 pub mod term;
-
-pub mod seek { pub use crate::term; }
 
 #[path = "../../../rust/crates/typed-model/src/filter/byte_match.rs"]
 pub mod byte_match;
@@ -75,6 +73,7 @@ pub mod value_order;
 /// The declarations that `meaning.rs` reads. Its matches name every filter, so they compile against this declaration and
 /// the crate's. Only what it hands to `leaf` and `cells` has another carrier here.
 pub mod filter {
+    pub use crate::term;
     use vstd::prelude::*;
     use crate::model::Value;
 

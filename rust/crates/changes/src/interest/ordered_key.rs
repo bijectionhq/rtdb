@@ -11,9 +11,9 @@ use rtdb_typed_model::query::tuple_expr::compare_values;
 #[cfg(all(verus_keep_ghost, typed_area))]
 use rtdb_storage_encoding::ordered_merge::{keyset::{between, shorter}, position::{answers, beside, settled, Keys, Steps}};
 #[cfg(all(verus_keep_ghost, typed_area))]
-use rtdb_typed_model::{
-    query::tuple_expr::value_order::{order, rank_of}, seek::term::ordered,
-};
+use rtdb_typed_model::query::tuple_expr::value_order::{order, rank_of};
+#[cfg(all(verus_keep_ghost, typed_area))]
+use rtdb_typed_model::filter::term::ordered;
 #[cfg(all(verus_keep_ghost, typed_area))]
 use vstd::{prelude::*, std_specs::cmp as orders};
 

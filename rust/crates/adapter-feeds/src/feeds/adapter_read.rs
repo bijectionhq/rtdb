@@ -854,7 +854,7 @@ impl DurableSections<'_> {
             };
             frame.context(query, &planned.section_key)?;
             let rtdb_typed_model::query::SectionPosition::Rows { suffix, place } = &after.position else {
-                return Err(Anomaly::from_code(rtdb_typed_model::errors::INVALID_PREDICATE, "Expected a row section cursor"));
+                return Err(Anomaly::from_code(rtdb_schema::errors::INVALID_PREDICATE, "Expected a row section cursor"));
             };
             planned.ordered_page.as_mut().ok_or_else(|| broken_read("Only ordered rows resume at a row cursor"))?
                 .after_candidate(suffix.clone(), place.clone());
@@ -1052,7 +1052,7 @@ impl SectionSource for DurableSections<'_> {
     async fn expiries(
         &self, table: &TableName, range: &KeyRange, wanted: NonZeroUsize, budget: &mut ReadBudget,
     ) -> Result<engine_read::ExpiryWindow> {
-        let table = rtdb_typed_model::seek::Index::Expires.of(table);
+        let table = rtdb_typed_index::seek::Index::Expires.of(table);
         let captured = self.units.as_ref().ok_or_else(|| broken_read("The typed reader opens the expiry indexes it seeks"))?;
         let mut allowance = RowWindowAllowance::new(wanted);
         let found = captured.seek_row_window(&table, &byte_range(range.clone())?, false, wanted, &mut allowance, budget).await?;
@@ -2336,7 +2336,7 @@ pub fn project_event_batch_columnar(
     let mut result = build_wire_batch_from_slices(defined, &slices, &needed, false)?;
     if let Some(filter) = filter {
         result = engine_read::filter_columnar_batch(&result, &defined.def, filter)
-            .ok_or_else(|| Anomaly::from_code(rtdb_typed_model::errors::INVALID_PREDICATE, "Unsupported columnar filter"))??;
+            .ok_or_else(|| Anomaly::from_code(rtdb_schema::errors::INVALID_PREDICATE, "Unsupported columnar filter"))??;
     }
     if let Some(limit) = limit
         && result.num_rows() > limit
@@ -2772,7 +2772,7 @@ fn covering_request(
 
 fn covering_descriptor(defined: &Defined, index: &str) -> Option<rtdb_index::coverage::IndexCoverageDescriptor> {
     use rtdb_index::{coverage::IndexCoverageDescriptor, encoding::ColumnFidelity};
-    use rtdb_typed_model::index_projection::projection;
+    use rtdb_typed_index::index_projection::projection;
     use rtdb_schema::model::ColumnType;
 
     let projection = projection(&defined.def, defined.def.index(index)?, &[])?;
@@ -2817,7 +2817,8 @@ fn plan_typed_covering_query(
     request_query_witnesses: bool,
 ) -> Option<TypedCoveringPlan> {
     use rtdb_index::coverage::{CoverageQueryShape, plan_index_coverage};
-    use rtdb_typed_model::{index_projection::section_key, query::Shape};
+    use rtdb_typed_model::query::Shape;
+    use rtdb_typed_index::index_projection::section_key;
 
     let (place_access, has_fork_ancestry) = eligible_covering_walk(head, query, visibility, access)?;
     let generation = source.generation(&defined.def.table.table_ref());
@@ -3055,8 +3056,9 @@ async fn eval_index_only_count(
 ) -> Result<(TypedAnswer, Option<QueryWork>)> {
     use rtdb_index_witness::witness::DerivedFootprint;
     use rtdb_typed_model::{
-        index_projection::ordered_slices, query::{Answer, ReadFootprint}, summary_witness::SummaryWitness,
+        query::{Answer, ReadFootprint}, summary_witness::SummaryWitness,
     };
+    use rtdb_typed_index::index_projection::ordered_slices;
 
     let window = planned.window.as_ref().ok_or_else(|| broken_read("An index-only count has no key window"))?;
     let ranges = counted_ranges(query, window, budget)?;
@@ -3852,9 +3854,9 @@ mod covering_scan_tests {
     };
     use rtdb_typed_model::{
         filter::{Column, Compare, Filter, OrderKey, Predicate, ValidSelect},
-        index_projection::{Image, projection as typed_projection, section_key as typed_section_key},
         query::{Answer, Projection, Query, Shape, Staged},
     };
+    use rtdb_typed_index::index_projection::{Image, projection as typed_projection, section_key as typed_section_key};
     use rtdb_schema::model::{ColumnDef, ColumnType, Defined, IndexDef, IndexKind, Row, TableDef, TableName, ValidTime, Value as TV};
     use rtdb_query::sections::read::ReadReport;
     use rtdb_unit_store::{cache::BufferPool, unit_name::UnitName};

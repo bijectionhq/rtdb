@@ -2,7 +2,7 @@
 
 #[path = "../../../rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs"]
 mod sample_retention_step;
-#[path = "../../../rust/crates/typed-model/src/digest_step.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/digest_step.rs"]
 mod digest_step;
 #[path = "../../../rust/crates/writer/src/pipeline/writer/recovery/space/space_step.rs"]
 mod space_step;

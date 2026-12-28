@@ -1516,7 +1516,7 @@ impl TouchWindow<'_> {
 
     fn check_series(&self) -> Result<()> {
         if !change_policy::series_interest(self.cells.is_some(), self.request.columns.as_ref().map(BTreeSet::len)) {
-            return Err(Anomaly::from_code(rtdb_typed_model::errors::INVALID_PREDICATE, "Series changes require a Home interest"));
+            return Err(Anomaly::from_code(rtdb_schema::errors::INVALID_PREDICATE, "Series changes require a Home interest"));
         }
         // A table mark names no sample, so every reader of part of the table may have held it. The head that gave a cursor inside
         // a commit had the erases of that commit already, and the page that reached it asked for their marks.

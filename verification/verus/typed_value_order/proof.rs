@@ -43,6 +43,7 @@ pub mod model;
 pub mod index_value;
 
 pub mod filter {
+    pub use crate::term;
     use vstd::prelude::*;
 
     verus! {
@@ -50,9 +51,8 @@ pub mod filter {
     pub enum Compare { Eq, Ne, Lt, Le, Gt, Ge }
     }
 }
-#[path = "../../../rust/crates/typed-model/src/seek/term.rs"]
+#[path = "../../../rust/crates/typed-model/src/filter/term.rs"]
 pub mod term;
-pub mod seek { pub use crate::term; }
 
 #[path = "../../../rust/crates/typed-model/src/query/tuple_expr/alike.rs"]
 pub mod alike;

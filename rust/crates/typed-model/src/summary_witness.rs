@@ -1,5 +1,6 @@
 //! The typed aggregate inputs observed by a signed-section witness.
 
+pub mod aggregate_prefix;
 #[cfg(feature = "execution")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod quiet;
@@ -26,14 +27,13 @@ use witness_step::{anchors, column_is_quiet, count_stands, net_count};
 use crate::{
     filter::Filter,
     count_contributors::shown_columns,
-    maintained::{coverage::patch_counts, shown::Shown},
-    query::{Measure, tuple_expr::{GroupKey, group_key}},
-    seek::AggregateFields,
+    query::{Measure, group_total::coverage::patch_counts, tuple_expr::{GroupKey, group_key, shown::Shown}},
 };
+use aggregate_prefix::AggregateFields;
 use rtdb_schema::model::Value;
 
 #[cfg(feature = "execution")]
-use crate::{query::{AggregateFold, Group, LiveRows, tuple_expr::compare_values}, workspace::Workspace};
+use {crate::query::{AggregateFold, Group, LiveRows, tuple_expr::compare_values}, rtdb_budget::workspace::Workspace};
 
 pub type Fields = BTreeMap<String, Value>;
 

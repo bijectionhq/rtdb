@@ -1,10 +1,7 @@
-//! Shared index prefix limits and key decoding.
+//! The part of a key that a reader took.
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
-
-/// Maximum leading-value prefixes one query seeks an ordered index with.
-pub const MAX_ORDERED_PREFIXES: usize = 1024;
 
 /// The prefix of `key` consumed by a reader that left `rest` unread.
 /// Only the length of the remainder matters.
@@ -21,4 +18,18 @@ pub fn consumed<'a>(key: &'a [u8], rest: &[u8]) -> Option<&'a [u8]> {
     #[cfg(verus_keep_ghost)]
     proof! { assert(prefix@ =~= key@.subrange(0, used as int)); }
     Some(prefix)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::consumed;
+
+    #[test]
+    fn consumed_returns_the_prefix_before_the_unread_bytes() {
+        let key = b"abcde";
+        assert_eq!(consumed(key, b""), Some(key.as_slice()));
+        assert_eq!(consumed(key, b"de"), Some(b"abc".as_slice()));
+        assert_eq!(consumed(key, key), Some(b"".as_slice()));
+        assert_eq!(consumed(key, b"abcdef"), None);
+    }
 }

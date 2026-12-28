@@ -6,8 +6,8 @@ use rtdb_typed_model::{
     query::{effective_limit, Answer, Query, Shape},
     read::AdapterRow,
     query_witness::AnswerErasure,
-    seek,
 };
+use rtdb_typed_index::seek;
 use rtdb_schema::model::{Defined, Row, Value};
 use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroUsize};
 

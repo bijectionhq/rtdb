@@ -973,7 +973,7 @@ mod tests {
         };
         let change = RowChange { table, place: row.key.prefix.clone(), id: row.key.suffix.clone(), before: vec![row], action: ChangeAction::Delete };
         let refused = change.matching(&selection, ValidSelect::All, true, 0, PutOrigin::Unstated, |row| row).err().unwrap();
-        assert!(refused.code.is(&rtdb_typed_model::errors::STORED_GEOMETRY));
+        assert!(refused.code.is(&rtdb_schema::errors::STORED_GEOMETRY));
         assert_eq!(refused.context["row-id"], "01");
     }
 

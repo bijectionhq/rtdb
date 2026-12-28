@@ -6,8 +6,12 @@ use rtdb_typed_model::{
     filter::{needs::{discharged, needed, Needs, Sought}, Column, Compare, Filter, Keyset, OrderKey, Predicate},
     query::{tuple_expr::number_form, Measure, Query, Shape},
     read::{point_ids::point_ids, read_step, reader_reach::ScopeReach},
-    seek::{aggregate_prefix, conjuncts, ordered_tuple_key, reach::prefixed, sought_posting, AggregateFields, AggregatePrefix, Posting},
 };
+use rtdb_typed_model::summary_witness::aggregate_prefix::{AggregateFields, AggregatePrefix, aggregate_prefix};
+use rtdb_typed_model::filter::needs::conjuncts;
+use rtdb_typed_model::filter::ordered_key::ordered_tuple_key;
+use rtdb_typed_index::seek::reach::prefixed;
+use rtdb_typed_model::filter::sought::{Posting, sought_posting};
 use rtdb_schema::model::{ColumnType, IndexKind, Row, TableDef, Value};
 use crate::sections::{key_walk::{self, KeyIs}, ordered_merge::{page, step_parts::unless_empty}};
 pub use crate::sections::ordered_merge::observed::OrderedRun;
@@ -675,7 +679,8 @@ mod tests {
     use super::*;
     use crate::sections::ordered_merge::observed::observed;
     use rtdb_schema::model::TableName;
-    use rtdb_typed_model::seek::{ordered_prefix, whole_range};
+    use rtdb_typed_model::filter::ordered_key::ordered_prefix;
+    use rtdb_typed_index::seek::whole_range;
 
     fn within(range: &KeyRange, key: &[u8]) -> bool { KeySpan::of(range).holds(key) }
 
@@ -777,7 +782,7 @@ mod tests {
 
     #[test]
     fn an_ordered_tuple_names_all_rows_with_the_same_indexed_values() {
-        use rtdb_typed_model::index_projection::{projection, Image};
+        use rtdb_typed_index::index_projection::{Image, projection};
         use rtdb_schema::model::ValidTime;
         use rtdb_index::{derive::ProjectableImage, projection::{FlatRouting, VersionId}};
 

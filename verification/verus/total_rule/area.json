@@ -2,7 +2,7 @@
   "summary": "What a signed total counts. A total that folds expiry counts a row after its expiry, and only at a place whose carry the reader may see. A total carries what left it exactly where it folds expiry or keeps erased rows, by group where it has a group or a sum. A moving total reads the valid instant as far after its first one as its clock moved. An erase leaves a row that was alive in the totals that keep erased rows, and one that had expired in those that fold expired rows, in the issuing database and in a fork alike.",
   "caller_sources": [
     "rust/crates/query/src/sections/total_basis.rs",
-    "rust/crates/typed-model/src/index_projection.rs"
+    "rust/crates/typed-index/src/index_projection.rs"
   ],
   "flags": [
     "--no-external-by-default"

@@ -186,7 +186,7 @@ fn definition_sent(cause: Definition<'_>) -> Reason {
             table: Some(typed_wire::table_to_wire(table)), index: index.clone(), mutation_index: mutation.and_then(submit_refusal_step::ordinal),
         }),
         Definition::InvalidPredicate { detail } => Reason::InvalidPredicate(refusal::InvalidPredicateDetail {
-            code: rtdb_typed_model::errors::INVALID_PREDICATE.name.into(), detail: detail.clone(),
+            code: rtdb_schema::errors::INVALID_PREDICATE.name.into(), detail: detail.clone(),
         }),
     }
 }

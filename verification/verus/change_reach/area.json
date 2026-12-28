@@ -17,37 +17,37 @@
     "proof::primary_key::encode_row_key": "rust/crates/schema/src/model/primary_key.rs",
     "proof::addresses::block_key_of": "rust/crates/bounds/src/bound/addresses.rs",
     "proof::addresses::parent_key_of": "rust/crates/bounds/src/bound/addresses.rs",
-    "proof::keys::entry_row": "rust/crates/typed-model/src/seek/keys.rs",
-    "proof::keys::places_key": "rust/crates/typed-model/src/seek/keys.rs",
-    "proof::keys::row_point": "rust/crates/typed-model/src/seek/keys.rs",
-    "proof::keys::split_expires_key": "rust/crates/typed-model/src/seek/keys.rs",
+    "proof::keys::entry_row": "rust/crates/typed-index/src/seek/keys.rs",
+    "proof::keys::places_key": "rust/crates/typed-index/src/seek/keys.rs",
+    "proof::keys::row_point": "rust/crates/typed-index/src/seek/keys.rs",
+    "proof::keys::split_expires_key": "rust/crates/typed-index/src/seek/keys.rs",
     "proof::primary_key::PrimaryKey::encoded": "rust/crates/schema/src/model/primary_key.rs",
     "proof::primary_key::PrimaryKey::decode": "rust/crates/schema/src/model/primary_key.rs",
-    "proof::keys::posted_key": "rust/crates/typed-model/src/seek/keys.rs",
-    "proof::keys::unit_row": "rust/crates/typed-model/src/seek/keys.rs",
-    "proof::keys::whole_range": "rust/crates/typed-model/src/seek/keys.rs",
-    "proof::term::holds": "rust/crates/typed-model/src/seek/term.rs",
-    "proof::term::negated": "rust/crates/typed-model/src/seek/term.rs",
-    "proof::term::next": "rust/crates/typed-model/src/seek/term.rs",
-    "proof::term::narrowed": "rust/crates/typed-model/src/seek/term.rs",
-    "proof::term::expiry_window": "rust/crates/typed-model/src/seek/term.rs",
+    "proof::keys::posted_key": "rust/crates/typed-index/src/seek/keys.rs",
+    "proof::keys::unit_row": "rust/crates/typed-index/src/seek/keys.rs",
+    "proof::keys::whole_range": "rust/crates/typed-index/src/seek/keys.rs",
+    "proof::term::holds": "rust/crates/typed-model/src/filter/term.rs",
+    "proof::term::negated": "rust/crates/typed-model/src/filter/term.rs",
+    "proof::term::next": "rust/crates/typed-model/src/filter/term.rs",
+    "proof::term::narrowed": "rust/crates/typed-model/src/filter/term.rs",
+    "proof::term::expiry_window": "rust/crates/typed-model/src/filter/term.rs",
     "proof::laws::a_selected_expiry_is_sought": "verification/verus/change_reach/laws.rs",
-    "proof::reach::prefixed": "rust/crates/typed-model/src/seek/reach.rs",
-    "proof::reach::place_begins": "rust/crates/typed-model/src/seek/reach.rs",
-    "proof::reach::unit_ranges": "rust/crates/typed-model/src/seek/reach.rs",
-    "proof::reach::changed_after": "rust/crates/typed-model/src/seek/reach.rs",
-    "proof::reach::prefix_entries": "rust/crates/typed-model/src/seek/reach.rs",
-    "proof::reach::stamps_sort": "rust/crates/typed-model/src/seek/reach.rs",
-    "proof::reach::prefix_begins": "rust/crates/typed-model/src/seek/reach.rs",
+    "proof::reach::prefixed": "rust/crates/typed-index/src/seek/reach.rs",
+    "proof::reach::place_begins": "rust/crates/typed-index/src/seek/reach.rs",
+    "proof::reach::unit_ranges": "rust/crates/typed-index/src/seek/reach.rs",
+    "proof::reach::changed_after": "rust/crates/typed-index/src/seek/reach.rs",
+    "proof::reach::prefix_entries": "rust/crates/typed-index/src/seek/reach.rs",
+    "proof::reach::stamps_sort": "rust/crates/typed-index/src/seek/reach.rs",
+    "proof::reach::prefix_begins": "rust/crates/typed-index/src/seek/reach.rs",
     "proof::laws::a_guards_ranges_hold_every_later_change": "verification/verus/change_reach/laws.rs",
-    "proof::row_postings::owned": "rust/crates/typed-model/src/seek/row_postings.rs",
-    "proof::row_postings::expires_key": "rust/crates/typed-model/src/seek/row_postings.rs",
-    "proof::row_postings::unit_postings": "rust/crates/typed-model/src/seek/row_postings.rs",
-    "proof::row_postings::put_postings": "rust/crates/typed-model/src/seek/row_postings.rs",
-    "proof::row_postings::swept": "rust/crates/typed-model/src/seek/row_postings.rs",
-    "proof::row_postings::unneeded": "rust/crates/typed-model/src/seek/row_postings.rs",
-    "proof::reach::expiring_at": "rust/crates/typed-model/src/seek/reach.rs",
-    "proof::reach::instants_sort": "rust/crates/typed-model/src/seek/reach.rs",
+    "proof::row_postings::owned": "rust/crates/typed-index/src/seek/row_postings.rs",
+    "proof::row_postings::expires_key": "rust/crates/typed-index/src/seek/row_postings.rs",
+    "proof::row_postings::unit_postings": "rust/crates/typed-index/src/seek/row_postings.rs",
+    "proof::row_postings::put_postings": "rust/crates/typed-index/src/seek/row_postings.rs",
+    "proof::row_postings::swept": "rust/crates/typed-index/src/seek/row_postings.rs",
+    "proof::row_postings::unneeded": "rust/crates/typed-index/src/seek/row_postings.rs",
+    "proof::reach::expiring_at": "rust/crates/typed-index/src/seek/reach.rs",
+    "proof::reach::instants_sort": "rust/crates/typed-index/src/seek/reach.rs",
     "proof::signed_word::ordered_instant": "rust/crates/storage-encoding/src/signed_word.rs",
     "proof::laws::a_put_is_found_by_its_unit_and_its_expiry": "verification/verus/change_reach/laws.rs",
     "proof::laws::a_sweep_ends_only_unneeded_entries": "verification/verus/change_reach/laws.rs"
@@ -125,14 +125,14 @@
       "defect": "Returns the opaque id without its ordered place.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/seek/keys.rs",
+          "file": "rust/crates/typed-index/src/seek/keys.rs",
           "find": "    Some(row)\n}",
           "replace": "    Some(id.to_vec())\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/seek/keys.rs",
+          "file": "rust/crates/typed-index/src/seek/keys.rs",
           "function": "entry_row",
           "category": "postcondition not satisfied"
         }
@@ -142,14 +142,14 @@
       "defect": "Rejects an entry ending immediately after the stamp.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/seek/keys.rs",
+          "file": "rust/crates/typed-index/src/seek/keys.rs",
           "find": "    Some(row)\n}",
           "replace": "    if id.is_empty() { None } else { Some(row) }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/seek/keys.rs",
+          "file": "rust/crates/typed-index/src/seek/keys.rs",
           "function": "entry_row",
           "category": "postcondition not satisfied"
         }
@@ -159,14 +159,14 @@
       "defect": "Indexes the raw place without escaping zeros or adding its terminator.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/seek/keys.rs",
+          "file": "rust/crates/typed-index/src/seek/keys.rs",
           "find": "{ ordered_component(place) }",
           "replace": "{ place.to_vec() }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/seek/keys.rs",
+          "file": "rust/crates/typed-index/src/seek/keys.rs",
           "function": "places_key",
           "category": "postcondition not satisfied"
         }
@@ -176,14 +176,14 @@
       "defect": "Stops the point range at the very key it must include.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/seek/keys.rs",
+          "file": "rust/crates/typed-index/src/seek/keys.rs",
           "find": "    let end = after_row(key);",
           "replace": "    let end = key.to_vec();"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/seek/keys.rs",
+          "file": "rust/crates/typed-index/src/seek/keys.rs",
           "function": "row_point",
           "category": "postcondition not satisfied"
         }
@@ -193,14 +193,14 @@
       "defect": "Reads every expiry as the epoch.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/seek/keys.rs",
+          "file": "rust/crates/typed-index/src/seek/keys.rs",
           "find": "    Some((place, instant, id))",
           "replace": "    Some((place, 0, id))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/seek/keys.rs",
+          "file": "rust/crates/typed-index/src/seek/keys.rs",
           "function": "split_expires_key",
           "category": "postcondition not satisfied"
         }
@@ -210,14 +210,14 @@
       "defect": "Rejects even a complete place and signed instant.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/seek/keys.rs",
+          "file": "rust/crates/typed-index/src/seek/keys.rs",
           "find": "    Some((place, instant, id))",
           "replace": "    None"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/seek/keys.rs",
+          "file": "rust/crates/typed-index/src/seek/keys.rs",
           "function": "split_expires_key",
           "category": "postcondition not satisfied"
         }
@@ -278,14 +278,14 @@
       "defect": "Stores the row key outside its unit prefix.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/seek/keys.rs",
+          "file": "rust/crates/typed-index/src/seek/keys.rs",
           "find": "rtdb_storage_encoding::key_span::unit_entry(digest, key)",
           "replace": "key.to_vec()"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/seek/keys.rs",
+          "file": "rust/crates/typed-index/src/seek/keys.rs",
           "function": "posted_key",
           "category": "postcondition not satisfied"
         }
@@ -295,14 +295,14 @@
       "defect": "Returns the entire posting as the row key.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/seek/keys.rs",
+          "file": "rust/crates/typed-index/src/seek/keys.rs",
           "find": "rtdb_storage_encoding::key_span::entry_row(entry)",
           "replace": "Some(entry.to_vec())"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/seek/keys.rs",
+          "file": "rust/crates/typed-index/src/seek/keys.rs",
           "function": "unit_row",
           "category": "postcondition not satisfied"
         }
@@ -312,14 +312,14 @@
       "defect": "Ends a full scan at the first zero byte.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/seek/keys.rs",
+          "file": "rust/crates/typed-index/src/seek/keys.rs",
           "find": "(Vec::new(), Vec::new())",
           "replace": "(Vec::new(), vec![0u8])"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/seek/keys.rs",
+          "file": "rust/crates/typed-index/src/seek/keys.rs",
           "function": "whole_range",
           "category": "postcondition not satisfied"
         }
@@ -329,14 +329,14 @@
       "defect": "The range of a place holds rows of its neighbours too, also of a place whose name begins with this one's.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/seek/reach.rs",
+          "file": "rust/crates/typed-index/src/seek/reach.rs",
           "find": "        row_key_into(at, &[], &mut key);\n",
           "replace": "        key.push((at.len() / 256) as u8);\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/seek/reach.rs",
+          "file": "rust/crates/typed-index/src/seek/reach.rs",
           "function": "unit_ranges",
           "category": "assertion failed"
         }
@@ -346,14 +346,14 @@
       "defect": "The range of a place begins after its first entry.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/seek/reach.rs",
+          "file": "rust/crates/typed-index/src/seek/reach.rs",
           "find": "        let range = prefixed(unit_entry(digest, &key));\n",
           "replace": "        let range = { let whole = prefixed(unit_entry(digest, &key)); (crate::key_span::after_row(&whole.0), whole.1) };\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/seek/reach.rs",
+          "file": "rust/crates/typed-index/src/seek/reach.rs",
           "function": "unit_ranges",
           "category": "assertion failed"
         }
@@ -363,14 +363,14 @@
       "defect": "Places out of the order of their row keys are taken, so a page that goes on after its last key loses a place.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/seek/reach.rs",
+          "file": "rust/crates/typed-index/src/seek/reach.rs",
           "find": "        if index > 0 && !disjoint(&ranges[index - 1].1, &range.0) { return None; }\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/seek/reach.rs",
+          "file": "rust/crates/typed-index/src/seek/reach.rs",
           "function": "unit_ranges",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -444,22 +444,22 @@
         }
       ]
     },
-    "a_bound_drops_its_own_instant": {"defect": "An inclusive bound excludes the rows that expire at it.", "mutate": [{"file": "rust/crates/typed-model/src/seek/term.rs", "find": "        Compare::Le => (None, next(at)),", "replace": "        Compare::Le => (None, Some(at)),"}], "expect": [{"file": "rust/crates/typed-model/src/seek/term.rs", "function": "narrowed", "category": "postcondition not satisfied"}]},
-    "a_wider_bound_replaces_a_tighter_one": {"defect": "The later of two lower bounds is dropped, and the seek reads rows no term selects.", "mutate": [{"file": "rust/crates/typed-model/src/seek/term.rs", "find": "Some(if held < new { new } else { held })", "replace": "Some(if held < new { held } else { new })"}], "expect": [{"file": "rust/crates/typed-model/src/seek/term.rs", "function": "narrowed", "category": "postcondition not satisfied"}]},
-    "a_negated_order_drops_a_tie": {"defect": "The negation of less leaves out equal operands.", "mutate": [{"file": "rust/crates/typed-model/src/seek/term.rs", "find": "        Compare::Lt => Compare::Ge,", "replace": "        Compare::Lt => Compare::Gt,"}], "expect": [{"file": "rust/crates/typed-model/src/seek/term.rs", "function": "negated", "category": "postcondition not satisfied"}]},
-    "equal_operands_are_less": {"defect": "The matcher takes equal operands as less.", "mutate": [{"file": "rust/crates/typed-model/src/seek/term.rs", "find": "        Compare::Lt => matches!(ordering, Ordering::Less),", "replace": "        Compare::Lt => !matches!(ordering, Ordering::Greater),"}], "expect": [{"file": "rust/crates/typed-model/src/seek/term.rs", "function": "holds", "category": "postcondition not satisfied"}]},
+    "a_bound_drops_its_own_instant": {"defect": "An inclusive bound excludes the rows that expire at it.", "mutate": [{"file": "rust/crates/typed-model/src/filter/term.rs", "find": "        Compare::Le => (None, next(at)),", "replace": "        Compare::Le => (None, Some(at)),"}], "expect": [{"file": "rust/crates/typed-model/src/filter/term.rs", "function": "narrowed", "category": "postcondition not satisfied"}]},
+    "a_wider_bound_replaces_a_tighter_one": {"defect": "The later of two lower bounds is dropped, and the seek reads rows no term selects.", "mutate": [{"file": "rust/crates/typed-model/src/filter/term.rs", "find": "Some(if held < new { new } else { held })", "replace": "Some(if held < new { held } else { new })"}], "expect": [{"file": "rust/crates/typed-model/src/filter/term.rs", "function": "narrowed", "category": "postcondition not satisfied"}]},
+    "a_negated_order_drops_a_tie": {"defect": "The negation of less leaves out equal operands.", "mutate": [{"file": "rust/crates/typed-model/src/filter/term.rs", "find": "        Compare::Lt => Compare::Ge,", "replace": "        Compare::Lt => Compare::Gt,"}], "expect": [{"file": "rust/crates/typed-model/src/filter/term.rs", "function": "negated", "category": "postcondition not satisfied"}]},
+    "equal_operands_are_less": {"defect": "The matcher takes equal operands as less.", "mutate": [{"file": "rust/crates/typed-model/src/filter/term.rs", "find": "        Compare::Lt => matches!(ordering, Ordering::Less),", "replace": "        Compare::Lt => !matches!(ordering, Ordering::Greater),"}], "expect": [{"file": "rust/crates/typed-model/src/filter/term.rs", "function": "holds", "category": "postcondition not satisfied"}]},
     "the_next_batch_is_skipped": {
       "defect": "The first batch after the basis is outside the range.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/seek/reach.rs",
+          "file": "rust/crates/typed-index/src/seek/reach.rs",
           "find": "    let from = since.saturating_add(1);\n",
           "replace": "    let from = since.saturating_add(2);\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/seek/reach.rs",
+          "file": "rust/crates/typed-index/src/seek/reach.rs",
           "function": "changed_after",
           "category": "postcondition not satisfied"
         }
@@ -469,14 +469,14 @@
       "defect": "The range ends at the family's own place.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/seek/reach.rs",
+          "file": "rust/crates/typed-index/src/seek/reach.rs",
           "find": "    encoded.truncate(encoded.len().saturating_sub(2));\n",
           "replace": "    encoded.truncate(encoded.len().saturating_sub(1));\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/seek/reach.rs",
+          "file": "rust/crates/typed-index/src/seek/reach.rs",
           "function": "prefix_entries",
           "category": "assertion failed"
         }
@@ -486,14 +486,14 @@
       "defect": "The range of a prefix holds nothing.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/seek/reach.rs",
+          "file": "rust/crates/typed-index/src/seek/reach.rs",
           "find": "    (prefix, end)\n",
           "replace": "    (end, prefix)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/seek/reach.rs",
+          "file": "rust/crates/typed-index/src/seek/reach.rs",
           "function": "prefixed",
           "category": "postcondition not satisfied"
         }
@@ -503,14 +503,14 @@
       "defect": "A put with an expiry posts no entry for it, so no sweep and no expiry seek finds the row.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/seek/row_postings.rs",
+          "file": "rust/crates/typed-index/src/seek/row_postings.rs",
           "find": "    if let Some((index, at)) = expires {\n        entries.push(",
           "replace": "    if let Some((index, at)) = match expires { Some((i, a)) if a > 0 => Some((i, a)), _ => None } {\n        entries.push("
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/seek/row_postings.rs",
+          "file": "rust/crates/typed-index/src/seek/row_postings.rs",
           "function": "put_postings",
           "category": "postcondition not satisfied"
         }
@@ -520,14 +520,14 @@
       "defect": "A unit's entry lacks its digest, so an erase of the unit misses the row.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/seek/row_postings.rs",
+          "file": "rust/crates/typed-index/src/seek/row_postings.rs",
           "find": "let entry = unit_entry(&digest, key);",
           "replace": "let entry = owned(key);"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/seek/row_postings.rs",
+          "file": "rust/crates/typed-index/src/seek/row_postings.rs",
           "function": "unit_postings",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -537,14 +537,14 @@
       "defect": "A sweep removes a row when its first version has expired.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/seek/row_postings.rs",
+          "file": "rust/crates/typed-index/src/seek/row_postings.rs",
           "find": "        if !gone { return false; }\n        index += 1;",
           "replace": "        return gone;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/seek/row_postings.rs",
+          "file": "rust/crates/typed-index/src/seek/row_postings.rs",
           "function": "swept",
           "category": "postcondition not satisfied"
         }
@@ -554,14 +554,14 @@
       "defect": "A sweep ends the entry of a version it leaves.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/seek/row_postings.rs",
+          "file": "rust/crates/typed-index/src/seek/row_postings.rs",
           "find": "        if needs { return false; }\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/seek/row_postings.rs",
+          "file": "rust/crates/typed-index/src/seek/row_postings.rs",
           "function": "unneeded",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -571,14 +571,14 @@
       "defect": "The range of expiries includes its end.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/seek/reach.rs",
+          "file": "rust/crates/typed-index/src/seek/reach.rs",
           "find": "        Some(to) => expires_key(place, to, &[]),",
           "replace": "        Some(to) => expires_key(place, if to < i64::MAX { to + 1 } else { to }, &[]),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/seek/reach.rs",
+          "file": "rust/crates/typed-index/src/seek/reach.rs",
           "function": "expiring_at",
           "category": "assertion failed"
         }
@@ -588,14 +588,14 @@
       "defect": "`owned` always ends with the answer `Vec::new()`.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/seek/row_postings.rs",
+          "file": "rust/crates/typed-index/src/seek/row_postings.rs",
           "find": "out\n}",
           "replace": "Vec::new()\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/seek/row_postings.rs",
+          "file": "rust/crates/typed-index/src/seek/row_postings.rs",
           "function": "owned",
           "category": "postcondition not satisfied"
         }
@@ -605,14 +605,14 @@
       "defect": "`expires_key` always ends with the answer `Vec::new()`.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/seek/row_postings.rs",
+          "file": "rust/crates/typed-index/src/seek/row_postings.rs",
           "find": "entry\n}",
           "replace": "Vec::new()\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/seek/row_postings.rs",
+          "file": "rust/crates/typed-index/src/seek/row_postings.rs",
           "function": "expires_key",
           "category": "postcondition not satisfied"
         }
@@ -622,14 +622,14 @@
       "defect": "`next` always ends with the answer `None`.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/seek/term.rs",
+          "file": "rust/crates/typed-model/src/filter/term.rs",
           "find": "if at < i64::MAX { Some(at + 1) } else { None }",
           "replace": "None"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/seek/term.rs",
+          "file": "rust/crates/typed-model/src/filter/term.rs",
           "function": "next",
           "category": "postcondition not satisfied"
         }

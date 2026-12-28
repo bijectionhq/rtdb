@@ -199,7 +199,7 @@ fn indexed_guard_basis(
     let histories = registry_histories(view, predicate, cut)?;
     match captured_basis(view, basis_definitions, predicate, cut, scope, &histories) {
         Ok(basis) => Ok(Ok(basis)),
-        Err(error) if error.code.is_one_of(&[rtdb_typed_model::errors::INVALID_PREDICATE, rtdb_typed_model::errors::UNKNOWN_TABLE]) =>
+        Err(error) if error.code.is_one_of(&[rtdb_schema::errors::INVALID_PREDICATE, rtdb_schema::errors::UNKNOWN_TABLE]) =>
             Ok(Err(IndexedGuardError::InvalidPredicate)),
         Err(error) => Err(error),
     }
@@ -426,7 +426,7 @@ impl AnswerComparison<'_, '_> {
             };
             places.into_iter().filter(|place| admits_carry(place)).try_fold(
                 rtdb_index::section::WideSummary::zero(width), |total, place| {
-                    let (prefix, _) = rtdb_typed_model::index_projection::total_group_range(&place, group).ok_or_else(invalid_record)?;
+                    let (prefix, _) = rtdb_typed_index::index_projection::total_group_range(&place, group).ok_or_else(invalid_record)?;
                     let carry = view.meta().grouped_carries_at(section, &prefix, view.cut, valid_until, width)?.0;
                     total.add_expiry(&carry)
                 },
@@ -478,7 +478,7 @@ fn series_changed(
     let label = view.meta().visibility(&table.table_ref()).map(|visibility| visibility.column.as_str());
     let masks = view.head.snapshot().lineage_erasures();
     let selected = manifest.select_samples(query, view.cut.basis.version(), time,
-        scope.access(), label, |unit| masks.closes_in_memory(&unit.0), &mut rtdb_typed_model::workspace::Workspace::default(),
+        scope.access(), label, |unit| masks.closes_in_memory(&unit.0), &mut rtdb_budget::workspace::Workspace::default(),
         rtdb_typed_model::read::series::Purpose::Replay)?;
     let agrees = answer.agrees_series(&selected, time);
     let edited = first_series_edit(view, answer, scope, &selected, agrees);
@@ -616,7 +616,7 @@ impl WitnessRead<'_, '_> {
         mut causes: Vec<Option<u64>>,
     ) -> Result<Option<WitnessPart>> {
         let (witness, scope, table, predicate) = (self.witness, self.scope, &self.table, &self.predicate);
-        let sections: BTreeMap<_, _> = rtdb_typed_model::index_projection::section_keys(&defined.def, generation)
+        let sections: BTreeMap<_, _> = rtdb_typed_index::index_projection::section_keys(&defined.def, generation)
             .map(|(_, projection, key)| (key, projection.kind)).collect();
         if self.missing_section(&sections) {
             return stale(self.named(&causes));
@@ -914,17 +914,17 @@ impl WitnessRead<'_, '_> {
     ) -> Result<Option<Timestamp>> {
         let (witness, at, defined, generation) = (self.witness, self.at, basis.defined, basis.generation);
         let mut grouped_admission = None;
-        if let Some(admitted_places) = admitted_places && let Some(target) = rtdb_typed_model::index_projection::index_targets(defined, generation, at.system_time.0).find(|target| target.key == *section) {
+        if let Some(admitted_places) = admitted_places && let Some(target) = rtdb_typed_index::index_projection::index_targets(defined, generation, at.system_time.0).find(|target| target.key == *section) {
             let time = witness.footprint().total_time();
             let live_at = witness.footprint().summary_frame(section, at).live_at;
             let moving = self.moving_summary();
-            if witness_w50_step::recheck_group(moving, rtdb_typed_model::index_projection::groups_kept_erasures(&target.projection)) {
+            if witness_w50_step::recheck_group(moving, rtdb_typed_index::index_projection::groups_kept_erasures(&target.projection)) {
                 grouped_admission = time.and_then(|time| time.recheck_at);
             }
             let rows = self.summary_rows(basis, admitted_places, moving, live_at)?;
             for (version, row) in rows {
                 if basis.access.is_allowed() {
-                    rtdb_typed_model::index_projection::summary_slice(&target, row, version, at, summary_slices);
+                    rtdb_typed_index::index_projection::summary_slice(&target, row, version, at, summary_slices);
                 }
             }
             if moving { self.collect_kept(basis, section, summary_kept); }
@@ -1154,7 +1154,7 @@ fn standing_generation(view: &View<'_>, table: &TableRef) -> u64 {
 fn has_sections(
     defined: &Defined, generation: u64, memberships: &[&rtdb_index_witness::witness::MembershipRange],
 ) -> bool {
-    let sections: BTreeSet<_> = rtdb_typed_model::index_projection::section_keys(&defined.def, generation).map(|(_, _, key)| key).collect();
+    let sections: BTreeSet<_> = rtdb_typed_index::index_projection::section_keys(&defined.def, generation).map(|(_, _, key)| key).collect();
     memberships.iter().all(|membership| sections.contains(&membership.section))
 }
 

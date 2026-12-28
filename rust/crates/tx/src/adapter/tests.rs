@@ -578,7 +578,7 @@ fn staged_owner(columns: &[&str]) -> StagedIndex {
 }
 
 fn identity(index: &rtdb_schema::model::IndexDef) -> [u8; 32] {
-    rtdb_typed_model::index_projection::projection(&def(), index, &[]).unwrap().identity()
+    rtdb_typed_index::index_projection::projection(&def(), index, &[]).unwrap().identity()
 }
 
 #[test]
@@ -696,9 +696,9 @@ fn a_staged_index_is_maintained_beside_the_declared_ones_once_per_projection() {
     let mut indexed = def();
     indexed.indexes = vec![by_owner(&["owner"])];
     let defined = Defined { def: indexed, added: BTreeMap::new(), staged: vec![staged_owner(&["owner"]), staged_owner(&["owner", "balance"])], bounds: Default::default(), uncovered_fields: Default::default() };
-    let maintained: Vec<[u8; 32]> = rtdb_typed_model::index_projection::maintained_keys(&defined, 3, 120).map(|(.., key)| key.identity).collect();
+    let maintained: Vec<[u8; 32]> = rtdb_typed_index::index_projection::maintained_keys(&defined, 3, 120).map(|(.., key)| key.identity).collect();
     assert_eq!(maintained, vec![identity(&by_owner(&["owner"])), identity(&by_owner(&["owner", "balance"]))]);
-    let expired: Vec<_> = rtdb_typed_model::index_projection::maintained_keys(&defined, 3, 200).map(|(.., key)| key.identity).collect();
+    let expired: Vec<_> = rtdb_typed_index::index_projection::maintained_keys(&defined, 3, 200).map(|(.., key)| key.identity).collect();
     assert_eq!(expired, maintained);
 }
 

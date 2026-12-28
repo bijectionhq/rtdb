@@ -211,7 +211,7 @@ async fn an_inherited_exact_mask_captures_the_source_deadline_and_every_kept_tot
     let [ended] = evidence.rows.as_slice() else { panic!("expected one ending, got {evidence:?}"); };
     assert_eq!((ended.row, ended.version, ended.deadline), (iid.0, row.version, Some(2_000)));
     let generation = head.meta.table(&table).unwrap().generation;
-    let identity = |name| rtdb_typed_model::index_projection::section_key(&target, name, generation).unwrap().identity;
+    let identity = |name| rtdb_typed_index::index_projection::section_key(&target, name, generation).unwrap().identity;
     assert_eq!(ended.projections, [identity("events"), identity("building")]);
     let late = head.row_lookup(&writer.buffers(), &table, iid, Timestamp(2_000), &rtdb_tx::typed::cells::StoredGroups).await.unwrap();
     let rtdb_fold_persisted::head::RowEvidence::Held(late) = late else { panic!("expected the row, got {late:?}") };
@@ -258,7 +258,7 @@ async fn a_forks_kept_totals_equal_its_parents_after_the_parents_erase() {
         let generation = head.meta.table(&definition.table.table_ref()).unwrap().generation;
         let through = (head.cut().system_time, head.cut().basis.position());
         ["kept", "folded", "both"].map(|name| {
-            let key = rtdb_typed_model::index_projection::section_key(&definition, name, generation).unwrap();
+            let key = rtdb_typed_index::index_projection::section_key(&definition, name, generation).unwrap();
             head.meta.kept_erased_total(&key, ADAPTER_PLACE, through, Timestamp::MAX).unwrap().count
         })
     };
@@ -302,7 +302,7 @@ fn kept_totals(head: &rtdb_fold_persisted::head::HeadState, definition: &rtdb_sc
     let generation = head.meta.table(&definition.table.table_ref()).unwrap().generation;
     let through = (head.cut().system_time, head.cut().basis.position());
     ["kept", "folded", "both"].map(|name| {
-        let key = rtdb_typed_model::index_projection::section_key(definition, name, generation).unwrap();
+        let key = rtdb_typed_index::index_projection::section_key(definition, name, generation).unwrap();
         head.meta.kept_erased_total(&key, ADAPTER_PLACE, through, rtdb_value::timestamp::Timestamp::MAX).unwrap().count as i64
     })
 }
@@ -673,7 +673,7 @@ async fn inherited_text_erase_replays_at_the_mask_entry_without_advancing_the_ro
     assert_eq!(stored_rows(&child).await.len(), 3);
     let before = child.head();
     let generation = before.meta.table(&definition.table.table_ref()).unwrap().generation;
-    let key = rtdb_typed_model::index_projection::section_key(&definition, "text", generation).unwrap();
+    let key = rtdb_typed_index::index_projection::section_key(&definition, "text", generation).unwrap();
     let documents = |head: &rtdb_fold_persisted::head::HeadState| head.meta.text_epochs(&key, ADAPTER_PLACE).unwrap()
         .statistics(head.cut().basis.version(), &[]).unwrap().1.documents;
     assert_eq!(documents(&before), 2);
@@ -717,7 +717,7 @@ async fn a_lineage_mask_of_a_build_with_another_analyzer_replays_to_the_same_row
     };
     let counted = |head: &HeadState| {
         let generation = head.meta.table(&definition.table.table_ref()).unwrap().generation;
-        let key = rtdb_typed_model::index_projection::section_key(&definition, "text", generation).unwrap();
+        let key = rtdb_typed_index::index_projection::section_key(&definition, "text", generation).unwrap();
         (key.clone(), move |head: &HeadState| head.meta.text_epochs(&key, ADAPTER_PLACE)
             .map(|epochs| epochs.statistics(head.cut().basis.version(), &[]).unwrap().1.documents))
     };
@@ -788,7 +788,7 @@ async fn row_expiry_sweep_preserves_the_text_epoch_inside_the_drift_box() {
     assert!(matches!(submit(&mut writer, epoch, write).await.adapter, Some(Evidence::Applied { .. })));
     let before = writer.head();
     let generation = before.meta.table(&definition.table.table_ref()).unwrap().generation;
-    let key = rtdb_typed_model::index_projection::section_key(&definition, "text", generation).unwrap();
+    let key = rtdb_typed_index::index_projection::section_key(&definition, "text", generation).unwrap();
     let at = before.cut().basis.version();
     let epochs = before.meta.text_epochs(&key, ADAPTER_PLACE).unwrap();
     let pinned = epochs.select(at, 1_000, Some([None]), &[], 1).unwrap().unwrap();
@@ -928,8 +928,8 @@ async fn staged_text_projection_publishes_its_own_current_label_corpus() {
     assert!(matches!(submit(&mut writer, epoch, stage).await.adapter, Some(Evidence::Applied { .. })));
     let held = writer.head();
     let generation = held.meta.table(&definition.table.table_ref()).unwrap().generation;
-    let old = rtdb_typed_model::index_projection::section_key(&definition, "text", generation).unwrap();
-    let staged = rtdb_typed_model::index_projection::section_key(&replacement, "text", generation).unwrap();
+    let old = rtdb_typed_index::index_projection::section_key(&definition, "text", generation).unwrap();
+    let staged = rtdb_typed_index::index_projection::section_key(&replacement, "text", generation).unwrap();
     assert_ne!(old, staged);
     assert!(held.meta.text_epochs(&old, ADAPTER_PLACE).is_some());
     assert!(held.meta.text_epochs(&staged, ADAPTER_PLACE).is_none());
@@ -993,7 +993,7 @@ async fn an_index_finds_an_ended_version_that_the_archive_holds() {
     use rtdb_fold_persisted::index::{Repair, SectionDerivation, repaired_sections_at, section_missing};
     use rtdb_index::section::{Section, SectionKey};
     use rtdb_schema::model::{IndexDef, IndexKind, Value as CellValue};
-    use rtdb_typed_model::seek::ordered_prefix;
+    use rtdb_typed_model::filter::ordered_key::ordered_prefix;
 
     struct Stored;
 
@@ -1031,7 +1031,7 @@ async fn an_index_finds_an_ended_version_that_the_archive_holds() {
     let table = definition.table.table_ref();
     crate::pipeline::flush::publication_tests::archive_aged_runs_of(&cell, &mut writer, &table).await;
     let generation = writer.head().meta.table(&table).unwrap().generation;
-    let key = rtdb_typed_model::index_projection::section_key(&definition, "by_value", generation).unwrap();
+    let key = rtdb_typed_index::index_projection::section_key(&definition, "by_value", generation).unwrap();
     let archive = writer.head().cold_archive(&table).cloned().expect("the ended version is archived");
     assert!(archive.manifests.iter().all(|manifest| manifest.sections.contains(&(key.identity, key.generation))), "each manifest records its runs' sections");
 
@@ -1060,7 +1060,7 @@ async fn a_total_counts_each_row_once_after_a_stop_inside_a_flush_group() {
     use rtdb_fold_core::temporal::time_map::batches_table;
     use rtdb_fold_persisted::index::{Repair, SectionDerivation, repaired_sections_at, section_missing};
     use rtdb_index::section::{Section, SectionKey};
-    use rtdb_typed_model::index_projection::{section_key, total_group_range};
+    use rtdb_typed_index::index_projection::{section_key, total_group_range};
     use rtdb_schema::model::{ColumnDef, ColumnType, IndexDef, IndexKind, Value as CellValue};
 
     struct Stored;
@@ -1189,7 +1189,7 @@ async fn a_text_index_maintained_again_counts_the_rows_written_while_it_was_not(
             if let Some(starts) = &starts { apply(&mut writer, 2_000, vec![starts.clone()]).await; }
             apply(&mut writer, 3_000, vec![document(b"kept", "fox"), document(b"changed", "fox")]).await;
             let generation = writer.head().meta.table(&indexed.table.table_ref()).unwrap().generation;
-            let key = rtdb_typed_model::index_projection::section_key(&indexed, "text", generation).unwrap();
+            let key = rtdb_typed_index::index_projection::section_key(&indexed, "text", generation).unwrap();
             let documents = |head: &rtdb_fold_persisted::head::HeadState| head.meta.text_epochs(&key, ADAPTER_PLACE)
                 .map(|epochs| epochs.statistics(head.cut().basis.version(), &[]).unwrap().1.documents);
             assert_eq!(documents(&writer.head()), Some(2));
@@ -1835,13 +1835,13 @@ async fn pipelined_decision_clamps_commit_time_to_speculative_head_after_keeper_
     assert_eq!(writer.head().meta.census_fold().moment_time(), Timestamp(50_000));
 }
 
-async fn index_entries(database: &WriterCore, index: rtdb_typed_model::seek::Index) -> Vec<(Vec<u8>, StructFields<Value>)> {
+async fn index_entries(database: &WriterCore, index: rtdb_typed_index::seek::Index) -> Vec<(Vec<u8>, StructFields<Value>)> {
     stored_table_rows_at(database, index.of(&adapter_table()), database.head().cut()).await
 }
 
 async fn all_index_entries(database: &WriterCore) -> Vec<(Vec<u8>, StructFields<Value>)> {
     let mut entries = Vec::new();
-    for index in rtdb_typed_model::seek::Index::ALL { entries.extend(index_entries(database, index).await); }
+    for index in rtdb_typed_index::seek::Index::ALL { entries.extend(index_entries(database, index).await); }
     entries
 }
 
@@ -4312,7 +4312,7 @@ fn frame_sealed_exactly(exact: Option<rtdb_log::sealed_frame::SealedFrame>, posi
 #[tokio::test]
 async fn a_follower_and_a_reopened_reader_derive_the_leaders_head_sections() {
     use rtdb_index::section::Sign;
-    use rtdb_typed_model::index_projection::section_key;
+    use rtdb_typed_index::index_projection::section_key;
     use rtdb_schema::model::{IndexDef, IndexKind};
 
     let cell = Cell::new();
@@ -6194,7 +6194,7 @@ async fn a_descendant_append_checks_only_its_units_after_an_ordinary_root_erase(
 /// The stored versions that carry `unit` in the adapter table, its unit postings or the untyped docs table, read from every page of the files that
 /// `writer`'s catalog names, each as it is stored and as its patches leave it. A punctured page opens for nobody.
 async fn stored_with_unit(cell: &Cell, writer: &WriterCore, unit: &[u8]) -> usize {
-    stored_in(cell, writer, &[adapter_table().table_ref(), rtdb_typed_model::seek::Index::Units.of(&adapter_table())], unit).await
+    stored_in(cell, writer, &[adapter_table().table_ref(), rtdb_typed_index::seek::Index::Units.of(&adapter_table())], unit).await
 }
 
 /// [`stored_with_unit`] over `tables`.

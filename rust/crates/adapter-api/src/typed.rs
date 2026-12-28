@@ -738,7 +738,7 @@ fn invalid_membership_intervals() -> Status {
     use crate::v1::tables::{Refusal, RefusalEffect, Reason, refusal::{InvalidPredicateDetail}};
     use prost::Message;
     let detail = "Membership intervals must be nonempty, ordered and disjoint";
-    let cause = InvalidPredicateDetail { code: rtdb_typed_model::errors::INVALID_PREDICATE.name.into(), detail: detail.into() };
+    let cause = InvalidPredicateDetail { code: rtdb_schema::errors::INVALID_PREDICATE.name.into(), detail: detail.into() };
     let refusal = Refusal::new(Reason::InvalidPredicate(cause), RefusalEffect::NotApplied);
     Status::with_details(rtdb_wire::status::Code::InvalidArgument, detail, refusal.encode_to_vec().into())
 }

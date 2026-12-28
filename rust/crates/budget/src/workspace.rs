@@ -555,6 +555,21 @@ mod tests {
     use super::Workspace;
     use super::{with_scratch, Account, RetainedBudget};
     use crate::admission::Admission;
+    use rtdb_value::error::{BusyKind, Kind};
+
+    #[test]
+    fn a_refused_charge_holds_nothing_and_the_exact_limit_is_admitted() {
+        let mut state = Workspace::new(1024);
+        assert_eq!((state.limit(), state.remaining(), state.headroom()), (1024, 1024, Some(1024)));
+        state.charge(1024).unwrap();
+        assert_eq!((state.remaining(), state.headroom()), (0, Some(0)));
+        let refused = state.charge(1).unwrap_err();
+        assert!(refused.is(&Kind::Busy(BusyKind::ResourceExhausted)));
+        assert_eq!((state.charged(), state.peak()), (1024, 1024));
+        assert!(state.charge(u64::MAX).is_err());
+        state.release(1024);
+        assert_eq!((state.charged(), state.peak(), state.remaining()), (0, 1024, 1024));
+    }
 
     #[test]
     fn scratch_counts_toward_the_peak_and_is_returned_on_refusal() {

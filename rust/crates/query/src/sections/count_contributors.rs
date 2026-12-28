@@ -95,7 +95,7 @@ pub fn rebind_cursor<S: SectionSource>(
     let table = query.predicate.table.table_ref();
     if !scope.access().is_allowed() { return Err(AnswerReadToken::invalid()); }
     let plan = seek::aggregate_index(&def.def, query).ok_or_else(AnswerReadToken::invalid)?;
-    let section = rtdb_typed_model::index_projection::section_key(&def.def, plan.name, source.generation(&table))
+    let section = rtdb_typed_index::index_projection::section_key(&def.def, plan.name, source.generation(&table))
         .ok_or_else(AnswerReadToken::invalid)?;
     let context = SectionCursor::context(query, &section, scope.read_fingerprint(), erasures, incarnation);
     if let Some(cursor) = &mut query.section_after { cursor.context = context; }

@@ -7,7 +7,8 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_typed_model::{filter::{byte_match, leaf, meaning::is_null, Column, Compare}, seek::term::holds};
+use rtdb_typed_model::filter::{byte_match, leaf, meaning::is_null, Column, Compare};
+use rtdb_typed_model::filter::term::holds;
 use rtdb_schema::model::{F64, Value};
 use super::cells::{self, Cells, Units};
 
@@ -22,7 +23,7 @@ use rtdb_typed_model::filter::meaning::{contained, holds_null, holds_value, null
 #[cfg(all(verus_keep_ghost, typed_area))]
 use crate::alike::integers_are_decimals;
 #[cfg(all(verus_keep_ghost, typed_area))]
-use rtdb_typed_model::seek::term::admits;
+use rtdb_typed_model::filter::term::admits;
 #[cfg(all(verus_keep_ghost, typed_area))]
 use rtdb_scalar::decimal_order::ten_to;
 #[cfg(all(verus_keep_ghost, typed_area))]

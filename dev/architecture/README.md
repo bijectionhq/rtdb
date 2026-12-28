@@ -29,7 +29,7 @@ An unlisted dependency is forbidden unless its exact edge is recorded under [Kno
 | `ordered-index` | [ordered-index.allium](../../spec/ordered-index.allium) | `RTDB.OrderedIndex` | [ordered-index.md](ordered-index.md) | `rtdb-sql-indexes` |
 | `vector` | [vector.allium](../../spec/vector.allium) | `RTDB.Vector` | [vector.md](vector.md) | `rtdb-sql-indexes` |
 | `spatial` | [spatial.allium](../../spec/spatial.allium) | `RTDB.Spatial` | [spatial.md](spatial.md) | `rtdb-geometry`, `rtdb-sql-indexes` |
-| `index` | [index.allium](../../spec/index.allium) | `RTDB.Index` | [index.md](index.md) | `rtdb-index`, `rtdb-text-epochs`, `rtdb-index-witness`, `rtdb-storage-encoding` (`index_key`) |
+| `index` | [index.allium](../../spec/index.allium) | `RTDB.Index` | [index.md](index.md) | `rtdb-index`, `rtdb-typed-index`, `rtdb-text-epochs`, `rtdb-index-witness`, `rtdb-storage-encoding` (`index_key`) |
 
 Query semantics (`RTDB.Query`) are hand-written Lean over bridge-translated `rtdb-plan` types.
 `spec/sql.allium` records SQL expression and statement semantics.
@@ -144,7 +144,9 @@ Its `cell` module owns the ownership key of a row (`Cell`) and the ranges over i
 Its `region_answer` module owns whether a cell in regional recovery may answer, and `RegionServed`, the evidence of it. `rtdb-log` alone calls `admit_region`, over what the cell's write fence says, and the readers only take the value.
 Its `liveness` module owns the rule of when a row with an expiry is live, and `typed_tables` the names of the typed tables and what a name alone decides, for the layers that read a page or a catalog entry without its typed definition.
 `rtdb-schema` owns table, column and index declarations, their validation and evolution, row images and instant samples.
+Its `errors` module declares the refusals of declarations, typed requests and the rows that they read, for every crate above it.
 Ordered key spans and primary cursor comparison belong to `rtdb-storage-encoding`.
+Its `digest` module streams a serialized value into SHA-256 without holding its bytes (`Sha256Writer`).
 `rtdb-schema-vocab` owns the words that a schema is written in: the system columns and periods (`system_column`), the backfill of a later column (`relation_types`), the declaration of a side index with the name of its kind (`index_declaration`), and the object ids of the schemas that every database has (`built_in_schema`).
 The planner and the binder of SQL take them from there, so neither links a storage format.
 It depends on `rtdb-value` alone.
@@ -229,10 +231,11 @@ The others take Foundation only, plus `logkeeper-contract` for the frames that `
 `rtdb-history` owns what the control plane and the serving layer agree on about an attached database: whom its birth admits (`TenantAccess`, `AttachmentAccess`), the tenure it is of (`AttachmentGeneration`), which head or cut a read asks for (`ReadSelector`, `ReadConsistency`, `ReplicaRead`), what the database owes and how a report of it is ordered (`DueSet`, `ReportPosition`), and its refusal once the node lost it.
 `rtdb-client-api` owns the shared [database interface](client.md) and the loop that applies a schema over it.
 It exposes declarative table reads and change selections.
-The crate graph also checks its Rust sources for references to the internal algebra, planning, seek, workspace, and maintenance modules of `rtdb-typed-model`.
+The crate graph also checks its Rust sources for references to the internal `count_contributors` module of `rtdb-typed-model`.
+The indexes of a typed table are in `rtdb-typed-index`, which the bands refuse to every contract and client.
 It owns no runtime, clock, transport, storage port or copy custody.
 `rtdb-typed-model` holds predicates, answer contracts and plan receipts.
-Its `execution` feature adds operator workspace, charged folds and series scans.
+Its `execution` feature adds charged folds and series scans.
 The Arrow scan API needs only the batch type and does not enable execution.
 `rtdb-budget` accounts for operator workspace.
 The consumer of Read and Changes owns external-copy custody and publication.
@@ -242,6 +245,7 @@ Hosted and embedded captures bind that selection in the feed adapter.
 The storage adapter implements its journal and closure ports without granting access to the rest of the database.
 `rtdb-typed-model` owns predicates, queries and their answers, submissions with their guards and replies, change pages and their cursors, erasure requests and evidence, interests, bounds and the escrowed bound ledger (`bound::ledger`), series axes and frames.
 It also owns the pure decisions over those values that a client, a catalog, an index fold and the engine must make alike, with their proofs.
+It names no index table and no projection: `rtdb-typed-index` owns both ([Index](#5-index)).
 It opens no storage and takes no `async-trait`, lock or Arrow kernel.
 `tools/crate-graph/ideal.py` forbids an edge from either the model or the client interface to `rtdb-query`.
 `rtdb-pg-codec` encodes and decodes PostgreSQL values for pgwire; no crate of the query engine links it.
@@ -408,7 +412,7 @@ Filesystem and cloud providers are [Provider leaves](#13-provider-leaves), named
 
 ## 5. Index
 
-**Crates.** `rtdb-catalog`, `rtdb-erase-ledger`, `rtdb-fold-core`, `rtdb-fold-persisted`.
+**Crates.** `rtdb-catalog`, `rtdb-erase-ledger`, `rtdb-fold-core`, `rtdb-fold-persisted`, `rtdb-typed-index`.
 
 **Owns.** `rtdb-fold-core` calculates log-fold, temporal visibility and erase-mask decisions from supplied inputs.
 `rtdb-catalog` owns the table and trie catalogs, the names, numbers and store keys of catalog pages (`page_names`), publication records and decisions, the table registry, write pressure and derived artefacts.
@@ -420,13 +424,16 @@ It applies fold decisions to captured heads and exposes read metadata directly t
 `rtdb-fold-persisted` owns the derivation of what a database owes from the evidence of its head, and the port `DueReporter` through which a writer reports it and arms its timers.
 The control plane implements the port in `rtdb-cell`.
 `rtdb-erase-ledger` owns durable erase entries, masking marks and the purge archive, and the port `ErasureCoverage` through which a job asks what an erase has covered.
+`rtdb-typed-index` owns the indexes that a typed table keeps: the projections of its declarations and rows (`index_projection`), and the keys, ranges and entries of its `places`, `units`, `expires` and `changes` tables (`seek`).
+It reads no store and holds no entry.
 
 **Forbidden knowledge.** The index is independent of writer orchestration, compaction and erasure scheduling, query plans, database lifecycle and transport.
 
 **Allowed dependencies.** `rtdb-fold-core` may depend on Foundation only.
 `rtdb-erase-ledger` may use Foundation, Storage and log and `rtdb-fold-core`.
 `rtdb-catalog` may use Foundation, Storage and log, and `rtdb-fold-core`.
-`rtdb-fold-persisted` may use Foundation, Storage and log, `rtdb-catalog`, `rtdb-erase-ledger`, `rtdb-fold-core` and `rtdb-tx-contract`.
+`rtdb-fold-persisted` may use Foundation, Storage and log, `rtdb-catalog`, `rtdb-erase-ledger`, `rtdb-fold-core`, `rtdb-typed-index` and `rtdb-tx-contract`.
+`rtdb-typed-index` may use Foundation and `rtdb-typed-model`.
 
 ## 6. Query engine
 
@@ -988,7 +995,7 @@ A consumer names a pin or a floor through the types that `rtdb-client-api` expor
 It reads table pages through `Database::read` and follows whole commits through `Database::changes`.
 It judges evidence through `rtdb_client::evidence`, and holds the conclusions of `rtdb-client-api::evidence`.
 
-**Internal to RTDB.** `rtdb-bounds`, `rtdb-budget`, `rtdb-changes`, `rtdb-conformance`, `rtdb-frame-evidence`, `rtdb-history`, `rtdb-series`, `rtdb-storage-encoding`, `rtdb-submit`, `rtdb-typed-model`, `rtdb-typed-plan`.
+**Internal to RTDB.** `rtdb-bounds`, `rtdb-budget`, `rtdb-changes`, `rtdb-conformance`, `rtdb-frame-evidence`, `rtdb-history`, `rtdb-series`, `rtdb-storage-encoding`, `rtdb-submit`, `rtdb-typed-index`, `rtdb-typed-model`, `rtdb-typed-plan`.
 
 `tools/crate-graph/external-consumers` lists what other repositories pin.
 
@@ -1007,7 +1014,7 @@ Band 2 leaves only the designated `LOGKEEPER_PORTS` for normal and dev dependenc
 `rtdb-log` uses `logkeeper`, and `rtdb-local-log` uses `logkeeper` and `logkeeper-local`.
 Only `rtdb-testkit`, `rtdb-sim` and `rtdb-acceptance` have a designated `logkeeper-testkit` port.
 
-**Quarantined crates.** `rtdb-adapter-api`, `rtdb-adapter-feeds`, `rtdb-adapter-server`, `rtdb-adapter-services`, `rtdb-auth`, `rtdb-catalog`, `rtdb-cell-membership`, `rtdb-client`, `rtdb-client-api`, `rtdb-database`, `rtdb-embedded`, `rtdb-erase-ledger`, `rtdb-erasure`, `rtdb-eval`, `rtdb-file-rewrite`, `rtdb-flight-sql`, `rtdb-fold-core`, `rtdb-fold-persisted`, `rtdb-gc`, `rtdb-grpc`, `rtdb-grpc-flight`, `rtdb-history`, `rtdb-lang`, `rtdb-maintenance`, `rtdb-native-api`, `rtdb-pgwire`, `rtdb-plan`, `rtdb-pool-feed`, `rtdb-query`, `rtdb-query-operators`, `rtdb-query-scan`, `rtdb-resolve`, `rtdb-restore-plan`, `rtdb-session`, `rtdb-sql`, `rtdb-sql-indexes`, `rtdb-trust`, `rtdb-tx`, `rtdb-writer`, `rtdb-writer-index`, `rtdb-writer-retention`, `rtdb-dr-export`, `rtdb-flush-cut`, `rtdb-xtql`.
+**Quarantined crates.** `rtdb-adapter-api`, `rtdb-adapter-feeds`, `rtdb-adapter-server`, `rtdb-adapter-services`, `rtdb-auth`, `rtdb-catalog`, `rtdb-cell-membership`, `rtdb-client`, `rtdb-client-api`, `rtdb-database`, `rtdb-embedded`, `rtdb-erase-ledger`, `rtdb-erasure`, `rtdb-eval`, `rtdb-file-rewrite`, `rtdb-flight-sql`, `rtdb-fold-core`, `rtdb-fold-persisted`, `rtdb-gc`, `rtdb-grpc`, `rtdb-grpc-flight`, `rtdb-history`, `rtdb-lang`, `rtdb-maintenance`, `rtdb-native-api`, `rtdb-pgwire`, `rtdb-plan`, `rtdb-pool-feed`, `rtdb-query`, `rtdb-query-operators`, `rtdb-query-scan`, `rtdb-resolve`, `rtdb-restore-plan`, `rtdb-session`, `rtdb-sql`, `rtdb-sql-indexes`, `rtdb-trust`, `rtdb-tx`, `rtdb-typed-index`, `rtdb-writer`, `rtdb-writer-index`, `rtdb-writer-retention`, `rtdb-dr-export`, `rtdb-flush-cut`, `rtdb-xtql`.
 
 `rtdb_log::physical` is the one list of contract types that these crates may still name.
 They are Logkeeper's own types under RTDB's path, so the rule cuts the dependency and does not yet hide the types: a change of Logkeeper's `Lsn`, `Head`, `Checkpoint` or `Refusal` still reaches the crates that name it.

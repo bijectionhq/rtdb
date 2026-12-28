@@ -2,7 +2,6 @@ use crate::sections::total_rule::Carry;
 use crate::sections::index_seek as seek;
 use rtdb_typed_model::{
     filter::{Keyset, PartitionSelection, ValidSelect, WitnessSelection},
-    index_projection::{index_targets, section_key, Image},
     query::{spatial::Met, AggregateFragment, Answer, Group, Nearness, Query, RankedPage, SectionPosition, Shape},
     read::{primary_position, ReadSections, TypedAnswer},
     query_witness::{
@@ -11,8 +10,9 @@ use rtdb_typed_model::{
         RecordedBody, RecordedKind, RowEvidence,
     },
     summary_witness::SummaryWitness,
-    workspace::Workspace,
 };
+use rtdb_typed_index::index_projection::{Image, index_targets, section_key};
+use rtdb_budget::workspace::Workspace;
 use rtdb_schema::model::{Defined, F64, IndexKind, Row, TableDef, TableName};
 use std::{borrow::Cow, collections::{BTreeMap, BTreeSet}};
 
@@ -409,7 +409,7 @@ impl QueryReplay {
             let sections = source.sections(&membership.section, &rtdb_storage_encoding::index_key::KeyRanges::from(&membership.range), &[], budget).await?;
             let read = sections.read();
             let keys = Self::collect_membership_keys(membership, &read, self.witness.cut().system_time, budget)?;
-            let rows = source.row_units(defined, keys.iter().map(|key| rtdb_typed_model::seek::row_point(key)).collect(), budget).await?;
+            let rows = source.row_units(defined, keys.iter().map(|key| rtdb_typed_index::seek::row_point(key)).collect(), budget).await?;
             Self::admit_membership_erasure(table, membership.valid.map(|w| (w.from, w.to)), rows, &mut erasure, budget)?;
         }
         Ok(erasure)
@@ -475,7 +475,7 @@ impl QueryReplay {
             // An answer over every place, or over members that its witness does not hold, records no set of places.
             PartitionSelection::Every | PartitionSelection::Members => return Err(AnswerReadToken::invalid()),
         };
-        let ranges = families.iter().map(|family| rtdb_typed_model::seek::prefix_entries(family)).collect();
+        let ranges = families.iter().map(|family| rtdb_typed_index::seek::prefix_entries(family)).collect();
         let keys = source.keys(KeyIndex::Places, &predicate.table, ranges, None, budget).await?;
         let mut places = listed.clone();
         places.extend(keys.into_iter().filter_map(|key| rtdb_storage_encoding::index_key::split_ordered_component_cow(&key)
@@ -740,7 +740,7 @@ impl QueryReplay {
     ) -> Result<()> {
         let mut entries = Vec::new();
         for row in rows.filter(|row| basis.counts(row) && access.is_allowed()) {
-            let range = rtdb_typed_model::index_projection::total_group_range(&row.key.prefix, group).ok_or_else(AnswerReadToken::invalid)?;
+            let range = rtdb_typed_index::index_projection::total_group_range(&row.key.prefix, group).ok_or_else(AnswerReadToken::invalid)?;
             let slice = (row.valid.from, row.valid.to.unwrap_or(i64::MAX));
             let image = Image { row: row.clone(), version: VersionId { iid: [0; 16], system_from: 0, version: 0, ordinal: 0 } };
             signed(&target, (0, 0), &image, Sign::Plus, &[slice], true, &mut entries);
@@ -980,7 +980,7 @@ fn logical_position(position: &rtdb_typed_model::query::RankedPosition) -> Logic
 }
 
 fn value_digest(value: &AnswerValue<'_>) -> Result<Digest> {
-    let mut writer = rtdb_typed_model::Sha256Writer::with_prefix(b"rtdb.typed.answer/v1\0");
+    let mut writer = rtdb_storage_encoding::digest::Sha256Writer::with_prefix(b"rtdb.typed.answer/v1\0");
     witness_encoding().serialize_into(&mut writer, value).map_err(|_| AnswerReadToken::invalid())?;
     Ok(writer.finalize())
 }

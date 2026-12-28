@@ -2,9 +2,7 @@
 use vstd::prelude::*;
 
 use rtdb_typed_model::{
-    errors::read_page_bytes_exceeded,
     filter::Predicate,
-    maintained::{RankedIndexVersion, TextCorpusMode},
     query::{
         binding::{self, Ranking}, checked_footprint_bytes, checked_ranked_page_meta_bytes,
         ranked::{
@@ -15,6 +13,8 @@ use rtdb_typed_model::{
         ReadFootprint, VectorServed,
     },
 };
+use rtdb_schema::errors::read_page_bytes_exceeded;
+use rtdb_typed_model::query::ranked::{RankedIndexVersion, TextCorpusMode};
 use rtdb_schema::model::{F64, Row, TableName};
 use std::{cmp::Ordering, collections::BTreeSet};
 
@@ -24,7 +24,7 @@ use rtdb_value::error::{Anomaly, ConflictKind, Kind, Result};
 use rtdb_query_operators::page_hits::{Ended, Hit, PageHits, end, evict_last, has_no_room, is_over, may_enter, no_hits, take_in, turn_away};
 
 use super::leaf_walk::LeafPlace;
-use rtdb_typed_model::maintained::TextStatistics;
+use rtdb_text::score::stability::TextStatistics;
 use rtdb_budget::admission::Admission;
 
 /// The best page and the first excluded position, without its projected image.
@@ -58,7 +58,7 @@ impl<'q, R: Clone> RankedWindow<'q, R> {
             match binding::ranking(cursor.ranking, sealed(ranking), may_approximate.then(|| sealed(approximate))) {
                 Ranking::AsAsked => {}
                 Ranking::Approximate => (after_approximate, ranking) = (true, approximate),
-                Ranking::Other => return Err(Anomaly::from_code(rtdb_typed_model::errors::INVALID_PREDICATE, "The ranked cursor no longer names this query, staged overlay and ranking")),
+                Ranking::Other => return Err(Anomaly::from_code(rtdb_schema::errors::INVALID_PREDICATE, "The ranked cursor no longer names this query, staged overlay and ranking")),
             }
         }
         let after = after.map(|cursor| After::Version(&cursor.position));
@@ -254,10 +254,10 @@ impl<'q, R: Clone> RankedWindow<'q, R> {
         let mut null_bytes = 0u64;
         for name in missing() {
             if !nullable(name) {
-                return Err(Anomaly::from_code(rtdb_typed_model::errors::INVALID_PREDICATE, "A fused image lacks a required field"));
+                return Err(Anomaly::from_code(rtdb_schema::errors::INVALID_PREDICATE, "A fused image lacks a required field"));
             }
-            null_bytes = rtdb_typed_model::workspace::checked_add_bytes(null_bytes,
-                rtdb_typed_model::workspace::checked_field_bytes(name, &rtdb_schema::model::Value::Null)?)?;
+            null_bytes = rtdb_budget::workspace::checked_add_bytes(null_bytes,
+                crate::row_bytes::checked_field_bytes(name, &rtdb_schema::model::Value::Null)?)?;
         }
         self.add_hit(Some(table), row, score.into(), (Version(0), 0),
             || (project.held_bytes(row) as u64).saturating_add(null_bytes),
@@ -390,14 +390,12 @@ mod tests {
     use rtdb_value::error::public;
     use super::*;
     use rtdb_schema::model::{ValidTime, Value};
-    use rtdb_typed_model::{
-        query::{
+    use rtdb_typed_model::query::{
             checked_footprint_bytes, checked_projected_hit_bytes, checked_ranked_page_meta_bytes,
             ranked::{position_heap_bytes, MAX_RANKED_HITS}, Rank, RankedCursor, RankedPage, RankedPageMeta,
             RankedPosition, ReadFootprint, TextServed,
-        },
-        workspace::Workspace,
-    };
+        };
+    use rtdb_budget::workspace::Workspace;
 
     const GENERATION: [u8; 32] = [7; 32];
     const RANKING: [u8; 32] = [9; 32];
@@ -618,7 +616,7 @@ mod tests {
         let before = page("a").unwrap();
         assert!(before.rows.is_empty());
         assert_eq!(before.resume.unwrap().position.key.suffix, b"a");
-        assert_eq!(page("z").unwrap_err().code, rtdb_typed_model::errors::READ_PAGE_BYTES);
+        assert_eq!(page("z").unwrap_err().code, rtdb_schema::errors::READ_PAGE_BYTES);
     }
 
     #[test]
@@ -721,7 +719,7 @@ mod tests {
                     assert_eq!(page.rows[0].0.0, first);
                     assert!(page.resume.is_none());
                 } else {
-                    assert_eq!(page.unwrap_err().code, rtdb_typed_model::errors::READ_PAGE_BYTES);
+                    assert_eq!(page.unwrap_err().code, rtdb_schema::errors::READ_PAGE_BYTES);
                 }
             }
         }
@@ -981,7 +979,7 @@ mod tests {
         assert_eq!(state.charged(), key_bytes, "only the excluded place and id remain");
         assert_eq!(state.peak(), peak_after_tiny + key_bytes, "only the position overlaps the retained image");
         let err = window.finish_bounded(None, None, None, 0).unwrap_err();
-        assert_eq!(err.code, rtdb_typed_model::errors::READ_PAGE_BYTES);
+        assert_eq!(err.code, rtdb_schema::errors::READ_PAGE_BYTES);
         assert_eq!(err.context.get("max-page-bytes").and_then(|v| v.as_u64()), Some(cap));
     }
 
@@ -1051,7 +1049,7 @@ mod tests {
             }
             assert!(window.page.held().is_empty());
             assert_eq!(window.page_boundary().unwrap().valid_from, -1);
-            assert_eq!(window.finish_bounded(None, None, None, 0).unwrap_err().code, rtdb_typed_model::errors::READ_PAGE_BYTES);
+            assert_eq!(window.finish_bounded(None, None, None, 0).unwrap_err().code, rtdb_schema::errors::READ_PAGE_BYTES);
         }
     }
 
@@ -1092,7 +1090,7 @@ mod tests {
             }
             assert_eq!(window.page_boundary().unwrap().key.suffix, b"b");
             assert_eq!(window.finish_bounded(None, None, None, u64::MAX).unwrap_err().code,
-                rtdb_typed_model::errors::READ_PAGE_BYTES);
+                rtdb_schema::errors::READ_PAGE_BYTES);
         }
     }
 
@@ -1119,7 +1117,7 @@ mod tests {
         ).unwrap().with_max_page_bytes(Some(tight_cap));
         window.add(&row("p", "d1", 0), &(), F64(5.0), &mut Workspace::unlimited()).unwrap();
         let err = window.finish_bounded(None, Some(footprint), Some(meta), 0).unwrap_err();
-        assert_eq!(err.code, rtdb_typed_model::errors::READ_PAGE_BYTES);
+        assert_eq!(err.code, rtdb_schema::errors::READ_PAGE_BYTES);
         assert_eq!(err.context.get("max-page-bytes").and_then(|v| v.as_u64()), Some(tight_cap));
     }
 }

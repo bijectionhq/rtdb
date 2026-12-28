@@ -36164,8 +36164,8 @@ rust/crates/budget/src/workspace.rs	absorb	shell	thin workspace-accounting shell
 rust/crates/budget/src/workspace.rs	admit	shell	thin workspace-accounting shell delegating hold adjustment and checked arithmetic to workspace_step
 rust/crates/budget/src/workspace.rs	admit_under	shell	thin workspace-accounting shell delegating hold adjustment and checked arithmetic to workspace_step
 rust/crates/budget/src/workspace.rs	admit_up_to	shell	thin workspace-accounting shell delegating hold adjustment and checked arithmetic to workspace_step
-rust/crates/typed-model/src/workspace.rs	checked_field_bytes	shell	thin workspace-accounting shell delegating hold adjustment and checked arithmetic to workspace_step
-rust/crates/typed-model/src/workspace.rs	checked_fields_bytes	shell	thin workspace-accounting shell delegating hold adjustment and checked arithmetic to workspace_step
+rust/crates/query/src/row_bytes.rs	checked_field_bytes	shell	thin workspace-accounting shell delegating hold adjustment and checked arithmetic to workspace_step
+rust/crates/query/src/row_bytes.rs	checked_fields_bytes	shell	thin workspace-accounting shell delegating hold adjustment and checked arithmetic to workspace_step
 rust/crates/budget/src/workspace.rs	checked_mul_bytes	shell	thin workspace-accounting shell delegating hold adjustment and checked arithmetic to workspace_step
 rust/crates/budget/src/workspace.rs	checked_sum_bytes	shell	thin workspace-accounting shell delegating hold adjustment and checked arithmetic to workspace_step
 rust/crates/budget/src/workspace.rs	default	shell	thin workspace-accounting shell delegating hold adjustment and checked arithmetic to workspace_step
@@ -36345,10 +36345,10 @@ rust/crates/typed-model/src/count_contributors/row.rs	vector	shell	reads the cou
 rust/crates/typed-model/src/count_contributors/row.rs	write	shell	writes the identity, units and interval before columns and occurrence
 rust/crates/typed-model/src/count_contributors/row.rs	write_columns	shell	counts and writes the same selected columns
 rust/crates/typed-model/src/count_contributors/row.rs	write_occurrence	shell	writes presence flags and optional provenance
-rust/crates/typed-model/src/errors.rs	first_row_exceeds_page	shell	renders the disclosed first-row refusal
-rust/crates/typed-model/src/errors.rs	max_page_bytes	shell	reads the ceiling context as an optional unsigned integer
-rust/crates/typed-model/src/errors.rs	page_refusal	shell	renders the selected message and attaches only the disclosed context entries
-rust/crates/typed-model/src/errors.rs	read_page_bytes_exceeded	shell	renders the ceiling-only refusal
+rust/crates/schema/src/errors.rs	first_row_exceeds_page	shell	renders the disclosed first-row refusal
+rust/crates/schema/src/errors.rs	max_page_bytes	shell	reads the ceiling context as an optional unsigned integer
+rust/crates/schema/src/errors.rs	page_refusal	shell	renders the selected message and attaches only the disclosed context entries
+rust/crates/schema/src/errors.rs	read_page_bytes_exceeded	shell	renders the ceiling-only refusal
 rust/crates/typed-model/src/filter.rs	address	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
 rust/crates/typed-model/src/filter.rs	admits	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
 rust/crates/typed-model/src/filter.rs	admits_place	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
@@ -36453,45 +36453,45 @@ rust/crates/typed-model/src/filter/operand.rs	shown	shell	looks up field types o
 rust/crates/typed-model/src/filter/operand.rs	struct_shape	shell	checks supplied fields recursively before testing missing required fields
 rust/crates/typed-model/src/filter/operand.rs	test_requirement	shell	selects the diagnostic text for unsupported tests
 rust/crates/typed-model/src/filter/operand.rs	unmet	shell	maps the first refused conjunct to the selected diagnostic
-rust/crates/typed-model/src/index_projection.rs	backfills	shell	typed index declaration adapter over projection_step and index encodings
-rust/crates/typed-model/src/index_projection.rs	counts_ended	shell	typed total adapter over projection_step, total_rule and admitted kept totals
-rust/crates/typed-model/src/index_projection.rs	counts_erased	shell	typed total adapter over projection_step, total_rule and admitted kept totals
-rust/crates/typed-model/src/index_projection.rs	expiry_fold_projections	shell	typed total adapter over projection_step, total_rule and admitted kept totals
-rust/crates/typed-model/src/index_projection.rs	expiry_fold_totals	shell	typed total adapter over projection_step, total_rule and admitted kept totals
-rust/crates/typed-model/src/index_projection.rs	expiry_group	shell	typed total adapter over projection_step, total_rule and admitted kept totals
-rust/crates/typed-model/src/index_projection.rs	field	shell	typed image and covered field adapter over the index codecs
-rust/crates/typed-model/src/index_projection.rs	folds_expired	shell	typed total adapter over projection_step, total_rule and admitted kept totals
-rust/crates/typed-model/src/index_projection.rs	groups_kept_erasures	shell	typed total adapter over projection_step, total_rule and admitted kept totals
-rust/crates/typed-model/src/index_projection.rs	index_targets	shell	typed index declaration adapter over projection_step and index encodings
-rust/crates/typed-model/src/index_projection.rs	keeps_on_erase	shell	typed index declaration adapter over projection_step and index encodings
-rust/crates/typed-model/src/index_projection.rs	kept_group	shell	typed total adapter over projection_step, total_rule and admitted kept totals
-rust/crates/typed-model/src/index_projection.rs	maintained_keys	shell	typed index declaration adapter over projection_step and index encodings
-rust/crates/typed-model/src/index_projection.rs	matches	shell	typed image and covered field adapter over the index codecs
-rust/crates/typed-model/src/index_projection.rs	matches_row	shell	typed image and covered field adapter over the index codecs
-rust/crates/typed-model/src/index_projection.rs	new	shell	Collects top-level terms, flattening spatial conjunctions with conjuncts. covered_column and covered_term select the tests a posting can answer.
-rust/crates/typed-model/src/index_projection.rs	ordered_measures	shell	typed index declaration adapter over projection_step and index encodings
-rust/crates/typed-model/src/index_projection.rs	ordered_slices	shell	typed image and covered field adapter over the index codecs
-rust/crates/typed-model/src/index_projection.rs	ordered_value	shell	typed image and covered field adapter over the index codecs
-rust/crates/typed-model/src/index_projection.rs	project	shell	typed index declaration adapter over projection_step and index encodings
-rust/crates/typed-model/src/index_projection.rs	projection	shell	typed index declaration adapter over projection_step and index encodings
-rust/crates/typed-model/src/index_projection.rs	projections	shell	typed index declaration adapter over projection_step and index encodings
-rust/crates/typed-model/src/index_projection.rs	reads_erased_field	shell	typed total adapter over projection_step, total_rule and admitted kept totals
-rust/crates/typed-model/src/index_projection.rs	router_target	shell	typed index declaration adapter over projection_step and index encodings
-rust/crates/typed-model/src/index_projection.rs	row_order	shell	typed index declaration adapter over projection_step and index encodings
-rust/crates/typed-model/src/index_projection.rs	section_key	shell	typed index declaration adapter over projection_step and index encodings
-rust/crates/typed-model/src/index_projection.rs	section_keys	shell	typed index declaration adapter over projection_step and index encodings
-rust/crates/typed-model/src/index_projection.rs	split_prefix	shell	Reads retained fields in declaration order with split_retained_field, evaluates covered terms with matches_columns and returns the posting suffix.
-rust/crates/typed-model/src/index_projection.rs	staged_projection	shell	typed index declaration adapter over projection_step and index encodings
-rust/crates/typed-model/src/index_projection.rs	staged_projections	shell	typed index declaration adapter over projection_step and index encodings
-rust/crates/typed-model/src/index_projection.rs	staged_slices	shell	typed image and covered field adapter over the index codecs
-rust/crates/typed-model/src/index_projection.rs	summary_slice	shell	typed image and covered field adapter over the index codecs
-rust/crates/typed-model/src/index_projection.rs	total_group_range	shell	typed index declaration adapter over projection_step and index encodings
-rust/crates/typed-model/src/index_projection.rs	total_order	shell	typed index declaration adapter over projection_step and index encodings
-rust/crates/typed-model/src/index_projection.rs	total_sums	shell	typed index declaration adapter over projection_step and index encodings
-rust/crates/typed-model/src/index_projection.rs	typed_recipe	shell	typed index declaration adapter over projection_step and index encodings
-rust/crates/typed-model/src/index_projection.rs	typed_value	shell	typed image and covered field adapter over the index codecs
-rust/crates/typed-model/src/index_projection.rs	unmaintained	shell	typed index declaration adapter over projection_step and index encodings
-rust/crates/typed-model/src/index_projection.rs	vector_dimensions	shell	typed index declaration adapter over projection_step and index encodings
+rust/crates/typed-index/src/index_projection.rs	backfills	shell	typed index declaration adapter over projection_step and index encodings
+rust/crates/typed-index/src/index_projection.rs	counts_ended	shell	typed total adapter over projection_step, total_rule and admitted kept totals
+rust/crates/typed-index/src/index_projection.rs	counts_erased	shell	typed total adapter over projection_step, total_rule and admitted kept totals
+rust/crates/typed-index/src/index_projection.rs	expiry_fold_projections	shell	typed total adapter over projection_step, total_rule and admitted kept totals
+rust/crates/typed-index/src/index_projection.rs	expiry_fold_totals	shell	typed total adapter over projection_step, total_rule and admitted kept totals
+rust/crates/typed-index/src/index_projection.rs	expiry_group	shell	typed total adapter over projection_step, total_rule and admitted kept totals
+rust/crates/typed-index/src/index_projection.rs	field	shell	typed image and covered field adapter over the index codecs
+rust/crates/typed-index/src/index_projection.rs	folds_expired	shell	typed total adapter over projection_step, total_rule and admitted kept totals
+rust/crates/typed-index/src/index_projection.rs	groups_kept_erasures	shell	typed total adapter over projection_step, total_rule and admitted kept totals
+rust/crates/typed-index/src/index_projection.rs	index_targets	shell	typed index declaration adapter over projection_step and index encodings
+rust/crates/typed-index/src/index_projection.rs	keeps_on_erase	shell	typed index declaration adapter over projection_step and index encodings
+rust/crates/typed-index/src/index_projection.rs	kept_group	shell	typed total adapter over projection_step, total_rule and admitted kept totals
+rust/crates/typed-index/src/index_projection.rs	maintained_keys	shell	typed index declaration adapter over projection_step and index encodings
+rust/crates/typed-index/src/index_projection.rs	matches	shell	typed image and covered field adapter over the index codecs
+rust/crates/typed-index/src/index_projection.rs	matches_row	shell	typed image and covered field adapter over the index codecs
+rust/crates/typed-index/src/index_projection.rs	new	shell	Collects top-level terms, flattening spatial conjunctions with conjuncts. covered_column and covered_term select the tests a posting can answer.
+rust/crates/typed-index/src/index_projection.rs	ordered_measures	shell	typed index declaration adapter over projection_step and index encodings
+rust/crates/typed-index/src/index_projection.rs	ordered_slices	shell	typed image and covered field adapter over the index codecs
+rust/crates/typed-model/src/summary_witness/aggregate_prefix.rs	ordered_value	shell	typed image and covered field adapter over the index codecs
+rust/crates/typed-index/src/index_projection.rs	project	shell	typed index declaration adapter over projection_step and index encodings
+rust/crates/typed-index/src/index_projection.rs	projection	shell	typed index declaration adapter over projection_step and index encodings
+rust/crates/typed-index/src/index_projection.rs	projections	shell	typed index declaration adapter over projection_step and index encodings
+rust/crates/typed-index/src/index_projection.rs	reads_erased_field	shell	typed total adapter over projection_step, total_rule and admitted kept totals
+rust/crates/typed-index/src/index_projection.rs	router_target	shell	typed index declaration adapter over projection_step and index encodings
+rust/crates/typed-index/src/index_projection.rs	row_order	shell	typed index declaration adapter over projection_step and index encodings
+rust/crates/typed-index/src/index_projection.rs	section_key	shell	typed index declaration adapter over projection_step and index encodings
+rust/crates/typed-index/src/index_projection.rs	section_keys	shell	typed index declaration adapter over projection_step and index encodings
+rust/crates/typed-index/src/index_projection.rs	split_prefix	shell	Reads retained fields in declaration order with split_retained_field, evaluates covered terms with matches_columns and returns the posting suffix.
+rust/crates/typed-index/src/index_projection.rs	staged_projection	shell	typed index declaration adapter over projection_step and index encodings
+rust/crates/typed-index/src/index_projection.rs	staged_projections	shell	typed index declaration adapter over projection_step and index encodings
+rust/crates/typed-index/src/index_projection.rs	staged_slices	shell	typed image and covered field adapter over the index codecs
+rust/crates/typed-index/src/index_projection.rs	summary_slice	shell	typed image and covered field adapter over the index codecs
+rust/crates/typed-index/src/index_projection.rs	total_group_range	shell	typed index declaration adapter over projection_step and index encodings
+rust/crates/typed-index/src/index_projection.rs	total_order	shell	typed index declaration adapter over projection_step and index encodings
+rust/crates/typed-index/src/index_projection.rs	total_sums	shell	typed index declaration adapter over projection_step and index encodings
+rust/crates/typed-index/src/index_projection.rs	typed_recipe	shell	typed index declaration adapter over projection_step and index encodings
+rust/crates/typed-model/src/summary_witness/aggregate_prefix.rs	typed_value	shell	typed image and covered field adapter over the index codecs
+rust/crates/typed-index/src/index_projection.rs	unmaintained	shell	typed index declaration adapter over projection_step and index encodings
+rust/crates/typed-index/src/index_projection.rs	vector_dimensions	shell	typed index declaration adapter over projection_step and index encodings
 rust/crates/series/src/instant.rs	admits_put	shell	Passes label and expiry facts to instant_step::put_stands, the unit set to admitted_row_units and each unit length through has_key to instant_step::key_fits.
 rust/crates/series/src/instant.rs	at_commit	shell	sets the times of the sample; instant_step::committed_expiry gives the expiry
 rust/crates/series/src/instant.rs	begun_by	shell	one lookup of the last displaced interval that begins by an instant
@@ -36540,26 +36540,26 @@ rust/crates/bounds/src/bound.rs	table	shell	thin judge shell over verified decis
 rust/crates/typed-model/src/lib.rs	checkpoint_bytes	shell	serializes the recorded state with the checkpoint codec
 rust/crates/typed-model/src/lib.rs	decode	shell	passes checkpoint bytes to the catalog decoder
 rust/crates/typed-model/src/lib.rs	deserialize	shell	decodes optional fields from the serialized byte vector
-rust/crates/typed-model/src/lib.rs	drain	shell	hashes the pending prefix selected by drain_prefix
+rust/crates/storage-encoding/src/digest.rs	drain	shell	hashes the pending prefix selected by drain_prefix
 rust/crates/typed-model/src/lib.rs	encode	shell	forwards the catalog to the checkpoint codec
-rust/crates/typed-model/src/lib.rs	finalize	shell	converts the completed digest into a byte array
-rust/crates/typed-model/src/lib.rs	finish_digest	shell	drains buffered input before returning the digest
-rust/crates/typed-model/src/lib.rs	flush	shell	drains the pending digest prefix
+rust/crates/storage-encoding/src/digest.rs	finalize	shell	converts the completed digest into a byte array
+rust/crates/storage-encoding/src/digest.rs	finish_digest	shell	drains buffered input before returning the digest
+rust/crates/storage-encoding/src/digest.rs	flush	shell	drains the pending digest prefix
 rust/crates/typed-model/src/lib.rs	from_checkpoint_bytes	shell	decodes recorded state from checkpoint bytes
 rust/crates/typed-model/src/lib.rs	is_erased	shell	asks the closure predicate about each attachment
 rust/crates/typed-model/src/lib.rs	serialize	shell	encodes optional fields through the JSON serializer
-rust/crates/typed-model/src/lib.rs	update	shell	forwards input to the infallible byte sink
-rust/crates/typed-model/src/lib.rs	value	shell	streams a fixed serialization into the writer
-rust/crates/typed-model/src/lib.rs	with_prefix	shell	passes the prefix to the digest constructor
-rust/crates/typed-model/src/lib.rs	write	shell	executes write_plan by draining, copying or hashing the input directly
-rust/crates/typed-model/src/maintained.rs	answer	shell	Maps live_total to a null cell, a decimal at the group scale or an overflow refusal.
-rust/crates/typed-model/src/maintained.rs	answer_value	shell	Asks snapshot_total for the narrowed decimal or a null value after needs_total checks the count.
-rust/crates/typed-model/src/maintained.rs	average	shell	Publishes the exact decimal mean through exact_mean and live_cell.
-rust/crates/typed-model/src/maintained.rs	exact_mean	shell	accumulator variant dispatch over checked numeric and bag operations
-rust/crates/typed-model/src/maintained.rs	fmt	shell	group admission and publication adapter over maintained_step and checked counts
-rust/crates/typed-model/src/maintained.rs	live_cell	shell	accumulator variant dispatch over checked numeric and bag operations
-rust/crates/typed-model/src/maintained.rs	shown	shell	Uses unscaled_at and Value::decimal to narrow the exact total at the group scale.
-rust/crates/typed-model/src/maintained/coverage.rs	patch_counts	shell	Requires complete evidence, applies count_patch edits to a private map and passes the observation of that map to install_patch.
+rust/crates/storage-encoding/src/digest.rs	update	shell	forwards input to the infallible byte sink
+rust/crates/storage-encoding/src/digest.rs	value	shell	streams a fixed serialization into the writer
+rust/crates/storage-encoding/src/digest.rs	with_prefix	shell	passes the prefix to the digest constructor
+rust/crates/storage-encoding/src/digest.rs	write	shell	executes write_plan by draining, copying or hashing the input directly
+rust/crates/typed-model/src/query/group_total.rs	answer	shell	Maps live_total to a null cell, a decimal at the group scale or an overflow refusal.
+rust/crates/typed-model/src/query/group_total.rs	answer_value	shell	Asks snapshot_total for the narrowed decimal or a null value after needs_total checks the count.
+rust/crates/typed-model/src/query/group_total.rs	average	shell	Publishes the exact decimal mean through exact_mean and live_cell.
+rust/crates/typed-model/src/query/group_total.rs	exact_mean	shell	accumulator variant dispatch over checked numeric and bag operations
+rust/crates/typed-model/src/query/group_total.rs	fmt	shell	group admission and publication adapter over maintained_step and checked counts
+rust/crates/typed-model/src/query/group_total.rs	live_cell	shell	accumulator variant dispatch over checked numeric and bag operations
+rust/crates/typed-model/src/query/group_total.rs	shown	shell	Uses unscaled_at and Value::decimal to narrow the exact total at the group scale.
+rust/crates/typed-model/src/query/group_total/coverage.rs	patch_counts	shell	Requires complete evidence, applies count_patch edits to a private map and passes the observation of that map to install_patch.
 rust/crates/schema/src/instant.rs	into_row	shell	moves the fields of a sample into the cells of its row; sample_step::sample_end decides where the row ends
 rust/crates/schema/src/instant.rs	is_erased	shell	asks the caller about the key id of each unit of the sample and stops at the first closed one
 rust/crates/schema/src/model.rs	activated_definition	shell	Apply staged indexes at their declared ordinals and validate the resulting definition.
@@ -37159,24 +37159,21 @@ rust/crates/tx/src/reservation.rs	defer	shell	Finds the first rival touched by t
 rust/crates/tx/src/reservation.rs	footprint	shell	hands out the held footprint or the held refusal
 rust/crates/tx/src/reservation.rs	image_touch	shell	checks the prepared spatial tests on each image and projects signed rows into touches, returning no verdict on a read error
 rust/crates/tx/src/reservation.rs	widened	shell	collects the named tables and sections and materializes whole table and range predicates
-rust/crates/typed-model/src/seek.rs	aggregate_prefix	shell	decodes the projected fields and optional id and passes the unread suffix to consumed
-rust/crates/typed-model/src/seek.rs	digest	shell	names a unit by its key id
-rust/crates/typed-model/src/seek.rs	digest_entries_at	shell	orders the borrowed places by length and bytes for reach::unit_ranges
-rust/crates/typed-model/src/seek.rs	entries	shell	the range of one digest
-rust/crates/typed-model/src/seek.rs	entries_at	shell	the ranges of one digest at the places, by digest_entries_at
-rust/crates/typed-model/src/seek.rs	entry	shell	the entry of one digest on a row
-rust/crates/typed-model/src/seek.rs	expiry_range	shell	collects timestamp comparisons from conjuncts for term::expiry_window
-rust/crates/typed-model/src/seek.rs	expiry_table	shell	splits an expiry index name and delegates table name validation to TableName::new
-rust/crates/typed-model/src/seek.rs	is_on	shell	asks a row for the unit
-rust/crates/typed-model/src/seek.rs	matches	shell	supplies indexed fields and id to the filter column matcher
-rust/crates/typed-model/src/seek.rs	named	shell	resolves a storage suffix against Index::ALL and passes the base name to TableName::new
-rust/crates/typed-model/src/seek.rs	of	shell	builds a table reference from the schema, name and suffix of the index
-rust/crates/typed-model/src/seek.rs	ordered_prefix	shell	pairs the ordered tuple key with its storage successor
-rust/crates/typed-model/src/seek.rs	ordered_tuple_key	shell	appends each field with ordered_field after the ordered place
-rust/crates/typed-model/src/seek.rs	prefix	shell	passes the entry and index columns to aggregate_prefix
-rust/crates/typed-model/src/seek.rs	row_of	shell	dispatches storage row recovery to unit_row or entry_row for row-bearing indexes
-rust/crates/typed-model/src/seek.rs	sought_posting	shell	extracts the first binary units containment from the top-level conjuncts
-rust/crates/typed-model/src/seek.rs	suffix	shell	supplies the storage suffix of each built-in index for of and named
+rust/crates/typed-model/src/summary_witness/aggregate_prefix.rs	aggregate_prefix	shell	decodes the projected fields and optional id and passes the unread suffix to consumed
+rust/crates/typed-model/src/filter/sought.rs	digest	shell	names a unit by its key id
+rust/crates/typed-index/src/seek.rs	digest_entries_at	shell	orders the borrowed places by length and bytes for reach::unit_ranges
+rust/crates/typed-model/src/filter/sought.rs	expiry_range	shell	collects timestamp comparisons from conjuncts for term::expiry_window
+rust/crates/typed-index/src/seek.rs	expiry_table	shell	splits an expiry index name and delegates table name validation to TableName::new
+rust/crates/typed-model/src/filter/sought.rs	is_on	shell	asks a row for the unit
+rust/crates/typed-model/src/summary_witness/aggregate_prefix.rs	matches	shell	supplies indexed fields and id to the filter column matcher
+rust/crates/typed-index/src/seek.rs	named	shell	resolves a storage suffix against Index::ALL and passes the base name to TableName::new
+rust/crates/typed-index/src/seek.rs	of	shell	builds a table reference from the schema, name and suffix of the index
+rust/crates/typed-model/src/filter/ordered_key.rs	ordered_prefix	shell	pairs the ordered tuple key with its storage successor
+rust/crates/typed-model/src/filter/ordered_key.rs	ordered_tuple_key	shell	appends each field with ordered_field after the ordered place
+rust/crates/typed-model/src/summary_witness/aggregate_prefix.rs	prefix	shell	passes the entry and index columns to aggregate_prefix
+rust/crates/typed-index/src/seek.rs	row_of	shell	dispatches storage row recovery to unit_row or entry_row for row-bearing indexes
+rust/crates/typed-model/src/filter/sought.rs	sought_posting	shell	extracts the first binary units containment from the top-level conjuncts
+rust/crates/typed-index/src/seek.rs	suffix	shell	supplies the storage suffix of each built-in index for of and named
 rust/crates/series/src/series_buckets.rs	absorb	shell	charges what first_bytes says and merges the terms in order
 rust/crates/series/src/series_buckets.rs	as_f64	shell	converts each kind of number to a double
 rust/crates/series/src/series_buckets.rs	charge_sample	shell	asks opens_pane and charges pane_charge or the growth

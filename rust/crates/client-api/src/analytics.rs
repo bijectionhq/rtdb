@@ -59,7 +59,7 @@ pub enum Fetched {
 impl Fetched {
     /// What a refused page is to the scan: one that is too large is asked for again, and any other ends it.
     pub fn refused(anomaly: Anomaly) -> Result<Self, Anomaly> {
-        let too_large = anomaly.code.name == rtdb_typed_model::errors::READ_PAGE_BYTES.name
+        let too_large = anomaly.code.name == rtdb_schema::errors::READ_PAGE_BYTES.name
             || matches!(anomaly.kind, Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::MessageSize)));
         if too_large { Ok(Self::TooLarge(anomaly)) } else { Err(anomaly) }
     }

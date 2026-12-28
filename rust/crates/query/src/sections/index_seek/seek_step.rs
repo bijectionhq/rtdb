@@ -10,7 +10,9 @@
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
-use rtdb_typed_model::seek::prefix::MAX_ORDERED_PREFIXES;
+
+/// Maximum leading-value prefixes one query seeks an ordered index with.
+pub const MAX_ORDERED_PREFIXES: usize = 1024;
 
 /// Verdict for place-label visibility handling on a covered aggregate index.
 #[derive(Clone, Copy)]

@@ -8,8 +8,8 @@ use rtdb_typed_model::{
         Answer, ComponentRanks, FuseComponent, FuseRank, Projection, Query, RankedPage, RankedPageOrder, ReadFootprint,
         Shape, Staged,
     },
-    workspace,
 };
+use rtdb_budget::workspace;
 use rtdb_schema::model::{F64, Row, TableName};
 
 use std::collections::BTreeMap;
@@ -58,7 +58,7 @@ fn rank_leg_rows<'k, R: Clone + Eq>(
         let key: FuseKey<'k> = (table, &row.key.prefix, &row.key.suffix, row.valid.from);
         let (_, ranks) = match candidates.entry(key) {
             std::collections::btree_map::Entry::Vacant(entry) => {
-                let bytes = workspace::entry_bytes::<FuseKey<'_>, (&(Row, R), ComponentRanks)>() + width * size_of::<Option<u32>>();
+                let bytes = rtdb_value::model::entry_bytes::<FuseKey<'_>, (&(Row, R), ComponentRanks)>() + width * size_of::<Option<u32>>();
                 budget.charge(bytes as u64)?;
                 entry.insert((image, vec![None; width]))
             }
@@ -109,7 +109,7 @@ mod tests {
             answers: impl IntoIterator<Item = Answer<(Row, R)>>,
         ) -> Result<Answer<(Row, R)>> {
             let answers: Vec<_> = answers.into_iter().collect();
-            self.fuse_rank_bounded(cut, generation, column, &answers, None, |_, _| true, &mut rtdb_typed_model::workspace::Workspace::unlimited())
+            self.fuse_rank_bounded(cut, generation, column, &answers, None, |_, _| true, &mut rtdb_budget::workspace::Workspace::unlimited())
         }
     }
 

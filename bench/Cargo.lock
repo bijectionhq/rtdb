@@ -837,6 +837,7 @@ name = "rtdb-storage-encoding"
 version = "0.1.0"
 dependencies = [
  "bigdecimal",
+ "bincode",
  "ciborium",
  "half",
  "imbl",

@@ -112,7 +112,7 @@ impl Pairs {
         let short = |key: &SectionKey| format!("{:02x?} of generation {}", &key.identity[..4], key.generation);
         let def = self.batches.with_staged_text();
         let mut told = Vec::new();
-        for projection in def.indexes.iter().filter_map(|index| rtdb_typed_model::index_projection::projection(&def, index, &[])) {
+        for projection in def.indexes.iter().filter_map(|index| rtdb_typed_index::index_projection::projection(&def, index, &[])) {
             let others: Vec<_> = projection.other_identities().iter().map(|name| format!("{:02x?}", &name[..4])).collect();
             told.push(format!("an index is {:02x?} here and {others:?} elsewhere", &projection.identity()[..4]));
         }
@@ -208,7 +208,7 @@ impl Pairs {
         let Some(EntryBatch::Application(mut record)) = EntryBatch::read(&append.entry()?)? else { panic!("an application entry") };
         if self.other_build {
             let def = self.batches.with_staged_text();
-            let names = def.indexes.iter().filter_map(|index| rtdb_typed_model::index_projection::projection(&def, index, &[]))
+            let names = def.indexes.iter().filter_map(|index| rtdb_typed_index::index_projection::projection(&def, index, &[]))
                 .filter_map(|projection| Some((projection.identity(), *projection.other_identities().first()?))).collect();
             record = of_another_build(record, &names)?;
         }
@@ -242,7 +242,7 @@ impl Pairs {
             head, head.snapshot().lineage_erasures(), &SectionKey { table: table.clone(), identity, generation }, KEY_PREFIX, &[],
             rtdb_domain::scope::RowAccess::All, cut.basis.version(), cut.system_time, cut.system_time, 64,
         ).expect("one place").is_some();
-        def.indexes.iter().filter_map(|index| rtdb_typed_model::index_projection::projection(&def, index, &[]))
+        def.indexes.iter().filter_map(|index| rtdb_typed_index::index_projection::projection(&def, index, &[]))
             .filter_map(|projection| Some([projection.identity(), *projection.other_identities().first()?].map(counted))).collect()
     }
 

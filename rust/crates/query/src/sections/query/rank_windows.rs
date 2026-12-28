@@ -136,7 +136,7 @@ fn vector_rank_in<'q, R: Clone>(
 ) -> Result<(VectorCandidates<'q>, VectorRanking<'q, R>)> {
     let Shape::Vector { index, vector, near, project, limit, after, within } = &query.shape else { return Err(other_shape()) };
     let Some(IndexKind::Vector { column, filter_fields, recall, .. }) = def.index(index).map(|index| &index.kind) else {
-        return Err(Anomaly::from_code(rtdb_typed_model::errors::INVALID_PREDICATE, "The vector query has no declared index"));
+        return Err(Anomaly::from_code(rtdb_schema::errors::INVALID_PREDICATE, "The vector query has no declared index"));
     };
     let mode = Nearness::resolve(*near, *recall);
     let window = match generation {

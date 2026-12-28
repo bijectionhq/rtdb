@@ -1395,7 +1395,7 @@ fn only_a_typed_row_is_never_erased_whole() {
     let id = EntityId::Binary(rtdb_storage_encoding::row_key::row_key(b"input", b"x"));
     let name = TableName::new("app", "jobs").unwrap();
     for (table, refused) in [
-        (name.table_ref(), true), (rtdb_typed_model::seek::Index::Units.of(&name), false), (TableRef::new("public", "jobs"), false),
+        (name.table_ref(), true), (rtdb_typed_index::seek::Index::Units.of(&name), false), (TableRef::new("public", "jobs"), false),
     ] {
         assert_eq!(erases_typed_row_whole(&Effect::Erase { table: table.clone(), id: id.clone() }), refused);
         assert_eq!(erases_typed_row_whole(&Effect::EraseIid { table, id: id.clone(), iid: Iid([5; 16]) }), refused);

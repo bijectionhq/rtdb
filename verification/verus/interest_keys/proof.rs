@@ -127,6 +127,7 @@ pub mod model {
 pub mod index_value;
 
 pub mod filter {
+    pub use crate::term;
     use vstd::prelude::*;
 
     verus! {
@@ -138,9 +139,8 @@ pub mod filter {
     pub struct OrderKey { pub column: Column, pub descending: bool }
     }
 }
-#[path = "../../../rust/crates/typed-model/src/seek/term.rs"]
+#[path = "../../../rust/crates/typed-model/src/filter/term.rs"]
 pub mod term;
-pub mod seek { pub use crate::term; }
 
 #[path = "../../../rust/crates/typed-model/src/query/tuple_expr/alike.rs"]
 pub mod alike;
@@ -188,7 +188,7 @@ pub mod interest { pub use crate::join_key as ordered_key; }
 pub mod comparison;
 #[path = "../../../rust/crates/scalar/src/lookup.rs"]
 pub mod lookup;
-#[path = "../../../rust/crates/typed-model/src/maintained/counts.rs"]
+#[path = "../../../rust/crates/typed-model/src/query/group_total/counts.rs"]
 pub mod counts;
 #[path = "../join_key/laws.rs"]
 pub mod key_laws;
@@ -205,11 +205,6 @@ mod held_keys;
 mod place_step;
 
 mod laws;
-
-pub(crate) mod maintained {
-    pub(crate) use crate::counts;
-    pub(crate) use crate::counts::Refusal;
-}
 
 #[path = "../../../rust/crates/storage-encoding/src/signed_word.rs"]
 mod signed_word;

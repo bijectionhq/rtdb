@@ -2,7 +2,7 @@
   "summary": "Pure decisions for sample retention, digest buffering, log-space recovery, router commits and table versions.",
   "caller_sources": [
     "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention.rs",
-    "rust/crates/typed-model/src/lib.rs",
+    "rust/crates/storage-encoding/src/digest.rs",
     "rust/crates/writer/src/pipeline/writer/recovery/space.rs",
     "rust/crates/tx/src/transact/decide/router.rs",
     "rust/crates/fold-persisted/src/history/table_versions.rs"
@@ -31,16 +31,16 @@
     "proof::sample_retention_step::unchanged": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
     "proof::sample_retention_step::reached": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
     "proof::sample_retention_step::is_settled": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
-    "proof::digest_step::free_space": "rust/crates/typed-model/src/digest_step.rs",
-    "proof::digest_step::must_drain": "rust/crates/typed-model/src/digest_step.rs",
-    "proof::digest_step::bypass_buffer": "rust/crates/typed-model/src/digest_step.rs",
-    "proof::digest_step::copy_start": "rust/crates/typed-model/src/digest_step.rs",
-    "proof::digest_step::copy_end": "rust/crates/typed-model/src/digest_step.rs",
-    "proof::digest_step::buffer_range": "rust/crates/typed-model/src/digest_step.rs",
-    "proof::digest_step::drain_prefix": "rust/crates/typed-model/src/digest_step.rs",
-    "proof::digest_step::write_plan": "rust/crates/typed-model/src/digest_step.rs",
-    "proof::digest_step::remaining": "rust/crates/typed-model/src/digest_step.rs",
-    "proof::digest_step::accepted": "rust/crates/typed-model/src/digest_step.rs",
+    "proof::digest_step::free_space": "rust/crates/storage-encoding/src/digest_step.rs",
+    "proof::digest_step::must_drain": "rust/crates/storage-encoding/src/digest_step.rs",
+    "proof::digest_step::bypass_buffer": "rust/crates/storage-encoding/src/digest_step.rs",
+    "proof::digest_step::copy_start": "rust/crates/storage-encoding/src/digest_step.rs",
+    "proof::digest_step::copy_end": "rust/crates/storage-encoding/src/digest_step.rs",
+    "proof::digest_step::buffer_range": "rust/crates/storage-encoding/src/digest_step.rs",
+    "proof::digest_step::drain_prefix": "rust/crates/storage-encoding/src/digest_step.rs",
+    "proof::digest_step::write_plan": "rust/crates/storage-encoding/src/digest_step.rs",
+    "proof::digest_step::remaining": "rust/crates/storage-encoding/src/digest_step.rs",
+    "proof::digest_step::accepted": "rust/crates/storage-encoding/src/digest_step.rs",
     "proof::space_step::visible": "rust/crates/writer/src/pipeline/writer/recovery/space/space_step.rs",
     "proof::space_step::keep_mark": "rust/crates/writer/src/pipeline/writer/recovery/space/space_step.rs",
     "proof::space_step::after_stop": "rust/crates/writer/src/pipeline/writer/recovery/space/space_step.rs",
@@ -340,14 +340,14 @@
       "defect": "Counts occupied bytes as free.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/digest_step.rs",
+          "file": "rust/crates/storage-encoding/src/digest_step.rs",
           "find": "    capacity - used\n}",
           "replace": "    capacity\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/digest_step.rs",
+          "file": "rust/crates/storage-encoding/src/digest_step.rs",
           "function": "free_space",
           "category": "postcondition not satisfied"
         }
@@ -357,14 +357,14 @@
       "defect": "Flushes an exact fit.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/digest_step.rs",
+          "file": "rust/crates/storage-encoding/src/digest_step.rs",
           "find": "    incoming > free_space(used, capacity)\n}",
           "replace": "    incoming >= free_space(used, capacity)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/digest_step.rs",
+          "file": "rust/crates/storage-encoding/src/digest_step.rs",
           "function": "must_drain",
           "category": "postcondition not satisfied"
         }
@@ -374,14 +374,14 @@
       "defect": "Bypasses a full buffer write.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/digest_step.rs",
+          "file": "rust/crates/storage-encoding/src/digest_step.rs",
           "find": "    capacity < incoming\n}",
           "replace": "    capacity <= incoming\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/digest_step.rs",
+          "file": "rust/crates/storage-encoding/src/digest_step.rs",
           "function": "bypass_buffer",
           "category": "postcondition not satisfied"
         }
@@ -391,14 +391,14 @@
       "defect": "Keeps an already drained prefix.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/digest_step.rs",
+          "file": "rust/crates/storage-encoding/src/digest_step.rs",
           "find": "    if drain { 0 } else { used }\n}",
           "replace": "    used\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/digest_step.rs",
+          "file": "rust/crates/storage-encoding/src/digest_step.rs",
           "function": "copy_start",
           "category": "postcondition not satisfied"
         }
@@ -408,14 +408,14 @@
       "defect": "Drops the incoming bytes.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/digest_step.rs",
+          "file": "rust/crates/storage-encoding/src/digest_step.rs",
           "find": "    start + incoming\n}",
           "replace": "    start\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/digest_step.rs",
+          "file": "rust/crates/storage-encoding/src/digest_step.rs",
           "function": "copy_end",
           "category": "postcondition not satisfied"
         }
@@ -425,14 +425,14 @@
       "defect": "Routes even small writes directly to the digest.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/digest_step.rs",
+          "file": "rust/crates/storage-encoding/src/digest_step.rs",
           "find": "    if bypass_buffer(incoming, capacity) { return None; }\n    let start = copy_start(used, must_drain(used, incoming, capacity));\n    Some((start, copy_end(start, incoming)))\n}",
           "replace": "    None\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/digest_step.rs",
+          "file": "rust/crates/storage-encoding/src/digest_step.rs",
           "function": "buffer_range",
           "category": "postcondition not satisfied"
         }
@@ -442,14 +442,14 @@
       "defect": "Skips the pending prefix.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/digest_step.rs",
+          "file": "rust/crates/storage-encoding/src/digest_step.rs",
           "find": "    if used > 0 { Some(used) } else { None }\n}",
           "replace": "    None\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/digest_step.rs",
+          "file": "rust/crates/storage-encoding/src/digest_step.rs",
           "function": "drain_prefix",
           "category": "postcondition not satisfied"
         }
@@ -459,14 +459,14 @@
       "defect": "Copies over a prefix without draining it.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/digest_step.rs",
+          "file": "rust/crates/storage-encoding/src/digest_step.rs",
           "find": "    let drain = must_drain(used, incoming, capacity);\n    (drain, buffer_range(used, incoming, capacity))\n}",
           "replace": "    (false, buffer_range(used, incoming, capacity))\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/digest_step.rs",
+          "file": "rust/crates/storage-encoding/src/digest_step.rs",
           "function": "write_plan",
           "category": "postcondition not satisfied"
         }
@@ -476,14 +476,14 @@
       "defect": "Retains bytes already hashed.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/digest_step.rs",
+          "file": "rust/crates/storage-encoding/src/digest_step.rs",
           "find": "    used - consumed\n}",
           "replace": "    used\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/digest_step.rs",
+          "file": "rust/crates/storage-encoding/src/digest_step.rs",
           "function": "remaining",
           "category": "postcondition not satisfied"
         }
@@ -493,14 +493,14 @@
       "defect": "Reports the previous prefix as new input.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/digest_step.rs",
+          "file": "rust/crates/storage-encoding/src/digest_step.rs",
           "find": "    end - start\n}",
           "replace": "    end\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/digest_step.rs",
+          "file": "rust/crates/storage-encoding/src/digest_step.rs",
           "function": "accepted",
           "category": "postcondition not satisfied"
         }

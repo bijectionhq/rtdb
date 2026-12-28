@@ -4,7 +4,7 @@
 pub mod access;
 
 use crate::section_access::{self, OrderRefusal, PageAccess, PageShape};
-use rtdb_typed_model::{filter::Predicate, query::{Query, Shape, other_shape}, read::{invalid_predicate, read_step}, seek::Posting};
+use rtdb_typed_model::{filter::{Predicate, sought::Posting}, query::{Query, Shape, other_shape}, read::{invalid_predicate, read_step}};
 use rtdb_domain::typed_tables::TableName;
 use rtdb_value::error::Result;
 use std::collections::BTreeSet;

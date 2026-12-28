@@ -5,7 +5,7 @@ use rtdb_adapter_feeds::{feeds::{capture_indexed_interest, read_sealed_registry_
 use crate::decision_log::OpenLog;
 use rtdb_fold_persisted::sections::HistoryFloorRaised;
 use rtdb_storage_encoding::schema::Framed;
-use rtdb_typed_model::errors::{INVALID_PREDICATE, UNKNOWN_TABLE};
+use rtdb_schema::errors::{INVALID_PREDICATE, UNKNOWN_TABLE};
 use rtdb_client_api::{
     DatabaseId, RetryIdentity, Version, changes::{ChangeCursor, ChangeLimits, Changes},
     interest::{IndexedSelection, Selection}, query::Query, scope::{DecisionScope, ScopeFilter},

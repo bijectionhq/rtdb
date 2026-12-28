@@ -10,7 +10,7 @@ use rtdb_value::error::Result;
 use serde::{Deserialize, Serialize};
 
 use super::Query;
-use crate::Sha256Writer;
+use rtdb_storage_encoding::digest::Sha256Writer;
 
 /// The first unexamined aggregate prefix, or the end of one examined row candidate.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

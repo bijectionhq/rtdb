@@ -11,7 +11,7 @@ verify = true
 
 [features]
 test-support = ["rtdb-tx/test-support"]
-verus = ["rtdb-schema/verus", "rtdb-format-keys/verus", "rtdb-flush-cut/verus", "rtdb-writer-retention/verus", "rtdb-writer-index/verus", "bijection-effects/verus", "rtdb-budget/verus", "rtdb-domain/verus", "rtdb-dr-recovery/verus", "rtdb-effects/verus", "rtdb-erase-ledger/verus", "rtdb-fold-core/verus", "rtdb-fold-persisted/verus", "rtdb-format/verus", "rtdb-history/verus", "rtdb-log/verus", "rtdb-reclaim-ledger/verus", "rtdb-restore-plan/verus", "rtdb-store/verus", "rtdb-tx/verus", "rtdb-tx-contract/verus", "rtdb-query/verus", "rtdb-typed-model/verus", "rtdb-bounds/verus", "rtdb-submit/verus", "rtdb-storage-encoding/verus", "rtdb-value/verus", "rtdb-frame-evidence/verus", "rtdb-token-issuer/verus", "rtdb-record-payload/verus", "rtdb-index/verus", "rtdb-blob/verus", "rtdb-reclaim/verus", "rtdb-observe/verus", "rtdb-keys/verus", "rtdb-unit-store/verus", "rtdb-catalog/verus", "rtdb-maintenance/verus"]
+verus = ["rtdb-schema/verus", "rtdb-format-keys/verus", "rtdb-flush-cut/verus", "rtdb-writer-retention/verus", "rtdb-writer-index/verus", "bijection-effects/verus", "rtdb-budget/verus", "rtdb-domain/verus", "rtdb-dr-recovery/verus", "rtdb-effects/verus", "rtdb-erase-ledger/verus", "rtdb-fold-core/verus", "rtdb-fold-persisted/verus", "rtdb-format/verus", "rtdb-history/verus", "rtdb-log/verus", "rtdb-reclaim-ledger/verus", "rtdb-restore-plan/verus", "rtdb-store/verus", "rtdb-tx/verus", "rtdb-tx-contract/verus", "rtdb-query/verus", "rtdb-typed-index/verus", "rtdb-typed-model/verus", "rtdb-bounds/verus", "rtdb-submit/verus", "rtdb-storage-encoding/verus", "rtdb-value/verus", "rtdb-frame-evidence/verus", "rtdb-token-issuer/verus", "rtdb-record-payload/verus", "rtdb-index/verus", "rtdb-blob/verus", "rtdb-reclaim/verus", "rtdb-observe/verus", "rtdb-keys/verus", "rtdb-unit-store/verus", "rtdb-catalog/verus", "rtdb-maintenance/verus"]
 
 [dependencies]
 rtdb-bounds.workspace = true
@@ -32,6 +32,7 @@ rtdb-record-payload.workspace = true
 rtdb-index.workspace = true
 rtdb-restore-plan.workspace = true
 rtdb-query.workspace = true
+rtdb-typed-index.workspace = true
 rtdb-typed-model.workspace = true
 rtdb-blob.workspace = true
 rtdb-history.workspace = true

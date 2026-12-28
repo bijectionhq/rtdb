@@ -6,6 +6,8 @@ use rtdb_storage_encoding::ordered_merge::keyset::componentwise;
 mod alike;
 pub mod group_key;
 pub mod number_form;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub mod shown;
 mod unkeyed_order;
 pub mod value_order;
 pub mod written_order;

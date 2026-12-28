@@ -501,7 +501,7 @@ fn add_adapter_table_to_sets(
     name: &rtdb_schema::model::TableName, defined: &rtdb_schema::model::Defined, head: &HeadState,
     old_time: Timestamp, sets: &mut AdapterTableSets,
 ) -> bool {
-    use rtdb_typed_model::seek::Index as TypedIndex;
+    use rtdb_typed_index::seek::Index as TypedIndex;
     let (def, table_ref) = (&defined.def, name.table_ref());
     let eligible = state_step::adapter_table_def_rebind_eligible(
         def.valid_time(), def.expires, def.partition_by.is_some(), defined.staged.is_empty(),
@@ -509,7 +509,7 @@ fn add_adapter_table_to_sets(
     if !eligible || !adapter_indexes_rebindable(&def.indexes) || !adapter_meta_def_plain(head, &table_ref) { return false; }
     let generation = head.meta.table(&table_ref).map_or(0, |meta_def| meta_def.generation);
     sets.allowed_sections.insert(rtdb_index::occupancy::key(table_ref.clone()));
-    for target in rtdb_typed_model::index_projection::index_targets(defined, generation, old_time.0) {
+    for target in rtdb_typed_index::index_projection::index_targets(defined, generation, old_time.0) {
         if rtdb_index::derive::carries_valid_slices(&target.projection) { sets.sliced_sections.insert(target.key.clone()); }
         sets.allowed_sections.insert(target.key);
     }
@@ -550,7 +550,7 @@ fn adapter_index_delta_valid(
 fn build_adapter_staged_changes(
     frame_writes: &[rtdb_submit::submit::Write], old_pos: u64,
 ) -> Option<BTreeMap<(TableRef, Vec<u8>), (Vec<u8>, usize)>> {
-    use rtdb_typed_model::seek::Index as TypedIndex;
+    use rtdb_typed_index::seek::Index as TypedIndex;
     use rtdb_submit::submit::Write as TypedWrite;
     let mut staged_changes = BTreeMap::new();
     for write in frame_writes {
@@ -560,7 +560,7 @@ fn build_adapter_staged_changes(
             _ => return None,
         };
         let (place, id) = rtdb_storage_encoding::row_key::split_key(&key)?;
-        let posting = rtdb_typed_model::seek::changes_key(&place, old_pos, id);
+        let posting = rtdb_typed_index::seek::changes_key(&place, old_pos, id);
         let offset = posting.len().checked_sub(id.len() + 8)?;
         if staged_changes.insert((TypedIndex::Changes.of(table), posting), (key, offset)).is_some() { return None; }
     }
@@ -572,7 +572,7 @@ fn take_adapter_change(
 ) -> Option<usize> {
     let Value::Binary(id) = cells.get("_id")? else { return None; };
     let (key, offset) = pending.remove(&(table.clone(), id.clone()))?;
-    (cells.get(rtdb_typed_model::seek::ROW_CELL) == Some(&Value::Binary(key))).then_some(offset)
+    (cells.get(rtdb_typed_index::seek::ROW_CELL) == Some(&Value::Binary(key))).then_some(offset)
 }
 
 fn collect_changes_pos_offsets(
@@ -1872,7 +1872,7 @@ impl TransactState {
         let begun = replaced.get(&name).map_or_else(BTreeSet::new, |previous| {
             derive::begun_text_sections(previous.as_ref(), defined, generation, tx.receipt.system_time.0)
         });
-        let needs = rtdb_typed_model::index_projection::index_targets(defined, generation, tx.receipt.system_time.0)
+        let needs = rtdb_typed_index::index_projection::index_targets(defined, generation, tx.receipt.system_time.0)
             .any(|target| self.target_needs_epoch_bootstrap(tx, effect, table, &place, &target, visibility, &begun));
         needs.then(|| { let (lo, hi) = derive::epoch_place_range(&place); ReadKey::Range { table: table.clone(), lo, hi } })
     }

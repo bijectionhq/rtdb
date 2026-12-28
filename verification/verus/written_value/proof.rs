@@ -49,6 +49,7 @@ pub mod model {
 pub mod index_value;
 
 pub mod filter {
+    pub use crate::term;
     use vstd::prelude::*;
 
     verus! {
@@ -56,9 +57,8 @@ pub mod filter {
     pub enum Compare { Eq, Ne, Lt, Le, Gt, Ge }
     }
 }
-#[path = "../../../rust/crates/typed-model/src/seek/term.rs"]
+#[path = "../../../rust/crates/typed-model/src/filter/term.rs"]
 pub mod term;
-pub mod seek { pub use crate::term; }
 
 #[path = "../../../rust/crates/typed-model/src/query/tuple_expr/alike.rs"]
 pub mod alike;
@@ -90,13 +90,8 @@ mod count_contributors { pub(crate) use crate::value_bytes::{self, shown_value};
 #[path = "../value_bytes/laws.rs"]
 mod bytes_laws;
 
-#[path = "../../../rust/crates/typed-model/src/maintained/shown.rs"]
+#[path = "../../../rust/crates/typed-model/src/query/tuple_expr/shown.rs"]
 pub mod shown;
-pub mod maintained {
-    pub use crate::shown;
-    pub(crate) use crate::counts;
-    pub(crate) use crate::counts::Refusal;
-}
 #[path = "../../../rust/crates/typed-model/src/query/tuple_expr/number_form.rs"]
 pub mod number_form;
 use number_form::number_form;
@@ -118,7 +113,7 @@ mod written_value;
 pub mod comparison;
 #[path = "../../../rust/crates/scalar/src/lookup.rs"]
 pub mod lookup;
-#[path = "../../../rust/crates/typed-model/src/maintained/counts.rs"]
+#[path = "../../../rust/crates/typed-model/src/query/group_total/counts.rs"]
 pub mod counts;
 
 mod laws;

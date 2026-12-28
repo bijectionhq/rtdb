@@ -18,7 +18,7 @@ use rtdb_typed_plan::{
     algebra::AccessPredicate,
     planning::{PhysicalStrategy, PlanDomain, PlanReceipt, RejectedCandidate, RejectionReason, SelectionBasis},
 };
-use rtdb_typed_model::seek::prefix::MAX_ORDERED_PREFIXES;
+use crate::sections::index_seek::seek_step::MAX_ORDERED_PREFIXES;
 use rtdb_budget::admission::Admission;
 
 #[path = "cost_step.rs"]

@@ -66,7 +66,7 @@ fn widened(footprint: &[Footprint]) -> Vec<Footprint> {
     let (tables, sections) = (BTreeSet::from_iter(tables), BTreeSet::from_iter(sections));
     let rows = tables.into_iter().map(|table| Footprint::Predicate(every(table.clone())));
     let entries = sections.into_iter().map(|(section, table)| Footprint::Signed {
-        predicate: every(table.clone()), dependency: DerivedFootprint::ranges(section.clone(), vec![rtdb_typed_model::seek::whole_range()]),
+        predicate: every(table.clone()), dependency: DerivedFootprint::ranges(section.clone(), vec![rtdb_typed_index::seek::whole_range()]),
     });
     rows.chain(entries).collect()
 }

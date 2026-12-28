@@ -26,6 +26,8 @@ mod ordered;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod component;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod prefix;
 mod ranges;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod span;
@@ -52,6 +54,7 @@ pub use ordered::ordered_spec;
 #[cfg(verus_keep_ghost)]
 pub use component::{component_is_its_form, component_of, component_read_back};
 pub use component::{skip_ordered_component, split_ordered_component, split_ordered_component_cow};
+pub use prefix::consumed;
 pub use ranges::{KeyRange, KeyRanges};
 pub use span::{KeySpan, intersection};
 #[cfg(verus_keep_ghost)]

@@ -163,7 +163,7 @@ fn left_ranking(left: &Shape) -> Option<LeftRanking<'_>> {
 
 fn check_stored_point(row: &Row, lon: F64, lat: F64, detail: &'static str) -> ReadResult<()> {
     if point(lon.0, lat.0) { return Ok(()); }
-    Err(of_row(rtdb_value::error::Anomaly::from_code(crate::errors::STORED_GEOMETRY, detail), row))
+    Err(of_row(rtdb_value::error::Anomaly::from_code(rtdb_schema::errors::STORED_GEOMETRY, detail), row))
 }
 
 impl SpatialArea {
@@ -197,7 +197,7 @@ fn geometry_origin(wkb: &[u8], radius_m: Option<F64>, work: &mut GeometryWork) -
 
 /// Prepare the stored operand with the same work allowance as its right probe.
 fn stored_region(wkb: &[u8], work: &mut GeometryWork) -> ReadResult<Option<PreparedGeometry>> {
-    let corrupt = |detail: String| rtdb_value::error::Anomaly::from_code(crate::errors::STORED_GEOMETRY, detail);
+    let corrupt = |detail: String| rtdb_value::error::Anomaly::from_code(rtdb_schema::errors::STORED_GEOMETRY, detail);
     if wkb.len() > MAX_WKB_BYTES { return Err(corrupt("A stored join geometry exceeds the WKB size limit".into())); }
     prepare_operand(wkb, work).map_err(|refusal| {
         if refusal.bound.is_some_and(|bound| matches!(bound.kind, TierBound::WorkSteps | TierBound::AllocatedBytes)) {

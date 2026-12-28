@@ -1,4 +1,4 @@
-//! Anomalies raised by the typed table engine.
+//! The refusals of declarations, typed requests and the rows that they read.
 
 #[path = "errors_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -9,7 +9,7 @@ use errors_step as step;
 use rtdb_value::error::{Anomaly, BusyKind, Code, ConflictKind, FaultKind, IncorrectKind, Kind, LimitKind, UnsupportedKind};
 
 pub const ORDERED_SUMMARY: Code = public::CORRUPT_OBJECT.named("rtdb.adapter/ordered-summary");
-pub const INVALID_PREDICATE: Code = rtdb_series::errors::INVALID_PREDICATE;
+pub const INVALID_PREDICATE: Code = public::INVALID_PREDICATE.named("rtdb.adapter/invalid-predicate");
 pub const SCALAR_OVERFLOW: Code = Code::new("rtdb.typed/scalar-overflow", Kind::Incorrect(IncorrectKind::NumericValueOutOfRange));
 pub const SCALAR_INEXACT: Code = Code::new("rtdb.typed/scalar-inexact", Kind::Incorrect(IncorrectKind::Invalid));
 pub const SCALAR_BY_ZERO: Code = Code::new("rtdb.typed/division-by-zero", Kind::Incorrect(IncorrectKind::Invalid));

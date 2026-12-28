@@ -13501,3 +13501,16 @@ Verify directory create and restart, independent wall and monotonic clock overri
   `segment_boundary`, `root_choice`, `fold` and `w45_c02_steps` also stay red: their laws rest on deleted functions and need new statements or a retirement of the area.
   Nothing was compiled or proved, no gate ran, and the counts in `TRACE.md` were written by hand. The same rows in `in_place.json` and the generated registers were not touched.
   - [ ] Run the areas `codec`, `signed_header`, `lost_cut`, `seal_index`, `w13_c01_steps`, `w39_c04_steps`, `w39_c09_steps`, `root_evidence`, `root_identity`, `control_order`, `w21_c02_steps`, `w26_c11_steps`, `w31_c08_steps`, `w50_a08_steps`, `w8_tx_steps` and `fold_tx_engine_steps` with their controls, and `python3 verification/rtdb/check_verus_bindings.py`.
+- `refactor(typed-model): extract foundation modules and rtdb-typed-index` (unverified):
+  The error codes went to `rtdb-schema`, `Sha256Writer` to `rtdb-storage-encoding`, the byte sums of a query to `rtdb-query::row_bytes`, and the index tables and projections to `rtdb-typed-index`.
+  `verification/in_place_verified.json` keeps the receipts of the old paths until the next in-place runs of the four crates.
+  `census-units.tsv` and the counts of `census.tsv` still describe the tree before the move.
+  - [ ] Run `cargo metadata --locked`, and the same with `--manifest-path bench/Cargo.toml`, since both lockfiles were edited by hand.
+  - [ ] Run `cargo check --locked --all-targets -p rtdb-budget -p rtdb-storage-encoding -p rtdb-schema -p rtdb-series -p rtdb-typed-model -p rtdb-typed-index -p rtdb-changes -p rtdb-client-api -p rtdb-plan -p rtdb-query -p rtdb-tx -p rtdb-writer -p rtdb-fold-persisted -p rtdb-maintenance -p rtdb-erasure -p rtdb-adapter-api -p rtdb-adapter-feeds -p rtdb-adapter-services -p rtdb-database -p rtdb-embedded -p rtdb-host`.
+  - [ ] Run `cargo test --locked -p rtdb-budget -p rtdb-storage-encoding -p rtdb-schema -p rtdb-series -p rtdb-typed-model -p rtdb-typed-index -p rtdb-changes -p rtdb-client-api -p rtdb-plan -p rtdb-query -p rtdb-tx -p rtdb-writer -p rtdb-fold-persisted -p rtdb-maintenance -p rtdb-erasure -p rtdb-adapter-api -p rtdb-adapter-feeds -p rtdb-adapter-services -p rtdb-database -p rtdb-embedded -p rtdb-host`, and `cargo check --locked -p rtdb-typed-model` alone, without the `execution` feature.
+  - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --verify` and `--controls` for `schema`, `storage-encoding`, `typed-index` and `typed-model`.
+  - [ ] Run the Verus areas `change_posting`, `change_reach`, `compare_relation`, `decimal_sum`, `every_value_order`, `filter_meaning`, `filter_needs`, `filter_shape`, `group_key`, `id_bounds`, `interest_keys`, `join_key`, `maintained_total`, `shown_rows`, `typed_value_order`, `w13_c06_steps`, `w19_c11_steps`, `w26_c19_steps`, `w45_a20_steps`, `w9_typed_mem_steps`, `written_order` and `written_value`.
+  - [ ] Run the Link areas `change_posting` and `whole_answer`.
+  - [ ] Run `python3 verification/rtdb/shell_gate.py --selftest`, `python3 verification/rtdb/check_verus_bindings.py` and `python3 verification/rtdb/census.py`.
+  - [ ] Run `python3 -I -B tools/crate-graph/check.py`, `python3 -I -B tools/crate-graph/tools/test_ideal.py` and `python3 -I -B tools/crate-graph/tools/test_error_codes.py`.
+  - [ ] Run `dev/lint-vocabulary.sh`.

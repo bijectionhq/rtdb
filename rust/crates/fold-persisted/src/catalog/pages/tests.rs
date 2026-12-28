@@ -535,8 +535,8 @@ async fn opening_and_reading_the_tail_do_not_fetch_the_first_sample() -> Result<
         filter::{Predicate, ValidSelect},
         query::{Query, SeriesDirection, Shape},
         read::series::Purpose,
-        workspace::Workspace,
     };
+    use rtdb_budget::workspace::Workspace;
     use rtdb_series::{
         instant::{Edit, Op},
         series_buckets::SeriesMeasure,
@@ -2738,8 +2738,8 @@ async fn one_series_update_reuses_radix_subtrees_and_matches_a_cold_writer() -> 
         filter::{Predicate, ValidSelect},
         query::{Query, SeriesDirection, Shape},
         read::series::{Purpose, Values},
-        workspace::Workspace,
     };
+    use rtdb_budget::workspace::Workspace;
     use rtdb_series::instant::{Edit, Op};
     use rtdb_schema::model::TableName;
     use {rtdb_storage_encoding::coord::{Cut, TimedCut}, rtdb_domain::scope::RowAccess};

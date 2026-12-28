@@ -25,7 +25,7 @@ pub async fn capture_interest<S: SectionSource>(
     let IndexedSelection { predicate, projection } = selection;
     let defined = definitions.get(&predicate.table).ok_or_else(|| read::unknown_table(&predicate.table))?;
     projection.check(&defined.def)?;
-    predicate.check_read(&defined.def).map_err(|detail| Anomaly::from_code(rtdb_typed_model::errors::INVALID_PREDICATE, detail))?;
+    predicate.check_read(&defined.def).map_err(|detail| Anomaly::from_code(rtdb_schema::errors::INVALID_PREDICATE, detail))?;
     let (places, dependencies) = read::resolve_key_in(source, definitions, &predicate, cut, scope, budget, None).await?;
     let footprint = dependencies.into_iter().fold(DerivedFootprint::place_selection(), DerivedFootprint::with_membership);
     let evidence = WitnessEvidence::new(cut, incarnation, scope, WitnessSelection::from(&predicate), footprint, now);
@@ -41,7 +41,7 @@ pub async fn registry_at<S: SectionSource>(
     let IndexedSelection { predicate, projection } = selection;
     let defined = definitions.get(&predicate.table).ok_or_else(|| read::unknown_table(&predicate.table))?;
     projection.check(&defined.def)?;
-    predicate.check_read(&defined.def).map_err(|detail| Anomaly::from_code(rtdb_typed_model::errors::INVALID_PREDICATE, detail))?;
+    predicate.check_read(&defined.def).map_err(|detail| Anomaly::from_code(rtdb_schema::errors::INVALID_PREDICATE, detail))?;
     let encoding = rtdb_index_witness::witness::witness_encoding();
     let mut digest = Sha256::new_with_prefix(b"rtdb.changes.registry\x01");
     let invalid = <rtdb_storage_encoding::read_token::DerivedReadToken as rtdb_storage_encoding::read_token::TokenPayload>::invalid;

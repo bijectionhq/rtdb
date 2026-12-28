@@ -14,7 +14,7 @@ pub mod limbs;
 #[path = "../../../rust/crates/scalar/src/tens.rs"]
 pub mod tens;
 
-#[path = "../../../rust/crates/typed-model/src/maintained/counts.rs"]
+#[path = "../../../rust/crates/typed-model/src/query/group_total/counts.rs"]
 pub mod counts;
 
 #[path = "../../../rust/crates/storage-encoding/src/exact_sum.rs"]
@@ -27,7 +27,7 @@ pub mod model {
     verus! { pub const MAX_DECIMAL_PRECISION: u8 = 38; }
 }
 
-#[path = "../../../rust/crates/typed-model/src/maintained/decimal_sum.rs"]
+#[path = "../../../rust/crates/typed-model/src/query/group_total/decimal_sum.rs"]
 pub mod decimal_sum;
 
 mod laws;

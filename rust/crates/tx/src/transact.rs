@@ -204,7 +204,7 @@ impl GuardedWrite {
             if let Some(expected) = part.expected_incarnation() {
                 if adapter.expected_incarnation.is_some_and(|existing| existing != expected) {
                     return Err(rtdb_value::error::Anomaly::from_code(
-                        rtdb_typed_model::errors::INCARNATION_CHANGED, "Publication parts name different database incarnations",
+                        rtdb_schema::errors::INCARNATION_CHANGED, "Publication parts name different database incarnations",
                     ));
                 }
                 adapter.expected_incarnation = Some(expected);

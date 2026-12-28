@@ -24,7 +24,7 @@
  },
  "L-codec": {
   "base64": ["auth", "cell", "cell-registers", "client", "format", "grpc", "identity-aws", "pg-codec", "session", "storage-encoding", "trust", "unit-store", "wire"],
-  "bincode": ["embedded", "fold-persisted", "history", "index-witness", "query", "submit", "tx-contract", "typed-model"],
+  "bincode": ["embedded", "fold-persisted", "history", "index-witness", "query", "storage-encoding", "submit", "tx-contract", "typed-model"],
   "ciborium": ["erase-ledger", "erasure", "fold-persisted", "query-scan", "session", "storage-encoding", "writer"],
   "flatbuffers": ["arrow-ipc", "format", "ipc"],
   "lz4_flex": ["arrow-ipc", "record-payload"],

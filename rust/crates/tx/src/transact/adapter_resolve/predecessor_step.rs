@@ -257,7 +257,7 @@ pub enum GuardSeek {
     Units([u8; 32]),
     /// The expiry index, at each place and family, where its filter bounds `_expires` above.
     Expires(Option<i64>, i64),
-    /// The rows at its places ([`rtdb_typed_model::seek`]), the whole table where it selects every place.
+    /// The rows at its places ([`rtdb_typed_index::seek`]), the whole table where it selects every place.
     Places,
 }
 

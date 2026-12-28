@@ -238,7 +238,7 @@ fn a_scan_of_a_page_that_no_row_fits_ends_with_the_refusal() {
     let head = commit(&session, 1, vec![define(), put(1, "a")]);
     let read = wait(read_arrow_stream(&session, ArrowScan { max_page_bytes: Some(1), ..scan(head) }).collect::<Vec<_>>());
     let [Err(refused)] = read.as_slice() else { panic!("{read:?}") };
-    assert_eq!(refused.code.name, rtdb_typed_model::errors::READ_PAGE_BYTES.name);
+    assert_eq!(refused.code.name, rtdb_schema::errors::READ_PAGE_BYTES.name);
 }
 
 #[test]

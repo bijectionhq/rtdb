@@ -622,7 +622,7 @@ pub(crate) fn erasure_derived_tables(
 
 /// The `changes` index of each typed table that `effects` erase versions of. Every such erase posts its row there.
 fn posted_changes(effects: &[Effect]) -> std::collections::BTreeSet<rtdb_storage_encoding::id::TableRef> {
-    use rtdb_typed_model::seek::Index;
+    use rtdb_typed_index::seek::Index;
     use rtdb_schema::model::TableName;
     effects.iter().filter_map(|effect| match effect {
         Effect::EraseVersions { table, .. } => {

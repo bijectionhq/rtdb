@@ -140,7 +140,7 @@
       ],
       "require": {
         "A widened footprint holds every table and every section the original depends on": "table: &one\\.predicate\\(\\)\\.table,[\\s\\S]*?dependency\\.sections\\(\\)\\s*\\.map\\(\\|section\\| \\(section, TableName::new\\(&section\\.table\\.schema, &section\\.table\\.table\\)\\)\\)\\.collect\\(\\),[\\s\\S]*?let \\(tables, sections\\) = named::named\\(&held\\);\\s*let \\(tables, sections\\) = \\(BTreeSet::from_iter\\(tables\\), BTreeSet::from_iter\\(sections\\)\\);[\\s\\S]*?rows\\.chain\\(entries\\)\\.collect\\(\\)",
-        "A widened section is held over its whole range": "vec!\\[rtdb_typed_model::seek::whole_range\\(\\)\\]",
+        "A widened section is held over its whole range": "vec!\\[rtdb_typed_index::seek::whole_range\\(\\)\\]",
         "the rebuilt book holds the exact footprint of each live dedicated grant": "for \\(sequence, live\\) in register\\.live_turns\\(now, incarnation\\) \\{\\s*let footprint = Footprint::decode_all\\(&live\\.footprint\\)\\.map_err\\((?:(?!\\n\\}\\n)[\\s\\S])*?let turn = Reservation \\{ principal: live\\.principal, footprint, lapse: Timestamp\\(live\\.lapse\\) \\};\\s*if !book\\.restore\\(sequence, turn\\) \\{\\s*return Err\\(",
         "the rebuilt book takes the restore fence of its register before any turn (SHARD-v2 R60 §3)": "if let Some\\(fence\\) = register\\.reservation_fence\\(\\) \\{\\s*book\\.fence\\(fence\\);\\s*\\}\\s*for \\(sequence, live\\) in register\\.live_turns\\(now, incarnation\\) \\{"
       }

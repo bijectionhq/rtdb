@@ -22,7 +22,7 @@ BANDS = {
     'Data models and wire contracts': 'changes client-api pg-codec submit tx-contract typed-model wire',
     'Transport and security': 'auth identity identity-records net outbound trust',
     'Storage and log': 'blob cow-tree dr-recovery keys lineage local-log log read-tiers reclaim reclaim-ledger record-payload scratch served store token-issuer unit-store',
-    'Index': 'catalog erase-ledger fold-core fold-persisted',
+    'Index': 'catalog erase-ledger fold-core fold-persisted typed-index',
     'Query engine': 'eval lang plan query '
                     'query-operators query-scan sql sql-indexes xtql',
     'Write path': 'erasure file-rewrite gc maintenance restore-plan tx writer writer-index writer-retention dr-export flush-cut',
@@ -105,7 +105,7 @@ USES = {
     'tx-contract': 'submit typed-model',  # A submission carries the typed request that it states.
     'catalog': 'fold-core',
     'erase-ledger': 'fold-core',
-    'fold-persisted': 'catalog fold-core erase-ledger',
+    'fold-persisted': 'catalog fold-core erase-ledger typed-index',
     'identity': 'identity-records net',
     'identity-records': 'store',
     'trust': 'identity',  # A relay carries the peer proof.
@@ -170,7 +170,7 @@ EXCLUSIVE_MODULES = {
     ('log', 'release_evidence'): set(),
 }
 # The SDK names the declarations of typed-model. Only RTDB executes the operators.
-CLIENT_INTERNAL_MODULES = {'maintained', 'seek', 'workspace', 'index_projection', 'count_contributors'}
+CLIENT_INTERNAL_MODULES = {'count_contributors'}
 CLIENT_MODULE_REASON = 'The public client declares requests and answers. The database owns operator and publication state.'
 MODULE_REASON = 'What this module makes is trusted unchecked, so only the crate that holds the evidence names it.'
 # What the `rtdb` binary takes: the process that a document names, the acts of an operator and the policies, each behind the crate
@@ -182,7 +182,8 @@ SIM_USES = {'client-api', 'domain', 'effects', 'embedded', 'schema', 'storage-en
 # Consumers name database requests, answers and storage evidence through the public client facade.
 INTERNAL = {
     'rtdb-bounds', 'rtdb-budget', 'rtdb-changes', 'rtdb-conformance', 'rtdb-frame-evidence', 'rtdb-history',
-    'rtdb-series', 'rtdb-storage-encoding', 'rtdb-submit', 'rtdb-typed-model', 'rtdb-typed-plan',
+    'rtdb-series', 'rtdb-storage-encoding', 'rtdb-submit', 'rtdb-typed-index', 'rtdb-typed-model',
+    'rtdb-typed-plan',
 }
 PROTOCOL_SERVERS = set(BANDS['Protocols'].split()) - PROTOCOL_CONTRACTS - PROTOCOL_CLIENTS
 

@@ -36,12 +36,17 @@ mod named;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub mod needs;
 mod operand;
+pub mod ordered_key;
 pub use operand::{MistypedOperand, Unmet};
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod shape;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod places;
+pub mod sought;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub mod term;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod unmet;
@@ -131,9 +136,9 @@ pub enum Compare {
 
 impl Compare {
     /// The value crate's comparison operator.
-    pub fn relation(self) -> Relation { super::seek::term::relation(self) }
+    pub fn relation(self) -> Relation { term::relation(self) }
 
-    pub fn holds(self, ordering: Ordering) -> bool { super::seek::term::holds(self, ordering) }
+    pub fn holds(self, ordering: Ordering) -> bool { term::holds(self, ordering) }
 }
 
 /// One key of an order. `_id` ascending always follows the last key, so every order is total.
@@ -429,8 +434,8 @@ impl<'a> From<&'a MembershipSelector> for MembershipSelectorRef<'a> {
 impl MembershipSelectorRef<'_> {
     pub fn key_range(self, place: &[u8]) -> rtdb_value::error::Result<rtdb_storage_encoding::index_key::KeyRange> {
         use rtdb_value::error::Anomaly;
-        let invalid = |detail| Anomaly::from_code(crate::errors::INVALID_PREDICATE, detail);
-        let prefix = |tuple: &[Value]| crate::seek::ordered_prefix(place, tuple)
+        let invalid = |detail| Anomaly::from_code(rtdb_schema::errors::INVALID_PREDICATE, detail);
+        let prefix = |tuple: &[Value]| ordered_key::ordered_prefix(place, tuple)
             .ok_or_else(|| invalid("A membership bound value is not orderable"));
         match self {
             Self::Group(values) | Self::Prefix(values) => prefix(values),

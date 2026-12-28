@@ -11,7 +11,7 @@ use super::unkeyed_order::well_kept;
 use rtdb_schema::model::Value;
 
 #[cfg(all(verus_keep_ghost, typed_area))]
-use crate::{leaf::settled, seek::term::ordered};
+use crate::{filter::term::ordered, leaf::settled};
 #[cfg(all(verus_keep_ghost, typed_area))]
 use vstd::prelude::*;
 

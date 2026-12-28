@@ -135,7 +135,7 @@ pub struct FuseLegs<'a, R> {
 }
 
 pub fn invalid_fuse_legs() -> Anomaly {
-    Anomaly::from_code(crate::errors::INVALID_PREDICATE,
+    Anomaly::from_code(rtdb_schema::errors::INVALID_PREDICATE,
         "Fusion needs exactly one ranked window of the requested kind and scope per component")
 }
 
@@ -243,7 +243,7 @@ impl Query {
             let FuseRank::Vector { index, vector, within: Some(within), .. } = &component.rank else { return None };
             let table = &component.predicate.table;
             Some(column(table, index).map(|column| (table, column, vector.as_slice(), *within)).ok_or_else(|| {
-                Anomaly::from_code(crate::errors::INVALID_PREDICATE, "A fusion vector component names no vector projection")
+                Anomaly::from_code(rtdb_schema::errors::INVALID_PREDICATE, "A fusion vector component names no vector projection")
             }))
         }).collect()
     }

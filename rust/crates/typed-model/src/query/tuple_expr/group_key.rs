@@ -15,7 +15,8 @@ use super::number_form;
 use super::{alike::number, number_form::is_form, value_order::order};
 #[cfg(all(verus_keep_ghost, typed_area))]
 use crate::count_contributors::value_bytes::{Said, code, formed, list_code, list_code_kept, means, sound};
-use crate::{count_contributors::shown_value, maintained::shown::Shown};
+use super::shown::Shown;
+use crate::count_contributors::shown_value;
 use rtdb_schema::model::Value;
 #[cfg(all(verus_keep_ghost, typed_area))]
 use std::cmp::Ordering;

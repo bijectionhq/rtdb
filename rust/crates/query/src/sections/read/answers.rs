@@ -428,10 +428,10 @@ impl ScalarTable<'_> {
                 key.valid.map(|valid| (valid, self.expiry_at.0))).await?;
             name_points(&mut named, keys, key.arity, every, &places);
         }
-        let row_ranges = if every { vec![rtdb_typed_model::seek::whole_range()] }
+        let row_ranges = if every { vec![rtdb_typed_index::seek::whole_range()] }
             else { places.iter().map(|place| index::place_rows(place)).collect() };
         let seek = source.rows(self.defined, row_ranges, RowTime::Cut, budget).await?;
-        let points = named.iter().map(|key| rtdb_typed_model::seek::row_point(key)).collect();
+        let points = named.iter().map(|key| rtdb_typed_index::seek::row_point(key)).collect();
         let point = source.rows(self.defined, points, RowTime::Cut, budget).await?;
         Ok(seek.into_iter().chain(point).flatten().map(|(_, row)| row))
     }
@@ -638,7 +638,7 @@ impl PageRead<'_> {
         if !page_policy::primary_families(self.destinations.is_some(), predicate.partition_prefixes.len(), id_order, self.unit) {
             return Ok(None);
         }
-        let ranges = predicate.partition_prefixes.iter().map(|family| rtdb_typed_model::seek::prefix_entries(family)).collect();
+        let ranges = predicate.partition_prefixes.iter().map(|family| rtdb_typed_index::seek::prefix_entries(family)).collect();
         let wanted = page_policy::family_probe(self.scope.access() == RowAccess::All, effective_limit(*limit));
         let keys = source.keys(KeyIndex::Places, &predicate.table, ranges, wanted, budget).await?;
         Ok(Some(predicate.partition_in.iter().cloned()
@@ -858,8 +858,8 @@ async fn discover_places<S: SectionSource>(
 ) -> Result<Places> {
     let mut members = BTreeSet::new();
     if !page_policy::opens_places(every, families.len()) { return Ok(members); }
-    let ranges = if every { vec![rtdb_typed_model::seek::whole_range()] }
-        else { families.iter().map(|family| rtdb_typed_model::seek::prefix_entries(family)).collect() };
+    let ranges = if every { vec![rtdb_typed_index::seek::whole_range()] }
+        else { families.iter().map(|family| rtdb_typed_index::seek::prefix_entries(family)).collect() };
     let found = source.keys(KeyIndex::Places, name, ranges, None, budget).await?;
     for key in found {
         if let Some((place, _)) = split_ordered_component_cow(&key) {

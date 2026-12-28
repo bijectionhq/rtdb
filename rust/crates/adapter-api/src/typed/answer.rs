@@ -4,10 +4,11 @@ use bytes::Bytes;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_typed_model::{
     count_contributors::{self, Page},
-    maintained::{RankedIndexVersion, TextCorpusMode, TextStatistics},
     query::{AggregateFragment, Answer, FusedHit, Group, GroupFragment, MeasureFragment, Nearness, RankedPage, RankedPageMeta, ReadFootprint, TextServed, VectorRoute, VectorServed},
     read::{AdapterOrigin, AdapterRow, ColumnarRows, TypedAnswer},
 };
+use rtdb_typed_model::query::ranked::{RankedIndexVersion, TextCorpusMode};
+use rtdb_text::score::stability::TextStatistics;
 use rtdb_schema::model::{F64, TableDef};
 use rtdb_wire::status::Status;
 

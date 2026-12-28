@@ -8,7 +8,7 @@ mod values_funded_step;
 mod cloudwatch_step;
 #[path = "../../../rust/crates/host/src/meters/key_home_step.rs"]
 mod key_home_step;
-#[path = "../../../rust/crates/typed-model/src/errors_step.rs"]
+#[path = "../../../rust/crates/schema/src/errors_step.rs"]
 mod errors_step;
 
 mod laws;

@@ -32,6 +32,7 @@ pub mod row_admission_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod group_limits;
 pub mod group_page;
+pub mod group_total;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod binding;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -78,7 +79,7 @@ use premise::{Asked, Author, Carried, Inside, Kind, Refusal, Times};
 /// What a function that serves one shape says of a query of another. Its caller matched the shape before.
 const OTHER_SHAPE: &str = "The query does not have the shape that this read serves";
 
-pub fn other_shape() -> error::Anomaly { error::Anomaly::from_code(crate::errors::INVALID_PREDICATE, OTHER_SHAPE) }
+pub fn other_shape() -> error::Anomaly { error::Anomaly::from_code(rtdb_schema::errors::INVALID_PREDICATE, OTHER_SHAPE) }
 
 use super::filter::{Keyset, OrderKey, Predicate, ValidSelect, check_order, kind::Kind as ColumnKind};
 use rtdb_schema::model::{ColumnType, F32, F64, IndexKind, Row, TableDef, TableName, Value};
@@ -473,7 +474,7 @@ impl Query {
         let ordered = self.orders_by_expiry();
         let Some(filter) = &self.predicate.filter else { return false };
         let only_expiry = ordered && filter.references_only(&|column| *column == Column::Expires);
-        let bounded = only_expiry && crate::seek::expiry_range(filter).is_some();
+        let bounded = only_expiry && crate::filter::sought::expiry_range(filter).is_some();
         premise::ordered_expiry_range(ordered, only_expiry, bounded)
     }
 
@@ -736,7 +737,7 @@ impl Query {
 
     pub fn ranked_digest(&self, cut: TimedCut, project: &Projection, limit: u32, probe: impl Serialize) -> [u8; 32] {
         // The probe can include every staged overlay of a fusion.
-        let mut writer = crate::Sha256Writer::with_prefix(b"rtdb/ranked-cursor/v1\0");
+        let mut writer = rtdb_storage_encoding::digest::Sha256Writer::with_prefix(b"rtdb/ranked-cursor/v1\0");
         // The caller takes `project`, `limit` and `probe` from the shape, whose cursor holds this digest.
         let Self { predicate, shape: _, staged, section_after: _ } = self;
         writer.value(&(cut.basis, cut.system_time.0, predicate, staged, project, limit, probe));
@@ -793,7 +794,7 @@ impl<'a> AggregateFold<'a> {
     /// Folds the live count of one admitted prefix whose aggregate inputs are constant.
     pub fn push_repeated(&mut self, fields: &BTreeMap<String, Value>, count: LiveRows, budget: &mut impl Admission) -> error::Result<()> {
         let key = self.keys.iter().map(|column| fields.get(column).unwrap_or(&NULL));
-        let group = admit_group(&mut self.groups, key, &self.empty, usize::MAX, budget)?.ok_or_else(crate::workspace::exhausted)?;
+        let group = admit_group(&mut self.groups, key, &self.empty, usize::MAX, budget)?.ok_or_else(rtdb_budget::workspace::exhausted)?;
         Self::push_measures(self.measures, group, fields, count, budget)
     }
 
@@ -827,7 +828,7 @@ impl<'a> AggregateFold<'a> {
         for run in rows.chunk_by(|(fields, _), (next, _)| Self::same_section_keys(keys, fields, next)) {
             let [(first, _), ..] = run else { continue };
             let key = self.keys.iter().map(|name| first.get(name).unwrap_or(&NULL));
-            let group = admit_group(&mut self.groups, key, &self.empty, usize::MAX, budget)?.ok_or_else(crate::workspace::exhausted)?;
+            let group = admit_group(&mut self.groups, key, &self.empty, usize::MAX, budget)?.ok_or_else(rtdb_budget::workspace::exhausted)?;
             for (fields, count) in run {
                 Self::push_measures(self.measures, group, fields, *count, budget)?;
             }
@@ -942,7 +943,7 @@ pub fn admit_group<'g, 'v>(
     let held = groups.len();
     let Some(name) = tuple_expr::group_key(key.clone().cloned().collect()) else {
         budget.release(key_bytes);
-        return Err(crate::workspace::exhausted());
+        return Err(rtdb_budget::workspace::exhausted());
     };
     match groups.entry(name) {
         Entry::Occupied(entry) => Ok(Some(update_occupied_group(entry, key, key_bytes, shown_bytes, budget))),
@@ -973,9 +974,9 @@ pub enum MeasureFold {
     /// Integer and floating contributors share one exact state. See [`LinearSum`].
     Sum(LinearSum),
     /// Exact decimal sum at a uniform declared scale backed by 256-bit
-    /// [`crate::maintained::DecimalGroup`] so order-dependent partial
+    /// [`group_total::DecimalGroup`] so order-dependent partial
     /// cancellations stay exact; finishes `Null` on overflow or empty.
-    DecimalSum { acc: crate::maintained::DecimalGroup, overflow: bool },
+    DecimalSum { acc: group_total::DecimalGroup, overflow: bool },
     Min(Option<Value>),
     Max(Option<Value>),
 }
@@ -1021,7 +1022,7 @@ impl MeasureFold {
 
     pub fn decimal_sum(scale: u8) -> Self {
         Self::DecimalSum {
-            acc: crate::maintained::DecimalGroup::new(scale),
+            acc: group_total::DecimalGroup::new(scale),
             overflow: false,
         }
     }
@@ -1033,7 +1034,7 @@ impl MeasureFold {
         budget.charge(entry_bytes)?;
         let Some(name) = tuple_expr::distinct_bytes(value) else {
             budget.release(entry_bytes);
-            return Err(crate::workspace::exhausted());
+            return Err(rtdb_budget::workspace::exhausted());
         };
         if seen.insert(name) {
             *bytes = query_w35_step::distinct_charge(*bytes, entry_bytes);
@@ -1056,7 +1057,7 @@ impl MeasureFold {
     }
 
     fn push_decimal(
-        acc: &mut crate::maintained::DecimalGroup, overflow: &mut bool, value: &Value, count: i64,
+        acc: &mut group_total::DecimalGroup, overflow: &mut bool, value: &Value, count: i64,
     ) {
         if let Value::Decimal { scale, unscaled } = value && !*overflow && acc.change(*scale, *unscaled, count).is_err() {
             *overflow = true;
@@ -1139,7 +1140,7 @@ fn take_extremum(best: &mut Option<Value>, value: &Value, minimum: bool, budget:
 mod tests {
     use rtdb_value::error::public;
     use super::*;
-    use crate::workspace::Workspace;
+    use rtdb_budget::workspace::Workspace;
     use crate::filter::{Column, Filter, ValidSelect};
     use rtdb_schema::model::{ColumnDef, IndexDef, TableName, ValidTime};
     use rtdb_storage_encoding::coord::Cut;
@@ -1366,7 +1367,7 @@ mod tests {
             assert!(matches!(probe.shape, Shape::Spatial { area, limit: 1, after: None, .. } if area == expected));
         }
         left.columns.insert("shape".into(), Value::Point { lon: F64(181.0), lat: F64(0.0) });
-        assert!(nearest.nearest_right(&left).unwrap_err().code.is(&crate::errors::STORED_GEOMETRY));
+        assert!(nearest.nearest_right(&left).unwrap_err().code.is(&rtdb_schema::errors::STORED_GEOMETRY));
     }
 
     #[test]
@@ -1381,13 +1382,13 @@ mod tests {
         ] {
             left.columns.insert("shape".into(), value);
             for refused in [join.join_right(&left, "shape", None, 1).unwrap_err(), nearest.nearest_right(&left).unwrap_err()] {
-                assert!(refused.code.is(&crate::errors::STORED_GEOMETRY));
+                assert!(refused.code.is(&rtdb_schema::errors::STORED_GEOMETRY));
                 assert_eq!(refused.context.get("row-id"), Some(&serde_json::json!("0aff")));
                 assert_eq!(refused.context.get("row-place"), Some(&serde_json::json!("07")));
             }
         }
         left.columns.insert("shape".into(), Value::Bool(true));
-        assert!(nearest.nearest_right(&left).unwrap_err().code.is(&crate::errors::INVALID_PREDICATE));
+        assert!(nearest.nearest_right(&left).unwrap_err().code.is(&rtdb_schema::errors::INVALID_PREDICATE));
     }
 
     #[test]
@@ -1524,7 +1525,12 @@ mod tests {
             overflow: Default::default(), on_expire: Default::default(), bound: None,
         } }];
         let float = |value| Value::Float64(rtdb_schema::model::F64(value));
-        let group = |value: &Value| crate::index_projection::total_group_range(b"p", std::slice::from_ref(value)).unwrap();
+        use rtdb_schema::model::IndexValue;
+        let group = |value: &Value| {
+            let mut address = Vec::new();
+            assert!(rtdb_storage_encoding::index_key::retained_field(&value.field(), &mut address));
+            address
+        };
         let check = |value| query(Shape::Total { index: "by_f".into(), group: vec![value], frame: None }).check(&def);
         let nans = [f64::NAN, -f64::NAN, f64::from_bits(f64::NAN.to_bits() | 1)].map(float);
         for value in &nans {

@@ -718,7 +718,7 @@ The judge deletes a row when every visible version has expired at the commit tim
 This uses the normal row delete, change entry and row-deadline release, with a tombstone spanning all valid time.
 The sweep ends each nominated entry of a removed row or whose expiry no visible version carries.
 An entry still carried by a version of a kept row remains available to guards.
-A row of an indexed table changes only through `RowBatch::change` (`rtdb_typed_model::seek::posting`), which adds the row's change entry in the same step, so no code path can write one without the other.
+A row of an indexed table changes only through `RowBatch::change` (`rtdb_typed_index::seek::posting`), which adds the row's change entry in the same step, so no code path can write one without the other.
 The commit judge's puts, deletes and erases go through it, and so does a fork's resolution of its family's erase.
 The hosted guard follows those entries through the committed change seek to the full history of each distinct storage key.
 Fast rebinding derives the postings from the frame and consumes them once each in staged rows and effects before patching their positions.

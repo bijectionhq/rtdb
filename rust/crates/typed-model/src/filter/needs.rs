@@ -14,7 +14,7 @@ use rtdb_schema::model::Value;
 #[cfg(all(verus_keep_ghost, typed_area))]
 use super::{leaf, meaning::{connectives, each_is, holds_value, null, one_more, truth}};
 #[cfg(all(verus_keep_ghost, typed_area))]
-use crate::seek::term::admits;
+use crate::filter::term::admits;
 #[cfg(all(verus_keep_ghost, typed_area))]
 use std::cmp::Ordering;
 #[cfg(all(verus_keep_ghost, typed_area))]

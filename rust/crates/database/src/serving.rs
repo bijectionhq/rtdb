@@ -611,7 +611,7 @@ impl HostedDatabase {
             serving_step::SpeculativeReadGate::Admit => Ok(()),
             serving_step::SpeculativeReadGate::RefuseUnboundDatabase => Err(rtdb_writer::adapter_submit::not_seat()),
             serving_step::SpeculativeReadGate::RefuseUntestedSpeculative => {
-                Err(Anomaly::from_code(rtdb_typed_model::errors::INVALID_PREDICATE, "An indexed IN requires a committed read"))
+                Err(Anomaly::from_code(rtdb_schema::errors::INVALID_PREDICATE, "An indexed IN requires a committed read"))
             }
         }
     }
@@ -778,7 +778,7 @@ impl HostedDatabase {
     fn strict_scan_request(queries: &[rtdb_typed_model::query::Query]) -> Result<bool> {
         let strict_scan = queries.iter().any(rtdb_typed_model::query::Query::is_strict_scan);
         if !serving_step::strict_scan_shape_admitted(strict_scan, queries.len()) {
-            return Err(Anomaly::from_code(rtdb_typed_model::errors::INVALID_PREDICATE, "A strict scan is the only query of its Read"));
+            return Err(Anomaly::from_code(rtdb_schema::errors::INVALID_PREDICATE, "A strict scan is the only query of its Read"));
         }
         Ok(strict_scan)
     }

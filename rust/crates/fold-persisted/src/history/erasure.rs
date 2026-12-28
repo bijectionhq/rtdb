@@ -605,7 +605,7 @@ mod tests {
                     group_by: Vec::new(), sums: Vec::new(), overflow: Default::default(), keeps_erased, on_expire, bound: None,
                 } }],
             };
-            rtdb_typed_model::index_projection::section_key(&def, "events", 1).unwrap()
+            rtdb_typed_index::index_projection::section_key(&def, "events", 1).unwrap()
         };
         let folded = section(OnExpire::Fold, false);
         let folded_kept = section(OnExpire::Fold, true);

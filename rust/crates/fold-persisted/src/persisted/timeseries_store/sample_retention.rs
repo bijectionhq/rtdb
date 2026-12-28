@@ -463,8 +463,8 @@ mod tests {
             filter::{Predicate, ValidSelect},
             query::{Query, Shape},
             read::series::{self, IndexedTimeline, Purpose},
-            workspace::Workspace,
         };
+        use rtdb_budget::workspace::Workspace;
         use rtdb_series::instant::Reduction;
         use rtdb_domain::scope::RowAccess;
         let old = put(10, 1);
@@ -519,8 +519,8 @@ mod tests {
     fn repeated_run_splits_keep_guard_dependencies() -> Result<()> {
         use rtdb_typed_model::{
             filter::{Predicate, ValidSelect}, query::{Query, Shape}, read::series::Purpose,
-            workspace::Workspace,
         };
+        use rtdb_budget::workspace::Workspace;
         use {rtdb_storage_encoding::coord::DatabaseId, rtdb_domain::scope::RowAccess};
 
         let first = put(20, 1);
@@ -591,8 +591,9 @@ mod tests {
     #[test]
     fn checkpoint_index_skips_masked_slots() -> Result<()> {
         use rtdb_typed_model::{
-            filter::{Predicate, ValidSelect}, query::{Query, Shape}, read::series::Purpose, workspace::Workspace,
+            filter::{Predicate, ValidSelect}, query::{Query, Shape}, read::series::Purpose,
         };
+        use rtdb_budget::workspace::Workspace;
         use rtdb_domain::scope::RowAccess;
 
         let old = put(-8, 1);
@@ -669,7 +670,7 @@ mod tests {
         assert!(settled.events.contains_key(&Version(2)));
         let displaced = |manifest: &InstantSeriesManifest, edit: &Edit, unit: Option<u8>| manifest.displaced_samples().of(
             Version(2), edit, unit.map(|unit| move |closed: &KeyId| *closed == KeyId::of(&[unit; 8])),
-            &mut rtdb_typed_model::workspace::Workspace::unlimited());
+            &mut rtdb_budget::workspace::Workspace::unlimited());
         for (unit, known, folded) in [
             (None, super::Displaced::Standing, super::Displaced::Folded), (Some(3), super::Displaced::Standing, super::Displaced::Folded),
             (Some(1), super::Displaced::Erased, super::Displaced::Erased),
@@ -711,7 +712,7 @@ mod tests {
         let replacement = put(2, 4);
         let displaced = |manifest: &InstantSeriesManifest, unit: Option<u8>| manifest.displaced_samples().of(
             Version(2), &replacement, unit.map(|unit| move |closed: &KeyId| *closed == KeyId::of(&[unit; 8])),
-            &mut rtdb_typed_model::workspace::Workspace::unlimited());
+            &mut rtdb_budget::workspace::Workspace::unlimited());
         assert_eq!(displaced(&replica, None)?, super::Displaced::Standing);
         assert_eq!(displaced(&replica, Some(3))?, super::Displaced::Standing, "the closed unit is of another sample");
         assert_eq!(displaced(&replica, Some(2))?, super::Displaced::Erased);
@@ -900,7 +901,8 @@ mod tests {
 
     #[test]
     fn native_seek_matches_retained_scan_across_replacement_rewind_and_slot_remap() -> Result<()> {
-        use rtdb_typed_model::{read::series::Seek, workspace::Workspace};
+        use rtdb_typed_model::read::series::Seek;
+        use rtdb_budget::workspace::Workspace;
         let edit = put(5, 1);
         let key = InstantSeriesKey::new(edit.table.table_ref(), edit.place.clone(), edit.series_id.clone());
         let history = InstantSeriesManifest::replay(&[
@@ -952,8 +954,8 @@ mod tests {
             filter::{Keyset, Predicate, ValidSelect},
             query::{Query, Shape},
             read::series::{self, IndexedTimeline, Purpose},
-            workspace::Workspace,
         };
+        use rtdb_budget::workspace::Workspace;
         use rtdb_series::instant::Reduction;
         use rtdb_schema::model::Value;
         use rtdb_domain::scope::RowAccess;
@@ -1041,8 +1043,9 @@ mod tests {
     fn restored_line_rejects_an_undone_origin_inside_a_later_packed_block() -> Result<()> {
         use crate::history::Restore;
         use rtdb_typed_model::{
-            filter::{Predicate, ValidSelect}, query::{Query, Shape}, read::series::Purpose, workspace::Workspace,
+            filter::{Predicate, ValidSelect}, query::{Query, Shape}, read::series::Purpose,
         };
+        use rtdb_budget::workspace::Workspace;
         use rtdb_domain::scope::RowAccess;
         let first = put(-10, 1);
         let key = InstantSeriesKey::new(first.table.table_ref(), first.place.clone(), first.series_id.clone());
@@ -1266,8 +1269,9 @@ mod tests {
     #[test]
     fn packed_page_requires_its_own_peak_but_covered_replay_needs_no_block() -> Result<()> {
         use rtdb_typed_model::{
-            filter::{Predicate, ValidSelect}, query::{Query, Shape}, read::series::Purpose, workspace::Workspace,
+            filter::{Predicate, ValidSelect}, query::{Query, Shape}, read::series::Purpose,
         };
+        use rtdb_budget::workspace::Workspace;
         use rtdb_domain::scope::RowAccess;
         let mut large = put(100, 3);
         if let Op::Put(row) = &mut large.op { row.value = vec![8; 65536]; }
@@ -1345,8 +1349,9 @@ mod tests {
     #[test]
     fn native_page_skips_large_unrelated_blocks_and_refuses_a_required_block() -> Result<()> {
         use rtdb_typed_model::{
-            filter::{Predicate, ValidSelect}, query::{Query, Shape}, read::series::Purpose, workspace::Workspace,
+            filter::{Predicate, ValidSelect}, query::{Query, Shape}, read::series::Purpose,
         };
+        use rtdb_budget::workspace::Workspace;
         use rtdb_domain::scope::RowAccess;
         let mut large = put(100, 1);
         if let Op::Put(row) = &mut large.op { row.value = vec![8; 65536]; }

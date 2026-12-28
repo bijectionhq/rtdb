@@ -10,17 +10,17 @@
   "required_functions": {
     "proof::ordered::ordered_bytes": "rust/crates/storage-encoding/src/index_key/ordered.rs",
     "proof::ordered::ordered_component": "rust/crates/storage-encoding/src/index_key/ordered.rs",
-    "proof::posting::changes_key": "rust/crates/typed-model/src/seek/posting.rs",
-    "proof::posting::Entry::lower": "rust/crates/typed-model/src/seek/posting.rs",
-    "proof::posting::RowBatch::new": "rust/crates/typed-model/src/seek/posting.rs",
-    "proof::posting::RowBatch::position": "rust/crates/typed-model/src/seek/posting.rs",
-    "proof::posting::RowBatch::other": "rust/crates/typed-model/src/seek/posting.rs",
-    "proof::posting::RowBatch::entry": "rust/crates/typed-model/src/seek/posting.rs",
-    "proof::posting::RowBatch::change": "rust/crates/typed-model/src/seek/posting.rs",
-    "proof::posting::RowBatch::into_steps": "rust/crates/typed-model/src/seek/posting.rs",
-    "proof::posting::with_entries": "rust/crates/typed-model/src/seek/posting.rs",
-    "proof::posting::still_posted": "rust/crates/typed-model/src/seek/posting.rs",
-    "proof::posting::ChangedRow::into_parts": "rust/crates/typed-model/src/seek/posting.rs",
+    "proof::posting::changes_key": "rust/crates/typed-index/src/seek/posting.rs",
+    "proof::posting::Entry::lower": "rust/crates/typed-index/src/seek/posting.rs",
+    "proof::posting::RowBatch::new": "rust/crates/typed-index/src/seek/posting.rs",
+    "proof::posting::RowBatch::position": "rust/crates/typed-index/src/seek/posting.rs",
+    "proof::posting::RowBatch::other": "rust/crates/typed-index/src/seek/posting.rs",
+    "proof::posting::RowBatch::entry": "rust/crates/typed-index/src/seek/posting.rs",
+    "proof::posting::RowBatch::change": "rust/crates/typed-index/src/seek/posting.rs",
+    "proof::posting::RowBatch::into_steps": "rust/crates/typed-index/src/seek/posting.rs",
+    "proof::posting::with_entries": "rust/crates/typed-index/src/seek/posting.rs",
+    "proof::posting::still_posted": "rust/crates/typed-index/src/seek/posting.rs",
+    "proof::posting::ChangedRow::into_parts": "rust/crates/typed-index/src/seek/posting.rs",
     "proof::row_key::row_key_into": "rust/crates/storage-encoding/src/row_key/key.rs",
     "proof::row_key::split_key": "rust/crates/storage-encoding/src/row_key/key.rs",
     "proof::a_changed_row_is_posted_at_its_batch": "verification/verus/change_posting/proof.rs",
@@ -48,19 +48,19 @@
       "defect": "A batch stands at position 0 after a step of another kind.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/seek/posting.rs",
+          "file": "rust/crates/typed-index/src/seek/posting.rs",
           "find": "        steps.push(Step::Other(op));\n        #[cfg(all(verus_keep_ghost, typed_area))]\n        proof! { still_posted(before, steps@, position); }\n        Self { position, steps }\n",
           "replace": "        steps.push(Step::Other(op));\n        #[cfg(all(verus_keep_ghost, typed_area))]\n        proof! { still_posted(before, steps@, position); }\n        { let _ = position; Self { position: 0, steps } }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/seek/posting.rs",
+          "file": "rust/crates/typed-index/src/seek/posting.rs",
           "function": "other",
           "category": "constructed value may fail to meet its declared type invariant"
         },
         {
-          "file": "rust/crates/typed-model/src/seek/posting.rs",
+          "file": "rust/crates/typed-index/src/seek/posting.rs",
           "function": "other",
           "category": "postcondition not satisfied"
         }
@@ -70,14 +70,14 @@
       "defect": "Every new batch stands at position 0.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/seek/posting.rs",
+          "file": "rust/crates/typed-index/src/seek/posting.rs",
           "find": "Self { position, steps: Vec::new() }",
           "replace": "{ let _ = position; Self { position: 0, steps: Vec::new() } }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/seek/posting.rs",
+          "file": "rust/crates/typed-index/src/seek/posting.rs",
           "function": "new",
           "category": "postcondition not satisfied"
         }
@@ -87,19 +87,19 @@
       "defect": "A batch stands at position 0 after an entry.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/seek/posting.rs",
+          "file": "rust/crates/typed-index/src/seek/posting.rs",
           "find": "        steps.push(Step::Entry(entry, note));\n        #[cfg(all(verus_keep_ghost, typed_area))]\n        proof! { still_posted(before, steps@, position); }\n        Self { position, steps }\n",
           "replace": "        steps.push(Step::Entry(entry, note));\n        #[cfg(all(verus_keep_ghost, typed_area))]\n        proof! { still_posted(before, steps@, position); }\n        { let _ = position; Self { position: 0, steps } }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/seek/posting.rs",
+          "file": "rust/crates/typed-index/src/seek/posting.rs",
           "function": "entry",
           "category": "postcondition not satisfied"
         },
         {
-          "file": "rust/crates/typed-model/src/seek/posting.rs",
+          "file": "rust/crates/typed-index/src/seek/posting.rs",
           "function": "entry",
           "category": "constructed value may fail to meet its declared type invariant"
         }
@@ -109,14 +109,14 @@
       "defect": "A changed row is given up without its key.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/seek/posting.rs",
+          "file": "rust/crates/typed-index/src/seek/posting.rs",
           "find": "(self.table, self.key)",
           "replace": "(self.table, Vec::new())"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/seek/posting.rs",
+          "file": "rust/crates/typed-index/src/seek/posting.rs",
           "function": "into_parts",
           "category": "postcondition not satisfied"
         }
@@ -126,14 +126,14 @@
       "defect": "A position byte repeats the low byte.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/seek/posting.rs",
+          "file": "rust/crates/typed-index/src/seek/posting.rs",
           "find": "(position >> 8) as u8, position as u8,",
           "replace": "position as u8, position as u8,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/seek/posting.rs",
+          "file": "rust/crates/typed-index/src/seek/posting.rs",
           "function": "changes_key",
           "category": "postcondition not satisfied"
         }
@@ -160,19 +160,19 @@
       "defect": "The put constructor receives the storage key as the posting key and the posting key as the row.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/seek/posting.rs",
+          "file": "rust/crates/typed-index/src/seek/posting.rs",
           "find": "=> put(index, key, row, place),",
           "replace": "=> put(index, row, key, place),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/seek/posting.rs",
+          "file": "rust/crates/typed-index/src/seek/posting.rs",
           "function": "lower",
           "category": "Call to non-static function fails to satisfy `callee.requires(args)`"
         },
         {
-          "file": "rust/crates/typed-model/src/seek/posting.rs",
+          "file": "rust/crates/typed-index/src/seek/posting.rs",
           "function": "lower",
           "category": "postcondition not satisfied"
         }
@@ -182,14 +182,14 @@
       "defect": "A row changes and the change index does not name it.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/seek/posting.rs",
+          "file": "rust/crates/typed-index/src/seek/posting.rs",
           "find": "        steps.push(Step::Entry(change, note));\n",
           "replace": "        let _ = change;\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/seek/posting.rs",
+          "file": "rust/crates/typed-index/src/seek/posting.rs",
           "function": "change",
           "category": "assertion failed"
         }
@@ -199,14 +199,14 @@
       "defect": "A row step enters a batch without its entry.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/seek/posting.rs",
+          "file": "rust/crates/typed-index/src/seek/posting.rs",
           "find": "        steps.push(Step::Row(row, edit, note));\n        if let",
           "replace": "        let _ = (row, edit);\n        if let"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/seek/posting.rs",
+          "file": "rust/crates/typed-index/src/seek/posting.rs",
           "function": "change",
           "category": "assertion failed"
         }
@@ -216,14 +216,14 @@
       "defect": "The change entry names no row.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/seek/posting.rs",
+          "file": "rust/crates/typed-index/src/seek/posting.rs",
           "find": "            row.extend_from_slice(&key);\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/seek/posting.rs",
+          "file": "rust/crates/typed-index/src/seek/posting.rs",
           "function": "change",
           "category": "assertion failed"
         }
@@ -233,14 +233,14 @@
       "defect": "The change is posted at the first position, before every basis.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/seek/posting.rs",
+          "file": "rust/crates/typed-index/src/seek/posting.rs",
           "find": "changes_key(&place, position, id);",
           "replace": "changes_key(&place, 0, id);"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/seek/posting.rs",
+          "file": "rust/crates/typed-index/src/seek/posting.rs",
           "function": "change",
           "category": "assertion failed"
         }
@@ -250,14 +250,14 @@
       "defect": "The entries stop before the last unit or expiry entry.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/seek/posting.rs",
+          "file": "rust/crates/typed-index/src/seek/posting.rs",
           "find": "        steps.push(Step::Entry(entry, note));\n    }\n}",
           "replace": "        steps.push(Step::Entry(entry, note));\n        return steps;\n    }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/seek/posting.rs",
+          "file": "rust/crates/typed-index/src/seek/posting.rs",
           "function": "with_entries",
           "category": "postcondition not satisfied"
         }
@@ -284,14 +284,14 @@
       "defect": "`position` always ends with the answer `0`.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/seek/posting.rs",
+          "file": "rust/crates/typed-index/src/seek/posting.rs",
           "find": "pub fn position(&self) -> u64 { self.position }",
           "replace": "pub fn position(&self) -> u64 { 0 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/seek/posting.rs",
+          "file": "rust/crates/typed-index/src/seek/posting.rs",
           "function": "position",
           "category": "postcondition not satisfied"
         }
@@ -318,14 +318,14 @@
       "defect": "`into_steps` always ends with the answer `Vec::new()`.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/seek/posting.rs",
+          "file": "rust/crates/typed-index/src/seek/posting.rs",
           "find": "self.steps\n    }",
           "replace": "Vec::new()\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/seek/posting.rs",
+          "file": "rust/crates/typed-index/src/seek/posting.rs",
           "function": "into_steps",
           "category": "postcondition not satisfied"
         }

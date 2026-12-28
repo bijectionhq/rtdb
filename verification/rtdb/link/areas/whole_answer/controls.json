@@ -1,7 +1,7 @@
 [
   {
     "name": "a_last_removal_is_refused",
-    "file": "rust/crates/typed-model/src/maintained/counts.rs",
+    "file": "rust/crates/typed-model/src/query/group_total/counts.rs",
     "find": "0 <= prior + delta && prior + delta <= 9223372036854775807",
     "replace": "0 < prior + delta && prior + delta <= 9223372036854775807",
     "theorem": "link_count_fits"

@@ -13,7 +13,7 @@ use rtdb_index::{
     generation::{router_generations_table, router_models_table}, occupancy, router::CommittedRouter, section::{Section, SectionKey},
 };
 use rtdb_tx::typed::derive::{RoutedDerivation, TypedDerivation, registry_definitions};
-use rtdb_typed_model::index_projection::{maintained_keys, router_target, section_keys};
+use rtdb_typed_index::index_projection::{maintained_keys, router_target, section_keys};
 use rtdb_schema::model::{Defined, TableName};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_storage_encoding::id::Iid;
@@ -91,7 +91,7 @@ fn maintenance_stage_time(head: &rtdb_fold_persisted::history::DbHead) -> Result
 fn detached_stage_identities(
     current: Option<&Defined>, history: &[Defined], _now: Timestamp,
 ) -> BTreeSet<[u8; 32]> {
-    use rtdb_typed_model::index_projection::staged_projections;
+    use rtdb_typed_index::index_projection::staged_projections;
 
     let mut protected = BTreeSet::new();
     if let Some(current) = current {

@@ -31,7 +31,7 @@ verus = [
     "rtdb-reclaim-ledger/verus",
     "rtdb-reclaim/verus",
     "rtdb-store/verus",
-    "rtdb-typed-model/verus", "rtdb-bounds/verus", "rtdb-submit/verus",
+    "rtdb-typed-index/verus", "rtdb-typed-model/verus", "rtdb-bounds/verus", "rtdb-submit/verus",
     "rtdb-storage-encoding/verus",
     "rtdb-value/verus",
     "rtdb-domain/verus",
@@ -65,6 +65,7 @@ rtdb-reclaim.workspace = true
 rtdb-keys = { workspace = true, features = ["key-home"] }
 rtdb-unit-store = { workspace = true, features = ["key-home"] }
 rtdb-store.workspace = true
+rtdb-typed-index.workspace = true
 rtdb-typed-model.workspace = true
 async-trait.workspace = true
 bytes.workspace = true

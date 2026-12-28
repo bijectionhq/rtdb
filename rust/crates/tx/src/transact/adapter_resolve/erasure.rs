@@ -322,7 +322,7 @@ impl ErasedRow {
         if let Some(ended) = step::expiry_source(defined.def.expires, lacks.len(), ended)
             && let Some(event) = expired_put(&key, ended, at)?
         {
-            for projection in rtdb_typed_model::index_projection::expiry_fold_projections(defined, at.0) {
+            for projection in rtdb_typed_index::index_projection::expiry_fold_projections(defined, at.0) {
                 let group = expiry_group(defined, projection, at, ended, &event)?;
                 expired.push((projection, ExpiredEvent { group, ..event.clone() }));
             }

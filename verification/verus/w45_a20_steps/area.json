@@ -1,7 +1,7 @@
 {
   "summary": "Decimal groups skip narrowing when empty and distinguish live overflow from a null snapshot.",
   "caller_sources": [
-    "rust/crates/typed-model/src/maintained.rs"
+    "rust/crates/typed-model/src/query/group_total.rs"
   ],
   "flags": [
     "--edition",
@@ -11,9 +11,9 @@
     "silent"
   ],
   "required_functions": {
-    "proof::maintained_w45_step::needs_total": "rust/crates/typed-model/src/maintained_w45_step.rs",
-    "proof::maintained_w45_step::live_total": "rust/crates/typed-model/src/maintained_w45_step.rs",
-    "proof::maintained_w45_step::snapshot_total": "rust/crates/typed-model/src/maintained_w45_step.rs",
+    "proof::maintained_w45_step::needs_total": "rust/crates/typed-model/src/query/group_total/maintained_w45_step.rs",
+    "proof::maintained_w45_step::live_total": "rust/crates/typed-model/src/query/group_total/maintained_w45_step.rs",
+    "proof::maintained_w45_step::snapshot_total": "rust/crates/typed-model/src/query/group_total/maintained_w45_step.rs",
     "proof::laws::empty_groups_skip_narrowing": "verification/verus/w45_a20_steps/laws.rs",
     "proof::laws::a_present_total_agrees": "verification/verus/w45_a20_steps/laws.rs",
     "proof::laws::only_live_reads_refuse_overflow": "verification/verus/w45_a20_steps/laws.rs"
@@ -23,14 +23,14 @@
       "defect": "Skips the sum of a single contributor.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/maintained_w45_step.rs",
+          "file": "rust/crates/typed-model/src/query/group_total/maintained_w45_step.rs",
           "find": "    count != 0",
           "replace": "    count > 1"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/maintained_w45_step.rs",
+          "file": "rust/crates/typed-model/src/query/group_total/maintained_w45_step.rs",
           "function": "needs_total",
           "category": "postcondition not satisfied"
         }
@@ -40,14 +40,14 @@
       "defect": "Publishes an overflowing live sum as an empty group.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/maintained_w45_step.rs",
+          "file": "rust/crates/typed-model/src/query/group_total/maintained_w45_step.rs",
           "find": "            None => Live::Overflow,",
           "replace": "            None => Live::Empty,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/maintained_w45_step.rs",
+          "file": "rust/crates/typed-model/src/query/group_total/maintained_w45_step.rs",
           "function": "live_total",
           "category": "postcondition not satisfied"
         }
@@ -57,14 +57,14 @@
       "defect": "Drops a representable snapshot total.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/maintained_w45_step.rs",
+          "file": "rust/crates/typed-model/src/query/group_total/maintained_w45_step.rs",
           "find": "            Some(value) => value,",
           "replace": "            Some(_value) => null,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/maintained_w45_step.rs",
+          "file": "rust/crates/typed-model/src/query/group_total/maintained_w45_step.rs",
           "function": "snapshot_total",
           "category": "postcondition not satisfied"
         }

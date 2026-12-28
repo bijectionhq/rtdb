@@ -464,7 +464,7 @@ impl<'a> Candidate<'a> {
 
     fn load_kept_definition(&self, table: &TableRef) -> Result<Option<rtdb_schema::model::Defined>> {
         use crate::typed::cells;
-        use rtdb_typed_model::index_projection;
+        use rtdb_typed_index::index_projection;
         use rtdb_schema::model::TableName;
         let Some(name) = TableName::new(&table.schema, &table.table) else { return Ok(None); };
         let id = EntityId::Binary(cells::definition_id(&name));
@@ -512,7 +512,7 @@ impl<'a> Candidate<'a> {
     fn kept_on_erase<'d>(
         &self, defined: &'d rtdb_schema::model::Defined,
     ) -> Vec<(&'d str, rtdb_index::projection::Projection, &'d [rtdb_schema::model::ColumnDef], rtdb_index::section::SectionKey)> {
-        use rtdb_typed_model::index_projection;
+        use rtdb_typed_index::index_projection;
         index_projection::maintained_keys(defined, 0, self.cut.system_time.0)
             .filter(|(_, projection, _, _)| index_projection::keeps_on_erase(projection))
             .collect()
@@ -522,7 +522,7 @@ impl<'a> Candidate<'a> {
     fn kept_counts(
         &self, table: &TableRef, row_id: &EntityId, iid: rtdb_storage_encoding::id::Iid, versions: &[rtdb_fold_core::erasure::EraseMark],
     ) -> Result<BTreeSet<KeptCount>> {
-        use rtdb_typed_model::index_projection;
+        use rtdb_typed_index::index_projection;
 
         // The group and the sums of a kept event come from the row. A row that lacks a cell carries none, and no group is guessed.
         let Some((defined, visible, deadline)) = self.load_kept_target(table, row_id, iid)? else { return Ok(BTreeSet::new()); };
@@ -544,7 +544,7 @@ impl<'a> Candidate<'a> {
         kept: Vec<(&str, rtdb_index::projection::Projection, &[rtdb_schema::model::ColumnDef], rtdb_index::section::SectionKey)>,
     ) -> Result<BTreeSet<KeptCount>> {
         use crate::typed::cells;
-        use rtdb_typed_model::index_projection;
+        use rtdb_typed_index::index_projection;
         use rtdb_index::{derive::ProjectableImage, kept_total::KeptEvent};
         let forged = || super::db_writer::kept_event_forged("A kept transfer could not identify its erased predecessor");
         let EntityId::Binary(key) = row_id else { return Err(forged()); };
@@ -1400,7 +1400,7 @@ mod registration_tests {
         for table in [
             rtdb_fold_core::temporal::time_map::receipts_table(),
             rtdb_fold_core::temporal::time_map::batches_table(), rtdb_fold_persisted::history::group_counts_table(),
-            typed.table_ref(), rtdb_typed_model::seek::Index::Changes.of(&typed), TableRef::new("rtdb", "_tables"),
+            typed.table_ref(), rtdb_typed_index::seek::Index::Changes.of(&typed), TableRef::new("rtdb", "_tables"),
             TableRef::new("rtdb", "bounds"),
         ] {
             let write = Effects::rows(vec![RowEffect::Put { table: table.clone(), rows: vec![Row {

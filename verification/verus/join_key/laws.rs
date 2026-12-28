@@ -2,7 +2,7 @@ use std::cmp::Ordering;
 
 use crate::{
     join_key::*, keyset::{a_chained_position, a_mirrored_position}, model::Value, page::reversed,
-    position::lawful, seek::term::ordered, value_laws,
+    position::lawful, term::ordered, value_laws,
     value_order::rank_of,
 };
 use vstd::{

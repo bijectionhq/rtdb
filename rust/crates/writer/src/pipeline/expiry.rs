@@ -10,7 +10,7 @@ pub use invitation::ExpiryInvitation;
 pub(super) use owner::{OwnerExpiry, STUCK_RETRY, never_fits};
 
 use rtdb_fold_persisted::HeadState;
-use rtdb_typed_model::seek as index;
+use rtdb_typed_index::seek as index;
 use {rtdb_value::error::Anomaly, rtdb_storage_encoding::id::TableRef};
 
 use super::WriterCore;

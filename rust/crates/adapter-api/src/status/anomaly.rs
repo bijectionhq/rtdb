@@ -32,7 +32,7 @@ impl proto::refusal::InvalidPredicateDetail {
         if let Ok(Some(proto::Refusal { evidence: Some(proto::refusal::Evidence::InvalidPredicate(cause)), .. })) = super::decode_refusal(&status) {
             return cause;
         }
-        Self { code: rtdb_typed_model::errors::INVALID_PREDICATE.name.to_owned(), detail: status.message().to_owned() }
+        Self { code: rtdb_schema::errors::INVALID_PREDICATE.name.to_owned(), detail: status.message().to_owned() }
     }
 }
 
@@ -290,14 +290,14 @@ fn names_pins(error: &Anomaly) -> bool {
 fn limit_reason(error: &Anomaly, class: AnomalyLimit) -> Reason {
     let detail = refusal_step::limit_step(
         class, names_pins(error), has_code(error, rtdb_index::errors::VECTOR_WORK.name),
-        has_code(error, rtdb_typed_model::errors::READ_PAGE_BYTES.name),
+        has_code(error, rtdb_schema::errors::READ_PAGE_BYTES.name),
     );
     let (kind, limit) = match detail {
         Limit::Pins => return full_pins(error),
         Limit::Vector => return Reason::VectorWork(VectorWork {
             expected_calibration_bound: error.expected_calibration_bound(),
         }),
-        Limit::Page => (LimitKind::PageBytes.into(), rtdb_typed_model::errors::max_page_bytes(error)),
+        Limit::Page => (LimitKind::PageBytes.into(), rtdb_schema::errors::max_page_bytes(error)),
         Limit::Context(original) =>
             (table::refused_limit_number(original), error.context.get("limit").and_then(|value| value.as_u64())),
         Limit::Ordinary(original) => (table::refused_limit_number(original), None),
@@ -498,7 +498,7 @@ mod tests {
     #[test]
     fn invalid_predicate_preserves_cause_through_status() {
         use prost::Message;
-        let error = Anomaly::from_code(rtdb_typed_model::errors::INVALID_PREDICATE, "bounded read rejected");
+        let error = Anomaly::from_code(rtdb_schema::errors::INVALID_PREDICATE, "bounded read rejected");
         let refusal = proto::Refusal::new(reason_for_anomaly(&error), proto::RefusalEffect::NotApplied);
         let status = rtdb_wire::status::Status::with_details(rtdb_wire::status::Code::InvalidArgument, "outer message", refusal.encode_to_vec().into());
         let cause = proto::refusal::InvalidPredicateDetail::from_status(status);

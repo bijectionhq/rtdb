@@ -2,7 +2,7 @@
   "summary": "Projection, decimal precision and text scoring.",
   "caller_sources": [
     "rust/crates/scalar/src/decimal128.rs",
-    "rust/crates/typed-model/src/index_projection.rs",
+    "rust/crates/typed-index/src/index_projection.rs",
     "rust/crates/typed-model/src/query/tuple_expr.rs",
     "rust/crates/query/src/sections/text.rs"
   ],
@@ -14,17 +14,17 @@
     "silent"
   ],
   "required_functions": {
-    "proof::projection_step::needs_slices": "rust/crates/typed-model/src/index_projection/projection_step.rs",
-    "proof::projection_step::sample_suffix": "rust/crates/typed-model/src/index_projection/projection_step.rs",
-    "proof::projection_step::retain_measure": "rust/crates/typed-model/src/index_projection/projection_step.rs",
-    "proof::projection_step::sample_count": "rust/crates/typed-model/src/index_projection/projection_step.rs",
-    "proof::projection_step::float_recipe": "rust/crates/typed-model/src/index_projection/projection_step.rs",
-    "proof::projection_step::grouped_residue": "rust/crates/typed-model/src/index_projection/projection_step.rs",
-    "proof::projection_step::omit_group": "rust/crates/typed-model/src/index_projection/projection_step.rs",
-    "proof::projection_step::keep_erasure": "rust/crates/typed-model/src/index_projection/projection_step.rs",
-    "proof::projection_step::hash_backfills": "rust/crates/typed-model/src/index_projection/projection_step.rs",
-    "proof::projection_step::covered_column": "rust/crates/typed-model/src/index_projection/projection_step.rs",
-    "proof::projection_step::covered_term": "rust/crates/typed-model/src/index_projection/projection_step.rs",
+    "proof::projection_step::needs_slices": "rust/crates/typed-index/src/index_projection/projection_step.rs",
+    "proof::projection_step::sample_suffix": "rust/crates/typed-index/src/index_projection/projection_step.rs",
+    "proof::projection_step::retain_measure": "rust/crates/typed-index/src/index_projection/projection_step.rs",
+    "proof::projection_step::sample_count": "rust/crates/typed-index/src/index_projection/projection_step.rs",
+    "proof::projection_step::float_recipe": "rust/crates/typed-index/src/index_projection/projection_step.rs",
+    "proof::projection_step::grouped_residue": "rust/crates/typed-index/src/index_projection/projection_step.rs",
+    "proof::projection_step::omit_group": "rust/crates/typed-index/src/index_projection/projection_step.rs",
+    "proof::projection_step::keep_erasure": "rust/crates/typed-index/src/index_projection/projection_step.rs",
+    "proof::projection_step::hash_backfills": "rust/crates/typed-index/src/index_projection/projection_step.rs",
+    "proof::projection_step::covered_column": "rust/crates/typed-index/src/index_projection/projection_step.rs",
+    "proof::projection_step::covered_term": "rust/crates/typed-index/src/index_projection/projection_step.rs",
     "proof::decimal128_step::precision_valid": "rust/crates/scalar/src/decimal128/decimal128_step.rs",
     "proof::decimal128_step::decimal_fits": "rust/crates/scalar/src/decimal128/decimal128_step.rs",
     "proof::decimal128_step::common_scale": "rust/crates/scalar/src/decimal128/decimal128_step.rs",
@@ -45,14 +45,14 @@
       "defect": "Break the needs slices rule by returning valid_time && expires.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/index_projection/projection_step.rs",
+          "file": "rust/crates/typed-index/src/index_projection/projection_step.rs",
           "find": "pub(crate) fn needs_slices(valid_time: bool, expires: bool) -> bool {\n    valid_time || expires\n}",
           "replace": "pub(crate) fn needs_slices(valid_time: bool, expires: bool) -> bool {\n    valid_time && expires\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/index_projection/projection_step.rs",
+          "file": "rust/crates/typed-index/src/index_projection/projection_step.rs",
           "function": "needs_slices",
           "category": "postcondition not satisfied"
         }
@@ -62,14 +62,14 @@
       "defect": "Break the sample suffix rule by returning kind_integer || instant_timestamp.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/index_projection/projection_step.rs",
+          "file": "rust/crates/typed-index/src/index_projection/projection_step.rs",
           "find": "pub(crate) fn sample_suffix(kind_integer: bool, instant_timestamp: bool) -> bool {\n    kind_integer && instant_timestamp\n}",
           "replace": "pub(crate) fn sample_suffix(kind_integer: bool, instant_timestamp: bool) -> bool {\n    kind_integer || instant_timestamp\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/index_projection/projection_step.rs",
+          "file": "rust/crates/typed-index/src/index_projection/projection_step.rs",
           "function": "sample_suffix",
           "category": "postcondition not satisfied"
         }
@@ -79,14 +79,14 @@
       "defect": "Break the retain measure rule by returning (integer || float) && key.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/index_projection/projection_step.rs",
+          "file": "rust/crates/typed-index/src/index_projection/projection_step.rs",
           "find": "pub(crate) fn retain_measure(integer: bool, float: bool, key: bool) -> bool {\n    (integer || float) && !key\n}",
           "replace": "pub(crate) fn retain_measure(integer: bool, float: bool, key: bool) -> bool {\n    (integer || float) && key\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/index_projection/projection_step.rs",
+          "file": "rust/crates/typed-index/src/index_projection/projection_step.rs",
           "function": "retain_measure",
           "category": "postcondition not satisfied"
         }
@@ -96,14 +96,14 @@
       "defect": "Break the sample count rule by returning if available < 6 { available } else { 5 }.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/index_projection/projection_step.rs",
+          "file": "rust/crates/typed-index/src/index_projection/projection_step.rs",
           "find": "pub(crate) fn sample_count(available: usize) -> usize {\n    if available < 6 { available } else { 6 }\n}",
           "replace": "pub(crate) fn sample_count(available: usize) -> usize {\n    if available < 6 { available } else { 5 }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/index_projection/projection_step.rs",
+          "file": "rust/crates/typed-index/src/index_projection/projection_step.rs",
           "function": "sample_count",
           "category": "postcondition not satisfied"
         }
@@ -113,14 +113,14 @@
       "defect": "Break the float recipe rule by returning (ordered && spatial) && has_float.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/index_projection/projection_step.rs",
+          "file": "rust/crates/typed-index/src/index_projection/projection_step.rs",
           "find": "pub(crate) fn float_recipe(ordered: bool, spatial: bool, has_float: bool) -> bool {\n    (ordered || spatial) && has_float\n}",
           "replace": "pub(crate) fn float_recipe(ordered: bool, spatial: bool, has_float: bool) -> bool {\n    (ordered && spatial) && has_float\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/index_projection/projection_step.rs",
+          "file": "rust/crates/typed-index/src/index_projection/projection_step.rs",
           "function": "float_recipe",
           "category": "postcondition not satisfied"
         }
@@ -130,14 +130,14 @@
       "defect": "Break the grouped residue rule by returning groups > 0 && sums > 0.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/index_projection/projection_step.rs",
+          "file": "rust/crates/typed-index/src/index_projection/projection_step.rs",
           "find": "pub(crate) fn grouped_residue(groups: usize, sums: usize) -> bool {\n    groups > 0 || sums > 0\n}",
           "replace": "pub(crate) fn grouped_residue(groups: usize, sums: usize) -> bool {\n    groups > 0 && sums > 0\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/index_projection/projection_step.rs",
+          "file": "rust/crates/typed-index/src/index_projection/projection_step.rs",
           "function": "grouped_residue",
           "category": "postcondition not satisfied"
         }
@@ -147,14 +147,14 @@
       "defect": "Break the omit group rule by returning sums == 0 || bare_place.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/index_projection/projection_step.rs",
+          "file": "rust/crates/typed-index/src/index_projection/projection_step.rs",
           "find": "pub(crate) fn omit_group(sums: usize, bare_place: bool) -> bool {\n    sums == 0 && bare_place\n}",
           "replace": "pub(crate) fn omit_group(sums: usize, bare_place: bool) -> bool {\n    sums == 0 || bare_place\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/index_projection/projection_step.rs",
+          "file": "rust/crates/typed-index/src/index_projection/projection_step.rs",
           "function": "omit_group",
           "category": "postcondition not satisfied"
         }
@@ -164,14 +164,14 @@
       "defect": "Break the keep erasure rule by returning kept_total && folded_and_kept.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/index_projection/projection_step.rs",
+          "file": "rust/crates/typed-index/src/index_projection/projection_step.rs",
           "find": "pub(crate) fn keep_erasure(kept_total: bool, folded_and_kept: bool) -> bool {\n    kept_total || folded_and_kept\n}",
           "replace": "pub(crate) fn keep_erasure(kept_total: bool, folded_and_kept: bool) -> bool {\n    kept_total && folded_and_kept\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/index_projection/projection_step.rs",
+          "file": "rust/crates/typed-index/src/index_projection/projection_step.rs",
           "function": "keep_erasure",
           "category": "postcondition not satisfied"
         }
@@ -181,14 +181,14 @@
       "defect": "Break the hash backfills rule by returning non_null > 1.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/index_projection/projection_step.rs",
+          "file": "rust/crates/typed-index/src/index_projection/projection_step.rs",
           "find": "pub(crate) fn hash_backfills(non_null: usize) -> bool {\n    non_null != 0\n}",
           "replace": "pub(crate) fn hash_backfills(non_null: usize) -> bool {\n    non_null > 1\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/index_projection/projection_step.rs",
+          "file": "rust/crates/typed-index/src/index_projection/projection_step.rs",
           "function": "hash_backfills",
           "category": "postcondition not satisfied"
         }
@@ -198,14 +198,14 @@
       "defect": "A posting evaluates a spatial predicate without the geometry evaluator.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/index_projection/projection_step.rs",
+          "file": "rust/crates/typed-index/src/index_projection/projection_step.rs",
           "find": "all_columns_covered && !spatial",
           "replace": "all_columns_covered"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/index_projection/projection_step.rs",
+          "file": "rust/crates/typed-index/src/index_projection/projection_step.rs",
           "function": "covered_term",
           "category": "postcondition not satisfied"
         }
@@ -215,14 +215,14 @@
       "defect": "Break the covered column rule by returning id && retained.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/index_projection/projection_step.rs",
+          "file": "rust/crates/typed-index/src/index_projection/projection_step.rs",
           "find": "pub(crate) fn covered_column(id: bool, retained: bool) -> bool {\n    id || retained\n}",
           "replace": "pub(crate) fn covered_column(id: bool, retained: bool) -> bool {\n    id && retained\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/index_projection/projection_step.rs",
+          "file": "rust/crates/typed-index/src/index_projection/projection_step.rs",
           "function": "covered_column",
           "category": "postcondition not satisfied"
         }

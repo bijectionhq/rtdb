@@ -13,11 +13,12 @@ use rtdb_index::{
     router::CommittedRouter,
     section::{SectionKey, Sign, SignedEntry},
 };
-use rtdb_storage_encoding::index_key::{FieldValue, KeyRange, OrderedField, ordered_component, prefix_range, retained_field, split_ordered_field, split_retained_field};
+use rtdb_storage_encoding::index_key::{FieldValue, KeyRange, ordered_component, prefix_range, retained_field, split_retained_field};
+use rtdb_typed_model::summary_witness::aggregate_prefix::typed_value;
 use rtdb_value::error::Result;
 use sha2::{Digest, Sha256};
 
-use rtdb_schema::model::{ColumnDef, ColumnType, Defined, F64, IndexDef, IndexKind, OnExpire, Row, StagedIndex, TableDef, Value};
+use rtdb_schema::model::{ColumnDef, ColumnType, Defined, IndexDef, IndexKind, OnExpire, Row, StagedIndex, TableDef, Value};
 
 /// The projection the typed store maintains for a declared or staged index.
 pub fn projection(def: &TableDef, index: &IndexDef, added: &[ColumnDef]) -> Option<Projection> {
@@ -37,7 +38,7 @@ fn backfills<'value, 'name>(fields: impl Iterator<Item = &'name str>, field: imp
         (*value != Value::Null).then_some((name, value))
     }).collect();
     projection_step::hash_backfills(values.len()).then(|| {
-        let mut writer = crate::Sha256Writer::with_prefix(b"rtdb.index.v1/typed-backfills\0");
+        let mut writer = rtdb_storage_encoding::digest::Sha256Writer::with_prefix(b"rtdb.index.v1/typed-backfills\0");
         writer.value(&values);
         writer.finalize()
     })
@@ -270,39 +271,21 @@ pub fn total_group_range(place: &[u8], group: &[Value]) -> Option<KeyRange> {
     Some(prefix_range(key))
 }
 
-/// The first value of an ordered key, and what follows it.
-pub(crate) fn ordered_value(key: &[u8]) -> Option<(Value, &[u8])> {
-    split_ordered_field(key).map(|(field, rest)| (typed_value(field), rest))
-}
-
-fn typed_value(field: OrderedField) -> Value {
-    match field {
-        OrderedField::Null => Value::Null,
-        OrderedField::Bool(value) => Value::Bool(value),
-        OrderedField::Int64(value) => Value::Int64(value),
-        OrderedField::Float64(value) => Value::Float64(F64(value)),
-        OrderedField::Utf8(value) => Value::Utf8(value),
-        OrderedField::Binary(value) => Value::Binary(value),
-        OrderedField::Timestamp(value) => Value::Timestamp(value),
-        OrderedField::Id(value) => Value::Id(value),
-    }
-}
-
 /// The conjuncts that can be checked using an entry's id and covered filter fields.
 pub struct CoveredFilter<'a> {
     fields: &'a [String],
-    terms: Vec<&'a super::filter::Filter>,
+    terms: Vec<&'a rtdb_typed_model::filter::Filter>,
 }
 
 impl<'a> CoveredFilter<'a> {
-    pub fn new(fields: &'a [String], filter: Option<&'a super::filter::Filter>) -> Self {
-        use super::filter::{Column, Filter};
+    pub fn new(fields: &'a [String], filter: Option<&'a rtdb_typed_model::filter::Filter>) -> Self {
+        use rtdb_typed_model::filter::{Column, Filter};
         let covered = |column: &Column| projection_step::covered_column(
             matches!(column, Column::Id),
             matches!(column, Column::Field(name) if fields.contains(name)),
         );
         let mut terms = match filter {
-            Some(filter) if filter.has_spatial() => crate::seek::conjuncts(filter),
+            Some(filter) if filter.has_spatial() => rtdb_typed_model::filter::needs::conjuncts(filter),
             Some(Filter::And(terms)) => terms.iter().collect(),
             single => single.into_iter().collect(),
         };
@@ -318,7 +301,7 @@ impl<'a> CoveredFilter<'a> {
     /// remaining posting payload.
     pub fn split_prefix<'p>(&self, id: &[u8], mut payload: &'p [u8]) -> Option<(bool, &'p [u8])> {
         use std::borrow::Cow;
-        use super::filter::Column;
+        use rtdb_typed_model::filter::Column;
         let mut values = BTreeMap::new();
         for name in self.fields {
             let (field, rest) = split_retained_field(payload)?;
@@ -336,7 +319,7 @@ impl<'a> CoveredFilter<'a> {
 
     pub fn matches(&self, id: &[u8], mut payload: &[u8]) -> Option<bool> {
         use std::borrow::Cow;
-        use super::filter::Column;
+        use rtdb_typed_model::filter::Column;
         if self.terms.is_empty() { return Some(true); }
         let mut values = BTreeMap::new();
         for name in self.fields {
@@ -412,6 +395,8 @@ pub fn summary_slice(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rtdb_schema::model::F64;
+    use rtdb_storage_encoding::index_key::OrderedField;
 
     #[test]
     fn sample_payload_survives_signed_storage_with_and_without_valid_slices() {
@@ -465,7 +450,7 @@ mod tests {
 
     #[test]
     fn a_posting_checks_only_covered_conjuncts_outside_spatial_alternatives() {
-        use crate::{filter::{Column, Filter}, query::SpatialArea};
+        use rtdb_typed_model::{filter::{Column, Filter}, query::SpatialArea};
 
         let id = Filter::IsNull(Column::Id);
         let spatial = Filter::Spatial {
@@ -483,7 +468,7 @@ mod tests {
 
     #[test]
     fn an_id_only_filter_leaves_the_entire_spatial_posting_intact() {
-        use crate::filter::{Column, Compare, Filter};
+        use rtdb_typed_model::filter::{Column, Compare, Filter};
 
         let filter = Filter::Compare { column: Column::Id, op: Compare::Eq, value: Value::Id(vec![1]) };
         let covered = CoveredFilter::new(&[], Some(&filter));
@@ -496,7 +481,7 @@ mod tests {
     #[test]
     fn a_test_on_the_covered_fields_is_the_test_on_the_row() {
         use rtdb_index::projection::FlatRouting;
-        use crate::filter::{Column, Compare, Filter};
+        use rtdb_typed_model::filter::{Column, Compare, Filter};
         use rtdb_schema::model::ValidTime;
 
         let column = |name: &str, ty, backfill| ColumnDef { name: name.into(), ty, nullable: true, backfill };

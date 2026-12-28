@@ -166,7 +166,7 @@ pub fn stays_charged<'d>(defined: &'d Defined, lacks: &BTreeSet<String>) -> Vec<
 pub fn goes_uncounted<'d>(defined: &'d Defined, lacks: &BTreeSet<String>, expires: Option<i64>, now: i64) -> Vec<&'d str> {
     let ended = lacks.contains(rtdb_schema::model::EXPIRES) || super::removals::expired_at(expires, now).is_some();
     if !bounds_step::goes_uncounted_applicable(lacks.is_empty(), defined.def.expires, ended) { return Vec::new(); }
-    rtdb_typed_model::index_projection::expiry_fold_totals(defined, now).collect()
+    rtdb_typed_index::index_projection::expiry_fold_totals(defined, now).collect()
 }
 
 /// The rows a ledger is read from: the state one decision follows, at the instant it commits.

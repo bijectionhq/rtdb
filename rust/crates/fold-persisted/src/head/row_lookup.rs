@@ -148,7 +148,7 @@ impl HeadState {
         groups: &dyn StoredKeptGroups,
     ) -> Result<(Vec<[u8; 32]>, Vec<MaskedGroup>)> {
         use rtdb_index::{kept_total::{AdmittedKeptTotal, ErasedColumns}, projection::VersionId};
-        use rtdb_typed_model::index_projection::{counts_ended, folds_expired, maintained_keys};
+        use rtdb_typed_index::index_projection::{counts_ended, folds_expired, maintained_keys};
 
         let EndedVersion { iid, version: (from, version, ordinal), erased_at, .. } = *ended;
         let StoredVersion { key, valid, cells } = *stored;
@@ -186,7 +186,7 @@ impl HeadState {
     }
 
     fn keeps_ended_counts(&self, defined: &rtdb_schema::model::Defined) -> bool {
-        use rtdb_typed_model::index_projection::{folds_expired, keeps_on_erase, maintained_keys};
+        use rtdb_typed_index::index_projection::{folds_expired, keeps_on_erase, maintained_keys};
 
         maintained_keys(defined, 0, self.cut().system_time.0)
             .any(|(_, projection, ..)| row_lookup_step::keeps_count(keeps_on_erase(&projection), folds_expired(&projection)))

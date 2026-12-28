@@ -2428,7 +2428,7 @@ async fn a_lost_total_section_rederives_the_retraction_from_retained_rows() {
         name: "by_text".into(),
         kind: IndexKind::Total { group_by: vec!["text".into()], sums: Vec::new(), keeps_erased: false, overflow: Default::default(), on_expire: Default::default(), bound: None, },
     });
-    let projection = rtdb_typed_model::index_projection::section_key(&definition, "by_text", 0).unwrap().identity;
+    let projection = rtdb_typed_index::index_projection::section_key(&definition, "by_text", 0).unwrap().identity;
     submit_typed!(&writer, epoch, 0, vec![Mutation::Define(definition)]);
     clock.advance_by(10);
     let first = submit_typed!(&writer, epoch, 1, vec![note_write(b"a", Some("before"))]);
@@ -2481,7 +2481,7 @@ async fn a_pruned_total_rebuilds_surviving_slices_before_one_section_is_lost() {
     definition.indexes.push(IndexDef {
         name: "by_text".into(), kind: IndexKind::Total { group_by: vec!["text".into()], sums: Vec::new(), keeps_erased: false, overflow: Default::default(), on_expire: Default::default(), bound: None, },
     });
-    let projection = rtdb_typed_model::index_projection::section_key(&definition, "by_text", 0).unwrap().identity;
+    let projection = rtdb_typed_index::index_projection::section_key(&definition, "by_text", 0).unwrap().identity;
     let put = |text, until| {
         let mut mutation = note_write(b"a", Some(text));
         let Mutation::Put { row, .. } = &mut mutation else { unreachable!() };

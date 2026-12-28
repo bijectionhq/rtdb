@@ -15,7 +15,7 @@
     "rust/crates/tx/src/transact/state.rs",
     "rust/crates/index/src/kept_total.rs",
     "rust/crates/index/src/projection.rs",
-    "rust/crates/typed-model/src/index_projection.rs",
+    "rust/crates/typed-index/src/index_projection.rs",
     "rust/crates/query/src/judge/bounds.rs",
     "rust/crates/bounds/src/bound/account.rs",
     "rust/crates/query/src/bound/ledger.rs",

@@ -129,6 +129,9 @@ pub mod decimal_float;
 pub mod decimal_storage;
 pub mod decimal_text;
 pub mod diagnostics;
+pub mod digest;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod digest_step;
 #[allow(clippy::manual_range_contains, reason = "Verus reads a comparison of two numbers.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod exact_ticks;

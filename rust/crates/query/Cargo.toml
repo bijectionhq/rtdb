@@ -55,7 +55,7 @@ verus = [
     "rtdb-geometry/verus",
     "rtdb-index/verus",
     "rtdb-index-witness/verus",
-    "rtdb-typed-model/verus", "rtdb-bounds/verus", "rtdb-changes/verus", "rtdb-series/verus", "rtdb-submit/verus", "rtdb-typed-plan/verus",
+    "rtdb-typed-index/verus", "rtdb-typed-model/verus", "rtdb-bounds/verus", "rtdb-changes/verus", "rtdb-series/verus", "rtdb-submit/verus", "rtdb-typed-plan/verus",
     "rtdb-lang/verus",
     "rtdb-plan/verus",
     "rtdb-query-operators/verus",
@@ -116,6 +116,7 @@ arrow-select.workspace = true
 bincode.workspace = true
 rtdb-geometry.workspace = true
 rtdb-index-witness.workspace = true
+rtdb-typed-index.workspace = true
 rtdb-typed-model = { workspace = true, features = ["execution", "arrow"] }
 serde.workspace = true
 sha2.workspace = true

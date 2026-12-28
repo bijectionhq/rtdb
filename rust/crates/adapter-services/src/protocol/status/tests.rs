@@ -157,7 +157,7 @@ fn all_reasons() -> Vec<Reason> {
         }),
         Reason::UnknownTable(refusal::UnknownTable { table: None }),
         Reason::NotErasable(Empty {}),
-        Reason::InvalidPredicate(refusal::InvalidPredicateDetail { code: rtdb_typed_model::errors::INVALID_PREDICATE.name.into(), detail: "invalid filter".into() }),
+        Reason::InvalidPredicate(refusal::InvalidPredicateDetail { code: rtdb_schema::errors::INVALID_PREDICATE.name.into(), detail: "invalid filter".into() }),
         Reason::RowPageUnbounded(Empty {}),
         Reason::Conflict(refusal::Conflict {
             mutation_index: Some(1), standing: Some(refusal::conflict::Standing::Version(1)),

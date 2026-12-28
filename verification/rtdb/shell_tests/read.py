@@ -1124,7 +1124,7 @@ class ReadShellTests(ShellCase):
             ("a ranked cursor binds both component ranks (SHARD-v2 ix-stats, R34)",
              "match binding::ranking(cursor.ranking, sealed(ranking),", ("match binding::ranking(sealed(ranking), sealed(ranking),",)),
             ("a ranked cursor binds both component ranks (SHARD-v2 ix-stats, R34)",
-             'Ranking::Other => return Err(Anomaly::from_code(rtdb_typed_model::errors::INVALID_PREDICATE, "The ranked cursor no longer names this query, staged overlay and ranking")),',
+             'Ranking::Other => return Err(Anomaly::from_code(rtdb_schema::errors::INVALID_PREDICATE, "The ranked cursor no longer names this query, staged overlay and ranking")),',
              ('Ranking::Other => return Err(stale( "The ranked cursor no longer names this query, staged overlay and ranking")),',)),
             ("a single owner's answer is the partial finished once (SHARD-v2 ix-stats, R35)",
              "finish(partial(read, ranges, window, now, sums), overflow)",

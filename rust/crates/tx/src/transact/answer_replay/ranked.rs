@@ -79,7 +79,7 @@ impl SignedRanks<'_> {
         let (keys, class) = (self.head.snapshot().lineage_keys(), self.head.snapshot().placement(table));
         ranges.into_iter().map(|point| {
             let (id, _) = &point;
-            if !step::names_row(rtdb_storage_encoding::row_key::split_key(id).is_some(), rtdb_typed_model::seek::row_point(id) == point) {
+            if !step::names_row(rtdb_storage_encoding::row_key::split_key(id).is_some(), rtdb_typed_index::seek::row_point(id) == point) {
                 return Err(crate::errors::invalid_record());
             }
             Ok((row_iid(keys, class, table, id)?, point.0))

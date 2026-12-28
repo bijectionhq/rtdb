@@ -1,14 +1,12 @@
-use rtdb_typed_model::{
-    index_projection::CoveredFilter,
-    query::{
+use rtdb_typed_model::query::{
         spatial::{
             cover_cell_in, of_row, point_leaf, posting_meeting, score_geometry_value, shape_cell_in,
             spatial_step::{self, LeafContinuationAction, MeetBeforeKind, MeetNextKind, MeetOutcome, OrderCmp}, split,
             Area, Met, RING_GROWTH, SpatialPremise,
         },
         MAX_SPATIAL_CANDIDATES, Query, Rank, RankedPosition, Shape, SpatialArea,
-    },
-};
+    };
+use rtdb_typed_index::index_projection::CoveredFilter;
 use rtdb_schema::model::{F64, Row, TableDef, Value};
 use rtdb_geometry::predicates::MAX_POINT_DISTANCE_METRES;
 use rtdb_index::section::{IndexRead, SignedEntry};
@@ -63,13 +61,14 @@ impl<'a> SpatialProbe<'a> {
     /// A predicate seeks its complete cover, including the outermost radius, in one pass.
     /// No ranking cursor or lookahead can remove a candidate.
     pub(crate) fn for_filter(def: &'a TableDef, query: &'a Query, index: &str, area: &SpatialArea) -> Result<Self, String> {
-        let mut probe = Self::from_premise(query, SpatialPremise::at(def, query, index, area)?)?;
+        let mut probe = Self::from_premise(query, SpatialPremise::at(def, index, area)?)?;
         probe.leaves = probe.area.leaves(None);
         Ok(probe)
     }
 
     fn from_premise(query: &'a Query, premise: SpatialPremise<'a>) -> Result<Self, String> {
-        let SpatialPremise { column, area, filter, shapes } = premise;
+        let SpatialPremise { column, area, filter_fields, shapes } = premise;
+        let filter = CoveredFilter::new(filter_fields, query.predicate.row_filter());
         Ok(Self {
             tests: rtdb_typed_model::filter::SpatialTests::new(&query.predicate)?,
             query, column, area, filter, work: Fuel::new(MAX_SPATIAL_CANDIDATES as u64),

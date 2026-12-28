@@ -291,7 +291,7 @@ mod tests {
     use rtdb_text_epochs::epochs::SourceErase;
     use rtdb_format::event::{StoredEvent, StoredOperation};
     use rtdb_schema_vocab::index_declaration::IndexDeclaration;
-    use rtdb_typed_model::index_projection::index_targets;
+    use rtdb_typed_index::index_projection::index_targets;
     use rtdb_schema::model::{ColumnDef, ColumnType, Defined, IndexDef, IndexKind, Row, TableDef, TableName, ValidTime, Value};
     use rtdb_storage_encoding::{coord::{Cut, SpaceId, TimedCut}, id::Iid, position::{TransactionKey, TxId}, schema::Schema};
     use {rtdb_storage_encoding::{

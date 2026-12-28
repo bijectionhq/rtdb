@@ -5,7 +5,7 @@
 //! A query naming no place and no family selects every place, which admission grants the writer epoch alone: its
 //! table is sought whole, as one key range.
 //!
-//! A query whose filter requires a unit ([`rtdb_typed_model::seek::sought_posting`]) seeks its `units` entries
+//! A query whose filter requires a unit ([`rtdb_typed_model::filter::sought::sought_posting`]) seeks its `units` entries
 //! instead, at every place at once, then reads by point the rows they name at its places.
 //! A page of such rows ([`Shape::UnitRows`]) seeks the entries of its places alone.
 //! Otherwise a query whose filter pins the leading columns of a declared ordered index by equality or membership
@@ -30,8 +30,6 @@ use rtdb_typed_model::{
         Filter, Keyset, MembershipOperand, MembershipRegistry, MembershipSelectorRef, PartitionSelection, Predicate,
         ValidSelect,
     },
-    index_projection::{ordered_slices, section_key},
-    maintained::{RankedIndexVersion, TextCorpusMode},
     query::{
         binding::{before_request, joined}, effective_limit, spatial::Met, AggregateFold, AggregateFragment, Answer,
         JoinCursor, JoinLeft, LiveRows, Nearness, Projection, Query, RankedPage, RankedPageMeta, RankedPosition, ReadFootprint,
@@ -43,10 +41,13 @@ use rtdb_typed_model::{
         ReadSections, SectionPageCut, StageFailure, TypedAnswer,
     },
     query_witness::{AnswerErasure, RowEvidence},
-    seek::{Index, Posting},
     summary_witness::{CoveredInputs, GroupInputs, SummaryWitness},
-    workspace::Workspace,
 };
+use rtdb_typed_index::index_projection::{ordered_slices, section_key};
+use rtdb_typed_model::query::ranked::{RankedIndexVersion, TextCorpusMode};
+use rtdb_typed_index::seek::Index;
+use rtdb_typed_model::filter::sought::Posting;
+use rtdb_budget::workspace::Workspace;
 use rtdb_typed_plan::planning::{PhysicalStrategy, PlanDomain, PlanReceipt, SelectionBasis};
 use rtdb_schema::model::{ColumnType, Defined, IndexKind, Row, TableDef, TableName, Value as TypedValue};
 use rtdb_budget::admission::Admission;
@@ -66,7 +67,7 @@ use sha2::{Digest, Sha256};
 use rtdb_index::{derive::ordered_keys, projection::VersionId, router::CommittedRouter, section::{IndexRead, ScanDirection, SectionKey, SignedEntry, front::{RangeFront, Reading}}, total::TotalFrame, ranked_sections::RankedSectionsAtPlace};
 use rtdb_text_epochs::epochs::{self, PartitionLimit, PublishedStatistics};
 use rtdb_index_witness::witness::{DerivedFootprint, MembershipRange, TotalTime};
-use rtdb_typed_model::workspace;
+use rtdb_budget::workspace;
 pub mod cost;
 use cost::{scan_receipt_from_choice, Choice, Cost, Estimate, Reason, Speculation, Withheld};
 use rtdb_plan::sections::access::{
@@ -388,8 +389,8 @@ pub(crate) async fn unit_rows<S: SectionSource>(
     source: &S, defined: &Defined, predicate: &Predicate, unit: &Posting, destinations: Option<&BTreeSet<Vec<u8>>>,
     budget: &mut S::Budget,
 ) -> Result<Vec<(VersionId, AdapterRow)>> {
-    let entries = source.keys(KeyIndex::Units, &predicate.table, vec![unit.entries()], None, budget).await?;
-    let keys: BTreeSet<_> = entries.iter().filter_map(|entry| rtdb_typed_model::seek::unit_row(entry)).collect();
+    let entries = source.keys(KeyIndex::Units, &predicate.table, vec![rtdb_typed_index::seek::digest_entries(&unit.digest())], None, budget).await?;
+    let keys: BTreeSet<_> = entries.iter().filter_map(|entry| rtdb_typed_index::seek::unit_row(entry)).collect();
     unit_point_rows(source, defined, predicate, keys, destinations, budget).await
 }
 
@@ -398,8 +399,8 @@ pub(crate) async fn unit_row_units<S: SectionSource>(
     source: &S, defined: &Defined, predicate: &Predicate, unit: &Posting, destinations: Option<&BTreeSet<Vec<u8>>>,
     budget: &mut S::Budget,
 ) -> Result<Vec<RowUnits>> {
-    let entries = source.keys(KeyIndex::Units, &predicate.table, vec![unit.entries()], None, budget).await?;
-    let keys = entries.iter().filter_map(|entry| rtdb_typed_model::seek::unit_row(entry)).collect();
+    let entries = source.keys(KeyIndex::Units, &predicate.table, vec![rtdb_typed_index::seek::digest_entries(&unit.digest())], None, budget).await?;
+    let keys = entries.iter().filter_map(|entry| rtdb_typed_index::seek::unit_row(entry)).collect();
     source.row_units(defined, unit_points(predicate, keys, destinations), budget).await
 }
 
@@ -410,7 +411,7 @@ fn unit_points(predicate: &Predicate, keys: BTreeSet<Vec<u8>>, destinations: Opt
             destinations.map_or_else(|| predicate.admits_place(&place), |places| places.contains(&place))
         })
     });
-    keys.map(|key| rtdb_typed_model::seek::row_point(&key)).collect()
+    keys.map(|key| rtdb_typed_index::seek::row_point(&key)).collect()
 }
 
 async fn unit_point_rows<S: SectionSource>(
@@ -427,7 +428,7 @@ fn indexed_places(entries: &[Vec<u8>]) -> impl Iterator<Item = Vec<u8>> + '_ {
 }
 
 /// The parts of the unit's entries that a page reads, in the order of their keys. They hold every entry of each place that
-/// the read selects and none of another place ([`Posting::entries_at`]), so the work of a page says nothing of the places
+/// the read selects and none of another place ([`rtdb_typed_index::seek::digest_entries_at`]), so the work of a page says nothing of the places
 /// that it leaves out. Every put writes the entry of its place in its own batch, so the members of a family are those at the
 /// cut. A member without that entry would be missing from the page, and nothing would show it.
 async fn unit_ranges<S: SectionSource>(
@@ -436,10 +437,10 @@ async fn unit_ranges<S: SectionSource>(
     let found: BTreeSet<Vec<u8>>;
     let places = match (destinations, predicate.partition_selection()) {
         (Some(places), _) => places,
-        (None, PartitionSelection::Every) => return Ok(vec![unit.entries()]),
+        (None, PartitionSelection::Every) => return Ok(vec![rtdb_typed_index::seek::digest_entries(&unit.digest())]),
         (None, PartitionSelection::Listed(places)) => places.all(),
         (None, PartitionSelection::Prefixes { listed, prefixes }) => {
-            let members = prefixes.all().iter().map(|family| rtdb_typed_model::seek::prefix_entries(family)).collect();
+            let members = prefixes.all().iter().map(|family| rtdb_typed_index::seek::prefix_entries(family)).collect();
             let entries = source.keys(KeyIndex::Places, &predicate.table, members, None, budget).await?;
             let members = indexed_places(&entries).filter(|place| predicate.admits_place(place));
             found = listed.iter().cloned().chain(members).collect();
@@ -448,7 +449,7 @@ async fn unit_ranges<S: SectionSource>(
         (None, PartitionSelection::Members) =>
             return Err(invalid_predicate("The places of a registry were not resolved for a unit page")),
     };
-    unit.entries_at(places).ok_or_else(|| invalid_predicate("A selected place has no storage key"))
+    rtdb_typed_index::seek::digest_entries_at(&unit.digest(), places).ok_or_else(|| invalid_predicate("A selected place has no storage key"))
 }
 
 /// A page of the rows of a unit at the selected places. It walks one place after the other ([`unit_ranges`]).
@@ -466,11 +467,11 @@ async fn unit_page<S: SectionSource>(
     for mut unread in ranges {
         loop {
             let entries = source.keys(KeyIndex::Units, &query.predicate.table, vec![unread.clone()], Some(wanted), budget).await?;
-            let keys: BTreeSet<_> = entries.iter().filter_map(|entry| rtdb_typed_model::seek::unit_row(entry)).collect();
+            let keys: BTreeSet<_> = entries.iter().filter_map(|entry| rtdb_typed_index::seek::unit_row(entry)).collect();
             let exhausted = bound_step::unit_exhausted(keys.len(), wanted);
             let keys: BTreeSet<_> = keys.into_iter().take(wanted).collect();
             let Some(next) = keys.last() else { break; };
-            unread = key_walk::after(false, unread, &unit.entry(next), false);
+            unread = key_walk::after(false, unread, &rtdb_typed_index::seek::posted_key(&unit.digest(), next), false);
             let hydrated = unit_point_rows(source, defined, &query.predicate, keys, destinations, budget).await?;
             if !page.append(hydrated, &tests, project, limit, work.as_deref_mut())? {
                 return Ok(Answer::Rows { rows: page.rows, resume: page.last });
@@ -483,7 +484,7 @@ async fn unit_page<S: SectionSource>(
 
 fn resume_unit_ranges(ranges: &mut Vec<KeyRange>, unit: &Posting, after: Option<&Keyset>) {
     if let Some(after) = after.and_then(rtdb_typed_model::query::unit_page_key) {
-        let cursor = unit.entry(after);
+        let cursor = rtdb_typed_index::seek::posted_key(&unit.digest(), after);
         for range in ranges.iter_mut() { *range = key_walk::after(false, std::mem::take(range), &cursor, false); }
         ranges.retain(|range| key_walk::open(&range.0, &range.1));
     }
@@ -795,12 +796,12 @@ async fn describe<S: SectionSource>(captured: &S, defined: &Defined, time: Times
     let generation = captured.generation(&table);
     let mut staged = Vec::new();
     for stage in defined.live_staged(time.0) {
-        let identity = rtdb_typed_model::index_projection::staged_projection(&defined.def, stage)
+        let identity = rtdb_typed_index::index_projection::staged_projection(&defined.def, stage)
             .ok_or_else(|| Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "A staged index has no projection"))?
             .identity();
         let StageProgress { mut coverage, mut failure } =
             captured.stage_progress(&SectionKey { table: table.clone(), identity, generation }).await?;
-        for projection in rtdb_typed_model::index_projection::staged_projections(&defined.def, stage) {
+        for projection in rtdb_typed_index::index_projection::staged_projections(&defined.def, stage) {
             let companion = projection.identity();
             if companion == identity { continue; }
             let next = captured.stage_progress(&SectionKey { table: table.clone(), identity: companion, generation }).await?;
@@ -1137,7 +1138,7 @@ fn spatial_binding<S: SectionSource>(
             .map(|key| (key.generation, key.identity)).ok_or_else(|| invalid_predicate("No spatial projection"))
     };
     let indexes = (selection(left_def, index)?, selection(right_def, &right.index)?);
-    let mut binding = rtdb_typed_model::Sha256Writer::with_prefix(b"rtdb.typed-join.cursor.v2\0");
+    let mut binding = rtdb_storage_encoding::digest::Sha256Writer::with_prefix(b"rtdb.typed-join.cursor.v2\0");
     binding.update(&before_request(&[], incarnation.to_be_bytes(), scope.read_fingerprint(), erasures));
     binding.value(&(
         (cut.basis, cut.system_time.0, join_clocks(left_def, right_def, cut, captured.expiry_at()), indexes),
@@ -1174,7 +1175,7 @@ impl SpatialCursors {
     /// A skip or pending probe always points *at* a fact. At a page boundary
     /// the left position alone identifies the next seek, even across empty pages.
     fn generation(&self, cursor: &JoinCursor) -> Result<[u8; 32]> {
-        let mut digest = rtdb_typed_model::Sha256Writer::new(self.binding.clone());
+        let mut digest = rtdb_storage_encoding::digest::Sha256Writer::new(self.binding.clone());
         digest.value(&(&cursor.left, cursor.skip, &cursor.right));
         if answer_step::points_at_fact(cursor.skip, cursor.right.is_some()) {
             digest.update(self.identities.get(cursor.skip as usize).ok_or_else(|| invalid_predicate("A spatial join cursor names a left fact past its page"))?);
@@ -1242,7 +1243,7 @@ fn spatial_right_page(side: Option<TypedAnswer>, probe: &Query, cut: Cut, remain
 /// Refuses a join page whose charged bytes no longer fit its ceiling.
 fn check_join_bytes(bytes: &AnswerCharge, max_page_bytes: Option<u64>) -> Result<()> {
     if bytes.fits() { return Ok(()); }
-    Err(rtdb_typed_model::errors::read_page_bytes_exceeded(read_w32_step::told_ceiling(max_page_bytes)))
+    Err(rtdb_schema::errors::read_page_bytes_exceeded(read_w32_step::told_ceiling(max_page_bytes)))
 }
 
 /// The right page of one left fact that was given `remaining` pairs of the join's `limit`. A fact without a probe reads nothing.
@@ -1354,7 +1355,7 @@ fn correlated_binding<S: SectionSource>(
     let left_generation = captured.generation(&left_def.table.table_ref());
     let left_index = query.join_left_index().map(|name| selection(left_def, name)).transpose()?;
     let indexes = (left_generation, left_index, selection(right_def, &right.index)?);
-    let mut binding = rtdb_typed_model::Sha256Writer::with_prefix(b"rtdb.typed-correlated-join.cursor.v1\0");
+    let mut binding = rtdb_storage_encoding::digest::Sha256Writer::with_prefix(b"rtdb.typed-correlated-join.cursor.v1\0");
     binding.update(&before_request(&[], incarnation.to_be_bytes(), scope.read_fingerprint(), erasures));
     binding.value(&(
         (cut.basis, cut.system_time.0, join_clocks(left_def, right_def, cut, captured.expiry_at()), indexes),
@@ -1370,7 +1371,7 @@ fn correlated_binding<S: SectionSource>(
 
 /// The generation of a nearest join's cursor whose left page resumes at `left`.
 fn nearest_generation(binding: &Sha256, left: &Option<JoinLeft>) -> [u8; 32] {
-    let mut writer = rtdb_typed_model::Sha256Writer::new(binding.clone());
+    let mut writer = rtdb_storage_encoding::digest::Sha256Writer::new(binding.clone());
     writer.value(left);
     writer.finalize()
 }
@@ -1389,7 +1390,7 @@ async fn join_side<S: SectionSource>(
     cut: Cut, scope: &ScopeFilter, erasures: [u8; 32], incarnation: u64, clock: Option<WorkClock<'_>>,
     remaining_bytes: Option<u64>, max_page_bytes: Option<u64>, parts: &mut Vec<QueryWork>,
 ) -> Result<Option<TypedAnswer>> {
-    let exceeded = || rtdb_typed_model::errors::read_page_bytes_exceeded(read_w32_step::told_ceiling(max_page_bytes));
+    let exceeded = || rtdb_schema::errors::read_page_bytes_exceeded(read_w32_step::told_ceiling(max_page_bytes));
     if remaining_bytes == Some(0) { return Err(exceeded()); }
     // Both sides are single, non-composed reads. An ordered left side needs a logical
     // keyset, so physical section boundaries stay inside the read.
@@ -1401,7 +1402,7 @@ async fn join_side<S: SectionSource>(
     parts.extend(work);
     match result {
         Ok(answers) => Ok(answers.into_iter().next()),
-        Err(error) if error.code.is(&rtdb_typed_model::errors::READ_PAGE_BYTES) => Err(exceeded()),
+        Err(error) if error.code.is(&rtdb_schema::errors::READ_PAGE_BYTES) => Err(exceeded()),
         Err(error) => Err(error),
     }
 }
@@ -1437,7 +1438,7 @@ fn nearest_right_page(
     let Some(Answer::Ranked(page)) = side else {
         return Err(invalid_predicate("A correlated nearest read's right side answers a ranked page"));
     };
-    let exceeded = || rtdb_typed_model::errors::read_page_bytes_exceeded(read_w32_step::told_ceiling(max_page_bytes));
+    let exceeded = || rtdb_schema::errors::read_page_bytes_exceeded(read_w32_step::told_ceiling(max_page_bytes));
     if !rtdb_storage_encoding::request_limit::is_whole_list(page.rows.len(), page.resume.is_some(), per) {
         return Err(exceeded());
     }
@@ -1499,7 +1500,7 @@ async fn nearest_answer<S: SectionSource>(
 }
 
 pub fn unknown_table(table: &TableName) -> Anomaly {
-    Anomaly::from_code(rtdb_typed_model::errors::UNKNOWN_TABLE, format!("No typed table {table} is defined"))
+    Anomaly::from_code(rtdb_schema::errors::UNKNOWN_TABLE, format!("No typed table {table} is defined"))
         .with_table(table)
 }
 
@@ -1561,7 +1562,7 @@ impl<'a> OrderedQuery<'a> {
             def.expires, query.orders_by_expiry(), query.staged.is_empty(), unit.is_some(),
             query.predicate.has_membership(), query.section_after.is_some(),
         ) {
-            query.predicate.row_filter().and_then(rtdb_typed_model::seek::expiry_range)
+            query.predicate.row_filter().and_then(rtdb_typed_model::filter::sought::expiry_range)
         } else { None };
         let declared = answer_step::may_order(unit.is_some(), query.staged.is_empty(), query.reads_expiry());
         match read_w43_step::ordered_access(allowed, expiry, declared)? {
@@ -1665,7 +1666,7 @@ fn aggregate_ranges(
 ) -> Result<Vec<KeyRange>> {
     let mut ranges = Vec::new();
     if query.predicate.every_place() && opens_whole_section(plan) {
-        ranges.push(rtdb_typed_model::seek::whole_range());
+        ranges.push(rtdb_typed_index::seek::whole_range());
     } else {
         for range in places.iter().flat_map(|place| plan.window.ranges(place)) {
             charge((range.0.capacity() + range.1.capacity() + std::mem::size_of::<KeyRange>()) as u64)?;
@@ -1718,7 +1719,7 @@ fn aggregate_fold(query: &Query) -> Result<Option<AggregateFold<'_>>> {
 }
 
 fn invalid_count() -> Anomaly {
-    Anomaly::from_code(rtdb_typed_model::errors::ORDERED_SUMMARY, "The ordered sections have an invalid row count")
+    Anomaly::from_code(rtdb_schema::errors::ORDERED_SUMMARY, "The ordered sections have an invalid row count")
 }
 
 struct AggregateMass {
@@ -1762,23 +1763,23 @@ impl AggregateMass {
 }
 
 fn retain_group(
-    group_inputs: &mut GroupInputs, group_keys: &[String], prefix: &rtdb_typed_model::seek::AggregatePrefix<'_>,
+    group_inputs: &mut GroupInputs, group_keys: &[String], prefix: &rtdb_typed_model::summary_witness::aggregate_prefix::AggregatePrefix<'_>,
     rows: i64, budget: &mut impl Admission,
 ) -> Result<()> {
     type InputKey = (rtdb_typed_model::query::tuple_expr::GroupKey, rtdb_typed_model::summary_witness::Tuple);
-    let entry = rtdb_typed_model::workspace::entry_bytes::<InputKey, i64>() as u64;
+    let entry = rtdb_value::model::entry_bytes::<InputKey, i64>() as u64;
     // The tuple keeps its fields and the bytes that they show: a count of 8 bytes, and then no more than is held.
-    let held = workspace::checked_fields_bytes(&prefix.fields)?;
-    let shown = rtdb_typed_model::workspace::checked_add_bytes(held, size_of::<u64>() as u64)?;
-    let bytes = rtdb_typed_model::workspace::checked_add_bytes(entry, rtdb_typed_model::workspace::checked_add_bytes(held, shown)?)?;
+    let held = crate::row_bytes::checked_fields_bytes(&prefix.fields)?;
+    let shown = rtdb_budget::workspace::checked_add_bytes(held, size_of::<u64>() as u64)?;
+    let bytes = rtdb_budget::workspace::checked_add_bytes(entry, rtdb_budget::workspace::checked_add_bytes(held, shown)?)?;
     let bytes = group_keys.iter().try_fold(bytes, |total, name| {
         // The key keeps the value and the bytes by which its group is found, which are not longer.
         let held = prefix.fields.get(name).unwrap_or(&TypedValue::Null).held_bytes() as u64;
-        rtdb_typed_model::workspace::checked_add_bytes(rtdb_typed_model::workspace::checked_add_bytes(total, held)?, held)
+        rtdb_budget::workspace::checked_add_bytes(rtdb_budget::workspace::checked_add_bytes(total, held)?, held)
     })?;
     budget.charge(bytes)?;
-    let group = rtdb_typed_model::summary_witness::input_group(group_keys, &prefix.fields).ok_or_else(rtdb_typed_model::workspace::exhausted)?;
-    let tuple = rtdb_typed_model::summary_witness::tuple(prefix.fields.clone()).ok_or_else(rtdb_typed_model::workspace::exhausted)?;
+    let group = rtdb_typed_model::summary_witness::input_group(group_keys, &prefix.fields).ok_or_else(rtdb_budget::workspace::exhausted)?;
+    let tuple = rtdb_typed_model::summary_witness::tuple(prefix.fields.clone()).ok_or_else(rtdb_budget::workspace::exhausted)?;
     let key = (group, tuple);
     if let Some(input) = group_inputs.get_mut(&key) {
         *input = input.checked_add(rows).ok_or_else(invalid_count)?;
@@ -1826,12 +1827,12 @@ impl PrefixWalk {
     fn decode_prefix<'a>(
         &mut self, plan: &index::AggregateIndex<'_>, entry: &'a [u8], remaining: &KeyRange, bytes: usize,
         budget: &mut impl Admission,
-    ) -> Result<rtdb_typed_model::seek::AggregatePrefix<'a>> {
+    ) -> Result<rtdb_typed_model::summary_witness::aggregate_prefix::AggregatePrefix<'a>> {
         // Reserve the candidate's ceiling before decoding it.
         let ceiling = analytics::Candidate::ceiling(entry.len(), remaining, self.field_overhead);
         self.reserve_prefix(prefix_bytes(bytes, ceiling)?, budget)?;
         plan.prefix(entry).ok_or_else(|| Anomaly::from_code(
-            rtdb_typed_model::errors::ORDERED_SUMMARY, "An ordered aggregate has an invalid prefix",
+            rtdb_schema::errors::ORDERED_SUMMARY, "An ordered aggregate has an invalid prefix",
         ))
     }
 
@@ -2015,7 +2016,7 @@ fn ranked_range_bytes(ranges: &[KeyRange], ceiling: Option<u64>) -> Result<u64> 
         bytes.checked_add(u64::try_from(lo.len()).ok()?)?
             .checked_add(u64::try_from(hi.len()).ok()?)?
             .checked_add(std::mem::size_of::<KeyRange>() as u64)
-    }).ok_or_else(|| rtdb_typed_model::errors::read_page_bytes_exceeded(ceiling.unwrap_or(u64::MAX)))
+    }).ok_or_else(|| rtdb_schema::errors::read_page_bytes_exceeded(ceiling.unwrap_or(u64::MAX)))
 }
 
 /// One captured spatial traversal. Keep only the keys in its current
@@ -2036,7 +2037,7 @@ async fn spatial_rows<S: RankedPageSource>(
 ) -> Result<()> {
     let keys = spatial_misses(held, keys);
     if keys.is_empty() { return Ok(()); }
-    let points = keys.iter().copied().map(rtdb_typed_model::seek::row_point).collect();
+    let points = keys.iter().copied().map(rtdb_typed_index::seek::row_point).collect();
     let groups = captured.rows(defined, points, budget).await?;
     require_point_groups(keys.iter().copied(), &groups)?;
     for (key, group) in keys.into_iter().zip(groups) {
@@ -2596,7 +2597,7 @@ impl OrderedScan<'_> {
     async fn ordered_points<S: RankedPageSource>(
         &self, captured: &S, batch: &[(Candidate<'_, ()>, Vec<u8>)], budget: &mut S::Budget,
     ) -> Result<Vec<Vec<(VersionId, AdapterRow)>>> {
-        let found = captured.rows(self.defined, batch.iter().map(|(_, key)| rtdb_typed_model::seek::row_point(key)).collect(), budget).await?;
+        let found = captured.rows(self.defined, batch.iter().map(|(_, key)| rtdb_typed_index::seek::row_point(key)).collect(), budget).await?;
         require_point_groups(batch.iter().map(|(_, key)| key.as_slice()), &found)?;
         Ok(found)
     }
@@ -3025,7 +3026,7 @@ fn require_point_groups<'a>(
 async fn ranked_points<S: RankedPageSource>(
     captured: &S, defined: &Defined, keys: &BTreeSet<Vec<u8>>, budget: &mut S::Budget,
 ) -> Result<Vec<Vec<(VersionId, AdapterRow)>>> {
-    let groups = captured.rows(defined, keys.iter().map(|key| rtdb_typed_model::seek::row_point(key)).collect(), budget).await?;
+    let groups = captured.rows(defined, keys.iter().map(|key| rtdb_typed_index::seek::row_point(key)).collect(), budget).await?;
     require_point_groups(keys.iter().map(Vec::as_slice), &groups)?;
     Ok(groups)
 }
@@ -3043,7 +3044,7 @@ async fn score_vector_candidates<S: RankedPageSource>(
             let slice = defined.def.valid_time().then_some(candidate.slice);
             points.entry(candidate.key).or_default().insert((candidate.version, slice));
         }
-        let found = captured.rows(defined, points.keys().map(|key| rtdb_typed_model::seek::row_point(key)).collect(), budget).await?;
+        let found = captured.rows(defined, points.keys().map(|key| rtdb_typed_index::seek::row_point(key)).collect(), budget).await?;
         require_point_groups(points.keys().map(Vec::as_slice), &found)?;
         for (versions, group) in points.into_values().zip(found) {
             rank_nominated(defined, versions, group, ranking, work.as_deref_mut(), budget, valid)?;
@@ -3476,7 +3477,7 @@ fn finish_text<S: RankedPageSource>(
     let TextEvidence { epochs, partition_limit, may_be_sampled, mode } = evidence;
     let meta = text_meta(captured, scan, text, &ranked, mode);
     let epoch_side_bytes = answer_step::statistics_bytes(epochs.as_ref().map(BTreeMap::len))
-        .ok_or_else(|| rtdb_typed_model::errors::read_page_bytes_exceeded(max_page_bytes.unwrap_or(u64::MAX)))?;
+        .ok_or_else(|| rtdb_schema::errors::read_page_bytes_exceeded(max_page_bytes.unwrap_or(u64::MAX)))?;
     let mut footprint = ReadFootprint::from(&scan.query.predicate);
     footprint.text_statistics_partition_limit = partition_limit;
     footprint.text_scores_may_be_sampled = may_be_sampled;
@@ -3574,7 +3575,7 @@ fn total_inputs<S: SectionSource>(
     let mut grouped = rtdb_index::section::WideSummary::zero(sums.len());
     if read_w31_step::reads_group(admitted) {
         for place in places.into_iter().filter(|place| basis.reaches(place)) {
-            let range = rtdb_typed_model::index_projection::total_group_range(&place, group).ok_or_else(|| invalid_predicate("A total group value is not orderable"))?;
+            let range = rtdb_typed_index::index_projection::total_group_range(&place, group).ok_or_else(|| invalid_predicate("A total group value is not orderable"))?;
             if page_policy::reads_group_carry(basis.carry == Carry::Groups, basis.carries_at(&place)) {
                 let (carry, boundary) = captured.grouped_carries(key, &range.0, Timestamp(window.to), sums.len())?;
                 grouped = grouped.add_expiry(&carry)?;
@@ -3683,7 +3684,7 @@ async fn read_total<S: SectionSource>(
 async fn admitted_versions<S: SectionSource>(
     captured: &S, defined: &Defined, keys: BTreeSet<Vec<u8>>, live_at: RowTime, budget: &mut S::Budget,
 ) -> Result<BTreeSet<VersionId>> {
-    let found = captured.rows(defined, keys.iter().map(|key| rtdb_typed_model::seek::row_point(key)).collect(), live_at, budget).await?;
+    let found = captured.rows(defined, keys.iter().map(|key| rtdb_typed_index::seek::row_point(key)).collect(), live_at, budget).await?;
     Ok(found.into_iter().flatten().map(|(version, _)| version).collect())
 }
 
@@ -3721,7 +3722,7 @@ async fn open_candidate<S: SectionSource>(
         budget.charge((lower.capacity() + upper.capacity()) as u64)?;
         ranges.push((lower, upper));
     }
-    if read_step::opens_candidate_directly(width, rtdb_typed_model::seek::prefix::MAX_ORDERED_PREFIXES) {
+    if read_step::opens_candidate_directly(width, crate::sections::index_seek::seek_step::MAX_ORDERED_PREFIXES) {
         let temporal = key.valid.map(|valid| (valid, now));
         return Ok(Opening::Direct(index_entries(captured, &key.section, ranges, Reach::Enclosing, budget, temporal).await?));
     }
@@ -3963,8 +3964,8 @@ fn page_takes(page: &mut PageBytes, row: Option<u64>, beside: Option<u64>) -> Re
     match page.take(row, beside) {
         Room::Taken => Ok(true),
         Room::Ends => Ok(false),
-        Room::TooLarge(needed) => Err(rtdb_typed_model::errors::first_row_exceeds_page(page.cap(), needed)),
-        Room::Unmeasured => Err(rtdb_typed_model::errors::read_page_bytes_exceeded(page.cap())),
+        Room::TooLarge(needed) => Err(rtdb_schema::errors::first_row_exceeds_page(page.cap(), needed)),
+        Room::Unmeasured => Err(rtdb_schema::errors::read_page_bytes_exceeded(page.cap())),
     }
 }
 
@@ -4304,7 +4305,7 @@ mod ranked_access_tests {
             let additions = admitted_staged_rows(&query.staged, Timestamp(5), RowAccess::All, Some("label"));
             let answer = row_answer_with_staged(
                 &query, &def, std::iter::once((&old, &origin)), additions, &AdapterOrigin::Staged, false,
-                &mut rtdb_typed_model::workspace::Account::new(1 << 20),
+                &mut rtdb_budget::workspace::Account::new(1 << 20),
             ).unwrap();
             let Answer::Rows { rows, resume } = answer else { panic!() };
             assert!(resume.is_none());
@@ -4328,7 +4329,7 @@ mod ranked_access_tests {
             .collect();
 
         // Oversized first row refuses with READ_PAGE_BYTES and releases 100% of Admission bytes.
-        let mut budget = rtdb_typed_model::workspace::Account::new(1 << 20);
+        let mut budget = rtdb_budget::workspace::Account::new(1 << 20);
         let err = row_page(
             rows.iter().map(|(r, o)| (r, o)),
             &[],
@@ -4342,7 +4343,7 @@ mod ranked_access_tests {
             Some(256),
         )
         .expect_err("ceiling below first row + keyset must refuse");
-        assert_eq!(err.code, rtdb_typed_model::errors::READ_PAGE_BYTES);
+        assert_eq!(err.code, rtdb_schema::errors::READ_PAGE_BYTES);
         assert_eq!(err.context.get("max-page-bytes").and_then(|v| v.as_u64()), Some(256));
         assert_eq!(budget.charged(), 0);
         let needed = err.context.get("needed-page-bytes").and_then(|v| v.as_u64()).expect("the refusal names the row's size");
@@ -4350,7 +4351,7 @@ mod ranked_access_tests {
         for (ceiling, fits) in [(needed, true), (needed - 1, false)] {
             let page = row_page(
                 rows.iter().map(|(r, o)| (r, o)), &[], true, false, false, &Projection::All, 32, None,
-                &mut rtdb_typed_model::workspace::Account::new(1 << 20), Some(ceiling),
+                &mut rtdb_budget::workspace::Account::new(1 << 20), Some(ceiling),
             );
             assert_eq!(page.is_ok(), fits, "the caller raises the ceiling once");
         }
@@ -4362,7 +4363,7 @@ mod ranked_access_tests {
         let mut recovered = Vec::new();
         let mut pages = 0usize;
         loop {
-            let mut page_budget = rtdb_typed_model::workspace::Account::new(1 << 20);
+            let mut page_budget = rtdb_budget::workspace::Account::new(1 << 20);
             let answer = row_page(
                 rows.iter().map(|(r, o)| (r, o)),
                 &[],

@@ -72,8 +72,8 @@ checks.append((
 
 # 3. Duplicate code string across crates with identical Kind.
 v = run_decl({
-    'rtdb-typed-model': {
-        'rust/crates/typed-model/src/errors.rs': (
+    'rtdb-schema': {
+        'rust/crates/schema/src/errors.rs': (
             'pub const UNKNOWN_TABLE: Code = public::TABLE.named("rtdb/unknown-table");\n'
         ),
     },
@@ -98,8 +98,8 @@ v = run_decl({
             '}\n'
         ),
     },
-    'rtdb-typed-model': {
-        'rust/crates/typed-model/src/errors.rs': (
+    'rtdb-schema': {
+        'rust/crates/schema/src/errors.rs': (
             'pub const INVALID_PREDICATE: Code = public::INVALID_PREDICATE.named("rtdb.adapter/invalid-predicate");\n'
         ),
     },
@@ -151,11 +151,11 @@ checks.append((
 
 # 7. Clean single owner + re-export/alias + test-only code + commented code all pass.
 v = run_decl({
-    'rtdb-series': {
-        'rust/crates/series/src/errors.rs': (
+    'rtdb-schema': {
+        'rust/crates/schema/src/errors.rs': (
             'pub const INVALID_PREDICATE: Code = public::INVALID_PREDICATE.named("rtdb.adapter/invalid-predicate");\n'
         ),
-        'rust/crates/series/src/series_query.rs': (
+        'rust/crates/schema/src/model.rs': (
             'fn bad(m: &str) -> Anomaly { Anomaly::from_code(crate::errors::INVALID_PREDICATE, m) }\n'
             '// public::INVALID_PREDICATE.named("rtdb.adapter/invalid-predicate")\n'
             '#[cfg(test)]\n'
@@ -164,9 +164,9 @@ v = run_decl({
             '}\n'
         ),
     },
-    'rtdb-typed-model': {
-        'rust/crates/typed-model/src/errors.rs': (
-            'pub const INVALID_PREDICATE: Code = rtdb_series::errors::INVALID_PREDICATE;\n'
+    'rtdb-series': {
+        'rust/crates/series/src/errors.rs': (
+            'pub use rtdb_schema::errors::INVALID_PREDICATE;\n'
         ),
     },
 })

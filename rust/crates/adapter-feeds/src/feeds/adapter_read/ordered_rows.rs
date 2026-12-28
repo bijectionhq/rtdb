@@ -12,10 +12,10 @@ use rtdb_query::sections::{
 };
 use rtdb_typed_model::{
     filter::{Filter, Keyset, OrderKey},
-    index_projection::ordered_slices,
     query::{Answer, Projection, ReadFootprint, SectionCursor, SectionPosition, Shape, effective_limit},
     query_witness::{AnswerErasure, RowEvidence},
 };
+use rtdb_typed_index::index_projection::ordered_slices;
 use rtdb_typed_plan::planning::SelectionBasis;
 use rtdb_storage_encoding::zone_label::label_mask;
 use std::time::Instant;
@@ -310,7 +310,7 @@ impl<'a> Scan<'a, '_> {
         // Recorded reads owe dependencies even for a rejected candidate.
         if !read_policy::probe_terms(decided, self.read.records()) { return Vec::new(); }
         let covered = self.planned.descriptor.lossless_column_names();
-        predicate.row_filter().into_iter().flat_map(rtdb_typed_model::seek::conjuncts)
+        predicate.row_filter().into_iter().flat_map(rtdb_typed_model::filter::needs::conjuncts)
             .filter(|term| {
                 let mut refs = BTreeSet::new();
                 filter_all_referenced_columns(term, &mut refs);
@@ -367,7 +367,7 @@ impl<'a> Scan<'a, '_> {
 
     fn candidate_iid(&self, candidate: &Hit<'_>) -> Result<Iid> {
         rtdb_index::derive::entry_row(candidate.key(), self.plan.arity()).ok_or_else(|| {
-            Anomaly::from_code(rtdb_typed_model::errors::INVALID_PREDICATE, "An ordered entry names no row")
+            Anomaly::from_code(rtdb_schema::errors::INVALID_PREDICATE, "An ordered entry names no row")
         })?;
         let iid = Iid(candidate.first_entry().version.iid);
         if candidate.entries().any(|entry| Iid(entry.version.iid) != iid) {

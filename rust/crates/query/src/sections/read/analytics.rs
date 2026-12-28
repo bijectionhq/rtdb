@@ -1,6 +1,8 @@
 //! Scratch for a single ordered range. Keep the signed ranges beside their
 //! decoded prefixes until the residual has selected the contributor set.
-use rtdb_typed_model::{filter::{Column, Filter}, read::invalid_predicate, seek::AggregatePrefix, workspace::checked_add_bytes};
+use rtdb_typed_model::{filter::{Column, Filter}, read::invalid_predicate};
+use rtdb_typed_model::summary_witness::aggregate_prefix::AggregatePrefix;
+use rtdb_budget::workspace::checked_add_bytes;
 use rtdb_schema::model::{ColumnType, TableDef, Value};
 use std::sync::Arc;
 
@@ -8,7 +10,7 @@ use arrow_array::{ArrayRef, BinaryArray, BooleanArray, Int64Array, RecordBatch, 
 use arrow_buffer::BooleanBuffer;
 
 use super::{evaluate_filter_mask, filter_supports_vectorized, Admission, KeyRange};
-use rtdb_typed_model::workspace::{checked_mul_bytes, with_scratch};
+use rtdb_budget::workspace::{checked_mul_bytes, with_scratch};
 use rtdb_value::error::Result;
 
 #[path = "analytics_step.rs"]
@@ -165,7 +167,8 @@ fn range_ceiling_and_bitmap_round_outwards() {
 
 #[test]
 fn residual_projects_only_observed_fields_and_matches_scalar_nulls() {
-    use rtdb_typed_model::{filter::{Compare, Predicate, ValidSelect}, query::{Query, Shape}, seek::ordered_prefix};
+    use rtdb_typed_model::{filter::{Compare, Predicate, ValidSelect}, query::{Query, Shape}};
+    use rtdb_typed_model::filter::ordered_key::ordered_prefix;
     use rtdb_schema::model::{ColumnDef, IndexDef, IndexKind, TableName};
     use crate::sections::index_seek::aggregate_index;
 
@@ -196,7 +199,7 @@ fn residual_projects_only_observed_fields_and_matches_scalar_nulls() {
     }).collect::<Vec<_>>();
     let selection = Selection::new(&def, Some(&filter));
     assert_eq!(selection.columns, vec![("n", &ColumnType::Int64)]);
-    let mut budget = rtdb_typed_model::workspace::Workspace::default();
+    let mut budget = rtdb_budget::workspace::Workspace::default();
     let mask = selection.mask(&def, &rows, &mut budget).unwrap();
     assert_eq!(budget.charged(), 0);
     assert!(budget.peak() > 0);
@@ -205,7 +208,7 @@ fn residual_projects_only_observed_fields_and_matches_scalar_nulls() {
         assert_eq!(mask.value(i), row.prefix.matches(&filter));
     }
     // Tight budget smaller than Arrow column scratch refuses BEFORE allocating Arrow arrays.
-    let mut tight = rtdb_typed_model::workspace::Workspace::new(16);
+    let mut tight = rtdb_budget::workspace::Workspace::new(16);
     assert!(selection.mask(&def, &rows, &mut tight).is_err());
     assert_eq!(tight.charged(), 0);
 }

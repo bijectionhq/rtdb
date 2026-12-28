@@ -18,7 +18,7 @@ pub struct ScanPage {
 fn strict_shape(query: &Query) -> Result<(&CellRange, &Projection, u32)> {
     match &query.shape {
         Shape::StrictScan { cells, project, limit } => Ok((cells, project, *limit)),
-        _ => Err(Anomaly::from_code(rtdb_typed_model::errors::INVALID_PREDICATE, "The physical scan needs a strict scan query")),
+        _ => Err(Anomaly::from_code(rtdb_schema::errors::INVALID_PREDICATE, "The physical scan needs a strict scan query")),
     }
 }
 
@@ -28,13 +28,13 @@ async fn scan_definition(
 ) -> Result<Defined> {
     let defined = registry_definitions(head, storage, cut, budget).await?
         .remove(&query.predicate.table).ok_or_else(|| unknown_table(&query.predicate.table))?;
-    query.check(&defined.def).map_err(|detail| Anomaly::from_code(rtdb_typed_model::errors::INVALID_PREDICATE, detail))?;
+    query.check(&defined.def).map_err(|detail| Anomaly::from_code(rtdb_schema::errors::INVALID_PREDICATE, detail))?;
     Ok(defined)
 }
 
 fn require_unrestricted(scope: &ScopeFilter) -> Result<()> {
     if scope.access() != RowAccess::All {
-        return Err(Anomaly::from_code(rtdb_typed_model::errors::INVALID_PREDICATE, "A strict scan needs unrestricted visibility of the selected table"));
+        return Err(Anomaly::from_code(rtdb_schema::errors::INVALID_PREDICATE, "A strict scan needs unrestricted visibility of the selected table"));
     }
     Ok(())
 }
@@ -47,7 +47,7 @@ async fn matching_rows(
     let cut = head.selected();
     let live_at = query.predicate.expiry_instant(head.expiry_at(cut));
     let tests = rtdb_typed_model::filter::SpatialTests::new(&query.predicate)
-        .map_err(|detail| Anomaly::from_code(rtdb_typed_model::errors::INVALID_PREDICATE, detail))?;
+        .map_err(|detail| Anomaly::from_code(rtdb_schema::errors::INVALID_PREDICATE, detail))?;
     let mut delivered = Vec::new();
     for (_, events) in histories {
         let mut rows = Vec::new();
@@ -234,7 +234,7 @@ fn strict_scan_reports_unreadable_geometry_before_projection() {
     };
     let mut delivered = Vec::new();
     let error = project_matching(&tests, &Projection::Columns(BTreeSet::new()), vec![(row, AdapterOrigin::Staged)], &mut delivered).unwrap_err();
-    assert!(error.code.is(&rtdb_typed_model::errors::STORED_GEOMETRY));
+    assert!(error.code.is(&rtdb_schema::errors::STORED_GEOMETRY));
     assert_eq!(error.context["row-id"], "01");
     assert!(delivered.is_empty());
 }

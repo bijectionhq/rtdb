@@ -325,7 +325,7 @@ impl Index {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::workspace::Workspace;
+    use rtdb_budget::workspace::Workspace;
 
     fn sample(at_micros: i64) -> Sample {
         Sample {

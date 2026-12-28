@@ -908,7 +908,7 @@ pub fn primary_pages_and_invalid_cursors<R: Reference>() {
                 Value::Id(vec![1]), Value::Binary(vec![]), Value::Binary(rtdb_storage_encoding::row_key::row_key(b"outside", &[1])),
             ] {
                 let query = scan(2, Some(Keyset(vec![bad])), reverse);
-                assert_eq!(pair.page(query, None, false).await.unwrap_err().code, rtdb_typed_model::errors::INVALID_PREDICATE);
+                assert_eq!(pair.page(query, None, false).await.unwrap_err().code, rtdb_schema::errors::INVALID_PREDICATE);
             }
         }
     });
@@ -1534,7 +1534,7 @@ pub fn a_text_read_past_an_expiry_leaves_the_published_epochs<R: Reference>() {
         def.indexes = vec![rtdb_schema::model::IndexDef { name: "body".into(), kind: rtdb_schema::model::IndexKind::Text {
             column: "body".into(), analyzer: Default::default(), filter_fields: Vec::new(),
         } }];
-        let key = rtdb_typed_model::index_projection::section_key(&def, "body", 0).unwrap();
+        let key = rtdb_typed_index::index_projection::section_key(&def, "body", 0).unwrap();
         let expiry = Timestamp(3_000_000);
         let document = |id, body: &str, expires: Option<i64>| {
             let Mutation::Put { table, mut row } = put(id, 0, None) else { unreachable!() };
@@ -1636,7 +1636,8 @@ fn instant_series_writer_cuts_and_compacted_blocks_agree() {
             assert_eq!(rows.iter().map(|(row, _)| row.valid.from).collect::<Vec<_>>(), expected);
         }
         use rtdb_fold_persisted::history::InstantSeriesManifest;
-        use rtdb_typed_model::{read::series::Purpose, workspace::Workspace};
+        use rtdb_typed_model::read::series::Purpose;
+        use rtdb_budget::workspace::Workspace;
         use rtdb_domain::scope::RowAccess;
         let basis = cuts[2];
         let source = head.state().meta.instant_series();

@@ -220,7 +220,7 @@ impl<'v, V: Predecessor> AtCommit<'v, V> {
             self.require_read()?;
             let tests = tests.as_ref().map_err(|detail| Refusal::InvalidPredicate { detail: detail.clone() })?;
             tests.check(row).map_err(|error| {
-                if error.code.is(&rtdb_typed_model::errors::STORED_GEOMETRY) {
+                if error.code.is(&rtdb_schema::errors::STORED_GEOMETRY) {
                     Refusal::StoredContradiction { table: predicate.table.clone() }
                 } else {
                     Refusal::EvidenceUnavailable
@@ -690,7 +690,7 @@ impl<'v, V: Predecessor> Overlay<'v, V> {
 fn declare_indexes(
     committed: &Defined, next: &mut TableDef, position: Version, time: i64, digest: [u8; 32],
 ) -> Result<Vec<StagedIndex>, Refusal> {
-    let pending: BTreeSet<String> = rtdb_typed_model::index_projection::unmaintained(next, &committed.def)
+    let pending: BTreeSet<String> = rtdb_typed_index::index_projection::unmaintained(next, &committed.def)
         .map(|(index, _)| index.name.clone())
         .chain(rtdb_schema::model::beginning(next, &committed.def).map(|(index, _)| index.name.clone()))
         .collect();
@@ -915,7 +915,7 @@ fn definition_coverage(
         (_, None) => BTreeSet::new(),
     };
     if uncovered_fields.iter().any(|field| def.column(field).is_none()) { return Err(invalid()); }
-    if rtdb_typed_model::index_projection::reads_erased_field(def, &uncovered_fields) { return Err(Refusal::ErasedAggregateField); }
+    if rtdb_typed_index::index_projection::reads_erased_field(def, &uncovered_fields) { return Err(Refusal::ErasedAggregateField); }
     Ok(uncovered_fields)
 }
 
@@ -1216,7 +1216,7 @@ fn activation_bounds<V: Predecessor>(
     let view = judged.view;
     let mut bounds = current.bounds.clone();
     for stage in &current.staged {
-        for projection in rtdb_typed_model::index_projection::staged_projections(&current.def, stage) {
+        for projection in rtdb_typed_index::index_projection::staged_projections(&current.def, stage) {
             if !view.coverage(table, &projection.identity())?.complete() {
                 return Err(Refusal::OutsideWindow(rtdb_submit::submit::WindowSide::Early));
             }
@@ -1441,7 +1441,7 @@ impl UniqueChecks {
 
 fn held_tuple_keys(rows: &[Row], time: i64, columns: &[String]) -> BTreeSet<Vec<u8>> {
     rows.iter().filter(|row| row.valid.contains(time) && row.live_at(time)).filter_map(|row| {
-        rtdb_typed_model::seek::ordered_tuple_key(&row.key.prefix, columns.iter().map(|column| match row.columns.get(column) {
+        rtdb_typed_model::filter::ordered_key::ordered_tuple_key(&row.key.prefix, columns.iter().map(|column| match row.columns.get(column) {
             Some(value) => value,
             None => &Value::Null,
         }))
@@ -1472,7 +1472,7 @@ fn resolve_unique_index<V: Predecessor>(
     index_name: &str,
     mutation: usize,
 ) -> Result<(IndexDef, rtdb_storage_encoding::hash::Digest, bool), Refusal> {
-    use rtdb_typed_model::index_projection;
+    use rtdb_typed_index::index_projection;
     use rtdb_schema::model::IndexKind;
     let invalid = || Refusal::InvalidMutation { mutation };
     let time = overlay.view.time;
@@ -1509,7 +1509,7 @@ fn check_unique<V: Predecessor>(changed: &mut ChangedHolders<'_, '_, V>, conditi
     let IndexKind::Ordered { columns } = &index.kind else { return Err(invalid()); };
     if place.is_empty() || place.len() > MAX_KEY_BYTES { return Err(invalid()); }
     if !admits_tuple(&def, columns, values) { return Err(invalid()); }
-    let prefix = rtdb_typed_model::seek::ordered_tuple_key(place, values).ok_or_else(invalid)?;
+    let prefix = rtdb_typed_model::filter::ordered_key::ordered_tuple_key(place, values).ok_or_else(invalid)?;
     overlay.view.visibility.require_read().map_err(|_| Refusal::ConstraintAboveWriter)?;
     let count = if overlay.fresh.contains(table) { 0 } else {
         overlay.view.view.unique_holders(&UniqueRead { table: table.clone(), projection, prefix: prefix.clone(), time: Timestamp(time), sliced })?
@@ -1548,7 +1548,7 @@ fn fold_targets<'v, V: Predecessor>(
 ) -> Result<Option<(&'v Defined, Vec<Digest>)>, Refusal> {
     let Some(defined) = view.definition(table)? else { return Ok(None); };
     if !defined.def.expires { return Ok(None); }
-    let mut targets = rtdb_typed_model::index_projection::expiry_fold_projections(defined, view.time).peekable();
+    let mut targets = rtdb_typed_index::index_projection::expiry_fold_projections(defined, view.time).peekable();
     if targets.peek().is_none() { return Ok(None); }
     // An erased row that does not tell a cell carries nothing into a total, as no group of it is guessed.
     if view.view.unread_cells(table, key).is_some() { return Ok(None); }
@@ -1575,9 +1575,9 @@ fn folded_expiry<V: Predecessor>(view: &AtCommit<'_, V>, overlay: &Overlay<'_, V
 fn fold_event(
     folds: &mut ExpiryFolds, defined: &Defined, targets: &[Digest], time: i64, table: &TableName, row: &Row, event: &ExpiredEvent,
 ) -> Result<(), Refusal> {
-    let image = rtdb_typed_model::index_projection::Image { row: row.clone(), version: event.version };
+    let image = rtdb_typed_index::index_projection::Image { row: row.clone(), version: event.version };
     for projection in targets {
-        let group = rtdb_typed_model::index_projection::expiry_group(defined, *projection, time, &image)
+        let group = rtdb_typed_index::index_projection::expiry_group(defined, *projection, time, &image)
             .map_err(|_| Refusal::ErasedAggregateField)?;
         folds.entry((table.clone(), row.key.prefix.clone(), *projection)).or_default().insert(ExpiredEvent { group, ..event.clone() });
     }
@@ -1596,13 +1596,13 @@ fn sweep_expired_group<V: Predecessor>(
     }
     let versions = view.view.versions(table, key)?;
     let mut visible: Vec<Option<i64>> = versions.iter().map(|row| row.expires).collect();
-    let removes = rtdb_typed_model::seek::row_postings::swept(&visible, view.time);
+    let removes = rtdb_typed_index::seek::row_postings::swept(&visible, view.time);
     if removes {
         writes.push(Write::delete_ended(Ended::Swept, table.clone(), key.clone()));
         visible.clear();
     }
     let expiries: BTreeSet<_> = group.iter().map(|entry| entry.expires)
-        .filter(|expires| rtdb_typed_model::seek::row_postings::unneeded(*expires, &visible))
+        .filter(|expires| rtdb_typed_index::seek::row_postings::unneeded(*expires, &visible))
         .collect();
     if !expiries.is_empty() {
         writes.push(Write::EndExpiries { table: table.clone(), key: key.clone(), expiries });

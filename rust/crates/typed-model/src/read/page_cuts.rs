@@ -46,13 +46,13 @@ mod tests {
         for asked in [&[][..], &[1; 15][..], &[1; 17][..], &other[..]] {
             let mut cuts = CursorCuts::default();
             let refused = cuts.include(CursorCut::Ranked(cut), Some(asked)).unwrap_err();
-            assert_eq!(refused.code, crate::errors::INVALID_PREDICATE);
+            assert_eq!(refused.code, rtdb_schema::errors::INVALID_PREDICATE);
             assert_eq!(cuts.common(), None);
             cuts.require_exact(Version(8)).unwrap();
             cuts.include(CursorCut::Section(cut), None).unwrap();
             assert!(cuts.include(CursorCut::Ranked(cut), Some(asked)).is_err());
             assert_eq!(cuts.common(), Some(cut));
-            assert_eq!(cuts.require_exact(Version(8)).unwrap_err().code, crate::errors::INVALID_PREDICATE);
+            assert_eq!(cuts.require_exact(Version(8)).unwrap_err().code, rtdb_schema::errors::INVALID_PREDICATE);
         }
     }
 

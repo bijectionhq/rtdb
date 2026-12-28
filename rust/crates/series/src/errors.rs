@@ -1,5 +1,3 @@
-//! The error codes `rtdb-series` raises, each bound to its `Kind` at declaration.
+//! The error codes `rtdb-series` raises, each bound to its `Kind` where `rtdb-schema` declares it.
 
-use rtdb_value::error::{Code, public};
-
-pub const INVALID_PREDICATE: Code = public::INVALID_PREDICATE.named("rtdb.adapter/invalid-predicate");
+pub use rtdb_schema::errors::INVALID_PREDICATE;

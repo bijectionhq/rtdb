@@ -11,7 +11,7 @@
 //!   ([`rtdb_storage_encoding::key_id::KeyId`]) then the row's storage key, so the index keeps no plaintext unit and an erase
 //!   ledger entry, which names a unit by that digest alone, seeks it in any database of the fork family.
 //!   Erasing a unit erases its entries.
-//!   A guard or read whose filter's top-level conjunction requires a unit ([`rtdb_typed_model::seek::sought_posting`]) seeks those entries, at every place at once, instead of the rows at its places.
+//!   A guard or read whose filter's top-level conjunction requires a unit ([`rtdb_typed_model::filter::sought::sought_posting`]) seeks those entries, at every place at once, instead of the rows at its places.
 //! * `expires`: one entry per row version with a lifetime, keyed by its place, its expiry and its id.
 //!   Erasing the last version with that expiry erases the entry.
 //! * `changes`: one entry per row a batch wrote, deleted or erased, keyed by its place, the batch's position and its
@@ -26,7 +26,7 @@
 //! Each declared ordered index ([`rtdb_schema::model::IndexKind::Ordered`]) is a projection of the one index model
 //! (`dev/architecture/index.md`, wave 46 I1): its entries are derived from each row version where the write is staged
 //! ([`super::derive`]), held as signed entries in the head section and written beside each flushed file, never logged.
-//! An entry's key leads with the row's place, then its indexed values, then its id ([`rtdb_typed_model::seek::ordered_prefix`],
+//! An entry's key leads with the row's place, then its indexed values, then its id ([`rtdb_typed_model::filter::ordered_key::ordered_prefix`],
 //! [`rtdb_index::derive::entry_row`]), so every seek of it stays inside the places it names. A read at a cut sees exactly the
 //! entries of the versions visible there, every one of them: an index is always seekable, and an evolving definition
 //! that would add one is refused until a staged generation backfills it.
@@ -34,9 +34,9 @@
 use crate::sections::index_seek::{OrderedPage, OrderedRun, place_rows};
 use rtdb_typed_model::{
     filter::Predicate,
-    seek::{changed_after, digest_entries, expires_key, expiring_at, prefix_entries, places_key, posted_key, posting, row_postings, whole_range, Index},
     summary_witness::SummaryWitness,
 };
+use rtdb_typed_index::seek::{Index, changed_after, digest_entries, expires_key, expiring_at, places_key, posted_key, posting, prefix_entries, row_postings, whole_range};
 use rtdb_schema::model::{Row, TableName};
 use std::collections::BTreeSet;
 use rtdb_index::section::SectionKey;
@@ -199,9 +199,9 @@ impl PartitionSeeks {
 mod tests {
     use super::*;
     use crate::sections::index_seek::place_entries;
-    use rtdb_typed_model::{
-        filter::ValidSelect, seek::{changes_key, entry_row, Posting, Step, unit_row},
-    };
+    use rtdb_typed_model::filter::ValidSelect;
+    use rtdb_typed_index::seek::{Step, digest_entries_at, changes_key, entry_row, unit_row};
+    use rtdb_typed_model::filter::sought::Posting;
     use rtdb_storage_encoding::{index_key::KeySpan, row_key::row_key};
 
     fn within(range: &KeyRange, key: &[u8]) -> bool { KeySpan::of(range).holds(key) }
@@ -303,7 +303,7 @@ mod tests {
     fn the_entries_of_a_unit_at_a_place_hold_no_row_of_another_place() {
         // In the order of their storage keys, which is not the order of their names.
         let places: [&[u8]; 6] = [b"", b"a", b"\xff", b"a\0", b"ab", b"a\0b"];
-        let ranges = Posting(b"u1".to_vec()).entries_at(&places.iter().map(|place| place.to_vec()).collect()).unwrap();
+        let ranges = digest_entries_at(&Posting(b"u1".to_vec()).digest(), &places.iter().map(|place| place.to_vec()).collect()).unwrap();
         assert_eq!(ranges.len(), places.len());
         assert!(ranges.is_sorted());
         for (range, at) in ranges.iter().zip(places) {
@@ -314,10 +314,10 @@ mod tests {
                 }
             }
         }
-        assert_eq!(Posting(b"u1".to_vec()).entries_at(&BTreeSet::new()), Some(Vec::new()));
-        assert_eq!(Posting(b"u1".to_vec()).entries_at(&[vec![0; 65536]].into()), None);
-        assert_eq!(rtdb_typed_model::seek::reach::unit_ranges(&[0; 32], &[b"ab".as_slice(), b"a"]), None, "a page can't go on over ranges out of their order");
-        assert_eq!(rtdb_typed_model::seek::reach::unit_ranges(&[0; 32], &[b"a".as_slice(), b"a"]), None);
+        assert_eq!(digest_entries_at(&Posting(b"u1".to_vec()).digest(), &BTreeSet::new()), Some(Vec::new()));
+        assert_eq!(digest_entries_at(&Posting(b"u1".to_vec()).digest(), &[vec![0; 65536]].into()), None);
+        assert_eq!(rtdb_typed_index::seek::reach::unit_ranges(&[0; 32], &[b"ab".as_slice(), b"a"]), None, "a page can't go on over ranges out of their order");
+        assert_eq!(rtdb_typed_index::seek::reach::unit_ranges(&[0; 32], &[b"a".as_slice(), b"a"]), None);
     }
 
     #[test]

@@ -148,7 +148,7 @@ mod tests {
         };
         let tests = SpatialTests::new(&predicate).unwrap();
         assert!(!tests.matches(&row));
-        assert!(tests.finish().unwrap_err().code.is(&crate::errors::STORED_GEOMETRY));
+        assert!(tests.finish().unwrap_err().code.is(&rtdb_schema::errors::STORED_GEOMETRY));
     }
 
     #[test]
@@ -172,7 +172,7 @@ mod tests {
         assert!(tests.check(&row).unwrap());
         row.columns.insert("b".into(), Value::Geometry(vec![0]));
         let refused = tests.check(&row).unwrap_err();
-        assert!(refused.code.is(&crate::errors::STORED_GEOMETRY));
+        assert!(refused.code.is(&rtdb_schema::errors::STORED_GEOMETRY));
         assert_eq!(refused.context["row-id"], "01");
         assert_eq!(refused.context["row-place"], "02");
         let either = Predicate {

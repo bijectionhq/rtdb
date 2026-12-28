@@ -11,7 +11,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::term::relation": "rust/crates/typed-model/src/seek/term.rs",
+    "proof::term::relation": "rust/crates/typed-model/src/filter/term.rs",
     "proof::comparison_step::tag": "rust/crates/adapter-api/src/typed/comparison_step.rs",
     "proof::comparison_step::operator": "rust/crates/adapter-api/src/typed/comparison_step.rs",
     "proof::wire_comparison": "verification/verus/compare_relation/proof.rs"
@@ -21,14 +21,14 @@
       "defect": "`<=` of a typed filter is read as `<`, so the bound itself is lost.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/seek/term.rs",
+          "file": "rust/crates/typed-model/src/filter/term.rs",
           "find": "        Compare::Le => Relation::LtEq,\n",
           "replace": "        Compare::Le => Relation::Lt,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/seek/term.rs",
+          "file": "rust/crates/typed-model/src/filter/term.rs",
           "function": "relation",
           "category": "postcondition not satisfied"
         }
@@ -38,14 +38,14 @@
       "defect": "An expiry window starts at its end.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/seek/term.rs",
+          "file": "rust/crates/typed-model/src/filter/term.rs",
           "find": "else { Some(window) }",
           "replace": "else { Some((window.1, window.1)) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/seek/term.rs",
+          "file": "rust/crates/typed-model/src/filter/term.rs",
           "function": "expiry_window",
           "category": "postcondition not satisfied"
         }

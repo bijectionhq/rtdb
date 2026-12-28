@@ -34,7 +34,9 @@ use rtdb_submit::submit::{
 use rtdb_query::submit::Predecessor;
 use crate::typed::cells;
 use rtdb_index::lifecycle::SectionCoverage;
-use rtdb_typed_model::{filter::Predicate, seek::{self as index, Index}};
+use rtdb_typed_model::filter::Predicate;
+use rtdb_typed_index::seek as index;
+use rtdb_typed_index::seek::Index;
 use rtdb_schema::model::{self as typed, Defined, TableDef, TableName};
 use rtdb_query::sections::seek::PartitionSeeks;
 use crate::erased_units;

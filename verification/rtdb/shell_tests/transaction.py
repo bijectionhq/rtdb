@@ -1533,7 +1533,7 @@ class TransactionShellTests(ShellCase):
     def test_erased_totals_cannot_keep_covered_keys_measures_or_identity(self):
         for law, original, mutant in (
             ("definition admission checks the kept projection before staging or declaring it",
-             "if rtdb_typed_model::index_projection::reads_erased_field(def, &uncovered_fields) { return Err(Refusal::ErasedAggregateField); }", ""),
+             "if rtdb_typed_index::index_projection::reads_erased_field(def, &uncovered_fields) { return Err(Refusal::ErasedAggregateField); }", ""),
             ("definition admission checks the kept projection before staging or declaring it",
              "let uncovered_fields = definition_coverage(op, committed, def, mutation)?;", "let uncovered_fields = BTreeSet::new();"),
             ("definition admission checks the kept projection before staging or declaring it",
@@ -1730,7 +1730,7 @@ class TransactionShellTests(ShellCase):
         for law, original, mutants in (
             ("a resolution lets an ancestor's erase of a posting hide no posting",
              "or_default(), rows, self.found_postings.contains(table));", ("or_default(), rows, false);",
-              "or_default(), rows, self.found_postings.contains(table) || rtdb_typed_model::seek::expiry_table(table).is_some());")),
+              "or_default(), rows, self.found_postings.contains(table) || rtdb_typed_index::seek::expiry_table(table).is_some());")),
             ("a resolution lets an ancestor's erase of a posting hide no posting",
              "filter(|table| posts_units(table))", ("filter(|_| false)",)),
             ("a resolution reads the unit postings under its own masks",
@@ -4645,7 +4645,7 @@ class TransactionShellTests(ShellCase):
     def test_unit_reads_never_fall_back_to_table_rows(self):
         for law, original, replacement in (
             ("typed Contains Units is answered by index postings and row points outside the general row seek (R75)",
-             "keys.map(|key| rtdb_typed_model::seek::row_point(&key)).collect()", "vec![index::whole_range()]"),
+             "keys.map(|key| rtdb_typed_index::seek::row_point(&key)).collect()", "vec![index::whole_range()]"),
             ("the batch lowers unit postings to unit operators",
              "page_shape(&query.shape), unit)", "page_shape(&query.shape), None)"),
             ("unit operators run before scalar ranges and never enter scalar seeks",
@@ -5362,7 +5362,7 @@ class TransactionShellTests(ShellCase):
              "let mut key = ordered_tuple_key(&row.key.prefix, values)?;",
              ("let mut key = ordered_component(&row.key.prefix);",)),
             ("unique counts seek the same tuple as equality reads (R87 §5)",
-             "let prefix = rtdb_typed_model::seek::ordered_tuple_key(place, values).ok_or_else(invalid)?;",
+             "let prefix = rtdb_typed_model::filter::ordered_key::ordered_tuple_key(place, values).ok_or_else(invalid)?;",
              ("let prefix = place.clone();",)),
             ("unique counts seek the same tuple as equality reads (R87 §5)",
              "changed.of_tuple(table, columns, &prefix)?", ("changed.of_tuple(table, columns, place)?",)),

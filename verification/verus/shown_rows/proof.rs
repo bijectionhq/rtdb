@@ -12,7 +12,7 @@ pub mod lex;
 pub mod byte_order_keys;
 #[path = "../../../rust/crates/scalar/src/comparison.rs"]
 pub mod comparison;
-#[path = "../../../rust/crates/typed-model/src/maintained/shown.rs"]
+#[path = "../../../rust/crates/typed-model/src/query/tuple_expr/shown.rs"]
 pub mod shown;
 
 mod laws;

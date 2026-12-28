@@ -39,7 +39,7 @@ impl ChangeProjection {
         if let Self::Columns(columns) = self
             && columns.iter().any(|name| def.column(name).is_none())
         {
-            return Err(Anomaly::from_code(rtdb_typed_model::errors::INVALID_PREDICATE, "A change projection names an undeclared column"));
+            return Err(Anomaly::from_code(rtdb_schema::errors::INVALID_PREDICATE, "A change projection names an undeclared column"));
         }
         Ok(())
     }
@@ -76,12 +76,12 @@ impl IndexedSelection {
 impl Selection {
     pub fn check_projection(&self, def: &TableDef) -> Result<()> {
         if interest_step::narrows_series(def.instant_series(), self.filter.is_some(), self.projection.delivers()) {
-            return Err(Anomaly::from_code(rtdb_typed_model::errors::INVALID_PREDICATE, "Series changes require an unfiltered full or ids selection"));
+            return Err(Anomaly::from_code(rtdb_schema::errors::INVALID_PREDICATE, "Series changes require an unfiltered full or ids selection"));
         }
         self.projection.check(def)?;
-        rtdb_typed_model::filter::check_partitions(&self.partition_in, &self.partition_prefixes).map_err(|detail| Anomaly::from_code(rtdb_typed_model::errors::INVALID_PREDICATE, detail))?;
+        rtdb_typed_model::filter::check_partitions(&self.partition_in, &self.partition_prefixes).map_err(|detail| Anomaly::from_code(rtdb_schema::errors::INVALID_PREDICATE, detail))?;
         if let Some(filter) = &self.filter {
-            filter.check(def).map_err(|detail| Anomaly::from_code(rtdb_typed_model::errors::INVALID_PREDICATE, detail))?;
+            filter.check(def).map_err(|detail| Anomaly::from_code(rtdb_schema::errors::INVALID_PREDICATE, detail))?;
         }
         Ok(())
     }

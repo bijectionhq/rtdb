@@ -53,8 +53,8 @@ pub(super) fn expiry_group(defined: &Defined, projection: [u8; 32], at: Timestam
 {
     let StoredOperation::Put(stored) = &ended.operation else { return Err(invalid_record()); };
     let row = cells::row(defined, &event.key, ended.valid_time, stored)?;
-    let image = rtdb_typed_model::index_projection::Image { row, version: event.version };
-    rtdb_typed_model::index_projection::expiry_group(defined, projection, at.0, &image)
+    let image = rtdb_typed_index::index_projection::Image { row, version: event.version };
+    rtdb_typed_index::index_projection::expiry_group(defined, projection, at.0, &image)
 }
 
 /// The storage keys of the rows that the expiry index names at a predicate's places with an end after `after`, and not

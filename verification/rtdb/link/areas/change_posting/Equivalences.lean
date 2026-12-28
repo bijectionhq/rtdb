@@ -38,7 +38,7 @@ theorem link_published_spec {Table : Type} [Nonempty Table] (changes : Table) (p
       published changes place position id storage index posted row atPlace := by
   simp only [published_spec, published_iff, link_changes_key_spec, and_assoc]
 
-/-! ### The rows of a batch (`typed-model/src/seek/posting.rs`) -/
+/-! ### The rows of a batch (`typed-index/src/seek/posting.rs`) -/
 
 theorem link_row_key_spec (place id : Bytes) : row_key_spec place id = rowKey place id := by
   rw [row_key_spec, link_ordered_spec, rowKey]

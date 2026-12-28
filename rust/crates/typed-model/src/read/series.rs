@@ -289,7 +289,7 @@ impl<V: Values, C: Fn(&KeyId) -> bool> SeriesRead<'_, V, C> {
                 self.erasure.add_unit_refs(&sample.units, budget)?;
             }
             if selects(query, &edit.place, &edit.series_id) {
-                use crate::workspace::entry_bytes;
+                use rtdb_value::model::entry_bytes;
                 // The query owns staged samples. Only the address, mask and survivor reference are copied.
                 let held = entry_bytes::<Address, Reduction<&Sample>>() + edit.place.len() + edit.series_id.len()
                     + entry_bytes::<i64, i64>() + entry_bytes::<i64, &Sample>();
@@ -699,7 +699,7 @@ impl Selection {
         if let Some(groups) = self.groups { return Ok((Answer::Groups(groups), self.erasure)); }
         let binding = ("rtdb.instant.cursor/v3", direction, &query.predicate, ids, prefix, &query.staged, cut.cut.basis.database_id(),
             cut.cut.basis.position(), cut.cut.system_time.0, cut.scope, cut.erasures, cut.incarnation);
-        let mut writer = crate::Sha256Writer::new(Sha256::new());
+        let mut writer = rtdb_storage_encoding::digest::Sha256Writer::new(Sha256::new());
         bincode::serialize_into(&mut writer, &binding).map_err(|_| cursor_error())?;
         let context = writer.finalize().to_vec();
         if !series_step::cursor_matches(after.as_ref().map(|key| key.0.first() == Some(&Value::Binary(context.clone())))) {
@@ -715,7 +715,8 @@ impl Selection {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{filter::Predicate, workspace::Workspace};
+    use crate::filter::Predicate;
+    use rtdb_budget::workspace::Workspace;
     use rtdb_schema::model::{TableName, ValidTime};
     use rtdb_series::{instant::{Edit, Op}, series_query::{Input, Operator, Reduction as Plan, encode_fields_with_attachment, encode_frame},
         series_buckets::SeriesMeasure, series_frames::Spacing, series_resample::Method};
@@ -726,7 +727,7 @@ mod tests {
     fn a_resident_scan_refuses_a_page_that_is_not_ready() {
         assert_eq!(resident(std::future::ready(Ok(7))).unwrap(), 7);
         let error = resident(std::future::pending::<Result<()>>()).unwrap_err();
-        assert_eq!(error.code, crate::errors::INVALID_PREDICATE);
+        assert_eq!(error.code, rtdb_schema::errors::INVALID_PREDICATE);
     }
 
     fn sample(at: i64) -> Sample {

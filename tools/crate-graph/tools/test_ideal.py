@@ -368,7 +368,7 @@ class Architecture(unittest.TestCase):
     def test_another_repository_reaches_the_storage_model_through_the_facade(self):
         target = '## Internal crates\n**Internal to RTDB.** ' + ', '.join(f'`{name}`' for name in sorted(ideal.INTERNAL)) + '.'
         self.assertEqual(ideal.check_internal(target, '# comment\nrtdb-client-api\tanother\tpinned'), [])
-        for name in ('bounds', 'budget', 'changes', 'conformance', 'frame-evidence', 'history', 'series', 'storage-encoding', 'submit', 'typed-model', 'typed-plan'):
+        for name in ('bounds', 'budget', 'changes', 'conformance', 'frame-evidence', 'history', 'series', 'storage-encoding', 'submit', 'typed-index', 'typed-model', 'typed-plan'):
             self.assertEqual(len(ideal.check_internal(target, f'rtdb-{name}\tanother\tpinned')), 1, name)
         self.assertEqual(len(ideal.check_internal('', '')), len(ideal.INTERNAL))
 
@@ -393,13 +393,20 @@ class Architecture(unittest.TestCase):
             repo = Path(directory)
             packages = {'rtdb-client-api': dict(manifest_path=str(repo / 'Cargo.toml'))}
             source = repo / 'lib.rs'
-            source.write_text('// maintained views\npub use rtdb_typed_model::query::Query; fn show(maintained: bool) {}')
+            source.write_text('// count_contributors\npub use rtdb_typed_model::query::Query; fn show(count_contributors: bool) {}')
             self.assertEqual(ideal.module_uses(packages, repo), set())
-            for module in ('seek', 'workspace', 'replication', 'maintained'):
+            for module in sorted(ideal.CLIENT_INTERNAL_MODULES):
                 source.write_text(f'use rtdb_typed_model as model; pub use model::{{query::Query, {module} as leaked}};')
                 edge = ('module', 'lib.rs', f'rtdb-typed-model::{module}')
                 self.assertEqual(ideal.module_uses(packages, repo), {edge})
                 self.assertEqual(ideal.outright_reason(edge), ideal.CLIENT_MODULE_REASON)
+
+    def test_no_contract_and_no_client_reaches_the_index_of_a_typed_table(self):
+        for name in ('client-api', 'client', 'changes', 'submit', 'tx-contract', 'typed-model', 'embedded', 'plan'):
+            for kind in ('normal', 'build'):
+                self.assertFalse(ideal.permits(f'rtdb-{name}', 'rtdb-typed-index', kind), f'{kind} {name}')
+        for name in ('adapter-feeds', 'erasure', 'fold-persisted', 'maintenance', 'query', 'tx', 'writer'):
+            self.assertTrue(ideal.permits(f'rtdb-{name}', 'rtdb-typed-index', 'normal'), name)
 
     def test_physical_imports_and_old_release_module_are_forbidden(self):
         with tempfile.TemporaryDirectory() as directory:

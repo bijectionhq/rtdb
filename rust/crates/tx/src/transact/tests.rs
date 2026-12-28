@@ -1024,7 +1024,7 @@ async fn a_tracked_querys_claim_judges_a_lifetime_from_its_cut_and_valid_time_fr
 #[test]
 fn an_erase_only_submit_s_own_change_entries_leave_a_suspension_unbroken() {
     use rtdb_submit::submit::{EraseScope, Mutation as AdapterMutation, Submit};
-    use rtdb_typed_model::seek::Index;
+    use rtdb_typed_index::seek::Index;
     use rtdb_schema::model::TableName;
     let notes = TableName { schema: "public".into(), name: "notes".into() };
     let typed = |ops: Vec<AdapterMutation>| GuardedWrite::adapter([4; 32], Submit {

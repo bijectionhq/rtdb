@@ -25,7 +25,7 @@
     "proof::seek_step::ordered_page_refinement_admitted": "rust/crates/query/src/sections/index_seek/seek_step.rs",
     "proof::seek_step::ordered_page_sets_admitted": "rust/crates/query/src/sections/index_seek/seek_step.rs",
     "proof::seek_step::read_seek_score_admitted": "rust/crates/query/src/sections/index_seek/seek_step.rs",
-    "proof::prefix::consumed": "rust/crates/typed-model/src/seek/prefix.rs",
+    "proof::prefix::consumed": "rust/crates/storage-encoding/src/index_key/prefix.rs",
     "proof::planning_step::strategy_name_step": "rust/crates/typed-plan/src/planning/planning_step.rs",
     "proof::planning_step::receipt_push_admitted": "rust/crates/typed-plan/src/planning/planning_step.rs",
     "proof::planning_step::may_reject_candidate": "rust/crates/typed-plan/src/planning/planning_step.rs",
@@ -316,14 +316,14 @@
       "defect": "Returns the entire key even when the reader left bytes unread.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/seek/prefix.rs",
+          "file": "rust/crates/storage-encoding/src/index_key/prefix.rs",
           "find": "    Some(prefix)\n}",
           "replace": "    Some(key)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/seek/prefix.rs",
+          "file": "rust/crates/storage-encoding/src/index_key/prefix.rs",
           "function": "consumed",
           "category": "postcondition not satisfied"
         }

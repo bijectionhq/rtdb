@@ -5,7 +5,7 @@
     "rust/crates/columnar/src/float_vectors.rs",
     "rust/crates/telemetry/src/metric_export/cloudwatch.rs",
     "rust/crates/host/src/meters/key_home.rs",
-    "rust/crates/typed-model/src/errors.rs"
+    "rust/crates/schema/src/errors.rs"
   ],
   "flags": [
     "--edition",
@@ -44,14 +44,14 @@
     "proof::key_home_step::silence_charge": "rust/crates/host/src/meters/key_home_step.rs",
     "proof::key_home_step::single_row": "rust/crates/host/src/meters/key_home_step.rs",
     "proof::key_home_step::registrations": "rust/crates/host/src/meters/key_home_step.rs",
-    "proof::errors_step::private_page": "rust/crates/typed-model/src/errors_step.rs",
-    "proof::errors_step::first_row": "rust/crates/typed-model/src/errors_step.rs",
-    "proof::errors_step::page_limit": "rust/crates/typed-model/src/errors_step.rs",
-    "proof::errors_step::row_bytes": "rust/crates/typed-model/src/errors_step.rs",
-    "proof::errors_step::limit_entry": "rust/crates/typed-model/src/errors_step.rs",
-    "proof::errors_step::needed_entry": "rust/crates/typed-model/src/errors_step.rs",
-    "proof::errors_step::field_name": "rust/crates/typed-model/src/errors_step.rs",
-    "proof::errors_step::read_limit": "rust/crates/typed-model/src/errors_step.rs",
+    "proof::errors_step::private_page": "rust/crates/schema/src/errors_step.rs",
+    "proof::errors_step::first_row": "rust/crates/schema/src/errors_step.rs",
+    "proof::errors_step::page_limit": "rust/crates/schema/src/errors_step.rs",
+    "proof::errors_step::row_bytes": "rust/crates/schema/src/errors_step.rs",
+    "proof::errors_step::limit_entry": "rust/crates/schema/src/errors_step.rs",
+    "proof::errors_step::needed_entry": "rust/crates/schema/src/errors_step.rs",
+    "proof::errors_step::field_name": "rust/crates/schema/src/errors_step.rs",
+    "proof::errors_step::read_limit": "rust/crates/schema/src/errors_step.rs",
     "proof::laws::only_an_unsent_fence_keeps_jobs": "verification/verus/w26_c19_steps/laws.rs",
     "proof::laws::a_variable_null_leaves_the_offset_unchanged": "verification/verus/w26_c19_steps/laws.rs",
     "proof::laws::fixed_null_padding_matches_an_explicit_row": "verification/verus/w26_c19_steps/laws.rs",
@@ -533,14 +533,14 @@
       "defect": "Makes a first-row claim for an undisclosed page.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/errors_step.rs",
+          "file": "rust/crates/schema/src/errors_step.rs",
           "find": "    Page::Ceiling(limit)\n",
           "replace": "    Page::FirstRow { limit, needed: limit }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/errors_step.rs",
+          "file": "rust/crates/schema/src/errors_step.rs",
           "function": "private_page",
           "category": "postcondition not satisfied"
         }
@@ -550,14 +550,14 @@
       "defect": "Confuses the required bytes with the requested limit.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/errors_step.rs",
+          "file": "rust/crates/schema/src/errors_step.rs",
           "find": "    Page::FirstRow { limit, needed }\n",
           "replace": "    Page::FirstRow { limit: needed, needed: limit }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/errors_step.rs",
+          "file": "rust/crates/schema/src/errors_step.rs",
           "function": "first_row",
           "category": "postcondition not satisfied"
         }
@@ -567,14 +567,14 @@
       "defect": "Forgets the requested ceiling.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/errors_step.rs",
+          "file": "rust/crates/schema/src/errors_step.rs",
           "find": "    match page {\n        Page::Ceiling(limit) | Page::FirstRow { limit, .. } => limit,\n    }\n",
           "replace": "    0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/errors_step.rs",
+          "file": "rust/crates/schema/src/errors_step.rs",
           "function": "page_limit",
           "category": "postcondition not satisfied"
         }
@@ -584,14 +584,14 @@
       "defect": "Omits a visible row's byte count.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/errors_step.rs",
+          "file": "rust/crates/schema/src/errors_step.rs",
           "find": "    match page {\n        Page::Ceiling(_) => None,\n        Page::FirstRow { needed, .. } => Some(needed),\n    }\n",
           "replace": "    None\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/errors_step.rs",
+          "file": "rust/crates/schema/src/errors_step.rs",
           "function": "row_bytes",
           "category": "postcondition not satisfied"
         }
@@ -601,14 +601,14 @@
       "defect": "Writes the limit under the required-size key.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/errors_step.rs",
+          "file": "rust/crates/schema/src/errors_step.rs",
           "find": "    (Field::Limit, page_limit(page))\n",
           "replace": "    (Field::Needed, page_limit(page))\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/errors_step.rs",
+          "file": "rust/crates/schema/src/errors_step.rs",
           "function": "limit_entry",
           "category": "postcondition not satisfied"
         }
@@ -618,14 +618,14 @@
       "defect": "Drops the first row's context entry.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/errors_step.rs",
+          "file": "rust/crates/schema/src/errors_step.rs",
           "find": "    match row_bytes(page) {\n        Some(bytes) => Some((Field::Needed, bytes)),\n        None => None,\n    }\n",
           "replace": "    None\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/errors_step.rs",
+          "file": "rust/crates/schema/src/errors_step.rs",
           "function": "needed_entry",
           "category": "postcondition not satisfied"
         }
@@ -635,14 +635,14 @@
       "defect": "Swaps context keys.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/errors_step.rs",
+          "file": "rust/crates/schema/src/errors_step.rs",
           "find": "    match field { Field::Limit => limit, Field::Needed => needed }\n",
           "replace": "    match field { Field::Limit => needed, Field::Needed => limit }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/errors_step.rs",
+          "file": "rust/crates/schema/src/errors_step.rs",
           "function": "field_name",
           "category": "postcondition not satisfied"
         }
@@ -652,14 +652,14 @@
       "defect": "Reports missing context as a zero limit.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/errors_step.rs",
+          "file": "rust/crates/schema/src/errors_step.rs",
           "find": "    match field { None => None, Some(value) => value }\n",
           "replace": "    match field { None => Some(0), Some(value) => value }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/errors_step.rs",
+          "file": "rust/crates/schema/src/errors_step.rs",
           "function": "read_limit",
           "category": "postcondition not satisfied"
         }

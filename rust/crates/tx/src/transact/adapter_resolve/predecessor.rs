@@ -108,8 +108,8 @@ fn range(table: &TableRef, (lo, hi): KeyRange) -> ReadKey {
 impl GuardSeek {
     pub(super) fn of(predicate: &Predicate, visibility: Option<&ScopeTagColumn>) -> Self {
         let filter = predicate.row_filter();
-        let posting = filter.and_then(index::sought_posting).map(|posting| posting.digest());
-        let ends = bounded_expiry(filter.and_then(index::expiry_range));
+        let posting = filter.and_then(rtdb_typed_model::filter::sought::sought_posting).map(|posting| posting.digest());
+        let ends = bounded_expiry(filter.and_then(rtdb_typed_model::filter::sought::expiry_range));
         seek_of(visibility.is_some(), posting, ends, predicate.every_place())
     }
 }
@@ -512,7 +512,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
         let def = self.definitions.get(&table).ok_or_else(invalid_record)?;
         let rows = entity_rows(self.view, def, &id)?;
         let expiry = if let Some(time) = assigned
-            && rtdb_typed_model::index_projection::expiry_fold_projections(def, time.0).next().is_some()
+            && rtdb_typed_index::index_projection::expiry_fold_projections(def, time.0).next().is_some()
             && rows.iter().any(|row| view_step::expiry_fold_row_matches(row.valid.contains(time.0), row.live_at(time.0)))
         {
             Some(expired_event(self.view, &table.table_ref(), &id, time)?.ok_or_else(invalid_record)?.version)
@@ -731,7 +731,7 @@ fn collect_one_unique_condition_keys<'a>(
     }
     let generation = view.meta().definition_at_version(&condition.table.table_ref(), view.cut.basis.version()).map_or(0, |definition| definition.generation);
     keys.extend(
-        rtdb_typed_model::index_projection::staged_projections(&defined.def, staged)
+        rtdb_typed_index::index_projection::staged_projections(&defined.def, staged)
             .map(|projection| (&condition.table, projection.identity(), generation)),
     );
 }
@@ -763,7 +763,7 @@ fn definition_coverage(
         let table = &current.def.table;
         let generation = view.meta().definition_at_version(&table.table_ref(), view.cut.basis.version()).map_or(0, |def| def.generation);
         for stage in &current.staged {
-            for projection in rtdb_typed_model::index_projection::staged_projections(&current.def, stage) {
+            for projection in rtdb_typed_index::index_projection::staged_projections(&current.def, stage) {
                 keys.insert((table, projection.identity(), generation));
             }
         }

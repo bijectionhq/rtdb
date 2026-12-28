@@ -159,7 +159,7 @@ pub fn filter_columnar_batch(
     let filter_array = BooleanArray::new(mask, None);
     Some(
         filter_record_batch(batch, &filter_array)
-            .map_err(|error| Anomaly::from_code(rtdb_typed_model::errors::INVALID_PREDICATE, format!("Columnar filter failed: {error}"))),
+            .map_err(|error| Anomaly::from_code(rtdb_schema::errors::INVALID_PREDICATE, format!("Columnar filter failed: {error}"))),
     )
 }
 
@@ -306,13 +306,13 @@ impl<'a> PrimaryColumnarPlan<'a> {
         let ids = batch
             .column_by_name(ID)
             .and_then(|c| c.as_any().downcast_ref::<BinaryArray>())
-            .ok_or_else(|| Anomaly::from_code(rtdb_typed_model::errors::INVALID_PREDICATE, "Missing _id column"))?;
+            .ok_or_else(|| Anomaly::from_code(rtdb_schema::errors::INVALID_PREDICATE, "Missing _id column"))?;
         let key = ids.value(index).to_vec();
         let start = if self.defined.def.valid_time() {
             let valid_from = batch
                 .column_by_name(VALID_FROM)
                 .and_then(|c| c.as_any().downcast_ref::<TimestampMicrosecondArray>())
-                .ok_or_else(|| Anomaly::from_code(rtdb_typed_model::errors::INVALID_PREDICATE, "Missing _valid_from column"))?;
+                .ok_or_else(|| Anomaly::from_code(rtdb_schema::errors::INVALID_PREDICATE, "Missing _valid_from column"))?;
             let from = if valid_from.is_null(index) { i64::MIN } else { valid_from.value(index) };
             Some(from)
         } else {
@@ -543,7 +543,7 @@ fn initial_row_ranges(
         }).collect();
     }
     if predicate.every_place() && destinations.is_none() {
-        return vec![RowRange { place: None, keys: rtdb_typed_model::seek::whole_range(), reverse }];
+        return vec![RowRange { place: None, keys: rtdb_typed_index::seek::whole_range(), reverse }];
     }
     let places = match destinations { Some(places) => places, None => &predicate.partition_in };
     places.iter().map(|place| RowRange {
@@ -946,7 +946,7 @@ fn answer_finish(
         let looked = after_key(&frontier.ok_or_else(|| unbounded("An unresolved window needs a settled key"))?, ctx.temporal);
         match &page_bytes {
             Some(bytes) if !bytes.ends_with(rtdb_typed_model::query::checked_keyset_bytes(&looked)) => {
-                Some(last.ok_or_else(|| rtdb_typed_model::errors::read_page_bytes_exceeded(bytes.cap()))?)
+                Some(last.ok_or_else(|| rtdb_schema::errors::read_page_bytes_exceeded(bytes.cap()))?)
             }
             _ => Some(looked),
         }
@@ -998,7 +998,7 @@ impl PrimaryProgress {
 #[cfg(test)]
 #[test]
 fn primary_walk_cannot_skip_or_repeat_a_range_or_key() {
-    let point = |id: &[u8]| RowRange { place: None, keys: rtdb_typed_model::seek::row_point(id), reverse: false };
+    let point = |id: &[u8]| RowRange { place: None, keys: rtdb_typed_index::seek::row_point(id), reverse: false };
     let duplicate = [point(b"a"), point(b"a")];
     assert!(PrimaryWalk::new(&duplicate, NonZeroUsize::MIN).is_err());
     let ranges = [point(b"a"), point(b"z")];

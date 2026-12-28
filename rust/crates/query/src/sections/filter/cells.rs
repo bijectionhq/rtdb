@@ -45,7 +45,7 @@ pub(super) enum Cells<'a> {
 /// The units of each row.
 pub(super) struct Units<'a> { lists: &'a ListArray, members: &'a BinaryArray }
 
-fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly { Anomaly::from_code(rtdb_typed_model::errors::INVALID_PREDICATE, message) }
+fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly { Anomaly::from_code(rtdb_schema::errors::INVALID_PREDICATE, message) }
 
 /// A test that `filter_supports_vectorized` does not admit.
 pub(super) fn unsupported() -> Anomaly { invalid("This filter is not evaluated over columns") }

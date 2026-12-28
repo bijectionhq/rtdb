@@ -2729,7 +2729,7 @@ mod tests {
             let cancellation = CancellationToken::new();
             let table = rtdb_schema::model::TableName::new("app", "undefined").unwrap();
             let undefined = writer.adapter_definition(&table, &cancellation).await.unwrap_err();
-            assert_eq!(undefined.code, rtdb_typed_model::errors::UNKNOWN_TABLE);
+            assert_eq!(undefined.code, rtdb_schema::errors::UNKNOWN_TABLE);
             let held = writer.handle().applied_head().await.unwrap().cut();
 
             let successor = Seat::new(cell.logs().writer(DATABASE, 2).await.unwrap());
