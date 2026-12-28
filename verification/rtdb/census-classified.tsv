@@ -14313,6 +14313,7 @@ rust/crates/fold-persisted/src/census.rs	replace	shell	hands two measured sizes 
 rust/crates/fold-persisted/src/census.rs	row_id	shell	the binary value of the id as it stands, or what another value says of itself
 rust/crates/fold-persisted/src/census.rs	table	shell	looks up the totals of one table
 rust/crates/fold-persisted/src/census.rs	table_count	shell	counts the tables with a live row
+rust/crates/fold-persisted/src/census.rs	table_id	shell	Passes the fixed census handle (tag C, payload census) to the lineage key for the supplied table.
 rust/crates/fold-persisted/src/census.rs	total	shell	adds the totals of every table with a checked sum
 rust/crates/fold-persisted/src/census.rs	totals_mismatch	shell	names the refusal of totals that differ from their rows
 rust/crates/fold-persisted/src/census.rs	unmeasurable	shell	puts one fixed error code and its text together; its caller has already refused
@@ -14845,6 +14846,7 @@ rust/crates/fold-persisted/src/history/address_history.rs	rewind	shell	removes e
 rust/crates/fold-persisted/src/history/address_history.rs	trim_below	shell	moves the start by `signed_line::trimmed` and removes each commit below the floor
 rust/crates/fold-persisted/src/history/address_history.rs	try_decode	shell	hands the bytes to the decoder and names its error; the decoder decides what is refused
 rust/crates/fold-persisted/src/history/address_history.rs	validate	shell	refuses by `signed_line::started`, `signers::turns_within`, `signers::on_line` and `signers::signer`, each over every element
+rust/crates/fold-persisted/src/history/addresses.rs	iid	shell	Forwards the entity ID to TableIids::of under the supplied table's lineage key.
 rust/crates/fold-persisted/src/history/addresses.rs	oid	shell	gives back what `registered` answers and names the table in the refusal where it answers nothing
 rust/crates/fold-persisted/src/history/addresses.rs	registered	shell	gives back what `oid` answers for its own arguments and fields
 rust/crates/fold-persisted/src/history/addresses.rs	table	shell	gives back what `table_of` answers for its own arguments and fields
@@ -15024,6 +15026,7 @@ rust/crates/fold-persisted/src/history/group_counts.rs	from_steps	shell	refuses 
 rust/crates/fold-persisted/src/history/group_counts.rs	group_count_epoch	shell	Walks the definitions while keeps_group_counts holds and applies epoch_start at the retained boundary.
 rust/crates/fold-persisted/src/history/group_counts.rs	group_counts_table	shell	Constructs the fixed store table reference for group counts.
 rust/crates/fold-persisted/src/history/group_counts.rs	keeps_group_counts	shell	Supplies the two generations and equality of the named rules to keeps_epoch.
+rust/crates/fold-persisted/src/history/group_counts.rs	keyed	shell	Copies the table, constraint and epoch and obtains the group identifier from LineageKeys::counted_group.
 rust/crates/fold-persisted/src/history/group_counts.rs	merged	shell	hands the steps to `merge` and refuses a count over its bound
 rust/crates/fold-persisted/src/history/group_counts.rs	one_more	shell	Merges a single positive step at the start of valid time.
 rust/crates/fold-persisted/src/history/group_counts.rs	out_of_range	shell	puts one fixed error code and its text together; its caller has already refused
@@ -16686,7 +16689,6 @@ rust/crates/fold-persisted/src/persisted/timeseries_store.rs	admit	shell	thin in
 rust/crates/fold-persisted/src/persisted/timeseries_store.rs	admit_cut	shell	refuses the cut that `cut_retired` names
 rust/crates/fold-persisted/src/persisted/timeseries_store.rs	append	shell	thin instant-series wrapper delegating pure monotonicity, floor, and decode-validation decisions to store_step/block_dates/block_entry/slot_end
 rust/crates/fold-persisted/src/persisted/timeseries_store.rs	append_block	shell	Obtains the manifest cut and the series entry and passes both to append_registered with the inherited registration version.
-rust/crates/fold-persisted/src/persisted/timeseries_store.rs	append_entry	shell	thin instant-series wrapper delegating pure monotonicity, floor, and decode-validation decisions to store_step/block_dates/block_entry/slot_end
 rust/crates/fold-persisted/src/persisted/timeseries_store.rs	append_inherited	shell	Forwards the inherited key and block to append_block.
 rust/crates/fold-persisted/src/persisted/timeseries_store.rs	append_registered	shell	thin instant-series wrapper delegating pure monotonicity, floor, and decode-validation decisions to store_step/block_dates/block_entry/slot_end
 rust/crates/fold-persisted/src/persisted/timeseries_store.rs	append_within	shell	Checks block_strictly_newer, decodes and validates the block and appends its extent, evidence, charge and slots.
