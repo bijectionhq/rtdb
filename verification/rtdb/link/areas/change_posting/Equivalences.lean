@@ -54,6 +54,27 @@ theorem link_change_of (stored : Bytes) (position : Nat) (posted : Bytes) :
     change_of stored position posted ↔ ChangeOf stored position posted := by
   simp only [change_of, ChangeOf, link_row_key_spec, link_changes_key_spec, and_assoc]
 
+/-- The two branches of `seek::entry_row` at a change posting.
+There is enough input for the stamp, and every valid split recovers the posted storage key. -/
+theorem posted_entry_recovers_row {stored posted : Bytes} {position : Nat}
+    (change : change_of stored position posted) :
+    (∃ place tail : Bytes, posted = row_key_spec place tail ∧ 8 ≤ tail.length) ∧
+    (∀ place tail : Bytes, posted = row_key_spec place tail → row_key_spec place (tail.drop 8) = stored) := by
+  rw [link_change_of] at change
+  obtain ⟨p, id, rfl, rfl⟩ := change
+  have width : (stamp position).length = 8 := rfl
+  constructor
+  · refine ⟨p, stamp position ++ id, ?_, ?_⟩
+    · rw [link_row_key_spec]
+      rfl
+    · rw [List.length_append, width]
+      omega
+  · intro place tail parsed
+    rw [link_row_key_spec] at parsed
+    change rowKey p (stamp position ++ id) = rowKey place tail at parsed
+    obtain ⟨rfl, rfl⟩ := row_key_names_one_row parsed
+    rw [link_row_key_spec, List.drop_left' width]
+
 private theorem index_is {T : Type} [Nonempty T] {xs : List T} {n : Nat} {x : T} (found : xs[n]? = some x) :
     seqIndex xs (n : Int) = x := by
   rw [seqIndex, ite_eq_left (by omega : (0 : Int) ≤ (n : Int)), Int.toNat_natCast, found]
@@ -111,6 +132,7 @@ theorem a_production_batch_posts {Rec V : Type}
 #print axioms link_is_at
 #print axioms a_place_range_selects_exactly_its_rows
 #print axioms link_change_of
+#print axioms posted_entry_recovers_row
 #print axioms link_every_row_posted
 #print axioms a_production_batch_posts
 

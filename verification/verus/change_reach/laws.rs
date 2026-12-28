@@ -5,6 +5,7 @@ use super::posting::{changes_key_spec, position_spec};
 use super::reach::{changed_after, expiring_at, prefix_entries, prefixed, reaches};
 use super::row_postings::{expired, expires_spec, posts, put_postings, swept, units_spec, unneeded};
 use super::posting::Entry;
+use super::row_key::{one_row, row_key_spec};
 use super::filter::Compare;
 use super::term::{expiry_window, inside, satisfies_all};
 use vstd::prelude::*;
@@ -30,6 +31,27 @@ fn a_guards_ranges_hold_every_later_change(place: &[u8], family: &[u8], since: u
         }
     }
     (at, under)
+}
+
+/// The stamped key written for a change decodes to the row that changed.
+/// The linked relation gives the same result in RTDB.Link.change_posting.posted_entry_recovers_row.
+fn posted_entry_recovers_row(place: &[u8], position: u64, id: &[u8]) {
+    let posted = super::posting::changes_key(place, position, id);
+    let skip = 8usize;
+    let read = super::keys::entry_row(&posted, skip);
+    proof {
+        let rest = position_spec(position as nat) + id@;
+        assert(rest.len() == 8 + id@.len());
+        assert(posted@ =~= row_key_spec(place@, rest));
+        assert(read is Some);
+        let row = read.unwrap();
+        let (p, tail) = choose|p: Seq<u8>, tail: Seq<u8>|
+            posted@ == #[trigger] row_key_spec(p, tail) && skip <= tail.len()
+                && row@ == row_key_spec(p, tail.skip(skip as int));
+        one_row(place@, rest, p, tail);
+        assert(rest.skip(skip as int) =~= id@);
+        assert(row@ == row_key_spec(place@, id@));
+    }
 }
 
 /// CHANGE-REACH-2: a put posts an entry for each unit and for its expiry, and the range sought for a unit, for a window of

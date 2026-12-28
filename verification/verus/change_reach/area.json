@@ -13,6 +13,7 @@
     "90"
   ],
   "required_functions": {
+    "proof::laws::posted_entry_recovers_row": "verification/verus/change_reach/laws.rs",
     "proof::primary_key::encode_row_key": "rust/crates/typed-model/src/model/primary_key.rs",
     "proof::addresses::block_key_of": "rust/crates/typed-model/src/bound/addresses.rs",
     "proof::addresses::parent_key_of": "rust/crates/typed-model/src/bound/addresses.rs",
@@ -52,6 +53,23 @@
     "proof::laws::a_sweep_ends_only_unneeded_entries": "verification/verus/change_reach/laws.rs"
   },
   "controls": {
+    "stamp_loses_last_byte": {
+      "defect": "The reader skips only seven bytes of the change position.",
+      "mutate": [
+        {
+          "file": "verification/verus/change_reach/laws.rs",
+          "find": "let skip = 8usize;",
+          "replace": "let skip = 7usize;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/change_reach/laws.rs",
+          "function": "posted_entry_recovers_row",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "borrowed_key_loses_suffix": {
       "defect": "Drops the opaque suffix when encoding a borrowed key.",
       "mutate": [
