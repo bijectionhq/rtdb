@@ -24,6 +24,50 @@ pub(super) enum EmittedNode<T, A> {
     Aggregate { input: T, types: A },
 }
 
+/// The retained prefix selects the next physical child.
+/// A missing input or failed emission leaves that prefix intact.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires
+        old(children)@.len() < inputs@.len() ==> call_requires(emit, (&inputs@[old(children)@.len()],)),
+        old(children)@.len() >= inputs@.len() ==> call_requires(absent, ()),
+    ensures ({
+        let at = old(children)@.len();
+        match out {
+            Ok(schema) => at < inputs@.len() && final(children)@.len() == at + 1
+                && final(children)@ == old(children)@.push(final(children)@[at])
+                && call_ensures(emit, (&inputs@[at],), Ok::<(T, S), E>((final(children)@[at], schema))),
+            Err(error) => final(children)@ == old(children)@ && if at < inputs@.len() {
+                call_ensures(emit, (&inputs@[at],), Err::<(T, S), E>(error))
+            } else {
+                call_ensures(absent, (), error)
+            },
+        }
+    }),
+))]
+pub(super) fn emit_child_step<P, T, S, E, F: FnOnce(&P) -> Result<(T, S), E>, A: FnOnce() -> E>(
+    inputs: &[P], children: &mut Vec<T>, emit: F, absent: A,
+) -> Result<S, E> {
+    let at = children.len();
+    if at >= inputs.len() { return Err(absent()); }
+    let (runtime, schema) = emit(&inputs[at])?;
+    children.push(runtime);
+    Ok(schema)
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn failed_children_leave_the_same_input_next() {
+    let inputs = [2, 5];
+    let mut children = Vec::new();
+    let emit = |child: &u8| Ok((*child, *child + 1));
+    assert_eq!(emit_child_step(&inputs, &mut children, emit, || 9), Ok(3));
+    assert_eq!(emit_child_step(&inputs, &mut children, |child| Err::<(u8, u8), _>(*child), || 9), Err(5));
+    assert_eq!(children, [2]);
+    assert_eq!(emit_child_step(&inputs, &mut children, emit, || 9), Ok(6));
+    assert_eq!(emit_child_step(&inputs, &mut children, emit, || 9), Err(9));
+    assert_eq!(children, [2, 5]);
+}
+
 /// Transfer the emitted children in physical order, keeping the aggregate types with their input.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == if children@.len() == 0 {

@@ -16,7 +16,7 @@ use rtdb_columnar::{ColumnBatch, pack_scalar_values, scalar_result_type, size_er
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod literals_step;
-use literals_step::{ColumnInput, Gather, MeasureLimit, Packing};
+use literals_step::{ColumnInput, MeasureLimit, Packing};
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_columnar::FundedArrowCell;
 
@@ -228,16 +228,16 @@ fn pack_cells(
     use arrow_array::cast::AsArray;
     let memory = execution.context.memory();
     let cell = |row: &Vec<Expr>| row.get(position).and_then(|expression| bound_table_cell(expression, execution));
-    Ok(match packing {
-        Packing::Null => {
-            let reservation = memory.reserve(256)?;
-            (arrow_array::new_null_array(&DataType::Null, rows.len()), reservation)
-        }
-        Packing::Utf8 => rtdb_columnar::pack_utf8_cells(rows.iter().map(|row| {
+    literals_step::pack_step(
+        packing,
+        |bytes| {
+            let reservation = memory.reserve(bytes)?;
+            Ok((arrow_array::new_null_array(&DataType::Null, rows.len()), reservation))
+        },
+        || rtdb_columnar::pack_utf8_cells(rows.iter().map(|row| {
             cell(row).and_then(|(array, row)| array.is_valid(row).then(|| array.as_string::<i32>().value(row)))
-        }), memory)?,
-        Packing::Copy => {
-            let mut bound = 512usize;
+        }), memory),
+        |mut bound| {
             let mut arrays = Vec::with_capacity(rows.len());
             let mut positions = Vec::with_capacity(rows.len());
             for (index, (array, row)) in rows.iter().filter_map(cell).enumerate() {
@@ -252,9 +252,9 @@ fn pack_cells(
             let actual = array.get_array_memory_size();
             let lease = crate::sole(&mut reservation)?;
             lease.settle_to(actual)?;
-            (array, reservation)
-        }
-    })
+            Ok((array, reservation))
+        },
+    )
 }
 
 fn materialize_bound_rows(rows: &[Vec<Expr>], width: usize, execution: &ExpressionExecution) -> Result<Option<rtdb_columnar::ColumnBatch>> {
@@ -325,14 +325,14 @@ fn gather_column(
     // compatible_rows admitted each cell, so this skips none.
     let picks = || rows.iter().filter_map(|row| row.get(position).and_then(cell));
     let (payload, nulls) = gather_measure(picks(), execution)?;
-    let (array, reservation) = match literals_step::plan_gather(rows.len(), nulls, payload) {
-        Gather::Decline => return Ok(None),
-        Gather::Overflow => return Err(size()),
-        Gather::Null(bytes) => {
+    let plan = literals_step::plan_gather(rows.len(), nulls, payload);
+    let Some((array, reservation)) = literals_step::gather_step(
+        plan, size,
+        |bytes| {
             let reservation = memory.reserve(bytes)?;
-            (arrow_array::new_null_array(&DataType::Null, rows.len()), reservation)
-        }
-        Gather::Copy(bytes) => {
+            Ok((arrow_array::new_null_array(&DataType::Null, rows.len()), reservation))
+        },
+        |bytes| {
             let reservation = memory.reserve(bytes)?;
             let mut arrays = Vec::with_capacity(rows.len());
             let mut positions = Vec::with_capacity(rows.len());
@@ -341,9 +341,9 @@ fn gather_column(
                 arrays.push(array.as_ref());
                 positions.push((index, row));
             }
-            (rtdb_columnar::copy_selected_cells(&arrays, &positions)?, reservation)
-        }
-    };
+            Ok((rtdb_columnar::copy_selected_cells(&arrays, &positions)?, reservation))
+        },
+    )? else { return Ok(None); };
     execution.context.check_cancelled()?;
     let field = Arc::new(Field::new("value", array.data_type().clone(), literals_step::nullable(nulls)));
     let logical = Some(rtdb_columnar::from_field(&field)?);

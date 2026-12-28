@@ -132,14 +132,13 @@ fn relation_types(physical: &Arc<PhysicalNode>, emitter: &Emitter<'_>) -> Result
 fn relation_types_at(physical: &Arc<PhysicalNode>, emitter: &Emitter<'_>) -> Result<Arc<EmittedRelation>> {
     let mut children = Vec::new();
     let mut aggregates = None;
-    let mut inputs = physical.children().iter();
-    let mut child = || {
-        let input = inputs.next().ok_or_else(|| invalid(crate::errors::RUNTIME_PLAN, "Runtime relation child is absent"))?;
+    let inputs = physical.children();
+    let absent = || invalid(crate::errors::RUNTIME_PLAN, "Runtime relation child is absent");
+    let mut child = || schema_step::emit_child_step(inputs, &mut children, |input| {
         let runtime = relation_types(input, emitter)?;
         let schema = runtime.schema().clone();
-        children.push(runtime);
-        Ok::<_, rtdb_value::error::Anomaly>(schema)
-    };
+        Ok((runtime, schema))
+    }, absent);
     let schema = match rtdb_plan::schema_step(physical.operator()) {
         SchemaRule::Source(source) => source_schema(source, physical.schema(), emitter)?,
         SchemaRule::Map(rule) => mapped_schema(rule, child()?, emitter)?,
@@ -152,10 +151,11 @@ fn relation_types_at(physical: &Arc<PhysicalNode>, emitter: &Emitter<'_>) -> Res
         SchemaRule::Pair(rule) => pair_schema(rule, child()?, child()?, physical.schema(), emitter)?,
         SchemaRule::Dependent(arguments, rule) => {
             let input = child()?;
-            let runtime = dependent_relation(physical, emitter, &input, arguments)?;
-            let schema = dependent_schema(rule, &input, runtime.schema(), emitter)?;
-            children.push(runtime);
-            schema
+            schema_step::emit_child_step(inputs, &mut children, |second| {
+                let runtime = dependent_relation(second, emitter, &input, arguments)?;
+                let schema = dependent_schema(rule, &input, runtime.schema(), emitter)?;
+                Ok((runtime, schema))
+            }, absent)?
         }
     };
     let node = schema_step::emitted_step(children, aggregates)
@@ -165,7 +165,7 @@ fn relation_types_at(physical: &Arc<PhysicalNode>, emitter: &Emitter<'_>) -> Res
 }
 
 fn dependent_relation(
-    physical: &PhysicalNode, emitter: &Emitter<'_>, input: &Schema, arguments: &[(usize, Expr)],
+    second: &Arc<PhysicalNode>, emitter: &Emitter<'_>, input: &Schema, arguments: &[(usize, Expr)],
 ) -> Result<Arc<EmittedRelation>> {
     let mut bound = emitter.parameters.clone();
     rtdb_value::walks::each(&mut bound, arguments.iter(), |bound, (index, expr)| -> Result<()> {
@@ -173,8 +173,6 @@ fn dependent_relation(
         Ok(())
     })?;
     let scopes = schema_step::dependent_scopes(emitter.outer.to_vec(), input.clone());
-    let second = physical.children().get(1)
-        .ok_or_else(|| invalid(crate::errors::RUNTIME_PLAN, "Runtime relation child is absent"))?;
     relation_types(second, &Emitter { parameters: &bound, outer: &scopes, ..*emitter })
 }
 

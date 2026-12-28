@@ -359,6 +359,83 @@ pub(super) fn plan_gather(rows: usize, nulls: usize, payload: usize) -> Gather {
     }
 }
 
+/// Keep the initial copy allowance separate from the fixed null-array charge.
+/// UTF-8 packing accounts for its own buffers.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires match packing {
+        Packing::Null => call_requires(null, (256usize,)),
+        Packing::Utf8 => call_requires(text, ()),
+        Packing::Copy => call_requires(copy, (512usize,)),
+    },
+    ensures match packing {
+        Packing::Null => call_ensures(null, (256usize,), out),
+        Packing::Utf8 => call_ensures(text, (), out),
+        Packing::Copy => call_ensures(copy, (512usize,), out),
+    },
+))]
+pub(super) fn pack_step<T, N: FnOnce(usize) -> T, U: FnOnce() -> T, C: FnOnce(usize) -> T>(
+    packing: Packing, null: N, text: U, copy: C,
+) -> T {
+    match packing {
+        Packing::Null => null(256),
+        Packing::Utf8 => text(),
+        Packing::Copy => copy(512),
+    }
+}
+
+/// A declined gather needs no allocation. Overflow and allocation errors remain distinct from a decline.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires match plan {
+        Gather::Decline => true,
+        Gather::Overflow => call_requires(overflow, ()),
+        Gather::Null(bytes) => call_requires(null, (bytes,)),
+        Gather::Copy(bytes) => call_requires(copy, (bytes,)),
+    },
+    ensures match plan {
+        Gather::Decline => out == Ok::<Option<T>, E>(None),
+        Gather::Overflow => out matches Err(error) && call_ensures(overflow, (), error),
+        Gather::Null(bytes) => match out {
+            Ok(Some(value)) => call_ensures(null, (bytes,), Ok::<T, E>(value)),
+            Err(error) => call_ensures(null, (bytes,), Err::<T, E>(error)),
+            Ok(None) => false,
+        },
+        Gather::Copy(bytes) => match out {
+            Ok(Some(value)) => call_ensures(copy, (bytes,), Ok::<T, E>(value)),
+            Err(error) => call_ensures(copy, (bytes,), Err::<T, E>(error)),
+            Ok(None) => false,
+        },
+    },
+))]
+pub(super) fn gather_step<T, E, O: FnOnce() -> E, N: FnOnce(usize) -> Result<T, E>, C: FnOnce(usize) -> Result<T, E>>(
+    plan: Gather, overflow: O, null: N, copy: C,
+) -> Result<Option<T>, E> {
+    match plan {
+        Gather::Decline => Ok(None),
+        Gather::Overflow => Err(overflow()),
+        Gather::Null(bytes) => Ok(Some(null(bytes)?)),
+        Gather::Copy(bytes) => Ok(Some(copy(bytes)?)),
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn packing_charges_only_the_selected_path() {
+    assert_eq!(pack_step(Packing::Null, |bytes| bytes, || panic!(), |_| panic!()), 256);
+    assert_eq!(pack_step(Packing::Utf8, |_| panic!(), || 7, |_| panic!()), 7);
+    assert_eq!(pack_step(Packing::Copy, |_| panic!(), || panic!(), |bytes| bytes), 512);
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn gathering_preserves_the_charge_and_distinguishes_decline_from_refusal() {
+    let unused = |_| -> Result<usize, u8> { panic!() };
+    assert_eq!(gather_step(Gather::Decline, || panic!(), unused, unused), Ok(None));
+    assert_eq!(gather_step(Gather::Overflow, || 9, unused, unused), Err(9));
+    assert_eq!(gather_step(Gather::Null(17), || panic!(), Ok, unused), Ok(Some(17)));
+    assert_eq!(gather_step(Gather::Copy(23), || panic!(), unused, Ok), Ok(Some(23)));
+    assert_eq!(gather_step(Gather::Copy(23), || panic!(), unused, |_| Err(3)), Err(3));
+}
+
 /// Reject incompatible layouts before preparing any expressions.
 /// Preparation may still decline a page or refuse it with its original error.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

@@ -81455,6 +81455,8 @@
         "rtdb_query_operators::literals::literals_step::packing": "rust/crates/query-operators/src/literals/literals_step.rs",
         "rtdb_query_operators::literals::literals_step::pending_step": "rust/crates/query-operators/src/literals/literals_step.rs",
         "rtdb_query_operators::literals::literals_step::plain_arrow": "rust/crates/query-operators/src/literals/literals_step.rs",
+        "rtdb_query_operators::literals::literals_step::pack_step": "rust/crates/query-operators/src/literals/literals_step.rs",
+        "rtdb_query_operators::literals::literals_step::gather_step": "rust/crates/query-operators/src/literals/literals_step.rs",
         "rtdb_query_operators::literals::literals_step::plan_gather": "rust/crates/query-operators/src/literals/literals_step.rs",
         "rtdb_query_operators::literals::literals_step::plus": "rust/crates/query-operators/src/literals/literals_step.rs",
         "rtdb_query_operators::literals::literals_step::prepared_step": "rust/crates/query-operators/src/literals/literals_step.rs",
@@ -81620,6 +81622,7 @@
         "rtdb_query_operators::runtime_schema::schema_step::child_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
         "rtdb_query_operators::runtime_schema::schema_step::declares": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
         "rtdb_query_operators::runtime_schema::schema_step::dependent_scopes": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+        "rtdb_query_operators::runtime_schema::schema_step::emit_child_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
         "rtdb_query_operators::runtime_schema::schema_step::emitted_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
         "rtdb_query_operators::runtime_schema::schema_step::equality_pair_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
         "rtdb_query_operators::runtime_schema::schema_step::keeps_declared": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
@@ -83241,6 +83244,13 @@
           "find": "(EmittedNode::Binary(_, right), 1) => Some(right),",
           "replace": "(EmittedNode::Binary(left, _), 1) => Some(left),"
         },
+        "runtime_reuses_first_input": {
+          "function": "rtdb_query_operators::runtime_schema::schema_step::emit_child_step",
+          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "find": "let (runtime, schema) = emit(&inputs[at])?;",
+          "replace": "let (runtime, schema) = emit(&inputs[0])?;",
+          "defect": "The right side of a pair is derived from the left physical child."
+        },
         "runtime_schema_reverses_inputs": {
           "function": "rtdb_query_operators::runtime_schema::schema_step::emitted_step",
           "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
@@ -83660,6 +83670,20 @@
           "file": "rust/crates/query-operators/src/batch_shape.rs",
           "find": "joined_width(parent, if ordinality { 2 } else { 1 })",
           "replace": "joined_width(parent, 1)"
+        },
+        "values_copy_uses_null_allowance": {
+          "function": "rtdb_query_operators::literals::literals_step::pack_step",
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "find": "Packing::Copy => copy(512),",
+          "replace": "Packing::Copy => copy(256),",
+          "defect": "A copied column starts with only the fixed null-array reservation."
+        },
+        "values_gather_swallows_size_error": {
+          "function": "rtdb_query_operators::literals::literals_step::gather_step",
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "find": "Gather::Overflow => Err(overflow()),",
+          "replace": "Gather::Overflow => Ok(None),",
+          "defect": "An overflow is treated as a recoverable gather decline."
         },
         "values_copy_loses_payload": {
           "function": "rtdb_query_operators::literals::literals_step::plan_gather",
