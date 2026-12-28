@@ -112090,12 +112090,16 @@
         "rtdb_value::key_id::stored::KeyId::cmp": "rust/crates/value/src/lawful_keys.rs",
         "rtdb_value::key_id::stored::KeyId::eq": "rust/crates/value/src/lawful_keys.rs",
         "rtdb_value::key_id::stored::KeyId::partial_cmp": "rust/crates/value/src/lawful_keys.rs",
+        "rtdb_value::key_range::KeyRange::bounded": "rust/crates/value/src/key_range.rs",
         "rtdb_value::key_range::KeyRange::bounds": "rust/crates/value/src/key_range.rs",
         "rtdb_value::key_range::KeyRange::checked": "rust/crates/value/src/key_range.rs",
         "rtdb_value::key_range::KeyRange::contains": "rust/crates/value/src/key_range.rs",
         "rtdb_value::key_range::KeyRange::covers": "rust/crates/value/src/key_range.rs",
+        "rtdb_value::key_range::KeyRange::end": "rust/crates/value/src/key_range.rs",
         "rtdb_value::key_range::KeyRange::intersect": "rust/crates/value/src/key_range.rs",
+        "rtdb_value::key_range::KeyRange::new": "rust/crates/value/src/key_range.rs",
         "rtdb_value::key_range::KeyRange::own_shared": "rust/crates/value/src/key_range.rs",
+        "rtdb_value::key_range::KeyRange::start": "rust/crates/value/src/key_range.rs",
         "rtdb_value::key_range::a_spanned_key_is_held": "rust/crates/value/src/key_range.rs",
         "rtdb_value::keyed::alter": "rust/crates/value/src/keyed.rs",
         "rtdb_value::keyed::bound": "rust/crates/value/src/keyed.rs",
@@ -118307,6 +118311,34 @@
           "find": "Edge::Past(key) => Bound::Excluded(key)",
           "replace": "Edge::Past(key) => Bound::Included(key)",
           "defect": "Admits the key already consumed at the lower cut."
+        },
+        "key_range_new_loses_bound": {
+          "function": "rtdb_value::key_range::KeyRange::new",
+          "file": "rust/crates/value/src/key_range.rs",
+          "find": "Self::checked(start, end)",
+          "replace": "Self::checked(start, None)",
+          "defect": "Drops the upper bound before validating a decoded range."
+        },
+        "key_range_bounded_loses_bound": {
+          "function": "rtdb_value::key_range::KeyRange::bounded",
+          "file": "rust/crates/value/src/key_range.rs",
+          "find": "Self::new(start, Some(end))",
+          "replace": "Self::new(start, None)",
+          "defect": "Accepts an empty or reversed upper endpoint as unbounded."
+        },
+        "key_range_start_loses_bound": {
+          "function": "rtdb_value::key_range::KeyRange::start",
+          "file": "rust/crates/value/src/key_range.rs",
+          "find": "\n        self.start.as_slice()\n",
+          "replace": "\n        &[]\n",
+          "defect": "Returns an empty lower endpoint for every key range."
+        },
+        "key_range_end_loses_bound": {
+          "function": "rtdb_value::key_range::KeyRange::end",
+          "file": "rust/crates/value/src/key_range.rs",
+          "find": "Some(stop) => Some(stop.as_slice())",
+          "replace": "Some(stop) => None",
+          "defect": "Erases a present upper endpoint."
         }
       }
     },

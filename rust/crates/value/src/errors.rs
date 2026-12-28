@@ -45,7 +45,8 @@ pub const INVALID_GEOMETRY: Code = Code::new("rtdb.spatial/invalid", Kind::Incor
 pub const INVALID_HANDLE: Code = Code::new("rtdb.owned/invalid-handle", Kind::Incorrect(IncorrectKind::Invalid));
 pub const INVALID_IID: Code = Code::new("rtdb.value/invalid-iid", Kind::Incorrect(IncorrectKind::Invalid));
 pub const INVALID_KEYWORD: Code = Code::new("rtdb.value/invalid-keyword", Kind::Incorrect(IncorrectKind::Invalid));
-pub const INVALID_KEY_RANGE: Code = Code::new("rtdb/invalid-key-range", Kind::Incorrect(IncorrectKind::Invalid));
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_spec)]
+pub const INVALID_KEY_RANGE: Code = Code { detail: None, name: "rtdb/invalid-key-range", kind: Kind::Incorrect(IncorrectKind::Invalid) };
 #[cfg_attr(verus_keep_ghost, vstd::prelude::verus_spec)]
 pub const INVALID_NODE_ID: Code = Code { detail: None, name: "rtdb/invalid-node-id", kind: Kind::Incorrect(IncorrectKind::Invalid) };
 #[cfg_attr(verus_keep_ghost, vstd::prelude::verus_spec)]
