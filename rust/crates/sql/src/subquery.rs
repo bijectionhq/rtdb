@@ -564,7 +564,7 @@ fn in_row(value: &ast::Expr) -> Result<Option<&ast::Expr>> {
     }
 }
 
-fn names_row(name: &ast::ObjectName) -> bool {
+pub(crate) fn names_row(name: &ast::ObjectName) -> bool {
     let names = crate::bind::identifiers(name);
     names.first().is_some_and(|name| step::constructs_row(names.len(), name.quoted, name.normalized() == "row"))
 }

@@ -1474,45 +1474,35 @@ pub(crate) fn window_calls<'a>(expr: &'a ast::Expr, output: &mut Vec<&'a ast::Ex
 }
 
 pub(crate) fn validate_in_list_item(expr: &ast::Expr) -> Result<()> {
-    if contains_subquery(expr) {
-        return Err(error("Subqueries are not allowed in this context"));
-    }
-    if let ast::ExprKind::Call { name, over, .. } = &expr.kind {
-        if over.is_some() {
-            return Err(error("Window functions are not allowed in this context"));
-        }
+    use sql_step::ListRefusal;
+    let window = matches!(&expr.kind, K::Call { over: Some(_), .. });
+    sql_step::in_list_item_step(contains_subquery(expr), window, || {
+        let K::Call { name, .. } = &expr.kind else { return false; };
         let raw = object_name_str(name);
-        if aggregate_function(&raw).is_some() || percentile_kind(&raw).is_some() {
-            return Err(error("Aggregates are not allowed in this context"));
-        }
-    }
-    for child in children(expr) {
-        validate_in_list_item(child)?;
-    }
-    Ok(())
+        aggregate_function(&raw).is_some() || percentile_kind(&raw).is_some()
+    }).map_err(|refusal| match refusal {
+        ListRefusal::Subquery => error("Subqueries are not allowed in this context"),
+        ListRefusal::Window => error("Window functions are not allowed in this context"),
+        ListRefusal::Aggregate => error("Aggregates are not allowed in this context"),
+    })?;
+    children(expr).into_iter().try_for_each(validate_in_list_item)
 }
 
 pub(crate) fn contains_subquery(expr: &ast::Expr) -> bool {
-    matches!(
-        expr.kind,
-        ast::ExprKind::Subquery(_)
-            | ast::ExprKind::Exists { .. }
-            | ast::ExprKind::InSubquery { .. }
-            | ast::ExprKind::Quantified { .. }
-            | ast::ExprKind::ArraySubquery(_)
-            | ast::ExprKind::NestOne(_)
-            | ast::ExprKind::NestMany(_)
-    ) || matches!(&expr.kind, ast::ExprKind::InList { list, .. } if sql_step::in_list_uses_subquery(list.len(), list.iter().any(row_constructor)))
-        || children(expr).into_iter().any(contains_subquery)
+    use sql_step::SubquerySite;
+    let site = match &expr.kind {
+        K::Subquery(_) | K::Exists { .. } | K::InSubquery { .. } | K::Quantified { .. }
+        | K::ArraySubquery(_) | K::NestOne(_) | K::NestMany(_) => SubquerySite::Direct,
+        K::InList { list, .. } => SubquerySite::List { len: list.len(), has_row: list.iter().any(row_constructor) },
+        _ => SubquerySite::Other,
+    };
+    sql_step::subquery_step(site, || children(expr).into_iter().any(contains_subquery))
 }
 
 fn row_constructor(expr: &ast::Expr) -> bool {
     match &expr.kind {
-        ast::ExprKind::Tuple(_) => true,
-        ast::ExprKind::Call { name, .. } => {
-            let names = identifiers(name);
-            matches!(names.as_slice(), [name] if !name.quoted && name.normalized() == "row")
-        }
+        K::Tuple(_) => true,
+        K::Call { name, .. } => crate::subquery::names_row(name),
         _ => false,
     }
 }

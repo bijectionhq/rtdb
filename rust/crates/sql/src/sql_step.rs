@@ -1050,6 +1050,79 @@ pub(crate) fn in_list_uses_subquery(len: usize, any_row_constructor: bool) -> bo
     len > IN_LIST_INLINE_LIMIT || any_row_constructor
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum SubquerySite {
+    Direct,
+    List { len: usize, has_row: bool },
+    Other,
+}
+
+/// Inline lists still need a walk of their children.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires call_requires(descend, ()),
+    ensures match site {
+        SubquerySite::Direct => out,
+        SubquerySite::List { len, has_row } => if len > IN_LIST_INLINE_LIMIT || has_row {
+            out
+        } else {
+            call_ensures(descend, (), out)
+        },
+        SubquerySite::Other => call_ensures(descend, (), out),
+    },
+))]
+pub(crate) fn subquery_step<F: FnOnce() -> bool>(site: SubquerySite, descend: F) -> bool {
+    match site {
+        SubquerySite::Direct => true,
+        SubquerySite::List { len, has_row } => in_list_uses_subquery(len, has_row) || descend(),
+        SubquerySite::Other => descend(),
+    }
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum ListRefusal { Subquery, Window, Aggregate }
+
+/// Descendant subqueries take precedence over a disallowed call at the root.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires !subquery && !window ==> call_requires(aggregate, ()),
+    ensures match out {
+        Err(ListRefusal::Subquery) => subquery,
+        Err(ListRefusal::Window) => !subquery && window,
+        Err(ListRefusal::Aggregate) => !subquery && !window && call_ensures(aggregate, (), true),
+        Ok(()) => !subquery && !window && call_ensures(aggregate, (), false),
+    },
+))]
+pub(crate) fn in_list_item_step<F: FnOnce() -> bool>(
+    subquery: bool, window: bool, aggregate: F,
+) -> Result<(), ListRefusal> {
+    if subquery { return Err(ListRefusal::Subquery); }
+    if window { return Err(ListRefusal::Window); }
+    if aggregate() { return Err(ListRefusal::Aggregate); }
+    Ok(())
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn subquery_walk_checks_inline_children_and_stops_at_relational_forms() {
+    use SubquerySite::*;
+    assert!(subquery_step(Direct, || panic!()));
+    assert!(subquery_step(List { len: 9, has_row: false }, || panic!()));
+    assert!(subquery_step(List { len: 1, has_row: true }, || panic!()));
+    for nested in [false, true] {
+        assert_eq!(subquery_step(List { len: 8, has_row: false }, || nested), nested);
+        assert_eq!(subquery_step(Other, || nested), nested);
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn in_list_rejects_subqueries_before_windows_before_aggregates() {
+    use ListRefusal::*;
+    assert!(matches!(in_list_item_step(true, true, || panic!()), Err(Subquery)));
+    assert!(matches!(in_list_item_step(false, true, || panic!()), Err(Window)));
+    assert!(matches!(in_list_item_step(false, false, || true), Err(Aggregate)));
+    assert!(in_list_item_step(false, false, || false).is_ok());
+}
+
 /// Only a single nonempty statement carries a range into the extended-protocol parser.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == match first {

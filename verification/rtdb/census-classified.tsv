@@ -31868,7 +31868,7 @@ rust/crates/sql/src/expression.rs	compared	shell	thin SQL planner/AST shell dele
 rust/crates/sql/src/expression.rs	comparison	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	comparison_operands	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	concat_value	shell	Converts each part to SQL text and coalesces nulls before concat_step selects a singleton or calls the catalog
-rust/crates/sql/src/expression.rs	contains_subquery	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
+rust/crates/sql/src/expression.rs	contains_subquery	shell	Projects syntax for subquery_step and supplies the recursive child walk
 rust/crates/sql/src/expression.rs	date_legs	shell	Projects date membership from the logical type for extraction
 rust/crates/sql/src/expression.rs	exact_sum_input	shell	Visits non-null scalars with include_scalar and promote_scalar and constructs the decimal cast selected by cast_shape when admission succeeds.
 rust/crates/sql/src/expression.rs	expr	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
@@ -31913,7 +31913,7 @@ rust/crates/sql/src/expression.rs	reject_ambiguous_columns	shell	thin SQL planne
 rust/crates/sql/src/expression.rs	reject_array_concat	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	relational_expr	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	relational_sort_expr	shell	Uses the column selected by order_field_step or binds the relational expression and applies sort_flags.
-rust/crates/sql/src/expression.rs	row_constructor	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
+rust/crates/sql/src/expression.rs	row_constructor	shell	Recognizes tuples and delegates ROW name matching to the same names_row check used during lowering
 rust/crates/sql/src/expression.rs	scalar_arguments	shell	Binds the slots chosen by scalar_inputs and bind_argument in source order. The scalar-trace law checks that argument_rule and argument_demand feed the actual expression before argument_suffix updates reachability.
 rust/crates/sql/src/expression.rs	scalar_literal	shell	Calls UUID cast, URI, keyword and duration decoders for typed literals
 rust/crates/sql/src/expression.rs	scalar_name	shell	Normalizes identifiers, passes the catalog lookup to call_name, renders the unknown-function error and invokes temporal and arity validation.
@@ -31938,7 +31938,7 @@ rust/crates/sql/src/expression.rs	typed_literal	shell	Admits temporal values at 
 rust/crates/sql/src/expression.rs	unary_value	shell	Checks minimum_magnitude before binding the operand with null-only demand
 rust/crates/sql/src/expression.rs	validate_arity	shell	Dispatches arity_step to accepts_arity and the SQL diagnostic for that form
 rust/crates/sql/src/expression.rs	validate_date_trunc	shell	Checks argument count, trunc_field and zone_fits in grammar order
-rust/crates/sql/src/expression.rs	validate_in_list_item	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
+rust/crates/sql/src/expression.rs	validate_in_list_item	shell	Renders the first refusal from in_list_item_step and visits admitted children in order
 rust/crates/sql/src/expression.rs	validate_temporal_function	shell	Follows temporal_syntax_step to check clock precision or validate DATE_TRUNC arguments in grammar order
 rust/crates/sql/src/expression.rs	variable_children	shell	Enumerates CASE pairs, call expressions and collection items in written order
 rust/crates/sql/src/expression.rs	window_calls	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
