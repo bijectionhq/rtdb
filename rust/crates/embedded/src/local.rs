@@ -433,7 +433,7 @@ impl Local {
     fn next_after_sweep(&mut self, now: Timestamp) -> Result<Option<Timestamp>, Anomaly> {
         let next = self.next_expiry()?;
         match self.stuck_expiry.clone() {
-            Some(stuck) if next.is_none_or(|at| !fold_step::due(at.0, now.0)) => self.start_over(&stuck),
+            Some(stuck) if fold_step::starts_over(next.map(|at| at.0), now.0) => self.start_over(&stuck),
             _ => Ok(next),
         }
     }

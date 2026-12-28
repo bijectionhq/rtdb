@@ -48,7 +48,8 @@
     "proof::fold_step::clock_move": "rust/crates/embedded/src/fold_step.rs",
     "proof::fold_step::write_times": "rust/crates/embedded/src/fold_step.rs",
     "proof::fold_step::sweeps_fewer": "rust/crates/embedded/src/fold_step.rs",
-    "proof::fold_step::fewer_rows": "rust/crates/embedded/src/fold_step.rs"
+    "proof::fold_step::fewer_rows": "rust/crates/embedded/src/fold_step.rs",
+    "proof::fold_step::starts_over": "rust/crates/embedded/src/fold_step.rs"
   },
   "controls": {
     "embedded_retained": {
@@ -625,6 +626,40 @@
         {
           "file": "rust/crates/embedded/src/fold_step.rs",
           "function": "fewer_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_starts_over_never": {
+      "defect": "A sweep that passed an entry never tries it again once nothing is left behind it.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "find": "Some(at) => at > now, None => true",
+          "replace": "Some(at) => at > now, None => false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "function": "starts_over",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_starts_over_before_a_due_entry": {
+      "defect": "A sweep starts over while an entry behind the passed one is due.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "find": "Some(at) => at > now, None => true",
+          "replace": "Some(at) => at >= now, None => true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "function": "starts_over",
           "category": "postcondition not satisfied"
         }
       ]

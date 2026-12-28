@@ -10943,7 +10943,7 @@ rust/crates/embedded/src/local.rs	corrupt	shell	Constructs the journal invalid-d
 rust/crates/embedded/src/local.rs	create	shell	Captures the initial engine image and opens its decision log at birth.
 rust/crates/embedded/src/local.rs	current_cut	shell	Reads the engine cut under the journal guard.
 rust/crates/embedded/src/local.rs	decode	shell	Decodes a bounded journal slice with trailing bytes refused by the codec.
-rust/crates/embedded/src/local.rs	due_after	shell	reads the due entries behind the passed one, or forgets it and names the next entry
+rust/crates/embedded/src/local.rs	due_after	shell	reads the due entries behind the passed one, or starts over where there is none
 rust/crates/embedded/src/local.rs	due_first	shell	cuts a page of entries where fold_step::due says and names the entry after it
 rust/crates/embedded/src/local.rs	encode	shell	Serializes through bincode with the process image ceiling.
 rust/crates/embedded/src/local.rs	erase_target	shell	Finds the latest erase and delegates progress to advances before and after the floor plan.
@@ -10956,6 +10956,7 @@ rust/crates/embedded/src/local.rs	guard_cut	shell	Pairs the local cut with its a
 rust/crates/embedded/src/local.rs	install_after_barrier	shell	Applies publication to install the fold, return a refusal or stop with the original evidence.
 rust/crates/embedded/src/local.rs	kind	shell	Projects the entry tag into the corresponding journal kind.
 rust/crates/embedded/src/local.rs	new	shell	Assembles the engine, exclusive log and answer reference.
+rust/crates/embedded/src/local.rs	next_after_sweep	shell	reads the next expiry and starts over where fold_step::starts_over finds nothing due behind the passed entry
 rust/crates/embedded/src/local.rs	next_expiry	shell	reads the first entry behind the passed one
 rust/crates/embedded/src/local.rs	nominated_entries	shell	builds one sweep entry from each deadline and refuses a table name that the schema does not admit
 rust/crates/embedded/src/local.rs	pin_feed	shell	Routes history pin rejections and planned sections to the journal and reads the guarded pin stamp.
@@ -10970,6 +10971,7 @@ rust/crates/embedded/src/local.rs	release_feed_pin	shell	Encodes the named relea
 rust/crates/embedded/src/local.rs	section	shell	Encodes a history section and dispatches a timed register or a collection entry.
 rust/crates/embedded/src/local.rs	settle	shell	Delegates a claim to the decision log.
 rust/crates/embedded/src/local.rs	snapshot	shell	Clones the current engine under the journal guard.
+rust/crates/embedded/src/local.rs	start_over	shell	forgets the passed entry and names the first of the others
 rust/crates/embedded/src/local.rs	stopped	shell	Reads the stopped marker.
 rust/crates/embedded/src/local.rs	submit	shell	Projects mutation kinds into removal_only and publishes prepared records before acquiring the delivery guard.
 rust/crates/embedded/src/local.rs	submit_sweep	shell	submits one batch and maps its evidence to a cut, a refusal or no answer

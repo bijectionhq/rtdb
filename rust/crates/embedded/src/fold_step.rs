@@ -337,3 +337,9 @@ pub(crate) fn sweeps_fewer(request: bool, memory: bool, record: bool) -> bool {
 pub(crate) fn fewer_rows(rows: usize) -> Option<usize> {
     if rows > 1 { Some(rows / 2) } else { None }
 }
+
+/// Whether the sweeps that went on behind a passed entry start over: none behind it is due by `now`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (next is None || next->0 > now)))]
+pub(crate) fn starts_over(next: Option<i64>, now: i64) -> bool {
+    match next { Some(at) => at > now, None => true }
+}
