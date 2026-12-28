@@ -914,7 +914,7 @@ async fn evaluate_pages<S: SectionSource>(
     max_page_bytes: Option<u64>,
 ) -> Result<ReadResult> {
     use page_policy::BatchMode;
-    let joins = queries.iter().any(|query| matches!(query.shape, Shape::SpatialJoin { .. } | Shape::NearestJoin { .. }));
+    let joins = queries.iter().any(|query| matches!(query.shape, Shape::SpatialJoin { .. } | Shape::CorrelatedSpatialJoin { .. } | Shape::NearestJoin { .. }));
     let fusion = queries.iter().any(|query| matches!(query.shape, Shape::Fuse { .. }));
     match page_policy::batch_mode(joins, fusion) {
         BatchMode::Sequence => evaluate_sequence(
@@ -944,7 +944,7 @@ async fn evaluate_item<S: SectionSource>(
     // projection, cursor validation and charging the final page.
     let mut parts = Vec::new();
     let result = match &query.shape {
-        Shape::SpatialJoin { .. } => join_answer(
+        Shape::SpatialJoin { .. } | Shape::CorrelatedSpatialJoin { .. } => join_answer(
             captured, admission, definitions, query, cut, scope, erasures, incarnation, clock, &mut parts, max_page_bytes,
         ).await,
         Shape::NearestJoin { .. } => nearest_answer(
@@ -1122,11 +1122,12 @@ fn spatial_binding<S: SectionSource>(
     captured: &S, query: &Query, (left_def, right_def): (&TableDef, &TableDef), cut: Cut, scope: &ScopeFilter,
     erasures: [u8; 32], incarnation: u64,
 ) -> Result<Sha256> {
-    let Shape::SpatialJoin { index, area, right, relation, distance_m, project, limit, after } = &query.shape else { return Err(rtdb_typed_model::query::other_shape()) };
     query.check_join(left_def, right_def).map_err(invalid_predicate)?;
-    if let Some(after) = after {
-        rtdb_typed_model::query::ranked::check_ranked_cut(after.cut, cut.basis)?;
+    if let Shape::CorrelatedSpatialJoin { .. } = &query.shape {
+        return correlated_binding(captured, query, (left_def, right_def), cut, scope, erasures, incarnation);
     }
+    let Shape::SpatialJoin { index, area, right, relation, distance_m, project, limit, after } = &query.shape else { return Err(rtdb_typed_model::query::other_shape()) };
+    if let Some(after) = after { after.check_cut(cut.basis)?; }
     let selection = |def: &TableDef, name: &str| {
         section_key(def, name, captured.generation(&def.table.table_ref()))
             .map(|key| (key.generation, key.identity)).ok_or_else(|| invalid_predicate("No spatial projection"))
@@ -1139,14 +1140,6 @@ fn spatial_binding<S: SectionSource>(
         (&query.predicate, &query.staged, index, area, project), (right, relation, distance_m, limit),
     ));
     Ok(binding.finish_digest())
-}
-
-/// The geometry column that the spatial projection `index` of `def` holds.
-fn spatial_column<'def>(def: &'def TableDef, index: &str) -> Result<&'def String> {
-    match def.index(index).map(|index| &index.kind) {
-        Some(IndexKind::Spatial { column, .. }) => Ok(column),
-        _ => Err(invalid_predicate("No spatial projection")),
-    }
 }
 
 /// The canonical bytes of each fact of a left page, by which a cursor names the fact it points at.
@@ -1175,7 +1168,7 @@ struct SpatialCursors {
 
 impl SpatialCursors {
     /// A skip or pending probe always points *at* a fact. At a page boundary
-    /// the left ranked position alone identifies the next seek, even across empty pages.
+    /// the left position alone identifies the next seek, even across empty pages.
     fn generation(&self, cursor: &JoinCursor) -> Result<[u8; 32]> {
         let mut digest = rtdb_typed_model::Sha256Writer::new(self.binding.clone());
         digest.value(&(&cursor.left, cursor.skip, &cursor.right));
@@ -1272,19 +1265,21 @@ fn charge_spatial_pairs(
         .ok_or_else(|| invalid_predicate("A spatial join exceeded its pair budget"))
 }
 
-/// One spatial join page: its left spatial page, then the right read of each left fact's geometry, at one cut. Each
-/// side is an ordinary spatial read with its own cover, deduplication, labels, staged overlay and footprint.
+/// One spatial join page at one cut. Each selected left fact supplies
+/// a region for an ordinary right read with the remaining pair budget.
 #[allow(clippy::too_many_arguments)]
 async fn join_answer<S: SectionSource>(
     captured: &mut S, admission: &mut S::Budget, definitions: &BTreeMap<TableName, Defined>, query: &Query,
     cut: Cut, scope: &ScopeFilter, erasures: [u8; 32], incarnation: u64, clock: Option<WorkClock<'_>>, parts: &mut Vec<QueryWork>,
     max_page_bytes: Option<u64>,
 ) -> Result<TypedAnswer> {
-    let Shape::SpatialJoin { index, right, project, limit, after, .. } = &query.shape else { return Err(rtdb_typed_model::query::other_shape()) };
+    let (Shape::SpatialJoin { right, limit, after, .. } | Shape::CorrelatedSpatialJoin { right, limit, after, .. }) =
+        &query.shape else { return Err(rtdb_typed_model::query::other_shape()) };
     let left_def = &definitions.get(&query.predicate.table).ok_or_else(|| unknown_table(&query.predicate.table))?.def;
     let right_def = &definitions.get(&right.predicate.table).ok_or_else(|| unknown_table(&right.predicate.table))?.def;
     let binding = spatial_binding(captured, query, (left_def, right_def), cut, scope, erasures, incarnation)?;
-    let column = spatial_column(left_def, index)?;
+    let column = query.join_origin(left_def).ok_or_else(rtdb_typed_model::query::other_shape)?;
+    let project = query.join_projection().ok_or_else(rtdb_typed_model::query::other_shape)?;
     let evaluation = page_evaluation(right_def, cut, captured.expiry_at());
     let mut bytes = AnswerCharge::new(max_page_bytes);
     check_join_bytes(&bytes, max_page_bytes)?;
@@ -1293,7 +1288,7 @@ async fn join_answer<S: SectionSource>(
         None, max_page_bytes, parts,
     ).await?.ok_or_else(|| invalid_predicate("A spatial join's left side has no answer"))?;
     let (mut page, position) = join_left_page(&mut answer, &query.predicate)?;
-    // The full ranking is input to the join. Only the final join cursor carries a continuation.
+    // The full left page is input to the join. Only the final join cursor carries a continuation.
     let cursors = SpatialCursors { binding, identities: left_identities(&page, admission)?, cut };
     let skip = cursors.first_fact(after.as_ref())?;
     bytes.ranked(&page.footprint, None, page.meta.as_ref());
@@ -1335,13 +1330,15 @@ async fn join_answer<S: SectionSource>(
 }
 
 /// Bind the left selection, any ranked indexes and the reader to the timed cut.
-/// Validate the join and the cursor it resumes from.
-fn nearest_binding<S: SectionSource>(
+/// A spatial skip is checked later against the identity of the pending fact.
+fn correlated_binding<S: SectionSource>(
     captured: &S, query: &Query, (left_def, right_def): (&TableDef, &TableDef), cut: Cut, scope: &ScopeFilter,
     erasures: [u8; 32], incarnation: u64,
 ) -> Result<Sha256> {
-    let Shape::NearestJoin { left, origin, right, radius_m, per, after } = &query.shape else { return Err(rtdb_typed_model::query::other_shape()) };
-    query.check_nearest(left_def, right_def).map_err(invalid_predicate)?;
+    let (Shape::NearestJoin { left, origin, right, after, .. }
+        | Shape::CorrelatedSpatialJoin { left, origin, right, after, .. }) = &query.shape
+        else { return Err(rtdb_typed_model::query::other_shape()) };
+    if let Some(cursor) = after { cursor.check_cut(cut.basis)?; }
     let selection = |def: &TableDef, name: &str| {
         section_key(def, name, captured.generation(&def.table.table_ref()))
             .map(|key| (key.generation, key.identity)).ok_or_else(|| invalid_predicate("No ranked projection"))
@@ -1349,16 +1346,19 @@ fn nearest_binding<S: SectionSource>(
     let left_generation = captured.generation(&left_def.table.table_ref());
     let left_index = query.join_left_index().map(|name| selection(left_def, name)).transpose()?;
     let indexes = (left_generation, left_index, selection(right_def, &right.index)?);
-    let evaluation = page_evaluation(left_def, cut, captured.expiry_at());
-    let mut binding = rtdb_typed_model::Sha256Writer::with_prefix(b"rtdb.typed-nearest-join.cursor.v3\0");
+    let evaluation = |def| page_evaluation(def, cut, captured.expiry_at()).system_time.0;
+    let mut binding = rtdb_typed_model::Sha256Writer::with_prefix(b"rtdb.typed-correlated-join.cursor.v1\0");
     binding.update(&before_request(&[], incarnation.to_be_bytes(), scope.read_fingerprint(), erasures));
     binding.value(&(
-        (cut.basis, cut.system_time.0, evaluation.system_time.0, indexes),
-        (&query.predicate, &query.staged, left, origin), (right, radius_m, per),
+        (cut.basis, cut.system_time.0, evaluation(left_def), evaluation(right_def), indexes),
+        (&query.predicate, &query.staged, left, origin, right),
     ));
-    let binding = binding.finish_digest();
-    if let Some(cursor) = after { cursor.check(cut.basis, nearest_generation(&binding, &cursor.left))?; }
-    Ok(binding)
+    match &query.shape {
+        Shape::NearestJoin { radius_m, per, .. } => binding.value(&(0u8, radius_m, per)),
+        Shape::CorrelatedSpatialJoin { relation, distance_m, limit, .. } => binding.value(&(1u8, relation, distance_m, limit)),
+        _ => return Err(rtdb_typed_model::query::other_shape()),
+    }
+    Ok(binding.finish_digest())
 }
 
 /// The generation of a nearest join's cursor whose left page resumes at `left`.
@@ -1449,10 +1449,12 @@ async fn nearest_answer<S: SectionSource>(
     cut: Cut, scope: &ScopeFilter, erasures: [u8; 32], incarnation: u64, clock: Option<WorkClock<'_>>, parts: &mut Vec<QueryWork>,
     max_page_bytes: Option<u64>,
 ) -> Result<TypedAnswer> {
-    let Shape::NearestJoin { right, per, .. } = &query.shape else { return Err(rtdb_typed_model::query::other_shape()) };
+    let Shape::NearestJoin { right, per, after, .. } = &query.shape else { return Err(rtdb_typed_model::query::other_shape()) };
     let left_def = &definitions.get(&query.predicate.table).ok_or_else(|| unknown_table(&query.predicate.table))?.def;
     let right_def = &definitions.get(&right.predicate.table).ok_or_else(|| unknown_table(&right.predicate.table))?.def;
-    let binding = nearest_binding(captured, query, (left_def, right_def), cut, scope, erasures, incarnation)?;
+    query.check_nearest(left_def, right_def).map_err(invalid_predicate)?;
+    let binding = correlated_binding(captured, query, (left_def, right_def), cut, scope, erasures, incarnation)?;
+    if let Some(cursor) = after { cursor.check(cut.basis, nearest_generation(&binding, &cursor.left))?; }
     let project = query.join_projection().ok_or_else(rtdb_typed_model::query::other_shape)?;
     let mut bytes = AnswerCharge::new(max_page_bytes);
     check_join_bytes(&bytes, max_page_bytes)?;
@@ -2276,7 +2278,7 @@ impl<'a> PageOperator<'a> {
             Shape::UnitRows { .. } | Shape::Count | Shape::CompleteCount | Shape::CountContributors(_)
                 | Shape::Aggregate { .. } | Shape::CompleteGroups { .. } =>
                 unit.map_or(Self::Scalar, Self::Units),
-            Shape::StrictScan { .. } | Shape::Fuse { .. } | Shape::SpatialJoin { .. } | Shape::NearestJoin { .. } =>
+            Shape::StrictScan { .. } | Shape::Fuse { .. } | Shape::SpatialJoin { .. } | Shape::CorrelatedSpatialJoin { .. } | Shape::NearestJoin { .. } =>
                 return Err(rtdb_typed_model::query::other_shape()),
         })
     }
@@ -4820,7 +4822,7 @@ fn row_answer_bounded<'r, R: Clone + 'r>(
         Shape::Text { .. } | Shape::Vector { .. } | Shape::Spatial { .. } | Shape::Total { .. } | Shape::Fuse { .. }
         | Shape::Describe | Shape::UnitRows { .. } | Shape::CountContributors(_)
         | Shape::InstantSeries { .. } | Shape::StrictScan { .. }
-        | Shape::SpatialJoin { .. } | Shape::NearestJoin { .. } =>
+        | Shape::SpatialJoin { .. } | Shape::CorrelatedSpatialJoin { .. } | Shape::NearestJoin { .. } =>
             return Err(rtdb_typed_model::query::other_shape()),
     };
     tests.finish()?;

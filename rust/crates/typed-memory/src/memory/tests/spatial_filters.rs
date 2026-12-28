@@ -691,3 +691,162 @@ fn unbounded_ordered_nearest_expands_from_a_point_or_the_nearest_part_of_a_line(
         assert!(complete(db.read(&[request], None, &ScopeFilter::Database, 1 << 24, Timestamp(20), None)).is_err());
     }
 }
+
+fn ordered_regions(rows: u32, limit: u32) -> Query {
+    let mut request = ordered_nearest(rows);
+    let Shape::NearestJoin { mut left, origin, right, .. } = request.shape else { unreachable!() };
+    let Shape::Rows { order, .. } = left.as_mut() else { unreachable!() };
+    order[0].descending = true;
+    request.shape = Shape::CorrelatedSpatialJoin {
+        left, origin, right, relation: rtdb_typed_model::query::SpatialRelation::Intersects,
+        distance_m: None, limit, after: None,
+    };
+    request
+}
+
+#[test]
+fn ordered_regions_keep_dense_and_keyset_positions_at_the_expiry_floor() {
+    use rtdb_typed_model::{query::JoinLeft, read::AnswerCharge};
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    let mut orders = definition_with_locations(false);
+    orders.expires = true;
+    let mut drivers = definition_with_locations(true);
+    drivers.table = TableName::new("app", "drivers").unwrap();
+    drivers.expires = true;
+    apply(&mut db, 1, vec![Mutation::Define(orders), Mutation::Define(drivers.clone())]);
+    let driver = |id| {
+        let Mutation::Put { row, .. } = put_scoped_vector(location(id, 0.0, "free", 1, b"a")) else { unreachable!() };
+        Mutation::Put { table: drivers.table.clone(), row }
+    };
+    let mut expired = put_scoped_vector(location(5, 0.0, "open", 50, b"a"));
+    let Mutation::Put { row, .. } = &mut expired else { unreachable!() };
+    row.expires = Some(Instant::At(6));
+    apply(&mut db, 2, vec![
+        put_scoped_vector(location(1, 0.0, "open", 10, b"a")),
+        put_scoped_vector(location(2, 0.0, "open", 20, b"a")),
+        put_scoped_vector(location(3, 0.0, "open", 30, &[1; 8192])),
+        put_scoped_vector(location(6, 0.0, "closed", 60, b"a")),
+        expired, driver(7), driver(8), driver(9),
+    ]);
+    let at = db.cut().basis.position();
+    let run = |db: &MemoryDatabase, request: &Query, cap| complete(db.read_bounded(
+        std::slice::from_ref(request), Some(at), &ScopeFilter::Database, 1 << 24, cap, Timestamp(20), Some(&std::time::Instant::now),
+    ));
+    let mut request = ordered_regions(2, 4);
+    request.staged = Staged::new(vec![location(4, 0.0, "open", 40, b"a")], vec![]).unwrap();
+    let Shape::CorrelatedSpatialJoin { right, .. } = &mut request.shape else { unreachable!() };
+    right.staged = Staged::new(vec![location(10, 0.0, "free", 1, b"a")], vec![(b"one".to_vec(), vec![9])]).unwrap();
+    let before = run(&db, &request, None).unwrap();
+    let Answer::Joined { left, resume: Some(old), .. } = &before.result.answers[0].answer else { panic!("before expiry") };
+    assert_eq!(left.rows[0].0.0.key.suffix, [5]);
+    apply(&mut db, 8, vec![driver(11)]);
+    let mut stale = request.clone();
+    let Shape::CorrelatedSpatialJoin { after, .. } = &mut stale.shape else { unreachable!() };
+    *after = Some(old.clone());
+    assert!(run(&db, &stale, None).is_err());
+
+    let mut pairs = Vec::new();
+    for number in 0..4 {
+        let read = run(&db, &request, None).unwrap();
+        let answer = &read.result.answers[0].answer;
+        let Answer::Joined { left, right, resume, .. } = answer else { panic!("joined page") };
+        assert!(left.resume.is_none());
+        assert_eq!(right.len(), left.rows.len());
+        assert_eq!(read.result.work[0].join.unwrap().right_probes as usize, right.len());
+        for (((row, _), score), side) in left.rows.iter().zip(right) {
+            assert_eq!(row.columns, BTreeMap::from([("body".into(), Value::Utf8("open".into()))]));
+            assert_eq!(*score, F64(0.0));
+            for ((other, _), score) in &side.rows {
+                assert_eq!(other.columns, BTreeMap::from([("amount".into(), Value::Int64(1))]));
+                assert_eq!(*score, F64(0.0));
+                pairs.push((row.key.suffix[0], other.key.suffix[0]));
+            }
+        }
+        let mut charge = AnswerCharge::new(Some(u64::MAX));
+        charge.materialized(answer, None);
+        let exact = u64::MAX - charge.remaining().unwrap();
+        assert_eq!(run(&db, &request, Some(exact)).unwrap().result.answers[0].answer, *answer);
+        if number == 1 {
+            let Err(short) = run(&db, &request, Some(exact - 1)) else { panic!("keyset must fit") };
+            assert!(short.reason.code.is(&rtdb_typed_model::errors::READ_PAGE_BYTES));
+        }
+        if number == 3 {
+            assert!(resume.is_none());
+            break;
+        }
+        let cursor = resume.as_ref().unwrap();
+        assert_eq!(cursor.right.as_ref(), right.last().unwrap().resume.as_ref());
+        assert_eq!(cursor.skip, if number == 1 { 0 } else { 1 });
+        assert_eq!(cursor.right.is_some(), number != 1);
+        assert_eq!(matches!(cursor.left, Some(JoinLeft::Rows(_))), number != 0);
+        let Shape::CorrelatedSpatialJoin { after, .. } = &mut request.shape else { unreachable!() };
+        *after = Some(cursor.clone());
+        let mut altered = request.clone();
+        let Shape::CorrelatedSpatialJoin { after: Some(forged), .. } = &mut altered.shape else { unreachable!() };
+        if let Some(JoinLeft::Rows(key)) = &mut forged.left {
+            key.0[0] = Value::Int64(31);
+        } else {
+            forged.skip = 0;
+        }
+        assert!(run(&db, &altered, None).is_err());
+    }
+    assert_eq!(pairs, [4, 3, 2, 1].into_iter().flat_map(|id| [7, 8, 10].map(|other| (id, other))).collect::<Vec<_>>());
+}
+
+#[test]
+fn correlated_regions_follow_text_exact_vector_and_spatial_rankings_across_pages() {
+    use rtdb_typed_model::{model::F32, query::{JoinLeft, JoinRight, Nearness, SpatialRelation}};
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    let mut def = definition_with_locations(true);
+    def.columns.push(ColumnDef { name: "vec".into(), ty: ColumnType::Vector { dims: 2 }, nullable: false, backfill: None });
+    def.indexes.extend([
+        IndexDef { name: "words".into(), kind: IndexKind::Text {
+            column: "body".into(), analyzer: Default::default(), filter_fields: vec![],
+        } },
+        IndexDef { name: "vectors".into(), kind: IndexKind::Vector {
+            column: "vec".into(), filter_fields: vec![], model: None, recall: None, router: Default::default(),
+        } },
+    ]);
+    apply(&mut db, 1, vec![Mutation::Define(def)]);
+    let item = |id, vector: [f32; 2]| {
+        let mut row = location(id, f64::from(id), "fox", 1, b"a");
+        row.columns.insert("vec".into(), Value::Vector(vector.map(F32).to_vec()));
+        put_scoped_vector(row)
+    };
+    apply(&mut db, 2, vec![item(1, [0.0, 1.0]), item(2, [1.0, 0.0])]);
+    let project = Projection::Columns(["body".into()].into());
+    for (left, expected) in [
+        (Shape::Text { index: "words".into(), query: "fox".into(), project: project.clone(), limit: 1, after: None }, [1, 2]),
+        (Shape::Vector {
+            index: "vectors".into(), vector: vec![F32(1.0), F32(0.0)], near: Some(Nearness::Exact),
+            within: None, project: project.clone(), limit: 1, after: None,
+        }, [2, 1]),
+        (Shape::Spatial {
+            index: "geo".into(), area: SpatialArea::Knn { lon: F64(2.0), lat: F64(0.0) }, project, limit: 1, after: None,
+        }, [2, 1]),
+    ] {
+        let mut request = Query {
+            shape: Shape::CorrelatedSpatialJoin {
+                left: Box::new(left), origin: "location".into(), relation: SpatialRelation::Intersects, distance_m: None,
+                right: JoinRight { predicate: text().predicate, index: "geo".into(), project: Projection::All, staged: Staged::default() },
+                limit: 2, after: None,
+            },
+            ..text()
+        };
+        for (page, id) in expected.into_iter().enumerate() {
+            let result = read(&db, request.clone(), &ScopeFilter::Database);
+            let Answer::Joined { left, right, resume, .. } = &result.result.answers[0].answer else { panic!("ranked join") };
+            assert_eq!(left.rows.len(), 1);
+            assert_eq!(left.rows[0].0.0.key.suffix, [id]);
+            assert!(!left.rows[0].0.0.columns.contains_key("location"));
+            assert_eq!(right[0].rows.len(), 1);
+            assert_eq!(right[0].rows[0].0.0.key.suffix, [id]);
+            assert_eq!(resume.is_some(), page == 0);
+            assert!(resume.as_ref().is_none_or(|c| matches!(c.left, Some(JoinLeft::Ranked(_))) && c.skip == 0 && c.right.is_none()));
+            let Shape::CorrelatedSpatialJoin { after, .. } = &mut request.shape else { unreachable!() };
+            *after = resume.clone();
+        }
+    }
+}

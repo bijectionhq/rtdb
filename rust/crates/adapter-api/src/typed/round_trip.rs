@@ -1479,3 +1479,70 @@ fn nearest_rows_preserve_order_projection_and_the_outer_keyset_through_protobuf(
     *after = Some(Keyset(vec![Value::Id(vec![1])]));
     assert!(query_to_wire(&bad, None).is_err());
 }
+
+#[test]
+fn correlated_spatial_pages_preserve_the_left_selector_and_both_positions() {
+    use rtdb_typed_model::query::JoinCursor;
+
+    let project = Projection::Columns(["name".into()].into());
+    let mut pending = ranked();
+    pending.position.score = F64(0.0);
+    let request = |left: Shape, relation, distance_m| {
+        let position = if matches!(left, Shape::Rows { .. }) {
+            JoinLeft::Rows(Keyset(vec![
+                Value::Timestamp(9), Value::Id(vec![5]), Value::Binary(b"place".to_vec()), Value::Timestamp(-10),
+            ]))
+        } else {
+            JoinLeft::Ranked(ranked())
+        };
+        let cursor = JoinCursor {
+            cut: pending.cut, generation: [8; 32], left: Some(position), skip: 1, right: Some(pending.clone()),
+        };
+        Query {
+            predicate: selection_predicate(), staged: Staged::new(vec![row()], vec![]).unwrap(), section_after: None,
+            shape: Shape::CorrelatedSpatialJoin {
+                left: Box::new(left), origin: "fence".into(), relation, distance_m, limit: 4096, after: Some(cursor),
+                right: JoinRight {
+                    predicate: selection_predicate(), index: "geo".into(), project: Projection::All,
+                    staged: Staged::new(vec![], vec![(b"place".to_vec(), vec![7])]).unwrap(),
+                },
+            },
+        }
+    };
+    let rows = Shape::Rows { order: order(), project: project.clone(), limit: 2, after: None };
+    for left in [
+        rows.clone(),
+        Shape::Text { index: "body".into(), query: "fox".into(), project: project.clone(), limit: 3, after: None },
+        Shape::Vector {
+            index: "vec".into(), vector: vec![F32(0.25), F32(-1.0)], project: project.clone(), near: Some(Nearness::Exact),
+            within: Some(F64(0.5)), limit: 4, after: None,
+        },
+        Shape::Spatial {
+            index: "another".into(), area: SpatialArea::Knn { lon: F64(0.0), lat: F64(1.0) }, project, limit: 5, after: None,
+        },
+    ] {
+        for (relation, distance) in [(SpatialRelation::CoveredBy, None), (SpatialRelation::Intersects, Some(F64(0.0)))] {
+            let asked = request(left.clone(), relation, distance);
+            let wire = protobuf(query_to_wire(&asked, None).unwrap());
+            assert_eq!(query(&wire).unwrap().query, asked);
+        }
+    }
+    let asked = request(rows.clone(), SpatialRelation::Within, None);
+    let mut wire = protobuf(query_to_wire(&asked, None).unwrap());
+    let Some(proto::query::Shape::NearestJoin(join)) = &mut wire.shape else { unreachable!() };
+    join.radius_m = Some(0.0);
+    assert!(decode_nearest_join_shape(join).is_err());
+    join.radius_m = None;
+    for suffix in ["", "99:fence", "00:fence", "0:"] {
+        join.origin = format!("{JOIN_REGION}{suffix}");
+        assert!(decode_nearest_join_shape(join).is_err());
+    }
+    let Shape::CorrelatedSpatialJoin { right, .. } = asked.shape else { unreachable!() };
+    let collision = Query {
+        shape: Shape::NearestJoin {
+            left: Box::new(rows), origin: format!("{JOIN_REGION}0:fence"), right, radius_m: None, per: 1, after: None,
+        },
+        ..asked
+    };
+    assert!(query_to_wire(&collision, None).is_err());
+}

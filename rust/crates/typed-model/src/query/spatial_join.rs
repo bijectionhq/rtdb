@@ -1,11 +1,8 @@
-//! Native spatial joins at one cut. A join pairs the facts of a left
-//! spatial index page with the facts of a right spatial index whose stored
-//! geometry satisfies the relation to each left geometry, or lies within a
-//! geodesic distance of it. Both sides are ordinary spatial reads: the left page selects its
-//! facts by its own area, and each left fact's geometry becomes the
-//! `Intersects` area of one right read. Each side therefore keeps its index
-//! cover, canonical deduplication, exact predicate, labels, staged overlay
-//! and footprint. Both sides test covered filters on postings.
+//! Native joins at one cut. A spatial join reads an indexed area or a
+//! correlated page of ordered rows, text, exact vector or spatial hits.
+//! The selected origin becomes the region of one ordinary right spatial
+//! read per left fact. Both sides retain their selection, labels, staged
+//! edits and footprint. Only returned facts use the left projection.
 //!
 //! Pairs follow the left page's order, then each right read's leaf order.
 //! A page holds at most `limit` pairs. It ends inside one left fact's
@@ -73,7 +70,7 @@ impl JoinRight {
     }
 }
 
-/// The position of the left read. Only a nearest join can resume an ordered row page.
+/// The logical position of an ordered or ranked left page.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum JoinLeft {
     Ranked(RankedCursor),
@@ -104,25 +101,21 @@ impl JoinCursor {
         }
     }
 
-    /// After validating the individual rankings, check whether a page
-    /// continued the pending probe, skipped completed left rows or moved
-    /// to a strictly later left ranking.
-    pub fn admits_progress(
-        area: &super::SpatialArea, start: Option<&Self>, next: Option<&Self>,
+    /// The ordinary left page admission has checked advancement for a new
+    /// position. A skip or pending probe must retain the old position.
+    pub(super) fn admits_progress(
+        left_limit: u32, start: Option<&Self>, next: Option<&Self>,
         pending: Option<&super::RankedCursor>, right_len: usize, pairs: usize, limit: u32,
     ) -> bool {
-        if start.into_iter().chain(next).any(|c| matches!(c.left, Some(JoinLeft::Rows(_)))) { return false; }
-        let prior_left = start.and_then(Self::ranked_left);
+        let prior_left = start.and_then(|c| c.left.as_ref());
         let start = start.map(|cursor| Start { skip: cursor.skip, has_right: cursor.right.is_some() });
         let next = next.map(|cursor| Continuation {
             skip: cursor.skip,
             right_matches: cursor.right.as_ref() == pending,
-            same_left: cursor.ranked_left() == prior_left,
-            later_left: cursor.ranked_left().is_some_and(|left| {
-                super::RankedPageOrder::spatial(area).advances(prior_left, left)
-            }),
+            same_left: cursor.left.as_ref() == prior_left,
+            later_left: cursor.left.is_some() && cursor.left.as_ref() != prior_left,
         });
-        spatial_join_step::admits(start, pending.is_some(), next, right_len, pairs, limit, JOIN_LEFT_ROWS)
+        spatial_join_step::admits(start, pending.is_some(), next, right_len, pairs, limit, left_limit)
     }
 
     /// Check the cut of the complete continuation, including both embedded rankings.
@@ -217,11 +210,24 @@ fn stored_region(wkb: &[u8], work: &mut GeometryWork) -> ReadResult<Option<Prepa
     })
 }
 
+impl Shape {
+    /// Validate a correlated left shape before accepting or encoding it.
+    pub fn join_left_limit(&self) -> Result<u32, String> {
+        let page = left_ranking(self).map_or(LeftPage::Unsupported, |ranking| ranking.page);
+        if let Some(fault) = spatial_join_step::left_page_fault(page, JOIN_LEFT_ROWS) {
+            return Err(left_refusal(fault));
+        }
+        let LeftPage::Ranked(limit) = page else { return Err(super::OTHER_SHAPE.into()) };
+        Ok(limit)
+    }
+}
+
 impl Query {
     /// The right read of one left fact's stored geometry, at most `limit`
     /// matches from `after`. None for a missing or empty geometry.
     pub fn join_right(&self, row: &Row, column: &str, after: Option<RankedCursor>, limit: u32) -> ReadResult<Option<Query>> {
-        let Shape::SpatialJoin { right, relation, distance_m, .. } = &self.shape else { return Err(super::other_shape()) };
+        let (Shape::SpatialJoin { right, relation, distance_m, .. } | Shape::CorrelatedSpatialJoin { right, relation, distance_m, .. }) =
+            &self.shape else { return Err(super::other_shape()) };
         relation.check_distance(*distance_m).map_err(crate::read::invalid_predicate)?;
         if !spatial_join_step::distance_is_sound(distance_m.map(|distance| distance.0.to_bits())) {
             return Err(crate::read::invalid_predicate(join_refusal(JoinFault::Distance)));
@@ -244,15 +250,27 @@ impl Query {
 
     /// Every predicate the join reads: its left and right sides.
     pub(super) fn join_predicates(&self) -> Option<[&Predicate; 2]> {
-        let (Shape::SpatialJoin { right, .. } | Shape::NearestJoin { right, .. }) = &self.shape else { return None };
+        let (Shape::SpatialJoin { right, .. } | Shape::CorrelatedSpatialJoin { right, .. } | Shape::NearestJoin { right, .. }) = &self.shape else { return None };
         Some([&self.predicate, &right.predicate])
+    }
+
+    /// The stored operand is implicit for an area-driven join.
+    pub fn join_origin<'a>(&'a self, def: &'a TableDef) -> Option<&'a str> {
+        match &self.shape {
+            Shape::SpatialJoin { index, .. } => match &def.index(index)?.kind {
+                IndexKind::Spatial { column, .. } => Some(column),
+                _ => None,
+            },
+            Shape::CorrelatedSpatialJoin { origin, .. } | Shape::NearestJoin { origin, .. } => Some(origin),
+            _ => None,
+        }
     }
 
     /// The caller's left projection, independent of the columns needed to probe.
     pub fn join_projection(&self) -> Option<&Projection> {
         match &self.shape {
             Shape::SpatialJoin { project, .. } => Some(project),
-            Shape::NearestJoin { left, .. } => Some(left_ranking(left)?.project),
+            Shape::CorrelatedSpatialJoin { left, .. } | Shape::NearestJoin { left, .. } => Some(left_ranking(left)?.project),
             _ => None,
         }
     }
@@ -261,7 +279,7 @@ impl Query {
     pub fn join_left_index(&self) -> Option<&str> {
         match &self.shape {
             Shape::SpatialJoin { index, .. } => Some(index),
-            Shape::NearestJoin { left, .. } => left_ranking(left)?.index,
+            Shape::CorrelatedSpatialJoin { left, .. } | Shape::NearestJoin { left, .. } => left_ranking(left)?.index,
             _ => None,
         }
     }
@@ -273,6 +291,7 @@ impl Query {
                 Shape::Spatial { index: index.clone(), area: area.clone(), project: project.clone(), limit: JOIN_LEFT_ROWS, after: None },
                 after.as_ref().and_then(|c| c.left.as_ref()),
             ),
+            Shape::CorrelatedSpatialJoin { left, after, .. } => (left.as_ref().clone(), after.as_ref().and_then(|c| c.left.as_ref())),
             Shape::NearestJoin { left, after, .. } => {
                 let position = after.as_ref().map(|c| c.left.as_ref().ok_or_else(|| nearest_refusal(NearestFault::Cursor))).transpose()?;
                 (left.as_ref().clone(), position)
@@ -285,7 +304,7 @@ impl Query {
                 Some(JoinLeft::Ranked(rank))) if after.is_none() => *after = Some(rank.clone()),
             (Shape::Rows { after: None, .. } | Shape::Text { after: None, .. }
                 | Shape::Vector { after: None, .. } | Shape::Spatial { after: None, .. }, None) => {}
-            _ => return Err(nearest_refusal(NearestFault::Cursor)),
+            _ => return Err("A join resumes its left selection through a matching outer position".into()),
         }
         Ok(Query { predicate: self.predicate.clone(), shape, staged: self.staged.clone(), section_after: None })
     }
@@ -323,7 +342,7 @@ impl Query {
     /// is ordered rows or one exact ranking. An approximate or fused left ranking carries
     /// evidence that one right read per fact would not preserve.
     pub fn check_nearest(&self, left_def: &TableDef, right_def: &TableDef) -> Result<(), String> {
-        let Shape::NearestJoin { left, origin, right, radius_m, per, after } = &self.shape else { return Err(super::OTHER_SHAPE.into()) };
+        let Shape::NearestJoin { left, right, radius_m, per, after, .. } = &self.shape else { return Err(super::OTHER_SHAPE.into()) };
         let ranking = left_ranking(left);
         let page = ranking.as_ref().map_or(LeftPage::Unsupported, |ranking| ranking.page);
         let cursor = after.as_ref().map(|after| (after.skip, after.right.is_some()));
@@ -332,18 +351,22 @@ impl Query {
         ) {
             return Err(nearest_refusal(fault));
         }
-        super::check_names(left_def, [(super::Use::Origin, origin.as_str())])
-            .map_err(|_| format!("Table {} has no point or geometry column {origin}", left_def.table))?;
+        self.check_join_left(left_def)?;
         check_spatial_index(right_def, &right.index)?;
-        ranking.ok_or(super::OTHER_SHAPE)?.project.check(left_def)?;
-        let selection = self.join_selection()?;
-        if let Shape::Rows { after, .. } = &selection.shape {
-            selection.check_row_page(left_def, after.as_ref())?;
-        } else {
-            selection.check(left_def)?;
-        }
         let area = SpatialArea::nearest_point(F64(0.0), F64(0.0), *radius_m);
         right.probe(area, *per, None).check(right_def)
+    }
+
+    fn check_join_left(&self, def: &TableDef) -> Result<(), String> {
+        let origin = self.join_origin(def).ok_or("A spatial join needs a point or geometry origin")?;
+        super::check_names(def, [(super::Use::Origin, origin)])
+            .map_err(|_| format!("Table {} has no point or geometry column {origin}", def.table))?;
+        self.join_projection().ok_or(super::OTHER_SHAPE)?.check(def)?;
+        let selection = self.join_selection()?;
+        match &selection.shape {
+            Shape::Rows { after, .. } => selection.check_row_page(def, after.as_ref()),
+            _ => selection.check(def),
+        }
     }
 
     fn join_scope(&self, right: &JoinRight) -> Scope {
@@ -356,17 +379,23 @@ impl Query {
 
     /// The join's own bounds and both sides' shapes, against their tables.
     pub fn check_join(&self, left: &TableDef, right_def: &TableDef) -> Result<(), String> {
-        let Shape::SpatialJoin { right, relation, distance_m, limit, after, project, .. } = &self.shape else { return Err(super::OTHER_SHAPE.into()) };
+        let (Shape::SpatialJoin { right, relation, distance_m, limit, after, .. }
+            | Shape::CorrelatedSpatialJoin { right, relation, distance_m, limit, after, .. }) = &self.shape
+            else { return Err(super::OTHER_SHAPE.into()) };
         relation.check_distance(*distance_m)?;
+        let rows = if let Shape::CorrelatedSpatialJoin { left, .. } = &self.shape {
+            left.join_left_limit()?
+        } else {
+            JOIN_LEFT_ROWS
+        };
         if let Some(fault) = spatial_join_step::join_fault(
             *limit, MAX_ANSWER_ROWS, distance_m.map(|distance| distance.0.to_bits()), self.join_scope(right),
-            after.as_ref().map(|after| after.skip), JOIN_LEFT_ROWS,
+            after.as_ref().map(|after| after.skip), rows,
         ) {
             return Err(join_refusal(fault));
         }
-        project.check(left)?;
+        self.check_join_left(left)?;
         check_spatial_index(right_def, &right.index)?;
-        self.join_left()?.check(left)?;
         let area = SpatialArea::Intersects { wkb: ground_point([0.0, 0.0]).wkb(), relation: *relation, distance_m: *distance_m };
         right.probe(area, *limit, None).check(right_def)
     }
@@ -380,15 +409,18 @@ fn check_spatial_index(def: &TableDef, name: &str) -> Result<(), String> {
     Ok(())
 }
 
+fn left_refusal(fault: LeftFault) -> String {
+    match fault {
+        LeftFault::Unsupported => "A join selects ordered rows or a text, exact vector or spatial ranking".into(),
+        LeftFault::EmbeddedCursor => "A join resumes its left page through its own cursor".into(),
+        LeftFault::Limit => format!("A join selects 1 to {JOIN_LEFT_ROWS} left facts"),
+    }
+}
+
 /// The words of a refused correlated nearest read.
 fn nearest_refusal(fault: NearestFault) -> String {
     match fault {
-        NearestFault::Left(LeftFault::Unsupported) =>
-            "A correlated nearest read selects ordered rows or a text, exact vector or spatial ranking".into(),
-        NearestFault::Left(LeftFault::EmbeddedCursor) =>
-            "A correlated nearest read resumes its left page through its own cursor".into(),
-        NearestFault::Left(LeftFault::Limit) =>
-            format!("A correlated nearest page selects 1 to {JOIN_LEFT_ROWS} left facts"),
+        NearestFault::Left(fault) => left_refusal(fault),
         NearestFault::Per => format!("A correlated nearest read lists 1 to {NEAREST_PER} facts per left fact"),
         NearestFault::Radius => "A correlated nearest distance must be finite and nonnegative".into(),
         NearestFault::Section => "A correlated nearest read resumes through its own cursor".into(),

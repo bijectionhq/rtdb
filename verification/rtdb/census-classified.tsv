@@ -766,7 +766,6 @@ rust/crates/adapter-api/src/typed/read_admission/materialized.rs	rows_answer	she
 rust/crates/adapter-api/src/typed/read_admission/materialized.rs	series_rows	shell	hands the samples of a page to SeriesPage::admits
 rust/crates/adapter-api/src/typed/read_admission/materialized.rs	shaped_rows	shell	picks the page rule for a row shape
 rust/crates/adapter-api/src/typed/read_admission/materialized.rs	spatial_join	shell	Pairs each left fact with its right probe through JoinPage::spatial after schema and left page admission.
-rust/crates/adapter-api/src/typed/read_admission/materialized.rs	spatial_left	shell	Checks the projection and passes the left query to ranked_page.
 rust/crates/adapter-api/src/typed/read_admission/materialized.rs	spatial_right	shell	Passes each probe to spatial rank, joined row and visible region order admission.
 rust/crates/adapter-api/src/typed/read_admission/materialized.rs	storage	shell	pushes each row in the storage page that decides on their order
 rust/crates/adapter-api/src/typed/read_admission/materialized.rs	unseen_rows	shell	Checks projected rows and passes the last row to resume_ties after OrderedPage admission.
@@ -36049,6 +36048,7 @@ rust/crates/query/src/sections/read.rs	check_after	shell	thin guard or option-pr
 rust/crates/query/src/sections/read.rs	check_join_bytes	shell	maps the charge's own fits answer to the join page byte error
 rust/crates/query/src/sections/read.rs	compare_windows	shell	open_next and measure decide; read_step::seek_stops_early ends the walk
 rust/crates/query/src/sections/read.rs	context	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/query/src/sections/read.rs	correlated_binding	shell	Binds ordered or ranked left selections, both evaluation clocks and the requested right probe to the reader.
 rust/crates/query/src/sections/read.rs	costed_seek	shell	compare_windows decides; copies the entries of the window that it chose
 rust/crates/query/src/sections/read.rs	cut	shell	thin variant projection or dispatch shell over typed enum variants
 rust/crates/query/src/sections/read.rs	decode_prefix	shell	Reserves the candidate ceiling before decoding the ordered prefix.
@@ -36104,7 +36104,6 @@ rust/crates/query/src/sections/read.rs	membership_dependency	shell	thin construc
 rust/crates/query/src/sections/read.rs	membership_valid	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/query/src/sections/read.rs	merged_reports	shell	Groups component telemetry back into its original query slot with QueryWork::fused.
 rust/crates/query/src/sections/read.rs	nearest_answer	shell	reads each side at the bound cut, gathers complete right lists and projects the left resume
-rust/crates/query/src/sections/read.rs	nearest_binding	shell	hashes the request of a nearest join and checks its cursor
 rust/crates/query/src/sections/read.rs	nearest_generation	shell	hashes the left cursor of a nearest join
 rust/crates/query/src/sections/read.rs	nearest_resume	shell	builds the cursor of a nearest join
 rust/crates/query/src/sections/read.rs	nearest_right_page	shell	projects the ranked answer and maps is_whole_list and AnswerCharge refusals to the page byte error
@@ -36208,7 +36207,6 @@ rust/crates/query/src/sections/read.rs	sooner	shell	Unwraps the two optional tim
 rust/crates/query/src/sections/read.rs	spans_places	shell	thin variant projection or dispatch shell over typed enum variants
 rust/crates/query/src/sections/read.rs	spatial_answer	shell	Opens the spatial window unless empty_replay returns its recorded cut, then ranks staged and stored rows and finishes the bounded page.
 rust/crates/query/src/sections/read.rs	spatial_binding	shell	hashes the request of a spatial join and checks its cut
-rust/crates/query/src/sections/read.rs	spatial_column	shell	names the geometry column of a projection
 rust/crates/query/src/sections/read.rs	spatial_entries	shell	Opens the sections and dispatches the traversal selected by spatial_scan.
 rust/crates/query/src/sections/read.rs	spatial_meta	shell	Constructs the spatial index version only when ranked_meta_admitted permits it.
 rust/crates/query/src/sections/read.rs	spatial_misses	shell	thin projection, arithmetic or adapter shell within ceiling 8
@@ -38624,23 +38622,27 @@ rust/crates/typed-model/src/query/spatial.rs	shape_cell_in	shell	thin spatial qu
 rust/crates/typed-model/src/query/spatial.rs	shape_score	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
 rust/crates/typed-model/src/query/spatial.rs	split	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
 rust/crates/typed-model/src/query/spatial.rs	stored_geometry	shell	Maps admitted_shape failures on stored WKB to STORED_GEOMETRY before the caller attaches row identity.
-rust/crates/typed-model/src/query/spatial_join.rs	admits_progress	shell	Projects skip counts, cursor equality and RankedPageOrder::advances into spatial_join_step::admits.
+rust/crates/typed-model/src/query/spatial_join.rs	admits_progress	shell	Projects skips and position equality into spatial_join_step::admits after ordered or ranked admission checks the page boundary.
 rust/crates/typed-model/src/query/spatial_join.rs	check	shell	Propagates check_cut and reports a stale page on a failed binding::same_digest.
 rust/crates/typed-model/src/query/spatial_join.rs	check_cut	shell	Passes the outer and embedded cursor cuts to check_ranked_cut in order and propagates the first refusal.
 rust/crates/typed-model/src/query/spatial_join.rs	check_join	shell	join_fault of spatial_join_step decides; hands each side to its own check
+rust/crates/typed-model/src/query/spatial_join.rs	check_join_left	shell	Checks the origin and live projection, then delegates to ordered or ranked selection checks.
 rust/crates/typed-model/src/query/spatial_join.rs	check_nearest	shell	nearest_fault of spatial_join_step decides; hands each side to its own check
 rust/crates/typed-model/src/query/spatial_join.rs	check_spatial_index	shell	looks up one index and words its absence
 rust/crates/typed-model/src/query/spatial_join.rs	check_stored_point	shell	Attaches the source row to a stored geometry refusal when point rejects the coordinates.
 rust/crates/typed-model/src/query/spatial_join.rs	geometry_origin	shell	Decodes stored WKB, skips empty geometries and selects nearest_point for a point or NearGeometry for another shape.
 rust/crates/typed-model/src/query/spatial_join.rs	join_left	shell	Restores the join selection and requests all columns for probing.
 rust/crates/typed-model/src/query/spatial_join.rs	join_left_index	shell	Borrows the index of the selected left ranking.
+rust/crates/typed-model/src/query/spatial_join.rs	join_left_limit	shell	Uses left_page_fault to admit the bounded exact left page.
+rust/crates/typed-model/src/query/spatial_join.rs	join_origin	shell	Borrows the geometry column from a spatial index or an explicit origin.
 rust/crates/typed-model/src/query/spatial_join.rs	join_predicates	shell	Borrows the left and right predicates from either join shape.
 rust/crates/typed-model/src/query/spatial_join.rs	join_projection	shell	Borrows the caller’s projection from the left selector.
 rust/crates/typed-model/src/query/spatial_join.rs	join_refusal	shell	words each fault of a spatial join
 rust/crates/typed-model/src/query/spatial_join.rs	join_right	shell	Checks distance_is_sound and routes the left geometry through stored_region or check_stored_point before building the Intersects probe.
 rust/crates/typed-model/src/query/spatial_join.rs	join_scope	shell	Projects section cursor presence and both predicates' has_membership results into Scope.
 rust/crates/typed-model/src/query/spatial_join.rs	join_selection	shell	Restores the outer continuation while retaining the caller’s projection for admission.
-rust/crates/typed-model/src/query/spatial_join.rs	left_ranking	shell	Projects ordered and ranked selection bounds for nearest_fault and borrows any index.
+rust/crates/typed-model/src/query/spatial_join.rs	left_ranking	shell	Projects selection bounds for both join checks and borrows any ranked index.
+rust/crates/typed-model/src/query/spatial_join.rs	left_refusal	shell	Words the shared left selection faults.
 rust/crates/typed-model/src/query/spatial_join.rs	nearest_point	shell	Maps the presence of a point radius to Near or Knn.
 rust/crates/typed-model/src/query/spatial_join.rs	nearest_refusal	shell	words each fault of a correlated nearest read
 rust/crates/typed-model/src/query/spatial_join.rs	nearest_right	shell	Builds the nearest probe from geometry_origin or scalar_origin and checks any point against the stored row.

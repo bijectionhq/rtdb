@@ -257,7 +257,12 @@ rule TypedSpatialInterestsMatchBothImages {
 }
 
 rule TypedSpatialJoinPairsEachLeftFactWithItsRightMatches {
-    -- A join reads one left spatial page of at most 32 facts, every column, by its own area, labels, staged edits and continuation.
+    -- A spatial join can select the left spatial index by area and use that index's geometry column.
+    -- A correlated spatial join instead names a point or geometry origin on a left page of 1 to 32 ordered Rows, Text, exact Vector or Spatial hits.
+    -- The left selection needs no spatial index unless it selects by a spatial ranking.
+    -- Reject an embedded cursor, an approximate or implicit vector mode, any other selection and any non-spatial origin before probing.
+    -- Read every column for probing and return the requested projection, even when it hides the origin or sort fields.
+    -- Ordered hits carry zero scores and ranked hits keep their ranking scores.
     -- Each nonempty stored left geometry becomes the region of one ordinary right spatial read at the same cut.
     -- The right geometry is the first operand of the join relation and the left geometry is the second, independently of the left selection.
     -- The relation defaults to Intersects and any other relation combined with a distance is refused before reading.
@@ -266,10 +271,15 @@ rule TypedSpatialJoinPairsEachLeftFactWithItsRightMatches {
     -- An invalid stored point or malformed region identifies that left fact, and exhausting the geometry work allowance while preparing its region refuses the read as a limit.
     -- Each side keeps its cover, its exact predicate, its once-per-read shape, its visibility, staged edits, valid time and erasure, and its own derived footprint.
     -- Pairs follow the left page's order, then each right read's leaf order, and a page holds at most its limit of pairs.
-    -- A page that fills inside a left fact's matches resumes that fact's right read; otherwise it resumes after the left facts it completed, or after the left page when every one is complete.
+    -- A page that fills inside a left fact's matches resumes that fact's right read.
+    -- A pending probe or a skip retains the starting keyset or rank of this left page and counts only completed left facts.
+    -- Completing the left page advances to its ordinary keyset or ranked continuation and clears the skip and right position.
+    -- Correlated cursors bind the origin, the left page limit and both tables' evaluation times.
     -- When a dense right probe resumes with the full pair limit, its ranking retains the right table's evaluation time.
     -- For expiring and instant-series tables this is the later of the recorded cut time and the captured expiry floor.
-    -- The join cursor names the join's cut and reader generation, so a cursor holding only a skip resumes the same left page; its ranked cursors name the same cut. A join names no indexed place set on either side and seals no selection witness or recorded answer.
+    -- The join cursor binds the cut and reader generation even when it holds only a skip.
+    -- All nested ranks name the same cut.
+    -- A join names no indexed place set on either side and seals no selection witness or recorded answer.
     -- Bind both selections, overlays, projections, relation, distance, limit, index identities, scope, incarnation, erase mask and nested positions to the timed cut.
     -- A skip or pending probe identifies an existing left fact including origin and valid slice, never the end of its page.
     -- Even an empty right page can advance by candidate cut and resume first with the full pair budget.
@@ -298,7 +308,7 @@ rule TypedNearestJoinListsEachRankedFactsNearestRightFacts {
     -- Every right read completes, so a page resumes only the left page, with no skip, right position or embedded starting cursor.
     -- Ordered left facts have zero scores and resume from the Rows keyset, including any place and valid-start ties.
     -- Ranked left facts resume from their ranked position.
-    -- Bind the position, both selections, overlays, left order and projection, origin, right projection, radius, per, table generation, index identities, scope, incarnation and erase mask to the timed cut and left evaluation time.
+    -- Bind the position, both selections, overlays, left order and projection, origin, right projection, radius, per, table generation, index identities, scope, incarnation and erase mask to the timed cut and both tables' evaluation times.
     -- An approximate or fused left ranking is refused: one right read per fact would not preserve its served evidence.
     -- Keep the left footprint and one footprint per right read under the read custody cover. Neither side names an indexed place set; the read seals no selection witness or recorded answer.
     when: TypedNearestJoinExecuted(left_facts, right_pages, per)

@@ -39,7 +39,7 @@ pub(super) enum Origin<T> {
 // lean-link: spatial_join
 pub(super) enum LeftRank { Text, Spatial, ExactVector, ApproximateVector, ImplicitVector }
 
-/// Only an exact, single ranking can supply the left page of a nearest join.
+/// Only ordered rows or a single exact ranking can supply a correlated left page.
 #[derive(Clone, Copy)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 // lean-link: spatial_join
@@ -276,7 +276,7 @@ fn is_inside(cursor: Option<(u32, bool)>) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == left_issue(left, rows)))]
-fn left_page_fault(left: LeftPage, rows: u32) -> Option<LeftFault> {
+pub(super) fn left_page_fault(left: LeftPage, rows: u32) -> Option<LeftFault> {
     if page_fits(left, rows) { return None; }
     Some(match left {
         LeftPage::Unsupported => LeftFault::Unsupported,

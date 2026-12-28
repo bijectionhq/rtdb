@@ -810,7 +810,7 @@ fn query_staged_parts(query: &proto::Query) -> Vec<&proto::query::Staged> {
 fn decoded_query_staged_edits(decoded: &DecodedQuery) -> usize {
     let extra: usize = match &decoded.query.shape {
         Shape::Fuse { components, .. } => components.iter().map(|c| c.staged.changes().count()).sum(),
-        Shape::SpatialJoin { right, .. } | Shape::NearestJoin { right, .. } => right.staged.changes().count(),
+        Shape::SpatialJoin { right, .. } | Shape::CorrelatedSpatialJoin { right, .. } | Shape::NearestJoin { right, .. } => right.staged.changes().count(),
         _ => 0,
     };
     decoded.query.staged.changes().count().saturating_add(extra)
@@ -1058,28 +1058,40 @@ fn decode_spatial_join_shape(join: &proto::query::SpatialJoin) -> Result<Shape, 
 // list of OrderKeys, and the outer cursor alone may carry a position.
 const JOIN_ROWS: &str = "\0rtdb.rows.v1";
 
+// The v1 correlated envelope already carries a complete left page, a
+// right selector and a join cursor. A reserved non-column prefix on origin
+// selects a spatial relation, with pair limit in per and distance in radius_m.
+const JOIN_REGION: &str = "\0rtdb.spatial.v1:";
+
 fn decode_nearest_join_shape(join: &proto::query::NearestJoin) -> Result<Shape, Status> {
     use proto::query::nearest_join::Left;
-    let left = match join.left.as_ref().ok_or_else(|| invalid("a correlated nearest read names its left page"))? {
+    let left = match join.left.as_ref().ok_or_else(|| invalid("a correlated join names its left page"))? {
         Left::Text(text) if text.index == JOIN_ROWS => {
-            if text.after.is_some() || !(1..=rtdb_typed_model::query::JOIN_LEFT_ROWS).contains(&text.limit) {
-                return Err(invalid("a nearest row page requires a bounded limit and no embedded cursor"));
-            }
+            if text.after.is_some() { return Err(invalid("a join row page carries no embedded cursor")); }
             Shape::Rows {
                 project: projection(text.project.as_ref()), limit: text.limit, after: None,
-                order: serde_json::from_str(&text.query).map_err(|_| invalid("invalid nearest row order"))?,
+                order: serde_json::from_str(&text.query).map_err(|_| invalid("invalid join row order"))?,
             }
         }
         Left::Text(text) => text_shape(text)?,
         Left::Vector(vector) => vector_shape(vector)?,
         Left::Spatial(spatial) => spatial_shape(spatial)?,
     };
-    Ok(Shape::NearestJoin {
-        left: Box::new(left), origin: join.origin.clone(),
-        right: join_right(join.right.as_ref().ok_or_else(|| invalid("a correlated nearest read names its right side"))?)?,
-        radius_m: join.radius_m.map(F64), per: join.per,
-        after: join.after.as_ref().map(join_cursor).transpose()?,
-    })
+    left.join_left_limit().map_err(Status::invalid_argument)?;
+    let left = Box::new(left);
+    let right = join_right(join.right.as_ref().ok_or_else(|| invalid("a correlated join names its right side"))?)?;
+    let after = join.after.as_ref().map(join_cursor).transpose()?;
+    if let Some(tagged) = join.origin.strip_prefix(JOIN_REGION) {
+        let malformed = || invalid("invalid correlated spatial origin");
+        let (tag, origin) = tagged.split_once(':').ok_or_else(malformed)?;
+        let code = tag.parse::<i32>().map_err(|_| malformed())?;
+        if tag != code.to_string() || origin.is_empty() { return Err(malformed()); }
+        return Ok(Shape::CorrelatedSpatialJoin {
+            left, origin: origin.into(), right, relation: spatial_relation(Some(code), join.radius_m)?,
+            distance_m: join.radius_m.map(F64), limit: join.per, after,
+        });
+    }
+    Ok(Shape::NearestJoin { left, origin: join.origin.clone(), right, radius_m: join.radius_m.map(F64), per: join.per, after })
 }
 
 fn decode_shape_scan_or_count(wire: &proto::query::Shape) -> Result<Shape, Status> {
@@ -1379,9 +1391,9 @@ fn join_right(right: &proto::query::spatial_join::Right) -> Result<JoinRight, St
 /// A keyset has no independent cut, generation, score or rank coordinates.
 fn join_left_cursor(cursor: &proto::RankedCursor) -> Result<JoinLeft, Status> {
     if cursor.ranking.as_ref() != JOIN_ROWS.as_bytes() { return ranked_cursor(cursor).map(JoinLeft::Ranked); }
-    let wire = proto::Keyset::decode(cursor.primary_key.clone()).map_err(|_| invalid("invalid nearest row keyset"))?;
+    let wire = proto::Keyset::decode(cursor.primary_key.clone()).map_err(|_| invalid("invalid join row keyset"))?;
     let left = JoinLeft::Rows(keyset(&wire)?);
-    if cursor != &encode::join_left_to_wire(&left) { return Err(invalid("noncanonical nearest row cursor")); }
+    if cursor != &encode::join_left_to_wire(&left) { return Err(invalid("noncanonical join row cursor")); }
     Ok(left)
 }
 

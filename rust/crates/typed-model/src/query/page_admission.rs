@@ -4,7 +4,7 @@ use rtdb_storage_encoding::MAX_ANSWER_ROWS;
 use std::collections::BTreeSet;
 
 use super::{
-    JOIN_LEFT_ROWS, JoinCursor, MAX_FUSE_COMPONENTS, MAX_FUSE_WINDOW, NEAREST_PER, Nearness,
+    JOIN_LEFT_ROWS, JoinCursor, JoinLeft, MAX_FUSE_COMPONENTS, MAX_FUSE_WINDOW, NEAREST_PER, Nearness,
     RankedCursor, RankedHitKey, RankedPageOrder, SpatialArea, VectorServed,
     answer_admission as bounds, fusion_score, valid_weights,
 };
@@ -126,11 +126,16 @@ pub struct JoinPage<'a, R> {
 
 impl<'a, R> JoinPage<'a, R> {
     pub fn spatial(
-        &self, area: &SpatialArea, after: Option<&JoinCursor>, limit: u32,
+        &self, after: Option<&JoinCursor>, limit: u32,
+        admit_left: impl FnOnce(Option<&JoinLeft>) -> Option<u32>,
         side: impl Fn(&'a R) -> (usize, Option<&'a RankedCursor>),
         mut admits: impl FnMut(&R, Option<&RankedCursor>) -> bool,
     ) -> bool {
-        if !step::probes_fit(self.right.len(), JOIN_LEFT_ROWS) { return false; }
+        // Only a page boundary supplies an end position for ordinary left
+        // admission. Within a page the cursor repeats its starting position.
+        let boundary = self.resume.filter(|c| c.skip == 0 && c.right.is_none());
+        let Some(rows) = admit_left(boundary.and_then(|c| c.left.as_ref())) else { return false };
+        if !bounds::join_limit(rows, JOIN_LEFT_ROWS) || !step::probes_fit(self.right.len(), rows) { return false; }
         let mut pairs = 0usize;
         let mut pending = None;
         let mut last_nonempty = false;
@@ -145,8 +150,8 @@ impl<'a, R> JoinPage<'a, R> {
         }
         bounds::spatial_join_page_bounds(
             limit, MAX_ANSWER_ROWS, self.left_resume.is_some(), self.left_len, self.right.len(),
-            JOIN_LEFT_ROWS, pairs, last_nonempty,
-        ) && JoinCursor::admits_progress(area, after, self.resume, pending, self.right.len(), pairs, limit)
+            rows, pairs, last_nonempty,
+        ) && JoinCursor::admits_progress(rows, after, self.resume, pending, self.right.len(), pairs, limit)
     }
 
     pub fn nearest(&self, after: Option<&JoinCursor>, exact: bool, limit: u32, per: u32, radius: Option<F64>) -> bool {

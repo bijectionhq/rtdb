@@ -239,6 +239,14 @@ pub enum Shape {
     NearestJoin {
         left: Box<Shape>, origin: String, right: JoinRight, radius_m: Option<F64>, per: u32, after: Option<JoinCursor>,
     },
+    /// A spatial join driven by 1 to 32 ordered Rows, Text, exact Vector or Spatial hits.
+    /// The left shape supplies the projection and has no cursor of its own.
+    /// Each point or geometry in `origin` becomes the region of a right probe.
+    /// The outer pair limit can stop inside a probe, just as for [`Shape::SpatialJoin`].
+    CorrelatedSpatialJoin {
+        left: Box<Shape>, origin: String, right: JoinRight, relation: SpatialRelation,
+        distance_m: Option<F64>, limit: u32, after: Option<JoinCursor>,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -440,7 +448,7 @@ impl Query {
             Shape::CountContributors(_) => Kind::CountContributors,
             Shape::Total { .. } => Kind::Total,
             Shape::Text { .. } | Shape::Vector { .. } | Shape::Spatial { .. } => Kind::Ranked,
-            Shape::Fuse { .. } | Shape::SpatialJoin { .. } | Shape::NearestJoin { .. } => Kind::Composed,
+            Shape::Fuse { .. } | Shape::SpatialJoin { .. } | Shape::CorrelatedSpatialJoin { .. } | Shape::NearestJoin { .. } => Kind::Composed,
         }
     }
 
@@ -664,6 +672,7 @@ impl Query {
                 relation.check_distance(*distance_m)?;
                 project.check(def)
             }
+            Shape::CorrelatedSpatialJoin { relation, distance_m, .. } => relation.check_distance(*distance_m).map_err(String::from),
             Shape::NearestJoin { .. } => Ok(()),
             _ => self.check_ranked_shape(def),
         }
@@ -1233,6 +1242,48 @@ mod tests {
             origin: "shape".into(), right, radius_m: Some(F64(500.0)), per: 1, after: None,
         });
         (join, nearest)
+    }
+
+    #[test]
+    fn correlated_regions_require_a_fresh_bounded_selection_and_a_spatial_origin() {
+        let mut orders = def();
+        orders.columns.push(ColumnDef { name: "location".into(), ty: ColumnType::Point, nullable: true, backfill: None });
+        let mut assets = orders.clone();
+        assets.indexes.push(IndexDef {
+            name: "by_shape".into(), kind: IndexKind::Spatial { column: "location".into(), filter_fields: vec![] },
+        });
+        let Shape::SpatialJoin { right, .. } = spatial_joins().0.shape else { unreachable!() };
+        let request = |left, origin: &str| query(Shape::CorrelatedSpatialJoin {
+            left: Box::new(left), origin: origin.into(), right: right.clone(), relation: SpatialRelation::Intersects,
+            distance_m: None, limit: 3, after: None,
+        });
+        let rows = |limit, after| Shape::Rows {
+            order: vec![OrderKey { column: Column::Field("n".into()), descending: true }],
+            project: Projection::Columns(["body".into()].into()), limit, after,
+        };
+        let valid = request(rows(JOIN_LEFT_ROWS, None), "location");
+        assert!(valid.check_join(&orders, &assets).is_ok());
+        assert_eq!(valid.join_left_index(), None);
+        assert!(matches!(valid.join_left().unwrap().shape, Shape::Rows { project: Projection::All, .. }));
+        assert_eq!(valid.join_selection().unwrap().shape, rows(JOIN_LEFT_ROWS, None));
+        for origin in ["body", "absent"] {
+            assert!(request(rows(1, None), origin).check_join(&orders, &assets).is_err());
+        }
+        let vector = |near| Shape::Vector {
+            index: "vec".into(), vector: vec![F32(1.0)], project: Projection::All, near, within: None, limit: 1, after: None,
+        };
+        assert_eq!(vector(Some(Nearness::Exact)).join_left_limit(), Ok(1));
+        for invalid in [
+            rows(0, None), rows(JOIN_LEFT_ROWS + 1, None), rows(1, Some(Keyset(vec![]))),
+            vector(None), vector(Some(Nearness::Approximate { recall: F64(0.9) })), Shape::Count,
+        ] {
+            assert!(invalid.join_left_limit().is_err());
+            assert!(request(invalid, "location").check_join(&orders, &assets).is_err());
+        }
+        let mut resumed = request(rows(2, None), "location");
+        let Shape::CorrelatedSpatialJoin { after, .. } = &mut resumed.shape else { unreachable!() };
+        *after = Some(JoinCursor { cut: Cut::new([1; 16], 2), generation: [0; 32], left: None, skip: 2, right: None });
+        assert!(resumed.check_join(&orders, &assets).is_err());
     }
 
     #[test]

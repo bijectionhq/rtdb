@@ -447,23 +447,24 @@ fn join_selection_to_wire(query: &Query, shape: &Shape) -> Result<proto::query::
             if encode_step::nearest_rows(*limit, rtdb_typed_model::query::JOIN_LEFT_ROWS, after.is_some()) =>
             Ok(Left::Text(proto::query::Text {
                 index: super::JOIN_ROWS.into(),
-                query: serde_json::to_string(order).map_err(|_| invalid("invalid nearest row order"))?,
+                query: serde_json::to_string(order).map_err(|_| invalid("invalid join row order"))?,
                 project: Some(projection_to_wire(project)), limit: *limit, after: None,
             })),
-        Shape::Text { index, .. } if index == super::JOIN_ROWS => Err(invalid("reserved nearest row tag")),
+        Shape::Text { index, .. } if index == super::JOIN_ROWS => Err(invalid("reserved join row tag")),
         Shape::Text { .. } | Shape::Vector { .. } | Shape::Spatial { .. } => nearest_rank_to_wire(query, shape),
-        _ => Err(invalid("a nearest left page requires ordered rows or a single ranking without a cursor")),
+        _ => Err(invalid("a join left page requires ordered rows or a single ranking without a cursor")),
     }
 }
 
 fn nearest_rank_to_wire(query: &Query, shape: &Shape) -> Result<proto::query::nearest_join::Left, Status> {
     use proto::query::{Shape as Wire, nearest_join::Left};
+    shape.join_left_limit().map_err(Status::invalid_argument)?;
     let ranked = Query { predicate: query.predicate.clone(), shape: shape.clone(), staged: Default::default(), section_after: None };
     match ranked_shape(&ranked)? {
         Some(Wire::Text(text)) => Ok(Left::Text(text)),
         Some(Wire::Vector(vector)) => Ok(Left::Vector(vector)),
         Some(Wire::Spatial(spatial)) => Ok(Left::Spatial(spatial)),
-        _ => Err(invalid("invalid nearest left ranking")),
+        _ => Err(invalid("invalid join left ranking")),
     }
 }
 
@@ -528,7 +529,7 @@ fn row_shape(shape: &Shape) -> Option<proto::query::Shape> {
         | Shape::CountContributors(_)
         | Shape::Aggregate { .. } | Shape::CompleteGroups { .. } | Shape::Total { .. }
         | Shape::Text { .. } | Shape::Vector { .. } | Shape::Spatial { .. } | Shape::Fuse { .. }
-        | Shape::SpatialJoin { .. } | Shape::NearestJoin { .. } => return None,
+        | Shape::SpatialJoin { .. } | Shape::CorrelatedSpatialJoin { .. } | Shape::NearestJoin { .. } => return None,
     })
 }
 
@@ -628,6 +629,20 @@ fn join_shape(query: &Query) -> Result<Option<proto::query::Shape>, Status> {
             limit: *limit,
             after: after.as_ref().map(join_cursor_to_wire),
         }),
+        Shape::CorrelatedSpatialJoin { left, origin, right, relation, distance_m, limit, after } => {
+            if origin.is_empty() { return Err(invalid("missing correlated spatial origin")); }
+            let code = spatial_relation_to_wire(*relation, *distance_m)?;
+            q::Shape::NearestJoin(q::NearestJoin {
+                left: Some(join_selection_to_wire(query, left)?),
+                origin: format!("{}{code}:{origin}", super::JOIN_REGION),
+                right: Some(join_right_to_wire(right)?),
+                radius_m: distance_m.map(|distance| distance.0),
+                per: *limit,
+                after: after.as_ref().map(join_cursor_to_wire),
+            })
+        }
+        Shape::NearestJoin { origin, .. } if origin.starts_with(super::JOIN_REGION) =>
+            return Err(invalid("reserved correlated spatial origin")),
         Shape::NearestJoin { left, origin, right, radius_m, per, after } => q::Shape::NearestJoin(q::NearestJoin {
             left: Some(join_selection_to_wire(query, left)?),
             origin: origin.clone(),

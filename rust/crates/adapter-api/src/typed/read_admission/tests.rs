@@ -222,7 +222,9 @@ fn joins_reject_extra_left_columns_bad_right_order_scores_and_continuations() {
         };
         let mut left = hit(9, 0.0);
         if !extra { left.0.0.columns.clear(); }
-        let resume = if matches!(query.shape, Shape::SpatialJoin { .. }) { next.clone().map(continuation) } else { None };
+        let resume = if matches!(query.shape, Shape::SpatialJoin { .. } | Shape::CorrelatedSpatialJoin { .. }) {
+            next.clone().map(continuation)
+        } else { None };
         let decoded = crate::typed::DecodedAnswer {
             answer: Answer::Joined {
                 left: side(vec![left], None), right: vec![side(rows, next)], right_def: Box::new((*def).clone()), resume,
@@ -244,6 +246,18 @@ fn joins_reject_extra_left_columns_bad_right_order_scores_and_continuations() {
     assert!(!admits(&query, false, vec![hit(2, 1.0)], None));
     assert!(!admits(&query, false, vec![hit(1, 0.0)], None));
     assert!(!admits(&query, false, vec![], Some(cursor(1, cell, 0.0))));
+    assert!(!admits(&query, false, region, Some(cursor(2, cell, 0.0))));
+    query.shape = Shape::CorrelatedSpatialJoin {
+        left: Box::new(Shape::Rows { order: vec![], project: project.clone(), limit: 1, after: None }),
+        origin: "location".into(), right: right.clone(), relation: SpatialRelation::Intersects,
+        distance_m: None, limit: 2, after: Some(continuation(cursor(1, cell, 0.0))),
+    };
+    let region = vec![hit(2, 0.0), hit(3, 0.0)];
+    assert!(admits(&query, false, region.clone(), Some(cursor(3, cell, 0.0))));
+    assert!(!admits(&query, true, region.clone(), None));
+    assert!(!admits(&query, false, vec![hit(1, 0.0)], None));
+    assert!(!admits(&query, false, vec![hit(3, 0.0), hit(2, 0.0)], None));
+    assert!(!admits(&query, false, vec![hit(2, 1.0)], None));
     assert!(!admits(&query, false, region, Some(cursor(2, cell, 0.0))));
     query.shape = Shape::NearestJoin {
         left: Box::new(Shape::Spatial { index: "geo".into(), area, project, limit: 1, after: None }),
@@ -272,7 +286,7 @@ fn joins_reject_extra_left_columns_bad_right_order_scores_and_continuations() {
 }
 
 #[test]
-fn nearest_rows_admit_only_the_projected_order_and_its_matching_keyset() {
+fn correlated_joins_admit_only_the_projected_order_and_its_matching_keyset() {
     use rtdb_typed_model::{
         filter::{Column, Keyset, OrderKey},
         model::{F64, IndexDef, Row, ValidTime, Value},
@@ -338,5 +352,30 @@ fn nearest_rows_admit_only_the_projected_order_and_its_matching_keyset() {
     for ((row, _), _) in &mut projected { row.columns.clear(); }
     assert!(admits(&hidden, projected.clone(), Some(cursor("a", 2))));
     assert!(!admits(&hidden, projected.clone(), Some(cursor("a", 3))));
-    assert!(!admits(&hidden, projected, Some(cursor("z", 1))));
+    assert!(!admits(&hidden, projected.clone(), Some(cursor("z", 1))));
+
+    let spatial = |request: &Query| {
+        let Shape::NearestJoin { left, right, origin, after, .. } = &request.shape else { unreachable!() };
+        Query {
+            shape: Shape::CorrelatedSpatialJoin {
+                left: left.clone(), origin: origin.clone(), right: right.clone(), after: after.clone(),
+                relation: rtdb_typed_model::query::SpatialRelation::Intersects, distance_m: None, limit: 3,
+            },
+            ..request.clone()
+        }
+    };
+    let visible = spatial(&query);
+    let rows = vec![hit("b", 3), hit("a", 2)];
+    assert!(admits(&visible, rows.clone(), Some(cursor("a", 2))));
+    assert!(!admits(&visible, rows.clone(), Some(cursor("a", 3))));
+    assert!(!admits(&visible, rows.clone(), Some(cursor("z", 1))));
+    assert!(!admits(&visible, vec![hit("a", 2), hit("b", 3)], None));
+    let mut skipped = cursor("z", 1);
+    skipped.skip = 1;
+    assert!(!admits(&visible, rows.clone(), Some(skipped)));
+    let mut scored = rows;
+    scored[0].1 = F64(1.0);
+    assert!(!admits(&visible, scored, None));
+    assert!(admits(&spatial(&hidden), projected.clone(), Some(cursor("a", 2))));
+    assert!(!admits(&spatial(&hidden), projected, Some(cursor("a", 3))));
 }

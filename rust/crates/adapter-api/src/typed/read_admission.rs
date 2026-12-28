@@ -207,7 +207,8 @@ impl<'a> Page<'a> {
     }
 
     fn joined_page(&self, query: &Query, page: &proto::answer::Joined) -> Result<bool, Status> {
-        let (Shape::NearestJoin { after, right, .. } | Shape::SpatialJoin { after, right, .. }) = &query.shape
+        let (Shape::NearestJoin { after, right, .. } | Shape::SpatialJoin { after, right, .. }
+            | Shape::CorrelatedSpatialJoin { after, right, .. }) = &query.shape
             else { return Ok(false) };
         let left = page.left.as_ref().ok_or_else(|| invalid("missing left page"))?;
         let other = page.right_definition.as_ref().ok_or_else(|| invalid("missing join definition"))?;

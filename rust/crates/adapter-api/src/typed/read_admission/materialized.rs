@@ -29,7 +29,7 @@ impl Slot<'_> {
                 | Shape::Describe => self.fact_answer(decoded),
             Shape::Text { .. } | Shape::Spatial { .. } | Shape::Vector { .. } => self.ranked_answer(decoded),
             Shape::Fuse { .. } => self.fused_answer(decoded)?,
-            Shape::SpatialJoin { .. } => self.spatial_join(decoded),
+            Shape::SpatialJoin { .. } | Shape::CorrelatedSpatialJoin { .. } => self.spatial_join(decoded),
             Shape::NearestJoin { .. } => self.nearest_join(decoded),
         };
         if !valid { return Err(invalid("the rows do not answer the request at this cut")); }
@@ -103,15 +103,17 @@ impl Slot<'_> {
 
     fn spatial_join(&self, decoded: &DecodedAnswer) -> bool {
         let (query, cut) = (self.request, self.cut);
-        let (Shape::SpatialJoin { area, limit, after, right: side, project, index, .. }, Answer::Joined { left, right, right_def, resume }) =
-            (&query.shape, &decoded.answer) else { return false };
+        let (Shape::SpatialJoin { limit, after, right: side, .. } | Shape::CorrelatedSpatialJoin { limit, after, right: side, .. }) =
+            &query.shape else { return false };
+        let Answer::Joined { left, right, right_def, resume } = &decoded.answer else { return false };
         let join = JoinPage { left_len: left.rows.len(), left_resume: left.resume.as_ref(), right, resume: resume.as_ref() };
-        let Some(IndexKind::Spatial { column, .. }) = self.def.index(index).map(|i| &i.kind) else { return false };
+        let Some(column) = query.join_origin(self.def) else { return false };
         let Some(IndexKind::Spatial { column: other, .. }) = right_def.index(&side.index).map(|i| &i.kind) else { return false };
         let mut facts = left.rows.iter();
         query.check_join(self.def.as_ref(), right_def).is_ok()
-            && spatial_left(query, project, left, cut)
-            && join.spatial(area, after.as_ref(), *limit, |p| (p.rows.len(), p.resume.as_ref()),
+            && join.spatial(after.as_ref(), *limit,
+                |position| join_left(query, self.def, left, position, cut),
+                |p| (p.rows.len(), p.resume.as_ref()),
                 |page, prior| facts.next().is_some_and(|((row, _), _)| {
                     spatial_right(query, side, cut, (row, column), other, page, prior)
                 }))
@@ -123,18 +125,10 @@ impl Slot<'_> {
             (&query.shape, &decoded.answer) else { return false };
         let join = JoinPage { left_len: left.rows.len(), left_resume: left.resume.as_ref(), right, resume: resume.as_ref() };
         query.check_nearest(self.def.as_ref(), right_def).is_ok()
-            && query.join_selection().is_ok_and(|q| {
-                let position = resume.as_ref().and_then(|c| c.left.as_ref());
-                join_left(&q, self.def, left, position, cut).is_some_and(|limit|
-                    join.nearest(after.as_ref(), true, limit, *per, *radius_m))
-            })
+            && join_left(query, self.def, left, resume.as_ref().and_then(|c| c.left.as_ref()), cut)
+                .is_some_and(|limit| join.nearest(after.as_ref(), true, limit, *per, *radius_m))
             && right.iter().all(|page| nearest_page(cut, side, page, *per, *radius_m))
     }
-}
-
-fn spatial_left(query: &Query, project: &Projection, left: &RankedPage<AdapterRow, Bytes>, cut: Cut) -> bool {
-    left.rows.iter().all(|(row, _)| projected(project, row))
-        && query.join_left().is_ok_and(|q| ranked_page(&q, left, cut))
 }
 
 fn spatial_right(
@@ -162,6 +156,7 @@ fn fused_leg(leg: &FuseComponent) -> Component<'_> {
 fn join_left(
     query: &Query, def: &TableDef, page: &RankedPage<AdapterRow, Bytes>, resume: Option<&JoinLeft>, cut: Cut,
 ) -> Option<u32> {
+    let query = &query.join_selection().ok()?;
     match &query.shape {
         Shape::Rows { limit, .. } => ordered_left(query, def, page, resume, cut).then_some(*limit),
         Shape::Text { limit, .. } | Shape::Spatial { limit, .. } | Shape::Vector { limit, .. } => {
@@ -198,7 +193,8 @@ fn region_order(
     query: &Query, (left, column): (&Row, &str), other: &str,
     page: &RankedPage<AdapterRow, Bytes>, prior: Option<&RankedCursor>,
 ) -> bool {
-    let Shape::SpatialJoin { project, right, .. } = &query.shape else { return false };
+    let (Shape::SpatialJoin { right, .. } | Shape::CorrelatedSpatialJoin { right, .. }) = &query.shape else { return false };
+    let Some(project) = query.join_projection() else { return false };
     if !right.project.keeps(other) { return true; }
     fn position(cursor: &RankedCursor) -> (u64, &[u8], &[u8]) {
         (cursor.position.cell, &cursor.position.key.suffix, &cursor.position.key.prefix)
