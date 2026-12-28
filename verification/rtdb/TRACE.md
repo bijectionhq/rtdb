@@ -874,7 +874,7 @@ The table says what is registered. A run record says what passed.
 | [`bit_stream`](../verus/bit_stream/area.json) | 16 | 9 | `rust/crates/format/src/float_xor/bit_stream.rs`, `rust/crates/scalar/src/word_bits.rs` |
 | [`bitmap_layout`](../verus/bitmap_layout/area.json) | 9 | 7 | `rust/crates/format/src/bloom/layout.rs` |
 | [`bits`](../verus/bits/area.json) | 7 | 11 | `rust/crates/lang/src/bits.rs` |
-| [`blob_evidence`](../verus/blob_evidence/area.json) | 21 | 17 | `rust/crates/blob/src/object/delete_outcome.rs`, `rust/crates/blob/src/object/walked.rs`, `rust/crates/blob/src/read_back.rs` |
+| [`blob_evidence`](../verus/blob_evidence/area.json) | 22 | 18 | `rust/crates/blob/src/object/delete_outcome.rs`, `rust/crates/blob/src/object/walked.rs`, `rust/crates/blob/src/read_back.rs` |
 | [`blob_lease`](../verus/blob_lease/area.json) | 3 | 2 | `rust/crates/blob/src/read_lease/verdict.rs` |
 | [`block_dates`](../verus/block_dates/area.json) | 8 | 10 | `rust/crates/fold-persisted/src/persisted/timeseries_store/block_dates.rs` |
 | [`block_entry`](../verus/block_entry/area.json) | 5 | 4 | `rust/crates/fold-persisted/src/persisted/timeseries_store/block_entry.rs` |

@@ -44,9 +44,11 @@ impl<T, G> Walked<T, G> {
 
 }
 
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<T: Default, G> Default for Walked<T, G> {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.is_whole(), call_ensures(T::default, (), out.names()),
+    ))]
     fn default() -> Self { Self::new(T::default(), None) }
 }
 
@@ -126,6 +128,12 @@ impl<G> Walked<bool, G> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_default_walk_starts_whole_with_the_default_collection() {
+        assert_eq!(Walked::<Vec<u8>>::default().whole(), Ok(Vec::new()));
+        assert!(!Walked::<bool>::default().may_hold());
+    }
 
     #[test]
     fn editing_names_preserves_the_original_gap() {

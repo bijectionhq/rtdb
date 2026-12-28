@@ -7910,6 +7910,7 @@
     },
     "rust/crates/blob": {
       "required": {
+        "rtdb_blob::object::walked::Walked::default": "rust/crates/blob/src/object/walked.rs",
         "rtdb_blob::contract_step::AbortSeen::fenced": "rust/crates/blob/src/contract_step.rs",
         "rtdb_blob::contract_step::AbortSeen::publication": "rust/crates/blob/src/contract_step.rs",
         "rtdb_blob::object::listing::ListContinuation::precedes": "rust/crates/blob/src/object/listing.rs",
@@ -8126,6 +8127,13 @@
         "rtdb_blob::upload::upload_step::settle_staged_upload": "rust/crates/blob/src/upload/upload_step.rs"
       },
       "controls": {
+        "blob_walked_default": {
+          "function": "rtdb_blob::object::walked::Walked::default",
+          "file": "rust/crates/blob/src/object/walked.rs",
+          "find": "impl<T: Default, G> Default for Walked<T, G> {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures\n        out.is_whole(), call_ensures(T::default, (), out.names()),\n    ))]\n    fn default() -> Self { Self::new(T::default(), None) }\n}",
+          "replace": "impl<T: Default, G: Default> Default for Walked<T, G> {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures\n        out.is_whole(), call_ensures(T::default, (), out.names()),\n    ))]\n    fn default() -> Self { Self::new(T::default(), Some(G::default())) }\n}",
+          "defect": "Fabricates a gap from a default cause when the walk starts."
+        },
         "blob_abortseen_fenced": {
           "function": "rtdb_blob::contract_step::AbortSeen::fenced",
           "file": "rust/crates/blob/src/contract_step.rs",

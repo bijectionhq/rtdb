@@ -33,7 +33,8 @@
     "proof::laws::a_told_deletion_left_nothing": "verification/verus/blob_evidence/laws.rs",
     "proof::laws::a_gap_never_proves_an_absence": "verification/verus/blob_evidence/laws.rs",
     "proof::laws::a_no_is_whole": "verification/verus/blob_evidence/laws.rs",
-    "proof::laws::an_accepted_range_is_the_asked_one": "verification/verus/blob_evidence/laws.rs"
+    "proof::laws::an_accepted_range_is_the_asked_one": "verification/verus/blob_evidence/laws.rs",
+    "proof::walked::Walked::default": "rust/crates/blob/src/object/walked.rs"
   },
   "controls": {
     "blob_reply_ignores_request": {
@@ -321,6 +322,23 @@
         {
           "file": "rust/crates/blob/src/object/walked.rs",
           "function": "seen",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "blob_walked_default": {
+      "defect": "Fabricates a gap from a default cause when the walk starts.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/object/walked.rs",
+          "find": "impl<T: Default, G> Default for Walked<T, G> {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures\n        out.is_whole(), call_ensures(T::default, (), out.names()),\n    ))]\n    fn default() -> Self { Self::new(T::default(), None) }\n}",
+          "replace": "impl<T: Default, G: Default> Default for Walked<T, G> {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures\n        out.is_whole(), call_ensures(T::default, (), out.names()),\n    ))]\n    fn default() -> Self { Self::new(T::default(), Some(G::default())) }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/object/walked.rs",
+          "function": "default",
           "category": "postcondition not satisfied"
         }
       ]

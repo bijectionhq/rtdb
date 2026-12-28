@@ -3475,7 +3475,6 @@ rust/crates/blob/src/object/reading.rs	map	shell	gives the value to the caller's
 rust/crates/blob/src/object/reading.rs	now	shell	takes the next draw
 rust/crates/blob/src/object/reading.rs	read	shell	draws before and after one read
 rust/crates/blob/src/object/reading.rs	take	shell	moves the walk over one answer; verified `after_page` decides what the pages amount to
-rust/crates/blob/src/object/walked.rs	default	shell	gives the empty value of the type to Walked::new without a gap
 rust/crates/blob/src/probe.rs	abort	shell	passes the call to the inner store
 rust/crates/blob/src/probe.rs	allocate_fork	shell	asks the probe and passes the call to the inner store
 rust/crates/blob/src/probe.rs	awaits_create	shell	Reports whether the before slot still contains an interposed future while holding its mutex.
