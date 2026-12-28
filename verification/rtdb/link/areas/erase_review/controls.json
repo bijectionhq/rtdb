@@ -1,5 +1,12 @@
 [
   {
+    "name": "a_punctured_birth_page_still_needs_deletion",
+    "file": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+    "find": "ensures out == !(!missing && !punctured)",
+    "replace": "ensures out == (missing)",
+    "theorem": "link_page_gone"
+  },
+  {
     "name": "birth_catalog_skips_corruption",
     "file": "rust/crates/gc/src/pass_step.rs",
     "find": "match walk {\n        Names::Current => false,\n        Names::Birth => went,",

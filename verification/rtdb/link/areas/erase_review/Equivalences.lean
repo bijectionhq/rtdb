@@ -15,6 +15,13 @@ def namesOf : Review.CatalogWalk → Names
   | .birth => .Birth
   | .own => .Own
 
+theorem link_page_gone (missing punctured : Bool) :
+    page_gone missing punctured ↔ Review.PageGone missing punctured := by
+  cases missing <;> cases punctured <;> simp [page_gone, Review.PageGone]
+
+#print axioms link_page_gone
+#print axioms Review.a_birth_gap_requires_loss_of_bytes_or_key
+
 theorem link_page_gap_spec (walk : Review.CatalogWalk) (damaged went : Bool) :
     page_gap_spec (namesOf walk) damaged went ↔ Review.pageGap walk damaged went := by
   cases walk <;> cases damaged <;> cases went <;> simp [namesOf, page_gap_spec, Review.pageGap]

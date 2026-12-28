@@ -580,8 +580,8 @@ class ReclamationShellTests(ShellCase):
         self.check_rejected_replacements(
             "reverse-birth",
             "a birth catalog without its page is a gap, and a current root without it refuses",
-            "error.code.is_one_of(&[rtdb_blob::error::MISSING_OBJECT, rtdb_blob::error::UNIT_UNREADABLE])",
-            ("true", "error.code == rtdb_blob::error::MISSING_OBJECT"),
+            "error.code == rtdb_blob::error::UNIT_UNREADABLE",
+            ("true", "error.code == rtdb_blob::error::MISSING_OBJECT", "error.code == rtdb_blob::error::MALFORMED_UNIT"),
         )
         self.check_rejected_replacements(
             "reclaim-wiring",

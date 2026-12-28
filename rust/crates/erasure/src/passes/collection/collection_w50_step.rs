@@ -90,6 +90,13 @@ pub(super) fn log_complete(prepared: bool, gone: bool) -> bool {
     prepared && gone
 }
 
+/// A catalog page can lose its key before its bytes are deleted.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == !(!missing && !punctured)))]
+// lean-link: erase_review = RTDB.Erase.Review.PageGone
+pub(super) fn page_gone(missing: bool, punctured: bool) -> bool {
+    missing || punctured
+}
+
 /// A blocked withdrawal warrants an alert only if an urgent erase has superseded objects waiting.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == !(!late || !waiting || released)))]
 // lean-link: erase_review = RTDB.Erase.Review.WarnCustody
@@ -100,6 +107,14 @@ pub(super) fn warn_custody(late: bool, waiting: bool, released: bool) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_puncture_counts_as_page_loss_before_deletion() {
+        assert!(page_gone(false, true));
+        assert!(page_gone(true, false));
+        assert!(page_gone(true, true));
+        assert!(!page_gone(false, false));
+    }
 
     #[test]
     fn only_a_late_erase_waiting_for_custody_warns() {

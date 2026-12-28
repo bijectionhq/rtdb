@@ -18,6 +18,7 @@
   "required_functions": {
     "proof::collection_w50_step::retire_checkpoint": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
     "proof::collection_w50_step::separate_batch": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+    "proof::collection_w50_step::page_gone": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
     "proof::collection_w50_step::warn_custody": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
     "proof::collection_w50_step::claim_waits": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
     "proof::collection_w50_step::release_ring": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
@@ -72,6 +73,23 @@
         {
           "file": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
           "function": "separate_batch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w50-a01-page-gone": {
+      "defect": "Requires deletion even after the page key was punctured.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+          "find": "    missing || punctured\n",
+          "replace": "    missing\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+          "function": "page_gone",
           "category": "postcondition not satisfied"
         }
       ]

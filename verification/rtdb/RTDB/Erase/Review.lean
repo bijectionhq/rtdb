@@ -20,11 +20,18 @@ inductive CatalogWalk where
   | birth
   | own
 
+def PageGone (missing punctured : Bool) : Prop :=
+  missing = true ∨ punctured = true
+
 def pageGap (walk : CatalogWalk) (damaged went : Bool) : Prop :=
   match walk with
   | .current => False
   | .birth => went = true
   | .own => damaged = true ∨ went = true
+
+theorem a_birth_gap_requires_loss_of_bytes_or_key (damaged missing punctured : Bool) :
+    pageGap .birth damaged (missing || punctured) ↔ PageGone missing punctured := by
+  simp [pageGap, PageGone]
 
 theorem a_current_page_failure_never_becomes_a_gap (damaged went : Bool) :
     ¬ pageGap .current damaged went := by

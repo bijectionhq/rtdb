@@ -11859,6 +11859,7 @@ rust/crates/erasure/src/passes/collection.rs	awaits_lost_cut	shell	reads the sto
 rust/crates/erasure/src/passes/collection.rs	beaten	shell	thin collection projection or adapter over verified steps
 rust/crates/erasure/src/passes/collection.rs	birth_names	shell	thin async I/O shell over verified collection steps
 rust/crates/erasure/src/passes/collection.rs	birth_opens	shell	thin collection shell; durable_roots::open_birth decides
+rust/crates/erasure/src/passes/collection.rs	birth_page_went	shell	Projects the missing-object and unreadable-unit code comparisons into page_gone under reverse-birth.
 rust/crates/erasure/src/passes/collection.rs	by_seal	shell	thin collection shell; ring_step::claim_matches_seal decides
 rust/crates/erasure/src/passes/collection.rs	catalog_contains	shell	thin async I/O shell over verified collection steps
 rust/crates/erasure/src/passes/collection.rs	catalog_matches	shell	thin async I/O shell over verified collection steps
