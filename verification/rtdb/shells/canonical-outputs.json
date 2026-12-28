@@ -12,14 +12,14 @@
       }
     },
     {
-      "paths": ["rust/crates/value/src/coord.rs"],
+      "paths": ["rust/crates/storage-encoding/src/coord.rs"],
       "require": {
         "version displays its own number": "impl fmt::Display for Version \\{\\s*fn fmt\\(&self, f: &mut fmt::Formatter<'_>\\) -> fmt::Result \\{ self\\.0\\.fmt\\(f\\) \\}\\s*\\}",
         "log position displays its own number": "impl fmt::Display for Lsn \\{\\s*fn fmt\\(&self, f: &mut fmt::Formatter<'_>\\) -> fmt::Result \\{ self\\.0\\.fmt\\(f\\) \\}\\s*\\}",
         "database text and display use the same simple UUID": "pub fn hex\\(self\\) -> String \\{ self\\.uuid\\(\\)\\.simple\\(\\)\\.to_string\\(\\) \\}\\s*\\}\\s*impl fmt::Display for DatabaseId \\{\\s*fn fmt\\(&self, formatter: &mut fmt::Formatter<'_>\\) -> fmt::Result \\{\\s*self\\.uuid\\(\\)\\.simple\\(\\)\\.fmt\\(formatter\\)\\s*\\}\\s*\\}",
         "the log identity keeps every byte": "pub const fn from_bytes\\(bytes: \\[u8; 32\\]\\) -> Self \\{ Self\\(bytes\\) \\}",
         "a basis uses the exact database and version returned by the decoder": "pub fn from_bytes\\(bytes: &\\[u8\\]\\) -> Result<Self> \\{\\s*let \\(database, version\\) = cut_line::decode\\(bytes, invalid_basis\\)\\?;\\s*Ok\\(Self::new\\(database, version\\)\\)\\s*\\}",
-        "an invalid basis retains its refusal kind": "fn invalid_basis\\(\\) -> Anomaly \\{\\s*Anomaly::from_code\\(crate::errors::BASIS_ENCODING, \"[^\"]*\"\\)\\s*\\}"
+        "an invalid basis retains its refusal kind": "fn invalid_basis\\(\\) -> Anomaly \\{\\s*Anomaly::from_code\\(rtdb_value::errors::BASIS_ENCODING, \"[^\"]*\"\\)\\s*\\}"
       }
     }
   ]

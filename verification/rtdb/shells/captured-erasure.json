@@ -302,7 +302,7 @@
     },
     {
       "paths": [
-        "rust/crates/value/src/key_id.rs"
+        "rust/crates/storage-encoding/src/key_id.rs"
       ],
       "require": {
         "the stored attachment column is reserved by a typed DDL refusal": "pub const UNITS: &str = \"_units\";[\\s\\S]*?pub fn require_application_column\\(name: &str\\) -> Result<\\(\\)> \\{\\s*if name == UNITS \\{\\s*return Err\\(Anomaly::from_code\\(public::RESERVED_COLUMN\\.code\\(\\),"

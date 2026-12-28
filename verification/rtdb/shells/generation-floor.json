@@ -104,7 +104,7 @@
     },
     {
       "paths": [
-        "rust/crates/value/src/key_id.rs"
+        "rust/crates/storage-encoding/src/key_id.rs"
       ],
       "forbid": {
         "opaque unit keys do not also maintain a generation purge ledger": "\\b(?:PurgedGenerations|purged_generation|close_generations)\\b"

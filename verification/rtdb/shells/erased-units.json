@@ -173,7 +173,7 @@
     },
     {
       "paths": [
-        "rust/crates/value/src/key_id.rs"
+        "rust/crates/storage-encoding/src/key_id.rs"
       ],
       "require": {
         "a marker id names a unit only when its binary value is exactly one digest": "pub fn of_marker_id\\(id: &EntityId\\) -> Option<Self> \\{\\s*match id \\{\\s*EntityId::Binary\\(bytes\\) => <\\[u8; 32\\]>::try_from\\(bytes\\.as_slice\\(\\)\\)\\.ok\\(\\)\\.map\\(Self\\),\\s*_ => None,\\s*\\}\\s*\\}",
@@ -410,7 +410,7 @@
     },
     {
       "paths": [
-        "rust/crates/value/src/key_id.rs"
+        "rust/crates/storage-encoding/src/key_id.rs"
       ],
       "require": {
         "the entries that only a receipt carries have one prefix, and a unit that starts with it is one of them": "pub const RECEIPT_DEPENDENCY: &\\[u8\\] = b\"rtdb\\.receipt-dependency\\.v1\\\\0\";[\\s\\S]*?pub fn names_receipt_dependency\\(unit: &\\[u8\\]\\) -> bool \\{ unit\\.starts_with\\(RECEIPT_DEPENDENCY\\) \\}"

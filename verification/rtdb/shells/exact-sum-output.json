@@ -1,7 +1,7 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/value/src/exact_sum.rs"],
+      "paths": ["rust/crates/storage-encoding/src/exact_sum.rs"],
       "require": {
         "the exact sum forwards the original float, signed weight and bit conversion": "impl ExactSum \\{\\s*(?:///[^\\n]*\\s*)*pub fn add_float\\(&mut self, value: f64, weight: i64\\) \\{\\s*self\\.add_float_by\\(value, weight, f64::to_bits\\);\\s*\\}",
         "the linear sum forwards the original float, signed weight and bit conversion": "impl LinearSum \\{\\s*(?:///[^\\n]*\\s*)*pub fn add_float\\(&mut self, value: f64, weight: i64\\) \\{\\s*self\\.add_float_by\\(value, weight, f64::to_bits\\);\\s*\\}",

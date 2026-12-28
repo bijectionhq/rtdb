@@ -1,7 +1,7 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/value/src/aligned.rs"],
+      "paths": ["rust/crates/storage-encoding/src/aligned.rs"],
       "require": {
         "frame errors retain the refusal variant": "impl std::fmt::Display for FrameError \\{\\s*fn fmt\\([^{}]+\\{\\s*write!\\(f, \"invalid aligned frame \\(\\{self:\\?\\}\\)\"\\)\\s*\\}\\s*\\}",
         "header validation receives the original frame alignment and exact magic": "const MAGIC: &\\[u8; 8\\] = b\"RTDBAF01\";[\\s\\S]*?pub fn parse\\(bytes: &'a \\[u8\\]\\) -> Result<Self, FrameError> \\{\\s*let count = layout::header_count\\(bytes, bytes\\.as_ptr\\(\\)\\.align_offset\\(8\\), bytes\\.first_chunk::<8>\\(\\) == Some\\(MAGIC\\)\\)\\?;",
@@ -14,7 +14,7 @@
       }
     },
     {
-      "paths": ["rust/crates/value/src/aligned/layout.rs"],
+      "paths": ["rust/crates/storage-encoding/src/aligned/layout.rs"],
       "require": {
         "the reader passes exactly the checked slice to the offsets reader": "let \\(at, end\\) = aligned_step::entry_span\\(index, HEADER, ENTRY\\)\\?;\\s*if end > bytes\\.len\\(\\) \\{ return None; \\}\\s*let entry = &bytes\\[at\\.\\.end\\];\\s*#\\[cfg\\(verus_keep_ghost\\)\\]\\s*proof! \\{[^{}]*\\}\\s*let ends = match offsets\\(entry\\) \\{ Ok\\(ends\\) => ends, Err\\(_\\) => return None \\};",
         "each directory entry starts after the preceding epoch and ends within the same frame": "while index < count \\{\\s*let at = HEADER \\+ index \\* ENTRY;\\s*let entry = &bytes\\[at\\.\\.at \\+ ENTRY\\];\\s*let fields = offsets\\(entry\\)\\?;\\s*#\\[cfg\\(verus_keep_ghost\\)\\]\\s*proof! \\{[^{}]*\\}\\s*cursor = match read_entry\\(bytes, cursor, fields\\) \\{\\s*Ok\\(end\\) => end,\\s*Err\\(error\\) => \\{\\s*#\\[cfg\\(verus_keep_ghost\\)\\]\\s*proof! \\{[^{}]*\\}\\s*return Err\\(error\\);\\s*\\}\\s*\\};\\s*index \\+= 1;\\s*\\}\\s*if !aligned_step::consumed\\(cursor, bytes\\.len\\(\\)\\) \\{ return Err\\(FrameError::Bounds\\); \\}\\s*Ok\\(\\(\\)\\)",

@@ -246,7 +246,7 @@
     },
     {
       "paths": [
-        "rust/crates/value/src/id/table.rs"
+        "rust/crates/storage-encoding/src/id/receipts.rs"
       ],
       "require": {
         "only the retry receipts table survives a restore": "pub fn survives_restore\\(table: &TableRef\\) -> bool \\{\\s*table\\.schema\\.as_str\\(\\) == RECEIPTS_SCHEMA && table\\.table\\.as_str\\(\\) == RECEIPTS_NAME\\s*\\}"

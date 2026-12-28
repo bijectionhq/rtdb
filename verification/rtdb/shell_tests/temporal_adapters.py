@@ -9,7 +9,7 @@ class TemporalAdapterTests(ShellCase):
             ("certification keeps the exact cutoff and digest",
              "Self::certified(before, certificate_sha256,", "Self::certified(before, [0; 32],"),
             ("cutoff refusal carries the cutoff code",
-             "from_code(crate::errors::TIMED_LOG_CUTOFF,", "from_code(crate::errors::TIME_OVERFLOW,"),
+             "from_code(rtdb_value::errors::TIMED_LOG_CUTOFF,", "from_code(rtdb_value::errors::TIME_OVERFLOW,"),
             ("the default interval spans all representable times",
              "lower: Timestamp::MIN, upper: Timestamp::MAX", "lower: Timestamp::MAX, upper: Timestamp::MAX"),
             ("ordered construction receives lower then upper and the range refusal",

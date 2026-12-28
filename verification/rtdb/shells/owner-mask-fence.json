@@ -54,7 +54,7 @@
     },
     {
       "paths": [
-        "rust/crates/value/src/key_id.rs"
+        "rust/crates/storage-encoding/src/key_id.rs"
       ],
       "require": {
         "custody without units cannot be constructed: the set a custody record carries is non-empty by construction (SHARD-v2 R53, R37)": "pub fn new\\(units: BTreeSet<KeyId>\\) -> Option<Self> \\{\\s*key_id_step::protected\\(units\\)\\.map\\(Self\\)\\s*\\}"

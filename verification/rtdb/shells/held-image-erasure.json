@@ -97,7 +97,7 @@
     },
     {
       "paths": [
-        "rust/crates/value/src/key_id.rs"
+        "rust/crates/storage-encoding/src/key_id.rs"
       ],
       "forbid": {
         "unit identity has no held image or generation selector": "\\b(?:generation_name|GenerationUnit|held_form|held_source|held_unit)\\b"

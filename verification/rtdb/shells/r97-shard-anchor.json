@@ -19,10 +19,10 @@
     },
     {
       "paths": [
-        "rust/crates/value/src/schema.rs"
+        "rust/crates/storage-encoding/src/schema.rs"
       ],
       "require": {
-        "framed sections refuse a noncurrent descriptor before decoding": "(?s)match self\\.open_as\\(T::NAME, T::ID\\) \\{\\s*Ok\\(bytes\\) => T::try_decode\\(bytes\\),\\s*Err\\(Mismatch::Family\\) => Err\\(Anomaly::from_code\\(crate::errors::WRONG_FAMILY, .*?Err\\(Mismatch::Schema\\) => Err\\(behind_schema\\(self\\.family\\(\\), self\\.schema\\(\\)\\)\\),\\s*\\}"
+        "framed sections refuse a noncurrent descriptor before decoding": "(?s)match self\\.open_as\\(T::NAME, T::ID\\) \\{\\s*Ok\\(bytes\\) => T::try_decode\\(bytes\\),\\s*Err\\(Mismatch::Family\\) => Err\\(Anomaly::from_code\\(rtdb_value::errors::WRONG_FAMILY, .*?Err\\(Mismatch::Schema\\) => Err\\(behind_schema\\(self\\.family\\(\\), self\\.schema\\(\\)\\)\\),\\s*\\}"
       }
     },
     {

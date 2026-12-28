@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/value/src/key_id/stored.rs"
+        "rust/crates/storage-encoding/src/key_id/stored.rs"
       ],
       "require": {
         "a stored key contains only the opaque unit digest": "pub struct KeyId\\(pub \\[u8; 32\\]\\);"
@@ -10,7 +10,7 @@
     },
     {
       "paths": [
-        "rust/crates/value/src/key_id.rs"
+        "rust/crates/storage-encoding/src/key_id.rs"
       ],
       "require": {
         "key construction accepts the whole unit without a routing prefix": "pub fn of\\(unit: &\\[u8\\]\\) -> Self \\{\\s*let mut digest = Sha256::new\\(\\);\\s*digest\\.update\\(b\"rtdb\\.erased-unit\\.v1\\\\0\"\\);\\s*digest\\.update\\(unit\\);"

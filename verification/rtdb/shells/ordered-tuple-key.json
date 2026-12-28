@@ -20,7 +20,7 @@
     },
     {
       "paths": [
-        "rust/crates/value/src/index_key.rs"
+        "rust/crates/storage-encoding/src/index_key.rs"
       ],
       "require": {
         "the encoder writes the scalar that values compare by": "pub fn ordered_field\\(value: &FieldValue<'_>, out: &mut Vec<u8>\\) -> bool \\{\\s*append_field\\(ordered_scalar\\(value\\), out\\)\\s*\\}"

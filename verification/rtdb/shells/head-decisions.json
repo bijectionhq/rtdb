@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/value/src/coord.rs"
+        "rust/crates/storage-encoding/src/coord.rs"
       ],
       "require": {
         "The sole Home owner keeps wire ordinal zero": "pub const HOME_OWNER: u32 = 0;"

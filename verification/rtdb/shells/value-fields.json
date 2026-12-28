@@ -32,7 +32,7 @@
       }
     },
     {
-      "paths": ["rust/crates/value/src/record_reader.rs"],
+      "paths": ["rust/crates/storage-encoding/src/record_reader.rs"],
       "require": {
         "require the original field under the record diagnostic": "fn required<T>\\([^{}]+\\{\\s*step::required\\(field\\)\\.map_err\\(\\|failure\\| self\\.refused\\(failure, what\\)\\)\\s*\\}",
         "the width check consumes exactly the supplied bytes": "fn fixed<const N: usize>\\([^{}]+\\{\\s*let bytes = field\\.and_then\\(\\|bytes\\| record_field::fixed::<N>\\(bytes\\.as_ref\\(\\)\\)\\);\\s*step::fixed\\(bytes\\)\\.map_err\\(\\|failure\\| self\\.refused\\(failure, what\\)\\)\\s*\\}",
@@ -41,7 +41,7 @@
       }
     },
     {
-      "paths": ["rust/crates/value/src/position.rs"],
+      "paths": ["rust/crates/storage-encoding/src/position.rs"],
       "require": {
         "the publication prefix uses both origin and attempt": "fn prefix\\(self\\) -> \\[u8; Self::BYTES\\] \\{\\s*position_step::prefix\\(&self\\.origin, self\\.attempt\\.as_bytes\\(\\)\\)\\s*\\}",
         "every database and partition uses the same ceiling and seconds then nanos": "fn capped_at\\([^{}]+\\{\\s*let keyed = \\|time: Instant\\| \\(time, \\(time\\.seconds\\(\\), time\\.nanos\\(\\)\\)\\);\\s*let ceiling = keyed\\(upper\\);\\s*Self \\{ databases: self\\.databases\\.iter\\(\\)\\.map\\(\\|\\(name, times\\)\\| \\{\\s*\\(name\\.clone\\(\\), times\\.iter\\(\\)\\.map\\(\\|time\\| Some\\(position_step::cap\\(time\\.map\\(keyed\\), ceiling\\)\\)\\)\\.collect\\(\\)\\)\\s*\\}\\)\\.collect\\(\\) \\}\\s*\\}",
@@ -49,9 +49,9 @@
       }
     },
     {
-      "paths": ["rust/crates/value/src/place.rs"],
+      "paths": ["rust/crates/storage-encoding/src/row_key.rs"],
       "require": {
-        "lookup borrows the key assembled from this place and row": "fn with_row_key<R>\\([^{}]+\\{\\s*crate::scratch::with_bytes\\(\\|key\\| \\{\\s*row_key_into\\(place, id, key\\);\\s*lookup\\(key\\)\\s*\\}\\)\\s*\\}"
+        "lookup borrows the key assembled from this prefix and row": "fn with_row_key<R>\\([^{}]+\\{\\s*crate::scratch::with_bytes\\(\\|key\\| \\{\\s*row_key_into\\(prefix, id, key\\);\\s*lookup\\(key\\)\\s*\\}\\)\\s*\\}"
       }
     },
     {

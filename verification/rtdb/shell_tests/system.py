@@ -140,7 +140,7 @@ class SystemShellTests(ShellCase):
             ("a basis uses the exact database and version returned by the decoder",
              "Ok(Self::new(database, version))", "Ok(Self::new(database, 0))"),
             ("an invalid basis retains its refusal kind",
-             "crate::errors::BASIS_ENCODING", "crate::errors::CANONICAL_SIZE_OVERFLOW"),
+             "rtdb_value::errors::BASIS_ENCODING", "rtdb_value::errors::CANONICAL_SIZE_OVERFLOW"),
         ):
             self.check_rejected_replacements("canonical-outputs", law, original, (mutant,))
 
@@ -429,8 +429,8 @@ class SystemShellTests(ShellCase):
             ("both position displays forward the inner value",
              "impl fmt::Display for TxId {\n    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { self.0.fmt(f) }",
              "impl fmt::Display for TxId {\n    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { 0.fmt(f) }"),
-            ("lookup borrows the key assembled from this place and row",
-             "row_key_into(place, id, key)", "row_key_into(id, place, key)"),
+            ("lookup borrows the key assembled from this prefix and row",
+             "row_key_into(prefix, id, key)", "row_key_into(id, prefix, key)"),
             ("binary32 parses the signed decimal directly once", "decimal_float_step::exponent(scale)", "scale"),
             ("binary64 preserves big endian signed bytes and scale",
              "BigInt::from_signed_bytes_be(coefficient), scale", "BigInt::from_signed_bytes_le(coefficient), scale"),

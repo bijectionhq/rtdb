@@ -64,7 +64,7 @@
     },
     {
       "paths": [
-        "rust/crates/value/src/id.rs"
+        "rust/crates/storage-encoding/src/id.rs"
       ],
       "require": {
         "a row's iid at its locality value is the table's iid at that value's place": "pub\\s+fn\\s+of\\(\\&self,\\s+id:\\s+\\&EntityId,\\s+locality:\\s+Option<\\&EntityId>\\)\\s+\\->\\s+Option<Iid>\\s+\\{\\s*match\\s+placing::locality\\(self\\.class\\.placed_by\\(\\),\\s+id,\\s+locality\\)\\s+\\{\\s*Locality::Home\\s+=>\\s+Some\\(self\\.iids\\.of\\(id\\)\\),\\s*Locality::At\\(value\\)\\s+=>\\s+Some\\(self\\.iids\\.at\\(self\\.iids\\.place_of\\(\\&self\\.class,\\s+value\\),\\s+id\\)\\),\\s*Locality::Missing\\s+=>\\s+None,"
