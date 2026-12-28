@@ -11,7 +11,7 @@ This check reads text and builds nothing. It refuses
 - a metric or a label value that no named source states in code,
 - a name that Prometheus would not make of the emitted one,
 - a metric in the sources, or one that a rule or the dashboard reads, that the contract leaves out,
-- an alert missing, repeated or different in either the contract or the two rule files,
+- an alert missing, repeated or different in either the contract or the RTDB rules,
 - a statement on remote write or on the keepers' upstream that the Terraform files do not bear out.
 """
 
@@ -28,8 +28,11 @@ from cg import blank, item_end
 
 CONTRACT = "contracts/telemetry.json"
 SCHEMA = "rtdb/telemetry-contract/v1"
-KEYS = {"schema", "about", "remote_write_enabled", "remote_write_source", "keeper_upstream", "alert_rules", "alerts", "metrics"}
-ALERT_FILES = ("monitoring/logkeeper-alerts.yml", "monitoring/rtdb-alerts.yml")
+KEYS = {"schema", "about", "remote_write_enabled", "remote_write_source", "external_contracts", "alert_rules", "alerts", "metrics"}
+ALERT_FILE = "monitoring/rtdb-alerts.yml"
+POOL_TEMPLATE = "monitoring/rtdb-pool-alerts.yml.tftpl"
+UPSTREAM = "aws/terraform/rtdb-cell/keeper-fleet/UPSTREAM"
+LOGKEEPER = "https://github.com/bijectionhq/logkeeper.git"
 ALERT_KEYS = {"name", "group", "expr"}
 METRIC_KEYS = {"name", "kind", "emitted", "otlp_unit", "labels", "sources"}
 SCRAPE_KEYS = {"name", "kind", "labels", "sources"}
@@ -44,7 +47,6 @@ SERIES = re.compile(r'"((?:rtdb|keyhome|logkeeper)_[a-z0-9_]+_(?:total|seconds|b
 SELECTOR = re.compile(r'([A-Za-z_:][\w:]*)\{([^{}]*\bjob="rtdb"[^{}]*)\}')
 EQUALS = re.compile(r'(\w+)\s*=\s*"([^"]*)"')
 REMOTE_WRITE = re.compile(r'\bAction\s*=\s*"aps:RemoteWrite"')
-UPSTREAM = re.compile(r"\?ref=[0-9a-f]{40}\b")
 
 
 @functools.cache
@@ -105,8 +107,19 @@ def form_problems(contract):
     if contract.get("schema") != SCHEMA or set(contract) != KEYS:
         yield f"the contract is not of the form {SCHEMA}"
         return
-    if not isinstance(contract["alert_rules"], list) or any(contract["alert_rules"].count(path) != 1 for path in ALERT_FILES):
-        yield "alert_rules must name both rule files exactly once"
+    if contract["alert_rules"] not in ([ALERT_FILE, POOL_TEMPLATE], [POOL_TEMPLATE, ALERT_FILE]):
+        yield "alert_rules must name the RTDB rules and pool template"
+    external = contract["external_contracts"]
+    keeper = external.get("logkeeper") if isinstance(external, dict) else None
+    if not isinstance(keeper, dict) or set(external) != {"logkeeper"} or set(keeper) != {
+            "repository", "revision", "telemetry", "upstream_alerts", "upstream_alerts_sha256"}:
+        yield "expected the pinned Logkeeper contract"
+    elif (keeper["repository"] != LOGKEEPER or keeper["telemetry"] != "contracts/telemetry.json"
+          or keeper["upstream_alerts"] != "deploy/prometheus/logkeeper-alerts.yml"
+          or not isinstance(keeper["revision"], str) or not re.fullmatch("[0-9a-f]{40}", keeper["revision"])
+          or not isinstance(keeper["upstream_alerts_sha256"], str)
+          or not re.fullmatch("[0-9a-f]{64}", keeper["upstream_alerts_sha256"])):
+        yield "invalid Logkeeper source, revision or rule digest"
     if not isinstance(contract["alerts"], list):
         yield "alerts must be a list"
     else:
@@ -170,19 +183,19 @@ def declarations(text):
 def alert_problems(alerts, read):
     published = {alert["name"]: alert for alert in alerts}
     seen = set()
-    for path in ALERT_FILES:
-        try:
-            for alert in declarations(read(path) or ""):
-                name = alert["name"]
-                if name in seen:
-                    yield f"{path}: duplicate alert {name} in the rules"
-                seen.add(name)
-                if name not in published:
-                    yield f"{path} declares {name}, which the contract leaves out"
-                elif published[name] != alert:
-                    yield f"{name}: group or expression differs from {path}"
-        except ValueError as error:
-            yield f"{path}: {error}"
+    path = ALERT_FILE
+    try:
+        for alert in declarations(read(path) or ""):
+            name = alert["name"]
+            if name in seen:
+                yield f"{path}: duplicate alert {name} in the rules"
+            seen.add(name)
+            if name not in published:
+                yield f"{path} declares {name}, which the contract leaves out"
+            elif published[name] != alert:
+                yield f"{name}: group or expression differs from {path}"
+    except ValueError as error:
+        yield f"{path}: {error}"
     for name in sorted(published.keys() - seen):
         yield f"{name}: no rule declares this alert"
 
@@ -235,9 +248,9 @@ def problems(contract, read, sources):
     granted = bool(REMOTE_WRITE.search(production(grant, read(grant) or "")))
     if contract["remote_write_enabled"] is not granted:
         found.append(f"remote_write_enabled is {contract['remote_write_enabled']}, and {grant} says {granted}")
-    upstream = contract["keeper_upstream"]["path"]
-    if not UPSTREAM.search(read(upstream) or ""):
-        found.append(f"{upstream} names no Logkeeper commit")
+    revision = contract["external_contracts"]["logkeeper"]["revision"]
+    if (read(UPSTREAM) or "").strip() != f"git::{LOGKEEPER}//deploy/terraform/logkeeper-cluster?ref={revision}":
+        found.append(f"{UPSTREAM} differs from the Logkeeper contract pin")
     return found
 
 
@@ -247,7 +260,11 @@ def selftest():
 
     contract = {
         "schema": SCHEMA, "about": "", "remote_write_enabled": True, "remote_write_source": "iam.tf",
-        "keeper_upstream": {"path": "UPSTREAM"}, "alert_rules": [*ALERT_FILES, "pool.tftpl"],
+        "external_contracts": {"logkeeper": {
+            "repository": LOGKEEPER, "revision": "1" * 40, "telemetry": "contracts/telemetry.json",
+            "upstream_alerts": "deploy/prometheus/logkeeper-alerts.yml", "upstream_alerts_sha256": "a" * 64,
+        }},
+        "alert_rules": [ALERT_FILE, POOL_TEMPLATE],
         "alerts": [
             {"name": "Down", "group": "keepers", "expr": 'up{job="keeper"} == 0'},
             {"name": "Due", "group": "node", "expr": 'rtdb_due_total{job="rtdb",phase="late"} > 0'},
@@ -261,11 +278,13 @@ def selftest():
     files = {
         "rust/crates/a/src/m.rs": '"a.timer"; "rtdb_due_total"; "late"; // "rtdb_old_total"\n'
                                   '#[cfg(test)]\nmod tests { fn f() { "rtdb_test_total"; } }\n',
-        "iam.tf": 'Action = "aps:RemoteWrite"\n', "UPSTREAM": "x?ref=" + "1" * 40, "keeper.sh": 'job_name: "keeper",\n',
-        ALERT_FILES[0]: 'groups:\n  - name: keepers\n    rules:\n      - alert: Down\n        expr: up{job="keeper"} == 0\n',
-        ALERT_FILES[1]: 'groups:\n  - name: node\n    rules:\n      - alert: Due\n        # comment\n'
-                        '        expr: |\n          rtdb_due_total{job="rtdb",phase="late"}\n          > 0\n        for: 5m\n',
-        "pool.tftpl": '      - alert: Due\n        expr: a_timer_seconds_bucket{job="rtdb"}',
+        "iam.tf": 'Action = "aps:RemoteWrite"\n',
+        UPSTREAM: f"git::{LOGKEEPER}//deploy/terraform/logkeeper-cluster?ref=" + "1" * 40,
+        "keeper.sh": 'job_name: "keeper",\n',
+        ALERT_FILE: 'groups:\n  - name: keepers\n    rules:\n      - alert: Down\n        expr: up{job="keeper"} == 0\n'
+                    '  - name: node\n    rules:\n      - alert: Due\n        # comment\n'
+                    '        expr: |\n          rtdb_due_total{job="rtdb",phase="late"}\n          > 0\n        for: 5m\n',
+        POOL_TEMPLATE: '      - alert: Due\n        expr: a_timer_seconds_bucket{job="rtdb"}',
         DASHBOARD: 'rtdb_due_total{job=\\"rtdb\\", database=\\"d\\"}',
     }
 
@@ -292,19 +311,21 @@ def selftest():
         ("not sorted", judge(lambda changed: changed["metrics"].reverse())),
         ("the form", judge(lambda changed: changed.pop("about"))),
         ("states rtdb_new_total", judge(**{"rust/crates/a/src/n.rs": '"rtdb_new_total"'})),
-        ("reads rtdb_gone_total", judge(**{"pool.tftpl": 'rtdb_gone_total{job="rtdb"}'})),
-        ("does not give", judge(**{"pool.tftpl": 'rtdb_due_total{job="rtdb",phase="early"}'})),
-        ("both rule files", judge(lambda changed: changed["alert_rules"].pop(0))),
+        ("reads rtdb_gone_total", judge(**{POOL_TEMPLATE: 'rtdb_gone_total{job="rtdb"}'})),
+        ("does not give", judge(**{POOL_TEMPLATE: 'rtdb_due_total{job="rtdb",phase="early"}'})),
+        ("pool template", judge(lambda changed: changed["alert_rules"].pop(0))),
         ("declares Due", judge(lambda changed: changed["alerts"].pop())),
         ("no rule declares", judge(lambda changed: changed["alerts"][0].update(name="Gone"))),
         ("duplicate alert", judge(lambda changed: changed["alerts"].append(changed["alerts"][0]))),
-        ("duplicate alert", judge(**{ALERT_FILES[1]: files[ALERT_FILES[1]].replace("Due", "Down")})),
+        ("duplicate alert", judge(**{ALERT_FILE: files[ALERT_FILE].replace("Due", "Down")})),
         ("differs", judge(lambda changed: changed["alerts"][1].update(group="keepers"))),
-        ("differs", judge(**{ALERT_FILES[1]: files[ALERT_FILES[1]].replace("> 0", "> 1")})),
-        ("no expression", judge(**{ALERT_FILES[0]: files[ALERT_FILES[0]].partition("        expr:")[0]})),
+        ("differs", judge(**{ALERT_FILE: files[ALERT_FILE].replace("> 0", "> 1")})),
+        ("no expression", judge(**{ALERT_FILE: files[ALERT_FILE].partition("        expr:")[0]})),
         ("remote_write_enabled is True", judge(**{"iam.tf": '# Action = "aps:RemoteWrite"\n'})),
         ("remote_write_enabled is False", judge(lambda changed: changed.update(remote_write_enabled=False))),
-        ("no Logkeeper commit", judge(UPSTREAM="x?ref=main")),
+        ("differs from the Logkeeper contract pin", judge(**{UPSTREAM: files[UPSTREAM].replace("1", "2")})),
+        ("rule digest", judge(lambda changed: changed["external_contracts"]["logkeeper"].update(upstream_alerts_sha256="bad"))),
+        ("pinned Logkeeper contract", judge(lambda changed: changed["external_contracts"].clear())),
         ("no source states job_name", judge(**{"keeper.sh": "# nothing\n"})),
     )
     for wording, found in controls:

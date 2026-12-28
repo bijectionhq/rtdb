@@ -926,6 +926,10 @@ Bisect skip list for the final pass: these commits do not compile on their own.
     Run `python3 tools/crate-graph/ideal.py`, `dev/check-static.sh` and `python3 verification/verify_queue.py --emit-commands`.
     Complete deferred build, feature, type, lockfile, lint, code generation, inventory, Verus, Lean, TLA+, link, mutation and shell checks for the log, local barrier and restore paths.
 
+- [ ] fix(telemetry): validate the external Logkeeper contract pin (unverified)
+  - [ ] Compare the external telemetry and alert files, including the rule digest, with the pinned Logkeeper checkout.
+    Qualify the Terraform pool rendering, Compose mount, Prometheus rules and verification queue against that checkout.
+
 - [ ] fix(gates): align manifest checks and current verification records (unverified)
   - [ ] Run `cargo check --locked -p rtdb-identity -p rtdb-identity-records`, `cargo test --locked -p rtdb-identity network_caps`, `cargo test --locked -p rtdb-adapter-api` and `cargo test --locked -p rtdb-query sections`.
     Qualify the v1 statement, changes, plan and cursor cutovers from ecd7f576248, including generated client bindings.
