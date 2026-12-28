@@ -35,12 +35,6 @@ impl DeclaredLocale {
     }
 }
 
-impl Default for DeclaredLocale {
-    fn default() -> Self {
-        Self::root()
-    }
-}
-
 /// Server identity strings supplied by the wire front end.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ServerIdentity {
