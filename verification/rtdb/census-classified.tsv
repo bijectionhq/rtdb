@@ -2925,7 +2925,7 @@ rust/crates/auth/src/lib.rs	admit_bearer	shell	Decodes the token, looks up the c
 rust/crates/auth/src/lib.rs	admit_certificate	shell	Looks up the local account incarnation by certificate key and hands the proved account to configured_proved.
 rust/crates/auth/src/lib.rs	admit_configured	shell	Routes proved and named logins through the corresponding entry checks and maps NoRule to authentication_required.
 rust/crates/auth/src/lib.rs	admit_test_token	shell	Passes the decoded token and connection key to PolicyCache::admit and delegates principal construction by TokenSubject.
-rust/crates/auth/src/lib.rs	admits_from	shell	Replays lets_in for a principal with a login entry and user at the new remote address.
+rust/crates/auth/src/lib.rs	admits_from	shell	Replays lets_in for a login entry paired with an account and maps the resume_allowed decision to the authentication result.
 rust/crates/auth/src/lib.rs	auth_mode_kind	shell	Projects the live authentication variant to AuthModeKind without the provider or secrets.
 rust/crates/auth/src/lib.rs	authenticate_default_trust	shell	Builds a configured embedded owner only when embedded_owner accepts the mode.
 rust/crates/auth/src/lib.rs	chosen	shell	Returns the method at the index selected by login_step::deciding_rule.
@@ -2949,9 +2949,9 @@ rust/crates/auth/src/lib.rs	known_users	shell	Collects owned copies of configure
 rust/crates/auth/src/lib.rs	let_account_in	shell	Takes the entry returned by let_in for the proved subject and records it on the account.
 rust/crates/auth/src/lib.rs	let_in	shell	Delegates admission to lets_in, logs proved refusals and chooses the method-specific typed error.
 rust/crates/auth/src/lib.rs	lets_in	shell	Projects the method matches and uses rule_name and login_step::lets_in to check the login.
-rust/crates/auth/src/lib.rs	local_incarnation	shell	Reads the listed incarnation or the fixed root incarnation for a root name in a local root mode.
+rust/crates/auth/src/lib.rs	local_incarnation	shell	Reads the optional listed incarnation and supplies the authentication mode and root name comparison to account_incarnation.
 rust/crates/auth/src/lib.rs	local_incarnation_id	shell	Hashes the local account domain, length-prefixed realm and user, and the incarnation bytes.
-rust/crates/auth/src/lib.rs	login_rules	shell	Projects the configured rules in order, deriving the development root rule from the canonical loopback address.
+rust/crates/auth/src/lib.rs	login_rules	shell	Projects configured rules in order and supplies the canonical peer loopback check to development_place for passwordless root.
 rust/crates/auth/src/lib.rs	method_for	shell	Builds the address-specific rule list and passes it and the typed name to chosen.
 rust/crates/auth/src/lib.rs	mode_kind	shell	Projects the configuration variant to AuthModeKind for policy_digest_route.
 rust/crates/auth/src/lib.rs	name_trusted	shell	Validates the name chosen by trusted_name and wraps it as a named Trust login.

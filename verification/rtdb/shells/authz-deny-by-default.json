@@ -83,7 +83,7 @@
         "rust/crates/auth/src/lib.rs"
       ],
       "require": {
-        "passwordless root matches only a known loopback transport peer": "Authentication::InsecureLocalRoot => \\{[\\s\\S]+?let near = address_of\\(remote_address\\)\\.is_some_and\\(\\|address\\| address\\.to_canonical\\(\\)\\.is_loopback\\(\\)\\);[\\s\\S]+?every\\(Method::Trust, if near \\{ Place::Inside \\} else \\{ Place::Outside \\}\\)"
+        "passwordless root matches only a known loopback transport peer": "Authentication::InsecureLocalRoot => \\{\\s*let loopback = address_of\\(remote_address\\)\\.map\\(\\|address\\| address\\.to_canonical\\(\\)\\.is_loopback\\(\\)\\);\\s*every\\(Method::Trust, login_step::development_place\\(loopback\\)\\)"
       }
     },
     {

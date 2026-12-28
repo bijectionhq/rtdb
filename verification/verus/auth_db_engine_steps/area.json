@@ -20,6 +20,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::auth_step::account_incarnation": "rust/crates/auth/src/auth_step.rs",
     "proof::auth_step::cidr_prefix_max": "rust/crates/auth/src/auth_step.rs",
     "proof::auth_step::parse_cidr_prefix": "rust/crates/auth/src/auth_step.rs",
     "proof::auth_step::resolve_prefix_length": "rust/crates/auth/src/auth_step.rs",
@@ -126,6 +127,23 @@
     "proof::principal_step::has_subject": "rust/crates/trust/src/principal/principal_step.rs"
   },
   "controls": {
+    "auth_fixed_root_shadows_listing": {
+      "defect": "Let a listed account with the root name inherit the fixed incarnation.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/auth_step.rs",
+          "find": "AuthModeKind::UserList => listed,",
+          "replace": "AuthModeKind::UserList => if root_name { Some(fixed) } else { listed },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/auth_step.rs",
+          "function": "account_incarnation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "foreign_certificate_bucket": {
       "defect": "Accept a covered cut from a different recovery bucket.",
       "mutate": [

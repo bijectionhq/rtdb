@@ -294,6 +294,21 @@ pub fn embedded_owner(mode: AuthModeKind) -> bool {
     matches!(mode, AuthModeKind::InsecureLocalRoot)
 }
 
+/// A listed account named like the fixed root still has its own incarnation.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        mode is UserList ==> out == listed,
+        (mode is SingleRoot || mode is InsecureLocalRoot) ==> out == if root_name { Some(fixed) } else { None },
+        (mode is Disabled || mode is OpenIdConnect) ==> out is None,
+))]
+pub(crate) fn account_incarnation<T>(mode: AuthModeKind, root_name: bool, fixed: T, listed: Option<T>) -> Option<T> {
+    match mode {
+        AuthModeKind::UserList => listed,
+        AuthModeKind::SingleRoot | AuthModeKind::InsecureLocalRoot if root_name => Some(fixed),
+        AuthModeKind::SingleRoot | AuthModeKind::InsecureLocalRoot | AuthModeKind::Disabled | AuthModeKind::OpenIdConnect => None,
+    }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         typed is Some ==> out == typed,

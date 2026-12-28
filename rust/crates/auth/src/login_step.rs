@@ -26,6 +26,29 @@ pub enum Place {
     Unknown,
 }
 
+/// Passwordless root is available only to a known loopback peer.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Inside <==> loopback == Some(true),
+        out is Outside <==> loopback != Some(true),
+))]
+pub fn development_place(loopback: Option<bool>) -> Place {
+    match loopback {
+        Some(true) => Place::Inside,
+        Some(false) | None => Place::Outside,
+    }
+}
+
+/// A login rule must still admit its account when the session moves.
+/// Sessions without a login rule have no peer restriction to replay.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (recheck != Some(false))))]
+pub fn resume_allowed(recheck: Option<bool>) -> bool {
+    match recheck {
+        Some(allowed) => allowed,
+        None => true,
+    }
+}
+
 /// One login rule, as it reads for one caller.
 #[derive(Clone, Copy)]
 pub struct Rule<'a> {
@@ -168,6 +191,20 @@ pub fn in_block(network: u128, address: u128, width: u128, prefix: u128) -> bool
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_known_loopback_peer_is_inside_the_development_rule() {
+        assert!(matches!(development_place(Some(true)), Place::Inside));
+        assert!(matches!(development_place(Some(false)), Place::Outside));
+        assert!(matches!(development_place(None), Place::Outside));
+    }
+
+    #[test]
+    fn resumption_preserves_the_login_rule_answer_when_present() {
+        assert!(resume_allowed(None));
+        assert!(resume_allowed(Some(true)));
+        assert!(!resume_allowed(Some(false)));
+    }
 
     #[test]
     fn a_rule_for_somebody_else_lets_nobody_in() {

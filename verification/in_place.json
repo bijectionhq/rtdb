@@ -7534,6 +7534,9 @@
         "oidc"
       ],
       "required": {
+        "rtdb_auth::login_step::development_place": "rust/crates/auth/src/login_step.rs",
+        "rtdb_auth::login_step::resume_allowed": "rust/crates/auth/src/login_step.rs",
+        "rtdb_auth::auth_step::account_incarnation": "rust/crates/auth/src/auth_step.rs",
         "rtdb_auth::oidc::proof_step::required_text": "rust/crates/auth/src/oidc/proof_step.rs",
         "rtdb_auth::oidc::proof_step::grant_subject": "rust/crates/auth/src/oidc/proof_step.rs",
         "rtdb_auth::oidc::proof_step::renewal_candidate": "rust/crates/auth/src/oidc/proof_step.rs",
@@ -7632,6 +7635,27 @@
         "rtdb_auth::token::token_step::within_limit": "rust/crates/auth/src/token/token_step.rs"
       },
       "controls": {
+        "auth_unknown_peer_inside": {
+          "function": "rtdb_auth::login_step::development_place",
+          "file": "rust/crates/auth/src/login_step.rs",
+          "find": "Some(false) | None => Place::Outside,",
+          "replace": "Some(false) => Place::Outside,\n        None => Place::Inside,",
+          "defect": "Allow a passwordless login from an unknown peer."
+        },
+        "auth_resume_after_refusal": {
+          "function": "rtdb_auth::login_step::resume_allowed",
+          "file": "rust/crates/auth/src/login_step.rs",
+          "find": "Some(allowed) => allowed,",
+          "replace": "Some(_) => true,",
+          "defect": "Resume a login at an address refused by its rule."
+        },
+        "auth_fixed_root_shadows_listing": {
+          "function": "rtdb_auth::auth_step::account_incarnation",
+          "file": "rust/crates/auth/src/auth_step.rs",
+          "find": "AuthModeKind::UserList => listed,",
+          "replace": "AuthModeKind::UserList => if root_name { Some(fixed) } else { listed },",
+          "defect": "Let a listed account with the root name inherit the fixed incarnation."
+        },
         "oidc_empty_required_text": {
           "function": "rtdb_auth::oidc::proof_step::required_text",
           "file": "rust/crates/auth/src/oidc/proof_step.rs",

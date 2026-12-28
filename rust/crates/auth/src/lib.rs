@@ -424,8 +424,8 @@ impl Authenticator {
             Authentication::Disabled => Vec::new(),
             Authentication::SingleRootUser { .. } => every(Method::Password, Place::Anywhere),
             Authentication::InsecureLocalRoot => {
-                let near = address_of(remote_address).is_some_and(|address| address.to_canonical().is_loopback());
-                every(Method::Trust, if near { Place::Inside } else { Place::Outside })
+                let loopback = address_of(remote_address).map(|address| address.to_canonical().is_loopback());
+                every(Method::Trust, login_step::development_place(loopback))
             }
             Authentication::UserList { rules, .. } => seen_from(rules, remote_address),
             #[cfg(feature = "oidc")]
@@ -466,10 +466,9 @@ impl Authenticator {
     /// Whether a session of `principal` may be taken up from `remote_address`: the login rules let the same login in from there.
     /// A principal that holds its rights by its key alone, or that the embedding owns, came in by no login rule.
     pub fn admits_from(&self, principal: &Principal, remote_address: Option<&str>) -> Result<()> {
-        match (principal.entry(), principal.user_id()) {
-            (Some(entry), Some(who)) if !self.lets_in(entry, who, remote_address) => Err(authentication_required()),
-            _ => Ok(()),
-        }
+        let recheck = principal.entry().zip(principal.user_id())
+            .map(|(entry, who)| self.lets_in(entry, who, remote_address));
+        if login_step::resume_allowed(recheck) { Ok(()) } else { Err(authentication_required()) }
     }
 
     #[cfg(any(test, feature = "test-support"))]
@@ -587,12 +586,11 @@ impl Authenticator {
 
     /// The incarnation the node's configuration gives the local account `name`, if it lists it.
     fn local_incarnation(&self, name: &str) -> Option<AccountIncarnation> {
-        match &self.authentication {
-            Authentication::SingleRootUser { .. } | Authentication::InsecureLocalRoot if name == ROOT_USERNAME =>
-                Some(AccountIncarnation::ROOT),
+        let listed = match &self.authentication {
             Authentication::UserList { users, .. } => users.get(name).map(|account| account.incarnation),
             _ => None,
-        }
+        };
+        auth_step::account_incarnation(self.auth_mode_kind(), name == ROOT_USERNAME, AccountIncarnation::ROOT, listed)
     }
 
     fn configured_with_proof(
@@ -827,6 +825,20 @@ mod tests {
         assert_eq!(auth_step::trusted_name(InsecureLocalRoot, Some("alice"), ROOT_USERNAME), Some("alice"));
         assert_eq!(auth_step::rule_name(true, Some("client")), None);
         assert_eq!(auth_step::rule_name(false, Some("alice")), Some("alice"));
+    }
+
+    #[test]
+    fn only_a_fixed_root_mode_supplies_the_fixed_incarnation() {
+        use auth_step::{AuthModeKind::*, account_incarnation};
+        for mode in [SingleRoot, InsecureLocalRoot] {
+            assert_eq!(account_incarnation(mode, true, 1, None), Some(1));
+            assert_eq!(account_incarnation(mode, false, 1, Some(2)), None);
+        }
+        assert_eq!(account_incarnation(UserList, true, 1, Some(2)), Some(2));
+        assert_eq!(account_incarnation(UserList, true, 1, None), None);
+        for mode in [Disabled, OpenIdConnect] {
+            assert_eq!(account_incarnation(mode, true, 1, Some(2)), None);
+        }
     }
 
     #[test]

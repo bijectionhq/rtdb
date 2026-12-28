@@ -10,6 +10,8 @@
     "silent"
   ],
   "required_functions": {
+    "proof::login_step::development_place": "rust/crates/auth/src/login_step.rs",
+    "proof::login_step::resume_allowed": "rust/crates/auth/src/login_step.rs",
     "proof::login_step::is_name": "rust/crates/auth/src/login_step.rs",
     "proof::login_step::deciding_rule": "rust/crates/auth/src/login_step.rs",
     "proof::login_step::is_given": "rust/crates/auth/src/login_step.rs",
@@ -26,6 +28,40 @@
     "proof::principal_step::AccountProof::proves_account": "rust/crates/trust/src/principal/principal_step.rs"
   },
   "controls": {
+    "auth_unknown_peer_inside": {
+      "defect": "Allow a passwordless login from an unknown peer.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/login_step.rs",
+          "find": "Some(false) | None => Place::Outside,",
+          "replace": "Some(false) => Place::Outside,\n        None => Place::Inside,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/login_step.rs",
+          "function": "development_place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "auth_resume_after_refusal": {
+      "defect": "Resume a login at an address refused by its rule.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/login_step.rs",
+          "find": "Some(allowed) => allowed,",
+          "replace": "Some(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/login_step.rs",
+          "function": "resume_allowed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "any_name_is_the_name": {
       "defect": "A rule for one name is read as a rule for every caller with a name.",
       "mutate": [
