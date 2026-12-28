@@ -240,22 +240,21 @@ pub fn selection_to_wire(selection: &Selection) -> proto::Selection {
 }
 
 pub fn guard_to_wire(guard: &Guard) -> Result<proto::Guard, rtdb_wire::status::Status> {
+    use encode_step::GuardFields;
     use proto::guard::Guard as Wire;
-    let answer_recipe = match guard {
-        Guard::Answer { recipe, .. } => Bytes::copy_from_slice(recipe),
-        _ => Bytes::new(),
-    };
-    let guard = match guard {
-        Guard::Absent { predicate } => Wire::Absent(predicate_to_wire(predicate)),
-        Guard::Unchanged { predicate, since } => Wire::Unchanged(proto::Unchanged {
+    let fields = match guard {
+        Guard::Absent { predicate } => GuardFields::Predicate(Wire::Absent(predicate_to_wire(predicate))),
+        Guard::Unchanged { predicate, since } => GuardFields::Predicate(Wire::Unchanged(proto::Unchanged {
             predicate: Some(predicate_to_wire(predicate)),
             since: *since,
-        }),
-        Guard::Witnessed { sealed } => Wire::Witnessed(Bytes::copy_from_slice(sealed)),
-        Guard::Answer { sealed, .. } => Wire::Answer(Bytes::copy_from_slice(sealed)),
-        Guard::Global { .. } => return Err(super::invalid("a guard on a typed global is judged only by the embedded library")),
+        })),
+        Guard::Witnessed { sealed } => GuardFields::Witnessed(Wire::Witnessed(Bytes::copy_from_slice(sealed))),
+        Guard::Answer { sealed, recipe } => GuardFields::Answer(Wire::Answer(Bytes::copy_from_slice(sealed)), recipe),
+        Guard::Global { .. } => GuardFields::Global,
     };
-    Ok(proto::Guard { guard: Some(guard), answer_recipe })
+    let (guard, recipe) = encode_step::guard_fields(fields)
+        .ok_or_else(|| invalid("a guard on a typed global is judged only by the embedded library"))?;
+    Ok(proto::Guard { guard: Some(guard), answer_recipe: Bytes::copy_from_slice(recipe) })
 }
 
 fn projection_to_wire(project: &Projection) -> proto::Projection {
@@ -637,6 +636,22 @@ fn data_query(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_answer_guards_carry_recipes_and_globals_stay_local() {
+        use proto::guard::Guard as Wire;
+        use rtdb_typed_model::submit::GlobalRef;
+        use rtdb_value::coord::Version;
+
+        let sealed = vec![1, 2];
+        let answer = guard_to_wire(&Guard::Answer { sealed: sealed.clone(), recipe: vec![3, 4] }).unwrap();
+        assert_eq!(answer.guard, Some(Wire::Answer(Bytes::from_static(&[1, 2]))));
+        assert_eq!(answer.answer_recipe.as_ref(), &[3, 4]);
+        let witnessed = guard_to_wire(&Guard::Witnessed { sealed }).unwrap();
+        assert_eq!(witnessed.guard, Some(Wire::Witnessed(Bytes::from_static(&[1, 2]))));
+        assert!(witnessed.answer_recipe.is_empty());
+        assert!(guard_to_wire(&Guard::Global { record: GlobalRef::Named(vec![5]), generation: Version(1) }).is_err());
+    }
 
     #[test]
     fn section_seals_bind_both_cut_coordinates_before_shape_admission() {

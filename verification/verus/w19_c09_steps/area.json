@@ -16,6 +16,7 @@
   ],
   "required_functions": {
     "proof::encode_step::series_direction": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
+    "proof::encode_step::guard_fields": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
     "proof::encode_step::outer_predicate": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
     "proof::encode_step::change_fields": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
     "proof::encode_step::continuation": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
@@ -64,6 +65,23 @@
     "proof::join_key_step::gather_failures_step": "rust/crates/query-operators/src/join_key/join_key_step.rs"
   },
   "controls": {
+    "guard_answer_recipe": {
+      "defect": "Discards an answer guard's recipe while transmitting its seal.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
+          "find": "GuardFields::Answer(seal, recipe) => Some((seal, recipe)),",
+          "replace": "GuardFields::Answer(seal, recipe) => Some((seal, &[])),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
+          "function": "guard_fields",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "adapter_columns_become_ids": {
       "defect": "Mark a column projection as IDs only while retaining the column list.",
       "mutate": [

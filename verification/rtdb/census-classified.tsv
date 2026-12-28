@@ -703,7 +703,7 @@ rust/crates/adapter-api/src/typed/encode.rs	data_query	shell	Uses outer_predicat
 rust/crates/adapter-api/src/typed/encode.rs	describe_query	shell	describes_alone decides; words the refusal
 rust/crates/adapter-api/src/typed/encode.rs	filter_area	shell	Copies all coordinates, geometry bytes and optional distance to the spatial oneof.
 rust/crates/adapter-api/src/typed/encode.rs	filter_to_wire	shell	Exhaustive filter-to-oneof projection, preserving nested operands, keyset and membership residuals.
-rust/crates/adapter-api/src/typed/encode.rs	guard_to_wire	shell	one wire form for each guard; refuses a global one
+rust/crates/adapter-api/src/typed/encode.rs	guard_to_wire	shell	Projects predicate and seal payloads and delegates global exclusion and recipe pairing to encode_step::guard_fields.
 rust/crates/adapter-api/src/typed/encode.rs	join_area_to_wire	shell	gives each area to the variant of the same name
 rust/crates/adapter-api/src/typed/encode.rs	join_cursor_to_wire	shell	copies the fields of a cursor
 rust/crates/adapter-api/src/typed/encode.rs	join_right_to_wire	shell	maps the parts of the right side

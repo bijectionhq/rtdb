@@ -322,6 +322,7 @@
         "rtdb_adapter_api::typed::encode::encode_step::change_fields": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
         "rtdb_adapter_api::typed::encode::encode_step::continuation": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
         "rtdb_adapter_api::typed::encode::encode_step::describes_alone": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
+        "rtdb_adapter_api::typed::encode::encode_step::guard_fields": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
         "rtdb_adapter_api::typed::encode::encode_step::outer_predicate": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
         "rtdb_adapter_api::typed::encode::encode_step::series_direction": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
         "rtdb_adapter_api::typed::encode::encode_step::staged_form": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
@@ -2920,6 +2921,13 @@
           "file": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
           "find": "    } else if rows {\n        StagedForm::Mixed",
           "replace": "    } else if rows {\n        StagedForm::Rows"
+        },
+        "guard_answer_recipe": {
+          "function": "rtdb_adapter_api::typed::encode::encode_step::guard_fields",
+          "file": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
+          "find": "GuardFields::Answer(seal, recipe) => Some((seal, recipe)),",
+          "replace": "GuardFields::Answer(seal, recipe) => Some((seal, &[])),",
+          "defect": "Discards an answer guard's recipe while transmitting its seal."
         },
         "w19_c09_query_outer": {
           "function": "rtdb_adapter_api::typed::encode::encode_step::outer_predicate",
