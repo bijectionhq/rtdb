@@ -276,6 +276,19 @@ pub(crate) fn cursor_source<R, J, S>(
     }
 }
 
+/// Zero is a position, so every coordinate must be present even when it is zero.
+/// Carry the score unchanged for the separate finiteness and bounds check.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> (score is Some && cell is Some && ordinal is Some && valid_from is Some),
+    out matches Some(p) ==> (Some(p.0) == score && Some(p.1) == cell
+        && Some(p.2) == ordinal && Some(p.3) == valid_from),
+))]
+pub(crate) fn ranked_coordinates<S>(
+    score: Option<S>, cell: Option<u64>, ordinal: Option<u64>, valid_from: Option<i64>,
+) -> Option<(S, u64, u64, i64)> {
+    Some((score?, cell?, ordinal?, valid_from?))
+}
+
 /// Whether a ranked cursor's score and `(id, place)` key lengths satisfy protocol bounds.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures

@@ -39,6 +39,7 @@
     "proof::adapter_changes_step::owner_time_fallback": "rust/crates/adapter-feeds/src/feeds/adapter_changes_step.rs",
     "proof::adapter_changes_step::erased_label_reader_may_have_read": "rust/crates/adapter-feeds/src/feeds/adapter_changes_step.rs",
     "proof::typed_step::cursor_source": "rust/crates/adapter-api/src/typed_step.rs",
+    "proof::typed_step::ranked_coordinates": "rust/crates/adapter-api/src/typed_step.rs",
     "proof::typed_step::spatial_origin": "rust/crates/adapter-api/src/typed_step.rs",
     "proof::typed_step::stage_failure_shape": "rust/crates/adapter-api/src/typed_step.rs",
     "proof::typed_step::decoded_entries_unique": "rust/crates/adapter-api/src/typed_step.rs",
@@ -164,6 +165,40 @@
         {
           "file": "rust/crates/adapter-api/src/typed_step.rs",
           "function": "cursor_source",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "adapter_ranked_swaps_coordinates": {
+      "defect": "Swap the spatial cell and the hit ordinal of a complete position.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed_step.rs",
+          "find": "Some((score?, cell?, ordinal?, valid_from?))",
+          "replace": "Some((score?, ordinal?, cell?, valid_from?))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed_step.rs",
+          "function": "ranked_coordinates",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "adapter_ranked_invents_cell": {
+      "defect": "Read an omitted cell as a stated zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed_step.rs",
+          "find": "Some((score?, cell?, ordinal?, valid_from?))",
+          "replace": "Some((score?, match cell { Some(c) => c, None => 0 }, ordinal?, valid_from?))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed_step.rs",
+          "function": "ranked_coordinates",
           "category": "postcondition not satisfied"
         }
       ]

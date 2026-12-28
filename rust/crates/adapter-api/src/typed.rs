@@ -1266,9 +1266,9 @@ pub fn primary_key(bytes: &[u8]) -> Result<rtdb_typed_model::model::PrimaryKey, 
 pub fn ranked_cursor(cursor: &proto::RankedCursor) -> Result<RankedCursor, Status> {
     let cut = cursor.cut.as_ref().ok_or_else(|| invalid("a ranked cursor must name its cut"))?;
     let cut = cut.told().map_err(|refused| invalid_request_status(format!("the cut of a ranked cursor: {refused}")))?;
-    let (Some(score), Some(cell), Some(ordinal), Some(valid_from)) = (cursor.score, cursor.cell, cursor.ordinal, cursor.valid_from_micros) else {
-        return Err(invalid("a ranked cursor must name each part of its position"));
-    };
+    let (score, cell, ordinal, valid_from) = step::ranked_coordinates(
+        cursor.score, cursor.cell, cursor.ordinal, cursor.valid_from_micros,
+    ).ok_or_else(|| invalid("a ranked cursor must name each part of its position"))?;
     let key = primary_key(&cursor.primary_key)?;
     if !step::ranked_cursor_bounds_valid(score.is_finite(), score >= 0.0, key.suffix.len(), key.prefix.len(), MAX_KEY_BYTES) {
         return Err(invalid("a ranked cursor must name a finite score and primary key"));
@@ -1747,9 +1747,22 @@ mod tests {
         };
         let after = ranked_cursor_to_wire(&cursor);
         assert_eq!(ranked_cursor(&after).unwrap(), cursor);
-        let mut retired = after.clone();
-        retired.version = None;
-        assert!(ranked_cursor(&retired).is_err());
+        let zero = proto::RankedCursor {
+            score: Some(-0.0), cell: Some(0), ordinal: Some(0), valid_from_micros: Some(0), version: Some(0),
+            ..after.clone()
+        };
+        let position = ranked_cursor(&zero).unwrap().position;
+        assert_eq!(position.score.0.to_bits(), (-0.0_f64).to_bits());
+        assert_eq!((position.cell, position.ordinal, position.valid_from, position.version.0), (0, 0, 0, 0));
+        for incomplete in [
+            proto::RankedCursor { score: None, ..zero.clone() },
+            proto::RankedCursor { cell: None, ..zero.clone() },
+            proto::RankedCursor { ordinal: None, ..zero.clone() },
+            proto::RankedCursor { valid_from_micros: None, ..zero.clone() },
+            proto::RankedCursor { version: None, ..zero },
+        ] {
+            assert!(ranked_cursor(&incomplete).is_err());
+        }
         use proto::query::{Fuse, Shape, Spatial, Text, Vector};
         for shape in [
             Shape::Text(Text { after: Some(after.clone()), ..Default::default() }),

@@ -448,6 +448,7 @@
         "rtdb_adapter_api::typed::work::work_step::strategy_class": "rust/crates/adapter-api/src/typed/work/work_step.rs",
         "rtdb_adapter_api::typed::work::work_step::supports_access": "rust/crates/adapter-api/src/typed/work/work_step.rs",
         "rtdb_adapter_api::typed_step::cursor_source": "rust/crates/adapter-api/src/typed_step.rs",
+        "rtdb_adapter_api::typed_step::ranked_coordinates": "rust/crates/adapter-api/src/typed_step.rs",
         "rtdb_adapter_api::typed_step::spatial_origin": "rust/crates/adapter-api/src/typed_step.rs",
         "rtdb_adapter_api::typed_step::change_projection_kind": "rust/crates/adapter-api/src/typed_step.rs",
         "rtdb_adapter_api::typed_step::decoded_entries_unique": "rust/crates/adapter-api/src/typed_step.rs",
@@ -488,6 +489,20 @@
           "find": "(None, Some(j), None) => CursorSource::Joined(j),",
           "replace": "(None, Some(_), None) => CursorSource::Start,",
           "defect": "A continued join starts over and bypasses cut agreement."
+        },
+        "adapter_ranked_swaps_coordinates": {
+          "function": "rtdb_adapter_api::typed_step::ranked_coordinates",
+          "file": "rust/crates/adapter-api/src/typed_step.rs",
+          "find": "Some((score?, cell?, ordinal?, valid_from?))",
+          "replace": "Some((score?, ordinal?, cell?, valid_from?))",
+          "defect": "Swap the spatial cell and the hit ordinal of a complete position."
+        },
+        "adapter_ranked_invents_cell": {
+          "function": "rtdb_adapter_api::typed_step::ranked_coordinates",
+          "file": "rust/crates/adapter-api/src/typed_step.rs",
+          "find": "Some((score?, cell?, ordinal?, valid_from?))",
+          "replace": "Some((score?, match cell { Some(c) => c, None => 0 }, ordinal?, valid_from?))",
+          "defect": "Read an omitted cell as a stated zero."
         },
         "adapter_spatial_origin": {
           "function": "rtdb_adapter_api::typed_step::spatial_origin",
