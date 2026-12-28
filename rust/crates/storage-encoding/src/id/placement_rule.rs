@@ -17,12 +17,20 @@ pub const ID_COLUMN: &str = "_id";
 
 /// Only kernel columns and the engine namespace are reserved.
 /// An application column can start with an underscore.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == is_reserved(column@)))]
 pub fn reserved_column(column: &str) -> bool {
-    column.starts_with("_rtdb_") || matches!(column,
-        "_id" | "_iid" | "_key_prefix" | "_units" | "_valid_from" | "_valid_to" | "_valid_time"
-        | "_system_from" | "_system_to" | "_system_time" | "_expires" | "_origin" | "_origin_database"
-        | "_score" | "_fn"
-    )
+    let bytes = column.as_bytes();
+    let prefix = "_rtdb_".as_bytes();
+    let engine = bytes.starts_with(prefix);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if engine { assert(bytes@.take(prefix@.len() as int) =~= prefix@); }
+    }
+    engine || column == ID_COLUMN || column == "_iid" || column == KEY_PREFIX_COLUMN
+        || column == "_units" || column == "_valid_from" || column == "_valid_to" || column == "_valid_time"
+        || column == "_system_from" || column == "_system_to" || column == "_system_time"
+        || column == "_expires" || column == "_origin" || column == "_origin_database"
+        || column == "_score" || column == "_fn"
 }
 
 /// Why a table can't declare a class.
@@ -54,10 +62,13 @@ impl ClassFault {
 #[cfg(verus_keep_ghost)]
 verus! {
 
-/// Reserved columns other than the row identity.
-pub open spec fn is_internal(column: Seq<char>) -> bool {
-    column == "_iid"@
-    || column == "_key_prefix"@
+/// The engine owns its whole prefix and these exact column names.
+pub open spec fn is_reserved(column: Seq<char>) -> bool {
+    let bytes = encode_utf8(column);
+    let prefix = encode_utf8("_rtdb_"@);
+    column == ID_COLUMN@
+    || column == "_iid"@
+    || column == KEY_PREFIX_COLUMN@
     || column == "_units"@
     || column == "_valid_from"@
     || column == "_valid_to"@
@@ -70,13 +81,13 @@ pub open spec fn is_internal(column: Seq<char>) -> bool {
     || column == "_origin_database"@
     || column == "_score"@
     || column == "_fn"@
-    || column == "_rtdb_written_basis"@
-    || column == "_rtdb_range_event_position"@ || (column.len() >= 6 && column.take(6) == "_rtdb_"@)
+    || (bytes.len() >= prefix.len() && bytes.take(prefix.len() as int) == prefix)
 }
 
 pub open spec fn may_be_declared(class: PlacementClass) -> bool {
     &&& class matches PlacementClass::Group { name, .. } ==> encode_utf8(name@).len() > 0
-    &&& placed_by_column(class) matches Some(column) ==> encode_utf8(column).len() > 0 && !is_internal(column)
+    &&& placed_by_column(class) matches Some(column) ==> encode_utf8(column).len() > 0
+        && (column == ID_COLUMN@ || !is_reserved(column))
 }
 
 }

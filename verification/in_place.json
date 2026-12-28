@@ -98232,7 +98232,8 @@
         "rtdb_storage_encoding::coord::LogId::from_bytes": "rust/crates/storage-encoding/src/coord.rs",
         "rtdb_storage_encoding::coord::LogId::bytes": "rust/crates/storage-encoding/src/coord.rs",
         "rtdb_storage_encoding::object::ObjectSpace::from_bytes": "rust/crates/storage-encoding/src/object.rs",
-        "rtdb_storage_encoding::object::ObjectSpace::bytes": "rust/crates/storage-encoding/src/object.rs"
+        "rtdb_storage_encoding::object::ObjectSpace::bytes": "rust/crates/storage-encoding/src/object.rs",
+        "rtdb_storage_encoding::id::placement_rule::reserved_column": "rust/crates/storage-encoding/src/id/placement_rule.rs"
       },
       "controls": {
         "sketch_shape_blames_rank": {
@@ -99755,6 +99756,18 @@
           "file": "rust/crates/storage-encoding/src/object.rs",
           "find": "[u8; 32] { self.0 }",
           "replace": "[u8; 32] { [0; 32] }"
+        },
+        "application_can_name_engine_column": {
+          "function": "rtdb_storage_encoding::id::placement_rule::reserved_column",
+          "file": "rust/crates/storage-encoding/src/id/placement_rule.rs",
+          "find": "engine || column == ID_COLUMN",
+          "replace": "column == ID_COLUMN"
+        },
+        "application_can_name_units": {
+          "function": "rtdb_storage_encoding::id::placement_rule::reserved_column",
+          "file": "rust/crates/storage-encoding/src/id/placement_rule.rs",
+          "find": "|| column == \"_units\" || column == \"_valid_from\"",
+          "replace": "|| column == \"_valid_from\""
         }
       }
     },

@@ -331,6 +331,27 @@ mod placement_tests {
     }
 
     #[test]
+    fn only_the_engine_prefix_extends_a_reserved_name() {
+        for column in [
+            "_id", "_iid", "_key_prefix", "_units", "_valid_from", "_valid_to", "_valid_time",
+            "_system_from", "_system_to", "_system_time", "_expires", "_origin", "_origin_database",
+            "_score", "_fn",
+        ] {
+            assert!(reserved_column(column), "{column}");
+            assert!(!reserved_column(&format!("{column}_app")), "{column}");
+            let class = PlacementClass::PartitionBy { column: column.into() };
+            assert_eq!(class.validate().is_ok(), column == "_id");
+        }
+        for column in ["_rtdb_", "_rtdb_π", "_rtdb_written_basis", "_rtdb_range_event_position"] {
+            assert!(reserved_column(column));
+            assert!(PlacementClass::PartitionBy { column: column.into() }.validate().is_err());
+        }
+        for column in ["", "_", "_rtdb", "_RTDB_", "_π", "app_rtdb_"] {
+            assert!(!reserved_column(column));
+        }
+    }
+
+    #[test]
     fn a_malformed_class_is_refused() {
         for class in [
             PlacementClass::PartitionBy { column: String::new() },
