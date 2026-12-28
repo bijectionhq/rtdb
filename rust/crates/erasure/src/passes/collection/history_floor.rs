@@ -8,9 +8,9 @@ use super::*;
 use rtdb_gc::history_floor_step::{self, LogCheck, RetainedCopy, prune_log};
 
 fn certified_collection_version(
-    candidate: Version, already_collected: Version, settled: rtdb_log::physical::Lsn, bound: rtdb_log::physical::Lsn,
+    candidate: Version, already_collected: Version, first_retained: u64, archive_bound: u64,
 ) -> Option<Version> {
-    rtdb_reclaim::history::certified_history_version(candidate.0, already_collected.0, settled.0, bound.0).map(Version)
+    rtdb_reclaim::history::certified_history_version(candidate.0, already_collected.0, first_retained, archive_bound).map(Version)
 }
 
 /// What an owed collection needs of the database's writer.
@@ -176,7 +176,7 @@ impl Reclamation<'_> {
             return Ok(true);
         }
         if self.other_roots_block(db, inventory, newest, required, raised).await? { return Ok(true); }
-        self.record_history(pass, required, archive_bound).await
+        self.record_history(pass, required, archive_bound.0).await
     }
 
     async fn other_roots_block(
@@ -210,7 +210,7 @@ impl Reclamation<'_> {
         Ok(RetainedCopy::Pruned { archive_below })
     }
 
-    async fn record_history(&self, pass: HistoryPass<'_>, required: u64, archive_bound: Lsn) -> Result<bool> {
+    async fn record_history(&self, pass: HistoryPass<'_>, required: u64, archive_bound: u64) -> Result<bool> {
         let HistoryPass { log, head, history, register, .. } = pass;
         let db = log.database();
         let records = CollectionRecords::new(self.storage.store().as_ref());
@@ -219,9 +219,9 @@ impl Reclamation<'_> {
             return Ok(true);
         }
         // The first position that somebody can still read, or could be asked for.
-        let settled_lsn = Lsn(rtdb_storage_encoding::counter::next_or_last(records.log_retirement(db).await?.unreadable_through(now).0));
+        let first = records.log_retirement(db).await?.first_retained(now);
         let Some(candidate) = certified_collection_version(
-            Version(required), Version(history.collected_before), settled_lsn, archive_bound,
+            Version(required), Version(history.collected_before), first.position, archive_bound,
         ) else { return Ok(true); };
         if records.read_root_register(db).await?.as_ref() != Some(&register) { return Ok(true); }
         let settled = log.record_collection(head, candidate.0).await.map_err(rtdb_log::write_error)?;
@@ -241,7 +241,6 @@ impl Reclamation<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use logkeeper_contract::Lsn as LogLsn;
 
     #[test]
     fn a_writer_is_woken_for_the_log_only_where_no_other_node_can_retire_it() {
@@ -278,10 +277,10 @@ mod tests {
 
     #[test]
     fn a_collection_receipt_requires_the_physical_prefix_under_its_version() {
-        assert_eq!(certified_collection_version(Version(47), Version(42), LogLsn(6), LogLsn(7)), None);
-        assert_eq!(certified_collection_version(Version(47), Version(42), LogLsn(7), LogLsn(7)), Some(Version(47)));
-        assert_eq!(certified_collection_version(Version(47), Version(42), LogLsn(49), LogLsn(50)), None);
-        assert_eq!(certified_collection_version(Version(42), Version(42), LogLsn(50), LogLsn(50)), None);
+        assert_eq!(certified_collection_version(Version(47), Version(42), 6, 7), None);
+        assert_eq!(certified_collection_version(Version(47), Version(42), 7, 7), Some(Version(47)));
+        assert_eq!(certified_collection_version(Version(47), Version(42), 49, 50), None);
+        assert_eq!(certified_collection_version(Version(42), Version(42), 50, 50), None);
     }
 }
 

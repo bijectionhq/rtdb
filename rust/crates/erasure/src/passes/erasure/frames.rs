@@ -7,10 +7,10 @@
 //! holds opens no more, so it holds no erase. A settled disposal, or the retirement of a log that ended, covers the whole log.
 //!
 
-use rtdb_log::physical::{Head, Lsn, Cause, Versioned};
+use rtdb_log::physical::{Head, Cause, Versioned};
 use rtdb_fold_persisted::durable_roots::{self, ColdRoot};
 use rtdb_log::{DatabaseLog, Witnessed};
-use rtdb_reclaim_ledger::collection::{Held, LogRetirement};
+use rtdb_reclaim_ledger::collection::{Held, LogRetirement, RetainedFrame};
 
 use super::{extent::{self, Evidence, Kept, LogState}, frame_bound::{BoundingRoot, Unbounded, bound}, *};
 use crate::progress::{EraseEvidence, EraseProgress, EraseProgressRecords};
@@ -54,13 +54,9 @@ impl<H> Standing<H> {
 
 /// Judges the frames at or below `through` against the retirement of the log. A refusal carries the first frame that can still
 /// be read, from that same observation.
-pub(crate) fn frames_destroyed(through: u64, now: Witnessed, row: &LogRetirement) -> std::result::Result<(), (Held, Lsn)> {
-    let standing = Lsn(rtdb_storage_encoding::counter::next_or_last(row.unreadable_through(now).0));
-    match extent::destroyed(Evidence::Dropped { through, standing: standing.0 }) {
-        Ok(_) => Ok(()),
-        // The last position has none above it, so its frame counts as held.
-        Err(_) => Err((row.held_at(standing, now).unwrap_or(Held::Retiring), standing)),
-    }
+pub(crate) fn frames_destroyed(through: u64, now: Witnessed, row: &LogRetirement) -> std::result::Result<(), RetainedFrame> {
+    let first = row.first_retained(now);
+    extent::destroyed(Evidence::Dropped { through, standing: first.position }).map(|_| ()).map_err(|_| first)
 }
 
 /// What `head` says of its log.
@@ -112,14 +108,14 @@ async fn head_of(log: &DatabaseLog) -> Result<Option<Versioned<Head>>> {
 }
 
 /// What holds the frame at `at`, of which the retirement of the log says `held`.
-fn standing_held(head: Option<&Head>, held: Held, at: Lsn) -> FramesHeld {
-    match held {
+fn standing_held(head: Option<&Head>, first: RetainedFrame) -> FramesHeld {
+    match first.held {
         Held::Retiring => FramesHeld::KeyTombstone,
         Held::Leased => FramesHeld::KeyLease,
         Held::Kept => {
             let open_from = head.filter(|head| matches!(head, Head::Open { .. }))
                 .map(|head| rtdb_storage_encoding::counter::next_or_last(head.recorded().0));
-            held_by(frames_step::kept_segment(open_from, at.0))
+            held_by(frames_step::kept_segment(open_from, first.position))
         }
     }
 }
@@ -383,7 +379,7 @@ impl Collector {
             Err(why) => return Ok(Err(held_by(frames_step::unbounded_hold(matches!(why, Unbounded::Unrewritten))))),
         };
         Ok(frames_destroyed(through, now, row).map(|()| through)
-            .map_err(|(held, standing)| standing_held(head.map(|head| &head.value), held, standing)))
+            .map_err(|first| standing_held(head.map(|head| &head.value), first)))
     }
 
     /// Writes one progress fact about the erase at `position` under the issuer's publication keyring.

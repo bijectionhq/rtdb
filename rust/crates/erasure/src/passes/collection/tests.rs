@@ -26,7 +26,7 @@ const CHILD: Uuid = Uuid::from_u128(0x223456789abcdef0123456789abcdef0);
 #[tokio::test]
 async fn only_retired_keys_past_their_leases_destroy_the_frames_an_erase_covers() {
     use rtdb_log::WitnessedDeadline;
-    use rtdb_reclaim_ledger::collection::Held;
+    use rtdb_reclaim_ledger::collection::{Held, RetainedFrame};
     use crate::passes::erasure::frames::frames_destroyed;
 
     let (cell, store) = fixture();
@@ -34,11 +34,11 @@ async fn only_retired_keys_past_their_leases_destroy_the_frames_an_erase_covers(
     let now = cell.keeper_time(DATABASE).witness().await.unwrap();
     let judge = async |through| frames_destroyed(through, now, &records.log_retirement(DATABASE).await.unwrap());
 
-    assert_eq!(judge(12).await, Err((Held::Kept, Lsn(1))));
+    assert_eq!(judge(12).await, Err(RetainedFrame { held: Held::Kept, position: 1 }));
     records.end_log_for_test(DATABASE, 12, None, false).await;
-    assert_eq!(judge(5).await, Err((Held::Retiring, Lsn(1))), "a decision is no acknowledged tombstone");
+    assert_eq!(judge(5).await, Err(RetainedFrame { held: Held::Retiring, position: 1 }), "a decision is no acknowledged tombstone");
     records.end_log_for_test(DATABASE, 12, Some(WitnessedDeadline::from_micros(i64::MAX)), false).await;
-    assert_eq!(judge(12).await, Err((Held::Leased, Lsn(1))));
+    assert_eq!(judge(12).await, Err(RetainedFrame { held: Held::Leased, position: 1 }));
     records.end_log_for_test(DATABASE, 12, Some(WitnessedDeadline::from_micros(0)), false).await;
     assert_eq!(judge(12).await, Ok(()), "a keeper that still owes its ciphertext holds no erase");
 }

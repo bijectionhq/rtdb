@@ -899,7 +899,7 @@ pub use late_writes::LateWrites;
 mod log_retirement;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod log_retirement_step;
-pub use log_retirement::{Held, LogRetirement};
+pub use log_retirement::{Held, LogRetirement, RetainedFrame};
 mod lost_cut;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod lost_cut_step;

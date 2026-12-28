@@ -66,6 +66,13 @@ impl Default for LogRetirement {
     }
 }
 
+/// The first frame that retirement does not yet rule out, and why it may remain.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RetainedFrame {
+    pub position: u64,
+    pub held: Held,
+}
+
 impl LogRetirement {
     pub fn through(&self) -> Lsn { Lsn(self.through) }
 
@@ -79,17 +86,25 @@ impl LogRetirement {
         step::is_gone(self.ended.is_some_and(|ended| ended.disposed), self.copies.len())
     }
 
-    /// The last position such that nobody reads a record at or below it again. A deadline that `now` does not settle counts
-    /// as running.
-    pub fn unreadable_through(&self, now: Witnessed) -> Lsn { self.unreadable_where(is_past(now)) }
+    pub fn first_retained(&self, now: Witnessed) -> RetainedFrame {
+        self.first_retained_where(is_past(now))
+    }
 
-    fn unreadable_where(&self, past: impl Fn(WitnessedDeadline) -> bool) -> Lsn {
+    fn first_retained_where(&self, past: impl Fn(WitnessedDeadline) -> bool) -> RetainedFrame {
+        let through = self.unreadable_where(&past);
+        let position = rtdb_storage_encoding::counter::next_or_last(through);
+        // At exhaustion there is no successor. The last frame still blocks a destruction grant.
+        let held = self.held_where(position, through, past).unwrap_or(Held::Retiring);
+        RetainedFrame { position, held }
+    }
+
+    fn unreadable_where(&self, past: impl Fn(WitnessedDeadline) -> bool) -> u64 {
         let ended = self.ended.map(|ended| (ended.end, ended.keys_until.map(&past)));
         let keys = match step::expired_end(ended) {
             Some(end) => end,
             None => step::lease_frontier(self.keys.iter().rev().find(|gone| past(gone.until)).map(|gone| gone.through)),
         };
-        Lsn(step::frontier(keys, self.copies.iter().map(|copy| copy.base).min()))
+        step::frontier(keys, self.copies.iter().map(|copy| copy.base).min())
     }
 
     /// The end of the log and the deadline of its keys, once all of them are retired and no copy is left.
@@ -101,16 +116,13 @@ impl LogRetirement {
     /// Where the log ended, once it was given up as a whole.
     pub fn ended_at(&self) -> Option<Lsn> { self.ended.map(|ended| Lsn(ended.end)) }
 
-    /// What holds the record at `at`, or `None` where nobody reads it again ([`Self::unreadable_through`]).
-    pub fn held_at(&self, at: Lsn, now: Witnessed) -> Option<Held> { self.held_where(at, is_past(now)) }
-
-    fn held_where(&self, at: Lsn, past: impl Fn(WitnessedDeadline) -> bool) -> Option<Held> {
-        if step::is_unreadable(at.0, self.unreadable_where(&past).0) { return None; }
+    fn held_where(&self, at: u64, through: u64, past: impl Fn(WitnessedDeadline) -> bool) -> Option<Held> {
+        if step::is_unreadable(at, through) { return None; }
         let until = match &self.ended {
             Some(ended) => ended.keys_until,
-            None => self.keys.iter().find(|gone| gone.through >= at.0).map(|gone| gone.until),
+            None => self.keys.iter().find(|gone| gone.through >= at).map(|gone| gone.until),
         };
-        Some(step::held(at.0, self.through, self.ended.is_some(), until.map(past)))
+        Some(step::held(at, self.through, self.ended.is_some(), until.map(past)))
     }
 
     /// From when nobody reads a record of the log, which ended at `end`. `None` while a key or a copy is left.
@@ -347,15 +359,29 @@ mod tests {
     /// Every deadline up to `at` has passed.
     fn now(at: i64) -> impl Fn(WitnessedDeadline) -> bool { move |until| until.as_micros() <= at }
 
+    fn held(row: &LogRetirement, position: u64, at: i64) -> Option<Held> {
+        row.held_where(position, row.unreadable_where(now(at)), now(at))
+    }
+
+    #[test]
+    fn a_retirement_at_the_last_frame_does_not_wrap_the_frontier() {
+        let row = LogRetirement {
+            ended: Some(EndedLog { end: u64::MAX, keys_until: Some(until(2)), disposed: false }),
+            ..LogRetirement::default()
+        };
+        assert_eq!(row.first_retained_where(now(1)), RetainedFrame { position: 1, held: Held::Leased });
+        assert_eq!(row.first_retained_where(now(2)), RetainedFrame { position: u64::MAX, held: Held::Retiring });
+    }
+
     #[test]
     fn a_later_trim_does_not_take_back_what_an_earlier_lease_already_freed() {
         let mut row = LogRetirement { through: 9, ..LogRetirement::default() };
         row.record_keys_gone(5, until(100), now(0));
-        assert_eq!(row.unreadable_where(now(99)), Lsn(0));
-        assert_eq!(row.unreadable_where(now(100)), Lsn(5));
+        assert_eq!(row.unreadable_where(now(99)), 0);
+        assert_eq!(row.unreadable_where(now(100)), 5);
         row.record_keys_gone(9, until(200), now(150));
-        assert_eq!(row.unreadable_where(now(150)), Lsn(5));
-        assert_eq!(row.unreadable_where(now(200)), Lsn(9));
+        assert_eq!(row.unreadable_where(now(150)), 5);
+        assert_eq!(row.unreadable_where(now(200)), 9);
     }
 
     #[test]
@@ -368,9 +394,9 @@ mod tests {
         assert_eq!(row, original);
         row.record_keys_gone(17, until(50), now(2));
         assert_eq!(row.keys.len(), 16);
-        assert_eq!(row.unreadable_where(now(2)), Lsn(2));
-        assert_eq!(row.unreadable_where(now(16)), Lsn(16));
-        assert_eq!(row.unreadable_where(now(50)), Lsn(17));
+        assert_eq!(row.unreadable_where(now(2)), 2);
+        assert_eq!(row.unreadable_where(now(16)), 16);
+        assert_eq!(row.unreadable_where(now(50)), 17);
     }
 
     #[test]
@@ -381,8 +407,8 @@ mod tests {
             row.record_keys_gone(at, until(at as i64 + 30), now(at as i64));
             assert_eq!(LogRetirement::decode(&row.encode().unwrap()).unwrap(), row);
         }
-        assert!(row.unreadable_where(now(200)) > Lsn(100));
-        assert_eq!(row.unreadable_where(now(230)), Lsn(200));
+        assert!(row.unreadable_where(now(200)) > 100);
+        assert_eq!(row.unreadable_where(now(230)), 200);
     }
 
     #[test]
@@ -390,9 +416,9 @@ mod tests {
         let mut row = LogRetirement::default();
         row.give_up(&[span(2, 5, 9), span(1, 1, 4)], true);
         row.record_keys_gone(9, until(1), now(0));
-        assert_eq!(row.unreadable_where(now(1)), Lsn(0));
+        assert_eq!(row.unreadable_where(now(1)), 0);
         row.copies.retain(|copy| copy.base != 1);
-        assert_eq!(row.unreadable_where(now(1)), Lsn(4));
+        assert_eq!(row.unreadable_where(now(1)), 4);
 
         row.end_at(12, &[span(3, 10, 12)]).unwrap();
         row.ended = Some(EndedLog { end: 12, keys_until: Some(until(2)), disposed: true });
@@ -414,19 +440,19 @@ mod tests {
     #[test]
     fn a_record_that_can_be_read_names_what_holds_it() {
         let mut row = LogRetirement::default();
-        assert_eq!(row.held_where(Lsn(1), now(0)), Some(Held::Kept));
+        assert_eq!(held(&row, 1, 0), Some(Held::Kept));
         row.give_up(&[span(1, 1, 4)], true);
-        assert_eq!(row.held_where(Lsn(4), now(0)), Some(Held::Retiring));
-        assert_eq!(row.held_where(Lsn(5), now(0)), Some(Held::Kept));
+        assert_eq!(held(&row, 4, 0), Some(Held::Retiring));
+        assert_eq!(held(&row, 5, 0), Some(Held::Kept));
         row.record_keys_gone(4, until(9), now(0));
-        assert_eq!(row.held_where(Lsn(4), now(8)), Some(Held::Leased));
-        assert_eq!(row.held_where(Lsn(4), now(9)), Some(Held::Retiring), "the copy is what is left");
+        assert_eq!(held(&row, 4, 8), Some(Held::Leased));
+        assert_eq!(held(&row, 4, 9), Some(Held::Retiring), "the copy is what is left");
         row.copies.clear();
-        assert_eq!(row.held_where(Lsn(4), now(9)), None);
+        assert_eq!(held(&row, 4, 9), None);
 
         row.end_at(12, &[]).unwrap();
-        assert_eq!(row.held_where(Lsn(12), now(9)), Some(Held::Retiring), "an end gives up every record");
-        assert_eq!(row.held_where(Lsn(4), now(9)), None, "the keys that an earlier trim retired stay retired");
+        assert_eq!(held(&row, 12, 9), Some(Held::Retiring), "an end gives up every record");
+        assert_eq!(held(&row, 4, 9), None, "the keys that an earlier trim retired stay retired");
     }
 
     #[test]
@@ -435,14 +461,14 @@ mod tests {
         row.give_up(&[span(1, 1, 4)], false);
         row.record_keys_gone(4, until(5), now(0));
         row.end_at(12, &[]).unwrap();
-        assert_eq!(row.unreadable_where(now(5)), Lsn(4));
-        assert_eq!(row.held_where(Lsn(5), now(5)), Some(Held::Retiring));
+        assert_eq!(row.unreadable_where(now(5)), 4);
+        assert_eq!(held(&row, 5, 5), Some(Held::Retiring));
         row.ended.as_mut().unwrap().keys_until = Some(until(9));
-        assert_eq!(row.unreadable_where(now(8)), Lsn(4));
-        assert_eq!(row.held_where(Lsn(4), now(8)), None);
-        assert_eq!(row.held_where(Lsn(5), now(8)), Some(Held::Leased));
-        assert_eq!(row.unreadable_where(now(9)), Lsn(12));
-        assert_eq!(row.held_where(Lsn(12), now(9)), None);
+        assert_eq!(row.unreadable_where(now(8)), 4);
+        assert_eq!(held(&row, 4, 8), None);
+        assert_eq!(held(&row, 5, 8), Some(Held::Leased));
+        assert_eq!(row.unreadable_where(now(9)), 12);
+        assert_eq!(held(&row, 12, 9), None);
     }
 
     #[test]

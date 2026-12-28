@@ -12714,6 +12714,9 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
 - [ ] refactor(host): report progress relative to the installed writer (Wave 37 Lane 5, unverified)
   - [ ] Check host and cell builds and lints with test-support and sim. Exercise the memory attachment and replay tests. Check the entrypoint and verification censuses. Host fault-law and protocol fixtures still depend on Logkeeper dev packages.
 
+- [ ] refactor(reclaim-ledger): report the first retained frame and its hold (Wave 37 Lane 5, unverified)
+  - [ ] Check erasure and reclaim-ledger builds, lints, retirement, exhaustion and history floor tests. Reconcile erase-retirement shell checks, the log shell mutations and reclamation architecture references to unreadable_through. Verify the retirement and frame extent proofs.
+
 - [ ] dev(crate-graph): enforce the Band 2 Logkeeper boundary (Wave 37 Lane 5, unverified)
   - [ ] Run the crate-graph unit suite, both metadata and manifest checks, and the static gates after the adapter and consumer cutovers.
     Check normal, dev, renamed, optional and build dependencies, including the shared libraries from the same Git repository.
