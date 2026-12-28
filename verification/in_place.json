@@ -102678,6 +102678,321 @@
           "find": "    same_database && asked.0 <= through.0\n",
           "replace": "    same_database\n",
           "defect": "A trim runs past the last position that the archive accounts for."
+        },
+        "several_open_creates_are_forgotten": {
+          "function": "rtdb_reclaim_ledger::collection::create_doubt::CreateDoubt::is_open",
+          "file": "rust/crates/reclaim-ledger/src/collection/create_doubt.rs",
+          "find": "        self.open > 0\n",
+          "replace": "        self.open == 1\n",
+          "defect": "Forgets the open creates of an edit as soon as there are two."
+        },
+        "an_edit_sends_one_create_too_many": {
+          "function": "rtdb_reclaim_ledger::collection::create_doubt::CreateDoubt::read",
+          "file": "rust/crates/reclaim-ledger/src/collection/create_doubt.rs",
+          "find": "(unanswered && self.open == CREATES - 1)",
+          "replace": "(unanswered && self.open == CREATES)",
+          "defect": "Lets an edit send again after its last allowed create had no answer."
+        },
+        "a_proof_of_an_earlier_end_is_taken": {
+          "function": "rtdb_reclaim_ledger::collection::disposal_step::Completion::at",
+          "file": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+          "find": "if self.end == end { Some(self.until) } else { None }",
+          "replace": "if self.end <= end { Some(self.until) } else { None }",
+          "defect": "Takes the proof of a log that ended earlier for the end that was asked."
+        },
+        "a_deadline_falls_without_leases": {
+          "function": "rtdb_reclaim_ledger::collection::disposal_step::Completion::joined",
+          "file": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+          "find": "            _ => self.until,\n",
+          "replace": "            _ => i64::MIN,\n",
+          "defect": "Forgets the deadline of a receipt when no key lease outlasts it."
+        },
+        "an_unborn_database_counts_as_a_loss": {
+          "function": "rtdb_reclaim_ledger::collection::disposal_step::DisposalEnd::is",
+          "file": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+          "find": "(Self::Unborn, Self::Unborn) | (Self::DeclaredLoss, Self::DeclaredLoss) => true,",
+          "replace": "(Self::Unborn | Self::DeclaredLoss, Self::Unborn | Self::DeclaredLoss) => true,",
+          "defect": "Takes a database that was never born for one that was lost."
+        },
+        "a_dropped_log_ends_as_a_loss": {
+          "function": "rtdb_reclaim_ledger::collection::disposal_step::DisposalEnd::loss_end",
+          "file": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+          "find": "            Self::Dropped { .. } | Self::UnsealedFork { .. } | Self::Unborn => Err(Disagree),\n",
+          "replace": "            Self::Dropped { end } | Self::UnsealedFork { end } => Ok(end),\n            Self::Unborn => Err(Disagree),\n",
+          "defect": "Releases the end of a log that was dropped and not lost."
+        },
+        "the_agreed_ending_is_forgotten": {
+          "function": "rtdb_reclaim_ledger::collection::disposal_step::agreed",
+          "file": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+          "find": "    Ok(Some(one))\n}",
+          "replace": "    Ok(None)\n}",
+          "defect": "Says that no record names an ending when all of them name the same one."
+        },
+        "a_receipt_ignores_the_key_leases": {
+          "function": "rtdb_reclaim_ledger::collection::disposal_step::completion",
+          "file": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+          "find": "    Some(gone.joined(leases))",
+          "replace": "    Some(gone)",
+          "defect": "Ends the wait of a disposal while a lease on one of its keys still runs."
+        },
+        "equal_seals_are_written_again": {
+          "function": "rtdb_reclaim_ledger::collection::drop_step::seals_require_replace",
+          "file": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
+          "find": "    !same_as_observed\n}",
+          "replace": "    let _ = same_as_observed;\n    true\n}",
+          "defect": "Rewrites a retirement record that already holds the same seals."
+        },
+        "a_projected_erase_is_still_held": {
+          "function": "rtdb_reclaim_ledger::collection::key_leases::LeaseScope::holds_erase",
+          "file": "rust/crates/reclaim-ledger/src/collection/key_leases.rs",
+          "find": "Self::OrphanProjected { projected } => projected == 0 || projected < reflected_at,",
+          "replace": "Self::OrphanProjected { projected } => projected == 0 || projected <= reflected_at,",
+          "defect": "Holds the erase up to which the upload was already clean."
+        },
+        "an_unbounded_scope_ranks_as_a_retirement": {
+          "function": "rtdb_reclaim_ledger::collection::key_leases::LeaseScope::rank",
+          "file": "rust/crates/reclaim-ledger/src/collection/key_leases.rs",
+          "find": "            Self::Unbounded => (2, 0),\n",
+          "replace": "            Self::Unbounded => (1, u64::MAX),\n",
+          "defect": "Gives the scope that holds every erase the rank of the last retirement."
+        },
+        "an_ended_lease_holds_an_erase": {
+          "function": "rtdb_reclaim_ledger::collection::key_leases::erase_waits",
+          "file": "rust/crates/reclaim-ledger/src/collection/key_leases.rs",
+          "find": "if rows[i].scope.holds_erase(reflected_at, bound) && !past(rows[i].lease_deadline) { return true; }",
+          "replace": "if rows[i].scope.holds_erase(reflected_at, bound) { return true; }",
+          "defect": "Makes an erase wait for a lease that is over."
+        },
+        "a_narrow_lease_holds_every_erase": {
+          "function": "rtdb_reclaim_ledger::collection::key_leases::every_erase_waits",
+          "file": "rust/crates/reclaim-ledger/src/collection/key_leases.rs",
+          "find": "if matches!(rows[i].scope, LeaseScope::Unbounded) && !past(rows[i].lease_deadline) { return true; }",
+          "replace": "if !past(rows[i].lease_deadline) { return true; }",
+          "defect": "Takes any lease that runs for one that holds every erase."
+        },
+        "a_scope_keeps_its_earlier_deadline": {
+          "function": "rtdb_reclaim_ledger::collection::key_leases::keep",
+          "file": "rust/crates/reclaim-ledger/src/collection/key_leases.rs",
+          "find": "let later = micros(rows[i].lease_deadline) < micros(lease.lease_deadline);",
+          "replace": "let later = micros(rows[i].lease_deadline) > micros(lease.lease_deadline);",
+          "defect": "Keeps the earlier of two deadlines of one scope."
+        },
+        "a_single_lease_has_no_deadline": {
+          "function": "rtdb_reclaim_ledger::collection::key_leases::latest",
+          "file": "rust/crates/reclaim-ledger/src/collection/key_leases.rs",
+          "find": "if rows.is_empty() { return None; }",
+          "replace": "if rows.len() <= 1 { return None; }",
+          "defect": "Finds no deadline where one lease stands."
+        },
+        "one_lease_more_than_the_limit_stays": {
+          "function": "rtdb_reclaim_ledger::collection::key_leases::merged",
+          "file": "rust/crates/reclaim-ledger/src/collection/key_leases.rs",
+          "find": "if rows.len() <= MAX_RETIRED_KEY_LEASES { return rows; }",
+          "replace": "if rows.len() <= MAX_RETIRED_KEY_LEASES + 1 { return rows; }",
+          "defect": "Keeps one scope more than a row may hold."
+        },
+        "a_scope_of_the_same_kind_stands_for_another": {
+          "function": "rtdb_reclaim_ledger::collection::key_leases::place",
+          "file": "rust/crates/reclaim-ledger/src/collection/key_leases.rs",
+          "find": "if held.0 == asked.0 && held.1 == asked.1 { return (i, true); }",
+          "replace": "if held.0 == asked.0 { return (i, true); }",
+          "defect": "Finds a scope where one of the same kind stands at another position."
+        },
+        "a_refused_send_is_unknown": {
+          "function": "rtdb_reclaim_ledger::collection::key_step::classify_root_send",
+          "file": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
+          "find": "        Some(false) => RootSendReply::Refused,\n",
+          "replace": "        Some(false) => RootSendReply::Unknown,\n",
+          "defect": "Treats a refused root write as one that could still land."
+        },
+        "no_leases_are_written_too": {
+          "function": "rtdb_reclaim_ledger::collection::key_step::has_retired_leases_to_write",
+          "file": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
+          "find": "    !leases_empty\n}",
+          "replace": "    let _ = leases_empty;\n    true\n}",
+          "defect": "Writes the lease row when no lease was retired."
+        },
+        "added_objects_are_overlooked": {
+          "function": "rtdb_reclaim_ledger::collection::key_step::is_record_empty",
+          "file": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
+          "find": "    retired_empty && added_empty\n}",
+          "replace": "    let _ = added_empty;\n    retired_empty\n}",
+          "defect": "Calls a record empty that adds objects."
+        },
+        "a_seal_outside_the_units_is_kept": {
+          "function": "rtdb_reclaim_ledger::collection::key_step::keep_recorded_seal",
+          "file": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
+          "find": "    in_retired && is_unit\n}",
+          "replace": "    let _ = is_unit;\n    in_retired\n}",
+          "defect": "Records the seal of a key outside the sealed unit families."
+        },
+        "the_first_projection_stays_provisional": {
+          "function": "rtdb_reclaim_ledger::collection::key_step::should_commit_log_tail",
+          "file": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
+          "find": "    projected != 0\n}",
+          "replace": "    projected > 1\n}",
+          "defect": "Leaves the provisional claim in place at the first committed version."
+        },
+        "a_register_that_keeps_the_newest_cut_is_deleted": {
+          "function": "rtdb_reclaim_ledger::collection::key_step::should_delete_before_install",
+          "file": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
+          "find": "    permits_epoch && !keeps_newest\n}",
+          "replace": "    let _ = keeps_newest;\n    permits_epoch\n}",
+          "defect": "Deletes a register whose newest cut is not higher."
+        },
+        "payloads_retire_while_a_cut_is_awaited": {
+          "function": "rtdb_reclaim_ledger::collection::key_step::should_retire_disposed_payloads",
+          "file": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
+          "find": "    is_disposed && !awaits_cut\n}",
+          "replace": "    is_disposed && awaits_cut\n}",
+          "defect": "Retires the payloads of a disposed database at once only while it still waits for its cut."
+        },
+        "a_reused_write_identity_passes": {
+          "function": "rtdb_reclaim_ledger::collection::key_step::write_id_collides",
+          "file": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
+          "find": "    same_as_observed\n}",
+          "replace": "    let _ = same_as_observed;\n    false\n}",
+          "defect": "Never sees that a new write identity is the one that stands."
+        },
+        "a_newer_claim_counts_as_older": {
+          "function": "rtdb_reclaim_ledger::collection::key_step::writer_claim_older",
+          "file": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
+          "find": "    claimed_epoch < epoch\n}",
+          "replace": "    epoch < claimed_epoch\n}",
+          "defect": "Takes the claim of a later epoch for an older one."
+        },
+        "a_failed_lease_edit_is_tried_again": {
+          "function": "rtdb_reclaim_ledger::collection::lease_edit_run::LeaseEditRun::on",
+          "file": "rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs",
+          "find": "(_, Told::Failed(why)) => Next::Done(Err(Unfinished::Failed(why))),",
+          "replace": "(_, Told::Failed(_)) => Next::Done(Err(Unfinished::Moved)),",
+          "defect": "Asks for another attempt after a store that may have landed."
+        },
+        "a_lease_edit_ends_before_its_read": {
+          "function": "rtdb_reclaim_ledger::collection::lease_edit_run::begin",
+          "file": "rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs",
+          "find": "    Next::Ask(Act::Read, LeaseEditRun { stage: Stage::Reading })\n}",
+          "replace": "    Next::Done(Ok(()))\n}",
+          "defect": "Says that the row holds the change before anything was read."
+        },
+        "a_refused_object_may_go": {
+          "function": "rtdb_reclaim_ledger::collection::object_names::all_may_go",
+          "file": "rust/crates/reclaim-ledger/src/collection/object_names.rs",
+          "find": "if added.holds(&object) || !may_go.holds(&object) { return false; }",
+          "replace": "if added.holds(&object) || !may_go.holds(&object) { return true; }",
+          "defect": "Lets a pass erase an object that the record adds or does not retire."
+        },
+        "a_join_retires_what_it_adds": {
+          "function": "rtdb_reclaim_ledger::collection::object_names::join",
+          "file": "rust/crates/reclaim-ledger/src/collection/object_names.rs",
+          "find": "    take_unadded(&mut retired, one.retired, &added);\n",
+          "replace": "    take_in(&mut retired, one.retired);\n",
+          "defect": "Retires an object that one of the two records adds."
+        },
+        "a_free_name_counts_as_reserved": {
+          "function": "rtdb_reclaim_ledger::collection::object_names::none_reserved",
+          "file": "rust/crates/reclaim-ledger/src/collection/object_names.rs",
+          "find": "if reserved.holds(&named) { return false; }",
+          "replace": "if !reserved.holds(&named) { return false; }",
+          "defect": "Finds a reservation at a name that nobody reserved."
+        },
+        "a_new_name_counts_as_a_repeat": {
+          "function": "rtdb_reclaim_ledger::collection::object_names::once_each",
+          "file": "rust/crates/reclaim-ledger/src/collection/object_names.rs",
+          "find": "if !fresh { return false; }",
+          "replace": "if fresh { return false; }",
+          "defect": "Refuses a list at a name that comes for the first time."
+        },
+        "a_reservation_reports_the_opposite": {
+          "function": "rtdb_reclaim_ledger::collection::object_names::reserve",
+          "file": "rust/crates/reclaim-ledger/src/collection/object_names.rs",
+          "find": "    Some(changed)\n}",
+          "replace": "    Some(!changed)\n}",
+          "defect": "Says that a record is unchanged after it reserved a new name."
+        },
+        "a_single_name_is_left_out": {
+          "function": "rtdb_reclaim_ledger::collection::object_names::take_in",
+          "file": "rust/crates/reclaim-ledger/src/collection/object_names.rs",
+          "find": "fn take_in<T: Copy, S: Members<T>>(into: &mut S, items: &[T]) {\n",
+          "replace": "fn take_in<T: Copy, S: Members<T>>(into: &mut S, items: &[T]) {\n    if items.len() == 1 { return; }\n",
+          "defect": "Leaves out the item of a list that has only one."
+        },
+        "a_single_retired_object_is_left_out": {
+          "function": "rtdb_reclaim_ledger::collection::object_names::take_unadded",
+          "file": "rust/crates/reclaim-ledger/src/collection/object_names.rs",
+          "find": "fn take_unadded<T: Copy, S: Members<T>>(into: &mut S, items: &[T], added: &S) {\n",
+          "replace": "fn take_unadded<T: Copy, S: Members<T>>(into: &mut S, items: &[T], added: &S) {\n    if items.len() == 1 { return; }\n",
+          "defect": "Leaves out the retired object of a record that has only one."
+        },
+        "an_own_marker_is_never_filled": {
+          "function": "rtdb_reclaim_ledger::held_answers::hold_run::begin",
+          "file": "rust/crates/reclaim-ledger/src/held_answers/hold_run.rs",
+          "find": "        Some(tag) => Next::Ask(Ask::Fill(tag), HoldRun::Filling),\n",
+          "replace": "        Some(_) => Next::Ask(Ask::Compare, HoldRun::Comparing),\n",
+          "defect": "Compares at once, although the reader can still fill its own marker."
+        },
+        "the_last_look_comes_first": {
+          "function": "rtdb_reclaim_ledger::held_answers::reserve_run::begin",
+          "file": "rust/crates/reclaim-ledger/src/held_answers/reserve_run.rs",
+          "find": "    Next::Ask(Ask::Look, ReserveRun { stage: Stage::Looking, wanted })\n}",
+          "replace": "    Next::Ask(Ask::LookAgain, ReserveRun { stage: Stage::LookingAgain, wanted })\n}",
+          "defect": "Takes the first look at the fence for the last, before any marker stands."
+        },
+        "more_held_answers_than_slots_pass": {
+          "function": "rtdb_reclaim_ledger::held_answers::reserve_run::confirm",
+          "file": "rust/crates/reclaim-ledger/src/held_answers/reserve_run.rs",
+          "find": "if held != slots {",
+          "replace": "if held < slots {",
+          "defect": "Confirms a batch that holds more answers than it has slots."
+        },
+        "the_first_pack_goes_without_a_mark": {
+          "function": "rtdb_reclaim_ledger::seal_archive::index_step::let_go",
+          "file": "rust/crates/reclaim-ledger/src/seal_archive/index_step.rs",
+          "find": "if count == 0 { return None; }",
+          "replace": "if count <= 1 { return None; }",
+          "defect": "Records no position when collection lets one pack go."
+        },
+        "a_pack_without_the_birth_is_the_same": {
+          "function": "rtdb_reclaim_ledger::seal_archive::index_step::same",
+          "file": "rust/crates/reclaim-ledger/src/seal_archive/index_step.rs",
+          "find": "&& a.birth == b.birth && a.bytes == b.bytes",
+          "replace": "&& a.bytes == b.bytes",
+          "defect": "Takes two packs for one when only one of them holds the birth."
+        },
+        "a_retired_position_lies_past_every_pack": {
+          "function": "rtdb_reclaim_ledger::seal_archive::index_step::seek",
+          "file": "rust/crates/reclaim-ledger/src/seal_archive/index_step.rs",
+          "find": "if position.0 <= retired.0 { return 0; }",
+          "replace": "if position.0 <= retired.0 { return packs.len(); }",
+          "defect": "Seeks a position that collection let go behind the last pack."
+        },
+        "a_range_that_starts_inside_is_covered": {
+          "function": "rtdb_reclaim_ledger::seal_archive::kept::KeptRecords::covers",
+          "file": "rust/crates/reclaim-ledger/src/seal_archive/kept.rs",
+          "find": "&& range.last.0 <= self.range.last.0",
+          "replace": "&& range.first.0 <= self.range.last.0",
+          "defect": "Covers a range that ends after the kept records."
+        },
+        "kept_records_name_a_wider_range": {
+          "function": "rtdb_reclaim_ledger::seal_archive::kept::KeptRecords::of",
+          "file": "rust/crates/reclaim-ledger/src/seal_archive/kept.rs",
+          "find": "        Some(Self { range })\n",
+          "replace": "        Some(Self { range: SegmentRange { first: Lsn(0), last: range.last, segment: range.segment } })\n",
+          "defect": "Answers for records before the range that was checked."
+        },
+        "the_pack_after_a_gap_is_counted": {
+          "function": "rtdb_reclaim_ledger::seal_archive::kept::whole_prefix",
+          "file": "rust/crates/reclaim-ledger/src/seal_archive/kept.rs",
+          "find": "if !follows { return i; }",
+          "replace": "if !follows { return i + 1; }",
+          "defect": "Counts the pack that stands after a gap."
+        },
+        "an_empty_index_accounts_for_the_log": {
+          "function": "rtdb_reclaim_ledger::seal_archive::kept::whole_through",
+          "file": "rust/crates/reclaim-ledger/src/seal_archive/kept.rs",
+          "find": "if through.0 <= retired.0 { return true; }",
+          "replace": "if through.0 <= retired.0 || packs.is_empty() { return true; }",
+          "defect": "Accounts for every record of a log when no pack stands."
         }
       },
       "areas_only": [
