@@ -36650,7 +36650,8 @@ rust/crates/typed-engine/src/read/primary.rs	current	shell	thin primary-read she
 rust/crates/typed-engine/src/read/primary.rs	disordered	shell	thin primary-read shell delegating pure window/filter/cursor/release decisions to verified primary_step
 rust/crates/typed-engine/src/read/primary.rs	drained	shell	thin primary-read shell delegating pure window/filter/cursor/release decisions to verified primary_step
 rust/crates/typed-engine/src/read/primary.rs	empty_columnar_batch	shell	thin primary-read shell delegating pure window/filter/cursor/release decisions to verified primary_step
-rust/crates/typed-engine/src/read/primary.rs	end_before	shell	thin primary-read shell delegating pure window/filter/cursor/release decisions to verified primary_step
+rust/crates/typed-engine/src/read/primary.rs	end	shell	Reports a source stop without a blocked key to PrimaryWalk::stop.
+rust/crates/typed-engine/src/read/primary.rs	end_before	shell	Forwards the key whose slices did not fit to PrimaryWalk::stop.
 rust/crates/typed-engine/src/read/primary.rs	end_of_window	shell	thin primary-read shell delegating pure window/filter/cursor/release decisions to verified primary_step
 rust/crates/typed-engine/src/read/primary.rs	eq	shell	thin primary-read shell delegating pure window/filter/cursor/release decisions to verified primary_step
 rust/crates/typed-engine/src/read/primary.rs	evaluate_filter_mask	shell	thin primary-read shell delegating pure window/filter/cursor/release decisions to verified primary_step
@@ -36688,6 +36689,7 @@ rust/crates/typed-engine/src/read/primary.rs	resume_keyset	shell	thin primary-re
 rust/crates/typed-engine/src/read/primary.rs	row_expiry	shell	thin primary-read shell delegating pure window/filter/cursor/release decisions to verified primary_step
 rust/crates/typed-engine/src/read/primary.rs	skip_candidate	shell	thin primary-read shell delegating pure window/filter/cursor/release decisions to verified primary_step
 rust/crates/typed-engine/src/read/primary.rs	split_window_staged	shell	thin primary-read shell delegating pure window/filter/cursor/release decisions to verified primary_step
+rust/crates/typed-engine/src/read/primary.rs	stop	shell	Applies window_stop to the observed frontier and blocked key, recording the resume flag and copying any oversized key.
 rust/crates/typed-engine/src/read/primary.rs	truncate	shell	thin primary-read shell delegating pure window/filter/cursor/release decisions to verified primary_step
 rust/crates/typed-engine/src/read/primary.rs	try_new	shell	thin primary-read shell delegating pure window/filter/cursor/release decisions to verified primary_step
 rust/crates/typed-engine/src/read/primary.rs	unbounded	shell	thin primary-read shell delegating pure window/filter/cursor/release decisions to verified primary_step

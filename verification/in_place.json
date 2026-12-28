@@ -140018,6 +140018,7 @@
         "rtdb_typed_engine::read::page_room::WalkCount::wants": "rust/crates/typed-engine/src/read/page_room.rs",
         "rtdb_typed_engine::read::page_room::history_cost": "rust/crates/typed-engine/src/read/page_room.rs",
         "rtdb_typed_engine::read::page_room::most_edits": "rust/crates/typed-engine/src/read/page_room.rs",
+        "rtdb_typed_engine::read::page_room::window_stop": "rust/crates/typed-engine/src/read/page_room.rs",
         "rtdb_typed_engine::read::read_w29_step::cell_is_required": "rust/crates/typed-engine/src/read/read_w29_step.rs",
         "rtdb_typed_engine::read::read_w29_step::cosine_bound": "rust/crates/typed-engine/src/read/read_w29_step.rs",
         "rtdb_typed_engine::read::read_w29_step::counts_addition": "rust/crates/typed-engine/src/read/read_w29_step.rs",
@@ -140255,6 +140256,13 @@
           "file": "rust/crates/typed-engine/src/judge/bounds/prefix.rs",
           "find": "        }\n        out\n",
           "replace": "        }\n        { let _ = out; Self { delta: 1, low: 0, high: 1, candidates: Vec::new() } }\n"
+        },
+        "a_blocked_first_key_resumes_without_a_frontier": {
+          "function": "rtdb_typed_engine::read::page_room::window_stop",
+          "file": "rust/crates/typed-engine/src/read/page_room.rs",
+          "find": "(None, Some(key)) => WindowStop::TooLarge(key),",
+          "replace": "(None, Some(_)) => WindowStop::Resume,",
+          "defect": "Resume before the walk has observed any key instead of reporting the oversized first key."
         },
         "a_new_walk_holds_a_candidate": {
           "function": "rtdb_typed_engine::read::page_room::WalkCount::new",

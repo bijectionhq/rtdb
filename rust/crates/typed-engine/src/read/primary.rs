@@ -27,7 +27,7 @@ use super::page_room::most_edits;
 #[cfg(test)]
 use rtdb_typed_model::filter::Compare;
 use super::{
-    after_window::{after_window, AfterWindow}, page_room::{history_cost, WalkCount}, page_takes,
+    after_window::{after_window, AfterWindow}, page_room::{history_cost, window_stop, WalkCount, WindowStop}, page_takes,
     walk_ranges::{owed_ranges, page_cut, walks_in_order}, window_rows::{in_walk, split_staged}, Admission, QueryWork,
     SectionSource,
 };
@@ -418,20 +418,25 @@ impl<'a> PrimaryWalk<'a> {
         Ok(())
     }
 
-    /// Ends the window after the last key that was observed, because the source reads no more for it. False where none was:
-    /// then nothing says where the next one starts.
-    pub fn end(&mut self) -> bool {
-        self.ended = self.frontier.is_some();
+    fn stop(&mut self, blocked: Option<&[u8]>) -> bool {
+        self.ended = match window_stop(self.frontier(), blocked) {
+            WindowStop::Resume => true,
+            WindowStop::Unmarked => false,
+            WindowStop::TooLarge(key) => {
+                self.too_large = Some(key.to_vec());
+                false
+            }
+        };
         self.ended
     }
 
+    /// Ends the window after the last key that was observed, because the source reads no more for it. False where none was:
+    /// then nothing says where the next one starts.
+    pub fn end(&mut self) -> bool { self.stop(None) }
+
     /// Ends the window before `key`, whose slices do not fit beside those of the keys before it. False where no key is before
     /// it: then it fits no window, and the read refuses.
-    pub fn end_before(&mut self, key: &[u8]) -> bool {
-        if self.end() { return true; }
-        self.too_large = Some(key.to_vec());
-        false
-    }
+    pub fn end_before(&mut self, key: &[u8]) -> bool { self.stop(Some(key)) }
 
     pub(crate) fn unresolved(&self) -> Result<bool> {
         if self.ended { return Ok(true); }
@@ -1014,6 +1019,22 @@ fn primary_walk_cannot_skip_or_repeat_a_range_or_key() {
     assert!(walk.end());
     assert!(walk.unresolved().unwrap());
     assert_eq!(walk.frontier(), Some(b"a".as_slice()));
+}
+
+#[cfg(test)]
+#[test]
+fn primary_walk_reports_only_a_blocked_first_key_as_too_large() {
+    let ranges = [RowRange { place: None, keys: (b"a".to_vec(), b"z".to_vec()), reverse: false }];
+    let mut first = PrimaryWalk::new(&ranges, NonZeroUsize::MIN).unwrap();
+    assert!(!first.end_before(b"b"));
+    assert_eq!(first.too_large.as_deref(), Some(b"b".as_slice()));
+
+    let mut later = PrimaryWalk::new(&ranges, NonZeroUsize::MIN).unwrap();
+    later.observe(b"a", false).unwrap();
+    assert!(later.end_before(b"b"));
+    assert!(later.too_large.is_none());
+    assert!(later.unresolved().unwrap());
+    assert_eq!(later.frontier(), Some(b"a".as_slice()));
 }
 
 #[cfg(test)]

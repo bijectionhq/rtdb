@@ -7,6 +7,29 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// A stopped source can resume after an observed key, even if none of its rows counted.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum WindowStop<'a> {
+    Resume,
+    Unmarked,
+    TooLarge(&'a [u8]),
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match out {
+        WindowStop::Resume => frontier is Some,
+        WindowStop::Unmarked => frontier is None && blocked is None,
+        WindowStop::TooLarge(key) => frontier is None && blocked == Some(key),
+    },
+))]
+pub(super) fn window_stop<'a>(frontier: Option<&[u8]>, blocked: Option<&'a [u8]>) -> WindowStop<'a> {
+    match (frontier, blocked) {
+        (Some(_), _) => WindowStop::Resume,
+        (None, None) => WindowStop::Unmarked,
+        (None, Some(key)) => WindowStop::TooLarge(key),
+    }
+}
+
 /// Where a walk of a page's ranges stands: the range it reads and the rows it holds.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]

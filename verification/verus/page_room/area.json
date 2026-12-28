@@ -19,10 +19,28 @@
     "proof::page_room::WalkCount::wants": "rust/crates/typed-engine/src/read/page_room.rs",
     "proof::page_room::WalkCount::hold": "rust/crates/typed-engine/src/read/page_room.rs",
     "proof::page_room::WalkCount::advance": "rust/crates/typed-engine/src/read/page_room.rs",
+    "proof::page_room::window_stop": "rust/crates/typed-engine/src/read/page_room.rs",
     "proof::page_room::most_edits": "rust/crates/typed-engine/src/read/page_room.rs",
     "proof::page_room::history_cost": "rust/crates/typed-engine/src/read/page_room.rs"
   },
   "controls": {
+    "a_later_blocked_key_is_reported_as_too_large": {
+      "defect": "Refuse a key that could start the next window after an observed frontier.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-engine/src/read/page_room.rs",
+          "find": "(Some(_), _) => WindowStop::Resume,",
+          "replace": "(Some(_), Some(key)) => WindowStop::TooLarge(key), (Some(_), None) => WindowStop::Resume,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-engine/src/read/page_room.rs",
+          "function": "window_stop",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_full_page_has_no_position": {
       "defect": "A full page does not say where the next one goes on.",
       "mutate": [
