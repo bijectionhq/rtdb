@@ -5,7 +5,7 @@
         "rust/crates/frame-evidence/src/frame_facts.rs"
       ],
       "require": {
-        "a verified opening has private fields and is built after seal authentication": "pub struct VerifiedOpening \\{\\s+at: Lsn,\\s+opening: FrameOpening,\\s+\\}\\s+impl VerifiedOpening \\{\\s+pub fn verify\\([\\s\\S]*?authenticate_frame\\(genesis, seal, &opening, path, at, replication\\)\\?;\\s+Ok\\(Self \\{ at, opening \\}\\)",
+        "a verified opening has private fields and is built after seal authentication": "pub struct VerifiedOpening \\{\\s+at: HomeLsn,\\s+opening: FrameOpening,\\s+\\}\\s+impl VerifiedOpening \\{\\s+pub fn verify\\([\\s\\S]*?authenticate_frame\\(genesis, seal, &opening, path, at, replication\\)\\?;\\s+Ok\\(Self \\{ at: HomeLsn\\(at\\.0\\), opening \\}\\)",
         "an imported root is opened only from an aligned birth at the frame's own position": "fn\\s+birth\\(\\&self,\\s+frame:\\s+\\&VerifiedOpening\\)\\s+\\->\\s+Result<Option<rtdb_history::lineage::Birth>>\\s+\\{\\s+let\\s+header\\s+=\\s+\\&frame\\.opening\\(\\)\\.header;\\s+require_aligned\\(header\\)\\?;\\s+Ok\\(header\\.birth\\(\\)\\)[\\s\\S]*?let\\s+Some\\(birth\\)\\s+=\\s+self\\.birth\\(frame\\)\\?\\.and_then\\(rtdb_history::lineage::Birth::forked\\)\\s+else\\s+\\{\\s+return\\s+Ok\\(None\\)\\s+\\};\\s+Ok\\(birth\\.open_import\\(frame\\.at\\(\\)\\.0,\\s+frame\\.opening\\(\\)\\.header\\.coordinates\\(\\)\\?\\.place\\(\\)\\)\\)"
       }
     },

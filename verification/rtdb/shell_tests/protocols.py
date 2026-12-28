@@ -218,24 +218,24 @@ class ProtocolsShellTests(ShellCase):
             self.check_rejected_replacements("adapter-evidence", law, original, (mutant,))
 
     def test_commit_hold_and_clock_wire_projections(self):
-        write = "Only an empty commit proof is omitted and all other proofs carry their four fields"
+        write = "A commit proof travels with its own kind and all its bytes"
         identity = "A delete carries the exact database and compared revision"
         ruling = "The proof belongs to the requested database"
-        read = "Absence supplies the default and present evidence goes through the full decoder"
+        read = "Keeper votes count only as an append proof of the frame's own segment that holds the frame's batch"
         project = "The adapter preserves the optional proof kind and bytes through decoding and verification at the signed cut"
         for law, original, mutant in (
-            (write, "if *proof == CommitProof::default()", "if proof.links.is_empty()"),
-            (write, "held.as_slice()", "&[]"),
-            (write, "links.iter().map(Vec::as_slice)", "links.iter().rev().map(Vec::as_slice)"),
-            (read, "path.successor, path.seal", "path.seal, path.successor"),
-            (read, "path.votes)", "&[])"),
+            (write, "kind: proof.kind as u32, bytes: proof.bytes.clone()", "kind: 1, bytes: proof.bytes.clone()"),
+            (write, "kind: proof.kind as u32, bytes: proof.bytes.clone()", "kind: proof.kind as u32, bytes: Default::default()"),
+            (read, "if self.kind != ProofKind::Append { return Err(Invalid::Malformed); }", ""),
+            (read, "if genesis.bytes() != segment.bytes() { return Err(Invalid::Seal); }", ""),
             (identity, "order.database_id.0.to_vec()", "Vec::new()"),
             (identity, "Some(order.expected_version)", "None"),
             (ruling, "&told.database_id, &order.database_id.0", "&told.database_id, &told.database_id"),
-            (read, "proof::path(proof.kind,", "proof::path(rtdb_history::proof::COMMIT_PATH_V1,"),
-            (read, "let Some(proof) = proof else { return Ok(Self::default()) };",
-             "let Some(proof) = proof else { return Err(Invalid::Malformed) };"),
-            (project, "CommitProof::from_envelope(envelope(wire))", "CommitProof::from_envelope(None)"),
+            (read, "if voted == *seal { &[] } else { std::slice::from_ref(&voted) }", "&[]"),
+            (read, "votes.check(&SegmentRef::new(segment.clone()), seal, between, trust)",
+             "votes.check(&SegmentRef::new(segment.clone()), &voted, &[], trust)"),
+            (project, "CommitProof::from_wire(wire.kind, wire.bytes.clone()).ok_or(Invalid::Malformed)).transpose()",
+             "CommitProof::from_wire(wire.kind, wire.bytes.clone())).flatten().map(Ok).transpose()"),
             (project, "kind: wire.kind, bytes: &wire.bytes", "kind: wire.kind, bytes: &[]"),
             (project, "commit::verify_at(verifier, envelope(wire),", "commit::verify_at(verifier, None,"),
             (project, "Cut::new(database, version), header_digest", "Cut::new(database, 0), header_digest"),
@@ -1170,8 +1170,8 @@ class ProtocolsShellTests(ShellCase):
             ("a sealed cut opens through the retained view and the database's own log",
              "read_parked_cut_opening(position, &self.log)", "read_cut_opening(position)"),
             ("a signed tip reaches a version only by the line its own batch's frame states",
-             "let version = |at| line.version(at).map_err(|_| Invalid::Malformed);\n        Ok((version(seal.last)?, version(seal.commit)?))",
-             "let version = |at| line.version(at).map_err(|_| Invalid::Malformed);\n        Ok((version(seal.last)?, version(seal.last)?))"),
+             "let version = |at| line.version(at).map_err(|_| Invalid::Malformed);\n        Ok((version(HomeLsn(seal.last.0))?, version(HomeLsn(seal.commit.0))?))",
+             "let version = |at| line.version(at).map_err(|_| Invalid::Malformed);\n        Ok((version(HomeLsn(seal.last.0))?, version(HomeLsn(seal.last.0))?))"),
             ("a tip that states versions is a committed frame at the head",
              "seal.commit >= state.head", "seal.last >= state.head"),
             ("a fork authenticates both terminal batches when their commit claims differ",
@@ -1248,7 +1248,17 @@ class ProtocolsShellTests(ShellCase):
             ("a writer receipt uses the canonical header and verified membership of its own batch",
              "if matches!(header, FrameHeader::Local(_)) { return None; }", ""),
             ("a writer receipt uses the canonical header and verified membership of its own batch",
-             "self.0.id().0, batch.seal.segment_id().0, header, index, siblings", "self.0.id().0, self.0.id().0, header, index, siblings"),
+             "self.0.id().0, batch.seal.segment_id().0, header, index, tags", "self.0.id().0, self.0.id().0, header, index, tags"),
+            ("a frame opens only as the tag at its own index among all the tags that the batch's seal folds",
+             "and_then(|index| self.tags.get(index)) == Some(commitment)", "is_some_and(|_| self.tags.contains(commitment))"),
+            ("a frame opens only as the tag at its own index among all the tags that the batch's seal folds",
+             "&& seal.matches_tag_slice(&self.tags)", ""),
+            ("a frame without a commit proof shows only what its writer's seal says, and a proof that is there is verified",
+             "None => crate::commit_proof::writer_only(&frame.genesis, &frame.seal, at)?,",
+             "None => crate::writer_evidence::CommitEvidence::KeeperQuorum,"),
+            ("a frame without a commit proof shows only what its writer's seal says, and a proof that is there is verified",
+             "proof.verify(&frame.genesis, &frame.seal, self.trust)?",
+             "crate::commit_proof::writer_only(&frame.genesis, &frame.seal, at)?"),
             ("a writer receipt uses the canonical header and verified membership of its own batch",
              "let canonical = header.encode().ok()?;", "let canonical = bytes.to_vec();"),
             ("a writer receipt uses the canonical header and verified membership of its own batch",
@@ -1270,7 +1280,8 @@ class ProtocolsShellTests(ShellCase):
             ("an Exact certificate derives its physical position and authenticates before projecting a version",
              "let at = self.authenticate()?;", "let at = self.seal.last;"),
             ("an Exact certificate derives its physical position and authenticates before projecting a version",
-             "OpenedFrame::from_authenticated(at, header, self.genesis.log_ref.log.0.to_be_bytes())", "OpenedFrame::from_authenticated(at, header, [0; 16])"),
+             "OpenedFrame::from_authenticated(HomeLsn(at.0), header, self.genesis.log_ref.log.0.to_be_bytes())",
+             "OpenedFrame::from_authenticated(HomeLsn(at.0), header, [0; 16])"),
         ):
             self.check_rejected_replacements("seal-evidence", law, original, (replacement,))
 
