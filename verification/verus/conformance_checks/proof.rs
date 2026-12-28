@@ -25,6 +25,7 @@ pub mod model {
 }
 pub mod submit {
     use super::model::{TableDef, TableName};
+    pub struct Head(pub u64);
     pub enum Refusal {
         OutsideWindow(u64),
         NotAfterPredecessor { payload: u64 },
@@ -104,6 +105,21 @@ pub mod query {
 }
 pub mod interest {
     pub enum ChangeProjection { Full, Ids, Columns(u64) }
+}
+pub struct Applied(pub u64);
+pub struct Rejection(pub u64);
+pub enum ClientDecision {
+    Applied(Applied),
+    Validated { head: submit::Head },
+    Refused { refusal: Rejection, recorded: bool, receipt: Option<u64> },
+}
+pub enum Expected {
+    Applied { mark: u64, adds: Vec<i64> },
+    Replay(u64),
+    Validated,
+    Refused(Refusal),
+    Read(ReadAnswer),
+    Other(u64),
 }
 pub enum Database { Parent, Fork }
 pub struct Receipt { pub position: u64 }

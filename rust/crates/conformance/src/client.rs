@@ -1,12 +1,12 @@
 //! Exercise the same cases against a fresh embedded or hosted database.
 use rtdb_client_api::{
-    ChangeEvent, Database, Decision, ErrorClass, Feed, Follow, LogId, ReadAt, ReadRequest, Rejection,
+    ChangeEvent, Database, ErrorClass, Feed, Follow, LogId, ReadAt, ReadRequest, Rejection,
     RetryIdentity, Submit, Version,
 };
 
 use crate::{
     Batch, Check, Change, Database::Parent, Evidence, Expected, Observations, Operation, ReadAnswer,
-    Receipt, Result, Timeline, Vector, vectors::{Fixture, database_vectors},
+    Receipt, Result, Timeline, Vector, checks::{self, Submission}, vectors::{Fixture, database_vectors},
 };
 
 /// Each vector owns its table names, retry keys and saved receipts.
@@ -26,22 +26,21 @@ struct Client<'a> {
 
 impl Client<'_> {
     fn request(&self, batch: &Batch) -> Result<Submit> {
-        let mut key = b"contract".to_vec();
-        key.extend_from_slice(&self.scope.to_be_bytes());
-        key.push(batch.retry);
+        let key = checks::fixture_key(b"contract", self.scope.to_be_bytes(), batch.retry);
         Ok(batch.request(self.database.id(), RetryIdentity::perpetual(key)?))
     }
 
     async fn apply(&self, batch: &Batch) -> Result<()> {
         let decision = self.database.submit(&self.request(batch)?).await?;
-        assert!(matches!(decision, Decision::Applied(_)), "expected an applied batch, got {decision:?}");
+        assert!(checks::setup_applied(&decision), "expected an applied batch, got {decision:?}");
         Ok(())
     }
 
     async fn submit(&self, observed: &mut Observations, batch: &Batch, expected: &Expected) -> Result<()> {
         let request = self.request(batch)?;
-        match (self.database.submit(&request).await?, expected) {
-            (Decision::Applied(applied), Expected::Applied { .. } | Expected::Replay(_)) => {
+        let decision = self.database.submit(&request).await?;
+        match checks::submission(decision, expected) {
+            Ok(Submission::Applied(applied)) => {
                 assert_eq!(applied.head.cut.log, LogId::of(self.database.id()));
                 let receipt = Receipt {
                     position: applied.head.cut.through.0,
@@ -51,13 +50,14 @@ impl Client<'_> {
                 };
                 observed.decision(crate::Decision::Applied(receipt), expected);
             }
-            (Decision::Validated { head }, Expected::Validated) => assert_eq!(head.cut.log, LogId::of(self.database.id())),
-            (Decision::Refused { refusal, .. }, Expected::Refused(reason)) => {
+            Ok(Submission::Validated(head)) => assert_eq!(head.cut.log, LogId::of(self.database.id())),
+            Ok(Submission::Refused(refusal, reason)) => {
                 let wanted = Rejection::from(reason.clone());
-                assert_eq!(refusal.class(), wanted.class());
-                assert_eq!(refusal.key_occupied(), wanted.key_occupied());
+                assert!(checks::public_refusal(
+                    refusal.class() == wanted.class(), refusal.key_occupied(), wanted.key_occupied(),
+                ), "expected {wanted:?}, received {refusal:?}");
             }
-            (actual, expected) => panic!("expected {expected:?}, received {actual:?}"),
+            Err(actual) => panic!("expected {expected:?}, received {actual:?}"),
         }
         Ok(())
     }

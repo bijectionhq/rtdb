@@ -13,7 +13,7 @@ pub mod vectors;
 use std::{collections::{BTreeMap, BTreeSet}, future::Future};
 
 use rtdb_client_api::{
-    DatabaseId, LogId, RetryIdentity, Submit,
+    DatabaseId, Decision as ClientDecision, LogId, RetryIdentity, Submit,
     changes::ChangeAction,
     interest::Selection, model::{PrimaryKey, Row, TableDef, Value},
     query::{self, Answer, Group, Query}, Described,

@@ -4,10 +4,66 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 use rtdb_client_api::{
-    Described, changes::ChangeAction, model::F64,
-    query::{Answer, FusedHit, Group, RankedPage, Shape}, submit::Refusal,
+    Applied, Described, Rejection, changes::ChangeAction, model::F64,
+    query::{Answer, FusedHit, Group, RankedPage, Shape}, submit::{Head, Refusal},
 };
-use crate::{Decision, ReadAnswer, Receipt};
+use crate::{ClientDecision, Decision, Expected, ReadAnswer, Receipt};
+
+/// Disjoint vector scopes keep the same retry ordinal in different vectors independent.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out@ == (prefix@ + scope@).push(ordinal),
+))]
+pub(crate) fn fixture_key(prefix: &[u8; 8], scope: [u8; 8], ordinal: u8) -> Vec<u8> {
+    let mut key = Vec::with_capacity(17);
+    key.extend_from_slice(prefix);
+    key.extend_from_slice(&scope);
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(key@ =~= prefix@ + scope@); }
+    key.push(ordinal);
+    key
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> *decision is Applied,
+))]
+pub(crate) fn setup_applied(decision: &ClientDecision) -> bool {
+    matches!(decision, ClientDecision::Applied(_))
+}
+
+pub(crate) enum Submission<'a> {
+    Applied(Applied),
+    Validated(Head),
+    Refused(Rejection, &'a Refusal),
+}
+
+/// Both a fresh write and a replay must supply the applied receipt.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures match (decision, *expected) {
+        (ClientDecision::Applied(value), Expected::Applied { .. } | Expected::Replay(_)) =>
+            out == Ok(Submission::Applied(value)),
+        (ClientDecision::Validated { head }, Expected::Validated) =>
+            out == Ok(Submission::Validated(head)),
+        (ClientDecision::Refused { refusal, .. }, Expected::Refused(reason)) =>
+            out matches Ok(Submission::Refused(actual, wanted)) && actual == refusal && *wanted == reason,
+        _ => out matches Err(other) && *other == decision,
+    },
+))]
+pub(crate) fn submission(decision: ClientDecision, expected: &Expected) -> Result<Submission<'_>, Box<ClientDecision>> {
+    match (decision, expected) {
+        (ClientDecision::Applied(value), Expected::Applied { .. } | Expected::Replay(_)) => Ok(Submission::Applied(value)),
+        (ClientDecision::Validated { head }, Expected::Validated) => Ok(Submission::Validated(head)),
+        (ClientDecision::Refused { refusal, .. }, Expected::Refused(reason)) => Ok(Submission::Refused(refusal, reason)),
+        (other, _) => Err(Box::new(other)),
+    }
+}
+
+/// A key collision is distinguishable from other conflicts even when the class agrees.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> same_class && occupied == expected,
+))]
+pub(crate) fn public_refusal(same_class: bool, occupied: bool, expected: bool) -> bool {
+    occupied == expected && same_class
+}
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == match *decision {

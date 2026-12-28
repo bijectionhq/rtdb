@@ -2,6 +2,7 @@
   "summary": "Conformance observations preserve refusal evidence, row shapes, stage progress and transition counts.",
   "caller_sources": [
     "rust/crates/conformance/src/lib.rs",
+    "rust/crates/conformance/src/client.rs",
     "rust/crates/acceptance/tests/family_conformance/refusal.rs",
     "rust/crates/acceptance/tests/family_conformance/adapter/submit.rs",
     "rust/crates/acceptance/tests/family_conformance/adapter/mod.rs",
@@ -78,7 +79,11 @@
     "proof::rules::invalid_request": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
     "proof::rules::join_pages": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
     "proof::rules::complete_rows": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
-    "proof::checks::whole_answer": "rust/crates/conformance/src/checks.rs"
+    "proof::checks::whole_answer": "rust/crates/conformance/src/checks.rs",
+    "proof::checks::fixture_key": "rust/crates/conformance/src/checks.rs",
+    "proof::checks::setup_applied": "rust/crates/conformance/src/checks.rs",
+    "proof::checks::submission": "rust/crates/conformance/src/checks.rs",
+    "proof::checks::public_refusal": "rust/crates/conformance/src/checks.rs"
   },
   "controls": {
     "conformance_checks_failed_guard": {
@@ -1250,6 +1255,74 @@
         {
           "file": "rust/crates/conformance/src/checks.rs",
           "function": "whole_answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "conformance_checks_fixture_key": {
+      "defect": "Reuses the first ordinal for every batch in the vector.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/checks.rs",
+          "find": "key.push(ordinal);",
+          "replace": "key.push(0);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/checks.rs",
+          "function": "fixture_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "conformance_checks_setup_applied": {
+      "defect": "Treats validation as a successful setup write.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/checks.rs",
+          "find": "matches!(decision, ClientDecision::Applied(_))",
+          "replace": "matches!(decision, ClientDecision::Applied(_) | ClientDecision::Validated { .. })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/checks.rs",
+          "function": "setup_applied",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "conformance_checks_submission": {
+      "defect": "Rejects the applied receipt of a replay.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/checks.rs",
+          "find": "Expected::Applied { .. } | Expected::Replay(_)) => Ok(Submission::Applied(value)),",
+          "replace": "Expected::Applied { .. }) => Ok(Submission::Applied(value)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/checks.rs",
+          "function": "submission",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "conformance_checks_public_refusal": {
+      "defect": "Accepts a key collision when another conflict was expected.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/checks.rs",
+          "find": "occupied == expected && same_class",
+          "replace": "same_class"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/checks.rs",
+          "function": "public_refusal",
           "category": "postcondition not satisfied"
         }
       ]
