@@ -8076,7 +8076,6 @@ rust/crates/client/src/admin/messages.rs	restore	shell	projects the order into i
 rust/crates/client/src/admin/messages.rs	restored	shell	reads the database identity and the optional rewind
 rust/crates/client/src/admin/messages.rs	resume	shell	projects the order into its request
 rust/crates/client/src/admin/messages.rs	resumed	shell	reads the scope and the head
-rust/crates/client/src/admin/messages.rs	serving	shell	is_same decides over the database, then reads the names of the pool and the cell
 rust/crates/client/src/admin/messages.rs	standing	shell	is_same decides over the database, then reads the position and the time
 rust/crates/client/src/admin/messages.rs	statement	shell	gives each coverage its own variant on the wire
 rust/crates/client/src/admin/messages.rs	suspend	shell	projects the order into its request
@@ -8213,13 +8212,7 @@ rust/crates/client/src/database.rs	verify_commit	shell	passes the certified hand
 rust/crates/client/src/database.rs	witnessed_time	shell	one repeated read of the head; answers::witnessed reads its time
 rust/crates/client/src/database/evidenced.rs	anchors	shell	lends the trust anchors, or says that the client holds none
 rust/crates/client/src/database/evidenced.rs	erase_progress	shell	maps each outcome of an erase once the verifier has judged it
-rust/crates/client/src/database/evidenced.rs	floor_inventory	shell	reads the floors and gives them once the verifier has judged them
-rust/crates/client/src/database/evidenced.rs	head	shell	evidenced_w40_step::is_single decides; reads the head of the database
 rust/crates/client/src/database/evidenced.rs	hears_seals	shell	asks for the capability only where the client has anchors
-rust/crates/client/src/database/evidenced.rs	lineage	shell	gathers the birth and the restores for the verifier
-rust/crates/client/src/database/evidenced.rs	restore_page	shell	reads one page of the restore chain
-rust/crates/client/src/database/evidenced.rs	restores_before	shell	evidenced_w40_step::walked decides; reads one page after another
-rust/crates/client/src/database/evidenced.rs	told	shell	maps each end of a page of restores
 rust/crates/client/src/database/evidenced.rs	verifier	shell	uses the configured trust anchors for each evidence judgment
 rust/crates/client/src/database/evidenced.rs	verify_raise	shell	hands a raised floor to the verifier where a seal is owed, and marks an error as one after the raise
 rust/crates/client/src/database/evidenced.rs	verify_retained	shell	hands a retained floor to the verifier where a seal is owed
@@ -8241,20 +8234,13 @@ rust/crates/client/src/evidence.rs	page	shell	verifies the record and the signat
 rust/crates/client/src/evidence.rs	receipt	shell	Builds the timed cut from the verified opening and wraps the encoded reply as a DECISION_V1 proof alongside the commitment evidence.
 rust/crates/client/src/evidence.rs	with_control_key	shell	keeps a key that is not there yet
 rust/crates/client/src/evidence.rs	with_pool_key	shell	evidence_w40_step::joins decides; keeps the key
-rust/crates/client/src/evidence/verifier.rs	ancestry	shell	names the ancestry of a birth, one for one
 rust/crates/client/src/evidence/verifier.rs	by_a_pool	shell	tries each pool key and keeps the last refusal
 rust/crates/client/src/evidence/verifier.rs	check_takeover	shell	Checks the certificate against anchored Control keys and translates the takeover verdict for the replacement cell.
 rust/crates/client/src/evidence/verifier.rs	commit_proof	shell	drops the page of verified_page, which judges the proof
 rust/crates/client/src/evidence/verifier.rs	decision	shell	checks canonical encoding and reconstructs the submitted request for HandleEvidence
-rust/crates/client/src/evidence/verifier.rs	descent	shell	copies the lineage that ReplyVerifier::lineage shows
 rust/crates/client/src/evidence/verifier.rs	erasure_certificate	shell	asks the pool verifier for the certificate and translates its status one for one
-rust/crates/client/src/evidence/verifier.rs	floor_inventory	shell	reads the statement and passes it to floors
-rust/crates/client/src/evidence/verifier.rs	floors	shell	asks each pool key for the seal and copies the inventory; admit_inventory judges
 rust/crates/client/src/evidence/verifier.rs	in_scope	shell	compares the two names; verifier_w40_step::is_in_scope decides
-rust/crates/client/src/evidence/verifier.rs	inherited	shell	copies the coordinates of a fork point into the form of the answer
-rust/crates/client/src/evidence/verifier.rs	lineage	shell	reads the envelope and passes it to descent
 rust/crates/client/src/evidence/verifier.rs	malformed	shell	words one refusal
-rust/crates/client/src/evidence/verifier.rs	past_restore	shell	copies the fields of a restore and refuses one without a time
 rust/crates/client/src/evidence/verifier.rs	raised_floor	shell	asks each pool key for the seal of the raise and passes its scope to in_scope
 rust/crates/client/src/evidence/verifier.rs	read	shell	decodes a message and words the refusal
 rust/crates/client/src/evidence/verifier.rs	read_cut	shell	Checks the page record and optional signed cut under the database anchors and passes standing to shows_committed.

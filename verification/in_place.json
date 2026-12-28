@@ -20255,8 +20255,6 @@
         "rtdb_client::database::database_w40_step::makes_room": "rust/crates/client/src/database/database_w40_step.rs",
         "rtdb_client::database::database_w45_step::hedge": "rust/crates/client/src/database/database_w45_step.rs",
         "rtdb_client::database::database_w45_step::keeper_quorum": "rust/crates/client/src/database/database_w45_step.rs",
-        "rtdb_client::database::evidenced::evidenced_w40_step::is_single": "rust/crates/client/src/database/evidenced/evidenced_w40_step.rs",
-        "rtdb_client::database::evidenced::evidenced_w40_step::walked": "rust/crates/client/src/database/evidenced/evidenced_w40_step.rs",
         "rtdb_client::evidence::evidence_w40_step::has_fields": "rust/crates/client/src/evidence/evidence_w40_step.rs",
         "rtdb_client::evidence::evidence_w40_step::joins": "rust/crates/client/src/evidence/evidence_w40_step.rs",
         "rtdb_client::evidence::evidence_w40_step::names_key": "rust/crates/client/src/evidence/evidence_w40_step.rs",
@@ -21020,20 +21018,6 @@
           "find": "            None => if checks { Versions::Broken } else { Versions::Unasked },\n",
           "replace": "            None => Versions::Unasked,\n",
           "defect": "Takes a page that left out a version that was to be checked."
-        },
-        "w40-c01-chain-is-single": {
-          "function": "rtdb_client::database::evidenced::evidenced_w40_step::is_single",
-          "file": "rust/crates/client/src/database/evidenced/evidenced_w40_step.rs",
-          "find": "    answers == 1\n}",
-          "replace": "    answers >= 1\n}",
-          "defect": "Takes one of several answers."
-        },
-        "w40-c01-chain-walked": {
-          "function": "rtdb_client::database::evidenced::evidenced_w40_step::walked",
-          "file": "rust/crates/client/src/database/evidenced/evidenced_w40_step.rs",
-          "find": "        Told::Marker(marker) => if marker < from { Walked::On(marker) } else { Walked::Broken },\n        Told::Birth => Walked::Ended(None),\n        Told::Floor(floor)",
-          "replace": "        Told::Marker(marker) => Walked::On(marker),\n        Told::Birth => Walked::Ended(None),\n        Told::Floor(floor)",
-          "defect": "Follows a marker that does not go back."
         },
         "w40-c02-database-asks-twice": {
           "function": "rtdb_client::database::database_w40_step::asks_twice",

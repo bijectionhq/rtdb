@@ -1,8 +1,7 @@
 {
-  "summary": "Pure decisions for the edits of retained cuts, restore chains, pages of closures, derived event ids, refusals of an HTTP object store and the versions that a page observed.",
+  "summary": "Pure decisions for retained cuts, observed versions and writer retries.",
   "caller_sources": [
     "rust/crates/typed-memory/src/memory/snapshot/cut.rs",
-    "rust/crates/client/src/database/evidenced.rs",
     "rust/crates/client/src/answers.rs"
   ],
   "flags": [
@@ -18,15 +17,12 @@
     "proof::cut_w40_step::table_source": "rust/crates/typed-memory/src/memory/snapshot/cut/cut_w40_step.rs",
     "proof::cut_w40_step::slots_stand": "rust/crates/typed-memory/src/memory/snapshot/cut/cut_w40_step.rs",
     "proof::cut_w40_step::first_turned": "rust/crates/typed-memory/src/memory/snapshot/cut/cut_w40_step.rs",
-    "proof::evidenced_w40_step::walked": "rust/crates/client/src/database/evidenced/evidenced_w40_step.rs",
-    "proof::evidenced_w40_step::is_single": "rust/crates/client/src/database/evidenced/evidenced_w40_step.rs",
     "proof::answers_w40_step::versions": "rust/crates/client/src/answers/answers_w40_step.rs",
     "proof::answers_w40_step::is_unchanged": "rust/crates/client/src/answers/answers_w40_step.rs",
     "proof::laws::a_merge_ends_with_its_streams": "verification/verus/w40_c01_steps/laws.rs",
     "proof::laws::a_merge_has_an_inverse": "verification/verus/w40_c01_steps/laws.rs",
     "proof::laws::a_first_cut_stands_alone": "verification/verus/w40_c01_steps/laws.rs",
     "proof::laws::places_stand_in_a_longer_row": "verification/verus/w40_c01_steps/laws.rs",
-    "proof::laws::a_walk_never_returns": "verification/verus/w40_c01_steps/laws.rs",
     "proof::laws::an_unchecked_page_was_asked_nothing": "verification/verus/w40_c01_steps/laws.rs",
     "proof::answers_w40_step::retry_writer": "rust/crates/client/src/answers/answers_w40_step.rs"
   },
@@ -112,40 +108,6 @@
         {
           "file": "rust/crates/typed-memory/src/memory/snapshot/cut/cut_w40_step.rs",
           "function": "first_turned",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w40_c01_chain_walked": {
-      "defect": "Follows a marker that does not go back.",
-      "mutate": [
-        {
-          "file": "rust/crates/client/src/database/evidenced/evidenced_w40_step.rs",
-          "find": "        Told::Marker(marker) => if marker < from { Walked::On(marker) } else { Walked::Broken },\n        Told::Birth => Walked::Ended(None),\n        Told::Floor(floor)",
-          "replace": "        Told::Marker(marker) => Walked::On(marker),\n        Told::Birth => Walked::Ended(None),\n        Told::Floor(floor)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/client/src/database/evidenced/evidenced_w40_step.rs",
-          "function": "walked",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w40_c01_chain_is_single": {
-      "defect": "Takes one of several answers.",
-      "mutate": [
-        {
-          "file": "rust/crates/client/src/database/evidenced/evidenced_w40_step.rs",
-          "find": "    answers == 1\n}",
-          "replace": "    answers >= 1\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/client/src/database/evidenced/evidenced_w40_step.rs",
-          "function": "is_single",
           "category": "postcondition not satisfied"
         }
       ]
