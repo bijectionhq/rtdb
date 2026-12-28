@@ -25,6 +25,7 @@
     "proof::fork_filter_step::admits_id": "verification/verus/w20_c19_steps/fork_filter_step.rs",
     "proof::fork_filter_step::selects_row": "verification/verus/w20_c19_steps/fork_filter_step.rs",
     "proof::fork_filter_step::summary_answer": "verification/verus/w20_c19_steps/fork_filter_step.rs",
+    "proof::members_step::same_destination": "rust/crates/identity/src/network_caps/members_step.rs",
     "proof::members_step::dial_timeout": "rust/crates/identity/src/network_caps/members_step.rs",
     "proof::members_step::same_length": "rust/crates/identity/src/network_caps/members_step.rs",
     "proof::members_step::equal_bytes": "rust/crates/identity/src/network_caps/members_step.rs",
@@ -32,7 +33,7 @@
     "proof::members_step::offered": "rust/crates/identity/src/network_caps/members_step.rs",
     "proof::members_step::negotiated": "rust/crates/identity/src/network_caps/members_step.rs",
     "proof::members_step::protocol_bytes": "rust/crates/identity/src/network_caps/members_step.rs",
-    "proof::members_step::server_protocols": "rust/crates/identity/src/network_caps/members_step.rs",
+    "proof::members_step::only_protocol": "rust/crates/identity/src/network_caps/members_step.rs",
     "proof::front_step::row_key": "rust/crates/index/src/section/front_step.rs",
     "proof::front_step::skip_entry": "rust/crates/index/src/section/front_step.rs",
     "proof::front_step::starts_row": "rust/crates/index/src/section/front_step.rs",
@@ -345,6 +346,40 @@
         }
       ]
     },
+    "member_dial_ignores_cell": {
+      "defect": "A dial leaves the cell for a pool with the same name.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/network_caps/members_step.rs",
+          "find": "    same_cell && same_pool\n",
+          "replace": "    same_pool\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/network_caps/members_step.rs",
+          "function": "same_destination",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "member_dial_ignores_pool": {
+      "defect": "A dial leaves its pool for another pool in the cell.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/network_caps/members_step.rs",
+          "find": "    same_cell && same_pool\n",
+          "replace": "    same_cell\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/network_caps/members_step.rs",
+          "function": "same_destination",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w20_c19_members_dial_timeout": {
       "defect": "Ignores the cache peer's configured deadline.",
       "mutate": [
@@ -464,7 +499,7 @@
         }
       ]
     },
-    "w20_c19_members_server_protocols": {
+    "w20_c19_members_only_protocol": {
       "defect": "Advertises an empty name instead of the bound protocol.",
       "mutate": [
         {
@@ -476,7 +511,7 @@
       "expect": [
         {
           "file": "rust/crates/identity/src/network_caps/members_step.rs",
-          "function": "server_protocols",
+          "function": "only_protocol",
           "category": "postcondition not satisfied"
         }
       ]

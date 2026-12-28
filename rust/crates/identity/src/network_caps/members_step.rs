@@ -1,4 +1,4 @@
-//! Member dial timeouts and exact protocol negotiation.
+//! Member dial scope, timeouts and exact protocol negotiation.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
@@ -15,6 +15,13 @@ pub open spec fn agrees(left: Seq<u8>, right: Seq<u8>) -> bool {
 pub open spec fn listed(offers: Seq<&[u8]>, protocol: Seq<u8>) -> bool {
     exists|i: int| 0 <= i < offers.len() && agrees((#[trigger] offers[i])@, protocol)
 }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> same_cell && same_pool,
+))]
+pub(crate) fn same_destination(same_cell: bool, same_pool: bool) -> bool {
+    same_cell && same_pool
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -96,7 +103,7 @@ pub(crate) fn protocol_bytes(protocol: &[u8]) -> Vec<u8> {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out@.len() == 1 && out@[0]@ == protocol@,
 ))]
-pub(crate) fn server_protocols(protocol: &[u8]) -> Vec<Vec<u8>> {
+pub(crate) fn only_protocol(protocol: &[u8]) -> Vec<Vec<u8>> {
     let mut names = Vec::with_capacity(1);
     names.push(protocol_bytes(protocol));
     names

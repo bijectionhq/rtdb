@@ -108,7 +108,7 @@ pub struct MemberDialer<P> {
 impl<P: MemberProtocol> MemberDialer<P> {
     fn bind(network: &Arc<dyn Network>, peer: &MemberContext, within: Duration) -> Result<Self> {
         let mut tls = peer.identity.client_config(peer.policy()?)?;
-        Arc::make_mut(&mut tls).alpn_protocols = vec![P::ALPN.to_vec()];
+        Arc::make_mut(&mut tls).alpn_protocols = members_step::only_protocol(P::ALPN);
         Ok(Self {
             network: Arc::clone(network),
             tls,
@@ -124,7 +124,8 @@ impl<P: MemberProtocol> MemberDialer<P> {
 
     /// Dials the member's peer listener and negotiates `P`'s ALPN on it.
     pub async fn open(&self, target: NamedMember<'_>) -> Result<MemberChannel<P>> {
-        if target.scope != &self.scope() {
+        let bound = self.scope();
+        if !members_step::same_destination(target.scope.cell == bound.cell, target.scope.pool == bound.pool) {
             return Err(invalid("The destination must be in the bound data pool"));
         }
         timeout(self.network.monotonic().as_ref(), self.within, async {
@@ -148,7 +149,7 @@ pub struct MemberAcceptor<P> {
 impl<P: MemberProtocol> MemberAcceptor<P> {
     fn bind(peer: &MemberContext) -> Result<Self> {
         let mut tls = peer.identity.server_config(peer.policy()?)?;
-        Arc::make_mut(&mut tls).alpn_protocols = members_step::server_protocols(P::ALPN);
+        Arc::make_mut(&mut tls).alpn_protocols = members_step::only_protocol(P::ALPN);
         Ok(Self { tls, peer: peer.clone(), protocol: PhantomData })
     }
 
@@ -259,7 +260,7 @@ impl MemberContext {
 
     fn admit<P: MemberProtocol>(&self, stream: NetStream, usage: Usage, target: Option<NamedMember<'_>>) -> Result<MemberChannel<P>> {
         stream.peer_addr().require_member_family()?;
-        if stream.alpn_protocol() != Some(P::ALPN) {
+        if !members_step::negotiated(stream.alpn_protocol(), P::ALPN) {
             return Err(invalid("The member connection did not negotiate its protocol's ALPN"));
         }
         let (stream, peer) = stream.admit_peer_lifetime(Arc::clone(&self.wall), |stream, now| {
@@ -409,6 +410,10 @@ mod tests {
         let task = tokio::spawn(serve_member_routes(listener, Arc::default(), vec![route], network.monotonic().clone(), cancel.clone()));
         let client = bind(CachePeer(within), &network, &context(caller)).unwrap().dialer;
         let target = |node, key| NamedMember { scope: &scope, node, key: Some(key), address: "mem://cache" };
+        for elsewhere in [PoolAddress::new("other", "pool").unwrap(), PoolAddress::new("cell", "other").unwrap()] {
+            let outside = NamedMember { scope: &elsewhere, ..target(id(2), serving_key) };
+            assert!(matches!(client.open(outside).await, Err(error) if error.code == INVALID_CERTIFICATE));
+        }
         assert!(matches!(client.open(target(id(3), serving_key)).await, Err(error) if error.code == INVALID_CERTIFICATE));
         assert!(matches!(client.open(target(id(2), [0; 32])).await, Err(error) if error.code == INVALID_CERTIFICATE));
         let mut channel = client.open(target(id(2), serving_key)).await.unwrap();

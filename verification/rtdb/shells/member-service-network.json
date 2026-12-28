@@ -6,9 +6,9 @@
       ],
       "require": {
         "a member route admits the stream inside the identity owner before serving it": "serve: Arc::new\\(move \\|stream\\| match peer\\.admit::<P>\\(stream, Usage::Client, None\\) \\{\\s*Ok\\(channel\\) => Box::pin\\(serve\\(channel\\)\\)",
-        "a member channel checks the address and its protocol's ALPN before admission": "stream\\.peer_addr\\(\\)\\.require_member_family\\(\\)\\?;\\s*if stream\\.alpn_protocol\\(\\) != Some\\(P::ALPN\\) \\{\\s*return Err[\\s\\S]*?stream\\.admit_peer_lifetime",
-        "a member dial offers only its protocol's ALPN": "let mut tls = peer\\.identity\\.client_config\\(peer\\.policy\\(\\)\\?\\)\\?;\\s*Arc::make_mut\\(&mut tls\\)\\.alpn_protocols = vec!\\[P::ALPN\\.to_vec\\(\\)\\];",
-        "the dial checks the selected scope before opening a socket": "fn open\\([\\s\\S]*?if target\\.scope != &self\\.scope\\(\\)[\\s\\S]*?return Err\\(invalid\\([\\s\\S]*?dial_name",
+        "a member channel checks the address and its protocol's ALPN before admission": "stream\\.peer_addr\\(\\)\\.require_member_family\\(\\)\\?;\\s*if !members_step::negotiated\\(stream\\.alpn_protocol\\(\\), P::ALPN\\) \\{\\s*return Err[\\s\\S]*?stream\\.admit_peer_lifetime",
+        "a member dial offers only its protocol's ALPN": "let mut tls = peer\\.identity\\.client_config\\(peer\\.policy\\(\\)\\?\\)\\?;\\s*Arc::make_mut\\(&mut tls\\)\\.alpn_protocols = members_step::only_protocol\\(P::ALPN\\);",
+        "the dial checks the selected scope before opening a socket": "fn open\\([\\s\\S]*?let bound = self\\.scope\\(\\);\\s*if !members_step::same_destination\\(target\\.scope\\.cell == bound\\.cell, target\\.scope\\.pool == bound\\.pool\\) \\{[\\s\\S]*?return Err\\(invalid\\([\\s\\S]*?dial_name",
         "the exact dial verifies the cell, pool, class, process and published key before publishing the channel": "stream\\.admit_peer_lifetime[\\s\\S]*?if !peer_step::is_pool_member\\(peer\\.shares_home\\(&self\\.identity\\.certified\\(\\)\\), peer\\.scope\\.is_data\\(\\), peer\\.role\\) \\{\\s*return Err[\\s\\S]*?if !peer_step::is_chosen\\(peer\\.node == target\\.node, target\\.key\\.map\\(\\|key\\| peer\\.key == key\\)\\) \\{\\s*return Err[\\s\\S]*?Ok\\(\\(peer, cutoff\\)\\)"
       }
     },

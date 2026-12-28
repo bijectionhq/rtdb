@@ -20538,14 +20538,15 @@ rust/crates/identity/src/network_caps/gossip.rs	check_live	shell	check_peer_life
 rust/crates/identity/src/network_caps/gossip.rs	monotonic	shell	forwards the clock of the network
 rust/crates/identity/src/network_caps/gossip.rs	open	shell	may_connect, is_pool_member and is_chosen of the verified peer_step decide; the gossip shell law fixes the check of the protocol
 rust/crates/identity/src/network_caps/gossip.rs	refused	shell	refusal_text of the verified gossip_step decides under one code
-rust/crates/identity/src/network_caps/members.rs	admit	shell	checks stream evidence through peer policy and binds the certificate lifetime
-rust/crates/identity/src/network_caps/members.rs	bind	shell	installs peer policy and protocol on the TLS configuration
+rust/crates/identity/src/network_caps/members.rs	admit	shell	members_step::negotiated checks ALPN and peer_step checks membership and the selected node and key before the stream takes the cutoff
+rust/crates/identity/src/network_caps/members.rs	bind	shell	installs peer policy and members_step::only_protocol on both TLS configurations
 rust/crates/identity/src/network_caps/members.rs	check_live	shell	check_peer_lifetime decides; open callees: check_peer_lifetime (net/src/lib.rs)
 rust/crates/identity/src/network_caps/members.rs	chosen	shell	searches in server order for the first offered protocol
 rust/crates/identity/src/network_caps/members.rs	dialer	shell	passes the selected timeout to the bound dialer
 rust/crates/identity/src/network_caps/members.rs	invalid	shell	attaches a certificate diagnostic to its typed error
 rust/crates/identity/src/network_caps/members.rs	issue	shell	binds the role to its dialer or acceptor
 rust/crates/identity/src/network_caps/members.rs	negotiated	shell	looks up the route matching the TLS result
+rust/crates/identity/src/network_caps/members.rs	open	shell	members_step::same_destination checks both cell and pool before the timed dial, handshake and admission
 rust/crates/identity/src/network_caps/members.rs	policy	shell	maps pool member admission to a peer policy or certificate error
 rust/crates/identity/src/network_caps/members.rs	poll_flush	shell	passes the call to the inner stream
 rust/crates/identity/src/network_caps/members.rs	poll_read	shell	passes the call to the inner stream

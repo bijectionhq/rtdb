@@ -60720,6 +60720,7 @@
         "rtdb_identity::network_caps::cell::cell_step::fence_micros": "rust/crates/identity/src/network_caps/cell_step.rs",
         "rtdb_identity::network_caps::gossip::gossip_step::offering": "rust/crates/identity/src/network_caps/gossip_step.rs",
         "rtdb_identity::network_caps::gossip::gossip_step::refusal_text": "rust/crates/identity/src/network_caps/gossip_step.rs",
+        "rtdb_identity::network_caps::members::members_step::same_destination": "rust/crates/identity/src/network_caps/members_step.rs",
         "rtdb_identity::network_caps::members::members_step::dial_timeout": "rust/crates/identity/src/network_caps/members_step.rs",
         "rtdb_identity::network_caps::members::members_step::equal_bytes": "rust/crates/identity/src/network_caps/members_step.rs",
         "rtdb_identity::network_caps::members::members_step::negotiated": "rust/crates/identity/src/network_caps/members_step.rs",
@@ -60727,7 +60728,7 @@
         "rtdb_identity::network_caps::members::members_step::protocol_bytes": "rust/crates/identity/src/network_caps/members_step.rs",
         "rtdb_identity::network_caps::members::members_step::same_length": "rust/crates/identity/src/network_caps/members_step.rs",
         "rtdb_identity::network_caps::members::members_step::same_protocol": "rust/crates/identity/src/network_caps/members_step.rs",
-        "rtdb_identity::network_caps::members::members_step::server_protocols": "rust/crates/identity/src/network_caps/members_step.rs",
+        "rtdb_identity::network_caps::members::members_step::only_protocol": "rust/crates/identity/src/network_caps/members_step.rs",
         "rtdb_identity::node::node_step::certifies": "rust/crates/identity/src/node/node_step.rs",
         "rtdb_identity::node::node_step::seconds": "rust/crates/identity/src/node/node_step.rs",
         "rtdb_identity::operator::operator_step::is_analytical": "rust/crates/identity/src/operator/operator_step.rs",
@@ -61066,6 +61067,18 @@
           "find": "    [0x02, 0x01, 0x00]\n",
           "replace": "    [0x02, 0x01, 0x01]\n"
         },
+        "member_dial_ignores_cell": {
+          "function": "rtdb_identity::network_caps::members::members_step::same_destination",
+          "file": "rust/crates/identity/src/network_caps/members_step.rs",
+          "find": "    same_cell && same_pool\n",
+          "replace": "    same_pool\n"
+        },
+        "member_dial_ignores_pool": {
+          "function": "rtdb_identity::network_caps::members::members_step::same_destination",
+          "file": "rust/crates/identity/src/network_caps/members_step.rs",
+          "find": "    same_cell && same_pool\n",
+          "replace": "    same_cell\n"
+        },
         "w20_c19_members_dial_timeout": {
           "function": "rtdb_identity::network_caps::members::members_step::dial_timeout",
           "file": "rust/crates/identity/src/network_caps/members_step.rs",
@@ -61108,8 +61121,8 @@
           "find": "    if !same_length(received.len(), expected.len()) { return false; }\n",
           "replace": "    if !same_length(received.len(), expected.len()) { return true; }\n"
         },
-        "w20_c19_members_server_protocols": {
-          "function": "rtdb_identity::network_caps::members::members_step::server_protocols",
+        "w20_c19_members_only_protocol": {
+          "function": "rtdb_identity::network_caps::members::members_step::only_protocol",
           "file": "rust/crates/identity/src/network_caps/members_step.rs",
           "find": "    names.push(protocol_bytes(protocol));\n",
           "replace": "    names.push(Vec::new());\n"

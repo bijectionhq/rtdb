@@ -767,15 +767,15 @@ class TrustShellTests(ShellCase):
         shell = "member-service-network"
         for law, original, mutant in (
             ("the dial checks the selected scope before opening a socket",
-             "if target.scope != &self.scope() {", "if false {"),
+             "if !members_step::same_destination(target.scope.cell == bound.cell, target.scope.pool == bound.pool) {", "if false {"),
             ("the exact dial verifies the cell, pool, class, process and published key before publishing the channel",
              "peer_step::is_chosen(peer.node == target.node, ", "peer_step::is_chosen(true, "),
             ("the exact dial verifies the cell, pool, class, process and published key before publishing the channel",
              "target.key.map(|key| peer.key == key)", "None"),
             ("a member channel checks the address and its protocol's ALPN before admission",
-             "if stream.alpn_protocol() != Some(P::ALPN) {", "if false {"),
+             "if !members_step::negotiated(stream.alpn_protocol(), P::ALPN) {", "if false {"),
             ("a member dial offers only its protocol's ALPN",
-             "        let mut tls = peer.identity.client_config(peer.policy()?)?;\n        Arc::make_mut(&mut tls).alpn_protocols = vec![P::ALPN.to_vec()];",
+             "        let mut tls = peer.identity.client_config(peer.policy()?)?;\n        Arc::make_mut(&mut tls).alpn_protocols = members_step::only_protocol(P::ALPN);",
              "        let tls = peer.identity.client_config(peer.policy()?)?;"),
             ("a peer listener hands a member ALPN to its route under the pool's member policy before cell admission",
              "        if let Some(config) = MemberRoute::chosen(&member_tls, hello) {\n            return Ok(config);\n        }\n", ""),
