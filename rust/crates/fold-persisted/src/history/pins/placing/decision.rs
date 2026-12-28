@@ -34,6 +34,15 @@ pub open spec fn fenced_until_spec(standing: Option<i64>, requested: i64) -> i64
     }
 }
 
+/// Silence leaves the pin live. A folded witness ends it at equality.
+// lean-link: pin_charge = RTDB.Core.PinSettlement.Closed.holds
+pub open spec fn still_live_spec(witnessed: Option<i64>, deadline: i64) -> bool {
+    match witnessed {
+        Some(lo) => lo < deadline,
+        None => true,
+    }
+}
+
 /// The refusal of the request that the pin is armed on frees it.
 pub open spec fn freed_by_refusal(pin: HistoryPinState) -> bool {
     pin.settling matches Some(arm) && arm.on is Refusal
@@ -41,14 +50,22 @@ pub open spec fn freed_by_refusal(pin: HistoryPinState) -> bool {
 
 }
 
-/// A recorded refusal wins even at expiry.
-/// Only a live new placement may settle by its fence, and a renewal still goes to its owner.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == still_live_spec(witnessed, deadline)))]
+fn still_live(witnessed: Option<i64>, deadline: i64) -> bool {
+    match witnessed {
+        Some(lo) => deadline > lo,
+        None => true,
+    }
+}
+
+/// Both deadlines use the same folded keeper witness.
+/// A live renewal survives the fence check even when a fresh placement would settle.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == if freed_by_refusal(pin) && refused {
         Placing::Fenced(pin.settling->Some_0.request)
-    } else if held is None && !live {
+    } else if held is None && !still_live_spec(witnessed, pin.expires.0) {
         Placing::Nothing
-    } else if held is None && freed_by_refusal(pin) && passed {
+    } else if held is None && freed_by_refusal(pin) && !still_live_spec(witnessed, pin.settling->Some_0.fence.0) {
         Placing::Settles(pin.settling->Some_0.request)
     } else if pin.after is Some && !owned(held, pin.settling) {
         Placing::Nothing
@@ -56,16 +73,17 @@ pub open spec fn freed_by_refusal(pin: HistoryPinState) -> bool {
         Placing::Judged
     },
 ))]
-pub(super) fn decide(
-    pin: HistoryPinState, held: Option<HistoryPinState>, refused: bool, live: bool, passed: bool,
+pub(crate) fn judge(
+    pin: HistoryPinState, held: Option<HistoryPinState>, refused: bool, witnessed: Option<i64>,
 ) -> Placing {
+    let live = still_live(witnessed, pin.expires.0);
     if let Some(arm) = pin.settling {
         let evidence = placing_step::evidence(
             matches!(arm.on, SettlesOn::Refusal), refused, held.is_some(), live,
         );
         let refused = placing_step::known(&evidence);
         if refused { return Placing::Fenced(arm.request); }
-        if placing_step::consult_witness(&evidence) && passed { return Placing::Settles(arm.request); }
+        if placing_step::consult_witness(&evidence) && !still_live(witnessed, arm.fence.0) { return Placing::Settles(arm.request); }
     }
     if held.is_none() && !live { return Placing::Nothing; }
     if pin.after.is_some() && !owns_hold(held, pin.settling) { return Placing::Nothing; }

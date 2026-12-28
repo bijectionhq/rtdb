@@ -18,6 +18,11 @@ theorem link_ends_later (lo : Option Int) (expiry : Int) :
     ends_later lo expiry ↔ RTDB.Core.PinSettlement.Closed.holds lo (some expiry) = true := by
   cases lo <;> simp [ends_later, RTDB.Core.PinSettlement.Closed.holds, Logkeeper.Lease.liveAt_iff]
 
+/-- The placement and its request fence end at the same boundary as a closed pin. -/
+theorem link_still_live_spec (lo : Option Int) (deadline : Int) :
+    still_live_spec lo deadline ↔ RTDB.Core.PinSettlement.Closed.holds lo (some deadline) = true := by
+  cases lo <;> simp [still_live_spec, RTDB.Core.PinSettlement.Closed.holds, Logkeeper.Lease.liveAt_iff]
+
 theorem link_charged_spec (live placement ends : Bool) :
     charged_spec live placement ends ↔ charged live placement ends = true := by
   cases live <;> cases placement <;> cases ends <;> simp [charged_spec, charged]

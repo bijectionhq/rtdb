@@ -199,7 +199,7 @@ impl Retention {
             return Ok(());
         }
         let refused = pin.settling.is_some_and(|arm| self.is_request_refused(&arm.request, witnessed_lo));
-        match judge(pin, self.pins.get(&name).copied(), refused, witnessed_lo) {
+        match judge(pin, self.pins.get(&name).copied(), refused, witnessed_lo.map(WitnessedLower::as_micros)) {
             Placing::Fenced(request) => { self.fence(request, Some(pin.expires)); return Ok(()); }
             Placing::Settles(request) => {
                 self.settle_refused(&request);
@@ -318,11 +318,24 @@ mod tests {
             class: PinClass::Read, account: None,
             settling: Some(PinSettling { request, on: SettlesOn::Refusal, fence: Timestamp(10) }),
         };
-        assert_eq!(judge(pin, None, false, at_least(Timestamp(9))), Placing::Judged);
-        assert_eq!(judge(pin, None, false, at_least(Timestamp(10))), Placing::Settles(request));
-        assert_eq!(judge(pin, Some(pin), false, at_least(Timestamp(10))), Placing::Judged);
-        assert_eq!(judge(pin, None, false, at_least(Timestamp(20))), Placing::Nothing);
-        assert_eq!(judge(pin, None, true, at_least(Timestamp(20))), Placing::Fenced(request));
+        assert_eq!(judge(pin, None, false, None), Placing::Judged);
+        assert_eq!(judge(pin, None, false, Some(9)), Placing::Judged);
+        assert_eq!(judge(pin, None, false, Some(10)), Placing::Settles(request));
+        assert_eq!(judge(pin, Some(pin), false, Some(10)), Placing::Judged);
+        assert_eq!(judge(pin, None, false, Some(20)), Placing::Nothing);
+        assert_eq!(judge(pin, None, true, Some(20)), Placing::Fenced(request));
+
+        for time in [i64::MIN, 9, 10, 19, 20, i64::MAX] {
+            let lo = at_least(Timestamp(time));
+            let expected = if !pin.holds(lo) {
+                Placing::Nothing
+            } else if past_fence(pin.settling.unwrap(), lo) {
+                Placing::Settles(request)
+            } else {
+                Placing::Judged
+            };
+            assert_eq!(judge(pin, None, false, lo.map(WitnessedLower::as_micros)), expected);
+        }
     }
 
     #[test]

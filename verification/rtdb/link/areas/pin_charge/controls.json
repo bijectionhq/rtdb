@@ -1,5 +1,12 @@
 [
   {
+    "name": "placement_keeps_equality",
+    "file": "rust/crates/fold-persisted/src/history/pins/placing/decision.rs",
+    "find": "Some(lo) => lo < deadline,",
+    "replace": "Some(lo) => lo <= deadline,",
+    "theorem": "link_still_live_spec"
+  },
+  {
     "name": "keep_the_shorter_fence",
     "file": "rust/crates/fold-persisted/src/history/pins/placing/decision.rs",
     "find": "Some(prior) => if requested < prior { prior } else { requested }",
