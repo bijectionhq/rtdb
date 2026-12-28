@@ -1469,6 +1469,15 @@ class TrustShellTests(ShellCase):
 
     def test_peer_io_lifetime_is_terminal(self):
         for law, original, mutant in (
+            ("stream possession uses the leaf of the captured TLS chain",
+             "step::peer_leaf(self.peer_chain())", "self.peer_chain().and_then(|chain| chain.last())"),
+            ("stream possession uses the leaf of the captured TLS chain",
+             "ConnectionProof::from_x509_der(cert.as_ref())", "Ok(ConnectionProof::Anonymous)"),
+            ("TLS possession propagates leaf errors and reserves anonymity for an absent leaf",
+             "crate::net_step::peer_leaf(peer_certificates)", "peer_certificates.and_then(|chain| chain.last())"),
+            ("TLS possession propagates leaf errors and reserves anonymity for an absent leaf",
+             "Ok(ConnectionProof::Keyed(proved_key(leaf)?))",
+             "Ok(proved_key(leaf).map(ConnectionProof::Keyed).unwrap_or(ConnectionProof::Anonymous))"),
             ("short reads advance by the received bytes within the offered room",
              "step::short_part(buf.remaining())", "step::short_part(buf.capacity())"),
             ("short reads advance by the received bytes within the offered room",
