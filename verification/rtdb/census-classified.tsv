@@ -30121,13 +30121,12 @@ rust/crates/served/src/served.rs	append_owed	shell	appends the owed prefix where
 rust/crates/served/src/served.rs	attempt	shell	stores what Breaks::begin answers
 rust/crates/served/src/served.rs	budget_us	shell	gives wait_budget the interval that Logkeeper asks for after a whole quiet window
 rust/crates/served/src/served.rs	decide	shell	owes the record of a finished walk where same_segment says that the walk is the same
-rust/crates/served/src/served.rs	drop	shell	wakes the waiting task once
+rust/crates/served/src/served.rs	drop	shell	Wakes the settler if a pass still holds its notification or served_step::cancelled identifies an unjudged attempt.
 rust/crates/served/src/served.rs	failed	shell	marks the attempt judged and stores what Breaks::refused answers
 rust/crates/served/src/served.rs	fence_wait	shell	Charges the keeper interval to spent only when fits_wait_budget admits the full wait.
 rust/crates/served/src/served.rs	interval	shell	asks Logkeeper for its retry interval at the rate of the cell
 rust/crates/served/src/served.rs	leave_to_settler	shell	Wakes the settler when served_step::left_to_settler selects a failed answer with a break.
 rust/crates/served/src/served.rs	log	shell	Holds the turn while needs_replay selects a fenced open, records its outcome and on success replaces the ledger, reports untold incidents and installs the writer.
-rust/crates/served/src/served.rs	node_served_log	shell	passes the call on with its own domain
 rust/crates/served/src/served.rs	only_unended	shell	asks TailEnd::of about each open tail
 rust/crates/served/src/served.rs	open	shell	Holds the log turn while copying the ledger's open database IDs and leaves a failed opening to the settler.
 rust/crates/served/src/served.rs	open_after_silence	shell	Retries only the keeper silence response within waits_again and fence_wait, sleeping on the injected clock.
@@ -30140,7 +30139,7 @@ rust/crates/served/src/served.rs	read	shell	passes the call on with the fields o
 rust/crates/served/src/served.rs	replayed_head	shell	drops the writer, replays the log and reads its head
 rust/crates/served/src/served.rs	requeue	shell	stores the reached place where same_segment says that the walk is the same
 rust/crates/served/src/served.rs	segment	shell	reads the segment that the head of the served log names
-rust/crates/served/src/served.rs	serve	shell	keeps the claim in the own log or asks the pool, and refuses what the ledger says is above a loss
+rust/crates/served/src/served.rs	serve	shell	Holds the log turn, appends the record selected by ServedLedger::claim and translates any frontier returned by above_loss into a revoked-position refusal.
 rust/crates/served/src/served.rs	settle	shell	owes each tail the walk or record that its end decides, and wakes the settler where owes says so
 rust/crates/served/src/served.rs	settle_owed	shell	Forwards the segment reader to settle_with for one settlement pass.
 rust/crates/served/src/served.rs	settle_with	shell	walks each owed lineage and then appends what is owed
