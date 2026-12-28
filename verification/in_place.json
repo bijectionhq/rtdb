@@ -104468,11 +104468,18 @@
           "find": "(from, to) => Ok(Self::Relative { from, to }),",
           "replace": "(from, to) => Ok(Self::Relative { from: to, to: from }),"
         },
+        "w12_model_step_fence_premises_empty_ignores_claims": {
+          "function": "rtdb_tx_contract::premises::premises_step::fence_premises_empty",
+          "file": "rust/crates/tx-contract/src/premises/premises_step.rs",
+          "find": "claims.is_empty() && expected_incarnation.is_none()",
+          "replace": "expected_incarnation.is_none()",
+          "defect": "A request with outstanding fence claims appears empty when it names no incarnation."
+        },
         "w12_model_step_fence_premises_empty_ignores_incarnation": {
           "function": "rtdb_tx_contract::premises::premises_step::fence_premises_empty",
           "file": "rust/crates/tx-contract/src/premises/premises_step.rs",
-          "find": "pub fn fence_premises_empty(claims_len: usize, has_expected_incarnation: bool) -> bool {\n    claims_len == 0 && !has_expected_incarnation\n}",
-          "replace": "pub fn fence_premises_empty(claims_len: usize, has_expected_incarnation: bool) -> bool {\n    claims_len == 0\n}",
+          "find": "claims.is_empty() && expected_incarnation.is_none()",
+          "replace": "claims.is_empty()",
           "defect": "fence_premises_empty ignores expected_incarnation."
         },
         "w12_model_step_reservation_refusal_form_static_ceiling_three": {

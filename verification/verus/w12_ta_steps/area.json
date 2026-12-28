@@ -55,13 +55,47 @@
     "proof::laws::admitted_floor_is_canonical": "verification/verus/w12_ta_steps/laws.rs"
   },
   "controls": {
+    "tx_floor_drops_incarnation": {
+      "defect": "A request with an expected incarnation but no claims is treated as unconstrained at the answer floor.",
+      "mutate": [
+        {
+          "file": "verification/verus/w12_ta_steps/laws.rs",
+          "find": "crate::premises_step::fence_premises_empty(claims, incarnation)",
+          "replace": "claims.is_empty()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w12_ta_steps/laws.rs",
+          "function": "tx_model_floor_and_guard_sound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w12_model_step_fence_premises_empty_ignores_claims": {
+      "defect": "A request with outstanding fence claims appears empty when it names no incarnation.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx-contract/src/premises/premises_step.rs",
+          "find": "claims.is_empty() && expected_incarnation.is_none()",
+          "replace": "expected_incarnation.is_none()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx-contract/src/premises/premises_step.rs",
+          "function": "fence_premises_empty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w12_model_step_fence_premises_empty_ignores_incarnation": {
       "defect": "fence_premises_empty ignores expected_incarnation.",
       "mutate": [
         {
           "file": "rust/crates/tx-contract/src/premises/premises_step.rs",
-          "find": "pub fn fence_premises_empty(claims_len: usize, has_expected_incarnation: bool) -> bool {\n    claims_len == 0 && !has_expected_incarnation\n}",
-          "replace": "pub fn fence_premises_empty(claims_len: usize, has_expected_incarnation: bool) -> bool {\n    claims_len == 0\n}"
+          "find": "claims.is_empty() && expected_incarnation.is_none()",
+          "replace": "claims.is_empty()"
         }
       ],
       "expect": [

@@ -24,18 +24,13 @@ fn admitted_floor_is_canonical<E, G, B, F>(wire: Option<FloorProof<E, G, B>>, fr
     }
 }
 
-/// Transaction model decisions never report held-copy guards without an adapter,
-/// keep answer-floor comparison strict, and treat empty fence premises as having
-/// neither claims nor an expected incarnation.
-proof fn tx_model_floor_and_guard_sound(position: u64, floor: u64, claims_len: usize)
-    requires
-        position >= floor,
-        claims_len > 0usize,
-    ensures
-        !(position < floor),
-        !(claims_len == 0usize && true),
-        !(false && true),
+/// A request clears both checks only at or above the answer floor and without either fence requirement.
+fn tx_model_floor_and_guard_sound<C, I>(
+    position: u64, floor: u64, claims: &[C], incarnation: &Option<I>,
+) -> (clear: bool)
+    ensures clear <==> (floor <= position && claims@.len() == 0 && *incarnation is None),
 {
+    !answer_floor_passed(position, floor) && crate::premises_step::fence_premises_empty(claims, incarnation)
 }
 
 /// Cell service dispatch partitions all 32 call ordinals into disjoint bounded groups,

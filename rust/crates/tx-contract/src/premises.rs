@@ -14,7 +14,7 @@ pub struct FencePremises {
 
 impl FencePremises {
     pub fn is_empty(&self) -> bool {
-        premises_step::fence_premises_empty(self.claims.len(), self.expected_incarnation.is_some())
+        premises_step::fence_premises_empty(&self.claims, &self.expected_incarnation)
     }
 }
 
