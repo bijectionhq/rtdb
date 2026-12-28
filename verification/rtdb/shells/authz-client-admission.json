@@ -2,10 +2,10 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/adapter-services/src/protocol/status.rs"
+        "rust/crates/adapter-services/src/protocol/status/reason.rs"
       ],
       "require": {
-        "the authority-refusal responses are definite after handoff": "fn class\\((?=[\\s\\S]*?Reason::ClientAdmissionTagInvalid\\(_\\)\\s*\\| Reason::ClientAdmissionTagTooLarge\\(_\\)[^=]*=> Class::BadRequest,)(?=[\\s\\S]*?Reason::RetryBirthRebound\\(_\\)[^=]*=> Class::StateForbids,)"
+        "the authority-refusal responses are definite after handoff": "fn class\\(reason: &Reason\\) -> Class \\{[\\s\\S]*?Reason::RetryBirthRebound\\(_\\)[^=]*=> Class::StateForbids,"
       }
     }
   ]

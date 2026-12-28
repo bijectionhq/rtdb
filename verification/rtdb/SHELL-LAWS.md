@@ -33,8 +33,8 @@ Every section after this one records what became of an earlier law at the commit
 | [`atomic-add`](shells/atomic-add.json) | 3 | 0 | - | `tx`, `typed-engine` |
 | [`authz-admin-work-classes`](shells/authz-admin-work-classes.json) | 5 | 0 | - | `adapter-services`, `host` |
 | [`authz-authority-cut`](shells/authz-authority-cut.json) | 43 | 0 | - | `auth`, `aws/terraform`, `cell-records`, `cell-registers`, `cell`, `host`, `iam`, `register-schema`, `session`, `trust` |
-| [`authz-client-admission-commitment`](shells/authz-client-admission-commitment.json) | 8 | 0 | - | `tx` |
-| [`authz-client-admission-ingress`](shells/authz-client-admission-ingress.json) | 4 | 0 | - | `adapter-services`, `host`, `native-api`, `writer` |
+| [`authz-client-admission-commitment`](shells/authz-client-admission-commitment.json) | 2 | 0 | - | `tx` |
+| [`authz-client-admission-ingress`](shells/authz-client-admission-ingress.json) | 3 | 1 | - | `adapter-services`, `host`, `native-api` |
 | [`authz-client-admission`](shells/authz-client-admission.json) | 1 | 0 | - | `adapter-services` |
 | [`authz-configured-construction`](shells/authz-configured-construction.json) | 7 | 1 | - | `auth`, `host` |
 | [`authz-copy-export-actor`](shells/authz-copy-export-actor.json) | 4 | 0 | - | `cell`, `trust` |
@@ -46,7 +46,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`authz-event-custody`](shells/authz-event-custody.json) | 9 | 0 | - | `fold-persisted`, `format`, `maintenance` |
 | [`authz-feed-admission`](shells/authz-feed-admission.json) | 3 | 0 | - | `adapter-feeds`, `adapter-services` |
 | [`authz-member-actor`](shells/authz-member-actor.json) | 2 | 0 | - | `adapter-api`, `crypto` |
-| [`authz-ordered-admission`](shells/authz-ordered-admission.json) | 13 | 0 | - | `fold-persisted`, `tx` |
+| [`authz-ordered-admission`](shells/authz-ordered-admission.json) | 6 | 0 | - | `fold-persisted`, `tx` |
 | [`authz-read-release`](shells/authz-read-release.json) | 106 | 4 | - | `adapter-services`, `cell-ingress`, `cell`, `database`, `fold-persisted`, `grpc`, `identity`, `native-api`, `pgwire`, `query`, `session`, `trust`, `verification/authz`, `writer` |
 | [`authz-receipt-birth`](shells/authz-receipt-birth.json) | 64 | 3 | - | `cell-membership`, `cell-records`, `cell-registers`, `cell`, `domain`, `host`, `iam`, `log`, `maintenance`, `native-api`, `session`, `writer`, every crate |
 | [`authz-receipt-f2`](shells/authz-receipt-f2.json) | 2 | 0 | - | `domain`, `trust` |
@@ -191,7 +191,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`hold-undone-everywhere`](shells/hold-undone-everywhere.json) | 9 | 0 | - | `cell`, `unit-store`, `writer` |
 | [`home-mark`](shells/home-mark.json) | 0 | 2 | - | `fold-persisted`, `tx`, `writer` |
 | [`home-resume`](shells/home-resume.json) | 1 | 0 | - | `writer` |
-| [`home-unit-prefix`](shells/home-unit-prefix.json) | 9 | 2 | - | `adapter-services`, `domain`, `fold-persisted`, `rust/release`, `storage-encoding`, `tx` |
+| [`home-unit-prefix`](shells/home-unit-prefix.json) | 5 | 2 | - | `adapter-services`, `domain`, `fold-persisted`, `storage-encoding`, `tx` |
 | [`host-effects`](shells/host-effects.json) | 43 | 0 | - | `buggify`, `database`, `domain`, `effects`, `lang`, `value` |
 | [`host-maintenance-authority`](shells/host-maintenance-authority.json) | 10 | 1 | - | `cell`, `typed-engine`, `typed-model`, `writer` |
 | [`hosted-history-basis`](shells/hosted-history-basis.json) | 18 | 0 | - | `adapter-feeds`, `fold-persisted`, `history`, `tx`, `writer` |

@@ -410,15 +410,6 @@ class HistoryShellTests(ShellCase):
              "return Some(Self::Home);", ("return Some(Self::At(0));",)),
             ("Home has no numeric cell and a placed row uses its derived iid",
              "rows.of(id, locality).map(|iid| Self::At(iid.cell()))", ("rows.of(id, None).map(|iid| Self::At(iid.cell()))",)),
-            ("Place publishes the prefix from the same authorized cell capture (HP-4)",
-             "Ok(place_reply(cell))", ("Ok(place_reply(Cell::Home))",)),
-            ("Place computes the advertised prefix before encoding the optional row cell (HP-4)",
-             "let unit_prefix = verbs::advertises_home_unit_prefix().then(|| Cell::unit_prefix(cell));",
-             ("let unit_prefix = None;", "let unit_prefix = verbs::advertises_home_unit_prefix().then(|| cell.number().unwrap_or(0));")),
-            ("Capabilities publishes the constant under the advertised feature (HP-4)",
-             "home_unit_prefix: advertises_home_unit_prefix().then_some(rtdb_value::key_id::HOME_UNIT_PREFIX),",
-             ("home_unit_prefix: Some(0),", "home_unit_prefix: None,")),
-            ("the release advertises the Home minting feature (HP-4)", '"units.home-prefix"', ('"units.other-feature"',)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
         self.check_forbidden_replacements(shell, "routing cannot reconstruct a numeric cell from a durable anchor prefix (HP-3)",

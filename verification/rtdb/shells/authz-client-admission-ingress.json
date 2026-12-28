@@ -19,15 +19,7 @@
         "rust/crates/adapter-services/src/data/service.rs"
       ],
       "require": {
-        "Data decodes the first tag before routing": "(?s)async fn submit\\(&self, request: Request<Streaming<SubmitRequest>>\\).*?let first_decoded = DecodedSubmit::decode\\(&first, first_wire_bytes, admitted\\.memory\\(\\)\\)\\?;.*?match self\\.writer\\(&admitted, &name, writer_epoch, opens\\)\\.await\\?"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/writer/src/pipeline/writer/publication.rs"
-      ],
-      "require": {
-        "Publish compares the client's tag commitment before any fresh effect": "(?s)let intent = rtdb_tx::publication::retained_intent\\(\\s*publish_intent\\(manifest, tail, within\\), client_admission_tag\\.as_ref\\(\\)\\.map\\(ClientAdmissionTag::commitment\\),\\s*\\);.*?state\\.retry_publication\\(reads, &key, intent\\).*?self\\.require_publication_order\\(admission\\).*?\\.with_client_admission_tag\\(client_admission_tag\\)\\s*\\.with_permit_provenance\\(write_admission\\.map\\(\\|admission\\| admission\\.provenance\\)\\)\\?\\s*\\.with_generation_lease\\(generation_lease\\)\\s*\\.with_decision\\([^\\n]*\\)\\s*\\.with_binding_adoption\\(Arc::new\\(adoption\\)\\)"
+        "Data decodes a Submit and admits each of its rights before it asks for the writer": "async fn batch\\((?:(?!\\n    \\}\\n)[\\s\\S])*?let first_decoded = DecodedSubmit::decode\\(&first, first_wire_bytes, admitted\\.memory\\(\\)\\)\\?;\\s*let rights = first_decoded\\.required_rights\\(\\);(?:(?!\\n    \\}\\n)[\\s\\S])*?for right in rights\\.iter\\(\\) \\{\\s*self\\.admit\\(&admitted, &name, right\\)\\?;\\s*\\}\\s*let \\(call, held\\) = match self\\.writer\\(&admitted, &name, writer_epoch, opens\\)\\.await\\? \\{"
       }
     },
     {

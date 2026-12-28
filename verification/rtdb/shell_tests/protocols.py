@@ -396,10 +396,10 @@ class ProtocolsShellTests(ShellCase):
         for law, original, mutant in (
             ("Native derives write authority from the admitted caller and checks erasure before database resolution",
              "call.caller.principal.require_erasure(&call.database).map_err(unasked)?;", ""),
-            ("Data decodes the first tag before routing",
+            ("Data decodes a Submit and admits each of its rights before it asks for the writer",
              "let first_decoded = DecodedSubmit::decode(&first, first_wire_bytes, admitted.memory())?;", ""),
-            ("Publish compares the client's tag commitment before any fresh effect",
-             "client_admission_tag.as_ref().map(ClientAdmissionTag::commitment),", "None,"),
+            ("Data decodes a Submit and admits each of its rights before it asks for the writer",
+             "        for right in rights.iter() {\n            self.admit(&admitted, &name, right)?;\n        }\n", ""),
             ("only the original body replays a committed Submit after restore",
              'send(&mut client, submit_row(b"b")).await;', "send(&mut client, request.clone()).await;"),
         ):

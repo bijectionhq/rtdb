@@ -418,28 +418,12 @@ class TransactionShellTests(ShellCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
-    def test_client_admission_commitment_mutants(self):
+    def test_forwarded_transaction_fingerprint_mutants(self):
         for law, original, mutant in (
-            ("the canonical request commits the versioned payload as a digest",
-             "[CLIENT_ADMISSION_CANONICAL, &tag, &payload].concat()", "payload"),
-            ("the recorded permit and the supplied tag have matching commitments",
-             "recorded.is_some(), supplied.is_some(), recorded == supplied", "recorded.is_some(), supplied.is_some(), true"),
-            ("the recorded permit and the supplied tag have matching commitments",
-             "let recorded = recorded_tag.as_ref().map(ClientAdmissionTag::commitment);",
-             "let recorded = tag.as_ref().map(ClientAdmission::digest);"),
-            ("the peer needs evidence before installing the checked request and fingerprint",
-             "peer_step::evidence_present(tag.is_some(), admission.is_some())", "peer_step::evidence_present(false, admission.is_some())"),
-            ("the peer needs evidence before installing the checked request and fingerprint",
+            ("the peer decides under the fingerprint that came with the canonical request",
              "request.request_digest = digest;", "request.request_digest = None;"),
             ("the peer refuses truncated or unrecognised digest frames",
              "peer_step::digest_frame(marker, bytes.len()).ok_or_else(invalid)?", "peer_step::digest_frame(marker, bytes.len()).unwrap_or(false)"),
-            ("the peer must open the commitment with the actual payload",
-             "if request.client_admission_digest() != tag.as_ref().map(ClientAdmission::digest)", "if false"),
-            ("ordered typed retries compare the admitted tag digest",
-             "ordered_fingerprint(adapter, submit, request.client_admission_digest())", "ordered_fingerprint(adapter, submit, None)"),
-            ("the retained publication intent retains the same tag commitment",
-             "retained_intent(adapter.publication_intent?, self.client_admission_digest())",
-             "retained_intent(adapter.publication_intent?, None)"),
         ):
             self.check_rejected_replacements("authz-client-admission-commitment", law, original, (mutant,))
 
@@ -515,49 +499,28 @@ class TransactionShellTests(ShellCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
-    def test_ordered_write_admission_mutants(self):
+    def test_ordered_owner_section_mutants(self):
+        application = "application events use the receipt refusal, instant edits and application row predicate"
+        binds = "a fresh decision binds its request before its owner sections are checked"
+        carried = "a carried transaction takes its decision binding from its own section and then checks its owner sections"
+        stages = "the ordered stage and the replay stage build from the record through one function"
         for law, original, mutant in (
-            ("the ordered decision takes admission only from trusted authority and actual application effects",
-             "record_admission(&mut decision, self.input.request)?;", "let _ = self.input.request;"),
-            ("the ordered decision takes admission only from trusted authority and actual application effects",
-             "if tx.carries_application_events() {", "if true {"),
-            ("application events use the receipt refusal, instant edits and application row predicate",
+            (binds, "        bind_decision(&mut decision, self.input.request)?;\n", ""),
+            (binds, "adapter.decision));\n    tx.check_owner_sections()\n", "adapter.decision));\n    Ok(())\n"),
+            (application,
              "entry_step::application_events(\n            matches!(self.receipt.outcome, super::Outcome::Refused { .. }),",
              "entry_step::application_events(false,"),
-            ("application events use the receipt refusal, instant edits and application row predicate",
-             "!self.metadata.instant_edits().is_empty(),",
-             "false,"),
-            ("application events use the receipt refusal, instant edits and application row predicate",
+            (application, "!self.metadata.instant_edits().is_empty(),", "false,"),
+            (application,
              "|| self.effects.iter().any(|effect| super::db_writer::application_event_table(effect).is_some()),",
              "|| false,"),
-            ("recorded admission matches the receipt and is absent without application events",
-             "if !self.carries_application_events() {", "if false {"),
-            ("the ordered stage and replay stage each use the record admission",
-             "write_admission: tx.write_admission.as_ref(),", "write_admission: None,"),
-            ("the ordered stage and replay stage each use the record admission",
-             "stage_record(&self.head, tx, Route::Replay,", "stage_unrecorded(&self.head, tx,"),
-            ("admission is authenticated by the application entry without changing its transaction batch",
-             "entry.push(Framed::encode(admission)?);", ""),
-            ("only an authenticated entry or owner share opens recorded admission",
-             "tx.write_admission = entry.decode_section::<EventAdmission>()?;",
-             "tx.write_admission = None;"),
-            ("only an authenticated entry or owner share opens recorded admission",
-             "tx.write_admission = entry.decode_section::<EventAdmission>()?;\n        tx.receipt.admission = tx.write_admission.clone();\n        tx.receipt.decision = entry.decode_section::<DecisionBinding>()?.map(|binding| rtdb_submit::submit::decision::Binding::from_bytes(&binding.0));\n        tx.check_owner_sections()?;",
-             "tx.write_admission = None;\n        tx.receipt.admission = tx.write_admission.clone();\n        tx.receipt.decision = entry.decode_section::<DecisionBinding>()?.map(|binding| rtdb_submit::submit::decision::Binding::from_bytes(&binding.0));\n        tx.check_owner_sections()?;"),
-            ("recorded admission matches the receipt and is absent without application events",
-             "if self.receipt.admission != self.write_admission { return Err(invalid_record()); }\n", ""),
-            ("every owner-section check includes the write admission check",
-             "        self.check_write_admission()?;\n", ""),
-            ("every owner-section check includes the write admission check",
-             "        if self.receipt.decision.is_some() && self.decision_outcome().is_none() { return Err(invalid_record()); }\n", ""),
-            ("stage stamps only application events and excludes engine bookkeeping",
-             "&& *table != receipts_table()).then_some(table)", ").then_some(table)"),
-            ("Arrow puts carry only the ordered application admission",
-             "write_admission.filter(|_| application_event_table(effect).is_some())", "write_admission"),
-            ("Arrow puts carry only the ordered application admission",
-             "buffer.append_funded_put_document(table, &EntityId::Binary(key.clone()), Some(cells), document, *valid, admission)?;",
-             "buffer.append_funded_put_document(table, &EntityId::Binary(key.clone()), Some(cells), document, *valid, None)?;"),
-            ("a write admission section cannot be replayed as a standalone operation",
+            (stages, "stage_record(&self.head, tx, Route::Replay,", "stage_unrecorded(&self.head, tx,"),
+            (stages, "stage_record(head, &tx, route,", "stage_unrecorded(head, &tx,"),
+            (carried,
+             "let entry = Entry::new(carried.sections.to_vec())?;\n        tx.receipt.decision = entry.decode_section::<DecisionBinding>()?",
+             "let entry = Entry::new(carried.sections.to_vec())?;\n        tx.receipt.decision = None::<DecisionBinding>"),
+            (carried, "        tx.check_owner_sections()?;\n        Ok(Self::Tx(tx))", "        Ok(Self::Tx(tx))"),
+            ("a transaction owner section cannot be replayed as a standalone operation",
              "entry.any_in(SectionFamily::needs_transaction)", "false"),
         ):
             self.check_rejected_replacements("authz-ordered-admission", law, original, (mutant,))
@@ -5638,7 +5601,7 @@ class TransactionShellTests(ShellCase):
              " | Family::InstantSeriesDelta",
              ("",)),
             ("replay refuses a transaction owner section without its batch",
-             " | SectionFamily::FenceEdits",
+             " | SectionFamily::InstantSeriesDelta",
              ("",)),
         ):
             self.check_rejected_replacements("authz-ordered-admission", law, original, mutants)
