@@ -1,10 +1,10 @@
 ---------------------- MODULE AdapterServerConcurrency ----------------------
-\* Concurrent RPC session, streaming, ingress forwarding, and watch-budget
-\* protocol for rust/crates/adapter-services:
-\* submit_session / run_until (data/service.rs), family_scan (data/service/family.rs),
-\* change_feed / watch_session (verbs.rs, data/adapter.rs, data/adapter/change_feed.rs,
-\* protocol/pages.rs), ingress::serve (ingress.rs), dispatch::poll_ready (dispatch.rs),
-\* and operator mTLS transport polling (admin/root_admin.rs).
+\* Concurrent RPC sessions, streaming, ingress forwarding and budget release.
+\* In adapter-services, run_until (data/service.rs) bounds calls and change_feed
+\* (verbs.rs) delivers pages through change_page (data/adapter/change_feed.rs),
+\* poll_changes (data/adapter.rs) and project_change_window (protocol/pages.rs).
+\* Transport entry points include serve (ingress.rs), operator mTLS polling
+\* (admin/root_admin.rs) and poll_ready in adapter-server/src/dispatch.rs.
 EXTENDS Naturals, FiniteSets
 
 CONSTANTS Sessions, MaxBudget, MaxPipeline
