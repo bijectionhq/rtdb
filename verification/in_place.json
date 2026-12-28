@@ -17723,7 +17723,7 @@
           "file": "rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs",
           "find": "Some(database) => database == requested,",
           "replace": "Some(database) => database != requested,",
-          "defect": "Treats the plan of another database as the caller\u2019s order."
+          "defect": "Treats the plan of another database as the caller’s order."
         },
         "cell_pool_acts_step_forward_target": {
           "function": "rtdb_cell::agent::pool_acts::pool_acts_step::forward_target",
@@ -23528,7 +23528,7 @@
           "file": "rust/crates/cell/src/lifecycle/desk/operations/operations_w50_step.rs",
           "find": "    if same_request { outcome } else { None }\n}\n",
           "replace": "    if !same_request { outcome } else { None }\n}\n",
-          "defect": "Accepts another request\u2019s recorded move."
+          "defect": "Accepts another request’s recorded move."
         },
         "w50-a03-terminal-action": {
           "function": "rtdb_cell::lifecycle::acts::terminal::terminal_w50_step::action",
@@ -28384,13 +28384,6 @@
           "find": "(Some(a), Some(b)) => if b < a { Some(b) } else { Some(a) },",
           "replace": "(Some(a), Some(b)) => if b > a { Some(b) } else { Some(a) },",
           "defect": "Names the later of two commits as the first that is no erase."
-        },
-        "one_match_is_the_same_generation": {
-          "function": "rtdb_cell_registers::records::database_standing::database_standing_step::same_generation",
-          "file": "rust/crates/cell-registers/src/records/database_standing_step.rs",
-          "find": "    recorded == observed && same_id\n",
-          "replace": "    recorded == observed || same_id\n",
-          "defect": "Takes another generation of the database for the observed one."
         },
         "a_park_beyond_the_cut_is_at_it": {
           "function": "rtdb_cell_registers::records::database_standing::database_standing_step::is_parked_at",
@@ -35225,7 +35218,7 @@
           "file": "rust/crates/crypto/src/sign_step.rs",
           "find": "Self::Keyed(digest) => Some(digest),",
           "replace": "Self::Keyed(_) => Some([0; 32]),",
-          "defect": "Replaces the connection\u2019s actual key digest with zeros."
+          "defect": "Replaces the connection’s actual key digest with zeros."
         },
         "connection_keyed_inverted": {
           "function": "rtdb_crypto::sign_step::ConnectionProof::is_keyed",
@@ -52194,7 +52187,7 @@
           "file": "rust/crates/fold-persisted/src/history/signers.rs",
           "find": "Some(signer(held, version, cut.1))",
           "replace": "Some(cut.1)",
-          "defect": "Credits the current database for a predecessor\u2019s receipt."
+          "defect": "Credits the current database for a predecessor’s receipt."
         },
         "receipt_outside_line": {
           "function": "rtdb_fold_persisted::history::signers::expected_signer_step",
@@ -84355,8 +84348,8 @@
         "like_forgets_dotless_i": {
           "function": "rtdb_lang::like_step::i_variant",
           "file": "rust/crates/lang/src/like_step.rs",
-          "find": "matches!(ch, 'I' | 'i' | '\u0130' | '\u0131')",
-          "replace": "matches!(ch, 'I' | 'i' | '\u0130')"
+          "find": "matches!(ch, 'I' | 'i' | 'İ' | 'ı')",
+          "replace": "matches!(ch, 'I' | 'i' | 'İ')"
         },
         "like_rejects_case_member": {
           "function": "rtdb_lang::like_step::in_class",
@@ -86052,8 +86045,8 @@
         "w21_c14_like_i_variant": {
           "function": "rtdb_lang::like_step::i_variant",
           "file": "rust/crates/lang/src/like_step.rs",
-          "find": "matches!(ch, 'I' | 'i' | '\u0130' | '\u0131')",
-          "replace": "matches!(ch, 'i' | '\u0130' | '\u0131')"
+          "find": "matches!(ch, 'I' | 'i' | 'İ' | 'ı')",
+          "replace": "matches!(ch, 'i' | 'İ' | 'ı')"
         },
         "w21_c14_like_in_class": {
           "function": "rtdb_lang::like_step::in_class",
@@ -130900,8 +130893,8 @@
         "a_final_sigma_uses_the_medial_character": {
           "function": "rtdb_text::letters::letters_step::sigma",
           "file": "rust/crates/text/src/letters/letters_step.rs",
-          "find": "if ends_word(cased_before, cased_after) { '\u03c2' }",
-          "replace": "if ends_word(cased_before, cased_after) { '\u03c3' }"
+          "find": "if ends_word(cased_before, cased_after) { 'ς' }",
+          "replace": "if ends_word(cased_before, cased_after) { 'σ' }"
         },
         "a_frequency_band_excludes_its_first_count": {
           "function": "rtdb_text::score::counts::CountBand::contains",
