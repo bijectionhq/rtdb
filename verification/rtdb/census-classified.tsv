@@ -29360,11 +29360,11 @@ rust/crates/reclaim-ledger/src/collection/log_retirement.rs	held_at	shell	Asks h
 rust/crates/reclaim-ledger/src/collection/log_retirement.rs	held_where	shell	Checks step::is_unreadable and supplies the position, live prefix, ending and covering lease verdict to step::held.
 rust/crates/reclaim-ledger/src/collection/log_retirement.rs	is_gone	shell	Passes the disposal receipt and remaining copy count to step::is_gone.
 rust/crates/reclaim-ledger/src/collection/log_retirement.rs	is_owed	shell	Passes the optional disposal status, copy count and live frontiers to step::is_owed.
-rust/crates/reclaim-ledger/src/collection/log_retirement.rs	keys_gone_through	shell	Reads the last lease frontier or zero for an empty row.
+rust/crates/reclaim-ledger/src/collection/log_retirement.rs	keys_gone_through	shell	Passes the last stored position, if any, to lease_frontier.
 rust/crates/reclaim-ledger/src/collection/log_retirement.rs	log_is_gone	shell	Treats an absent log as gone and otherwise asks the retirement row for its disposal status.
 rust/crates/reclaim-ledger/src/collection/log_retirement.rs	log_retirement	shell	Projects the row of tagged_log_retirement.
 rust/crates/reclaim-ledger/src/collection/log_retirement.rs	owe_copies	shell	Adds each previously unlisted segment to the outstanding copies.
-rust/crates/reclaim-ledger/src/collection/log_retirement.rs	record_keys_gone	shell	Witnesses time for the row edit, which advances key coverage and compacts expired or excess leases.
+rust/crates/reclaim-ledger/src/collection/log_retirement.rs	record_keys_gone	shell	Witnesses time for the tagged edit, skips covered cuts through uncovered_cut_step and applies lease_window to the latest witnessed expiry before appending.
 rust/crates/reclaim-ledger/src/collection/log_retirement.rs	retire_copies	shell	Processes copies admitted by copy_due_step oldest first, charges each request through copy_window_step and removes only completed copies.
 rust/crates/reclaim-ledger/src/collection/log_retirement.rs	retire_ended_log	shell	Records the matching end before shredding keys, records complete disposal and then retires copies.
 rust/crates/reclaim-ledger/src/collection/log_retirement.rs	retire_through	shell	Rechecks coverage of the stored frontier before trimming the live log and retiring copies.
@@ -29373,7 +29373,7 @@ rust/crates/reclaim-ledger/src/collection/log_retirement.rs	tagged_log_retiremen
 rust/crates/reclaim-ledger/src/collection/log_retirement.rs	trim_log	shell	Trims the original cut, rechecks uncovered_cut_step for keys and advances the stored frontier only through completed_trim.
 rust/crates/reclaim-ledger/src/collection/log_retirement.rs	unreadable_from	shell	Checks the requested end through Completion::at and wraps its deadline.
 rust/crates/reclaim-ledger/src/collection/log_retirement.rs	unreadable_through	shell	Supplies the witnessed deadline predicate to unreadable_where.
-rust/crates/reclaim-ledger/src/collection/log_retirement.rs	unreadable_where	shell	Passes the witnessed deadline to step::expired_end and supplies its end or the latest expired prefix and the earliest copy to step::frontier.
+rust/crates/reclaim-ledger/src/collection/log_retirement.rs	unreadable_where	shell	Supplies the whole end from expired_end or the latest expired prefix from lease_frontier and the earliest outstanding copy to frontier.
 rust/crates/reclaim-ledger/src/collection/log_retirement.rs	whole	shell	Passes the stored end, optional key deadline and copy count to step::whole_log and converts its receipt to microseconds.
 rust/crates/reclaim-ledger/src/collection/lost_cut.rs	awaits_cut_of	shell	reads the record; lost_cut_step::awaits_cut decides
 rust/crates/reclaim-ledger/src/collection/lost_cut.rs	awaits_lost_cut	shell	closes the claims once awaits_cut_of says that the cut is recorded

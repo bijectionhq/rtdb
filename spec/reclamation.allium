@@ -300,8 +300,10 @@ entity LogRetirement {
     -- The basis is decided again for each pass. A row that another node raised past it waits for a pass with a newer basis.
     -- The head can still need one of the segments. Logkeeper then refuses the trim, and the row stays owed.
     -- Each edit is compared with the row that was read and made again on every winner of a race.
-    -- The row names at most 16 key leases, in ascending order. The newest takes over the one before it when they come faster than they end.
-    -- A lease that passed is forgotten once a later one passed too, so a later trim takes back nothing that an earlier lease freed.
+    -- The row names at most 16 key leases, in ascending order.
+    -- No lease covers a positive position until the first receipt, and a receipt at or below the last covered position leaves the row unchanged.
+    -- An advancing receipt keeps the latest expired lease and every later lease that fits (log_retirement_step lease_window).
+    -- If the list is still full, the new receipt replaces the last lease.
     -- A record can no longer be read once the lease of its key has passed and no copy at or below it is owed (log_retirement_step frontier).
     -- A deadline that the witnessed time does not settle counts as running.
     -- A record that can still be read is kept, retiring or leased: nothing gave it up, its key or its copy is not confirmed gone, or a lease on its key runs.

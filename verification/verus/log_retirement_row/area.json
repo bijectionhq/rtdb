@@ -1,5 +1,5 @@
 {
-  "summary": "What the row of a log retirement lets a reader conclude. A record is unreadable only where its key is retired and no copy that is still owed reaches down to it, a later pass takes nothing back, and an ended log is gone only with its last copy. Until the whole-log deadline passes, only expired trim leases can free a prefix. An ending gives up even the untrimmed suffix. Only a first end installs copies, and only the same end may replay. Its key deadline is usable when no recovery copy remains, even if disposal is still owed. An edited trim is confirmed only by a complete receipt and a successful tagged write. Premises: the deadlines were compared with a witnessed time before they are used here, the row is replaced by its tag, and Logkeeper's receipts say truly which keys are retired.",
+  "summary": "What the row of a log retirement lets a reader conclude. A record is unreadable only where its key is retired and no copy that is still owed reaches down to it, a later pass takes nothing back, and an ended log is gone only with its last copy. Until the whole-log deadline passes, only expired trim leases can free a prefix. An empty lease list covers no positive position. Compaction retains the latest expired lease and reserves one slot for an advancing receipt. An ending gives up even the untrimmed suffix. Only a first end installs copies, and only the same end may replay. Its key deadline is usable when no recovery copy remains, even if disposal is still owed. An edited trim is confirmed only by a complete receipt and a successful tagged write. Premises: the deadlines were compared with a witnessed time before they are used here, the row is replaced by its tag, and Logkeeper's receipts say truly which keys are retired.",
   "flags": [
     "--edition",
     "2024",
@@ -19,6 +19,8 @@
     "proof::log_retirement_step::is_unreadable": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
     "proof::log_retirement_step::held": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
     "proof::log_retirement_step::is_gone": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+    "proof::log_retirement_step::lease_frontier": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+    "proof::log_retirement_step::lease_window": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
     "proof::log_retirement_step::observation_step": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
     "proof::log_retirement_step::uncovered_cut_step": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
     "proof::laws::an_unreadable_record_has_no_key_and_no_copy": "verification/verus/log_retirement_row/laws.rs",
@@ -36,6 +38,57 @@
     "proof::log_retirement_step::whole_log": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs"
   },
   "controls": {
+    "empty_lease_covers_first_record": {
+      "defect": "An empty lease list credits the first record as retired.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "find": "match last { Some(through) => through, None => 0 }",
+          "replace": "match last { Some(through) => through, None => 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "function": "lease_frontier",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "forget_latest_expiry": {
+      "defect": "A new lease discards the latest expired frontier together with its predecessors.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "find": "Some(index) => index.min(count)",
+          "replace": "Some(index) => index.saturating_add(1).min(count)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "function": "lease_window",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "overfill_lease_list": {
+      "defect": "A full lease list leaves no slot for the new receipt.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "find": "remaining.min(MAX_KEY_LEASES - 1)",
+          "replace": "remaining.min(MAX_KEY_LEASES)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "function": "lease_window",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "unshredded_end": {
       "defect": "Treats the recorded end alone as evidence that all keys are gone.",
       "mutate": [

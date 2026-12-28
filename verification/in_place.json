@@ -88132,6 +88132,8 @@
         "rtdb_reclaim_ledger::collection::log_retirement_step::is_owed": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
         "rtdb_reclaim_ledger::collection::log_retirement_step::is_unreadable": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
         "rtdb_reclaim_ledger::collection::log_retirement_step::key_is_gone": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+        "rtdb_reclaim_ledger::collection::log_retirement_step::lease_frontier": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+        "rtdb_reclaim_ledger::collection::log_retirement_step::lease_window": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
         "rtdb_reclaim_ledger::collection::log_retirement_step::observation_step": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
         "rtdb_reclaim_ledger::collection::log_retirement_step::uncovered_cut_step": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
         "rtdb_reclaim_ledger::collection::log_retirement_step::valid_row": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
@@ -88673,6 +88675,27 @@
           "file": "rust/crates/reclaim-ledger/src/collection/lost_cut_step.rs",
           "find": "recorded && readable && named <= capacity\n}",
           "replace": "recorded && named <= capacity\n}"
+        },
+        "log_retirement_empty_lease_covers_first_record": {
+          "function": "rtdb_reclaim_ledger::collection::log_retirement_step::lease_frontier",
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "find": "match last { Some(through) => through, None => 0 }",
+          "replace": "match last { Some(through) => through, None => 1 }",
+          "defect": "An empty lease list credits the first record as retired."
+        },
+        "log_retirement_forget_latest_expiry": {
+          "function": "rtdb_reclaim_ledger::collection::log_retirement_step::lease_window",
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "find": "Some(index) => index.min(count)",
+          "replace": "Some(index) => index.saturating_add(1).min(count)",
+          "defect": "A new lease discards the latest expired frontier together with its predecessors."
+        },
+        "log_retirement_overfill_lease_list": {
+          "function": "rtdb_reclaim_ledger::collection::log_retirement_step::lease_window",
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "find": "remaining.min(MAX_KEY_LEASES - 1)",
+          "replace": "remaining.min(MAX_KEY_LEASES)",
+          "defect": "A full lease list leaves no slot for the new receipt."
         },
         "log_retirement_running_deadline_frees_the_whole_log": {
           "function": "rtdb_reclaim_ledger::collection::log_retirement_step::expired_end",

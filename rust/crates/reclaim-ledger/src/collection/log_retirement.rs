@@ -21,7 +21,7 @@ use rtdb_value::error::Result;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::log_retirement_step::{self as step, MAX_KEY_LEASES};
+use super::log_retirement_step as step;
 pub use step::Held;
 use super::{COLLECTION_FORMAT, CollectionKey, CollectionRecords, Completion, ObjectKey, Tag, is_past, key_step, malformed_retirement};
 
@@ -87,7 +87,7 @@ impl LogRetirement {
         let ended = self.ended.map(|ended| (ended.end, ended.keys_until.map(&past)));
         let keys = match step::expired_end(ended) {
             Some(end) => end,
-            None => self.keys.iter().rev().find(|gone| past(gone.until)).map_or(0, |gone| gone.through),
+            None => step::lease_frontier(self.keys.iter().rev().find(|gone| past(gone.until)).map(|gone| gone.through)),
         };
         Lsn(step::frontier(keys, self.copies.iter().map(|copy| copy.base).min()))
     }
@@ -118,7 +118,7 @@ impl LogRetirement {
         self.whole().and_then(|whole| whole.at(end.0)).map(WitnessedDeadline::from_micros)
     }
 
-    fn keys_gone_through(&self) -> u64 { self.keys.last().map_or(0, |gone| gone.through) }
+    fn keys_gone_through(&self) -> u64 { step::lease_frontier(self.keys.last().map(|gone| gone.through)) }
 
     fn give_up(&mut self, segments: &[SegmentSpan], ships: bool) {
         // A log that ended goes as a whole, and its copies are on the row already.
@@ -148,9 +148,11 @@ impl LogRetirement {
 
     /// Forgets a lease that has passed once a later one has too.
     fn record_keys_gone(&mut self, through: u64, until: WitnessedDeadline, past: impl Fn(WitnessedDeadline) -> bool) {
-        if through <= self.keys_gone_through() { return; }
-        if let Some(newest) = self.keys.iter().rposition(|gone| past(gone.until)) { self.keys.drain(..newest); }
-        if self.keys.len() >= MAX_KEY_LEASES { self.keys.pop(); }
+        let Some(through) = step::uncovered_cut_step(self.keys_gone_through(), through) else { return };
+        let expired = self.keys.iter().rposition(|gone| past(gone.until));
+        let (first, keep) = step::lease_window(self.keys.len(), expired);
+        self.keys.drain(..first);
+        self.keys.truncate(keep);
         self.keys.push(KeysGone { through, until });
     }
 
@@ -354,6 +356,21 @@ mod tests {
         row.record_keys_gone(9, until(200), now(150));
         assert_eq!(row.unreadable_where(now(150)), Lsn(5));
         assert_eq!(row.unreadable_where(now(200)), Lsn(9));
+    }
+
+    #[test]
+    fn a_replayed_trim_cannot_replace_the_latest_expired_lease() {
+        let mut row = LogRetirement { through: 17, ..LogRetirement::default() };
+        row.keys = (1..=16).map(|through| KeysGone { through, until: until(through as i64) }).collect();
+        let original = row.clone();
+        row.record_keys_gone(16, until(50), now(2));
+        row.record_keys_gone(15, until(50), now(2));
+        assert_eq!(row, original);
+        row.record_keys_gone(17, until(50), now(2));
+        assert_eq!(row.keys.len(), 16);
+        assert_eq!(row.unreadable_where(now(2)), Lsn(2));
+        assert_eq!(row.unreadable_where(now(16)), Lsn(16));
+        assert_eq!(row.unreadable_where(now(50)), Lsn(17));
     }
 
     #[test]

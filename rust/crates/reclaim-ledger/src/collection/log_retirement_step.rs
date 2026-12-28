@@ -11,6 +11,32 @@ use vstd::prelude::*;
 /// At capacity the newest lease takes over the one before it.
 pub(super) const MAX_KEY_LEASES: usize = 16;
 
+/// No positive record is covered without a lease.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    last is None ==> out == 0,
+    last matches Some(through) ==> out == through,
+))]
+pub(super) fn lease_frontier(last: Option<u64>) -> u64 {
+    match last { Some(through) => through, None => 0 }
+}
+
+/// Start at the newest expired lease and keep as many entries as fit before appending the new lease.
+/// The returned pair counts entries to drain from the front and entries to retain after draining.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.0 <= count,
+    expired is None ==> out.0 == 0,
+    expired matches Some(i) ==> out.0 == if i < count { i } else { count },
+    out.0 + out.1 <= count,
+    out.1 < MAX_KEY_LEASES,
+    out.0 + out.1 == count || out.1 + 1 == MAX_KEY_LEASES,
+    expired matches Some(i) ==> (i < count ==> out.1 > 0),
+))]
+pub(super) fn lease_window(count: usize, expired: Option<usize>) -> (usize, usize) {
+    let first = match expired { Some(index) => index.min(count), None => 0 };
+    let remaining = count - first;
+    (first, remaining.min(MAX_KEY_LEASES - 1))
+}
+
 /// Only the first observation installs an end and its outstanding copies.
 #[derive(Clone, Copy)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
@@ -232,6 +258,22 @@ pub(super) fn is_owed(ended: Option<bool>, copies: usize, trimmed: u64, through:
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lease_coverage_starts_at_zero_and_reaches_the_last_receipt() {
+        assert_eq!(lease_frontier(None), 0);
+        assert_eq!(lease_frontier(Some(u64::MAX)), u64::MAX);
+    }
+
+    #[test]
+    fn a_full_row_makes_room_after_retaining_the_latest_expiry() {
+        assert_eq!(lease_window(0, None), (0, 0));
+        assert_eq!(lease_window(15, None), (0, 15));
+        assert_eq!(lease_window(16, None), (0, 15));
+        assert_eq!(lease_window(16, Some(0)), (0, 15));
+        assert_eq!(lease_window(16, Some(1)), (1, 15));
+        assert_eq!(lease_window(16, Some(15)), (15, 1));
+    }
 
     #[test]
     fn replay_never_reinstalls_the_ending() {
