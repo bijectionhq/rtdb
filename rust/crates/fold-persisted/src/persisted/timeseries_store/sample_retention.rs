@@ -8,7 +8,7 @@ use sample_retention_step::Retention;
 use super::{AdmittedCut, InstantSeriesKey, InstantSeriesManifest, PersistedTimeSeriesBlock, SlotEnd, held_by_the_head, invalid};
 use rtdb_format::timeseries::{RoaringBitmap, VersionedRetractions};
 use rtdb_schema::instant::Sample;
-use rtdb_changes::changes::{EditSeen, EraseMarks};
+use rtdb_changes::changes::{EditSeen, EraseMarks, forget_series_edit};
 use rtdb_series::instant::{Edit, Op};
 use rtdb_storage_encoding::{coord::Version, key_id::KeyId};
 use rtdb_value::error::Result;
@@ -288,7 +288,7 @@ impl InstantSeriesManifest {
             lost(&key, &edit.label);
             // The blocks and the retained puts hold every sample that an edit of this history removed.
             let mut replacement = edit.clone();
-            rtdb_changes::changes::forget_series_edit(&mut replacement, EditSeen { reached: true, unseen: false, stands: !standing.is_empty() }, &standing);
+            forget_series_edit(&mut replacement, EditSeen { reached: true, unseen: false, standing: standing.first_key_value().zip(standing.last_key_value()) });
             if replacement != *edit { edits.insert(ordinal, replacement); }
         }
     }

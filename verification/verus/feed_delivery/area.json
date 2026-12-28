@@ -1507,8 +1507,8 @@
       "mutate": [
         {
           "file": "rust/crates/changes/src/changes/told.rs",
-          "find": "if seen.reached { EditKeeps::Series } else { EditKeeps::All }",
-          "replace": "{ EditKeeps::All }"
+          "find": "if seen.reached { EditKeeps::Series(standing) } else { EditKeeps::All }",
+          "replace": "{ let _ = standing; EditKeeps::All }"
         }
       ],
       "expect": [
@@ -1524,8 +1524,8 @@
       "mutate": [
         {
           "file": "rust/crates/changes/src/changes/told.rs",
-          "find": "else if seen.reached || seen.unseen { EditKeeps::Commit }",
-          "replace": "else if seen.reached { EditKeeps::Commit }"
+          "find": "if seen.reached || seen.unseen { EditKeeps::Commit }",
+          "replace": "if seen.reached { EditKeeps::Commit }"
         }
       ],
       "expect": [

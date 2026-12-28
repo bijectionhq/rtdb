@@ -87,25 +87,23 @@ pub fn told_of_end(visible: bool, ended: bool, whole: bool) -> bool { ended || (
 pub fn names_series(seen: RemovalSeen) -> bool { !seen.altered && (seen.stands || !seen.erased) }
 
 /// What a rewrite after an erase finds of an edit that shows no standing sample: a removal, or a put whose sample the erase took.
-#[derive(Clone, Copy)]
-pub struct EditSeen {
+pub struct EditSeen<S> {
     /// The erase took the sample that the edit put, a sample of its series in its extent, or, where the edit ended no sample that
     /// stands, any sample of its series.
     pub reached: bool,
     /// Nothing that is stored shows what the edit removed.
     pub unseen: bool,
-    /// A sample that stands has its series: one that the edit ended where an erase `reached` it, and else any in its extent.
-    pub stands: bool,
+    /// The samples that stand and have its series: those that the edit ended where an erase `reached` it, and else any in its
+    /// extent. None where no sample stands.
+    pub standing: Option<S>,
 }
 
 /// What an edit keeps after an erase.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum EditKeeps {
+pub enum EditKeeps<S> {
     All,
     /// Its series, with the extent and the label of the samples that stand and that it ended.
-    Series,
+    Series(S),
     /// Its commit and its table.
     Commit,
 }
@@ -114,12 +112,14 @@ pub enum EditKeeps {
 /// a series can each name a person, so they stay only for a sample that stands.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out is All <==> !seen.reached && (seen.stands || !seen.unseen),
-        out is Series <==> seen.reached && seen.stands,
-        out is Commit <==> (seen.reached || seen.unseen) && !seen.stands,
+        out is All <==> !seen.reached && (seen.standing is Some || !seen.unseen),
+        out is Series <==> seen.reached && seen.standing is Some,
+        out matches EditKeeps::Series(kept) ==> seen.standing == Some(kept),
+        out is Commit <==> (seen.reached || seen.unseen) && seen.standing is None,
 ))]
-pub fn edit_keeps(seen: EditSeen) -> EditKeeps {
-    if seen.stands { if seen.reached { EditKeeps::Series } else { EditKeeps::All } }
-    else if seen.reached || seen.unseen { EditKeeps::Commit }
-    else { EditKeeps::All }
+pub fn edit_keeps<S>(seen: EditSeen<S>) -> EditKeeps<S> {
+    match seen.standing {
+        Some(standing) => if seen.reached { EditKeeps::Series(standing) } else { EditKeeps::All },
+        None => if seen.reached || seen.unseen { EditKeeps::Commit } else { EditKeeps::All },
+    }
 }

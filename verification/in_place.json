@@ -26787,6 +26787,13 @@
         "rust/crates/changes/src/interest/ordered_key.rs"
       ],
       "controls": {
+        "an_erased_key_stays_with_a_standing_sample": {
+          "function": "rtdb_changes::changes::told::edit_keeps",
+          "file": "rust/crates/changes/src/changes/told.rs",
+          "find": "if seen.reached { EditKeeps::Series(standing) } else { EditKeeps::All }",
+          "replace": "{ let _ = standing; EditKeeps::All }",
+          "defect": "An edit that removed an erased sample beside one that stands keeps the key."
+        },
         "comparison_empty_prefix": {
           "function": "rtdb_changes::interest::interest_step::comparison_step",
           "file": "rust/crates/changes/src/interest/interest_step.rs",

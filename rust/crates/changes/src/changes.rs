@@ -372,19 +372,18 @@ pub fn purge_series_event(edit: &mut rtdb_series::instant::Edit, closed: impl Fn
     if let rtdb_series::instant::Op::Put(sample) = &edit.op && sample.is_erased(closed) { edit.forget_key(); }
 }
 
-/// Takes from a series edit what an erase leaves it no reason to keep. `ended` holds the label of each sample that stands and
-/// that the edit ended, by instant.
+/// The instant and the label of a sample that stands.
+pub type StandingSample<'a> = (&'a i64, &'a &'a [u8]);
+
+/// Takes from a series edit what an erase leaves it no reason to keep. The edit was `seen` with the first and the last of the
+/// samples that stand and that it ended.
 pub fn forget_series_edit(
-    edit: &mut rtdb_series::instant::Edit, seen: EditSeen, ended: &BTreeMap<i64, &[u8]>,
+    edit: &mut rtdb_series::instant::Edit, seen: EditSeen<(StandingSample<'_>, StandingSample<'_>)>,
 ) {
-    let samples = match edit_keeps(seen) {
-        EditKeeps::All => return,
-        EditKeeps::Series => ended.first_key_value().zip(ended.last_key_value()),
-        EditKeeps::Commit => None,
-    };
-    match samples {
-        Some(((&first, &label), (&last, _))) => edit.forget_sample((first, last), label.to_vec()),
-        None => edit.forget_series(),
+    match edit_keeps(seen) {
+        EditKeeps::All => {}
+        EditKeeps::Series(((&first, &label), (&last, _))) => edit.forget_sample((first, last), label.to_vec()),
+        EditKeeps::Commit => edit.forget_series(),
     }
 }
 
