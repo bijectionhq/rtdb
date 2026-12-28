@@ -5136,7 +5136,7 @@ rust/crates/cell-registers/src/records/receipt_reclamation.rs	pool_sweep_policy_
 rust/crates/cell-registers/src/records/receipt_reclamation.rs	prefix	shell	the key prefix of each source, one arm each
 rust/crates/cell-registers/src/records/receipt_reclamation.rs	prepare_receipt_sweep	shell	Acquires the evidence policy, consults receipt_watermark_cutoff and raises_watermark, and rechecks rank immediately before publishing.
 rust/crates/cell-registers/src/records/receipt_reclamation.rs	project_pool_policy	shell	one exchange under the answer of `widening`
-rust/crates/cell-registers/src/records/receipt_reclamation.rs	read_expired	shell	reads one receipt for `is_over`
+rust/crates/cell-registers/src/records/receipt_reclamation.rs	read_expired	shell	Checks the key stamp against spelled and passes the stored issue time, outcome and pass watermark to is_over.
 rust/crates/cell-registers/src/records/receipt_reclamation.rs	receipt_authority_matches	shell	reads the active authority and compares it with the asked one
 rust/crates/cell-registers/src/records/receipt_reclamation.rs	receipt_is_referred	shell	Reads the planned database’s route, if any, and reports whether it is moving.
 rust/crates/cell-registers/src/records/receipt_reclamation.rs	receipt_parts	shell	splits a name at its separators and parses the time; `spells_time` judges the digits
@@ -5147,11 +5147,11 @@ rust/crates/cell-registers/src/records/receipt_reclamation.rs	reserve_probe_wind
 rust/crates/cell-registers/src/records/receipt_reclamation.rs	resumed_tally	shell	reads the two marks of a pass into a tally
 rust/crates/cell-registers/src/records/receipt_reclamation.rs	select_page	shell	walks one page under `KeyPage` and collects the pools that it names
 rust/crates/cell-registers/src/records/receipt_reclamation.rs	select_pools	shell	lists one source after another as `still_asks` says
-rust/crates/cell-registers/src/records/receipt_reclamation.rs	standing_receipt	shell	reads the lease and the watermark again for `is_over`
+rust/crates/cell-registers/src/records/receipt_reclamation.rs	standing_receipt	shell	Rechecks the sweep lease and passes the same receipt and the current watermark to is_over before deletion.
 rust/crates/cell-registers/src/records/receipt_reclamation.rs	sweep_expired_receipts_page	shell	reads one page, drops what is over and commits the row, each by its own helper
 rust/crates/cell-registers/src/records/receipt_reclamation.rs	sweep_is_idle	shell	reads the stored sweep for `policy_widened`, `is_swept` and `is_idle`
 rust/crates/cell-registers/src/records/receipt_reclamation.rs	swept_row	shell	builds the next row from `pass_bound`, `swept_through` and `sweeps_again`
-rust/crates/cell-registers/src/records/receipt_reclamation.rs	unreferred_receipt	shell	tells whether something refers to a receipt that was read
+rust/crates/cell-registers/src/records/receipt_reclamation.rs	unreferred_receipt	shell	Reports the route reference and turns a single unreadable route into a deferred receipt without hiding store errors.
 rust/crates/cell-registers/src/records/receipts.rs	new	shell	encodes the principal digest and retry key using the shared lowercase hexadecimal codec
 rust/crates/cell-registers/src/records/restore.rs	admit	shell	Maps owner_evidence to custody.admits and passes the named ground and observed standing to admit_restore.
 rust/crates/cell-registers/src/records/restore.rs	later_commit	shell	Builds the typed head-moved refusal and remedy for a commit mismatch selected by admit_restore.

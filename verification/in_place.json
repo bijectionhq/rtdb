@@ -124664,6 +124664,12 @@
         "rtdb_cell_registers::timing::timing_step::upper_with": "rust/crates/cell-registers/src/timing_step.rs"
       },
       "controls": {
+        "a_receipt_survives_at_the_watermark": {
+          "function": "rtdb_cell_registers::receipt_expiry_step::is_over",
+          "file": "rust/crates/cell-registers/src/receipt_expiry_step.rs",
+          "find": "outcome.is_some() && issued_at <= through",
+          "replace": "outcome.is_some() && issued_at < through"
+        },
         "a_bound_name_is_taken": {
           "function": "rtdb_cell_registers::records::names::create_step::create_over",
           "file": "rust/crates/cell-registers/src/records/names/create_step.rs",

@@ -6,7 +6,7 @@
 //! (`GrantClass::CellControlOnly`), while `ControlFamily::ReceiptWatermark` remains unchanged (`PoolMutable`,
 //! format `1`, `i64`):
 //! - Repeated Control restarts mid-sweep resume from the durable cursor strictly past preserved
-//!   unfinished, active-move, or active-fork receipts rather than rescanning from key 0 (`C12-17`).
+//!   unfinished receipts and receipts referenced by active moves rather than rescanning from key 0 (`C12-17`).
 //! - Every individual delete re-verifies the active `AuthorityCut` incarnation, the durable
 //!   `ControlFamily::ReceiptSweep` lease `(tag, write_id, tenure)`, and `ControlFamily::ReceiptWatermark`
 //!   before issuing a conditional `prepare_delete`/`send_delete`/`settle_delete` (`C12-16`, `C12-18`).
@@ -30,9 +30,9 @@ use super::sweep_step::{is_swept, next_tenure, sweeps_again};
 use super::{Disorder, KeyPage, ReceiptLeader, drop_row_run::{self, Act, Dropped, Tally, Told}, receipt_clock::Publication};
 use super::{
     Cell, ControlFamily, ControlRecords, DEFAULT_CAS_BUDGET, Duration,
-    LifecycleOutcome, Pool, ReceiptRecord, Register, RegisterKey, Tag, Uuid,
+    Pool, ReceiptRecord, Register, RegisterKey, Tag, Uuid,
 };
-use crate::receipt_expiry_step::{SettledReceipt, is_over, pass_bound, swept_through, widening};
+use crate::receipt_expiry_step::{is_over, pass_bound, swept_through, widening};
 use crate::timing::{ForkTimeWitness, ReceiptCutoff, TargetClockPolicy, ValidatedClockBounds};
 
 /// Upper bound on pool lifecycle receipt keys listed or deleted in a single reclamation step.
@@ -65,8 +65,7 @@ pub struct PoolReceiptSweepPass {
     pub pass_watermark_millis: i64,
     /// True if any candidate was deferred due to contention, ambiguous delete settlement, or decode error.
     pub incomplete: bool,
-    /// True if any row below the watermark was preserved due to live references (unfinished, active move,
-    /// active fork, or future `fork_expires_at`).
+    /// True if the pass kept an unfinished receipt or one referenced by an active move.
     pub had_live_retained: bool,
 }
 
@@ -238,7 +237,7 @@ pub struct ReceiptReclaimOutcome {
     pub scanned: usize,
     /// Candidates deferred due to contention, ambiguous delete settlement, or unreadable row data.
     pub deferred: usize,
-    /// Preserved live-referenced receipts (`outcome == None`, `fork_expires_at > watermark`, active move, active fork).
+    /// Unfinished receipts and receipts referenced by active moves.
     pub retained_live: usize,
     /// Exclusive key cursor persisted for the next bounded step when mid-pass; `None` once the
     /// watermark-bounded prefix has wrapped.
@@ -267,12 +266,6 @@ struct SweptPage {
     ended: bool,
     /// Another sweep took over, or the watermark moved.
     fenced: bool,
-}
-
-fn settled_receipt(receipt: &ReceiptRecord) -> SettledReceipt {
-    SettledReceipt {
-        issued_at: receipt.issued_at_millis, finished: receipt.outcome.is_some(), fork_until: None,
-    }
 }
 
 /// The three parts of a receipt's register name, and the time that the first one spells.
@@ -736,7 +729,9 @@ impl ControlRecords {
         match self.receipts().read_identified(&place.key).await {
             Ok(None) => Ok(Told::Missing),
             Ok(Some(row)) if reclamation_step::spelled(row.value.issued_at_millis) != place.issued => Ok(Told::Unreadable),
-            Ok(Some(row)) => Ok(Told::Row { over: is_over(settled_receipt(&row.value), place.watermark), row }),
+            Ok(Some(row)) => Ok(Told::Row {
+                over: is_over(row.value.issued_at_millis, &row.value.outcome, place.watermark), row,
+            }),
             Err(error) if crate::errors::is_of_one_row(&error) => Ok(Told::Unreadable),
             Err(error) => Err(error),
         }
@@ -745,7 +740,7 @@ impl ControlRecords {
     async fn unreferred_receipt(
         &self, place: &ExpiredReceipt<'_>, row: Identified<ReceiptRecord>,
     ) -> Result<Told<Identified<ReceiptRecord>, PreparedDelete, Anomaly>> {
-        match self.receipt_is_referred(place.cell, &place.lease.pool, &row.value).await {
+        match self.receipt_is_referred(place.cell, &row.value).await {
             Ok(true) => Ok(Told::Referred),
             Ok(false) => Ok(Told::Unreferred(row)),
             // It may refer to the receipt, so the receipt stays, and it keeps no other receipt of the pool.
@@ -760,13 +755,13 @@ impl ControlRecords {
     ) -> Result<Told<Identified<ReceiptRecord>, PreparedDelete, Anomaly>> {
         if !self.pool_sweep_matches_lease(place.cell, place.lease).await? { return Ok(Told::Fenced); }
         match self.receipt_watermarks().read_identified(&self.receipt_watermark_key(&place.lease.pool)?).await? {
-            Some(current) if is_over(settled_receipt(&row.value), current.value) => Ok(Told::Stands(row)),
+            Some(current) if is_over(row.value.issued_at_millis, &row.value.outcome, current.value) => Ok(Told::Stands(row)),
             Some(_) | None => Ok(Told::Fenced),
         }
     }
 
-    /// Whether the database of `receipt` moves now, or the fork that it made is not settled.
-    async fn receipt_is_referred(&self, cell: &Cell, pool: &Pool, receipt: &ReceiptRecord) -> Result<bool> {
+    /// Whether the planned database has a move in progress.
+    async fn receipt_is_referred(&self, cell: &Cell, receipt: &ReceiptRecord) -> Result<bool> {
         if let Some(db) = receipt.planned {
             let route_key = self.route_key(cell, db)?;
             if self.routes().read(&route_key).await?.is_some_and(|slot| {
@@ -901,7 +896,7 @@ mod tests {
     use rtdb_store::register::{Db, RegisterStore};
     use uuid::Uuid;
 
-    use crate::records::{AuthorityEpoch, MoveAdmission, ReceiptRecord, Relocation};
+    use crate::records::{AuthorityEpoch, LifecycleOutcome, MoveAdmission, ReceiptRecord, Relocation};
     use crate::standing::ReceiptKey;
     use crate::timing::{RETRY_FOR, millis};
 

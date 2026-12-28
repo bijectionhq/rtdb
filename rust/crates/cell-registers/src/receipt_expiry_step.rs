@@ -8,15 +8,6 @@ use rtdb_store::register::Ruling;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// What a lifecycle receipt says of its own end, in milliseconds since the epoch.
-#[derive(Clone, Copy)]
-pub(crate) struct SettledReceipt {
-    pub(crate) issued_at: i64,
-    pub(crate) finished: bool,
-    /// The end of the fork that the receipt reserves.
-    pub(crate) fork_until: Option<i64>,
-}
-
 #[cfg(verus_keep_ghost)]
 verus! {
 
@@ -107,17 +98,12 @@ pub(crate) fn widening<B: Copy, C: Fn(B, B) -> bool, J: Fn(B, B) -> B, R>(
     }
 }
 
-/// Whether the receipt is finished, and it and the fork that it reserves ended at `through` or before.
+/// A receipt needs an outcome and a stamp at or below the sweep watermark.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out <==> receipt.finished && receipt.issued_at <= through
-        && (receipt.fork_until matches Some(until) ==> until <= through),
+    out <==> (*outcome is Some) && issued_at <= through,
 ))]
-pub(crate) fn is_over(receipt: SettledReceipt, through: i64) -> bool {
-    let fork_is_over = match receipt.fork_until {
-        Some(until) => until <= through,
-        None => true,
-    };
-    receipt.finished && receipt.issued_at <= through && fork_is_over
+pub(crate) fn is_over<T>(issued_at: i64, outcome: &Option<T>, through: i64) -> bool {
+    outcome.is_some() && issued_at <= through
 }
 
 /// The bound that a pass over the receipts can answer for: the one that it began with, and never a later one, because the
@@ -162,12 +148,12 @@ mod tests {
     }
 
     #[test]
-    fn a_receipt_is_over_with_its_fork() {
-        let receipt = SettledReceipt { issued_at: 5, finished: true, fork_until: Some(8) };
-        assert!(!is_over(receipt, 7));
-        assert!(is_over(receipt, 8));
-        assert!(!is_over(SettledReceipt { finished: false, ..receipt }, 8));
-        assert!(!is_over(SettledReceipt { fork_until: None, ..receipt }, 4));
+    fn expiry_includes_the_watermark_only_for_a_finished_receipt() {
+        assert!(!is_over(5, &Some(()), 4));
+        assert!(is_over(5, &Some(()), 5));
+        assert!(is_over(5, &Some(()), 6));
+        assert!(!is_over(5, &None::<()>, 5));
+        assert!(!is_over(5, &None::<()>, i64::MAX));
     }
 
     #[test]

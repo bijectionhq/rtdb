@@ -95,13 +95,13 @@
         }
       ]
     },
-    "a_reserved_fork_loses_its_receipt": {
-      "defect": "The receipt of a fork that is still reserved is over.",
+    "an_unfinished_receipt_expires": {
+      "defect": "A sweep treats an unfinished order as settled once its issue time is covered.",
       "mutate": [
         {
           "file": "rust/crates/cell-registers/src/receipt_expiry_step.rs",
-          "find": "receipt.finished && receipt.issued_at <= through && fork_is_over",
-          "replace": "receipt.finished && receipt.issued_at <= through"
+          "find": "outcome.is_some() && issued_at <= through",
+          "replace": "issued_at <= through"
         }
       ],
       "expect": [
@@ -180,13 +180,13 @@
         }
       ]
     },
-    "the_contract_forgets_the_fork": {
-      "defect": "The contract lets the receipt of a reserved fork be over.",
+    "the_contract_omits_expiry_at_equality": {
+      "defect": "The contract allows a finished receipt to survive at the watermark.",
       "mutate": [
         {
           "file": "rust/crates/cell-registers/src/receipt_expiry_step.rs",
-          "find": "    out <==> receipt.finished && receipt.issued_at <= through\n        && (receipt.fork_until matches Some(until) ==> until <= through),",
-          "replace": "    out ==> receipt.finished && receipt.issued_at <= through,"
+          "find": "    out <==> (*outcome is Some) && issued_at <= through,",
+          "replace": "    out ==> (*outcome is Some) && issued_at <= through,"
         }
       ],
       "expect": [

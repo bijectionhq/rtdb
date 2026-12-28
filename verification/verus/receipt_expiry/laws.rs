@@ -1,6 +1,6 @@
 // A receipt between the order that it answers and its sweep.
 use crate::{receipt_expiry_step::{
-    SettledReceipt, advancing, expired_through, is_over, pass_bound, swept_through, widening,
+    advancing, expired_through, is_over, pass_bound, swept_through, widening,
 }, register::Ruling};
 use vstd::prelude::*;
 
@@ -48,15 +48,16 @@ fn a_registered_policy_never_narrows<B: Copy, C: Fn(B, B) -> bool, J: Fn(B, B) -
     assert(ruling is Keep ==> (held matches Some(held) && wider(held, asked)));
 }
 
-/// EXPIRY-4: an order without its outcome, and a fork that is still reserved, keep their receipt. A receipt that is over
-/// stays so while the bound rises, so a second look before the deletion takes nothing back.
-fn an_open_receipt_stays(receipt: SettledReceipt, through: i64, later: i64)
+/// EXPIRY-4 keeps unfinished receipts and includes the stamp itself in the cutoff.
+/// A second look at a higher watermark preserves an earlier expiry decision.
+fn an_open_receipt_stays<T>(issued_at: i64, outcome: &Option<T>, through: i64, later: i64)
     requires through <= later,
 {
-    let over = is_over(receipt, through);
-    assert(!receipt.finished ==> !over);
-    assert(receipt.fork_until matches Some(until) && through < until ==> !over);
-    let still = is_over(receipt, later);
+    let over = is_over(issued_at, outcome, through);
+    assert(*outcome is None ==> !over);
+    assert(issued_at > through ==> !over);
+    assert((*outcome is Some) && issued_at == through ==> over);
+    let still = is_over(issued_at, outcome, later);
     assert(over ==> still);
 }
 
