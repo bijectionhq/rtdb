@@ -32656,6 +32656,55 @@
           "find": "    len <= limit\n",
           "replace": "    len < limit\n",
           "defect": "Refuses an envelope that is exactly as long as allowed."
+        },
+        "an_expected_tag_is_refused": {
+          "function": "rtdb_crypto::der_step::expect",
+          "file": "rust/crates/crypto/src/der_step.rs",
+          "find": "if front.tag != tag {",
+          "replace": "if front.tag == tag {",
+          "defect": "Refuses the tag that the caller expects and takes every other one."
+        },
+        "the_longest_single_byte_length_has_two_forms": {
+          "function": "rtdb_crypto::der_step::length",
+          "file": "rust/crates/crypto/src/der_step.rs",
+          "find": "if n <= 0xff { return None; }",
+          "replace": "if n < 0xff { return None; }",
+          "defect": "Reads the length 255 from two bytes although one byte holds it."
+        },
+        "a_needed_zero_byte_is_refused": {
+          "function": "rtdb_crypto::der_step::magnitude",
+          "file": "rust/crates/crypto/src/der_step.rs",
+          "find": "behind[0] < 0x80 { return None; }",
+          "replace": "behind[0] <= 0x80 { return None; }",
+          "defect": "Refuses a number whose first byte is 0x80 and needs the zero before it."
+        },
+        "an_item_alone_is_refused": {
+          "function": "rtdb_crypto::der_step::only",
+          "file": "rust/crates/crypto/src/der_step.rs",
+          "find": "if !front.rest.is_empty() {",
+          "replace": "if front.rest.is_empty() {",
+          "defect": "Takes an item with bytes behind it and refuses one that stands alone."
+        },
+        "the_content_stands_behind_itself": {
+          "function": "rtdb_crypto::der_step::read",
+          "file": "rust/crates/crypto/src/der_step.rs",
+          "find": "Some(Item { tag, whole, content, rest })",
+          "replace": "Some(Item { tag, whole, content, rest: content })",
+          "defect": "Gives the content of an item as the bytes behind it."
+        },
+        "a_der_signature_needs_another_curve": {
+          "function": "rtdb_crypto::sign_step::der_signature_allowed",
+          "file": "rust/crates/crypto/src/sign_step.rs",
+          "find": "pub(crate) fn der_signature_allowed(is_p256: bool) -> bool {\n    is_p256\n",
+          "replace": "pub(crate) fn der_signature_allowed(is_p256: bool) -> bool {\n    !is_p256\n",
+          "defect": "Allows a DER signature on every curve but P-256."
+        },
+        "only_a_long_payload_fits": {
+          "function": "rtdb_crypto::sign_step::payload_fits",
+          "file": "rust/crates/crypto/src/sign_step.rs",
+          "find": "    len <= max_payload\n",
+          "replace": "    len >= max_payload\n",
+          "defect": "Admits the payloads that are too long and refuses the short ones."
         }
       }
     },
@@ -37079,6 +37128,69 @@
           "file": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
           "find": "} else if held_epoch > new_epoch\n        || held_revision > new_revision",
           "replace": "} else if held_revision > new_revision"
+        },
+        "a_name_given_up_is_taken_again": {
+          "function": "rtdb_dr_recovery::family_head::recovery::witness::exposure_slot::naming",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/exposure_slot.rs",
+          "find": "    if given_up {\n        return Naming::Refuse;",
+          "replace": "    if given_up {\n        return Naming::Take;",
+          "defect": "Takes a name again after it was given up."
+        },
+        "a_held_epoch_keeps_its_page": {
+          "function": "rtdb_dr_recovery::family_head::recovery::witness::record_step::bucket_closure",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
+          "find": "if !epoch_held && closed {",
+          "replace": "if closed {",
+          "defect": "Keeps the page of a closed bucket whose epoch is still held."
+        },
+        "the_same_exposure_moves": {
+          "function": "rtdb_dr_recovery::family_head::recovery::witness::record_step::exposure_step",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
+          "find": "    if same {\n        ExposureStep::Keep",
+          "replace": "    if same {\n        ExposureStep::Move",
+          "defect": "Moves an exposure that the record already holds."
+        },
+        "a_lost_revision_is_stale": {
+          "function": "rtdb_dr_recovery::family_head::recovery::witness::record_step::publication_step",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
+          "find": "    if lost {\n        return PublicationStep::Lost;",
+          "replace": "    if lost {\n        return PublicationStep::Stale;",
+          "defect": "Reports a publication under a lost family as a stale one."
+        },
+        "a_missing_mark_is_a_broken_chain": {
+          "function": "rtdb_dr_recovery::family_head::recovery::witness_step::family_state_verdict",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
+          "find": "        FamilyStateVerdict::MarkMismatch\n",
+          "replace": "        FamilyStateVerdict::BrokenChain\n",
+          "defect": "Reports a missing mark as a broken chain."
+        },
+        "other_bytes_match_what_is_stored": {
+          "function": "rtdb_dr_recovery::family_head::recovery::witness_step::immutable_create_step",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
+          "find": "} else if same_bytes {",
+          "replace": "} else if !same_bytes {",
+          "defect": "Takes other bytes than the stored ones for a match."
+        },
+        "a_time_at_the_bound_is_not_past": {
+          "function": "rtdb_dr_recovery::family_head::retired_floor::expired",
+          "file": "rust/crates/dr-recovery/src/family_head/retired_floor.rs",
+          "find": "    expiry <= lower || match floor {\n",
+          "replace": "    expiry < lower || match floor {\n",
+          "defect": "Takes a time at the lower bound for one that is still to come."
+        },
+        "a_horizon_ends_before_the_allowance": {
+          "function": "rtdb_dr_recovery::family_head::retired_floor::horizon",
+          "file": "rust/crates/dr-recovery/src/family_head/retired_floor.rs",
+          "find": "let end = origin as i128 + bound as i128 + allowance as i128;",
+          "replace": "let end = origin as i128 + bound as i128 - allowance as i128;",
+          "defect": "Takes the allowance for the clocks off a horizon instead of adding it."
+        },
+        "a_floor_falls_to_a_lower_bound": {
+          "function": "rtdb_dr_recovery::family_head::retired_floor::raised",
+          "file": "rust/crates/dr-recovery/src/family_head/retired_floor.rs",
+          "find": "Some(floor) => if floor < lower { lower } else { floor },\n        None => lower,",
+          "replace": "Some(floor) => if floor > lower { lower } else { floor },\n        None => lower,",
+          "defect": "Lowers a floor to a bound below it."
         }
       }
     },
@@ -60452,6 +60564,76 @@
           "find": "    !in_accounted && !in_reach\n}",
           "replace": "    !in_reach\n}",
           "defect": "Keeps an accounted key as a stray."
+        },
+        "a_claim_at_the_whole_listing_is_refused": {
+          "function": "rtdb_gc::announcement::can_claim",
+          "file": "rust/crates/gc/src/announcement.rs",
+          "find": "Some(last) => at >= last,",
+          "replace": "Some(last) => at > last,",
+          "defect": "Refuses a claim at the position of the last complete listing."
+        },
+        "an_end_run_begins_with_marks": {
+          "function": "rtdb_gc::end_run::begin",
+          "file": "rust/crates/gc/src/end_run.rs",
+          "find": "    if needed {\n        Next::Ask(Act::List, EndRun { stage: Stage::Listing { marks: false } })",
+          "replace": "    if needed {\n        Next::Ask(Act::List, EndRun { stage: Stage::Listing { marks: true } })",
+          "defect": "Begins with the marks before it listed what is unread."
+        },
+        "new_deletions_are_not_counted": {
+          "function": "rtdb_gc::ring_step::add_collected_counts",
+          "file": "rust/crates/gc/src/ring_step.rs",
+          "find": "        deleted + add_deleted\n",
+          "replace": "        deleted\n",
+          "defect": "Leaves the deletions of the last pass out of the total."
+        },
+        "a_short_name_list_exceeds_the_budget": {
+          "function": "rtdb_gc::ring_step::catalog_name_budget_exceeded",
+          "file": "rust/crates/gc/src/ring_step.rs",
+          "find": "    len > max_names\n",
+          "replace": "    len < max_names\n",
+          "defect": "Tells a list below the greatest length as too long and a longer one as short enough."
+        },
+        "a_claim_without_a_ring_matches_nothing": {
+          "function": "rtdb_gc::ring_step::claim_matches_seal",
+          "file": "rust/crates/gc/src/ring_step.rs",
+          "find": "    !has_ring || seal_matches_ring\n",
+          "replace": "    has_ring && seal_matches_ring\n",
+          "defect": "Refuses the seal of a claim that names no ring."
+        },
+        "a_seal_without_a_claim_is_a_root": {
+          "function": "rtdb_gc::ring_step::include_sealed_root",
+          "file": "rust/crates/gc/src/ring_step.rs",
+          "find": "    has_claims && has_seal\n",
+          "replace": "    has_claims || has_seal\n",
+          "defect": "Takes a root that has only a claim or only a seal."
+        },
+        "the_least_expiry_is_no_lease": {
+          "function": "rtdb_gc::ring_step::is_leased_swap_expiry",
+          "file": "rust/crates/gc/src/ring_step.rs",
+          "find": "    expires != 0\n",
+          "replace": "    expires > 1\n",
+          "defect": "Takes a lease that ends at the first instant for a swap without a lease."
+        },
+        "a_seal_is_missing_without_a_claim": {
+          "function": "rtdb_gc::ring_step::missing_rooted_seal",
+          "file": "rust/crates/gc/src/ring_step.rs",
+          "find": "    seal_absent && is_unit && has_ring_claim\n",
+          "replace": "    seal_absent && is_unit || has_ring_claim\n",
+          "defect": "Reports a missing seal of a unit that no ring claims."
+        },
+        "a_lease_over_nothing_is_written": {
+          "function": "rtdb_gc::ring_step::needs_lease_write",
+          "file": "rust/crates/gc/src/ring_step.rs",
+          "find": "    !scopes_empty\n",
+          "replace": "    !scopes_empty || scopes_empty\n",
+          "defect": "Writes a lease that covers nothing."
+        },
+        "only_a_long_probe_is_within_its_limit": {
+          "function": "rtdb_gc::ring_step::probe_bytes_within_limit",
+          "file": "rust/crates/gc/src/ring_step.rs",
+          "find": "    seen_len <= max_probes\n",
+          "replace": "    seen_len > max_probes\n",
+          "defect": "Admits a probe past its limit and refuses one within it."
         }
       }
     },
@@ -67843,6 +68025,62 @@
           "find": "        .with(inherit(succession, Owed::RowExpiry))\n",
           "replace": "",
           "defect": "Leaves the first expiry of the inherited rows without a timer."
+        },
+        "a_span_that_ends_before_its_marker_is_not_valid": {
+          "function": "rtdb_history::basis::interval::UndoneSpan::valid",
+          "file": "rust/crates/history/src/basis/interval.rs",
+          "find": "pub fn valid(self) -> bool {\n        self.cap < self.marker",
+          "replace": "pub fn valid(self) -> bool {\n        self.cap > self.marker",
+          "defect": "Refuses every span whose cap is below its marker."
+        },
+        "the_least_floor_drops_a_version_without_time": {
+          "function": "rtdb_history::basis::selection::before_time_floor",
+          "file": "rust/crates/history/src/basis/selection.rs",
+          "find": "None => i64::MIN < floor.0,",
+          "replace": "None => true,",
+          "defect": "Drops a version without a time under the floor that keeps every version."
+        },
+        "a_fork_of_another_database_is_a_self_fork": {
+          "function": "rtdb_history::lineage::imported::checked",
+          "file": "rust/crates/history/src/identity/imported.rs",
+          "find": "    if child == lost {\n",
+          "replace": "    if child != lost {\n",
+          "defect": "Admits a fork of a database into itself and refuses every other one."
+        },
+        "a_placement_alone_frees_a_pin": {
+          "function": "rtdb_history::pin_charge::charged",
+          "file": "rust/crates/history/src/pin_charge.rs",
+          "find": "pub fn charged(live: bool, placement: bool, releases: bool) -> bool {\n    live && !(placement && releases)",
+          "replace": "pub fn charged(live: bool, placement: bool, releases: bool) -> bool {\n    live && !(placement || releases)",
+          "defect": "Charges nothing for a placement that releases no other pin."
+        },
+        "durable_pins_get_the_smaller_room": {
+          "function": "rtdb_history::pin_charge::default_slots",
+          "file": "rust/crates/history/src/pin_charge.rs",
+          "find": "pub const fn default_slots(durable: bool) -> usize {\n    if durable { 192 } else { 64 }",
+          "replace": "pub const fn default_slots(durable: bool) -> usize {\n    if durable { 64 } else { 192 }",
+          "defect": "Swaps the slots of durable pins and of the others."
+        },
+        "a_pin_stands_past_its_own_end": {
+          "function": "rtdb_history::pin_charge::stands_until",
+          "file": "rust/crates/history/src/pin_charge.rs",
+          "find": "pub fn stands_until(expires: i64, held: Option<i64>, fence: Option<i64>) -> i64 {\n    let first = match held { Some(held) => if held < expires",
+          "replace": "pub fn stands_until(expires: i64, held: Option<i64>, fence: Option<i64>) -> i64 {\n    let first = match held { Some(held) => if held > expires",
+          "defect": "Lets a pin stand until the later of its end and the end of its holder."
+        },
+        "the_smaller_count_survives": {
+          "function": "rtdb_history::pin_charge::surviving",
+          "file": "rust/crates/history/src/pin_charge.rs",
+          "find": "pub fn surviving(placements: usize, releases: usize) -> usize {\n    if placements > releases {",
+          "replace": "pub fn surviving(placements: usize, releases: usize) -> usize {\n    if placements < releases {",
+          "defect": "Counts the smaller of the placements and the releases."
+        },
+        "a_pin_at_the_restored_batch_goes": {
+          "function": "rtdb_history::restored_claims::pin_stays",
+          "file": "rust/crates/history/src/restored_claims.rs",
+          "find": "pub fn pin_stays(after: Option<u64>, time: Timestamp, position: u64, cap: Timestamp) -> bool {\n    match after {\n        Some(after) => after <= position",
+          "replace": "pub fn pin_stays(after: Option<u64>, time: Timestamp, position: u64, cap: Timestamp) -> bool {\n    match after {\n        Some(after) => after < position",
+          "defect": "Ends a pin that was taken at the batch that the restore keeps."
         }
       }
     },
@@ -72684,6 +72922,83 @@
           "file": "rust/crates/index/src/section/section_w50_step.rs",
           "find": "if !whole { return BlockUse::Entries; }",
           "replace": "if !whole { return BlockUse::Sum; }"
+        },
+        "a_stage_below_one_floor_outlives_nothing": {
+          "function": "rtdb_index::activation_step::outlives_rows",
+          "file": "rust/crates/index/src/activation_step.rs",
+          "find": "pub fn outlives_rows(staged_at: u64, raised: u64, reached: u64, changed: bool) -> bool {\n    changed && (staged_at < raised || staged_at < reached)",
+          "replace": "pub fn outlives_rows(staged_at: u64, raised: u64, reached: u64, changed: bool) -> bool {\n    changed && (staged_at < raised && staged_at < reached)",
+          "defect": "Finds a model that outlives its rows only when both floors passed the stage."
+        },
+        "a_router_serves_after_its_activation_only": {
+          "function": "rtdb_index::activation_step::serves",
+          "file": "rust/crates/index/src/activation_step.rs",
+          "find": "pub fn serves(activated_at: Option<u64>, cut: u64) -> bool {\n    match activated_at {\n        Some(at) => at <= cut,",
+          "replace": "pub fn serves(activated_at: Option<u64>, cut: u64) -> bool {\n    match activated_at {\n        Some(at) => at < cut,",
+          "defect": "Refuses a read at the cut that activated the router."
+        },
+        "an_erase_shows_its_row": {
+          "function": "rtdb_index::derive::row_changes::changes_after",
+          "file": "rust/crates/index/src/derive/row_changes.rs",
+          "find": "puts: past.shows && !past.erases,",
+          "replace": "puts: past.shows,",
+          "defect": "Shows a row again that the entry erased."
+        },
+        "cells_that_find_just_enough_are_passed_over": {
+          "function": "rtdb_index::router_rules::cells_with",
+          "file": "rust/crates/index/src/router_rules.rs",
+          "find": "if found_in(trial, middle) >= wanted {",
+          "replace": "if found_in(trial, middle) > wanted {",
+          "defect": "Passes over a number of cells that finds exactly what is wanted."
+        },
+        "the_hit_target_loses_its_rounding": {
+          "function": "rtdb_index::router_rules::hits",
+          "file": "rust/crates/index/src/router_rules.rs",
+          "find": "    1 + whole as usize\n",
+          "replace": "    whole as usize\n",
+          "defect": "Rounds the number of hits down, to zero in the least case."
+        },
+        "section_key_partial_cmp_swaps_its_sides": {
+          "function": "rtdb_index::section::key::SectionKey::partial_cmp",
+          "file": "rust/crates/index/src/section/key_order.rs",
+          "find": "-> Option<Ordering> { Some(self.cmp(other)) }",
+          "replace": "-> Option<Ordering> { Some(other.cmp(self)) }",
+          "defect": "Compares two section keys the other way round."
+        },
+        "a_range_begins_one_run_too_late": {
+          "function": "rtdb_index::section::key_run::around",
+          "file": "rust/crates/index/src/section/key_run.rs",
+          "find": "let from = if below == 0 { 0 } else { below - 1 };",
+          "replace": "let from = if below == 0 { 0 } else { below };",
+          "defect": "Leaves out the run that begins below the range and may reach into it."
+        },
+        "another_slot_is_a_known_one": {
+          "function": "rtdb_index::section::key_run::joins",
+          "file": "rust/crates/index/src/section/key_run.rs",
+          "find": "if fences[at].slot == slot { return Place::Known; }",
+          "replace": "if fences[at].slot != slot { return Place::Known; }",
+          "defect": "Takes a run of another slot for the run that joins."
+        },
+        "a_run_above_the_low_end_holds_nothing": {
+          "function": "rtdb_index::section::key_run::may_hold",
+          "file": "rust/crates/index/src/section/key_run.rs",
+          "find": "    !before(last, lo) && (hi.len() == 0",
+          "replace": "    before(last, lo) && (hi.len() == 0",
+          "defect": "Rules out the runs that reach the range and keeps those that end below it."
+        },
+        "one_plus_is_enough_to_stand_behind": {
+          "function": "rtdb_index::section::run_read::stands_after",
+          "file": "rust/crates/index/src/section/run_read.rs",
+          "find": "    last.plus && !next.plus\n",
+          "replace": "    last.plus || !next.plus\n",
+          "defect": "Puts an event behind another one that has the same sign."
+        },
+        "a_longer_range_does_not_widen_the_open_one": {
+          "function": "rtdb_index::spatial::leaf_range::joined",
+          "file": "rust/crates/index/src/spatial/leaf_range.rs",
+          "find": "if range.last > open.last { open =",
+          "replace": "if range.last < open.last { open =",
+          "defect": "Cuts the open range back to a shorter one and drops the leaves of a longer one."
         }
       }
     },
@@ -99085,6 +99400,20 @@
           "find": "matches!(facts.unread.readers, FamilyReaders::Unknown)",
           "replace": "!matches!(facts.unread.readers, FamilyReaders::Unknown)",
           "defect": "Swaps readers of the family that are known and unknown."
+        },
+        "only_visited_successors_are_queued": {
+          "function": "rtdb_reclaim::kernel_step::reach_step",
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "if !is_visited(visited, successors[index]) {",
+          "replace": "if is_visited(visited, successors[index]) {",
+          "defect": "Queues the successors that were visited and drops the new ones."
+        },
+        "a_root_does_not_cover_its_own_version": {
+          "function": "rtdb_reclaim::kernel_step::upload_covered_step",
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "Some(covered) => version <= covered, None => false",
+          "replace": "Some(covered) => version < covered, None => false",
+          "defect": "Keeps an upload open at the version that the root covers."
         }
       }
     },
@@ -108881,6 +109210,27 @@
           "file": "rust/crates/sql-ident/src/unquoted.rs",
           "find": "    if byte >= b'A' && byte <= b'Z' { byte + 32 } else { byte }",
           "replace": "    if byte >= b'A' && byte <= b'_' { byte + 32 } else { byte }"
+        },
+        "words_of_two_lengths_are_spelled_alike": {
+          "function": "rtdb_sql_ident::lexicon::same_spelling",
+          "file": "rust/crates/sql-ident/src/lexicon.rs",
+          "find": "if a.len() != b.len() {\n        return false;",
+          "replace": "if a.len() != b.len() {\n        return true;",
+          "defect": "Takes two words of different lengths for one."
+        },
+        "a_keyword_stops_at_its_first_right_letter": {
+          "function": "rtdb_sql_ident::lexicon::spells_keyword",
+          "file": "rust/crates/sql-ident/src/lexicon.rs",
+          "find": "if upper_byte(word[k]) != spelling[k] {",
+          "replace": "if upper_byte(word[k]) == spelling[k] {",
+          "defect": "Refuses a word at the first letter that agrees with the keyword."
+        },
+        "a_name_cannot_begin_with_an_underscore": {
+          "function": "rtdb_sql_ident::unquoted::simple",
+          "file": "rust/crates/sql-ident/src/unquoted.rs",
+          "find": "|| first == b'_') {",
+          "replace": "|| first == b'-') {",
+          "defect": "Takes a name that begins with a hyphen for a simple one, and none that begins with an underscore."
         }
       }
     },
@@ -133945,6 +134295,69 @@
           "find": "        self.busy_code.take()\n",
           "replace": "        None\n",
           "defect": "Leaves the busy code in place and reports none."
+        },
+        "a_longer_value_is_an_encoding": {
+          "function": "rtdb_value::canonical::is_encoding",
+          "file": "rust/crates/value/src/canonical.rs",
+          "find": "if stored.len() != encoded.len() {",
+          "replace": "if stored.len() < encoded.len() {",
+          "defect": "Compares a longer value although its length alone refuses it."
+        },
+        "trailing_bytes_belong_to_an_image": {
+          "function": "rtdb_value::codec::read_image",
+          "file": "rust/crates/value/src/codec.rs",
+          "find": "if !rest.is_empty() {",
+          "replace": "if rest.is_empty() {",
+          "defect": "Refuses a complete image and takes one with bytes behind it."
+        },
+        "the_tag_stays_before_the_rest": {
+          "function": "rtdb_value::codec::split_tag",
+          "file": "rust/crates/value/src/codec.rs",
+          "find": "Some((head[0], rest))",
+          "replace": "Some((head[0], bytes))",
+          "defect": "Gives the tag again as the first byte of the rest."
+        },
+        "the_next_version_is_the_same": {
+          "function": "rtdb_value::database::identity::Version::next",
+          "file": "rust/crates/value/src/database/identity.rs",
+          "find": "        Some(Self(self.0 + 1))",
+          "replace": "        Some(Self(self.0))",
+          "defect": "Gives a version as the one that follows it."
+        },
+        "the_first_version_has_none_before_it": {
+          "function": "rtdb_value::database::identity::Version::previous",
+          "file": "rust/crates/value/src/database/identity.rs",
+          "find": "if self.0 == 0 { return None; }",
+          "replace": "if self.0 <= 1 { return None; }",
+          "defect": "Finds no version before version one."
+        },
+        "a_batch_in_doubt_is_not_told": {
+          "function": "rtdb_value::error::reading::batch_doubt",
+          "file": "rust/crates/value/src/error/reading.rs",
+          "find": "if in_doubt {",
+          "replace": "if !in_doubt {",
+          "defect": "Tells of a doubt only where there is none."
+        },
+        "equal_bytes_part_two_domains": {
+          "function": "rtdb_value::framing::apart",
+          "file": "rust/crates/value/src/framing.rs",
+          "find": "if left[i] != right[i] {",
+          "replace": "if left[i] == right[i] {",
+          "defect": "Parts two domains at a byte that they share."
+        },
+        "a_refusal_is_transient": {
+          "function": "rtdb_value::outcome::classify",
+          "file": "rust/crates/value/src/outcome.rs",
+          "find": "(OutcomeEffect::NotApplied, Retry::Never) => Fate::Refused,",
+          "replace": "(OutcomeEffect::NotApplied, Retry::Never) => Fate::Transient,",
+          "defect": "Tells the caller to retry what will always be refused."
+        },
+        "timestamp_eq_is_inverted": {
+          "function": "rtdb_value::timestamp::Timestamp::eq",
+          "file": "rust/crates/value/src/timestamp_order.rs",
+          "find": "fn eq(&self, other: &Self) -> bool { self.0 == other.0 }",
+          "replace": "fn eq(&self, other: &Self) -> bool { self.0 != other.0 }",
+          "defect": "Takes two different times for equal ones."
         }
       }
     },
