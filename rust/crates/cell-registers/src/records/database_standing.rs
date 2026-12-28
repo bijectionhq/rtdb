@@ -2,7 +2,7 @@
 //! including when the same service state has since been restored.
 use rtdb_cell_records::records::ControlFamily;
 use rtdb_register_schema::register::RegisterKey;
-use rtdb_log::{CommitProof, LostCut, ProofKind};
+use rtdb_log::{CommitProof, CommittedPacket, LostCut, ProofKind};
 use rtdb_store::register::{CasOutcome, Cell, Db, Expected, NodeId, Register, Tagged};
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
@@ -65,6 +65,21 @@ impl SeatedWriter {
     pub fn epoch(&self) -> u64 { self.epoch }
 
     pub fn opened_at(&self) -> Lsn { Lsn(self.opened_at) }
+}
+
+/// What a writer that opened states of itself. `birth` is the packet with the first record of the log, where this writer
+/// appended it. The first one on record stands.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Opening {
+    pub seat: SeatedWriter,
+    pub birth: Option<CommittedPacket>,
+}
+
+impl Opening {
+    fn birth_bytes(&self) -> Result<Option<Vec<u8>>> {
+        let Some(packet) = &self.birth else { return Ok(None) };
+        packet.encode().map(|bytes| Some(bytes.to_vec())).map_err(rtdb_log::StorageRefusal::anomaly)
+    }
 }
 
 /// What the writer that parked a database says of its last record. The log decides where it is parked, so this counts only
@@ -164,6 +179,7 @@ impl StandingRecord {
     }
     /// The order that ended the database, for a drop or a terminal decision.
     pub fn end_order(&self) -> Option<&EndingOrder> { self.end_order.as_ref() }
+    /// The packet with the first record of the log, encoded. `None` until the writer that appended it has the seat.
     pub fn birth(&self) -> Option<&[u8]> { self.birth.as_deref() }
     pub fn revision(&self) -> u64 { self.revision }
     pub fn standing(&self) -> Result<Standing> { Standing::decode(&self.body) }
@@ -185,30 +201,34 @@ impl StandingRecord {
 
     /// The record with the writer `seat`, or `None` where it has it. An ended database has no writer, and an older one never
     /// replaces a newer one.
-    fn seated(&self, seat: SeatedWriter) -> Result<Option<Self>> {
-        if self.seat.as_ref() == Some(&seat) { return Ok(None); }
+    fn seated(&self, opening: &Opening) -> Result<Option<Self>> {
+        if self.seat.as_ref() == Some(&opening.seat) { return Ok(None); }
         if self.standing()?.is_resuming() {
             return Err(StandingRefusal::InvalidState { expected: "a completed Resume" }.into_anomaly());
         }
         PendingMove::require_writer(self.database, self.moving.as_ref(), false)?;
-        self.with_writer(seat).map(Some)
+        self.with_writer(opening).map(Some)
     }
 
     /// The record with the writer that a pending Resume waited for. One write seats it and completes the Resume, so the
     /// database never has a writer under an unfinished one.
-    fn resumed(&self, seat: SeatedWriter) -> Result<Self> {
+    fn resumed(&self, opening: &Opening) -> Result<Self> {
         PendingMove::require_writer(self.database, self.moving.as_ref(), false)?;
-        let next = self.with_writer(seat.clone())?;
-        let completed = StandingEvent::CompleteResume { successor_epoch: seat.epoch(), completion_version: next.revision };
+        let next = self.with_writer(opening)?;
+        let completed = StandingEvent::CompleteResume { successor_epoch: opening.seat.epoch(), completion_version: next.revision };
         let standing = self.standing()?.step(completed).map_err(StandingRefusal::into_anomaly)?;
         Ok(Self { body: standing.encode()?.to_vec(), ..next })
     }
 
-    fn with_writer(&self, seat: SeatedWriter) -> Result<Self> {
-        if !step::may_seat(self.standing()?.is_ended(), self.epoch, seat.epoch()) {
+    fn with_writer(&self, opening: &Opening) -> Result<Self> {
+        if !step::may_seat(self.standing()?.is_ended(), self.epoch, opening.seat.epoch()) {
             return Err(rtdb_log::StorageRefusal::Fenced.anomaly());
         }
-        Self { epoch: seat.epoch(), parked: None, ..self.clone() }.with_seat(Some(seat))
+        let birth = match &self.birth {
+            Some(told) => Some(told.clone()),
+            None => opening.birth_bytes()?,
+        };
+        Self { epoch: opening.seat.epoch(), parked: None, birth, ..self.clone() }.with_seat(Some(opening.seat.clone()))
     }
 
     /// The record without the writer that opened at `parked`, or `None` where it names another one or none.
@@ -258,19 +278,19 @@ impl StandingRecord {
 
     /// The record after the move `id` is over, with the writer that adopted the log, or `None` where no move is recorded and
     /// the writer stands.
-    fn moved(&self, id: Uuid, adopted: Option<SeatedWriter>) -> Result<Option<Self>> {
+    fn moved(&self, id: Uuid, adopted: Option<&Opening>) -> Result<Option<Self>> {
         match &self.moving {
             Some(held) if held.id() == id => {
                 PendingMove::require_writer(self.database, self.moving.as_ref(), true)?;
                 let over = Self { moving: None, ..self.clone() };
                 match adopted {
-                    Some(seat) => over.with_writer(seat),
+                    Some(opening) => over.with_writer(opening),
                     None => over.with_seat(over.seat.clone()),
                 }.map(Some)
             }
             Some(_) => Err(pending_move::moving(self.database)),
             None => match adopted {
-                Some(seat) => self.seated(seat),
+                Some(opening) => self.seated(opening),
                 None => Ok(None),
             },
         }
@@ -336,9 +356,9 @@ impl ControlRecords {
         self.store.family(ControlFamily::DatabaseStanding.declaration())
     }
 
-    pub async fn create_standing(&self, cell: &Cell, db: Db, birth: Option<Vec<u8>>, initial: &Standing) -> Result<CasOutcome> {
+    pub async fn create_standing(&self, cell: &Cell, db: Db, initial: &Standing) -> Result<CasOutcome> {
         self.create(cell, StandingRecord {
-            database: db, loss: None, loss_proof: None, end_order: None, birth, retained: RetainedHistory::default(), restore: LastRestore::default(), moving: None, epoch: 0, seat: None, parked: None, revision: 1, body: initial.encode()?.to_vec(),
+            database: db, loss: None, loss_proof: None, end_order: None, birth: None, retained: RetainedHistory::default(), restore: LastRestore::default(), moving: None, epoch: 0, seat: None, parked: None, revision: 1, body: initial.encode()?.to_vec(),
         }).await
     }
 
@@ -349,7 +369,7 @@ impl ControlRecords {
     /// Retires an id that has no record, so that no birth takes it any more. A birth writes its log first and is then
     /// refused its record. [`CasOutcome::Conflict`] where the id has a record.
     pub async fn retire_unborn(&self, cell: &Cell, db: Db) -> Result<CasOutcome> {
-        self.create_standing(cell, db, None, &Standing::Ended(TerminalDecision::Unborn)).await
+        self.create_standing(cell, db, &Standing::Ended(TerminalDecision::Unborn)).await
     }
 
     pub async fn read_standing(&self, cell: &Cell, db: Db) -> Result<Option<Tagged<StandingRecord>>> {
@@ -429,13 +449,13 @@ impl ControlRecords {
     }
 
     /// Records the writer that opened. Only its holder may call this.
-    pub async fn seat_writer(&self, cell: &Cell, prior: &Tagged<StandingRecord>, seat: SeatedWriter) -> Result<Recorded> {
-        self.record(cell, prior, prior.value.seated(seat)?).await
+    pub async fn seat_writer(&self, cell: &Cell, prior: &Tagged<StandingRecord>, opening: &Opening) -> Result<Recorded> {
+        self.record(cell, prior, prior.value.seated(opening)?).await
     }
 
     /// Records the writer that opened for the pending Resume, and completes the Resume. Only its holder may call this.
-    pub async fn seat_resumed(&self, cell: &Cell, prior: &Tagged<StandingRecord>, seat: SeatedWriter) -> Result<Recorded> {
-        self.record(cell, prior, Some(prior.value.resumed(seat)?)).await
+    pub async fn seat_resumed(&self, cell: &Cell, prior: &Tagged<StandingRecord>, opening: &Opening) -> Result<Recorded> {
+        self.record(cell, prior, Some(prior.value.resumed(opening)?)).await
     }
 
     /// Records that the writer that opened at `parked` parked the log at `end`. The record of a later writer stands.
@@ -465,7 +485,7 @@ impl ControlRecords {
     /// Records that the move `id` is over. `adopted` is the writer that opened the log in the destination, and `None` gives the
     /// move up. Only its holder may name a writer, and the caller has read from the log which pool owns it.
     pub async fn finish_move(
-        &self, cell: &Cell, prior: &Tagged<StandingRecord>, id: Uuid, adopted: Option<SeatedWriter>,
+        &self, cell: &Cell, prior: &Tagged<StandingRecord>, id: Uuid, adopted: Option<&Opening>,
     ) -> Result<Recorded> {
         self.record(cell, prior, prior.value.moved(id, adopted)?).await
     }
@@ -483,6 +503,10 @@ mod tests {
     use super::*;
     use crate::{records::{DropBasis, DropCounters, DropOrder, DropOrigin, DropRecord}, registers::Registers, standing::TerminalDecision};
 
+    fn opened(epoch: u64, at: u64) -> Opening {
+        Opening { seat: SeatedWriter::new(NodeId::new("n1"), [1; 32], WriterEpoch(epoch), Lsn(at)), birth: None }
+    }
+
     fn dropped() -> EndingOrder {
         EndingOrder::Drop(DropOrder {
             name: Some("orders".into()), quarantine: None, last_masking: 3,
@@ -499,7 +523,7 @@ mod tests {
         let records = registers.control_records();
         let db = Db(Uuid::from_u128(1));
         let cell = Cell::new("one");
-        records.create_standing(&cell, db, None, &Standing::default()).await.unwrap();
+        records.create_standing(&cell, db, &Standing::default()).await.unwrap();
         let first = records.read_standing(&cell, db).await.unwrap().unwrap();
         let intent = LossIntent { successor: Db(Uuid::from_u128(2)), through: 9, writer_epoch: 7, order: vec![1] };
         assert!(records.reserve_loss(&cell, &first, intent.clone()).await.unwrap().applied().is_some());
@@ -530,7 +554,7 @@ mod tests {
         let db = Db(Uuid::from_u128(1));
         let cell = Cell::new("one");
         assert!(records.read_standing(&cell, db).await.unwrap().is_none());
-        let created = records.create_standing(&cell, db, None, &Standing::default()).await.unwrap();
+        let created = records.create_standing(&cell, db, &Standing::default()).await.unwrap();
         assert!(matches!(created, CasOutcome::Applied(_)));
         let first = records.read_standing(&cell, db).await.unwrap().unwrap();
         let unordered = StandingEvent::End(TerminalDecision::Dropped { end_position: 8 });
@@ -547,7 +571,7 @@ mod tests {
         let records = Registers::in_memory().control_records();
         let db = Db(Uuid::from_u128(1));
         let cell = Cell::new("one");
-        records.create_standing(&cell, db, None, &Standing::default()).await.unwrap();
+        records.create_standing(&cell, db, &Standing::default()).await.unwrap();
         let first = records.read_standing(&cell, db).await.unwrap().unwrap();
         let floor = RecordedFloor { position: 4, time_micros: Some(7), frame: Some(9) };
         let raise = RetentionEdit::Raise { floor, image_through: None };
@@ -566,7 +590,7 @@ mod tests {
     async fn a_refused_move_leaves_no_destination_a_seat() {
         let records = Registers::in_memory().control_records();
         let (db, cell) = (Db(Uuid::from_u128(1)), Cell::new("one"));
-        records.create_standing(&cell, db, None, &Standing::default()).await.unwrap();
+        records.create_standing(&cell, db, &Standing::default()).await.unwrap();
         let read = || async { records.read_standing(&cell, db).await.unwrap().unwrap() };
         let authority = crate::records::MoveAuthority::Route(crate::records::RouteMoveAdmission {
             source: crate::records::RouteStamp { incarnation: Uuid::from_u128(5), generation: crate::records::RouteGeneration::FIRST },
@@ -590,18 +614,38 @@ mod tests {
     async fn no_older_writer_takes_the_seat_after_a_later_one_left_it() {
         let records = Registers::in_memory().control_records();
         let (db, cell) = (Db(Uuid::from_u128(1)), Cell::new("one"));
-        records.create_standing(&cell, db, None, &Standing::default()).await.unwrap();
-        let seat = |epoch| SeatedWriter::new(NodeId::new("n1"), [1; 32], WriterEpoch(epoch), Lsn(0));
+        records.create_standing(&cell, db, &Standing::default()).await.unwrap();
+        let seat = |epoch| opened(epoch, 0);
         let mut record = records.read_standing(&cell, db).await.unwrap().unwrap().value;
-        record = record.seated(seat(5)).unwrap().unwrap();
+        record = record.seated(&seat(5)).unwrap().unwrap();
         let end = ParkedEnd { through: 9, version: Version(4), time_micros: Some(7), last_masking: 3 };
         assert_eq!(record.vacated(WriterEpoch(4), end).unwrap(), None);
         record = record.vacated(WriterEpoch(5), end).unwrap().unwrap();
         assert_eq!((record.last_epoch(), record.seat.as_ref()), (5, None));
         assert_eq!((record.parked_at(Lsn(9)), record.parked_at(Lsn(10))), (Some(&end), None));
-        assert!(record.seated(seat(4)).is_err());
-        let later = record.seated(seat(6)).unwrap().unwrap();
+        assert!(record.seated(&seat(4)).is_err());
+        let later = record.seated(&seat(6)).unwrap().unwrap();
         assert_eq!((later.last_epoch(), later.parked_at(Lsn(9))), (6, None));
+    }
+
+    #[tokio::test]
+    async fn the_first_birth_on_record_stands() {
+        use rtdb_storage_encoding::coord::Cut;
+        let packet = |body: &'static [u8]| {
+            let frame = rtdb_log::Frame { cut: Cut::new([1; 16], 0), epoch: WriterEpoch(1), body: body.into() };
+            CommittedPacket::new(Lsn(1), vec![frame], CommitProof { kind: ProofKind::Append, bytes: b"proof".as_slice().into() }).unwrap()
+        };
+        let records = Registers::in_memory().control_records();
+        let (db, cell) = (Db(Uuid::from_u128(1)), Cell::new("one"));
+        records.create_standing(&cell, db, &Standing::at_birth()).await.unwrap();
+        let read = || async { records.read_standing(&cell, db).await.unwrap().unwrap() };
+        assert_eq!(read().await.value.birth(), None);
+        for (epoch, body) in [(1, b"born".as_slice()), (2, b"late")] {
+            let opening = Opening { birth: Some(packet(body)), ..opened(epoch, 0) };
+            records.seat_writer(&cell, &read().await, &opening).await.unwrap();
+        }
+        let born = read().await.value;
+        assert_eq!((born.last_epoch(), born.birth()), (2, Some(packet(b"born").encode().unwrap().as_ref())));
     }
 
     #[tokio::test]
@@ -609,10 +653,10 @@ mod tests {
         use crate::standing::{ReceiptKey, ResumeOrder, ResumeSelection, SuspensionCut, SuspensionId, SuspensionParty, ExpectedHead};
         let records = Registers::in_memory().control_records();
         let (db, cell) = (Db(Uuid::from_u128(1)), Cell::new("one"));
-        records.create_standing(&cell, db, None, &Standing::default()).await.unwrap();
+        records.create_standing(&cell, db, &Standing::default()).await.unwrap();
         let read = || async { records.read_standing(&cell, db).await.unwrap().unwrap() };
-        let seat = |epoch| SeatedWriter::new(NodeId::new("n1"), [1; 32], WriterEpoch(epoch), Lsn(9));
-        records.seat_writer(&cell, &read().await, seat(5)).await.unwrap();
+        let seat = |epoch| opened(epoch, 9);
+        records.seat_writer(&cell, &read().await, &seat(5)).await.unwrap();
         let serving = read().await;
         let end = ParkedEnd { through: 9, version: Version(4), time_micros: Some(7), last_masking: 3 };
         let cut = SuspensionCut {
@@ -638,11 +682,11 @@ mod tests {
         }).unwrap();
         records.replace_standing(&cell, &parked, &resuming).await.unwrap();
         let pending = read().await;
-        assert!(records.seat_writer(&cell, &pending, seat(8)).await.is_err(), "no writer serves under an unfinished Resume");
-        assert!(records.seat_resumed(&cell, &pending, seat(5)).await.is_err());
-        records.seat_resumed(&cell, &pending, seat(8)).await.unwrap();
+        assert!(records.seat_writer(&cell, &pending, &seat(8)).await.is_err(), "no writer serves under an unfinished Resume");
+        assert!(records.seat_resumed(&cell, &pending, &seat(5)).await.is_err());
+        records.seat_resumed(&cell, &pending, &seat(8)).await.unwrap();
         let resumed = read().await;
-        assert_eq!((resumed.value.seat(), resumed.value.revision()), (Some(&seat(8)), pending.value.revision() + 1));
+        assert_eq!((resumed.value.seat(), resumed.value.revision()), (Some(&seat(8).seat), pending.value.revision() + 1));
         let Standing::Live { service: crate::standing::Service::Serving { resumed: Some(done), .. }, .. } = resumed.value.standing().unwrap() else {
             panic!("the Resume is complete")
         };
@@ -655,10 +699,10 @@ mod tests {
         let cell = Cell::new("one");
         let (retired, born) = (Db(Uuid::from_u128(1)), Db(Uuid::from_u128(2)));
         assert!(records.retire_unborn(&cell, retired).await.unwrap().applied().is_some());
-        assert_eq!(records.create_standing(&cell, retired, None, &Standing::at_birth()).await.unwrap(), CasOutcome::Conflict);
+        assert_eq!(records.create_standing(&cell, retired, &Standing::at_birth()).await.unwrap(), CasOutcome::Conflict);
         let slot = records.read_standing(&cell, retired).await.unwrap().unwrap().value;
         assert_eq!(slot.standing().unwrap(), Standing::Ended(TerminalDecision::Unborn));
-        records.create_standing(&cell, born, None, &Standing::at_birth()).await.unwrap();
+        records.create_standing(&cell, born, &Standing::at_birth()).await.unwrap();
         let object = StandingRecord::object_key(&cell, born).unwrap();
         assert!(object.as_str().ends_with(key(&cell, born).unwrap().as_str()));
         assert_eq!(records.retire_unborn(&cell, born).await.unwrap(), CasOutcome::Conflict);

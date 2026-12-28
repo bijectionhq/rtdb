@@ -156,7 +156,7 @@ mod database_standing;
 pub(crate) use database_standing::EndNeeds;
 mod ending_order;
 pub use ending_order::{DropOrder, EndingOrder};
-pub use database_standing::{LossIntent, ParkedEnd, Recorded, RetentionEdit, SeatedWriter, StandingRecord};
+pub use database_standing::{LossIntent, Opening, ParkedEnd, Recorded, RetentionEdit, SeatedWriter, StandingRecord};
 mod last_restore;
 pub use last_restore::{CommittedRestore, LastRestore};
 mod pending_move;
