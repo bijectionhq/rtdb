@@ -1483,6 +1483,12 @@
     "rust/crates/outbound/src/refresh.rs::get_or_refresh": {
       "test": "rust/crates/outbound/src/refresh.rs::concurrent_callers_share_the_first_unfinished_refresh"
     },
+    "rust/crates/pool-feed/src/commits.rs::poll_keepers": {
+      "test": "rust/crates/pool-feed/src/commits/tests.rs::a_due_keeper_does_not_stop_a_wait_from_passing_unselected_commits_elsewhere"
+    },
+    "rust/crates/pool-feed/src/commits.rs::until_due": {
+      "test": "rust/crates/pool-feed/src/commits/tests.rs::a_wait_moves_past_other_databases_and_past_no_commit_of_its_own"
+    },
     "rust/crates/query-operators/src/materialized.rs::replay": {
       "model": "QueryAndMaintenanceConcurrency",
       "test": "rust/crates/query/src/materialized_tests.rs::dropping_materialization_future_closes_input_and_deletes_partial_spill"
