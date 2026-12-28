@@ -24507,7 +24507,7 @@ rust/crates/log/src/staging.rs	judge_step	shell	checks the envelope and selected
 rust/crates/log/src/staging.rs	judge_step_over	shell	projects the proposed park into step and checks its cut and base annex
 rust/crates/log/src/staging.rs	latest_seal	shell	requests the latest seal of the supplied segment from the selected log
 rust/crates/log/src/staging.rs	live_head	shell	reads the bounded sequence of heads and retries when live_mark has no current stage
-rust/crates/log/src/staging.rs	live_mark	shell	applies staging_w49_step::on_mark to the manifest read and releases only the selected closed mark
+rust/crates/log/src/staging.rs	live_mark	shell	Passes manifest and release replies through mark_reply_step and releases only the closed stage selected by on_mark.
 rust/crates/log/src/staging.rs	mark	shell	returns the turn input or conditionally writes the base mark and reads its stage, reporting a lost race as no claim
 rust/crates/log/src/staging.rs	not_staged	shell	returns the invalid basis refusal for maintenance outside a restore
 rust/crates/log/src/staging.rs	open	shell	uses the native client for an ending turn and opens a client over the staged register otherwise
@@ -24541,7 +24541,7 @@ rust/crates/log/src/staging.rs	set_annex	shell	refuses independent annex changes
 rust/crates/log/src/staging.rs	shown_under	shell	serves the ending turn its base or selects the working bytes under the exact live object
 rust/crates/log/src/staging.rs	shred_ended	shell	refuses shredding an ended log through not_staged
 rust/crates/log/src/staging.rs	shred_through	shell	refuses prefix shredding through not_staged
-rust/crates/log/src/staging.rs	stage_for	shell	checks the turn against restore::owns and rejects a closed stage or lost read
+rust/crates/log/src/staging.rs	stage_for	shell	Checks the live mark against restore::owns and lets stage_edit_step exclude missing, foreign and closed stages.
 rust/crates/log/src/staging.rs	stage_of	shell	checks the live mark and loads its sidecar for standing to compare
 rust/crates/log/src/staging.rs	stamp	shell	forwards the segment stamp read to the selected log
 rust/crates/log/src/staging.rs	standing	shell	compares the issued tickets and base revisions and uses restore::untouched to distinguish a closed manifest

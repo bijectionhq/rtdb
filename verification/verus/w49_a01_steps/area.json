@@ -13,6 +13,7 @@
   ],
   "required_functions": {
     "proof::staging_w49_step::on_mark": "rust/crates/log/src/staging_w49_step.rs",
+    "proof::staging_w49_step::mark_reply_step": "rust/crates/log/src/staging_w49_step.rs",
     "proof::replay_w49_step::accept_put": "rust/crates/tx/src/transact/adapter_resolve/replay/replay_w49_step.rs",
     "proof::laws::release_requires_the_closed_stage": "verification/verus/w49_a01_steps/laws.rs",
     "proof::laws::only_live_stages_are_shown": "verification/verus/w49_a01_steps/laws.rs",

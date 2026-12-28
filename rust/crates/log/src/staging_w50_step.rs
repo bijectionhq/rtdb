@@ -54,6 +54,17 @@ pub(super) fn publication<T>(same_log: bool, selected: bool, cuts: Option<T>) ->
     if same_log && selected { cuts } else { None }
 }
 
+/// Only an open stage with a readable mark owned by this turn may be edited.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (owned == Some(true) && !closed),
+))]
+pub(super) fn stage_edit_step(owned: Option<bool>, closed: bool) -> bool {
+    match owned {
+        Some(true) => !closed,
+        Some(false) | None => false,
+    }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == write_for(same_log, fresh, successor),
 ))]

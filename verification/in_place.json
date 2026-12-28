@@ -67653,9 +67653,11 @@
         "rtdb_log::scoped_head::seal_preparations::seal_preparations_step::published_version": "rust/crates/log/src/scoped_head/seal_preparations/seal_preparations_step.rs",
         "rtdb_log::scoped_head::seal_preparations::seal_preparations_step::same_bytes": "rust/crates/log/src/scoped_head/seal_preparations/seal_preparations_step.rs",
         "rtdb_log::scoped_head::seal_preparations::seal_preparations_step::tagged_record": "rust/crates/log/src/scoped_head/seal_preparations/seal_preparations_step.rs",
+        "rtdb_log::scoped_head::staging::staging_w49_step::mark_reply_step": "rust/crates/log/src/staging_w49_step.rs",
         "rtdb_log::scoped_head::staging::staging_w49_step::on_mark": "rust/crates/log/src/staging_w49_step.rs",
         "rtdb_log::scoped_head::staging::staging_w50_step::publication": "rust/crates/log/src/staging_w50_step.rs",
         "rtdb_log::scoped_head::staging::staging_w50_step::resume": "rust/crates/log/src/staging_w50_step.rs",
+        "rtdb_log::scoped_head::staging::staging_w50_step::stage_edit_step": "rust/crates/log/src/staging_w50_step.rs",
         "rtdb_log::scoped_head::staging::staging_w50_step::staged_write": "rust/crates/log/src/staging_w50_step.rs",
         "rtdb_log::seal_pack::cuts::Cuts::append": "rust/crates/log/src/seal_pack/cuts.rs",
         "rtdb_log::seal_pack::cuts::Cuts::bytes": "rust/crates/log/src/seal_pack/cuts.rs",
@@ -68048,6 +68050,41 @@
         "rtdb_log::writer_seal::codec::finish": "rust/crates/log/src/writer_seal/codec.rs"
       },
       "controls": {
+        "mark_reply_hides_failed_read": {
+          "function": "rtdb_log::scoped_head::staging::staging_w49_step::mark_reply_step",
+          "file": "rust/crates/log/src/staging_w49_step.rs",
+          "find": "Err((false, error)) => Err(error),",
+          "replace": "Err((false, _)) => Ok(None),",
+          "defect": "Retries a storage failure as if the mark had moved."
+        },
+        "mark_reply_forgets_stage": {
+          "function": "rtdb_log::scoped_head::staging::staging_w49_step::mark_reply_step",
+          "file": "rust/crates/log/src/staging_w49_step.rs",
+          "find": "Ok(value) => Ok(Some(value)),\n        Err((true, _))",
+          "replace": "Ok(_) => Ok(None),\n        Err((true, _))",
+          "defect": "Loses the stage supplied by a successful manifest read."
+        },
+        "mark_reply_fails_on_lost": {
+          "function": "rtdb_log::scoped_head::staging::staging_w49_step::mark_reply_step",
+          "file": "rust/crates/log/src/staging_w49_step.rs",
+          "find": "Err((true, _)) => Ok(None),",
+          "replace": "Err((true, error)) => Err(error),",
+          "defect": "Propagates a lost comparison instead of rereading the head."
+        },
+        "stage_edit_reopens_closed": {
+          "function": "rtdb_log::scoped_head::staging::staging_w50_step::stage_edit_step",
+          "file": "rust/crates/log/src/staging_w50_step.rs",
+          "find": "Some(true) => !closed,",
+          "replace": "Some(true) => true,",
+          "defect": "Lets the owner edit a closed stage."
+        },
+        "stage_edit_allows_foreign": {
+          "function": "rtdb_log::scoped_head::staging::staging_w50_step::stage_edit_step",
+          "file": "rust/crates/log/src/staging_w50_step.rs",
+          "find": "Some(false) | None => false,",
+          "replace": "Some(false) | None => !closed,",
+          "defect": "Allows an open stage to be edited without evidence of ownership."
+        },
         "unread_foreign_checkpoint": {
           "function": "rtdb_log::unread::unread_step::checkpoint_step",
           "file": "rust/crates/log/src/unread/unread_step.rs",

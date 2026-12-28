@@ -17,6 +17,7 @@
     "proof::staging_w50_step::resume": "rust/crates/log/src/staging_w50_step.rs",
     "proof::staging_w50_step::publication": "rust/crates/log/src/staging_w50_step.rs",
     "proof::staging_w50_step::staged_write": "rust/crates/log/src/staging_w50_step.rs",
+    "proof::staging_w50_step::stage_edit_step": "rust/crates/log/src/staging_w50_step.rs",
     "proof::judge_w50_step::review": "rust/crates/log/src/scoped_head/judge_w50_step.rs",
     "proof::judge_w50_step::consumes_move": "rust/crates/log/src/scoped_head/judge_w50_step.rs",
     "proof::register_w50_step::replacement": "rust/crates/log/src/scoped_head/register_w50_step.rs",

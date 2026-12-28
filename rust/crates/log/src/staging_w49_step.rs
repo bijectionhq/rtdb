@@ -11,6 +11,22 @@ pub(super) enum MarkAction<T> {
     Release(T),
 }
 
+/// A lost comparison invalidates the mark on either read or release.
+/// Preserve the successful reply and every other error exactly.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match reply {
+        Ok(value) => Ok(Some(value)),
+        Err((lost, error)) => if lost { Ok(None) } else { Err(error) },
+    },
+))]
+pub(super) fn mark_reply_step<T, E>(reply: Result<T, (bool, E)>) -> Result<Option<T>, E> {
+    match reply {
+        Ok(value) => Ok(Some(value)),
+        Err((true, _)) => Ok(None),
+        Err((false, error)) => Err(error),
+    }
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 

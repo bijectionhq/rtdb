@@ -350,19 +350,15 @@ impl ScopedHeadRegisters {
 
     /// A lost manifest read or a released mark requires a fresh read of the live head.
     async fn live_mark(&self, object: HeadObject) -> Result<Option<Box<Stage>>, Unwritten> {
-        let read = match self.stage_of(object).await {
-            Ok(stage) => Some((stage.standing == Standing::Closed, stage)),
-            Err(RegisterError::Lost) => None,
-            Err(error) => return Err(error.into()),
-        };
+        let reply = self.stage_of(object).await.map_err(|error| (error == RegisterError::Lost, error));
+        let read = staging_w49_step::mark_reply_step(reply)?.map(|stage| (stage.standing == Standing::Closed, stage));
         match staging_w49_step::on_mark(read) {
             MarkAction::Retry => Ok(None),
             MarkAction::Show(stage) => Ok(Some(Box::new(stage))),
-            MarkAction::Release(stage) => match self.release_mark(&stage.live).await {
-                Ok(()) => Ok(None),
-                Err(error) if error.lost() => Ok(None),
-                Err(error) => Err(error),
-            },
+            MarkAction::Release(stage) => {
+                let reply = self.release_mark(&stage.live).await.map_err(|error| (error.lost(), error));
+                staging_w49_step::mark_reply_step(reply).map(|_| None)
+            }
         }
     }
 
@@ -374,10 +370,10 @@ impl ScopedHeadRegisters {
             RegisterError::Lost => RegisterError::Busy,
             error => error,
         })?;
-        let owned = stage.marked().is_some_and(|mark| {
+        let owned = stage.marked().map(|mark| {
             restore::owns(Some(&mark), Some(&turn.input), mark.base(&turn.db).is_some())
         });
-        if !owned || stage.standing == Standing::Closed { return Err(RegisterError::Busy.into()); }
+        if !staging_w50_step::stage_edit_step(owned, stage.standing == Standing::Closed) { return Err(RegisterError::Busy.into()); }
         Ok(stage)
     }
 
