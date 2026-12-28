@@ -17015,7 +17015,9 @@
         "rtdb_cell::lifecycle::seats::loss::loss_step::ends_at_cut": "rust/crates/cell/src/lifecycle/seats/loss/loss_step.rs",
         "rtdb_cell::lifecycle::seats::loss::loss_step::is_reserved": "rust/crates/cell/src/lifecycle/seats/loss/loss_step.rs",
         "rtdb_cell::lifecycle::seats::restore::restore_step::admits_restore": "rust/crates/cell/src/lifecycle/seats/restore/restore_step.rs",
-        "rtdb_cell::maintenance::due_kind::DueKind::advances_when_armed": "rust/crates/cell/src/maintenance/due_kind.rs"
+        "rtdb_cell::maintenance::due_kind::DueKind::advances_when_armed": "rust/crates/cell/src/maintenance/due_kind.rs",
+        "rtdb_cell::standings::standings_step::cause": "rust/crates/cell/src/standings_step.rs",
+        "rtdb_cell::standings::standings_step::moved_on": "rust/crates/cell/src/standings_step.rs"
       },
       "controls": {
         "a_closed_route_takes_a_due": {
@@ -24005,6 +24007,20 @@
           "find": "if failing < self.after {",
           "replace": "if failing <= self.after {",
           "defect": "Tells of a failure only after its first time to tell has passed."
+        },
+        "report_a_doubted_edit_as_denied": {
+          "function": "rtdb_cell::standings::standings_step::cause",
+          "file": "rust/crates/cell/src/standings_step.rs",
+          "find": "if doubted { return Cause::Unknown; }",
+          "replace": "if doubted { return Cause::Denied; }",
+          "defect": "Reports a definite refusal for an edit that may already have landed."
+        },
+        "ignore_a_lower_standing_revision": {
+          "function": "rtdb_cell::standings::standings_step::moved_on",
+          "file": "rust/crates/cell/src/standings_step.rs",
+          "find": "    held != decided_on",
+          "replace": "    held > decided_on",
+          "defect": "Treats a lower revision as the one that decided the edit."
         }
       }
     },
@@ -25710,7 +25726,14 @@
         "rtdb_cell_registers::feed_standing::step::ends_at": "rust/crates/cell-registers/src/feed_standing/step.rs",
         "rtdb_cell_registers::feed_standing::step::reaches_hint": "rust/crates/cell-registers/src/feed_standing/step.rs",
         "rtdb_cell_registers::timing::timing_step::covers_rate": "rust/crates/cell-registers/src/timing_step.rs",
-        "rtdb_cell_registers::timing::timing_step::widened": "rust/crates/cell-registers/src/timing_step.rs"
+        "rtdb_cell_registers::timing::timing_step::widened": "rust/crates/cell-registers/src/timing_step.rs",
+        "rtdb_cell_registers::records::last_restore::last_restore_step::project": "rust/crates/cell-registers/src/records/last_restore_step.rs",
+        "rtdb_cell_registers::records::last_restore::last_restore_step::may_give_up": "rust/crates/cell-registers/src/records/last_restore_step.rs",
+        "rtdb_cell_registers::records::pending_move::pending_move_step::begin": "rust/crates/cell-registers/src/records/pending_move_step.rs",
+        "rtdb_cell_registers::records::pending_move::pending_move_step::takes_event": "rust/crates/cell-registers/src/records/pending_move_step.rs",
+        "rtdb_cell_registers::records::pending_move::pending_move_step::takes_writer": "rust/crates/cell-registers/src/records/pending_move_step.rs",
+        "rtdb_cell_registers::records::retained_history::retained_history_step::raise": "rust/crates/cell-registers/src/records/retained_history_step.rs",
+        "rtdb_cell_registers::records::retained_history::retained_history_step::release": "rust/crates/cell-registers/src/records/retained_history_step.rs"
       },
       "controls": {
         "grant_policy_accepts_another_digest": {
@@ -28426,6 +28449,55 @@
           "find": "    recorded == through\n",
           "replace": "    recorded >= through\n",
           "defect": "Says that a database parked past a position is parked at it."
+        },
+        "restore_accepts_its_own_frame_as_source": {
+          "function": "rtdb_cell_registers::records::last_restore::last_restore_step::project",
+          "file": "rust/crates/cell-registers/src/records/last_restore_step.rs",
+          "find": "if source >= frame { return Projection::Damaged; }",
+          "replace": "if source > frame { return Projection::Damaged; }",
+          "defect": "Accepts a restore whose source includes the restore frame itself."
+        },
+        "abandon_a_committed_restore": {
+          "function": "rtdb_cell_registers::records::last_restore::last_restore_step::may_give_up",
+          "file": "rust/crates/cell-registers/src/records/last_restore_step.rs",
+          "find": "    !committed && !ended",
+          "replace": "    !ended",
+          "defect": "Gives up a committed restore while the database is live."
+        },
+        "different_move_stands": {
+          "function": "rtdb_cell_registers::records::pending_move::pending_move_step::begin",
+          "file": "rust/crates/cell-registers/src/records/pending_move_step.rs",
+          "find": "if held { return if same { Begin::Stands } else { Begin::Other }; }",
+          "replace": "if held { return if !same { Begin::Stands } else { Begin::Other }; }",
+          "defect": "Treats a competing move as a retry of the recorded move."
+        },
+        "end_during_a_move": {
+          "function": "rtdb_cell_registers::records::pending_move::pending_move_step::takes_event",
+          "file": "rust/crates/cell-registers/src/records/pending_move_step.rs",
+          "find": "    !(moving && ends)",
+          "replace": "    !(moving && !ends)",
+          "defect": "Admits the end event while the destination can still adopt the log."
+        },
+        "seat_an_unrelated_writer_during_a_move": {
+          "function": "rtdb_cell_registers::records::pending_move::pending_move_step::takes_writer",
+          "file": "rust/crates/cell-registers/src/records/pending_move_step.rs",
+          "find": "    !moving || finishes",
+          "replace": "    !moving || !finishes",
+          "defect": "Admits a writer that does not finish the pending move."
+        },
+        "raise_past_an_uncovered_frame": {
+          "function": "rtdb_cell_registers::records::retained_history::retained_history_step::raise",
+          "file": "rust/crates/cell-registers/src/records/retained_history_step.rs",
+          "find": "Some(through) if through < at => Raise::Uncovered,",
+          "replace": "Some(through) if through < stored => Raise::Uncovered,",
+          "defect": "Checks the image against the old floor and misses an uncovered frame of the new floor."
+        },
+        "collect_before_leases_end": {
+          "function": "rtdb_cell_registers::records::retained_history::retained_history_step::release",
+          "file": "rust/crates/cell-registers/src/records/retained_history_step.rs",
+          "find": "if at > candidate || !ended { return Release::Unchanged; }",
+          "replace": "if at > candidate { return Release::Unchanged; }",
+          "defect": "Settles a pending pass even while its leases are live."
         }
       },
       "areas_only": [
